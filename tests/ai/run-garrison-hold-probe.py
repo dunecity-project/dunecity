@@ -31,7 +31,8 @@ CORE_PATHS = (
     'src/units/UnitBase.cpp',
 )
 CASES = {'config_surface', 'quiet_default_off', 'quiet_on', 'replacement_off', 'replacement_on',
-         'relocation_on', 'destruction_on', 'permission_off', 'human_override'}
+         'relocation_on', 'destruction_on', 'permission_off', 'human_override',
+         'grow_quiet', 'grow_hold_quiet', 'grow_contact', 'grow_shared_human'}
 
 
 def fields(line):
@@ -45,7 +46,7 @@ def require(ok, why):
 
 
 def inspect_log(text, returncode, out, provenance):
-    cases, results, units, configs, summaries, begins = [], [], [], [], [], []
+    cases, results, units, configs, summaries, begins, saves = [], [], [], [], [], [], []
     native = defaultdict(list)
     active = None
     for line in text.splitlines():
@@ -67,6 +68,8 @@ def inspect_log(text, returncode, out, provenance):
             elif line.startswith('GARRISON_HOLD_CONFIG:'):
                 configs.append(row)
                 active = None
+            elif line.startswith('GARRISON_HOLD_SAVE:'):
+                saves.append(row)
             elif line.startswith('GARRISON_HOLD_PASS:'):
                 summaries.append(row)
             elif line.startswith('GARRISON_HOLD_FAIL:'):
@@ -77,7 +80,7 @@ def inspect_log(text, returncode, out, provenance):
         'returncode': returncode, 'sourceCommit': provenance['sourceCommit'],
         'sourceFingerprint': provenance['sourceFingerprint'], 'begins': begins,
         'cases': cases, 'results': results, 'units': units, 'config': configs,
-        'native_events': native, 'summaries': summaries,
+        'native_events': native, 'summaries': summaries, 'saves': saves,
     }, indent=2) + '\n', encoding='utf-8')
     require(returncode == 0 and 'GARRISON_HOLD_FAIL:' not in text
             and len(summaries) == 1 and summaries[0] == {'cases': len(CASES), 'failures': 0},
@@ -90,14 +93,17 @@ def inspect_log(text, returncode, out, provenance):
     require(len(configs) == 1 and configs[0] == {
         'code_default': 0, 'shipped_default': 0, 'saved_on': 1, 'loaded_on': 1,
         'overlay_independent': 1, 'off_hash_unchanged': 1, 'on_hash_changed': 1,
+        'grow_code_default': 0, 'grow_shipped_default': 0, 'grow_saved_on': 1, 'grow_loaded_on': 1,
+        'grow_hash_changed': 1,
     }, 'Default/load/save/per-house/hash exposure did not activate')
     result = {row['name']: row for row in results}
     original_ids = {}
     for name, row in result.items():
         require(row['both'] == 1 and row['permission'] == int(name != 'permission_off'),
                 name + ': controller or core permission differs')
-        require(row['hold'] == int(name not in {'quiet_default_off', 'replacement_off'}),
+        require(row['hold'] == int(name not in {'quiet_default_off', 'replacement_off', 'grow_quiet'}),
                 name + ': treatment was silently supplied by bundled tactics')
+        require(row.get('grow', 0) == int(name.startswith('grow_')), name + ': GrowRelease treatment differs')
         if name == 'permission_off':
             continue
         phases = {phase: [unit for unit in units if unit['name'] == name and unit['phase'] == phase]
@@ -183,6 +189,53 @@ def inspect_log(text, returncode, out, provenance):
     require(result['human_override']['human_commands'] == 1
             and result['human_override']['departures'] == result['human_override']['originals'],
             'Hold suppressed explicit human authority')
+
+    # GarrisonGrowRelease: exactly the quiet own lots below density 3 empty, over Hold too.
+    def ending(name):
+        return sorted((unit['id'], unit['inside']) for unit in units if unit['name'] == name and unit['phase'] == 'end')
+
+    for name in ('grow_quiet', 'grow_hold_quiet'):
+        row = result[name]
+        grown = events(name, 'grow_release')
+        require(sorted((event['zone'], event['crew'], event['deployed'], event['remaining']) for event in grown)
+                == sorted([(row['low'], 1, 1, 0), (row['mid'], 3, 3, 0)])
+                and all(event['hold'] == row['hold'] and event['quiet_cycles'] >= row['window']
+                        and event['density'] < 3 for event in grown),
+                name + ': GrowRelease did not empty exactly the quiet lots below density 3')
+        exits = events(name, 'exit')
+        require(not events(name, 'release') and sorted(event['zone'] for event in exits) == sorted([row['low'], row['mid']])
+                and all(event['destroyed'] == 0 for event in exits), name + ': an exit other than the growth releases')
+        require(any(event['why'] == 'density3' and event['zone'] == row['top'] for event in events(name, 'grow_kept')),
+                name + ': no native density-3 hold event')
+        require(row['resting_low'] == 1 and row['resting_mid'] == 3 and row['retained'] == 3
+                and row['captured_original'] >= 0 and row['captured_owner'] != row['captured_original'],
+                name + ': resting crews, kept crews or captured ownership differ')
+        proofs = [save for save in saves if save['name'] == name]
+        require([save['phase'] for save in proofs] == ['mid_quiet', 'resting']
+                and all(save['restored'] == save['legacy_empty'] == 1 and save['legacy_version'] == 9909
+                        and save['version'] >= 9910 and save['tail_bytes'] > 0 for save in proofs),
+                name + ': save round trip or 9909 legacy proof missing')
+    off, on = result['grow_quiet'], result['grow_hold_quiet']
+    require(all(off[key] == on[key] for key in ('low_quiet', 'mid_quiet', 'low_release', 'mid_release'))
+            and ending('grow_quiet') == ending('grow_hold_quiet'), 'Hold changed which lots GrowRelease emptied, or when')
+    row = result['grow_contact']
+    grown = events('grow_contact', 'grow_release')
+    returns = [event for event in events('grow_contact', 'order')
+               if event.get('why') == 'grow_return' and event['zone'] == row['far']]
+    require([event['zone'] for event in grown] == [row['far'], row['far']] and all(event['hold'] == 1 for event in grown)
+            and not events('grow_contact', 'release') and returns and row['refill_suppressed'] > 0
+            and row['building_gap'] == 12 and row['far_back'] > 0 and row['ordered'] >= row['contact'] > 0
+            and row['kept_cycles'] >= row['window'] and row['second_release'] - row['contact_end'] >= row['window'],
+            'grow_contact: contact did not keep, return or restart the quiet window')
+    row = result['grow_shared_human']
+    require(not events('grow_shared_human', 'grow_release') and not events('grow_shared_human', 'release')
+            and row['departures'] == row['originals'] and row['ai_passes'] >= 8,
+            'grow_shared_human: GrowRelease acted for a human house or blocked its Evacuate')
+    print('GARRISON_GROW_NUMBERS: quiet_releases=%d hold_releases=%d density3_holds=%d contact_returns=%d '
+          'refill_suppressed=%d return_delay_cycles=%d' % (
+              len(events('grow_quiet', 'grow_release')), len(events('grow_hold_quiet', 'grow_release')),
+              result['grow_hold_quiet']['density3_holds'], len(returns), result['grow_contact']['refill_suppressed'],
+              result['grow_contact']['ordered'] - result['grow_contact']['contact']), flush=True)
     print('GARRISON_HOLD_NUMBERS: quiet_off_exits=%d quiet_on_exits=0 quiet_on_passes=%d '
           'replacement_off_exits=1 replacement_on_exits=0 relocation_departures=%d relocation_arrivals=%d '
           'destruction_living=2 destruction_killed=1 permission_off_entries=0' % (
@@ -207,6 +260,7 @@ core_hashes = {path: hashlib.sha256((root / path).read_bytes()).hexdigest() for 
 inputs = list(CORE_PATHS) + [
     'include/players/QuantBotConfig.h', 'src/players/QuantBotConfig.cpp',
     'src/players/QuantBot.cpp', 'src/players/QuantBotGarrison.cpp',
+    'include/players/QuantBot.h', 'src/players/QuantBotSaveLoad.cpp', 'include/Definitions.h',
     'config/QuantBot Config.ini.default', 'tests/ai/genome-registry.json',
     'tests/ai/garrison-hold-probe.inc', 'tests/ai/run-garrison-hold-probe.py',
 ]
@@ -256,9 +310,10 @@ require(source_fingerprint(root, build, out) == source_identity
         'Source changed while compiling the native Hold probe')
 provenance['binary_sha256'] = hashlib.sha256(binary.read_bytes()).hexdigest()
 (out / 'provenance.json').write_text(json.dumps(provenance, indent=2) + '\n', encoding='utf-8')
-for enabled in (False, True):
-    (out / ('garrison-hold-on.ini' if enabled else 'garrison-hold-off.ini')).write_text(
-        '[Force Concentration]\nGarrisonHold=' + str(int(enabled)) + '\n', encoding='utf-8')
+for hold, grow, style in ((0, 0, 'garrison-hold-off.ini'), (1, 0, 'garrison-hold-on.ini'),
+                          (0, 1, 'garrison-grow-on.ini'), (1, 1, 'garrison-hold-grow-on.ini')):
+    (out / style).write_text('[Force Concentration]\nGarrisonHold=%d\nGarrisonGrowRelease=%d\n' % (hold, grow),
+                             encoding='utf-8')
 with scratch_dir('garrison-hold-probe') as scratch:
     profile = scratch / 'profile'
     profile.mkdir()

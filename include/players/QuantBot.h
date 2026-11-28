@@ -2285,6 +2285,22 @@ private:
     std::array<Uint64, 2> zoneGarrisonHoldBlocked_{};
     std::array<Uint32, 2> zoneGarrisonHoldLastLog_ = {
         std::numeric_limits<Uint32>::max(), std::numeric_limits<Uint32>::max()};
+    /// GarrisonGrowRelease (QuantBotGarrison.cpp), saved from SAVEGAMEVERSION_GARRISON_GROW_RELEASE
+    /// because both decide later orders: the cycle each tracked lot of ours became quiet (no visible
+    /// hostile within 12 tiles, no confirmed attack), and each lot the policy emptied so it can grow,
+    /// with the crew that left. Contact returns up to that crew; density 3 or loss ends the rest.
+    std::map<Uint32, Uint32> zoneGrowQuietSince_;
+    std::map<Uint32, Uint32> zoneGrowResting_;
+    void saveGarrisonGrowState(OutputStream& stream) const;
+    void loadGarrisonGrowState(InputStream& stream);
+    /// Diagnostic only, not saved or consulted for orders: density-3 holds (0), suppressed front
+    /// refills (1) and suppressed front Trooper demand (2), with their last log cycles.
+    struct ZoneGrowStats {
+        Uint64 releases = 0, releasedMen = 0, holdOverrides = 0, ingressEnded = 0, returnOrders = 0, complete = 0;
+        std::array<Uint64, 3> kept{};
+        std::array<Uint32, 3> lastLog = {std::numeric_limits<Uint32>::max(), std::numeric_limits<Uint32>::max(),
+                                         std::numeric_limits<Uint32>::max()};
+    } zoneGrowStats_;
     /// Strict SquadOrders: reject an ordinary single whenever its squad is available; count only genuine
     /// observed-aircraft exceptions whose three-second income forecast cannot fund a squad.
     const char* squadOrderRefusal(const BuildPass& pass, const BuilderBase* builder, Uint32 item) const;

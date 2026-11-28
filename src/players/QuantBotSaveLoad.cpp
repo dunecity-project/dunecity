@@ -270,6 +270,8 @@ QuantBot::QuantBot(InputStream& stream, House* associatedHouse) : Player(stream,
     if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_AIRLIFT) loadAirlift(stream);
     else { airliftJobs.clear(); airliftDrop = AirliftDrop{}; airliftLocalDefeat = airliftRetreating = false; }
     if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_ECONOMY_FIRST_STATE) loadEconomyFirstState(stream);
+    // SAVEGAMEVERSION_GARRISON_GROW_RELEASE: an older save has no quiet clocks and no resting lots.
+    if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_GARRISON_GROW_RELEASE) loadGarrisonGrowState(stream);
     resolveStrategyProfile();
     // An older save has no posture, so the defaults above stand: offensive, an
     // empty ledger and no tracked wave. The first update() rebuilds the baseline
@@ -423,6 +425,7 @@ void QuantBot::save(OutputStream& stream) const {
     // orders and cannot be recomputed from the world.
     saveAirlift(stream);
     saveEconomyFirstState(stream);
+    saveGarrisonGrowState(stream);
 }
 
 // These counters decide the next paid order and cannot be reset on disk reload or a checkpoint.
@@ -482,6 +485,32 @@ void QuantBot::loadEconomyFirstState(InputStream& stream) {
     for (Uint32 i=0;i<builders;++i)
         if (!state.economyFirstTurretBuilders.insert(stream.readUint32()).second)
             throw std::runtime_error("Duplicate EconomyFirst material owner");
+}
+
+// GarrisonGrowRelease: a reload must neither restart a quiet window nor refill a resting lot.
+void QuantBot::saveGarrisonGrowState(OutputStream& stream) const {
+    for (const auto* state : {&zoneGrowQuietSince_, &zoneGrowResting_}) {
+        stream.writeUint32(static_cast<Uint32>(state->size()));
+        for (const auto& [zone, value] : *state) {
+            stream.writeUint32(zone);
+            stream.writeUint32(value);
+        }
+    }
+}
+
+void QuantBot::loadGarrisonGrowState(InputStream& stream) {
+    for (auto* state : {&zoneGrowQuietSince_, &zoneGrowResting_}) {
+        const Uint32 count = stream.readUint32();
+        if (count > 65536) throw std::runtime_error("Invalid GarrisonGrowRelease zone count");
+        state->clear();
+        for (Uint32 i = 0; i < count; ++i) {
+            const Uint32 zone = stream.readUint32();
+            const Uint32 value = stream.readUint32();
+            if (state == &zoneGrowResting_ && (value == 0 || value > 255))
+                throw std::runtime_error("Invalid GarrisonGrowRelease resting crew");
+            if (!state->emplace(zone, value).second) throw std::runtime_error("Duplicate GarrisonGrowRelease zone");
+        }
+    }
 }
 
 // Supplemental network checkpoint state: normal disk saves intentionally rebuild these plans.

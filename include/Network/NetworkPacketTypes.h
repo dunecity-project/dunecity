@@ -555,7 +555,9 @@
 //      preserving occupied crews and native relocation. No save layout change.
 // 171: AI garrison occupants no longer count toward the AI's military value production limit.
 //      No save layout change.
-#define NETWORK_PROTOCOL_VERSION            171
+// 172: AI GarrisonGrowRelease (default off) empties quiet own lots below density 3 so they can grow;
+//      saves its quiet clocks and resting lots (SAVEGAMEVERSION 9910).
+#define NETWORK_PROTOCOL_VERSION            172
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

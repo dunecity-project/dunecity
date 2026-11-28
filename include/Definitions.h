@@ -268,7 +268,10 @@
 // 9906: QuantBot persists its EconomyFirst opening spend, zone/turret orders and policy latches.
 // 9907: Garrison shelter saves collapse tuning, healing-only remainders, relocation crossings and transit intent.
 // 9909: ObjectData persists each house's default-off infantry balance selector.
-#define SAVEGAMEVERSION     9909
+// 9910: QuantBot persists GarrisonGrowRelease quiet clocks and resting lots after EconomyFirst.
+#define SAVEGAMEVERSION     9910
+/// First save with GarrisonGrowRelease quiet clocks and resting lots (QuantBot tail).
+#define SAVEGAMEVERSION_GARRISON_GROW_RELEASE 9910
 /// First save with the per-house infantry balance selector after the complete garrison tail.
 #define SAVEGAMEVERSION_INFANTRY_BALANCE 9909
 /// First save with EconomyFirst opening resource reservations and accepted material markers.

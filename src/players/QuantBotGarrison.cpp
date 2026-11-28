@@ -78,6 +78,14 @@ constexpr int kCaptureTrooperReserve = 3;
 /// A soldier on its way in that has not got closer for this long gives up (Stefan: exempt "until it
 /// is inside ... or it has made no progress for a set time").
 constexpr int kNoProgressSeconds = 45;
+/// GarrisonGrowRelease (Stefan, 2026-11-29: "the ai evacuates a garrison if the enemy isn't near
+/// within 12 tiles and it isn't a level 3 density building they are in so it can grow"): a visible
+/// hostile unit or building this close to a lot of ours is contact, and so is a confirmed attack.
+constexpr int kGrowContactRadius = 12;
+/// A garrison leaves only after this much uninterrupted quiet; contact counts at once.
+constexpr int kGrowQuietMs = 10000;
+/// A lot at this native density cannot grow further and keeps its garrison.
+constexpr int kGrowTopDensity = 3;
 
 ZoneStructure* zoneOnTile(const Map& map, int x, int y) {
     if (!map.tileExists(x, y)) return nullptr;
@@ -114,6 +122,24 @@ bool withinZoneRadius(const ZoneStructure* zone, const Coord& at, int radius) {
     if (at.x < origin.x - radius || at.y < origin.y - radius
         || at.x >= origin.x + size.x + radius || at.y >= origin.y + size.y + radius) return false;
     return blockDistance(at, zone->getClosestPoint(at)) <= radius;
+}
+
+/// The native development level CitySimulation::runZoneGrowth reads: the zone's top-left tile.
+int zoneDensity(const Map& map, const ZoneStructure* zone) {
+    const Coord at = zone->getLocation();
+    return map.tileExists(at.x, at.y) ? map.getTile(at.x, at.y)->getCityZoneDensity() : 0;
+}
+
+/// Footprint to footprint: the tile gap between the zone and the building on each axis.
+bool structureWithinZoneRadius(const ZoneStructure* zone, const StructureBase* structure, int radius) {
+    const auto gap = [](int from, int size, int otherFrom, int otherSize) {
+        return otherFrom >= from + size ? otherFrom - (from + size - 1)
+            : from >= otherFrom + otherSize ? from - (otherFrom + otherSize - 1) : 0;
+    };
+    const Coord a = zone->getLocation(), aSize = zone->getStructureSize();
+    const Coord b = structure->getLocation(), bSize = structure->getStructureSize();
+    const int dx = gap(a.x, aSize.x, b.x, bSize.x), dy = gap(a.y, aSize.y, b.y, bSize.y);
+    return dx <= radius && dy <= radius && blockDistance(Coord(0, 0), Coord(dx, dy)) <= radius;
 }
 
 } // namespace
@@ -215,6 +241,11 @@ void QuantBot::updateZoneGarrisons() {
     const Map& map = getMap();
     const Uint32 now = getGameCycleCount();
     const bool frontEnabled = wantsGarrisonTactic(force.zoneFrontGarrison);
+    // GarrisonGrowRelease never acts for a house shared with a human player, who owns its orders.
+    const bool growActive = force.garrisonGrowRelease
+        && std::none_of(house->getPlayerList().begin(), house->getPlayerList().end(), [](const auto& player) {
+               return dynamic_cast<const HumanPlayer*>(player.get()) != nullptr;
+           });
     std::vector<std::pair<int, ZoneStructure*>> front;
     int emptyFront = 0;
     bool frontKnown = false;
@@ -379,8 +410,10 @@ void QuantBot::updateZoneGarrisons() {
     std::vector<Coord> enemyBuildings;
     std::vector<Coord> enemyTurrets;
     std::vector<const ZoneStructure*> targets;
+    std::vector<const StructureBase*> hostileBuildings; // GarrisonGrowRelease contact only
     for (const StructureBase* structure : getStructureList()) {
         if (structure->getOwner()->getTeamID() == team || !structure->isVisible(team)) continue;
+        if (growActive) hostileBuildings.push_back(structure);
         enemyBuildings.push_back(structure->getLocation());
         if (structure->getItemID() == Structure_GunTurret || structure->getItemID() == Structure_RocketTurret) {
             enemyTurrets.push_back(structure->getLocation());
@@ -389,6 +422,65 @@ void QuantBot::updateZoneGarrisons() {
         const auto* zone = dynamic_cast<const ZoneStructure*>(structure);
         if (zone == nullptr || zone->isGarrisoned() || zone->tooDamagedToHold() || !hasOpenSide(map, zone)) continue;
         targets.push_back(zone);
+    }
+
+    // GarrisonGrowRelease: every lot the house built itself that it holds or rests keeps an
+    // uninterrupted quiet clock; contact stops it. A captured lot is never tracked.
+    auto growContact = [&](const ZoneStructure* zone) {
+        return zoneGarrisonAttacks_.count(zone->getObjectID()) != 0
+            || std::any_of(enemies.begin(), enemies.end(), [&](const UnitBase* enemy) {
+                   return withinZoneRadius(zone, enemy->getLocation(), kGrowContactRadius);
+               })
+            || std::any_of(hostileBuildings.begin(), hostileBuildings.end(), [&](const StructureBase* building) {
+                   return structureWithinZoneRadius(zone, building, kGrowContactRadius);
+               });
+    };
+    auto growQuiet = [&](const ZoneStructure* zone) {
+        const auto clock = zoneGrowQuietSince_.find(zone->getObjectID());
+        return clock != zoneGrowQuietSince_.end() && now - clock->second >= Uint32(MILLI2CYCLES(kGrowQuietMs));
+    };
+    // A lot resting to grow with no contact now: nobody refills it or buys its places.
+    auto growRests = [&](const ZoneStructure* zone) {
+        return growActive && zoneGrowResting_.count(zone->getObjectID()) != 0 && !growContact(zone);
+    };
+    auto noteGrowKept = [&](size_t kind, const ZoneStructure* zone) {
+        static constexpr const char* kWhy[] = {"density3", "refill_suppressed", "demand_suppressed"};
+        const Uint64 total = ++zoneGrowStats_.kept[kind];
+        Uint32& last = zoneGrowStats_.lastLog[kind];
+        if (last != std::numeric_limits<Uint32>::max() && now - last < Uint32(MILLI2CYCLES(60000))) return;
+        last = now;
+        SDL_Log("ZONE_GARRISON: event=grow_kept house=%d zone=%u why=%s density=%d occupants=%d total=%llu cycle=%u",
+            houseID, zone->getObjectID(), kWhy[kind], zoneDensity(map, zone), zone->getGarrisonSize(),
+            static_cast<unsigned long long>(total), now);
+    };
+    if (growActive) {
+        for (auto it = zoneGrowResting_.begin(); it != zoneGrowResting_.end();) {
+            const auto* zone = dynamic_cast<const ZoneStructure*>(getObject(it->first));
+            const bool ours = zone && zone->getOwner() == house && zone->getHealth() > 0
+                && zone->getGarrisonOriginalOwner() < 0;
+            if (ours && zoneDensity(map, zone) < kGrowTopDensity) { ++it; continue; }
+            if (ours) {
+                ++zoneGrowStats_.complete;
+                SDL_Log("ZONE_GARRISON: event=grow_complete house=%d zone=%u density=%d occupants=%d cycle=%u",
+                    houseID, zone->getObjectID(), zoneDensity(map, zone), zone->getGarrisonSize(), now);
+            }
+            it = zoneGrowResting_.erase(it);
+        }
+        auto tracked = [&](const ZoneStructure* zone) {
+            return zone && zone->getOwner() == house && zone->getGarrisonOriginalOwner() < 0
+                && (zoneGrowResting_.count(zone->getObjectID()) != 0
+                    || (zone->isGarrisoned() && zone->getGarrisonHouse() == house));
+        };
+        for (auto it = zoneGrowQuietSince_.begin(); it != zoneGrowQuietSince_.end();) {
+            if (tracked(dynamic_cast<const ZoneStructure*>(getObject(it->first)))) ++it;
+            else it = zoneGrowQuietSince_.erase(it);
+        }
+        for (const StructureBase* structure : getStructureList()) {
+            const auto* zone = structure->getOwner() == house ? dynamic_cast<const ZoneStructure*>(structure) : nullptr;
+            if (!tracked(zone)) continue;
+            if (growContact(zone)) zoneGrowQuietSince_.erase(zone->getObjectID());
+            else zoneGrowQuietSince_.try_emplace(zone->getObjectID(), now);
+        }
     }
 
     // Every exposed lot along an enemy-facing street, including newly captured territory.
@@ -437,7 +529,8 @@ void QuantBot::updateZoneGarrisons() {
             const auto* soldier = dynamic_cast<const UnitBase*>(getObject(id));
             const auto* zone = soldier ? dynamic_cast<const ZoneStructure*>(soldier->getTarget()) : nullptr;
             if (!zone || zone->getOwner() != house || atTheFront(zone) || humanControls(soldier)
-                || zoneGarrisonAttacks_.count(zone->getObjectID())) continue;
+                || zoneGarrisonAttacks_.count(zone->getObjectID())
+                || (growActive && zoneGrowResting_.count(zone->getObjectID()) && growContact(zone))) continue;
             if (soldier->getItemID() == Unit_Soldier && zone->getGarrisonOriginalOwner() >= 0
                 && zone->isGarrisoned() && std::none_of(zone->getGarrison().begin(), zone->getGarrison().end(),
                     [&](Uint32 occupant) {
@@ -453,6 +546,58 @@ void QuantBot::updateZoneGarrisons() {
             zoneGarrisonProgress_.erase(id);
             doSetAttackMode(soldier, AREAGUARD);
             soldiers.push_back(soldier);
+        }
+    }
+
+    // GarrisonGrowRelease: soldiers still on their way into a lot resting to grow go back to the
+    // army; building-owned relocation and human orders are not ours to end. The lambda is still
+    // this controller, which Player's garrisonBound admits by name.
+    auto endGrowIngress = [&](const ZoneStructure* zone, const char* why) {
+        int ended = 0;
+        for (const Uint32 id : onTheirWay) {
+            const auto* soldier = dynamic_cast<const UnitBase*>(getObject(id));
+            if (!soldier || soldier->getAttackMode() != CAPTURE || soldier->getTarget() != zone
+                || humanControls(soldier)) continue;
+            logLine("order_ended", soldier, zone, why);
+            --pending[zone->getObjectID()];
+            zoneGarrisonProgress_.erase(id);
+            doSetAttackMode(soldier, AREAGUARD, "updateZoneGarrisons");
+            soldiers.push_back(soldier);
+            ++ended;
+        }
+        zoneGrowStats_.ingressEnded += ended;
+        return ended;
+    };
+    // Out after the full quiet window, overriding GarrisonHold: every occupant, as a free soldier.
+    auto growRelease = [&](ZoneStructure* zone) {
+        const Uint32 id = zone->getObjectID();
+        const int density = zoneDensity(map, zone), crew = zone->getGarrisonSize();
+        const size_t first = soldiers.size();
+        for (const Uint32 occupant : zone->getGarrison())
+            if (const auto* unit = dynamic_cast<const UnitBase*>(getObject(occupant))) soldiers.push_back(unit);
+        const int out = zone->evacuateGarrison(false, 0);
+        soldiers.erase(std::remove_if(soldiers.begin() + first, soldiers.end(), [](const UnitBase* unit) {
+            return !unit->isActive() || !unit->isRespondable() || unit->getHealth() <= 0;
+        }), soldiers.end());
+        const int ended = endGrowIngress(zone, "grow_release");
+        zoneGrowResting_[id] = static_cast<Uint32>(crew);
+        ++zoneGrowStats_.releases;
+        zoneGrowStats_.releasedMen += out;
+        zoneGrowStats_.holdOverrides += force.garrisonHold ? 1 : 0;
+        SDL_Log("ZONE_GARRISON: event=grow_release house=%d zone=%u density=%d crew=%d deployed=%d remaining=%d"
+                " ingress_ended=%d hold=%d quiet_cycles=%u cycle=%u",
+            houseID, id, density, crew, out, zone->getGarrisonSize(), ended, int(force.garrisonHold),
+            now - zoneGrowQuietSince_.at(id), now);
+        traceDecision("zone_garrison_grow_release", AITelemetry::Record().set("zone", id)
+            .set("density", density).set("deployed", out));
+    };
+    // Later ingress into a lot resting quietly for the full window ends too (not on jitter).
+    if (growActive) {
+        for (const auto& resting : zoneGrowResting_) {
+            const auto walking = pending.find(resting.first);
+            if (walking == pending.end() || walking->second <= 0) continue;
+            const auto* zone = dynamic_cast<const ZoneStructure*>(getObject(resting.first));
+            if (zone && growQuiet(zone)) endGrowIngress(zone, "grow_resting");
         }
     }
 
@@ -482,6 +627,14 @@ void QuantBot::updateZoneGarrisons() {
                 foreign |= unit->getOwner() != house;
                 soldiersInside += int(unit->getItemID() == Unit_Soldier);
             }
+            // GarrisonGrowRelease owns every release of a lot the house built itself below density 3:
+            // out after the full quiet window (over GarrisonHold), otherwise in. A captured lot keeps
+            // the rules below: emptying it would hand it back to its owner.
+            const bool growKeeps = growActive && !captured && !foreign && zoneDensity(map, zone) >= kGrowTopDensity;
+            if (growActive && !captured && !foreign && !growKeeps) {
+                if (growQuiet(zone)) growRelease(zone);
+                continue;
+            }
             const bool isFront = atTheFront(zone);
             const bool upgrade = frontEnabled && isFront && soldiersInside > 1;
             if (foreign || (isFront && !upgrade)) continue;
@@ -502,6 +655,10 @@ void QuantBot::updateZoneGarrisons() {
                     }
                     if (relief) order(relief, zone, "front_relief");
                 }
+                continue;
+            }
+            if (growKeeps && keep == 0) {
+                noteGrowKept(0, zone);
                 continue;
             }
             if (force.garrisonHold) {
@@ -553,6 +710,23 @@ void QuantBot::updateZoneGarrisons() {
                 const UnitBase* best = nearest(zone, kResponderRadius, false);
                 if (best == nullptr) break;
                 order(best, zone, "defend");
+                ++have;
+            }
+        }
+    }
+
+    // GarrisonGrowRelease: contact within 12 tiles of a resting lot sends its crew back at once.
+    if (growActive) {
+        for (const auto& [id, crew] : zoneGrowResting_) {
+            if (orders >= kMaxOrdersPerPass) break;
+            const auto* zone = dynamic_cast<const ZoneStructure*>(getObject(id));
+            if (!zone || zone->tooDamagedToHold() || !hasOpenSide(map, zone) || !growContact(zone)) continue;
+            int have = zone->getGarrisonSize() + pending[id];
+            while (have < static_cast<int>(crew) && orders < kMaxOrdersPerPass) {
+                const UnitBase* best = nearest(zone, kRushResponderRadius, false);
+                if (best == nullptr) break;
+                order(best, zone, "grow_return");
+                ++zoneGrowStats_.returnOrders;
                 ++have;
             }
         }
@@ -632,6 +806,10 @@ void QuantBot::updateZoneGarrisons() {
             if (zone->tooDamagedToHold() || !hasOpenSide(map, zone)) continue;
             const int have = zone->getGarrisonSize() + pending[zone->getObjectID()];
             if (have >= level) continue;
+            if (growRests(zone)) {
+                if (have == level - 1) noteGrowKept(1, zone);
+                continue;
+            }
             const UnitBase* best = nearest(zone, frontReach, true);
             if (!best && level == 1) best = nearest(zone, frontReach, false);
             if (best) order(best, zone, "front");
@@ -643,10 +821,15 @@ void QuantBot::updateZoneGarrisons() {
     // and unassigned Troopers once so neither requirement is bought twice.
     if (frontEnabled && !front.empty() && !house->isGroundUnitLimitReached()) {
         int frontVacancies = 0, availableTroopers = 0, queuedTroopers = 0;
-        for (const auto& [distance, zone] : front)
-            if (!zone->tooDamagedToHold() && hasOpenSide(map, zone))
-                frontVacancies += std::max(0, DuneCity::ZoneGarrison::kCapacity
-                    - zone->getGarrisonSize() - pending[zone->getObjectID()]);
+        for (const auto& [distance, zone] : front) {
+            if (zone->tooDamagedToHold() || !hasOpenSide(map, zone)) continue;
+            if (growRests(zone)) {
+                noteGrowKept(2, zone);
+                continue;
+            }
+            frontVacancies += std::max(0, DuneCity::ZoneGarrison::kCapacity
+                - zone->getGarrisonSize() - pending[zone->getObjectID()]);
+        }
         for (const auto* soldier : soldiers)
             if (soldier->getItemID() == Unit_Trooper && available(soldier)) ++availableTroopers;
         for (const auto* structure : getStructureList()) {
@@ -730,6 +913,20 @@ void QuantBot::updateZoneGarrisons() {
             houseID, int(frontEnabled), ownZones, front.size(), occupied, accessible, damaged, blocked,
             troopersFront, troopersRear, troopersFree, troopersCombat, reserved, troopersPending,
             pendingFront, capacity, captureTroopers, captureTarget, int(enemyBuildings.empty()), now);
+        if (force.garrisonGrowRelease)
+            SDL_Log("ZONE_GROW_STATUS: house=%d active=%d hold=%d tracked=%zu resting=%zu releases=%llu"
+                    " released_men=%llu hold_overrides=%llu ingress_ended=%llu returns=%llu density3_holds=%llu"
+                    " refill_suppressed=%llu demand_suppressed=%llu complete=%llu cycle=%u",
+                houseID, int(growActive), int(force.garrisonHold), zoneGrowQuietSince_.size(), zoneGrowResting_.size(),
+                static_cast<unsigned long long>(zoneGrowStats_.releases),
+                static_cast<unsigned long long>(zoneGrowStats_.releasedMen),
+                static_cast<unsigned long long>(zoneGrowStats_.holdOverrides),
+                static_cast<unsigned long long>(zoneGrowStats_.ingressEnded),
+                static_cast<unsigned long long>(zoneGrowStats_.returnOrders),
+                static_cast<unsigned long long>(zoneGrowStats_.kept[0]),
+                static_cast<unsigned long long>(zoneGrowStats_.kept[1]),
+                static_cast<unsigned long long>(zoneGrowStats_.kept[2]),
+                static_cast<unsigned long long>(zoneGrowStats_.complete), now);
     }
 
     // Offence on the way: a soldier passing an empty enemy zone takes it (one soldier a zone a pass).

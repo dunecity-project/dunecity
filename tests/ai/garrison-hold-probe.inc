@@ -15,10 +15,14 @@
 #include <structures/ZoneStructure.h>
 #include <units/UnitBase.h>
 #include <dunecity/ZoneGarrisonPolicy.h>
+#include <dunecity/CityStructurePopulation.h>
+#include <misc/IMemoryStream.h>
+#include <misc/OMemoryStream.h>
 #include <algorithm>
 #include <cstdio>
 #include <cstdint>
 #include <cstdlib>
+#include <map>
 #include <functional>
 #include <memory>
 #include <set>
@@ -37,7 +41,8 @@ void require(bool ok, const std::string& why) {
     if(!ok) throw std::runtime_error(why);
 }
 
-std::string stylePath(bool hold) {
+std::string stylePath(bool hold, bool grow = false) {
+    if(grow) return outputDirectory + (hold ? "/garrison-hold-grow-on.ini" : "/garrison-grow-on.ini");
     return outputDirectory + (hold ? "/garrison-hold-on.ini" : "/garrison-hold-off.ini");
 }
 
@@ -65,7 +70,7 @@ struct Fixture {
     int controllerPasses = 0;
 
     Fixture(std::string label, bool hold, bool permission = true, bool defaultHold = false,
-            bool sharedHuman = false, bool configuredTactics = false) : name(std::move(label)) {
+            bool sharedHuman = false, bool configuredTactics = false, bool grow = false) : name(std::move(label)) {
         getQuantBotConfig() = probeConfig;
         auto rules = modOptions;
         rules.garrisoningAndCapturing = permission;
@@ -106,12 +111,13 @@ struct Fixture {
         force.zoneGarrison = force.zoneFrontGarrison = force.zoneGarrisonReinforce = configuredTactics;
         force.zoneCaptureRaid = force.zoneCaptureLevy = force.zoneCaptureChain = configuredTactics;
         // Exercise the same INI overlay used by per-house @style and CLI experiment arms.
-        if(!defaultHold) require(config->applyOverrides(stylePath(hold)), name + ": per-house style missing");
+        if(!defaultHold) require(config->applyOverrides(stylePath(hold, grow)), name + ": per-house style missing");
         bot->configOverride = config;
         bot->setRole(AIRole::Both);
         require(bot->getRole() == AIRole::Both && bot->botConfig().force.garrisonHold == hold
-                    && !getQuantBotConfig().force.garrisonHold,
-                name + ": raw per-house Hold leaked into the global/control config");
+                    && bot->botConfig().force.garrisonGrowRelease == grow
+                    && !getQuantBotConfig().force.garrisonHold && !getQuantBotConfig().force.garrisonGrowRelease,
+                name + ": raw per-house Hold/GrowRelease leaked into the global/control config");
         require(ZoneStructure::garrisonsEnabled() == permission, name + ": effective core permission differs");
         if(permission) require(bot->wantsGarrisonTactic(false), name + ": bundled tactics did not activate");
         for(House* house : {own, enemy}) {
@@ -158,7 +164,7 @@ struct Fixture {
         return done();
     }
     void run(int seconds) { until(seconds, [] { return false; }); }
-    ZoneStructure* addZone(House* house, int kind, Coord at) {
+    ZoneStructure* addZone(House* house, int kind, Coord at, int level = 2) {
         const Coord size = getStructureSize(kind);
         for(int y = at.y; y < at.y + size.y; ++y) for(int x = at.x; x < at.x + size.x; ++x) {
             require(currentGameMap->tileExists(x, y) && !currentGameMap->getTile(x, y)->hasAGroundObject(),
@@ -167,7 +173,7 @@ struct Fixture {
         }
         auto* result = dynamic_cast<ZoneStructure*>(house->placeStructure(NONE_ID, kind, at.x, at.y, true, true));
         require(result != nullptr, name + ": real zone placement failed");
-        result->setStartingLevel(2);
+        result->setStartingLevel(level);
         result->setVisible(VIS_ALL, true);
         return result;
     }
@@ -220,28 +226,41 @@ struct Fixture {
 void configSurface() {
     QuantBotConfig defaults;
     require(!defaults.force.garrisonHold && !probeConfig.force.garrisonHold, "Code/shipped GarrisonHold is not default OFF");
+    require(!defaults.force.garrisonGrowRelease && !probeConfig.force.garrisonGrowRelease,
+            "Code/shipped GarrisonGrowRelease is not default OFF");
     const INIFile shipped(ModManager::instance().getActiveQuantBotConfigPath());
     require(shipped.hasKey("Force Concentration", "GarrisonHold")
                 && !shipped.getBoolValue("Force Concentration", "GarrisonHold", true),
             "Actually shipped Dune City INI is missing GarrisonHold=0");
+    require(shipped.hasKey("Force Concentration", "GarrisonGrowRelease")
+                && !shipped.getBoolValue("Force Concentration", "GarrisonGrowRelease", true),
+            "Actually shipped Dune City INI is missing GarrisonGrowRelease=0");
     auto overlay = defaults;
     overlay.attackTimerMs = 12345;
     const std::string originalHash = overlay.getConfigHash();
     require(overlay.applyOverrides(stylePath(false)) && overlay.getConfigHash() == originalHash,
             "Explicit OFF changed the native hash or unrelated configuration");
-    require(overlay.applyOverrides(stylePath(true)) && overlay.force.garrisonHold
+    require(overlay.applyOverrides(stylePath(true)) && overlay.force.garrisonHold && !overlay.force.garrisonGrowRelease
                 && overlay.attackTimerMs == 12345 && overlay.getConfigHash() != originalHash,
             "ON overlay was not loaded/hashed independently");
+    const std::string holdHash = overlay.getConfigHash();
+    require(overlay.applyOverrides(stylePath(true, true)) && overlay.force.garrisonHold && overlay.force.garrisonGrowRelease
+                && overlay.attackTimerMs == 12345 && overlay.getConfigHash() != holdHash,
+            "GrowRelease overlay was not loaded/hashed independently of Hold");
     const std::string saved = outputDirectory + "/garrison-hold-saved.ini";
     require(overlay.save(saved), "GarrisonHold save failed");
     const INIFile savedINI(saved);
-    require(savedINI.getBoolValue("Force Concentration", "GarrisonHold", false), "Saved INI lost GarrisonHold");
+    require(savedINI.getBoolValue("Force Concentration", "GarrisonHold", false)
+                && savedINI.getBoolValue("Force Concentration", "GarrisonGrowRelease", false),
+            "Saved INI lost GarrisonHold/GarrisonGrowRelease");
     QuantBotConfig loaded;
-    require(loaded.load(saved) && loaded.force.garrisonHold && loaded.attackTimerMs == 12345,
-            "GarrisonHold load/save round trip lost configuration");
+    require(loaded.load(saved) && loaded.force.garrisonHold && loaded.force.garrisonGrowRelease
+                && loaded.attackTimerMs == 12345,
+            "GarrisonHold/GarrisonGrowRelease load/save round trip lost configuration");
     require(overlay.applyOverrides(stylePath(false)) && overlay.getConfigHash() == originalHash,
             "OFF overlay failed to restore exactly the previous configuration/hash");
-    std::printf("GARRISON_HOLD_CONFIG: code_default=0 shipped_default=0 saved_on=1 loaded_on=1 overlay_independent=1 off_hash_unchanged=1 on_hash_changed=1\n");
+    std::printf("GARRISON_HOLD_CONFIG: code_default=0 shipped_default=0 saved_on=1 loaded_on=1 overlay_independent=1 off_hash_unchanged=1 on_hash_changed=1"
+                " grow_code_default=0 grow_shipped_default=0 grow_saved_on=1 grow_loaded_on=1 grow_hash_changed=1\n");
 }
 
 void quiet(bool hold) {
@@ -461,6 +480,287 @@ void humanOverride() {
     std::printf("GARRISON_HOLD_RESULT: name=human_override hold=1 permission=1 both=1 zone=%u originals=%zu retained=0 departures=%zu human_commands=1\n",
         source->getObjectID(), ids.size(), ids.size());
 }
+
+int lotDensity(const ZoneStructure* zone) {
+    return currentGameMap->getTile(zone->getLocation())->getCityZoneDensity();
+}
+
+int lotPopulation(const ZoneStructure* zone) { return DuneCity::getStructurePopulation(zone, lotDensity(zone)); }
+
+// The real QuantBot stream: this build restores the GarrisonGrowRelease tail exactly, and a 9909
+// stream (the same bytes without that tail) reads none.
+void growSaveRoundTrip(Fixture& f, const char* phase) {
+    auto& game = *f.game;
+    const auto previous = game.loadedSavegameVersion;
+    game.loadedSavegameVersion = SAVEGAMEVERSION;
+    OMemoryStream full;
+    full.open();
+    f.bot->save(full);
+    OMemoryStream tail;
+    tail.open();
+    f.bot->saveGarrisonGrowState(tail);
+    bool restoredSame = false, legacyEmpty = false;
+    {
+        IMemoryStream input(full.getData(), full.getDataLength());
+        QuantBot restored(input, f.own);
+        restoredSame = input.getRemainingLength() == 0 && restored.zoneGrowQuietSince_ == f.bot->zoneGrowQuietSince_
+            && restored.zoneGrowResting_ == f.bot->zoneGrowResting_;
+    }
+    game.loadedSavegameVersion = SAVEGAMEVERSION_GARRISON_GROW_RELEASE - 1;
+    {
+        IMemoryStream legacyInput(full.getData(), full.getDataLength() - tail.getDataLength());
+        QuantBot legacy(legacyInput, f.own);
+        legacyEmpty = legacyInput.getRemainingLength() == 0 && legacy.zoneGrowQuietSince_.empty()
+            && legacy.zoneGrowResting_.empty();
+    }
+    game.loadedSavegameVersion = previous;
+    require(restoredSame, f.name + ": a " + phase + " reload changed GarrisonGrowRelease clocks or resting lots");
+    require(legacyEmpty, f.name + ": a 9909 QuantBot stream read or invented GarrisonGrowRelease state");
+    std::printf("GARRISON_HOLD_SAVE: name=%s phase=%s version=%d legacy_version=%d quiet=%zu resting=%zu"
+                " tail_bytes=%d restored=1 legacy_empty=1\n",
+        f.name.c_str(), phase, int(SAVEGAMEVERSION), int(SAVEGAMEVERSION_GARRISON_GROW_RELEASE - 1),
+        f.bot->zoneGrowQuietSince_.size(), f.bot->zoneGrowResting_.size(), int(tail.getDataLength()));
+}
+
+// GarrisonGrowRelease: quiet lots of ours below density 3 empty after the full 10 s window (over
+// Hold too); density 3 and a captured lot keep their crews. The city clock pauses during setup
+// only, so each lot is manned at its starting density.
+void growQuiet(bool hold) {
+    Fixture f(hold ? "grow_hold_quiet" : "grow_quiet", hold, true, false, false, false, true);
+    auto* sim = f.game->getCitySimulation();
+    sim->setCityEffectsEnabled(false);
+    auto* low = f.addZone(f.own, Structure_ZoneResidential, {16, 8}, 1);
+    auto* mid = f.addZone(f.own, Structure_ZoneResidential, {16, 22}, 2);
+    auto* top = f.addZone(f.own, Structure_ZoneResidential, {16, 36}, 3);
+    auto* captured = f.addZone(f.enemy, Structure_ZoneResidential, {44, 22}, 2);
+    const auto lowIds = f.occupy(low, 1), midIds = f.occupy(mid, 3), topIds = f.occupy(top, 2);
+    const auto capturedIds = f.occupy(captured, 1);
+    require(captured->getOwner() == f.own && captured->getGarrisonOriginalOwner() == f.enemy->getHouseID()
+                && low->getGarrisonOriginalOwner() < 0 && mid->getGarrisonOriginalOwner() < 0
+                && top->getGarrisonOriginalOwner() < 0, f.name + ": native Capture did not mark only the enemy lot");
+    require(lotDensity(low) == 1 && lotDensity(mid) == 2 && lotDensity(top) == 3 && lotDensity(captured) < 3,
+            f.name + ": starting densities differ");
+    sim->setCityEffectsEnabled(true);
+    const std::vector<std::pair<ZoneStructure*, std::vector<Uint32>>> lots{
+        {low, lowIds}, {mid, midIds}, {top, topIds}, {captured, capturedIds}};
+    for(const auto& [lot, ids] : lots) f.units("onset", lot->getObjectID(), ids);
+    const Uint32 began = f.game->getGameCycleCount(), window = MILLI2CYCLES(10000), slack = MILLI2CYCLES(3000);
+    const int passes = f.controllerPasses;
+    std::map<Uint32, Uint32> quietSince, releasedAt;
+    std::map<Uint32, std::pair<int, int>> atRelease; // density and population when emptied
+    bool midQuietSaved = false, restingSaved = false;
+    f.until(36, [&] {
+        const Uint32 now = f.game->getGameCycleCount();
+        require(f.bot->getRole() == AIRole::Both, f.name + ": controller role changed");
+        f.held(top, topIds);
+        f.held(captured, capturedIds);
+        require(captured->getOwner() == f.own && captured->getGarrisonOriginalOwner() == f.enemy->getHouseID()
+                    && !f.bot->zoneGrowQuietSince_.count(captured->getObjectID())
+                    && !f.bot->zoneGrowResting_.count(captured->getObjectID()),
+                f.name + ": the captured lot was tracked, emptied or handed back");
+        for(const auto* lot : {low, mid, top}) {
+            const auto clock = f.bot->zoneGrowQuietSince_.find(lot->getObjectID());
+            if(clock == f.bot->zoneGrowQuietSince_.end()) continue;
+            const auto [known, first] = quietSince.emplace(lot->getObjectID(), clock->second);
+            require(first || known->second == clock->second, f.name + ": a quiet clock restarted without contact");
+        }
+        for(const auto& [lot, ids] : lots) {
+            if(lot == top || lot == captured) continue;
+            const Uint32 id = lot->getObjectID();
+            if(!releasedAt.count(id)) {
+                if(lot->isGarrisoned()) {
+                    f.held(lot, ids);
+                    continue;
+                }
+                releasedAt[id] = now;
+                atRelease[id] = {lotDensity(lot), lotPopulation(lot)};
+            }
+            require(!lot->isGarrisoned(), f.name + ": a lot resting to grow was refilled");
+            for(Uint32 man : ids)
+                require(f.unit(man) && f.unit(man)->getHealth() > 0 && f.unit(man)->isActive()
+                            && !f.unit(man)->isPickedUp(), f.name + ": a released original is not on the map");
+        }
+        if(!midQuietSaved && quietSince.count(low->getObjectID()) && !releasedAt.count(low->getObjectID())
+           && now - quietSince.at(low->getObjectID()) >= window / 2) {
+            growSaveRoundTrip(f, "mid_quiet");
+            midQuietSaved = true;
+        }
+        if(!restingSaved && releasedAt.size() == 2
+           && now - std::max(releasedAt.begin()->second, releasedAt.rbegin()->second) >= slack) {
+            growSaveRoundTrip(f, "resting");
+            restingSaved = true;
+        }
+        return false;
+    });
+    const int observedPasses = f.controllerPasses - passes;
+    require(observedPasses >= 8, f.name + ": fewer than eight witnessed real controller policy passes");
+    require(midQuietSaved && restingSaved, f.name + ": save round trips were not taken mid-quiet and resting");
+    for(const auto* lot : {low, mid}) {
+        const Uint32 id = lot->getObjectID();
+        require(quietSince.count(id) && releasedAt.count(id), f.name + ": a quiet lot below density 3 was never released");
+        const Uint32 waited = releasedAt.at(id) - quietSince.at(id);
+        require(waited >= window && waited <= window + slack, f.name + ": release did not follow the full 10 s quiet window");
+    }
+    require(quietSince.count(top->getObjectID()) && f.bot->zoneGrowStats_.kept[0] > 0,
+            f.name + ": the density-3 hold never activated");
+    require(f.bot->zoneGrowResting_ == std::map<Uint32, Uint32>{{low->getObjectID(), 1}, {mid->getObjectID(), 3}},
+            f.name + ": resting lots or their crews differ");
+    int retained = 0;
+    for(const auto& [lot, ids] : lots) {
+        f.units("end", lot->getObjectID(), ids);
+        for(Uint32 id : ids) retained += int(f.inside(id, lot));
+    }
+    const Uint32 lowID = low->getObjectID(), midID = mid->getObjectID();
+    std::printf("GARRISON_HOLD_RESULT: name=%s hold=%d grow=1 permission=1 both=1 originals=7 retained=%d departures=%d"
+                " low=%u mid=%u top=%u captured=%u low_quiet=%u mid_quiet=%u low_release=%u mid_release=%u window=%u"
+                " resting_low=%u resting_mid=%u density3_holds=%llu captured_owner=%d captured_original=%d"
+                " low_density=%d->%d mid_density=%d->%d low_population=%d->%d mid_population=%d->%d"
+                " top_density=%d captured_density=%d ai_passes=%d cycles=%u\n",
+        f.name.c_str(), int(hold), retained, 7 - retained, lowID, midID, top->getObjectID(), captured->getObjectID(),
+        quietSince.at(lowID), quietSince.at(midID), releasedAt.at(lowID), releasedAt.at(midID), window,
+        f.bot->zoneGrowResting_.at(lowID), f.bot->zoneGrowResting_.at(midID),
+        static_cast<unsigned long long>(f.bot->zoneGrowStats_.kept[0]), captured->getOwner()->getHouseID(),
+        captured->getGarrisonOriginalOwner(), atRelease.at(lowID).first, lotDensity(low), atRelease.at(midID).first,
+        lotDensity(mid), atRelease.at(lowID).second, lotPopulation(low), atRelease.at(midID).second, lotPopulation(mid),
+        lotDensity(top), lotDensity(captured), observedPasses, f.game->getGameCycleCount() - began);
+}
+
+// Contact keeps a garrison: a hostile building 12 tiles from the footprint keeps its lot. A resting
+// front lot is not refilled while quiet; a visible hostile unit appearing at exactly 12 tiles sends its
+// crew back at once and keeps it while it stays, and once the hostile is dead the lot empties again a
+// fresh full window later. A native spawn and lethal damage set the contact edges exactly.
+void growContact() {
+    Fixture f("grow_contact", true, true, false, false, false, true);
+    auto* walled = f.addZone(f.own, Structure_ZoneResidential, {8, 36});
+    auto* far = f.addZone(f.own, Structure_ZoneResidential, {44, 22});
+    const auto walledIds = f.occupy(walled, 2), farIds = f.occupy(far, 2);
+    auto* trap = dynamic_cast<StructureBase*>(f.enemy->placeStructure(NONE_ID, Structure_WindTrap, 21, 36, true, true));
+    require(trap != nullptr, f.name + ": real enemy building placement failed");
+    trap->setVisible(VIS_ALL, true);
+    const int buildingGap = trap->getLocation().x - (walled->getLocation().x + walled->getStructureSizeX() - 1);
+    require(buildingGap == 12 && trap->getLocation().y == walled->getLocation().y && trap->isVisible(f.own->getTeamID())
+                && trap->getLocation().x + trap->getStructureSizeX() - 1 < far->getLocation().x - 12,
+            f.name + ": building contact geometry differs");
+    const std::vector<std::pair<ZoneStructure*, std::vector<Uint32>>> lots{{walled, walledIds}, {far, farIds}};
+    for(const auto& [lot, ids] : lots) f.units("onset", lot->getObjectID(), ids);
+    const Uint32 began = f.game->getGameCycleCount(), window = MILLI2CYCLES(10000), slack = MILLI2CYCLES(3000);
+    const int passes = f.controllerPasses;
+    Uint32 farQuiet = 0, farReleased = 0;
+    require(f.until(25, [&] {
+        f.held(walled, walledIds);
+        require(!f.bot->zoneGrowQuietSince_.count(walled->getObjectID()), f.name + ": a lot in contact counted as quiet");
+        const auto clock = f.bot->zoneGrowQuietSince_.find(far->getObjectID());
+        if(clock != f.bot->zoneGrowQuietSince_.end() && farQuiet == 0) farQuiet = clock->second;
+        if(far->isGarrisoned()) {
+            f.held(far, farIds);
+            return false;
+        }
+        farReleased = f.game->getGameCycleCount();
+        return true;
+    }), f.name + ": the quiet lot beyond 12 tiles was never released");
+    require(farQuiet > 0 && farReleased - farQuiet >= window && farReleased - farQuiet <= window + slack,
+            f.name + ": the quiet lot did not wait the full window");
+    const Uint64 refillBefore = f.bot->zoneGrowStats_.kept[1], demandBefore = f.bot->zoneGrowStats_.kept[2];
+    bool spare = false;
+    f.until(8, [&] {
+        require(!far->isGarrisoned(), f.name + ": the resting lot was refilled while quiet");
+        for(const auto* unit : unitList) {
+            require(unit->getOwner() != f.own || unit->getAttackMode() != CAPTURE || unit->getTarget() != far,
+                    f.name + ": an AI soldier was sent into the resting lot while quiet");
+            spare |= unit->getOwner() == f.own && f.bot->spareForZoneGarrison(unit) && far->mayEnterGarrison(unit);
+        }
+        f.held(walled, walledIds);
+        return false;
+    });
+    const Uint64 refills = f.bot->zoneGrowStats_.kept[1] - refillBefore, demand = f.bot->zoneGrowStats_.kept[2] - demandBefore;
+    require(refills > 0, f.name + ": the resting front lot was never a suppressed refill");
+    auto* tank = f.spawn(f.enemy, Unit_Tank, {32, 22});
+    Command(f.opponent->getPlayerID(), CMD_UNIT_SETMODE, tank->getObjectID(), STOP).executeCommand();
+    const Uint32 tankID = tank->getObjectID(), contactAt = f.game->getGameCycleCount();
+    const Coord tankAt = tank->getLocation();
+    const FixPoint unitDistance = blockDistance(tankAt, far->getClosestPoint(tankAt));
+    require(unitDistance == FixPoint(12) && tank->isVisible(f.own->getTeamID()) && tank->canAttack()
+                && blockDistance(tankAt, walled->getClosestPoint(tankAt)) > 12,
+            f.name + ": unit contact geometry differs");
+    Uint32 orderedAt = 0;
+    const bool returned = f.until(10, [&] {
+        if(orderedAt == 0)
+            for(const auto* unit : unitList)
+                if(unit->getOwner() == f.own && unit->getAttackMode() == CAPTURE && unit->getTarget() == far)
+                    orderedAt = f.game->getGameCycleCount();
+        f.held(walled, walledIds);
+        return orderedAt != 0 && far->getGarrisonSize() > 0;
+    });
+    if(!returned)
+        for(Uint32 id : farIds)
+            if(const auto* unit = f.unit(id))
+                std::printf("GARRISON_HOLD_DIAG: name=grow_contact id=%u x=%d y=%d active=%d mode=%d target=%u spare=%d"
+                            " may_enter=%d ordered=%u\n", id, unit->getLocation().x, unit->getLocation().y,
+                    int(unit->isActive()), int(unit->getAttackMode()),
+                    unit->getTarget() ? unit->getTarget()->getObjectID() : NONE_ID, int(f.bot->spareForZoneGarrison(unit)),
+                    int(far->mayEnterGarrison(unit)), orderedAt);
+    require(returned, f.name + ": contact at 12 tiles did not send the resting crew back");
+    require(orderedAt - contactAt <= Uint32(MILLI2CYCLES(2500)), f.name + ": the return order was not immediate");
+    const Uint32 backAt = f.game->getGameCycleCount();
+    f.until(13, [&] {
+        require(far->isGarrisoned() && !f.bot->zoneGrowQuietSince_.count(far->getObjectID()),
+                f.name + ": a lot with a hostile unit at 12 tiles emptied or counted as quiet");
+        require(tank->getAttackMode() == STOP && !tank->getTarget() && tank->getLocation() == tankAt,
+                f.name + ": controlled tank fired or moved");
+        f.held(walled, walledIds);
+        return false;
+    });
+    int back = 0;
+    for(Uint32 id : farIds) back += int(f.inside(id, far));
+    const int occupants = far->getGarrisonSize();
+    const Uint32 keptCycles = f.game->getGameCycleCount() - backAt;
+    tank->handleDamage(100000, NONE_ID, f.own);
+    const Uint32 contactEnd = f.game->getGameCycleCount();
+    Uint32 secondRelease = 0;
+    require(f.until(20, [&] {
+        f.held(walled, walledIds);
+        if(far->isGarrisoned()) return false;
+        secondRelease = f.game->getGameCycleCount();
+        return true;
+    }), f.name + ": the lot never emptied after its hostile died");
+    require(secondRelease - contactEnd >= window && secondRelease - contactEnd <= window + slack,
+            f.name + ": the lot did not wait a fresh full window after contact ended");
+    int retained = 0;
+    for(const auto& [lot, ids] : lots) {
+        f.units("end", lot->getObjectID(), ids);
+        for(Uint32 id : ids) retained += int(f.inside(id, lot));
+    }
+    std::printf("GARRISON_HOLD_RESULT: name=grow_contact hold=1 grow=1 permission=1 both=1 originals=4 retained=%d"
+                " departures=%d walled=%u far=%u tank=%u building=%u unit_distance_raw=%lld building_gap=%d"
+                " far_quiet=%u far_release=%u window=%u refill_suppressed=%llu demand_suppressed=%llu spare=%d"
+                " contact=%u ordered=%u far_back=%d far_occupants=%d kept_cycles=%u contact_end=%u second_release=%u"
+                " ai_passes=%d cycles=%u\n",
+        retained, 4 - retained, walled->getObjectID(), far->getObjectID(), tankID, trap->getObjectID(),
+        static_cast<long long>(unitDistance.getRawValue()), buildingGap, farQuiet, farReleased, window,
+        static_cast<unsigned long long>(refills), static_cast<unsigned long long>(demand), int(spare), contactAt,
+        orderedAt, back, occupants, keptCycles, contactEnd, secondRelease, f.controllerPasses - passes,
+        f.game->getGameCycleCount() - began);
+}
+
+// A house shared with a human is never growth-released; the human's own Evacuate still works.
+void growSharedHuman() {
+    Fixture f("grow_shared_human", true, true, false, true, false, true);
+    auto* source = f.addZone(f.own, Structure_ZoneResidential, {32, 20});
+    const auto ids = f.occupy(source, 2);
+    f.units("onset", source->getObjectID(), ids);
+    const int passes = f.controllerPasses;
+    f.until(16, [&] { f.held(source, ids); return false; });
+    require(f.controllerPasses - passes >= 8 && f.bot->zoneGrowQuietSince_.empty() && f.bot->zoneGrowResting_.empty(),
+            f.name + ": GrowRelease acted for a house shared with a human");
+    f.queue(Command(f.human->getPlayerID(), CMD_ZONE_EVACUATE, source->getObjectID()));
+    require(f.until(5, [&] { return !source->isGarrisoned(); }), f.name + ": explicit human evacuation was blocked");
+    for(Uint32 id : ids) require(f.unit(id) && f.unit(id)->getHealth() > 0 && f.unit(id)->isActive()
+                                   && !f.unit(id)->isPickedUp(), f.name + ": human evacuation lost an original");
+    f.units("end", source->getObjectID(), ids);
+    std::printf("GARRISON_HOLD_RESULT: name=grow_shared_human hold=1 grow=1 permission=1 both=1 zone=%u originals=%zu"
+                " retained=0 departures=%zu human_commands=1 ai_passes=%d\n",
+        source->getObjectID(), ids.size(), ids.size(), f.controllerPasses - passes);
+}
 } // namespace GarrisonHoldProbe
 
 int runGarrisonHoldProbe() {
@@ -499,6 +799,10 @@ int runGarrisonHoldProbe() {
     check("destruction_on", destruction);
     check("permission_off", permissionOff);
     check("human_override", humanOverride);
+    check("grow_quiet", [] { growQuiet(false); });
+    check("grow_hold_quiet", [] { growQuiet(true); });
+    check("grow_contact", growContact);
+    check("grow_shared_human", growSharedHuman);
     std::printf("GARRISON_HOLD_PASS: cases=%d failures=%d\n", cases, failures);
     std::fflush(stdout);
     require(failures == 0, std::to_string(failures) + " Garrison Hold probe cases failed");

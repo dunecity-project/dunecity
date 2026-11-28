@@ -769,6 +769,10 @@ ZoneFrontGarrison=0
 # Independent of the six bundled tactics: never order occupants out of an occupied zone.
 # Building-owned below-30% relocation, destruction and explicit human orders still apply.
 GarrisonHold=0
+# Stefan, 2026-11-29: empty an occupied zone the AI built itself, below density 3, once no visible
+# enemy unit or building has been within 12 tiles for 10 s, so the lot can grow; contact sends the
+# crew back. Overrides GarrisonHold for those releases only; captured zones are exempt.
+GarrisonGrowRelease=0
 ZoneCaptureChain=0
 # Infantry squads (Stefan, 2026-11-28): always buy an available squad, saving its full price; counted
 # real air-emergency singles only (0 = legacy singles); another Barracks/WOR by the factory lane rule; the
