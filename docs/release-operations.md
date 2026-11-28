@@ -296,6 +296,12 @@ labelled `infrastructure` admission/lifecycle contracts. The Mac
 using the qualifier's gameplay predicate and rejects new duplicated gameplay
 in the integration tier. Other bounded checks run in parallel.
 
+Hosted Linux sanitizer checks keep a separate 2 GB compiled-object cache with
+workspace-relative paths and content-checked compilers. Both source CI and
+package jobs still build Debug/ASAN/UBSAN and execute the complete existing test
+set; no cached test result substitutes for execution. Each compile logs cache
+hits/misses so its actual cold/warm cost is measurable without another run.
+
 For an explicit older green integration candidate, first check whether its
 qualification is already running, then:
 

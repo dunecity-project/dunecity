@@ -102,5 +102,33 @@ class RoutingTests(unittest.TestCase):
                 self.refusal(admitted, [lane])
 
 
+class LinuxSanitizerCacheTests(unittest.TestCase):
+    def test_cache_reuses_only_compilation_and_never_skips_the_sanitizer_gate(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/build.yml').read_text()
+        lane = workflow.split('  test-linux:\n', 1)[1].split('\n  build-emscripten:', 1)[0]
+        for setting in ('CCACHE_DIR: ${{ runner.temp }}/dunecity-linux-asan-ccache',
+                        'CCACHE_BASEDIR: ${{ github.workspace }}', 'CCACHE_COMPILERCHECK: content',
+                        'uses: hendrikmuhs/ccache-action@v1',
+                        'key: linux-asan-v1-${{ runner.os }}', 'max-size: 2G',
+                        '-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache',
+                        '-DDUNECITY_BUILD_TESTS=ON', '-DDUNECITY_DIRECT_P2P=OFF',
+                        '-DCMAKE_BUILD_TYPE=Debug', '-DDUNECITY_RELEASE_BUILD=OFF',
+                        'ccache --zero-stats', 'ccache --show-stats'):
+            self.assertIn(setting, lane)
+        for target in ('dunelegacy_tests', 'network_wire_harness', 'relay_wire_harness',
+                       'relay_session_tests', 'relay_http_transport_tests',
+                       'desktop_updater_tests', 'renderer_initialization_tests'):
+            self.assertIn(target, lane)
+        self.assertIn('cmake --build build --parallel 2\n', lane)
+        self.assertNotIn('CCACHE_SLOPPINESS', lane)
+        run_tests = lane.split('      - name: Run tests\n', 1)[1]
+        self.assertNotIn('if:', run_tests)
+        self.assertIn('ASAN_OPTIONS: detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1',
+                      run_tests)
+        self.assertIn('UBSAN_OPTIONS: print_stacktrace=1', run_tests)
+        self.assertIn("ctest --test-dir build --output-on-failure --no-tests=error --parallel 2 "
+                      "-L '${{ needs.select-inputs.outputs.tier }}' -LE gui", run_tests)
+
+
 if __name__ == '__main__':
     unittest.main()

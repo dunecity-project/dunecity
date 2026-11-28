@@ -160,6 +160,10 @@ jobs:
 
   test-linux:
     runs-on: ubuntu-latest
+    env:
+      CCACHE_DIR: ${{ runner.temp }}/dunecity-linux-asan-ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_COMPILERCHECK: content
     # The nightly tier builds every target and runs the long tests on two cores.
     timeout-minutes: ${{ needs.select-inputs.outputs.tier == 'nightly' && 180 || 45 }}
     needs: [select-inputs, verify-version]
@@ -172,6 +176,12 @@ jobs:
         with:
           ref: ${{ needs.select-inputs.outputs.sha }}
           persist-credentials: false
+
+      - name: Restore compiled sanitizer objects
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: linux-asan-v1-${{ runner.os }}
+          max-size: 2G
 
       - uses: actions/setup-node@v4
         with:
@@ -210,10 +220,11 @@ jobs:
         # not need libdatachannel; the interoperability harness in tools/p2p-interop does, and is
         # built where that dependency is provisioned. A Debug build turns on AddressSanitizer and
         # UndefinedBehaviorSanitizer by default: any report aborts the test that hit it.
-        run: cmake -B build -DDUNECITY_BUILD_TESTS=ON -DDUNECITY_DIRECT_P2P=OFF -DCMAKE_BUILD_TYPE=Debug -DDUNECITY_RELEASE_BUILD=OFF
+        run: cmake -B build -DDUNECITY_BUILD_TESTS=ON -DDUNECITY_DIRECT_P2P=OFF -DCMAKE_BUILD_TYPE=Debug -DDUNECITY_RELEASE_BUILD=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build tests
         run: |
+          ccache --zero-stats
           # No unbounded -j: sanitizer translation units can exhaust a hosted
           # runner before it reports a compiler error. Keep all test targets.
           if [ '${{ needs.select-inputs.outputs.tier }}' = nightly ]; then
@@ -223,6 +234,7 @@ jobs:
               relay_wire_harness relay_session_tests relay_http_transport_tests desktop_updater_tests \
               renderer_initialization_tests
           fi
+          ccache --show-stats
 
       - name: Check native and browser framing still agree
         run: node tools/p2p-interop/framing-vectors.mjs
