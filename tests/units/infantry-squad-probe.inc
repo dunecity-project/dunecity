@@ -42,6 +42,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace InfantrySquadProbe {
@@ -262,6 +263,41 @@ void infantry() {
     record("infantry", "one click: 50 credits, three Soldiers");
 }
 
+/// Stefan, 2026-11-29: "make range 3". Each Soldier a player buys, alone or in the Infantry squad, holding
+/// (HOLD) with a visible enemy Soldier 4 tiles away does not hurt it; moved to 3 tiles, it does.
+void range() {
+    Fixture f("range");
+    auto* barracks = f.producer(Structure_Barracks, 10, 10);
+    House* enemy = f.game->getHouse(HOUSE_HARKONNEN);
+    require(enemy != nullptr, "range: enemy house missing");
+    for(const auto& [item, price, men] : {std::tuple<Uint32, int, int>{Unit_Soldier, 30, 1}, {Unit_Infantry, 50, 3}}) {
+        const auto bought = buyOnce(f, barracks, item, Unit_Soldier, price, men);
+        for(std::size_t k = 0; k < bought.size(); ++k) {
+            UnitBase* man = bought[k];
+            require(man->getWeaponRange() == 3, "range: item " + std::to_string(item) + " gave a Soldier of range "
+                    + std::to_string(man->getWeaponRange()));
+            const int y = 24 + 8 * static_cast<int>(k) + (item == Unit_Infantry ? 8 : 0);
+            for(const int distance : {4, 3}) {
+                man->doSetAttackMode(HOLD);
+                man->setLocation(30, y);
+                man->setDestination(man->getLocation());
+                auto* target = enemy->placeUnit(Unit_Soldier, 30 + distance, y, true);
+                require(target != nullptr, "range: cannot place the enemy Soldier");
+                target->doSetAttackMode(STOP);
+                target->setVisible(VIS_ALL, true);
+                const FixPoint health = target->getHealth();
+                const bool hit = f.runUntil(8, [&] { return target->getHealth() < health; });
+                require(man->getHealth() > 0 && man->getLocation() == Coord(30, y), "range: the Soldier moved or died");
+                require(hit == (distance == 3), "range: item " + std::to_string(item) + " Soldier "
+                        + (hit ? "hit" : "did not hit") + " an enemy " + std::to_string(distance) + " tiles away");
+                target->destroy();
+                f.run(1);
+            }
+        }
+    }
+    record("range", "Soldier and each of the Infantry squad's three: no hit at 4 tiles, hit at 3");
+}
+
 void singles() {
     Fixture f("singles");
     auto* wor = f.producer(Structure_WOR, 10, 10);
@@ -461,7 +497,7 @@ int runInfantrySquadProbe() {
     // Every case runs even after one fails, so a run shows all failures; any failure fails the probe.
     int failed = 0;
     const std::vector<std::pair<const char*, void (*)()>> cases = {
-        {"build_list", buildList}, {"troopers", troopers}, {"infantry", infantry}, {"singles", singles},
+        {"build_list", buildList}, {"troopers", troopers}, {"infantry", infantry}, {"singles", singles}, {"range", range},
         {"barracks_tax", [] { housingTax("barracks_tax", Structure_Barracks); }},
         {"wor_tax", [] { housingTax("wor_tax", Structure_WOR); }},
         {"land_value", landValue}, {"police", police}};

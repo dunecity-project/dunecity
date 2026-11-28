@@ -464,10 +464,16 @@ void effectChecks() {
         check("sight_" + std::to_string(item), "off_acquire=0;on_acquire=1;on_shots=" + std::to_string(on.shots));
         check("speed_" + std::to_string(item), "off_ticks=" + std::to_string(slow) + ";on_ticks=" + std::to_string(fast));
     }
-    const auto shortRange = contact(7, Unit_Soldier, 3, true), longRange = contact(3, Unit_Soldier, 3, true);
-    require(shortRange.shots == 0 && shortRange.damage == 0, "Range control fired beyond two tiles");
+    // Stefan, 2026-11-29, after this study: "make range 3". The Dune City Soldier now has range 3 itself, so
+    // the control fires at three tiles and V3 (max(3, range)) leaves it unchanged; neither reaches four.
+    const auto control = contact(7, Unit_Soldier, 3, true), longRange = contact(3, Unit_Soldier, 3, true);
+    const auto controlFar = contact(7, Unit_Soldier, 4, true), longRangeFar = contact(3, Unit_Soldier, 4, true);
+    require(control.acquired && control.shots > 0 && control.damage > 0, "Range-3 Soldier did not fire at three tiles");
     require(longRange.acquired && longRange.shots > 0 && longRange.damage > 0, "V3 did not fire at three tiles from Hold");
-    check("range", "off_shots=0;on_shots=" + std::to_string(longRange.shots) + ";real_spotter=1");
+    require(controlFar.shots == 0 && controlFar.damage == 0 && longRangeFar.shots == 0 && longRangeFar.damage == 0,
+            "A Soldier fired beyond three tiles");
+    check("range", "control_shots=" + std::to_string(control.shots) + ";on_shots=" + std::to_string(longRange.shots)
+          + ";far_shots=0;real_spotter=1");
 }
 
 void weaponChecks() {

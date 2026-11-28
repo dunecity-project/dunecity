@@ -579,7 +579,9 @@
 //      clear site remains. No save layout change.
 // 188: Density overflow releases at most one newest occupant per cycle, oldest safe lot first.
 //      Blocked exits wait without starving other lots. No save layout change.
-#define NETWORK_PROTOCOL_VERSION            188
+// 191: Stefan's default Soldier and Infantry squad weapon range is 3 tiles, not 2.
+//      Prices remain 30/50; no switch or save layout change.
+#define NETWORK_PROTOCOL_VERSION            191
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
