@@ -317,3 +317,48 @@ No match rules, protocol, save layout, or assertion thresholds change.
   are required. No production tax, AI target-selection or capture-authority code
   changes for this fixture repair. Temporary mode/attack diagnostic hooks are
   absent from the proposed final production sources.
+
+### Combined candidate: targeted native green
+
+- Tested source `6b2f3c5fa8a4fc8d8f344471292ac114ca3fcca3` (parent
+  `d68a58959380848451fec45d9ac208f829b2b1b7`), AWS job
+  `20261128T232834-capture-outcomes-tax-v1-dcc255`: **6/6 passed**, 5m35s from
+  submission / 1m48s from first test start, on aws-mel2 and aws-mel4.
+- Passed: `captured_zone_tax_probe`, `occupied_zone_capture_probe`,
+  `zone_garrison_probe`, `zone_garrison_identity_probe`,
+  `infantry_zone_capture_probe`, `zone_trooper_rush_probe`.
+- Tax recorded all **12** human/AI/native/shared cases, **24** captures and **12**
+  releases; **48** real windows × **16** ticks = **768** exact conserved payouts.
+  Every old/new holder transition and zero payment to unrelated houses passed.
+- All **9** occupied-target cases passed. The live cancellation recorded exactly
+  one end; real Capture commands followed by native deviation and reversion
+  recorded two ends bound to their respective old houses. Native pointer/ID
+  dispatch refusals had positive observed activation.
+- The native capture regression retained **17/17** eligible captures, **13**
+  excluded engagements and zero infantry damage on eligible captures. Rush,
+  identity and the full garrison assertions passed without changes.
+- This is focused native evidence; no broad nightly, four-gate, GUI or installed
+  platform qualification is claimed for this source by this worker.
+
+### Combined candidate: unchanged real-game acceptance green
+
+- Same source `6b2f3c5fa8a4fc8d8f344471292ac114ca3fcca3`, job
+  `20261128T232842-a9-fixed-6b2-9102-99baf2` on AWS: original seed **9102**
+  completed **2700s / 45 simulated minutes**, 222s game wall time. Collection
+  finished `done/rc=0`; the unchanged frozen twelve-bound checker separately
+  exited **0**, with **all 12 predicates PASS**.
+- A9: **1/1410** orders still classified taken away (**0.1%**, unchanged limit
+  2%), down from 75/1410. Own-zone eligible entries **965/974**; **793**
+  competing controller orders refused. This is not a zero-redirect claim.
+- Actual native terminal events activated: **161** `held_by_other` and **4**
+  `owner_changed`, alongside 121 existing `no_zone` ends. The game captured
+  **74** zones, returned **35**, trained **189** levy Soldiers at 30 credits,
+  and issued 575 defend, 204 reinforce, 369 front and 146 chain orders.
+- Read-only result authority and collected tables:
+  `/Users/stefan/Documents/projects/outputs/a9-fixed-6b2-9102`.
+  No checker/default coverage was narrowed, no acceptance bound was relaxed,
+  and the original three-seed qualification baseline was not replayed.
+- Only stronger expectations were added: tax six → twelve cases / 384 → 768
+  payouts, and positive/unique native terminal outcomes in the ninth occupied
+  capture case. Full nightly, four AI gates, all three original real-game seeds
+  and real-screen menu appearance remain integration/qualification work.
