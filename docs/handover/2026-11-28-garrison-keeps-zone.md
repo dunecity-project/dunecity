@@ -289,3 +289,39 @@ plus four create/destroy cycles, five native reloads, and all nine units alive/u
 Legacy five-to-one and Industrial four-to-one cases assert each newest-first step and their
 original final counts/panel; nearest/friendly relocation still checks actual arrivals.
 Protocol **188** changes scheduling; save **9911** and GrowRelease introduction **9910** do not change.
+
+### Protocol 188 targeted and bounded-load receipts
+
+Production-only tested source: `e2b4bf1bc7f865443a32922a1e2edc1b86dd7a33`,
+parent `f9c9fcf10681b95dd226b64a6d9a35aa7026cf2c` (preserves protocols 185 and 187).
+AWS job `20261129T065645-garrison-overflow-budget-188-dd88f5`: **2/2 passed**;
+`zone_garrison_probe` **58 native cases**, `front_line_garrison_probe` **21 native cases**.
+The new progress assertion actually recorded **9→9 alive/unhurt**, nine on-map exits in nine
+ticks, maximum **one** overflow exit per tick, one blocked oldest source skipped, four newer
+pending sources, four create/destroy cycles and **five native reloads** preserving the saved
+cycle and newest-first order. Legacy **5→1+4**, Industrial **4→1+3**, the **1/1** panel,
+nearest/friendly real walking, destruction/collapse and blocked-perimeter cases all passed.
+
+AWS job `20261129T065645-garrison-overflow-budget-188-profile-06c2b4`: **1/1 passed**.
+Private proof source `3d24df2140bdbe8dc6d5e55acf128706f0c815ca` has the same production
+C++ as the tested candidate; it adds only a private CMake registration and Python harness.
+It does not add C++ timers and must not be cherry-picked into production.
+The identical first **64** loaded cycles (**309954..310017**) recorded **64 capacity exits**,
+one in every cycle, maximum **one**. No full slow-save run was repeated.
+
+| Bounded save2 measurement (AWS) | Before | Protocol 188 |
+|---|---:|---:|
+| Maximum structures phase | 2429.847 ms | 21.472 ms |
+| Maximum simulation cycle | 2504.635 ms | 80.618 ms |
+| Maximum modeled ten-cycle frame | 2716.710 ms | 195.124 ms |
+| Maximum modeled ten-cycle CPU frame | 2700.564 ms | 195.115 ms |
+| CPU calibration | 6.659 ms | 6.465 ms |
+
+These are headless timings, not measured Air rendering/FPS. The newer source also contains
+the independently integrated 185/187 fixes; the direct baseline capacity timers identify
+the hitch's cause rather than treating a whole-game digest or total battle casualties as
+unchanged. The live battle ended this slice with **3896 versus 3895** units; that individual
+battle difference was not traced and is not a conservation claim. The quiescent real-path
+fixture supplies the separate **9→9** conservation proof. Full save2 backlog drainage,
+three-platform multiplayer/replay digests, a new full nightly and Air installation are not
+verified by these targeted receipts. No public golden digest was repinned.
