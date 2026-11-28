@@ -195,6 +195,12 @@ shards, but their names and output directories are qualification-specific.
 All 720 study shards remain available under `research`; only those two compact
 sentinels join the release plan (the first cut is 946 to 228 AWS cases).
 
+Both the registration helper and final global CTest audit enforce the disjoint
+tiers, including raw `add_test` calls. Metadata regressions consume both actual
+enforcers. Every CMake/test-metadata change must also pass a full real project
+`cmake` configure of `build-int` before handoff; a small metadata fixture alone
+does not establish that the project configures.
+
 
 Run the study explicitly at research priority 10, never as release qualification:
 

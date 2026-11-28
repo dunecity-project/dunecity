@@ -313,13 +313,15 @@ class ResearchTierTests(unittest.TestCase):
         self.source = (ROOT / 'tests/CMakeLists.txt').read_text()
         self.helper = re.search(r'(?ms)^function\(dunecity_add_test\b.*?^endfunction\(\)',
                                 self.source).group()
+        audit_start = self.source.index('# Queue admission consumes these labels')
+        self.audit = self.source[self.source.index('get_property(DUNECITY_ALL_TESTS ', audit_start):]
 
     def configure(self, directory, registrations):
         directory = Path(directory)
         (directory / 'CMakeLists.txt').write_text(
             'cmake_minimum_required(VERSION 3.10)\nproject(tier_contract NONE)\n'
             'enable_testing()\nset(Python3_EXECUTABLE "' + sys.executable + '")\n'
-            + self.helper + '\n' + registrations + '\n')
+            + self.helper + '\n' + registrations + '\n' + self.audit)
         return subprocess.run(['cmake', '-S', str(directory), '-B', str(directory / 'build')],
                               text=True, capture_output=True)
 
@@ -328,6 +330,28 @@ class ResearchTierTests(unittest.TestCase):
         if label:
             command += ['-L', label]
         return json.loads(subprocess.check_output(command, text=True))['tests']
+
+    def test_global_audit_accepts_raw_research_without_nightly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            configured = self.configure(directory,
+                'add_test(NAME raw_study COMMAND "${CMAKE_COMMAND}" -E true)\n'
+                'set_tests_properties(raw_study PROPERTIES LABELS "headless;research")')
+            self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
+            self.assertEqual({test['name'] for test in self.catalogue(directory, 'research')}, {'raw_study'})
+            self.assertEqual(self.catalogue(directory, 'nightly'), [])
+
+    def test_global_audit_rejects_untyped_or_mixed_raw_registrations(self):
+        for labels in ('headless', 'headless;gui;research', 'headless;research;nightly',
+                       'headless;research;integration', 'headless;research;release-smoke'):
+            with self.subTest(labels=labels), tempfile.TemporaryDirectory() as directory:
+                configured = self.configure(directory,
+                    'add_test(NAME raw_leak COMMAND "${CMAKE_COMMAND}" -E true)\n'
+                    'set_tests_properties(raw_leak PROPERTIES LABELS "%s")' % labels)
+                self.assertNotEqual(configured.returncode, 0)
+                diagnostic = ('Research tests cannot join qualification tiers'
+                              if labels.startswith('headless;research;')
+                              else 'lacks a unique capability or qualification/research coverage')
+                self.assertIn(diagnostic, ' '.join((configured.stdout + configured.stderr).split()))
 
     def test_research_is_opt_in_and_every_other_tier_keeps_nightly(self):
         registrations = '\n'.join(
