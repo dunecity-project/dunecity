@@ -565,7 +565,9 @@
 //      zone. No save layout change.
 // 179: Ornithopter defence and GrowRelease also recognise permanent outside captures by the
 //      building's original house. No save layout change.
-#define NETWORK_PROTOCOL_VERSION            179
+// 181: GarrisonHold keeps only density-3 occupants; lower-density lots follow ordinary release,
+//      replacement and relief rules. No save layout change.
+#define NETWORK_PROTOCOL_VERSION            181
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

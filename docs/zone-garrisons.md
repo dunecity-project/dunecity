@@ -339,8 +339,13 @@ All level: no switch becomes a default. Raid and levy on `rs192-dunecity` (start
   The probe requires an order within one second, at least 80% entry within 20 seconds for starts
   within ten tiles, and reports every farther travel/loss deviation plus protected-role samples.
 - `GarrisonHold=0` under Force Concentration is independent of the bundled tactics.
-  With it on, QuantBot does not order a quiet garrison out or replace its Soldiers with a Trooper.
+  Stefan, 2026-11-29: "dont give up a level 3 density garrison. others u can give up". With it on,
+  QuantBot does not order anyone out of an occupied density-3 lot: no quiet release, Soldier
+  replacement, front reassignment or captured relief there. Density 1 and 2 lots follow the ordinary
+  release/replacement/relief rules (and GarrisonGrowRelease's 10 s/12-tile rule when that is on).
   Building-owned below-30% relocation, collapse injury, permission OFF and human Evacuate stay native.
-  `garrison_hold_probe` compares OFF/ON through real controller passes, preserving original IDs and
-  recording blocked-release/replacement reasons; battle arms are not yet qualified.
+  `garrison_hold_probe` compares OFF/ON through real controller passes, preserving original IDs: full
+  quiet density 1/2/3 lots (ON releases 1 and 2 at the OFF time, keeps 3), full-Soldier replacement at
+  density 3 (blocked) and 2 (replaced), and every blocked-release/replacement reason logged at density 3
+  only; battle arms are not yet qualified.
   Stefan's Air dev copy enables it; shipped/default configurations remain OFF.

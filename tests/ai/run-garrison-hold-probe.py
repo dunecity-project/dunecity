@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Bounded OFF/ON GarrisonHold acceptance through real Both controllers and native effects.
 
+Stefan, 2026-11-29: "dont give up a level 3 density garrison. others u can give up". Hold keeps
+only density-3 crews; density 1 and 2 lots release and are replaced under the ordinary rules.
 Uses the configured production objects/assets, replacing main.cpp only. Records and checks the
 actual immutable source through compilation and execution; native assertions prove core behavior.
 """
@@ -31,7 +33,7 @@ CORE_PATHS = (
     'src/units/UnitBase.cpp',
 )
 CASES = {'config_surface', 'quiet_default_off', 'quiet_on', 'replacement_off', 'replacement_on',
-         'relocation_on', 'destruction_on', 'permission_off', 'human_override',
+         'replacement_low_on', 'relocation_on', 'destruction_on', 'permission_off', 'human_override',
          'grow_quiet', 'grow_hold_quiet', 'grow_contact', 'grow_shared_human'}
 
 
@@ -119,7 +121,7 @@ def inspect_log(text, returncode, out, provenance):
         original_ids[name] = onset
         if name != 'destruction_on':
             require(all(unit['live'] == 1 for unit in phases['end']), name + ': original unit died/disappeared')
-        if name in {'quiet_on', 'replacement_on', 'relocation_on'}:
+        if name in {'replacement_on', 'relocation_on'}:
             require(all(unit['inside'] == unit['hidden'] == 1 and unit['active'] == 0
                         for unit in phases['end']), name + ': original ID was not retained in real shelter')
         if name in {'quiet_default_off', 'human_override'}:
@@ -129,31 +131,78 @@ def inspect_log(text, returncode, out, provenance):
     def events(name, event):
         return [row for row in native[name] if row.get('event') == event]
 
-    for name in ('quiet_on', 'replacement_on', 'relocation_on', 'destruction_on', 'permission_off'):
+    # Stefan: "dont give up a level 3 density garrison. others u can give up". Every Hold guard
+    # activation in every case is at density 3; Hold-protected treatments are density 3.
+    blocked_rows = [(name, row) for name in native for row in native[name] if row.get('event') == 'hold_blocked']
+    require(all(row['density'] == 3 for name, row in blocked_rows),
+            'GarrisonHold blocked an order below density 3: ' + repr(blocked_rows))
+    require(all(result[name]['density'] == 3
+                for name in ('replacement_off', 'replacement_on', 'relocation_on', 'destruction_on', 'human_override'))
+            and result['replacement_low_on']['density'] == 2, 'Declared Hold treatment densities differ')
+    for name in ('replacement_on', 'relocation_on', 'destruction_on', 'permission_off'):
         require(not events(name, 'release') and not [row for row in events(name, 'exit') if not row['destroyed']],
-                name + ': unauthorized ordinary evacuation while Hold was ON')
+                name + ': unauthorized ordinary evacuation of a density-3 lot while Hold was ON')
     off, on = result['quiet_default_off'], result['quiet_on']
-    require(off['departures'] == off['originals'] and off['retained'] == 0
-            and on['departures'] == 0 and on['retained'] == on['originals']
-            and off['ai_passes'] >= 8 and on['ai_passes'] >= 8 and off['cycles'] > 0 and on['cycles'] > 0,
-            'Quiet OFF/ON arms were no-ops or did not run many real controller passes')
-    releases = [row for row in events('quiet_default_off', 'release') if row['zone'] == off['zone']]
-    require(sum(row['deployed'] for row in releases) == off['originals'], 'OFF quiet release never actually activated')
-    for name, why in (('quiet_on', 'quiet_release'), ('replacement_on', 'soldier_replacement')):
-        blocked = [row for row in events(name, 'hold_blocked') if row['why'] == why
-                   and row['zone'] == result[name]['zone'] and row['blocked_total'] > 0]
-        require(blocked, name + ': no actual production guard activation (zero-exposure experiment)')
+    for row in (off, on):
+        require((row['low_density'], row['mid_density'], row['top_density']) == (1, 2, 3)
+                and min(row['low_originals'], row['mid_originals'], row['top_originals']) > 0
+                and row['originals'] == row['low_originals'] + row['mid_originals'] + row['top_originals']
+                and row['ai_passes'] >= 8 and row['cycles'] > 0,
+                row['name'] + ': quiet lots lost their declared densities or ran too few real controller passes')
+    require(all(off[lot + '_departures'] == off[lot + '_originals'] for lot in ('low', 'mid', 'top'))
+            and off['retained'] == 0 and off['top_release'] >= 0,
+            'quiet_default_off: OFF did not release every quiet lot')
+    require(on['low_departures'] == on['low_originals'] and on['mid_departures'] == on['mid_originals']
+            and on['top_departures'] == 0 and on['retained'] == on['top_originals'] and on['top_release'] == -1,
+            'quiet_on: Hold did not release density 1 and 2 and keep density 3')
+    require(on['low_release'] == off['low_release'] >= 0 and on['mid_release'] == off['mid_release'] >= 0,
+            'Hold changed when the ordinary quiet release emptied the density 1 and 2 lots')
+    top_ids = {unit['id'] for unit in units if unit['name'] == 'quiet_on' and unit['zone'] == on['top']}
+    require(len(top_ids) == on['top_originals'] and all(unit['inside'] == unit['hidden'] == 1 and unit['active'] == 0
+                                                        for unit in units if unit['name'] == 'quiet_on'
+                                                        and unit['phase'] == 'end' and unit['id'] in top_ids),
+            'quiet_on: a density-3 original was not retained in real shelter')
+    require(all(unit['active'] == 1 and unit['inside'] == unit['hidden'] == 0
+                for unit in units if unit['name'] == 'quiet_on' and unit['phase'] == 'end'
+                and unit['id'] not in top_ids), 'quiet_on: released density 1/2 originals are not actually on map')
+    for row, lots in ((off, ('low', 'mid', 'top')), (on, ('low', 'mid'))):
+        zones = {row[lot]: row[lot + '_originals'] for lot in lots}
+        released = Counter()
+        for event in events(row['name'], 'release'):
+            released[event['zone']] += event['deployed']
+        exits = Counter()
+        for event in events(row['name'], 'exit'):
+            require(event['destroyed'] == 0, row['name'] + ': a quiet lot was destroyed')
+            exits[event['zone']] += event['deployed']
+        require(released == Counter(zones) and exits == Counter(zones),
+                row['name'] + ': the ordinary quiet release did not empty exactly the expected lots')
+    require(not events('quiet_default_off', 'hold_blocked'), 'quiet_default_off: Hold guard active while OFF')
+    blocked = events('quiet_on', 'hold_blocked')
+    require(blocked and all(row['why'] == 'quiet_release' and row['zone'] == on['top'] and row['blocked_total'] > 0
+                            for row in blocked),
+            'quiet_on: no density-3 production guard activation, or one at a lower lot')
+    blocked = events('replacement_on', 'hold_blocked')
+    require(any(row['why'] == 'soldier_replacement' and row['zone'] == result['replacement_on']['zone']
+                and row['blocked_total'] > 0 for row in blocked),
+            'replacement_on: no actual density-3 production guard activation (zero-exposure experiment)')
 
-    off, on = result['replacement_off'], result['replacement_on']
-    require(off['departures'] == off['candidate_inside'] == 1 and off['retained'] == off['originals'] - 1
-            and on['departures'] == on['candidate_inside'] == 0 and on['retained'] == on['originals']
-            and on['ai_passes'] >= 8 and off['ai_passes'] >= 1
-            and all(row['free_troopers'] > 0 and row['threat_distance_raw'] > 0 and row['threat_firing'] == 0
-                    for row in (off, on)), 'Full-Soldier replacement lacked an effective paired opportunity')
-    exits = events('replacement_off', 'exit')
-    require(len(exits) == 1 and exits[0]['zone'] == off['zone'] and exits[0]['destroyed'] == 0
-            and exits[0]['deployed'] == 1 and exits[0]['remaining'] == off['originals'] - 1,
-            'OFF full-Soldier replacement did not really eject exactly one original')
+    on = result['replacement_on']
+    require(on['departures'] == on['candidate_inside'] == 0 and on['retained'] == on['originals']
+            and on['ai_passes'] >= 8, 'replacement_on: Hold did not keep the full density-3 shelter whole')
+    for name in ('replacement_off', 'replacement_low_on'):
+        row = result[name]
+        require(row['departures'] == row['candidate_inside'] == 1 and row['retained'] == row['originals'] - 1
+                and row['originals'] >= 2 and row['ai_passes'] >= 1,
+                name + ': full-Soldier replacement did not activate')
+        exits = events(name, 'exit')
+        require(len(exits) == 1 and exits[0]['zone'] == row['zone'] and exits[0]['destroyed'] == 0
+                and exits[0]['deployed'] == 1 and exits[0]['remaining'] == row['originals'] - 1,
+                name + ': full-Soldier replacement did not really eject exactly one original')
+        require(not events(name, 'hold_blocked'), name + ': Hold guard activated outside density 3')
+    require(all(result[name]['free_troopers'] > 0 and result[name]['threat_distance_raw'] > 0
+                and result[name]['threat_firing'] == 0
+                for name in ('replacement_off', 'replacement_on', 'replacement_low_on')),
+            'Full-Soldier replacement lacked an effective paired opportunity')
 
     row = result['relocation_on']
     require(row['exact30_held'] == 1 and row['departures'] == row['walked'] == row['arrivals'] == row['originals']
@@ -190,7 +239,8 @@ def inspect_log(text, returncode, out, provenance):
             and result['human_override']['departures'] == result['human_override']['originals'],
             'Hold suppressed explicit human authority')
 
-    # GarrisonGrowRelease: exactly the quiet own lots below density 3 empty, over Hold too.
+    # GarrisonGrowRelease: exactly the quiet own lots below density 3 empty, with Hold on too: Hold
+    # keeps only density 3, which GrowRelease keeps as well, so the two never conflict.
     def ending(name):
         return sorted((unit['id'], unit['inside']) for unit in units if unit['name'] == name and unit['phase'] == 'end')
 
@@ -199,12 +249,12 @@ def inspect_log(text, returncode, out, provenance):
         grown = events(name, 'grow_release')
         require(sorted((event['zone'], event['crew'], event['deployed'], event['remaining']) for event in grown)
                 == sorted([(row['low'], 1, 1, 0), (row['mid'], 3, 3, 0)])
-                and all(event['hold'] == row['hold'] and event['quiet_cycles'] >= row['window']
-                        and event['density'] < 3 for event in grown),
+                and all(event['quiet_cycles'] >= row['window'] and event['density'] < 3 for event in grown),
                 name + ': GrowRelease did not empty exactly the quiet lots below density 3')
         exits = events(name, 'exit')
         require(not events(name, 'release') and sorted(event['zone'] for event in exits) == sorted([row['low'], row['mid']])
                 and all(event['destroyed'] == 0 for event in exits), name + ': an exit other than the growth releases')
+        require(not events(name, 'hold_blocked'), name + ': Hold blocked an order GrowRelease owns')
         require(any(event['why'] == 'density3' and event['zone'] == row['top'] for event in events(name, 'grow_kept')),
                 name + ': no native density-3 hold event')
         require(row['resting_low'] == 1 and row['resting_mid'] == 3 and row['retained'] == 3
@@ -222,7 +272,7 @@ def inspect_log(text, returncode, out, provenance):
     grown = events('grow_contact', 'grow_release')
     returns = [event for event in events('grow_contact', 'order')
                if event.get('why') == 'grow_return' and event['zone'] == row['far']]
-    require([event['zone'] for event in grown] == [row['far'], row['far']] and all(event['hold'] == 1 for event in grown)
+    require([event['zone'] for event in grown] == [row['far'], row['far']] and not events('grow_contact', 'hold_blocked')
             and not events('grow_contact', 'release') and len(returns) >= 2 and row['refill_suppressed'] > 0
             and row['building_gap'] == 12 and row['far_back'] > 0 and row['ordered'] >= row['contact'] > 0
             and row['kept_cycles'] >= row['window'] and row['second_release'] - row['contact_end'] >= row['window']
@@ -237,10 +287,12 @@ def inspect_log(text, returncode, out, provenance):
               len(events('grow_quiet', 'grow_release')), len(events('grow_hold_quiet', 'grow_release')),
               result['grow_hold_quiet']['density3_holds'], len(returns), result['grow_contact']['refill_suppressed'],
               result['grow_contact']['ordered'] - result['grow_contact']['contact']), flush=True)
-    print('GARRISON_HOLD_NUMBERS: quiet_off_exits=%d quiet_on_exits=0 quiet_on_passes=%d '
-          'replacement_off_exits=1 replacement_on_exits=0 relocation_departures=%d relocation_arrivals=%d '
-          'destruction_living=2 destruction_killed=1 permission_off_entries=0' % (
-              result['quiet_default_off']['departures'], result['quiet_on']['ai_passes'],
+    print('GARRISON_HOLD_NUMBERS: quiet_off_exits=%d quiet_on_low_mid_exits=%d quiet_on_density3_retained=%d '
+          'quiet_on_passes=%d replacement_off_exits=1 replacement_low_on_exits=1 replacement_on_exits=0 '
+          'relocation_departures=%d relocation_arrivals=%d destruction_living=2 destruction_killed=1 '
+          'permission_off_entries=0' % (
+              result['quiet_default_off']['departures'], result['quiet_on']['departures'],
+              result['quiet_on']['retained'], result['quiet_on']['ai_passes'],
               result['relocation_on']['departures'], result['relocation_on']['arrivals']), flush=True)
 
 

@@ -28,6 +28,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -263,47 +264,97 @@ void configSurface() {
                 " grow_code_default=0 grow_shipped_default=0 grow_saved_on=1 grow_loaded_on=1 grow_hash_changed=1\n");
 }
 
+int lotDensity(const ZoneStructure* zone) {
+    return currentGameMap->getTile(zone->getLocation())->getCityZoneDensity();
+}
+
+int lotPopulation(const ZoneStructure* zone) { return DuneCity::getStructurePopulation(zone, lotDensity(zone)); }
+
+// GarrisonHold (Stefan, 2026-11-29: "dont give up a level 3 density garrison. others u can give up"):
+// three full quiet lots of ours at densities 1, 2 and 3 under the ordinary rules (GrowRelease OFF).
+// OFF releases all three; ON releases density 1 and 2 the same way, at the same time, and keeps
+// density 3. The city clock stays paused so every lot keeps its declared density and live places.
 void quiet(bool hold) {
     Fixture f(hold ? "quiet_on" : "quiet_default_off", hold, true, !hold);
-    auto* target = f.addZone(f.own, Structure_ZoneResidential, {32, 20});
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": fill the lot's
-    // live places, not the former fixed five.
-    const auto ids = f.occupy(target, target->getGarrisonCapacity());
-    f.units("onset", target->getObjectID(), ids);
+    f.game->getCitySimulation()->setCityEffectsEnabled(false);
+    auto* low = f.addZone(f.own, Structure_ZoneResidential, {16, 8}, 1);
+    auto* mid = f.addZone(f.own, Structure_ZoneResidential, {16, 22}, 2);
+    auto* top = f.addZone(f.own, Structure_ZoneResidential, {16, 36}, 3);
+    // Fill each lot's live places, whatever the density-to-places table: the Hold predicate is the
+    // actual density, never a place count.
+    require(lotDensity(low) == 1 && lotDensity(mid) == 2 && lotDensity(top) == 3 && low->getGarrisonCapacity() > 0
+                && mid->getGarrisonCapacity() > 0 && top->getGarrisonCapacity() > 0,
+            f.name + ": declared densities or live places differ");
+    const auto lowIds = f.occupy(low, low->getGarrisonCapacity()), midIds = f.occupy(mid, mid->getGarrisonCapacity());
+    const auto topIds = f.occupy(top, top->getGarrisonCapacity());
+    const std::vector<std::tuple<ZoneStructure*, int, std::vector<Uint32>>> lots{
+        {low, 1, lowIds}, {mid, 2, midIds}, {top, 3, topIds}};
+    for(const auto& [lot, density, ids] : lots) f.units("onset", lot->getObjectID(), ids);
     const Uint32 began = f.game->getGameCycleCount();
     const int passes = f.controllerPasses;
-    std::set<Uint32> departures;
+    std::map<Uint32, std::set<Uint32>> departures;
+    std::map<Uint32, Uint32> releasedAt; // lot -> cycles after onset when it was first empty
     f.until(60, [&] {
         require(f.bot->getRole() == AIRole::Both, f.name + ": controller role changed");
-        for(Uint32 id : ids) {
-            const auto* man = f.unit(id);
-            require(man && man->getHealth() > 0, f.name + ": quiet original died/disappeared");
-            if(!f.inside(id, target)) departures.insert(id);
+        for(const auto& [lot, density, ids] : lots) {
+            require(lotDensity(lot) == density, f.name + ": a lot left its declared density");
+            for(Uint32 id : ids) {
+                const auto* man = f.unit(id);
+                require(man && man->getHealth() > 0, f.name + ": quiet original died/disappeared");
+                if(!f.inside(id, lot)) departures[lot->getObjectID()].insert(id);
+            }
+            if(!lot->isGarrisoned()) releasedAt.emplace(lot->getObjectID(), f.game->getGameCycleCount() - began);
         }
-        if(hold) f.held(target, ids);
+        if(hold) f.held(top, topIds);
         return false;
     });
     const int observedPasses = f.controllerPasses - passes;
     require(observedPasses >= 8, f.name + ": fewer than eight witnessed real controller policy passes");
-    require(hold ? departures.empty() : departures.size() == ids.size() && !target->isGarrisoned(),
-            f.name + ": paired quiet treatment had no required release/retention effect");
-    if(!hold) for(Uint32 id : ids) require(f.unit(id)->isActive() && !f.unit(id)->isPickedUp(), f.name + ": released ID is not on map");
-    f.units("end", target->getObjectID(), ids);
-    std::printf("GARRISON_HOLD_RESULT: name=%s hold=%d permission=1 both=1 zone=%u originals=%zu retained=%d departures=%zu ai_passes=%d cycles=%u\n",
-        f.name.c_str(), int(hold), target->getObjectID(), ids.size(), target->getGarrisonSize(), departures.size(),
-        observedPasses, f.game->getGameCycleCount() - began);
+    int retained = 0;
+    for(const auto& [lot, density, ids] : lots) {
+        const bool kept = hold && density == 3;
+        const auto& left = departures[lot->getObjectID()];
+        require(kept ? left.empty() && lot->getGarrisonSize() == int(ids.size())
+                     : left.size() == ids.size() && !lot->isGarrisoned(),
+                f.name + ": density " + std::to_string(density) + " lot had no required release/retention effect");
+        if(!kept) for(Uint32 id : ids) require(f.unit(id)->isActive() && !f.unit(id)->isPickedUp(),
+                                              f.name + ": released ID is not on map");
+        f.units("end", lot->getObjectID(), ids);
+        for(Uint32 id : ids) retained += int(f.inside(id, lot));
+    }
+    auto released = [&](const ZoneStructure* lot) {
+        const auto at = releasedAt.find(lot->getObjectID());
+        return at == releasedAt.end() ? -1LL : static_cast<long long>(at->second);
+    };
+    const int originals = int(lowIds.size() + midIds.size() + topIds.size());
+    std::printf("GARRISON_HOLD_RESULT: name=%s hold=%d permission=1 both=1 originals=%d retained=%d departures=%d"
+                " low=%u mid=%u top=%u low_density=%d mid_density=%d top_density=%d low_originals=%zu"
+                " mid_originals=%zu top_originals=%zu low_departures=%zu"
+                " mid_departures=%zu top_departures=%zu low_release=%lld mid_release=%lld top_release=%lld"
+                " ai_passes=%d cycles=%u\n",
+        f.name.c_str(), int(hold), originals, retained, originals - retained, low->getObjectID(), mid->getObjectID(),
+        top->getObjectID(), lotDensity(low), lotDensity(mid), lotDensity(top), lowIds.size(), midIds.size(),
+        topIds.size(), departures[low->getObjectID()].size(),
+        departures[mid->getObjectID()].size(), departures[top->getObjectID()].size(), released(low), released(mid),
+        released(top), observedPasses, f.game->getGameCycleCount() - began);
 }
 
-void replacement(bool hold) {
-    Fixture f(hold ? "replacement_on" : "replacement_off", hold);
-    auto* target = f.addZone(f.own, Structure_ZoneCommercial, {32, 20});
+// Rush replacement of one Soldier in a full, AI-only shelter by a free Trooper. GarrisonHold keeps a
+// density-3 crew whole (Stefan, 2026-11-29: "dont give up a level 3 density garrison. others u can
+// give up"); a full density-2 shelter is replaced exactly as with Hold OFF.
+void replacement(bool hold, int density) {
+    Fixture f(!hold ? "replacement_off" : density == 3 ? "replacement_on" : "replacement_low_on", hold);
+    const bool blocked = hold && density == 3;
+    f.game->getCitySimulation()->setCityEffectsEnabled(false); // Keep the declared density and places.
+    auto* target = f.addZone(f.own, Structure_ZoneCommercial, {32, 20}, density);
     // Keep the native power-degradation loop out of this no-damage policy fixture:
     // a bare Commercial consumes power and loses HP even when nobody shoots it.
     auto* power = f.own->placeStructure(NONE_ID, Structure_WindTrap, 4, 4, true, true);
     require(power && f.own->getProducedPower() >= f.own->getPowerRequirement(),
             f.name + ": real power production does not cover the shelter");
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": a full shelter
-    // holds its live places, not the former fixed five.
+    // A full shelter holds its live places; replacement needs at least two (one stays).
+    require(lotDensity(target) == density && target->getGarrisonCapacity() >= 2,
+            f.name + ": declared density or live places differ");
     const auto ids = f.occupy(target, target->getGarrisonCapacity());
     auto* free = f.spawn(f.own, Unit_Trooper, target->getLocation() - Coord(15, 0));
     auto* threat = f.spawn(f.enemy, Unit_Tank,
@@ -326,7 +377,7 @@ void replacement(bool hold) {
     const Uint32 began = f.game->getGameCycleCount();
     const int passes = f.controllerPasses;
     std::set<Uint32> departures;
-    const bool entered = f.until(hold ? 60 : 40, [&] {
+    const bool entered = f.until(blocked ? 60 : 40, [&] {
         for(Uint32 id : ids) {
             require(f.unit(id) && f.unit(id)->getHealth() > 0, f.name + ": replacement lost an original Soldier");
             if(!f.inside(id, target)) departures.insert(id);
@@ -344,35 +395,35 @@ void replacement(bool hold) {
         }
         require(threat->getAttackMode() == STOP && !threat->getTarget() && threat->getLocation() == threatAt
                     && target->getHealth() == zoneHealth, f.name + ": controlled threat fired/moved or shelter took damage");
-        if(hold) f.held(target, ids);
-        return !hold && f.inside(free->getObjectID(), target);
+        if(blocked) f.held(target, ids);
+        return !blocked && f.inside(free->getObjectID(), target);
     });
     int retained = 0;
     for(Uint32 id : ids) retained += int(f.inside(id, target));
     const int observedPasses = f.controllerPasses - passes;
-    require(observedPasses >= (hold ? 8 : 1), f.name + ": real controller passes were not witnessed");
-    require(hold ? !entered && departures.empty() && retained == int(ids.size()) && !f.inside(free->getObjectID(), target)
-                 : entered && departures.size() == 1 && retained == int(ids.size()) - 1,
+    require(observedPasses >= (blocked ? 8 : 1), f.name + ": real controller passes were not witnessed");
+    require(lotDensity(target) == density, f.name + ": the shelter left its declared density");
+    require(blocked ? !entered && departures.empty() && retained == int(ids.size()) && !f.inside(free->getObjectID(), target)
+                    : entered && departures.size() == 1 && retained == int(ids.size()) - 1,
             f.name + ": paired full-Soldier replacement treatment did not activate correctly");
     f.units("end", target->getObjectID(), ids);
-    std::printf("GARRISON_HOLD_RESULT: name=%s hold=%d permission=1 both=1 zone=%u originals=%zu retained=%d departures=%zu candidate=%u candidate_inside=%d free_troopers=1 threat=%u threat_distance_raw=%lld threat_firing=0 ai_passes=%d cycles=%u\n",
-        f.name.c_str(), int(hold), target->getObjectID(), ids.size(), retained, departures.size(), free->getObjectID(),
+    std::printf("GARRISON_HOLD_RESULT: name=%s hold=%d density=%d permission=1 both=1 zone=%u originals=%zu retained=%d departures=%zu candidate=%u candidate_inside=%d free_troopers=1 threat=%u threat_distance_raw=%lld threat_firing=0 ai_passes=%d cycles=%u\n",
+        f.name.c_str(), int(hold), density, target->getObjectID(), ids.size(), retained, departures.size(), free->getObjectID(),
         int(f.inside(free->getObjectID(), target)), threat->getObjectID(), static_cast<long long>(distance.getRawValue()),
         observedPasses, f.game->getGameCycleCount() - began);
 }
 
+// Density 3, where GarrisonHold applies: the building-owned below-30% relocation still walks the
+// originals to the nearest healthy friendly shelter, also density 3, which then keeps them.
 void relocation() {
     Fixture f("relocation_on", true);
-    auto* source = f.addZone(f.own, Structure_ZoneResidential, {20, 20});
-    auto* destination = f.addZone(f.own, Structure_ZoneIndustrial, {32, 20});
+    f.game->getCitySimulation()->setCityEffectsEnabled(false); // Keep both lots at their declared density.
+    auto* source = f.addZone(f.own, Structure_ZoneResidential, {20, 20}, 3);
+    auto* destination = f.addZone(f.own, Structure_ZoneIndustrial, {32, 20}, 3);
+    require(lotDensity(source) == 3 && lotDensity(destination) == 3, f.name + ": declared densities differ");
     const auto ids = f.occupy(source, 2, true);
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". The empty,
-    // unpowered destination vacates a density step every city day; it keeps its density-2 places
-    // for both originals until they hold it.
-    auto keepDestination = [&] {
-        if(!destination->isGarrisoned() && currentGameMap->getTile(destination->getLocation())->getCityZoneDensity() != 2)
-            destination->setStartingLevel(2);
-    };
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": the paused city
+    // clock keeps the empty, unpowered destination's density-3 places for both originals.
     f.units("onset", source->getObjectID(), ids);
     const FixPoint boundary = FixPoint(source->getMaxHealth()) * 30 / 100;
     source->setHealth(boundary);
@@ -381,7 +432,7 @@ void relocation() {
     require(!source->tooDamagedToHold() && !source->hasAttemptedGarrisonRelocation(), f.name + ": exactly 30% relocated");
     const Uint32 began = f.game->getGameCycleCount();
     source->setHealth(boundary - FixPoint::FromRawValue(1));
-    keepDestination();
+    require(lotDensity(source) == 3 && lotDensity(destination) == 3, f.name + ": a lot left density 3 before relocation");
     f.step();
     require(source->getGarrisonSize() == 0 && source->hasAttemptedGarrisonRelocation()
                 && destination->getGarrisonSize() == 0, f.name + ": building-owned departure was blocked/teleported");
@@ -394,7 +445,7 @@ void relocation() {
         exits.push_back(man->getLocation());
     }
     require(f.until(45, [&] {
-        keepDestination();
+        require(lotDensity(destination) == 3, f.name + ": the destination left density 3");
         for(size_t i = 0; i < ids.size(); ++i) {
             const auto* man = f.unit(ids[i]);
             require(man && man->getHealth() > 0, f.name + ": relocation lost an original ID");
@@ -405,19 +456,25 @@ void relocation() {
     f.held(destination, ids);
     for(size_t i = 0; i < ids.size(); ++i) require(walked[i] && f.unit(ids[i])->getGarrisonRelocationTarget() == NONE_ID,
                                                f.name + ": arrival did not walk/release its reservation");
-    f.until(15, [&] { f.held(destination, ids); return false; });
+    f.until(15, [&] {
+        require(lotDensity(destination) == 3, f.name + ": the destination left density 3");
+        f.held(destination, ids);
+        return false;
+    });
     f.units("end", destination->getObjectID(), ids);
-    std::printf("GARRISON_HOLD_RESULT: name=relocation_on hold=1 permission=1 both=1 zone=%u destination=%u originals=%zu retained=%d departures=%zu walked=%zu arrivals=%d exact30_held=1 health_raw=%lld max_health=%d cycles=%u\n",
-        source->getObjectID(), destination->getObjectID(), ids.size(), destination->getGarrisonSize(), ids.size(),
+    std::printf("GARRISON_HOLD_RESULT: name=relocation_on hold=1 density=%d permission=1 both=1 zone=%u destination=%u originals=%zu retained=%d departures=%zu walked=%zu arrivals=%d exact30_held=1 health_raw=%lld max_health=%d cycles=%u\n",
+        lotDensity(destination), source->getObjectID(), destination->getObjectID(), ids.size(), destination->getGarrisonSize(), ids.size(),
         walked.size(), destination->getGarrisonSize(), static_cast<long long>((boundary - FixPoint::FromRawValue(1)).getRawValue()),
         source->getMaxHealth(), f.game->getGameCycleCount() - began);
 }
 
 void destruction() {
     Fixture f("destruction_on", true);
-    auto* source = f.addZone(f.own, Structure_ZoneIndustrial, {32, 20});
+    auto* source = f.addZone(f.own, Structure_ZoneIndustrial, {32, 20}, 3);
     const Uint32 sourceID = source->getObjectID();
     const auto ids = f.occupy(source, 3, true);
+    const int density = lotDensity(source);
+    require(density == 3, f.name + ": the Hold-protected source is not density 3");
     require(f.game->objectData.garrisonCollapseDamagePercent > 0 && f.game->objectData.garrisonCollapseDamagePercent < 100,
             f.name + ": normal nonzero/nonlethal-at-full-health collapse rule missing");
     f.unit(ids.front())->setHealth(1); // A real weak occupant must die; full-health originals must survive.
@@ -445,8 +502,8 @@ void destruction() {
     }
     require(living == 2 && killed == 1 && living + killed == int(ids.size()), f.name + ": original IDs were not completely accounted");
     f.units("end", sourceID, ids);
-    std::printf("GARRISON_HOLD_RESULT: name=destruction_on hold=1 permission=1 both=1 zone=%u originals=%zu retained=0 departures=%zu deployed=%d killed=%d explosions=%zu cycles=%u\n",
-        sourceID, ids.size(), ids.size(), living, killed, f.game->getExplosionList().size() - explosions,
+    std::printf("GARRISON_HOLD_RESULT: name=destruction_on hold=1 density=%d permission=1 both=1 zone=%u originals=%zu retained=0 departures=%zu deployed=%d killed=%d explosions=%zu cycles=%u\n",
+        density, sourceID, ids.size(), ids.size(), living, killed, f.game->getExplosionList().size() - explosions,
         f.game->getGameCycleCount() - began);
 }
 
@@ -482,23 +539,19 @@ void permissionOff() {
 
 void humanOverride() {
     Fixture f("human_override", true, true, false, true);
-    auto* source = f.addZone(f.own, Structure_ZoneResidential, {32, 20});
+    auto* source = f.addZone(f.own, Structure_ZoneResidential, {32, 20}, 3);
     const auto ids = f.occupy(source, 2);
+    const int density = lotDensity(source);
+    require(density == 3, f.name + ": the Hold-protected source is not density 3");
     f.units("onset", source->getObjectID(), ids);
     f.queue(Command(f.human->getPlayerID(), CMD_ZONE_EVACUATE, source->getObjectID()));
     require(f.until(5, [&] { return !source->isGarrisoned(); }), f.name + ": explicit human evacuation was blocked by Hold");
     for(Uint32 id : ids) require(f.unit(id) && f.unit(id)->getHealth() > 0 && f.unit(id)->isActive()
                                    && !f.unit(id)->isPickedUp(), f.name + ": human evacuation lost an original");
     f.units("end", source->getObjectID(), ids);
-    std::printf("GARRISON_HOLD_RESULT: name=human_override hold=1 permission=1 both=1 zone=%u originals=%zu retained=0 departures=%zu human_commands=1\n",
-        source->getObjectID(), ids.size(), ids.size());
+    std::printf("GARRISON_HOLD_RESULT: name=human_override hold=1 density=%d permission=1 both=1 zone=%u originals=%zu retained=0 departures=%zu human_commands=1\n",
+        density, source->getObjectID(), ids.size(), ids.size());
 }
-
-int lotDensity(const ZoneStructure* zone) {
-    return currentGameMap->getTile(zone->getLocation())->getCityZoneDensity();
-}
-
-int lotPopulation(const ZoneStructure* zone) { return DuneCity::getStructurePopulation(zone, lotDensity(zone)); }
 
 // The real QuantBot stream: this build restores the GarrisonGrowRelease tail exactly, and a 9909
 // stream (the same bytes without every tail newer than 9909) reads none.
@@ -535,9 +588,9 @@ void growSaveRoundTrip(Fixture& f, const char* phase) {
         f.bot->zoneGrowQuietSince_.size(), f.bot->zoneGrowResting_.size(), int(tail.getDataLength()));
 }
 
-// GarrisonGrowRelease: quiet lots of ours below density 3 empty after the full 10 s window (over
-// Hold too); density 3 and a captured lot keep their crews. The city clock pauses during setup
-// only, so each lot is manned at its starting density.
+// GarrisonGrowRelease: quiet lots of ours below density 3 empty after the full 10 s window, with Hold
+// on too (Hold keeps only density 3); density 3 and a captured lot keep their crews. The city clock
+// pauses during setup only, so each lot is manned at its starting density.
 void growQuiet(bool hold) {
     Fixture f(hold ? "grow_hold_quiet" : "grow_quiet", hold, true, false, false, false, true);
     auto* sim = f.game->getCitySimulation();
@@ -839,8 +892,9 @@ int runGarrisonHoldProbe() {
     check("config_surface", configSurface);
     check("quiet_default_off", [] { quiet(false); });
     check("quiet_on", [] { quiet(true); });
-    check("replacement_off", [] { replacement(false); });
-    check("replacement_on", [] { replacement(true); });
+    check("replacement_off", [] { replacement(false, 3); });
+    check("replacement_on", [] { replacement(true, 3); });
+    check("replacement_low_on", [] { replacement(true, 2); });
     check("relocation_on", relocation);
     check("destruction_on", destruction);
     check("permission_off", permissionOff);

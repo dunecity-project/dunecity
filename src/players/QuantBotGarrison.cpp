@@ -86,6 +86,10 @@ constexpr int kGrowContactRadius = 12;
 constexpr int kGrowQuietMs = 10000;
 /// A lot at this native density cannot grow further and keeps its garrison.
 constexpr int kGrowTopDensity = 3;
+/// GarrisonHold (Stefan, 2026-11-29: "dont give up a level 3 density garrison. others u can give up"):
+/// with the raw switch on, the AI orders nobody out of an occupied lot at exactly this native density.
+/// Lower lots follow the ordinary quiet release, reassignment, replacement and relief rules.
+constexpr int kHoldDensity = 3;
 
 ZoneStructure* zoneOnTile(const Map& map, int x, int y) {
     if (!map.tileExists(x, y)) return nullptr;
@@ -130,6 +134,11 @@ int zoneDensity(const Map& map, const ZoneStructure* zone) {
     return map.tileExists(at.x, at.y) ? map.getTile(at.x, at.y)->getCityZoneDensity() : 0;
 }
 
+/// GarrisonHold applies to this lot now: the switch is on and the lot is at exactly density 3.
+bool holdKeeps(bool hold, const Map& map, const ZoneStructure* zone) {
+    return hold && zoneDensity(map, zone) == kHoldDensity;
+}
+
 /// Footprint to footprint: the tile gap between the zone and the building on each axis.
 bool structureWithinZoneRadius(const ZoneStructure* zone, const StructureBase* structure, int radius) {
     const auto gap = [](int from, int size, int otherFrom, int otherSize) {
@@ -169,9 +178,9 @@ void QuantBot::recordZoneGarrisonHoldBlocked(const ZoneStructure* zone, bool rep
     if (lastLog != std::numeric_limits<Uint32>::max()
         && now - lastLog < Uint32(MILLI2CYCLES(60000))) return;
     lastLog = now;
-    SDL_Log("ZONE_GARRISON: event=hold_blocked house=%d zone=%u why=%s occupants=%d blocked_total=%llu cycle=%u",
+    SDL_Log("ZONE_GARRISON: event=hold_blocked house=%d zone=%u why=%s density=%d occupants=%d blocked_total=%llu cycle=%u",
         getHouse()->getHouseID(), zone->getObjectID(), replacement ? "soldier_replacement" : "quiet_release",
-        zone->getGarrisonSize(), static_cast<unsigned long long>(blocked), now);
+        zoneDensity(getMap(), zone), zone->getGarrisonSize(), static_cast<unsigned long long>(blocked), now);
 }
 
 const UnitBase* QuantBot::rushZoneGarrison(const ZoneStructure* zone) {
@@ -213,7 +222,8 @@ const UnitBase* QuantBot::rushZoneGarrison(const ZoneStructure* zone) {
                 const auto* unit = dynamic_cast<const UnitBase*>(getObject(occupant));
                 return !unit || unit->getOwner() != getHouse();
             })) return nullptr;
-        if (force.garrisonHold) {
+        // GarrisonHold (Stefan: "dont give up a level 3 density garrison. others u can give up").
+        if (holdKeeps(force.garrisonHold, getMap(), zone)) {
             recordZoneGarrisonHoldBlocked(zone, true);
             return nullptr;
         }
@@ -584,7 +594,8 @@ void QuantBot::updateZoneGarrisons() {
         zoneGrowStats_.ingressEnded += ended;
         return ended;
     };
-    // Out after the full quiet window, overriding GarrisonHold: every occupant, as a free soldier.
+    // Out after the full quiet window: every occupant, as a free soldier. Only lots below density 3
+    // come here, where GarrisonHold does not apply.
     auto growRelease = [&](ZoneStructure* zone) {
         const Uint32 id = zone->getObjectID();
         const int density = zoneDensity(map, zone), crew = zone->getGarrisonSize();
@@ -599,10 +610,9 @@ void QuantBot::updateZoneGarrisons() {
         zoneGrowResting_[id] = static_cast<Uint32>(crew);
         ++zoneGrowStats_.releases;
         zoneGrowStats_.releasedMen += out;
-        zoneGrowStats_.holdOverrides += force.garrisonHold ? 1 : 0;
         SDL_Log("ZONE_GARRISON: event=grow_release house=%d zone=%u density=%d crew=%d deployed=%d remaining=%d"
-                " ingress_ended=%d hold=%d quiet_cycles=%u cycle=%u",
-            houseID, id, density, crew, out, zone->getGarrisonSize(), ended, int(force.garrisonHold),
+                " ingress_ended=%d quiet_cycles=%u cycle=%u",
+            houseID, id, density, crew, out, zone->getGarrisonSize(), ended,
             now - zoneGrowQuietSince_.at(id), now);
         traceDecision("zone_garrison_grow_release", AITelemetry::Record().set("zone", id)
             .set("density", density).set("deployed", out));
@@ -644,9 +654,9 @@ void QuantBot::updateZoneGarrisons() {
                 soldiersInside += int(unit->getItemID() == Unit_Soldier);
             }
             // GarrisonGrowRelease owns every release of a lot the house built itself below density 3:
-            // out after the full quiet window (over GarrisonHold), otherwise in. A captured lot keeps
-            // the rules below: emptying it would hand it back to its owner. A lot captured empty from
-            // outside is permanent but still not built here (QuantBotInternal::capturedZone).
+            // out after the full quiet window, otherwise in. GarrisonHold never applies there; it keeps
+            // only density 3. A captured lot keeps the rules below: emptying it would hand it back.
+            // A lot captured empty from outside is permanent but still not built here.
             const bool builtHere = !captured && !QuantBotInternal::capturedZone(zone);
             const bool growKeeps = growActive && builtHere && !foreign && zoneDensity(map, zone) >= kGrowTopDensity;
             if (growActive && builtHere && !foreign && !growKeeps) {
@@ -663,7 +673,8 @@ void QuantBot::updateZoneGarrisons() {
             const int keep = captured || upgrade ? 1 : 0;
             if (zone->getGarrisonSize() <= keep) {
                 if (frontEnabled && frontNeedsMen && captured && !isFront && soldiersInside == 0
-                    && !force.garrisonHold && orders < kMaxOrdersPerPass && pending[zone->getObjectID()] == 0) {
+                    && !holdKeeps(force.garrisonHold, map, zone) && orders < kMaxOrdersPerPass
+                    && pending[zone->getObjectID()] == 0) {
                     const UnitBase* relief = nullptr;
                     FixPoint distance = FixPt_MAX;
                     for (const auto* man : soldiers) {
@@ -679,7 +690,8 @@ void QuantBot::updateZoneGarrisons() {
                 noteGrowKept(0, zone);
                 continue;
             }
-            if (force.garrisonHold) {
+            // GarrisonHold (Stefan: "dont give up a level 3 density garrison. others u can give up").
+            if (holdKeeps(force.garrisonHold, map, zone)) {
                 recordZoneGarrisonHoldBlocked(zone, upgrade);
                 continue;
             }
@@ -939,12 +951,11 @@ void QuantBot::updateZoneGarrisons() {
             pendingFront, capacity, captureTroopers, captureTarget, int(enemyBuildings.empty()), now);
         if (force.garrisonGrowRelease)
             SDL_Log("ZONE_GROW_STATUS: house=%d active=%d hold=%d tracked=%zu resting=%zu releases=%llu"
-                    " released_men=%llu hold_overrides=%llu ingress_ended=%llu returns=%llu density3_holds=%llu"
+                    " released_men=%llu ingress_ended=%llu returns=%llu density3_holds=%llu"
                     " refill_suppressed=%llu demand_suppressed=%llu complete=%llu cycle=%u",
                 houseID, int(growActive), int(force.garrisonHold), zoneGrowQuietSince_.size(), zoneGrowResting_.size(),
                 static_cast<unsigned long long>(zoneGrowStats_.releases),
                 static_cast<unsigned long long>(zoneGrowStats_.releasedMen),
-                static_cast<unsigned long long>(zoneGrowStats_.holdOverrides),
                 static_cast<unsigned long long>(zoneGrowStats_.ingressEnded),
                 static_cast<unsigned long long>(zoneGrowStats_.returnOrders),
                 static_cast<unsigned long long>(zoneGrowStats_.kept[0]),
