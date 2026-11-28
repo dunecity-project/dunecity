@@ -305,12 +305,31 @@ dunecity_add_test(headless integration NAME dune2r_presentation_tests COMMAND du
 dunecity_add_test(headless integration NAME classic_desert_ui_tests COMMAND dunelegacy_tests "[menu][ui-skin]")
 # Modern RTS controls: order queue, attack-move, HOLD and repeat production rules (docs/rts-controls.md).
 dunecity_add_test(headless integration NAME rts_controls_tests COMMAND dunelegacy_tests "[rts-controls]")
+# Public hosted Linux has four cores. Partition the unchanged compact Catch
+# selector as well: its one ASAN process otherwise leaves three cores idle.
+# Keep the registry stable across hosts; the scheduler controls concurrency.
+set(SKIRMISH_INTEGRATION_SHARDS 4)
+set(SKIRMISH_INTEGRATION_TESTS)
+math(EXPR SKIRMISH_LAST_INTEGRATION_SHARD "${SKIRMISH_INTEGRATION_SHARDS} - 1")
+foreach(shard RANGE ${SKIRMISH_LAST_INTEGRATION_SHARD})
+    dunecity_add_test(headless integration NAME skirmish_generator_tests_${shard}
+        COMMAND dunelegacy_tests "[skirmish]~[rockfairness-sweep]~[generator-matrix]"
+            --order decl --shard-count ${SKIRMISH_INTEGRATION_SHARDS} --shard-index ${shard})
+    list(APPEND SKIRMISH_INTEGRATION_TESTS skirmish_generator_tests_${shard})
+endforeach()
+if(Python3_Interpreter_FOUND)
+    dunecity_add_test(headless integration LABELS infrastructure NAME skirmish_generator_shard_contract
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/check-skirmish-shards.py
+            --build ${CMAKE_BINARY_DIR} --binary $<TARGET_FILE:dunelegacy_tests>
+            --shards ${SKIRMISH_INTEGRATION_SHARDS})
+    set_tests_properties(skirmish_generator_shard_contract PROPERTIES TIMEOUT 30)
+endif()
+
 # The fair-start-rock seed sweep is one Catch test case per mode and map size; as one test the
 # sanitized Debug build exceeded the CTest timeout. Catch's sharding divides whatever sweep
 # cases exist in declaration order: a changed size list moves work between shards but never
 # drops a case, and a shard left without one fails (no tests ran).
 set(SKIRMISH_SWEEP_SHARDS 12)
-dunecity_add_test(headless integration NAME skirmish_generator_tests COMMAND dunelegacy_tests "[skirmish]~[rockfairness-sweep]~[generator-matrix]")
 set(SKIRMISH_SWEEP_TESTS)
 math(EXPR SKIRMISH_LAST_SWEEP_SHARD "${SKIRMISH_SWEEP_SHARDS} - 1")
 foreach(shard RANGE ${SKIRMISH_LAST_SWEEP_SHARD})
@@ -531,7 +550,7 @@ endif()
 # map_chooser_tests reads the bundled map files too: without DUNE_CITY_SOURCE_DIR
 # it falls back to the working directory and so to the test target's POST_BUILD
 # copy of data/, which carries no dependency on the maps themselves.
-set_tests_properties(dunelegacy_tests lobby_authorization_tests workshop_store_tests map_chooser_tests dune2r_presentation_tests rts_controls_tests skirmish_generator_tests ${SKIRMISH_SWEEP_TESTS} ${SKIRMISH_MATRIX_TESTS} civilization_wars_tests sidebar_grid_tests classic_desert_ui_tests PROPERTIES
+set_tests_properties(dunelegacy_tests lobby_authorization_tests workshop_store_tests map_chooser_tests dune2r_presentation_tests rts_controls_tests ${SKIRMISH_INTEGRATION_TESTS} ${SKIRMISH_SWEEP_TESTS} ${SKIRMISH_MATRIX_TESTS} civilization_wars_tests sidebar_grid_tests classic_desert_ui_tests PROPERTIES
     ENVIRONMENT "DUNECITY_DATADIR=${CMAKE_SOURCE_DIR}/data;DUNE_CITY_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
 )
 
