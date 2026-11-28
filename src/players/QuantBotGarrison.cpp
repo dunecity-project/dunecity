@@ -120,12 +120,15 @@ int tenths(FixPoint distance) { return (distance * 10).lround(); }
 
 // The axis-aligned bound cannot reject anything within the exact block-distance radius.
 // Most visible enemies are on the other side of the map, not near this particular zone.
-bool withinZoneRadius(const ZoneStructure* zone, const Coord& at, int radius) {
+bool withinZoneBounds(const ZoneStructure* zone, const Coord& at, int radius) {
     const Coord origin = zone->getLocation();
     const Coord size = zone->getStructureSize();
-    if (at.x < origin.x - radius || at.y < origin.y - radius
-        || at.x >= origin.x + size.x + radius || at.y >= origin.y + size.y + radius) return false;
-    return blockDistance(at, zone->getClosestPoint(at)) <= radius;
+    return at.x >= origin.x - radius && at.y >= origin.y - radius
+        && at.x < origin.x + size.x + radius && at.y < origin.y + size.y + radius;
+}
+
+bool withinZoneRadius(const ZoneStructure* zone, const Coord& at, int radius) {
+    return withinZoneBounds(zone, at, radius) && blockDistance(at, zone->getClosestPoint(at)) <= radius;
 }
 
 /// The native development level CitySimulation::runZoneGrowth reads: the zone's top-left tile.
@@ -367,12 +370,16 @@ void QuantBot::updateZoneGarrisons() {
         const size_t end = std::min(limit, soldiers.size());
         for (size_t i = 0; i < end; ++i) {
             const UnitBase* soldier = soldiers[i];
-            if ((troopers && soldier->getItemID() != Unit_Trooper)
-                || !available(soldier) || !mayEnterOrCapture(zone, soldier)) continue;
+            if (troopers && soldier->getItemID() != Unit_Trooper) continue;
+            // Distance before the pure role and garrison tests: a soldier outside RADIUS, or no
+            // nearer than the best so far, cannot be chosen whatever they answer.
             const Coord at = soldier->getLocation();
+            if (!withinZoneBounds(zone, at, radius)) continue;
             const FixPoint distance = blockDistance(at, zone->getClosestPoint(at));
-            if (distance > radius) continue;
-            if (distance < bestDistance) { best = soldier; bestDistance = distance; }
+            if (distance > radius || distance >= bestDistance) continue;
+            if (!available(soldier) || !mayEnterOrCapture(zone, soldier)) continue;
+            best = soldier;
+            bestDistance = distance;
         }
         return best;
     };
@@ -678,9 +685,11 @@ void QuantBot::updateZoneGarrisons() {
                     const UnitBase* relief = nullptr;
                     FixPoint distance = FixPt_MAX;
                     for (const auto* man : soldiers) {
-                        if (man->getItemID() != Unit_Soldier || !available(man) || !zone->mayEnterGarrison(man)) continue;
+                        if (man->getItemID() != Unit_Soldier) continue;
                         const FixPoint candidate = blockDistance(man->getLocation(), zone->getClosestPoint(man->getLocation()));
-                        if (candidate < distance) { relief = man; distance = candidate; }
+                        if (candidate >= distance || !available(man) || !zone->mayEnterGarrison(man)) continue;
+                        relief = man;
+                        distance = candidate;
                     }
                     if (relief) order(relief, zone, "front_relief");
                 }
@@ -999,13 +1008,12 @@ void QuantBot::updateZoneGarrisons() {
         for (const ZoneStructure* zone : candidates) {
             if (pending[zone->getObjectID()] > 0) continue;
             for (const UnitBase* soldier : soldiers) {
-                if ((soldierOnly && soldier->getItemID() != Unit_Soldier)
-                    || !available(soldier)
-                    || !mayEnterOrCapture(zone, soldier)) continue;
+                if (soldierOnly && soldier->getItemID() != Unit_Soldier) continue;
                 const Coord at = soldier->getLocation();
+                if (!withinZoneBounds(zone, at, radius)) continue;
                 const FixPoint distance = blockDistance(at, zone->getClosestPoint(at));
-                if (distance <= radius)
-                    pairs.push_back({distance, zone->getObjectID(), soldier->getObjectID(), zone, soldier});
+                if (distance > radius || !available(soldier) || !mayEnterOrCapture(zone, soldier)) continue;
+                pairs.push_back({distance, zone->getObjectID(), soldier->getObjectID(), zone, soldier});
             }
         }
         std::sort(pairs.begin(), pairs.end(), [](const Pair& a, const Pair& b) {
