@@ -34,10 +34,14 @@ void runStrategicSiteProbe(Game& game) {
     }
 
     // Road repair and priority zoning bypass Palace arbitration, so their incidental batches
-    // can mask the legacy deadlock. Both arms retain every existing road and city lot, and
-    // their real city growth, but this bounded construction-siting fixture orders neither.
+    // can mask the legacy deadlock. Rocket Turret rules run ahead of the Palace and site a 1x1
+    // emplacement wherever the military picture asks for one: once 396bc43eb's Trooper capture
+    // reserve changed that picture, the legacy arm ordered four between its idle spells and
+    // idled two minutes at most (1920ecf8 qualifier: five completions, four of them turrets).
+    // Both arms retain every existing road, city lot and turret, and their real city growth,
+    // but this bounded construction-siting fixture orders none of them.
     const Uint32 unrelated[] = {Structure_Road, Structure_ZoneResidential,
-        Structure_ZoneCommercial, Structure_ZoneIndustrial};
+        Structure_ZoneCommercial, Structure_ZoneIndustrial, Structure_RocketTurret};
     for (Uint32 item : unrelated)
         game.objectData.data[item][house->getHouseID()].enabled=false;
     std::vector<BuilderBase*> yards;
@@ -53,10 +57,10 @@ void runStrategicSiteProbe(Game& game) {
         available|=yard->isAvailableToBuild(Structure_Palace);
         for (Uint32 item : unrelated)
             require(!yard->isAvailableToBuild(item),
-                "Siting fixture did not exclude unrelated road-repair and zoning batches");
+                "Siting fixture did not exclude unrelated road, zoning and turret batches");
     }
     require(available,"Siting fixture cannot build a Palace for reasons other than siting");
-    SDL_Log("STRATEGIC_SITE_FIXTURE: road_buildable=0 zone_buildable=0 power=%d/%d",
+    SDL_Log("STRATEGIC_SITE_FIXTURE: road_buildable=0 zone_buildable=0 rocket_turret_buildable=0 power=%d/%d",
         house->getProducedPower(),house->getPowerRequirement());
     bot->builderPlaceLocations.clear();
     bot->reservedStructures.clear();

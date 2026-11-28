@@ -1502,11 +1502,14 @@ cache answers, then bounds all-yard idling and storage-cap plateaus over six gam
 Normal disk saves rebuild these planning timers; only observer runtime checkpoints carry them.
 The first continuation-only attempt passed with and without the fix and was discarded.
 
-The matched fixture disables new Road and R/C/I zone orders in both arms while preserving every
-existing road, city lot and its real population growth. Road repairs and priority zoning bypass
-Palace arbitration; their incidental batches otherwise mask its deadlock. Overdue eligibility must
-be observed after real AI passes; the idle/cap bounds and exact required legacy yard-starvation
-diagnostic are unchanged.
+The matched fixture disables new Road, R/C/I zone and Rocket Turret orders in both arms while
+preserving every existing road, city lot and turret, and the city's real population growth. Road
+repairs and priority zoning bypass Palace arbitration; their incidental batches otherwise mask its
+deadlock. Rocket Turret rules run ahead of the Palace: once 396bc43eb's Trooper capture reserve
+changed the military picture, the legacy arm ordered four turrets between its idle spells and its
+longest all-yard idle fell to two minutes (qualifier on 1920ecf8), so turrets are excluded for
+the same reason. Overdue eligibility must be observed after real AI passes; the idle/cap bounds
+and exact required legacy yard-starvation diagnostic are unchanged.
 Idling is timed on every simulation tick, not rounded-down minute samples: a completion late in a
 minute must not erase the following partial minute of a real over-two-minute all-yard stall.
 
