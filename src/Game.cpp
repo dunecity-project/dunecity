@@ -1423,6 +1423,7 @@ void Game::processObjects()
     for(StructureBase* pStructure : structureList) {
         pStructure->update();
     }
+    ZoneStructure::reconcileGarrisonOverflow();
     Uint64 structEnd = SDL_GetPerformanceCounter();
     const double structMs = getElapsedMs(structStart, structEnd);
     frameTiming.structuresMs += structMs;

@@ -1276,7 +1276,7 @@ int runZoneGarrisonProbe() {
     const auto checks = {checkOwnZone, checkTake, checkFireOut, checkAssault, checkEvacuate, checkDestroyed,
                         checkGarrisonDensityLimits, checkGarrisonDensityOverflow,
                         checkGarrisonDensityFallback, checkGarrisonDensityLegacySave,
-                        checkGarrisonDensityIndustrialFour,
+                        checkGarrisonDensityIndustrialFour, checkGarrisonDensityBounded,
                         checkReturn, checkLowHealth, checkAlly, checkContainment, checkSave, checkRuleOff,
                         checkPlayerOwnZone, checkPlayerTake, checkPlayerRefused, checkGarrisonButton,
                         checkGarrisonButtonRuleOff, checkReinforce, checkTrooperAir, checkTrooperTank, checkNoPull,

@@ -184,12 +184,16 @@ void checkGarrisonDensityOverflow() {
     f.game->updateGameState();
     // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0":
     // density 1 keeps the oldest; the two newer occupants leave for one-place shelters, never houses.
-    require(source->getGarrisonSize() == 1 && source->getGarrison().front() == ids.front(),
-            "density overflow: the oldest occupant was not retained at density1");
+    require(source->getGarrisonSize() == 2
+                && std::equal(source->getGarrison().begin(), source->getGarrison().end(), ids.begin()),
+            "density overflow: the first cycle did not release exactly the newest occupant");
     const auto* newest = densityCrewUnit(*f.game, ids.back());
     require(newest->getGarrisonRelocationTarget() == nearest->getObjectID()
                 && newest->getHealth() == newest->getMaxHealth(),
             "density overflow: the newest occupant did not leave unharmed for the nearest one-slot shelter");
+    f.game->updateGameState();
+    require(source->getGarrisonSize() == 1 && source->getGarrison().front() == ids.front(),
+            "density overflow: the second cycle did not retain the oldest occupant at density1");
     for(size_t i = 1; i + 1 < ids.size(); ++i) {
         const auto* unit = densityCrewUnit(*f.game, ids[i]);
         require(unit->getGarrisonRelocationTarget() == friendly->getObjectID()
@@ -288,9 +292,12 @@ void checkGarrisonDensityLegacySave() {
             "density legacy save: existing-format five-occupant data was rejected or lost");
     for(const Uint32 id : ids)
         require(hidden(densityCrewUnit(*f.game, id)), "density legacy save: a loaded occupant is not sheltered");
-    f.game->updateGameState();
-    require(source->getGarrisonSize() == 1 && source->getGarrison().front() == ids.front(),
-            "density legacy save: the first native tick did not release newest surplus occupants");
+    for(size_t exited = 1; exited < ids.size(); ++exited) {
+        f.game->updateGameState();
+        require(source->getGarrisonSize() == static_cast<int>(ids.size() - exited)
+                    && std::equal(source->getGarrison().begin(), source->getGarrison().end(), ids.begin()),
+                "density legacy save: a cycle did not release exactly one newest surplus occupant");
+    }
     int active = 0;
     for(size_t i = 0; i < ids.size(); ++i) {
         const auto* unit = densityCrewUnit(*f.game, ids[i]);
@@ -334,10 +341,13 @@ void checkGarrisonDensityIndustrialFour() {
     require(zone && donor && zone->getGarrison() == ids && zone->getGarrisonCapacity() == 1
                 && !donor->isGarrisoned() && donor->getGarrisonCapacity() == 0,
             "industrial four: the saved four-Trooper layout was rejected or lost");
-    f.game->updateGameState();
-    require(zone->getGarrisonCapacity() == 1 && zone->getGarrisonSize() == 1
-                && zone->getGarrison().front() == ids.front(),
-            "industrial four: density1 did not keep exactly the oldest Trooper");
+    for(size_t exited = 1; exited < ids.size(); ++exited) {
+        f.game->updateGameState();
+        require(zone->getGarrisonCapacity() == 1
+                    && zone->getGarrisonSize() == static_cast<int>(ids.size() - exited)
+                    && std::equal(zone->getGarrison().begin(), zone->getGarrison().end(), ids.begin()),
+                "industrial four: a cycle did not release exactly one newest surplus Trooper");
+    }
     int outside = 0;
     for(size_t i = 0; i < ids.size(); ++i) {
         const auto* unit = densityCrewUnit(*f.game, ids[i]);
@@ -357,4 +367,78 @@ void checkGarrisonDensityIndustrialFour() {
             "industrial four: three safe exits or the real density1/capacity1 panel is wrong");
     record("density_industrial_four", "format=" + std::to_string(f.game->getLoadedSavegameVersion())
            + " assembled=3+1 loaded=4 inside=1 adjacent=3 live=4 unharmed=4 density_panel=1/3 garrison_panel=1/1 slots=1");
+}
+
+void checkGarrisonDensityBounded() {
+    Fixture f("density_overflow_bounded");
+    const std::array<Coord, 7> at{{Coord(8, 20), Coord(24, 20), Coord(40, 20),
+                                 Coord(8, 40), Coord(16, 40), Coord(24, 40), Coord(32, 40)}};
+    std::array<ZoneStructure*, 7> zones{};
+    std::array<Uint32, 7> zoneIDs{};
+    std::array<std::vector<Uint32>, 7> crews;
+    for(size_t i = 0; i < zones.size(); ++i) {
+        zones[i] = f.zone(f.own, Structure_ZoneIndustrial, at[i].x, at[i].y, i == 1 || i == 2 ? 2 : 1);
+        zoneIDs[i] = zones[i]->getObjectID();
+    }
+    for(size_t i = 0; i < zones.size(); ++i)
+        crews[i] = enterLegalCrew(f, zones[i], i == 1 || i == 2 ? 2 : 1);
+    for(size_t i = 0; i < 3; ++i) zones[i]->setStartingLevel(0);
+    for(int y = 19; y <= 22; ++y) for(int x = 7; x <= 10; ++x) {
+        if(x >= 8 && x <= 9 && y >= 20 && y <= 21) continue;
+        currentGameMap->getTile(x, y)->setType(Terrain_SpiceBloom);
+    }
+    const auto zone = [&](size_t i) {
+        auto* result = dynamic_cast<ZoneStructure*>(f.game->getObjectManager().getObject(zoneIDs[i]));
+        require(result != nullptr, "density budget: a source disappeared across native reload");
+        return result;
+    };
+    const auto expectCrew = [&](size_t i, size_t remaining) {
+        const auto* source = zone(i);
+        require(source->getGarrisonSize() == static_cast<int>(remaining)
+                    && std::equal(source->getGarrison().begin(), source->getGarrison().end(), crews[i].begin()),
+                "density budget: one global newest-first exit was not respected");
+        for(size_t j = 0; j < crews[i].size(); ++j) {
+            const auto* unit = densityCrewUnit(*f.game, crews[i][j]);
+            require(unit->getHealth() == unit->getMaxHealth() && hidden(unit) == (j < remaining),
+                    "density budget: an occupant was injured, reordered or lost");
+            if(j >= remaining)
+                require(unit->isActive() && !unit->isPickedUp() && unit->getLocation().isValid(),
+                        "density budget: an exited occupant is not alive on the map");
+        }
+    };
+    const std::string checkpoint = gOut + "/zone-density-budget.dls";
+    reloadNative(f, checkpoint);
+    Uint32 previousChurnID = zoneIDs.back();
+    // Add a newer pending source and create/destroy a structure every cycle. Neither may
+    // preempt the two older eligible sources, even with the oldest source wholly blocked.
+    for(size_t tick = 1; tick <= 4; ++tick) {
+        zone(tick + 2)->setStartingLevel(0);
+        auto* churn = f.zone(f.own, Structure_ZoneResidential, 48, 40, 0);
+        require(churn->getObjectID() > previousChurnID,
+                "density budget: saved object-ID allocation did not remain monotonic");
+        previousChurnID = churn->getObjectID();
+        churn->destroy();
+        const Uint32 before = f.game->getGameCycleCount();
+        f.game->updateGameState();
+        expectCrew(0, 1);
+        expectCrew(1, tick < 2 ? 2 - tick : 0);
+        expectCrew(2, tick <= 2 ? 2 : 4 - tick);
+        for(size_t i = 3; i < crews.size(); ++i) expectCrew(i, 1);
+        reloadNative(f, checkpoint);
+        require(f.game->getGameCycleCount() == before + 1,
+                "density budget: native reload did not retain the scheduling cycle");
+    }
+    currentGameMap->getTile(8, 19)->setType(Terrain_Rock);
+    f.game->updateGameState();
+    expectCrew(0, 0);
+    for(size_t i = 3; i < crews.size(); ++i) expectCrew(i, 1);
+    // The blocked source makes progress immediately when safe; every newer finite backlog
+    // then drains in stable ID order, one real on-map exit per cycle.
+    for(size_t next = 3; next < crews.size(); ++next) {
+        f.game->updateGameState();
+        for(size_t i = 0; i < crews.size(); ++i) expectCrew(i, i <= next ? 0 : 1);
+    }
+    record("density_overflow_bounded",
+           "live=9 unharmed=9 outside=9 ticks=9 max_overflow_exits_per_tick=1 blocked_skipped=1"
+           " newly_pending_sources=4 structure_churn=4 native_loads=5 stable_saved_cycle=1 newest_first=1");
 }

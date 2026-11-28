@@ -35,6 +35,12 @@ UnitBase* occupantUnit(Uint32 objectID) {
     return dynamic_cast<UnitBase*>(currentGame->getObjectManager().getObject(objectID));
 }
 
+bool canExitGarrisonAt(const UnitBase& unit, int x, int y) {
+    if(!unit.canPathThrough(x, y) || !unit.canPass(x, y)) return false;
+    const Tile* tile = currentGameMap->getTile(x, y);
+    return !tile->isSpiceBloom() && !tile->isSpecialBloom();
+}
+
 /// The house of the first live soldier of OCCUPANTS, or -1.
 int getGarrisonHouseID(const std::vector<Uint32>& occupants) {
     for(const Uint32 id : occupants) {
@@ -173,6 +179,36 @@ bool ZoneStructure::mayReceiveGarrisonRelocation(const UnitBase* unit) const {
     return true;
 }
 
+void ZoneStructure::reconcileGarrisonOverflow() {
+    if(currentGameMap == nullptr) return;
+    ZoneStructure* oldest = nullptr;
+    for(StructureBase* structure : structureList) {
+        auto* zone = dynamic_cast<ZoneStructure*>(structure);
+        if(zone == nullptr || zone->garrison_.empty()
+           || (oldest && zone->getObjectID() >= oldest->getObjectID())
+           || zone->owner == nullptr || zone->getHealth() <= 0 || zone->getLocation().isInvalid()
+           || zone->getGarrisonSize() <= zone->getGarrisonCapacity()) continue;
+        const UnitBase* newest = occupantUnit(zone->garrison_.back());
+        if(newest == nullptr || newest->getHealth() <= 0) continue;
+        const Coord at = zone->getLocation();
+        const Coord size = zone->getStructureSize();
+        bool safe = false;
+        for(int y = at.y - 1; y <= at.y + size.y && !safe; ++y) {
+            for(int x = at.x - 1; x <= at.x + size.x; ++x) {
+                if(x >= at.x && x < at.x + size.x && y >= at.y && y < at.y + size.y) continue;
+                if(canExitGarrisonAt(*newest, x, y)) {
+                    safe = true;
+                    break;
+                }
+            }
+        }
+        if(safe) oldest = zone;
+    }
+    // One potentially map-wide search per cycle. Blocked sources spend no slot; new object IDs
+    // only increase, so structure churn cannot preempt older finite overflow. No saved cursor.
+    if(oldest) oldest->relocateGarrison(true);
+}
+
 void ZoneStructure::relocateGarrison(bool capacityChanged) {
     const int holderHouse = owner->getHouseID();
     const int64_t healthRaw = getHealth().getRawValue();
@@ -188,7 +224,7 @@ void ZoneStructure::relocateGarrison(bool capacityChanged) {
         Coord(1, 0), Coord(-1, 1), Coord(0, 1), Coord(1, 1)
     }};
 
-    const size_t keep = capacityChanged ? static_cast<size_t>(getGarrisonCapacity()) : 0;
+    const size_t keep = capacityChanged ? garrison_.size() - 1 : 0;
     // A reduced lot releases its newest arrivals first; low-health evacuation keeps its order.
     for(size_t cursor = capacityChanged ? garrison_.size() : 0;
         capacityChanged ? cursor > keep : cursor < garrison_.size();) {
@@ -216,10 +252,7 @@ void ZoneStructure::relocateGarrison(bool capacityChanged) {
             for(int x = location.x - 1; x <= location.x + structureSize.x; ++x) {
                 if(x >= location.x && x < location.x + structureSize.x
                    && y >= location.y && y < location.y + structureSize.y) continue;
-                if(!unit->canPathThrough(x, y)) continue;
-                if(capacityChanged && (!unit->canPass(x, y)
-                   || currentGameMap->getTile(x, y)->isSpiceBloom()
-                   || currentGameMap->getTile(x, y)->isSpecialBloom())) continue;
+                if(capacityChanged ? !canExitGarrisonAt(*unit, x, y) : !unit->canPathThrough(x, y)) continue;
                 const int index = y * width + x;
                 if(capacityChanged && fallbackExit < 0) fallbackExit = index;
                 if(!hasCandidate) continue;
@@ -607,11 +640,8 @@ void ZoneStructure::updateGarrison() {
     if(garrison_.empty() || owner == nullptr || currentGameMap == nullptr || getLocation().isInvalid()) return;
     // Destruction owns zero-health ejection. A failed relocation is not retried until recovery.
     if(getHealth() <= 0) return;
-    if(getGarrisonSize() > getGarrisonCapacity()) {
-        relocateGarrison(true);
-        if(garrison_.empty()) return;
-    }
-    if(belowThreshold && !garrisonRelocationAttempted_) {
+    // Overfull lots use the global budget before ordinary low-health evacuation can take over.
+    if(belowThreshold && !garrisonRelocationAttempted_ && getGarrisonSize() <= getGarrisonCapacity()) {
         garrisonRelocationAttempted_ = true;
         relocateGarrison();
         if(garrison_.empty()) return;

@@ -26,9 +26,12 @@ This limit is unconditional for humans and AI, including incoming relocation res
 If a lot's limit falls, its excess newest arrivals leave unharmed, choosing the nearest reachable
 own/friendly shelter with room, otherwise safe adjacent tiles. A wholly blocked/hazardous perimeter
 keeps them sheltered until a safe exit opens, rather than deleting or injuring them to enforce a limit.
-The occupant list still accepts up to five saved IDs so old overfull garrisons reconcile on their
-first ordinary simulation tick. Protocol **184** enforces the current rules; save **9911** removes
-retired healing state without changing the five-occupant legacy read limit.
+The occupant list still accepts up to five saved IDs. Overflow recovery releases at most **one
+surplus occupant per game cycle across the whole map**, newest first in the lowest-object-ID lot
+with a safe exit. Blocked lots spend no slot and cannot starve other lots; newer structures cannot
+preempt older pending work. Pending occupants remain sheltered. Selection uses saved object IDs
+and needs no new cursor/state, so native reloads preserve its order. Protocol **188** enforces
+this scheduling; save **9911** still omits retired healing state and reads all five legacy slots.
 
 
 | Situation | What a capture order does |

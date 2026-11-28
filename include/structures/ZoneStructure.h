@@ -89,6 +89,8 @@ public:
     int getGarrisonSize() const { return static_cast<int>(garrison_.size()); }
     /// Capacity follows the actual tile density, not the rendered L0 house stage.
     int getGarrisonCapacity() const;
+    /// Once per structure phase: release one newest surplus occupant from the oldest safe lot.
+    static void reconcileGarrisonOverflow();
     /// Occupants in entry order; sheltered from damage while inside.
     const std::vector<Uint32>& getGarrison() const { return garrison_; }
     /// The house whose soldiers are inside, or nullptr when empty.

@@ -256,3 +256,36 @@ Measured invariants at the green candidate:
 Whole-file private `gar`/`notgiv` old-save audits remain FrontLineGarrison's sole responsibility;
 this receipt does not claim that audit, Air installation, full new nightly, multiplayer/replay or
 three-platform digest qualification. No public city golden was repinned.
+
+## Protocol 188: bounded legacy-overflow recovery (2026-11-29)
+
+Root cause of the reported load hitch: `ZoneStructureGarrison.cpp:610-613` at baseline
+`cf96ff9812efadd64368da8491a324b532990a0e` reconciled every overfull lot during its
+individual update. `relocateGarrison(true)` could flood-fill the entire map for every excess
+occupant, so loading a dense legacy city did all recovery in one structures phase.
+
+Bounded attribution only (not the full slow save): test-only source
+`ef9abda622104d69944b9691d0eb3b3cf9be923e`, AWS job
+`20261129T064138-garrison-overflow-profile-before-32611c`, first **64** loaded cycles.
+At cycle **309954**, **637** capacity-relocation calls ejected **862** occupants and took
+**2413.893 ms**; the structures phase was **2429.847 ms**, simulation **2504.635 ms**.
+The maximum modeled ten-cycle display frame was **2716.710 ms** (headless; no render measurement).
+Private save SHA256: `df5fa54775c505a09c0a93615d6c9c9825f5c67421760de7c063f54b696746ca`;
+the Air's exact Workshop revision `003ae258f13cc18f71781035658a5095d66879490ae50fc94d88fd022294a66e`
+was installed as both startup and saved-game content. No personal save/profile bytes are public.
+
+Recovery now spends one global surplus exit per cycle after ordinary structure updates. It
+selects the lowest-ID overfull lot whose newest occupant has a safe perimeter tile, then uses
+the unchanged nearest-friendly-room/adjacent fallback, attribution and unharmed ejection paths.
+A pending overfull lot cannot bypass that budget through low-health relocation. Normal legal
+garrisons still retain their once-per-crossing low-health and destruction/collapse behavior.
+
+Progress: a blocked lot spends no slot. Every chosen lot loses one finite surplus occupant;
+new admissions cannot overfill it. `ObjectManager.cpp:27,37,73` saves/restores the monotonically
+increasing object-ID counter, so new/churning structures cannot precede an older pending lot.
+Selection has no unsaved cursor and depends only on authoritative saved state. The regression
+asserts real Capture entrants, one exit per tick, a blocked oldest lot, four newer pending lots
+plus four create/destroy cycles, five native reloads, and all nine units alive/unharmed afterward.
+Legacy five-to-one and Industrial four-to-one cases assert each newest-first step and their
+original final counts/panel; nearest/friendly relocation still checks actual arrivals.
+Protocol **188** changes scheduling; save **9911** and GrowRelease introduction **9910** do not change.
