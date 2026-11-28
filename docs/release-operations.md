@@ -301,6 +301,8 @@ workspace-relative paths and content-checked compilers. Both source CI and
 package jobs still build Debug/ASAN/UBSAN and execute the complete existing test
 set; no cached test result substitutes for execution. Each compile logs cache
 hits/misses so its actual cold/warm cost is measurable without another run.
+Initialize these paths in a runner shell step, never a job-level `runner`
+context. Workflow handoffs require semantic `actionlint`, not just YAML parsing.
 
 For an explicit older green integration candidate, first check whether its
 qualification is already running, then:
