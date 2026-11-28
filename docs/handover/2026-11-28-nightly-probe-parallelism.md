@@ -78,8 +78,45 @@ Source `71327034d25d3ea461e4ae163a11be762327195f` passed both unchanged full
 acceptance and strengthened byte-for-byte equivalence in
 `20261128T230150-qual2-plane-survivor-isolation-96b3a0`: full 311.6 seconds on AWS,
 equivalence 114.0 seconds on aws-mel4, terminal **2/2 passed**.
-All Units OFF/vanilla RNG guards and a new three-platform city golden are
-separate prerequisites; this plane repair does not establish those results.
+OFF compatibility and the three-platform city golden are established separately
+below; this plane repair alone does not establish those results.
+
+## Medium-city golden after All Units CHOAM stock
+
+The first changed city digest is the All Units landing
+`352b068b4b31042e55144d609516ac1d12ae3baf`, not a platform divergence.
+Its `INIMapLoader::loadChoam()` adds the newly available city stock only when
+the city simulation and All Units rule are both ON. Normal `Choam::update()`
+then consumes shared RNG for cycle-zero restocking and prices; an empty
+authored CHOAM previously returned without those draws.
+Immediate parent `34ac9eee574763b6e3e65dde89434387e799d612` retains the old
+`3b3265b11dc676e5` trajectory; the adjacent AWS boundary jobs are
+`20261128T230537-qual2-roster-parent-parity-plane-10ea00` and
+`20261128T230537-qual2-roster-landing-parity-plane-497c59`.
+
+The explicit OFF counterfactual is source
+`9f38085ae246073883648b916d0f14d9aa7ba39a`, integrated as
+`d68a58959380848451fec45d9ac208f829b2b1b7`. Job
+`20261128T231505-qual2-all-units-off-legacy-digest-412423` passed its unchanged
+25-minute, seed-9101 expectation `3b3265b11dc676e5` at cycle 93750 in 89.2 seconds.
+The sparse INI changes only All Units, and the native probe asserts the live
+rule is OFF before cycle zero.
+
+The same source's default-ON case agrees at cycle 93750 on all three native OS:
+
+| Platform | Actual measurement job | Digest |
+| --- | --- | --- |
+| Linux / AWS | `20261128T231948-qual2-city-native-linux-measure-c4e9d0` | `d9e3cf7b09985f0f` |
+| macOS / Mini | `20261128T231948-qual2-city-native-mac-measure-31f698` | `d9e3cf7b09985f0f` |
+| Native Windows / PC | `20261128T231948-qual2-city-native-windows-measure-043a9b` | `d9e3cf7b09985f0f` |
+
+Those three CTests correctly failed the obsolete `3b` expectation; they are
+measurements, not passing tests. Main authorized the default-ON pin to
+`d9e3cf7b09985f0f` after this authority and the OFF proof. The permanent
+`cross_platform_city_medium_units_off` guard keeps its `3b` expectation.
+No production stock/RNG logic or gameplay assertion is changed. Vanilla is
+outside the city-only stock gate; a separate direct cycle-zero unit guard is
+independent coverage, not a qualification prerequisite for this authorized pin.
 
 ## Runner boundary
 
