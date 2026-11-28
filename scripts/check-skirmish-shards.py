@@ -43,7 +43,9 @@ def check(build, binary, shard_count):
         expected = [binary, SELECTOR, '--order', 'decl', '--shard-count',
                     str(shard_count), '--shard-index', str(index)]
         labels = next(p['value'] for p in test['properties'] if p['name'] == 'LABELS')
-        if (test.get('command') != expected or index in commands
+        command = test.get('command') or []
+        if (not command or Path(command[0]).resolve() != Path(binary)
+                or command[1:] != expected[1:] or index in commands
                 or not {'headless', 'integration', 'nightly'}.issubset(labels)):
             raise ValueError('Skirmish shard command, selector or required tiers changed')
         commands[index] = expected
