@@ -917,6 +917,11 @@ private:
     /// Total price of this house's military units: every unit type except
     /// carryalls, harvesters, MCVs and sandworms. Computed live at each use.
     int militaryUnitValue() const;
+    /// The part of militaryUnitValue() sitting inside zone garrisons: this house's occupants of
+    /// any zone. Stefan, after playing: "most of the ai military value limit is soaked up by
+    /// garrisoned troopers" -- occupants do not count toward the AI's military value limit
+    /// (production only). A unit that leaves its garrison counts again on the next pass.
+    int garrisonedMilitaryValue() const;
     int initialRefineryBays() const;
     /// This house's owned-tile indicator, so Map::isWithinBuildRange() can be
     /// answered in O(1) instead of a 5x5 probe per tile.

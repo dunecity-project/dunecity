@@ -588,7 +588,8 @@ void QuantBot::fighterPass() {
 void QuantBot::build(int militaryValue) {
     AITelemetry::PerformanceScope perfScope("ai.build", getGameCycleCount(), getHouse()->getHouseID());
     AITelemetry::PerformanceScope phaseScope("ai.build.evaluate",getGameCycleCount(),getHouse()->getHouseID());
-    BuildPass pass(militaryValue);
+    // Garrisoned occupants do not count toward the military value limit (garrisonedMilitaryValue()).
+    BuildPass pass(std::max(0, militaryValue - garrisonedMilitaryValue()));
     resetBuildPass();
     planBuildInventory(pass);
     planBuildBudget(pass);

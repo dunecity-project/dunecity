@@ -816,6 +816,13 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --mod dunecity --level 9 --partner-difficulty brutal --minutes 1
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/strict-squad-orders-probe)
         set_tests_properties(strict_squad_orders_probe PROPERTIES TIMEOUT 600 PROCESSORS 2)
+        # Stefan: "most of the ai military value limit is soaked up by garrisoned troopers" - garrison
+        # occupants do not count toward the AI military value limit; the same men outside still do.
+        dunecity_add_test(headless nightly NAME garrison_military_cap_probe COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --garrison-military-cap-probe --repeatable --headless-assets
+            --mod dunecity --level 9 --partner-difficulty hard --minutes 1
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/garrison-military-cap-probe)
+        set_tests_properties(garrison_military_cap_probe PROPERTIES TIMEOUT 300 PROCESSORS 2)
         # Headless AI probes in every skirmish engine; the stats-panel probe is GUI and stays macOS-only.
         foreach(ai_mod IN ITEMS vanilla dunecity Dune2R)
             foreach(ai_probe IN ITEMS air-defense shared-spending harvester-safety)

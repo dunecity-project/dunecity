@@ -87,6 +87,7 @@
 #include "repair-capacity-probe.inc"
 #include "infantry-lanes-probe.inc"
 #include "strict-squads-probe.inc"
+#include "garrison-military-cap-probe.inc"
 #include "research-lab-continuation-probe.inc"
 #include "research-lab-ai-probe.inc"
 #include "factory-continuation-probe.inc"
@@ -171,6 +172,10 @@ int runCampaignBalanceProbe() {
     }
     if (std::getenv("BALANCE_INFANTRY_LANES_PROBE")) {
         runInfantryLanesProbe();
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_GARRISON_MILITARY_CAP_PROBE")) {
+        runGarrisonMilitaryCapProbe();
         return MENU_QUIT_DEFAULT;
     }
     if (std::getenv("BALANCE_STRICT_SQUADS_PROBE")) {

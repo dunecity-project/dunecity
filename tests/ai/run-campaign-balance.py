@@ -499,6 +499,8 @@ parser.add_argument('--infantry-lanes-probe', action='store_true',
                     help='Verify real infantry backlog, added Barracks/WOR and higher delivered output in ON/OFF controls')
 parser.add_argument('--strict-squads-probe', action='store_true',
                     help='Assert zero ordinary singles, counted air exceptions, full-quote savings and squad throughput')
+parser.add_argument('--garrison-military-cap-probe', action='store_true',
+                    help='Assert garrisoned Troopers do not count toward the AI military value production limit')
 parser.add_argument('--pacing-probe', action='store_true', help='Verify enemy worker caps and small-wave readiness')
 parser.add_argument('--scenario', action='store_true',
                     help='AI scenario matrix game (tests/ai/scenario-matrix.py, scenario-match.inc): a campaign mission '
@@ -1161,6 +1163,7 @@ if args.original_campaign_rules is not None: env['BALANCE_ORIGINAL_CAMPAIGN_RULE
 if args.repair_capacity_probe: env['BALANCE_REPAIR_CAPACITY_PROBE'] = '1'
 if args.infantry_lanes_probe: env['BALANCE_INFANTRY_LANES_PROBE'] = '1'
 if args.strict_squads_probe: env['BALANCE_STRICT_SQUADS_PROBE'] = '1'
+if args.garrison_military_cap_probe: env['BALANCE_GARRISON_MILITARY_CAP_PROBE'] = '1'
 if args.scenario:
     env['BALANCE_SCENARIO'] = '1'
     if scenario_sides:
@@ -1250,6 +1253,9 @@ if len(results) != 1: raise RuntimeError('Missing campaign result.')
 if args.infantry_lanes_probe:
     print(*[line for line in run_lines if any(marker in line for marker in
            ('INFANTRY_LANES_FIXTURE:', 'INFANTRY_LANES_ARM:', 'INFANTRY_LANES_CASE:'))], sep='\n')
+if args.garrison_military_cap_probe:
+    print(*[line for line in run_lines if any(marker in line for marker in
+           ('GARRISON_MILITARY_CAP_ARM:', 'GARRISON_MILITARY_CAP_CASE:'))], sep='\n')
 if args.strict_squads_probe:
     def squad_fields(line, marker):
         return dict(part.split('=', 1) for part in line.split(marker, 1)[1].split() if '=' in part)

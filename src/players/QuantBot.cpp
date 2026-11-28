@@ -295,7 +295,8 @@ bool QuantBot::permitsPoliceReinforcement(int unitValue) const {
     if (switchedOff() || difficulty != Difficulty::Brutal) return true;
     if (!currentGame || militaryValueLimit <= 0) return false;
     int value = 0;
-    // Match the production allocator's military valuation, including new batch members.
+    // Match the production allocator's military valuation, including new batch members and
+    // leaving garrisoned occupants out of the limit.
     if (ModManager::instance().isTornieFamilyContentActive()) value = militaryUnitValue();
     else
     for (Uint32 item = Unit_FirstID; item <= Unit_LastID; ++item) {
@@ -303,6 +304,7 @@ bool QuantBot::permitsPoliceReinforcement(int unitValue) const {
             value += getHouse()->getNumItems(item)
                 * currentGame->objectData.data[item][getHouse()->getHouseID()].price;
     }
+    value = std::max(0, value - garrisonedMilitaryValue());
     return value < militaryValueLimit && value + unitValue <= militaryValueLimit;
 }
 
@@ -1336,6 +1338,30 @@ int QuantBot::militaryUnitValue() const {
         }
     }
     return std::max(0, militaryValue);
+}
+
+int QuantBot::garrisonedMilitaryValue() const {
+    if (!currentGame) return 0;
+    const bool tornie = ModManager::instance().isTornieFamilyContentActive();
+    int value = 0;
+    for (const StructureBase* structure : getStructureList()) {
+        const auto* zone = dynamic_cast<const ZoneStructure*>(structure);
+        if (!zone || !zone->isGarrisoned()) continue;
+        for (const Uint32 id : zone->getGarrison()) {
+            const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+            if (!unit || unit->getOwner() != getHouse()) continue;
+            const Uint32 item = unit->getItemID();
+            // Exactly the units and prices militaryUnitValue() counts.
+            if (tornie) {
+                if (QuantBotBuildPolicy::militaryItem(item) && !isAmbientUnit(item))
+                    value += currentGame->objectData.data[item][unit->getProductionHouseID()].price;
+            } else if (item >= Unit_FirstID && item <= Unit_LastID && item != Unit_Carryall
+                       && item != Unit_Harvester && item != Unit_MCV && item != Unit_Sandworm) {
+                value += currentGame->objectData.data[item][getHouse()->getHouseID()].price;
+            }
+        }
+    }
+    return value;
 }
 
 void QuantBot::onHumanUnitOrder(Uint32 id) {

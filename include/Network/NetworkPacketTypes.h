@@ -553,7 +553,9 @@
 //      through the existing garrison permission. No save layout change.
 // 168: AI funds a bounded field Trooper capture reserve before filling front garrisons,
 //      preserving occupied crews and native relocation. No save layout change.
-#define NETWORK_PROTOCOL_VERSION            168
+// 171: AI garrison occupants no longer count toward the AI's military value production limit.
+//      No save layout change.
+#define NETWORK_PROTOCOL_VERSION            171
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
