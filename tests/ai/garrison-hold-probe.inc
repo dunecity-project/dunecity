@@ -501,7 +501,7 @@ int lotDensity(const ZoneStructure* zone) {
 int lotPopulation(const ZoneStructure* zone) { return DuneCity::getStructurePopulation(zone, lotDensity(zone)); }
 
 // The real QuantBot stream: this build restores the GarrisonGrowRelease tail exactly, and a 9909
-// stream (the same bytes without that tail) reads none.
+// stream (the same bytes without every tail newer than 9909) reads none.
 void growSaveRoundTrip(Fixture& f, const char* phase) {
     auto& game = *f.game;
     const auto previous = game.loadedSavegameVersion;
@@ -511,7 +511,7 @@ void growSaveRoundTrip(Fixture& f, const char* phase) {
     f.bot->save(full);
     OMemoryStream tail;
     tail.open();
-    f.bot->saveGarrisonGrowState(tail);
+    f.bot->saveTailsAfter(tail, SAVEGAMEVERSION_GARRISON_GROW_RELEASE - 1);
     bool restoredSame = false, legacyEmpty = false;
     {
         IMemoryStream input(full.getData(), full.getDataLength());

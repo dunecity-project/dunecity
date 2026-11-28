@@ -421,11 +421,18 @@ void QuantBot::save(OutputStream& stream) const {
     // on reload, nor may an observer expand earlier than its host.
     stream.writeUint32(repairPressureYard);
     stream.writeUint32(repairPressureSince);
+    saveTailsAfter(stream, 0);
+}
+
+// SAVEGAMEVERSION_AIRLIFT onwards: variable-length tails in version order. A block saved by version
+// V is the current block without saveTailsAfter(V); the older-save probes cut streams that way, so
+// every new save-version tail is appended here, never after the call in save().
+void QuantBot::saveTailsAfter(OutputStream& stream, Uint32 version) const {
     // SAVEGAMEVERSION_AIRLIFT: who is under a lift order and the planned drop decide the next
     // orders and cannot be recomputed from the world.
-    saveAirlift(stream);
-    saveEconomyFirstState(stream);
-    saveGarrisonGrowState(stream);
+    if (version < SAVEGAMEVERSION_AIRLIFT) saveAirlift(stream);
+    if (version < SAVEGAMEVERSION_ECONOMY_FIRST_STATE) saveEconomyFirstState(stream);
+    if (version < SAVEGAMEVERSION_GARRISON_GROW_RELEASE) saveGarrisonGrowState(stream);
 }
 
 // These counters decide the next paid order and cannot be reset on disk reload or a checkpoint.

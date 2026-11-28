@@ -115,13 +115,11 @@ inline std::string botBytes(const QuantBot& bot) {
     return std::string(out.getData(), out.getDataLength());
 }
 
-/// Versioned state after the 9893 prefix: Carryall manoeuvres (9894/9896), then the
-/// EconomyFirst opening counters (9906). Both tails have variable-length records.
+/// Versioned state after the 9893 prefix: every tail from the Carryall manoeuvres (9894) on.
 inline size_t post9893Bytes(const QuantBot& bot) {
     OMemoryStream out;
     out.open();
-    bot.saveAirlift(out);
-    bot.saveEconomyFirstState(out);
+    bot.saveTailsAfter(out, SAVEGAMEVERSION_AIRLIFT - 1);
     return out.getDataLength();
 }
 
@@ -356,15 +354,24 @@ inline void checkBotBlocks(const Scenario& scenario, const Uint32 seed, const st
         // SAVEGAMEVERSION 9878 appends fixed-width family initial counts after the
         // strategy. Earlier blocks end with the 9865 choice and 9868 ten-slot mix.
         // SAVEGAMEVERSION 9885 appends the repair-pressure yard and start cycle after those.
-        // SAVEGAMEVERSION 9894 appends the Carryall manoeuvre state after those (9896 extends it).
+        // SAVEGAMEVERSION 9894 and later append variable-length tails (QuantBot::saveTailsAfter).
         const size_t post9893Tail = post9893Bytes(*bot);
+        {
+            // Older blocks are cut back with saveTailsAfter(), so save() must write nothing after it.
+            OMemoryStream tails;
+            tails.open();
+            bot->saveTailsAfter(tails, 0);
+            require(bytes.size() >= tails.getDataLength() && bytes.compare(bytes.size() - tails.getDataLength(),
+                        tails.getDataLength(), tails.getData(), tails.getDataLength()) == 0,
+                    "QuantBot::save wrote state after saveTailsAfter; append new save-version tails there");
+        }
         constexpr size_t kFamilyCountBytes = sizeof(Uint32) * (Unit_TameSandworm - Structure_LastID);
         constexpr size_t kRepairPressureBytes = 2 * sizeof(Uint32);
         constexpr size_t kPriorBytes = 2 * UnitMixPolicy::kSlots, kStrategyBytes = 3 + kPriorBytes;
         require(bytes.size() > post9893Tail + kRepairPressureBytes + kFamilyCountBytes + kStrategyBytes,
                 "The QuantBot block lacks its strategy and versioned tails");
         const size_t familyEnd = bytes.size() - post9893Tail - kRepairPressureBytes;
-        // A 9893 block predates both versioned tails. It loads to the last byte with no
+        // A 9893 block predates every versioned tail. It loads to the last byte with no
         // lift under way and re-saves as a current block with default later state.
         {
             const std::string v9893 = bytes.substr(0, bytes.size() - post9893Tail);

@@ -1505,9 +1505,10 @@ void runMcvDeploymentProbe(Game& game) {
                 && std::memcmp(restoredPolicy.getData(),policy.getData(),policy.getDataLength())==0,
                 "An opening reload changed accepted spending, reservation counts or policy latches");
         }
-        // A real 9905 QuantBot stream is exactly the prefix before the new tail.
+        // A real 9905 QuantBot stream is exactly the current block without its newer tails.
+        OMemoryStream newerTails;newerTails.open();bot->saveTailsAfter(newerTails,SAVEGAMEVERSION_ECONOMY_FIRST_STATE-1);
         game.loadedSavegameVersion=SAVEGAMEVERSION_ECONOMY_FIRST_STATE-1;
-        IMemoryStream legacyInput(full.getData(),full.getDataLength()-policy.getDataLength());
+        IMemoryStream legacyInput(full.getData(),full.getDataLength()-newerTails.getDataLength());
         {
             QuantBot legacy(legacyInput,const_cast<House*>(bot->getHouse()));
             require(legacyInput.getRemainingLength()==0,"The 9905 reader consumed a nonexistent opening tail");

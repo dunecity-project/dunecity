@@ -91,6 +91,9 @@ public:
     void init();
     ~QuantBot();
     void save(OutputStream& stream) const override;
+    /// save()'s variable-length tails newer than `version`, in stream order (0 writes them all).
+    /// A block saved by that version is the current block without exactly these bytes.
+    void saveTailsAfter(OutputStream& stream, Uint32 version) const;
     void saveObserverRuntime(OutputStream& stream) const;
     void loadObserverRuntime(InputStream& stream);
     /// Read-only receipt from the last normal build pass; inspecting it never runs AI planning.

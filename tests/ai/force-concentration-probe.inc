@@ -722,11 +722,10 @@ void runForceConcentrationProbe(Game& game) {
                 constexpr size_t kStrategyBytes=3+20; // 9865: picked flag, mix, tempo; 9868: 10 x Uint16 ratios
                 constexpr size_t kFamilyBytes = sizeof(Uint32) * (Unit_TameSandworm - Structure_LastID);
                 constexpr size_t kRepairPressureBytes = 2 * sizeof(Uint32); // 9885: yard and start cycle
-                // The Carryall manoeuvres (9894/9896) and EconomyFirst opening state (9906)
-                // have variable-length tails; remove both when constructing an older block.
+                // Every variable-length tail from the Carryall manoeuvres (9894) on is newer
+                // than 9863; remove them all when constructing an older block.
                 OMemoryStream laterState; laterState.open();
-                bot->saveAirlift(laterState);
-                bot->saveEconomyFirstState(laterState);
+                bot->saveTailsAfter(laterState, 9863);
                 constexpr size_t kFixedTails = kStrategyBytes + kFamilyBytes + kRepairPressureBytes;
                 const size_t kLaterTails = kFixedTails + laterState.getDataLength();
                 require(trailer.getDataLength()+kLaterTails<bytes.size(),"The 9864 trailer is not part of the save");
@@ -745,8 +744,7 @@ void runForceConcentrationProbe(Game& game) {
                 QuantBot reloaded(upgradedIn,owner);
                 // An old bot re-saves with its own empty/default later-version state.
                 OMemoryStream oldLaterState; oldLaterState.open();
-                old.saveAirlift(oldLaterState);
-                old.saveEconomyFirstState(oldLaterState);
+                old.saveTailsAfter(oldLaterState, 9863);
                 require(old.airliftJobs.empty() && !old.airliftDrop.point.isValid() && !old.airliftRaid.point.isValid(),
                     "A 9863 save invented a Carryall manoeuvre");
                 require(upgradedIn.getRemainingLength()==0
