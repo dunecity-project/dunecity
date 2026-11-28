@@ -330,6 +330,11 @@ int runCampaignBalanceProbe() {
     }
     if (loadSave && frozenGameOptions)
         applyGameOptionsFromConfig(*frozenGameOptions, "Game Options", game->gameInitSettings.gameOptions);
+    if(std::getenv("BALANCE_REQUIRE_ALL_UNITS_OFF")) {
+        if(game->getGameInitSettings().getGameOptions().allUnitsForAllHouses)
+            throw std::runtime_error("The legacy city digest requires All Units for All Houses OFF");
+        SDL_Log("ALL_UNITS_LEGACY_DIGEST: option=0 cycle=%u", game->getGameCycleCount());
+    }
     for(int h = 0; h < NUM_HOUSES; ++h) if(const auto* house = game->getHouse(h))
         for(const auto& player : house->getPlayerList())
             if(const auto* campaign = dynamic_cast<const CampaignAIPlayer*>(player.get()))
