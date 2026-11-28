@@ -49,6 +49,38 @@ Each unit in these three initial green proofs had one Passed attempt, with no re
 
 No final landed-source nightly duration is established by these component timings. The eight-minute target requires the full headless registry on the exact final source, not a sum, estimate or restamped result.
 
+## Post-push city-plane allegiance fixtures
+
+Qualification `20261128T222306-qualify-46139415043-7ec1f0` at
+`edad50e5eb68b0ab37061930c6756f53a0a3eea2` failed both city-plane targets in
+the native `own_side` check, before serial/parallel row comparison. The All Units
+landing `352b068b4b31042e55144d609516ac1d12ae3baf` is the boundary:
+`20261128T230537-qual2-roster-parent-parity-plane-10ea00` passed both the
+medium-city golden and bounded plane equivalence on immediate parent `34ac9eee5`;
+`20261128T230537-qual2-roster-landing-parity-plane-497c59` failed both on the landing.
+New CHOAM stock runs the normal cycle-zero restock/price RNG, changing the later
+Windtrap survivor rolls even in this map without an authored CHOAM section.
+
+Diagnostic-only source `4a079a6dbfceaede3304af1c54dcfcd3d4b562ac`, job
+`20261128T230150-qual2-plane-native-damager-d992ca`, identifies the actual attacker:
+Soldier object 10, item 32, hits allied wall 8 for 3 HP at cycles 279 and 414.
+The native log lines 2740/2743 precede the failed receipt
+`own_side: bombs=2 own_trap=200 allied_trap=200 enemy_trap=0 own_wall=50 allied_wall=44`.
+This is independent survivor gunfire, not a bomb hitting an allied building.
+The instrumentation is not part of the repair.
+
+The fixture suppresses destruction survivors only on the enemy Windtrap in
+`own_side` and `stick_own_side`; the existing engine flag still performs the
+per-tile survivor rolls. All bomb execution, victims, health assertions and
+statistical encounter cohorts remain unchanged. Equivalence now covers nine
+cases per cohort instead of four, including the stick check at index eight.
+Source `71327034d25d3ea461e4ae163a11be762327195f` passed both unchanged full
+acceptance and strengthened byte-for-byte equivalence in
+`20261128T230150-qual2-plane-survivor-isolation-96b3a0`: full 311.6 seconds on AWS,
+equivalence 114.0 seconds on aws-mel4, terminal **2/2 passed**.
+All Units OFF/vanilla RNG guards and a new three-platform city golden are
+separate prerequisites; this plane repair does not establish those results.
+
 ## Runner boundary
 
 Runner commits `ee3288ccb1` and `4c44689b08` retain 48 weighted CTest slots within each AWS worker's 64-weight total. Reservations are City/Trooper 8 each, menu 2 per shard, turret path trial 10 (two callers plus eight background workers), and city lessons 5. The inline turret replacement declares two processors; the historical runner reservation remains conservative until its cutover. The last controller-only rollout passed all 610 system-Python tests. This is admission policy, not hidden source rewriting: an older frozen SHA still runs its original scripts and registry. Qualification must use a new exact landed source/plan; no result is restamped across SHAs.
