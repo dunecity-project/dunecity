@@ -626,9 +626,10 @@ void growQuiet(bool hold) {
 }
 
 // Contact keeps a garrison: a hostile building 12 tiles from the footprint keeps its lot. A resting
-// front lot is not refilled while quiet; a visible hostile unit appearing at exactly 12 tiles sends its
-// crew back at once and keeps it while it stays, and once the hostile is dead the lot empties again a
-// fresh full window later. A native spawn and lethal damage set the contact edges exactly.
+// front lot is not refilled while quiet; a harmless hostile unit (an unarmed MCV) appearing at exactly
+// 12 tiles sends its crew back at once and keeps it while it stays; once it is dead the lot empties
+// again a fresh full window later, and an armed tank arriving at 11 tiles sends the crew back again.
+// Native spawns and lethal damage set the contact edges exactly.
 void growContact() {
     Fixture f("grow_contact", true, true, false, false, false, true);
     auto* walled = f.addZone(f.own, Structure_ZoneResidential, {8, 36});
@@ -674,39 +675,42 @@ void growContact() {
     });
     const Uint64 refills = f.bot->zoneGrowStats_.kept[1] - refillBefore, demand = f.bot->zoneGrowStats_.kept[2] - demandBefore;
     require(refills > 0, f.name + ": the resting front lot was never a suppressed refill");
-    auto* tank = f.spawn(f.enemy, Unit_Tank, {32, 22});
-    Command(f.opponent->getPlayerID(), CMD_UNIT_SETMODE, tank->getObjectID(), STOP).executeCommand();
-    const Uint32 tankID = tank->getObjectID(), contactAt = f.game->getGameCycleCount();
-    const Coord tankAt = tank->getLocation();
-    const FixPoint unitDistance = blockDistance(tankAt, far->getClosestPoint(tankAt));
-    require(unitDistance == FixPoint(12) && tank->isVisible(f.own->getTeamID()) && tank->canAttack()
-                && blockDistance(tankAt, walled->getClosestPoint(tankAt)) > 12,
-            f.name + ": unit contact geometry differs");
+    // Any visible hostile unit is contact: the unarmed MCV is neither in the combat threat list nor a capturer.
+    auto* harmless = f.spawn(f.enemy, Unit_MCV, {32, 22});
+    Command(f.opponent->getPlayerID(), CMD_UNIT_SETMODE, harmless->getObjectID(), STOP).executeCommand();
+    const Uint32 harmlessID = harmless->getObjectID(), contactAt = f.game->getGameCycleCount();
+    const Coord harmlessAt = harmless->getLocation();
+    const FixPoint unitDistance = blockDistance(harmlessAt, far->getClosestPoint(harmlessAt));
+    require(unitDistance == FixPoint(12) && harmless->isVisible(f.own->getTeamID()) && !harmless->canAttack()
+                && !harmless->canCaptureStructures() && blockDistance(harmlessAt, walled->getClosestPoint(harmlessAt)) > 12,
+            f.name + ": harmless unit contact geometry differs");
+    const auto returnTo = [&](Uint32& orderedAt, const char* what) {
+        const bool returned = f.until(10, [&] {
+            if(orderedAt == 0)
+                for(const auto* unit : unitList)
+                    if(unit->getOwner() == f.own && unit->getAttackMode() == CAPTURE && unit->getTarget() == far)
+                        orderedAt = f.game->getGameCycleCount();
+            f.held(walled, walledIds);
+            return orderedAt != 0 && far->getGarrisonSize() > 0;
+        });
+        if(!returned)
+            for(Uint32 id : farIds)
+                if(const auto* unit = f.unit(id))
+                    std::printf("GARRISON_HOLD_DIAG: name=grow_contact contact=%s id=%u x=%d y=%d active=%d mode=%d"
+                                " target=%u spare=%d may_enter=%d ordered=%u\n", what, id, unit->getLocation().x,
+                        unit->getLocation().y, int(unit->isActive()), int(unit->getAttackMode()),
+                        unit->getTarget() ? unit->getTarget()->getObjectID() : NONE_ID,
+                        int(f.bot->spareForZoneGarrison(unit)), int(far->mayEnterGarrison(unit)), orderedAt);
+        require(returned, f.name + ": " + what + " contact did not send the resting crew back");
+    };
     Uint32 orderedAt = 0;
-    const bool returned = f.until(10, [&] {
-        if(orderedAt == 0)
-            for(const auto* unit : unitList)
-                if(unit->getOwner() == f.own && unit->getAttackMode() == CAPTURE && unit->getTarget() == far)
-                    orderedAt = f.game->getGameCycleCount();
-        f.held(walled, walledIds);
-        return orderedAt != 0 && far->getGarrisonSize() > 0;
-    });
-    if(!returned)
-        for(Uint32 id : farIds)
-            if(const auto* unit = f.unit(id))
-                std::printf("GARRISON_HOLD_DIAG: name=grow_contact id=%u x=%d y=%d active=%d mode=%d target=%u spare=%d"
-                            " may_enter=%d ordered=%u\n", id, unit->getLocation().x, unit->getLocation().y,
-                    int(unit->isActive()), int(unit->getAttackMode()),
-                    unit->getTarget() ? unit->getTarget()->getObjectID() : NONE_ID, int(f.bot->spareForZoneGarrison(unit)),
-                    int(far->mayEnterGarrison(unit)), orderedAt);
-    require(returned, f.name + ": contact at 12 tiles did not send the resting crew back");
+    returnTo(orderedAt, "harmless");
     require(orderedAt - contactAt <= Uint32(MILLI2CYCLES(2500)), f.name + ": the return order was not immediate");
     const Uint32 backAt = f.game->getGameCycleCount();
     f.until(13, [&] {
         require(far->isGarrisoned() && !f.bot->zoneGrowQuietSince_.count(far->getObjectID()),
-                f.name + ": a lot with a hostile unit at 12 tiles emptied or counted as quiet");
-        require(tank->getAttackMode() == STOP && !tank->getTarget() && tank->getLocation() == tankAt,
-                f.name + ": controlled tank fired or moved");
+                f.name + ": a lot with a harmless hostile unit at 12 tiles emptied or counted as quiet");
+        require(harmless->getLocation() == harmlessAt, f.name + ": controlled MCV moved");
         f.held(walled, walledIds);
         return false;
     });
@@ -714,7 +718,7 @@ void growContact() {
     for(Uint32 id : farIds) back += int(f.inside(id, far));
     const int occupants = far->getGarrisonSize();
     const Uint32 keptCycles = f.game->getGameCycleCount() - backAt;
-    tank->handleDamage(100000, NONE_ID, f.own);
+    harmless->handleDamage(100000, NONE_ID, f.own);
     const Uint32 contactEnd = f.game->getGameCycleCount();
     Uint32 secondRelease = 0;
     require(f.until(20, [&] {
@@ -725,21 +729,30 @@ void growContact() {
     }), f.name + ": the lot never emptied after its hostile died");
     require(secondRelease - contactEnd >= window && secondRelease - contactEnd <= window + slack,
             f.name + ": the lot did not wait a fresh full window after contact ended");
+    // An armed enemy returning to 11 tiles of the resting rear lot: the crew is ordered back again.
+    auto* tank = f.spawn(f.enemy, Unit_Tank, {33, 22});
+    Command(f.opponent->getPlayerID(), CMD_UNIT_SETMODE, tank->getObjectID(), STOP).executeCommand();
+    const Uint32 tankID = tank->getObjectID(), tankContact = f.game->getGameCycleCount();
+    require(blockDistance(tank->getLocation(), far->getClosestPoint(tank->getLocation())) == FixPoint(11)
+                && tank->canAttack(), f.name + ": armed unit contact geometry differs");
+    Uint32 tankOrdered = 0;
+    returnTo(tankOrdered, "armed");
+    require(tankOrdered - tankContact <= Uint32(MILLI2CYCLES(2500)), f.name + ": the second return order was not immediate");
     int retained = 0;
     for(const auto& [lot, ids] : lots) {
         f.units("end", lot->getObjectID(), ids);
         for(Uint32 id : ids) retained += int(f.inside(id, lot));
     }
     std::printf("GARRISON_HOLD_RESULT: name=grow_contact hold=1 grow=1 permission=1 both=1 originals=4 retained=%d"
-                " departures=%d walled=%u far=%u tank=%u building=%u unit_distance_raw=%lld building_gap=%d"
+                " departures=%d walled=%u far=%u harmless=%u tank=%u building=%u unit_distance_raw=%lld building_gap=%d"
                 " far_quiet=%u far_release=%u window=%u refill_suppressed=%llu demand_suppressed=%llu spare=%d"
                 " contact=%u ordered=%u far_back=%d far_occupants=%d kept_cycles=%u contact_end=%u second_release=%u"
-                " ai_passes=%d cycles=%u\n",
-        retained, 4 - retained, walled->getObjectID(), far->getObjectID(), tankID, trap->getObjectID(),
+                " tank_contact=%u tank_ordered=%u tank_occupants=%d ai_passes=%d cycles=%u\n",
+        retained, 4 - retained, walled->getObjectID(), far->getObjectID(), harmlessID, tankID, trap->getObjectID(),
         static_cast<long long>(unitDistance.getRawValue()), buildingGap, farQuiet, farReleased, window,
         static_cast<unsigned long long>(refills), static_cast<unsigned long long>(demand), int(spare), contactAt,
-        orderedAt, back, occupants, keptCycles, contactEnd, secondRelease, f.controllerPasses - passes,
-        f.game->getGameCycleCount() - began);
+        orderedAt, back, occupants, keptCycles, contactEnd, secondRelease, tankContact, tankOrdered,
+        far->getGarrisonSize(), f.controllerPasses - passes, f.game->getGameCycleCount() - began);
 }
 
 // A house shared with a human is never growth-released; the human's own Evacuate still works.

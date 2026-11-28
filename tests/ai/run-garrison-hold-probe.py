@@ -223,10 +223,11 @@ def inspect_log(text, returncode, out, provenance):
     returns = [event for event in events('grow_contact', 'order')
                if event.get('why') == 'grow_return' and event['zone'] == row['far']]
     require([event['zone'] for event in grown] == [row['far'], row['far']] and all(event['hold'] == 1 for event in grown)
-            and not events('grow_contact', 'release') and returns and row['refill_suppressed'] > 0
+            and not events('grow_contact', 'release') and len(returns) >= 2 and row['refill_suppressed'] > 0
             and row['building_gap'] == 12 and row['far_back'] > 0 and row['ordered'] >= row['contact'] > 0
-            and row['kept_cycles'] >= row['window'] and row['second_release'] - row['contact_end'] >= row['window'],
-            'grow_contact: contact did not keep, return or restart the quiet window')
+            and row['kept_cycles'] >= row['window'] and row['second_release'] - row['contact_end'] >= row['window']
+            and row['tank_ordered'] >= row['tank_contact'] >= row['second_release'] and row['tank_occupants'] > 0,
+            'grow_contact: harmless or armed contact did not keep, return or restart the quiet window')
     row = result['grow_shared_human']
     require(not events('grow_shared_human', 'grow_release') and not events('grow_shared_human', 'release')
             and row['departures'] == row['originals'] and row['ai_passes'] >= 8,

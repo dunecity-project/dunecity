@@ -264,6 +264,7 @@ void QuantBot::updateZoneGarrisons() {
     // closer for kNoProgressSeconds; then it goes back to the army.
     std::vector<const UnitBase*> soldiers;
     std::vector<const UnitBase*> enemies;
+    std::vector<const UnitBase*> hostileUnits; // GarrisonGrowRelease contact: every visible live hostile unit
     std::map<Uint32, int> pending;   // zone -> own soldiers already ordered into it
     std::vector<Uint32> onTheirWay;
     int healthyTroopers = 0, captureTroopers = 0;
@@ -306,9 +307,9 @@ void QuantBot::updateZoneGarrisons() {
             }
             soldiers.push_back(unit);
         } else if (unit->getOwner()->getTeamID() != team
-                   && unit->getItemID() != Unit_Sandworm && unit->isVisible(team)
-                   && (unit->canAttack() || unit->canCaptureStructures())) {
-            enemies.push_back(unit);
+                   && unit->getItemID() != Unit_Sandworm && unit->isVisible(team)) {
+            if (growActive) hostileUnits.push_back(unit);
+            if (unit->canAttack() || unit->canCaptureStructures()) enemies.push_back(unit);
         }
     }
     // Clocks of soldiers no longer on their way (inside, dead, or re-ordered) are dropped.
@@ -425,11 +426,12 @@ void QuantBot::updateZoneGarrisons() {
     }
 
     // GarrisonGrowRelease: every lot the house built itself that it holds or rests keeps an
-    // uninterrupted quiet clock; contact stops it. A captured lot is never tracked.
+    // uninterrupted quiet clock; contact stops it. Any visible hostile unit counts, harmless ones too
+    // (a Harvester or Carryall is the enemy near). A captured lot is never tracked.
     auto growContact = [&](const ZoneStructure* zone) {
         return zoneGarrisonAttacks_.count(zone->getObjectID()) != 0
-            || std::any_of(enemies.begin(), enemies.end(), [&](const UnitBase* enemy) {
-                   return withinZoneRadius(zone, enemy->getLocation(), kGrowContactRadius);
+            || std::any_of(hostileUnits.begin(), hostileUnits.end(), [&](const UnitBase* unit) {
+                   return withinZoneRadius(zone, unit->getLocation(), kGrowContactRadius);
                })
             || std::any_of(hostileBuildings.begin(), hostileBuildings.end(), [&](const StructureBase* building) {
                    return structureWithinZoneRadius(zone, building, kGrowContactRadius);
