@@ -306,6 +306,11 @@ must remain explicit; do not invent a new tag merely to prove automation.
   Tailscale route only during read-only readiness. The selected route stays
   fixed through copy/swap and is exported to the copy child; a failed mutating
   stream never retries on another route. Manual installer transport is unchanged.
+  Hosted Linux sanitizer checks keep a separate 2 GB compiled-object cache with
+  workspace-relative paths and content-checked compilers. Both source CI and
+  package jobs still build Debug/ASAN/UBSAN and execute the complete existing test
+  set; no cached test result substitutes for execution. Each compile logs cache
+  hits/misses so its actual cold/warm cost is measurable without another run.
 - Freeze one candidate artifact set and required gates before production.
   Record scoped accepted known failures separately from genuinely blocking
   defects. Do not silently waive a gate or rebuild a successful artifact because
