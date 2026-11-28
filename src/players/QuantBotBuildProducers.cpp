@@ -2019,7 +2019,7 @@ void QuantBot::buildHeavyFactory(BuildPass& pass, BuilderTurn& turn) {
                 candidates[i] = {data[item][houseID].price, data[item][houseID].price * pass.itemCount[item],
                     pass.unitMix[i], campaignAvailableToBuild(turn.pBuilder,item)
                         && (item!=Unit_Tank || !pass.surplusArmy
-                            || int64_t(pass.militaryValue)+data[item][houseID].price<=militaryValueLimit)};
+                            || int64_t(pass.militaryValue)+data[item][houseID].price<=pass.lightBudget)};
             }
             const int normalHorizon = pass.vehiclePlanValue;
             const int expansionHorizon = pass.vehiclePlanValue;

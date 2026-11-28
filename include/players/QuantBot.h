@@ -920,7 +920,8 @@ private:
     /// The part of militaryUnitValue() sitting inside zone garrisons: this house's occupants of
     /// any zone. Stefan, after playing: "most of the ai military value limit is soaked up by
     /// garrisoned troopers" -- occupants do not count toward the AI's military value limit
-    /// (production only). A unit that leaves its garrison counts again on the next pass.
+    /// (production only, as extra headroom on the build budgets; the army value used for shares
+    /// and composition keeps them). A unit that leaves its garrison counts again on the next pass.
     int garrisonedMilitaryValue() const;
     int initialRefineryBays() const;
     /// This house's owned-tile indicator, so Map::isWithinBuildRange() can be

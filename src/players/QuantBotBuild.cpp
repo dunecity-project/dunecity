@@ -588,8 +588,7 @@ void QuantBot::fighterPass() {
 void QuantBot::build(int militaryValue) {
     AITelemetry::PerformanceScope perfScope("ai.build", getGameCycleCount(), getHouse()->getHouseID());
     AITelemetry::PerformanceScope phaseScope("ai.build.evaluate",getGameCycleCount(),getHouse()->getHouseID());
-    // Garrisoned occupants do not count toward the military value limit (garrisonedMilitaryValue()).
-    BuildPass pass(std::max(0, militaryValue - garrisonedMilitaryValue()));
+    BuildPass pass(militaryValue);
     resetBuildPass();
     planBuildInventory(pass);
     planBuildBudget(pass);
@@ -1082,8 +1081,18 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
     // (Custom Medium's surplus, planningMilitaryBudget(), buys anything.)
     pass.surplusArmy = !pass.militaryBudgetOverridden && difficulty != Difficulty::Medium
         && forceVariant(kForceSpendAtCap) && pass.militaryBudget > militaryValueLimit;
-    pass.lightBudget = pass.surplusArmy ? militaryValueLimit : pass.militaryBudget;
-    if (pass.surplusArmy) forceStats.surplusPeak = std::max(forceStats.surplusPeak, pass.militaryValue - militaryValueLimit);
+    // Stefan: "most of the ai military value limit is soaked up by garrisoned troopers". Occupants
+    // do not count toward the limit: their value is extra headroom on every limit-derived budget.
+    // They stay in pass.militaryValue, the army that shares and composition are measured against.
+    // The Brutal rolling budget is already headroom above the whole committed army.
+    pass.garrisonedValue = garrisonedMilitaryValue();
+    const int fieldLimit = int(std::min<int64_t>(int64_t(militaryValueLimit) + pass.garrisonedValue,
+                                                 std::numeric_limits<int>::max()));
+    if (!pass.militaryBudgetOverridden)
+        pass.militaryBudget = int(std::min<int64_t>(int64_t(pass.militaryBudget) + pass.garrisonedValue,
+                                                    std::numeric_limits<int>::max()));
+    pass.lightBudget = pass.surplusArmy ? fieldLimit : pass.militaryBudget;
+    if (pass.surplusArmy) forceStats.surplusPeak = std::max(forceStats.surplusPeak, pass.militaryValue - fieldLimit);
     pass.citySimEnabled = currentGame && currentGame->isCitySimEnabled();
     planCityBoom(pass);
     // One reading of the remaining field, shared by the space decision here and

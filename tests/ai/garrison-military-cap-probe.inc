@@ -78,6 +78,15 @@ Result run(bool garrisoned) {
     require(result.armyValue == trooperValue, "Garrisoned Troopers stopped counting in the army value");
     require(result.garrisonedValue == (garrisoned ? trooperValue : 0),
         "Garrisoned value does not match the Troopers inside");
+    // Only the limit leaves occupants out: the planner's army (the base of the infantry share and
+    // the composition) still holds every Trooper, and the occupants become budget headroom.
+    const auto plan = world.observePlan();
+    require(plan.militaryValue == trooperValue && plan.infantryValue == trooperValue,
+        "The build plan's army or infantry value left out garrisoned Troopers");
+    require(plan.garrisonedValue == result.garrisonedValue
+            && plan.militaryBudget == world.bot->militaryValueLimit + result.garrisonedValue
+            && plan.lightBudget == plan.militaryBudget,
+        "Garrisoned Troopers did not become exactly their value of limit headroom");
     for (int pass = 0; pass < kBuildPasses; ++pass) world.build(); // Full planning and ordinary orders.
     result.militaryOrders = militaryOrders(world, true);
     result.nonMilitaryOrders = militaryOrders(world, false);
@@ -87,6 +96,8 @@ Result run(bool garrisoned) {
         " garrisoned_value=%d limit=%d military_orders=%d other_orders=%d",
         garrisoned ? 1 : 0, kTroopers, result.occupants, result.armyValue, result.houseMilitaryValue,
         result.garrisonedValue, world.bot->militaryValueLimit, result.militaryOrders, result.nonMilitaryOrders);
+    SDL_Log("GARRISON_MILITARY_CAP_PLAN: garrisoned=%d plan_military_value=%d plan_infantry_value=%d budget=%d light_budget=%d",
+        garrisoned ? 1 : 0, plan.militaryValue, plan.infantryValue, plan.militaryBudget, plan.lightBudget);
     return result;
 }
 } // namespace GarrisonMilitaryCapProbe
