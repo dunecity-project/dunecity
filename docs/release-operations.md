@@ -234,6 +234,10 @@ must remain explicit; do not invent a new tag merely to prove automation.
   DMG from that ZIP, without compiling, signing or recreating the ZIP. Thus DMG
   generation does not block CI-ready. A missing DMG without a valid deferral
   marker is an error, never permission to rebuild.
+  The standalone CPack recipe must provide its full package description, not
+  only the summary inherited by a configured CMake build. Its regression runs
+  real CPack on a tiny payload (ZIP everywhere, DragNDrop on macOS); mocked tool
+  ordering alone cannot establish that CPack accepts the recipe.
 - Browser staging commits only tiny `deploy/staging-browser.json` metadata to
   the website repository; verified immutable archives download into temporary
   storage. Never commit WASM/data snapshots into its Git history. `/play-staging`

@@ -83,6 +83,7 @@ def cpack_config(source_root, volume, output, version):
         "CPACK_PACKAGE_NAME": "DuneCity",
         "CPACK_PACKAGE_VENDOR": "Dune City Team",
         "CPACK_PACKAGE_DESCRIPTION_SUMMARY": "DuneCity built using CMake",
+        "CPACK_PACKAGE_DESCRIPTION": "DuneCity built using CMake",
         "CPACK_PACKAGE_VERSION": version,
         "CPACK_PACKAGE_FILE_NAME": f"DuneCity-{version}-macOS",
         "CPACK_PACKAGE_DIRECTORY": str(output),
