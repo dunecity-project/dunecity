@@ -11,8 +11,9 @@ Use vanilla-match.py through the supported committed-SHA queue. This reporter co
 its collected CSV/CSV.gz tables, including exact startup data and actual in-game effects.
 A zero activation/effect is NOT OBSERVED, never evidence of no effect. View-contact and
 movement counts establish real mechanism use, not a counterfactual combat benefit;
-placement differences are the controlled outcome. Value share is Soldier/Trooper creation
-value divided by ALL unit creation value (including free men), not claimed cash spending.
+placement differences are the controlled outcome. Count/value shares are initial armies
+plus factory/starport completions, excluding later free escapees. Values are nominal
+catalogue values, not cash spending; losses include free escapees.
 """
 import argparse
 import configparser
@@ -32,18 +33,22 @@ HOUSES = ('neutral', 'atreides', 'ordos', 'mercenary')
 CONTROL = 'default@infantry-v7'
 IDENTITY = ('source_sha', 'probe_hash', 'config_hash', 'options_hash', 'options_sha256', 'map_hash', 'map_sha256', 'content_hash', 'dev_switches')
 DATA = ('price', 'view', 'speed_raw', 'range')
-METRICS = ('infantry_created', 'infantry_lost', 'infantry_value', 'units_created', 'unit_value', 'shots', 'hits', 'damage_value',
+METRICS = ('infantry_created', 'infantry_lost', 'infantry_value', 'units_created', 'unit_value', 'observed_men', 'shots', 'hits', 'damage_value',
            'moving_cycles', 'move_raw', 'short_view_contacts', 'short_view_fired', 'extended_range_contacts',
            'extended_range_shots', 'shot_deaths', 'splash_deaths', 'crushed_deaths')
 DEV_SWITCHES = 'EconomyFirst,RepairReturnCheck,SquadOrders,InfantryLanes,InfantryInMix,GarrisonHold,AirliftColonists'
 
 
-def air_inputs():
+def air_inputs(options_path):
     directory = Path(__file__).resolve().parent / 'maps'
     options = configparser.ConfigParser(strict=False, interpolation=None)
     options.optionxform = str
-    options.read(directory / 'air-1v3-game-options.ini')
-    options.set('Game Options', 'Garrisoning and Capturing', 'true')
+    options.read(options_path or directory / 'air-1v3-game-options.ini')
+    # Match the harness defaults, preserving the exact explicitly frozen common input.
+    if not any(key.casefold() == 'garrisoning and capturing' for key in options['Game Options']):
+        options.set('Game Options', 'Garrisoning and Capturing', 'true')
+    if not any(key.casefold() == 'all units for all houses' for key in options['Game Options']):
+        options.set('Game Options', 'All Units for All Houses', 'true')
     encoded = io.StringIO()
     options.write(encoded)
     return (hashlib.sha256(encoded.getvalue().encode()).hexdigest(),
@@ -86,7 +91,7 @@ def integer(row, field):
     return value
 
 
-def load_arm(directory, variant, seeds, map_name):
+def load_arm(directory, variant, seeds, map_name, expected_inputs):
     directory = Path(directory)
     attempts = read_table(directory, 'games.csv')
     games = {key(row): row for row in attempts}  # A retained failed attempt may precede an explicit successful retry.
@@ -98,7 +103,7 @@ def load_arm(directory, variant, seeds, map_name):
         raise ValueError(f'{directory}: {len(games)}/{expected_games} games, cannot report a partial arm')
     if len(house_rows) != 4 * len(games) or len(measured) != 4 * len(games) or len(data) != 8 * len(games):
         raise ValueError(f'{directory}: orphaned or incomplete house/startup/effect evidence')
-    options_sha256, map_sha256 = air_inputs()
+    options_sha256, map_sha256 = expected_inputs
     seat_schedule = defaultdict(list)
     signature = set()
     out = []
@@ -219,8 +224,8 @@ def totals(rows):
 def mechanism(variant, rows, startup, reference):
     t = totals(rows)
     if variant in (0, 7):
-        act, effect = t['infantry_created'], t['hits']
-        text = f'created {act}->hits {effect}'
+        act, effect = t['observed_men'], t['hits']
+        text = f'observed men {act}->hits {effect}'
     elif variant == 1:
         act, effect = t['short_view_contacts'], t['short_view_fired']
         text = f'short-view contacts {act}->fired {effect}'
@@ -238,7 +243,7 @@ def mechanism(variant, rows, startup, reference):
         return '; '.join(text for text, _ in active) or 'no changed mechanism observed', (
             'OBSERVED' if active and all(state == 'OBSERVED' for _, state in active) else 'NOT OBSERVED')
     activation_field, effect_field = {
-        0: ('infantry_created', 'hits'), 7: ('infantry_created', 'hits'),
+        0: ('observed_men', 'hits'), 7: ('observed_men', 'hits'),
         1: ('short_view_contacts', 'short_view_fired'), 2: ('moving_cycles', 'move_raw'),
         3: ('extended_range_contacts', 'extended_range_shots'),
     }[variant]
@@ -259,21 +264,24 @@ def report(args):
     seeds = set(args.seeds)
     if seeds != set(range(9461, 9485)) or len(args.seeds) != 24 or args.map != 'air-1v3':
         raise ValueError('Acceptance requires the exact Air map and 24 seeds9461-9484')
-    baseline = load_arm(args.baseline, 7, seeds, args.map)
+    expected_inputs = air_inputs(args.game_options)
+    baseline = load_arm(args.baseline, 7, seeds, args.map, expected_inputs)
     baseline_games = {game['seed']: game for game in baseline['games']}
     baseline_scores = [statistics.mean(p.score for p in baseline_games[seed]['scores'].values()) for seed in sorted(seeds)]
     baseline_rows = [game['metrics'][house] for game in baseline['games'] for house in HOUSES]
     baseline_totals = totals(baseline_rows)
     causes = [baseline_totals[field] for field in ('shot_deaths', 'splash_deaths', 'crushed_deaths')]
-    other_deaths = max(0, baseline_totals['infantry_lost'] - sum(causes))
+    other_deaths = baseline_totals['infantry_lost'] - sum(causes)
+    if other_deaths < 0:
+        raise ValueError('Observed death causes exceed the complete infantry loss ledger')
     crushing_main = causes[2] > 0 and causes[2] > max(causes[:2] + [other_deaths])
     reference = baseline['games'][0]['startup']
     verify_startup(baseline, baseline, 7)
     identities = baseline['identity']
     print('24 seeds; baseline=24 games/96 house observations; each candidate=96 games, all four seats per seed.')
     print('match_score placement; average four same-map/seed/house pairs first; paired seed bootstrap 95% CI (2,000 draws).')
-    print('Standard Soldier/Trooper creation counts and value share of ALL created units; value includes free spawns, not cash spending.')
-    print('| Arm | Score [95% CI] | Difference vs60 [95% CI] | Timeouts | Men/units; value share | Shots/hits; damage value | Activation -> proximate effect | Evidence |')
+    print('Shares: initial armies + factory/starport completions; later free escapees excluded. Catalogue value, not cash spending.')
+    print('| Arm | Score [95% CI] | Difference vs60 [95% CI] | Timeouts | Completed men/units; catalogue share | Shots/hits; damage value | Activation -> proximate effect | Evidence |')
     print('|---|---|---|---|---|---|---|---|')
 
     def line(variant, arm, rows, score_text, difference, startup):
@@ -295,7 +303,7 @@ def report(args):
         if variant in seen_variants:
             raise ValueError(f'Duplicate candidate arm v{variant}')
         seen_variants.add(variant)
-        arm = load_arm(directory, variant, seeds, args.map)
+        arm = load_arm(directory, variant, seeds, args.map, expected_inputs)
         if arm['identity'] != identities:
             raise ValueError(f'V{variant} differs from baseline source/binary/config/options/map/content')
         startup = verify_startup(baseline, arm, variant)
@@ -314,7 +322,7 @@ def report(args):
         print(f'v{variant} startup (house: Soldier/Trooper price,view,speed_raw,range): ' + '; '.join(
             house + ':' + '/'.join(','.join(str(startup[house][name][field]) for field in DATA)
                                    for name in ('soldier', 'trooper')) for house in HOUSES))
-    print(f'Baseline measured infantry deaths: intended shot={causes[0]}, splash={causes[1]}, crushed={causes[2]}; '
+    print(f'Baseline infantry losses (including free escapees): intended shot={causes[0]}, splash={causes[1]}, crushed={causes[2]}; '
           f'other/unclassified={other_deaths}; crushing strict largest cause={int(crushing_main)}. Zero attempts/effects never qualify an arm.')
     print('Identity: ' + '; '.join(f'{field}={value}' for field, value in zip(('difficulty',) + IDENTITY, identities)))
     print(f'Retained baseline failed attempts={baseline["failures"]}; raw per-house startup/effects remain in infantry-balance*.csv[.gz].')
@@ -325,6 +333,7 @@ parser.add_argument('--baseline', required=True, type=Path)
 parser.add_argument('--candidate', action='append', default=[], metavar='VARIANT=DIR')
 parser.add_argument('--seeds', nargs='+', type=int, default=list(range(9461, 9485)))
 parser.add_argument('--map', default='air-1v3')
+parser.add_argument('--game-options', type=Path, help='Exact frozen common INI used by every arm; omitted keys use the current Air city defaults')
 if __name__ == '__main__':
     try:
         report(parser.parse_args())

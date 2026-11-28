@@ -111,3 +111,36 @@ Mechanism counters show V1 extended-sight firing104,366 events and V3 extended-r
 - Full native matrix: `20261128T231556-infantry-native-full-166-fd318a`, six modes, eight mirrored seeds, 720 shards/6,912 fights. Forced crush and paid squads remain separate diagnostics.
 - Full AI arms use seeds 9461–9484 and all three workers: control `20261128T232142-infantry-166-b60-1c27fd` (24 games); V1 `20261128T232142-infantry-166-v1-0654cb`; V2 `20261128T232142-infantry-166-v2-a7877e`; V3 `20261128T232142-infantry-166-v3-b2df27`; V6 `20261128T232142-infantry-166-v6-550362`; price30 reference `20261128T232142-infantry-166-v0-61e63c` (96 games each, candidate rotated through every seat for every seed).
 - Results root: `outputs/infantry-balance-20261128/r166-cf1e2b40ff/`. Earlier 600-game mixed-artifact results are never pooled, scored, backfilled or used to relax the strict source/options/map/content/actual-binary gate.
+
+## Completed current-source native measurements
+
+`20261128T231556-infantry-native-full-166-fd318a` passed **720/720** shards, **6,912 fights**, on aws/aws-mel2/aws-mel4 in 35m56s. Every row has source `cf1e2b40ff7afa0a6dce769e02d795be10facb30` and actual native binary `08b6f105d5ea1f1d14e4be945ccea3d4b1027a966e2af153b4ebe0744bbdc951`. Every prescribed casualty reconciles exactly to shot, splash or crushed.
+
+Primary table: 1,800 credits each; Soldier/Trooper versus Trike, Quad, Tank and Launcher; 128 fights per unit/terrain/mode; eight seed clusters with mirrored positions; half HuntToward contact and half holding infantry AreaGuard against approaching opponents. City has eight real 2x2 blocks for **each** side plus roads, not an infantry-only fortress; garrisoning and city disasters/economy are disabled. This measures these actual navigation/targeting encounters, not a stationary armour-only DPS calculation. Exchange is prescribed enemy credits destroyed / prescribed own credits destroyed; surviving partial-HP credit damage is separate.
+
+| Mode | Soldier price | Soldier open / city exchange | Trooper open / city exchange | Paid Soldier pack open / city exchange |
+|---|---:|---:|---:|---:|
+| 0 current | 30 | 0.275 / 2.873 | 0.120 / 3.444 | 0.257 / 4.813 |
+| 7 control | 60 | 0.040 / 0.696 | 0.120 / 3.444 | 0.257 / 4.813 |
+| 1 sight | 60 | 0.042 / 0.699 | 0.127 / 3.434 | 0.327 / 5.135 |
+| 2 speed | 60 | 0.167 / 0.651 | 0.230 / 1.276 | 0.562 / 6.508 |
+| 3 Soldier range | 60 | 0.028 / 1.041 | 0.120 / 3.429 | 0.946 / 9.832 |
+| 6 combined | 60 | 0.133 / 1.107 | 0.238 / 1.284 | 1.328 / 22.737 |
+
+Paid-pack diagnostics use real builder payment/deployment at unchanged 3 Soldiers/50 and 3 Troopers/200; their two opponents are Trikes and Tanks, so those columns are **not** the four-opponent single-purchase aggregate. Trooper-pack city exchange changes from 4.488 to 1.386 with speed and 1.332 with the combination. A blanket speed increase is therefore not a universally beneficial stat change in these city encounters.
+
+Price30 Soldiers win 26/128 open and 127/128 city fights; price60 control wins 5/128 and 32/128. Troopers win 7/128 open and 124/128 city in both controls. Current-source 95% seed-cluster intervals: Soldier30 0.247–0.298 open, 2.806–2.934 city; Soldier60 0.008–0.072 open, 0.685–0.707 city. Complete variant intervals, win rates, partial-HP values and exact scope are in `native-analysis.json`; all opponent/infantry-duel/forced-assault rows and 432 group summaries are in `native-full/fights.csv` and `native-full/summary.csv`.
+
+Price60 normal vehicle encounters: **9,692** infantry deaths, shot **7,420 (76.558%)**, splash **2,272 (23.442%)**, crushed **0**. Price30: **12,578**, shot **9,374 (74.527%)**, splash **3,204 (25.473%)**, crushed **0**. Artificial forced tracked assaults are separate: price60 shot356/splash421/crushed2,295 of3,072 (74.707% crushed); price30 shot488/splash502/crushed4,002 of4,992 (80.168% crushed). Forced assaults prove the mechanic, not its ordinary-game prevalence.
+
+Code diagnosis: standard DuneCity has no infantry-versus-vehicle armour multiplier to repair. `OrdinaryDamagePolicy` applies the same target-independent quarter-tile falloff; Soldier payload3 becomes3/1/0/0 across its four bands. A Trooper uses payload5 up close but subtracts `damage/4` beyond two tiles, giving payload4 rockets. Original Unit Damage is ON in both these native tests and the frozen Air options. Tracked units can path onto enemy infantry and squash them at full health; HP is not a crush threshold. View1 is real, but it is not a blanket one-tile targeting cap: Guard/Hold scan weapon range, Ambush scans view, and visibility still matters under fog. The Air study is fog OFF/explored ON. Raw MaxSpeed is terrain/road/formation adjusted in the engine.
+
+## Completed AI control and read-only scorecard corrections
+
+Control `20261128T232142-infantry-166-b60-1c27fd` completed **24/24**, zero errors, all 24 declared seeds and 96 complete house observations. It retains exact source `cf1`, actual probe `527709…45c392`, options `8f23…e8ff`, and actual All Units/Garrisoning/observer ON with all seven Air switches. Mean placement is **−0.151**, seed-bootstrap 95% **[−0.180, −0.117]**; **20/24** games reach the 80-minute timeout, so placement comparisons must retain the censored/draw scoring rather than invent winners.
+
+Actual control infantry losses, including free escapees: **77,469**, intended-shot **47,893 (61.822%)**, splash **29,387 (37.934%)**, crushed **11 (0.0142%)**, other/unclassified **178 (0.230%)**. This independently confirms that crush immunity is not a useful priority.
+
+The legacy-named CSV fields `infantry_created`/`units_created` come from initial armies plus `House::getNumBuiltItems` factory/starport completions, not a census of every later spawned escapee. `BuilderBase` reports each actually emitted squad member, while free building/vehicle escapees do not use that completion path. Control completion counts are **9,631 infantry / 42,357 units (22.738%)**; their nominal catalogue-value share is **4.091%**, not cash spending. Losses include free escapees and therefore need not be bounded by completion counts. Actual observed-men/hit counters, not completion counts, establish mechanism use.
+
+The read-only scorecard now takes `--game-options` for the exact frozen common INI and reproduces the harness's missing-key defaults. This fixes its stale legacy-input hash expectation; it does **not** waive source, actual binary, config, map, content, complete-seed/seat schedule, startup-table, actual-option-bit or effect gates. The corrected current-source control passes the complete reader using the declared frozen `air-current-game-options.ini`. No raw rows, accepted job arguments, game source, pairings or outcomes are changed or replayed. The helper's separately tested legacy-input default proof remains distinct from this study.
