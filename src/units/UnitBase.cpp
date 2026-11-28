@@ -778,6 +778,8 @@ void UnitBase::deviate(House* newOwner, Uint32 deviatorObjectID) {
         return;
     } else {
         removeFromSelectionLists();
+        if(attackMode == CAPTURE)
+            noteZoneCaptureEnded(dynamic_cast<const ZoneStructure*>(target.getObjPointer()), "owner_changed");
         clearOrderQueue();      // orders from the old owner do not carry over
         setTarget(nullptr);
         setGuardPoint(location);
@@ -881,6 +883,13 @@ void UnitBase::releaseTarget() {
     setTarget(nullptr);
 }
 
+void UnitBase::noteZoneCaptureEnded(const ZoneStructure* zone, const char* reason) const {
+    if(zone == nullptr) return;
+    SDL_Log("ZONE_GARRISON: event=order_ended house=%d why=%s unit=%u item=%d zone=%u zone_house=%d occupants=%d cycle=%u",
+            owner->getHouseID(), reason, objectID, itemID, zone->getObjectID(),
+            zone->getOwner()->getHouseID(), zone->getGarrisonSize(), currentGame->getGameCycleCount());
+}
+
 void UnitBase::engageTarget() {
     // Permission and occupancy are live: saved/dispatched Capture cannot outlive either.
     // Resolve the zone once; rejected Capture is cancelled, never converted into Attack.
@@ -889,10 +898,11 @@ void UnitBase::engageTarget() {
     if(captureZone != nullptr) {
         const bool enabled = ZoneStructure::garrisonsEnabled();
         // Reserved friendly shelter relocation never transfers ownership.
-        if((captureZone->heldAgainst(this)
+        const bool held = captureZone->heldAgainst(this)
             && (garrisonRelocationTarget_ != captureZone->getObjectID()
-                || captureZone->getOwner()->getTeamID() != owner->getTeamID()))
-           || (currentGame->isCitySimEnabled() && !enabled)) {
+                || captureZone->getOwner()->getTeamID() != owner->getTeamID());
+        if(held || (currentGame->isCitySimEnabled() && !enabled)) {
+            noteZoneCaptureEnded(captureZone, held ? "held_by_other" : "permission_disabled");
             doSetAttackMode(GUARD);
             return;
         }
@@ -3253,6 +3263,8 @@ void UnitBase::quitDeviation() {
         const FixPoint healthRatio = family ? getHealth() / getMaxHealth() : 0;
         // revert back to real owner
         removeFromSelectionLists();
+        if(attackMode == CAPTURE)
+            noteZoneCaptureEnded(dynamic_cast<const ZoneStructure*>(target.getObjPointer()), "owner_changed");
         clearOrderQueue();      // the borrowing house's orders end with its control
         leaveFormation();
         setTarget(nullptr);

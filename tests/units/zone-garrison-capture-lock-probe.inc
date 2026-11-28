@@ -16,6 +16,41 @@ static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES
 static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_HARKONNEN, 2, 0, HOUSE_HARKONNEN)
               == DuneCity::ZoneGarrison::Entry::EnterAndTake, "An empty enemy zone remains capturable");
 
+// Observe native outcomes without changing orders, targets, ownership or the default log sink.
+struct CaptureOutcomeLog {
+    Uint32 unit;
+    SDL_LogOutputFunction previous = nullptr;
+    void* previousUser = nullptr;
+    int occupiedEnds = 0, ownerEnds = 0, refusals = 0;
+    std::array<int, 2> oldOwners{{-1, -1}};
+
+    explicit CaptureOutcomeLog(Uint32 id) : unit(id) {
+        SDL_LogGetOutputFunction(&previous, &previousUser);
+        SDL_LogSetOutputFunction(output, this);
+    }
+    ~CaptureOutcomeLog() { SDL_LogSetOutputFunction(previous, previousUser); }
+    CaptureOutcomeLog(const CaptureOutcomeLog&) = delete;
+    CaptureOutcomeLog& operator=(const CaptureOutcomeLog&) = delete;
+
+    static void SDLCALL output(void* data, int category, SDL_LogPriority priority, const char* message) {
+        auto& self = *static_cast<CaptureOutcomeLog*>(data);
+        int house = -1;
+        unsigned id = 0;
+        char reason[32]{};
+        if(std::sscanf(message, "ZONE_GARRISON: event=order_ended house=%d why=%31s unit=%u",
+                       &house, reason, &id) == 3 && id == self.unit) {
+            if(SDL_strcmp(reason, "held_by_other") == 0) ++self.occupiedEnds;
+            if(SDL_strcmp(reason, "owner_changed") == 0) {
+                if(self.ownerEnds < int(self.oldOwners.size())) self.oldOwners[self.ownerEnds] = house;
+                ++self.ownerEnds;
+            }
+        }
+        if(std::sscanf(message, "ZONE_GARRISON: event=refused_at_order house=%d unit=%u",
+                       &house, &id) == 2 && id == self.unit) ++self.refusals;
+        if(self.previous) self.previous(self.previousUser, category, priority, message);
+    }
+};
+
 void checkOccupiedCaptureHealth(bool red) {
     Fixture f(red ? "occupied red capture" : "occupied healthy capture");
     f.own->producedPower = f.enemy->producedPower = 10000;
@@ -34,6 +69,7 @@ void checkOccupiedCaptureHealth(bool red) {
     const FixPoint attackerHealth = attacker->getHealth();
     const int ownZones = f.own->getNumItems(Structure_ZoneResidential);
     const int enemyZones = f.enemy->getNumItems(Structure_ZoneResidential);
+    CaptureOutcomeLog outcomes(attacker->getObjectID());
 
     // No game cycle occurs between making the red target and these attempts: its live
     // occupant must block Capture before the ordinary low-health evacuation can run.
@@ -57,6 +93,7 @@ void checkOccupiedCaptureHealth(bool red) {
                 && z->getHealth() == health && f.own->getNumItems(Structure_ZoneResidential) == ownZones
                 && f.enemy->getNumItems(Structure_ZoneResidential) == enemyZones,
             f.label + ": a rejected entry point replaced, damaged or transferred the occupied zone");
+    require(outcomes.refusals >= 2, f.label + ": native pointer/ID refusals were not reported as real refused orders");
     for(int dy = 0; dy < 2; ++dy) for(int dx = 0; dx < 2; ++dx)
         require(currentGameMap->getTile(40 + dx, 40 + dy)->getOwner() == HOUSE_HARKONNEN,
                 f.label + ": rejected Capture changed a tile owner");
@@ -109,6 +146,7 @@ void checkOccupiedCaptureExisting() {
     auto* z = f.zone(f.enemy, Structure_ZoneCommercial, 40, 40);
     auto* active = f.unit(f.own, Unit_Soldier, 30, 40);
     auto* waiting = f.unit(f.own, Unit_Trooper, 30, 44);
+    CaptureOutcomeLog outcomes(active->getObjectID());
     f.capture(active, z);
     Command(f.playerOf(f.own), CMD_UNIT_MOVE2POS, waiting->getObjectID(), 32, 44, 1).executeCommand();
     Command(f.playerOf(f.own), CMD_UNIT_QUEUEORDER, waiting->getObjectID(),
@@ -129,6 +167,7 @@ void checkOccupiedCaptureExisting() {
     f.game->updateGameState();
     require(active->getAttackMode() != CAPTURE && active->getTarget() != z && active->getOrderQueue().empty(),
             f.label + ": dispatched Capture survived another house entering the target");
+    require(outcomes.occupiedEnds == 1, f.label + ": the native occupied-target cancellation lacks its unique terminal outcome");
     require(f.runUntil(20, [&] {
         require(z->getOwner() == f.enemy && z->getGarrisonHouse() == f.enemy,
                 f.label + ": a stale order took the live occupied target");
@@ -137,7 +176,8 @@ void checkOccupiedCaptureExisting() {
     require(waiting->getAttackMode() != CAPTURE && active->isActive() && waiting->isActive()
                 && !hidden(active) && !hidden(waiting),
             f.label + ": a stale Capture hid or entered an attacking soldier");
-    record("occupied_capture_existing", "active Capture cancelled, waiting Capture discarded, new queued Capture refused after live occupation");
+    require(outcomes.occupiedEnds == 1, f.label + ": an already cancelled Capture reported another terminal outcome");
+    record("occupied_capture_existing", "active Capture cancelled with one terminal outcome, waiting Capture discarded, new queued Capture refused after live occupation");
 }
 
 void checkOccupiedCaptureLegacy(bool red) {
@@ -261,10 +301,35 @@ void checkOccupiedCaptureMixedFriendly() {
            "ally_relocation=1 own_reinforcement=1 mixed_foreign_takeover_refused=1; both crew houses retained");
 }
 
+void checkCaptureOwnerChangedOutcomes() {
+    Fixture f("capture ownership outcome");
+    f.own->producedPower = f.enemy->producedPower = 10000;
+    auto* enemyZone = f.zone(f.enemy, Structure_ZoneCommercial, 40, 40);
+    auto* ownZone = f.zone(f.own, Structure_ZoneIndustrial, 40, 46);
+    auto* unit = f.unit(f.own, Unit_Trooper, 30, 40);
+    CaptureOutcomeLog outcomes(unit->getObjectID());
+    f.capture(unit, enemyZone);
+    require(unit->getAttackMode() == CAPTURE && unit->getTarget() == enemyZone,
+            f.label + ": the old house's real Capture command was not installed");
+    unit->deviate(f.enemy, NONE_ID);
+    require(unit->getOwner() == f.enemy && unit->getTarget() == nullptr && outcomes.ownerEnds == 1
+                && outcomes.oldOwners[0] == f.own->getHouseID(),
+            f.label + ": native deviation did not report the old house's cancelled Capture");
+    f.capture(unit, ownZone);
+    require(unit->getAttackMode() == CAPTURE && unit->getTarget() == ownZone,
+            f.label + ": the borrowing house's real Capture command was not installed");
+    unit->quitDeviation();
+    require(unit->getOwner() == f.own && unit->getTarget() == nullptr && outcomes.ownerEnds == 2
+                && outcomes.oldOwners[1] == f.enemy->getHouseID(),
+            f.label + ": native reversion did not report the borrowing house's cancelled Capture");
+    record("capture_owner_changed", "real_capture_commands=2 native_ownership_changes=2 terminal_outcomes=2 old_house_binding=1");
+}
+
 void checkOccupiedCaptureLock() {
     checkOccupiedCaptureHealth(false);
     checkOccupiedCaptureHealth(true);
     checkOccupiedCaptureExisting();
+    checkCaptureOwnerChangedOutcomes();
     checkOccupiedCaptureLegacy(false);
     checkOccupiedCaptureLegacy(true);
     checkOccupiedCaptureHunt();

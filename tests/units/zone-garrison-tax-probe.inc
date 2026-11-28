@@ -94,13 +94,17 @@ void checkCapturedTaxWindow(Fixture& f, const ZoneStructure* zone, House* holder
 void checkCapturedTaxCase(int item, bool aiCapturer) {
     settings.general.playerName = aiCapturer ? "Enemy" : "Garrison tester";
     const char* controller = aiCapturer ? "ai" : "human";
-    Fixture f(std::string("captured tax ") + controller + " item=" + std::to_string(item), true, false, aiCapturer);
+    Fixture f(std::string("captured tax ") + controller + " shared_arsenal="
+              + std::to_string(gModOptions.allUnitsForAllHouses) + " item=" + std::to_string(item),
+              true, false, aiCapturer);
     require(pLocalHouse == (aiCapturer ? f.enemy : f.own), f.label + ": the real human/observer owns the wrong controls");
-    // Untaxed utility buildings supply real earned-income storage and power to either holder.
-    require(f.own->placeStructure(NONE_ID, Structure_Silo, 4, 50, true, true)
-            && f.enemy->placeStructure(NONE_ID, Structure_Silo, 50, 4, true, true)
-            && f.own->placeStructure(NONE_ID, Structure_WindTrap, 28, 30, true, true)
-            && f.enemy->placeStructure(NONE_ID, Structure_WindTrap, 32, 30, true, true),
+    // Untaxed utilities supply real storage and power, not a competing combat target.
+    // The shared arsenal adds CHOAM stock/RNG work: an evacuation may choose any side.
+    auto* ownSilo = f.own->placeStructure(NONE_ID, Structure_Silo, 4, 50, true, true);
+    auto* enemySilo = f.enemy->placeStructure(NONE_ID, Structure_Silo, 50, 4, true, true);
+    auto* ownPower = f.own->placeStructure(NONE_ID, Structure_WindTrap, 8, 8, true, true);
+    auto* enemyPower = f.enemy->placeStructure(NONE_ID, Structure_WindTrap, 54, 54, true, true);
+    require(ownSilo && enemySilo && ownPower && enemyPower,
             f.label + ": the real storage/power fixture could not be built");
     auto* zone = f.zone(f.enemy, item, 30, 30, 3);
     QuantBot* bot = dynamic_cast<QuantBot*>(f.own->getPlayerList().front().get());
@@ -108,6 +112,10 @@ void checkCapturedTaxCase(int item, bool aiCapturer) {
     checkCapturedTaxWindow(f, zone, f.enemy, controller, "original");
     auto* soldier = f.unit(f.own, Unit_Soldier, 29, 29, STOP);
     const auto capture = [&](bool retake) {
+        for(const StructureBase* utility : {enemySilo, enemyPower})
+            require(blockDistance(soldier->getLocation(), utility->getClosestPoint(soldier->getLocation()))
+                        > soldier->getViewRange() + 2,
+                    f.label + ": an unrelated utility can compete with the measured zone for native acquisition");
         if(bot) {
             Command(f.playerOf(f.own), CMD_UNIT_SETMODE, soldier->getObjectID(), GUARD).executeCommand();
             bot->setRole(AIRole::Fighter);
@@ -117,9 +125,25 @@ void checkCapturedTaxCase(int item, bool aiCapturer) {
             require(captureByPlayer(f, {soldier}, zone, retake, true) == 1,
                     f.label + ": the real Capture button/key and map click did not queue an order");
         }
-        require(f.runUntil(20, [&] {
+        const bool taken = f.runUntil(20, [&] {
             return zone->getOwner() == f.own && zone->getGarrisonHouse() == f.own && zone->getGarrisonSize() == 1;
-        }), f.label + ": the real human/AI failed to take the empty enemy zone");
+        });
+        if(!taken) {
+            const auto* target = soldier->getTarget();
+            const int role = bot ? static_cast<int>(bot->unitRole(soldier,
+                {QuantBot::UnitRole::Human, QuantBot::UnitRole::Repair, QuantBot::UnitRole::Escort,
+                 QuantBot::UnitRole::ColonyGuard, QuantBot::UnitRole::Defence, QuantBot::UnitRole::Wave})) : -1;
+            SDL_Log("ZONE_GARRISON_TAX_CAPTURE: controller=%s retake=%d unit=%u at=%d,%d active=%d respondable=%d mode=%d role=%d human=%d moving=%d forced=%d hp=%d/%d target=%u target_item=%d target_house=%d enterable=%d held=%d zone_hp=%d/%d shared_arsenal=%d cycle=%u",
+                aiCapturer ? "QuantBot" : "human", retake, soldier->getObjectID(),
+                soldier->getLocation().x, soldier->getLocation().y, soldier->isActive(), soldier->isRespondable(),
+                int(soldier->getAttackMode()), role, bot && bot->humanControls(soldier),
+                soldier->isMoving(), soldier->wasForced(), soldier->getHealth().lround(), soldier->getMaxHealth(),
+                target ? target->getObjectID() : 0, target ? int(target->getItemID()) : -1,
+                target ? target->getOwner()->getHouseID() : -1, zone->mayEnterGarrison(soldier),
+                zone->heldAgainst(soldier), zone->getHealth().lround(), zone->getMaxHealth(),
+                f.game->getGameInitSettings().getGameOptions().allUnitsForAllHouses, f.game->getGameCycleCount());
+        }
+        require(taken, f.label + ": the real human/AI failed to take the empty enemy zone");
         if(bot) require(!bot->switchedOff() && bot->initialMilitaryValue >= 0,
                         f.label + ": the AI capture did not exercise an active QuantBot");
         require(hidden(soldier) && zone->getGarrisonOriginalOwner() == f.enemy->getHouseID(),
@@ -148,21 +172,27 @@ void checkCapturedTaxCase(int item, bool aiCapturer) {
     capture(true);
     checkCapturedTaxWindow(f, zone, f.own, controller, "retaken");
     record("captured_tax", std::string("controller=") + controller + " item=" + std::to_string(item)
+           + " shared_arsenal=" + std::to_string(gModOptions.allUnitsForAllHouses)
            + " captures=2 release=1 full_tax_follows_owner=1 duplicate_tax=0");
 }
 
 void checkCapturedZoneTax() {
+    const bool originalArsenal = gModOptions.allUnitsForAllHouses;
     int failed = 0;
-    for(bool ai : {false, true}) {
-        for(int item : {Structure_ZoneResidential, Structure_ZoneCommercial, Structure_ZoneIndustrial}) {
-            try {
-                checkCapturedTaxCase(item, ai);
-            } catch(const std::exception&) {
-                ++failed;
-                currentGame = nullptr;
+    for(bool sharedArsenal : {false, true}) {
+        gModOptions.allUnitsForAllHouses = sharedArsenal;
+        for(bool ai : {false, true}) {
+            for(int item : {Structure_ZoneResidential, Structure_ZoneCommercial, Structure_ZoneIndustrial}) {
+                try {
+                    checkCapturedTaxCase(item, ai);
+                } catch(const std::exception&) {
+                    ++failed;
+                    currentGame = nullptr;
+                }
             }
         }
     }
+    gModOptions.allUnitsForAllHouses = originalArsenal;
     settings.general.playerName = "Garrison tester";
-    require(failed == 0, "captured tax: " + std::to_string(failed) + " of 6 real human/AI R/C/I cases failed");
+    require(failed == 0, "captured tax: " + std::to_string(failed) + " of 12 real human/AI/arsenal R/C/I cases failed");
 }

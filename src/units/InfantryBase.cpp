@@ -171,7 +171,12 @@ void InfantryBase::doCaptureStructure(const StructureBase* pStructure) {
     // Capture never assaults an occupied zone, even if damage or a different entry point
     // would otherwise permit the order. The player must clear it with an actual Attack.
     const auto* zone = dynamic_cast<const ZoneStructure*>(pStructure);
-    if(zone != nullptr && zone->heldAgainst(this)) return;
+    if(zone != nullptr && zone->heldAgainst(this)) {
+        SDL_Log("ZONE_GARRISON: event=refused_at_order house=%d unit=%u item=%d zone=%u occupants=%d health=%d max_health=%d why=held_by_other cycle=%u",
+                owner->getHouseID(), objectID, itemID, zone->getObjectID(), zone->getGarrisonSize(),
+                zone->getHealth().lround(), zone->getMaxHealth(), currentGame->getGameCycleCount());
+        return;
+    }
     if(zone != nullptr && currentGame->isCitySimEnabled()) {
         if(!ZoneStructure::garrisonsEnabled() || !canCaptureStructures()) return;
         const bool own = zone->getOwner()->getTeamID() == getOwner()->getTeamID();
@@ -299,6 +304,7 @@ void InfantryBase::checkPos() {
     if(attackMode == CAPTURE) {
         if(auto* zone = dynamic_cast<ZoneStructure*>(target.getObjPointer())) {
             if(zone->heldAgainst(this) && garrisonRelocationTarget_ != zone->getObjectID()) {
+                noteZoneCaptureEnded(zone, "held_by_other");
                 doSetAttackMode(GUARD);
                 return;
             }

@@ -248,3 +248,72 @@ rather than bypassing the viewport by calling the dropdown directly.
 ScrollView forwards popup hover/left-click input using the same content offset as
 its existing popup drawing; dropdown choices may extend outside the viewport.
 No match rules, protocol, save layout, or assertion thresholds change.
+
+## Post-push capture-controller regression acceptance
+
+- Freeze the reported failures at `edad50e5eb68b0ab37061930c6756f53a0a3eea2` and
+  isolate each introducing landing with source-pinned AWS evidence.
+- Preserve real human/QuantBot capture, evacuation and retake of every R/C/I zone,
+  including the default shared arsenal. All 384 exact tax payouts and zero payments
+  to other houses remain mandatory; no accounting assertion or retake is waived.
+- Every legitimately cancelled native Capture records its actual terminal outcome.
+  Foreign occupation still refuses Capture and allows a separately issued Attack;
+  genuine controller redirection must never be relabelled as a successful entry.
+- Keep all twelve real-game acceptance predicates unchanged, including A9's 2%
+  redirect ceiling, positive refusal activation and 85% own-zone entry floor.
+  Use a previously failing single seed for bounded landing/fix checks, not a replay
+  of the three-seed qualification baseline.
+- Hand the integrator the fixed source SHA, exact jobs and terminal results. A
+  focused green is not a claim that the broad nightly or GUI appearance was rerun.
+
+### Adjacent landing bisects
+
+- Tax last good: `34ac9eee574763b6e3e65dde89434387e799d612`, AWS job
+  `20261128T230020-tax-bisect-34ac-aabe8c` passed all six real human/AI cases.
+  Its immediate child `352b068b4b31042e55144d609516ac1d12ae3baf` failed all three
+  AI retakes in `20261128T225804-tax-bisect-352-a28722`; every measured payout
+  remained conserved. Initial capture-lock landing `9fbcd1919fcfd2969740228236378cb059bc938f`
+  passed tax job `20261128T225758-tax-bisect-9fb-1c0194`.
+- A9 last good: `818b74ace76518550d10a33333b810ffad2cf3a3`, job
+  `20261128T230827-a9-before-818-9102-f90bd2`: 0/958 taken away, 656/672 own
+  entries and 382 redirects refused. Immediate child
+  `9fbcd1919fcfd2969740228236378cb059bc938f`, job
+  `20261128T230833-a9-after-9fb-9102-168ad4`: 75/1410 taken away (5.3%),
+  965/989 own entries and 793 redirects refused.
+- Those bounded A9 games used original seed 9102, 45 simulated minutes, Brutal
+  rs160-dunecity FFA, `default@house-to-house` and the unchanged capture-on INI.
+  The identical frozen checker blob `18704fbceb733f610c9b90f67976732754e9e61f`
+  evaluated all twelve predicates. Before was **9/12**, not an overall green:
+  A2/A6/A7 had zero captures/returns. After was **11/12**, with only A9 red.
+- Frozen retained traces correlate 175/182 ambiguous order pairs with another
+  house entering the old target. Native occupation cancellation changed Capture
+  to Guard without the corresponding terminal event. The repair records that
+  real end, records the old house before native deviation/reversion clears its
+  target, and records native occupied-dispatch refusal. It changes no gameplay,
+  capture permission, serialized state, checker predicate or redirect ceiling.
+
+### Tax fixture: prove no live Capture was overridden before isolation
+
+- Keep the original adjacent Windtraps for diagnostic
+  `9c64f0676a8f4950254f2b14ce77f4c1382eeef7`, AWS job
+  `20261128T232325-tax-capture-authority-3560da`. Instrument the common native
+  attack entry **before** it can cancel Capture, and every Soldier mode setter.
+- All three AI cases show real Stop (6) → Guard (0) at cycle 232, then WindTrap
+  acquisition at cycle 238 with `before_mode=0`, `before_target=4294967295`
+  (NONE), `new_target=7`, `new_item=18`. No Capture-mode transition or garrison
+  Capture order occurs during retake. Initial capture had entered at cycle 199;
+  real evacuation returned the zone at 216. This is **ordinary autonomous
+  acquisition without a live Capture**, not an overridden capture order.
+- The actor remained healthy/free/respondable at `(32,29)` and each empty zone
+  remained enterable. The shared roster adds CHOAM stock whose normal update
+  consumes RNG; actual evacuation also uses the game RNG. An adjacent untaxed
+  power fixture was therefore a competing enemy combat target.
+- Move only those actual utilities outside the Soldier's acquisition range and
+  assert that separation at **both** capture attempts. Never move the Soldier or
+  force the AI capture. Retain the real Guard/Fighter path, 20s retake bound,
+  all four ownership phases, 16 ticks each, and every exact conservation assertion.
+- Expand to **both** native/shared roster arms: twelve human/AI/R/C/I cases,
+  **24** physical captures, **12** real releases and **768** exact budget payouts
+  are required. No production tax, AI target-selection or capture-authority code
+  changes for this fixture repair. Temporary mode/attack diagnostic hooks are
+  absent from the proposed final production sources.

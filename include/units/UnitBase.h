@@ -680,6 +680,8 @@ protected:
 
     virtual void releaseTarget();
     virtual void engageTarget();
+    /// Record a genuine Capture cancellation before its target or owner changes.
+    void noteZoneCaptureEnded(const ZoneStructure* zone, const char* reason) const;
     virtual void move();
 
     virtual void bumpyMovementOnRock(FixPoint fromDistanceX, FixPoint fromDistanceY, FixPoint toDistanceX, FixPoint toDistanceY);
