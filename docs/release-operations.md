@@ -283,6 +283,10 @@ Its source must be the latest trusted integration push with the identical contro
 recipe. Publication still requires every green platform/test CI job **and** the
 complete exact-SHA AWS/native qualification receipt; neither substitutes for the
 other. A completed notification does not launch another broad run.
+The `dunelegacy_tests` build target also builds `display_version_release_tests`.
+Both registered version cases must exist before bounded CTest runs; explicit
+CI target lists must not leave the official-version test executable unbuilt.
+
 Bounded integration no longer repeats the five long game cases
 `original_campaign_ai`, `shipped_mod_update`, both `repair_capacity_*` and
 `quantbot_repair_return_check`. They remain mandatory in the complete AWS nightly

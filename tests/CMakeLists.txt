@@ -371,6 +371,8 @@ add_executable(display_version_release_tests VersionTestCase.cpp
 target_include_directories(display_version_release_tests PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_compile_definitions(display_version_release_tests PRIVATE DUNECITY_RELEASE_BUILD=1)
 target_link_libraries(display_version_release_tests PRIVATE Catch2::Catch2WithMain)
+# Explicit CI builds of the unit suite need both registered version variants.
+add_dependencies(dunelegacy_tests display_version_release_tests)
 dunecity_add_test(headless integration NAME display_version_tests COMMAND dunelegacy_tests "[version]")
 dunecity_add_test(headless integration NAME display_version_release_tests COMMAND display_version_release_tests)
 
