@@ -160,10 +160,6 @@ jobs:
 
   test-linux:
     runs-on: ubuntu-latest
-    env:
-      CCACHE_DIR: ${{ runner.temp }}/dunecity-linux-asan-ccache
-      CCACHE_BASEDIR: ${{ github.workspace }}
-      CCACHE_COMPILERCHECK: content
     # The nightly tier builds every target and runs the long tests on two cores.
     timeout-minutes: ${{ needs.select-inputs.outputs.tier == 'nightly' && 180 || 45 }}
     needs: [select-inputs, verify-version]
@@ -176,6 +172,10 @@ jobs:
         with:
           ref: ${{ needs.select-inputs.outputs.sha }}
           persist-credentials: false
+
+      - name: Set sanitizer compiler cache paths on the runner
+        run: |
+          printf 'CCACHE_DIR=%s/dunecity-linux-asan-ccache\nCCACHE_BASEDIR=%s\nCCACHE_COMPILERCHECK=content\n' "$RUNNER_TEMP" "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
 
       - name: Restore compiled sanitizer objects
         uses: hendrikmuhs/ccache-action@v1

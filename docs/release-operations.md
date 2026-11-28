@@ -311,6 +311,8 @@ must remain explicit; do not invent a new tag merely to prove automation.
   package jobs still build Debug/ASAN/UBSAN and execute the complete existing test
   set; no cached test result substitutes for execution. Each compile logs cache
   hits/misses so its actual cold/warm cost is measurable without another run.
+  Initialize these paths in a runner shell step, never a job-level `runner`
+  context. Workflow handoffs require semantic `actionlint`, not just YAML parsing.
 - Freeze one candidate artifact set and required gates before production.
   Record scoped accepted known failures separately from genuinely blocking
   defects. Do not silently waive a gate or rebuild a successful artifact because

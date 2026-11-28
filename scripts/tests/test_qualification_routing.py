@@ -106,8 +106,8 @@ class LinuxSanitizerCacheTests(unittest.TestCase):
     def test_cache_reuses_only_compilation_and_never_skips_the_sanitizer_gate(self):
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/build.yml').read_text()
         lane = workflow.split('  test-linux:\n', 1)[1].split('\n  build-emscripten:', 1)[0]
-        for setting in ('CCACHE_DIR: ${{ runner.temp }}/dunecity-linux-asan-ccache',
-                        'CCACHE_BASEDIR: ${{ github.workspace }}', 'CCACHE_COMPILERCHECK: content',
+        for setting in ('CCACHE_DIR=%s/dunecity-linux-asan-ccache\\nCCACHE_BASEDIR=%s\\nCCACHE_COMPILERCHECK=content\\n',
+                        '"$RUNNER_TEMP" "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"',
                         'uses: hendrikmuhs/ccache-action@v1',
                         'key: linux-asan-v1-${{ runner.os }}', 'max-size: 2G',
                         '-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache',
@@ -121,6 +121,7 @@ class LinuxSanitizerCacheTests(unittest.TestCase):
             self.assertIn(target, lane)
         self.assertIn('cmake --build build --parallel 2\n', lane)
         self.assertNotIn('CCACHE_SLOPPINESS', lane)
+        self.assertNotIn('CCACHE_', lane.split('    steps:', 1)[0])
         run_tests = lane.split('      - name: Run tests\n', 1)[1]
         self.assertNotIn('if:', run_tests)
         self.assertIn('ASAN_OPTIONS: detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1',
