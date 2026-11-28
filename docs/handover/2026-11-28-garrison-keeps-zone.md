@@ -180,3 +180,27 @@ audit** with the recovered exact input revisions; this worker ran no duplicate s
 included no personal saves in the public patch. Full 175 nightly, cross-platform digest/replay
 and physical-device qualification are not established by the four-test urgent receipt.
 
+
+### Post-handoff caller fixture qualification
+
+The original twelve-caller run at `c8b59d345392647eeaae6d5099d7a0463c552942`, AWS job
+`20261129T045943-density-175-callers-df39fb`, passed 10/12. The two failures were
+illegal fixture premises under the new density law, not a production rule change:
+the Saboteur fixture tried to hold a Soldier in a density-0 house; Grow contact let
+its empty return lot vacate to density 0 before asking two Soldiers to re-enter it.
+
+Test-only follow-up `7093347ed992cff88509c5d2c2701a65d84626f8` (parent
+`8428dab30f816f0bc1bd5ea9bacc8f08962fc062`) keeps the lowest legal Saboteur target
+at density 1 (16 residents, one slot) and freezes city effects once in the contact-only
+fixture. `grow_quiet` still exercises real growth. All original geometry, thirteen
+cases per probe, time windows and thresholds are preserved; no production or format
+change accompanies this follow-up.
+
+AWS `20261129T051459-density-175-caller-fixtures-8b07c5`: **2/2 PASS**,
+Saboteur 20.9 s and Hold 27.5 s; queue wait exited 0 and the report was read.
+Native counters report Saboteur **13 cases PASS** and Hold **13 cases, zero failures**.
+The explicit own-house native Capture edge reports **attempts=1, entered=0,
+live=1, hurt=0**. Positive contact still returns both original far-lot occupants:
+`far_back=2, far_occupants=2`; first and second return delays are **50 cycles**,
+within the unchanged 2.5-second limit. No private-save audit or new full-nightly,
+cross-platform digest, replay, multiplayer or Air-install claim follows from these checks.
