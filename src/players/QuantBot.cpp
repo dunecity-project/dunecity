@@ -1017,12 +1017,12 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
     // A confirmed hit on a building or worker we own makes the attacker a legal
     // air defence contact for a short grace, so the reload between volleys does
     // not read as the attack having stopped. Bounded: pruned on every air pass.
-    // A garrison-captured zone is no such building (QuantBotInternal::garrisonCapturedZone).
+    // A captured zone is no such building (QuantBotInternal::capturedZone).
     if (!builderOnly() && !autonomousAircraftRaids() && damage>0
         && pObject->getOwner()==getHouse() && pObject->getHealth()>0
         && (pObject->isAStructure() || QuantBotInternal::harvesterItem(pObject->getItemID())
             || pObject->getItemID()==Unit_RebelHarvester)
-        && !QuantBotInternal::garrisonCapturedZone(pObject)
+        && !QuantBotInternal::capturedZone(pObject)
         && pDamager->getOwner()!=nullptr
         && pDamager->getOwner()->getTeamID()!=getHouse()->getTeamID()) {
         assetAttackerContacts[damagerID]={getGameCycleCount(),pObject->isAStructure()};

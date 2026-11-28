@@ -563,7 +563,9 @@
 //      an empty enemy house can be captured while its capturer stays outside. No save change.
 // 176: AI Ornithopters defend only zones their house originally owns, never a garrison-captured
 //      zone. No save layout change.
-#define NETWORK_PROTOCOL_VERSION            176
+// 179: Ornithopter defence and GrowRelease also recognise permanent outside captures by the
+//      building's original house. No save layout change.
+#define NETWORK_PROTOCOL_VERSION            179
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

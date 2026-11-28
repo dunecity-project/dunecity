@@ -380,9 +380,9 @@ bool QuantBot::tryLaunchOrnithopterStrike(const QuantBotConfig::DifficultySettin
     int largestAsset=1;
     for(size_t i=0;i<defendedAssets.size();++i) {
         const auto* asset=defendedAssets[i];
-        // A garrison-captured zone stays a place to fly home to, but nothing standing
-        // near it is a defensive contact (QuantBotInternal::garrisonCapturedZone).
-        if(QuantBotInternal::garrisonCapturedZone(asset)) continue;
+        // A captured zone stays a place to fly home to, but nothing standing
+        // near it is a defensive contact (QuantBotInternal::capturedZone).
+        if(QuantBotInternal::capturedZone(asset)) continue;
         defendedIndex.add(asset->getLocation().x,asset->getLocation().y,i);
         if(asset->isAStructure()) {
             const Coord size=static_cast<const StructureBase*>(asset)->getStructureSize();
@@ -406,7 +406,7 @@ bool QuantBot::tryLaunchOrnithopterStrike(const QuantBotConfig::DifficultySettin
         const bool engagingAsset=victim && victim->isActive()
             && victim->getHealth()>0 && victim->getOwner()==getHouse()
             && (victim->isAStructure() || isHarvesterLikeUnit(victim->getItemID()))
-            && !QuantBotInternal::garrisonCapturedZone(victim)
+            && !QuantBotInternal::capturedZone(victim)
             && object->canAttack(victim)
             && blockDistance(object->getLocation(),victim->getClosestPoint(object->getLocation()))
                 <= object->getWeaponRange()+3;
@@ -697,7 +697,7 @@ bool QuantBot::aircraftDefenceTarget(const ObjectBase* candidate) const {
     if(!victim || victim->getHealth()<=0 || !victim->isActive()
         || victim->getOwner()!=getHouse()) return false;
     if(!victim->isAStructure() && !isHarvesterLikeUnit(victim->getItemID())) return false;
-    if(QuantBotInternal::garrisonCapturedZone(victim)) return false;
+    if(QuantBotInternal::capturedZone(victim)) return false;
     if(!candidate->canAttack(victim)) return false;
     return blockDistance(candidate->getLocation(),victim->getClosestPoint(candidate->getLocation()))
         <= candidate->getWeaponRange()+3;

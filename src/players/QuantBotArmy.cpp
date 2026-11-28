@@ -376,10 +376,10 @@ void QuantBot::scrambleUnitsAndDefend(const ObjectBase* intruder, bool clearingS
             && (object->isAStructure() || QuantBotInternal::harvesterItem(object->getItemID())
                 || object->getItemID()==Unit_RebelHarvester);
     };
-    // Ornithopters answer only for what this house originally owns, not a garrison-captured
-    // zone (QuantBotInternal::garrisonCapturedZone); the ground response below is unchanged.
+    // Ornithopters answer only for what this house originally owns, not a captured zone
+    // (QuantBotInternal::capturedZone); the ground response below is unchanged.
     const auto isAirDefendedAsset=[&](const ObjectBase* object) {
-        return isProtectedAsset(object) && !QuantBotInternal::garrisonCapturedZone(object);
+        return isProtectedAsset(object) && !QuantBotInternal::capturedZone(object);
     };
     if (!clearingSpice && (isAirDefendedAsset(protectedAsset) || isAirDefendedAsset(victim))) {
         const auto& config=botConfig();

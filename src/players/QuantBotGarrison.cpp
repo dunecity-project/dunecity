@@ -471,7 +471,7 @@ void QuantBot::updateZoneGarrisons() {
         for (auto it = zoneGrowResting_.begin(); it != zoneGrowResting_.end();) {
             const auto* zone = dynamic_cast<const ZoneStructure*>(getObject(it->first));
             const bool ours = zone && zone->getOwner() == house && zone->getHealth() > 0
-                && zone->getGarrisonOriginalOwner() < 0;
+                && zone->getGarrisonOriginalOwner() < 0 && !QuantBotInternal::capturedZone(zone);
             if (ours && zoneDensity(map, zone) < kGrowTopDensity) { ++it; continue; }
             if (ours) {
                 ++zoneGrowStats_.complete;
@@ -482,6 +482,7 @@ void QuantBot::updateZoneGarrisons() {
         }
         auto tracked = [&](const ZoneStructure* zone) {
             return zone && zone->getOwner() == house && zone->getGarrisonOriginalOwner() < 0
+                && !QuantBotInternal::capturedZone(zone)
                 && (zoneGrowResting_.count(zone->getObjectID()) != 0
                     || (zone->isGarrisoned() && zone->getGarrisonHouse() == house));
         };
@@ -644,9 +645,11 @@ void QuantBot::updateZoneGarrisons() {
             }
             // GarrisonGrowRelease owns every release of a lot the house built itself below density 3:
             // out after the full quiet window (over GarrisonHold), otherwise in. A captured lot keeps
-            // the rules below: emptying it would hand it back to its owner.
-            const bool growKeeps = growActive && !captured && !foreign && zoneDensity(map, zone) >= kGrowTopDensity;
-            if (growActive && !captured && !foreign && !growKeeps) {
+            // the rules below: emptying it would hand it back to its owner. A lot captured empty from
+            // outside is permanent but still not built here (QuantBotInternal::capturedZone).
+            const bool builtHere = !captured && !QuantBotInternal::capturedZone(zone);
+            const bool growKeeps = growActive && builtHere && !foreign && zoneDensity(map, zone) >= kGrowTopDensity;
+            if (growActive && builtHere && !foreign && !growKeeps) {
                 if (growQuiet(zone)) growRelease(zone);
                 continue;
             }

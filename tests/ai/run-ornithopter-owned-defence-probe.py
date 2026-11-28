@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ornithopters defend only zones their house originally owns, never a garrison-captured zone.
+"""Ornithopters defend only zones their house originally built, never a captured zone (garrison or outside).
 
 Stefan: "ornithopters should not rush to defend captured enemy buildings that are garrisonned.
 only buildings which are originally owned by them, not captured ones".
@@ -25,7 +25,7 @@ from probe_process import processes, run
 
 DIFFICULTIES = ('easy', 'medium', 'hard', 'brutal')
 NONE_ID = 0xFFFFFFFF  # ObjectPointer with no target
-CASES = {prefix + level for prefix in ('both_attacked_', 'captured_only_') for level in DIFFICULTIES}
+CASES = {prefix + level for prefix in ('both_attacked_', 'captured_only_', 'outside_only_') for level in DIFFICULTIES}
 
 
 def fields(line):

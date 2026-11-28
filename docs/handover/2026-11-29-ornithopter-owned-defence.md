@@ -5,15 +5,24 @@ only buildings which are originally owned by them, not captured ones".
 
 ## Change
 
-`QuantBotInternal::garrisonCapturedZone` is true for a zone whose `getGarrisonOriginalOwner()` is set,
-the same field Capture and GarrisonGrowRelease use (it returns to that house when its garrison
-leaves). Every ornithopter defence selector skips such a zone:
+`QuantBotInternal::capturedZone` is true for a zone whose owner is not the house that built it
+(`ObjectBase::getOriginalHouseID()`, which `ZoneStructure::transferOwnership` never changes). That
+covers both captures: a garrison capture (also marked by `getGarrisonOriginalOwner()`, the return
+marker) and the 175 outside capture of an empty house, which is permanent and deliberately sets no
+return marker. Neither capture site, the save format nor the return marker changes. A zone
+retaken by the house that built it counts as its own again.
 
-- `scrambleUnitsAndDefend`: the damage-callback emergency strike (`tryLaunchOrnithopterStrike`).
+Every Ornithopter defence selector skips a captured zone:
+
+- `scrambleUnitsAndDefend`: the emergency strike triggered by the damage callback (`tryLaunchOrnithopterStrike`).
 - `onDamage`: the confirmed-hit grace (`assetAttackerContacts`) for Easy/Medium.
 - `tryLaunchOrnithopterStrike`: `engagingAsset` and the proximity index (`defensiveContact`).
   A captured zone remains a structure the aircraft may fly home to.
 - `aircraftDefenceTarget`: the engine-side target authorization on Easy/Medium.
+
+GarrisonGrowRelease's "lot the house built itself" checks also require `!capturedZone`, so an
+outside-captured house that later gains garrison places is not growth-released. The checks that
+mean "emptying returns it" (`releaseQuietRear` keep-one, Soldier relief) still use the return marker.
 
 Default behaviour, no switch (a direct correction from Stefan). No save layout change.
 
@@ -29,13 +38,16 @@ They have their own selectors, not shared with the air planner:
 ## Acceptance (`ornithopter_owned_defence_probe`, headless nightly)
 
 Real city game, Brutal QuantBot as Both at Easy/Medium/Hard/Brutal (offensive raids off), native
-Capture of an enemy-built Residential lot, real `handleDamage` callbacks, then 20 s of controller
-passes with both tanks firing.
+Capture of an enemy-built Residential lot (garrison) or empty density-0 house (outside), real
+`handleDamage` callbacks, then 20 s of controller passes with the tanks firing.
 
-| Case (each difficulty) | Fix | Without fix (negative control) |
-|---|---|---|
-| Captured and own lot attacked | ornithopter held own lot's attacker 1251/1251 steps, captured attacker 0 | FAIL: captured hit sent the ornithopter |
-| Only captured lot attacked | no target in any step | FAIL: captured hit sent the ornithopter |
+| Case (each difficulty) | Expected |
+|---|---|
+| Garrison-captured and own lot attacked | ornithopter holds the own lot's attacker every step, never the captured lot's |
+| Only the garrison-captured lot attacked | no ornithopter target in any step |
+| Only the outside-captured house attacked | no ornithopter target in any step |
 
-Not verified: campaign opponents (`campaignLocalContact` path) and lots captured from outside
-(empty houses keep no original owner, so they count as owned).
+Without the fix (test-only commit) all garrison cases fail at the captured-lot hit.
+
+Not verified: campaign opponents (`campaignLocalContact` path); the GrowRelease alignment has no
+dedicated case (GrowRelease is default off).

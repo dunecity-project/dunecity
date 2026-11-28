@@ -22,9 +22,18 @@ const char* difficultyName(QuantBot::Difficulty difficulty) {
     }
 }
 
-// ownAttacked: an enemy tank also attacks the house's own garrisoned zone.
-void run(QuantBot::Difficulty difficulty, bool ownAttacked) {
-    const std::string name = std::string(ownAttacked ? "both_attacked_" : "captured_only_") + difficultyName(difficulty);
+// Both: the garrison-captured lot and the house's own garrisoned lot are attacked.
+// CapturedOnly: only the garrison-captured lot. OutsideOnly: only an empty enemy house the house
+// captured from outside (density 0: no garrison, no return marker, permanent).
+enum class Scenario { Both, CapturedOnly, OutsideOnly };
+const char* scenarioName(Scenario scenario) {
+    return scenario == Scenario::Both ? "both_attacked_"
+        : scenario == Scenario::CapturedOnly ? "captured_only_" : "outside_only_";
+}
+
+void run(QuantBot::Difficulty difficulty, Scenario scenario) {
+    const bool ownAttacked = scenario == Scenario::Both, outside = scenario == Scenario::OutsideOnly;
+    const std::string name = std::string(scenarioName(scenario)) + difficultyName(difficulty);
     Fixture f(name, false, true, true);
     // Offensive raids off for every difficulty: what remains is the defence this change is about,
     // so an attack run on the captured zone's attacker can only be a defence order.
@@ -38,16 +47,31 @@ void run(QuantBot::Difficulty difficulty, bool ownAttacked) {
     require(power != nullptr, name + ": power fixture failed");
 
     auto* own = f.addZone(f.own, Structure_ZoneResidential, {12, 20});
-    auto* captured = f.addZone(f.enemy, Structure_ZoneResidential, {46, 20});
-    require(own->getGarrisonCapacity() >= 1 && captured->getGarrisonCapacity() >= 1,
-            name + ": fixture zones have no garrison place");
+    auto* captured = f.addZone(f.enemy, Structure_ZoneResidential, {46, 20}, outside ? 0 : 2);
+    require(own->getGarrisonCapacity() >= 1 && (outside ? captured->getGarrisonCapacity() == 0
+                                                        : captured->getGarrisonCapacity() >= 1),
+            name + ": fixture zones have the wrong garrison places");
+    require(captured->getOriginalHouseID() == f.enemy->getHouseID(), name + ": the enemy lot was not built by the enemy");
     f.occupy(own, 1);
-    f.occupy(captured, 1); // Native Capture: own Soldier takes the enemy-built lot.
-    require(own->getOwner() == f.own && own->isGarrisoned() && own->getGarrisonOriginalOwner() < 0,
+    if(outside) {
+        // Native Capture of the empty house: the Soldier changes its owner and stays outside.
+        f.bot->setRole(AIRole::Builder);
+        auto* visitor = f.spawn(f.own, Unit_Soldier, captured->getLocation() - Coord(1, 0));
+        f.queue(Command(f.bot->getPlayerID(), CMD_INFANTRY_CAPTURE, visitor->getObjectID(), captured->getObjectID()));
+        require(f.until(20, [&] { return captured->getOwner() == f.own; }), name + ": the empty enemy house was never captured");
+        f.bot->setRole(AIRole::Both);
+        require(!captured->isGarrisoned() && captured->getGarrisonOriginalOwner() < 0 && visitor->isActive(),
+                name + ": the outside capture garrisoned the house or set a return marker");
+    } else {
+        f.occupy(captured, 1); // Native Capture: own Soldier takes the enemy-built lot.
+        require(captured->isGarrisoned() && captured->getGarrisonOriginalOwner() == f.enemy->getHouseID(),
+                name + ": captured zone is not a garrisoned lot taken from the enemy");
+    }
+    require(own->getOwner() == f.own && own->isGarrisoned() && own->getGarrisonOriginalOwner() < 0
+                && own->getOriginalHouseID() == f.own->getHouseID(),
             name + ": own zone is not an originally owned garrisoned lot");
-    require(captured->getOwner() == f.own && captured->isGarrisoned()
-                && captured->getGarrisonOriginalOwner() == f.enemy->getHouseID(),
-            name + ": captured zone is not a garrisoned lot taken from the enemy");
+    require(captured->getOwner() == f.own && captured->getOriginalHouseID() == f.enemy->getHouseID(),
+            name + ": the captured lot does not record the enemy as its original house");
 
     // The aircraft starts nearer the captured lot's attacker: distance alone would pick it.
     auto* air = f.spawn(f.own, Unit_Ornithopter, {40, 10});
@@ -97,7 +121,9 @@ void run(QuantBot::Difficulty difficulty, bool ownAttacked) {
         if(own->getHealth() < ownFull) { ++ownHits; own->setHealth(ownFull); }
         for(UnitBase* tank : {capturedAttacker, ownAttacker})
             if(tank) tank->setHealth(tank->getMaxHealth());
-        require(captured->getOwner() == f.own && captured->getGarrisonOriginalOwner() == f.enemy->getHouseID(),
+        require(captured->getOwner() == f.own && captured->getOriginalHouseID() == f.enemy->getHouseID()
+                    && (outside ? captured->getGarrisonOriginalOwner() < 0
+                                : captured->getGarrisonOriginalOwner() == f.enemy->getHouseID()),
                 name + ": the captured lot changed hands during the attack");
         const ObjectBase* target = targetOf();
         require(target != capturedAttacker, name + ": the ornithopter went to defend the captured lot");
@@ -136,16 +162,17 @@ int runOrnithopterOwnedDefenceProbe() {
     require(probeConfig.load(ModManager::instance().getActiveQuantBotConfigPath()), "Cannot load actually shipped QuantBot INI");
     getQuantBotConfig() = probeConfig;
     int cases = 0, failures = 0;
-    for(const bool ownAttacked : {true, false})
+    for(const auto scenario : {OrniOwnedProbe::Scenario::Both, OrniOwnedProbe::Scenario::CapturedOnly,
+                               OrniOwnedProbe::Scenario::OutsideOnly})
         for(const auto difficulty : {QuantBot::Difficulty::Easy, QuantBot::Difficulty::Medium,
                                      QuantBot::Difficulty::Hard, QuantBot::Difficulty::Brutal}) {
             ++cases;
-            const std::string name = std::string(ownAttacked ? "both_attacked_" : "captured_only_")
+            const std::string name = std::string(OrniOwnedProbe::scenarioName(scenario))
                 + OrniOwnedProbe::difficultyName(difficulty);
             std::printf("ORNI_OWNED_BEGIN: name=%s\n", name.c_str());
             std::fflush(stdout);
             try {
-                OrniOwnedProbe::run(difficulty, ownAttacked);
+                OrniOwnedProbe::run(difficulty, scenario);
                 std::printf("ORNI_OWNED_CASE: name=%s pass=1\n", name.c_str());
             } catch(const std::exception& error) {
                 ++failures;
