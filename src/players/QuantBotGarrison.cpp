@@ -73,6 +73,8 @@ constexpr int kFrontCashReserve = 300;
 /// taken is a zone we hold, so the chain moves on from it.
 constexpr int kChainFrontier = 2;
 constexpr int kChainResponderRadius = 40;
+/// Reserve up to one squad for captures: a fifth of healthy Troopers, with one minimum to make progress.
+constexpr int kCaptureTrooperReserve = 3;
 /// A soldier on its way in that has not got closer for this long gives up (Stefan: exempt "until it
 /// is inside ... or it has made no progress for a set time").
 constexpr int kNoProgressSeconds = 45;
@@ -233,7 +235,11 @@ void QuantBot::updateZoneGarrisons() {
     std::vector<const UnitBase*> enemies;
     std::map<Uint32, int> pending;   // zone -> own soldiers already ordered into it
     std::vector<Uint32> onTheirWay;
+    int healthyTroopers = 0, captureTroopers = 0;
+    std::array<Uint32, kCaptureTrooperReserve> captureDestinations{};
     for (const UnitBase* unit : getUnitList()) {
+        if (unit->getOwner() == house && unit->getItemID() == Unit_Trooper
+            && unit->getHealth() * 2 >= unit->getMaxHealth()) ++healthyTroopers;
         if (!unit->isActive() || unit->getHealth() <= 0) continue;
         if (unit->getOwner() == house) {
             if (!garrisonSoldier(unit) || !unit->isRespondable()) continue;
@@ -255,6 +261,11 @@ void QuantBot::updateZoneGarrisons() {
                 if (end == nullptr) {
                     ++pending[zone->getObjectID()];
                     onTheirWay.push_back(unit->getObjectID());
+                    if (unit->getItemID() == Unit_Trooper && zone->getOwner()->getTeamID() != team) {
+                        if (captureTroopers < kCaptureTrooperReserve)
+                            captureDestinations[captureTroopers] = zone->getObjectID();
+                        ++captureTroopers;
+                    }
                     continue;
                 }
                 logLine("order_ended", unit, zone, end);
@@ -275,6 +286,8 @@ void QuantBot::updateZoneGarrisons() {
         else ++it;
     }
 
+    // Later front transfers retain first claim on their released crews, not capture duty.
+    const size_t fieldPoolSize = soldiers.size();
     int orders = 0;
     std::vector<Uint32> used;
     auto order = [&](const UnitBase* soldier, const ZoneStructure* zone, const char* why) {
@@ -295,10 +308,13 @@ void QuantBot::updateZoneGarrisons() {
             && spareForZoneGarrison(soldier);
     };
     // The nearest available soldier (Troopers only with TROOPERS) within RADIUS that may enter ZONE.
-    auto nearest = [&](const ZoneStructure* zone, int radius, bool troopers) -> const UnitBase* {
+    auto nearest = [&](const ZoneStructure* zone, int radius, bool troopers,
+                       size_t limit = std::numeric_limits<size_t>::max()) -> const UnitBase* {
         const UnitBase* best = nullptr;
         FixPoint bestDistance = FixPt_MAX;
-        for (const UnitBase* soldier : soldiers) {
+        const size_t end = std::min(limit, soldiers.size());
+        for (size_t i = 0; i < end; ++i) {
+            const UnitBase* soldier = soldiers[i];
             if ((troopers && soldier->getItemID() != Unit_Trooper)
                 || !available(soldier) || !zone->mayEnterGarrison(soldier)) continue;
             const Coord at = soldier->getLocation();
@@ -558,6 +574,55 @@ void QuantBot::updateZoneGarrisons() {
         }
     }
 
+    // Front-line defence must not consume the only infantry capable of reaching enemy lots.
+    // Give a bounded number real capture missions before filling every additional front slot;
+    // existing defence/wave/human/repair claims remain protected by nearest()/available().
+    const bool captureTake = wantsGarrisonTactic(force.zoneGarrison);
+    const bool captureRaid = wantsGarrisonTactic(force.zoneCaptureRaid);
+    const bool captureChain = wantsGarrisonTactic(force.zoneCaptureChain);
+    const bool captureEnabled = captureTake || captureRaid || captureChain;
+    const int captureTarget = frontEnabled && captureEnabled
+        ? std::min({kCaptureTrooperReserve, std::max(1, healthyTroopers / 5), static_cast<int>(targets.size())}) : 0;
+    const int captureReach = captureChain ? kChainResponderRadius : captureRaid ? kRaidRadius : kOffenceRadius;
+    while (captureTroopers < captureTarget && orders < kMaxOrdersPerPass) {
+        const UnitBase* best = nullptr;
+        const ZoneStructure* destination = nullptr;
+        FixPoint closest = FixPt_MAX;
+        const char* mission = nullptr;
+        const auto reservedEnd = captureDestinations.begin() + std::min(captureTroopers, kCaptureTrooperReserve);
+        for (const auto* target : targets) {
+            if (target->getOwner()->getTeamID() == team || target->isGarrisoned()
+                || pending[target->getObjectID()] >= DuneCity::ZoneGarrison::kCapacity
+                || std::find(captureDestinations.begin(), reservedEnd, target->getObjectID()) != reservedEnd) continue;
+            // One Trooper can support an already travelling Soldier, without overbooking the lot.
+            const auto* man = nearest(target, captureReach, true, fieldPoolSize);
+            if (!man) continue;
+            const FixPoint distance = blockDistance(man->getLocation(), target->getClosestPoint(man->getLocation()));
+            if (distance >= closest) continue;
+            const char* why = nullptr;
+            if (captureTake && distance <= kOffenceRadius) {
+                why = "take";
+            } else if (captureRaid && distance <= kRaidRadius) {
+                const bool guarded = std::any_of(enemies.begin(), enemies.end(), [&](const UnitBase* enemy) {
+                    return withinZoneRadius(target, enemy->getLocation(), kRaidGuardRadius);
+                }) || std::any_of(enemyTurrets.begin(), enemyTurrets.end(), [&](Coord turret) {
+                    return withinZoneRadius(target, turret, kRaidTurretRadius);
+                });
+                if (!guarded) why = "raid";
+            }
+            if (!why && captureChain) why = "chain";
+            if (!why) continue;
+            best = man; destination = target; closest = distance; mission = why;
+        }
+        if (!best) break;
+        order(best, destination, mission);
+        if (best->getAttackMode() == CAPTURE && best->getTarget() == destination) {
+            logLine("capture_reserved", best, destination, mission);
+            captureDestinations[captureTroopers] = destination->getObjectID();
+            ++captureTroopers;
+        }
+    }
+
     // Cover every empty front lot before filling a second place anywhere. Troopers have first
     // claim; one Soldier is the fallback, leaving the remaining places for newly trained Troopers.
     const int frontReach = map.getSizeX() + map.getSizeY();
@@ -573,9 +638,9 @@ void QuantBot::updateZoneGarrisons() {
         }
     }
 
-    // A real front requirement is not a percentage of the vehicle army. Fund its missing places
-    // even when InfantryInMix's ordinary quota is satisfied; count deliveries already in the WOR
-    // queues and unassigned field Troopers, so normal production is not bought twice.
+    // Fund missing front places and the capture reserve, even when InfantryInMix's ordinary
+    // quota is satisfied. A full front still needs a field capturer; count queued deliveries
+    // and unassigned Troopers once so neither requirement is bought twice.
     if (frontEnabled && !front.empty() && !house->isGroundUnitLimitReached()) {
         int frontVacancies = 0, availableTroopers = 0, queuedTroopers = 0;
         for (const auto& [distance, zone] : front)
@@ -590,7 +655,8 @@ void QuantBot::updateZoneGarrisons() {
                 if (item.itemID == Unit_Trooper || item.itemID == Unit_Troopers)
                     queuedTroopers += DuneCity::InfantrySquad::orderSize(item.itemID);
         }
-        int deficit = std::max(0, frontVacancies - availableTroopers - queuedTroopers);
+        const int captureDeficit = std::max(0, captureTarget - captureTroopers);
+        int deficit = std::max(0, frontVacancies + captureDeficit - availableTroopers - queuedTroopers);
         zoneFrontTrooperDemand_ = deficit;
         int spendable = std::max(0, house->getCredits() - kFrontCashReserve);
         for (const auto* structure : getStructureList()) {
@@ -605,8 +671,9 @@ void QuantBot::updateZoneGarrisons() {
             doProduceItem(wor, item);
             if (wor->getProductionQueueSize() <= before) continue;
             const int men = DuneCity::InfantrySquad::orderSize(item);
-            SDL_Log("ZONE_GARRISON: event=front_train house=%d wor=%u item=%u men=%d deficit=%d price=%d credits=%d cycle=%u",
-                houseID, wor->getObjectID(), item, men, deficit, price, house->getCredits(), now);
+            SDL_Log("ZONE_GARRISON: event=front_train house=%d wor=%u item=%u men=%d deficit=%d"
+                    " capture_need=%d price=%d credits=%d cycle=%u",
+                houseID, wor->getObjectID(), item, men, deficit, captureDeficit, price, house->getCredits(), now);
             deficit -= men;
             spendable -= price;
         }
@@ -659,10 +726,10 @@ void QuantBot::updateZoneGarrisons() {
         SDL_Log("ZONE_FRONT_STATUS: house=%d enabled=%d zones=%d front=%zu occupied=%d accessible=%d"
                 " damaged=%d blocked=%d troopers_front=%d troopers_rear=%d troopers_free=%d"
                 " troopers_combat=%d troopers_reserved=%d troopers_pending=%d pending=%d capacity=%d"
-                " unknown_enemy=%d cycle=%u",
+                " capture_active=%d capture_target=%d unknown_enemy=%d cycle=%u",
             houseID, int(frontEnabled), ownZones, front.size(), occupied, accessible, damaged, blocked,
             troopersFront, troopersRear, troopersFree, troopersCombat, reserved, troopersPending,
-            pendingFront, capacity, int(enemyBuildings.empty()), now);
+            pendingFront, capacity, captureTroopers, captureTarget, int(enemyBuildings.empty()), now);
     }
 
     // Offence on the way: a soldier passing an empty enemy zone takes it (one soldier a zone a pass).

@@ -551,7 +551,9 @@
 //      hash; save9909 appends them after the complete ObjectData garrison tail.
 // 167: AI Troopers cover every enemy-facing city street, buying and moving reserves
 //      through the existing garrison permission. No save layout change.
-#define NETWORK_PROTOCOL_VERSION            167
+// 168: AI funds a bounded field Trooper capture reserve before filling front garrisons,
+//      preserving occupied crews and native relocation. No save layout change.
+#define NETWORK_PROTOCOL_VERSION            168
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

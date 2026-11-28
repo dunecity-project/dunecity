@@ -123,7 +123,9 @@ struct Fixture {
             bool humanShared = false) : name(std::move(label)) {
         clearSwitches();
         getQuantBotConfig().force.zoneFrontGarrison = configuredFront;
-        getQuantBotConfig().force.squadOrders = name == "shortage_squads";
+        getQuantBotConfig().force.squadOrders = name == "shortage_squads"
+            || name == "capture_reserve" || name == "capture_reserve_hold";
+        getQuantBotConfig().force.garrisonHold = name == "capture_reserve_hold";
         auto rules = modOptions;
         rules.garrisoningAndCapturing = option || configuredFront;
         rules.fogOfWar = fog;
@@ -717,6 +719,48 @@ void shortage() {
             wor->getObjectID(), Unit_Troopers, squadSize, price, paid.lround(), firstSquad.size());
 }
 
+void captureReserve(bool hold) {
+    Fixture f(hold ? "capture_reserve_hold" : "capture_reserve", true, false);
+    f.layOut(east());
+    for(int x : {2, 5, 8, 11}) f.place(f.own, Structure_WindTrap, {x, 2});
+    f.place(f.own, Structure_Radar, {2, 6});
+    f.place(f.own, Structure_Barracks, {6, 6});
+    auto* wor = dynamic_cast<BuilderBase*>(f.place(f.own, Structure_WOR, {12, 12}));
+    require(wor != nullptr, f.name + ": real WOR missing");
+    wor->updateBuildList();
+    require(f.bot->infantryOrderFor(wor, Unit_Trooper) == Unit_Troopers,
+            f.name + ": real discounted squad not available");
+    f.run(120);
+    require(f.men(f.fronts) == int(f.fronts.size()) * capacity,
+            f.name + ": initial front was not completely full");
+    std::set<Uint32> originals;
+    for(Uint32 id : f.fronts) for(Uint32 man : f.zone(id)->getGarrison()) originals.insert(man);
+    const Uint32 targetID = f.addZone(f.enemy, {38, 15});
+    f.own->startingCredits = 1000;
+    f.own->enforceCreditCeiling();
+    std::set<Uint32> missions, arrivals;
+    require(f.until(120, [&] {
+        for(Uint32 id : originals)
+            require(f.unit(id) && f.unit(id)->getHealth() > 0 && f.inside(id, f.fronts),
+                    f.name + ": a full-front original was pulled out or lost");
+        for(const auto* man : unitList) {
+            if(man->getOwner() != f.own || man->getItemID() != Unit_Trooper
+                || originals.count(man->getObjectID())) continue;
+            if(man->getAttackMode() == CAPTURE && man->getTarget()
+                && man->getTarget()->getObjectID() == targetID && f.zone(targetID)->getOwner() == f.enemy)
+                missions.insert(man->getObjectID());
+            if(missions.count(man->getObjectID()) && f.inside(man->getObjectID(), targetID))
+                arrivals.insert(man->getObjectID());
+        }
+        return !arrivals.empty() && f.zone(targetID)->getOwner() == f.own
+            && f.zone(targetID)->getGarrisonOriginalOwner() == f.enemy->getHouseID();
+    }), f.name + ": full front starved the real funded Trooper capture");
+    SDL_Log("FRONT_LINE_GARRISON_CAPTURE_RESERVE: hold=%d originals=%zu retained=%zu"
+            " enemy_zone=%u missions=%zu arrivals=%zu owned=1 wor=%u pass=1",
+        int(hold), originals.size(), originals.size(), targetID, missions.size(), arrivals.size(), wor->getObjectID());
+}
+
+
 void combatExemption(bool defence) {
     // The bot creates the claims itself: an ordinary initial wave or a real enemy hitting its base.
     // A small configured army ceiling exercises the same real wave path without generating a
@@ -831,6 +875,8 @@ int runFrontLineGarrisonProbe() {
     check("capacity", capacityLimit);
     check("repair_exemption", repairExemption);
     check("shortage_squads", shortage);
+    check("capture_reserve", [] { captureReserve(false); });
+    check("capture_reserve_hold", [] { captureReserve(true); });
     check("attacking_exemption", [] { combatExemption(false); });
     check("defending_exemption", [] { combatExemption(true); });
     check("human_shared", humanShared);

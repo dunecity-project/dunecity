@@ -20,8 +20,8 @@ from probe_process import processes, run
 EXPECTED = (
     'geometry_policy', 'off', 'east_option', 'west_configured', 'diagonal', 'concave',
     'separate_clusters', 'front_movement', 'unknown_enemy', 'blocked', 'damaged', 'no_idle',
-    'capacity', 'repair_exemption', 'shortage_squads', 'attacking_exemption',
-    'defending_exemption', 'human_shared',
+    'capacity', 'repair_exemption', 'shortage_squads', 'capture_reserve', 'capture_reserve_hold',
+    'attacking_exemption', 'defending_exemption', 'human_shared',
 )
 FRONTAGE = ('east_option', 'west_configured', 'diagonal', 'concave', 'separate_clusters')
 STATUS_FIELDS = {
@@ -77,7 +77,7 @@ def inspect_log(text, returncode, out):
             case['events'][event] += 1
             if event == 'entered':
                 case['entries'].append(record)
-            elif event in ('order', 'front_train'):
+            elif event in ('order', 'front_train', 'capture_reserved'):
                 case['orders'].append(record)
         elif 'INFANTRY_ORDER:' in line:
             case['supply_orders'].append(record)
@@ -207,13 +207,28 @@ def inspect_log(text, returncode, out):
             entered = {entry['unit'] for entry in case['entries']}
             require(len(delivered) == 3 and delivered <= entered,
                     'The specific factory-delivered men did not complete their real garrison entries')
+    for name, hold in (('capture_reserve', 0), ('capture_reserve_hold', 1)):
+        if name not in cases:
+            continue
+        case = cases[name]
+        proof = [row for row in case['measures'] if 'enemy_zone' in row and 'missions' in row]
+        require(len(proof) == 1 and proof[0].get('hold') == hold
+                and proof[0].get('originals', 0) > 0 and proof[0].get('retained') == proof[0].get('originals')
+                and proof[0].get('missions', 0) > 0 and proof[0].get('arrivals', 0) > 0
+                and proof[0].get('owned') == 1 and proof[0].get('pass') == 1,
+                name + ': no physical capture with every original front occupant retained')
+        reserve = [row for row in case['orders'] if row.get('event') == 'capture_reserved' and row.get('item') == 44]
+        require(bool(reserve) and any(row.get('unit') in {entry.get('unit') for entry in case['entries']}
+                                     for row in reserve), name + ': no real reserved Trooper order and matching entry')
+        require(any(row.get('event') == 'front_train' and row.get('capture_need', 0) > 0
+                    for row in case['orders']), name + ': a full front never funded its field capture reserve')
 
     report = {'cases': cases, 'errors': errors, 'returncode': returncode,
               'map': '2P - 51x31 - 1v1 - Habbanya-Autumn.ini'}
     (out / 'assertions.json').write_text(json.dumps(report, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     if errors:
         raise RuntimeError('\n'.join(errors) + '\nEvidence: ' + str(out / 'run.log'))
-    print('Front-line garrison: all 18 real-engine assertion cases passed. Evidence: ' + str(out), flush=True)
+    print('Front-line garrison: all 20 real-engine assertion cases passed. Evidence: ' + str(out), flush=True)
 
 
 processes.install_signal_handlers()
