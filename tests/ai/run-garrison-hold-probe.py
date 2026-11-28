@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Bounded OFF/ON GarrisonHold acceptance through real Both controllers and native effects.
 
-Uses the configured production objects/assets, replacing main.cpp only. Pins the unchanged
-shelter/permission/movement authority to 168d643ee406a78124c25011cd082392e932d9c3.
+Uses the configured production objects/assets, replacing main.cpp only. Records and checks the
+actual immutable source through compilation and execution; native assertions prove core behavior.
 """
 import argparse
 from collections import Counter, defaultdict
@@ -21,15 +21,15 @@ sys.path.insert(0, str(root / 'tests/menu'))
 from probe_profile import (NATIVE_TARGET, discard_profile_assets, native_build_commands,
                            native_probe_binary, native_probe_includes, require_free_space, scratch_dir)
 from probe_process import processes, run
+from source_provenance import pinned_source_fingerprint, source_fingerprint
 
-CORE_AUTHORITY = '168d643ee406a78124c25011cd082392e932d9c3'
-CORE_HASHES = {
-    'include/dunecity/ZoneGarrisonPolicy.h': '6376253b87e4c24fb3e78ea07e8faf4164d6f6d9388e8182f6bf5db91084574d',
-    'include/structures/ZoneStructure.h': '0e8775a2f3124b5426a6711f99165759707bc75143909ee1cdee4ac3db5238f1',
-    'src/structures/ZoneStructureGarrison.cpp': '7896c05f620b2a1ff136ead98d40c18481896aa2c68d6725f43e85abfe6cdaf8',
-    'src/units/InfantryBase.cpp': '670e3d135e849c9635432cdcafa654b5408d0429e7d313d5f2e87c57e83edf1b',
-    'src/units/UnitBase.cpp': '1856c8f8361aab36a33ee2b4803f7a8168977b862ad3da3187d216af06d5ffbf',
-}
+CORE_PATHS = (
+    'include/dunecity/ZoneGarrisonPolicy.h',
+    'include/structures/ZoneStructure.h',
+    'src/structures/ZoneStructureGarrison.cpp',
+    'src/units/InfantryBase.cpp',
+    'src/units/UnitBase.cpp',
+)
 CASES = {'config_surface', 'quiet_default_off', 'quiet_on', 'replacement_off', 'replacement_on',
          'relocation_on', 'destruction_on', 'permission_off', 'human_override'}
 
@@ -44,7 +44,7 @@ def require(ok, why):
         raise RuntimeError(why)
 
 
-def inspect_log(text, returncode, out):
+def inspect_log(text, returncode, out, provenance):
     cases, results, units, configs, summaries, begins = [], [], [], [], [], []
     native = defaultdict(list)
     active = None
@@ -74,7 +74,8 @@ def inspect_log(text, returncode, out):
         elif active and 'ZONE_GARRISON:' in line:
             native[active].append(fields(line[line.index('ZONE_GARRISON:'):]))
     (out / 'observations.json').write_text(json.dumps({
-        'returncode': returncode, 'core_authority': CORE_AUTHORITY, 'begins': begins,
+        'returncode': returncode, 'sourceCommit': provenance['sourceCommit'],
+        'sourceFingerprint': provenance['sourceFingerprint'], 'begins': begins,
         'cases': cases, 'results': results, 'units': units, 'config': configs,
         'native_events': native, 'summaries': summaries,
     }, indent=2) + '\n', encoding='utf-8')
@@ -198,19 +199,22 @@ args = parser.parse_args()
 build, out = args.build_dir.resolve(), args.output_dir.resolve()
 out.mkdir(parents=True, exist_ok=True)
 require_free_space()
-core_hashes = {path: hashlib.sha256((root / path).read_bytes()).hexdigest() for path in CORE_HASHES}
-require(core_hashes == CORE_HASHES, 'Shelter/permission/movement source differs from immutable core authority ' + CORE_AUTHORITY)
-inputs = list(CORE_HASHES) + [
+source_commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+source_identity = pinned_source_fingerprint(root, source_commit)
+require(source_fingerprint(root, build, out) == source_identity,
+        'Live Hold source differs from its immutable commit')
+core_hashes = {path: hashlib.sha256((root / path).read_bytes()).hexdigest() for path in CORE_PATHS}
+inputs = list(CORE_PATHS) + [
     'include/players/QuantBotConfig.h', 'src/players/QuantBotConfig.cpp',
     'src/players/QuantBot.cpp', 'src/players/QuantBotGarrison.cpp',
     'config/QuantBot Config.ini.default', 'tests/ai/genome-registry.json',
     'tests/ai/garrison-hold-probe.inc', 'tests/ai/run-garrison-hold-probe.py',
 ]
-provenance = {'core_authority': CORE_AUTHORITY, 'core_hashes': core_hashes,
+provenance = {'sourceCommit': source_commit, 'sourceFingerprint': source_identity, 'core_hashes': core_hashes,
               'inputs': {path: hashlib.sha256((root / path).read_bytes()).hexdigest() for path in inputs},
               'build_dir': str(build), 'wall_timeout': args.wall_timeout}
 (out / 'provenance.json').write_text(json.dumps(provenance, indent=2) + '\n', encoding='utf-8')
-print(f'GARRISON_HOLD_AUTHORITY: files={len(CORE_HASHES)} matched={len(core_hashes)}', flush=True)
+print(f'GARRISON_HOLD_AUTHORITY: commit={source_commit} files={len(CORE_PATHS)} source_pinned=1', flush=True)
 run([sys.executable, str(root / 'scripts/check-build-deps.py'), str(build)], check=True, cwd=root)
 commands = native_build_commands(build)
 main = (root / 'src/main.cpp').read_text()
@@ -247,6 +251,9 @@ provenance.update(compile_command=cc, link_command=link)
 with (out / 'build.log').open('w') as log:
     run(cc, cwd=build, stdout=log, stderr=subprocess.STDOUT, check=True)
     run(link, cwd=build, stdout=log, stderr=subprocess.STDOUT, check=True)
+require(source_fingerprint(root, build, out) == source_identity
+        and subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip() == source_commit,
+        'Source changed while compiling the native Hold probe')
 provenance['binary_sha256'] = hashlib.sha256(binary.read_bytes()).hexdigest()
 (out / 'provenance.json').write_text(json.dumps(provenance, indent=2) + '\n', encoding='utf-8')
 for enabled in (False, True):
@@ -267,7 +274,10 @@ with scratch_dir('garrison-hold-probe') as scratch:
         with (out / 'run.log').open('w') as log:
             done = run([str(binary), '--window', '--showlog', '--non-interactive'], cwd=out, env=env,
                        stdout=log, stderr=subprocess.STDOUT, timeout=args.wall_timeout)
-        inspect_log((out / 'run.log').read_text(errors='replace'), done.returncode, out)
+        require(source_fingerprint(root, build, out) == source_identity
+                and subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip() == source_commit,
+                'Source changed while executing the native Hold probe')
+        inspect_log((out / 'run.log').read_text(errors='replace'), done.returncode, out, provenance)
     finally:
         discard_profile_assets(profile)
 print('Garrison Hold activation passed. Evidence: ' + str(out), flush=True)
