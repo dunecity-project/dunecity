@@ -105,8 +105,8 @@ void checkRedevelopmentHeld(Redevelopment kind) {
         sim->setCityEffectsEnabled(false); // The test schedules real census passes explicitly.
         f.game->gameInitSettings.gameOptions.unpoweredZonesVacate = true;
         f.own->producedPower = 10000;
-        // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0":
-        // the existing two-occupant growth/decline assertions therefore start at real density 2.
+        // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0":
+        // the existing two-occupant growth/decline assertions therefore fill a real density-2 lot.
         auto* zone = f.zone(f.own, item, 24, 24, 2);
         auto* control = f.zone(f.own, item, 32, 24, 2);
         if(growth) provideDevelopedGrowthSupplies(f, item);

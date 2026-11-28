@@ -16,7 +16,8 @@ Who: the units that can capture (`UnitBase::canCaptureStructures`): Soldier and 
 Trooper in Tornie content). What: Residential, Commercial and Industrial zones (`ZoneStructure`), the 2x2
 lot, provided its current density has room; civic overlays use the same limit.
 
-Stefan, 2026-11-28: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+Stefan, 2026-11-29: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+Capacity equals density: **0/1/2/3 occupants**, for humans and AI alike.
 `ZoneStructure::getGarrisonCapacity()` reads the actual tile density, not the L0 house skin:
 houses cannot be garrisoned even when their growing house stack uses a larger-looking sprite.
 An empty enemy house can still be Captured: it changes owner permanently, but the capturer
@@ -25,8 +26,9 @@ This limit is unconditional for humans and AI, including incoming relocation res
 If a lot's limit falls, its excess newest arrivals leave unharmed, choosing the nearest reachable
 own/friendly shelter with room, otherwise safe adjacent tiles. A wholly blocked/hazardous perimeter
 keeps them sheltered until a safe exit opens, rather than deleting or injuring them to enforce a limit.
-The existing five-slot saved representation is unchanged; old overfull garrisons reconcile on their
-first ordinary simulation tick. Protocol 175 separates this gameplay rule from older peers.
+The occupant list still accepts up to five saved IDs so old overfull garrisons reconcile on their
+first ordinary simulation tick. Protocol **184** enforces the current rules; save **9911** removes
+retired healing state without changing the five-occupant legacy read limit.
 
 
 | Situation | What a capture order does |
@@ -59,13 +61,13 @@ rocket further out, Trooper anti-air at aircraft, the Soldier only at ground tar
 credited to the soldier's type, as in the open. Garrisons shoot units, not buildings.
 
 **Shelter.** Occupants take **no damage from hits on their building**. They retain their own
-health and healing state; there is no per-hit cover-damage remainder. Destruction is different:
+health; there is no per-hit cover-damage remainder. Destruction is different:
 occupants are put on the map first, then take ordinary collapse damage and can die visibly.
 
-**Regeneration.** Living occupants heal continuously while inside, independently of building repairs.
-`[Map Settings] GarrisonHealTime = 60` in `ObjectData.ini` means a full heal from zero in 60 seconds
-of game time. Fractional health and the per-cycle division remainder are saved, deterministic, and
-clamped at maximum health. Leaving the building stops this regeneration.
+**No regeneration.** Stefan: "infantry do not heal in buildings. remove that feature".
+Living occupants keep their exact HP while inside: time and building repairs do not heal them.
+The former `GarrisonHealTime` setting, live fractional state and digest inputs are removed.
+Historical mod keys are ignored and old saved healing bytes are consumed without applying them.
 
 **Stable fighting positions.** While occupied, a lot keeps its population, density and civic type.
 Growth, decline, power-loss vacancy and Hospital/Church designation resume after the garrison leaves.
@@ -109,10 +111,10 @@ panel shows `Garrison: n/capacity` and the Evacuate button while it is held.
 ### Selected-building occupant panel (2026-11-28)
 
 Stefan: "also when clicking on the building show the icon and health bar of each unit and allow up to 5 units to garrison".
-The capacity/damage/healing rules are independent of this presentation change.
+The current capacity/damage rules supersede the original five-occupant request; occupants do not heal.
 While an own zone is occupied, its portrait area becomes a three-column/two-row
 grid: one unit portrait and its own coloured health strip per live occupant, in
-entry order, up to its live density capacity (at most five). It uses the same house-specific unit
+entry order, up to its live density capacity (at most three after overflow reconciliation). It uses the same house-specific unit
 portraits and health colours as the existing unit interface/selection. The zone
 name, count and existing whole-garrison Evacuate button remain below. Clicking an
 icon issues no command. Empty zones have no empty slots and regain their building
@@ -134,20 +136,21 @@ neither is silently enabled here, and neither should reveal buildings through fo
 
 | Acceptance | Enforcement / targeted assertion |
 |---|---|
-| Five actual occupants, correct icon and independent HP | `zone_garrison_panel_probe`: real Capture widget/map click; model equals each hidden unit |
-| Live damage and healing | Same open panel after a real zone hit and normal garrison-healing game cycles |
+| Three actual occupants, correct icon and independent HP | `zone_garrison_panel_probe`: real Capture widget/map click; model equals each hidden unit |
+| HP stays exact while sheltered | Same open panel after a real zone hit and normal game cycles; no damage or healing |
 | Fits compact/desktop layout, paints every icon/bar | SDL dummy/software offscreen assertions and PNGs at 640x480 and 1024x768 |
 | No stale empty slots or new enemy disclosure | Real Evacuate clears roster/restores portrait; enemy map selection keeps generic inspect panel |
 | House-coloured bags and helmets, including enemies | Remapped own/enemy/captured-house pixel assertions at all three zooms; fogged render equals the plain building |
-| Captured Hospital marker stays clear of Evacuate | Complete single-line status, density3 capacity-five text and two-pixel gap assertions; modern/lapis/classic offscreen PNGs at 640x480 and Air 960x600 logical at 2x/3x physical scale |
+| Captured Hospital marker stays clear of Evacuate | Complete single-line status, density3 capacity-three text and two-pixel gap assertions; modern/lapis/classic offscreen PNGs at 640x480 and Air 960x600 logical at 2x/3x physical scale |
 
 
 **Save format 9900.** A zone saves its occupants (object ids in the order they entered), its garrison's target
 and its search clock. The soldiers themselves are saved as hidden units, as Carryall cargo is.
 
-**Current save format 9907.** Healing remainders, the once-per-crossing relocation flag, in-flight
-destination intent and the tunable collapse percentage survive save/load. The obsolete damage
-remainders in 9905/9906 are consumed for compatibility, not reapplied under the immunity rule.
+**Current save format 9911.** Exact unit HP, the once-per-crossing relocation flag, in-flight
+destination intent and tunable collapse percentage survive save/load. The obsolete damage debt
+(9905/9906), healing remainders and healing-rate field (9905..9910) are read and discarded;
+new saves write none of them. GarrisonGrowRelease still starts at its fixed format **9910**.
 
 ## Follow-up (protocol 148, save 9903)
 
@@ -302,8 +305,8 @@ All level: no switch becomes a default. Raid and levy on `rs192-dunecity` (start
 
 ## Tests
 
-- `zone_garrison_probe` (headless nightly; `tests/units/zone-garrison-probe.inc`): density3 own zone (five
-  enter via the player's Capture button, a sixth refused, owner kept), take (zone, tiles, density and power draw move), fire out (kill credited
+- `zone_garrison_probe` (headless nightly; `tests/units/zone-garrison-probe.inc`): density3 own zone (three
+  enter via the player's Capture button, a fourth refused, owner kept), take (zone, tiles, density and power draw move), fire out (kill credited
   to the Trooper), assault (occupied-target Capture refused; explicit Attack clears a held zone,
   then the evacuee is defeated, the lot repaired and freshly Captured),
   manual evacuation (owner's command, an enemy's refused), collapse (normal damage and visible

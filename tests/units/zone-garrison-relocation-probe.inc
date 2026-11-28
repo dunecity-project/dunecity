@@ -83,7 +83,7 @@ std::unique_ptr<Game> loadRelocationGame(const std::string& path) {
             "relocation save: the shelter save gate was not used");
     // A load resumes the census. Hold it again, as the synthetic Fixture does, so an empty unpowered
     // shelter cannot vacate the density behind its live capacity while reserved occupants walk
-    // (Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0").
+    // (Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0").
     game->getCitySimulation()->setCityEffectsEnabled(false);
     require(game->isCitySimEnabled() && ZoneStructure::garrisonsEnabled(),
             "relocation save: the loaded game left the city garrison rule");
@@ -158,10 +158,10 @@ void checkGarrisonRelocationTie() {
 void checkGarrisonRelocationNoRoom() {
     Fixture f("relocation no room");
     auto* source = f.zone(f.own, Structure_ZoneResidential, 20, 40);
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
-    // A density-3 shelter keeps the original full destination of five.
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+    // Fill all three real places so refusal is still testing a genuinely full destination.
     auto* full = f.zone(f.own, Structure_ZoneCommercial, 30, 40, 3);
-    require(full->getGarrisonCapacity() == 5, "relocation no room: the density-3 destination does not hold five");
+    require(full->getGarrisonCapacity() == 3, "relocation no room: the density-3 destination does not hold three");
     fillRelocationDestination(f, full, full->getGarrisonCapacity());
     auto units = relocationPair(f, source);
     source->setHealth(relocationThreshold(source) - 1);
@@ -183,10 +183,10 @@ void checkGarrisonRelocationReservations() {
     Fixture f("relocation reservations");
     auto* first = f.zone(f.own, Structure_ZoneResidential, 20, 20);
     auto* second = f.zone(f.own, Structure_ZoneIndustrial, 20, 28);
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
-    // The density-3 destination has exactly two places left after its three occupants.
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+    // Keep the original two free places by starting this density-3 destination with one occupant.
     auto* destination = f.zone(f.own, Structure_ZoneCommercial, 29, 24, 3);
-    fillRelocationDestination(f, destination, 3);
+    fillRelocationDestination(f, destination, 1);
     auto firstPair = relocationPair(f, first);
     auto secondPair = relocationPair(f, second);
     first->setHealth(relocationThreshold(first) - 1);
@@ -201,10 +201,10 @@ void checkGarrisonRelocationReservations() {
         }
     }
     require(reservations == 2 && first->getGarrisonSize() + second->getGarrisonSize() == 2
-                && destination->getGarrisonSize() == 3,
+                && destination->getGarrisonSize() == 1,
             "relocation reservations: in-flight units did not consume the two remaining places");
     requireRelocationWalk(f, walking, destination);
-    require(destination->getGarrisonSize() == 5
+    require(destination->getGarrisonSize() == 3
                 && first->getGarrisonSize() + second->getGarrisonSize() == 2,
             "relocation reservations: capacity was exceeded or unreserved occupants were ejected");
     record("relocation_reservations", "two simultaneous 2-person sources reserve only two remaining places");
@@ -213,8 +213,8 @@ void checkGarrisonRelocationReservations() {
 void checkGarrisonRelocationFriendly() {
     Fixture f("relocation friendly");
     auto* source = f.zone(f.own, Structure_ZoneResidential, 20, 30);
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". The density-3 ally
-    // shelter keeps room after the friendly relocation, so manual entry is refused only as an ally's.
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+    // A density-3 ally's shelter has exactly two places for the original relocating pair.
     auto* destination = f.zone(f.ally, Structure_ZoneCommercial, 32, 30, 3);
     fillRelocationDestination(f, destination, 1);
     auto* manual = f.unit(f.own, Unit_Soldier, 29, 30);
@@ -232,14 +232,19 @@ void checkGarrisonRelocationFriendly() {
                 && destination->getGarrisonOriginalOwner() < 0
                 && f.own->getNumStructures() == ownStructures && f.ally->getNumStructures() == allyStructures,
             "relocation friendly: sharing shelter transferred ownership or structure counts");
+    // Free one native place before the later manual refusal: it must test allied ownership,
+    // not accidentally pass merely because the new density-3 capacity is full.
+    require(destination->evacuateGarrison(false, 2) == 1 && destination->getGarrisonSize() == 2
+                && destination->getGarrisonCapacity() == 3,
+            "relocation friendly: the later allied-target refusal has no free place");
     f.capture(manual, destination);
     f.run(1);
-    require(manual->isActive() && destination->getGarrisonSize() == 3,
+    require(manual->isActive() && destination->getGarrisonSize() == 2,
             "relocation friendly: automatic admission leaked into later manual ally entry");
     // Automatic relocation can leave an own building with an allied crew. Its owner must
     // still be able to reinforce it manually; targeting the ally's building remains refused.
     auto* allySource = f.zone(f.ally, Structure_ZoneIndustrial, 34, 42);
-    auto* ownDestination = f.zone(f.own, Structure_ZoneCommercial, 34, 32);
+    auto* ownDestination = f.zone(f.own, Structure_ZoneCommercial, 34, 32, 3);
     auto alliedUnits = relocationPair(f, allySource);
     allySource->setHealth(relocationThreshold(allySource) - 1);
     f.game->updateGameState();
@@ -450,9 +455,9 @@ void checkGarrisonRelocationAIClass(const std::string& aiClass) {
     game->initializeGameLoop();
     House* owner = game->getHouse(HOUSE_HARKONNEN);
     require(owner && owner->isAI(), "relocation AI: the occupant house is not an actual AI player");
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". Hold the census so the
-    // empty unpowered destination keeps its density-2 places during the walk; the city game, garrison
-    // rule and the autonomous AI controller stay active.
+    // Stefan's density=capacity rule: hold the census so the empty unpowered destination
+    // keeps its density-2 places during the walk; the city game, garrison rule and autonomous
+    // AI controller stay active.
     game->getCitySimulation()->setCityEffectsEnabled(false);
     require(game->isCitySimEnabled() && ZoneStructure::garrisonsEnabled(),
             "relocation AI: holding the census left the city garrison game");

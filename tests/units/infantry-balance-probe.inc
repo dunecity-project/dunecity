@@ -258,7 +258,7 @@ void dataChecks() {
         ini.setIntValue("Map Settings", "InfantryBalanceVariant", 7);
         ini.setIntValue("Map Settings", "InfantryBalanceVariant(A)", 1);
         ini.setIntValue("Map Settings", "InfantryBalanceVariant(H)", 6);
-        ini.setIntValue("Map Settings", "GarrisonHealTime", 31);
+        // Stefan: "infantry do not heal in buildings. remove that feature"; only collapse tuning remains.
         ini.setIntValue("Map Settings", "GarrisonCollapseDamagePercent", 37);
         const auto path = environment("IBP_OUT") + "/selected-rules.ini";
         require(ini.saveChangesTo(path), "Could not freeze the real data-switch input");
@@ -273,7 +273,7 @@ void dataChecks() {
                     == std::max(3, loaded.data[Unit_Soldier][HOUSE_ATREIDES].weaponrange)
             && loaded.data[Unit_Trooper][HOUSE_ATREIDES].viewrange == loaded.data[Unit_Trooper][HOUSE_ATREIDES].weaponrange
             && loaded.data[Unit_Soldier][HOUSE_HARKONNEN].weaponrange == 3
-            && loaded.garrisonHealTime == 31 && loaded.garrisonCollapseDamagePercent == 37
+            && loaded.garrisonCollapseDamagePercent == 37
             && loaded.getEffectiveHash() != baseHash,
             "Real INI data-switch effect, collapse settings or capability hash was absent");
         check("ini_switch", "global7=1;atreides1=1;harkonnen6=1;effective_stats=1;collapse_preserved=1;hash_changed=1");
@@ -324,7 +324,6 @@ void dataChecks() {
     check("rejected_arms", "api_reject4=1;api_reject5=1;ini_reject4=1;ini_reject5=1");
 
     candidate = world.game->objectData;
-    candidate.garrisonHealTime = 31;
     candidate.garrisonCollapseDamagePercent = 37;
     constexpr std::array<int, 6> arms{0, 7, 1, 2, 3, 6};
     for(int h = 0; h < NUM_HOUSES; ++h) candidate.applyInfantryBalanceVariant(h, arms[h % arms.size()]);
@@ -343,8 +342,8 @@ void dataChecks() {
             for(int h = 0; h < NUM_HOUSES; ++h)
                 require(loaded.getInfantryBalanceVariant(h) == (legacy ? 0 : arms[h % arms.size()]),
                         "Selector roundtrip lost a house or invented an old-save selector");
-            require(loaded.garrisonHealTime == 31 && loaded.garrisonCollapseDamagePercent == (version >= 9907 ? 37 : 50),
-                    "ObjectData selector suffix displaced existing healing/collapse fields");
+            require(loaded.garrisonCollapseDamagePercent == (version >= 9907 ? 37 : 50),
+                    "ObjectData selector suffix displaced collapse tuning after retired healing was discarded");
             if(sentinel)
                 for(Uint8 value : {0x91, 0x32, 0x7b, 0xe4})
                     require(stream.readUint8() == value, "ObjectData consumed following bytes or left its suffix unread");
@@ -361,9 +360,9 @@ void dataChecks() {
             }
         }
     };
-    loadAndSentinel(saved, NUM_HOUSES, SAVEGAMEVERSION_INFANTRY_BALANCE);
-    // Ten Sint32 map fields: eight limits, healing (9905), THEN collapse (9907).
-    constexpr size_t mapBytes = 10 * sizeof(Sint32);
+    loadAndSentinel(saved, NUM_HOUSES, SAVEGAMEVERSION);
+    // Stefan removed garrison healing: new9911 has eight limits THEN collapse, not a healing rate.
+    constexpr size_t mapBytes = 9 * sizeof(Sint32);
     const size_t tableBytes = saved.size() - sizeof(Uint32) - mapBytes - NUM_HOUSES;
     require(tableBytes % (Num_ItemID * NUM_HOUSES) == 0, "Serialized blueprint row width changed");
     const size_t rowBytes = tableBytes / (Num_ItemID * NUM_HOUSES);
@@ -373,12 +372,25 @@ void dataChecks() {
         twelve.insert(twelve.end(), begin, begin + NUM_PLAYER_HOUSES * rowBytes);
     }
     twelve.insert(twelve.end(), saved.end() - mapBytes - NUM_HOUSES, saved.end());
-    loadAndSentinel(twelve, NUM_PLAYER_HOUSES, SAVEGAMEVERSION_INFANTRY_BALANCE);
-    std::vector<Uint8> legacy(saved.begin(), saved.end() - NUM_HOUSES);
+    loadAndSentinel(twelve, NUM_PLAYER_HOUSES, SAVEGAMEVERSION);
+    OMemoryStream retiredRate;
+    retiredRate.open();
+    retiredRate.writeSint32(31);
+    auto withOldHealing = [&](std::vector<Uint8> record) {
+        const auto* first = reinterpret_cast<const Uint8*>(retiredRate.getData());
+        record.insert(record.end() - NUM_HOUSES - sizeof(Sint32), first, first + sizeof(Sint32));
+        return record;
+    };
+    const auto old = withOldHealing(saved);
+    for(const Uint32 legacyVersion : {Uint32{9909}, Uint32{9910}}) {
+        loadAndSentinel(old, NUM_HOUSES, legacyVersion);
+        loadAndSentinel(withOldHealing(twelve), NUM_PLAYER_HOUSES, legacyVersion);
+    }
+    std::vector<Uint8> legacy(old.begin(), old.end() - NUM_HOUSES);
     loadAndSentinel(legacy, NUM_HOUSES, 9907);
     legacy.resize(legacy.size() - sizeof(Sint32)); // 9906 has healing, but no collapse tuning.
     loadAndSentinel(legacy, NUM_HOUSES, 9906);
-    world.game->loadedSavegameVersion = SAVEGAMEVERSION_INFANTRY_BALANCE;
+    world.game->loadedSavegameVersion = SAVEGAMEVERSION;
     for(int value : {4, 5}) {
         auto invalid = saved;
         invalid.back() = value;
@@ -388,7 +400,8 @@ void dataChecks() {
         require(rejected, "Serialized removed/non-applicable infantry variant was accepted");
     }
     world.game->loadedSavegameVersion = previousVersion;
-    check("serialization", "new9909=1;new_12_house_table=1;legacy9907=1;legacy9906=1;collapse_before_selectors=1;exact_eof=1;sentinel=1;reject4=1;reject5=1");
+    check("serialization", "new9911=1;new_12_house_table=1;legacy9910=1;legacy9909=1;legacy9907=1;legacy9906=1;"
+          "healing_bytes_discarded=4;collapse_before_selectors=1;exact_eof=1;sentinel=1;reject4=1;reject5=1");
 }
 
 void contentIsolationChecks() {

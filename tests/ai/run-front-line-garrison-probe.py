@@ -186,7 +186,7 @@ def inspect_log(text, returncode, out):
         require(not case['events']['release'] and any(row.get('retained', 0) > 0 and row.get('released') == 0
                     for row in case['measures']), 'Human-shared house garrisons were not retained')
     if 'houses_front' in cases:
-        # Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+        # Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
         case = cases['houses_front']
         proof = [row for row in case['measures'] if 'own_houses' in row and 'enemy_houses' in row]
         require(len(proof) == 1 and proof[0].get('houses_capacity') == 0 and proof[0].get('front_capacity') == 1

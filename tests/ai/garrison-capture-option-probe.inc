@@ -287,10 +287,10 @@ void runArm(SettingsClass::GameOptionsClass rules, bool on, bool city = true, Ar
             if(clear) origin = Coord(x, y);
         }
     require(origin.isValid(), "The bundled map has no clear city-frontier fixture space");
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". A placed lot
-    // starts as houses, which hold nobody, so each frontier lot is a density-3 lot. An empty unpowered
-    // lot vacates a density step every city day; until it is held, each lot keeps density 3. The city
-    // simulation runs last in a game cycle, so no unit acts on the vacated density.
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+    // A placed lot starts as houses, which hold nobody, so each frontier lot is a density-3 lot with three
+    // places. An empty unpowered lot vacates a density step every city day; until it is held, each lot
+    // keeps density 3. The city simulation runs last in a game cycle, so no unit acts on the vacated density.
     std::vector<Uint32> lots;
     auto keepDensity = [&] {
         for(const Uint32 id : lots)

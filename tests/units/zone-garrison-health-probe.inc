@@ -7,7 +7,6 @@ void checkOccupantShelter() {
     const auto units = playerGarrison(f, zone, Coord(22, 24));
     for(auto* unit : units) unit->handleDamage(4, NONE_ID, nullptr);
     const FixPoint soldier = units[0]->getHealth(), trooper = units[1]->getHealth();
-    const auto remainders = zone->getGarrisonHealthRemainders();
     const FixPoint building = zone->getHealth();
     zone->handleDamage(30, NONE_ID, f.enemy);
     require(zone->getHealth() == building - 30 && zone->getGarrisonSize() == 2
@@ -17,9 +16,6 @@ void checkOccupantShelter() {
     require(zone->getHealth() == building - 40 && zone->getHealth() * 100 >= zone->getMaxHealth() * 30
                 && zone->getGarrisonSize() == 2 && units[0]->getHealth() == soldier && units[1]->getHealth() == trooper,
             "occupant_shelter: actual chip damage at or above 30% hurt the two occupants");
-    for(size_t i = 0; i < units.size(); ++i)
-        require(zone->getGarrisonHealthRemainders()[i].healing == remainders[i].healing,
-                "occupant_shelter: a building hit changed an occupant's exact healing remainder");
     f.game->gameInitSettings.gameType = GameType::CustomGame;
     f.game->gameType = GameType::CustomGame;
     f.game->gameInitSettings.gameOptions.immortalHumanPlayer = true;
@@ -32,54 +28,57 @@ void checkOccupantShelter() {
     record("occupant_shelter", "actual_building_loss=40 each_occupant_loss=0 one_hp_hits=10 zero_loss_hit=0 infantry=2->2");
 }
 
-void checkGarrisonRegeneration() {
-    Fixture f("garrison_regeneration");
+void checkGarrisonNoHealing() {
+    // Stefan: "infantry do not heal in buildings. remove that feature".
+    Fixture f("garrison_no_healing");
     f.game->getCitySimulation()->setCityEffectsEnabled(false);
     f.own->producedPower = 10000;
     f.own->setAutoRepairEnabled(false);
-    require(f.game->objectData.garrisonHealTime == 60, "garrison_regeneration: default full-heal time is not 60 seconds");
     auto* zone = f.zone(f.own, Structure_ZoneResidential, 24, 24, 2);
     const auto units = playerGarrison(f, zone, Coord(22, 24));
     zone->setHealth(zone->getMaxHealth() * 4 / 5);
     zone->repairing = false;
     zone->foundationDegrades = false;
     for(auto* unit : units) unit->setHealth(1);
-    const int halfHealCycles = MILLI2CYCLES(30000);
+    const int halfMinute = MILLI2CYCLES(30000);
     const FixPoint building = zone->getHealth();
-    for(int i = 0; i < halfHealCycles; ++i) f.game->updateGameState();
-    require(zone->getGarrisonSize() == 2 && zone->getHealth() == building,
-            "garrison_regeneration: the fixture repaired or lost its occupied building");
-    for(const auto* unit : units)
-        require(unit->getHealth() == 1_fix + FixPoint(unit->getMaxHealth()) / 2,
-                "garrison_regeneration: 30 seconds did not heal exactly half maximum HP");
-    record("garrison_regeneration_half", "seconds=30 soldier_hp=" + std::to_string(units[0]->getHealth().getRawValue())
-           + " trooper_hp=" + std::to_string(units[1]->getHealth().getRawValue()) + " infantry=2->2 building_repaired=0");
+    for(int i = 0; i < halfMinute; ++i) {
+        f.game->updateGameState();
+        if(zone->getGarrisonSize() != 2 || !hidden(units[0]) || !hidden(units[1])
+                || units[0]->getHealth() != 1 || units[1]->getHealth() != 1)
+            require(false, "garrison_no_healing: a normal game cycle healed or lost a sheltered occupant");
+    }
+    require(zone->getHealth() == building, "garrison_no_healing: the fixture unexpectedly repaired its building");
     zone->handleDamage(30, NONE_ID, f.enemy);
-    for(const auto* unit : units)
-        require(unit->getHealth() == 1_fix + FixPoint(unit->getMaxHealth()) / 2,
-                "garrison_regeneration: building damage interrupted continuous healing");
-    for(int i = 0; i < halfHealCycles; ++i) f.game->updateGameState();
-    for(const auto* unit : units) require(unit->getHealth() == unit->getMaxHealth(), "garrison_regeneration: health did not saturate");
-    for(auto* unit : units) unit->setHealth(FixPoint(unit->getMaxHealth()) / 2);
+    for(int i = 0; i < halfMinute; ++i) {
+        f.game->updateGameState();
+        if(zone->getGarrisonSize() != 2 || units[0]->getHealth() != 1 || units[1]->getHealth() != 1)
+            require(false, "garrison_no_healing: occupants gained HP over time or lost HP to a building hit");
+    }
+    zone->setHealth(zone->getMaxHealth());
+    f.game->updateGameState();
+    require(units[0]->getHealth() == 1 && units[1]->getHealth() == 1,
+            "garrison_no_healing: restoring the building healed its occupants");
     playerEvacuate(f, zone, units);
-    const FixPoint a = units[0]->getHealth(), b = units[1]->getHealth();
     f.run(5);
-    require(units[0]->getHealth() == a && units[1]->getHealth() == b && !zone->isGarrisoned(),
-            "garrison_regeneration: healing continued after the occupants left");
-    const auto hash = f.game->objectData.getEffectiveHash();
-    f.game->objectData.garrisonHealTime = 30;
-    require(f.game->objectData.getEffectiveHash() != hash, "garrison_regeneration: tuning the rate does not change the multiplayer data hash");
-    const std::string config = gOut + "/garrison-heal-rate.ini";
+    require(units[0]->getHealth() == 1 && units[1]->getHealth() == 1 && !zone->isGarrisoned(),
+            "garrison_no_healing: leaving changed retained occupant HP");
+    const std::string config = gOut + "/garrison-retired-heal-setting.ini";
     { std::ofstream file(config); file << "[Map Settings]\nGarrisonHealTime = 30\nGarrisonCollapseDamagePercent = 33\n"; }
-    ObjectData tuned;
-    tuned.loadFromINIFile(config, false, false);
-    require(tuned.garrisonHealTime == 30 && tuned.garrisonCollapseDamagePercent == 33,
-            "garrison_regeneration: the named healing/collapse INI settings were not loaded");
-    const auto tunedHash = tuned.getEffectiveHash();
-    tuned.garrisonCollapseDamagePercent = 34;
-    require(tuned.getEffectiveHash() != tunedHash,
-            "garrison_regeneration: collapse damage tuning does not change the multiplayer data hash");
-    record("garrison_regeneration", "full_heal_seconds=60 saturated=2 continuous_under_fire=1 after_exit_healing=0 tuned_ini_seconds=30 collapse_percent=33 hash_changed=1");
+    ObjectData first;
+    first.loadFromINIFile(config, false, false);
+    { std::ofstream file(config); file << "[Map Settings]\nGarrisonHealTime = 90\nGarrisonCollapseDamagePercent = 33\n"; }
+    ObjectData second;
+    second.loadFromINIFile(config, false, false);
+    require(first.garrisonCollapseDamagePercent == 33 && second.garrisonCollapseDamagePercent == 33
+                && first.getEffectiveHash() == second.getEffectiveHash(),
+            "garrison_no_healing: an obsolete mod healing key still changes effective gameplay data");
+    const auto hash = second.getEffectiveHash();
+    second.garrisonCollapseDamagePercent = 34;
+    require(second.getEffectiveHash() != hash,
+            "garrison_no_healing: collapse damage tuning does not change the multiplayer data hash");
+    record("garrison_no_healing", "seconds=60 soldier_hp=1 trooper_hp=1 infantry=2->2 healed=0 interior_loss=0"
+           " building_restored_healing=0 after_exit_healing=0 retired_ini_rate_ignored=1 collapse_tunable=1");
 }
 
 void checkChipDamageSurvival() {
@@ -92,7 +91,7 @@ void checkChipDamageSurvival() {
     const int max = units[0]->getMaxHealth();
     const int hits = 10 * max;
     for(int hit = 0; hit < hits; ++hit) {
-        // No cycles pass: isolate actual building hits from continuous regeneration.
+        // Exercise actual building damage repeatedly without adding unrelated deployment hazards.
         zone->setHealth(zone->getMaxHealth());
         zone->handleDamage(1, NONE_ID, f.enemy);
         require(zone->getHealth() == zone->getMaxHealth() - 1 && zone->getGarrisonSize() == 2
@@ -115,11 +114,11 @@ void checkChipDamageSurvival() {
 void checkGarrisonPartialEvacuation() {
     Fixture f("partial_evacuation");
     f.game->getCitySimulation()->setCityEffectsEnabled(false);
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
-    // Four real entrants need the places of a density-3 lot.
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+    // Three real entrants include a dead first occupant, an earlier Trooper and a later Soldier.
     auto* zone = f.zone(f.enemy, Structure_ZoneCommercial, 24, 24, 3);
     std::vector<UnitBase*> units;
-    for(int i = 0; i < 4; ++i) {
+    for(int i = 0; i < 3; ++i) {
         auto* unit = f.unit(f.own, i == 2 ? Unit_Soldier : Unit_Trooper, 22, 24 + i);
         units.push_back(unit);
         f.capture(unit, zone);
@@ -132,23 +131,16 @@ void checkGarrisonPartialEvacuation() {
     }
     for(int i = 0; i < 17; ++i) f.game->updateGameState();
     const auto occupants = zone->getGarrison();
-    const auto remainders = zone->getGarrisonHealthRemainders();
-    require(occupants.size() == 4 && remainders[2].healing != 0
-                && remainders[1].healing != remainders[2].healing,
-            "partial_evacuation: distinct nonzero healing remainders were not exercised");
+    require(occupants.size() == 3, "partial_evacuation: the density-3 crew did not actually enter");
     auto* dead = dynamic_cast<UnitBase*>(f.game->getObjectManager().getObject(occupants[0]));
     dead->handleDamage(dead->getMaxHealth(), NONE_ID, nullptr);
     const int deployed = zone->evacuateGarrison(false, 1);
-    require(deployed == 2 && zone->getGarrison() == std::vector<Uint32>{occupants[2]}
-                && zone->getGarrisonHealthRemainders()[0].healing == remainders[2].healing
+    require(deployed == 1 && zone->getGarrison() == std::vector<Uint32>{occupants[2]}
                 && zone->getOwner() == f.own && zone->getGarrisonOriginalOwner() == f.enemy->getHouseID(),
             "partial_evacuation: KEEP did not prefer the later Soldier over the first live Trooper");
     require(dead->getHealth() <= 0 && dead->isActive() && dead->isVisible() && !dead->isPickedUp()
                 && currentGameMap->tileExists(dead->getLocation()),
             "partial_evacuation: a dead first occupant consumed KEEP or remained a hidden casualty");
-    for(size_t i = 1; i < zone->getGarrisonHealthRemainders().size(); ++i)
-        require(zone->getGarrisonHealthRemainders()[i].healing == 0,
-                "partial_evacuation: discarded occupants retained healing state");
     require(zone->evacuateGarrison() == 1 && !zone->isGarrisoned() && zone->getOwner() == f.enemy,
             "partial_evacuation: default KEEP=0 did not empty and return the captured zone");
     f.game->updateGameState();
@@ -156,9 +148,9 @@ void checkGarrisonPartialEvacuation() {
     auto* ruin = f.zone(f.own, Structure_ZoneIndustrial, 36, 24, 2);
     const auto ejected = playerGarrison(f, ruin, Coord(34, 24));
     const std::array<FixPoint, 2> health{ejected[0]->getHealth(), ejected[1]->getHealth()};
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": a KEEP of the
-    // density-2 ruin's whole live capacity would retain both occupants if destruction obeyed it.
-    require(ruin->getGarrisonCapacity() == 3, "partial_evacuation: the density-2 ruin does not hold three");
+    // Stefan's density=capacity rule: KEEP equal to this density-2 ruin's full capacity would
+    // retain both occupants if destruction obeyed it.
+    require(ruin->getGarrisonCapacity() == 2, "partial_evacuation: the density-2 ruin does not hold two");
     require(ruin->evacuateGarrison(true, ruin->getGarrisonCapacity()) == 2 && !ruin->isGarrisoned(),
             "partial_evacuation: destruction obeyed KEEP instead of ejecting everyone");
     for(size_t i = 0; i < ejected.size(); ++i) {
@@ -169,7 +161,8 @@ void checkGarrisonPartialEvacuation() {
                 "partial_evacuation: destruction did not use ordinary damage after deployment");
     }
     ruin->destroy();
-    record("partial_evacuation", "keep=1 retained_later_soldier=1 dead_consumed_keep=0 healing_aligned=1 default_keep=0 returned=1 destruction_ignores_keep=1");
+    record("partial_evacuation", "keep=1 retained_later_soldier=1 dead_consumed_keep=0 departed=1"
+           " default_keep=0 returned=1 destruction_ignores_keep=1");
 }
 
 void checkGarrisonCollapse() {
@@ -234,18 +227,15 @@ void checkGarrisonCollapse() {
 }
 
 void checkGarrisonLegacyHealth() {
+    // Stefan: "infantry do not heal in buildings. remove that feature".
     Fixture f("garrison_legacy_health");
     f.game->getCitySimulation()->setCityEffectsEnabled(false);
     auto* zone = f.zone(f.own, Structure_ZoneCommercial, 24, 24, 2);
     const auto units = playerGarrison(f, zone, Coord(22, 24));
     for(auto* unit : units) unit->handleDamage(4, NONE_ID, nullptr);
-    for(int i = 0; i < 17; ++i) f.game->updateGameState();
-    const auto healing = zone->getGarrisonHealthRemainders();
-    require(healing[0].healing != 0 && healing[1].healing != 0,
-            "garrison_legacy_health: no fractional healing was exercised");
     const Uint32 version = f.game->loadedSavegameVersion;
     constexpr Uint32 sentinel = 0x47534c54;
-    for(const Uint32 legacy : {Uint32{9905}, Uint32{9906}}) {
+    for(const Uint32 legacy : {Uint32{9905}, Uint32{9906}, Uint32{9907}, Uint32{9909}, Uint32{9910}}) {
         OMemoryStream old;
         old.open();
         zone->StructureBase::save(old);
@@ -256,32 +246,35 @@ void checkGarrisonLegacyHealth() {
         old.writeSint32(7);
         old.writeSint32(-1);
         for(size_t i = 0; i < units.size(); ++i) {
-            old.writeSint64(static_cast<int64_t>(i + 1) << 32);
-            old.writeUint64(healing[i].healing);
+            if(legacy < SAVEGAMEVERSION_ZONE_GARRISON_SHELTER)
+                old.writeSint64(static_cast<int64_t>(i + 1) << 32);
+            old.writeUint64(17 + i); // Nonzero historical healing state is deliberately discarded.
         }
+        const bool attempted = legacy >= SAVEGAMEVERSION_ZONE_GARRISON_SHELTER;
+        if(attempted) old.writeBool(true);
         old.writeUint32(sentinel);
         f.game->loadedSavegameVersion = legacy;
         IMemoryStream input(old.getData(), old.getDataLength());
         {
             CommercialZone restored(input);
-            require(restored.getGarrison() == zone->getGarrison() && !restored.hasAttemptedGarrisonRelocation()
-                        && input.readUint32() == sentinel,
-                    "garrison_legacy_health: an old damage debt was not consumed or invented a relocation attempt");
-            for(size_t i = 0; i < units.size(); ++i)
-                require(restored.getGarrisonHealthRemainders()[i].healing == healing[i].healing,
-                        "garrison_legacy_health: loading a discarded damage debt changed exact healing");
+            require(restored.getGarrison() == zone->getGarrison()
+                        && restored.hasAttemptedGarrisonRelocation() == attempted
+                        && input.readUint32() == sentinel && input.getRemainingLength() == 0,
+                    "garrison_legacy_health: retired state displaced occupants, relocation or the following record");
             OMemoryStream modern;
             modern.open();
             restored.save(modern);
             modern.writeUint32(sentinel);
-            require(modern.getDataLength() + 8 * units.size() == old.getDataLength() + 1,
-                    "garrison_legacy_health: the new layout still writes obsolete damage state or omits its saved bool");
-            f.game->loadedSavegameVersion = SAVEGAMEVERSION_ZONE_GARRISON_SHELTER;
+            const size_t retired = (legacy < SAVEGAMEVERSION_ZONE_GARRISON_SHELTER ? 16 : 8) * units.size();
+            require(modern.getDataLength() + retired == old.getDataLength() + (attempted ? 0 : 1),
+                    "garrison_legacy_health: save9911 retained obsolete health bytes or lost its relocation bool");
+            f.game->loadedSavegameVersion = SAVEGAMEVERSION;
             IMemoryStream modernInput(modern.getData(), modern.getDataLength());
             CommercialZone reloaded(modernInput);
-            require(reloaded.getGarrison() == restored.getGarrison() && !reloaded.hasAttemptedGarrisonRelocation()
-                        && modernInput.readUint32() == sentinel,
-                    "garrison_legacy_health: the new healing-only layout lost stream alignment");
+            require(reloaded.getGarrison() == restored.getGarrison()
+                        && reloaded.hasAttemptedGarrisonRelocation() == attempted
+                        && modernInput.readUint32() == sentinel && modernInput.getRemainingLength() == 0,
+                    "garrison_legacy_health: clean save9911 lost exact stream alignment");
         }
     }
     f.game->objectData.garrisonCollapseDamagePercent = 37;
@@ -290,39 +283,41 @@ void checkGarrisonLegacyHealth() {
     data.open();
     f.game->objectData.save(data);
     const std::string encoded(data.getData(), data.getDataLength());
-    require(encoded.size() > NUM_HOUSES + 2 * sizeof(Sint32),
-            "garrison_legacy_health: missing complete healing/collapse/selector suffix");
-    OMemoryStream tail;
-    tail.open();
-    tail.writeUint32(sentinel);
-    for(const Uint32 loadedVersion : {Uint32{9905}, Uint32{9906}, Uint32{SAVEGAMEVERSION_ZONE_GARRISON_SHELTER},
-                                      Uint32{SAVEGAMEVERSION_INFANTRY_BALANCE}}) {
-        // Selectors follow collapse, not healing. Keep collapse as the deliberate
-        // unread-field check at the old 9905/9906 boundary.
-        std::string projected = encoded;
-        if(loadedVersion < SAVEGAMEVERSION_INFANTRY_BALANCE) projected.resize(projected.size() - NUM_HOUSES);
-        projected.append(tail.getData(), tail.getDataLength());
+    require(encoded.size() > NUM_HOUSES + sizeof(Sint32),
+            "garrison_legacy_health: missing collapse/selector suffix");
+    const size_t prefix = encoded.size() - NUM_HOUSES - sizeof(Sint32);
+    for(const Uint32 loadedVersion : {Uint32{9905}, Uint32{9906}, Uint32{9907}, Uint32{9909}, Uint32{9910}, Uint32{9911}}) {
+        OMemoryStream oldTail;
+        oldTail.open();
+        if(loadedVersion < SAVEGAMEVERSION_ZONE_GARRISON_NO_HEAL) oldTail.writeSint32(31);
+        if(loadedVersion >= SAVEGAMEVERSION_ZONE_GARRISON_SHELTER) oldTail.writeSint32(37);
+        if(loadedVersion >= SAVEGAMEVERSION_INFANTRY_BALANCE)
+            for(int h = 0; h < NUM_HOUSES; ++h)
+                oldTail.writeUint8(f.game->objectData.getInfantryBalanceVariant(h));
+        oldTail.writeUint32(sentinel);
+        std::string projected = encoded.substr(0, prefix);
+        projected.append(oldTail.getData(), oldTail.getDataLength());
         f.game->loadedSavegameVersion = loadedVersion;
         IMemoryStream input(projected.data(), projected.size());
         ObjectData restored;
         restored.load(input);
-        require(restored.garrisonHealTime == f.game->objectData.garrisonHealTime,
-                "garrison_legacy_health: the healing rate did not retain its existing save layout");
-        if(loadedVersion < SAVEGAMEVERSION_ZONE_GARRISON_SHELTER)
-            require(restored.garrisonCollapseDamagePercent == 50 && input.readSint32() == 37,
-                    "garrison_legacy_health: an old ObjectData layout consumed new collapse tuning");
-        else
-            require(restored.garrisonCollapseDamagePercent == 37,
-                    "garrison_legacy_health: the new ObjectData layout did not preserve collapse tuning");
+        require(restored.garrisonCollapseDamagePercent == (loadedVersion >= SAVEGAMEVERSION_ZONE_GARRISON_SHELTER ? 37 : 50),
+                "garrison_legacy_health: discarding an old healing rate displaced collapse tuning");
         for(int h = 0; h < NUM_HOUSES; ++h)
             require(restored.getInfantryBalanceVariant(h)
                         == (loadedVersion >= SAVEGAMEVERSION_INFANTRY_BALANCE && h == f.own->getHouseID() ? 6 : 0),
-                    "garrison_legacy_health: selectors displaced collapse tuning or old saves gained a selector");
+                    "garrison_legacy_health: selectors shifted or old saves gained a selector");
         require(input.readUint32() == sentinel && input.getRemainingLength() == 0,
                 "garrison_legacy_health: versioned ObjectData lost exact sentinel/EOF alignment");
+        OMemoryStream clean;
+        clean.open();
+        restored.save(clean);
+        require(clean.getDataLength() == encoded.size(),
+                "garrison_legacy_health: new ObjectData still contains the removed healing-rate field");
     }
     f.game->loadedSavegameVersion = version;
-    record("garrison_legacy_health", "old_versions=9905,9906 damage_debt=consumed_not_saved healing_exact=1 new_bool_bytes=1 alignment=preserved collapse_tuning_saved=1");
+    record("garrison_legacy_health", "old_versions=9905,9906,9907,9909,9910 health_debt=discarded_not_saved"
+           " clean_save=9911 zone_retired_bytes_per_unit=8 object_data_retired_bytes=4 alignment=preserved");
 }
 
 
@@ -350,7 +345,6 @@ void checkGarrisonCivicSave() {
         Fixture f("civic_save");
         auto* sim = f.game->getCitySimulation();
         sim->setCityEffectsEnabled(false);
-        f.game->objectData.garrisonHealTime = 30;
         f.game->objectData.garrisonCollapseDamagePercent = 33;
         auto* zone = f.zone(f.own, Structure_ZoneResidential, 24, 24, 2);
         auto* civic = f.zone(f.own, Structure_ZoneResidential, 36, 24, 2);
@@ -376,7 +370,6 @@ void checkGarrisonCivicSave() {
                 "civic_save: the real no-destination crossing did not preserve the garrison and its attempt state");
         zone->handleDamage(9, NONE_ID, f.enemy);
         const auto occupants = zone->getGarrison();
-        const auto remainders = zone->getGarrisonHealthRemainders();
         std::array<FixPoint, DuneCity::ZoneGarrison::kMaxCapacity> health{};
         for(size_t i = 0; i < occupants.size(); ++i)
             health[i] = f.game->getObjectManager().getObject(occupants[i])->getHealth();
@@ -420,8 +413,9 @@ void checkGarrisonCivicSave() {
                 "civic_save: loading advanced demand valves or previous-population history");
         require(zone->hasAttemptedGarrisonRelocation() == attempted,
                 "civic_save: reload changed the saved relocation crossing state");
-        require(f.game->objectData.garrisonHealTime == 30 && f.game->objectData.garrisonCollapseDamagePercent == 33,
-                "civic_save: configured healing/collapse tuning did not survive save/load");
+        require(f.game->getLoadedSavegameVersion() == SAVEGAMEVERSION_ZONE_GARRISON_NO_HEAL
+                    && f.game->objectData.garrisonCollapseDamagePercent == 33,
+                "civic_save: clean save9911 or collapse tuning did not survive save/load");
         std::vector<UnitBase*> loaded;
         for(size_t i = 0; i < occupants.size(); ++i) {
             auto* unit = dynamic_cast<UnitBase*>(f.game->getObjectManager().getObject(occupants[i]));
@@ -431,23 +425,27 @@ void checkGarrisonCivicSave() {
                     "civic_save: occupant HP changed, id=" + std::to_string(occupants[i])
                     + " expected_raw=" + std::to_string(health[i].getRawValue())
                     + " actual_raw=" + std::to_string(unit->getHealth().getRawValue()));
-            require(zone->getGarrisonHealthRemainders()[i].healing == remainders[i].healing,
-                    "civic_save: a fractional healing remainder changed on load");
             loaded.push_back(unit);
         }
         auto* panel = selectZone(f, zone);
-        // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0":
-        // the reloaded density-2 lot shows its two occupants out of three places.
-        require(panel->garrisonLabel.isVisible() && panel->garrisonLabel.getText().find("2/3") != std::string::npos,
+        // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+        // The reloaded density-2 lot is full with its two original occupants.
+        require(panel->garrisonLabel.isVisible() && panel->garrisonLabel.getText().find("2/2") != std::string::npos,
                 "civic_save: loaded occupants exist but the player's garrison indicator disappeared");
         zone->handleDamage(1, NONE_ID, f.enemy);
         require(loaded[0]->getHealth() == health[0] && loaded[1]->getHealth() == health[1],
                 "civic_save: building damage after reload reached sheltered occupants");
         checkFootprint(zone, 2);
         checkFootprint(civic, 2);
+        // Stefan: "infantry do not heal in buildings. remove that feature".
+        for(int cycle = 0; cycle < MILLI2CYCLES(1000); ++cycle) {
+            f.game->updateGameState();
+            if(loaded[0]->getHealth() != health[0] || loaded[1]->getHealth() != health[1])
+                require(false, "civic_save: loading an old health rule restarted healing in a normal game cycle");
+        }
         playerEvacuate(f, zone, loaded);
         record("civic_save", "overlay=" + std::to_string(static_cast<int>(overlay))
-               + " infantry=2->2 interior_damage=0 fractional_healing=preserved relocation_attempted="
-               + std::to_string(attempted) + " collapse_percent=33 ui_count=2/3 evacuated=2 load_redevelopment=0 census_preserved=1");
+               + " infantry=2->2 interior_damage=0 healing=0 save=9911 relocation_attempted="
+               + std::to_string(attempted) + " collapse_percent=33 ui_count=2/2 evacuated=2 load_redevelopment=0 census_preserved=1");
     }
 }

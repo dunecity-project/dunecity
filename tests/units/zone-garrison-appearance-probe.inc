@@ -120,9 +120,10 @@ void checkGarrisonAppearance() {
         std::unique_ptr<ZoneStructureInterface> panel(ZoneStructureInterface::create(hospital->getObjectID()));
         require(panel->update(), "appearance: captured hospital panel update failed");
         const auto& label = panel->garrisonLabel;
-        require(label.getText().find("1/5") != std::string::npos
+        // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+        require(label.getText().find("1/3") != std::string::npos
                     && label.getText().find(_("(captured)")) != std::string::npos,
-                "appearance: captured panel lost the count5 denominator or captured status");
+                "appearance: captured panel lost the density-3 denominator or captured status");
         const auto lines = greedyWordWrap(label.getText(), label.getSize().x, [&](const std::string& text) {
             return GUIStyle::getInstance().getMinimumLabelSize(text, label.getTextFontSize()).x - 4;
         });
@@ -151,5 +152,5 @@ void checkGarrisonAppearance() {
              + std::to_string(size.width) + "x" + std::to_string(size.height) + "-scale" + std::to_string(size.scale));
     }
     record("appearance", "own/enemy/captured sandbags+helmets use remapped house ramps at all zooms; fog stays private; "
-           "captured Hospital status1/5 fits all3 skins at640x480 and Air960x600 2x/3x with2px Evacuate clearance");
+           "captured Hospital status1/3 fits all3 skins at640x480 and Air960x600 2x/3x with2px Evacuate clearance");
 }

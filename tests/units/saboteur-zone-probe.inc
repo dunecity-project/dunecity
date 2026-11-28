@@ -280,7 +280,7 @@ void garrisonedZoneTaken(const std::string& ownerClass) {
 void garrisonDecides(const std::string& ownerClass) {
     Fixture f(ownerClass, "garrison-decides");
     auto* full = f.zone("dense populated Residential zone 4 tiles east, no garrison", Structure_ZoneResidential, 35, 30, 3);
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
     // Keep the population/occupancy contrast, but one real Soldier needs a density-1 building.
     auto* low = f.zone("density-1 Residential zone 7 tiles west, one Soldier inside", Structure_ZoneResidential, 22, 30, 1);
     f.building("Wind Trap 13 tiles north", Structure_WindTrap, 30, 15);

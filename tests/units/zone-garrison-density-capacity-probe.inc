@@ -1,9 +1,13 @@
 // Included after the real Capture widget/map-click and relocation helpers.
-// Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
-// Every entry uses the player's Capture button; every forced density change is reconciled
+// Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+// Every live entry uses the player's Capture button; every forced density change is reconciled
 // by Game::updateGameState, preserving the ordinary relocation/arrival and save/load paths.
+// No live lot admits more than its density. Four or five occupants in one lot exist only in
+// saves from the earlier five-place rule; the legacy cases assemble that layout from real
+// occupants of two legal shelters immediately before a native save, then load it natively.
 
-using DensityCrew = std::array<Uint32, DuneCity::ZoneGarrison::kMaxCapacity>;
+// Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+constexpr int kDensityThreeCrew = 3;
 
 UnitBase* densityCrewUnit(Game& game, Uint32 id) {
     auto* unit = dynamic_cast<UnitBase*>(game.getObjectManager().getObject(id));
@@ -11,36 +15,90 @@ UnitBase* densityCrewUnit(Game& game, Uint32 id) {
     return unit;
 }
 
-DensityCrew enterDensityCrew(Fixture& f, ZoneStructure* zone) {
+/// Fills ZONE through the real Capture button with COUNT infantry (ITEM, or alternating Soldier
+/// and Trooper), never beyond its live capacity. Returns their IDs in entry order.
+std::vector<Uint32> enterLegalCrew(Fixture& f, ZoneStructure* zone, int count, int item = ItemID_Invalid) {
+    require(count > 0 && count <= zone->getGarrisonCapacity(),
+            f.label + ": the crew is larger than the lot's live capacity");
     std::vector<UnitBase*> crew;
-    crew.reserve(5);
+    crew.reserve(count);
     const Coord at = zone->getLocation();
-    for(int i = 0; i < 5; ++i)
-        crew.push_back(f.unit(f.own, i % 2 ? Unit_Trooper : Unit_Soldier, at.x - 2, at.y - 2 + i));
-    require(captureByPlayer(f, crew, zone) == 5, f.label + ": five Capture orders were not queued");
-    require(f.runUntil(40, [&] { return zone->getGarrisonSize() == 5; }),
-            f.label + ": the real density3 building did not hold five");
-    DensityCrew ids{};
-    std::copy(zone->getGarrison().begin(), zone->getGarrison().end(), ids.begin());
+    for(int i = 0; i < count; ++i)
+        crew.push_back(f.unit(f.own, item != ItemID_Invalid ? item : (i % 2 ? Unit_Trooper : Unit_Soldier),
+                              at.x - 2, at.y - 2 + i));
+    require(captureByPlayer(f, crew, zone) == count, f.label + ": the Capture orders were not queued");
+    require(f.runUntil(40, [&] { return zone->getGarrisonSize() == count; }),
+            f.label + ": the legal crew did not enter its real shelter");
+    const std::vector<Uint32> ids(zone->getGarrison().begin(), zone->getGarrison().end());
     for(const Uint32 id : ids) require(hidden(densityCrewUnit(*f.game, id)), f.label + ": entry did not hide a unit");
     return ids;
 }
 
+std::vector<Uint32> enterDensityCrew(Fixture& f, ZoneStructure* zone) {
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+    require(lotDensity(zone) == 3 && zone->getGarrisonCapacity() == kDensityThreeCrew,
+            f.label + ": the real density-3 building does not hold three");
+    return enterLegalCrew(f, zone, kDensityThreeCrew);
+}
+
+/// Earlier saves kept up to ZoneGarrison::kMaxCapacity (five physical/save slots) in one lot.
+/// Rebuild that serialized layout from real Capture occupants of two legal shelters: DONOR's IDs
+/// follow TARGET's own (newest last). Call only immediately before a native save, with no tick in
+/// between. Fixture-only (the probe compiles with -fno-access-control); no production API or
+/// admission rule is involved.
+void assembleLegacyLayout(ZoneStructure* target, ZoneStructure* donor) {
+    auto& occupants = target->garrison_;
+    occupants.insert(occupants.end(), donor->garrison_.begin(), donor->garrison_.end());
+    donor->garrison_.clear();
+    require(occupants.size() <= static_cast<size_t>(DuneCity::ZoneGarrison::kMaxCapacity),
+            "legacy layout: more occupants than the five physical/save slots");
+}
+
+/// Saves F natively to PATH, discards the live game and loads PATH through the ordinary native
+/// load path into the same fixture, before any simulation tick.
+void reloadNative(Fixture& f, const std::string& path) {
+    require(f.game->saveGame(path), f.label + ": native save failed");
+    f.game.reset();
+    currentGame = nullptr;
+    pLocalPlayer = nullptr;
+    pLocalHouse = nullptr;
+    f.game = std::make_unique<Game>();
+    currentGame = f.game.get();
+    f.game->bReplay = true;
+    f.game->initGame(GameInitSettings(path));
+    f.game->bReplay = false;
+    f.game->initializeGameLoop();
+    f.game->getCitySimulation()->setCityEffectsEnabled(false);
+    f.own = f.game->getHouse(HOUSE_ATREIDES);
+    f.enemy = f.game->getHouse(HOUSE_HARKONNEN);
+    f.ally = f.game->getHouse(HOUSE_ORDOS);
+    require(f.own && f.enemy && f.ally, f.label + ": the native load lost a fixture house");
+    require(f.game->getLoadedSavegameVersion() == SAVEGAMEVERSION, f.label + ": save format unexpectedly changed");
+}
+
 void checkGarrisonDensityLimits() {
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
-    constexpr std::array<int, 4> expected{{0, 1, 3, 5}};
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+    constexpr std::array<int, 4> expected{{0, 1, 2, 3}};
     int activations = 0;
     for(const int item : {Structure_ZoneResidential, Structure_ZoneCommercial, Structure_ZoneIndustrial}) {
         for(int density = 0; density <= 3; ++density) {
             Fixture f("density_limits");
             auto* zone = f.zone(f.own, item, 24, 24, density);
             if(density == 0 && item == Structure_ZoneResidential) zone->setResidentialPopulation(8);
-            require(zone->getGarrisonCapacity() == expected[density], "density limits: live capacity is wrong");
+            require(lotDensity(zone) == density && zone->getGarrisonCapacity() == expected[density],
+                    "density limits: live capacity is wrong");
             std::vector<UnitBase*> crew;
+            std::vector<FixPoint> entryHealth;
             crew.reserve(expected[density] + 1);
-            for(int i = 0; i <= expected[density]; ++i)
+            for(int i = 0; i <= expected[density]; ++i) {
                 crew.push_back(f.unit(f.own, i % 2 ? Unit_Trooper : Unit_Soldier,
                                       density == 0 ? 23 : 20, density == 0 ? 24 : 21 + i));
+                // A distinct wound per entrant makes every roster slot's HP its own occupant's.
+                crew.back()->handleDamage(1 + i, NONE_ID, nullptr);
+                require(crew.back()->getHealth() > 0 && crew.back()->getHealth() < crew.back()->getMaxHealth(),
+                        "density limits: the entrant was not wounded before Capture");
+                entryHealth.push_back(crew.back()->getHealth());
+            }
             require(captureByPlayer(f, crew, zone) == static_cast<int>(crew.size()),
                     "density limits: the player's Capture orders were not queued");
             require(f.runUntil(40, [&] { return zone->getGarrisonSize() == expected[density]; }),
@@ -62,8 +120,26 @@ void checkGarrisonDensityLimits() {
             if(density > 0) {
                 auto* panel = selectZone(f, zone);
                 const std::string full = std::to_string(expected[density]) + "/" + std::to_string(expected[density]);
-                require(panel->garrisonLabel.getText().find(full) != std::string::npos,
-                        "density limits: the real panel does not show the live capacity");
+                require(panel->garrisonLabel.getText().find(full) != std::string::npos
+                            && panel->densityLabel.getText().find(std::to_string(density) + "/3") != std::string::npos,
+                        "density limits: the real panel does not show the live density and capacity");
+                const auto& roster = panel->garrisonRoster;
+                require(roster.isVisible() && roster.count == static_cast<size_t>(expected[density]),
+                        "density limits: the real panel does not show one slot per admitted occupant");
+                for(size_t i = 0; i < roster.count; ++i) {
+                    const auto& entry = roster.entries[i];
+                    const auto* unit = densityCrewUnit(*f.game, zone->getGarrison()[i]);
+                    const auto entrant = std::find(crew.begin(), crew.end(), unit);
+                    // Stefan: "infantry do not heal in buildings. remove that feature".
+                    require(entrant != crew.end() && entry.objectID == unit->getObjectID()
+                                && entry.itemID == unit->getItemID() && entry.health == unit->getHealth()
+                                && entry.health == entryHealth[entrant - crew.begin()]
+                                && entry.maxHealth == unit->getMaxHealth() && entry.healthColor == unit->getHealthColor()
+                                && entry.icon != nullptr
+                                && entry.icon == resolveItemPicture(unit->getItemID(),
+                                       static_cast<HOUSETYPE>(unit->getProductionHouseID())),
+                            "density limits: a roster slot does not show its occupant's own icon and unhealed HP");
+                }
             } else {
                 // Main's rule: zero limits garrisoning, not ownership capture. Supply real
                 // power/foundation so a no-shooting assertion is not measuring degradation.
@@ -102,11 +178,12 @@ void checkGarrisonDensityOverflow() {
     auto* source = f.zone(f.own, Structure_ZoneIndustrial, 20, 20, 3);
     auto* houses = f.zone(f.own, Structure_ZoneResidential, 23, 20, 0);
     auto* nearest = f.zone(f.own, Structure_ZoneCommercial, 26, 20, 1);
-    auto* friendly = f.zone(f.ally, Structure_ZoneIndustrial, 34, 20, 2);
+    auto* friendly = f.zone(f.ally, Structure_ZoneIndustrial, 34, 20, 1);
     const auto ids = enterDensityCrew(f, source);
     source->setStartingLevel(1);
     f.game->updateGameState();
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0":
+    // density 1 keeps the oldest; the two newer occupants leave for one-place shelters, never houses.
     require(source->getGarrisonSize() == 1 && source->getGarrison().front() == ids.front(),
             "density overflow: the oldest occupant was not retained at density1");
     const auto* newest = densityCrewUnit(*f.game, ids.back());
@@ -119,19 +196,19 @@ void checkGarrisonDensityOverflow() {
                     && unit->getHealth() == unit->getMaxHealth(),
                 "density overflow: an excess occupant did not leave unharmed for friendly room");
     }
-    require(f.runUntil(45, [&] { return nearest->getGarrisonSize() == 1 && friendly->getGarrisonSize() == 3; }),
-            "density overflow: four actual walkers did not reach their shelters");
-    require(nearest->getGarrison().front() == ids.back() && !houses->isGarrisoned()
-                && friendly->getOwner() == f.ally && source->getGarrisonSize() == 1,
+    require(f.runUntil(45, [&] { return nearest->getGarrisonSize() == 1 && friendly->getGarrisonSize() == 1; }),
+            "density overflow: two actual walkers did not reach their shelters");
+    require(nearest->getGarrison().front() == ids.back() && friendly->getGarrison().front() == ids[1]
+                && !houses->isGarrisoned() && friendly->getOwner() == f.ally && source->getGarrisonSize() == 1,
             "density overflow: zero-capacity houses were used or friendly ownership changed");
     for(const Uint32 id : ids) {
         const auto* unit = densityCrewUnit(*f.game, id);
         require(hidden(unit) && unit->getHealth() == unit->getMaxHealth(),
                 "density overflow: relocation lost, injured or failed to hide an occupant");
     }
-    require(source->getGarrisonSize() + nearest->getGarrisonSize() + friendly->getGarrisonSize() == 5,
-            "density overflow: the 5→1+1+3 transition did not conserve infantry");
-    record("density_overflow_shelters", "before=5 source=1 nearest=1 friendly=3 houses=0 live=5 newest_first=1 unharmed=5");
+    require(source->getGarrisonSize() + nearest->getGarrisonSize() + friendly->getGarrisonSize() == 3,
+            "density overflow: the 3→1+1+1 transition did not conserve infantry");
+    record("density_overflow_shelters", "before=3 source=1 nearest=1 friendly=1 houses=0 live=3 newest_first=1 unharmed=3");
 }
 
 void checkGarrisonDensityFallback() {
@@ -145,18 +222,20 @@ void checkGarrisonDensityFallback() {
     }
     source->setStartingLevel(2);
     f.game->updateGameState();
-    require(source->getGarrisonSize() == 5 && source->getGarrisonCapacity() == 3,
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0":
+    // density 2 holds two, so one surplus occupant waits inside for a safe exit.
+    require(source->getGarrisonSize() == 3 && source->getGarrisonCapacity() == 2,
             "density fallback: a blocked perimeter silently removed surplus occupants");
     for(const Uint32 id : ids) {
         const auto* unit = densityCrewUnit(*f.game, id);
         require(hidden(unit) && unit->getHealth() == unit->getMaxHealth(),
                 "density fallback: a hazardous departure injured or exposed a crew member");
     }
-    record("density_overflow_blocked", "before=5 inside=5 live=5 unharmed=5 pending=2");
+    record("density_overflow_blocked", "before=3 inside=3 live=3 unharmed=3 pending=1");
     currentGameMap->getTile(24, 23)->setType(Terrain_Rock);
     for(const int density : {2, 1, 0}) {
-        // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
-        const int keep = density == 2 ? 3 : density == 1 ? 1 : 0;
+        // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+        const int keep = density;
         source->setStartingLevel(density);
         f.game->updateGameState();
         require(source->getGarrisonSize() == keep
@@ -175,48 +254,46 @@ void checkGarrisonDensityFallback() {
                 ++active;
             }
         }
-        require(active + source->getGarrisonSize() == 5, "density fallback: infantry count was not conserved");
+        require(active + source->getGarrisonSize() == 3, "density fallback: infantry count was not conserved");
         record("density_overflow_adjacent", "density=" + std::to_string(density) + " inside="
-               + std::to_string(source->getGarrisonSize()) + " outside=" + std::to_string(active) + " live=5 unharmed=5");
+               + std::to_string(source->getGarrisonSize()) + " outside=" + std::to_string(active) + " live=3 unharmed=3");
     }
 }
 
 void checkGarrisonDensityLegacySave() {
-    const std::string path = gOut + "/zone-density-existing-layout.dls";
-    Uint32 sourceID = NONE_ID;
-    DensityCrew ids{};
-    {
-        Fixture f("density_legacy_save");
-        auto* source = f.zone(f.own, Structure_ZoneIndustrial, 24, 24, 3);
-        ids = enterDensityCrew(f, source);
-        sourceID = source->getObjectID();
-        // Recreate the old five-slot saved state before the next simulation tick.
-        // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
-        source->setStartingLevel(1);
-        require(source->getGarrisonSize() == 5 && source->getGarrisonCapacity() == 1,
-                "density legacy save: the old overfull state was not actually saved");
-        require(f.game->saveGame(path), "density legacy save: native save failed");
-    }
-    pLocalPlayer = nullptr;
-    pLocalHouse = nullptr;
-    auto game = std::make_unique<Game>();
-    currentGame = game.get();
-    game->bReplay = true;
-    game->initGame(GameInitSettings(path));
-    game->bReplay = false;
-    game->initializeGameLoop();
-    game->getCitySimulation()->setCityEffectsEnabled(false);
-    auto* source = dynamic_cast<ZoneStructure*>(game->getObjectManager().getObject(sourceID));
-    require(source && source->getGarrisonCapacity() == 1 && source->getGarrisonSize() == 5,
+    Fixture f("density_legacy_save");
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+    // No live lot admits five: assemble the earlier rule's saved five-occupant layout from three
+    // real occupants of a density-3 lot and two of a density-2 lot.
+    auto* source = f.zone(f.own, Structure_ZoneIndustrial, 24, 24, 3);
+    auto* donor = f.zone(f.own, Structure_ZoneCommercial, 32, 24, 2);
+    std::vector<Uint32> ids = enterDensityCrew(f, source);
+    const auto donated = enterLegalCrew(f, donor, 2);
+    ids.insert(ids.end(), donated.begin(), donated.end());
+    const Uint32 sourceID = source->getObjectID();
+    const Uint32 donorID = donor->getObjectID();
+    // Recreate the old five-slot saved state before the next simulation tick: five occupants in a
+    // lot whose density fell to 1, while the emptied donor became capacity-zero houses.
+    assembleLegacyLayout(source, donor);
+    source->setStartingLevel(1);
+    donor->setStartingLevel(0);
+    require(source->getGarrison() == ids && source->getGarrisonCapacity() == 1
+                && !donor->isGarrisoned() && donor->getGarrisonCapacity() == 0,
+            "density legacy save: the old overfull state was not actually saved");
+    reloadNative(f, gOut + "/zone-density-existing-layout.dls");
+    source = dynamic_cast<ZoneStructure*>(f.game->getObjectManager().getObject(sourceID));
+    donor = dynamic_cast<ZoneStructure*>(f.game->getObjectManager().getObject(donorID));
+    require(source && donor && source->getGarrisonCapacity() == 1 && source->getGarrison() == ids
+                && !donor->isGarrisoned() && donor->getGarrisonCapacity() == 0,
             "density legacy save: existing-format five-occupant data was rejected or lost");
-    require(game->getLoadedSavegameVersion() == SAVEGAMEVERSION,
-            "density legacy save: save format unexpectedly changed");
-    game->updateGameState();
+    for(const Uint32 id : ids)
+        require(hidden(densityCrewUnit(*f.game, id)), "density legacy save: a loaded occupant is not sheltered");
+    f.game->updateGameState();
     require(source->getGarrisonSize() == 1 && source->getGarrison().front() == ids.front(),
             "density legacy save: the first native tick did not release newest surplus occupants");
     int active = 0;
     for(size_t i = 0; i < ids.size(); ++i) {
-        const auto* unit = densityCrewUnit(*game, ids[i]);
+        const auto* unit = densityCrewUnit(*f.game, ids[i]);
         require(unit->getHealth() == unit->getMaxHealth(), "density legacy save: migration injured an occupant");
         if(i == 0) require(hidden(unit), "density legacy save: the oldest occupant was not retained");
         else {
@@ -226,29 +303,37 @@ void checkGarrisonDensityLegacySave() {
             ++active;
         }
     }
-    require(active == 4 && active + source->getGarrisonSize() == 5,
+    require(active == 4 && active + source->getGarrisonSize() == 5 && !donor->isGarrisoned(),
             "density legacy save: load/migration did not conserve all five units");
-    record("density_legacy_save", "format=" + std::to_string(game->getLoadedSavegameVersion())
-           + " loaded=5 inside=1 adjacent=4 live=5 unharmed=5");
-    game.reset();
-    currentGame = nullptr;
+    record("density_legacy_save", "format=" + std::to_string(f.game->getLoadedSavegameVersion())
+           + " assembled=3+2 loaded=5 inside=1 adjacent=4 live=5 unharmed=5");
 }
 
 void checkGarrisonDensityIndustrialFour() {
     Fixture f("density_industrial_four");
-    // Stefan's screenshot: Industrial density 1/3 held 4/5. His rule is "density 3 = 5,
-    // density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // Stefan's screenshot: Industrial density 1/3 held 4/5 under the earlier five-place rule.
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0":
+    // no lot admits four now, so assemble that saved layout from three real Troopers of a
+    // density-3 Industrial lot and one of a density-1 lot, then load it natively.
     auto* zone = f.zone(f.own, Structure_ZoneIndustrial, 24, 24, 3);
-    std::vector<UnitBase*> crew;
-    crew.reserve(4);
-    for(int i = 0; i < 4; ++i) crew.push_back(f.unit(f.own, Unit_Trooper, 22, 23 + i));
-    require(captureByPlayer(f, crew, zone) == 4,
-            "industrial four: the real Capture button did not queue four Troopers");
-    require(f.runUntil(40, [&] { return zone->getGarrisonSize() == 4; }),
-            "industrial four: the four Troopers never actually entered");
-    std::array<Uint32, 4> ids{};
-    std::copy(zone->getGarrison().begin(), zone->getGarrison().end(), ids.begin());
+    auto* donor = f.zone(f.own, Structure_ZoneCommercial, 32, 24, 1);
+    std::vector<Uint32> ids = enterLegalCrew(f, zone, 3, Unit_Trooper);
+    const auto donated = enterLegalCrew(f, donor, 1, Unit_Trooper);
+    ids.insert(ids.end(), donated.begin(), donated.end());
+    const Uint32 zoneID = zone->getObjectID();
+    const Uint32 donorID = donor->getObjectID();
+    assembleLegacyLayout(zone, donor);
     zone->setStartingLevel(1);
+    donor->setStartingLevel(0);
+    require(zone->getGarrison() == ids && zone->getGarrisonCapacity() == 1
+                && !donor->isGarrisoned() && donor->getGarrisonCapacity() == 0,
+            "industrial four: the four-Trooper density-1 layout was not the saved state");
+    reloadNative(f, gOut + "/zone-density-industrial-four-layout.dls");
+    zone = dynamic_cast<ZoneStructure*>(f.game->getObjectManager().getObject(zoneID));
+    donor = dynamic_cast<ZoneStructure*>(f.game->getObjectManager().getObject(donorID));
+    require(zone && donor && zone->getGarrison() == ids && zone->getGarrisonCapacity() == 1
+                && !donor->isGarrisoned() && donor->getGarrisonCapacity() == 0,
+            "industrial four: the saved four-Trooper layout was rejected or lost");
     f.game->updateGameState();
     require(zone->getGarrisonCapacity() == 1 && zone->getGarrisonSize() == 1
                 && zone->getGarrison().front() == ids.front(),
@@ -270,5 +355,6 @@ void checkGarrisonDensityIndustrialFour() {
                 && panel->densityLabel.getText().find("1/3") != std::string::npos
                 && panel->garrisonRoster.count == 1 && panel->garrisonRoster.entries[0].objectID == ids.front(),
             "industrial four: three safe exits or the real density1/capacity1 panel is wrong");
-    record("density_industrial_four", "before=4 inside=1 adjacent=3 live=4 unharmed=4 density_panel=1/3 garrison_panel=1/1 slots=1");
+    record("density_industrial_four", "format=" + std::to_string(f.game->getLoadedSavegameVersion())
+           + " assembled=3+1 loaded=4 inside=1 adjacent=3 live=4 unharmed=4 density_panel=1/3 garrison_panel=1/1 slots=1");
 }

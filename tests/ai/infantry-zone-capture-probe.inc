@@ -176,8 +176,8 @@ struct Fixture {
         develop(result, 2);
         return result;
     }
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". A placed lot
-    // starts at density 0 and an empty unpowered lot vacates one density step every city day, so
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+    // A placed lot starts at density 0 and an empty unpowered lot vacates one density step every city day, so
     // each fixture lot keeps its declared density (its live capacity) until a garrison holds it; a
     // held lot keeps its density natively. The city simulation runs last in a game cycle, so the
     // AI and units never act on the vacated density.
@@ -476,8 +476,8 @@ void blocked(bool full) {
     Fixture f(full ? "full_enemy" : "unreachable");
     auto* target = f.addZone(f.enemy, Structure_ZoneIndustrial);
     std::vector<Uint32> defenders;
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": a full enemy
-    // shelter holds its live places, not the former fixed five.
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0":
+    // a full density-2 enemy shelter holds its two live places.
     if(full) defenders = f.soldierOccupants(target, target->getGarrisonCapacity());
     else {
         const Coord at = target->getLocation(), size = target->getStructureSize();
@@ -727,8 +727,8 @@ void rushDistance(int distance, int soldiers = 0, bool replacement = false, bool
     Fixture f(name, Roster::AI, true, true);
     auto* zone = f.addZone(f.own);
     quiet(f, {zone});
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": the replacement
-    // shelter is full at its live places, not the former fixed five.
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0":
+    // the density-2 replacement shelter is full at its two live places.
     if(replacement) soldiers = zone->getGarrisonCapacity();
     const auto occupants = soldiers ? f.soldierOccupants(zone, soldiers) : std::vector<Uint32>();
     auto* free = f.spawn(f.own, Unit_Trooper, zone->getLocation() - Coord(distance, 0));

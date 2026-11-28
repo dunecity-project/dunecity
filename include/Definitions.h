@@ -269,7 +269,11 @@
 // 9907: Garrison shelter saves collapse tuning, healing-only remainders, relocation crossings and transit intent.
 // 9909: ObjectData persists each house's default-off infantry balance selector.
 // 9910: QuantBot persists GarrisonGrowRelease quiet clocks and resting lots after EconomyFirst.
-#define SAVEGAMEVERSION     9910
+// 9911: Garrison capacity equals density; occupants no longer heal. ObjectData and zones
+//       omit the retired healing rate/remainders; older records are consumed without applying them.
+#define SAVEGAMEVERSION     9911
+/// First save without garrison healing rate or occupant division remainders.
+#define SAVEGAMEVERSION_ZONE_GARRISON_NO_HEAL 9911
 /// First save with GarrisonGrowRelease quiet clocks and resting lots (QuantBot tail).
 #define SAVEGAMEVERSION_GARRISON_GROW_RELEASE 9910
 /// First save with the per-house infantry balance selector after the complete garrison tail.

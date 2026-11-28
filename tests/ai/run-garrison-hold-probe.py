@@ -247,8 +247,10 @@ def inspect_log(text, returncode, out, provenance):
     for name in ('grow_quiet', 'grow_hold_quiet'):
         row = result[name]
         grown = events(name, 'grow_release')
+        # Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0":
+        # the full density-2 mid lot's crew is two.
         require(sorted((event['zone'], event['crew'], event['deployed'], event['remaining']) for event in grown)
-                == sorted([(row['low'], 1, 1, 0), (row['mid'], 3, 3, 0)])
+                == sorted([(row['low'], 1, 1, 0), (row['mid'], 2, 2, 0)])
                 and all(event['quiet_cycles'] >= row['window'] and event['density'] < 3 for event in grown),
                 name + ': GrowRelease did not empty exactly the quiet lots below density 3')
         exits = events(name, 'exit')
@@ -257,7 +259,7 @@ def inspect_log(text, returncode, out, provenance):
         require(not events(name, 'hold_blocked'), name + ': Hold blocked an order GrowRelease owns')
         require(any(event['why'] == 'density3' and event['zone'] == row['top'] for event in events(name, 'grow_kept')),
                 name + ': no native density-3 hold event')
-        require(row['resting_low'] == 1 and row['resting_mid'] == 3 and row['retained'] == 3
+        require(row['resting_low'] == 1 and row['resting_mid'] == 2 and row['retained'] == 3
                 and row['captured_original'] >= 0 and row['captured_owner'] != row['captured_original'],
                 name + ': resting crews, kept crews or captured ownership differ')
         proofs = [save for save in saves if save['name'] == name]

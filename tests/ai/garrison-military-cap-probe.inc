@@ -13,7 +13,8 @@ using TechProductionProbe::require;
 
 constexpr int kTroopers = 15;
 constexpr int kBuildPasses = 3;
-constexpr int kPlaces = 5; // A density-3 lot holds five.
+// Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+constexpr int kPlaces = 3; // Fifteen Troopers occupy five legal density-3 lots.
 
 struct Result {
     int armyValue = 0;
@@ -64,12 +65,12 @@ struct Fixture {
             if (auto* zone = dynamic_cast<ZoneStructure*>(structure); zone && zone->getOwner() == world.owner
                     && zone->getItemID() == Structure_ZoneResidential)
                 zones.push_back(zone);
-        // Stefan: "density 3 = 5". The Troopers' lots become density 3, five places each.
+        // Stefan's density=capacity rule: use five lots of three, preserving all fifteen witnesses.
         needed = (kTroopers + kPlaces - 1) / kPlaces;
         require(int(zones.size()) >= needed, "Garrison cap fixture lacks residential zones for its Troopers");
         for (int z = 0; z < needed; ++z) {
             zones[z]->setStartingLevel(3);
-            require(zones[z]->getGarrisonCapacity() == kPlaces, "A density-3 fixture lot does not hold five");
+            require(zones[z]->getGarrisonCapacity() == kPlaces, "A density-3 fixture lot does not hold three");
         }
         for (int i = 0; i < kTroopers; ++i) {
             auto* trooper = world.spawn(world.owner, Unit_Trooper, Coord(4 + i, 40));

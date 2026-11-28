@@ -27,6 +27,7 @@
 #include <units/UnitBase.h>
 
 #include <algorithm>
+#include <array>
 
 namespace {
 
@@ -276,12 +277,9 @@ void ZoneStructure::relocateGarrison(bool capacityChanged) {
         // A completely blocked perimeter waits for a safe exit rather than killing a crew.
         if(bestExit < 0) continue;
 
-        // Remove this occupant before deployment hazards can run. Unmoved occupants retain
-        // their healing fraction and remain hidden; every living departure books its own room.
-        for(size_t j = i + 1; j < garrison_.size(); ++j)
-            garrisonHealthRemainders_[j - 1] = garrisonHealthRemainders_[j];
+        // Remove this occupant before deployment hazards can run. Unmoved occupants remain
+        // hidden with unchanged health; every living departure books its own room.
         garrison_.erase(garrison_.begin() + i);
-        garrisonHealthRemainders_[garrison_.size()] = {};
         garrisonTargetID_ = NONE_ID;
         const Coord spot(bestExit % width, bestExit / width);
         unit->setGuardPoint(spot);
@@ -339,7 +337,6 @@ bool ZoneStructure::enterGarrison(UnitBase* unit) {
         transferOwnership(house);
     }
     unit->enterGarrison();
-    garrisonHealthRemainders_[garrison_.size()] = {};
     garrison_.push_back(unit->getObjectID());
     garrisonSearchTimer_ = 0;
     SDL_Log("ZONE_GARRISON: event=entered house=%d unit=%u item=%d zone=%u taken=%d previous_house=%d occupants=%d cycle=%u",
@@ -405,7 +402,6 @@ int ZoneStructure::evacuateGarrison(bool destroying, int keep) {
         UnitBase* unit = occupantUnit(id);
         if(unit == nullptr) continue;
         if(retained[i]) {
-            garrisonHealthRemainders_[garrison_.size()] = garrisonHealthRemainders_[i];
             garrison_.push_back(id);
             continue;
         }
@@ -441,12 +437,9 @@ int ZoneStructure::evacuateGarrison(bool destroying, int keep) {
                         hazard ? "ejection_hazard" : "collapse", currentGame->getGameCycleCount());
             }
         } else {
-            garrisonHealthRemainders_[garrison_.size()] = garrisonHealthRemainders_[i];
             garrison_.push_back(id);
         }
     }
-    std::fill(garrisonHealthRemainders_.begin() + garrison_.size(), garrisonHealthRemainders_.end(),
-              GarrisonHealthRemainders{});
     if(localKilled > 0)
         currentGame->addUrgentMessageToNewsTicker(_("Garrison casualties") + ": " + std::to_string(localKilled));
     if(owner != nullptr) {
@@ -524,8 +517,7 @@ void ZoneStructure::dropDeadOccupants() {
         const Uint32 id = garrison_[i];
         UnitBase* unit = occupantUnit(id);
         if(unit && unit->getHealth() > 0) {
-            garrison_[live] = id;
-            garrisonHealthRemainders_[live++] = garrisonHealthRemainders_[i];
+            garrison_[live++] = id;
         } else {
             if(unit != nullptr) {
                 if(unit->getOwner() == pLocalHouse) ++localKilled;
@@ -545,7 +537,6 @@ void ZoneStructure::dropDeadOccupants() {
         }
     }
     garrison_.resize(live);
-    std::fill(garrisonHealthRemainders_.begin() + live, garrisonHealthRemainders_.end(), GarrisonHealthRemainders{});
     if(localKilled > 0)
         currentGame->addUrgentMessageToNewsTicker(_("Garrison casualties") + ": " + std::to_string(localKilled));
     if(garrison_.empty()) {
@@ -628,15 +619,8 @@ void ZoneStructure::updateGarrison() {
 
     bool anyReady = false;
     int range = 0;
-    const uint64_t healCycles = static_cast<uint64_t>(currentGame->objectData.garrisonHealTime) * 1000 / GAMESPEED_DEFAULT;
-    for(size_t i = 0; i < garrison_.size(); ++i) {
-        UnitBase* unit = occupantUnit(garrison_[i]);
-        if(unit->getHealth() < unit->getMaxHealth()) {
-            const FixPoint step = DuneCity::ZoneGarrison::healingStep(
-                unit->getMaxHealth(), healCycles, garrisonHealthRemainders_[i].healing);
-            unit->setHealth(std::min(FixPoint(unit->getMaxHealth()), unit->getHealth() + step));
-        }
-        if(unit->getHealth() >= unit->getMaxHealth()) garrisonHealthRemainders_[i].healing = 0;
+    for(const Uint32 id : garrison_) {
+        UnitBase* unit = occupantUnit(id);
         unit->tickGarrisonWeapon();
         anyReady = anyReady || unit->garrisonWeaponReady();
         range = std::max(range, unit->getWeaponRange());

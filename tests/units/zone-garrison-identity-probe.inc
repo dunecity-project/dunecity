@@ -82,7 +82,9 @@ void checkIdentityExit(const std::string& path, bool mixed) {
     Fixture f("identity_" + path + (mixed ? "_mixed" : "_troopers"));
     f.game->getCitySimulation()->setCityEffectsEnabled(false);
     const bool captured = path == "capture_return" || path == "save_load";
-    auto* zone = f.zone(captured ? f.enemy : f.own, Structure_ZoneCommercial, 24, 24);
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+    // Preserve all three original identity witnesses through every exit in a density-3 lot.
+    auto* zone = f.zone(captured ? f.enemy : f.own, Structure_ZoneCommercial, 24, 24, 3);
     auto units = identityEnter(f, zone, mixed);
     // Force the independent generic-survivor mechanism to activate if it is not
     // explicitly suppressed; four building cells would otherwise add four Soldiers.
@@ -95,7 +97,7 @@ void checkIdentityExit(const std::string& path, bool mixed) {
         require(zone->getGarrisonSize() == 3 && zone->hasAttemptedGarrisonRelocation(),
                 f.label + ": low-health no-destination path did not retain its real occupants");
         assertIdentity(f.label + "_no_destination", before, world, true);
-        auto* destination = f.zone(f.own, Structure_ZoneResidential, 29, 24);
+        auto* destination = f.zone(f.own, Structure_ZoneResidential, 29, 24, 3);
         zone->setHealth(relocationThreshold(zone));
         f.game->updateGameState();
         zone->setHealth(relocationThreshold(zone) - FixPoint::FromRawValue(1));

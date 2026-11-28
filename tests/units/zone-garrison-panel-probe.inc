@@ -1,13 +1,13 @@
 // Included inside ZoneGarrisonProbe. Uses the real Capture widget, map selection,
-// game damage/healing and Evacuate widget; SDL's dummy/software renderer needs no window.
+// game damage and Evacuate widget; SDL's dummy/software renderer needs no window.
 void checkGarrisonPanel() {
     Fixture f("garrison panel");
-    require(DuneCity::ZoneGarrison::kMaxCapacity == 5, "panel: the five-occupant core change is missing");
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
-    // Five occupants need a density-3 lot.
+    require(DuneCity::ZoneGarrison::kMaxCapacity == 5, "panel: the five-slot physical/save storage changed");
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+    // A full real garrison is three occupants of a density-3 lot.
     auto* zone = f.zone(f.own, Structure_ZoneResidential, 24, 24, 3);
-    require(lotDensity(zone) == 3 && zone->getGarrisonCapacity() == 5,
-            "panel: the density-3 lot does not hold five occupants");
+    require(lotDensity(zone) == 3 && zone->getGarrisonCapacity() == 3,
+            "panel: the density-3 lot does not hold three occupants");
     const auto house = static_cast<HOUSETYPE>(f.own->getHouseID());
     pGFXManager->setDuneCityHouseGraphicsSkin(house, true);
     require(pGFXManager->isDuneCityHouseUsingDune2(house), "panel: Dune2 house skin was not selected");
@@ -20,28 +20,28 @@ void checkGarrisonPanel() {
                 && panel->objPicture.pTexture.get() == resolveItemPicture(zone->getItemID(), house),
             "panel: selected Dune2 zone does not use its actual house portrait");
     std::vector<UnitBase*> occupants;
-    for(int i = 0; i < 5; ++i)
+    for(int i = 0; i < 3; ++i)
         occupants.push_back(f.unit(f.own, i % 2 ? Unit_Trooper : Unit_Soldier, 20, 22 + i));
     f.run(1);
-    // Enter already wounded: an occupied building shields its soldiers from
-    // building hits, while normal garrison healing still raises their own HP.
+    // Enter already wounded. Stefan: "infantry do not heal in buildings. remove that feature":
+    // occupants keep exactly their entry HP, and building hits never reach them.
     for(auto* unit : occupants) {
         unit->handleDamage(std::max(1, unit->getMaxHealth() / 2), NONE_ID, f.enemy);
         require(unit->getHealth() > 0 && unit->getHealth() < unit->getMaxHealth(),
                 "panel: the entrant was not wounded before Capture");
     }
-    require(captureByPlayer(f, occupants, zone) == 5, "panel: Capture did not order all five men");
-    require(f.runUntil(40, [&] { return zone->getGarrisonSize() == 5; }), "panel: five men did not enter");
+    require(captureByPlayer(f, occupants, zone) == 3, "panel: Capture did not order all three men");
+    require(f.runUntil(40, [&] { return zone->getGarrisonSize() == 3; }), "panel: three men did not enter");
     panel = selectZone(f, zone);
 
     auto checkModel = [&] {
         require(panel->update(), "panel: live update lost the selected zone");
         const auto& roster = panel->garrisonRoster;
-        // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": five
-        // slots and the 5/5 label are the density-3 lot's live capacity.
-        require(roster.isVisible() && roster.count == 5, "panel: model does not list five occupants");
-        require(panel->garrisonLabel.getText().find("5/5") != std::string::npos,
-                "panel: the full garrison label does not say 5/5");
+        // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0":
+        // three slots and the 3/3 label are the density-3 lot's live capacity.
+        require(roster.isVisible() && roster.count == 3, "panel: model does not list three occupants");
+        require(panel->garrisonLabel.getText().find("3/3") != std::string::npos,
+                "panel: the full garrison label does not say 3/3");
         require(!panel->zonePreview.isVisible() && !panel->objPicture.isVisible(),
                 "panel: a building portrait obscures the occupant icons");
         for(size_t i = 0; i < roster.count; ++i) {
@@ -144,9 +144,10 @@ void checkGarrisonPanel() {
     picture(1024, 768, "building-hit");
     f.run(12);
     checkModel();
+    // Stefan: "infantry do not heal in buildings. remove that feature".
     for(size_t i = 0; i < occupants.size(); ++i)
-        require(occupants[i]->getHealth() > before[i], "panel: normal garrison healing never raised wounded entrant HP");
-    picture(640, 480, "healed");
+        require(occupants[i]->getHealth() == before[i], "panel: a wounded occupant's HP changed while sheltered");
+    picture(640, 480, "unhealed");
 
     // Enemy inspection keeps the existing generic/owner-name privacy gate. Hidden
     // occupants do not become selectable or disclose their health through this panel.
@@ -168,7 +169,8 @@ void checkGarrisonPanel() {
     require(panel->objPicture.isVisible() && !panel->zonePreview.isVisible()
                 && panel->objPicture.pTexture.get() == resolveItemPicture(zone->getItemID(), house),
             "panel: Evacuate did not restore the selected Dune2 zone's actual house icon");
-    record("panel", "selected empty Dune2 zone shows actual house icon; five real Capture occupants of a density-3 "
-           "lot replace it; live per-unit damage/heal HP; 640x480/1024x768 offscreen icons and bars; "
-           "enemy inspection private; Evacuate clears roster and restores house icon");
+    record("panel", "selected empty Dune2 zone shows actual house icon; three real Capture occupants of a density-3 "
+           "lot replace it; live per-unit HP unchanged by a building hit and 12s inside (no healing); "
+           "640x480/1024x768 offscreen icons and bars; enemy inspection private; Evacuate clears roster and "
+           "restores house icon");
 }

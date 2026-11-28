@@ -23,7 +23,6 @@
 #include <dunecity/ZoneGarrisonPolicy.h>
 #include <FileClasses/GFXManager.h>
 
-#include <array>
 #include <vector>
 
 // Forward declarations
@@ -92,11 +91,6 @@ public:
     int getGarrisonCapacity() const;
     /// Occupants in entry order; sheltered from damage while inside.
     const std::vector<Uint32>& getGarrison() const { return garrison_; }
-    struct GarrisonHealthRemainders {
-        uint64_t healing = 0; ///< Remainder of the per-cycle healing division.
-    };
-    const std::array<GarrisonHealthRemainders, DuneCity::ZoneGarrison::kMaxCapacity>&
-    getGarrisonHealthRemainders() const { return garrisonHealthRemainders_; }
     /// The house whose soldiers are inside, or nullptr when empty.
     const House* getGarrisonHouse() const;
     /// May UNIT walk in now (own zone with room, or an enemy zone nobody holds)?
@@ -141,7 +135,6 @@ private:
     void drawGarrisonSandbags() const;
 
     std::vector<Uint32> garrison_;          ///< saved from SAVEGAMEVERSION_ZONE_GARRISON
-    std::array<GarrisonHealthRemainders, DuneCity::ZoneGarrison::kMaxCapacity> garrisonHealthRemainders_{};
     Uint32 garrisonTargetID_ = NONE_ID;     ///< saved
     Sint32 garrisonSearchTimer_ = 0;        ///< saved
     Sint32 garrisonOriginalOwner_ = -1;     ///< saved from SAVEGAMEVERSION_ZONE_GARRISON_RETURN

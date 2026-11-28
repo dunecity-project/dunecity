@@ -2,29 +2,29 @@
 // Capture is refused while another house has any occupant, at every entry point.
 // Explicit Attack, real evacuation/repair, and a fresh player Capture remain distinct.
 
-// entryFor takes the lot's live capacity (Stefan: "density 3 = 5, density 2 = 3, density 1 = 1,
-// density 0 (houses) = 0"). The house/team locks below are checked with a density-3 lot's five places.
-static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_HARKONNEN, 2, 1, HOUSE_HARKONNEN, 5)
+// entryFor takes the lot's live capacity (Stefan: "change the garrison size max to be in line with
+// density - 3 for density 3 and down to 0"). The house/team locks below use a density-3 lot's three places.
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_HARKONNEN, 2, 1, HOUSE_HARKONNEN, 3)
               == DuneCity::ZoneGarrison::Entry::Refused, "An occupied enemy zone cannot be captured");
-static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ORDOS, 1, 1, HOUSE_ORDOS, 5)
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ORDOS, 1, 1, HOUSE_ORDOS, 3)
               == DuneCity::ZoneGarrison::Entry::Refused, "An allied garrison is still another house");
-static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 1, HOUSE_ORDOS, 5)
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 1, HOUSE_ORDOS, 3)
               == DuneCity::ZoneGarrison::Entry::Refused, "A foreign garrison locks even an own zone");
-static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 1, HOUSE_ATREIDES, 5)
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 1, HOUSE_ATREIDES, 3)
               == DuneCity::ZoneGarrison::Entry::Enter, "Same-house reinforcement remains available");
-static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 5, HOUSE_ATREIDES, 5)
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 3, HOUSE_ATREIDES, 3)
               == DuneCity::ZoneGarrison::Entry::Refused, "Reinforcement still obeys capacity");
-static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_HARKONNEN, 2, 0, HOUSE_HARKONNEN, 5)
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_HARKONNEN, 2, 0, HOUSE_HARKONNEN, 3)
               == DuneCity::ZoneGarrison::Entry::EnterAndTake, "An empty enemy zone remains capturable");
 
-// Live capacity boundaries per density (Stefan: "density 3 = 5, density 2 = 3, density 1 = 1,
-// density 0 (houses) = 0"): the last place admits, a full lot refuses, houses hold nobody.
-static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 4, HOUSE_ATREIDES, 5)
-              == DuneCity::ZoneGarrison::Entry::Enter, "A density-3 lot admits its fifth soldier");
+// Live capacity boundaries per density (Stefan: "change the garrison size max to be in line with
+// density - 3 for density 3 and down to 0"): the last place admits, a full lot refuses, houses hold nobody.
 static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 2, HOUSE_ATREIDES, 3)
-              == DuneCity::ZoneGarrison::Entry::Enter, "A density-2 lot admits its third soldier");
-static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 3, HOUSE_ATREIDES, 3)
-              == DuneCity::ZoneGarrison::Entry::Refused, "A full density-2 lot refuses a fourth soldier");
+              == DuneCity::ZoneGarrison::Entry::Enter, "A density-3 lot admits its third soldier");
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 1, HOUSE_ATREIDES, 2)
+              == DuneCity::ZoneGarrison::Entry::Enter, "A density-2 lot admits its second soldier");
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 2, HOUSE_ATREIDES, 2)
+              == DuneCity::ZoneGarrison::Entry::Refused, "A full density-2 lot refuses a third soldier");
 static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 0, HOUSE_ATREIDES, 1)
               == DuneCity::ZoneGarrison::Entry::Enter, "A density-1 lot admits one soldier");
 static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 1, HOUSE_ATREIDES, 1)
@@ -296,6 +296,9 @@ void checkOccupiedCaptureMixedFriendly() {
     Fixture f("occupied mixed friendly crew");
     f.own->producedPower = f.ally->producedPower = 10000;
     auto* target = f.zone(f.own, Structure_ZoneCommercial, 40, 20);
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0":
+    // the density-2 target has exactly the two places this mixed crew fills.
+    require(target->getGarrisonCapacity() == 2, f.label + ": the density-2 target does not hold the two-house crew");
     auto* source = f.zone(f.ally, Structure_ZoneIndustrial, 30, 20);
     auto* alliedCrew = f.unit(f.ally, Unit_Soldier, 29, 20);
     f.capture(alliedCrew, source);

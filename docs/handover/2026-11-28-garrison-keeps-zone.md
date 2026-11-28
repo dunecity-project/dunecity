@@ -5,15 +5,29 @@ Stefan, 2026-11-28: "there's an issue with garrisoned buildings. they change typ
 ## Current rules and fix
 
 - An occupied lot cannot grow, decline, become vacant, or gain/lose its Hospital/Church designation. The mutation source is gated, not rolled back afterward; population, supply, tax and traffic accounting remain active. The lot becomes eligible again after its occupants leave.
-- Five infantry can enter; a sixth is refused. The player policy, saved arrays, defensive/reinforcement AI and panel share that capacity. Front-line deployment quotas of two are strategy, not a capacity limit.
+- Capacity is exactly the actual tile density: **0/1/2/3**. Stefan, 2026-11-29: "change the garrison size max to be in line with density - 3 for density 3 and down to 0". This supersedes both five everywhere and 0/1/3/5. All player/AI admission, relocation and panel limits use the same policy. Newest surplus occupants still leave unharmed; the old five-ID read limit remains for saved garrisons.
 - Occupants take **zero damage from hits on the building**. This replaces the interim 10% rule.
-- Every living occupant heals continuously while inside, independent of building repair. No generic passive Infantry/Trooper regeneration existed. `[Map Settings] GarrisonHealTime = 60` restores a full maximum-health bar from zero in **60 seconds of normal game time**. Fractional health and saved division remainders make the rate deterministic, exact and capped; leaving stops healing.
+- **No garrison healing.** Stefan, 2026-11-29: "infantry do not heal in buildings. remove that feature". Occupants retain exact HP during normal cycles and building repairs. The healing algorithm, tuning field, remainder arrays/accessor and digest inputs are deleted, not disabled behind a switch.
 - Strictly below **30%** building HP, each crossing attempts the nearest reachable same-owner/friendly building with room, counting in-flight reservations. Occupants deploy, walk and enter; no teleport or ownership theft occurs. Without a destination they stay inside. Another attempt requires recovery to at least 30% and a later drop. Human and AI occupants use the same path.
 - Destruction frees the footprint, deploys occupants, then applies `ceil(maxHP * GarrisonCollapseDamagePercent / 100)` through ordinary on-map unit damage. The tunable ObjectData value defaults to **50**. There is no minimum-one-HP clamp or invented blast radius. Wounded occupants can die; their normal map death animation and an owner-local **Garrison casualties: N** urgent message make the loss visible.
 - Partial AI release can retain live Soldiers preferentially, then other live occupants in entry order, without momentarily returning a captured building. Dead IDs do not consume the retained quota; destruction ignores it.
-- Save **9907** / protocol **160** carries healing-only state, collapse tuning, the crossing latch and transit intent. Older damage remainders are consumed and discarded. Relevant state and effective ObjectData values participate in deterministic multiplayer hashing. No new feature switch is introduced by this fix.
+- Save **9911** / protocol **184** performs the clean healing-state cutover. Native readers consume/discard old healing-rate and occupant remainder bytes in **9905..9910**, without persisting dummy padding. New writes omit them. The GarrisonGrowRelease introduction marker stays **9910**. Existing shelter immunity, visible collapse injury, ownership and safe overflow remain unchanged.
 
 Safety invariant: each living occupant is either hidden in one registered garrison or visibly active in transit. Collapse deaths use normal unit damage and removal, never an unreported hidden deletion.
+
+## Latest request: required native observables (2026-11-29)
+
+These rules are unconditional, not a new option or an A/B balance study. Older dated receipts below
+describe the rules they actually tested and do not qualify this replacement.
+
+| Stefan's request / invariant | Native assertion |
+|---|---|
+| Capacity=density, panel matches | Real Capture widget/map clicks fill each R/C/I density to 0/1/2/3 and refuse one extra; selected panel shows the live denominator |
+| Newest excess leave unharmed | Forced density drops and saved overfull crews conserve every unit/HP; nearest reachable friendly room or safe adjacent fallback |
+| No healing inside, zero damage inside | Wounded Soldier/Trooper remain at 1 HP over 60 seconds of real cycles, a building hit and restored building HP |
+| Remove the old setting/state | Differing obsolete INI heal keys have no gameplay hash effect; old zone/ObjectData streams retain sentinel/EOF alignment, new9911 writes omit retired bytes |
+| Preserve save/load and other rules | Real Save-dialog/load round trip keeps occupants, exact HP, civic census, relocation latch and collapse tuning; shelter/capture/Saboteur/Hold paths retain their assertions |
+
 
 ## Root causes
 

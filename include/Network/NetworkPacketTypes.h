@@ -570,7 +570,9 @@
 // 183: Garrison occupants count toward the AI military value limit again; default-off InfantryCap
 //      limits all fielded, garrisoned and queued infantry to 25% of the army's military value.
 //      No save layout change.
-#define NETWORK_PROTOCOL_VERSION            183
+// 184: Garrison capacity is the lot's density (0/1/2/3), and occupants do not heal inside.
+//      Shelter immunity and safe newest-first overflow remain. Save9911 drops healing state.
+#define NETWORK_PROTOCOL_VERSION            184
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

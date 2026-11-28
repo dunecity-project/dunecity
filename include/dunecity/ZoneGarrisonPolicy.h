@@ -20,15 +20,15 @@
 /// docs/zone-garrisons.md describes the whole feature.
 namespace DuneCity::ZoneGarrison {
 
-/// Physical/save storage remains five. Stefan's live rule: "density 3 = 5, density 2 = 3,
-/// density 1 = 1, density 0 (houses) = 0".
+/// Physical/save storage remains five for older garrisons. Stefan: "change the garrison size
+/// max to be in line with density - 3 for density 3 and down to 0".
 inline constexpr int kMaxCapacity = 5;
 
 inline constexpr int capacityForDensity(int density) {
     switch(density) {
         case 1: return 1;
-        case 2: return 3;
-        case 3: return kMaxCapacity;
+        case 2: return 2;
+        case 3: return 3;
         default: return 0;
     }
 }
@@ -39,19 +39,6 @@ inline const FixPoint kEntryDistance = 1.5_fix;
 
 /// Game cycles between target searches of a garrison whose last search found nothing.
 inline constexpr int kIdleSearchCycles = 8;
-
-/// Unit health already carries fractional HP. Preserve the division remainder too,
-/// so a full heal takes exactly CYCLES game cycles, independent of frame rate.
-inline FixPoint healingStep(int maxHealth, uint64_t cycles, uint64_t& remainder) {
-    const uint64_t fullHealth = static_cast<uint64_t>(FixPoint(maxHealth).getRawValue());
-    uint64_t step = fullHealth / cycles;
-    remainder += fullHealth - step * cycles;
-    if(remainder >= cycles) {
-        ++step;
-        remainder -= cycles;
-    }
-    return FixPoint::FromRawValue(static_cast<int64_t>(step));
-}
 
 /// Below 30% health, occupants attempt one move to a reachable friendly shelter.
 /// Without room elsewhere they stay inside until recovery and a later crossing.

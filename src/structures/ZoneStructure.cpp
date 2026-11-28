@@ -226,16 +226,13 @@ ZoneStructure::ZoneStructure(InputStream& stream)
         garrisonSearchTimer_ = stream.readSint32();
     }
     if (savegameVersion >= SAVEGAMEVERSION_ZONE_GARRISON_RETURN) garrisonOriginalOwner_ = stream.readSint32();
-    if(savegameVersion >= SAVEGAMEVERSION_ZONE_GARRISON_HEALTH) {
-        const int healTime = currentGame ? currentGame->objectData.garrisonHealTime : 60;
-        const uint64_t healCycles = static_cast<uint64_t>(healTime) * 1000 / GAMESPEED_DEFAULT;
+    if(savegameVersion >= SAVEGAMEVERSION_ZONE_GARRISON_HEALTH
+            && savegameVersion < SAVEGAMEVERSION_ZONE_GARRISON_NO_HEAL) {
+        // 9905/9906 stored damage debt too; 9905..9910 stored healing division remainders.
+        // Both rules are retired: consume historical bytes, never recreate live state.
         for(size_t i = 0; i < garrison_.size(); ++i) {
-            auto& remainder = garrisonHealthRemainders_[i];
-            // 9905/9906 interleaved the obsolete damage debt before each healing remainder.
             if(savegameVersion < SAVEGAMEVERSION_ZONE_GARRISON_SHELTER) stream.readSint64();
-            remainder.healing = stream.readUint64();
-            if(remainder.healing >= healCycles)
-                throw InputStream::error("Invalid zone garrison health remainder");
+            stream.readUint64();
         }
     }
     garrisonRelocationAttempted_ = savegameVersion >= SAVEGAMEVERSION_ZONE_GARRISON_SHELTER && stream.readBool();
@@ -293,9 +290,6 @@ void ZoneStructure::save(OutputStream& stream) const {
     stream.writeUint32(garrisonTargetID_);
     stream.writeSint32(garrisonSearchTimer_);
     stream.writeSint32(garrisonOriginalOwner_);
-    for(size_t i = 0; i < garrison_.size(); ++i) {
-        stream.writeUint64(garrisonHealthRemainders_[i].healing);
-    }
     stream.writeBool(garrisonRelocationAttempted_);
 }
 

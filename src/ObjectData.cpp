@@ -210,7 +210,6 @@ void ObjectData::loadFromINIFile(const std::string& filename, bool preferUserCon
         SDL_Log("[ObjectData] Unit limits: Small=%d, Medium=%d, Large=%d, Huge=%d", 
                 unitLimitSmallMap, unitLimitMediumMap, unitLimitLargeMap, unitLimitHugeMap);
     }
-    garrisonHealTime = std::max(1, objectDataFile->getIntValue("Map Settings", "GarrisonHealTime", 60));
     garrisonCollapseDamagePercent = std::clamp(
         objectDataFile->getIntValue("Map Settings", "GarrisonCollapseDamagePercent", 50), 0, 100);
     infantryBalanceVariants.fill(0);
@@ -445,7 +444,6 @@ void ObjectData::save(OutputStream& stream) const
     stream.writeSint32(unitLimitMediumMap);
     stream.writeSint32(unitLimitLargeMap);
     stream.writeSint32(unitLimitHugeMap);
-    stream.writeSint32(garrisonHealTime);
     stream.writeSint32(garrisonCollapseDamagePercent);
     for(const auto variant : infantryBalanceVariants) stream.writeUint8(variant);
 }
@@ -511,12 +509,14 @@ void ObjectData::load(InputStream& stream, int savedItemCount, int savedHouseCou
     unitLimitMediumMap = stream.readSint32();
     unitLimitLargeMap = stream.readSint32();
     unitLimitHugeMap = stream.readSint32();
-    garrisonHealTime = currentGame == nullptr || currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_ZONE_GARRISON_HEALTH
-        ? std::max(1, stream.readSint32()) : 60;
-    garrisonCollapseDamagePercent = currentGame == nullptr || currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_ZONE_GARRISON_SHELTER
+    const int savegameVersion = currentGame ? currentGame->getLoadedSavegameVersion() : SAVEGAMEVERSION;
+    if(savegameVersion >= SAVEGAMEVERSION_ZONE_GARRISON_HEALTH
+            && savegameVersion < SAVEGAMEVERSION_ZONE_GARRISON_NO_HEAL)
+        stream.readSint32(); // Retired garrison healing rate, saved only in 9905..9910.
+    garrisonCollapseDamagePercent = savegameVersion >= SAVEGAMEVERSION_ZONE_GARRISON_SHELTER
         ? std::clamp(stream.readSint32(), 0, 100) : 50;
     infantryBalanceVariants.fill(0);
-    if(currentGame == nullptr || currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_INFANTRY_BALANCE) {
+    if(savegameVersion >= SAVEGAMEVERSION_INFANTRY_BALANCE) {
         for(auto& variant : infantryBalanceVariants) {
             variant = stream.readUint8();
             if(!validInfantryBalanceVariant(variant))
@@ -653,7 +653,6 @@ std::string ObjectData::getEffectiveHash() const {
     dataStr += std::to_string(unitLimitMediumMap);
     dataStr += std::to_string(unitLimitLargeMap);
     dataStr += std::to_string(unitLimitHugeMap);
-    dataStr += ":GarrisonHealTime=" + std::to_string(garrisonHealTime);
     dataStr += ":GarrisonCollapseDamagePercent=" + std::to_string(garrisonCollapseDamagePercent);
 
     // Keep the all-OFF capability hash identical to the current standard-content table.

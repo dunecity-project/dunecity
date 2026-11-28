@@ -36,11 +36,11 @@
 #include <vector>
 
 namespace FrontLineGarrisonProbe {
-// Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". Fixture lots are
-// density 3 unless a case declares another density, so a full lot still holds five; expectations
-// read each lot's live capacity.
+// Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+// Fixture lots are density 3 unless a case declares another density, so a full lot holds three;
+// expectations read each lot's live capacity, which addZone checks against this independent rule.
 constexpr int lotDensity = 3;
-constexpr int densityCapacity(int density) { return density >= 3 ? 5 : density == 2 ? 3 : density == 1 ? 1 : 0; }
+constexpr int densityCapacity(int density) { return std::clamp(density, 0, 3); }
 SettingsClass::GameOptionsClass modOptions;
 std::string outputDirectory;
 
@@ -158,8 +158,8 @@ struct Fixture {
         own = game->getHouse(HOUSE_HARKONNEN);
         enemy = game->getHouse(HOUSE_ATREIDES);
         require(own && enemy && game->isCitySimEnabled(), name + ": real city houses missing");
-        // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". These
-        // synthetic front trials hold each lot's declared density, as the unit garrison fixture
+        // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+        // These synthetic front trials hold each lot's declared density, as the unit garrison fixture
         // does: city effects (zone growth/decline and the tax budget) stay off, so neither a
         // vacated lot nor city funding (repairs, extra troops) changes a trial's premise.
         game->getCitySimulation()->setCityEffectsEnabled(false);
@@ -216,7 +216,7 @@ struct Fixture {
     Uint32 addZone(House* house, Coord at, int item = Structure_ZoneResidential, int density = lotDensity) {
         auto* result = dynamic_cast<ZoneStructure*>(place(house, item, at));
         require(result != nullptr, name + ": real R/C/I placement failed");
-        // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+        // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
         result->setStartingLevel(density);
         require(result->getGarrisonCapacity() == densityCapacity(density),
                 name + ": the fixture lot's live capacity does not follow its density");
@@ -261,8 +261,8 @@ struct Fixture {
             const Coord away((at.x > foe.x) - (at.x < foe.x), (at.y > foe.y) - (at.y < foe.y));
             // Soldiers deliberately start closer. Troopers must be preferred over mere proximity.
             if(soldiers) spawn(own, Unit_Soldier, at + away);
-            // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": a
-            // Trooper for each of this front lot's live places.
+            // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down
+            // to 0": a Trooper for each of this front lot's live places.
             const Uint32 lot = fronts[fronts.size() - layout.front.size() + i];
             for(int n = 0, places = zone(lot)->getGarrisonCapacity(); n < places; ++n)
                 spawn(own, Unit_Trooper, at + Coord(3 * away.x, 3 * away.y));
@@ -277,7 +277,7 @@ struct Fixture {
         for(const auto* building : structureList) {
             if(building->getHealth() <= 0) continue;
             if(building->getOwner() == own) {
-                // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+                // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
                 // Houses hold nobody: they are neither front lots nor a screen for the lots behind.
                 if(const auto* lot = dynamic_cast<const ZoneStructure*>(building); lot && lot->getGarrisonCapacity() > 0)
                     owned.push_back(lot);
@@ -337,7 +337,7 @@ struct Fixture {
         return n;
     }
 
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
     int places(const std::vector<Uint32>& lots) const {
         int n = 0;
         for(const Uint32 id : lots) n += zone(id)->getGarrisonCapacity();
@@ -435,7 +435,7 @@ struct Fixture {
                || bot->unitRole(man, {R::Human, R::Repair, R::Escort, R::ColonyGuard}) != R::Free) { ++reserved; continue; }
             if(man->isActive() && man->isRespondable()) ++eligible;
         }
-        // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+        // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
         const int capacity = places(fronts);
         require(eligible > 0 && capacity >= eligible, name + ": no adequate-capacity eligible Trooper sample");
         require(held * 100 >= eligible * 80, name + ": fewer than 80% of eligible Troopers reached the front");
@@ -549,7 +549,7 @@ void movement() {
     f.layOut(layout, false);
     f.requireGeometry();
     f.run(120);
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
     require(f.men(f.fronts) == f.places(f.fronts), "movement: original frontier never filled");
     std::vector<Uint32> originals;
     for(const Uint32 id : f.fronts) {
@@ -593,8 +593,8 @@ void movement() {
     f.run(120, false, false);
     int followed = 0;
     for(const Uint32 id : oldMen) followed += f.inside(id, taken);
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": the captured
-    // lot's live places, less its ownership-holding Soldier's.
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0":
+    // the captured lot's live places, less its ownership-holding Soldier's.
     const int capacity = f.zone(taken)->getGarrisonCapacity();
     require(f.zone(old)->getGarrisonSize() == 0 && followed >= std::min(static_cast<int>(oldMen.size()), capacity - 1),
             "movement: old garrison did not follow captured ownership up to the available capacity");
@@ -645,7 +645,7 @@ void excludedLot(const std::string& name) {
         f.zone(lot)->setHealth(FixPoint(f.zone(lot)->getMaxHealth() * (ZoneStructure::evacuateHealthPercent() - 1) / 100));
         require(f.zone(lot)->tooDamagedToHold(), "damaged fixture is not below the real threshold");
     }
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
     if(name != "no_idle")
         for(int i = 0, places = f.zone(lot)->getGarrisonCapacity(); i < places; ++i) f.spawn(f.own, Unit_Trooper, {20, 15});
     if(unknown) require(!anchor->isVisible(f.own->getTeamID()) && f.observedFront().empty(), "unknown enemy fixture leaked a visible hostile building");
@@ -660,8 +660,8 @@ void excludedLot(const std::string& name) {
 
 void capacityLimit() {
     Fixture f("capacity");
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". A density-2
-    // front lot shows the AI fills its live limit, not the former fixed five.
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+    // A density-2 front lot shows the AI fills its live limit of two, not a default lot's three.
     f.fronts.push_back(f.addZone(f.own, {24, 15}, Structure_ZoneResidential, 2));
     f.rears.push_back(f.addZone(f.own, {18, 15}));
     f.place(f.enemy, Structure_WindTrap, {44, 15});
@@ -686,7 +686,7 @@ void repairExemption() {
     auto* wounded = f.spawn(f.own, Unit_Trooper, {23, 15});
     const Uint32 id = wounded->getObjectID();
     wounded->setHealth(FixPoint(std::max(1, wounded->getMaxHealth() / 4)));
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
     for(int i = 0, places = f.zone(f.fronts.front())->getGarrisonCapacity(); i < places; ++i)
         f.spawn(f.own, Unit_Trooper, {20, 15});
     f.run(60);
@@ -758,21 +758,25 @@ void shortage() {
 
 void captureReserve(bool hold) {
     Fixture f(hold ? "capture_reserve_hold" : "capture_reserve", true, false);
-    f.layOut(east());
+    // Stefan's density=capacity rule leaves only three target places. The Trooper-reserve
+    // assertion must not race unrelated field Soldiers/levy squads for all three places.
+    // Soldier preference and levy behavior have their own cases; retain every original Trooper.
+    f.layOut(east(), false);
     for(int x : {2, 5, 8, 11}) f.place(f.own, Structure_WindTrap, {x, 2});
     f.place(f.own, Structure_Radar, {2, 6});
-    f.place(f.own, Structure_Barracks, {6, 6});
     auto* wor = dynamic_cast<BuilderBase*>(f.place(f.own, Structure_WOR, {12, 12}));
     require(wor != nullptr, f.name + ": real WOR missing");
     wor->updateBuildList();
     require(f.bot->infantryOrderFor(wor, Unit_Trooper) == Unit_Troopers,
             f.name + ": real discounted squad not available");
     f.run(120);
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
     require(f.men(f.fronts) == f.places(f.fronts),
             f.name + ": initial front was not completely full");
     std::set<Uint32> originals;
     for(Uint32 id : f.fronts) for(Uint32 man : f.zone(id)->getGarrison()) originals.insert(man);
+    require(f.own->getNumItems(Unit_Soldier) == 0 && f.own->getNumItems(Structure_Barracks) == 0,
+            f.name + ": a competing Soldier/levy producer invalidates the Trooper-reserve opportunity");
     const Uint32 targetID = f.addZone(f.enemy, {38, 15});
     f.own->startingCredits = 1000;
     f.own->enforceCreditCeiling();
@@ -835,8 +839,8 @@ void combatExemption(bool defence) {
     const int price = f.game->objectData.data[Unit_Trooper][f.own->getHouseID()].price;
     require(price > 0, "combat fixture: no real Trooper military value");
     const int readiness = std::max(f.bot->militaryValueLimit, f.bot->minWaveValue());
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": the defence
-    // arm's squad fills one density-3 front lot.
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0":
+    // the defence arm's squad fills one density-3 front lot.
     const int count = defence ? densityCapacity(lotDensity) : std::max(36, (readiness + price - 1) / price);
     for(int i = 0; i < count; ++i)
         candidates.push_back(f.spawn(f.own, Unit_Trooper, {16 + i % 4, 15 + i / 12})->getObjectID());
@@ -866,7 +870,7 @@ void humanShared() {
     Fixture f("human_shared", false, true, false, true);
     f.fronts.push_back(f.addZone(f.own, {18, 15}));
     f.place(f.enemy, Structure_WindTrap, {44, 15});
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
     for(int i = 0, places = f.zone(f.fronts.front())->getGarrisonCapacity(); i < places; ++i)
         f.spawn(f.own, Unit_Trooper, {15, 15});
     f.run(120);
@@ -881,10 +885,10 @@ void humanShared() {
 }
 
 void housesFront() {
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". Own houses on
-    // the enemy-facing street hold nobody, so they neither take nor screen the front: the density-1
-    // lot behind them is the real front lot. Main's rule: a density-0 enemy house can still be
-    // captured; its capturer takes ownership and stands outside (garrison 0).
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
+    // Own houses on the enemy-facing street hold nobody, so they neither take nor screen the front:
+    // the density-1 lot behind them is the real front lot. Main's rule: a density-0 enemy house can
+    // still be captured; its capturer takes ownership and stands outside (garrison 0).
     Fixture f("houses_front");
     const Uint32 houses = f.addZone(f.own, {24, 15}, Structure_ZoneResidential, 0);
     const Uint32 enemyHouses = f.addZone(f.enemy, {38, 15}, Structure_ZoneResidential, 0);

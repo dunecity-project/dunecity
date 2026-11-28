@@ -8532,11 +8532,7 @@ GameStateDigest::Digest Game::computeStateDigest() const {
         if(zone) objects.mixUint8(zone->hasAttemptedGarrisonRelocation() ? 1 : 0);
         if(zone && zone->isGarrisoned()) {
             objects.mixInt32(zone->getGarrisonSize());
-            const auto& remainders = zone->getGarrisonHealthRemainders();
-            for(size_t i = 0; i < zone->getGarrison().size(); ++i) {
-                objects.mixUint32(zone->getGarrison()[i]);
-                objects.mixInt64(static_cast<int64_t>(remainders[i].healing));
-            }
+            for(const Uint32 id : zone->getGarrison()) objects.mixUint32(id);
         }
         if(pObject->isAUnit())
             objects.mixUint32(static_cast<const UnitBase*>(pObject)->getGarrisonRelocationTarget());

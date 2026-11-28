@@ -422,7 +422,7 @@ void relocation() {
     auto* destination = f.addZone(f.own, Structure_ZoneIndustrial, {32, 20}, 3);
     require(lotDensity(source) == 3 && lotDensity(destination) == 3, f.name + ": declared densities differ");
     const auto ids = f.occupy(source, 2, true);
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": the paused city
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0": the paused city
     // clock keeps the empty, unpowered destination's density-3 places for both originals.
     f.units("onset", source->getObjectID(), ids);
     const FixPoint boundary = FixPoint(source->getMaxHealth()) * 30 / 100;
@@ -599,7 +599,9 @@ void growQuiet(bool hold) {
     auto* mid = f.addZone(f.own, Structure_ZoneResidential, {16, 22}, 2);
     auto* top = f.addZone(f.own, Structure_ZoneResidential, {16, 36}, 3);
     auto* captured = f.addZone(f.enemy, Structure_ZoneResidential, {44, 22}, 2);
-    const auto lowIds = f.occupy(low, 1), midIds = f.occupy(mid, 3), topIds = f.occupy(top, 2);
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0":
+    // the full density-2 mid lot has two places; the density-3 top keeps the original pair.
+    const auto lowIds = f.occupy(low, 1), midIds = f.occupy(mid, 2), topIds = f.occupy(top, 2);
     const auto capturedIds = f.occupy(captured, 1);
     require(captured->getOwner() == f.own && captured->getGarrisonOriginalOwner() == f.enemy->getHouseID()
                 && low->getGarrisonOriginalOwner() < 0 && mid->getGarrisonOriginalOwner() < 0
@@ -669,7 +671,7 @@ void growQuiet(bool hold) {
     }
     require(quietSince.count(top->getObjectID()) && f.bot->zoneGrowStats_.kept[0] > 0,
             f.name + ": the density-3 hold never activated");
-    require(f.bot->zoneGrowResting_ == std::map<Uint32, Uint32>{{low->getObjectID(), 1}, {mid->getObjectID(), 3}},
+    require(f.bot->zoneGrowResting_ == std::map<Uint32, Uint32>{{low->getObjectID(), 1}, {mid->getObjectID(), 2}},
             f.name + ": resting lots or their crews differ");
     int retained = 0;
     for(const auto& [lot, ids] : lots) {
@@ -677,12 +679,12 @@ void growQuiet(bool hold) {
         for(Uint32 id : ids) retained += int(f.inside(id, lot));
     }
     const Uint32 lowID = low->getObjectID(), midID = mid->getObjectID();
-    std::printf("GARRISON_HOLD_RESULT: name=%s hold=%d grow=1 permission=1 both=1 originals=7 retained=%d departures=%d"
+    std::printf("GARRISON_HOLD_RESULT: name=%s hold=%d grow=1 permission=1 both=1 originals=6 retained=%d departures=%d"
                 " low=%u mid=%u top=%u captured=%u low_quiet=%u mid_quiet=%u low_release=%u mid_release=%u window=%u"
                 " resting_low=%u resting_mid=%u density3_holds=%llu captured_owner=%d captured_original=%d"
                 " low_density=%d->%d mid_density=%d->%d low_population=%d->%d mid_population=%d->%d"
                 " top_density=%d captured_density=%d ai_passes=%d cycles=%u\n",
-        f.name.c_str(), int(hold), retained, 7 - retained, lowID, midID, top->getObjectID(), captured->getObjectID(),
+        f.name.c_str(), int(hold), retained, 6 - retained, lowID, midID, top->getObjectID(), captured->getObjectID(),
         quietSince.at(lowID), quietSince.at(midID), releasedAt.at(lowID), releasedAt.at(midID), window,
         f.bot->zoneGrowResting_.at(lowID), f.bot->zoneGrowResting_.at(midID),
         static_cast<unsigned long long>(f.bot->zoneGrowStats_.kept[0]), captured->getOwner()->getHouseID(),
@@ -698,7 +700,7 @@ void growQuiet(bool hold) {
 // Native spawns and lethal damage set the contact edges exactly.
 void growContact() {
     Fixture f("grow_contact", true, true, false, false, false, true);
-    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
     // This case measures contact/re-entry, not growth (grow_quiet does): retain the declared
     // legal room instead of letting an empty, unpowered lot vacate to capacity zero.
     f.game->getCitySimulation()->setCityEffectsEnabled(false);
