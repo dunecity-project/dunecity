@@ -75,6 +75,7 @@ std::mutex Game::performanceLogMutex;
 
 #include <players/HumanPlayer.h>
 #include <players/QuantBot.h>
+#include <players/QuantBotConfig.h>
 #include <players/PlayerFactory.h>
 
 #include <CommandBufferPolicy.h>
@@ -899,6 +900,7 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
     if(!loadedSave) {
         if(!gameInitSettings.getModRevisionHash().empty()) WorkshopGameContent::resolveMod(gameInitSettings);
         else { WorkshopGameContent::resolveMod(gameInitSettings); WorkshopGameContent::pin(gameInitSettings); }
+        refreshQuantBotConfig(gameInitSettings.getModRevisionHash());
     }
     applyCustomPaletteRuntimeHouseRamps();
 
@@ -1052,6 +1054,14 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
         localObserver = true;
     }
     if(isObserving() && !spectatorViewPlayer) setupSpectatorView();
+    const auto& quantBotConfig = getQuantBotConfig();
+    SDL_Log("QUANTBOT_GAME_CONFIG: entry_type=%d replay=%d active=%s revision=%s"
+            " config_hash=%s grow=%d hold=%d front=%d path=\"%s\"",
+        int(newGameInitSettings.getGameType()), int(bReplay),
+        ModManager::instance().getActiveModName().c_str(), gameInitSettings.getModRevisionHash().c_str(),
+        quantBotConfig.getConfigHash().c_str(), int(quantBotConfig.force.garrisonGrowRelease),
+        int(quantBotConfig.force.garrisonHold), int(quantBotConfig.force.zoneFrontGarrison),
+        getQuantBotConfigFilepath().c_str());
     AITelemetry::startGame(AITelemetry::Record().set("version", VERSION)
         .set("mod", ModManager::instance().getActiveModName())
         .set("source", newGameInitSettings.getFilename()).set("seed", gameInitSettings.getRandomSeed())
@@ -5388,6 +5398,7 @@ bool Game::loadSaveGame(InputStream& stream) {
     if(gameInitSettings.getModRevisionHash().empty() && savegameVersion >= 9806)
         gameInitSettings.setModIdentity(savedModName, savedModChecksum);
     WorkshopGameContent::resolveMod(gameInitSettings, !lateJoinLoad);
+    refreshQuantBotConfig(gameInitSettings.getModRevisionHash());
     citySimEnabled_ = ModManager::instance().isCityModeActive();
     if(savegameVersion <= 9820) {
         gameInitSettings.migrateLegacyHouseColorSlots();

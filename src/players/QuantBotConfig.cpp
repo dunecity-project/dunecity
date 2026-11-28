@@ -36,6 +36,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <optional>
 #include <unordered_set>
 
 // Constructor with default values
@@ -1782,21 +1783,51 @@ const QuantBotConfig::TargetPriority* QuantBotConfig::findUnitPriority(const std
     return nullptr;
 }
 
-// Global instance
-static QuantBotConfig* g_quantBotConfig = nullptr;
+// The hot getter does no path construction or filesystem work. Mod activation invalidates
+// this cache; game setup also checks the resolved immutable revision before making players.
+static std::optional<QuantBotConfig> g_quantBotConfig;
+static std::string g_quantBotConfigPath;
+static std::string g_quantBotConfigRevision;
+static bool g_quantBotConfigInvalidated = false;
+
+static void loadQuantBotConfig(std::string path) {
+    g_quantBotConfigInvalidated = true;
+    if (g_quantBotConfig) {
+        // Preserve the address returned by getQuantBotConfig() across a reload.
+        QuantBotConfig config;
+        config.load(path);
+        *g_quantBotConfig = std::move(config);
+    } else {
+        g_quantBotConfig.emplace();
+        g_quantBotConfig->load(path);
+    }
+    g_quantBotConfig->logSettings();
+    g_quantBotConfigPath = std::move(path);
+    g_quantBotConfigInvalidated = false;
+}
+
+void invalidateQuantBotConfig() {
+    g_quantBotConfigInvalidated = true;
+}
 
 QuantBotConfig& getQuantBotConfig() {
-    if (!g_quantBotConfig) {
-        g_quantBotConfig = new QuantBotConfig();
-        
-        // Load from file
-        std::string configPath = getQuantBotConfigFilepath();
-        g_quantBotConfig->load(configPath);
-        
-        // Log configuration for debugging
-        g_quantBotConfig->logSettings();
+    if (!g_quantBotConfig || g_quantBotConfigInvalidated) {
+        loadQuantBotConfig(getQuantBotConfigFilepath());
+        g_quantBotConfigRevision.clear();
     }
     return *g_quantBotConfig;
+}
+
+void refreshQuantBotConfig(const std::string& revisionHash) {
+    auto path = getQuantBotConfigFilepath();
+    if (!g_quantBotConfig || g_quantBotConfigInvalidated || g_quantBotConfigPath != path
+        || (!g_quantBotConfigRevision.empty() && g_quantBotConfigRevision != revisionHash)) {
+        // Start from constructor defaults: a legacy INI without GrowRelease must not inherit
+        // a preceding game's value. The first revision stamp preserves same-source research
+        // settings deliberately applied before initGame().
+        loadQuantBotConfig(std::move(path));
+    }
+    if (g_quantBotConfigRevision != revisionHash) g_quantBotConfigRevision = revisionHash;
 }
 
 std::string getQuantBotConfigFilepath() {

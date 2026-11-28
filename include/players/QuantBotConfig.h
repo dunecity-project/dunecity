@@ -1063,6 +1063,10 @@ private:
 
 // Global instance (initialized on first use)
 QuantBotConfig& getQuantBotConfig();
+/// Mark the cached configuration stale after a successful mod activation/startup.
+void invalidateQuantBotConfig();
+/// Refresh at the resolved game-content boundary, before constructing any AI players.
+void refreshQuantBotConfig(const std::string& revisionHash);
 
 // Get config file paths
 std::string getQuantBotConfigFilepath();

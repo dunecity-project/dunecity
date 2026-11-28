@@ -352,3 +352,19 @@ All level: no switch becomes a default. Raid and levy on `rs192-dunecity` (start
   density 3 (blocked) and 2 (replaced), and every blocked-release/replacement reason logged at density 3
   only; battle arms are not yet qualified.
   Stefan's Air dev copy enables it; shipped/default configurations remain OFF.
+
+## Configuration provenance across games
+
+QuantBot configuration is invalidated after successful mod activation and refreshed against the
+resolved INI path and immutable revision before a new, saved, multiplayer or replay game creates
+its players. Missing legacy keys start from defaults; loading an old revision does not opt it into
+current Air settings. Same-source research settings applied before game setup are retained.
+The hot configuration getter performs no filesystem lookups.
+
+The Air log exposed the old failure: its only QuantBot load was `ws-06b…` (GrowRelease absent/OFF),
+then a new game started at cycle 0 without reloading, although saves `1` and `2` pinned `003a…`
+(GrowRelease ON). `QUANTBOT_GAME_CONFIG` now records the actual path, revision, configuration hash
+and Hold/Grow/front values at every game start; `ZONE_GARRISON_RULES` includes each AI's actual
+Grow value and hash. `shipped_mod_update` asserts old-save → new-game, native replay and
+multiplayer pin isolation. Its optional `--garrison-saves` arguments accept private `.dls` files
+or the existing SHA256/GzipBase64 `[Land Value Save]` transport; private save bytes are not shipped.

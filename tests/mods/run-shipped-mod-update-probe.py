@@ -4,9 +4,9 @@
 The same program is started as three "builds" that differ only in the rules they ship, as
 staging builds of one version do (tests/mods/shipped-mod-update-probe.inc):
 
-  old       today's defaults with the Soldier at twice its price, BuildUpToEnemy=0 and no PalaceWorm key
-  quantbot  the old ObjectData.ini.default with today's QuantBot Config.ini.default
-  current   the build's own data
+  old       today's defaults with Soldier price doubled, BuildUpToEnemy=0, and neither PalaceWorm nor GrowRelease
+  quantbot  old ObjectData.ini.default with current QuantBot defaults and fixture GrowRelease=1
+  current   current ObjectData.ini.default and the same GrowRelease=1 QuantBot fixture
 
 Case 1, profile "quantbot-only": old, then quantbot. The installed Dune City must follow a change
 that touches only the QuantBot defaults; a new Random Skirmish must run it and must not be moved
@@ -20,6 +20,10 @@ Needs the existing Ninja build and its bundled assets. Runs with dummy SDL drive
 profiles; logs and the test executable stay in --output-dir.
 """
 import argparse
+import base64
+import configparser
+import gzip
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -33,12 +37,16 @@ root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / 'tests/performance'))
 from probe_profile import (NATIVE_TARGET, native_build_commands, native_build_data_dir,  # noqa: E402
                            native_probe_binary, native_probe_data_dir, native_probe_includes,
-                           native_probe_relative)
+                           native_probe_relative, restore_fixture_revisions)
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('--build-dir', type=Path, default=root / 'build')
 parser.add_argument('--output-dir', type=Path)
+parser.add_argument('--garrison-saves', nargs='+', type=Path,
+                    help='private old/new save pairs; .dls or SHA256/GzipBase64 [Land Value Save] INI')
 args = parser.parse_args()
+if args.garrison_saves and len(args.garrison_saves) % 2:
+    parser.error('--garrison-saves requires old/new pairs')
 build = args.build_dir.resolve()
 out = args.output_dir.resolve() if args.output_dir else Path(tempfile.mkdtemp(prefix='dunecity-shipped-mod-probe-'))
 if out.exists():
@@ -59,8 +67,12 @@ def shipped_rules(data):
     if not re.search(r'(?m)^BuildUpToEnemy=1$', quantbot) or not re.search(r'(?m)^PalaceWorm=', quantbot):
         raise RuntimeError('The shipped QuantBot defaults no longer have BuildUpToEnemy=1 and PalaceWorm; '
                            'pick other keys for this test')
+    quantbot, count = re.subn(r'(?m)^GarrisonGrowRelease=.*$', 'GarrisonGrowRelease=1', quantbot)
+    if count != 1:
+        raise RuntimeError('The shipped QuantBot defaults no longer have one GarrisonGrowRelease key')
     old_quantbot = re.sub(r'(?m)^BuildUpToEnemy=1$', 'BuildUpToEnemy=0', quantbot)
     old_quantbot = re.sub(r'(?m)^PalaceWorm=.*\n', '', old_quantbot)
+    old_quantbot = re.sub(r'(?m)^GarrisonGrowRelease=.*\n', '', old_quantbot)
     return price, objects, old_objects, quantbot, old_quantbot
 
 
@@ -132,9 +144,27 @@ price, objects, old_objects, quantbot, old_quantbot = shipped_rules(data)
 binaries = {
     'old': install_build('shipped-old', current_binary, data, old_objects, old_quantbot),
     'quantbot': install_build('shipped-quantbot', current_binary, data, old_objects, quantbot),
-    'current': current_binary,
+    'current': install_build('shipped-current-fixture', current_binary, data, objects, quantbot),
 }
 failures = []
+
+
+def private_save(source, index):
+    """Reuse the existing frozen save transport; never publish or alter the player's save."""
+    source = source.resolve(strict=True)
+    if source.suffix.lower() != '.ini':
+        return source
+    packed = configparser.ConfigParser(interpolation=None)
+    packed.read(source)
+    section = packed['Land Value Save']
+    data = gzip.decompress(base64.b64decode(section['GzipBase64'], validate=True))
+    if hashlib.sha256(data).hexdigest() != section['SHA256']:
+        raise RuntimeError('Private garrison save SHA256 differs: ' + str(source))
+    target = out / f'private-garrison-{index}.dls'
+    target.write_bytes(data)
+    target.chmod(0o444)
+    print('PRIVATE_INPUT ' + str(index) + ': sha256=' + section['SHA256'])
+    return target
 
 
 def run(case, stage, profile, **extra):
@@ -156,6 +186,8 @@ def run(case, stage, profile, **extra):
         result = subprocess.run([str(binaries[stage]), '--window', '--showlog'], cwd=out, env=env,
                                 stdout=log, stderr=subprocess.STDOUT, timeout=180)
     text = logfile.read_text(errors='replace')
+    if result.returncode == 0 and 'QUANTBOT_GAME_CONFIG:' not in text:
+        raise RuntimeError('A game started without its actual QuantBot configuration hash')
     if result.returncode == 0 and f'SHIPPED_MOD_PROBE_PASS: stage={stage}' in text:
         print(f'PASS {case}: {stage} build')
         return text
@@ -177,7 +209,24 @@ if seeded:
     revision = re.search(r'SHIPPED_MOD_PROBE_OLD: revision=([0-9a-f]{64})', seeded).group(1)
     if (profile / 'mods/active_mod.txt').read_text().strip() != 'ws-' + revision:
         raise RuntimeError('The fixture profile is not on the old snapshot')
-    run('snapshot', 'current', profile, SHIPPED_MOD_PROBE_OLD_REVISION=revision)
+    old_hash = re.search(r'SHIPPED_MOD_PROBE_OLD: .*config_hash=(\S+)', seeded).group(1)
+    run('snapshot', 'current', profile, SHIPPED_MOD_PROBE_OLD_REVISION=revision,
+        SHIPPED_MOD_PROBE_OLD_CONFIG_HASH=old_hash)
+
+for pair in range(len(args.garrison_saves or []) // 2):
+    old_save = private_save(args.garrison_saves[2 * pair], 2 * pair)
+    new_save = private_save(args.garrison_saves[2 * pair + 1], 2 * pair + 1)
+    case = f'real-garrison-cache-{pair}'
+    profile = out / ('profile-' + case)
+    seeded = run(case, 'old', profile, SHIPPED_MOD_PROBE_SNAPSHOT='1')
+    if not seeded:
+        continue
+    revision = re.search(r'SHIPPED_MOD_PROBE_OLD: revision=([0-9a-f]{64})', seeded).group(1)
+    old_hash = re.search(r'SHIPPED_MOD_PROBE_OLD: .*config_hash=(\S+)', seeded).group(1)
+    restore_fixture_revisions(profile, (old_save, new_save))
+    run(case, 'current', profile, SHIPPED_MOD_PROBE_OLD_REVISION=revision,
+        SHIPPED_MOD_PROBE_OLD_CONFIG_HASH=old_hash, SHIPPED_MOD_PROBE_REAL_OLD_SAVE=str(old_save),
+        SHIPPED_MOD_PROBE_REAL_NEW_SAVE=str(new_save))
 
 subprocess.run(['python3', str(root / 'scripts/check-build-deps.py'), str(build)], check=True, cwd=root)
 if failures:

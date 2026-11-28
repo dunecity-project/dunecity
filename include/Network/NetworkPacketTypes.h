@@ -572,7 +572,9 @@
 //      No save layout change.
 // 184: Garrison capacity is the lot's density (0/1/2/3), and occupants do not heal inside.
 //      Shelter immunity and safe newest-first overflow remain. Save9911 drops healing state.
-#define NETWORK_PROTOCOL_VERSION            184
+// 185: QuantBot configuration follows the active INI and resolved game revision instead of
+//      leaking a preceding save's settings into new games, multiplayer or replays. No save change.
+#define NETWORK_PROTOCOL_VERSION            185
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

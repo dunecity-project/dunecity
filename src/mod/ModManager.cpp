@@ -36,6 +36,7 @@
 #include <main.h>
 #include <FileClasses/INIFile.h>
 #include <config.h>
+#include <players/QuantBotConfig.h>
 
 #include <SDL.h>
 
@@ -577,6 +578,7 @@ void ModManager::initialize() {
         saveActiveMod();
     }
     initialized = true;
+    invalidateQuantBotConfig();
     SDL_Log("ModManager: Initialized with active mod '%s'", activeMod.c_str());
 }
 
@@ -799,6 +801,7 @@ bool ModManager::setActiveMod(const std::string& name) {
         return false;
     }
     
+    invalidateQuantBotConfig();
     SDL_Log("ModManager: Activated mod '%s'", name.c_str());
     return true;
 }

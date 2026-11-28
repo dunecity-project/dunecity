@@ -316,14 +316,15 @@ void QuantBot::update() {
     // menu's active mod or the on-disk defaults (a custom-game mod can differ from both).
     if (!zoneGarrisonRulesLogged_) {
         zoneGarrisonRulesLogged_ = true;
-        const auto& force = botConfig().force;
+        const auto& config = botConfig();
+        const auto& force = config.force;
         const auto& rules = currentGame->getGameInitSettings().getGameOptions();
         const bool allowed = currentGame->isCitySimEnabled() && rules.garrisoningAndCapturing;
         SDL_Log("ZONE_GARRISON_RULES: house=%d city=%d rule=%d role=%d"
                 " configured_garrison=%d configured_front=%d configured_reinforce=%d"
                 " configured_raid=%d configured_levy=%d configured_chain=%d"
                 " garrison=%d front=%d reinforce=%d raid=%d levy=%d chain=%d"
-                " hold=%d squads=%d infantry_mix=%d infantry_lanes=%d cycle=%u",
+                " hold=%d grow=%d squads=%d infantry_mix=%d infantry_lanes=%d config_hash=%s cycle=%u",
             getHouse()->getHouseID(), int(currentGame->isCitySimEnabled()), int(rules.garrisoningAndCapturing),
             int(role), int(force.zoneGarrison), int(force.zoneFrontGarrison),
             int(force.zoneGarrisonReinforce), int(force.zoneCaptureRaid), int(force.zoneCaptureLevy),
@@ -333,7 +334,8 @@ void QuantBot::update() {
             int(allowed && wantsGarrisonTactic(force.zoneCaptureRaid)),
             int(allowed && wantsGarrisonTactic(force.zoneCaptureLevy)),
             int(allowed && wantsGarrisonTactic(force.zoneCaptureChain)),
-            int(force.garrisonHold), int(force.squadOrders), int(force.infantryInMix), int(force.infantryLanes), getGameCycleCount());
+            int(force.garrisonHold), int(force.garrisonGrowRelease), int(force.squadOrders),
+            int(force.infantryInMix), int(force.infantryLanes), config.getConfigHash().c_str(), getGameCycleCount());
     }
 
 	// Switched off by its human partner: no orders, no building, no planning.
