@@ -28,6 +28,31 @@ set -euo pipefail
 
 DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix GarrisonHold AirliftColonists)
 
+# Only the always-on service selects a LAN route; manual invocations retain ssh config.
+# Selection is read-only and happens once, before any copied bytes or remote mutation.
+air_ssh() {
+    local options=(-o BatchMode=yes)
+    if [[ ${AGENT_OWNER:-} == service:dunecity-air-autodeploy:main ]]; then
+        options+=(-o HostKeyAlias=stefans-macbook-air.local -o StrictHostKeyChecking=yes)
+        if [[ -n ${DUNECITY_AIR_SELECTED_HOSTNAME:-} ]]; then
+            options+=(-o "HostName=$DUNECITY_AIR_SELECTED_HOSTNAME" -o AddressFamily=inet)
+        fi
+    fi
+    command ssh "${options[@]}" "$@"
+}
+
+select_air_transport() {
+    local host=$1
+    export DUNECITY_AIR_SELECTED_HOSTNAME="$host"
+    if air_ssh -o ConnectTimeout=3 "$host" true </dev/null; then
+        printf 'AIR_TRANSPORT LAN mDNS %s\n' "$host"
+    else
+        unset DUNECITY_AIR_SELECTED_HOSTNAME
+        air_ssh -o ConnectTimeout=5 "$host" true </dev/null
+        printf 'AIR_TRANSPORT TAILSCALE %s\n' "$host"
+    fi
+}
+
 prepare_dev_app() {
     local source=$1 app=$2 sha=$3; shift 3
     ditto "$source" "$app"
@@ -65,7 +90,7 @@ PY
 }
 
 copy_dev_app() {
-    export -f prepare_dev_app
+    export -f prepare_dev_app air_ssh
     # Only local copy/sign/transfer owns this shared resource lease. In
     # particular, a remote game wait/swap never holds it or the project mutex.
     agent-workspace performance-lock --project dunecity --shared -- bash -c '
@@ -75,8 +100,8 @@ copy_dev_app() {
         codesign --verify --deep --strict "$source"
         echo "artifact source $sha, built $built -> $host:$dest"
         prepare_dev_app "$source" "$work/dunecity.app" "$sha" "$@"
-        ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "mkdir -p \"$dest\"; rm -rf \"$dest/dunecity.app\""
-        tar -C "$work" -cf - dunecity.app | ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "tar -xf - -C \"$dest\""
+        air_ssh -o ConnectTimeout=10 "$host" "mkdir -p \"$dest\"; rm -rf \"$dest/dunecity.app\""
+        tar -C "$work" -cf - dunecity.app | air_ssh -o ConnectTimeout=10 "$host" "tar -xf - -C \"$dest\""
     ' -- "$@"
 }
 
@@ -113,10 +138,14 @@ PY
 fi
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "a full built-source SHA is required" >&2; exit 2; }
 dest=/tmp/dunecity-dev-${sha:0:9}
-if ((!swap)); then
-    # Do not hash/copy/sign a large app on every tick while the Air is asleep.
-    ssh -o BatchMode=yes -o ConnectTimeout=5 "$HOST" true
+# Do not hash/copy/sign while unreachable. Both service routes verify the same Air key.
+if [[ ${AGENT_OWNER:-} == service:dunecity-air-autodeploy:main ]]; then
+    select_air_transport "$HOST"
+elif ((!swap)); then
+    air_ssh -o ConnectTimeout=5 "$HOST" true
+fi
 
+if ((!swap)); then
     # Turn the switches on in a copy's shipped defaults; build-int stays the tested default.
     work=$(mktemp -d /private/tmp/dunecity-air-dev.XXXXXX)
     trap 'rm -rf "$work"' EXIT
@@ -124,7 +153,7 @@ if ((!swap)); then
 fi
 
 # Install, make built-in Dune City the active mod, report what the Air has.
-ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" bash -s -- "$dest" "$wait" "$sha" "$swap" "${switches[@]+"${switches[@]}"}" <<'REMOTE'
+air_ssh -o ConnectTimeout=10 "$HOST" bash -s -- "$dest" "$wait" "$sha" "$swap" "${switches[@]+"${switches[@]}"}" <<'REMOTE'
 set -euo pipefail
 dest=$1 wait=$2 sha=$3 swap=$4; shift 4
 staged=/Applications/.dunecity-staged.app

@@ -301,6 +301,11 @@ must remain explicit; do not invent a new tag merely to prove automation.
   snapshots remain immutable; they are not restamped as qualified under this rule.
   Report platform CI-ready and qualified-publication times separately. Air dev
   delivery is independent of public package qualification.
+  The always-on service selects LAN first through mDNS, keeping the same
+  `HostKeyAlias` and strict key verification, and falls back to the configured
+  Tailscale route only during read-only readiness. The selected route stays
+  fixed through copy/swap and is exported to the copy child; a failed mutating
+  stream never retries on another route. Manual installer transport is unchanged.
 - Freeze one candidate artifact set and required gates before production.
   Record scoped accepted known failures separately from genuinely blocking
   defects. Do not silently waive a gate or rebuild a successful artifact because

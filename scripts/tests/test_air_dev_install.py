@@ -1,4 +1,5 @@
 """Exercise the real installer's copy/stamp and remote swap paths in isolated apps."""
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -34,10 +35,14 @@ class StagedSwapTests(unittest.TestCase):
             path.chmod(0o700)
         self.app(self.apps / 'dunecity.app', 'old')
         script = SCRIPT.read_text()
+        transport = script.split('air_ssh() {\n', 1)[1].split('\n}\n', 1)[0]
+        select = script.split('select_air_transport() {\n', 1)[1].split('\n}\n', 1)[0]
+        self.transport_shell = ('set -euo pipefail\nair_ssh() {\n' + transport
+                                + '\n}\nselect_air_transport() {\n' + select + '\n}\n')
         helper = script.split('prepare_dev_app() {\n', 1)[1].split('\n}\n', 1)[0]
         self.prepare_shell = 'set -euo pipefail\nprepare_dev_app() {\n' + helper + '\n}\nprepare_dev_app "$@"\n'
         copy = script.split('copy_dev_app() {\n', 1)[1].split('\n}\n', 1)[0]
-        self.copy_shell = ('set -euo pipefail\nprepare_dev_app() {\n' + helper
+        self.copy_shell = (self.transport_shell + 'prepare_dev_app() {\n' + helper
                            + '\n}\ncopy_dev_app() {\n' + copy + '\n}\ncopy_dev_app "$@"\n')
         source = script.split("<<'REMOTE'\n", 1)[1].rsplit('\nREMOTE', 1)[0]
         self.shell = source.replace('/Applications/', str(self.apps) + '/')
@@ -108,6 +113,59 @@ class StagedSwapTests(unittest.TestCase):
         self.assertIn('AirliftColonists', switches)
         self.assertNotIn('EconomyFirstUnitPacing', switches)
         self.assertNotIn('EconomyFirstTurrets', switches)
+
+    def transport(self, lan=True, tailscale=True, stream=True):
+        log = self.root / 'transport.jsonl'
+        ssh = self.tools / 'ssh'
+        ssh.write_text('#!/usr/bin/python3\n'
+            'import json,os,sys\n'
+            'args=sys.argv[1:]\n'
+            'route="lan" if any(a.startswith("HostName=") for a in args) else "tailscale"\n'
+            'ready=args[-1]=="true"\n'
+            'data="" if ready else sys.stdin.read()\n'
+            'with open(os.environ["TEST_TRANSPORT_LOG"],"a") as out:\n'
+            ' out.write(json.dumps(dict(route=route,args=args,ready=ready,data=data))+"\\n")\n'
+            'key=("TEST_LAN_OK" if route=="lan" else "TEST_TAIL_OK") if ready else "TEST_STREAM_OK"\n'
+            'sys.exit(0 if os.environ[key]=="1" else 255)\n')
+        ssh.chmod(0o700)
+        shell = (self.transport_shell + '\nselect_air_transport "$1"\nexport -f air_ssh\n'
+                 'bash -c \'air_ssh -o ConnectTimeout=10 "$1" cat\' -- "$1"\n')
+        result = subprocess.run(['bash', '-c', shell, '--', 'Stefans-MacBook-Air.local'],
+            input='untouched stream\n', text=True, capture_output=True,
+            env=dict(self.environment(), AGENT_OWNER='service:dunecity-air-autodeploy:main',
+                     TEST_TRANSPORT_LOG=str(log), TEST_LAN_OK=str(int(lan)),
+                     TEST_TAIL_OK=str(int(tailscale)), TEST_STREAM_OK=str(int(stream))))
+        rows = [json.loads(line) for line in log.read_text().splitlines()]
+        for row in rows:
+            self.assertIn('HostKeyAlias=stefans-macbook-air.local', row['args'])
+            self.assertIn('StrictHostKeyChecking=yes', row['args'])
+        return result, rows
+
+    def test_service_selects_mdns_lan_once_and_exports_route_without_consuming_stream(self):
+        result, rows = self.transport()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([row['route'] for row in rows], ['lan', 'lan'])
+        self.assertIn('HostName=Stefans-MacBook-Air.local', rows[0]['args'])
+        self.assertEqual(rows[1]['data'], 'untouched stream\n')
+
+    def test_service_uses_verified_tailscale_only_after_read_only_lan_failure(self):
+        result, rows = self.transport(lan=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([row['route'] for row in rows], ['lan', 'tailscale', 'tailscale'])
+        self.assertTrue(all(row['ready'] for row in rows[:2]))
+        self.assertEqual(rows[2]['data'], 'untouched stream\n')
+
+    def test_service_unreachable_routes_stop_before_sending_remote_input(self):
+        result, rows = self.transport(lan=False, tailscale=False)
+        self.assertEqual(result.returncode, 255)
+        self.assertEqual([row['route'] for row in rows], ['lan', 'tailscale'])
+        self.assertTrue(all(row['ready'] for row in rows))
+
+    def test_service_never_falls_back_after_streaming_command_failure(self):
+        result, rows = self.transport(stream=False)
+        self.assertEqual(result.returncode, 255)
+        self.assertEqual([row['route'] for row in rows], ['lan', 'lan'])
+        self.assertEqual(rows[1]['data'], 'untouched stream\n')
 
     def test_unreachable_air_fails_before_any_local_app_preparation(self):
         ssh = self.tools / 'ssh'
