@@ -518,7 +518,11 @@ void checkBombTargets(const std::string& mapData) {
     const int dropped = flyRow(mapData, 4, true, [&](Game& game, int row, std::vector<Uint32>& ids) {
         ids.push_back(place(game.getHouse(HOUSE_HARKONNEN), Structure_WindTrap, Coord(20, row))->getObjectID());
         ids.push_back(place(game.getHouse(HOUSE_ORDOS), Structure_WindTrap, Coord(26, row))->getObjectID());
-        ids.push_back(place(game.getHouse(HOUSE_ATREIDES), Structure_WindTrap, Coord(32, row))->getObjectID());
+        auto* enemyTrap = place(game.getHouse(HOUSE_ATREIDES), Structure_WindTrap, Coord(32, row));
+        // Isolate bomb allegiance from the destroyed Windtrap's survivor combat.
+        // The engine still consumes every ordinary per-tile survivor RNG draw.
+        enemyTrap->suppressDestructionSurvivors_ = true;
+        ids.push_back(enemyTrap->getObjectID());
         // An own wall directly beside the enemy building: the nearest an own building can be.
         ids.push_back(place(game.getHouse(HOUSE_HARKONNEN), Structure_Wall, Coord(34, row))->getObjectID());
         ids.push_back(place(game.getHouse(HOUSE_ORDOS), Structure_Wall, Coord(31, row))->getObjectID());
@@ -717,7 +721,10 @@ void checkStick(const std::string& mapData) {
     dropped = flyRow(mapData, 4, true, [&](Game& game, int row, std::vector<Uint32>& ids) {
         ids.push_back(place(game.getHouse(HOUSE_HARKONNEN), Structure_WindTrap, Coord(20, row))->getObjectID());
         ids.push_back(place(game.getHouse(HOUSE_ORDOS), Structure_WindTrap, Coord(26, row))->getObjectID());
-        ids.push_back(place(game.getHouse(HOUSE_ATREIDES), Structure_WindTrap, Coord(32, row))->getObjectID());
+        auto* enemyTrap = place(game.getHouse(HOUSE_ATREIDES), Structure_WindTrap, Coord(32, row));
+        // As in own_side, measure bombs without independent survivor gunfire.
+        enemyTrap->suppressDestructionSurvivors_ = true;
+        ids.push_back(enemyTrap->getObjectID());
         ids.push_back(place(game.getHouse(HOUSE_HARKONNEN), Structure_Wall, Coord(34, row))->getObjectID());
         ids.push_back(place(game.getHouse(HOUSE_ORDOS), Structure_Wall, Coord(31, row))->getObjectID());
     }, health, true);

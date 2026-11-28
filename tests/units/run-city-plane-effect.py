@@ -275,20 +275,20 @@ if not args.report:
         if not args.replay_save:
             merge_worker_rows(workers, destination)
 
-    run_matrix(out, 1 if args.replay_save else args.jobs, 4 if args.verify_parallel else 0)
+    run_matrix(out, 1 if args.replay_save else args.jobs, 9 if args.verify_parallel else 0)
     if args.replay_save:
         print('\n'.join(line for line in (out / 'run.log').read_text(errors='replace').splitlines()
                         if line.startswith('CITY_PLANE_REPLAY')))
         sys.exit(0)
     if args.verify_parallel:
         reference = out / 'serial-reference'
-        run_matrix(reference, 1, 4)
+        run_matrix(reference, 1, 9)
         for name in ('passes.csv', 'runs.csv', 'checks.csv'):
             if (out / name).read_bytes() != (reference / name).read_bytes():
                 raise RuntimeError('Parallel measurements differ from serial execution: ' + name)
     subprocess.run([sys.executable, str(root / 'scripts/check-build-deps.py'), str(build)], check=True, cwd=root)
     if args.verify_parallel:
-        print('City plane workers match serial measurement rows exactly (four cases per cohort).')
+        print('City plane workers match serial measurement rows exactly (nine cases per cohort, including stick allegiance).')
         sys.exit(0)
 
 with (out / 'passes.csv').open(newline='') as handle:
