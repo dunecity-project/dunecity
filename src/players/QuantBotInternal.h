@@ -101,6 +101,14 @@ inline bool ornithopterItem(Uint32 item) {
     return item == Unit_Ornithopter
         || (item == Unit_EliteOrnithopter && ModManager::instance().isTornieFamilyContentActive());
 }
+// A zone this house holds only because its garrison took it from another house: emptying it
+// hands it back (ZoneStructure::returnCapturedZone). Ornithopters do not fly to its defence.
+// Stefan: "ornithopters should not rush to defend captured enemy buildings that are garrisonned.
+// only buildings which are originally owned by them, not captured ones".
+inline bool garrisonCapturedZone(const ObjectBase* object) {
+    const auto* zone = object && object->isAStructure() ? dynamic_cast<const ZoneStructure*>(object) : nullptr;
+    return zone && zone->getGarrisonOriginalOwner() >= 0;
+}
 inline bool harvesterItem(Uint32 item) {
     return item == Unit_Harvester || ((item == Unit_CapacityHarvester || item == Unit_FastHarvester)
         && ModManager::instance().isTornieFamilyContentActive());

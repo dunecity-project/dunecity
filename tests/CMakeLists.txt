@@ -1520,6 +1520,12 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             ${CMAKE_SOURCE_DIR}/tests/units/run-zone-garrison-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/zone-garrison-stats-probe)
         set_tests_properties(zone_garrison_stats_probe PROPERTIES TIMEOUT 180 PROCESSORS 2)
+        # Stefan: "ornithopters should not rush to defend captured enemy buildings that are garrisonned.
+        # only buildings which are originally owned by them, not captured ones".
+        dunecity_add_test(headless nightly LABELS "ai;garrison" NAME ornithopter_owned_defence_probe
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ai/run-ornithopter-owned-defence-probe.py
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/ornithopter-owned-defence-probe)
+        set_tests_properties(ornithopter_owned_defence_probe PROPERTIES TIMEOUT 360 PROCESSORS 2)
         dunecity_add_test(headless nightly LABELS "ai;garrison" NAME infantry_zone_capture_probe
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ai/run-infantry-zone-capture-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/infantry_zone_capture_probe

@@ -376,11 +376,16 @@ void QuantBot::scrambleUnitsAndDefend(const ObjectBase* intruder, bool clearingS
             && (object->isAStructure() || QuantBotInternal::harvesterItem(object->getItemID())
                 || object->getItemID()==Unit_RebelHarvester);
     };
-    if (!clearingSpice && (isProtectedAsset(protectedAsset) || isProtectedAsset(victim))) {
+    // Ornithopters answer only for what this house originally owns, not a garrison-captured
+    // zone (QuantBotInternal::garrisonCapturedZone); the ground response below is unchanged.
+    const auto isAirDefendedAsset=[&](const ObjectBase* object) {
+        return isProtectedAsset(object) && !QuantBotInternal::garrisonCapturedZone(object);
+    };
+    if (!clearingSpice && (isAirDefendedAsset(protectedAsset) || isAirDefendedAsset(victim))) {
         const auto& config=botConfig();
         tryLaunchOrnithopterStrike(config.getSettings(static_cast<int>(difficulty)),config,
-            isProtectedAsset(protectedAsset) ? intruder : nullptr,
-            isProtectedAsset(protectedAsset) && protectedAsset->isAStructure());
+            isAirDefendedAsset(protectedAsset) ? intruder : nullptr,
+            isAirDefendedAsset(protectedAsset) && protectedAsset->isAStructure());
     }
     // Aircraft over one of our buildings are an anti-air problem, not a
     // reinforcement problem. The proportional response below would send
