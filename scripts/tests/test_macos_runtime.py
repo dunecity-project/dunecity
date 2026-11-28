@@ -176,6 +176,38 @@ class MacPackagingOrderTests(unittest.TestCase):
 
 
 
+class RealCpackRecipeTests(unittest.TestCase):
+    def test_standalone_recipe_runs_real_cpack(self):
+        generators = ("ZIP", "DragNDrop") if sys.platform == "darwin" else ("ZIP",)
+        for generator in generators:
+            with self.subTest(generator=generator), tempfile.TemporaryDirectory(
+                    prefix="real cpack recipe ") as folder:
+                root = Path(folder).resolve()
+                source, volume, output = (root / name for name in ("source", "volume", "packages"))
+                for directory in (source, volume, output):
+                    directory.mkdir()
+                (source / "COPYING").write_text("Packaging metadata contract license\n")
+                (source / "README.md").write_text("Packaging metadata contract readme\n")
+                payload = b"Real CPack metadata contract\n"
+                (volume / "metadata-proof.txt").write_bytes(payload)
+                config = root / "CPackConfig.cmake"
+                config.write_text(staging.cpack_config(source, volume, output, "1.2.3"))
+                result = subprocess.run(
+                    ["cpack", "--config", str(config), "-G", generator,
+                     "-C", "Release", "-B", str(output)],
+                    cwd=source, capture_output=True, text=True, timeout=45)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                suffix = ".dmg" if generator == "DragNDrop" else ".zip"
+                package = output / ("DuneCity-1.2.3-macOS" + suffix)
+                self.assertGreater(package.stat().st_size, 0)
+                if generator == "ZIP":
+                    with zipfile.ZipFile(package) as archive:
+                        names = [name for name in archive.namelist()
+                                 if name.rsplit("/", 1)[-1] == "metadata-proof.txt"]
+                        self.assertEqual(len(names), 1)
+                        self.assertEqual(archive.read(names[0]), payload)
+
+
 class MacStagingPackagingTests(unittest.TestCase):
     SHA = "a" * 40
     VERSION = "1.2.3"
@@ -261,6 +293,8 @@ class MacStagingPackagingTests(unittest.TestCase):
             config = archive.read("_fixture_recipe.cmake").decode()
         values = {match[0]: match[2] for match in
                   re.findall(r"set\((\w+) \[(=*)\[(.*?)\]\2\]\)", config, re.S)}
+        self.assertEqual(values["CPACK_PACKAGE_DESCRIPTION"],
+                         values["CPACK_PACKAGE_DESCRIPTION_SUMMARY"])
         self.assertEqual(values["CPACK_DMG_VOLUME_NAME"], "Dune City " + self.VERSION)
         self.assertEqual(values["CPACK_DMG_FORMAT"], "UDZO")
         self.assertEqual(values["CPACK_DMG_SLA_USE_RESOURCE_FILE_LICENSE"], "ON")
