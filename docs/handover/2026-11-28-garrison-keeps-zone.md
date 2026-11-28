@@ -123,3 +123,60 @@ Qualification: `c0908b2eddbb890c7394c03151fd9d4c43e2b437`, AWS `20261128T210811-
 
 The same source also passes `zone_garrison_probe` (103.9 seconds) and `garrison_capture_option_probe` (36.9 seconds). Normal enabled garrisons still activate, retain **2→2** occupants through blocked R/C/I growth and civic mutation, and permit actual growth after evacuation. The fix was handed to Integrator immediately after green was observed at **2026-11-28 21:22:36 AEDT**. These are targeted test-harness results, not a new combined-build/nightly or Air-installation qualification.
 
+## Live-density capacity and outside capture (2026-11-29)
+
+Stefan: **"density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0"**.
+His Industrial screenshot showed density **1/3** with **4/5** occupants. Before this change,
+`include/dunecity/ZoneGarrisonPolicy.h:24` and
+`src/structures/ZoneStructureGarrison.cpp:93` (at `248509fa9`) enforced five regardless of density.
+
+`ZoneStructure::getGarrisonCapacity()` now reads the actual underlying tile, never its visual
+L0 house-stack stage. Admission, incoming reservations, player commands, AI defence/reinforce/
+rush/front/training/capture planning and panel denominators use that limit. Fixed physical/save
+storage remains five (`kMaxCapacity`); no new persistent field or save layout is introduced.
+Protocol **175** preserves the existing **9910** schema and Grow's introduced-version guard.
+
+Newest surplus occupants leave without collapse injury, first using the existing reachable
+nearest own/friendly shelter and reservation path, otherwise safe adjacent tiles. Their IDs,
+health and older retained occupants' healing fractions are preserved. A completely blocked or
+bloom-covered perimeter retains surplus pending a safe exit; it does not delete or injure units
+to force a number. This is a placement/progress condition, not an unconditional exit-time guarantee.
+
+Main clarified that the limit is on **garrisoning, not capture**. An empty enemy density-0 house
+can still change owner: `mayCaptureWithoutGarrison`/`captureWithoutGarrison`, the native infantry
+order/arrival path and AI legality keep its capturer visible outside. The same building object
+survives, the capture is permanent, and no fake `entered` event or original-garrison return marker
+is created. Own/friendly houses still offer zero garrison places.
+
+| Guarantee | Native enforcement and observed proof |
+| --- | --- |
+| No new admission above live capacity | R/C/I Capture-widget cases each admit 0/1/3/5 and refuse one extra; all 12 boundaries activate |
+| Exact screenshot repaired without losing infantry | Industrial **4 → 1 inside + 3 adjacent**, all four unharmed; density panel **1/3**, garrison **1/1**, one portrait |
+| Newest-first conservation and friendly shelter | **5 → 1 + 1 + 3**, nearest own one-slot shelter first, then friendly three-slot shelter; zero houses used, all five unharmed |
+| Safe adjacent progress | **5 → 3+2 → 1+4 → 0+5**; wholly hazardous exits first retain **5/5 living**, then release once a legal exit opens |
+| Existing saved representation migrates | Native format **9910** loads an old five-slot overfull state as five, then reconciles to **1 inside + 4 adjacent**, all five alive/unharmed |
+| Zero-house capture is not zero-house garrisoning | R/C/I capturers actually walk over, change ownership, stop visible outside, with **0** occupants and no unit/building HP loss |
+| AI uses the same rule | Front trial: **3,751** samples, own/enemy houses always capacity/garrison **0**, density-1 front holds **1**, other **4** live outside; enemy house ownership capture **1** |
+| Occupied lots still do not redevelop | Native growth holds **2→2** in R/C/I; controls reach R **32**, C **5**, I **4**, and the held lots reach those populations after evacuation |
+
+Urgent source **`c8b59d345392647eeaae6d5099d7a0463c552942`** passed AWS
+**`20261129T045147-density-175-urgent-984d58`**, terminal wait success, **4/4**:
+`zone_garrison_probe` **57/57** cases (113.8 s), panel (20.2 s), front **21/21** (31.1 s),
+and military-cap (69.6 s). Green was handed to Integrator at **2026-11-29T04:57:40+11:00**
+(2026-11-28T17:57:40Z), before further checks or documentation.
+Integrator confirmed actual landing **`f9e753606f4519176685c8a210832c8cac3cebae`**, protocol 175,
+unchanged save 9910, 25 files; physical Air installation is not claimed by this worker.
+
+The first urgent run (`aaccaa3f3`, `20261129T041842-density-173-urgent-19a91c`) was **2/4**.
+The exact 4→1 case already passed there. Subsequent fixes preserved every threshold: powered
+foundation-backed Capture removes unrelated degradation/prior Guard fire; developed-growth
+controls now have real prerequisite supply/roads; fixed front fixtures hold the city census
+instead of manufacturing tax-funded repairs and extra armies through per-tick density resets.
+
+The real `gar` input was copied read-only and hash-matched:
+`e7670203153c8c3a288ea2eddc603e7d6e7e529f73d2183f413435a45be8281a`.
+By Integrator's explicit assignment, **FrontLineGarrison owns the sole composite Mini gar/notgiv
+audit** with the recovered exact input revisions; this worker ran no duplicate save audit and
+included no personal saves in the public patch. Full 175 nightly, cross-platform digest/replay
+and physical-device qualification are not established by the four-test urgent receipt.
+
