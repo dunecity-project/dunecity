@@ -127,8 +127,46 @@ class LinuxSanitizerCacheTests(unittest.TestCase):
         self.assertIn('ASAN_OPTIONS: detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1',
                       run_tests)
         self.assertIn('UBSAN_OPTIONS: print_stacktrace=1', run_tests)
-        self.assertIn("ctest --test-dir build --output-on-failure --no-tests=error --parallel 2 "
+        self.assertIn('cores=$(getconf _NPROCESSORS_ONLN)', run_tests)
+        self.assertIn('ASAN_CTEST_CORES=%s\\n', run_tests)
+        self.assertIn('ctest --test-dir build --output-on-failure --no-tests=error --parallel "$cores" '
                       "-L '${{ needs.select-inputs.outputs.tier }}' -LE gui", run_tests)
+
+
+class SkirmishShardCoverageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = Path(__file__).resolve().parents[1] / 'check-skirmish-shards.py'
+        module_spec = importlib.util.spec_from_file_location('skirmish_shards', path)
+        cls.shards = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(cls.shards)
+
+    def test_exact_disjoint_case_partition(self):
+        self.shards.require_complete_partition(['a', 'b', 'c', 'd'], [['a'], ['b'], ['c'], ['d']])
+
+    def test_missing_case_fails(self):
+        with self.assertRaises(ValueError):
+            self.shards.require_complete_partition(['a', 'b'], [['a']])
+
+    def test_repeated_case_fails(self):
+        with self.assertRaises(ValueError):
+            self.shards.require_complete_partition(['a', 'b'], [['a'], ['a', 'b']])
+
+    def test_extra_case_fails(self):
+        with self.assertRaises(ValueError):
+            self.shards.require_complete_partition(['a'], [['a', 'b']])
+
+    def test_empty_shard_fails(self):
+        with self.assertRaises(ValueError):
+            self.shards.require_complete_partition(['a'], [['a'], []])
+
+    def test_stable_four_shard_registration_keeps_selector_and_environment(self):
+        cmake = (Path(__file__).resolve().parents[2] / 'tests/CMakeLists.txt').read_text()
+        self.assertIn('set(SKIRMISH_INTEGRATION_SHARDS 4)', cmake)
+        self.assertIn('NAME skirmish_generator_tests_${shard}', cmake)
+        self.assertIn('--order decl --shard-count ${SKIRMISH_INTEGRATION_SHARDS} --shard-index ${shard}', cmake)
+        self.assertIn('${SKIRMISH_INTEGRATION_TESTS} ${SKIRMISH_SWEEP_TESTS}', cmake)
+        self.assertNotIn('NAME skirmish_generator_tests COMMAND', cmake)
 
 
 if __name__ == '__main__':

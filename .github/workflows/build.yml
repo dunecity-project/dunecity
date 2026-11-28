@@ -160,7 +160,7 @@ jobs:
 
   test-linux:
     runs-on: ubuntu-latest
-    # The nightly tier builds every target and runs the long tests on two cores.
+    # Keep compilation memory-bounded; execute independent tests on the runner's cores.
     timeout-minutes: ${{ needs.select-inputs.outputs.tier == 'nightly' && 180 || 45 }}
     needs: [select-inputs, verify-version]
     # !cancelled(), not always(): a running job whose condition is always() ignores cancellation.
@@ -249,7 +249,10 @@ jobs:
           ASAN_OPTIONS: detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1
           UBSAN_OPTIONS: print_stacktrace=1
         # Capability and tier are independent: hosted Linux never admits GUI tests.
-        run: ctest --test-dir build --output-on-failure --no-tests=error --parallel 2 -L '${{ needs.select-inputs.outputs.tier }}' -LE gui
+        run: |
+          cores=$(getconf _NPROCESSORS_ONLN)
+          printf 'ASAN_CTEST_CORES=%s\n' "$cores"
+          ctest --test-dir build --output-on-failure --no-tests=error --parallel "$cores" -L '${{ needs.select-inputs.outputs.tier }}' -LE gui
 
   build-emscripten:
     runs-on: ubuntu-latest
