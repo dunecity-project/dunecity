@@ -1,45 +1,54 @@
-# Garrisoned units leave the AI military value limit — 2026-11-29
+# Garrisons and the AI military value limit; InfantryCap — 2026-11-29
 
-Stefan, after playing: "most of the ai military value limit is soaked up by garrisoned troopers".
-His decision: garrisoned units do NOT count toward the AI military value limit. This applies to every game, with no option, switch or A/B study. It is a direct rule, not a default-off experiment.
+## Current rule (protocol 183; supersedes 171/174)
 
-## Rule as implemented
+Stefan, 2026-11-29: "make garrisons count to mvalue limit but cap troopers at 25% of army".
 
-- `QuantBot::garrisonedMilitaryValue()` (`src/players/QuantBot.cpp`) sums this house's own occupants of any zone garrison. It uses exactly the units and prices that `militaryUnitValue()` counts: house-priced non-carryall/harvester/MCV/sandworm units, or the Tornie production-house price for military, non-ambient units. Allied occupants are excluded because they are not this house's army.
-- `QuantBot::planBuildBudget()` (`src/players/QuantBotBuild.cpp`, protocol 174) adds the occupants' value as headroom to every limit-derived budget: `militaryBudget`, `lightBudget` and the SpendAtCap field limit. Every production comparison (field, infantry, air and squad-savings checks) therefore leaves occupants out of the limit. The Brutal rolling budget is already headroom above the whole committed army and is unchanged. `BuildPass.militaryValue` stays the whole army, because it is also the base of the infantry share and the composition.
-- `QuantBot::permitsPoliceReinforcement()` (Brutal police patrol admission, which mirrors the production valuation) also leaves occupants out.
-- A unit counts again on the next build pass after it leaves its garrison, because the value is computed live and nothing is cached.
-- Occupants still count everywhere else. `militaryUnitValue()` itself (attack/wave readiness), `House::militaryValue` (score/stats/match log), unit counts and the unit limit, and the build pass's army/composition values (infantry share) are all unchanged.
-- Lockstep: `NETWORK_PROTOCOL_VERSION` 171 introduced the rule; 174 is the headroom fix below (both allocated by Integrator). No save-layout change (save 9910); no persistent fields were added.
-
-## Fix: 171 shrank the composition base (03b29 qualifier A7)
-
-171 subtracted occupants from `BuildPass.militaryValue` itself. That value is also the denominator of the infantry share, while `infantryValue` still counted the garrisoned men. In qualifier run 46168616661 (source `03b29c119eb7`), `INFANTRY_MIX` logged `infantry_value > military_value` in up to 20 of 45 samples per house, which is impossible when infantry is part of the army. The infantry quota looked full, the AI under-bought field infantry, and `zone_garrison_real_game` A7 raid orders fell to [11, 3, 0] (seed 9103 made none). Fix commit `0de3b7fc3c1cde27535ef4211221c01957ee4f3d` (parent `e2c3aa87427f`) keeps the army whole and moves the exclusion into budget headroom. The cap decision and Stefan's rule are unchanged.
+- **Garrisons count again, unconditionally.** Garrison occupants count toward the AI military value limit, exactly as they did before 171. `garrisonedMilitaryValue()` and its build-budget headroom are removed. `QuantBot::permitsPoliceReinforcement()` is back to its pre-171 body, so it walks no structures. That matters to the per-cycle police station path; see PerfFix. 174's composition fix is kept: `BuildPass.militaryValue` is still the whole army value.
+- **InfantryCap**, set by `[Force Concentration] InfantryCap`, defaults to 0 and is on in the Air `DEV_SWITCHES`. It caps all AI infantry at 25% (`QuantBot::kInfantryCapPercent`) of the whole army military value. Infantry means Soldiers, Infantry and Infantry5 squads, Troopers, Troopers and Troopers5 squads, and Tornie Gas/Flame infantry. Garrisoned, carried and queued men all count. Army value is `militaryUnitValue()` plus military orders already in the AI's production queues, so several orders in one pass cannot overshoot the cap together.
+  - The authoritative boundary is `QuantBot::doProduceItem`. Every controller's AI infantry order passes through it: the build pass, front garrison and capture-reserve training, levy, and infantry lanes. It refuses any order that would leave infantry above 25%. Each refusal increments `infantryCapBlocks_` (log only, not saved). An `INFANTRY_CAP: event=blocked` line is logged at most every 30 s per house.
+  - Planners stop reserving cash for orders the cap would refuse: the infantry quota, the Trooper reserve, infantry-squad savings, lane backlog and levy.
+  - Nothing fielded is removed. Above the cap the AI simply stops buying infantry. A unit leaving a garrison does not move the ratio, because garrisoned men are already counted.
+  - Police reinforcement spawns are not purchases and are not capped.
+- Lockstep: 171 introduced the exclusion, 174 moved it into budget headroom, and 183 reverts it and adds InfantryCap. Integrator assigns the numbers at landing. The save layout is unchanged (9910).
 
 ## Evidence
 
-Test commit `bf51d7a87b8d353475b12e04bbe36e2eb1ed7ded`, parent `7da08bc3e6b87493139429bfe01c4c37442f7164`; landed as `bf307397fc38ec32587088e5a55779f8dfd9ec48`.
-Queue job `20261129T034804-ctest-a65588` on aws-mel4: both cases PASS, green 2026-11-28T16:51:09Z.
+Test commit `c6d09668c283602148c4c6f12a59046ae2f3dd42` (parent `bb7747d8c`) and its data-only successor `e7206e8635cd`, which adds the archived Air mod revision. Queue job `20261129T053604-ctest-8eb70e` on aws-mel4 passed 6/6, green 2026-11-28T18:42:41Z.
 
 | Case | Observed | Result |
 |---|---|---|
-| `garrison_military_cap_probe`, garrisoned arm | 15 Troopers inside 3 own residential zones (occupants=15), army value 1500, limit 1499, garrisoned value 1500. Three full `QuantBot::build()` passes produced 2 military field-unit orders. | PASS |
-| `garrison_military_cap_probe`, evacuated arm | The same 15 Troopers garrisoned and then evacuated (occupants=0), army value 1500, limit 1499. 0 military orders, so the limit blocks production as before. | PASS |
-| Accounting unchanged | `militaryUnitValue()` 1500 and `House::getMilitaryValue()` 1500 in both arms; Trooper count 15 in both. | PASS |
-| `police_reinforcement_limit` | The existing Brutal budget and unit-limit admission probe passes unchanged. | PASS |
+| `garrison_military_cap_probe`, limit arms | 15 Troopers, worth 1500, at limit 1499. Garrisoned (15 occupants) and evacuated (0 occupants) arms both place 0 military orders. Plan budget = limit, and the plan's military and infantry values are 1500. | PASS |
+| `garrison_military_cap_probe`, cap boundary | 15 garrisoned Troopers plus 4 Tanks, over 25%. A direct Trooper order is placed with the switch off and refused with it on. Refusals are counted and room is 0. After evacuation the ratio and men are unchanged and the order is still refused. | PASS |
+| `garrison_military_cap_probe`, fill / full planner | Against 20 Tanks, orders are admitted until exactly 25%, and the next would exceed. With Infantry strategy and InfantryInMix over the cap, three `build()` passes give 0 infantry orders and other military orders > 0. | PASS |
+| `zone_garrison_real_game` | A1–A12 PASS. A7 raid orders [4, 2, 3], 62 zones taken. | PASS |
+| `police_reinforcement_limit`, `infantry_lanes_backlog_probe`, `strict_squad_orders_probe`, `genome_registry_contract` | Unchanged. | PASS |
 
-Fix evidence: queue job `20261129T043759-ctest-ad7bb5` (mini, source `0de3b7fc`), all three PASS, green 2026-11-28T17:42:19Z.
+### Stefan's save "2" (build f9e7536, protocol 175)
 
-| Case | Observed | Result |
-|---|---|---|
-| `garrison_military_cap_probe` | Garrisoned: 3 field-unit orders. Evacuated: 0. New invariant: in both arms the build plan's `militaryValue` = `infantryValue` = 1500 (whole army), and `militaryBudget` = `lightBudget` = limit + occupants exactly. | PASS |
-| `police_reinforcement_limit` | Unchanged. | PASS |
-| `zone_garrison_real_game` (bounds, seeds 9101/9102/9103 and 45-minute horizon unchanged) | A7 raid orders [3, 7, 2], 43 zones taken; A1–A12 all PASS. | PASS |
+Stefan's report on this save: "troopers most of the men, no other units being built". `tests/ai/infantry-cap-save.py` continues the save for 5 minutes in two arms, both with his Air dev switches and the garrison revert: InfantryCap off and InfantryCap on. The save travels as a frozen `--game-options` `[Research Lab Save]`, SHA-256 `df5fa547…46ca`, and is not committed. The Air mod revision `003ae258` it pins is archived under `tests/saves/data/workshop/revisions`. Queue job `20261129T054003-infantry-cap-save2b-4efbf7` (source `e7206e8`): 2/2 passed.
 
-The probe (`tests/ai/garrison-military-cap-probe.inc`, run by `run-campaign-balance.py --garrison-military-cap-probe`, label `headless nightly`) uses a real city Custom match (dunecity mod, qBotHard), real `ZoneStructure::enterGarrison`/`evacuateGarrison`, and the full planner.
+| House | Infantry share at load | Troopers (garrisoned) | Off: infantry ordered / other military built | On: infantry ordered / other built / refusals |
+|---|---|---|---|---|
+| 0 | 73.3% | 850 (790) | 6 / 98 | 0 / 88 / 129 |
+| 2 | 65.7% | 827 (791) | 12 / 108 | 0 / 110 / 96 |
+| 3 | 70.6% | 874 (830) | 3 / 82 | 0 / 94 / 13 |
+| 4 | 73.9% | 871 (818) | 8 / 136 | 0 / 130 / 306 |
+
+- With the cap on, no house placed an infantry order while above the cap. The probe checks every cycle in which a production queue gains infantry, and found 0 violations. The 0–3 infantry "built" per house came from orders queued before the save was loaded. Every house built 88–130 other military units within 5 minutes.
+- What drove the Troopers: 93–96% of each house's Troopers sat in zone garrisons. In the off arm, infantry orders (men, from `INFANTRY_ORDER ai=1`) came from these sources, matched against the garrison controller's `ZONE_GARRISON event=front_train`/`levy_train` lines:
+
+| House | Front garrison | Capture reserve | Levy | Build pass |
+|---|---|---|---|---|
+| 0 | 13 | 5 | 0 | 0 |
+| 2 | 17 | 7 | 12 | 0 |
+| 3 | 5 | 1 | 3 | 0 |
+| 4 | 18 | 6 | 0 | 0 |
+
+  The garrison controller's front training was the main driver, followed by capture reserve and then levy. These three garrison paths account for every ordered man; the build pass's composition ordered none.
 
 ## Not verified
 
-- No extensive qualification of the fix yet beyond the three targeted cases above; the next exact-SHA AWS qualifier decides.
-- No real-game activation count (how often a natural AI match produces extra units because of occupants). The fixture proves the limit decision only, not a balance or score effect.
-- The Tornie-family pricing path is not exercised by the probe; it mirrors `militaryUnitValue()` by construction.
+- With garrisons counting again, the off arm also builds other military units from this save. Neither arm reproduced "no other units being built" on build f9e7536. That build used the 171/174 exclusion, which this change removes, and the run did not replay it.
+- No AWS qualifier run with InfantryCap on yet. Default-off behaviour is pre-171 behaviour plus 174's whole-army composition.
+- The Tornie pricing path is covered by construction only, by mirroring `militaryUnitValue()`.
