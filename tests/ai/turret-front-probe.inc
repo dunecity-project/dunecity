@@ -95,8 +95,8 @@ std::string fixtureMap() {
         std::snprintf(key, sizeof(key), "%03d=", row);
         data += key + std::string(kMapX, '%') + "\n";
     }
-    // The idle human house keeps an MCV in its far corner; the QuantBot gets only what each case
-    // places, so it never deploys a second yard.
+    // The idle human keeps an MCV in its far corner; the bot has no authored starting units.
+    // Ordinary producers can buy MCVs; newGame() caps the far case at its one fixed yard.
     data += "[Player1]\nCredits=30000\nQuota=0\n[Player2]\nCredits=0\nQuota=0\n"
             "[UNITS]\nID001=Player2,MCV,256," + std::to_string(kMapX * kMapY - 1) + ",64,Area Guard\n";
     return data;
