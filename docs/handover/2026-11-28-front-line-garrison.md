@@ -125,3 +125,51 @@ The production change only renames that census field to `enemy_unseen`; its bool
 The relocation fixture retains the original shelter coordinates, active AI classes, exact30% boundary, below30% trigger, original-unit/reservation checks and45-second walking deadline. A second visible hostile Windtrap at45,29 gives the destination its own east-facing front. At setup, both actual shelters are asserted unscreened towards their nearest actual visible hostile building, using the production `ZoneFrontPolicy` predicate; the parent probe changes only to import that header. The setup witness is `ZONE_GARRISON_RELOCATION_FRONT ... shelters_front=2`. No production release/relocation rule, speed, timeout, save or protocol is changed.
 
 Own-only test source `2511fe031b23b849b8e2e01c5915f4e92f3f3b68` has exact parent `449b50bc2c18c4f0d6e2d3dba275fd747c71ea5f` and only four code/probe paths. QualTriage's single targeted AWS job `20261129T020310-qual3-front-census-relocation-fix-b07ea0` passed13/13: all52 native garrison cases, the front-line native probe, and all11 affected skirmish/civ probes. Retained native logs show `shelters_front=2` for both `AIPlayer:hard` and `qBotSupportHard`. QualTriage also reports the same regression boundary selection green at `8c2be0f5e` and red at `f21737440`. The green four-file delta was handed to Integrator without a protocol/save bump or snapshot import; no duplicate run or complete broad-qualifier green is claimed here.
+
+## 2026-11-29: low-density garrisons and configuration provenance
+
+A bounded read of the Air's 1,634,587,498-byte log found exactly one QuantBot configuration load:
+line974 names archived `ws-06b1bf…`. Lines659233/659335/659433/659531 then start a new game at cycle0
+for AI houses0/2/3/4 without another configuration load. That archive has Hold1 and no GrowRelease key
+(default0); saves `1` and `2` instead pin `003ae258…`, whose exact archived configuration has Hold1/Grow1.
+**[INFERENCE]** The process-wide first-load-only cache therefore left Grow0 in the new game, despite
+the new saves correctly recording `003a…`. A fresh exact-f9 native load directly confirmed Grow1,
+Hold1 and effective front1 for all four houses; its release window was not qualified (headless UI51).
+
+The cache fix follows the active INI path and resolved immutable revision before AI construction,
+including native saved-game, multiplayer and replay initialization. Missing legacy keys start from
+defaults; old pinned06b deliberately remains Grow0. This is **not** an old-save/current-rules choice.
+Game-start logs record the actual source path, revision and config hash; each AI logs its Grow value/hash.
+
+Stefan's later Hold rule supersedes the original all-density variant above: "dont give up a level 3
+density garrison. others u can give up". Hold protects only density3; lower densities use ordinary
+release plus GrowRelease's 10-second quiet/12-tile policy. Native hard exits and deliberate captured/
+human exemptions remain. Protocol184 changes live capacity to density0/1/2/3 and removes inside healing.
+
+The earlier arm schedule is superseded by **576 games**, not yet run: three one-bit contrasts against
+the actual Air Hold1/Grow1 baseline (Hold11vs01, Grow11vs10, front-follow vs force-OFF), Air and BigCity,
+24 seeds9441–9464 ×4 candidate-seat rotations. All use one attested private probe binary and the same
+candidate-minus-mean-controls, seed-clustered bootstrap estimator. No arm score, interval, actual-save
+60-second release rate, or private-save HP-retention result is claimed by the configuration evidence.
+
+### Configuration-cache qualification
+
+Private test source `2eb57c5ef563abe7d12a9fa95537c4d908d183bf` passed `shipped_mod_update` on aws-mel4
+in126.3s, job `20261129T063543-FrontLineGarrison-QBcache185-v4-6d2358`: all eight process stages passed.
+Both exact private pairs (`gar`→`1`, `notgiv`→`2`) fully loaded their original06b/003a revisions into
+the SAVE9911 engine, asserted old Grow0 and new Grow1/hash isolation, then started the recorded new
+03a setup after the old save. Native replay deserialization and genuine CustomMultiplayer setup
+also asserted each revision's own config in both directions. The fresh real-game setup was stepped
+**60 cycles, not60 game seconds**. Network transport and replay command playback were not exercised.
+
+The unchanged production cache delta also passed all14 native Hold cases on aws-mel4 in28.4s at
+`23331f052202db806aa8cc945c76df917628f993`, job `20261129T062745-FrontLineGarrison-QBcache185-654aab`.
+The two intermediate cache failures were fixture wiring (stock Grow0 data used as the intended
+Grow1 fixture; a shared-house constructor mistaken for multiplayer), not relaxed assertions.
+Only the public185 patch may be integrated; the private test SHA contains four personal save inputs
+and private CTest arguments and **must not be cherry-picked**. No actual Air185 installation receipt,
+576-game arm result, saved-world60-second release bound or full HP-retention comparison is claimed.
+
+The nine public paths landed separately as `267a819c2d8f38e9b217c58550c14cfc08f91bc4` (protocol185,
+SAVE9911); personal inputs and private CTest arguments were excluded. The automatic native build
+completed, but the Air was offline and no installation receipt had been observed at this write-up.
