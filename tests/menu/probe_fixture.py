@@ -149,8 +149,29 @@ def prepare_fixture(root, build, output, directory, executable, commands, produc
             inputs = {str(path): file_hash(path, cache['files']) for path in paths}
             source = source_fingerprint(root, build, output, cache=cache['source'])
             after_paths = fixture_inputs(build, target, commands, production_link, runtime_app)
-            if before != {str(path): _snapshot(path) for path in after_paths}:
-                raise RuntimeError('Fixture input membership/content changed during identity validation')
+            after = {str(path): _snapshot(path) for path in after_paths}
+            if before != after:
+                changed = sorted(path for path in before.keys() | after.keys()
+                                 if before.get(path) != after.get(path))
+                failure = 'Fixture input membership/content changed during identity validation: '
+                for path in changed:
+                    first, last = before.get(path), after.get(path)
+                    # Never reconcile membership, link target, file identity, mode or size.
+                    if (first is None or last is None or first[0] != last[0]
+                            or any(old[:4] != new[:4] for old, new in zip(first[1:], last[1:]))):
+                        raise RuntimeError(failure + 'membership/identity changed: ' + path)
+                    # Timestamp drift invalidates the hash cache, not the content seal.
+                    # One fresh full read must match the original digest, without retries.
+                    cache['files'].pop(path, None)
+                    if file_hash(Path(path), cache['files']) != inputs[path]:
+                        raise RuntimeError(failure + 'content changed: ' + path)
+                verified_paths = fixture_inputs(build, target, commands, production_link, runtime_app)
+                verified = {str(path): _snapshot(path) for path in verified_paths}
+                if verified != after:
+                    unstable = sorted(path for path in after.keys() | verified.keys()
+                                      if after.get(path) != verified.get(path))
+                    raise RuntimeError(failure + 'changed during content revalidation: ' + ', '.join(unstable))
+                print('PROBE_FIXTURE_REVALIDATED: timestamp-only %d inputs' % len(changed), flush=True)
             return {'version': 1, 'source_root': str(root), 'build_root': str(build),
                     'source': source, 'commands': commands, 'variant': variant, 'inputs': inputs}
 

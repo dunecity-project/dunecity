@@ -303,6 +303,95 @@ finally:
 
 
 class FixtureIdentityTests(unittest.TestCase):
+    def _prepare_with_identity_mutation(self, mutate, after_rehash=None):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory).resolve()
+            subprocess.run(['git', 'init', '-q', str(source)], check=True)
+            (source / 'main.cpp').write_text('source input\n')
+            build = source / 'build'
+            if sys.platform == 'darwin':
+                app = build / 'bin/dunecity.app/Contents'
+                binary, assets = app / 'MacOS/dunecity', app / 'Resources'
+            else:
+                binary, assets = build / 'bin/dunecity', build / 'bin/data'
+            binary.parent.mkdir(parents=True)
+            shutil.copy2(sys.executable, binary)
+            assets.mkdir()
+            asset = assets / 'asset'
+            asset.write_bytes(b'first')
+            (build / 'CMakeCache.txt').write_text('configured toolchain\n')
+            (build / 'build.ninja').write_text('configured commands\n')
+            original_source = sys.modules[prepare_fixture.__module__].source_fingerprint
+            injected, hash_reads = False, 0
+
+            def fingerprint(*args, **kwargs):
+                nonlocal injected
+                result = original_source(*args, **kwargs)
+                if not injected:
+                    injected = True
+                    mutate(asset)
+                return result
+
+            def hashes(path, *args, **kwargs):
+                nonlocal hash_reads
+                if Path(path) == asset and hash_reads == 1 and args:
+                    self.assertNotIn(str(asset), args[0], 'Revalidation must read the full file, not its cache')
+                result = file_hash(path, *args, **kwargs)
+                if Path(path) == asset:
+                    hash_reads += 1
+                    if hash_reads == 2 and after_rehash is not None:
+                        after_rehash(asset)
+                return result
+
+            def publish(work):
+                shutil.copy2(sys.executable, work / 'probe')
+
+            with patch('probe_fixture.source_fingerprint', side_effect=fingerprint), \
+                    patch('probe_fixture.file_hash', side_effect=hashes):
+                probe = prepare_fixture(source, build, build / 'results', build / 'fixtures',
+                                        'probe', [], [], publish)
+            self.assertTrue(probe.is_file())
+            identity = json.loads((probe.parent / 'manifest.json').read_text())['identity']
+            self.assertEqual(identity['inputs'][str(asset)], hashlib.sha256(b'first').hexdigest())
+            self.assertGreaterEqual(hash_reads, 2)
+
+    def test_timestamp_drift_requires_fresh_identical_content(self):
+        def touch(asset):
+            info = asset.stat()
+            os.utime(asset, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
+        self._prepare_with_identity_mutation(touch)
+
+    def test_identity_rejects_same_size_preserved_mtime_content_change(self):
+        def corrupt(asset):
+            info = asset.stat()
+            asset.write_bytes(b'other')
+            os.utime(asset, ns=(info.st_atime_ns, info.st_mtime_ns))
+        with self.assertRaisesRegex(RuntimeError, 'identity validation: content changed: .*asset'):
+            self._prepare_with_identity_mutation(corrupt)
+
+    def test_identity_rejects_new_membership_during_validation(self):
+        def add(asset):
+            asset.with_name('new-asset').write_bytes(b'new member')
+        with self.assertRaisesRegex(RuntimeError, 'identity validation: membership/identity changed: .*new-asset'):
+            self._prepare_with_identity_mutation(add)
+
+    @unittest.skipIf(os.name == 'nt', 'Unprivileged symlink creation requires POSIX')
+    def test_identity_rejects_same_content_symlink_retarget(self):
+        def retarget(asset):
+            target = asset.parents[1] / 'same-content'
+            target.write_bytes(asset.read_bytes())
+            asset.unlink()
+            asset.symlink_to(target)
+        with self.assertRaisesRegex(RuntimeError, 'identity validation: membership/identity changed: .*asset'):
+            self._prepare_with_identity_mutation(retarget)
+
+    def test_identity_rejects_mutation_after_timestamp_rehash(self):
+        def touch(asset):
+            info = asset.stat()
+            os.utime(asset, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
+        with self.assertRaisesRegex(RuntimeError, 'identity validation: changed during content revalidation: .*asset'):
+            self._prepare_with_identity_mutation(touch, lambda asset: asset.write_bytes(b'other'))
+
     def test_preserved_mtime_write_and_symlink_retarget_invalidate_content_cache(self):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)

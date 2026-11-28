@@ -262,6 +262,11 @@ must remain explicit; do not invent a new tag merely to prove automation.
 - Reuse one sealed fixture per source/toolchain/runtime identity, not per test
   case. Cancellation/timeout terminates and reaps the complete owned process
   group. Preserve the failed case's concise evidence, not endless raw traces.
+  The seal binds exact source and runtime/toolchain content, not incidental file
+  timestamps. Timestamp-only drift gets one fresh full hash plus a stable final
+  membership/stat snapshot; the digest must equal the original. Changed members,
+  canonical targets, file identity/mode/size or bytes still fail closed with path
+  diagnostics. There is no retry loop or resealing of a changed input.
 - Green integration batches immediately produce immutable staging packages, with
   a daily safety-net and full-SHA manual dispatch. There is no fixed cooldown
   between different source SHAs; unchanged inputs and existing drafts are reused,
