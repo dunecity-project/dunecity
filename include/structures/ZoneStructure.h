@@ -101,6 +101,8 @@ public:
     const House* getGarrisonHouse() const;
     /// May UNIT walk in now (own zone with room, or an enemy zone nobody holds)?
     bool mayEnterGarrison(const UnitBase* unit) const;
+    /// UnitBase::doGarrisonRelocation: UNIT's relocation target is now this zone.
+    void noteIncomingRelocation(const UnitBase* unit) const;
     /// Empty enemy houses can change owner without accepting a garrison.
     bool mayCaptureWithoutGarrison(const UnitBase* unit) const;
     /// Capture from beside a capacity-zero lot; the capturer stays visible outside.
@@ -148,6 +150,11 @@ private:
     /// only (not saved, no effect on play).
     int garrisonShots_ = 0;
     int garrisonAirShots_ = 0;
+    /// The units whose garrison relocation target is this zone, so hasGarrisonSpaceFor() need not
+    /// walk every unit. Derived and unsaved: read from unitList on first use, then kept by
+    /// noteIncomingRelocation(); a unit that is gone or relocates elsewhere is dropped when read.
+    mutable std::vector<Uint32> incomingRelocations_;
+    mutable bool incomingRelocationsIndexed_ = false;
 
     DuneCity::ZoneType zoneType_;  // The type of zone this structure represents
     uint8_t residentialPopulation_ = 0;

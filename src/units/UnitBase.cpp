@@ -2358,6 +2358,7 @@ void UnitBase::doGarrisonRelocation(const ZoneStructure* zone) {
     doSetAttackMode(CAPTURE);
     // Set last: the ordinary order primitives deliberately revoke old relocation permission.
     garrisonRelocationTarget_ = zone->getObjectID();
+    zone->noteIncomingRelocation(this);
     if(!zone->mayEnterGarrison(this)) doSetAttackMode(GUARD);
 }
 

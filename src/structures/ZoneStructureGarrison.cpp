@@ -122,13 +122,36 @@ bool ZoneStructure::mayEnterGarrison(const UnitBase* unit) const {
 }
 
 
+void ZoneStructure::noteIncomingRelocation(const UnitBase* unit) const {
+    // Before the first read the index is built from unitList, which already holds UNIT.
+    if(!incomingRelocationsIndexed_) return;
+    const Uint32 id = unit->getObjectID();
+    if(std::find(incomingRelocations_.begin(), incomingRelocations_.end(), id) == incomingRelocations_.end())
+        incomingRelocations_.push_back(id);
+}
+
 bool ZoneStructure::hasGarrisonSpaceFor(const UnitBase* unit) const {
     int occupied = getGarrisonSize();
     const int capacity = getGarrisonCapacity();
     if(occupied >= capacity) return false;
-    for(const UnitBase* incoming : unitList) {
+    if(!incomingRelocationsIndexed_) {
+        incomingRelocationsIndexed_ = true;
+        for(const UnitBase* incoming : unitList)
+            if(incoming->getGarrisonRelocationTarget() == objectID)
+                incomingRelocations_.push_back(incoming->getObjectID());
+    }
+    // Exactly the units in unitList relocating here (a unit leaves the object manager together
+    // with unitList, and object IDs are never reused); counting order cannot change the answer.
+    for(size_t i = 0; i < incomingRelocations_.size();) {
+        const ObjectBase* object = currentGame->getObjectManager().getObject(incomingRelocations_[i]);
+        const auto* incoming = object != nullptr && object->isAUnit() ? static_cast<const UnitBase*>(object) : nullptr;
+        if(incoming == nullptr || incoming->getGarrisonRelocationTarget() != objectID) {
+            incomingRelocations_[i] = incomingRelocations_.back();
+            incomingRelocations_.pop_back();
+            continue;
+        }
+        ++i;
         if(incoming != unit && incoming->isActive() && incoming->getHealth() > 0
-           && incoming->getGarrisonRelocationTarget() == objectID
            && incoming->getOwner()->getTeamID() == owner->getTeamID()) {
             if(++occupied >= capacity) return false;
         }

@@ -151,7 +151,9 @@ void PoliceStation::updateStructureSpecificStuff() {
         if (spawnTimer == 0 && owner == pLocalHouse)
             currentGame->addToNewsTicker(_("Police reinforcements ready"));
     }
-    if (canSpawnVehicles() && owner->isAI()
-        && currentGame->getGameCycleCount() % MILLI2CYCLES(5000) == 0)
+    // The five-second AI gate first: canSpawnVehicles() prices the owner's army for its QuantBot,
+    // which must not run for every station on every cycle.
+    if (owner->isAI() && currentGame->getGameCycleCount() % MILLI2CYCLES(5000) == 0
+        && canSpawnVehicles())
         doSpawnVehicles();
 }
