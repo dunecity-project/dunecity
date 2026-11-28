@@ -479,6 +479,8 @@ def play(args, scratch, binary, key):
         options.add_section('Game Options')
     if not any(key.casefold() == 'garrisoning and capturing' for key in options['Game Options']):
         options.set('Game Options', 'Garrisoning and Capturing', 'true' if infantry_arm else 'false')
+    if infantry_arm and not any(key.casefold() == 'all units for all houses' for key in options['Game Options']):
+        options.set('Game Options', 'All Units for All Houses', 'true')
     options_path = scratch / (out.name + '-game-options.ini')
     with options_path.open('w') as handle:
         options.write(handle)
