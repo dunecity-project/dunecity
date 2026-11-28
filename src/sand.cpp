@@ -146,11 +146,15 @@ SDL_Texture* resolveItemPicture(int itemID, HOUSETYPE house) {
         case Unit_FastHarvester:           newPicID = Picture_FastHarvester;      break;
         case Unit_TameSandworm:            newPicID = Picture_Sandworm;           break;
         case Unit_Infantry5:               newPicID = Picture_Soldier;            break;
-        case Unit_Troopers5:               newPicID = Picture_Trooper;            break;
+        // Stefan: "atreides and freeman should have freeman as their icon for troopers".
+        case Unit_Troopers5:
+            newPicID = (house == HOUSE_ATREIDES || house == HOUSE_FREMEN) ? Picture_Fremen : Picture_Trooper;
+            break;
         case Unit_Soldier:                  newPicID = Picture_Soldier;             break;
         case Unit_Trooper: {
             switch(house) {
                 case HOUSE_SARDAUKAR:       newPicID = Picture_Sardaukar;           break;
+                case HOUSE_ATREIDES:
                 case HOUSE_FREMEN:          newPicID = Picture_Fremen;              break;
                 default:                    newPicID = Picture_Trooper;             break;
             }
@@ -160,6 +164,7 @@ SDL_Texture* resolveItemPicture(int itemID, HOUSETYPE house) {
         case Unit_Troopers: {
             switch(house) {
                 case HOUSE_SARDAUKAR:       newPicID = Picture_Sardaukar;           break;
+                case HOUSE_ATREIDES:
                 case HOUSE_FREMEN:          newPicID = Picture_Fremen;              break;
                 default:                    newPicID = Picture_Trooper;             break;
             }

@@ -11,6 +11,23 @@ void checkGarrisonPanel() {
     const auto house = static_cast<HOUSETYPE>(f.own->getHouseID());
     pGFXManager->setDuneCityHouseGraphicsSkin(house, true);
     require(pGFXManager->isDuneCityHouseUsingDune2(house), "panel: Dune2 house skin was not selected");
+    // Stefan: "atreides and freeman should have freeman as their icon for troopers".
+    // The build list, selection panel and garrison roster all resolve their art here.
+    require(house == HOUSE_ATREIDES, "panel: the Fremen-trooper icon check expects the Atreides tester");
+    for(const int item : {Unit_Trooper, Unit_Troopers, Unit_Troopers5}) {
+        for(const auto pictureHouse : {HOUSE_ATREIDES, HOUSE_FREMEN}) {
+            auto* icon = resolveItemPicture(item, pictureHouse);
+            require(icon && icon == pGFXManager->getSmallDetailPic(Picture_Fremen, pictureHouse)
+                        && icon != pGFXManager->getSmallDetailPic(Picture_Trooper, pictureHouse),
+                    "panel: an Atreides/Fremen trooper icon is not the Fremen picture");
+        }
+        for(const auto pictureHouse : {HOUSE_HARKONNEN, HOUSE_ORDOS})
+            require(resolveItemPicture(item, pictureHouse) == pGFXManager->getSmallDetailPic(Picture_Trooper, pictureHouse),
+                    "panel: another house lost its own trooper icon");
+        require(resolveItemPicture(item, HOUSE_SARDAUKAR) == pGFXManager->getSmallDetailPic(
+                    item == Unit_Troopers5 ? Picture_Trooper : Picture_Sardaukar, HOUSE_SARDAUKAR),
+                "panel: the Sardaukar trooper icon changed");
+    }
     auto* panel = selectZone(f, zone);
     require(panel->garrisonRoster.count == 0 && !panel->garrisonRoster.isVisible(),
             "panel: an empty zone displays occupied slots");
@@ -23,6 +40,10 @@ void checkGarrisonPanel() {
     for(int i = 0; i < 3; ++i)
         occupants.push_back(f.unit(f.own, i % 2 ? Unit_Trooper : Unit_Soldier, 20, 22 + i));
     f.run(1);
+    auto* selectedTrooper = dynamic_cast<DefaultObjectInterface*>(selectUnits(f, {occupants[1]}));
+    require(occupants[1]->getItemID() == Unit_Trooper && selectedTrooper
+                && selectedTrooper->objPicture.pTexture.get() == pGFXManager->getSmallDetailPic(Picture_Fremen, house),
+            "panel: a selected Atreides Trooper does not show the Fremen picture");
     // Enter already wounded. Stefan: "infantry do not heal in buildings. remove that feature":
     // occupants keep exactly their entry HP, and building hits never reach them.
     for(auto* unit : occupants) {
@@ -54,6 +75,9 @@ void checkGarrisonPanel() {
             require(entry.icon == resolveItemPicture(unit->getItemID(),
                         static_cast<HOUSETYPE>(unit->getProductionHouseID())) && entry.icon,
                     "panel: occupant does not use its own unit portrait");
+            if(entry.itemID == Unit_Trooper)
+                require(entry.icon == pGFXManager->getSmallDetailPic(Picture_Fremen, house),
+                        "panel: an Atreides Trooper occupant does not show the Fremen picture");
         }
     };
     checkModel();
@@ -153,6 +177,10 @@ void checkGarrisonPanel() {
     // occupants do not become selectable or disclose their health through this panel.
     auto* enemyZone = f.zone(f.enemy, Structure_ZoneResidential, 44, 44);
     auto* defender = f.unit(f.enemy, Unit_Trooper, 43, 43);
+    auto* selectedDefender = dynamic_cast<DefaultObjectInterface*>(selectUnits(f, {defender}));
+    require(selectedDefender && selectedDefender->objPicture.pTexture.get()
+                == pGFXManager->getSmallDetailPic(Picture_Trooper, HOUSE_HARKONNEN),
+            "panel: a selected Harkonnen Trooper lost its own icon");
     f.capture(defender, enemyZone);
     require(f.runUntil(20, [&] { return enemyZone->getGarrisonSize() == 1; }), "panel: no enemy garrison formed");
     clickMap(f, enemyZone->getLocation());

@@ -6622,7 +6622,9 @@ SDL_Texture* GFXManager::getFactionTrooperPortrait(int itemID, int technologyHou
        || (itemID != Unit_Trooper && itemID != Unit_Troopers && itemID != Unit_Troopers5)
        || technologyHouse < 0 || technologyHouse >= NUM_HOUSES) return nullptr;
     const auto identity = getHouseFactionIdentity(static_cast<HOUSETYPE>(technologyHouse));
-    const int faction = identity == HOUSE_FREMEN ? 0 : identity == HOUSE_SARDAUKAR ? 1 : -1;
+    // Atreides troopers share the Fremen portrait.
+    const int faction = identity == HOUSE_FREMEN || identity == HOUSE_ATREIDES ? 0
+        : identity == HOUSE_SARDAUKAR ? 1 : -1;
     return faction < 0 ? nullptr : factionTrooperSelectionPortraits[faction].get();
 }
 
@@ -6631,7 +6633,8 @@ SDL_Texture* GFXManager::getFactionTrooperProductionPortrait(int itemID, int tec
     const int size = itemID == Unit_Trooper ? 0 : itemID == Unit_Troopers ? 1 : itemID == Unit_Troopers5 ? 2 : -1;
     if(size < 0 || technologyHouse < 0 || technologyHouse >= NUM_HOUSES) return nullptr;
     const auto identity = getHouseFactionIdentity(static_cast<HOUSETYPE>(technologyHouse));
-    const int faction = identity == HOUSE_FREMEN ? 0 : identity == HOUSE_SARDAUKAR ? 1 : -1;
+    const int faction = identity == HOUSE_FREMEN || identity == HOUSE_ATREIDES ? 0
+        : identity == HOUSE_SARDAUKAR ? 1 : -1;
     return faction < 0 ? nullptr : factionTrooperProductionPortraits[faction][size].get();
 }
 
