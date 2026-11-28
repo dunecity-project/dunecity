@@ -726,7 +726,7 @@ void QuantBot::updateZoneGarrisons() {
         SDL_Log("ZONE_FRONT_STATUS: house=%d enabled=%d zones=%d front=%zu occupied=%d accessible=%d"
                 " damaged=%d blocked=%d troopers_front=%d troopers_rear=%d troopers_free=%d"
                 " troopers_combat=%d troopers_reserved=%d troopers_pending=%d pending=%d capacity=%d"
-                " capture_active=%d capture_target=%d unknown_enemy=%d cycle=%u",
+                " capture_active=%d capture_target=%d enemy_unseen=%d cycle=%u",
             houseID, int(frontEnabled), ownZones, front.size(), occupied, accessible, damaged, blocked,
             troopersFront, troopersRear, troopersFree, troopersCombat, reserved, troopersPending,
             pendingFront, capacity, captureTroopers, captureTarget, int(enemyBuildings.empty()), now);

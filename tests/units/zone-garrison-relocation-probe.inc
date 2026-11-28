@@ -452,6 +452,39 @@ void checkGarrisonRelocationAIClass(const std::string& aiClass) {
         NONE_ID, Structure_WindTrap, 17, 29, true, true);
     require(enemyWindtrap != nullptr, "relocation AI: could not establish a visible enemy front");
     enemyWindtrap->setVisible(VIS_ALL, true);
+    auto* eastWindtrap = game->getHouse(HOUSE_ATREIDES)->placeStructure(
+        NONE_ID, Structure_WindTrap, 45, 29, true, true);
+    require(eastWindtrap != nullptr, "relocation AI: could not establish the destination's enemy front");
+    eastWindtrap->setVisible(VIS_ALL, true);
+    // Reuse the real nearest-visible-enemy and screening policy, not a fixed-radius claim.
+    // The western source and eastern destination face different enemies; neither screens the other.
+    for(const auto* zone : {source, destination}) {
+        const Coord at = zone->getLocation();
+        const DuneCity::ZoneFront::Point point{at.x, at.y};
+        const StructureBase* nearestEnemy = nullptr;
+        int64_t nearestDistance = 0;
+        for(const auto* building : structureList) {
+            if(building->getOwner()->getTeamID() == owner->getTeamID()
+               || !building->isVisible(owner->getTeamID())) continue;
+            const Coord enemyAt = building->getLocation();
+            const int64_t distance = DuneCity::ZoneFront::distanceSquared(point, {enemyAt.x, enemyAt.y});
+            if(!nearestEnemy || distance < nearestDistance) {
+                nearestEnemy = building;
+                nearestDistance = distance;
+            }
+        }
+        require(nearestEnemy != nullptr, "relocation AI: a shelter has no visible enemy front");
+        const Coord enemyAt = nearestEnemy->getLocation();
+        for(const auto* building : structureList) {
+            const auto* blocker = dynamic_cast<const ZoneStructure*>(building);
+            if(!blocker || blocker == zone || blocker->getOwner() != owner) continue;
+            const Coord blockerAt = blocker->getLocation();
+            require(!DuneCity::ZoneFront::screened(point, {enemyAt.x, enemyAt.y}, {blockerAt.x, blockerAt.y}),
+                    "relocation AI: both shelters must be on the actual unscreened front");
+        }
+    }
+    SDL_Log("ZONE_GARRISON_RELOCATION_FRONT: ai=%s source=%u destination=%u shelters_front=2 cycle=%u",
+            aiClass.c_str(), source->getObjectID(), destination->getObjectID(), game->getGameCycleCount());
     std::vector<UnitBase*> units;
     for(int i = 0; i < 2; ++i) {
         auto* unit = owner->createUnit(i ? Unit_Trooper : Unit_Soldier, true);

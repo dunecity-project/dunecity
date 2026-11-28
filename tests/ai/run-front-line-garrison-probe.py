@@ -27,7 +27,7 @@ FRONTAGE = ('east_option', 'west_configured', 'diagonal', 'concave', 'separate_c
 STATUS_FIELDS = {
     'house', 'enabled', 'zones', 'front', 'occupied', 'accessible', 'damaged', 'blocked',
     'troopers_front', 'troopers_rear', 'troopers_free', 'troopers_combat', 'troopers_reserved',
-    'pending', 'capacity', 'unknown_enemy', 'cycle',
+    'pending', 'capacity', 'enemy_unseen', 'cycle',
 }
 
 
@@ -156,7 +156,7 @@ def inspect_log(text, returncode, out):
                     and row.get('moved', 0) > 0 and row.get('moved', 0) + row.get('died', -1) == row.get('original')
                     for row in case['measures']), 'Captured rear kept reserves or lost its ownership-holding Soldier')
         require(case['events']['release'] > 0, 'Moving frontier never completed a real old-garrison release')
-    for name, counter in (('unknown_enemy', 'unknown_enemy'), ('blocked', 'blocked'), ('damaged', 'damaged')):
+    for name, counter in (('unknown_enemy', 'enemy_unseen'), ('blocked', 'blocked'), ('damaged', 'damaged')):
         if name not in cases:
             continue
         case = cases[name]

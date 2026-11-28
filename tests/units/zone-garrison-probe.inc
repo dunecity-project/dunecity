@@ -60,6 +60,7 @@
 #include <units/InfantryBase.h>
 #include <units/UnitBase.h>
 #include <dunecity/ZoneGarrisonPolicy.h>
+#include <dunecity/ZoneFrontPolicy.h>
 #include <GUI/dune/InGameMenu.h>
 #include <GUI/dune/LoadSaveWindow.h>
 #include <GUI/dune/HouseStatsWindow.h>
