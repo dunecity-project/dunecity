@@ -28,6 +28,24 @@ FIELDS = ('house', 'option', 'factory_products', 'starport_products', 'player_or
           'player_completed', 'bot_applicable', 'bot_completed', 'bot_new_to_house',
           'tech_negative_gates', 'upgrade_negative_gates', 'prerequisite_negative_gates', 'config')
 
+RNG_PRODUCTION_PARENT = '34ac9eee574763b6e3e65dde89434387e799d612'
+RNG_CHOAM_SHA256 = '1219bf2b670f77b984f858c5f970f34e3cf5df753d06775835e0b65ec8f70a1d'
+# Actual native output from the authorized historical-only producer. Never derive
+# these digests from the candidate or silently refresh them on a mismatch.
+RNG_REFERENCE = {
+    'test_commit': '56a769d1a9dd9a0f4a45d6e2a7c5f98d17d482aa',
+    'job': '20261128T232844-all-units-rng-legacy-reference-aa4c9c',
+    'binary_sha256': '878b14cf8fcfe62c46b520211103e7eb9edf575cf8aad14d5e7b52d9f7d6ffee',
+    'registration_sha256': '20b22f8a67f128f47ab483785ea5b53230a02c391837ff09a23aae0de7b6f448',
+    'portable_sha256': '0aba3ff4d3448133ebb9b52587732b47175acc937c7d40135d547f329f1b634f',
+    'map_sha256': '1a49aa4cca5c1ed5531d3942f7cea1371d60b4b9658abed6283745fea339bfe1',
+    'random_sha256': 'e728881019cee99a07a67b30f7bf9390a41fac10b1f5a3b7dfe9417ae48e8401',
+    'digests': {
+        0: 'eb3fec33fbc72444f9858b77e7ff667addfe34142334307f69f8d62a00e746bd',
+        1: 'f730b1a46f398a239919c6e116b20d8b04eef3937811a5230b4aca165fe0a205',
+    },
+}
+
 
 def require(ok, reason):
     if not ok:
@@ -38,7 +56,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def compile_probe(build, out, identity):
+def compile_probe(build, out, identity, reference=False):
     run([sys.executable, str(root / 'scripts/check-build-deps.py'), str(build)],
         check=True, cwd=root, timeout=60)
     commands = native_build_commands(build)
@@ -46,12 +64,22 @@ def compile_probe(build, out, identity):
     main = (root / 'src/main.cpp').read_text()
     needle = 'int menuResult = MainMenu().showMenu();'
     require(main.count(needle) == 1, 'Main menu entry changed; update the test injection point')
-    main = main.replace(needle, 'int menuResult = runAllUnitsAllHousesProbe();')
+    entry = 'runAllUnitsRngReferenceProbe' if reference else 'runAllUnitsAllHousesProbe'
+    main = main.replace(needle, 'int menuResult = ' + entry + '();')
     main = main.replace('if(shouldPlayIntro && (bFirstInit==true))',
                         'if(false && shouldPlayIntro && (bFirstInit==true))')
     position = main.index('int main(')
     includes = ''.join('#include "' + path.as_posix() + '"\n' for path in native_probe_includes(root))
-    includes += '#include "' + str(root / 'tests/ai/all-units-all-houses-probe.inc') + '"\n'
+    fixture = root / 'tests/ai/all-units-all-houses-probe.inc'
+    text = fixture.read_text()
+    begin, end = '// ALL_UNITS_RNG_REFERENCE_BEGIN', '// ALL_UNITS_RNG_REFERENCE_END'
+    require(text.count(begin) == text.count(end) == 1, 'The portable historical witness boundaries changed')
+    portable = text.split(begin, 1)[1].split(end, 1)[0]
+    identity['portable_rng_witness_sha256'] = hashlib.sha256(portable.encode()).hexdigest()
+    if reference:
+        includes += portable + '\n'
+    else:
+        includes += '#include "' + str(fixture) + '"\n'
     source, obj = out / 'all-units-main.cpp', out / 'all-units-main.o'
     source.write_text(main[:position] + includes + main[position:])
     cc = shlex.split(next(line for line in commands if ' -c ' in line and '/src/main.cpp' in line))
@@ -65,6 +93,8 @@ def compile_probe(build, out, identity):
     cc[cc.index('-o') + 1] = str(obj)
     cc[cc.index('-c') + 1] = str(source)
     cc.extend(['-fno-access-control', '-DALL_UNITS_MAP_PATH="' + str(root / MAP) + '"'])
+    if not reference:
+        cc.append('-DALL_UNITS_HAS_OPTION=1')
     binary = native_probe_binary(build, out, 'all-units-all-houses-probe')
     link = shlex.split(next(line for line in commands if ' -o ' + NATIVE_TARGET + ' ' in line))
     link = link[link.index('&&') + 1:]
@@ -101,7 +131,7 @@ def parse(text):
         if match:
             fields = dict(re.findall(r'([a-z_]+)=([^\s]+)', match[2]))
             records[match[1]].append(fields)
-            if match[1] != 'AVAIL' and match[1] != 'BOT_UNIT':
+            if match[1] not in ('AVAIL', 'BOT_UNIT', 'RNG_STOCK', 'RNG_COUNT'):
                 print(line[line.index('ALL_UNITS_'):], flush=True)
     return records
 
@@ -235,16 +265,87 @@ def validate(records, returncode):
             'The final acceptance record omitted a required behavior')
 
 
+def rng_observations(records, city, option):
+    states = unique([row for row in records['RNG'] if number(row, 'city') == city
+                     and number(row, 'option') == option],
+                    lambda row: (row['market'], number(row, 'house'), row['phase']))
+    expected = {(market, house, phase) for market in ('authored', 'absent', 'sold_out')
+                for house in range(9 if city else 6) for phase in ('pre', 'post')}
+    require(set(states) == expected, 'Missing/extra native pre/post-cycle0 RNG worlds')
+    counts = unique([row for row in records['RNG_COUNT'] if number(row, 'city') == city
+                     and number(row, 'option') == option],
+                    lambda row: (row['market'], number(row, 'house'), row['phase'], number(row, 'owner')))
+    stock = unique([row for row in records['RNG_STOCK'] if number(row, 'city') == city
+                    and number(row, 'option') == option],
+                   lambda row: (row['market'], number(row, 'house'), row['phase'],
+                                number(row, 'owner'), number(row, 'slot')))
+    result = []
+    for (market, house, phase), state in sorted(states.items()):
+        require(number(state, 'cycle') == (0 if phase == 'pre' else 1),
+                'The native RNG witness was not immediately before/after the real cycle zero')
+        owners = (house, 1 if house == 0 else 0)
+        markets = []
+        for owner in owners:
+            key = (market, house, phase, owner)
+            require(key in counts, 'A real house stock count is missing')
+            size = number(counts[key], 'count')
+            rows = [stock[key + (slot,)] for slot in range(size)]
+            require(size == (0 if market == 'absent' else 9),
+                    'OFF/vanilla cycle0 CHOAM contains a non-legacy product')
+            markets.append({'owner': owner, 'items': [[number(row, field) for field in
+                                                      ('item', 'stock', 'price')] for row in rows]})
+        result.append({'market': market, 'house': house, 'phase': phase,
+                       'cycle': number(state, 'cycle'), 'state': number(state, 'state'), 'markets': markets})
+    require(len(counts) == len(expected) * 2 and len(stock) == sum(number(row, 'count') for row in counts.values()),
+            'The native market witness has duplicate or unaccounted stock rows')
+    return result
+
+
+def rng_digest(rows):
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def validate_rng_parity(records, identity):
+    require(identity['portable_rng_witness_sha256'] == RNG_REFERENCE['portable_sha256'],
+            'The candidate and historical native RNG witnesses are not byte-identical')
+    require(identity['source_inputs'][MAP] == RNG_REFERENCE['map_sha256']
+            and identity['source_inputs']['include/misc/Random.h'] == RNG_REFERENCE['random_sha256'],
+            'The immutable native reference map or RNG implementation changed')
+    arms = {(1, 0), (0, 0), (0, 1)}
+    require({(number(row, 'city'), number(row, 'option')) for row in records['RNG']} == arms,
+            'The native RNG guard omitted OFF or a forced vanilla arm')
+    observations, digests = {}, {}
+    for city, option in sorted(arms):
+        key = str(city) + '/' + str(option)
+        rows = rng_observations(records, city, option)
+        observations[key], digests[key] = rows, rng_digest(rows)
+        require(digests[key] == RNG_REFERENCE['digests'][city],
+                'Native pre/post-cycle0 stock, prices or full RNG state differ from production parent '
+                + RNG_PRODUCTION_PARENT + ': city=' + str(city) + ' option=' + str(option)
+                + ' actual=' + digests[key])
+        print('ALL_UNITS_RNG_PARITY: city=' + str(city) + ' option=' + str(option)
+              + ' cases=' + str(len(rows) // 2) + ' pre_post=' + str(len(rows))
+              + ' digest=' + digests[key] + ' pass=1', flush=True)
+    require(observations['0/0'] == observations['0/1'],
+            'Vanilla stored ON/OFF changed a native cycle0 market or the complete RNG state')
+    return {'production_parent': RNG_PRODUCTION_PARENT, 'reference': RNG_REFERENCE,
+            'observations': observations, 'digests': digests}
+
+
 def main():
     processes.install_signal_handlers()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build-dir', type=Path, default=root / 'build')
     parser.add_argument('--output-dir', type=Path, required=True)
+    parser.add_argument('--capture-rng-reference', action='store_true',
+                        help='Capture the portable witness on the authorized historical core only')
     args = parser.parse_args()
     build, out = args.build_dir.resolve(), args.output_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
     (out / 'run.log').write_text('')  # Never report activations left by a previous CTest invocation.
     identity = {'profile_ini_sha256': hashlib.sha256(PROFILE_INI.encode()).hexdigest(), 'source_inputs': {}}
+    identity['capture_rng_reference'] = args.capture_rng_reference
+    identity['production_parent'] = RNG_PRODUCTION_PARENT if args.capture_rng_reference else None
     report = {'format': 1, 'status': 'failed', 'identity': identity, 'houses': [], 'errors': [], 'native_returncode': None}
     records = defaultdict(list)
     try:
@@ -256,11 +357,26 @@ def main():
                          'src/players/QuantBotStyle.cpp', 'src/players/QuantBotInfantry.cpp',
                          'include/dunecity/AllUnitsRules.h', 'include/DataTypes.h',
                          'tests/ai/all-units-all-houses-probe.inc', 'tests/ai/run-all-units-all-houses-probe.py'):
+            if args.capture_rng_reference and relative == 'include/dunecity/AllUnitsRules.h':
+                continue
             identity['source_inputs'][relative] = digest(root / relative)
-        binary = compile_probe(build, out, identity)
+        identity['source_inputs']['src/Choam.cpp'] = digest(root / 'src/Choam.cpp')
+        identity['source_inputs']['include/misc/Random.h'] = digest(root / 'include/misc/Random.h')
+        identity['source_inputs']['tests/CMakeLists.txt'] = digest(root / 'tests/CMakeLists.txt')
+        require(identity['source_inputs']['src/Choam.cpp'] == RNG_CHOAM_SHA256,
+                'The historical CHOAM core bytes changed; do not silently reuse its RNG witness')
+        binary = compile_probe(build, out, identity, args.capture_rng_reference)
         report['native_returncode'] = execute_probe(binary, out)
         records = parse((out / 'run.log').read_text(errors='replace'))
-        validate(records, report['native_returncode'])
+        if args.capture_rng_reference:
+            require(report['native_returncode'] == 0 and len(records['RNG_REFERENCE_PASS']) == 1,
+                    'The actual historical native witness did not finish')
+            report['rng_reference'] = {str(city): rng_observations(records, city, 0) for city in (0, 1)}
+            report['rng_reference_digests'] = {city: rng_digest(rows)
+                                               for city, rows in report['rng_reference'].items()}
+        else:
+            validate(records, report['native_returncode'])
+            report['rng_parity'] = validate_rng_parity(records, identity)
         report['status'] = 'passed'
     except Exception as error:
         report['errors'].append(str(error))
@@ -268,12 +384,13 @@ def main():
             records = parse((out / 'run.log').read_text(errors='replace'))
     finally:
         try:
-            report['houses'] = summarize(records)
+            report['houses'] = [] if args.capture_rng_reference else summarize(records)
         except Exception as error:
             report['status'] = 'failed'
             report['errors'].append('Invalid native count records: ' + str(error))
         report['checks'] = {name.lower(): len(records[name]) for name in
-                            ('DEFAULT', 'MENU', 'CATALOG', 'AVAIL', 'GATES', 'PLAYER', 'MARKET', 'BOT', 'BOT_UNIT', 'PASS', 'FAIL')}
+                            ('DEFAULT', 'MENU', 'CATALOG', 'AVAIL', 'GATES', 'PLAYER', 'MARKET', 'BOT', 'BOT_UNIT',
+                             'RNG', 'RNG_COUNT', 'RNG_STOCK', 'PASS', 'FAIL')}
         (out / 'summary.json').write_text(json.dumps(report, sort_keys=True, separators=(',', ':')) + '\n')
         with (out / 'counts.csv').open('w', newline='') as handle:
             writer = csv.DictWriter(handle, fieldnames=FIELDS, extrasaction='ignore')

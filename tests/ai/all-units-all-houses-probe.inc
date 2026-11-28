@@ -1,6 +1,122 @@
 // Private real-engine acceptance fixture. Initial assets/funds are scenario setup;
 // every asserted delivery is paid and deployed by ordinary engine cycles. Human
 // orders come from BuilderList clicks; bot orders come only from full build().
+// ALL_UNITS_RNG_REFERENCE_BEGIN
+// This self-contained witness also compiles against the frozen pre-feature core.
+// The reference runner extracts these exact bytes, not an emulated draw schedule.
+#include <Game.h>
+#include <House.h>
+#include <Choam.h>
+#include <mod/ModManager.h>
+#include <players/HumanPlayer.h>
+#include <players/QuantBot.h>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <stdexcept>
+#include <string>
+
+void captureAllUnitsChoamRng(SettingsClass::GameOptionsClass rules, bool city, bool stored) {
+    static const std::string map = [] {
+        std::ifstream input(ALL_UNITS_MAP_PATH);
+        if(!input) throw std::runtime_error("The frozen CHOAM parity map is missing");
+        return std::string(std::istreambuf_iterator<char>(input), {});
+    }();
+    rules.fogOfWar = false;
+    rules.startWithExploredMap = true;
+    rules.concreteRequired = false;
+    rules.instantBuild = false;
+    rules.researchLab = false;
+    rules.starportPopulation = false;
+    rules.maximumNumberOfUnitsOverride = 0;
+    rules.maximumNumberOfHarvestersOverride = 0;
+    for(const char* market : {"authored", "absent", "sold_out"}) {
+        std::string text = map;
+        if(std::string(market) == "absent") {
+            const auto begin = text.find("[CHOAM]"), end = text.find("[Player1]", begin);
+            if(begin == std::string::npos || end == std::string::npos)
+                throw std::runtime_error("The frozen CHOAM parity section boundaries changed");
+            text.erase(begin, end - begin);
+        } else if(std::string(market) == "sold_out") {
+            const auto at = text.find("Trike=5");
+            if(at == std::string::npos) throw std::runtime_error("The frozen CHOAM sold-out product changed");
+            text.replace(at, sizeof("Trike=5") - 1, "Trike=0");
+        }
+        for(int side = HOUSE_HARKONNEN; side <= (city ? HOUSE_CUSTOM : HOUSE_MERCENARY); ++side) {
+            if(currentGame) throw std::runtime_error("The CHOAM parity witness inherited a live game");
+            GameInitSettings init("2P - 51x31 - 1v1 - Habbanya-Autumn.ini", text, true, rules);
+            init.randomSeed = 20261128;
+            const int opposite = side == HOUSE_HARKONNEN ? HOUSE_ATREIDES : HOUSE_HARKONNEN;
+            GameInitSettings::HouseInfo owner(static_cast<HOUSETYPE>(side), 1);
+            owner.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+            init.addHouseInfo(owner);
+            GameInitSettings::HouseInfo enemy(static_cast<HOUSETYPE>(opposite), 2);
+            enemy.addPlayerInfo({"Quiet QuantBot", "qBotBrutal"});
+            init.addHouseInfo(enemy);
+            auto game = std::make_unique<Game>();
+            currentGame = game.get();
+            game->bReplay = true;
+            game->initGame(init);
+            game->bReplay = false;
+            game->initializeGameLoop();
+            game->bPause = false;
+            for(int house : {side, opposite})
+                for(const auto& player : game->getHouse(house)->getPlayerList())
+                    if(auto* bot = dynamic_cast<QuantBot*>(player.get())) bot->setRole(AIRole::Off);
+            game->getHouse(side)->startingCredits = 100000;
+            game->getHouse(side)->enforceCreditCeiling();
+            const auto snapshot = [&](const char* phase) {
+                const auto state = game->randomGen.getSeed(); // The complete non-consuming RNG state.
+                SDL_Log("ALL_UNITS_RNG: city=%d option=%d market=%s house=%d phase=%s cycle=%u state=%u",
+                    int(city), int(stored), market, side, phase, game->getGameCycleCount(), state);
+                for(int house : {side, opposite}) {
+                    const auto& stock = game->getHouse(house)->getChoam().availableItems;
+                    SDL_Log("ALL_UNITS_RNG_COUNT: city=%d option=%d market=%s house=%d phase=%s owner=%d count=%zu",
+                        int(city), int(stored), market, side, phase, house, stock.size());
+                    for(std::size_t slot = 0; slot < stock.size(); ++slot) {
+                        const auto& item = stock[slot];
+                        SDL_Log("ALL_UNITS_RNG_STOCK: city=%d option=%d market=%s house=%d phase=%s owner=%d slot=%zu item=%u stock=%u price=%u",
+                            int(city), int(stored), market, side, phase, house, slot, item.itemID, item.num, item.price);
+                    }
+                }
+                if(game->randomGen.getSeed() != state)
+                    throw std::runtime_error("Reading the CHOAM parity witness consumed RNG");
+            };
+            if(game->getGameCycleCount() != 0 || game->isCitySimEnabled() != city)
+                throw std::runtime_error("The CHOAM parity world has the wrong mode or initial cycle");
+            snapshot("pre");
+            game->negotiatedBudget = 15000;
+#ifdef ALL_UNITS_HAS_OPTION
+            if(game->getGameInitSettings().getGameOptions().allUnitsForAllHouses != stored)
+                throw std::runtime_error("The live CHOAM parity world's All Units flag differs from its arm");
+#endif
+            game->carryOverTokens = 0;
+            game->updateGameState(); // Real first cycle, including both houses' ordinary CHOAM updates.
+            if(game->getGameCycleCount() != 1)
+                throw std::runtime_error("The CHOAM parity world did not execute cycle zero exactly once");
+            snapshot("post");
+            game.reset();
+            currentGame = nullptr;
+            pLocalPlayer = nullptr;
+            pLocalHouse = nullptr;
+        }
+    }
+}
+
+int runAllUnitsRngReferenceProbe() {
+    settings.general.playerName = "All Units observer";
+    auto& mods = ModManager::instance();
+    for(bool city : {true, false}) {
+        if(!mods.setActiveMod(city ? "dunecity" : "vanilla"))
+            throw std::runtime_error("The historical CHOAM parity content is missing");
+        effectiveGameOptions = mods.loadEffectiveGameOptions(settings.gameOptions);
+        captureAllUnitsChoamRng(effectiveGameOptions, city, false);
+    }
+    SDL_Log("ALL_UNITS_RNG_REFERENCE_PASS: production_parent=34ac9eee574763b6e3e65dde89434387e799d612");
+    return MENU_QUIT_DEFAULT;
+}
+// ALL_UNITS_RNG_REFERENCE_END
+
 #include <Menu/OptionsMenu.h>
 #include <GUI/dune/GameOptionsWindow.h>
 #include <GUI/ScrollView.h>
@@ -736,6 +852,7 @@ int runAllUnitsAllHousesProbe() {
     SDL_Log("ALL_UNITS_DEFAULT: city_on=1 generic_off=1 roster=%zu pass=1", roster.size());
     const auto off = choose(false);
     const auto on = choose(true);
+    captureAllUnitsChoamRng(off, true, false);
     std::unique_ptr<ObjectData> cityBaseline;
     for(bool enabled : {false, true}) for(int house : roster) {
         World world(enabled ? on : off, house);
@@ -765,6 +882,11 @@ int runAllUnitsAllHousesProbe() {
     require(mods.setActiveMod("vanilla"), "Cannot inspect vanilla's real game rules");
     effectiveGameOptions = mods.loadEffectiveGameOptions(settings.gameOptions);
     require(!effectiveGameOptions.allUnitsForAllHouses, "The city choice leaked into vanilla's effective default");
+    for(bool stored : {false, true}) {
+        auto rules = effectiveGameOptions;
+        rules.allUnitsForAllHouses = stored;
+        captureAllUnitsChoamRng(rules, false, stored);
+    }
     {
         OptionsMenu menu;
         auto* rules = openRules(menu);
