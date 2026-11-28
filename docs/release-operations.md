@@ -313,6 +313,11 @@ must remain explicit; do not invent a new tag merely to prove automation.
   hits/misses so its actual cold/warm cost is measurable without another run.
   Initialize these paths in a runner shell step, never a job-level `runner`
   context. Workflow handoffs require semantic `actionlint`, not just YAML parsing.
+  The compact skirmish selector runs as four declaration-order Catch shards on
+  the public Linux runner's four cores. CTest logs/detects actual CPU concurrency;
+  compilation stays at two memory-bounded slots. The configured-registry/Catch
+  enumeration contract requires disjoint, complete coverage of the original
+  case names; no seeds, assertions, exclusions or sanitizer flags change.
 - Freeze one candidate artifact set and required gates before production.
   Record scoped accepted known failures separately from genuinely blocking
   defects. Do not silently waive a gate or rebuild a successful artifact because
