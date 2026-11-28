@@ -63,3 +63,13 @@ python3 tests/units/run-city-plane-flights.py --build-dir "$BUILD" --output-dir 
 ```
 
 No changes to `src/`, `include/`, `city-plane-effect.inc`, other CMake registrations, game rules, experiment defaults, held 67/23 performance bridge, or qualification failure ownership. No commit, deployment or qualifier submission. Runtime improvement and exact row equality remain unobserved until the parent executes the candidate.
+
+## Parent AWS verification — 2026-11-28
+
+This supersedes the authoring-time unverified status above. Immutable tested source: `ed45914879eea098f44f2bf8d92b73dbedf30bf5`, parent `d68a58959380848451fec45d9ac208f829b2b1b7`. Queue job `20261128T233759-longpole-flights-7a6794` on `aws`: **2/2 PASS**, terminal report read; equivalence **60.8s**, unchanged full test **285.9s**.
+
+The real serial/four-worker diagnostic executed City/4711/base,stick,runs,purchase, 3750 cycles each. All per-game flights/purchases/houses CSVs and filtered native logs, all merged CSV bytes, and every merged measurement field matched exactly. It produced **8 flight rows, 0 purchase rows, 4 game rows**, with positive flight activity in every game. The bounded diagnostic does not establish purchase activation or substitute for the full test's statistics. The separate full test retained both maps, all four arms, seed4711, 22500 cycles per game and every original assertion: **8 complete games**.
+
+Live runner `53f94c474145b0f5e31b898c7b27132a2f8f2013` persisted and admitted both units with weight **8**, from the source PROCESSORS property. Four game-main threads, zero background path threads: eight is the conservative two-slot-per-process reservation, not an eight-thread claim. Manual --jobs2 default remains unchanged. Full fixture/native assertions were not edited.
+
+Reports, exact equality receipt and complete merged full-test CSVs are retained under `outputs/aws-fleet-20261128/longpole-parallelism/flights-results/`. Previous full qualification measured624.1s on edad50; source and ambient load differ, so no controlled speedup ratio is claimed. These are targeted greens only; the next single whole three-worker qualifier remains ProcessSpeed/Integrator-owned. Do not land the private lessons paired-control registration/script included in the combined proof commit.

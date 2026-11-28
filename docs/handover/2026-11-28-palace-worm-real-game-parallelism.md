@@ -56,3 +56,13 @@ python3 tests/ai/run-palace-worm-real-game.py --build-dir BUILD --output-dir BUI
 ```
 
 The broad qualifier and nine unrelated red tests are explicitly outside this patch and were not run or investigated.
+
+## Parent AWS verification — 2026-11-28
+
+This supersedes the authoring-time unverified status above. Immutable tested source: `ed45914879eea098f44f2bf8d92b73dbedf30bf5`, parent `d68a58959380848451fec45d9ac208f829b2b1b7`. Queue job `20261128T233759-longpole-palace-14d03b` on `aws-mel2`: **2/2 PASS**, terminal report read; equivalence **84.4s**, unchanged full test **205.2s**.
+
+The real serial/three-worker diagnostic retained ON9101, ON9102 and OFF9101, six simulated minutes each. **All40 CSV table pairs** (20 per arm) had zero deterministic-field differences, including every game/provenance field. Both controls observed **2 actual worm summons**. Actual games.csv wall_s values were retained and reported, but excluded from deterministic equality by Main's explicit policy; this run additionally reported all_fields_equal=true. No timing assertion was removed. This six-minute diagnostic covers summons/hunts/meals but not later burst effects; unchanged full45-minute-cap A1-A6 acceptance separately passed for ON9101/9102/9103 and OFF9101, overlapped four-way.
+
+Live runner `53f94c474145b0f5e31b898c7b27132a2f8f2013` persisted/admitted source processor weights **4 full /3 diagnostic**. Path-workers1 remains inline, game logic and all acceptance code unchanged. The original full case/seed inventory and20 complete CSV schemas are preserved; original report/assertions consume the complete merged rows.
+
+Reports, equality JSON, retained clock/provenance receipt and full ON/OFF CSV tables are under `outputs/aws-fleet-20261128/longpole-parallelism/palace-results/`. Native probe SHA256 for this equality pair was `e8fff9b243a650bcc087c47b3a6d9f56163f58dce1b213e390235a7fb87fb983`. Runtime is an observed targeted result under mixed research load, not a controlled cross-source speedup benchmark. Whole-plan ~11-minute packing remains to be measured by the single ProcessSpeed/Integrator three-worker qualifier. Do not land the private lessons control from the combined proof commit.
