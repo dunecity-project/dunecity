@@ -645,6 +645,10 @@ void growQuiet(bool hold) {
 // Native spawns and lethal damage set the contact edges exactly.
 void growContact() {
     Fixture f("grow_contact", true, true, false, false, false, true);
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // This case measures contact/re-entry, not growth (grow_quiet does): retain the declared
+    // legal room instead of letting an empty, unpowered lot vacate to capacity zero.
+    f.game->getCitySimulation()->setCityEffectsEnabled(false);
     auto* walled = f.addZone(f.own, Structure_ZoneResidential, {8, 36});
     auto* far = f.addZone(f.own, Structure_ZoneResidential, {44, 22});
     const auto walledIds = f.occupy(walled, 2), farIds = f.occupy(far, 2);
@@ -688,6 +692,18 @@ void growContact() {
     });
     const Uint64 refills = f.bot->zoneGrowStats_.kept[1] - refillBefore, demand = f.bot->zoneGrowStats_.kept[2] - demandBefore;
     require(refills > 0, f.name + ": the resting front lot was never a suppressed refill");
+    require(lotDensity(far) >= 1 && far->getGarrisonCapacity() >= int(farIds.size()),
+            f.name + ": the contact-return premise has no legal room for its crew");
+    auto* zeroRoom = f.addZone(f.own, Structure_ZoneResidential, {44, 30});
+    zeroRoom->setStartingLevel(0);
+    const auto* zeroProbe = f.unit(farIds.front());
+    require(zeroProbe && zeroProbe->isActive(), f.name + ": the released zero-room probe is not on the map");
+    const FixPoint zeroHealth = zeroProbe->getHealth();
+    Command(f.bot->getPlayerID(), CMD_INFANTRY_CAPTURE, farIds.front(), zeroRoom->getObjectID()).executeCommand();
+    require(zeroRoom->getGarrisonCapacity() == 0 && !zeroRoom->isGarrisoned()
+                && zeroProbe->isActive() && !zeroProbe->isPickedUp() && zeroProbe->getHealth() == zeroHealth
+                && (zeroProbe->getAttackMode() != CAPTURE || zeroProbe->getTarget() != zeroRoom),
+            f.name + ": a native own-house Capture entered a zero-capacity lot or lost its soldier");
     // Any visible hostile unit is contact: the unarmed MCV is neither in the combat threat list nor a capturer.
     auto* harmless = f.spawn(f.enemy, Unit_MCV, {32, 22});
     Command(f.opponent->getPlayerID(), CMD_UNIT_SETMODE, harmless->getObjectID(), STOP).executeCommand();
@@ -751,6 +767,10 @@ void growContact() {
     Uint32 tankOrdered = 0;
     returnTo(tankOrdered, "armed");
     require(tankOrdered - tankContact <= Uint32(MILLI2CYCLES(2500)), f.name + ": the second return order was not immediate");
+    require(zeroRoom->getGarrisonCapacity() == 0 && !zeroRoom->isGarrisoned(),
+            f.name + ": contact re-entry garrisoned the zero-capacity neighbouring house");
+    std::printf("GARRISON_HOLD_ZERO_ROOM: name=grow_contact zone=%u attempts=1 entered=0 live=1 hurt=0"
+                " contact_returns_preserved=1\n", zeroRoom->getObjectID());
     int retained = 0;
     for(const auto& [lot, ids] : lots) {
         f.units("end", lot->getObjectID(), ids);

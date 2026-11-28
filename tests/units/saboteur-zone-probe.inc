@@ -16,7 +16,7 @@
 // garrison leaves        the garrisoned zone it is walking to is evacuated: it gives the zone up and
 //                        blows up the Wind Trap instead; the zone stands
 // garrison decides      a fully built, populated Residential zone without a garrison stands nearest and
-//                        an unbuilt one with no residents but a Soldier inside further off: the
+//                        a farther density-1 zone (the lowest legal garrison) holds a Soldier: the
 //                        Saboteur passes the full one and blows up the garrisoned one
 // only ungarrisoned     nothing but ungarrisoned zones: it does not go for them and waits; they stand
 // player order           (human owner) the player selects the Saboteur and right-clicks an ungarrisoned
@@ -276,30 +276,33 @@ void garrisonedZoneTaken(const std::string& ownerClass) {
 }
 
 /// Only the garrison decides, not how built up the zone is: a dense, populated Residential zone with
-/// nobody inside is passed over for a farther, unbuilt one (no residents) that holds a Soldier.
+/// nobody inside is passed over for a farther, lowest-legal-density zone that holds a Soldier.
 void garrisonDecides(const std::string& ownerClass) {
     Fixture f(ownerClass, "garrison-decides");
     auto* full = f.zone("dense populated Residential zone 4 tiles east, no garrison", Structure_ZoneResidential, 35, 30, 3);
-    auto* bare = f.zone("unbuilt Residential zone 7 tiles west, one Soldier inside", Structure_ZoneResidential, 22, 30, 0);
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // Keep the population/occupancy contrast, but one real Soldier needs a density-1 building.
+    auto* low = f.zone("density-1 Residential zone 7 tiles west, one Soldier inside", Structure_ZoneResidential, 22, 30, 1);
     f.building("Wind Trap 13 tiles north", Structure_WindTrap, 30, 15);
-    f.garrison(bare, 1);
+    f.garrison(low, 1);
     require(full->getResidentialPopulation() > 0 && !full->isGarrisoned(),
             f.label + ": the near zone is not populated and ungarrisoned (" + std::to_string(full->getResidentialPopulation())
             + " residents)");
-    require(bare->getResidentialPopulation() == 0 && bare->isGarrisoned(),
-            f.label + ": the far zone is not unpopulated and garrisoned (" + std::to_string(bare->getResidentialPopulation())
-            + " residents)");
-    const Uint32 bareID = bare->getObjectID();
+    require(low->getResidentialPopulation() == 16 && low->getGarrisonCapacity() == 1 && low->isGarrisoned()
+                && full->getResidentialPopulation() > low->getResidentialPopulation(),
+            f.label + ": the far zone is not lowest-density, lower-population and garrisoned ("
+            + std::to_string(low->getResidentialPopulation()) + " residents)");
+    const Uint32 lowID = low->getObjectID();
     const int residents = full->getResidentialPopulation();
     auto* saboteur = f.release();
     const Uint32 saboteurID = saboteur->getObjectID();
     f.game->updateGameState();
-    require(saboteur->getTarget() == bare, f.label + ": the released Saboteur did not pick the garrisoned unbuilt zone (target item "
+    require(saboteur->getTarget() == low, f.label + ": the released Saboteur did not pick the garrisoned low-density zone (target item "
             + std::to_string(targetItem(saboteur)) + ")");
     f.runUntilGone(saboteurID, 120);
-    f.requireOnlyVictim(saboteurID, bareID);
+    f.requireOnlyVictim(saboteurID, lowID);
     record(f.label, "passed the populated zone (" + std::to_string(residents) + " residents, no garrison) and blew up the "
-           "unbuilt zone with a Soldier inside");
+           "lowest-legal-density zone with a Soldier inside");
 }
 
 /// The zone it is walking to loses its garrison (the enemy's Evacuate): it gives the zone up and goes
