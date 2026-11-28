@@ -172,6 +172,38 @@ Queue wrapper exit 0 and a job ID mean **accepted**, not completed or passed.
   running operations and the single critical-path blocker. Preparation is not
   execution; CI success is not publication. No ETA without measured throughput.
 
+### Qualification versus balance research (2026-11-29)
+
+Main approved separating the 720-case infantry balance study from release
+qualification. Those unchanged arm/terrain/pair/seed cases use the explicit
+`research` tier, which never inherits `nightly`, `integration` or `release-smoke`;
+configuration rejects mixed research/qualification labels. Other tiers retain
+their complete nightly coverage. Do not alter or cancel an already admitted plan
+to apply this scope change: its original source and every selected case remain
+authoritative until terminal.
+
+Default-OFF behaviour and compact selector/current-and-legacy-save checks remain
+mandatory through `infantry_balance_fixture` and `infantry_balance_activation`.
+They and `front_line_garrison_probe` are nightly-only general native probes, not
+duplicated Mac integration work. Their commands, assertions and budgets stay.
+This does not select an experimental variant for the Air or public builds.
+Two compact nightly paid-squad sentinels also preserve the real 14-case
+compatibility selection: variant 7, open Soldier-versus-Trike and city
+Trooper-versus-Tank, seed offset 0/count 2, both starting sides and the unchanged
+1800-credit budget. Their commands/assertions/resource limits match the study
+shards, but their names and output directories are qualification-specific.
+All 720 study shards remain available under `research`; only those two compact
+sentinels join the release plan (the first cut is 946 to 228 AWS cases).
+
+
+Run the study explicitly at research priority 10, never as release qualification:
+
+```sh
+agent-workspace run --project dunecity --owner OWNER --tests --wait -- \
+  dunecity-queue ctest --rev FULL_SHA --purpose research --priority 10 \
+  --machines aws aws-mel2 aws-mel4 -L research -R '^infantry_balance_matrix_'
+```
+
 ### Deployment latency lessons (2026-11-14)
 
 The objective is shorter approval-to-live time, not fewer correctness checks.

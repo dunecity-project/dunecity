@@ -308,6 +308,99 @@ class ReceiptTests(unittest.TestCase):
             automation.headless_qualification(self.build)
 
 
+class ResearchTierTests(unittest.TestCase):
+    def setUp(self):
+        self.source = (ROOT / 'tests/CMakeLists.txt').read_text()
+        self.helper = re.search(r'(?ms)^function\(dunecity_add_test\b.*?^endfunction\(\)',
+                                self.source).group()
+
+    def configure(self, directory, registrations):
+        directory = Path(directory)
+        (directory / 'CMakeLists.txt').write_text(
+            'cmake_minimum_required(VERSION 3.10)\nproject(tier_contract NONE)\n'
+            'enable_testing()\nset(Python3_EXECUTABLE "' + sys.executable + '")\n'
+            + self.helper + '\n' + registrations + '\n')
+        return subprocess.run(['cmake', '-S', str(directory), '-B', str(directory / 'build')],
+                              text=True, capture_output=True)
+
+    def catalogue(self, directory, label=None):
+        command = ['ctest', '--test-dir', str(Path(directory) / 'build'), '--show-only=json-v1']
+        if label:
+            command += ['-L', label]
+        return json.loads(subprocess.check_output(command, text=True))['tests']
+
+    def test_research_is_opt_in_and_every_other_tier_keeps_nightly(self):
+        registrations = '\n'.join(
+            'dunecity_add_test(%s %s NAME %s %s COMMAND "${CMAKE_COMMAND}" -E true)' % row
+            for row in (('headless', 'integration', 'bounded', ''),
+                        ('headless', 'nightly', 'qualified', ''),
+                        ('gui', 'release-smoke', 'packaged_smoke', 'LABELS packaged'),
+                        ('headless', 'research', 'study', '')))
+        with tempfile.TemporaryDirectory() as directory:
+            configured = self.configure(directory, registrations)
+            self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
+            self.assertEqual({test['name'] for test in self.catalogue(directory, 'nightly')},
+                             {'bounded', 'qualified', 'packaged_smoke'})
+            self.assertEqual({test['name'] for test in self.catalogue(directory, 'research')}, {'study'})
+            self.assertEqual({test['name'] for test in self.catalogue(directory, 'integration')}, {'bounded'})
+
+    def test_research_cannot_mix_with_any_qualification_tier(self):
+        for tier in ('integration', 'nightly', 'release-smoke'):
+            with self.subTest(tier=tier), tempfile.TemporaryDirectory() as directory:
+                configured = self.configure(directory,
+                    'dunecity_add_test(headless research LABELS %s NAME leaked '
+                    'COMMAND "${CMAKE_COMMAND}" -E true)' % tier)
+                self.assertNotEqual(configured.returncode, 0)
+                self.assertIn('Research tests cannot join qualification tiers',
+                              configured.stdout + configured.stderr)
+
+    def test_real_matrix_is_research_and_compact_compatibility_stays_qualified(self):
+        start = self.source.index('        set(INFANTRY_BALANCE_RUNNER ')
+        end = self.source.index('        dunecity_add_test(headless nightly NAME trooper_anti_air_probe', start)
+        with tempfile.TemporaryDirectory() as directory:
+            configured = self.configure(directory, self.source[start:end])
+            self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
+            all_tests = self.catalogue(directory)
+            matrix = [test for test in all_tests if test['name'].startswith('infantry_balance_matrix_')]
+            self.assertEqual(len(matrix), 720)
+            for test in matrix:
+                properties = {item['name']: item['value'] for item in test['properties']}
+                self.assertEqual(set(properties['LABELS']), {'headless', 'research'}, test['name'])
+                self.assertEqual(properties['PROCESSORS'], 2)
+                self.assertEqual(properties['TIMEOUT'], 240)
+                self.assertEqual(properties['FIXTURES_REQUIRED'], ['infantry_balance_binary'])
+            compact = {test['name']: test for test in self.catalogue(directory, 'nightly')}
+            sentinels = {
+                'infantry_balance_compat_squad_7_open_soldier-trike_0',
+                'infantry_balance_compat_squad_7_city_trooper-tank_0',
+            }
+            self.assertEqual(set(compact),
+                             {'infantry_balance_fixture', 'infantry_balance_activation'} | sentinels)
+            self.assertIn('--prepare-only', compact['infantry_balance_fixture']['command'])
+            self.assertIn('--assertions-only', compact['infantry_balance_activation']['command'])
+            by_name = {test['name']: test for test in matrix}
+            for name in sentinels:
+                sentinel = compact[name]
+                study = by_name[name.replace('infantry_balance_compat_', 'infantry_balance_matrix_', 1)]
+                commands = []
+                output_paths = []
+                for test in (sentinel, study):
+                    command = list(test['command'])
+                    output_index = command.index('--output-dir') + 1
+                    output_paths.append(command.pop(output_index))
+                    commands.append(command)
+                self.assertEqual(commands[0], commands[1], name)
+                self.assertNotEqual(output_paths[0], output_paths[1], name)
+                sentinel_properties = {item['name']: item['value'] for item in sentinel['properties']}
+                study_properties = {item['name']: item['value'] for item in study['properties']}
+                for key in ('TIMEOUT', 'PROCESSORS', 'FIXTURES_REQUIRED'):
+                    self.assertEqual(sentinel_properties[key], study_properties[key], (name, key))
+            self.assertEqual(
+                {test['name'] for test in self.catalogue(directory, 'research')
+                 if test['name'].startswith('infantry_balance_matrix_')},
+                {test['name'] for test in matrix})
+
+
 class WorkflowTests(unittest.TestCase):
     def test_aws_games_only_with_a_bounded_wait_and_following_aws_outside_the_gate(self):
         workflow = (ROOT / '.github/workflows/qualify-release.yml').read_text()
@@ -353,9 +446,10 @@ class WorkflowTests(unittest.TestCase):
 
     def test_long_game_tier_cut_preserves_complete_nightly_coverage(self):
         source = (ROOT / 'tests/CMakeLists.txt').read_text()
-        self.assertIn('set(labels ${capability} nightly ${tiers} ${CASE_LABELS})', source)
+        self.assertIn('list(APPEND labels nightly)', source)
         names = ('original_campaign_ai', 'shipped_mod_update', 'quantbot_repair_return_check',
-                 'repair_capacity_${repair_mod}')
+                 'repair_capacity_${repair_mod}', 'front_line_garrison_probe',
+                 'infantry_balance_fixture', 'infantry_balance_activation', '${infantry_compat_test}')
         registrations = 0
         for line in source.splitlines():
             if 'dunecity_add_test(' in line and any('NAME ' + name in line for name in names):

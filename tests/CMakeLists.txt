@@ -10,13 +10,14 @@ cmake_minimum_required(VERSION 3.10)
 # timing, several games or path workers at once, or a local multiplayer service and peers.
 
 # Capability is an admission requirement, independent of tier membership. Nightly
-# is the complete configured suite; the other tiers are deliberately small subsets.
+# contains every qualification tier; research is explicitly opt-in, never a release gate.
 function(dunecity_add_test capability tiers)
     if(NOT capability STREQUAL "headless" AND NOT capability STREQUAL "gui")
         message(FATAL_ERROR "CTest capability must be exactly headless or gui")
     endif()
     foreach(tier IN LISTS tiers)
-        if(NOT tier STREQUAL "integration" AND NOT tier STREQUAL "nightly" AND NOT tier STREQUAL "release-smoke")
+        if(NOT tier STREQUAL "integration" AND NOT tier STREQUAL "nightly"
+                AND NOT tier STREQUAL "release-smoke" AND NOT tier STREQUAL "research")
             message(FATAL_ERROR "Unknown CTest tier: ${tier}")
         endif()
     endforeach()
@@ -24,7 +25,14 @@ function(dunecity_add_test capability tiers)
     if(NOT CASE_NAME OR NOT CASE_COMMAND OR CASE_UNPARSED_ARGUMENTS OR NOT tiers)
         message(FATAL_ERROR "Incomplete CTest metadata/command: ${ARGN}")
     endif()
-    set(labels ${capability} nightly ${tiers} ${CASE_LABELS})
+    set(labels ${capability} ${tiers} ${CASE_LABELS})
+    if("research" IN_LIST labels)
+        if("integration" IN_LIST labels OR "nightly" IN_LIST labels OR "release-smoke" IN_LIST labels)
+            message(FATAL_ERROR "Research tests cannot join qualification tiers: ${CASE_NAME}")
+        endif()
+    else()
+        list(APPEND labels nightly)
+    endif()
     list(REMOVE_DUPLICATES labels)
     if("release-smoke" IN_LIST labels AND NOT "packaged" IN_LIST labels)
         message(FATAL_ERROR "Release smoke must name a packaged runtime: ${CASE_NAME}")
@@ -1214,18 +1222,20 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
         # Singles use the exact common 1800-credit budget; squads buy real three-man orders.
         set(INFANTRY_BALANCE_RUNNER ${CMAKE_SOURCE_DIR}/tests/units/run-infantry-balance-probe.py)
         set(INFANTRY_BALANCE_FIXTURE ${CMAKE_BINARY_DIR}/infantry-balance-fixture)
-        dunecity_add_test(headless integration NAME infantry_balance_fixture COMMAND ${Python3_EXECUTABLE}
+        dunecity_add_test(headless nightly NAME infantry_balance_fixture COMMAND ${Python3_EXECUTABLE}
             ${INFANTRY_BALANCE_RUNNER} --build-dir ${CMAKE_BINARY_DIR}
             --output-dir ${CMAKE_BINARY_DIR}/infantry-balance-prepare
             --fixture-dir ${INFANTRY_BALANCE_FIXTURE} --prepare-only)
         set_tests_properties(infantry_balance_fixture PROPERTIES TIMEOUT 600 PROCESSORS 2
             FIXTURES_SETUP infantry_balance_binary)
-        dunecity_add_test(headless integration NAME infantry_balance_activation COMMAND ${Python3_EXECUTABLE}
+        dunecity_add_test(headless nightly NAME infantry_balance_activation COMMAND ${Python3_EXECUTABLE}
             ${INFANTRY_BALANCE_RUNNER} --build-dir ${CMAKE_BINARY_DIR}
             --output-dir ${CMAKE_BINARY_DIR}/infantry-balance-activation
             --fixture-dir ${INFANTRY_BALANCE_FIXTURE} --assertions-only)
         set_tests_properties(infantry_balance_activation PROPERTIES TIMEOUT 240 PROCESSORS 2
             FIXTURES_REQUIRED infantry_balance_binary FIXTURES_SETUP infantry_balance_effects)
+        # Balance research, not release qualification. Keep every arm/seed/budget available
+        # with -L research at queue priority 10; the compact activation/save contract stays above.
         set(INFANTRY_BALANCE_PAIRS soldier-trike soldier-quad soldier-tank soldier-launcher
             soldier-soldier soldier-trooper trooper-trike trooper-quad trooper-tank
             trooper-launcher trooper-trooper)
@@ -1235,7 +1245,7 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
                     foreach(infantry_shard RANGE 0 3)
                         math(EXPR infantry_seed_offset "${infantry_shard} * 2")
                         set(infantry_test infantry_balance_matrix_single_${infantry_arm}_${infantry_terrain}_${infantry_pair}_${infantry_shard})
-                        dunecity_add_test(headless nightly NAME ${infantry_test} COMMAND ${Python3_EXECUTABLE}
+                        dunecity_add_test(headless research NAME ${infantry_test} COMMAND ${Python3_EXECUTABLE}
                             ${INFANTRY_BALANCE_RUNNER} --build-dir ${CMAKE_BINARY_DIR}
                             --output-dir ${CMAKE_BINARY_DIR}/infantry-balance-matrix/${infantry_test}
                             --fixture-dir ${INFANTRY_BALANCE_FIXTURE} --variant ${infantry_arm}
@@ -1245,7 +1255,7 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
                             FIXTURES_REQUIRED infantry_balance_binary)
                         if(infantry_pair MATCHES "^(soldier|trooper)-(trike|tank)$")
                             set(infantry_test infantry_balance_matrix_squad_${infantry_arm}_${infantry_terrain}_${infantry_pair}_${infantry_shard})
-                            dunecity_add_test(headless nightly NAME ${infantry_test} COMMAND ${Python3_EXECUTABLE}
+                            dunecity_add_test(headless research NAME ${infantry_test} COMMAND ${Python3_EXECUTABLE}
                                 ${INFANTRY_BALANCE_RUNNER} --build-dir ${CMAKE_BINARY_DIR}
                                 --output-dir ${CMAKE_BINARY_DIR}/infantry-balance-matrix/${infantry_test}
                                 --fixture-dir ${INFANTRY_BALANCE_FIXTURE} --variant ${infantry_arm}
@@ -1257,6 +1267,22 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
                     endforeach()
                 endforeach()
             endforeach()
+        endforeach()
+        # Two paid-squad compatibility sentinels retain the small 14-case contract,
+        # not the full study. Separate output paths keep research and qualification isolated.
+        foreach(infantry_compat IN ITEMS open_soldier-trike city_trooper-tank)
+            string(REPLACE "_" ";" infantry_compat_parts "${infantry_compat}")
+            list(GET infantry_compat_parts 0 infantry_compat_terrain)
+            list(GET infantry_compat_parts 1 infantry_compat_pair)
+            set(infantry_compat_test infantry_balance_compat_squad_7_${infantry_compat}_0)
+            dunecity_add_test(headless nightly NAME ${infantry_compat_test} COMMAND ${Python3_EXECUTABLE}
+                ${INFANTRY_BALANCE_RUNNER} --build-dir ${CMAKE_BINARY_DIR}
+                --output-dir ${CMAKE_BINARY_DIR}/infantry-balance-compat/${infantry_compat_test}
+                --fixture-dir ${INFANTRY_BALANCE_FIXTURE} --variant 7
+                --terrain ${infantry_compat_terrain} --pair ${infantry_compat_pair}
+                --seed-offset 0 --seed-count 2 --purchase-mode squad --budgets 1800)
+            set_tests_properties(${infantry_compat_test} PROPERTIES TIMEOUT 240 PROCESSORS 2
+                FIXTURES_REQUIRED infantry_balance_binary)
         endforeach()
         dunecity_add_test(headless nightly NAME trooper_anti_air_probe COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/units/run-trooper-aa-probe.py
@@ -1458,7 +1484,7 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ai/run-garrison-hold-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/garrison-hold-probe)
         set_tests_properties(garrison_hold_probe PROPERTIES TIMEOUT 300 PROCESSORS 2)
-        dunecity_add_test(headless integration LABELS "ai;garrison" NAME front_line_garrison_probe
+        dunecity_add_test(headless nightly LABELS "ai;garrison" NAME front_line_garrison_probe
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ai/run-front-line-garrison-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/front-line-garrison-probe)
         set_tests_properties(front_line_garrison_probe PROPERTIES TIMEOUT 420 PROCESSORS 2)
