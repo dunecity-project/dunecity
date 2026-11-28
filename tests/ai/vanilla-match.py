@@ -444,7 +444,9 @@ def play(args, scratch, binary, key):
     binary_hash = file_hash(binary)
     tag, difficulty, name, seed, sides_text = key
     sides = side_list(sides_text)
-    infantry_arm = any('@infantry-' in label for _, label in sides)
+    # Same rule as vanilla-match.inc: only the infantry-v style is a balance arm; other
+    # @infantry-* play styles (e.g. infantry-squads) keep the ordinary harness options.
+    infantry_arm = any('@infantry-v' in label for _, label in sides)
     if infantry_arm and any(not re.fullmatch(r'default@infantry-v[071236]', label) for _, label in sides):
         raise ValueError('Every infantry seat needs default@infantry-v0/7/1/2/3/6')
     out = scratch / f'{name}-{seed}-{abs(hash(sides_text)) % 10**8}-{tag}'
@@ -1134,7 +1136,7 @@ def report_ffa_army(args, games, houses, waves, army):
 
 def report(args):
     results = Path(args.results)
-    if args.ffa and any('@infantry-' in label for label in args.ffa.split(',')):
+    if args.ffa and any('@infantry-v' in label for label in args.ffa.split(',')):
         print('Infantry startup/effect evidence retained in infantry-balance*.csv.')
         print('No within-game/unpaired verdict: use infantry-balance-report.py against same-seed all-v7 controls.')
         print('Collection completion is not gameplay qualification; paired scores and targeted regressions are required.')
@@ -1217,7 +1219,7 @@ parser.add_argument('--adjudicate', type=float, default=1000,
                          'least this many credits')
 match_score.add_arguments(parser)
 args = parser.parse_args()
-infantry_ffa = bool(args.ffa and any('@infantry-' in label for label in args.ffa.split(',')))
+infantry_ffa = bool(args.ffa and any('@infantry-v' in label for label in args.ffa.split(',')))
 if args.seeds is None:
     args.seeds = list(range(9461, 9485)) if infantry_ffa else [8101, 8202, 8303, 8404, 8505, 8606]
 if infantry_ffa and args.houses is None:
