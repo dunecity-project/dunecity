@@ -2,19 +2,39 @@
 // Capture is refused while another house has any occupant, at every entry point.
 // Explicit Attack, real evacuation/repair, and a fresh player Capture remain distinct.
 
-static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_HARKONNEN, 2, 1, HOUSE_HARKONNEN)
+// entryFor takes the lot's live capacity (Stefan: "density 3 = 5, density 2 = 3, density 1 = 1,
+// density 0 (houses) = 0"). The house/team locks below are checked with a density-3 lot's five places.
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_HARKONNEN, 2, 1, HOUSE_HARKONNEN, 5)
               == DuneCity::ZoneGarrison::Entry::Refused, "An occupied enemy zone cannot be captured");
-static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ORDOS, 1, 1, HOUSE_ORDOS)
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ORDOS, 1, 1, HOUSE_ORDOS, 5)
               == DuneCity::ZoneGarrison::Entry::Refused, "An allied garrison is still another house");
-static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 1, HOUSE_ORDOS)
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 1, HOUSE_ORDOS, 5)
               == DuneCity::ZoneGarrison::Entry::Refused, "A foreign garrison locks even an own zone");
-static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 1, HOUSE_ATREIDES)
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 1, HOUSE_ATREIDES, 5)
               == DuneCity::ZoneGarrison::Entry::Enter, "Same-house reinforcement remains available");
-static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1,
-                  DuneCity::ZoneGarrison::kCapacity, HOUSE_ATREIDES)
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 5, HOUSE_ATREIDES, 5)
               == DuneCity::ZoneGarrison::Entry::Refused, "Reinforcement still obeys capacity");
-static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_HARKONNEN, 2, 0, HOUSE_HARKONNEN)
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_HARKONNEN, 2, 0, HOUSE_HARKONNEN, 5)
               == DuneCity::ZoneGarrison::Entry::EnterAndTake, "An empty enemy zone remains capturable");
+
+// Live capacity boundaries per density (Stefan: "density 3 = 5, density 2 = 3, density 1 = 1,
+// density 0 (houses) = 0"): the last place admits, a full lot refuses, houses hold nobody.
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 4, HOUSE_ATREIDES, 5)
+              == DuneCity::ZoneGarrison::Entry::Enter, "A density-3 lot admits its fifth soldier");
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 2, HOUSE_ATREIDES, 3)
+              == DuneCity::ZoneGarrison::Entry::Enter, "A density-2 lot admits its third soldier");
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 3, HOUSE_ATREIDES, 3)
+              == DuneCity::ZoneGarrison::Entry::Refused, "A full density-2 lot refuses a fourth soldier");
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 0, HOUSE_ATREIDES, 1)
+              == DuneCity::ZoneGarrison::Entry::Enter, "A density-1 lot admits one soldier");
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 1, HOUSE_ATREIDES, 1)
+              == DuneCity::ZoneGarrison::Entry::Refused, "A full density-1 lot refuses a second soldier");
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_ATREIDES, 1, 0, HOUSE_ATREIDES, 0)
+              == DuneCity::ZoneGarrison::Entry::Refused, "Density-0 houses refuse an own soldier");
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_HARKONNEN, 2, 0, HOUSE_HARKONNEN, 1)
+              == DuneCity::ZoneGarrison::Entry::EnterAndTake, "An empty density-1 enemy lot remains capturable");
+static_assert(DuneCity::ZoneGarrison::entryFor(HOUSE_ATREIDES, 1, HOUSE_HARKONNEN, 2, 0, HOUSE_HARKONNEN, 0)
+              == DuneCity::ZoneGarrison::Entry::Refused, "Empty density-0 enemy houses cannot be taken by entry");
 
 // Observe native outcomes without changing orders, targets, ownership or the default log sink.
 struct CaptureOutcomeLog {

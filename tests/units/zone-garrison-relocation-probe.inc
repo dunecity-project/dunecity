@@ -81,6 +81,12 @@ std::unique_ptr<Game> loadRelocationGame(const std::string& path) {
     game->initializeGameLoop();
     require(game->getLoadedSavegameVersion() >= SAVEGAMEVERSION_ZONE_GARRISON_SHELTER,
             "relocation save: the shelter save gate was not used");
+    // A load resumes the census. Hold it again, as the synthetic Fixture does, so an empty unpowered
+    // shelter cannot vacate the density behind its live capacity while reserved occupants walk
+    // (Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0").
+    game->getCitySimulation()->setCityEffectsEnabled(false);
+    require(game->isCitySimEnabled() && ZoneStructure::garrisonsEnabled(),
+            "relocation save: the loaded game left the city garrison rule");
     return game;
 }
 
@@ -152,8 +158,11 @@ void checkGarrisonRelocationTie() {
 void checkGarrisonRelocationNoRoom() {
     Fixture f("relocation no room");
     auto* source = f.zone(f.own, Structure_ZoneResidential, 20, 40);
-    auto* full = f.zone(f.own, Structure_ZoneCommercial, 30, 40);
-    fillRelocationDestination(f, full, DuneCity::ZoneGarrison::kCapacity);
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // A density-3 shelter keeps the original full destination of five.
+    auto* full = f.zone(f.own, Structure_ZoneCommercial, 30, 40, 3);
+    require(full->getGarrisonCapacity() == 5, "relocation no room: the density-3 destination does not hold five");
+    fillRelocationDestination(f, full, full->getGarrisonCapacity());
     auto units = relocationPair(f, source);
     source->setHealth(relocationThreshold(source) - 1);
     f.run(1);
@@ -174,7 +183,9 @@ void checkGarrisonRelocationReservations() {
     Fixture f("relocation reservations");
     auto* first = f.zone(f.own, Structure_ZoneResidential, 20, 20);
     auto* second = f.zone(f.own, Structure_ZoneIndustrial, 20, 28);
-    auto* destination = f.zone(f.own, Structure_ZoneCommercial, 29, 24);
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // The density-3 destination has exactly two places left after its three occupants.
+    auto* destination = f.zone(f.own, Structure_ZoneCommercial, 29, 24, 3);
     fillRelocationDestination(f, destination, 3);
     auto firstPair = relocationPair(f, first);
     auto secondPair = relocationPair(f, second);
@@ -202,7 +213,9 @@ void checkGarrisonRelocationReservations() {
 void checkGarrisonRelocationFriendly() {
     Fixture f("relocation friendly");
     auto* source = f.zone(f.own, Structure_ZoneResidential, 20, 30);
-    auto* destination = f.zone(f.ally, Structure_ZoneCommercial, 32, 30);
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". The density-3 ally
+    // shelter keeps room after the friendly relocation, so manual entry is refused only as an ally's.
+    auto* destination = f.zone(f.ally, Structure_ZoneCommercial, 32, 30, 3);
     fillRelocationDestination(f, destination, 1);
     auto* manual = f.unit(f.own, Unit_Soldier, 29, 30);
     f.capture(manual, destination);
@@ -437,6 +450,15 @@ void checkGarrisonRelocationAIClass(const std::string& aiClass) {
     game->initializeGameLoop();
     House* owner = game->getHouse(HOUSE_HARKONNEN);
     require(owner && owner->isAI(), "relocation AI: the occupant house is not an actual AI player");
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". Hold the census so the
+    // empty unpowered destination keeps its density-2 places during the walk; the city game, garrison
+    // rule and the autonomous AI controller stay active.
+    game->getCitySimulation()->setCityEffectsEnabled(false);
+    require(game->isCitySimEnabled() && ZoneStructure::garrisonsEnabled(),
+            "relocation AI: holding the census left the city garrison game");
+    for(const auto& player : owner->getPlayerList())
+        if(const auto* bot = dynamic_cast<const QuantBot*>(player.get()))
+            require(!bot->switchedOff(), "relocation AI: the QuantBot controller is not active");
     auto* source = dynamic_cast<ZoneStructure*>(owner->placeStructure(
         NONE_ID, Structure_ZoneResidential, 20, 30, true, true));
     auto* destination = dynamic_cast<ZoneStructure*>(owner->placeStructure(

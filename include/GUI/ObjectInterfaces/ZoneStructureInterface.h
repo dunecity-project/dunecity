@@ -162,11 +162,13 @@ protected:
 
         const bool garrisoned = pZone->isGarrisoned();
         garrisonLabel.setVisible(garrisoned);
-        // A captured zone says so: it goes back to its owner once the garrison leaves.
+        // A captured zone says so: it goes back to its owner once the garrison leaves. The count is
+        // out of the lot's live capacity (Stefan: "density 3 = 5, density 2 = 3, density 1 = 1,
+        // density 0 (houses) = 0").
         if (garrisoned)
             garrisonLabel.setText(std::string(" ") + (pZone->getGarrisonOriginalOwner() >= 0 ? "" : _("Garrison") + std::string(": "))
                                   + std::to_string(pZone->getGarrisonSize())
-                                  + "/" + std::to_string(DuneCity::ZoneGarrison::kCapacity)
+                                  + "/" + std::to_string(pZone->getGarrisonCapacity())
                                   + (pZone->getGarrisonOriginalOwner() >= 0 ? " " + _("(captured)") : std::string()));
         evacuateButton.setVisible(garrisoned);
         evacuateButton.setEnabled(garrisoned && currentGame->canControlHouse(pZone->getOwner()));
@@ -187,17 +189,22 @@ private:
             Uint32 healthColor = COLOR_BLACK;
             SDL_Texture* icon = nullptr; // GFXManager owns the same portraits as unit panels.
         };
-        std::array<Entry, DuneCity::ZoneGarrison::kCapacity> entries{};
+        std::array<Entry, DuneCity::ZoneGarrison::kMaxCapacity> entries{};
         size_t count = 0;
 
         void refresh(const ZoneStructure& zone) {
             count = 0;
+            // One slot per place the lot holds now, oldest entrant first: newest-first overflow
+            // leaves a lot whose density fell (Stefan: "density 3 = 5, density 2 = 3, density 1 = 1,
+            // density 0 (houses) = 0").
+            const size_t slots = static_cast<size_t>(
+                std::clamp(zone.getGarrisonCapacity(), 0, DuneCity::ZoneGarrison::kMaxCapacity));
             for(const Uint32 id : zone.getGarrison()) {
                 const auto* unit = dynamic_cast<const UnitBase*>(currentGame->getObjectManager().getObject(id));
                 // Occupants are intentionally inactive and invisible. Skip only stale/dead
                 // IDs; never use unit visibility as an occupancy test.
                 if(!unit || unit->getHealth() <= 0) continue;
-                if(count == entries.size()) break;
+                if(count == slots) break;
                 entries[count++] = {id, unit->getItemID(), unit->getHealth(), unit->getMaxHealth(),
                     unit->getHealthColor(), resolveItemPicture(unit->getItemID(),
                         static_cast<HOUSETYPE>(unit->getProductionHouseID()))};

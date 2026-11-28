@@ -189,7 +189,8 @@ void InfantryBase::doCaptureStructure(const StructureBase* pStructure) {
         // A soldier already beside the zone walks straight in.
         if(!moving && location.isValid()
            && blockDistance(location, zone->getClosestPoint(location)) <= DuneCity::ZoneGarrison::kEntryDistance
-           && const_cast<ZoneStructure*>(zone)->enterGarrison(this)) return;
+           && (const_cast<ZoneStructure*>(zone)->captureWithoutGarrison(this)
+               || const_cast<ZoneStructure*>(zone)->enterGarrison(this))) return;
         if(own) doMove2Object(zone);
         else doAttackObject(zone, true);
         doSetAttackMode(CAPTURE);
@@ -310,7 +311,7 @@ void InfantryBase::checkPos() {
             }
             if(!moving && ZoneStructure::garrisonsEnabled() && location.isValid()
                && blockDistance(location, zone->getClosestPoint(location)) <= DuneCity::ZoneGarrison::kEntryDistance) {
-                if(zone->enterGarrison(this)) return;
+                if(zone->captureWithoutGarrison(this) || zone->enterGarrison(this)) return;
                 // Full, too damaged, or no longer ours to enter: the order ends here.
                 SDL_Log("ZONE_GARRISON: event=refused_at_zone house=%d unit=%u item=%d zone=%u occupants=%d health=%d max_health=%d zone_house=%d cycle=%u",
                         owner->getHouseID(), objectID, itemID, zone->getObjectID(), zone->getGarrisonSize(),

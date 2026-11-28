@@ -1990,7 +1990,7 @@ bool UnitBase::tryCaptureZoneTarget() {
     const auto* zone = dynamic_cast<const ZoneStructure*>(target.getObjPointer());
     if(zone == nullptr || !zone->isActive()
        || zone->getOwner()->getTeamID() == owner->getTeamID()
-       || !zone->mayEnterGarrison(this)) return false;
+       || (!zone->mayEnterGarrison(this) && !zone->mayCaptureWithoutGarrison(this))) return false;
 
     const Coord entryGoal = zone->getClosestPoint(location);
     std::list<Coord> entryPath;

@@ -219,7 +219,7 @@ ZoneStructure::ZoneStructure(InputStream& stream)
     residentialPopulation_ = DuneCity::ResidentialPopulation::read(stream, savegameVersion);
     if (savegameVersion >= SAVEGAMEVERSION_ZONE_GARRISON) {
         const auto occupants = stream.readUint32Vector();
-        if(occupants.size() > DuneCity::ZoneGarrison::kCapacity)
+        if(occupants.size() > DuneCity::ZoneGarrison::kMaxCapacity)
             throw InputStream::error("Too many zone garrison occupants");
         garrison_.assign(occupants.begin(), occupants.end());
         garrisonTargetID_ = stream.readUint32();

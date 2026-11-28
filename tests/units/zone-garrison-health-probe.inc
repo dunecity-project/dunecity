@@ -115,7 +115,9 @@ void checkChipDamageSurvival() {
 void checkGarrisonPartialEvacuation() {
     Fixture f("partial_evacuation");
     f.game->getCitySimulation()->setCityEffectsEnabled(false);
-    auto* zone = f.zone(f.enemy, Structure_ZoneCommercial, 24, 24, 2);
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // Four real entrants need the places of a density-3 lot.
+    auto* zone = f.zone(f.enemy, Structure_ZoneCommercial, 24, 24, 3);
     std::vector<UnitBase*> units;
     for(int i = 0; i < 4; ++i) {
         auto* unit = f.unit(f.own, i == 2 ? Unit_Soldier : Unit_Trooper, 22, 24 + i);
@@ -154,7 +156,10 @@ void checkGarrisonPartialEvacuation() {
     auto* ruin = f.zone(f.own, Structure_ZoneIndustrial, 36, 24, 2);
     const auto ejected = playerGarrison(f, ruin, Coord(34, 24));
     const std::array<FixPoint, 2> health{ejected[0]->getHealth(), ejected[1]->getHealth()};
-    require(ruin->evacuateGarrison(true, DuneCity::ZoneGarrison::kCapacity) == 2 && !ruin->isGarrisoned(),
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": a KEEP of the
+    // density-2 ruin's whole live capacity would retain both occupants if destruction obeyed it.
+    require(ruin->getGarrisonCapacity() == 3, "partial_evacuation: the density-2 ruin does not hold three");
+    require(ruin->evacuateGarrison(true, ruin->getGarrisonCapacity()) == 2 && !ruin->isGarrisoned(),
             "partial_evacuation: destruction obeyed KEEP instead of ejecting everyone");
     for(size_t i = 0; i < ejected.size(); ++i) {
         const int injury = static_cast<int>((int64_t{ejected[i]->getMaxHealth()}
@@ -372,7 +377,7 @@ void checkGarrisonCivicSave() {
         zone->handleDamage(9, NONE_ID, f.enemy);
         const auto occupants = zone->getGarrison();
         const auto remainders = zone->getGarrisonHealthRemainders();
-        std::array<FixPoint, DuneCity::ZoneGarrison::kCapacity> health{};
+        std::array<FixPoint, DuneCity::ZoneGarrison::kMaxCapacity> health{};
         for(size_t i = 0; i < occupants.size(); ++i)
             health[i] = f.game->getObjectManager().getObject(occupants[i])->getHealth();
         const Uint32 id = zone->getObjectID();
@@ -431,7 +436,9 @@ void checkGarrisonCivicSave() {
             loaded.push_back(unit);
         }
         auto* panel = selectZone(f, zone);
-        require(panel->garrisonLabel.isVisible() && panel->garrisonLabel.getText().find("2/5") != std::string::npos,
+        // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0":
+        // the reloaded density-2 lot shows its two occupants out of three places.
+        require(panel->garrisonLabel.isVisible() && panel->garrisonLabel.getText().find("2/3") != std::string::npos,
                 "civic_save: loaded occupants exist but the player's garrison indicator disappeared");
         zone->handleDamage(1, NONE_ID, f.enemy);
         require(loaded[0]->getHealth() == health[0] && loaded[1]->getHealth() == health[1],
@@ -441,6 +448,6 @@ void checkGarrisonCivicSave() {
         playerEvacuate(f, zone, loaded);
         record("civic_save", "overlay=" + std::to_string(static_cast<int>(overlay))
                + " infantry=2->2 interior_damage=0 fractional_healing=preserved relocation_attempted="
-               + std::to_string(attempted) + " collapse_percent=33 ui_count=2/5 evacuated=2 load_redevelopment=0 census_preserved=1");
+               + std::to_string(attempted) + " collapse_percent=33 ui_count=2/3 evacuated=2 load_redevelopment=0 census_preserved=1");
     }
 }

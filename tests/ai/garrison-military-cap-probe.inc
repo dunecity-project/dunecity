@@ -45,17 +45,24 @@ Result run(bool garrisoned) {
         if (auto* zone = dynamic_cast<ZoneStructure*>(structure); zone && zone->getOwner() == world.owner
                 && zone->getItemID() == Structure_ZoneResidential)
             zones.push_back(zone);
-    constexpr int needed = (kTroopers + DuneCity::ZoneGarrison::kCapacity - 1) / DuneCity::ZoneGarrison::kCapacity;
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". The district's
+    // residential lots are density 1, one place each; the Troopers' lots become density 3, five each.
+    constexpr int kPlaces = 5;
+    constexpr int needed = (kTroopers + kPlaces - 1) / kPlaces;
     require(int(zones.size()) >= needed, "Garrison cap fixture lacks residential zones for its Troopers");
+    for (int z = 0; z < needed; ++z) {
+        zones[z]->setStartingLevel(3);
+        require(zones[z]->getGarrisonCapacity() == kPlaces, "A density-3 fixture lot does not hold five");
+    }
     for (int i = 0; i < kTroopers; ++i) {
         auto* trooper = world.spawn(world.owner, Unit_Trooper, Coord(4 + i, 40));
-        require(zones[i / DuneCity::ZoneGarrison::kCapacity]->enterGarrison(trooper),
+        require(zones[i / kPlaces]->enterGarrison(trooper),
             "A fixture Trooper could not enter its own residential zone");
     }
     // The other world's Troopers leave again: the same men, counted again as soon as they are out.
     if (!garrisoned)
         for (int z = 0; z < needed; ++z)
-            require(zones[z]->evacuateGarrison() == DuneCity::ZoneGarrison::kCapacity
+            require(zones[z]->evacuateGarrison() == kPlaces
                     && !zones[z]->isGarrisoned(), "Fixture Troopers did not leave their garrison");
 
     const int trooperValue = kTroopers * world.price(Unit_Trooper);

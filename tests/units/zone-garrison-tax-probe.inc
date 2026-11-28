@@ -97,6 +97,10 @@ void checkCapturedTaxCase(int item, bool aiCapturer) {
     Fixture f(std::string("captured tax ") + controller + " shared_arsenal="
               + std::to_string(gModOptions.allUnitsForAllHouses) + " item=" + std::to_string(item),
               true, false, aiCapturer);
+    // Synthetic fixtures hold the census so their lots keep the density behind Stefan's live garrison
+    // capacity ("density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0"). This trial
+    // measures the real city budget, so it runs the natural census from its first cycle.
+    f.game->getCitySimulation()->setCityEffectsEnabled(true);
     require(pLocalHouse == (aiCapturer ? f.enemy : f.own), f.label + ": the real human/observer owns the wrong controls");
     // Untaxed utilities supply real storage and power, not a competing combat target.
     // The shared arsenal adds CHOAM stock/RNG work: an evacuation may choose any side.

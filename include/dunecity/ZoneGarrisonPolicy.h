@@ -20,8 +20,18 @@
 /// docs/zone-garrisons.md describes the whole feature.
 namespace DuneCity::ZoneGarrison {
 
-/// Infantry a 2x2 R/C/I zone holds (Stefan, 2026-11-28: "allow up to 5 units to garrison").
-inline constexpr int kCapacity = 5;
+/// Physical/save storage remains five. Stefan's live rule: "density 3 = 5, density 2 = 3,
+/// density 1 = 1, density 0 (houses) = 0".
+inline constexpr int kMaxCapacity = 5;
+
+inline constexpr int capacityForDensity(int density) {
+    switch(density) {
+        case 1: return 1;
+        case 2: return 3;
+        case 3: return kMaxCapacity;
+        default: return 0;
+    }
+}
 
 /// A capture-ordered soldier enters from any tile touching the zone (diagonals included:
 /// blockDistance of a diagonal neighbour is 1.41), so it never has to stand on the building.
@@ -52,7 +62,7 @@ inline constexpr bool belowEvacuateHealth(int health, int maxHealth, int percent
     return percent > 0 && int64_t(health) * 100 < int64_t(maxHealth) * percent;
 }
 
-/// What a capture order on a zone means for a soldier of house OWN (team OWNTEAM) against a zone
+/// Garrison admission for a soldier of house OWN (team OWNTEAM) against a zone
 /// held by house ZONEOWNER (team ZONETEAM) with OCCUPANTS soldiers of house GARRISONHOUSE inside.
 enum class Entry {
     Enter,          ///< walk in: an own zone with room, or an enemy zone nobody holds
@@ -61,14 +71,14 @@ enum class Entry {
 };
 
 inline constexpr Entry entryFor(int ownHouse, int ownTeam, int zoneOwner, int zoneTeam,
-                                int occupants, int garrisonHouse) {
+                                int occupants, int garrisonHouse, int capacity) {
+    if(occupants >= capacity) return Entry::Refused;
     if(occupants > 0 && garrisonHouse != ownHouse) return Entry::Refused;
     if(zoneTeam != ownTeam) {
         if(occupants > 0) return Entry::Refused;
         return Entry::EnterAndTake;
     }
     if(zoneOwner != ownHouse) return Entry::Refused;
-    if(occupants >= kCapacity) return Entry::Refused;
     return Entry::Enter;
 }
 

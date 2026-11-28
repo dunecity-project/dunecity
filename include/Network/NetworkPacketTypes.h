@@ -559,7 +559,9 @@
 //      saves its quiet clocks and resting lots (SAVEGAMEVERSION 9910).
 // 174: 171's garrison exclusion moves from the army value to the build budgets' headroom, so the
 //      infantry share keeps measuring the whole army. No save layout change.
-#define NETWORK_PROTOCOL_VERSION            174
+// 175: Live density limits garrisons to 0/1/3/5. Excess newest arrivals leave unharmed;
+//      an empty enemy house can be captured while its capturer stays outside. No save change.
+#define NETWORK_PROTOCOL_VERSION            175
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

@@ -266,7 +266,9 @@ void configSurface() {
 void quiet(bool hold) {
     Fixture f(hold ? "quiet_on" : "quiet_default_off", hold, true, !hold);
     auto* target = f.addZone(f.own, Structure_ZoneResidential, {32, 20});
-    const auto ids = f.occupy(target, DuneCity::ZoneGarrison::kCapacity);
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": fill the lot's
+    // live places, not the former fixed five.
+    const auto ids = f.occupy(target, target->getGarrisonCapacity());
     f.units("onset", target->getObjectID(), ids);
     const Uint32 began = f.game->getGameCycleCount();
     const int passes = f.controllerPasses;
@@ -300,7 +302,9 @@ void replacement(bool hold) {
     auto* power = f.own->placeStructure(NONE_ID, Structure_WindTrap, 4, 4, true, true);
     require(power && f.own->getProducedPower() >= f.own->getPowerRequirement(),
             f.name + ": real power production does not cover the shelter");
-    const auto ids = f.occupy(target, DuneCity::ZoneGarrison::kCapacity);
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": a full shelter
+    // holds its live places, not the former fixed five.
+    const auto ids = f.occupy(target, target->getGarrisonCapacity());
     auto* free = f.spawn(f.own, Unit_Trooper, target->getLocation() - Coord(15, 0));
     auto* threat = f.spawn(f.enemy, Unit_Tank,
                            target->getLocation() + Coord(target->getStructureSizeX() - 1 + 6, 0));
@@ -362,6 +366,13 @@ void relocation() {
     auto* source = f.addZone(f.own, Structure_ZoneResidential, {20, 20});
     auto* destination = f.addZone(f.own, Structure_ZoneIndustrial, {32, 20});
     const auto ids = f.occupy(source, 2, true);
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". The empty,
+    // unpowered destination vacates a density step every city day; it keeps its density-2 places
+    // for both originals until they hold it.
+    auto keepDestination = [&] {
+        if(!destination->isGarrisoned() && currentGameMap->getTile(destination->getLocation())->getCityZoneDensity() != 2)
+            destination->setStartingLevel(2);
+    };
     f.units("onset", source->getObjectID(), ids);
     const FixPoint boundary = FixPoint(source->getMaxHealth()) * 30 / 100;
     source->setHealth(boundary);
@@ -370,6 +381,7 @@ void relocation() {
     require(!source->tooDamagedToHold() && !source->hasAttemptedGarrisonRelocation(), f.name + ": exactly 30% relocated");
     const Uint32 began = f.game->getGameCycleCount();
     source->setHealth(boundary - FixPoint::FromRawValue(1));
+    keepDestination();
     f.step();
     require(source->getGarrisonSize() == 0 && source->hasAttemptedGarrisonRelocation()
                 && destination->getGarrisonSize() == 0, f.name + ": building-owned departure was blocked/teleported");
@@ -382,6 +394,7 @@ void relocation() {
         exits.push_back(man->getLocation());
     }
     require(f.until(45, [&] {
+        keepDestination();
         for(size_t i = 0; i < ids.size(); ++i) {
             const auto* man = f.unit(ids[i]);
             require(man && man->getHealth() > 0, f.name + ": relocation lost an original ID");

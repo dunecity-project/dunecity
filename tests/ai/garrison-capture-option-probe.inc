@@ -287,6 +287,17 @@ void runArm(SettingsClass::GameOptionsClass rules, bool on, bool city = true, Ar
             if(clear) origin = Coord(x, y);
         }
     require(origin.isValid(), "The bundled map has no clear city-frontier fixture space");
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". A placed lot
+    // starts as houses, which hold nobody, so each frontier lot is a density-3 lot. An empty unpowered
+    // lot vacates a density step every city day; until it is held, each lot keeps density 3. The city
+    // simulation runs last in a game cycle, so no unit acts on the vacated density.
+    std::vector<Uint32> lots;
+    auto keepDensity = [&] {
+        for(const Uint32 id : lots)
+            if(auto* lot = dynamic_cast<ZoneStructure*>(game->getObjectManager().getObject(id));
+               lot && !lot->isGarrisoned() && currentGameMap->getTile(lot->getLocation())->getCityZoneDensity() != 3)
+                lot->setStartingLevel(3);
+    };
     auto placeZone = [&](House* owner, Coord offset) {
         const Coord at = origin + offset;
         for(int dy = 0; dy < 2; ++dy) for(int dx = 0; dx < 2; ++dx)
@@ -294,6 +305,8 @@ void runArm(SettingsClass::GameOptionsClass rules, bool on, bool city = true, Ar
         auto* zone = dynamic_cast<ZoneStructure*>(owner->placeStructure(NONE_ID, Structure_ZoneResidential,
             at.x, at.y, true, true));
         require(zone != nullptr, "A real frontier zone could not be placed");
+        zone->setStartingLevel(3);
+        lots.push_back(zone->getObjectID());
         zone->setVisible(VIS_ALL, true);
         return zone->getObjectID();
     };
@@ -351,7 +364,10 @@ void runArm(SettingsClass::GameOptionsClass rules, bool on, bool city = true, Ar
         captureByHuman(*game, own, defenders, ownZone);
         captureByHuman(*game, own, raiders, enemyZone);
         const Uint32 stop = game->getGameCycleCount() + MILLI2CYCLES(on ? 60000 : 3000);
-        while(game->getGameCycleCount() < stop) game->updateGameState();
+        while(game->getGameCycleCount() < stop) {
+            game->updateGameState();
+            keepDensity();
+        }
         require(game->getObjectManager().getObject(ownID) == ownZone
                 && game->getObjectManager().getObject(enemyID) == enemyZone, "A human permission target was destroyed");
         require(ownZone->getGarrisonSize() == (on ? 2 : 0), "The real human's friendly-zone Capture ignored the rule");
@@ -397,7 +413,10 @@ void runArm(SettingsClass::GameOptionsClass rules, bool on, bool city = true, Ar
         if(shared) {
             captureByHuman(*game, own, soldiers, zone);
             const Uint32 enterBy = game->getGameCycleCount() + MILLI2CYCLES(30000);
-            while(zone->getGarrisonSize() != 2 && game->getGameCycleCount() < enterBy) game->updateGameState();
+            while(zone->getGarrisonSize() != 2 && game->getGameCycleCount() < enterBy) {
+                game->updateGameState();
+                keepDensity();
+            }
         } else {
             // Seed the AI-only release control; the shared cases above must use the player's Capture UI.
             for(auto* soldier : soldiers) require(zone->enterGarrison(soldier), "The AI release control could not be seeded");
@@ -435,6 +454,7 @@ void runArm(SettingsClass::GameOptionsClass rules, bool on, bool city = true, Ar
     SDL_Log("GARRISON_CAPTURE_ARM: option=%d begin=1 configured=%d", int(on), int(configuredZoneTactics));
     while(game->getGameCycleCount() < stop) {
         game->updateGameState();
+        keepDensity();
         for(Uint32 id : {ownZone, enemyZone}) {
             auto* zone = dynamic_cast<ZoneStructure*>(game->getObjectManager().getObject(id));
             if(zone && zone->getGarrisonHouse() == own) {

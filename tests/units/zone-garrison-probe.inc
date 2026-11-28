@@ -72,6 +72,7 @@
 #include <misc/FileSystem.h>
 #include <misc/IMemoryStream.h>
 #include <misc/OMemoryStream.h>
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <memory>
@@ -164,6 +165,10 @@ struct Fixture {
         ally = game->getHouse(HOUSE_ORDOS);
         require(own && enemy && ally, label + ": fixture houses missing");
         require(game->isCitySimEnabled(), label + ": the fixture is not a city game");
+        // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+        // Synthetic unit trials pin that density premise; redevelopment schedules the real
+        // census explicitly, and the tax fixture explicitly enables the live city budget.
+        game->getCitySimulation()->setCityEffectsEnabled(false);
         require(game->getGameInitSettings().getGameOptions().garrisoningAndCapturing == rule,
                 label + ": the game did not keep the Garrisoning and Capturing rule of its arm");
         require(ZoneStructure::garrisonsEnabled() == rule, label + ": the live zone permission disagrees with the rule");
@@ -237,9 +242,10 @@ int captureByPlayer(Fixture& f, const std::vector<UnitBase*>& units, const ZoneS
 
 void checkOwnZone() {
     Fixture f("own zone");
-    auto* z = f.zone(f.own, Structure_ZoneResidential, 20, 20);
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    auto* z = f.zone(f.own, Structure_ZoneResidential, 20, 20, 3);
     std::vector<UnitBase*> soldiers;
-    for(int i = 0; i <= DuneCity::ZoneGarrison::kCapacity; ++i)
+    for(int i = 0; i <= DuneCity::ZoneGarrison::kMaxCapacity; ++i)
         soldiers.push_back(f.unit(f.own, i % 2 ? Unit_Trooper : Unit_Soldier, 14, 18 + i));
     f.run(1);
     require(captureByPlayer(f, {soldiers[0]}, z, false, true) == 1,
@@ -247,8 +253,8 @@ void checkOwnZone() {
     require(f.runUntil(30, [&] { return z->getGarrisonSize() == 1; }), "own zone: the Soldier never entered");
     require(hidden(soldiers[0]), "own zone: the Soldier inside is still on the map");
     require(z->getOwner() == f.own && z->getGarrisonHouse() == f.own, "own zone: the zone changed hands");
-    const std::vector<UnitBase*> rest(soldiers.begin() + 1, soldiers.begin() + DuneCity::ZoneGarrison::kCapacity);
-    require(captureByPlayer(f, rest, z, false, true) == DuneCity::ZoneGarrison::kCapacity - 1,
+    const std::vector<UnitBase*> rest(soldiers.begin() + 1, soldiers.begin() + DuneCity::ZoneGarrison::kMaxCapacity);
+    require(captureByPlayer(f, rest, z, false, true) == DuneCity::ZoneGarrison::kMaxCapacity - 1,
             "own zone: Capture did not order the remaining four soldiers");
     require(f.runUntil(40, [&] { return z->getGarrisonSize() == 5; }), "own zone: five soldiers did not fit");
     require(captureByPlayer(f, {soldiers.back()}, z, false, true) == 1,
@@ -864,9 +870,10 @@ void checkPlayerOwnZone() {
     require(f.runUntil(30, [&] { return z->getGarrisonSize() == 1; }), "player own zone: the Soldier never went inside");
     require(hidden(soldier) && z->getOwner() == f.own, "player own zone: the Soldier is not hidden inside an own zone");
     auto* panel = selectZone(f, z);
-    require(panel->garrisonLabel.isVisible() && panel->garrisonLabel.getText().find("1/5") != std::string::npos
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    require(panel->garrisonLabel.isVisible() && panel->garrisonLabel.getText().find("1/3") != std::string::npos
                 && panel->garrisonLabel.getText().find(_("(captured)")) == std::string::npos,
-            "player own zone: the zone panel does not show Garrison 1/5: " + panel->garrisonLabel.getText());
+            "player own zone: the zone panel does not show Garrison 1/3: " + panel->garrisonLabel.getText());
     require(panel->evacuateButton.isVisible() && panel->evacuateButton.isEnabled(),
             "player own zone: the Evacuate button is not shown and enabled");
     const int before = queued(*f.game, CMD_ZONE_EVACUATE);
@@ -877,14 +884,19 @@ void checkPlayerOwnZone() {
             "player own zone: the Soldier did not come out beside its own zone");
     panel->update();
     require(!panel->evacuateButton.isVisible(), "player own zone: Evacuate is still shown on an empty zone");
-    record("player_own_zone", "Capture button, map click, inside, panel 1/5, Evacuate button, out; zone kept");
+    record("player_own_zone", "Capture button, map click, inside, density2 panel 1/3, Evacuate button, out; zone kept");
 }
 
 void checkPlayerTake() {
     Fixture f("player take");
+    // Pin the no-damage premise with real power and a full foundation, not a health tolerance.
+    require(f.own->placeStructure(NONE_ID, Structure_WindTrap, 8, 8, true, true)
+                && f.enemy->placeStructure(NONE_ID, Structure_WindTrap, 52, 52, true, true),
+            "player take: cannot supply the two owners' real power");
+    f.enemy->placeStructure(NONE_ID, Structure_Slab4, 40, 24, true, true);
     auto* z = f.zone(f.enemy, Structure_ZoneCommercial, 40, 24, 2);
-    auto* soldier = f.unit(f.own, Unit_Soldier, 35, 24);
-    auto* trooper = f.unit(f.own, Unit_Trooper, 35, 25);
+    auto* soldier = f.unit(f.own, Unit_Soldier, 35, 24, STOP);
+    auto* trooper = f.unit(f.own, Unit_Trooper, 35, 25, STOP);
     f.run(1);
     require(captureByPlayer(f, {soldier, trooper}, z, true) == 2,
             "player take: the click on an empty enemy zone did not order both selected soldiers");
@@ -909,18 +921,19 @@ void checkPlayerTake() {
 void checkPlayerRefused() {
     Fixture f("player refused");
     // A full own zone.
-    auto* full = f.zone(f.own, Structure_ZoneResidential, 20, 20);
-    for(int i = 0; i < DuneCity::ZoneGarrison::kCapacity; ++i) {
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    auto* full = f.zone(f.own, Structure_ZoneResidential, 20, 20, 3);
+    for(int i = 0; i < DuneCity::ZoneGarrison::kMaxCapacity; ++i) {
         auto* s = f.unit(f.own, Unit_Soldier, 19, 19 + i);
         f.capture(s, full);
     }
-    require(f.runUntil(40, [&] { return full->getGarrisonSize() == DuneCity::ZoneGarrison::kCapacity; }),
+    require(f.runUntil(40, [&] { return full->getGarrisonSize() == DuneCity::ZoneGarrison::kMaxCapacity; }),
             "player refused: the zone did not fill");
     auto* extra = f.unit(f.own, Unit_Soldier, 16, 20);
     f.run(1);
     captureByPlayer(f, {extra}, full);
     f.run(10);
-    require(extra->isActive() && !hidden(extra) && full->getGarrisonSize() == DuneCity::ZoneGarrison::kCapacity,
+    require(extra->isActive() && !hidden(extra) && full->getGarrisonSize() == DuneCity::ZoneGarrison::kMaxCapacity,
             "player refused: a sixth soldier went into a full zone");
     // An ally's zone.
     auto* allied = f.zone(f.ally, Structure_ZoneResidential, 50, 12);
@@ -1213,6 +1226,7 @@ void checkPrice() {
 #include "zone-garrison-tax-probe.inc"
 #include "zone-garrison-capture-lock-probe.inc"
 #include "zone-garrison-identity-probe.inc"
+#include "zone-garrison-density-capacity-probe.inc"
 
 } // namespace ZoneGarrisonProbe
 
@@ -1259,6 +1273,9 @@ int runZoneGarrisonProbe() {
     // Every case runs even after one fails, so a run shows all failures; any failure fails the probe.
     int failed = 0;
     const auto checks = {checkOwnZone, checkTake, checkFireOut, checkAssault, checkEvacuate, checkDestroyed,
+                        checkGarrisonDensityLimits, checkGarrisonDensityOverflow,
+                        checkGarrisonDensityFallback, checkGarrisonDensityLegacySave,
+                        checkGarrisonDensityIndustrialFour,
                         checkReturn, checkLowHealth, checkAlly, checkContainment, checkSave, checkRuleOff,
                         checkPlayerOwnZone, checkPlayerTake, checkPlayerRefused, checkGarrisonButton,
                         checkGarrisonButtonRuleOff, checkReinforce, checkTrooperAir, checkTrooperTank, checkNoPull,

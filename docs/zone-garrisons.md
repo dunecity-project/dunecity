@@ -14,14 +14,27 @@ orders. There is no fallback to the classic red-health destroy-and-rebuild captu
 
 Who: the units that can capture (`UnitBase::canCaptureStructures`): Soldier and Trooper (and the Flame
 Trooper in Tornie content). What: Residential, Commercial and Industrial zones (`ZoneStructure`), the 2x2
-lot, whatever its density or civic overlay.
+lot, provided its current density has room; civic overlays use the same limit.
+
+Stefan, 2026-11-28: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+`ZoneStructure::getGarrisonCapacity()` reads the actual tile density, not the L0 house skin:
+houses cannot be garrisoned even when their growing house stack uses a larger-looking sprite.
+An empty enemy house can still be Captured: it changes owner permanently, but the capturer
+stays visible outside and the garrison remains zero. Owning a house does not give it an infantry slot.
+This limit is unconditional for humans and AI, including incoming relocation reservations.
+If a lot's limit falls, its excess newest arrivals leave unharmed, choosing the nearest reachable
+own/friendly shelter with room, otherwise safe adjacent tiles. A wholly blocked/hazardous perimeter
+keeps them sheltered until a safe exit opens, rather than deleting or injuring them to enforce a limit.
+The existing five-slot saved representation is unchanged; old overfull garrisons reconcile on their
+first ordinary simulation tick. Protocol 175 separates this gameplay rule from older peers.
+
 
 | Situation | What a capture order does |
 |---|---|
-| Own zone with room (fewer than 5 inside) | The soldier walks to it and enters from any tile touching it (`kEntryDistance` 1.5, diagonals included). Owner unchanged. |
+| Own zone with room (below its live density limit) | The soldier walks to it and enters from any tile touching it (`kEntryDistance` 1.5, diagonals included). Owner unchanged. |
 | Own zone, full | Refused: the order is not taken. |
 | Ally's zone | Manual Capture is refused. Automatic emergency relocation may use a friendly zone with room, without changing its owner. |
-| Enemy zone nobody holds | The soldier walks in and the zone becomes its house's: owner, tiles, power draw and building counts move; density, residents, civic overlay and health stay (`ZoneStructure::transferOwnership`). Counted as a loss for the old owner (its AI hears of it). |
+| Enemy zone nobody holds | The soldier enters when its density has room; a density-0 house is captured from beside it with the soldier remaining outside. Owner, tiles, power draw and building counts move; density, residents, civic overlay and health stay (`ZoneStructure::transferOwnership`). Counted as a loss for the old owner (its AI hears of it). |
 | Ownership target occupied by another house | Capture is refused, regardless of building health or team alliance. Use an actual Attack to clear hostile occupants; then issue a fresh Capture once the empty zone meets the normal entry-health rule. Capture never becomes an attack. |
 
 **Live occupancy lock.** `ZoneStructure::heldAgainst` examines all occupants rather than only the first.
@@ -91,7 +104,7 @@ courses on all four sides with the middle bag of the outer course left out as a 
 helmet per occupant along the top wall. Bags and helmets use the occupying house's remapped colour ramp
 (bright face, body, dark tie, darkest outline), including visible enemy garrisons; fog still hides the overlay.
 Original art drawn in code (no imported or C&C sprite); it scales with zoom. The zone
-panel shows `Garrison: n/5` and the Evacuate button while it is held.
+panel shows `Garrison: n/capacity` and the Evacuate button while it is held.
 
 ### Selected-building occupant panel (2026-11-28)
 
@@ -99,17 +112,17 @@ Stefan: "also when clicking on the building show the icon and health bar of each
 The capacity/damage/healing rules are independent of this presentation change.
 While an own zone is occupied, its portrait area becomes a three-column/two-row
 grid: one unit portrait and its own coloured health strip per live occupant, in
-entry order, up to the capacity of five. It uses the same house-specific unit
+entry order, up to its live density capacity (at most five). It uses the same house-specific unit
 portraits and health colours as the existing unit interface/selection. The zone
 name, count and existing whole-garrison Evacuate button remain below. Clicking an
 icon issues no command. Empty zones have no empty slots and regain their building
-portrait. Captured zones shorten the count line to `n/5 (captured)` to fit.
+portrait. Captured zones shorten the count line to `n/capacity (captured)` to fit.
 
 No extra panel height is added: the grid replaces the existing 54-pixel portrait
 area, with compact 22-pixel status/control rows keeping the full properties column
 inside the shared 640x480 logical minimum (including mobile's shared interface).
 The count/status row uses 12-pixel text and a separate two-pixel gap before Evacuate,
-so the complete `n/5 (captured)` marker stays on one line in the classic bitmap skin.
+so the complete `n/capacity (captured)` marker stays on one line in the classic bitmap skin.
 Physical iPhone/iPad rendering and real-screen readability still need playtesting.
 
 Enemy inspection preserves `mayShowOwnerInterface()`: ordinary players get the
@@ -126,7 +139,7 @@ neither is silently enabled here, and neither should reveal buildings through fo
 | Fits compact/desktop layout, paints every icon/bar | SDL dummy/software offscreen assertions and PNGs at 640x480 and 1024x768 |
 | No stale empty slots or new enemy disclosure | Real Evacuate clears roster/restores portrait; enemy map selection keeps generic inspect panel |
 | House-coloured bags and helmets, including enemies | Remapped own/enemy/captured-house pixel assertions at all three zooms; fogged render equals the plain building |
-| Captured Hospital marker stays clear of Evacuate | Complete single-line status, capacity-five text and two-pixel gap assertions; modern/lapis/classic offscreen PNGs at 640x480 and Air 960x600 logical at 2x/3x physical scale |
+| Captured Hospital marker stays clear of Evacuate | Complete single-line status, density3 capacity-five text and two-pixel gap assertions; modern/lapis/classic offscreen PNGs at 640x480 and Air 960x600 logical at 2x/3x physical scale |
 
 
 **Save format 9900.** A zone saves its occupants (object ids in the order they entered), its garrison's target
@@ -250,7 +263,7 @@ Every order has a logged outcome:
 
 Stefan, 2026-11-27: "we want to be fighting house to house basically".
 - **ZoneGarrisonReinforce:** Troopers within 16 tiles fill a threatened garrison of ours (own or captured) up to
-  five.
+  its current density capacity.
 - **ZoneFrontGarrison:** our 4 zones nearest a visible enemy building (the front, however far) each get two
   soldiers from within 20 tiles. Front garrisons are not released when the area is quiet.
 - **ZoneCaptureChain:** the 2 empty enemy zones nearest any zone we hold (own or captured), however far, each get a
@@ -289,7 +302,7 @@ All level: no switch becomes a default. Raid and levy on `rs192-dunecity` (start
 
 ## Tests
 
-- `zone_garrison_probe` (headless nightly; `tests/units/zone-garrison-probe.inc`): own zone (five
+- `zone_garrison_probe` (headless nightly; `tests/units/zone-garrison-probe.inc`): density3 own zone (five
   enter via the player's Capture button, a sixth refused, owner kept), take (zone, tiles, density and power draw move), fire out (kill credited
   to the Trooper), assault (occupied-target Capture refused; explicit Attack clears a held zone,
   then the evacuee is defeated, the lot repaired and freshly Captured),
@@ -298,7 +311,7 @@ All level: no switch becomes a default. Raid and levy on `rs192-dunecity` (start
   reachability, friendly ownership, no-destination retention and saved once-per-crossing state,
   original-owner save/load, rule-off cases, pictures `garrison-zoom0..2.png`, and **the player's own path**: units
   selected as a click selects them, the unit panel's real Capture button (and the C key), a real SDL mouse click
-  on the zone through `Game::doInput`, the zone panel's `Garrison: n/5` and `(captured)` text and its real
+  on the zone through `Game::doInput`, the zone panel's `Garrison: n/capacity` and `(captured)` text and its real
   Evacuate button; a full own zone, an ally's zone and a damaged zone refused; an enemy's Evacuate disabled.
 - The probe also covers:
   - Capture-only controls for Soldiers, Troopers and mixed groups, no separate Garrison button or I key,

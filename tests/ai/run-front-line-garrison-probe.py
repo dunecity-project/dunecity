@@ -21,7 +21,7 @@ EXPECTED = (
     'geometry_policy', 'off', 'east_option', 'west_configured', 'diagonal', 'concave',
     'separate_clusters', 'front_movement', 'unknown_enemy', 'blocked', 'damaged', 'no_idle',
     'capacity', 'repair_exemption', 'shortage_squads', 'capture_reserve', 'capture_reserve_hold',
-    'attacking_exemption', 'defending_exemption', 'human_shared',
+    'attacking_exemption', 'defending_exemption', 'human_shared', 'houses_front',
 )
 FRONTAGE = ('east_option', 'west_configured', 'diagonal', 'concave', 'separate_clusters')
 STATUS_FIELDS = {
@@ -185,6 +185,25 @@ def inspect_log(text, returncode, out):
         case = cases['human_shared']
         require(not case['events']['release'] and any(row.get('retained', 0) > 0 and row.get('released') == 0
                     for row in case['measures']), 'Human-shared house garrisons were not retained')
+    if 'houses_front' in cases:
+        # Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+        case = cases['houses_front']
+        proof = [row for row in case['measures'] if 'own_houses' in row and 'enemy_houses' in row]
+        require(len(proof) == 1 and proof[0].get('houses_capacity') == 0 and proof[0].get('front_capacity') == 1
+                and proof[0].get('occupied') == 1 and proof[0].get('limited') == proof[0].get('supplied', 0) - 1
+                and proof[0].get('samples', 0) > 0 and proof[0].get('pass') == 1,
+                'houses_front: the lot behind density-0 houses was not filled to its live capacity of one')
+        houses = {proof[0].get('own_houses'), proof[0].get('enemy_houses')} if len(proof) == 1 else set()
+        # Main's rule: a density-0 enemy house can still be captured; its capturer takes ownership and
+        # stands outside (garrison 0). A capture order (the zone is still the enemy's) is valid; a
+        # garrison order (the zone is ours) or an entry into houses never is.
+        require(case['events']['order'] > 0 and case['events']['entered'] > 0
+                and not any(row.get('zone') in houses and row.get('zone_house') == row.get('house')
+                            for row in case['orders'])
+                and not any(row.get('zone') in houses for row in case['entries']),
+                'houses_front: houses received a garrison order or occupant')
+        require(any(row.get('front') == 1 and row.get('capacity') == 1 for row in case['status']),
+                'houses_front: production counted houses as frontage or garrison capacity')
     if 'shortage_squads' in cases:
         case = cases['shortage_squads']
         supply = [row for row in case['measures'] if 'wor' in row and 'delivered_inside' in row]
@@ -228,7 +247,7 @@ def inspect_log(text, returncode, out):
     (out / 'assertions.json').write_text(json.dumps(report, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     if errors:
         raise RuntimeError('\n'.join(errors) + '\nEvidence: ' + str(out / 'run.log'))
-    print('Front-line garrison: all 20 real-engine assertion cases passed. Evidence: ' + str(out), flush=True)
+    print('Front-line garrison: all 21 real-engine assertion cases passed. Evidence: ' + str(out), flush=True)
 
 
 processes.install_signal_handlers()

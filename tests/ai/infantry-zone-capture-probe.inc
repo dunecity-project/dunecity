@@ -75,6 +75,7 @@ struct Fixture {
     QuantBot* bot = nullptr;
     HumanPlayer* human = nullptr;
     Player* opponent = nullptr;
+    std::vector<std::pair<Uint32, int>> densities; ///< every fixture lot and its declared density
 
     Fixture(std::string label, Roster roster = Roster::AI, bool permission = true,
             bool rush = false, bool squads = false) : name(std::move(label)) {
@@ -144,6 +145,7 @@ struct Fixture {
     void step() {
         const Uint32 before = game->getGameCycleCount();
         game->updateGameState();
+        keepDensities();
         require(game->getGameCycleCount() > before, name + ": native game cycle did not advance");
     }
     template<class F> bool until(int seconds, F done) {
@@ -171,8 +173,25 @@ struct Fixture {
     ZoneStructure* addZone(House* house, int item = Structure_ZoneResidential, Coord at = Coord(32, 20)) {
         auto* result = dynamic_cast<ZoneStructure*>(place(house, item, at));
         require(result != nullptr, name + ": R/C/I structure missing");
-        result->setStartingLevel(2);
+        develop(result, 2);
         return result;
+    }
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". A placed lot
+    // starts at density 0 and an empty unpowered lot vacates one density step every city day, so
+    // each fixture lot keeps its declared density (its live capacity) until a garrison holds it; a
+    // held lot keeps its density natively. The city simulation runs last in a game cycle, so the
+    // AI and units never act on the vacated density.
+    void develop(ZoneStructure* lot, int level) {
+        lot->setStartingLevel(level);
+        const int density = currentGameMap->getTile(lot->getLocation())->getCityZoneDensity();
+        for(auto& entry : densities) if(entry.first == lot->getObjectID()) { entry.second = density; return; }
+        densities.emplace_back(lot->getObjectID(), density);
+    }
+    void keepDensities() {
+        for(const auto& [id, density] : densities)
+            if(auto* lot = zone(id); lot && !lot->isGarrisoned()
+               && currentGameMap->getTile(lot->getLocation())->getCityZoneDensity() != density)
+                lot->setStartingLevel(density);
     }
     void deploy(UnitBase* unit, Coord at) {
         require(unit && currentGameMap->tileExists(at)
@@ -457,7 +476,9 @@ void blocked(bool full) {
     Fixture f(full ? "full_enemy" : "unreachable");
     auto* target = f.addZone(f.enemy, Structure_ZoneIndustrial);
     std::vector<Uint32> defenders;
-    if(full) defenders = f.soldierOccupants(target, DuneCity::ZoneGarrison::kCapacity);
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": a full enemy
+    // shelter holds its live places, not the former fixed five.
+    if(full) defenders = f.soldierOccupants(target, target->getGarrisonCapacity());
     else {
         const Coord at = target->getLocation(), size = target->getStructureSize();
         for(int y = at.y - 1; y <= at.y + size.y; ++y) for(int x = at.x - 1; x <= at.x + size.x; ++x) {
@@ -470,7 +491,7 @@ void blocked(bool full) {
     f.deploy(man, target->getLocation() - Coord(man->getWeaponRange(), 0));
     if(full) {
         require(!target->mayEnterGarrison(man) && target->heldAgainst(man)
-                && target->getGarrisonSize() == DuneCity::ZoneGarrison::kCapacity, f.name + ": enemy shelter was not really full/held");
+                && target->getGarrisonSize() == target->getGarrisonCapacity(), f.name + ": enemy shelter was not really full/held");
         for(Uint32 id : defenders) require(f.unit(id)->getWeaponRange() < man->getWeaponRange(),
                                         f.name + ": setup does not isolate the attacking Trooper's shot");
     } else {
@@ -706,6 +727,9 @@ void rushDistance(int distance, int soldiers = 0, bool replacement = false, bool
     Fixture f(name, Roster::AI, true, true);
     auto* zone = f.addZone(f.own);
     quiet(f, {zone});
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": the replacement
+    // shelter is full at its live places, not the former fixed five.
+    if(replacement) soldiers = zone->getGarrisonCapacity();
     const auto occupants = soldiers ? f.soldierOccupants(zone, soldiers) : std::vector<Uint32>();
     auto* free = f.spawn(f.own, Unit_Trooper, zone->getLocation() - Coord(distance, 0));
     if(!soldiers && !air) f.spawn(f.own, Unit_Trooper, zone->getLocation() - Coord(distance + 2, 0));
@@ -787,7 +811,7 @@ void rushAttackMove() {
 void rushDamage() {
     Fixture f("rush_damage", Roster::AI, true, true);
     auto* zone = f.addZone(f.own, Structure_ZoneIndustrial);
-    zone->setStartingLevel(4);
+    f.develop(zone, 4);
     zone->setHealth(zone->getMaxHealth());
     quiet(f, {zone});
     auto* attacker = f.enemy->createUnit(Unit_Launcher, true);
@@ -885,7 +909,7 @@ int runInfantryZoneCaptureProbe() {
         ++groups;
         for(int distance : {3, 6, 9, 10, 15, 25}) check("rush", "rush_distance_" + std::to_string(distance), [&] { rushDistance(distance); });
         check("rush", "rush_existing_soldier", [] { rushDistance(15, 1); });
-        check("rush", "rush_soldier_replacement", [] { rushDistance(15, DuneCity::ZoneGarrison::kCapacity, true); });
+        check("rush", "rush_soldier_replacement", [] { rushDistance(15, 0, true); });
         check("rush", "rush_fairness", rushFairness);
         check("rush", "rush_active_attack", [] { rushProtected(false); });
         check("rush", "rush_base_defence", [] { rushProtected(true); });

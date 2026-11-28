@@ -269,6 +269,9 @@ void garrisonLevy() {
         currentGameMap->getTile(x, y)->setType(Terrain_Rock);
     auto* target = f.world.enemy->placeStructure(NONE_ID, Structure_ZoneResidential, 50, 40, true, true);
     require(target, "Levy fixture could not place its real hostile zone");
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": a placed lot
+    // starts as houses, which hold nobody, so the levy's hostile zone is a density-3 lot.
+    static_cast<ZoneStructure*>(target)->setStartingLevel(3);
     target->setVisible(VIS_ALL, true);
     f.world.bot->updateZoneGarrisons();
     require(f.world.queued(f.squad) > 0 && f.world.queued(f.single) == 0,

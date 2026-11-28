@@ -54,6 +54,12 @@ bool ZoneStructure::garrisonOrderAvailable(const ObjectBase* unit) {
         && static_cast<const UnitBase*>(unit)->canCaptureStructures();
 }
 
+int ZoneStructure::getGarrisonCapacity() const {
+    if(currentGameMap == nullptr || !currentGameMap->tileExists(location)) return 0;
+    return DuneCity::ZoneGarrison::capacityForDensity(
+        currentGameMap->getTile(location)->getCityZoneDensity());
+}
+
 int ZoneStructure::evacuateHealthPercent() {
     return DuneCity::ZoneGarrison::kEvacuateHealthPercent;
 }
@@ -70,6 +76,34 @@ const House* ZoneStructure::getGarrisonHouse() const {
     return nullptr;
 }
 
+bool ZoneStructure::mayCaptureWithoutGarrison(const UnitBase* unit) const {
+    return garrisonsEnabled() && unit != nullptr && owner != nullptr && isActive() && getHealth() > 0
+        && currentGameMap != nullptr && currentGameMap->tileExists(location)
+        && unit->isActive() && unit->getHealth() > 0 && unit->canCaptureStructures()
+        && !isGarrisoned() && getGarrisonCapacity() == 0
+        && owner->getTeamID() != unit->getOwner()->getTeamID();
+}
+
+bool ZoneStructure::captureWithoutGarrison(UnitBase* unit) {
+    if(!mayCaptureWithoutGarrison(unit) || unit->getLocation().isInvalid()
+       || blockDistance(unit->getLocation(), getClosestPoint(unit->getLocation()))
+            > DuneCity::ZoneGarrison::kEntryDistance) return false;
+    const int previousHouse = owner->getHouseID();
+    transferOwnership(unit->getOwner());
+    if(owner != unit->getOwner()) return false;
+    // There is no occupying crew to return this permanent capture when a soldier leaves.
+    garrisonOriginalOwner_ = -1;
+    unit->doMove2Pos(unit->getLocation(), false);
+    SDL_Log("ZONE_GARRISON: event=captured_outside house=%d unit=%u item=%d zone=%u previous_house=%d occupants=0 cycle=%u",
+            owner->getHouseID(), unit->getObjectID(), unit->getItemID(), objectID, previousHouse,
+            currentGame->getGameCycleCount());
+    if(AITelemetry::log().enabled())
+        AITelemetry::log().write(currentGame->getGameCycleCount(), owner->getHouseID(), -1,
+            "zone_captured_outside", AITelemetry::Record().set("zone", objectID).set("unit", unit->getObjectID())
+                .set("unit_item", unit->getItemID()).set("previous_house", previousHouse).set("occupants", 0));
+    return true;
+}
+
 bool ZoneStructure::mayEnterGarrison(const UnitBase* unit) const {
     if(!garrisonsEnabled() || unit == nullptr || owner == nullptr || getHealth() <= 0
        || !unit->isActive() || unit->getHealth() <= 0 || !unit->canCaptureStructures()
@@ -82,7 +116,7 @@ bool ZoneStructure::mayEnterGarrison(const UnitBase* unit) const {
     const auto entry = DuneCity::ZoneGarrison::entryFor(
         unit->getOwner()->getHouseID(), unit->getOwner()->getTeamID(),
         owner->getHouseID(), owner->getTeamID(), getGarrisonSize(),
-        garrisonHouse ? garrisonHouse->getHouseID() : owner->getHouseID());
+        garrisonHouse ? garrisonHouse->getHouseID() : owner->getHouseID(), getGarrisonCapacity());
     return entry == DuneCity::ZoneGarrison::Entry::Enter
         || entry == DuneCity::ZoneGarrison::Entry::EnterAndTake;
 }
@@ -90,12 +124,13 @@ bool ZoneStructure::mayEnterGarrison(const UnitBase* unit) const {
 
 bool ZoneStructure::hasGarrisonSpaceFor(const UnitBase* unit) const {
     int occupied = getGarrisonSize();
-    if(occupied >= DuneCity::ZoneGarrison::kCapacity) return false;
+    const int capacity = getGarrisonCapacity();
+    if(occupied >= capacity) return false;
     for(const UnitBase* incoming : unitList) {
         if(incoming != unit && incoming->isActive() && incoming->getHealth() > 0
            && incoming->getGarrisonRelocationTarget() == objectID
            && incoming->getOwner()->getTeamID() == owner->getTeamID()) {
-            if(++occupied >= DuneCity::ZoneGarrison::kCapacity) return false;
+            if(++occupied >= capacity) return false;
         }
     }
     return true;
@@ -114,7 +149,7 @@ bool ZoneStructure::mayReceiveGarrisonRelocation(const UnitBase* unit) const {
     return true;
 }
 
-void ZoneStructure::relocateGarrison() {
+void ZoneStructure::relocateGarrison(bool capacityChanged) {
     const int holderHouse = owner->getHouseID();
     const int64_t healthRaw = getHealth().getRawValue();
     const int maxHealth = getMaxHealth();
@@ -129,7 +164,11 @@ void ZoneStructure::relocateGarrison() {
         Coord(1, 0), Coord(-1, 1), Coord(0, 1), Coord(1, 1)
     }};
 
-    for(size_t i = 0; i < garrison_.size();) {
+    const size_t keep = capacityChanged ? static_cast<size_t>(getGarrisonCapacity()) : 0;
+    // A reduced lot releases its newest arrivals first; low-health evacuation keeps its order.
+    for(size_t cursor = capacityChanged ? garrison_.size() : 0;
+        capacityChanged ? cursor > keep : cursor < garrison_.size();) {
+        const size_t i = capacityChanged ? --cursor : cursor;
         UnitBase* unit = occupantUnit(garrison_[i]);
         bool hasCandidate = false;
         for(StructureBase* structure : structureList) {
@@ -139,23 +178,31 @@ void ZoneStructure::relocateGarrison() {
                 break;
             }
         }
-        if(!hasCandidate) {
-            ++i;
+        if(!hasCandidate && !capacityChanged) {
+            ++cursor;
             continue;
         }
 
         // A multi-source flood follows the same eight-neighbour canPathThrough policy as A*.
         // Retain the source exit for each reachable tile: deploying on a random other side
         // of the building could strand an otherwise reachable relocation.
-        exitOrigins.assign(tileCount, -1);
         frontier.clear();
-        if(frontier.capacity() < tileCount) frontier.reserve(tileCount);
+        int fallbackExit = -1;
         for(int y = location.y - 1; y <= location.y + structureSize.y; ++y) {
             for(int x = location.x - 1; x <= location.x + structureSize.x; ++x) {
                 if(x >= location.x && x < location.x + structureSize.x
                    && y >= location.y && y < location.y + structureSize.y) continue;
                 if(!unit->canPathThrough(x, y)) continue;
+                if(capacityChanged && (!unit->canPass(x, y)
+                   || currentGameMap->getTile(x, y)->isSpiceBloom()
+                   || currentGameMap->getTile(x, y)->isSpecialBloom())) continue;
                 const int index = y * width + x;
+                if(capacityChanged && fallbackExit < 0) fallbackExit = index;
+                if(!hasCandidate) continue;
+                if(frontier.empty()) {
+                    exitOrigins.assign(tileCount, -1);
+                    if(frontier.capacity() < tileCount) frontier.reserve(tileCount);
+                }
                 exitOrigins[index] = index;
                 frontier.emplace_back(x, y);
             }
@@ -175,7 +222,7 @@ void ZoneStructure::relocateGarrison() {
         ZoneStructure* best = nullptr;
         FixPoint bestDistance = FixPt_MAX;
         int bestExit = -1;
-        for(StructureBase* structure : structureList) {
+        if(!frontier.empty()) for(StructureBase* structure : structureList) {
             auto* zone = dynamic_cast<ZoneStructure*>(structure);
             if(!zone || zone == this || !zone->mayReceiveGarrisonRelocation(unit)) continue;
             const Coord targetAt = zone->getLocation();
@@ -198,10 +245,13 @@ void ZoneStructure::relocateGarrison() {
             bestDistance = distance;
             bestExit = exit;
         }
-        if(best == nullptr) {
-            ++i;
+        if(best == nullptr && !capacityChanged) {
+            ++cursor;
             continue;
         }
+        if(best == nullptr) bestExit = fallbackExit;
+        // A completely blocked perimeter waits for a safe exit rather than killing a crew.
+        if(bestExit < 0) continue;
 
         // Remove this occupant before deployment hazards can run. Unmoved occupants retain
         // their healing fraction and remain hidden; every living departure books its own room.
@@ -214,7 +264,7 @@ void ZoneStructure::relocateGarrison() {
         unit->setGuardPoint(spot);
         unit->setForced(false);
         unit->deploy(spot);
-        if(unit->isActive() && unit->getHealth() > 0) {
+        if(best && unit->isActive() && unit->getHealth() > 0) {
             unit->doGarrisonRelocation(best);
             if(unit->getGarrisonRelocationTarget() == best->getObjectID()) {
                 ++moving;
@@ -223,6 +273,11 @@ void ZoneStructure::relocateGarrison() {
                         best->getObjectID(), currentGame->getGameCycleCount());
             }
         }
+        if(capacityChanged)
+            SDL_Log("ZONE_GARRISON: event=capacity_exit house=%d unit=%u source=%u destination=%u capacity=%d remaining=%d cycle=%u",
+                    unit->getOwner()->getHouseID(), unit->getObjectID(), objectID,
+                    best ? best->getObjectID() : NONE_ID, getGarrisonCapacity(), getGarrisonSize(),
+                    currentGame->getGameCycleCount());
     }
     SDL_Log("ZONE_GARRISON: event=relocation_attempt house=%d source=%u health_raw=%lld max_health=%d occupants=%d moving=%d stayed=%d cycle=%u",
             holderHouse, objectID, static_cast<long long>(healthRaw), maxHealth, occupants, moving,
@@ -292,14 +347,14 @@ int ZoneStructure::evacuateGarrison(bool destroying, int keep) {
     const bool lowHealth = !destroying && tooDamagedToHold();
     const int houseID = getGarrisonHouseID(garrison_);
     const size_t count = garrison_.size();
-    std::array<Uint32, DuneCity::ZoneGarrison::kCapacity> occupants;
+    std::array<Uint32, DuneCity::ZoneGarrison::kMaxCapacity> occupants;
     int initialLive = 0;
     for(size_t i = 0; i < count; ++i) {
         occupants[i] = garrison_[i];
         const UnitBase* unit = occupantUnit(occupants[i]);
         if(unit && unit->getHealth() > 0) ++initialLive;
     }
-    std::array<bool, DuneCity::ZoneGarrison::kCapacity> retained{};
+    std::array<bool, DuneCity::ZoneGarrison::kMaxCapacity> retained{};
     if(!destroying && keep > 0) {
         // A Soldier courier relieves rear Troopers without dropping captured ownership.
         for(const bool preferSoldier : {true, false}) {
@@ -538,6 +593,10 @@ void ZoneStructure::updateGarrison() {
     if(garrison_.empty() || owner == nullptr || currentGameMap == nullptr || getLocation().isInvalid()) return;
     // Destruction owns zero-health ejection. A failed relocation is not retried until recovery.
     if(getHealth() <= 0) return;
+    if(getGarrisonSize() > getGarrisonCapacity()) {
+        relocateGarrison(true);
+        if(garrison_.empty()) return;
+    }
     if(belowThreshold && !garrisonRelocationAttempted_) {
         garrisonRelocationAttempted_ = true;
         relocateGarrison();
@@ -679,7 +738,7 @@ void ZoneStructure::drawGarrisonSandbags() const {
     fill(x0 + bagL, y0 + h - 2 * bagS, w - 2 * bagL, std::max(2, bagS / 2), body.r, body.g, body.b);
 
     // A house-coloured helmet per soldier inside, along the top wall.
-    const int helmet = std::max(1, std::min(bagS + 1, (w - 4) / DuneCity::ZoneGarrison::kCapacity - 2));
+    const int helmet = std::max(1, std::min(bagS + 1, (w - 4) / DuneCity::ZoneGarrison::kMaxCapacity - 2));
     const int firstHelmet = x0 + (w - getGarrisonSize() * (helmet + 2) + 2) / 2;
     for(int i = 0; i < getGarrisonSize(); ++i) {
         const int hx = firstHelmet + i * (helmet + 2);

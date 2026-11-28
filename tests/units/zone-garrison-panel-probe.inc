@@ -2,8 +2,12 @@
 // game damage/healing and Evacuate widget; SDL's dummy/software renderer needs no window.
 void checkGarrisonPanel() {
     Fixture f("garrison panel");
-    require(DuneCity::ZoneGarrison::kCapacity == 5, "panel: the five-occupant core change is missing");
-    auto* zone = f.zone(f.own, Structure_ZoneResidential, 24, 24);
+    require(DuneCity::ZoneGarrison::kMaxCapacity == 5, "panel: the five-occupant core change is missing");
+    // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0".
+    // Five occupants need a density-3 lot.
+    auto* zone = f.zone(f.own, Structure_ZoneResidential, 24, 24, 3);
+    require(lotDensity(zone) == 3 && zone->getGarrisonCapacity() == 5,
+            "panel: the density-3 lot does not hold five occupants");
     const auto house = static_cast<HOUSETYPE>(f.own->getHouseID());
     pGFXManager->setDuneCityHouseGraphicsSkin(house, true);
     require(pGFXManager->isDuneCityHouseUsingDune2(house), "panel: Dune2 house skin was not selected");
@@ -33,6 +37,8 @@ void checkGarrisonPanel() {
     auto checkModel = [&] {
         require(panel->update(), "panel: live update lost the selected zone");
         const auto& roster = panel->garrisonRoster;
+        // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": five
+        // slots and the 5/5 label are the density-3 lot's live capacity.
         require(roster.isVisible() && roster.count == 5, "panel: model does not list five occupants");
         require(panel->garrisonLabel.getText().find("5/5") != std::string::npos,
                 "panel: the full garrison label does not say 5/5");
@@ -162,7 +168,7 @@ void checkGarrisonPanel() {
     require(panel->objPicture.isVisible() && !panel->zonePreview.isVisible()
                 && panel->objPicture.pTexture.get() == resolveItemPicture(zone->getItemID(), house),
             "panel: Evacuate did not restore the selected Dune2 zone's actual house icon");
-    record("panel", "selected empty Dune2 zone shows actual house icon; five real Capture occupants replace it; "
-           "live per-unit damage/heal HP; 640x480/1024x768 offscreen icons and bars; enemy inspection private; "
-           "Evacuate clears roster and restores house icon");
+    record("panel", "selected empty Dune2 zone shows actual house icon; five real Capture occupants of a density-3 "
+           "lot replace it; live per-unit damage/heal HP; 640x480/1024x768 offscreen icons and bars; "
+           "enemy inspection private; Evacuate clears roster and restores house icon");
 }

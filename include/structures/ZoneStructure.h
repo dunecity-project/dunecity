@@ -88,17 +88,23 @@ public:
     static bool garrisonOrderAvailable(const ObjectBase* unit);
     bool isGarrisoned() const { return !garrison_.empty(); }
     int getGarrisonSize() const { return static_cast<int>(garrison_.size()); }
+    /// Capacity follows the actual tile density, not the rendered L0 house stage.
+    int getGarrisonCapacity() const;
     /// Occupants in entry order; sheltered from damage while inside.
     const std::vector<Uint32>& getGarrison() const { return garrison_; }
     struct GarrisonHealthRemainders {
         uint64_t healing = 0; ///< Remainder of the per-cycle healing division.
     };
-    const std::array<GarrisonHealthRemainders, DuneCity::ZoneGarrison::kCapacity>&
+    const std::array<GarrisonHealthRemainders, DuneCity::ZoneGarrison::kMaxCapacity>&
     getGarrisonHealthRemainders() const { return garrisonHealthRemainders_; }
     /// The house whose soldiers are inside, or nullptr when empty.
     const House* getGarrisonHouse() const;
     /// May UNIT walk in now (own zone with room, or an enemy zone nobody holds)?
     bool mayEnterGarrison(const UnitBase* unit) const;
+    /// Empty enemy houses can change owner without accepting a garrison.
+    bool mayCaptureWithoutGarrison(const UnitBase* unit) const;
+    /// Capture from beside a capacity-zero lot; the capturer stays visible outside.
+    bool captureWithoutGarrison(UnitBase* unit);
     /// A foreign garrison blocks Capture; the owner may still reinforce its friendly allied crew.
     bool heldAgainst(const UnitBase* unit) const;
     /// Puts UNIT inside; an enemy zone becomes UNIT's house's. False when refused.
@@ -128,12 +134,12 @@ private:
     void returnCapturedZone();
     bool hasGarrisonSpaceFor(const UnitBase* unit) const;
     bool mayReceiveGarrisonRelocation(const UnitBase* unit) const;
-    void relocateGarrison();
+    void relocateGarrison(bool capacityChanged = false);
     const ObjectBase* findGarrisonTarget(int range) const;
     void drawGarrisonSandbags() const;
 
     std::vector<Uint32> garrison_;          ///< saved from SAVEGAMEVERSION_ZONE_GARRISON
-    std::array<GarrisonHealthRemainders, DuneCity::ZoneGarrison::kCapacity> garrisonHealthRemainders_{};
+    std::array<GarrisonHealthRemainders, DuneCity::ZoneGarrison::kMaxCapacity> garrisonHealthRemainders_{};
     Uint32 garrisonTargetID_ = NONE_ID;     ///< saved
     Sint32 garrisonSearchTimer_ = 0;        ///< saved
     Sint32 garrisonOriginalOwner_ = -1;     ///< saved from SAVEGAMEVERSION_ZONE_GARRISON_RETURN

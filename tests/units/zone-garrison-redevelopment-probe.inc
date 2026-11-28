@@ -63,6 +63,36 @@ void checkFootprint(const ZoneStructure* zone, int density) {
     }
 }
 
+void provideDevelopedGrowthSupplies(Fixture& f, int item) {
+    // Stefan's capacity mapping forbids the old two-occupant L0 fixture. Developed
+    // 2->3 growth instead needs real neighbouring supply (30 jobs/residents) and roads.
+    auto road = [&](int x, int y) {
+        f.own->placeStructure(NONE_ID, Structure_Road, x, y, true, true);
+        require(currentGameMap->getTile(x, y)->isRoad(), "growth_held: a prerequisite road was not built");
+    };
+    auto suppliers = [&](int kind, int count, int y) {
+        for(int i = 0; i < count; ++i) {
+            const int x = 20 + 4 * i;
+            f.zone(f.own, kind, x, y, 3);
+            for(int py = y - 1; py <= y + 2; ++py) for(int px = x - 1; px <= x + 2; ++px) {
+                if(px >= x && px < x + 2 && py >= y && py < y + 2) continue;
+                road(px, py);
+            }
+        }
+    };
+    if(item == Structure_ZoneResidential) {
+        suppliers(Structure_ZoneCommercial, 4, 16);
+        suppliers(Structure_ZoneIndustrial, 4, 20);
+    } else if(item == Structure_ZoneCommercial) {
+        suppliers(Structure_ZoneResidential, 1, 16);
+        suppliers(Structure_ZoneIndustrial, 4, 20);
+    } else {
+        suppliers(Structure_ZoneResidential, 1, 16);
+    }
+    for(int x = 19; x <= 35; ++x) road(x, 23);
+    for(int y = 15; y <= 23; ++y) road(23, y);
+}
+
 void checkRedevelopmentHeld(Redevelopment kind) {
     const bool growth = kind == Redevelopment::Growth;
     const bool demand = kind == Redevelopment::DemandDecline;
@@ -75,8 +105,11 @@ void checkRedevelopmentHeld(Redevelopment kind) {
         sim->setCityEffectsEnabled(false); // The test schedules real census passes explicitly.
         f.game->gameInitSettings.gameOptions.unpoweredZonesVacate = true;
         f.own->producedPower = 10000;
-        auto* zone = f.zone(f.own, item, 24, 24, growth ? 0 : 2);
-        auto* control = f.zone(f.own, item, 32, 24, growth ? 0 : 2);
+        // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0":
+        // the existing two-occupant growth/decline assertions therefore start at real density 2.
+        auto* zone = f.zone(f.own, item, 24, 24, 2);
+        auto* control = f.zone(f.own, item, 32, 24, 2);
+        if(growth) provideDevelopedGrowthSupplies(f, item);
         const auto units = playerGarrison(f, zone, Coord(22, 24));
         const auto occupants = zone->getGarrison();
         const int population = lotPopulation(zone), density = lotDensity(zone), power = zone->getZonePowerDraw();
