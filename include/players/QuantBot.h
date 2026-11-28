@@ -920,12 +920,21 @@ private:
     /// Total price of this house's military units: every unit type except
     /// carryalls, harvesters, MCVs and sandworms. Computed live at each use.
     int militaryUnitValue() const;
-    /// The part of militaryUnitValue() sitting inside zone garrisons: this house's occupants of
-    /// any zone. Stefan, after playing: "most of the ai military value limit is soaked up by
-    /// garrisoned troopers" -- occupants do not count toward the AI's military value limit
-    /// (production only, as extra headroom on the build budgets; the army value used for shares
-    /// and composition keeps them). A unit that leaves its garrison counts again on the next pass.
-    int garrisonedMilitaryValue() const;
+    /// InfantryCap (Stefan, 2026-11-29: "cap troopers at 25% of army"): the value of infantry orders
+    /// the house may still place, so that all its infantry - garrisoned, fielded and in production -
+    /// stays at most kInfantryCapPercent of its whole army military value (militaryUnitValue() plus
+    /// military in production). INT_MAX with the switch off. Live, never cached or saved.
+    int infantryCapRoom() const;
+    /// The house's infantry value and whole army value under the InfantryCap measure.
+    void infantryCapState(int64_t& infantry, int64_t& army) const;
+    /// May BUILDER's order of ITEM be placed under InfantryCap? Always true for non-infantry or OFF.
+    bool infantryCapAdmits(const BuilderBase* builder, Uint32 item) const;
+    /// A Soldier, Infantry squad, Trooper, Troopers squad or Tornie infantry type.
+    static bool infantryCapItem(Uint32 item);
+    static constexpr int kInfantryCapPercent = 25;
+    /// Infantry orders InfantryCap refused (match log only; not saved, no effect on play).
+    mutable Uint64 infantryCapBlocks_ = 0;
+    mutable Uint32 infantryCapLogCycle_ = std::numeric_limits<Uint32>::max();
     int initialRefineryBays() const;
     /// This house's owned-tile indicator, so Map::isWithinBuildRange() can be
     /// answered in O(1) instead of a 5x5 probe per tile.

@@ -553,12 +553,12 @@
 //      through the existing garrison permission. No save layout change.
 // 168: AI funds a bounded field Trooper capture reserve before filling front garrisons,
 //      preserving occupied crews and native relocation. No save layout change.
-// 171: AI garrison occupants no longer count toward the AI's military value production limit.
-//      No save layout change.
+// 171: AI garrison occupants no longer count toward the AI's military value production limit
+//      (reverted by 183). No save layout change.
 // 172: AI GarrisonGrowRelease (default off) empties quiet own lots below density 3 so they can grow;
 //      saves its quiet clocks and resting lots (SAVEGAMEVERSION 9910).
 // 174: 171's garrison exclusion moves from the army value to the build budgets' headroom, so the
-//      infantry share keeps measuring the whole army. No save layout change.
+//      infantry share keeps measuring the whole army (exclusion reverted by 183). No save layout change.
 // 175: Live density limits garrisons to 0/1/3/5. Excess newest arrivals leave unharmed;
 //      an empty enemy house can be captured while its capturer stays outside. No save change.
 // 176: AI Ornithopters defend only zones their house originally owns, never a garrison-captured
@@ -567,7 +567,10 @@
 //      building's original house. No save layout change.
 // 181: GarrisonHold keeps only density-3 occupants; lower-density lots follow ordinary release,
 //      replacement and relief rules. No save layout change.
-#define NETWORK_PROTOCOL_VERSION            181
+// 183: Garrison occupants count toward the AI military value limit again; default-off InfantryCap
+//      limits all fielded, garrisoned and queued infantry to 25% of the army's military value.
+//      No save layout change.
+#define NETWORK_PROTOCOL_VERSION            183
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

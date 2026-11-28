@@ -915,6 +915,12 @@ struct QuantBotConfig {
         /// build to the measured infantry share (UnitMixPolicy::measuredInfantryBps) as outside one, not
         /// only against observed aircraft. Off unless measured.
         bool infantryInMix;
+        /// Stefan, 2026-11-29: "make garrisons count to mvalue limit but cap troopers at 25% of army".
+        /// All of the house's infantry (Soldiers, Infantry squads, Troopers, Troopers squads, and Tornie
+        /// infantry), garrisoned and queued included, stays at most 25% of its whole army military
+        /// value: an order that would cross it is not placed, by any controller. Nothing already
+        /// fielded is removed; over the cap the house just stops buying infantry. Default OFF.
+        bool infantryCap;
         /// Stateless existing-composition/technology experiment, default OFF.
         /// Current paired outcome audits reject adoption; see HANDOVER.
         bool simpleTechSavings;

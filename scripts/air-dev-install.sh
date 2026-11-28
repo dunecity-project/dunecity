@@ -26,7 +26,7 @@
 # The previous app is kept in /tmp/dunecity-dev-<sha> on the Air.
 set -euo pipefail
 
-DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix GarrisonHold GarrisonGrowRelease AirliftColonists)
+DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists)
 
 # Only the always-on service selects a LAN route; manual invocations retain ssh config.
 # Selection is read-only and happens once, before any copied bytes or remote mutation.

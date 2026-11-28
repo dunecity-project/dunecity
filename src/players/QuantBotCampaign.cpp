@@ -218,6 +218,24 @@ void QuantBot::doProduceItem(const BuilderBase* builder, Uint32 item, bool allow
         && !(allowEmergencySingle && item == Unit_Trooper)) return;
     if ((item == Unit_Infantry || item == Unit_Troopers) && botConfig().force.squadOrders
         && getHouse()->getCredits() < purchasePrice(builder, item)) return;
+    // InfantryCap: the authoritative boundary for every controller's infantry order (build pass,
+    // front garrison, capture reserve, levy, lanes). Over the cap the house just stops buying.
+    if (!infantryCapAdmits(builder, item)) {
+        ++infantryCapBlocks_;
+        const Uint32 now = getGameCycleCount();
+        if (infantryCapLogCycle_ == std::numeric_limits<Uint32>::max()
+            || now - infantryCapLogCycle_ >= Uint32(MILLI2CYCLES(30000))) {
+            infantryCapLogCycle_ = now;
+            int64_t infantry = 0, army = 0;
+            infantryCapState(infantry, army);
+            SDL_Log("INFANTRY_CAP: event=blocked house=%d item=%u infantry_value=%lld army_value=%lld"
+                    " cap_percent=%d blocked_total=%llu cycle=%u",
+                getHouse()->getHouseID(), item, static_cast<long long>(infantry),
+                static_cast<long long>(army), kInfantryCapPercent,
+                static_cast<unsigned long long>(infantryCapBlocks_), now);
+        }
+        return;
+    }
     if (campaignCityEconomy() && (item==Unit_Harvester || item==Unit_RebelHarvester)) {
         const int ceiling=campaignHarvesterCeiling();
         if (ceiling>=0 && campaignCommittedCount(Unit_Harvester)+campaignCommittedCount(Unit_RebelHarvester)>=ceiling) return;

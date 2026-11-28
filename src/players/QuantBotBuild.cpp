@@ -1081,18 +1081,8 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
     // (Custom Medium's surplus, planningMilitaryBudget(), buys anything.)
     pass.surplusArmy = !pass.militaryBudgetOverridden && difficulty != Difficulty::Medium
         && forceVariant(kForceSpendAtCap) && pass.militaryBudget > militaryValueLimit;
-    // Stefan: "most of the ai military value limit is soaked up by garrisoned troopers". Occupants
-    // do not count toward the limit: their value is extra headroom on every limit-derived budget.
-    // They stay in pass.militaryValue, the army that shares and composition are measured against.
-    // The Brutal rolling budget is already headroom above the whole committed army.
-    pass.garrisonedValue = garrisonedMilitaryValue();
-    const int fieldLimit = int(std::min<int64_t>(int64_t(militaryValueLimit) + pass.garrisonedValue,
-                                                 std::numeric_limits<int>::max()));
-    if (!pass.militaryBudgetOverridden)
-        pass.militaryBudget = int(std::min<int64_t>(int64_t(pass.militaryBudget) + pass.garrisonedValue,
-                                                    std::numeric_limits<int>::max()));
-    pass.lightBudget = pass.surplusArmy ? fieldLimit : pass.militaryBudget;
-    if (pass.surplusArmy) forceStats.surplusPeak = std::max(forceStats.surplusPeak, pass.militaryValue - fieldLimit);
+    pass.lightBudget = pass.surplusArmy ? militaryValueLimit : pass.militaryBudget;
+    if (pass.surplusArmy) forceStats.surplusPeak = std::max(forceStats.surplusPeak, pass.militaryValue - militaryValueLimit);
     pass.citySimEnabled = currentGame && currentGame->isCitySimEnabled();
     planCityBoom(pass);
     // One reading of the remaining field, shared by the space decision here and
@@ -3267,6 +3257,8 @@ void QuantBot::planUnitMix(BuildPass& pass) {
                     / std::max(1, 100 - pass.infantryPercent) - pass.infantryValue));
             pass.trooperReserveValue = std::min(pass.trooperReserveValue, quotaRoom);
         }
+        // InfantryCap: no reserve beyond the infantry the cap still admits.
+        pass.trooperReserveValue = std::min(pass.trooperReserveValue, infantryCapRoom());
         // Unbuilt troops claim only genuinely funded headroom in this mix.
         // Their full cap reservation and next-order cash are protected below
         // by the common producer admission path, not charged as an existing army.
@@ -3460,9 +3452,10 @@ bool QuantBot::infantryQuotaAdmits(BuildPass& pass, int value) {
     // actual army share; the distant cap never creates a standing entitlement.
     if (pass.techSavings && pass.militaryValue < std::max(3000, minWaveValue())
         && std::none_of(pass.compositionAvailable.begin(), pass.compositionAvailable.end(),
-            [](bool available) { return available; })) return value > 0;
+            [](bool available) { return available; })) return value > 0 && value <= infantryCapRoom();
     return value > 0 && (int64_t(pass.infantryValue) + value) * 100
-        <= (int64_t(pass.militaryValue) + value) * pass.infantryPercent;
+        <= (int64_t(pass.militaryValue) + value) * pass.infantryPercent
+        && value <= infantryCapRoom();
 }
 
 // Without TrooperSupport, a city raises infantry only for the observed wing.

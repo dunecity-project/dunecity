@@ -782,6 +782,9 @@ ZoneCaptureChain=0
 SquadOrders=0
 InfantryLanes=0
 InfantryInMix=0
+# Stefan, 2026-11-29: "cap troopers at 25% of army". All AI infantry, garrisoned and queued included,
+# at most 25% of the whole army military value; over it the AI stops buying infantry, never removes any.
+InfantryCap=0
 # Stateless existing-composition/technology experiment; paired outcomes rejected adoption.
 # Default OFF. No saved budget, save-format change or protocol change.
 SimpleTechSavings=0

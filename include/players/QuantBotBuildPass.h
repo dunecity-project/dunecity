@@ -102,7 +102,6 @@ struct QuantBot::BuildPass {
     int money{};
     bool militaryBudgetOverridden{};
     int militaryBudget{};
-    int garrisonedValue{};  ///< QuantBot::garrisonedMilitaryValue(): headroom added to the limit.
     bool surplusArmy{};
     int lightBudget{};
     bool citySimEnabled{};

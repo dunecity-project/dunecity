@@ -613,6 +613,7 @@ QuantBotConfig::QuantBotConfig() {
     force.squadOrders = false;
     force.infantryLanes = false;
     force.infantryInMix = false;
+    force.infantryCap = false;
     force.simpleTechSavings = false;
     force.launcherKiteExtraDistance = 2; // Accepted ON after the paired two-cohort outcome audit.
     force.exhaustedArmyDispatch = true;
@@ -1182,6 +1183,7 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setBoolValue("Force Concentration", "SquadOrders", force.squadOrders);
         iniFile.setBoolValue("Force Concentration", "InfantryLanes", force.infantryLanes);
         iniFile.setBoolValue("Force Concentration", "InfantryInMix", force.infantryInMix);
+        iniFile.setBoolValue("Force Concentration", "InfantryCap", force.infantryCap);
         iniFile.setBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
         iniFile.setIntValue("Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance);
         iniFile.setBoolValue("Force Concentration", "ExhaustedArmyDispatch", force.exhaustedArmyDispatch);
@@ -1618,6 +1620,7 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
     force.squadOrders = iniFile.getBoolValue("Force Concentration", "SquadOrders", force.squadOrders);
     force.infantryLanes = iniFile.getBoolValue("Force Concentration", "InfantryLanes", force.infantryLanes);
     force.infantryInMix = iniFile.getBoolValue("Force Concentration", "InfantryInMix", force.infantryInMix);
+    force.infantryCap = iniFile.getBoolValue("Force Concentration", "InfantryCap", force.infantryCap);
     force.simpleTechSavings = iniFile.getBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
     force.launcherKiteExtraDistance = std::clamp(iniFile.getIntValue(
         "Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance), 0, 2);
@@ -2387,6 +2390,7 @@ std::string QuantBotConfig::getConfigHash() const {
     if (force.squadOrders) addNamed("squadOrders", force.squadOrders);
     if (force.infantryLanes) addNamed("infantryLanes", force.infantryLanes);
     if (force.infantryInMix) addNamed("infantryInMix", force.infantryInMix);
+    if (force.infantryCap) addNamed("infantryCap", force.infantryCap);
     addNamed("simpleTechSavings", force.simpleTechSavings);
     addNamed("launcherKiteExtraDistance", force.launcherKiteExtraDistance);
     addNamed("exhaustedArmyDispatch", force.exhaustedArmyDispatch);

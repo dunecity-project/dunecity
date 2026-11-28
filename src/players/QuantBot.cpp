@@ -295,8 +295,7 @@ bool QuantBot::permitsPoliceReinforcement(int unitValue) const {
     if (switchedOff() || difficulty != Difficulty::Brutal) return true;
     if (!currentGame || militaryValueLimit <= 0) return false;
     int value = 0;
-    // Match the production allocator's military valuation, including new batch members and
-    // leaving garrisoned occupants out of the limit.
+    // Match the production allocator's military valuation, including new batch members.
     if (ModManager::instance().isTornieFamilyContentActive()) value = militaryUnitValue();
     else
     for (Uint32 item = Unit_FirstID; item <= Unit_LastID; ++item) {
@@ -304,7 +303,6 @@ bool QuantBot::permitsPoliceReinforcement(int unitValue) const {
             value += getHouse()->getNumItems(item)
                 * currentGame->objectData.data[item][getHouse()->getHouseID()].price;
     }
-    value = std::max(0, value - garrisonedMilitaryValue());
     return value < militaryValueLimit && value + unitValue <= militaryValueLimit;
 }
 
@@ -1342,28 +1340,55 @@ int QuantBot::militaryUnitValue() const {
     return std::max(0, militaryValue);
 }
 
-int QuantBot::garrisonedMilitaryValue() const {
-    if (!currentGame) return 0;
+bool QuantBot::infantryCapItem(Uint32 item) {
+    return item == Unit_Soldier || item == Unit_Infantry || item == Unit_Trooper || item == Unit_Troopers
+        || item == Unit_Troopers5 || item == Unit_Infantry5 || item == Unit_GasInfantry || item == Unit_FlameTrooper;
+}
+
+void QuantBot::infantryCapState(int64_t& infantry, int64_t& army) const {
+    infantry = 0;
+    army = militaryUnitValue();
+    if (!currentGame) return;
     const bool tornie = ModManager::instance().isTornieFamilyContentActive();
-    int value = 0;
-    for (const StructureBase* structure : getStructureList()) {
-        const auto* zone = dynamic_cast<const ZoneStructure*>(structure);
-        if (!zone || !zone->isGarrisoned()) continue;
-        for (const Uint32 id : zone->getGarrison()) {
-            const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
-            if (!unit || unit->getOwner() != getHouse()) continue;
-            const Uint32 item = unit->getItemID();
-            // Exactly the units and prices militaryUnitValue() counts.
-            if (tornie) {
-                if (QuantBotBuildPolicy::militaryItem(item) && !isAmbientUnit(item))
-                    value += currentGame->objectData.data[item][unit->getProductionHouseID()].price;
-            } else if (item >= Unit_FirstID && item <= Unit_LastID && item != Unit_Carryall
-                       && item != Unit_Harvester && item != Unit_MCV && item != Unit_Sandworm) {
-                value += currentGame->objectData.data[item][getHouse()->getHouseID()].price;
-            }
+    const int houseID = getHouse()->getHouseID();
+    const auto& data = currentGame->objectData.data;
+    // The same pricing as militaryUnitValue(); garrisoned and carried men are counted too.
+    if (tornie) {
+        for (const auto* unit : getUnitList())
+            if (unit->getOwner() == getHouse() && infantryCapItem(unit->getItemID()))
+                infantry += data[unit->getItemID()][unit->getProductionHouseID()].price;
+    } else {
+        for (const Uint32 item : {Unit_Soldier, Unit_Infantry, Unit_Trooper, Unit_Troopers})
+            infantry += int64_t(getHouse()->getNumItems(item)) * data[item][houseID].price;
+    }
+    // Orders already in production count as if fielded.
+    for (const auto* structure : getStructureList()) {
+        if (structure->getOwner() != getHouse()) continue;
+        const auto* builder = dynamic_cast<const BuilderBase*>(structure);
+        if (!builder) continue;
+        for (const auto& entry : builder->getProductionQueue()) {
+            if (!QuantBotBuildPolicy::militaryItem(entry.itemID) || isAmbientUnit(entry.itemID)) continue;
+            const int64_t value = data[entry.itemID][tornie ? builder->getTechnologyHouseID() : houseID].price;
+            army += value;
+            if (infantryCapItem(entry.itemID)) infantry += value;
         }
     }
-    return value;
+}
+
+int QuantBot::infantryCapRoom() const {
+    if (!botConfig().force.infantryCap) return std::numeric_limits<int>::max();
+    int64_t infantry = 0, army = 0;
+    infantryCapState(infantry, army);
+    // (infantry + v) * 100 <= cap * (army + v)  <=>  v <= (cap * army - 100 * infantry) / (100 - cap)
+    const int64_t room = (kInfantryCapPercent * army - 100 * infantry) / (100 - kInfantryCapPercent);
+    return int(std::clamp<int64_t>(room, 0, std::numeric_limits<int>::max()));
+}
+
+bool QuantBot::infantryCapAdmits(const BuilderBase* builder, Uint32 item) const {
+    if (!infantryCapItem(item) || !botConfig().force.infantryCap || !currentGame) return true;
+    const int value = currentGame->objectData.data[item][ModManager::instance().isTornieFamilyContentActive()
+        ? builder->getTechnologyHouseID() : getHouse()->getHouseID()].price;
+    return value <= infantryCapRoom();
 }
 
 void QuantBot::onHumanUnitOrder(Uint32 id) {

@@ -87,7 +87,7 @@ void QuantBot::planInfantrySquadSavings(BuildPass& pass) {
         const bool support = single == Unit_Trooper && pass.trooperSupport && pass.trooperCount < pass.trooperTarget;
         if ((!share && !support) || int64_t(pass.militaryValue) + value > pass.lightBudget
             || (openingWorkersNeeded(pass) && pass.hostileAircraft == 0)
-            || infantrySingleEmergency(pass, builder, single)) continue;
+            || infantrySingleEmergency(pass, builder, single) || !infantryCapAdmits(builder, squad)) continue;
         const int price = purchasePrice(builder, squad);
         if (price > 0 && (pass.infantrySquadCashReserve == 0 || price < pass.infantrySquadCashReserve)) {
             pass.infantrySquadCashReserve = price;
@@ -127,7 +127,9 @@ bool QuantBot::infantryLaneBacklog(BuildPass& pass, Uint32& producer) {
     // The infantry share's value of the army the house is funding, as the vehicle lanes compare the
     // funded mix with what is fielded and queued (planYardLanes).
     const int64_t army = std::max<int64_t>(pass.militaryValue, int64_t(pass.vehiclePlanValue) + pass.infantryValue);
-    const int deficit = int(std::max<int64_t>(0, army * pass.infantryPercent / 100 - pass.infantryValue));
+    // InfantryCap: no backlog (and no extra Barracks/WOR) for infantry the cap would refuse.
+    const int deficit = int(std::min<int64_t>(std::max<int64_t>(0, army * pass.infantryPercent / 100 - pass.infantryValue),
+                                              infantryCapRoom()));
     int busy = 0;
     for (const StructureBase* structure : getStructureList()) {
         if (structure->getOwner() != getHouse() || structure->getItemID() != int(producer)) continue;

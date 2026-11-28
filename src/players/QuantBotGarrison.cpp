@@ -1081,7 +1081,7 @@ void QuantBot::updateZoneGarrisons() {
             // The same strict policy includes the effective city option, even when the Config bit is off.
             const Uint32 item = infantryOrderFor(barracks, Unit_Soldier);
             const int price = purchasePrice(barracks, item);
-            if (house->getCredits() < price + kLevyCashReserve) continue;
+            if (house->getCredits() < price + kLevyCashReserve || !infantryCapAdmits(barracks, item)) continue;
             doProduceItem(barracks, item);
             const int men = DuneCity::InfantrySquad::orderSize(item);
             levy += men;
