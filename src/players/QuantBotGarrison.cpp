@@ -29,8 +29,10 @@
 #include <structures/BuilderBase.h>
 #include <dunecity/ZoneGarrisonPolicy.h>
 #include <dunecity/InfantrySquadPolicy.h>
+#include <dunecity/ZoneFrontPolicy.h>
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <map>
 #include <vector>
@@ -63,11 +65,9 @@ constexpr int kLevyCashReserve = 300;
 constexpr int kLevyRadius = 48;
 /// ZoneGarrisonReinforce: Troopers this close to a threatened garrison of ours reinforce it.
 constexpr int kReinforceRadius = 16;
-/// ZoneFrontGarrison: our kFrontZones zones nearest a visible enemy building are the front, however
-/// far that is; each gets kFrontGarrison soldiers from within kFrontResponderRadius.
-constexpr int kFrontZones = 4;
-constexpr int kFrontGarrison = 2;
-constexpr int kFrontResponderRadius = 20;
+/// The front follows neighbouring city blocks towards the enemy, not a top-N or base-radius cap.
+/// Buy missing Troopers without spending the city's last working cash.
+constexpr int kFrontCashReserve = 300;
 /// ZoneCaptureChain: the kChainFrontier empty enemy zones nearest a zone we hold (own or captured),
 /// however far, are the next blocks; soldiers within kChainResponderRadius take them. Each zone
 /// taken is a zone we hold, so the chain moves on from it.
@@ -120,6 +120,7 @@ bool QuantBot::spareForZoneGarrison(const UnitBase* unit) const {
     if (unit->getOwner() != getHouse() || !unit->isActive() || !unit->isRespondable()
         || unit->getHealth() * 2 < unit->getMaxHealth() || unit->getAttackMode() == CAPTURE
         || unit->isAttackMoving() || unit->getAttackPos().isValid()
+        || unit->getGarrisonRelocationTarget() != NONE_ID
         || unitRole(unit, {UnitRole::Human, UnitRole::Repair, UnitRole::Escort, UnitRole::ColonyGuard,
                            UnitRole::Defence, UnitRole::Wave}) != UnitRole::Free) return false;
     const auto* target = unit->getTarget();
@@ -199,6 +200,7 @@ const UnitBase* QuantBot::rushZoneGarrison(const ZoneStructure* zone) {
 
 void QuantBot::updateZoneGarrisons() {
     const auto& force = botConfig().force;
+    zoneFrontTrooperDemand_ = 0;
     if ((!wantsGarrisonTactic(force.zoneGarrison) && !wantsGarrisonTactic(force.zoneCaptureRaid)
          && !wantsGarrisonTactic(force.zoneCaptureLevy) && !wantsGarrisonTactic(force.zoneGarrisonReinforce)
          && !wantsGarrisonTactic(force.zoneFrontGarrison) && !wantsGarrisonTactic(force.zoneCaptureChain))
@@ -210,12 +212,18 @@ void QuantBot::updateZoneGarrisons() {
     const int team = house->getTeamID();
     const Map& map = getMap();
     const Uint32 now = getGameCycleCount();
+    const bool frontEnabled = wantsGarrisonTactic(force.zoneFrontGarrison);
+    std::vector<std::pair<int, ZoneStructure*>> front;
+    int emptyFront = 0;
+    bool frontKnown = false;
 
     auto logLine = [&](const char* event, const UnitBase* soldier, const ZoneStructure* zone, const char* why) {
-        SDL_Log("ZONE_GARRISON: event=%s house=%d why=%s unit=%u item=%d zone=%u zone_house=%d occupants=%d cycle=%u",
+        const bool zoneFront = std::any_of(front.begin(), front.end(), [&](const auto& item) { return item.second == zone; });
+        SDL_Log("ZONE_GARRISON: event=%s house=%d why=%s unit=%u item=%d zone=%u zone_house=%d"
+                " occupants=%d front_empty=%d zone_front=%d front_known=%d cycle=%u",
                 event, houseID, why, soldier->getObjectID(), soldier->getItemID(),
                 zone != nullptr ? zone->getObjectID() : 0, zone != nullptr ? zone->getOwner()->getHouseID() : -1,
-                zone != nullptr ? zone->getGarrisonSize() : 0, now);
+                zone != nullptr ? zone->getGarrisonSize() : 0, emptyFront, int(zoneFront), int(frontKnown), now);
     };
 
     // Our soldiers free to act and the enemies we can see, in unit-list order. A soldier on its way
@@ -229,6 +237,10 @@ void QuantBot::updateZoneGarrisons() {
         if (!unit->isActive() || unit->getHealth() <= 0) continue;
         if (unit->getOwner() == house) {
             if (!garrisonSoldier(unit) || !unit->isRespondable()) continue;
+            if (unit->getGarrisonRelocationTarget() != NONE_ID) {
+                ++pending[unit->getGarrisonRelocationTarget()];
+                continue; // Building-owned physical relocation must not be retargeted by the front.
+            }
             if (unit->getAttackMode() == CAPTURE) {
                 const auto* zone = dynamic_cast<const ZoneStructure*>(unit->getTarget());
                 const House* holder = zone != nullptr ? zone->getGarrisonHouse() : nullptr;
@@ -269,6 +281,9 @@ void QuantBot::updateZoneGarrisons() {
         logLine("order", soldier, zone, why);
         doCaptureStructure(static_cast<const InfantryBase*>(soldier), zone);
         used.push_back(soldier->getObjectID());
+        if (zone->getGarrisonSize() + pending[zone->getObjectID()] == 0
+            && std::any_of(front.begin(), front.end(), [&](const auto& item) { return item.second == zone; }))
+            --emptyFront;
         ++pending[zone->getObjectID()];
         ++orders;
         traceDecision("zone_garrison_order", AITelemetry::Record().set("why", std::string(why))
@@ -284,8 +299,8 @@ void QuantBot::updateZoneGarrisons() {
         const UnitBase* best = nullptr;
         FixPoint bestDistance = FixPt_MAX;
         for (const UnitBase* soldier : soldiers) {
-            if ((troopers && soldier->getItemID() != Unit_Trooper) || !available(soldier)
-                || !zone->mayEnterGarrison(soldier)) continue;
+            if ((troopers && soldier->getItemID() != Unit_Trooper)
+                || !available(soldier) || !zone->mayEnterGarrison(soldier)) continue;
             const Coord at = soldier->getLocation();
             const FixPoint distance = blockDistance(at, zone->getClosestPoint(at));
             if (distance > radius) continue;
@@ -360,25 +375,143 @@ void QuantBot::updateZoneGarrisons() {
         targets.push_back(zone);
     }
 
-    // Our zones at the front: the kFrontZones nearest a visible enemy building, nearest first.
-    std::vector<std::pair<int, ZoneStructure*>> front;
-    if (wantsGarrisonTactic(force.zoneFrontGarrison) && !enemyBuildings.empty()) {
+    // Every exposed lot along an enemy-facing street, including newly captured territory.
+    // The map already indexes zones spatially: bounded local scans avoid a quadratic all-lots pass.
+    if (frontEnabled && !enemyBuildings.empty()) {
         for (const StructureBase* structure : getStructureList()) {
             if (structure->getOwner() != house) continue;
             auto* zone = dynamic_cast<ZoneStructure*>(const_cast<StructureBase*>(structure));
-            if (zone == nullptr || zone->getGarrisonOriginalOwner() >= 0) continue;
-            int closest = INT_MAX;
-            for (const Coord& at : enemyBuildings) closest = std::min(closest, tenths(blockDistance(at, zone->getClosestPoint(at))));
-            front.emplace_back(closest, zone);
+            if (zone == nullptr) continue;
+            const Coord at = zone->getLocation();
+            const DuneCity::ZoneFront::Point point{at.x, at.y};
+            Coord enemy = enemyBuildings.front();
+            int64_t closest = DuneCity::ZoneFront::distanceSquared(point, {enemy.x, enemy.y});
+            for (size_t i = 1; i < enemyBuildings.size(); ++i) {
+                const Coord candidate = enemyBuildings[i];
+                const int64_t distance = DuneCity::ZoneFront::distanceSquared(point, {candidate.x, candidate.y});
+                if (distance < closest) { closest = distance; enemy = candidate; }
+            }
+            bool screened = false;
+            for (int y = at.y - 12; y <= at.y + 12 && !screened; ++y) {
+                for (int x = at.x - 12; x <= at.x + 12; ++x) {
+                    if (!DuneCity::ZoneFront::screened(point, {enemy.x, enemy.y}, {x, y})) continue;
+                    const auto* other = zoneOnTile(map, x, y);
+                    if (other && other != zone && other->getOwner() == house
+                        && other->getLocation() == Coord(x, y)) { screened = true; break; }
+                }
+            }
+            if (!screened) front.emplace_back(tenths(blockDistance(at, enemy)), zone);
         }
         std::sort(front.begin(), front.end(), [](const auto& a, const auto& b) {
             return a.first != b.first ? a.first < b.first : a.second->getObjectID() < b.second->getObjectID();
         });
-        if (front.size() > size_t(kFrontZones)) front.resize(kFrontZones);
     }
     auto atTheFront = [&](const ZoneStructure* zone) {
         return std::any_of(front.begin(), front.end(), [&](const auto& item) { return item.second == zone; });
     };
+    frontKnown = frontEnabled && !enemyBuildings.empty();
+    for (const auto& [distance, zone] : front)
+        if (!zone->tooDamagedToHold() && hasOpenSide(map, zone)
+            && zone->getGarrisonSize() + pending[zone->getObjectID()] == 0) ++emptyFront;
+
+    // An own-zone order follows a moved front too. Existing occupants preserve captured
+    // ownership; live defence keeps its assignment, and human orders are never redirected.
+    if (frontEnabled && !front.empty()) {
+        for (const Uint32 id : onTheirWay) {
+            const auto* soldier = dynamic_cast<const UnitBase*>(getObject(id));
+            const auto* zone = soldier ? dynamic_cast<const ZoneStructure*>(soldier->getTarget()) : nullptr;
+            if (!zone || zone->getOwner() != house || atTheFront(zone) || humanControls(soldier)
+                || zoneGarrisonAttacks_.count(zone->getObjectID())) continue;
+            if (soldier->getItemID() == Unit_Soldier && zone->getGarrisonOriginalOwner() >= 0
+                && zone->isGarrisoned() && std::none_of(zone->getGarrison().begin(), zone->getGarrison().end(),
+                    [&](Uint32 occupant) {
+                        const auto* unit = dynamic_cast<const UnitBase*>(getObject(occupant));
+                        return unit && unit->getOwner() == house && unit->getItemID() == Unit_Soldier;
+                    })) continue; // A Soldier relieving a captured rear Trooper preserves that ownership.
+            const bool threatened = std::any_of(enemies.begin(), enemies.end(), [&](const UnitBase* enemy) {
+                return blockDistance(enemy->getLocation(), zone->getClosestPoint(enemy->getLocation())) <= kReleaseRadius;
+            });
+            if (threatened) continue;
+            logLine("order_ended", soldier, zone, "front_moved");
+            --pending[zone->getObjectID()];
+            zoneGarrisonProgress_.erase(id);
+            doSetAttackMode(soldier, AREAGUARD);
+            soldiers.push_back(soldier);
+        }
+    }
+
+    // Reuse quiet rear Troopers before buying more; keep one Soldier in captured lots.
+    // Legacy Soldier-filled fronts also keep one fallback while Troopers take their other places.
+    auto releaseQuietRear = [&] {
+        if (!(wantsGarrisonTactic(force.zoneGarrison) || frontEnabled)
+            || std::any_of(house->getPlayerList().begin(), house->getPlayerList().end(), [](const auto& player) {
+                return dynamic_cast<const HumanPlayer*>(player.get()) != nullptr;
+            })) return;
+        const bool frontNeedsMen = std::any_of(front.begin(), front.end(), [&](const auto& entry) {
+            return !entry.second->tooDamagedToHold()
+                && entry.second->getGarrisonSize() + pending[entry.second->getObjectID()] < DuneCity::ZoneGarrison::kCapacity;
+        });
+        for (const StructureBase* structure : getStructureList()) {
+            if (structure->getOwner() != house) continue;
+            auto* zone = dynamic_cast<ZoneStructure*>(const_cast<StructureBase*>(structure));
+            if (!zone || !zone->isGarrisoned() || zone->getGarrisonHouse() != house
+                || zone->tooDamagedToHold() || zoneGarrisonAttacks_.count(zone->getObjectID())) continue;
+            const bool captured = zone->getGarrisonOriginalOwner() >= 0;
+            if (captured && !frontEnabled) continue;
+            int soldiersInside = 0;
+            bool foreign = false;
+            for (Uint32 id : zone->getGarrison()) {
+                const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+                if (!unit) continue;
+                foreign |= unit->getOwner() != house;
+                soldiersInside += int(unit->getItemID() == Unit_Soldier);
+            }
+            const bool isFront = atTheFront(zone);
+            const bool upgrade = frontEnabled && isFront && soldiersInside > 1;
+            if (foreign || (isFront && !upgrade)) continue;
+            const bool threatened = std::any_of(enemies.begin(), enemies.end(), [&](const UnitBase* enemy) {
+                return withinZoneRadius(zone, enemy->getLocation(), kReleaseRadius);
+            });
+            if (threatened) continue;
+            const int keep = captured || upgrade ? 1 : 0;
+            if (zone->getGarrisonSize() <= keep) {
+                if (frontEnabled && frontNeedsMen && captured && !isFront && soldiersInside == 0
+                    && !force.garrisonHold && orders < kMaxOrdersPerPass && pending[zone->getObjectID()] == 0) {
+                    const UnitBase* relief = nullptr;
+                    FixPoint distance = FixPt_MAX;
+                    for (const auto* man : soldiers) {
+                        if (man->getItemID() != Unit_Soldier || !available(man) || !zone->mayEnterGarrison(man)) continue;
+                        const FixPoint candidate = blockDistance(man->getLocation(), zone->getClosestPoint(man->getLocation()));
+                        if (candidate < distance) { relief = man; distance = candidate; }
+                    }
+                    if (relief) order(relief, zone, "front_relief");
+                }
+                continue;
+            }
+            if (force.garrisonHold) {
+                recordZoneGarrisonHoldBlocked(zone, upgrade);
+                continue;
+            }
+            std::array<Uint32, DuneCity::ZoneGarrison::kCapacity> occupants{};
+            int count = 0;
+            if (frontEnabled)
+                for (Uint32 id : zone->getGarrison()) occupants[count++] = id;
+            const int out = zone->evacuateGarrison(false, keep);
+            for (int i = 0; i < count; ++i) {
+                const auto* unit = dynamic_cast<const UnitBase*>(getObject(occupants[i]));
+                if (unit && unit->isActive() && unit->isRespondable() && unit->getHealth() > 0) {
+                    soldiers.push_back(unit);
+                    SDL_Log("ZONE_GARRISON: event=front_relocate house=%d unit=%u item=%d zone=%u cycle=%u",
+                        houseID, unit->getObjectID(), unit->getItemID(), zone->getObjectID(), now);
+                }
+            }
+            SDL_Log("ZONE_GARRISON: event=release house=%d zone=%u deployed=%d ai_only=1 cycle=%u",
+                houseID, zone->getObjectID(), out, now);
+            traceDecision("zone_garrison_release", AITelemetry::Record().set("zone", zone->getObjectID())
+                .set("deployed", out));
+        }
+    };
+    if (frontEnabled) releaseQuietRear();
 
     // One Trooper in every threatened shelter before anyone receives a second responder.
     if (wantsGarrisonTactic(force.zoneGarrison) || wantsGarrisonTactic(force.zoneGarrisonReinforce)) {
@@ -425,54 +558,118 @@ void QuantBot::updateZoneGarrisons() {
         }
     }
 
-    // Front: our zones nearest the enemy get kFrontGarrison soldiers before anyone attacks them.
-    for (const auto& [distance, zone] : front) {
-        if (orders >= kMaxOrdersPerPass) break;
-        if (!hasOpenSide(map, zone)) continue;
-        int have = zone->getGarrisonSize() + pending[zone->getObjectID()];
-        while (have < kFrontGarrison && orders < kMaxOrdersPerPass) {
-            const UnitBase* best = nearest(zone, kFrontResponderRadius, false);
-            if (best == nullptr) break;
-            order(best, zone, "front");
-            ++have;
+    // Cover every empty front lot before filling a second place anywhere. Troopers have first
+    // claim; one Soldier is the fallback, leaving the remaining places for newly trained Troopers.
+    const int frontReach = map.getSizeX() + map.getSizeY();
+    for (int level = 1; level <= DuneCity::ZoneGarrison::kCapacity && orders < kMaxOrdersPerPass; ++level) {
+        for (const auto& [distance, zone] : front) {
+            if (orders >= kMaxOrdersPerPass) break;
+            if (zone->tooDamagedToHold() || !hasOpenSide(map, zone)) continue;
+            const int have = zone->getGarrisonSize() + pending[zone->getObjectID()];
+            if (have >= level) continue;
+            const UnitBase* best = nearest(zone, frontReach, true);
+            if (!best && level == 1) best = nearest(zone, frontReach, false);
+            if (best) order(best, zone, "front");
         }
     }
 
-    // Release: a garrison of ours in an own zone with no visible enemy near comes out to rejoin the
-    // army. A house a human shares keeps the garrisons its human put there; a captured zone keeps its
-    // garrison (it would go back the moment they left); a front zone keeps its garrison.
-    if (wantsGarrisonTactic(force.zoneGarrison)
-        && std::none_of(house->getPlayerList().begin(), house->getPlayerList().end(), [](const auto& player) {
-            return dynamic_cast<const HumanPlayer*>(player.get()) != nullptr;
-        })) {
-        for (const StructureBase* structure : getStructureList()) {
-            if (structure->getOwner() != house) continue;
-            auto* zone = dynamic_cast<ZoneStructure*>(const_cast<StructureBase*>(structure));
-            if (zone == nullptr || !zone->isGarrisoned() || zone->getGarrisonHouse() != house
-                || zone->getGarrisonOriginalOwner() >= 0 || atTheFront(zone) || zone->tooDamagedToHold()
-                || zoneGarrisonAttacks_.count(zone->getObjectID())) continue;
-            bool quiet = true;
-            for (const UnitBase* enemy : enemies) {
-                const Coord at = enemy->getLocation();
-                if (blockDistance(at, zone->getClosestPoint(at)) <= kReleaseRadius) { quiet = false; break; }
-            }
-            if (!quiet) continue;
-            if (force.garrisonHold) {
-                recordZoneGarrisonHoldBlocked(zone, false);
-                continue;
-            }
-            const int out = zone->evacuateGarrison();
-            SDL_Log("ZONE_GARRISON: event=release house=%d zone=%u deployed=%d cycle=%u", houseID, zone->getObjectID(), out, now);
-            traceDecision("zone_garrison_release", AITelemetry::Record().set("zone", zone->getObjectID())
-                .set("deployed", out));
+    // A real front requirement is not a percentage of the vehicle army. Fund its missing places
+    // even when InfantryInMix's ordinary quota is satisfied; count deliveries already in the WOR
+    // queues and unassigned field Troopers, so normal production is not bought twice.
+    if (frontEnabled && !front.empty() && !house->isGroundUnitLimitReached()) {
+        int frontVacancies = 0, availableTroopers = 0, queuedTroopers = 0;
+        for (const auto& [distance, zone] : front)
+            if (!zone->tooDamagedToHold() && hasOpenSide(map, zone))
+                frontVacancies += std::max(0, DuneCity::ZoneGarrison::kCapacity
+                    - zone->getGarrisonSize() - pending[zone->getObjectID()]);
+        for (const auto* soldier : soldiers)
+            if (soldier->getItemID() == Unit_Trooper && available(soldier)) ++availableTroopers;
+        for (const auto* structure : getStructureList()) {
+            if (structure->getOwner() != house || structure->getItemID() != Structure_WOR) continue;
+            for (const auto& item : static_cast<const BuilderBase*>(structure)->getProductionQueue())
+                if (item.itemID == Unit_Trooper || item.itemID == Unit_Troopers)
+                    queuedTroopers += DuneCity::InfantrySquad::orderSize(item.itemID);
         }
+        int deficit = std::max(0, frontVacancies - availableTroopers - queuedTroopers);
+        zoneFrontTrooperDemand_ = deficit;
+        int spendable = std::max(0, house->getCredits() - kFrontCashReserve);
+        for (const auto* structure : getStructureList()) {
+            if (deficit <= 0) break;
+            if (structure->getOwner() != house || structure->getItemID() != Structure_WOR) continue;
+            const auto* wor = static_cast<const BuilderBase*>(structure);
+            if (wor->getProductionQueueSize() || wor->isUpgrading() || !campaignAvailableToBuild(wor, Unit_Trooper)) continue;
+            const Uint32 item = infantryOrderFor(wor, Unit_Trooper);
+            const int price = purchasePrice(wor, item);
+            if (price <= 0 || price > spendable || wor->isUnitLimitReached(item)) continue;
+            const int before = wor->getProductionQueueSize();
+            doProduceItem(wor, item);
+            if (wor->getProductionQueueSize() <= before) continue;
+            const int men = DuneCity::InfantrySquad::orderSize(item);
+            SDL_Log("ZONE_GARRISON: event=front_train house=%d wor=%u item=%u men=%d deficit=%d price=%d credits=%d cycle=%u",
+                houseID, wor->getObjectID(), item, men, deficit, price, house->getCredits(), now);
+            deficit -= men;
+            spendable -= price;
+        }
+    }
+
+    // Preserve the original ZoneGarrison-only ordering when the front tactic is off.
+    if (!frontEnabled) releaseQuietRear();
+
+    // Bounded diagnostic census of the real state, including blockers and troops not available to
+    // this controller. This distinguishes a quiet persistent front from orders that never arrive.
+    if (zoneFrontLastLogCycle_ == std::numeric_limits<Uint32>::max()
+        || now - zoneFrontLastLogCycle_ >= Uint32(MILLI2CYCLES(60000))) {
+        zoneFrontLastLogCycle_ = now;
+        int ownZones = 0, occupied = 0, accessible = 0, damaged = 0, blocked = 0, capacity = 0;
+        int troopersFront = 0, troopersRear = 0, troopersFree = 0, troopersCombat = 0;
+        int totalTroopers = 0, troopersPending = 0, pendingFront = 0;
+        for (const auto* structure : getStructureList()) {
+            if (structure->getOwner() != house) continue;
+            const auto* zone = dynamic_cast<const ZoneStructure*>(structure);
+            if (!zone) continue;
+            ++ownZones;
+            const bool isFront = atTheFront(zone);
+            if (isFront) {
+                occupied += int(zone->isGarrisoned());
+                pendingFront += pending[zone->getObjectID()];
+                if (zone->tooDamagedToHold()) ++damaged;
+                else if (!hasOpenSide(map, zone)) ++blocked;
+                else { ++accessible; capacity += DuneCity::ZoneGarrison::kCapacity; }
+            }
+            for (const Uint32 id : zone->getGarrison()) {
+                const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+                if (unit && unit->getOwner() == house && unit->getItemID() == Unit_Trooper)
+                    ++(isFront ? troopersFront : troopersRear);
+            }
+        }
+        for (const auto* unit : getUnitList()) {
+            if (unit->getOwner() != house || unit->getItemID() != Unit_Trooper || unit->getHealth() <= 0) continue;
+            ++totalTroopers;
+            if (!unit->isActive()) continue;
+            if (unit->getAttackMode() == CAPTURE) {
+                const auto* zone = dynamic_cast<const ZoneStructure*>(unit->getTarget());
+                if (zone && atTheFront(zone)) ++troopersPending;
+            } else if (unit->isAttackMoving() || unit->getAttackPos().isValid()
+                || unitRole(unit, {UnitRole::Defence, UnitRole::Wave}) != UnitRole::Free
+                || (unit->getTarget() && unit->getTarget()->getOwner()->getTeamID() != team)) ++troopersCombat;
+            else if (unit->isRespondable() && available(unit)) ++troopersFree;
+        }
+        const int reserved = std::max(0, totalTroopers - troopersFront - troopersRear
+            - troopersFree - troopersCombat - troopersPending);
+        SDL_Log("ZONE_FRONT_STATUS: house=%d enabled=%d zones=%d front=%zu occupied=%d accessible=%d"
+                " damaged=%d blocked=%d troopers_front=%d troopers_rear=%d troopers_free=%d"
+                " troopers_combat=%d troopers_reserved=%d troopers_pending=%d pending=%d capacity=%d"
+                " unknown_enemy=%d cycle=%u",
+            houseID, int(frontEnabled), ownZones, front.size(), occupied, accessible, damaged, blocked,
+            troopersFront, troopersRear, troopersFree, troopersCombat, reserved, troopersPending,
+            pendingFront, capacity, int(enemyBuildings.empty()), now);
     }
 
     // Offence on the way: a soldier passing an empty enemy zone takes it (one soldier a zone a pass).
     if (wantsGarrisonTactic(force.zoneGarrison)) {
         for (const UnitBase* soldier : soldiers) {
             if (orders >= kMaxOrdersPerPass) break;
-            if (!available(soldier)) continue;
+            if (!available(soldier) || (frontEnabled && soldier->getItemID() == Unit_Trooper)) continue;
             const Coord at = soldier->getLocation();
             const ZoneStructure* best = nullptr;
             FixPoint bestDistance = FixPt_MAX;
@@ -503,7 +700,8 @@ void QuantBot::updateZoneGarrisons() {
         for (const ZoneStructure* zone : candidates) {
             if (pending[zone->getObjectID()] > 0) continue;
             for (const UnitBase* soldier : soldiers) {
-                if ((soldierOnly && soldier->getItemID() != Unit_Soldier) || !available(soldier)
+                if ((soldierOnly && soldier->getItemID() != Unit_Soldier)
+                    || !available(soldier)
                     || !zone->mayEnterGarrison(soldier)) continue;
                 const Coord at = soldier->getLocation();
                 const FixPoint distance = blockDistance(at, zone->getClosestPoint(at));
@@ -547,7 +745,7 @@ void QuantBot::updateZoneGarrisons() {
             if (next.size() >= size_t(kChainFrontier)) break;
             next.push_back(item.second);
         }
-        dispatch(next, kChainResponderRadius, false, "chain");
+        dispatch(next, kChainResponderRadius, frontEnabled, "chain");
     }
 
     // Raid: empty enemy zones with no enemy that can fight or capture near, and no turret.
@@ -565,7 +763,7 @@ void QuantBot::updateZoneGarrisons() {
             }
             if (!guarded) unguarded.push_back(zone);
         }
-        dispatch(unguarded, kRaidRadius, false, "raid");
+        dispatch(unguarded, kRaidRadius, frontEnabled, "raid");
     }
 
     // Levy: keep kLevySoldiers Soldiers in training at the Barracks while enemy zones are there

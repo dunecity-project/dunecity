@@ -209,15 +209,21 @@ int QuantBot::infantryDemandValue(Uint32 item, int value) const {
 }
 
 Uint32 QuantBot::infantryFirstProducer(BuildPass& pass, const BuilderBase* yard) const {
-    if (!cityInfantryShare() || pass.infantryPercent < 2
-        || pass.itemCount[Structure_Barracks] + pass.itemCount[Structure_WOR] > 0) return NONE_ID;
+    const bool frontProducer = pass.citySimEnabled && zoneFrontTrooperDemand_ > 0
+        && pass.itemCount[Structure_WOR] == 0;
+    if (!frontProducer && (!cityInfantryShare() || pass.infantryPercent < 2
+        || pass.itemCount[Structure_Barracks] + pass.itemCount[Structure_WOR] > 0)) return NONE_ID;
     const int houseID = getHouse()->getHouseID();
     for (const Uint32 producer : {Structure_WOR, Structure_Barracks}) {
+        if (pass.itemCount[producer] > 0) continue;
         if (!campaignAvailableToBuild(yard, producer)) continue;
         const int price = currentGame->objectData.data[producer][houseID].price;
         // pass.money is already net of strategic/economy reservations. Keep the city's working
         // cash once, rather than adding those reservations again and starving the first Barracks.
         if (int64_t(pass.money) < int64_t(pass.cityWorkingReserve) + price) return NONE_ID;
+        if (frontProducer)
+            SDL_Log("ZONE_GARRISON: event=front_producer house=%d producer=%u deficit=%d credits=%d cycle=%u",
+                houseID, producer, zoneFrontTrooperDemand_, pass.money, currentGame->getGameCycleCount());
         return producer;
     }
     return NONE_ID;

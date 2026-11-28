@@ -2274,6 +2274,8 @@ private:
     /// saved: after a load every peer restarts the clocks the same way.
     std::map<Uint32, std::pair<Uint32, int>> zoneGarrisonProgress_;
     bool zoneGarrisonRulesLogged_ = false; ///< Diagnostic only; restart after loading a save.
+    Uint32 zoneFrontLastLogCycle_ = std::numeric_limits<Uint32>::max();
+    int zoneFrontTrooperDemand_ = 0; ///< Derived on the unit pass; also funds a missing infantry producer.
     /// Diagnostic only, not saved or consulted for orders: quiet release (0), Soldier replacement (1).
     std::array<Uint64, 2> zoneGarrisonHoldBlocked_{};
     std::array<Uint32, 2> zoneGarrisonHoldLastLog_ = {

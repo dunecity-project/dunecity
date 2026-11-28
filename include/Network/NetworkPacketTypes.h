@@ -549,7 +549,9 @@
 //      uses MOD19 bit2; retired bit1 stays ignored. Existing saves retain their arsenal.
 // 166: Default-off per-house infantry balance selectors affect blueprints and their capability
 //      hash; save9909 appends them after the complete ObjectData garrison tail.
-#define NETWORK_PROTOCOL_VERSION            166
+// 167: AI Troopers cover every enemy-facing city street, buying and moving reserves
+//      through the existing garrison permission. No save layout change.
+#define NETWORK_PROTOCOL_VERSION            167
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
