@@ -131,6 +131,16 @@ bool withinZoneRadius(const ZoneStructure* zone, const Coord& at, int radius) {
     return withinZoneBounds(zone, at, radius) && blockDistance(at, zone->getClosestPoint(at)) <= radius;
 }
 
+/// The larger axis gap from AT to ZONE's footprint. getClosestPoint() clamps AT onto the footprint,
+/// so blockDistance(AT, zone->getClosestPoint(AT)) is never less than this.
+int footprintGap(const ZoneStructure* zone, const Coord& at) {
+    const Coord origin = zone->getLocation();
+    const Coord size = zone->getStructureSize();
+    const int dx = at.x < origin.x ? origin.x - at.x : std::max(0, at.x - (origin.x + size.x - 1));
+    const int dy = at.y < origin.y ? origin.y - at.y : std::max(0, at.y - (origin.y + size.y - 1));
+    return std::max(dx, dy);
+}
+
 /// The native development level CitySimulation::runZoneGrowth reads: the zone's top-left tile.
 int zoneDensity(const Map& map, const ZoneStructure* zone) {
     const Coord at = zone->getLocation();
@@ -1041,7 +1051,12 @@ void QuantBot::updateZoneGarrisons() {
             if (pending[zone->getObjectID()] > 0) continue;
             const Coord at = zone->getLocation();
             int closest = INT_MAX;
-            for (const ZoneStructure* own : held) closest = std::min(closest, tenths(blockDistance(at, own->getClosestPoint(at))));
+            for (const ZoneStructure* own : held) {
+                // tenths() of a distance of at least the gap is at least ten gaps: a lot that far
+                // away cannot lower CLOSEST, so only nearer lots need the exact distance.
+                if (closest != INT_MAX && 10 * footprintGap(own, at) >= closest) continue;
+                closest = std::min(closest, tenths(blockDistance(at, own->getClosestPoint(at))));
+            }
             if (closest != INT_MAX) frontier.emplace_back(closest, zone);
         }
         std::sort(frontier.begin(), frontier.end(), [](const auto& a, const auto& b) {
