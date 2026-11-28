@@ -90,3 +90,24 @@ Starport completion is asserted using exact per-type House built-counter deltas,
 Earlier diagnostic jobs are not acceptance: `20261128T195414-all-units-paid-completion-c6c1b9` exposed the original zero-new-unit AI behavior; `20261128T201657-all-units-balanced-chooser-ead877` exposed the four-factory Mercenary capacity shortfall; `20261128T204904-all-units-exact-completion-55c1f3` retained the overly strict Starport observation failure. Only the exact-source green job above closes this feature gate.
 
 Integrator handoff is the cumulative feature delta from approved baseline `2659756454dcc6ab4f6a3308058f9683e49eb732`, preserving later shared-source work rather than installing intermediate diagnostic commits. The evidence-only documentation successor does not change tested code. This is a built-in city rule, not a new mod. Palace powers remain per house for Stefan to overrule; normal house-specific prices, statistics and admission prerequisites remain unchanged.
+
+## Independent OFF / vanilla cycle-zero RNG evidence
+
+- QualTriage's long OFF counterfactual is green: `9f38085ae246073883648b916d0f14d9aa7ba39a`, job `20261128T231505-qual2-all-units-off-legacy-digest-412423` (89.2 s), landed as `d68a58959`. Its seed-9101, 93,750-cycle/25-minute case reproduces pre-All-Units digest `3b3265b11dc676e5` on protocol 166/save 9909/default0. Its sparse INI disables only All Units and the fixture asserts the live flag is OFF before cycle zero.
+- The direct native reference uses unchanged production parent `34ac9eee574763b6e3e65dde89434387e799d612`. Historical-only test producer `56a769d1a9dd9a0f4a45d6e2a7c5f98d17d482aa` passed `20261128T232844-all-units-rng-legacy-reference-aa4c9c` (35.1 s). Native binary SHA-256: `878b14cf8fcfe62c46b520211103e7eb9edf575cf8aad14d5e7b52d9f7d6ffee`; unchanged `Choam.cpp`: `1219bf2b670f77b984f858c5f970f34e3cf5df753d06775835e0b65ec8f70a1d`. Complete actual stock/price/RNG observations and input hashes are retained in `local://all-units-rng-reference-56a769d1a9.json`.
+- The only historical CMake delta is the eight-line registration below; its complete `tests/CMakeLists.txt` SHA-256 is `20b22f8a67f128f47ab483785ea5b53230a02c391837ff09a23aae0de7b6f448`. It is **not part of the current-lineage handoff**:
+
+```cmake
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND Python3_Interpreter_FOUND)
+    dunecity_add_test(headless integration NAME all_units_rng_reference LABELS "all-units"
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ai/run-all-units-all-houses-probe.py
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/all-units-rng-reference
+            --capture-rng-reference)
+    set_tests_properties(all_units_rng_reference PROPERTIES TIMEOUT 180 PROCESSORS 2)
+endif()
+
+```
+
+- Current-lineage tested guard `1bed3b049735c7239b4868cd112fbbfee4aa17a2` passed **3/3** in `20261128T233850-all-units-native-rng-parity-e3b3c8`: both settings tests plus the complete native probe (76.0 s). It covers 27 city-OFF worlds and 18 worlds per vanilla stored-OFF/ON arm, including authored, absent and sold-out markets. Every ordered stock/price row and the complete non-consuming RNG state immediately before and after actual cycle zero match the frozen native reference; vanilla OFF and ON also compare directly.
+- Observed full RNG state is `1870231418` before cycle zero and `90652054` afterward for authored/sold-out markets; absent CHOAM leaves `1870231418` unchanged. Frozen canonical observation digests: city OFF `f730b1a46f398a239919c6e116b20d8b04eef3937811a5230b4aca165fe0a205`; both vanilla arms `eb3fec33fbc72444f9858b77e7ff667addfe34142334307f69f8d62a00e746bd`. No draw schedule is mirrored and no runtime RNG/stock behavior is patched or reset by these observers.
+- All original ON assertions remain mandatory and green: new-unit completions H/A/O/F/S/M `17/22/15/6/1/1`, all OFF controls zero, and eight paid Starport orders yielding 12 deployments for 2,837 credits. This additional AWS-native evidence is independent coverage, not a new qualification/push gate or a three-OS claim. No production, default, protocol/save or ON-golden constant changes are included.
