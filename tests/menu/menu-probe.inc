@@ -87,6 +87,8 @@ SDL_Rect researchMenuBounds(Window& menu, Widget& control) {
         if(auto* box = dynamic_cast<StaticContainer*>(parent)) position = position + box->getWidgetPosition(current);
         else if(auto* box = dynamic_cast<HBox*>(parent)) position = position + box->getWidgetPosition(current);
         else if(auto* box = dynamic_cast<VBox*>(parent)) position = position + box->getWidgetPosition(current);
+        else if(auto* view = dynamic_cast<ScrollView*>(parent))
+            position = position + Point(0, -view->scrollbar.getCurrentValue());
         else menuRequire(parent == &menu, "Research control has an unknown container");
         current = parent;
     }
@@ -94,6 +96,24 @@ SDL_Rect researchMenuBounds(Window& menu, Widget& control) {
 }
 
 void requireResearchMenuBounds(Window& menu, Widget& control) {
+    for(Widget* ancestor = control.getParent(); ancestor != nullptr && ancestor != &menu;
+        ancestor = ancestor->getParent()) {
+        auto* view = dynamic_cast<ScrollView*>(ancestor);
+        if(!view) continue;
+        const auto viewport = researchMenuBounds(menu, *view);
+        for(int attempt = 0; attempt < 100; ++attempt) {
+            const auto rect = researchMenuBounds(menu, control);
+            if(rect.y >= viewport.y && rect.y + rect.h <= viewport.y + viewport.h) break;
+            const int before = view->scrollbar.getCurrentValue();
+            menu.handleMouseWheel(viewport.x + 8, viewport.y + viewport.h / 2, rect.y < viewport.y);
+            menuRequire(view->scrollbar.getCurrentValue() != before,
+                        "Research control cannot be revealed through the menu's scroll viewport");
+        }
+        const auto rect = researchMenuBounds(menu, control);
+        menuRequire(rect.x >= viewport.x && rect.x + rect.w <= viewport.x + view->getContentWidth()
+                    && rect.y >= viewport.y && rect.y + rect.h <= viewport.y + viewport.h,
+                    "Research control is clipped by its scroll viewport");
+    }
     const auto bounds = researchMenuBounds(menu, control);
     menuRequire(control.isVisible() && bounds.w > 0 && bounds.h > 0
                 && bounds.x >= 0 && bounds.y >= 0
@@ -123,7 +143,9 @@ void chooseResearchMenuPace(Window& menu, DropDownBox& box, TechResearch::Pace p
     requireResearchMenuBounds(menu, box);
     menuRequire(box.getSize().x >= static_cast<int>(pFontManager->getTextWidth(_("Very slow"), 14)) + 20,
                 "Research Pace clips its longest choice");
-    box.handleMouseLeft(3, box.getSize().y / 2, true);
+    const auto control = researchMenuBounds(menu, box);
+    menu.handleMouseLeft(control.x + 3, control.y + control.h / 2, true);
+    menu.handleMouseLeft(control.x + 3, control.y + control.h / 2, false);
     menuRequire(box.bShowListBox, "Research Pace click did not open the dropdown");
     menuCapture(menu, capture, true);
     const auto bounds = researchMenuBounds(menu, box);
@@ -134,7 +156,8 @@ void chooseResearchMenuPace(Window& menu, DropDownBox& box, TechResearch::Pace p
     const int entryHeight = GUIStyle::getInstance().getListBoxEntryHeight();
     menuRequire(popupSize.y >= 4 * entryHeight + 2, "Research Pace hides choices in its dropdown");
     const int rowY = 1 + selected * entryHeight + entryHeight / 2;
-    box.handleMouseLeftOverlay(3, rowY + (box.bListBoxAbove ? -popupSize.y : box.getSize().y), true);
+    menu.handleMouseLeft(bounds.x + 3, popupY + rowY, true);
+    menu.handleMouseLeft(bounds.x + 3, popupY + rowY, false);
     menuRequire(box.getSelectedEntryIntData() == static_cast<int>(pace) && !box.bShowListBox,
                 "Research Pace mouse selection did not reach the requested rule");
 }

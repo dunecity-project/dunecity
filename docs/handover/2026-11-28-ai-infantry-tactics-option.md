@@ -231,3 +231,20 @@ Real-screen/touch scrolling remains unverified.
   this SHA. Integration/qualification owns those subsequent checks. Real-screen menu appearance
   and the installed Air build remain unverified by this worker. No new save state was introduced;
   the integrator owns any protocol allocation.
+
+## Core menu navigation follows the scrolling rules form
+
+The frozen `edad50e5e` qualifier's three core navigation shards exited with
+`MENU_PROBE_FAIL: Research control has an unknown container`. Their retained
+native logs are named `run-640.log`, `run-854.log`, and `run-1280.log`, not `run.log`.
+The rules viewport landed in `28453bc6` (parent `06f4e7cc`), but the core menu
+probe's separate research-control ancestry walker still knew only static/H/V boxes.
+
+The walker now subtracts the real ScrollView offset. Existing screen/crest
+assertions remain, with additional full-control viewport containment assertions.
+If a rule needs scrolling, the probe reveals it through the actual window's wheel
+route. Research Pace opening/selection now also use real window-level clicks,
+rather than bypassing the viewport by calling the dropdown directly.
+ScrollView forwards popup hover/left-click input using the same content offset as
+its existing popup drawing; dropdown choices may extend outside the viewport.
+No match rules, protocol, save layout, or assertion thresholds change.
