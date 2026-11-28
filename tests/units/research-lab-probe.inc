@@ -497,7 +497,9 @@ void researchWriteLegacyLayout(Game& game, Uint32 version, const std::string& fi
         data.open();
         game.objectData.save(data);
         const std::string encoded(data.getData(), data.getDataLength());
-        constexpr size_t garrisonSettingsBytes = 2 * sizeof(Sint32); // healing (9905), collapse (9907)
+        // Current ObjectData ends with the collapse percent (9907) and the selectors; since 9911 it
+        // no longer saves the garrison healing rate (9905..9910), so there is no healing int32 to drop.
+        constexpr size_t garrisonSettingsBytes = sizeof(Sint32); // collapse (9907)
         constexpr size_t selectorBytes = NUM_HOUSES; // appended after the COMPLETE 9907 tail (9909)
         const auto offset = bytes.find(encoded);
         researchRequire(encoded.size() >= garrisonSettingsBytes + selectorBytes && offset != std::string::npos
