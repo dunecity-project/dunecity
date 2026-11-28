@@ -36,9 +36,15 @@ endfunction()
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     if(NOT WIN32)
-        dunecity_add_test(headless integration NAME headless_parallel_admission COMMAND ${Python3_EXECUTABLE}
+        dunecity_add_test(headless integration LABELS infrastructure NAME headless_parallel_admission COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/scripts/tests/test_headless_parallel.py)
         set_tests_properties(headless_parallel_admission PROPERTIES TIMEOUT 30 PROCESSORS 2)
+    endif()
+    if(APPLE)
+        dunecity_add_test(headless integration LABELS infrastructure NAME qualification_registry_contract
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/qualification-aws.py
+                check-ci-plan --build ${CMAKE_BINARY_DIR})
+        set_tests_properties(qualification_registry_contract PROPERTIES TIMEOUT 30)
     endif()
     dunecity_add_test(headless integration NAME probe_wrapper_lifecycle COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/menu/test_probe_process.py)
@@ -778,13 +784,13 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             set_tests_properties(repair_capacity_${repair_mod} PROPERTIES TIMEOUT 300 PROCESSORS 2)
         endforeach()
         # Causal infantry-capacity fixture: full AI build/placement, ON/OFF, actual delivered output.
-        dunecity_add_test(headless integration NAME infantry_lanes_backlog_probe COMMAND ${Python3_EXECUTABLE}
+        dunecity_add_test(headless nightly NAME infantry_lanes_backlog_probe COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --infantry-lanes-probe --repeatable --headless-assets
             --mod dunecity --level 9 --partner-difficulty brutal --minutes 1
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/infantry-lanes-backlog-probe)
         set_tests_properties(infantry_lanes_backlog_probe PROPERTIES TIMEOUT 600 PROCESSORS 2)
         # Stefan: always buy available squads, with counted real air emergencies only.
-        dunecity_add_test(headless integration NAME strict_squad_orders_probe COMMAND ${Python3_EXECUTABLE}
+        dunecity_add_test(headless nightly NAME strict_squad_orders_probe COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --strict-squads-probe --repeatable --headless-assets
             --mod dunecity --level 9 --partner-difficulty brutal --minutes 1
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/strict-squad-orders-probe)
@@ -1359,39 +1365,39 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
         set_tests_properties(zone_garrison_probe PROPERTIES TIMEOUT 420 PROCESSORS 2)
         # Capture/release/retake R/C/I through real human/AI paths: the live holder receives
         # exactly one full tax payout and no former-owner or duplicate credit.
-        dunecity_add_test(headless integration NAME captured_zone_tax_probe COMMAND ${CMAKE_COMMAND} -E env
+        dunecity_add_test(headless nightly NAME captured_zone_tax_probe COMMAND ${CMAKE_COMMAND} -E env
             ZONE_GARRISON_TAX_ONLY=1 ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/units/run-zone-garrison-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/captured-zone-tax-probe)
         set_tests_properties(captured_zone_tax_probe PROPERTIES TIMEOUT 240 PROCESSORS 2)
-        dunecity_add_test(headless integration NAME occupied_zone_capture_probe COMMAND ${CMAKE_COMMAND} -E env
+        dunecity_add_test(headless nightly NAME occupied_zone_capture_probe COMMAND ${CMAKE_COMMAND} -E env
             ZONE_GARRISON_CAPTURE_LOCK_ONLY=1 ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/units/run-zone-garrison-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/occupied-zone-capture-probe)
         set_tests_properties(occupied_zone_capture_probe PROPERTIES TIMEOUT 240 PROCESSORS 2)
-        dunecity_add_test(headless integration LABELS "ai;garrison" NAME zone_trooper_rush_probe
+        dunecity_add_test(headless nightly LABELS "ai;garrison" NAME zone_trooper_rush_probe
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ai/run-infantry-zone-capture-probe.py
             --build-dir ${CMAKE_BINARY_DIR}
             --output-dir ${CMAKE_BINARY_DIR}/zone_trooper_rush_probe
             --case-group rush)
         set_tests_properties(zone_trooper_rush_probe PROPERTIES TIMEOUT 360 PROCESSORS 2)
         # Troopers remain the original units through every garrison exit, not generic Soldiers.
-        dunecity_add_test(headless integration NAME zone_garrison_identity_probe COMMAND ${CMAKE_COMMAND} -E env
+        dunecity_add_test(headless nightly NAME zone_garrison_identity_probe COMMAND ${CMAKE_COMMAND} -E env
             ZONE_GARRISON_IDENTITY_ONLY=1 ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/units/run-zone-garrison-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/zone-garrison-identity-probe)
         set_tests_properties(zone_garrison_identity_probe PROPERTIES TIMEOUT 240 PROCESSORS 2)
-        dunecity_add_test(headless integration LABELS "ai;garrison" NAME garrison_hold_probe
+        dunecity_add_test(headless nightly LABELS "ai;garrison" NAME garrison_hold_probe
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ai/run-garrison-hold-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/garrison-hold-probe)
         set_tests_properties(garrison_hold_probe PROPERTIES TIMEOUT 300 PROCESSORS 2)
         # Real occupant projectiles and deaths, read back through the sidebar Stats window.
-        dunecity_add_test(headless integration NAME zone_garrison_stats_probe COMMAND ${CMAKE_COMMAND} -E env
+        dunecity_add_test(headless nightly NAME zone_garrison_stats_probe COMMAND ${CMAKE_COMMAND} -E env
             ZONE_GARRISON_STATS_ONLY=1 ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/units/run-zone-garrison-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/zone-garrison-stats-probe)
         set_tests_properties(zone_garrison_stats_probe PROPERTIES TIMEOUT 180 PROCESSORS 2)
-        dunecity_add_test(headless integration LABELS "ai;garrison" NAME infantry_zone_capture_probe
+        dunecity_add_test(headless nightly LABELS "ai;garrison" NAME infantry_zone_capture_probe
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ai/run-infantry-zone-capture-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/infantry_zone_capture_probe
             --case-group capture)
@@ -1430,7 +1436,7 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
         set_tests_properties(garrison_capture_option_probe PROPERTIES TIMEOUT 420 PROCESSORS 2)
         # All playable city houses: real rule widgets/INI, exact factory and starport lists,
         # ordinary technology gates, paid sidebar deliveries, and completed QuantBot ON/OFF output.
-        dunecity_add_test(headless integration NAME all_units_all_houses_probe LABELS "all-units"
+        dunecity_add_test(headless nightly NAME all_units_all_houses_probe LABELS "all-units"
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ai/run-all-units-all-houses-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/all-units-all-houses-probe)
         set_tests_properties(all_units_all_houses_probe PROPERTIES TIMEOUT 480 PROCESSORS 2)
@@ -1491,7 +1497,7 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
         set_tests_properties(unit_route_continuation_probe PROPERTIES TIMEOUT 300 PROCESSORS 2)
         # Force the real main() through an SDL initialization exception with no
         # modal dialog, and cover the probe child's deadline/diagnostic/cleanup.
-        dunecity_add_test(headless integration NAME native_probe_process_lifecycle COMMAND ${Python3_EXECUTABLE}
+        dunecity_add_test(headless integration LABELS infrastructure NAME native_probe_process_lifecycle COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/test_strategy_processes.py
             --game-binary $<TARGET_FILE:dunecity>)
         set_tests_properties(native_probe_process_lifecycle PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
