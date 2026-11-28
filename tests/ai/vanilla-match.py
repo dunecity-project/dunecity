@@ -36,6 +36,13 @@ Labels: as formation-duel.py, plus "default" (the configured rules), a test-only
 suffix @style (tests/ai/play-styles/<style>.ini, docs/ai-play-styles.md), e.g. default@rush, and a
 strategy suffix #random or #<Mix>-<Tempo>[-fixed], e.g. default#QuadMass-Swarm (houses.csv records
 the strategy each house played).
+The harness-only suffix default@infantry-vN selects ObjectData before map objects exist:
+0 preserves loaded data (current Soldier30), 7 is the Soldier60 control, 1/2/3/6 are candidates.
+Every seat must name its arm. One candidate and three controls rotate through all four
+Air houses for every seed9461-9484, paired with same-seed all-v7 games. Startup tables,
+actual combat/movement effects and exact native/source/options/map identities are retained
+in infantry-balance-data.csv and infantry-balance.csv. Current Air switches and city
+All Units/Garrisoning and Capturing defaults remain enabled, identical in every arm.
 
 Each game appends a row to games.csv, its houses to houses.csv (with the starting mix each QuantBot
 played, start_mix, from its QUANTBOT_STRATEGY line), a per-minute sample of every house (credits,
@@ -54,6 +61,8 @@ import argparse
 import configparser
 import csv
 import itertools
+import hashlib
+import json
 import re
 import shutil
 import statistics
@@ -245,6 +254,17 @@ WIND_TRAP_FIELDS = ('house', 'object', 'cycle', 'wind_traps', 'nuclear', 'lots_n
                     'room_blocked', 'built_out', 'produced', 'required')
 WIND_TRAP_ROW_FIELDS = KEY + WIND_TRAP_FIELDS
 SKIRMISH_OPTIONS = root / 'tests/performance/data/stefan-game-options.ini'
+AIR_OPTIONS = root / 'tests/ai/maps/air-1v3-game-options.ini'
+INFANTRY_SETUP_FIELDS = ('config_hash', 'options_hash', 'map_hash', 'map_sha256', 'content_hash', 'data_hash', 'dev_switches',
+                         'garrison', 'all_units', 'observing', 'source_sha', 'source_modified', 'probe_hash', 'options_sha256', 'digest')
+INFANTRY_BALANCE_FIELDS = ('variant', 'infantry_initial', 'infantry_created', 'infantry_lost', 'infantry_value', 'units_created',
+                           'unit_value', 'observed_men', 'shots', 'hits', 'damage_value', 'kills', 'moving_cycles',
+                           'move_raw', 'short_view_contacts', 'short_view_fired', 'extended_range_shots', 'extended_range_contacts',
+                           'shot_deaths', 'splash_deaths', 'crushed_deaths', 'cycle')
+INFANTRY_DATA_FIELDS = ('item', 'name', 'variant', 'price', 'view', 'speed_raw', 'range', 'base_price', 'base_view',
+                        'base_speed_raw', 'base_range', 'data_hash')
+INFANTRY_BALANCE_ROW_FIELDS = KEY + ('house', 'label') + INFANTRY_SETUP_FIELDS + INFANTRY_BALANCE_FIELDS
+INFANTRY_DATA_ROW_FIELDS = KEY + ('house', 'label') + INFANTRY_DATA_FIELDS
 lock = threading.Lock()
 
 
@@ -401,7 +421,8 @@ def build_probe(args, scratch):
     subprocess.run([sys.executable, str(root / 'tests/ai/run-campaign-balance.py'), '--build-dir', args.build_dir,
                     '--output-dir', str(probe), '--custom-map', str(map_path('x-factor')),
                     '--match-sides', 'harkonnen:none,atreides:none', '--local-spectator', '--enemy-difficulty', 'hard',
-                    '--partner-difficulty', 'hard', '--minutes', '1', '--capture-mib', '256', '--no-ai-telemetry'],
+                    '--partner-difficulty', 'hard', '--minutes', '1', '--capture-mib', '256', '--no-ai-telemetry',
+                    '--build-only', '--headless-assets'],
                    cwd=root, check=True, capture_output=True, text=True)
     shutil.rmtree(probe / 'profile', ignore_errors=True)
     return probe_binary(probe)
@@ -423,6 +444,9 @@ def play(args, scratch, binary, key):
     binary_hash = file_hash(binary)
     tag, difficulty, name, seed, sides_text = key
     sides = side_list(sides_text)
+    infantry_arm = any('@infantry-' in label for _, label in sides)
+    if infantry_arm and any(not re.fullmatch(r'default@infantry-v[071236]', label) for _, label in sides):
+        raise ValueError('Every infantry seat needs default@infantry-v0/7/1/2/3/6')
     out = scratch / f'{name}-{seed}-{abs(hash(sides_text)) % 10**8}-{tag}'
     shutil.rmtree(out, ignore_errors=True)
     command = [sys.executable, str(root / 'tests/ai/run-campaign-balance.py'), '--build-dir', args.build_dir,
@@ -432,13 +456,18 @@ def play(args, scratch, binary, key):
                '--minutes', str(args.minutes), '--seed', seed, '--capture-mib', '256',
                '--wall-timeout', str(args.wall_timeout), '--path-workers', '1']
     game_options = args.game_options
+    if infantry_arm and name == 'air-1v3':
+        game_options = game_options or AIR_OPTIONS
+    map_sha256 = ''
     if generated := skirmish(name):
         size, mod = generated
         command += ['--skirmish-ffa-size', str(size), '--skirmish-map-seed', seed,
                     '--mod', 'Dune2R' if mod == 'dune2r' else mod]
         game_options = game_options or SKIRMISH_OPTIONS
     else:
-        command += ['--custom-map', str(game_map(name, scratch))]
+        map_input = game_map(name, scratch)
+        command += ['--custom-map', str(map_input)]
+        map_sha256 = hashlib.sha256(map_input.read_bytes()).hexdigest()
         if args.map_mod:
             command += ['--mod', 'Dune2R' if args.map_mod == 'dune2r' else args.map_mod]
     # Keep historical controls off, but preserve an explicitly chosen global garrison permission.
@@ -449,11 +478,12 @@ def play(args, scratch, binary, key):
     if not options.has_section('Game Options'):
         options.add_section('Game Options')
     if not any(key.casefold() == 'garrisoning and capturing' for key in options['Game Options']):
-        options.set('Game Options', 'Garrisoning and Capturing', 'false')
+        options.set('Game Options', 'Garrisoning and Capturing', 'true' if infantry_arm else 'false')
     options_path = scratch / (out.name + '-game-options.ini')
     with options_path.open('w') as handle:
         options.write(handle)
     command += ['--game-options', str(options_path)]
+    options_sha256 = hashlib.sha256(options_path.read_bytes()).hexdigest()
     if not args.ai_telemetry:
         command.append('--no-ai-telemetry')
     assert '--army-deploys-regression-observer' not in command
@@ -476,7 +506,39 @@ def play(args, scratch, binary, key):
                error='' if outcome.returncode == 0 and result else f'rc={outcome.returncode}',
                probe_hash=binary_hash)
     results = Path(args.results)
+    if infantry_arm:
+        setup_rows = [parse(line, 'INFANTRY_BALANCE_SETUP:') for line in lines if 'INFANTRY_BALANCE_SETUP:' in line]
+        balance_rows = [parse(line, 'INFANTRY_BALANCE_HOUSE:') for line in lines if 'INFANTRY_BALANCE_HOUSE:' in line]
+        data_rows = [parse(line, 'INFANTRY_BALANCE_DATA:') for line in lines if 'INFANTRY_BALANCE_DATA:' in line]
+        applied = [parse(line, 'INFANTRY_BALANCE_APPLIED:') for line in lines if 'INFANTRY_BALANCE_APPLIED:' in line]
+        expected = {HOUSE_NUMBERS[house]: label[-1] for house, label in sides}
+        expected_data = {(house, name) for house in expected for name in ('soldier', 'trooper')}
+        if (len(setup_rows) != 1 or len(balance_rows) != len(sides) or len(data_rows) != 2 * len(sides)
+                or len(applied) != len(sides)
+                or {(int(data['house']), data['name']) for data in data_rows} != expected_data
+                or any(data['variant'] != expected[int(data['house'])] for data in data_rows)
+                or {int(data['house']): data['variant'] for data in balance_rows} != expected
+                or {int(data['house']): data['variant'] for data in applied if data.get('before_objects') == '1'} != expected):
+            row['error'] = row['error'] or 'missing or mismatched pre-spawn infantry evidence'
+        else:
+            metadata_path = out / 'summary.json'
+            metadata = json.loads(metadata_path.read_text()) if metadata_path.exists() else {}
+            setup = dict(setup_rows[0], source_sha=metadata.get('sourceCommit', ''),
+                         source_modified=metadata.get('workingTreeModified', ''), probe_hash=metadata.get('probeBinaryHash', ''),
+                         options_sha256=options_sha256, map_sha256=map_sha256,
+                         digest=next((parse(line, 'PROBE_DIGEST:').get('digest', '') for line in reversed(lines)
+                                      if 'PROBE_DIGEST:' in line), ''))
+            append(results / 'infantry-balance.csv', INFANTRY_BALANCE_ROW_FIELDS,
+                   [{**dict(zip(KEY, key)), 'house': next(h for h, _ in sides if HOUSE_NUMBERS[h] == int(data['house'])),
+                     'label': label_of[int(data['house'])], **{f: setup.get(f, '') for f in INFANTRY_SETUP_FIELDS},
+                     **{f: data.get(f, '') for f in INFANTRY_BALANCE_FIELDS}} for data in balance_rows])
+            append(results / 'infantry-balance-data.csv', INFANTRY_DATA_ROW_FIELDS,
+                   [{**dict(zip(KEY, key)), 'house': next(h for h, _ in sides if HOUSE_NUMBERS[h] == int(data['house'])),
+                     'label': label_of[int(data['house'])], **{f: data.get(f, '') for f in INFANTRY_DATA_FIELDS}}
+                    for data in data_rows])
     if row['error']:
+        if infantry_arm:
+            append(results / 'games.csv', GAME_FIELDS, [row])
         (results / f'failed-{out.name}.txt').write_text(
             outcome.stdout[-4000:] + '\n' + outcome.stderr[-4000:] + '\n' + '\n'.join(lines[-60:]))
         finish_game(scratch, out, True)
@@ -1070,6 +1132,11 @@ def report_ffa_army(args, games, houses, waves, army):
 
 def report(args):
     results = Path(args.results)
+    if args.ffa and any('@infantry-' in label for label in args.ffa.split(',')):
+        print('Infantry startup/effect evidence retained in infantry-balance*.csv.')
+        print('No within-game/unpaired verdict: use infantry-balance-report.py against same-seed all-v7 controls.')
+        print('Collection completion is not gameplay qualification; paired scores and targeted regressions are required.')
+        return
     tags = set(args.tags or [args.tag]) | ({args.baseline_tag} if args.baseline_tag else set())
     args.tags = tags
     keep = lambda r: r['tag'] in tags and (args.difficulty_filter is None or r['difficulty'] == args.difficulty_filter)
@@ -1108,7 +1175,7 @@ parser.add_argument('--maps', nargs='+', default=list(MAPS))
 parser.add_argument('--tech', nargs='+', type=int, choices=range(1, 10), metavar='N',
                     help='1v1: play every map at each of these tech levels (a copy of the map with [BASIC] TechLevel=N; '
                          'games.csv names the map <map>@t<N>; tests/ai/tech-bands.py lists where the bands change)')
-parser.add_argument('--seeds', nargs='+', type=int, default=[8101, 8202, 8303, 8404, 8505, 8606])
+parser.add_argument('--seeds', nargs='+', type=int)
 parser.add_argument('--pairs', help='1v1 label pairs x:y,x:y (each played with both assignments)')
 parser.add_argument('--ffa', help='Free-for-all: one label for self-play, two labels split evenly, or one per house '
                     '(four houses by default; use --houses for six)')
@@ -1148,6 +1215,11 @@ parser.add_argument('--adjudicate', type=float, default=1000,
                          'least this many credits')
 match_score.add_arguments(parser)
 args = parser.parse_args()
+infantry_ffa = bool(args.ffa and any('@infantry-' in label for label in args.ffa.split(',')))
+if args.seeds is None:
+    args.seeds = list(range(9461, 9485)) if infantry_ffa else [8101, 8202, 8303, 8404, 8505, 8606]
+if infantry_ffa and args.houses is None:
+    args.houses = ['neutral', 'atreides', 'ordos', 'mercenary']
 apply_env(args)
 if bool(args.pairs) == bool(args.ffa):
     parser.error('Give exactly one of --pairs and --ffa.')

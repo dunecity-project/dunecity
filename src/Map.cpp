@@ -20,6 +20,7 @@
 #include <DynastyProjectile.h>
 #include <GasDeviationPolicy.h>
 #include <OrdinaryDamagePolicy.h>
+#include <InfantryBalance.h>
 #include <dunecity/CityConstants.h>
 
 #include <globals.h>
@@ -468,7 +469,7 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                     if(withinBlast) {
                         // MULTIPLAYER-SAFE: Track rocket hits on ornithopters (before damage)
                         const bool isOrni = (pUnit->getItemID() == Unit_Ornithopter);
-                        const FixPoint healthBefore = isOrni ? pUnit->getHealth() : 0;
+                        const FixPoint healthBefore = isOrni || InfantryBalance::deathObserver ? pUnit->getHealth() : 0;
                         
                         if(bulletID == Bullet_DRocket) {
                             // Same shared eligibility list and chance as the air branch.
@@ -498,6 +499,10 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                             const auto scaledDamage = lround(damage) >> (distance/(TILESIZE/4) + (dynastyBlast ? 0 : 1));
                             pUnit->handleDamage(scaledDamage, damagerID, damagerOwner, provenance);
                         }
+                        if(InfantryBalance::deathObserver && healthBefore > 0 && pUnit->getHealth() <= 0)
+                            InfantryBalance::deathObserver(pUnit->getObjectID(), pUnit->getOwner()->getHouseID(), pUnit->getItemID(),
+                                pUnit->getObjectID() == InfantryBalance::impactTarget
+                                    ? InfantryBalance::DeathCause::Shot : InfantryBalance::DeathCause::Splash);
                         
                         // MULTIPLAYER-SAFE: Track rocket hits/kills on ornithopters (after damage)
                         if(isOrni && healthBefore > 0) {

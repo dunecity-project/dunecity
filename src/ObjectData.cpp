@@ -35,6 +35,13 @@
 #include <cstdio>
 #include <memory>
 
+namespace {
+constexpr bool validInfantryBalanceVariant(int variant) {
+    return variant == 0 || variant == 1 || variant == 2 || variant == 3
+        || variant == 6 || variant == 7;
+}
+}
+
 ObjectData::ObjectData()
 {
     // set default values
@@ -121,7 +128,9 @@ void ObjectData::logSettings() const {
         if(!atreides.enabled) continue;
         
         bool hasDifference = false;
-        for(int h = 1; h < NUM_HOUSES; h++) {
+        for(int h = 0; h < NUM_HOUSES; h++) {
+            // Inactive stored faction slots have no runtime house name.
+            if(h == HOUSE_ATREIDES || !isHouseAvailable(static_cast<HOUSETYPE>(h))) continue;
             const ObjectDataStruct& house = data[itemID][h];
             if(house.enabled != atreides.enabled ||
                house.hitpoints != atreides.hitpoints ||
@@ -204,6 +213,7 @@ void ObjectData::loadFromINIFile(const std::string& filename, bool preferUserCon
     garrisonHealTime = std::max(1, objectDataFile->getIntValue("Map Settings", "GarrisonHealTime", 60));
     garrisonCollapseDamagePercent = std::clamp(
         objectDataFile->getIntValue("Map Settings", "GarrisonCollapseDamagePercent", 50), 0, 100);
+    infantryBalanceVariants.fill(0);
 
     // load default structure values
     ObjectDataStruct structureDefaultData[NUM_HOUSES];
@@ -327,6 +337,14 @@ void ObjectData::loadFromINIFile(const std::string& filename, bool preferUserCon
     if(applyContentPolicy && tornieFamily
        && !ModManager::instance().isTornieCustomUnitsAndBuildingsEnabled())
         applyNeutralVanillaRules();
+
+    // Selectors stay with the effective blueprints, including house-specific experiments.
+    // Tornie-family content keeps its authored balance, including neutral-blueprint loads.
+    if(!tornieFamily) {
+        for(int house = 0; house < NUM_HOUSES; ++house)
+            applyInfantryBalanceVariant(house, loadIntValue(*objectDataFile, "Map Settings",
+                "InfantryBalanceVariant", getHouseScenarioLetter(static_cast<HOUSETYPE>(house))));
+    }
     
     // Clean up
     delete objectDataFile;
@@ -362,6 +380,33 @@ void ObjectData::applyNeutralVanillaRules() {
     *this = *vanilla;
     for(int item = 0; item < Num_ItemID; ++item)
         for(auto& houseData : data[item]) houseData = vanilla->data[item][HOUSE_NEUTRAL];
+}
+
+void ObjectData::applyInfantryBalanceVariant(int house, int variant) {
+    if(house < 0 || house >= NUM_HOUSES || !validInfantryBalanceVariant(variant))
+        THROW(std::runtime_error, "Invalid InfantryBalanceVariant");
+    const int previous = infantryBalanceVariants[house];
+    if(previous == variant) return;
+    if(ModManager::instance().isTornieFamilyContentActive())
+        THROW(std::runtime_error, "Infantry balance variants are unavailable for Tornie-family content");
+    if(previous != 0 && previous != 7)
+        THROW(std::runtime_error, "Infantry balance must be selected before applying a stats variant");
+    if(variant == 0)
+        THROW(std::runtime_error, "Reload fresh blueprints to disable an infantry balance variant");
+
+    auto& soldier = data[Unit_Soldier][house];
+    auto& trooper = data[Unit_Trooper][house];
+    soldier.price = 60;
+    if(variant == 1 || variant == 6) {
+        soldier.viewrange = std::max(3, soldier.weaponrange);
+        trooper.viewrange = trooper.weaponrange;
+    }
+    if(variant == 2 || variant == 6) {
+        soldier.maxspeed *= 1.5_fix;
+        trooper.maxspeed *= 1.5_fix;
+    }
+    if(variant == 3 || variant == 6) soldier.weaponrange = std::max(3, soldier.weaponrange);
+    infantryBalanceVariants[house] = static_cast<Uint8>(variant);
 }
 
 void ObjectData::save(OutputStream& stream) const
@@ -402,6 +447,7 @@ void ObjectData::save(OutputStream& stream) const
     stream.writeSint32(unitLimitHugeMap);
     stream.writeSint32(garrisonHealTime);
     stream.writeSint32(garrisonCollapseDamagePercent);
+    for(const auto variant : infantryBalanceVariants) stream.writeUint8(variant);
 }
 
 void ObjectData::load(InputStream& stream, int savedItemCount, int savedHouseCount)
@@ -469,6 +515,14 @@ void ObjectData::load(InputStream& stream, int savedItemCount, int savedHouseCou
         ? std::max(1, stream.readSint32()) : 60;
     garrisonCollapseDamagePercent = currentGame == nullptr || currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_ZONE_GARRISON_SHELTER
         ? std::clamp(stream.readSint32(), 0, 100) : 50;
+    infantryBalanceVariants.fill(0);
+    if(currentGame == nullptr || currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_INFANTRY_BALANCE) {
+        for(auto& variant : infantryBalanceVariants) {
+            variant = stream.readUint8();
+            if(!validInfantryBalanceVariant(variant))
+                THROW(std::runtime_error, "Invalid saved InfantryBalanceVariant");
+        }
+    }
 }
 
 int ObjectData::loadIntValue(const INIFile& objectDataFile, const std::string& section, const std::string& key, char houseChar, int defaultValue) {
@@ -601,6 +655,12 @@ std::string ObjectData::getEffectiveHash() const {
     dataStr += std::to_string(unitLimitHugeMap);
     dataStr += ":GarrisonHealTime=" + std::to_string(garrisonHealTime);
     dataStr += ":GarrisonCollapseDamagePercent=" + std::to_string(garrisonCollapseDamagePercent);
+
+    // Keep the all-OFF capability hash identical to the current standard-content table.
+    for(int house = 0; house < NUM_HOUSES; ++house)
+        if(infantryBalanceVariants[house] != 0)
+            dataStr += ":InfantryBalance(" + std::to_string(house) + ")="
+                + std::to_string(infantryBalanceVariants[house]);
     
     // FNV-1a hash (consistent across platforms)
     uint64_t hash = 14695981039346656037ULL;

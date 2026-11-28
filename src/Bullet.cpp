@@ -17,6 +17,7 @@
 
 #include <Bullet.h>
 #include <DynastyProjectile.h>
+#include <InfantryBalance.h>
 #include <units/UnitBase.h>
 #include <units/Trooper.h>
 #include <units/AmbientAirplane.h>
@@ -797,6 +798,7 @@ void Bullet::update()
 
 void Bullet::destroy(Uint32 interceptedAirUnit)
 {
+    const InfantryBalance::ImpactScope impact(target.getObjectID());
     Coord position = Coord(lround(realX), lround(realY));
 
     int houseID = owner->getHouseID();

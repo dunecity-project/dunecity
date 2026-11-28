@@ -498,11 +498,13 @@ void researchWriteLegacyLayout(Game& game, Uint32 version, const std::string& fi
         game.objectData.save(data);
         const std::string encoded(data.getData(), data.getDataLength());
         constexpr size_t garrisonSettingsBytes = 2 * sizeof(Sint32); // healing (9905), collapse (9907)
+        constexpr size_t selectorBytes = NUM_HOUSES; // appended after the COMPLETE 9907 tail (9909)
         const auto offset = bytes.find(encoded);
-        researchRequire(encoded.size() >= garrisonSettingsBytes && offset != std::string::npos
+        researchRequire(encoded.size() >= garrisonSettingsBytes + selectorBytes && offset != std::string::npos
                             && bytes.find(encoded, offset + 1) == std::string::npos,
                         "Synthetic legacy fixture could not identify exactly one saved ObjectData record");
-        bytes.erase(offset + encoded.size() - garrisonSettingsBytes, garrisonSettingsBytes);
+        bytes.erase(offset + encoded.size() - selectorBytes, selectorBytes);
+        bytes.erase(offset + encoded.size() - selectorBytes - garrisonSettingsBytes, garrisonSettingsBytes);
     }
     for(const UnitBase* unit : unitList) {
         OMemoryStream record;

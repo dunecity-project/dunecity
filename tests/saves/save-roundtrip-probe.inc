@@ -21,6 +21,7 @@
 #endif
 
 #include <cstdlib>
+#include <array>
 #include <map>
 
 namespace {
@@ -149,6 +150,13 @@ void loadSave() {
     }
     auto game = sStart(GameInitSettings(path));
     const bool old = game->getLoadedSavegameVersion() < SAVEGAMEVERSION;
+    std::array<int, NUM_HOUSES> infantrySelectors{};
+    for(int h = 0; h < NUM_HOUSES; ++h) {
+        infantrySelectors[h] = game->objectData.getInfantryBalanceVariant(h);
+        if(game->getLoadedSavegameVersion() < SAVEGAMEVERSION_INFANTRY_BALANCE)
+            sRequire(infantrySelectors[h] == 0, "an older save acquired an infantry balance selector");
+    }
+    const auto originalRules = game->getGameInitSettings().getGameOptions().getHash();
     expectNativeWorms(*game, sReport(*game, "loaded"), "loaded");
     // Tax rates are per house from save 9880; an older save held one rate, which every house keeps.
     auto* city = game->getCitySimulation();
@@ -167,6 +175,7 @@ void loadSave() {
             city->setCityTax(h, static_cast<int16_t>(3 + h % 15));
             taxRates.push_back(city->getCityTax(h));
         }
+    const auto objectDataHash = game->objectData.getEffectiveHash();
     sRequire(game->saveGame(resaved), "Could not re-save");
     sEnd(game);
     game = sStart(GameInitSettings(resaved));
@@ -174,6 +183,12 @@ void loadSave() {
     expectNativeWorms(*game, sReport(*game, "re-saved and loaded"), "re-saved and loaded");
     sRequire(unitList.size() == units && structureList.size() == structures && game->getGameCycleCount() == cycle,
              "the re-saved game differs from the game that was saved");
+    sRequire(game->objectData.getEffectiveHash() == objectDataHash
+                 && game->getGameInitSettings().getGameOptions().getHash() == originalRules,
+             "the re-save changed loaded blueprints or All Units/capture rules");
+    for(int h = 0; h < NUM_HOUSES; ++h)
+        sRequire(game->objectData.getInfantryBalanceVariant(h) == infantrySelectors[h],
+                 "a house's infantry selector did not survive the current-format re-save");
     if(auto* reloaded = game->getCitySimulation(); !taxRates.empty())
         for(int h = 0; h < DuneCity::kMaxCityHouses; ++h)
             sRequire(reloaded && reloaded->getCityTax(h) == taxRates[h], "a house's tax rate did not survive the save");

@@ -828,6 +828,22 @@ else:
         object_suffix, link_inputs = '.o', ('.o', '.a', '.so', '.dylib', '.tbd')
         if native_compile_command:
             link.insert(link.index('@OBJECT@') + 1, '@NATIVE_OBJECT@')
+    # Every runtime arm uses this same probe-only Game object. Apply after fresh data load,
+    # before INIMapLoader creates objects; the shipped Game object is never modified.
+    game_source = (root/'src/Game.cpp').read_text(encoding='utf-8')
+    infantry_load = 'objectData.loadFromINIFile(ModManager::instance().getActiveObjectDataPath(), false);'
+    if game_source.count(infantry_load) != 1:
+        raise RuntimeError('Pre-spawn infantry balance injection point changed.')
+    game_source = ('class ObjectData;\nnamespace VanillaMatch { void applyInfantryVariants(ObjectData&); }\n'
+                   + game_source.replace(infantry_load, infantry_load
+                                         + '\n            VanillaMatch::applyInfantryVariants(objectData);'))
+    # Derive AFTER the shared Linux absolute/ccache-relative maps so both TUs inherit them.
+    game_compile_command = [arg.replace('@SOURCE@', '@GAME_SOURCE@').replace('@OBJECT@', '@GAME_OBJECT@')
+                            for arg in compile_command]
+    game_objects = [arg for arg in link if arg.replace('\\', '/').endswith('/Game.cpp' + object_suffix)]
+    if len(game_objects) != 1:
+        raise RuntimeError('Expected exactly one Game.cpp object in the diagnostic link.')
+    link = ['@GAME_OBJECT@' if arg == game_objects[0] else arg for arg in link]
     if args.quantbot_object:
         # QuantBot.cpp and its subsystem files implement one class. The preserved
         # object(s), from a build before or after that split, replace all of them.
@@ -859,7 +875,8 @@ else:
             return False
     cache = build/'balance-probe-cache'
     cache.mkdir(exist_ok=True)
-    entry = cache/hashlib.sha256(json.dumps([main, compile_command, link, native_compile_command]).encode()).hexdigest()[:24]
+    entry = cache/hashlib.sha256(json.dumps(
+        [main, game_source, compile_command, game_compile_command, link, native_compile_command]).encode()).hexdigest()[:24]
     executable = 'balance-probe.exe' if WINDOWS else 'balance-probe'
     with open(cache/'.lock', 'w') as lock:
         lock_exclusive(lock)   # concurrent probes build one binary, once
@@ -870,13 +887,16 @@ else:
             names = {'@SOURCE@': str(staging/'balance-main.cpp'), '@OBJECT@': str(staging/('balance-main'+object_suffix)),
                      '@RELATIVE_STAGING@': os.path.relpath(staging, build),
                      '@BINARY@': str(staging/executable), '@STAGING@': str(staging),
-                     '@NATIVE_OBJECT@': str(staging/'mac-trackpad-events.o')}
+                     '@NATIVE_OBJECT@': str(staging/'mac-trackpad-events.o'),
+                     '@GAME_SOURCE@': str(staging/'balance-game.cpp'),
+                     '@GAME_OBJECT@': str(staging/('balance-game'+object_suffix))}
             def fill(arg):
                 for placeholder, value in names.items():
                     arg = arg.replace(placeholder, value)
                 return arg
             try:
                 (staging/'balance-main.cpp').write_text(main, encoding='utf-8')
+                (staging/'balance-game.cpp').write_text(game_source, encoding='utf-8')
                 with (out/'build.log').open('w') as log:
                     if WINDOWS:
                         # clang-cl reports the headers it read like cl.exe: "Note: including file: <path>".
@@ -886,12 +906,22 @@ else:
                         log.flush()
                         if done.returncode:
                             raise subprocess.CalledProcessError(done.returncode, compile_command)
+                        game_done = subprocess.run([fill(arg) for arg in game_compile_command] + ['/showIncludes'],
+                                                   cwd=build, capture_output=True, text=True, errors='replace')
+                        log.write(game_done.stdout + game_done.stderr)
+                        log.flush()
+                        if game_done.returncode:
+                            raise subprocess.CalledProcessError(game_done.returncode, game_compile_command)
                         prefix = 'Note: including file:'
-                        headers = [line[len(prefix):].strip() for line in (done.stdout + done.stderr).splitlines()
+                        headers = [line[len(prefix):].strip()
+                                   for line in (done.stdout + done.stderr + game_done.stdout + game_done.stderr).splitlines()
                                    if line.startswith(prefix)]
                     else:
                         subprocess.run([fill(arg) for arg in compile_command] + ['-MD', '-MF', str(staging/'deps.d')],
                                        cwd=build,stdout=log,stderr=subprocess.STDOUT,check=True)
+                        subprocess.run([fill(arg) for arg in game_compile_command]
+                                       + ['-MD', '-MF', str(staging/'game-deps.d')],
+                                       cwd=build, stdout=log, stderr=subprocess.STDOUT, check=True)
                         if native_compile_command:
                             subprocess.run([fill(arg) for arg in native_compile_command]
                                            + ['-MD', '-MF', str(staging/'native-deps.d')],
@@ -900,7 +930,9 @@ else:
                                    cwd=build,stdout=log,stderr=subprocess.STDOUT,check=True)
                 if not WINDOWS:
                     depfile = (staging/'deps.d').read_text().replace('\\\n', ' ').split(':', 1)[1]
-                    headers = [path for path in shlex.split(depfile) if Path(path).name != 'balance-main.cpp']
+                    game_depfile = (staging/'game-deps.d').read_text().replace('\\\n', ' ').split(':', 1)[1]
+                    headers = [path for path in shlex.split(depfile + ' ' + game_depfile)
+                               if Path(path).name not in ('balance-main.cpp', 'balance-game.cpp')]
                     if native_compile_command:
                         native_deps = (staging/'native-deps.d').read_text().replace('\\\n', ' ').split(':', 1)[1]
                         headers += shlex.split(native_deps)
@@ -1344,8 +1376,12 @@ for line in events.open() if events else ():
                 or (value_cap >= 0 and max(d['value'], d['alliance_value']) > value_cap)
                 or (budget >= 0 and d['alliance_value'] > budget)):
             raise RuntimeError('Automatic campaign force exceeded its wave budget')
+with binary.open('rb') as probe_stream:
+    probe_hash = hashlib.sha256()
+    for block in iter(lambda: probe_stream.read(1024 * 1024), b''):
+        probe_hash.update(block)
 summary = {'result':results[0],'sourceCommit':source_commit,
-           'workingTreeModified':source_modified,
+           'workingTreeModified':source_modified, 'probeBinaryHash':probe_hash.hexdigest(),
            'sourceFingerprint':source_fingerprint_value,
            'sourceFingerprintError':source_fingerprint_error,
            'metadata':metadata,'attacks':attacks,'final':final,'resolved_roster':roster,

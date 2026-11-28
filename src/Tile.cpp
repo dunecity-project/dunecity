@@ -17,6 +17,7 @@
 
 #include <Tile.h>
 #include <Achievements/AchievementEvents.h>
+#include <InfantryBalance.h>
 
 #include <globals.h>
 
@@ -1013,6 +1014,9 @@ void Tile::squash(UnitBase* crusher) const {
         if(current == nullptr)
             continue;
 
+        if(InfantryBalance::deathObserver && current->getHealth() > 0)
+            InfantryBalance::deathObserver(current->getObjectID(), current->getOwner()->getHouseID(),
+                current->getItemID(), InfantryBalance::DeathCause::Crushed);
         AchievementEvents::crushed(current, crusher);
         current->squash();
     } while(iter != assignedInfantryList.end());

@@ -404,6 +404,7 @@ dunecity_add_test(headless integration NAME direct_transport_tests COMMAND dunel
 dunecity_add_test(headless integration NAME workshop_store_tests COMMAND dunelegacy_tests "[workshop]")
 dunecity_add_test(headless integration NAME soundtrack_pack_tests COMMAND dunelegacy_tests "[music][soundtrack]")
 dunecity_add_test(headless integration NAME preplace_queue_tests COMMAND dunelegacy_tests "[preplace]")
+dunecity_add_test(headless integration NAME save_compat_tests COMMAND dunelegacy_tests "[save-compat]")
 dunecity_add_test(headless integration NAME tornie_building_sale_tests COMMAND dunelegacy_tests "[tornie][sale]")
 dunecity_add_test(headless integration NAME tornie_chaos_persistence_tests COMMAND dunelegacy_tests "[tornie][chaos]")
 dunecity_add_test(headless integration NAME tornie_radar_command_tests COMMAND dunelegacy_tests "[tornie][radar]")
@@ -648,7 +649,7 @@ endif()
 # map_chooser_tests reads the bundled map files too: without DUNE_CITY_SOURCE_DIR
 # it falls back to the working directory and so to the test target's POST_BUILD
 # copy of data/, which carries no dependency on the maps themselves.
-set_tests_properties(dunelegacy_tests lobby_authorization_tests workshop_store_tests map_chooser_tests dune2r_presentation_tests rts_controls_tests skirmish_generator_tests ${SKIRMISH_SWEEP_TESTS} ${SKIRMISH_MATRIX_TESTS} civilization_wars_tests sidebar_grid_tests classic_desert_ui_tests PROPERTIES
+set_tests_properties(dunelegacy_tests save_compat_tests lobby_authorization_tests workshop_store_tests map_chooser_tests dune2r_presentation_tests rts_controls_tests skirmish_generator_tests ${SKIRMISH_SWEEP_TESTS} ${SKIRMISH_MATRIX_TESTS} civilization_wars_tests sidebar_grid_tests classic_desert_ui_tests PROPERTIES
     ENVIRONMENT "DUNE_CITY_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
 )
 
@@ -1196,6 +1197,54 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
                 --build-dir ${CMAKE_BINARY_DIR}
                 --output-dir ${CMAKE_BINARY_DIR}/credit-storage-custom-${credit_mod}-probe)
             set_tests_properties(house_credit_storage_custom_${credit_mod} PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        endforeach()
+        # One sealed native main, all runtime arms. Each seed retains both starting sides.
+        # Singles use the exact common 1800-credit budget; squads buy real three-man orders.
+        set(INFANTRY_BALANCE_RUNNER ${CMAKE_SOURCE_DIR}/tests/units/run-infantry-balance-probe.py)
+        set(INFANTRY_BALANCE_FIXTURE ${CMAKE_BINARY_DIR}/infantry-balance-fixture)
+        dunecity_add_test(headless integration NAME infantry_balance_fixture COMMAND ${Python3_EXECUTABLE}
+            ${INFANTRY_BALANCE_RUNNER} --build-dir ${CMAKE_BINARY_DIR}
+            --output-dir ${CMAKE_BINARY_DIR}/infantry-balance-prepare
+            --fixture-dir ${INFANTRY_BALANCE_FIXTURE} --prepare-only)
+        set_tests_properties(infantry_balance_fixture PROPERTIES TIMEOUT 600 PROCESSORS 2
+            FIXTURES_SETUP infantry_balance_binary)
+        dunecity_add_test(headless integration NAME infantry_balance_activation COMMAND ${Python3_EXECUTABLE}
+            ${INFANTRY_BALANCE_RUNNER} --build-dir ${CMAKE_BINARY_DIR}
+            --output-dir ${CMAKE_BINARY_DIR}/infantry-balance-activation
+            --fixture-dir ${INFANTRY_BALANCE_FIXTURE} --assertions-only)
+        set_tests_properties(infantry_balance_activation PROPERTIES TIMEOUT 240 PROCESSORS 2
+            FIXTURES_REQUIRED infantry_balance_binary FIXTURES_SETUP infantry_balance_effects)
+        set(INFANTRY_BALANCE_PAIRS soldier-trike soldier-quad soldier-tank soldier-launcher
+            soldier-soldier soldier-trooper trooper-trike trooper-quad trooper-tank
+            trooper-launcher trooper-trooper)
+        foreach(infantry_arm IN ITEMS 0 7 1 2 3 6)
+            foreach(infantry_terrain IN ITEMS open city)
+                foreach(infantry_pair IN LISTS INFANTRY_BALANCE_PAIRS)
+                    foreach(infantry_shard RANGE 0 3)
+                        math(EXPR infantry_seed_offset "${infantry_shard} * 2")
+                        set(infantry_test infantry_balance_matrix_single_${infantry_arm}_${infantry_terrain}_${infantry_pair}_${infantry_shard})
+                        dunecity_add_test(headless nightly NAME ${infantry_test} COMMAND ${Python3_EXECUTABLE}
+                            ${INFANTRY_BALANCE_RUNNER} --build-dir ${CMAKE_BINARY_DIR}
+                            --output-dir ${CMAKE_BINARY_DIR}/infantry-balance-matrix/${infantry_test}
+                            --fixture-dir ${INFANTRY_BALANCE_FIXTURE} --variant ${infantry_arm}
+                            --terrain ${infantry_terrain} --pair ${infantry_pair}
+                            --seed-offset ${infantry_seed_offset} --seed-count 2)
+                        set_tests_properties(${infantry_test} PROPERTIES TIMEOUT 240 PROCESSORS 2
+                            FIXTURES_REQUIRED infantry_balance_binary)
+                        if(infantry_pair MATCHES "^(soldier|trooper)-(trike|tank)$")
+                            set(infantry_test infantry_balance_matrix_squad_${infantry_arm}_${infantry_terrain}_${infantry_pair}_${infantry_shard})
+                            dunecity_add_test(headless nightly NAME ${infantry_test} COMMAND ${Python3_EXECUTABLE}
+                                ${INFANTRY_BALANCE_RUNNER} --build-dir ${CMAKE_BINARY_DIR}
+                                --output-dir ${CMAKE_BINARY_DIR}/infantry-balance-matrix/${infantry_test}
+                                --fixture-dir ${INFANTRY_BALANCE_FIXTURE} --variant ${infantry_arm}
+                                --terrain ${infantry_terrain} --pair ${infantry_pair}
+                                --seed-offset ${infantry_seed_offset} --seed-count 2 --purchase-mode squad --budgets 1800)
+                            set_tests_properties(${infantry_test} PROPERTIES TIMEOUT 240 PROCESSORS 2
+                                FIXTURES_REQUIRED infantry_balance_binary)
+                        endif()
+                    endforeach()
+                endforeach()
+            endforeach()
         endforeach()
         dunecity_add_test(headless nightly NAME trooper_anti_air_probe COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/units/run-trooper-aa-probe.py

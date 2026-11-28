@@ -27,6 +27,7 @@
 #include <DataTypes.h>
 
 #include <bitset>
+#include <array>
 
 class INIFile;
 
@@ -116,6 +117,12 @@ public:
     */
     std::string getEffectiveHash() const;
 
+    /// Apply once to fresh standard-content blueprints, before units spawn.
+    /// 0 preserves data; 7 restores only Soldier price60; 1 adds sight, 2 speed,
+    /// 3 Soldier range, and 6 combines sight+speed+range. Selectors 4/5 are unsupported.
+    void applyInfantryBalanceVariant(int house, int variant);
+    int getInfantryBalanceVariant(int house) const { return infantryBalanceVariants[house]; }
+
     struct ObjectDataStruct {
         bool     enabled;                                             ///< is this unit/structure available?
         Sint32   hitpoints;                                           ///< what is the maximum health of this unit/structure?
@@ -155,6 +162,7 @@ public:
 
 private:
     int loadedItemCount = Num_ItemID; ///< runtime only, never saved
+    std::array<Uint8, NUM_HOUSES> infantryBalanceVariants{};
 
     int loadIntValue(const INIFile& objectDataFile, const std::string& section, const std::string& key, char houseChar, int defaultValue = 0);
     bool loadBoolValue(const INIFile& objectDataFile, const std::string& section, const std::string& key, char houseChar, bool defaultValue = false);

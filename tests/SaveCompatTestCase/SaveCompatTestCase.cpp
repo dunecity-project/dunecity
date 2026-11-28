@@ -94,6 +94,11 @@ TEST_CASE("Save compat: SAVEGAMEVERSION is 9811 or higher",
     // 9884/MOD19 adds technology installments and captured per-house research payment state.
     // 9885 first persists the repair-demand anchor and pressure clock; this boundary stays frozen.
     // 9888 appends the Park structure (item 89); an older save's Park row comes from ObjectData.ini.
+    // 9909 appends NUM_HOUSES infantry selectors after the complete 9907 ObjectData tail.
+    REQUIRE(SAVEGAMEVERSION_INFANTRY_BALANCE == 9909);
+    REQUIRE(SAVEGAMEVERSION >= SAVEGAMEVERSION_INFANTRY_BALANCE);
+    REQUIRE(SAVEGAMEVERSION_ZONE_GARRISON_SHELTER == 9907);
+    REQUIRE(SAVEGAMEVERSION_ZONE_GARRISON_HEALTH == 9905);
     REQUIRE(SAVEGAMEVERSION_START_TECH_LEVEL == 9889);
     REQUIRE(SAVEGAMEVERSION >= SAVEGAMEVERSION_START_TECH_LEVEL);
     REQUIRE(SAVEGAMEVERSION_PARK == 9888);

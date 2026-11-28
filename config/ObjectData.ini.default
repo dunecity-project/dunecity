@@ -123,6 +123,13 @@ GarrisonHealTime = 60
 # Ordinary damage/death rules apply; wounded occupants can die.
 GarrisonCollapseDamagePercent = 50
 
+# Default-off standard-content infantry experiments; house suffixes are supported.
+# 0 keeps loaded data; every nonzero arm restores only the single Soldier price to 60.
+# 1=Soldier sight max(3,weapon range), Trooper sight weapon range; 2=both speeds +50%;
+# 3=Soldier range at least3; 6=sight+speed+range; 7=price60 control. Squads stay50/200.
+# 4 is retired; 5 is unavailable because ordinary infantry damage has no armour penalty.
+InfantryBalanceVariant = 0
+
 ### default structure ###
 
 [default structure]

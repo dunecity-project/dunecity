@@ -280,24 +280,41 @@ void checkGarrisonLegacyHealth() {
         }
     }
     f.game->objectData.garrisonCollapseDamagePercent = 37;
+    f.game->objectData.applyInfantryBalanceVariant(f.own->getHouseID(), 6);
     OMemoryStream data;
     data.open();
     f.game->objectData.save(data);
-    data.writeUint32(sentinel);
-    for(const Uint32 loadedVersion : {Uint32{9905}, Uint32{9906}, Uint32{SAVEGAMEVERSION_ZONE_GARRISON_SHELTER}}) {
+    const std::string encoded(data.getData(), data.getDataLength());
+    require(encoded.size() > NUM_HOUSES + 2 * sizeof(Sint32),
+            "garrison_legacy_health: missing complete healing/collapse/selector suffix");
+    OMemoryStream tail;
+    tail.open();
+    tail.writeUint32(sentinel);
+    for(const Uint32 loadedVersion : {Uint32{9905}, Uint32{9906}, Uint32{SAVEGAMEVERSION_ZONE_GARRISON_SHELTER},
+                                      Uint32{SAVEGAMEVERSION_INFANTRY_BALANCE}}) {
+        // Selectors follow collapse, not healing. Keep collapse as the deliberate
+        // unread-field check at the old 9905/9906 boundary.
+        std::string projected = encoded;
+        if(loadedVersion < SAVEGAMEVERSION_INFANTRY_BALANCE) projected.resize(projected.size() - NUM_HOUSES);
+        projected.append(tail.getData(), tail.getDataLength());
         f.game->loadedSavegameVersion = loadedVersion;
-        IMemoryStream input(data.getData(), data.getDataLength());
+        IMemoryStream input(projected.data(), projected.size());
         ObjectData restored;
         restored.load(input);
         require(restored.garrisonHealTime == f.game->objectData.garrisonHealTime,
                 "garrison_legacy_health: the healing rate did not retain its existing save layout");
         if(loadedVersion < SAVEGAMEVERSION_ZONE_GARRISON_SHELTER)
-            require(restored.garrisonCollapseDamagePercent == 50 && input.readSint32() == 37
-                        && input.readUint32() == sentinel,
+            require(restored.garrisonCollapseDamagePercent == 50 && input.readSint32() == 37,
                     "garrison_legacy_health: an old ObjectData layout consumed new collapse tuning");
         else
-            require(restored.garrisonCollapseDamagePercent == 37 && input.readUint32() == sentinel,
+            require(restored.garrisonCollapseDamagePercent == 37,
                     "garrison_legacy_health: the new ObjectData layout did not preserve collapse tuning");
+        for(int h = 0; h < NUM_HOUSES; ++h)
+            require(restored.getInfantryBalanceVariant(h)
+                        == (loadedVersion >= SAVEGAMEVERSION_INFANTRY_BALANCE && h == f.own->getHouseID() ? 6 : 0),
+                    "garrison_legacy_health: selectors displaced collapse tuning or old saves gained a selector");
+        require(input.readUint32() == sentinel && input.getRemainingLength() == 0,
+                "garrison_legacy_health: versioned ObjectData lost exact sentinel/EOF alignment");
     }
     f.game->loadedSavegameVersion = version;
     record("garrison_legacy_health", "old_versions=9905,9906 damage_debt=consumed_not_saved healing_exact=1 new_bool_bytes=1 alignment=preserved collapse_tuning_saved=1");

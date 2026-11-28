@@ -547,7 +547,9 @@
 //      obeys live all-crew ownership checks and never becomes Attack. No save layout change.
 // 165: City All Units for All Houses shares ordinary producer/Starport permissions and
 //      uses MOD19 bit2; retired bit1 stays ignored. Existing saves retain their arsenal.
-#define NETWORK_PROTOCOL_VERSION            165
+// 166: Default-off per-house infantry balance selectors affect blueprints and their capability
+//      hash; save9909 appends them after the complete ObjectData garrison tail.
+#define NETWORK_PROTOCOL_VERSION            166
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
