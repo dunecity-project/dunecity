@@ -218,3 +218,41 @@ live=1, hurt=0**. Positive contact still returns both original far-lot occupants
 `far_back=2, far_occupants=2`; first and second return delays are **50 cycles**,
 within the unchanged 2.5-second limit. No private-save audit or new full-nightly,
 cross-platform digest, replay, multiplayer or Air-install claim follows from these checks.
+
+## Protocol 184 / save 9911 targeted native receipt (2026-11-29)
+
+The requested rule replacement is tested, not a new switch or an A/B study:
+**0/1/3/5 → 0/1/2/3 slots**, and **60-second garrison regeneration → no healing**.
+The five-ID legacy read/storage limit remains; no current lot admits four or five units.
+
+Green candidate **`baab2801ebb8b8a9712961568eb3dd91e20a129c`**, parent
+`8380e4a2d8f3e12a7d171a9538834a3f001d5d25`, was handed to Integrator at
+**2026-11-28T19:09:43Z**, immediately after the corrected targeted report was read.
+No staging writes or branch commits were made; ownership was frozen and released.
+
+| Exact source / AWS job | Observed result |
+|---|---|
+| `c2671f430e69c0b343ce4842ca2c426a9042fe15` / `20261129T055213-garrison-linear-no-heal-184-urgent-ce5518` | 5/7 PASS: panel, occupied capture lock, Hold (14 cases), military/InfantryCap and compact infantry-balance serialization. Two fixture failures below, not silently counted as green |
+| `baab2801ebb8b8a9712961568eb3dd91e20a129c` / `20261129T060640-garrison-linear-no-heal-184-fix-8c6a9e` | 2/2 PASS: full garrison **57 cases** (115.8 s), front line **21 cases** (30.6 s) |
+| Same `baab2801...` / `20261129T060720-garrison-linear-no-heal-184-callers-908e0b` | 10/10 PASS: captured tax, identity, Trooper rush, stats, infantry capture, capture permission, strict squads, Saboteur zone/target/effects |
+
+Queue waits exited zero for the two green jobs and both reports were read. The five initial
+greens belong to their stated source; they were not rerun or represented as a same-SHA receipt.
+The follow-up changes only fixture premises in this patch: load-only footprint checks precede
+the new post-load observation cycles; the reserve case supplies real front Troopers without
+unrelated free Soldiers/Barracks racing to fill the enemy lot's three places. The failed native
+trace actually purchased a three-Trooper squad at cycle 7500, then Soldier 42 captured the
+target at 9190 and Soldiers 34/38 occupied its other places. No production budget was changed.
+All original 120-second reserve, full-front retention and actual Trooper-capture assertions remain.
+
+Measured invariants at the green candidate:
+- Twelve real Capture boundaries (R/C/I × density 0..3): exactly **0/1/2/3** inside, one extra refused; the panel uses each live denominator and each occupant's own icon/HP.
+- Native save **9911**, assembled legacy occupancy **3+2 → 5 loaded → 1 inside + 4 outside**, all five alive/unhurt. The Industrial screenshot case is explicitly assembled **3+1**, then saved/loaded: **4 → 1+3**, panel **1/1**, all four unhurt.
+- Soldier and Trooper both stay at **1 HP for 60 seconds**, including an actual building hit and restored building HP; **2→2**, no healing or interior damage.
+- Hospital and Church native Save-dialog round trips each preserve **2→2**, exact HP, density **2/2** panel, civic census, 33% collapse tuning and the failed-relocation latch.
+- Native zone/ObjectData readers consume historical **9905/9906/9907/9909/9910** state with exact sentinel/EOF alignment. New writes omit **8 bytes per occupant** and **4 ObjectData bytes**; GrowRelease's introduction stays **9910**.
+- Both reserve cases: **21 original front Troopers retained**, **3 real capture missions**, **1 actual arrival/ownership capture**.
+
+Whole-file private `gar`/`notgiv` old-save audits remain FrontLineGarrison's sole responsibility;
+this receipt does not claim that audit, Air installation, full new nightly, multiplayer/replay or
+three-platform digest qualification. No public city golden was repinned.
