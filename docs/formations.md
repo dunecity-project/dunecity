@@ -2261,6 +2261,9 @@ air raid or a ground threat to an asset; border fighting does not stop it.
   value cost. Rebuild at an Industrial site clear of homes when available; demolish the old zone
   only once the new one stands. The same-save acceptance still requires actual land-value gains.
 - `IndustrySeparation`: no new Industrial zone within 5 tiles (footprint to footprint) of an own R/C lot.
+  The site is checked again when the finished zone is placed. A home another yard placed after the site
+  was chosen (the 6a9cb388d qualifier: one zone at distance 5) moves the zone to another clear site, and
+  the zone is refunded when none remains; the residual near-home zones in the matrix runs below predate this.
   A `HomeSeparation` switch (no new R/C lot within 5 tiles of an own polluter) was tried the same day and
   removed: the probe's homes beside polluters had pollution 35 and land value 79 against the city's
   average home at 72 and 64, so refusing them lowers the average.

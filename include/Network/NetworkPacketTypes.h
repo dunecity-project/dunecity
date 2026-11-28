@@ -574,7 +574,10 @@
 //      Shelter immunity and safe newest-first overflow remain. Save9911 drops healing state.
 // 185: QuantBot configuration follows the active INI and resolved game revision instead of
 //      leaking a preceding save's settings into new games, multiplayer or replays. No save change.
-#define NETWORK_PROTOCOL_VERSION            185
+// 187: IndustrySeparation (default off) checks a finished Industrial zone's site again when it is
+//      placed: a home placed since the site was chosen re-sites the zone, or refunds it when no
+//      clear site remains. No save layout change.
+#define NETWORK_PROTOCOL_VERSION            187
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

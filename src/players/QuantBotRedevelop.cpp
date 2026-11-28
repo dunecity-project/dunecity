@@ -638,8 +638,7 @@ void QuantBot::noteHomePlaced(Coord site) {
     SDL_Log("HOME_PLACED: house=%d near_industry=%d industry_distance=%d x=%d y=%d", getHouse()->getHouseID(), int(near), nearest == 1000000 ? -1 : nearest, site.x, site.y);
 }
 
-/// Every own Industrial zone placed: whether it landed within kIndustrySeparationTiles of an own R/C lot.
-void QuantBot::noteIndustryPlaced(Coord site) {
+int QuantBot::industryHomeDistance(Coord site) const {
     const Coord size = getStructureSize(Structure_ZoneIndustrial);
     int nearest = 1000000;
     for (const auto* s : getStructureList()) {
@@ -648,6 +647,12 @@ void QuantBot::noteIndustryPlaced(Coord site) {
         nearest = std::min(nearest, CityPlacementPolicy::footprintDistance(site.x, site.y, size.x, size.y,
                                                                            o.x, o.y, lotSize.x, lotSize.y));
     }
+    return nearest;
+}
+
+/// Every own Industrial zone placed: whether it landed within kIndustrySeparationTiles of an own R/C lot.
+void QuantBot::noteIndustryPlaced(Coord site) {
+    const int nearest = industryHomeDistance(site);
     ++redevelopmentActivity.industryPlaced;
     const bool near = RedevelopmentPolicy::industryTooCloseToHomes(nearest);
     if (near) ++redevelopmentActivity.industryNearHomes;

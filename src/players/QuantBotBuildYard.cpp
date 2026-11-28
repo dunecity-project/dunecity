@@ -4025,9 +4025,15 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
         if (!yardTurn.placeLocations->empty()) {
             location = yardTurn.placeLocations->front();
             Coord itemsize = getStructureSize(itemToBePlaced);
+            // IndustrySeparation: the site was clear of our homes when it was chosen, but a home placed
+            // since then (another yard's order) must move this zone rather than have it stand within
+            // the pollution stamp's reach.
+            const bool industryCrowded = itemToBePlaced == Structure_ZoneIndustrial
+                && botConfig().force.industrySeparation
+                && RedevelopmentPolicy::industryTooCloseToHomes(industryHomeDistance(location));
 
             // Verify the location is still valid
-            if ((!placingSlab || plannedSlabLegal(itemToBePlaced, location))
+            if (!industryCrowded && (!placingSlab || plannedSlabLegal(itemToBePlaced, location))
                 && placeableAmongOwnUnits(location.x, location.y, itemsize.x, itemsize.y, itemToBePlaced)
                 && (itemToBePlaced != Structure_Road || !getMap().getTile(location.x,location.y)->isRoadConnection())
                 && cityRoadImpact(getMap(), location.x, location.y, itemsize.x, itemsize.y, itemToBePlaced).preservesConnections
@@ -4149,12 +4155,22 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                 placementCache.erase(itemToBePlaced);
                 location = (itemToBePlaced == Structure_RocketTurret || itemToBePlaced == Structure_GunTurret)
                     ? findEffectiveTurretPlaceLocation(itemToBePlaced) : searchSite(itemToBePlaced);
-                if (location.isInvalid()) {
+                if (location.isInvalid() && industryCrowded) {
+                    // No other site keeps clear of our homes. Refund the zone rather than hold the
+                    // yard for ground that may never open: ordering one needs a clear site as well.
+                    tracePlacementIssue("placement_cancel", "industry_site_near_homes", oldSite);
+                    doCancelItem(yardTurn.pConstYard, itemToBePlaced);
+                    yardTurn.placeLocations->clear();
+                    reservedStructures.erase(planningBuilder);
+                    --pass.itemCount[itemToBePlaced];
+                    clearPlacementCache();
+                } else if (location.isInvalid()) {
                     yardTurn.placeLocations->push_front(oldSite);
                     noteHeld();
                     if (pass.emitStatsLog) tracePlacementIssue("placement_deferred", "planned_site_blocked", oldSite);
                 } else {
-                    tracePlacementIssue("placement_replan", "planned_site_blocked", oldSite);
+                    tracePlacementIssue("placement_replan",
+                        industryCrowded ? "industry_site_near_homes" : "planned_site_blocked", oldSite);
                 }
                 placementIssueHandled = true; // Suppress the no-dynamic-site branch below.
             }

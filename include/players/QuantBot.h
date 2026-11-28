@@ -2382,6 +2382,9 @@ private:
     void noteRedevelopmentOrder(int kind, Uint32 item, Coord site, Uint32 oldZone, Coord effectCentre);
     void updateRedevelopmentOrders();
     void noteIndustryPlaced(Coord site);
+    /// Footprint distance (Chebyshev, 1 = touching) from an Industrial zone at \a site to the
+    /// nearest own R/C lot standing now; 1000000 when there is none.
+    int industryHomeDistance(Coord site) const;
     void noteHomePlaced(Coord site);
     /// Whether a pending redevelopment order of \a item is waiting for \a site (the yard holds it).
     bool redevelopmentSiteHeld(Uint32 item, Coord site) const;
