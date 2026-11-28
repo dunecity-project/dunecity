@@ -1306,8 +1306,14 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
         # purchase rule on, never leaving a house under 3000 credits or with four in the air.
         dunecity_add_test(headless nightly NAME city_plane_flights COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/units/run-city-plane-flights.py
-            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/city-plane-flights)
-        set_tests_properties(city_plane_flights PROPERTIES TIMEOUT 3000 PROCESSORS 2)
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/city-plane-flights --jobs 4)
+        # Four native games; retain conservative two-slot admission per process (path workers=1 is inline).
+        set_tests_properties(city_plane_flights PROPERTIES TIMEOUT 3000 PROCESSORS 8)
+        dunecity_add_test(headless nightly NAME city_plane_flights_parallel_equivalence COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/units/run-city-plane-flights.py
+            --maps city --seeds 4711 --minutes 1 --jobs 4 --verify-parallel --wall-timeout 120
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/city-plane-flights-equivalence)
+        set_tests_properties(city_plane_flights_parallel_equivalence PROPERTIES TIMEOUT 600 PROCESSORS 8)
         dunecity_add_test(headless nightly NAME carryall_flight_probe COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/units/run-carryall-flight-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/carryall-flight-probe)

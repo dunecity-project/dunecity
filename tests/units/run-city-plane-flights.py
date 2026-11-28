@@ -35,6 +35,11 @@ The test requires, over the games played:
   leaves its house 3000 credits or more. There is no limit on planes in the air.
 
 Outputs: flights.csv, purchases.csv, games.csv, summary.md, and per game run.log.
+
+Each (map, seed, arm) is one independent native process. --jobs still defaults to 2; CTest opts
+into four simultaneous games. --verify-parallel compares every native field and merged row
+with a serial control, without applying full-game statistical assertions to a short sample.
+For a bounded control use --maps city --seeds 4711 --minutes 1 --jobs 4 --verify-parallel.
 """
 import argparse
 import csv
@@ -50,9 +55,11 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / 'tests/performance'))
 sys.path.insert(0, str(root / 'tests/ai'))
+sys.path.insert(0, str(root / 'tests/menu'))
 from probe_profile import NATIVE_TARGET, native_build_commands, native_probe_binary, native_probe_includes  # noqa: E402
 from probe_profile import default_build_dir, discard_profile_assets, require_free_space, scratch_dir  # noqa: E402
 from match_score import bootstrap  # noqa: E402
+from probe_process import processes  # noqa: E402
 
 NATIVE_INCLUDES = ''.join('#include "' + p.as_posix() + '"\n' for p in native_probe_includes(root))
 MAPS = {'metropolis': ('data/maps/multiplayer/4P - 192x192 - Metropolis.ini', 4, 'spectate'),
@@ -63,7 +70,7 @@ PRICE = 1500
 
 
 def build_probe(build, out):
-    subprocess.run([sys.executable, str(root / 'scripts/check-build-deps.py'), str(build)], check=True, cwd=root)
+    processes.run([sys.executable, str(root / 'scripts/check-build-deps.py'), str(build)], check=True, cwd=root)
     commands = native_build_commands(build)
     main = (root / 'src/main.cpp').read_text(encoding='utf-8')
     needle = 'int menuResult = MainMenu().showMenu();'
@@ -95,8 +102,8 @@ def build_probe(build, out):
     link[link.index('-o') + 1] = str(binary)
     link = [str(obj) if argument.endswith('/main.cpp.o') else argument for argument in link]
     with (out / 'build.log').open('w') as log:
-        subprocess.run(compile_command, cwd=build, stdout=log, stderr=subprocess.STDOUT, check=True)
-        subprocess.run(link, cwd=build, stdout=log, stderr=subprocess.STDOUT, check=True)
+        processes.run(compile_command, cwd=build, stdout=log, stderr=subprocess.STDOUT, check=True)
+        processes.run(link, cwd=build, stdout=log, stderr=subprocess.STDOUT, check=True)
     return binary
 
 
@@ -120,8 +127,8 @@ def play(binary, scratch, out, game, cycles, timeout):
                CITY_PLANE_FLIGHTS_SEED=str(seed), CITY_PLANE_FLIGHTS_CYCLES=str(cycles), CITY_PLANE_FLIGHTS_RULES=rules)
     logfile = run / 'run.log'
     with logfile.open('w') as log:
-        subprocess.run([str(binary), '--window', '--showlog'], cwd=run, env=env, stdout=log, stderr=subprocess.STDOUT,
-                       check=True, timeout=timeout)
+        processes.run([str(binary), '--window', '--showlog'], cwd=run, env=env, stdout=log, stderr=subprocess.STDOUT,
+                      check=True, timeout=timeout)
     lines = [line for line in logfile.read_text(errors='replace').splitlines() if line.startswith('CITY_PLANE_')]
     if sum('CITY_PLANE_FLIGHTS_PASS:' in line for line in lines) != 1 or any('CITY_PLANE_FLIGHTS_FAIL:' in line for line in lines):
         raise RuntimeError('Missing or failed city plane flights game; see ' + str(logfile))
@@ -129,6 +136,19 @@ def play(binary, scratch, out, game, cycles, timeout):
     logfile.write_text('\n'.join(lines) + '\n')
     discard_profile_assets(profile)
     return run
+
+
+def run_games(binary, out, games, cycles, jobs, timeout):
+    """Run each complete game once; joins and owned-tree cancellation precede scratch cleanup."""
+    out.mkdir(parents=True, exist_ok=True)
+    with scratch_dir('city-plane-flights') as scratch:
+        with ThreadPoolExecutor(max_workers=min(jobs, len(games))) as pool:
+            try:
+                # map preserves the original map/seed/arm order, regardless of completion order.
+                return list(pool.map(lambda game: play(binary, scratch, out, game, cycles, timeout), games))
+            except BaseException:
+                processes.cancel()
+                raise
 
 
 def fields(line):
@@ -179,6 +199,37 @@ def collect(out, games, cycles):
     return flights, purchases, summary
 
 
+def compare_parallel(out, games, cycles, jobs):
+    """Compare complete raw native files and the original coordinator's merged measurements."""
+    serial, parallel = out / 'serial', out / 'parallel'
+    serial_rows = collect(serial, games, cycles)
+    parallel_rows = collect(parallel, games, cycles)
+    for name, seed, arm, _ in games:
+        relative = Path('games') / ('%s-%d-%s' % (name, seed, arm))
+        for filename in ('flights.csv', 'purchases.csv', 'houses.csv', 'run.log'):
+            path = relative / filename
+            if (serial / path).read_bytes() != (parallel / path).read_bytes():
+                raise RuntimeError('Serial/parallel native bytes differ: ' + str(path))
+    for filename in ('flights.csv', 'purchases.csv', 'games.csv'):
+        if (serial / filename).read_bytes() != (parallel / filename).read_bytes():
+            raise RuntimeError('Serial/parallel merged bytes differ: ' + filename)
+    if serial_rows != parallel_rows:
+        raise RuntimeError('Serial/parallel merged measurement rows differ')
+    if any(int(row['flights']) <= 0 for row in serial_rows[2]):
+        raise RuntimeError('Equivalence control needs real flight activity in every game; increase --minutes')
+    proof = [
+        'City plane flights serial/parallel equivalence: PASS',
+        'Games=%d cycles_per_game=%d native_workers=%d' % (len(games), cycles, min(jobs, len(games))),
+        'Cases: ' + ', '.join('%s/%d/%s/%s' % game for game in games),
+        'Every per-game flights.csv, purchases.csv, houses.csv and filtered run.log matches byte-for-byte.',
+        'Merged flights.csv, purchases.csv and games.csv match byte-for-byte; every measurement field matches.',
+        'Rows: flights=%d purchases=%d games=%d' % tuple(len(rows) for rows in serial_rows),
+        'This bounded diagnostic does not replace the unchanged full-cohort statistical assertions.',
+    ]
+    (out / 'parallel-equivalence.txt').write_text('\n'.join(proof) + '\n', encoding='utf-8')
+    print('\n'.join(proof))
+
+
 def seed_list(text):
     return [int(part) for part in text.split(',')]
 
@@ -189,22 +240,34 @@ parser.add_argument('--output-dir', type=Path, default=default_build_dir(root) /
 parser.add_argument('--maps', nargs='+', choices=sorted(MAPS), default=sorted(MAPS))
 parser.add_argument('--seeds', type=seed_list, default=[4711], help='Game seeds, e.g. 4711,4712')
 parser.add_argument('--minutes', type=float, default=6.0, help='Game minutes per game')
-parser.add_argument('--jobs', type=int, default=2, help='Games played at once')
+parser.add_argument('--jobs', type=int, default=2, help='Independent native games played at once (default: 2)')
 parser.add_argument('--report', action='store_true', help='Only recompute the report from the games in --output-dir')
 parser.add_argument('--wall-timeout', type=int, default=2400)
+parser.add_argument('--verify-parallel', action='store_true',
+                    help='Compare all requested games/fields with a serial control; diagnostic only, no statistical report')
 args = parser.parse_args()
+if args.jobs < 1 or (args.verify_parallel and (args.jobs < 2 or args.report)):
+    parser.error('--jobs must be positive; --verify-parallel requires at least two workers and a normal run')
 build, out = args.build_dir.resolve(), args.output_dir.resolve()
 out.mkdir(parents=True, exist_ok=True)
 cycles = int(args.minutes * 60 * CYCLES_PER_SECOND)
 games = [(name, seed, arm, rules) for name in args.maps for seed in args.seeds for arm, rules in ARMS]
+if len(set(games)) != len(games):
+    parser.error('--maps and --seeds must not contain duplicates: each game owns one private output/profile')
+processes.install_signal_handlers()
 
 if not args.report:
     require_free_space()
     binary = build_probe(build, out)
-    with scratch_dir('city-plane-flights') as scratch:
-        with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-            list(pool.map(lambda game: play(binary, scratch, out, game, cycles, args.wall_timeout), games))
-    subprocess.run([sys.executable, str(root / 'scripts/check-build-deps.py'), str(build)], check=True, cwd=root)
+    if args.verify_parallel:
+        run_games(binary, out / 'serial', games, cycles, 1, args.wall_timeout)
+        run_games(binary, out / 'parallel', games, cycles, args.jobs, args.wall_timeout)
+    else:
+        run_games(binary, out, games, cycles, args.jobs, args.wall_timeout)
+    processes.run([sys.executable, str(root / 'scripts/check-build-deps.py'), str(build)], check=True, cwd=root)
+    if args.verify_parallel:
+        compare_parallel(out, games, cycles, args.jobs)
+        sys.exit(0)
 
 flights, purchases, summary = collect(out, games, cycles)
 by_arm = {arm: [row for row in summary if row['arm'] == arm] for arm, _ in ARMS}
