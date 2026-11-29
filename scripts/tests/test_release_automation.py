@@ -175,11 +175,13 @@ class StagingSelectionTests(unittest.TestCase):
                      patch.object(automation, 'workflow_runs', return_value=[source, recent]), \
                      patch.object(automation, 'optional_release', return_value=existing), \
                      patch.object(automation, 'require_unretired_staging'), \
-                     patch.object(automation, 'reusable_macos_run', return_value='7'):
+                     patch.object(automation, 'reusable_macos_run', return_value='7'), \
+                     patch.object(automation, 'reusable_windows_run', return_value='7'):
                     automation.plan(argparse.Namespace(output=selected))
                 result = json.loads(selected.read_text())
                 self.assertEqual(result['package'], expected)
                 self.assertEqual(result['macos_run'], '7' if expected else '')
+                self.assertEqual(result['windows_run'], '7' if expected else '')
 
     def test_mac_reuse_requires_green_source_and_one_unexpired_artifact(self):
         for artifacts, expected in (
@@ -194,6 +196,84 @@ class StagingSelectionTests(unittest.TestCase):
         with patch.object(automation, 'qualification_for', side_effect=ValueError('not green')), \
              self.assertRaisesRegex(ValueError, 'not green'):
             automation.reusable_macos_run(SHA)
+
+    def test_windows_reuse_requires_green_source_and_one_unexpired_artifact(self):
+        for artifacts, expected in (
+                ([], ''), ([dict(name='DuneCity-Windows-Installer', expired=True)], ''),
+                ([dict(name='DuneCity-Windows-Installer', expired=False)], '7'),
+                ([dict(name='DuneCity-Windows-Installer', expired=False)] * 2, ''),
+                ([dict(name='DuneCity-macOS-DMG', expired=False)], '')):
+            with self.subTest(artifacts=artifacts), \
+                 patch.object(automation, 'qualification_for', return_value={'id': 7}) as qualify, \
+                 patch.object(automation, 'api', return_value={'artifacts': artifacts}):
+                self.assertEqual(automation.reusable_windows_run(SHA), expected)
+                qualify.assert_called_once_with(SHA)
+        with patch.object(automation, 'qualification_for', side_effect=ValueError('not green')), \
+             self.assertRaisesRegex(ValueError, 'not green'):
+            automation.reusable_windows_run(SHA)
+
+    def windows_packages(self, root):
+        names = {name for name in automation.desktop_names(VERSION) if '-Windows-' in name}
+        for name in names:
+            (root / name).write_bytes(('original package ' + name).encode())
+        metadata = dict(sourceCommit=SHA, platform='windows-x64', releaseBuild='OFF',
+                        sourceRunId='7', sourceRunAttempt='2',
+                        configuration={'CMAKE_BUILD_TYPE:STRING': 'Release',
+                                       'DUNECITY_RELEASE_BUILD:BOOL': 'OFF',
+                                       'DUNECITY_ENABLE_PCH:BOOL': 'OFF'},
+                        packageSha256={name: automation.digest(root / name) for name in names})
+        automation.write_json(root / 'build-inputs-windows-x64.json', metadata)
+        return metadata
+
+    def test_windows_reuse_keeps_original_producer_bytes_and_configuration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.windows_packages(root)
+            before = {path.name: path.read_bytes() for path in root.iterdir()}
+            with patch.object(automation, 'qualification_for', return_value={'id': 7, 'run_attempt': 2}) as qualify:
+                automation.validate_windows_reuse(argparse.Namespace(sha=SHA, run_id=7, directory=root))
+            qualify.assert_called_once_with(SHA)
+            self.assertEqual({path.name: path.read_bytes() for path in root.iterdir()}, before)
+
+    def test_windows_producer_records_actual_package_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            expected = self.windows_packages(root)
+            (root / 'CMakeCache.txt').write_text(''.join(
+                key + '=' + value + '\n' for key, value in expected['configuration'].items()))
+            output = root / 'build-inputs-windows-x64.json'
+            with patch.dict(os.environ, GITHUB_RUN_ID='7', GITHUB_RUN_ATTEMPT='2',
+                            DUNECITY_RELEASE_BUILD='OFF', ImageVersion='test-image'), \
+                 patch.object(automation, 'run', side_effect=lambda *cmd:
+                              SHA if cmd[:2] == ('git', 'rev-parse') else 'cmake version 3.31.8'):
+                automation.record_build(argparse.Namespace(platform='windows-x64', build_root=root, output=output))
+            actual = json.loads(output.read_text())
+            for key in ('sourceCommit', 'platform', 'releaseBuild', 'sourceRunId',
+                        'sourceRunAttempt', 'configuration', 'packageSha256'):
+                self.assertEqual(actual[key], expected[key])
+
+    def test_windows_reuse_rejects_wrong_source_run_attempt_configuration_or_bytes(self):
+        for change in ('sha', 'platform', 'run', 'attempt', 'official', 'debug', 'pch',
+                       'corrupt', 'missing', 'extra', 'digest'):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                metadata = self.windows_packages(root)
+                name = next(iter(metadata['packageSha256']))
+                if change == 'sha': metadata['sourceCommit'] = OTHER
+                elif change == 'platform': metadata['platform'] = 'windows-arm64'
+                elif change == 'run': metadata['sourceRunId'] = 8
+                elif change == 'attempt': metadata['sourceRunAttempt'] = 1
+                elif change == 'official': metadata['releaseBuild'] = 'ON'
+                elif change == 'debug': metadata['configuration']['CMAKE_BUILD_TYPE:STRING'] = 'Debug'
+                elif change == 'pch': metadata['configuration']['DUNECITY_ENABLE_PCH:BOOL'] = 'ON'
+                elif change == 'corrupt': (root / name).write_bytes(b'changed package')
+                elif change == 'missing': (root / name).unlink()
+                elif change == 'extra': (root / 'unqualified.exe').write_bytes(b'extra')
+                elif change == 'digest': metadata['packageSha256'][name] = '0' * 64
+                automation.write_json(root / 'build-inputs-windows-x64.json', metadata)
+                with patch.object(automation, 'qualification_for', return_value={'id': 7, 'run_attempt': 2}), \
+                     self.assertRaises(ValueError):
+                    automation.validate_windows_reuse(argparse.Namespace(sha=SHA, run_id=7, directory=root))
 
     def test_receipt_requires_every_platform_and_test_job_at_the_exact_source(self):
         source = dict(head_sha=SHA, head_branch=automation.STAGING, event='push')
@@ -222,10 +302,12 @@ class StagingSelectionTests(unittest.TestCase):
              patch.object(automation, 'workflow_runs', return_value=runs), \
              patch.object(automation.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, '', 'HTTP 404')), \
              patch.object(automation, 'reusable_macos_run', return_value='') as reuse, \
+             patch.object(automation, 'reusable_windows_run', return_value='') as windows_reuse, \
              patch.object(automation, 'optional_release', return_value=existing):
             automation.plan(argparse.Namespace(output=selected))
             if nightly:
                 reuse.assert_not_called()
+                windows_reuse.assert_not_called()
         return json.loads(selected.read_text())
 
     def test_schedule_explicitly_selects_staging_not_default_branch_source(self):
