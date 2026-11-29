@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <cctype>
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -626,6 +627,12 @@ QuantBotConfig::QuantBotConfig() {
     force.aiPlanBuildingAhead = 2;
     force.aiPlanBuildingStaleSeconds = 60;
     force.infantryBeachhead = false;
+    // Stefan, 2026-11-29: pool the free army at home and grow the strike after each failed one, up to
+    // StrikeStagingMaxPercent of the military value limit (docs/formations.md "Strike staging").
+    force.strikeStaging = false;
+    force.strikeStagingMaxPercent = 70;
+    force.strikeStagingGrowth = 1.5f;
+    force.strikeStagingHoldMinutes = 15;
     force.simpleTechSavings = false;
     force.launcherKiteExtraDistance = 2; // Accepted ON after the paired two-cohort outcome audit.
     force.exhaustedArmyDispatch = true;
@@ -1208,6 +1215,10 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setIntValue("Force Concentration", "AiPlanBuildingAhead", force.aiPlanBuildingAhead);
         iniFile.setIntValue("Force Concentration", "AiPlanBuildingStaleSeconds", force.aiPlanBuildingStaleSeconds);
         iniFile.setBoolValue("Force Concentration", "InfantryBeachhead", force.infantryBeachhead);
+        iniFile.setBoolValue("Force Concentration", "StrikeStaging", force.strikeStaging);
+        iniFile.setIntValue("Force Concentration", "StrikeStagingMaxPercent", force.strikeStagingMaxPercent);
+        iniFile.setDoubleValue("Force Concentration", "StrikeStagingGrowth", force.strikeStagingGrowth);
+        iniFile.setIntValue("Force Concentration", "StrikeStagingHoldMinutes", force.strikeStagingHoldMinutes);
         iniFile.setBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
         iniFile.setIntValue("Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance);
         iniFile.setBoolValue("Force Concentration", "ExhaustedArmyDispatch", force.exhaustedArmyDispatch);
@@ -1660,6 +1671,13 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
     force.aiPlanBuildingStaleSeconds = std::clamp(iniFile.getIntValue(
         "Force Concentration", "AiPlanBuildingStaleSeconds", force.aiPlanBuildingStaleSeconds), 10, 3600);
     force.infantryBeachhead = iniFile.getBoolValue("Force Concentration", "InfantryBeachhead", force.infantryBeachhead);
+    force.strikeStaging = iniFile.getBoolValue("Force Concentration", "StrikeStaging", force.strikeStaging);
+    force.strikeStagingMaxPercent = std::clamp(iniFile.getIntValue(
+        "Force Concentration", "StrikeStagingMaxPercent", force.strikeStagingMaxPercent), 10, 100);
+    force.strikeStagingGrowth = std::clamp(static_cast<float>(iniFile.getDoubleValue(
+        "Force Concentration", "StrikeStagingGrowth", force.strikeStagingGrowth)), 1.0f, 4.0f);
+    force.strikeStagingHoldMinutes = std::clamp(iniFile.getIntValue(
+        "Force Concentration", "StrikeStagingHoldMinutes", force.strikeStagingHoldMinutes), 1, 60);
     force.simpleTechSavings = iniFile.getBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
     force.launcherKiteExtraDistance = std::clamp(iniFile.getIntValue(
         "Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance), 0, 2);
@@ -2478,6 +2496,12 @@ std::string QuantBotConfig::getConfigHash() const {
         addNamed("aiPlanBuildingStaleSeconds", force.aiPlanBuildingStaleSeconds);
     }
     if (force.infantryBeachhead) addNamed("infantryBeachhead", force.infantryBeachhead);
+    if (force.strikeStaging) {
+        addNamed("strikeStaging", force.strikeStaging);
+        addNamed("strikeStagingMaxPercent", force.strikeStagingMaxPercent);
+        addNamed("strikeStagingGrowthPercent", std::lround(force.strikeStagingGrowth * 100.0f));
+        addNamed("strikeStagingHoldMinutes", force.strikeStagingHoldMinutes);
+    }
     addNamed("simpleTechSavings", force.simpleTechSavings);
     addNamed("launcherKiteExtraDistance", force.launcherKiteExtraDistance);
     addNamed("exhaustedArmyDispatch", force.exhaustedArmyDispatch);

@@ -41,7 +41,10 @@ set -euo pipefail
 # constructing buildings").
 # InfantryBeachhead: AI infantry capture enemy zones on other rock formations, then Rocket Turrets and
 # zones grow there (Stefan, 2026-11-29: "use them as a beachhead to grow a base of rocket turrets").
-DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam AiCancelStuckBuild AiParallelYards AiRockExpansion AiPlanBuilding InfantryBeachhead)
+# StrikeStaging: a Custom AI pools its free ground army at home and strikes with it as one force, larger
+# after every failed strike up to 70% of the military value limit; never in a campaign (Stefan,
+# 2026-11-29: "if it is unsuccessful at a certain assault size it needs to use a larger assault force").
+DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam AiCancelStuckBuild AiParallelYards AiRockExpansion AiPlanBuilding InfantryBeachhead StrikeStaging)
 
 # Only the always-on service selects a LAN route; manual invocations retain ssh config.
 # Selection is read-only and happens once, before any copied bytes or remote mutation.

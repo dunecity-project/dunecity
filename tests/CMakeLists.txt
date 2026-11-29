@@ -1168,6 +1168,14 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --custom-map "${CMAKE_SOURCE_DIR}/data/maps/singleplayer/5P - 128x128 - All against Atreides.ini"
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/force-concentration-probe)
         set_tests_properties(quantbot_force_concentration PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        # StrikeStaging is never on in a campaign game (Stefan, 2026-11-29: "the larger and larger attack
+        # waves should not be turned on in campaign games"; docs/formations.md, "Strike staging"): forced on
+        # for every QuantBot, vanilla Atreides mission 5 and Dune City campaign mission 5 play the same
+        # simulation and ground waves as with it off, and no strike is staged.
+        dunecity_add_test(headless nightly NAME quantbot_strike_staging_campaign COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/strike-staging-campaign.py
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/strike-staging-campaign)
+        set_tests_properties(quantbot_strike_staging_campaign PROPERTIES TIMEOUT 900 PROCESSORS 2)
         # SpiceBloomHarvest (docs/ai-scenario-matrix.md, "Spice bloom harvest"; default OFF), in both
         # skirmish mods: the Atreides QuantBot's cheapest idle ranged unit bursts an open-sand bloom
         # into 81 spice tiles without standing on it, at levels 1 and 2; a bloom inside a field is

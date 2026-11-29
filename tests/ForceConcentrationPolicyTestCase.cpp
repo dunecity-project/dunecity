@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
 // QuantBot force concentration (docs/formations.md, "Concentrating force"): the pure decisions
@@ -311,4 +312,111 @@ TEST_CASE("Force: banked credits buy at most the limit again above it; a mass as
     REQUIRE(assaultReady(7000, 100000, kFortifiedTurrets - 1) == 7000);
     REQUIRE(assaultReady(7000, 100000, kFortifiedTurrets) == 100000 * kAssaultLimitPercent / 100);
     REQUIRE(assaultReady(90000, 100000, 40) == 90000);
+}
+
+TEST_CASE("Force: a staged strike grows by its growth after each failure up to the cap and shrinks after two successes", "[ai][force]") {
+    // The cap: StrikeStagingMaxPercent of the military value limit (truncating), never below the start.
+    REQUIRE(strikeCap(8750, 100000, 70) == 70000);
+    REQUIRE(strikeCap(8750, 99999, 70) == 69999);
+    REQUIRE(strikeCap(8750, 100000, 100) == 100000);
+    REQUIRE(strikeCap(80000, 100000, 70) == 80000);
+    REQUIRE(strikeCap(8750, -5, 70) == 8750);
+    REQUIRE(strikeCap(8750, 100000, 150) == 100000);
+    // The size the pool gathers for: the remembered size within the start and the cap; 0 (nothing
+    // scored yet, an older save) is the start, the wave readiness.
+    REQUIRE(strikeSize(0, 8750, 70000) == 8750);
+    REQUIRE(strikeSize(8749, 8750, 70000) == 8750);
+    REQUIRE(strikeSize(13125, 8750, 70000) == 13125);
+    REQUIRE(strikeSize(70000, 8750, 70000) == 70000);
+    REQUIRE(strikeSize(70001, 8750, 70000) == 70000);
+    REQUIRE(strikeSize(5000, 8750, 0) == 8750);
+    // Failures from the readiness at x1.5 (150%): six to the cap, which it then keeps.
+    const std::vector<int64_t> ladder{8750, 13125, 19687, 29530, 44295, 66442, 70000, 70000};
+    for (size_t i = 0; i + 1 < ladder.size(); ++i) {
+        const auto next = nextStrikeSize(ladder[i], 0, false, ladder[i], 8750, 70000, 150);
+        REQUIRE(next.size == ladder[i + 1]);
+        REQUIRE(next.successes == 0);
+    }
+    REQUIRE(nextStrikeSize(0, 0, false, 0, 8750, 70000, 150).size == 13125);   // nothing scored yet: the start
+    // The cap boundary: 46666 x 1.5 = 69999 stays below it, 46667 x 1.5 = 70000.5 reaches it.
+    REQUIRE(nextStrikeSize(46666, 0, false, 46666, 8750, 70000, 150).size == 69999);
+    REQUIRE(nextStrikeSize(46667, 0, false, 46667, 8750, 70000, 150).size == 70000);
+    REQUIRE(nextStrikeSize(46668, 0, false, 46668, 8750, 70000, 150).size == 70000);
+    // A pool that left above its size failed at what left: the next strike is 1.5 times that ...
+    REQUIRE(nextStrikeSize(8750, 0, false, 25000, 8750, 70000, 150).size == 37500);
+    REQUIRE(nextStrikeSize(8750, 0, false, 46667, 8750, 70000, 150).size == 70000);
+    REQUIRE(nextStrikeSize(8750, 0, false, 120000, 8750, 70000, 150).size == 70000);
+    // ... and one that left below it (a timeout or the cap release) grows from its size.
+    REQUIRE(nextStrikeSize(13125, 0, false, 9000, 8750, 70000, 150).size == 19687);
+    // The growth: StrikeStagingGrowth in percent, never below 100 (no shrinking on a failure).
+    REQUIRE(nextStrikeSize(8750, 0, false, 8750, 8750, 70000, 200).size == 17500);
+    REQUIRE(nextStrikeSize(8750, 0, false, 8750, 8750, 70000, 125).size == 10937);
+    REQUIRE(nextStrikeSize(13125, 0, false, 13125, 8750, 70000, 90).size == 13125);
+    // A failure ends a success streak.
+    REQUIRE(nextStrikeSize(13125, 1, false, 13125, 8750, 70000, 150).successes == 0);
+    REQUIRE(nextStrikeSize(13125, 1, false, 13125, 8750, 70000, 150).size == 19687);
+    // A success keeps the size, whatever left; the second in a row takes 10% (truncating), never
+    // below the start, and starts the streak again.
+    REQUIRE(nextStrikeSize(44295, 0, true, 60000, 8750, 70000, 150).size == 44295);
+    REQUIRE(nextStrikeSize(44295, 0, true, 60000, 8750, 70000, 150).successes == 1);
+    REQUIRE(nextStrikeSize(44295, 1, true, 60000, 8750, 70000, 150).size == 39865);
+    REQUIRE(nextStrikeSize(44295, 1, true, 60000, 8750, 70000, 150).successes == 0);
+    REQUIRE(nextStrikeSize(70000, 1, true, 70000, 8750, 70000, 150).size == 63000);
+    REQUIRE(nextStrikeSize(9722, 1, true, 9722, 8750, 70000, 150).size == 8750);   // 8749.8 floors at the start
+    REQUIRE(nextStrikeSize(9723, 1, true, 9723, 8750, 70000, 150).size == 8750);   // 8750.7 truncates to 8750
+    REQUIRE(nextStrikeSize(9724, 1, true, 9724, 8750, 70000, 150).size == 8751);
+    REQUIRE(nextStrikeSize(0, 0, true, 20000, 8750, 70000, 150).size == 8750);
+    REQUIRE(nextStrikeSize(0, 0, true, 20000, 8750, 70000, 150).successes == 1);
+    // A negative streak counts from none.
+    REQUIRE(nextStrikeSize(44295, -3, true, 44295, 8750, 70000, 150).successes == 1);
+}
+
+TEST_CASE("Force: a staged strike leaves at its size, at the military cap or when overdue", "[ai][force]") {
+    // The value standing at the staging point reaches the size: the strike leaves.
+    REQUIRE(strikeRelease(13125, 20000, 13125, 50000, 100000, false) == kStrikeThreshold);
+    REQUIRE(strikeRelease(13124, 20000, 13125, 50000, 100000, false) == kStrikeHold);
+    REQUIRE(strikeRelease(0, 0, 0, 0, 100000, false) == kStrikeThreshold);
+    // Within kStrikeCapSlackPercent of the limit no bigger pool can be built: it leaves once
+    // kBundleGateBps of what can leave, at most the size, stands at the point.
+    REQUIRE(strikeRelease(42000, 60000, 70000, 95000, 100000, false) == kStrikeCap);
+    REQUIRE(strikeRelease(41999, 60000, 70000, 95000, 100000, false) == kStrikeHold);
+    REQUIRE(strikeRelease(42000, 60000, 70000, 94999, 100000, false) == kStrikeHold);
+    REQUIRE(strikeRelease(35000, 60000, 50000, 95000, 100000, false) == kStrikeCap);
+    REQUIRE(strikeRelease(34999, 60000, 50000, 95000, 100000, false) == kStrikeHold);
+    // After the configured hold it leaves with what it has; a release by rule wins over the timeout.
+    REQUIRE(strikeRelease(0, 20000, 13125, 50000, 100000, true) == kStrikeTimeout);
+    REQUIRE(strikeRelease(13125, 20000, 13125, 50000, 100000, true) == kStrikeThreshold);
+    REQUIRE(strikeRelease(42000, 60000, 70000, 95000, 100000, true) == kStrikeCap);
+    REQUIRE(std::string(strikeReleaseName(kStrikeThreshold)) == "threshold");
+    REQUIRE(std::string(strikeReleaseName(kStrikeCap)) == "cap");
+    REQUIRE(std::string(strikeReleaseName(kStrikeTimeout)) == "timeout");
+    REQUIRE(std::string(strikeReleaseName(kStrikeHold)) == "hold");
+    REQUIRE(std::string(strikeReleaseName(0)) == "none");
+}
+
+TEST_CASE("Force: a strike is scored when recalled, spent or expired, and succeeds when its kills pay for it", "[ai][force]") {
+    const uint32_t max = 1000;
+    // Recalled by the army posture: scored at once, whatever still attacks.
+    REQUIRE(strikeEnd(true, 40000, 40000, 0, max) == kStrikeRetreated);
+    // Less than kStrikeSpentPercent (25%) of what left still attacks: dead or idle.
+    REQUIRE(strikeEnd(false, 9999, 40000, 0, max) == kStrikeSpent);
+    REQUIRE(strikeEnd(false, 10000, 40000, 0, max) == kStrikeGoing);
+    REQUIRE(strikeEnd(false, 0, 40000, 0, max) == kStrikeSpent);
+    // kStrikeMaxMs after it left at the latest.
+    REQUIRE(strikeEnd(false, 40000, 40000, max - 1, max) == kStrikeGoing);
+    REQUIRE(strikeEnd(false, 40000, 40000, max, max) == kStrikeExpired);
+    REQUIRE(strikeEnd(false, 9999, 40000, max, max) == kStrikeSpent);
+    REQUIRE(std::string(strikeEndName(kStrikeRetreated)) == "retreated");
+    REQUIRE(std::string(strikeEndName(kStrikeSpent)) == "spent");
+    REQUIRE(std::string(strikeEndName(kStrikeExpired)) == "expired");
+    REQUIRE(std::string(strikeEndName(kStrikeGoing)) == "going");
+    // Success: the enemy structures it destroyed are worth at least what it lost, and it reached
+    // its target (a member near the objective, or a structure destroyed).
+    REQUIRE(strikeSucceeded(5000, 5000, true));
+    REQUIRE_FALSE(strikeSucceeded(4999, 5000, true));
+    REQUIRE(strikeSucceeded(5000, 0, false));
+    REQUIRE(strikeSucceeded(1, 0, false));
+    REQUIRE(strikeSucceeded(0, 0, true));
+    REQUIRE_FALSE(strikeSucceeded(0, 0, false));
+    REQUIRE_FALSE(strikeSucceeded(0, 1, true));
 }

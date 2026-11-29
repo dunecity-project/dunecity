@@ -995,9 +995,13 @@ void QuantBot::onHostileUnitKilled(Uint32 itemID, Uint32 originalHouseID) {
 /// posture machine's trade, at its purchase price. Counting only mobile kills made every
 /// attack on a turret-defended base read as a bad trade: the army withdrew from bases with
 /// no army left and grinding them out took forty minutes (quantbot_all_against_atreides).
-void QuantBot::onHostileStructureDestroyed(Uint32 itemID, Uint32 originalHouseID) {
+/// A member of the strike that is out (StrikeStaging) also credits the building to that strike.
+void QuantBot::onHostileStructureDestroyed(Uint32 itemID, Uint32 originalHouseID, Uint32 attackerID) {
     if (!currentGame || originalHouseID >= NUM_HOUSES || !isStructure(itemID)) return;
-    attrition.killCost += std::max(0, currentGame->objectData.data[itemID][originalHouseID].price);
+    const int price = std::max(0, currentGame->objectData.data[itemID][originalHouseID].price);
+    attrition.killCost += price;
+    if (strike.out() && strike.members.count(attackerID))
+        strike.destroyed = Sint32(std::min<int64_t>(int64_t(strike.destroyed) + price, std::numeric_limits<Sint32>::max()));
 }
 
 void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID) {

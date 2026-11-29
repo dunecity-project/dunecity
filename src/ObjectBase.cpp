@@ -392,7 +392,7 @@ void ObjectBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
                     player->onHostileUnitKilled(itemID, originalHouseID);
             else if (hostile && !isAUnit() && healthBefore > 0 && getHealth() <= 0)
                 for (const auto& player : beneficiary->getPlayerList())
-                    player->onHostileStructureDestroyed(itemID, originalHouseID);
+                    player->onHostileStructureDestroyed(itemID, originalHouseID, damagerID);
             if (AITelemetry::log().enabled() && reward.hits > 0)
                 for (const auto& player : beneficiary->getPlayerList())
                     player->onCombatReward(damagerID, objectID, reward);

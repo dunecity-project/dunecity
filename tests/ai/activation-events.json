@@ -51,5 +51,6 @@
   "air-deck-city-expansion": {"fire": ["PARALLEL_YARDS: event=ordered", "ROCK_EXPANSION: event=sent own=1"], "success": ["PARALLEL_YARDS: event=deployed beyond=1", "ROCK_EXPANSION: event=placed zone=1 own=1"], "note": "either counts here; parallel_yards.csv and rock_expansion.csv give each switch its own rate"},
   "ai-plan-building": {"fire": ["AI_PLAN: event=planned"], "success": ["AI_PLAN: event=built"]},
   "air-deck-plan-building": {"fire": ["AI_PLAN: event=planned"], "success": ["AI_PLAN: event=built"]},
-  "air-dev-infantry-beachhead-on": {"fire": ["INFANTRY_BEACHHEAD: event=order"], "success": ["INFANTRY_BEACHHEAD: event=turret_placed"]}
+  "air-dev-infantry-beachhead-on": {"fire": ["INFANTRY_BEACHHEAD: event=order"], "success": ["INFANTRY_BEACHHEAD: event=turret_placed"]},
+  "air-dev-strike-staging-on": {"fire": ["STRIKE_STAGING: event=hold"], "success": ["STRIKE_STAGING: event=strike met=1"], "note": "The pool held for its strike size; success: a strike of at least its adaptive size left"}
 }

@@ -121,6 +121,11 @@ class StagedSwapTests(unittest.TestCase):
         self.assertNotIn('AiParallelYardsCap', switches)
         self.assertIn('AiPlanBuilding', switches)
         self.assertIn('InfantryBeachhead', switches)
+        self.assertIn('StrikeStaging', switches)
+        # Its sizes are numbers, not switches: forced to 1 they would cap every strike at 10% and never grow it.
+        self.assertNotIn('StrikeStagingMaxPercent', switches)
+        self.assertNotIn('StrikeStagingGrowth', switches)
+        self.assertNotIn('StrikeStagingHoldMinutes', switches)
         self.assertNotIn('EconomyFirstUnitPacing', switches)
         self.assertNotIn('EconomyFirstTurrets', switches)
 

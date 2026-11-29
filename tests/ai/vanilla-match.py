@@ -112,7 +112,9 @@ DUEL_HOUSE_FIELDS = ('alive', 'kill_value', 'loss_value', 'structures_destroyed'
                 'airlift_defeat_passes', 'airlift_retreat_no_carryall', 'airlift_retreat_no_fighter', 'airlift_rescues_damaged',
                 'airlift_rescues_alone', 'airlift_ferried', 'airlift_squad_retreats', 'airlift_harvester_raids', 'airlift_perimeter_raids',
                 'airlift_raid_units', 'airlift_raid_retargets', 'airlift_raid_no_target', 'airlift_raid_no_group',
-                'airlift_raid_no_carryall', 'airlift_base_defence', 'airlift_harvester_defence', 'strategy')
+                'airlift_raid_no_carryall', 'airlift_base_defence', 'airlift_harvester_defence',
+                'waves_launched', 'wave_limit_bps', 'strike_holds', 'strike_threshold', 'strike_caps', 'strike_timeouts',
+                'strikes_scored', 'strike_successes', 'strike_size', 'military_limit', 'strategy')
 HOUSE_ROW_FIELDS = KEY + ('slot', 'house', 'label', 'eliminated_s', 'place') + DUEL_HOUSE_FIELDS + ('start_mix',)
 SAMPLE_FIELDS = ('minute', 'credits', 'army_value', 'army_units', 'harvesters', 'structures', 'factories',
                  'kill_value', 'loss_value', 'alive', 'crush_kills')

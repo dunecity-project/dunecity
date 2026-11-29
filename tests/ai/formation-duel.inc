@@ -313,10 +313,12 @@ inline void report(Game& game, const std::vector<Side>& sides) {
         QuantBot::ForceStats force;
         QuantBot::AirliftStats airlift;
         std::string strategy;
+        int militaryLimit = 0;
         for (const auto& player : house->getPlayerList())
             if (const auto* bot = dynamic_cast<const QuantBot*>(player.get())) {
                 stats = bot->blobStats; force = bot->forceStats; airlift = bot->airliftStats;
                 strategy = std::string(QuantBotStrategy::name(bot->strategy.mix)) + "-" + QuantBotStrategy::name(bot->strategy.tempo);
+                militaryLimit = bot->militaryValueLimit;
             }
         const auto home = FormationWaveMeasure::homeTrade()[side.house];
         SDL_Log("FORMATION_DUEL_HOUSE: house=%d shape=%s alive=%d kill_value=%d loss_value=%d structures_destroyed=%d "
@@ -336,7 +338,9 @@ inline void report(Game& game, const std::vector<Side>& sides) {
                 "airlift_rescues_damaged=%d airlift_rescues_alone=%d airlift_ferried=%d airlift_squad_retreats=%d "
                 "airlift_harvester_raids=%d airlift_perimeter_raids=%d airlift_raid_units=%d airlift_raid_retargets=%d "
                 "airlift_raid_no_target=%d airlift_raid_no_group=%d airlift_raid_no_carryall=%d "
-                "airlift_base_defence=%d airlift_harvester_defence=%d strategy=%s",
+                "airlift_base_defence=%d airlift_harvester_defence=%d waves_launched=%d wave_limit_bps=%d "
+                "strike_holds=%d strike_threshold=%d strike_caps=%d strike_timeouts=%d strikes_scored=%d "
+                "strike_successes=%d strike_size=%d military_limit=%d strategy=%s",
                 side.house, side.label.c_str(), int(house->isAlive()), house->getKillValue(),
                 house->getLossValue(), house->getNumDestroyedStructures(), house->getNumDestroyedUnits(), structures, army, units,
                 stats.parties, stats.gathered, stats.gatherTimeouts, stats.releases, stats.reforms, stats.fallbacks,
@@ -357,6 +361,8 @@ inline void report(Game& game, const std::vector<Side>& sides) {
                 airlift.harvesterRaids, airlift.perimeterRaids, airlift.raidUnits, airlift.raidRetargets,
                 airlift.raidNoTarget, airlift.raidNoGroup, airlift.raidNoCarryall,
                 airlift.baseDefenceLifts, airlift.harvesterDefenceLifts,
+                force.wavesLaunched, force.waveLimitBps, force.strikeHolds, force.strikeThreshold, force.strikeCaps,
+                force.strikeTimeouts, force.strikesScored, force.strikeSuccesses, force.strikeSize, militaryLimit,
                 strategy.empty() ? "none" : strategy.c_str());
     }
     SDL_Log("FORMATION_DUEL_RESULT: winner=%d end_s=%.1f", alive == 1 ? winner : -1,

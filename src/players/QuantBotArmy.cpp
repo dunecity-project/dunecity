@@ -675,6 +675,16 @@ bool QuantBot::autonomousCustomArmy() const {
             || difficulty==Difficulty::Hard || difficulty==Difficulty::Brutal);
 }
 
+// Stefan, 2026-11-29: "the larger and larger attack waves should not be turned on in campaign games".
+// No campaign game ever stages strikes, whatever its AI's mode: the vanilla and co-op campaigns and a
+// single campaign mission (scenario game types), the Dune City campaign (Custom-Game city maps, so
+// autonomousCustomArmy alone would admit it) and a house under the campaign policy.
+bool QuantBot::strikeStaging() const {
+    if (!botConfig().force.strikeStaging || currentGame==nullptr || gameMode==GameMode::Campaign
+        || isScenarioGameType(currentGame->gameType) || duneCityCampaignGame() || campaignPolicyApplies()) return false;
+    return autonomousCustomArmy() && recoveryActive();
+}
+
 bool QuantBot::raidShareDifficulty() const {
     return difficulty==Difficulty::Easy
         || (difficulty==Difficulty::Medium && botConfig().force.mediumClassic >= 2);
@@ -1579,6 +1589,7 @@ void QuantBot::launchGroundHunt() {
     // target or a move order may hold a troop back. Hunters already in the
     // field are not reset; they are tracked with the army that joins them.
     const bool wholeArmy=!limited && (autonomousCustomArmy() || exhausted);
+    const bool strikePool=wholeArmy && strikeStaging();
     const bool reactiveFirstStrike = customWave.launched == 0 && vanillaReactiveKnowledge();
     const bool ffaTargeting=reactiveFirstStrike || ((botConfig().force.vanillaFfaWeakestTarget
         || botConfig().force.vanillaFfaNearbyTarget) && vanillaMultiEnemyGame());
@@ -1647,6 +1658,17 @@ void QuantBot::launchGroundHunt() {
                 if (launcherItem(unit)) ++launchersHeldByDefence;
                 continue;
             }
+            // StrikeStaging pools only the free field army: a troop on its way into one of our zone
+            // garrisons (a capture order at a zone, as Player's garrisonBound keeps it) and the
+            // holders of a defence role stay on their jobs, and their value is not counted as ready.
+            if (strikePool) {
+                const bool garrisonBound=unit->getAttackMode()==CAPTURE && ZoneStructure::garrisonsEnabled()
+                    && dynamic_cast<const ZoneStructure*>(unit->getTarget())!=nullptr;
+                if (garrisonBound || unitRole(unit, {UnitRole::Defence, UnitRole::BaseDefence}) != UnitRole::Free) {
+                    if (launcherItem(unit) && !garrisonBound) ++launchersHeldByDefence;
+                    continue;
+                }
+            }
             if (inParty || (!musters.empty() && musterOf(unit->getObjectID()))) continue;
             // Opening raiders are derived from live state, not an unsaved set.
             if (styleRaiders.count(unit->getObjectID()) || duelOpeningRaider(unit)) continue;
@@ -1699,6 +1721,11 @@ void QuantBot::launchGroundHunt() {
     // ground army, without any additional unit count or flat value ceiling.
     const int customBudget=SimpleArmyPolicy::attackBudget(groundArmyValue,percent);
     std::vector<Uint32> selected;
+    // StrikeStaging's release of this launch (ForceConcentrationPolicy::StrikeRelease; 0: not staged),
+    // the size the pool gathered for, the readiness that size started from, the largest strike and
+    // the value at the point.
+    int strikeLeave=0;
+    int64_t strikeGoal=0, strikeStart=0, strikeTop=0, strikeGathered=0;
     if (limited) {
         const auto& settings=botConfig().getSettings(static_cast<int>(difficulty));
         const FixPoint threshold=FixPoint(static_cast<int>(settings.attackThresholdPercent*100))/100;
@@ -1759,7 +1786,9 @@ void QuantBot::launchGroundHunt() {
                 || !viable) {
                 // A wave that is no longer ready stops waiting for the bundle: its next
                 // readiness starts a fresh 60 s wait rather than inheriting an old one.
-                bundleGateSince=0;
+                // A staging strike keeps its clock (only a launch ends it), so its anti-stall
+                // timeout fires as soon as the wave is ready again.
+                if (!strikeStaging()) bundleGateSince=0;
                 traceDecision("attack_deferred",AITelemetry::Record().set("reason","wave_readiness")
                     .set("available_value",availableValue).set("available_units",availableUnits)
                     .set("required_military",requiredReady).set("viable_main_wave",viable)
@@ -1832,9 +1861,65 @@ void QuantBot::launchGroundHunt() {
                     return;
                 }
             }
+            // Strike staging (StrikeStaging, docs/formations.md "Strike staging"), in place of the W
+            // gate below: the free ground army pools at the home staging point (bundling walks every
+            // idle unit there: field units, new units and a strike's survivors) and leaves as one
+            // strike once the value standing there reaches the strike size (strikeSizeNow: the
+            // readiness at first, larger after each failed strike, at most StrikeStagingMaxPercent of
+            // the military value limit). One strike is out at a time: the pool waits until updateStrike
+            // has scored it, so the next size knows how it went. At the military cap the pool leaves
+            // once kBundleGateBps of what can leave stands there, and StrikeStagingHoldMinutes after it
+            // was first ready (bundleGateSince, saved, which only a launch resets) with whatever it has.
+            // Pooled units keep no role: base defence takes them as it takes the bundled reserve.
+            const bool staging=!exhausted && !directed.bypass && (!allyFront || synchronisedTeam) && strikeStaging();
+            if (staging) {
+                const Uint32 now=getGameCycleCount();
+                if (strike.out()) {
+                    attackTimer=std::min(attackTimer,static_cast<Sint32>(MILLI2CYCLES(15000)));
+                    traceDecision("attack_deferred",AITelemetry::Record().set("reason","strike_out")
+                        .set("available_value",availableValue).set("strike_value",strike.value)
+                        .set("out_cycles",static_cast<int64_t>(ArmyPosturePolicy::elapsed(now,strike.launched))));
+                    return;
+                }
+                std::vector<Uint32> ids;
+                ids.reserve(candidates.size());
+                for (const auto& candidate : candidates) ids.push_back(candidate.id);
+                const bool point=forceVariant(kForceBundle) && !reserveHeldHome()
+                    && (bundlePoint.isValid() || bundleCentre.isValid());
+                const int radius=ForceConcentrationPolicy::bundleRadius(int(ids.size()));
+                // Without a staging point everything that can leave counts as gathered.
+                int64_t total=0;
+                strikeGathered=point ? bundledValue(ids,radius+2,total) : availableValue;
+                if (bundleGateSince==0) bundleGateSince=std::max<Uint32>(1,now);
+                const Uint32 held=ArmyPosturePolicy::elapsed(now,bundleGateSince);
+                const int army=militaryUnitValue();
+                strikeStart=std::max(0,requiredReady);
+                strikeGoal=strikeSizeNow(strikeStart,strikeTop);
+                strikeLeave=ForceConcentrationPolicy::strikeRelease(strikeGathered,availableValue,strikeGoal,army,
+                    militaryValueLimit,held>=Uint32(MILLI2CYCLES(botConfig().force.strikeStagingHoldMinutes*60000)));
+                if (strikeLeave==ForceConcentrationPolicy::kStrikeHold) {
+                    ++forceStats.strikeHolds;
+                    attackTimer=std::min(attackTimer,static_cast<Sint32>(MILLI2CYCLES(15000)));
+                    if (!forceStats.strikeHoldLogged) {
+                        forceStats.strikeHoldLogged=1;
+                        const Coord at=bundlePoint.isValid() ? bundlePoint : bundleCentre;
+                        SDL_Log("STRIKE_STAGING: house=%d event=hold size=%lld start=%lld cap=%lld streak=%d available=%d "
+                                "gathered=%lld army=%d limit=%d point=%d,%d cycle=%u", getHouse()->getHouseID(),
+                                static_cast<long long>(strikeGoal), static_cast<long long>(strikeStart),
+                                static_cast<long long>(strikeTop), strike.successes, availableValue,
+                                static_cast<long long>(strikeGathered), army, militaryValueLimit,
+                                point ? at.x : -1, point ? at.y : -1, now);
+                    }
+                    traceDecision("attack_deferred",AITelemetry::Record().set("reason","strike_staging")
+                        .set("available_value",availableValue).set("strike_size",strikeGoal)
+                        .set("gathered_value",strikeGathered).set("army_value",army)
+                        .set("military_limit",militaryValueLimit).set("held_cycles",static_cast<int64_t>(held)));
+                    return;
+                }
+            }
             // Launch from the bundle (W, on by default): a ready wave leaves once most of it
             // stands in the bundle - only while there is one and bundling owns the reserve.
-            if (!exhausted && !directed.bypass && (!allyFront || synchronisedTeam) && forceVariant(kForceBundle) && forceVariant(kForceBundleGate) && !reserveHeldHome()
+            if (!staging && !exhausted && !directed.bypass && (!allyFront || synchronisedTeam) && forceVariant(kForceBundle) && forceVariant(kForceBundleGate) && !reserveHeldHome()
                 && (bundlePoint.isValid() || bundleCentre.isValid())) {
                 std::vector<Uint32> ids;
                 ids.reserve(candidates.size());
@@ -2141,6 +2226,32 @@ void QuantBot::launchGroundHunt() {
     if (!splitUnits.empty() && !startSplit(splitUnits,observedFront))
         for (const auto* unit : splitUnits) doSetAttackMode(unit,HUNT);
     if (count==0) return; // An empty house checking readiness is not an attack.
+    if (trackedCustomWave && wholeArmy) {
+        // Wave size for the reports (StrikeStaging or not): telemetry only, never read back.
+        const int limitBps=militaryValueLimit>0 ? int(int64_t(value)*10000/militaryValueLimit) : 0;
+        ++forceStats.wavesLaunched;
+        forceStats.waveLimitBps+=limitBps;
+        forceStats.lastWaveValue=value;
+        forceStats.lastWaveMembers=count;
+        forceStats.lastWaveRelease=strikeLeave;
+        if (strikeStaging()) {
+            // The wave left: the next staging starts its own clock and staging point.
+            bundleGateSince=0;
+            forceStats.strikeHoldLogged=0;
+        }
+        if (strikeLeave!=0) {
+            ++(strikeLeave==ForceConcentrationPolicy::kStrikeThreshold ? forceStats.strikeThreshold
+               : strikeLeave==ForceConcentrationPolicy::kStrikeCap ? forceStats.strikeCaps : forceStats.strikeTimeouts);
+            startStrike(selected,value,strikeGoal,strikeStart,observedFront);
+            SDL_Log("STRIKE_STAGING: house=%d event=strike reason=%s value=%d size=%lld start=%lld cap=%lld gathered=%lld "
+                    "limit=%d limit_bps=%d members=%d met=%d target=%d target_at=%d,%d cycle=%u", getHouse()->getHouseID(),
+                    ForceConcentrationPolicy::strikeReleaseName(strikeLeave), value, static_cast<long long>(strikeGoal),
+                    static_cast<long long>(strikeStart), static_cast<long long>(strikeTop),
+                    static_cast<long long>(strikeGathered), militaryValueLimit, limitBps, count, int(value>=strikeGoal),
+                    strike.target==NONE_ID ? -1 : int(strike.target), strike.targetAt.x, strike.targetAt.y,
+                    getGameCycleCount());
+        }
+    }
     if (synchronisedTeam) {
         wakeTeamAttackPartners();
         traceDecision("team_attack", AITelemetry::Record().set("members", count).set("value", value)
@@ -2938,6 +3049,8 @@ void QuantBot::updateCustomWave() {
             || objective->getOwner()->getTeamID() == getHouse()->getTeamID()
             || (!remembered && !objective->isVisible(getHouse()->getTeamID()))) customWave.front = NONE_ID;
     }
+    // StrikeStaging: the strike that is out is followed and scored from the pruned membership.
+    updateStrike();
 }
 
 bool QuantBot::groundAttackReachable(const UnitBase* unit, const ObjectBase* target) const {
@@ -4979,8 +5092,10 @@ void QuantBot::retreatAllUnits() {
 
         // Bundling (B, docs/formations.md "Concentrating force"; on by default): once the house
         // could attack, the idle reserve gathers at the forward rally (with O: or the army's
-        // centre of mass, whichever is closer); below that it keeps to the home rally.
-        const bool bundling=forceVariant(kForceBundle) && bundleArmyReady();
+        // centre of mass, whichever is closer); below that it keeps to the home rally. With
+        // StrikeStaging the reserve is the strike's pool: it gathers at the home staging point
+        // from the first unit on, so new units join it as they are built.
+        const bool bundling=forceVariant(kForceBundle) && (strikeStaging() || bundleArmyReady());
         int bundleTiles=0;
         std::vector<BundleWalker> bundleWalkers;
         if (bundling) {
@@ -4991,7 +5106,8 @@ void QuantBot::retreatAllUnits() {
                 sx+=unit->getLocation().x; sy+=unit->getLocation().y; ++n;
                 if (unit->getAttackMode()!=HUNT) ++reserve;
             }
-            bundleCentre=forceVariant(kForceBundleOld) && n>0 ? Coord(int(sx/n),int(sy/n)) : Coord::Invalid();
+            // A strike's pool gathers at home, never at the army's centre of mass out in the field.
+            bundleCentre=forceVariant(kForceBundleOld) && !strikeStaging() && n>0 ? Coord(int(sx/n),int(sy/n)) : Coord::Invalid();
             bundleTiles=ForceConcentrationPolicy::bundleRadius(int(reserve));
             // The whole reserve stands beside the point, out of our own base (docs/formations.md,
             // "Free-for-all: the army deploys").

@@ -284,7 +284,12 @@
 // 9920: QuantBot's required Silo recovery latch (earned storage reached 80%, held until below 60%),
 //       a bool tail after the PlaneSpam window. An older save starts unlatched. 9915-9917 and 9919
 //       were reserved for unreleased changes and are never written.
-#define SAVEGAMEVERSION     9920
+// 9921: QuantBot persists StrikeStaging's adaptive strike size, its success streak and the strike that
+//       is out (QuantBot::saveStrikeState, the QuantBot tail after the Silo recovery latch). An older
+//       save starts at size 0 (the wave readiness), no streak and no strike out.
+#define SAVEGAMEVERSION     9921
+/// First save with StrikeStaging's strike size, streak and strike record (QuantBot tail).
+#define SAVEGAMEVERSION_STRIKE_STAGING 9921
 /// First save with QuantBot's Silo recovery latch.
 #define SAVEGAMEVERSION_STORAGE_OVERFLOW_RECOVERY 9920
 /// First save with QuantBot's PlaneSpam window.

@@ -277,6 +277,10 @@ QuantBot::QuantBot(InputStream& stream, House* associatedHouse) : Player(stream,
     // SAVEGAMEVERSION_STORAGE_OVERFLOW_RECOVERY: an older save starts unlatched and has no byte here.
     if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_STORAGE_OVERFLOW_RECOVERY)
         storageOverflowRecovery = stream.readBool();
+    // SAVEGAMEVERSION_STRIKE_STAGING: an older save starts StrikeStaging at the readiness size, with
+    // no streak and no strike out.
+    if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_STRIKE_STAGING) loadStrikeState(stream);
+    else strike = Strike{};
     resolveStrategyProfile();
     // An older save has no posture, so the defaults above stand: offensive, an
     // empty ledger and no tracked wave. The first update() rebuilds the baseline
@@ -440,6 +444,9 @@ void QuantBot::saveTailsAfter(OutputStream& stream, Uint32 version) const {
     if (version < SAVEGAMEVERSION_GARRISON_GROW_RELEASE) saveGarrisonGrowState(stream);
     if (version < SAVEGAMEVERSION_PLANE_SPAM_WINDOW) savePlaneSpamWindow(stream);
     if (version < SAVEGAMEVERSION_STORAGE_OVERFLOW_RECOVERY) stream.writeBool(storageOverflowRecovery);
+    // SAVEGAMEVERSION_STRIKE_STAGING: the strike size and the strike that is out decide when the
+    // pool leaves next and cannot be recomputed from the world.
+    if (version < SAVEGAMEVERSION_STRIKE_STAGING) saveStrikeState(stream);
 }
 
 // PlaneSpam: a reload must neither refill the window's plane budget nor restart its income.

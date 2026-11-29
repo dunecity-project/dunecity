@@ -669,7 +669,12 @@
 //      PlaneSpam budget holds its planes back, for PlaneSpam and the heaps-of-money rule alike (Main,
 //      2026-11-29, from Stefan's Metropolis save: "must not wait more than about 1 minute for
 //      planes"). No save layout change. (Placeholder 238; renumbered above live 238 at landing.)
-#define NETWORK_PROTOCOL_VERSION            239
+// 240: QuantBot StrikeStaging (default off, never in a campaign game): the free ground army pools at
+//      home and leaves as one strike of an adaptive size that grows after each failed strike up to
+//      StrikeStagingMaxPercent of the military value limit; the house remembers the size, its success
+//      streak and the strike that is out. The hostile-structure hook names the attacker. Save 9921.
+//      (Reserved as 221, then 229 and 234; renumbered above live 239 at landing.)
+#define NETWORK_PROTOCOL_VERSION            240
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

@@ -279,7 +279,7 @@ public:
     void onDecrementUnits(int itemID) override;
     void onIncrementUnitKills(int itemID) override;
     void onHostileUnitKilled(Uint32 itemID, Uint32 originalHouseID) override;
-    void onHostileStructureDestroyed(Uint32 itemID, Uint32 originalHouseID) override;
+    void onHostileStructureDestroyed(Uint32 itemID, Uint32 originalHouseID, Uint32 attackerID) override;
     void onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID) override;
 
 private:
@@ -1455,6 +1455,11 @@ private:
     /// VanillaArmyCounterMapScope: VanillaArmyCounters stays inert on this original map or roster.
     bool armyCountersMapExcluded() const;
     bool forceVariant(int bit) const { return (forceBits() & bit) != 0 && autonomousCustomArmy(); }
+    /// StrikeStaging (docs/formations.md "Strike staging"): this house pools its free ground army at
+    /// home and launches it as one strike of the adaptive strike size. Never in a campaign game (the
+    /// vanilla, co-op and Dune City campaigns and single campaign missions), and only with the army
+    /// posture (recoveryActive), whose tracked wave is how a strike is followed.
+    bool strikeStaging() const;
     /// Vanilla Custom games whose original roster has at least two hostile teams.
     /// The tuning switches never activate in campaigns, duels or two-team matches.
     bool vanillaMultiEnemyGame() const;
@@ -1651,7 +1656,8 @@ private:
     void startMuster(const ObjectBase* building, const std::vector<Uint32>& ids);
     void updateMusters();
     /// Bundling (kForceBundle; QuantBotConfig::force.bundle, on by default): where the idle
-    /// reserve gathers, chosen at most every 30 s (bundleCycle) or when it becomes unsafe.
+    /// reserve gathers, chosen at most every 30 s (bundleCycle) or when it becomes unsafe; while a
+    /// strike stages (StrikeStaging, bundleGateSince set) it stays where it is.
     /// Saved with bundleCentre and bundleGateSince (SAVEGAMEVERSION 9863): the throttle and
     /// the gate's wait decide orders, so a reload must not re-run them early.
     Coord bundlePoint = Coord::Invalid();
@@ -1659,12 +1665,59 @@ private:
     /// gathering point; the launch gate reads it between passes).
     Coord bundleCentre = Coord::Invalid();
     Uint32 bundleCycle = std::numeric_limits<Uint32>::max();
-    /// First cycle a ready wave waited for the bundle (kForceBundleGate); 0 = not waiting.
+    /// First cycle a ready wave waited for the bundle (kForceBundleGate), or for its strike
+    /// (StrikeStaging, which then replaces that gate and only a launch ends); 0 = not waiting.
     Uint32 bundleGateSince = 0;
     /// The bundle point, out of our own base by \a clearance tiles where the line towards the
     /// enemy allows it (ForceConcentrationPolicy::bundleClearance; docs/formations.md
-    /// "Free-for-all: the army deploys").
+    /// "Free-for-all: the army deploys"). With StrikeStaging, the home staging point instead.
     Coord forwardBundlePoint(int clearance);
+    /// StrikeStaging's pool point: the army's home assembly point (armyAssemblyAnchor) when it is
+    /// open ground at least \a clearance tiles from our buildings and roads, else the nearest such
+    /// tile within kStrikeHomeSearchTiles of it (rings outward; on a ring, the one farthest towards
+    /// the enemy front, then scan order), else the anchor itself.
+    Coord strikeHomePoint(int clearance);
+    static constexpr int kStrikeHomeSearchTiles = 48;
+    /// StrikeStaging's adaptive size and the strike that is out. Saved as the last QuantBot tail
+    /// (SAVEGAMEVERSION_STRIKE_STAGING); an older save starts with Strike{}: size 0 (the
+    /// readiness), no streak, no strike out.
+    struct Strike {
+        /// The next strike's size (credits of military value; 0: none scored yet, the readiness)
+        /// and the successes in a row before it.
+        Sint32 size = 0;
+        Sint32 successes = 0;
+        /// The strike that is out: the cycle it left (0: none out), the value it left with, the
+        /// size it gathered for and the readiness that size started from (the next size's floor),
+        /// its members, its objective and where that stood when it left, whether a member has come
+        /// within kStrikeReachTiles of that, and the enemy structure value its members have
+        /// destroyed since it left.
+        Uint32 launched = 0;
+        Sint32 value = 0;
+        Sint32 gatheredFor = 0;
+        Sint32 start = 0;
+        std::set<Uint32> members;
+        Uint32 target = NONE_ID;
+        Coord targetAt = Coord::Invalid();
+        bool reached = false;
+        Sint32 destroyed = 0;
+        bool out() const { return launched != 0; }
+    };
+    Strike strike;
+    /// StrikeStagingGrowth in percent (1.5: 150).
+    int strikeGrowthPercent() const;
+    /// The size the pool gathers for now (ForceConcentrationPolicy::strikeSize) from the
+    /// readiness \a start; \a cap receives the largest strike.
+    int64_t strikeSizeNow(int64_t start, int64_t& cap) const;
+    /// Records the staged launch of \a ids, worth \a value and gathered for \a size from the
+    /// readiness \a start, at \a objective (may be null).
+    void startStrike(const std::vector<Uint32>& ids, int64_t value, int64_t size, int64_t start,
+                     const ObjectBase* objective);
+    /// Follows the strike that is out and scores it once it retreated, died or went idle, or
+    /// kStrikeMaxMs after it left (ForceConcentrationPolicy::strikeEnd), sizing the next one with
+    /// nextStrikeSize. Called by updateCustomWave every AI pass.
+    void updateStrike();
+    void saveStrikeState(OutputStream& stream) const;
+    void loadStrikeState(InputStream& stream);
     /// Tiles (Chebyshev, at most \a limit) from \a p to the nearest tile of one of our buildings
     /// or a road: how far a point is from the built-up base. Rings outward, bounded box.
     int builtUpDistance(Coord p, int limit) const;
@@ -1703,6 +1756,9 @@ private:
     /// Orders at most kBundleOrdersPerPass of \a walkers to the bundle, farthest first (object
     /// id on ties), whatever the order of the unit list.
     void orderBundleWalkers(std::vector<BundleWalker>& walkers, int radius);
+    /// The value of \a ids standing within \a radius of the bundle (\a total: all of them), each
+    /// unit at its price as launchGroundHunt counts it.
+    int64_t bundledValue(const std::vector<Uint32>& ids, int radius, int64_t& total);
     /// Share of \a ids (value, basis points) standing within \a radius of the bundle.
     int bundledShareBps(const std::vector<Uint32>& ids, int radius);
     void saveForceState(OutputStream& stream) const;
@@ -1812,6 +1868,15 @@ private:
             turretsBuilt = 0, turretsLost = 0, raidOrders = 0, turretTargets = 0, pressOnOrders = 0,
             finishWaves = 0, fortifiedHolds = 0, sonicRetargets = 0, surplusPeak = 0, siegeOrders = 0,
             siegeHolds = 0, assaultHolds = 0, assaultWaves = 0, massHolds = 0, clusterTurretOrders = 0;
+        /// Whole-army waves launched (any setting): how many, their summed value in basis points of
+        /// the military value limit, and the last one's value, members and StrikeStaging release
+        /// (ForceConcentrationPolicy::StrikeRelease; 0: not staged).
+        int wavesLaunched = 0, waveLimitBps = 0, lastWaveValue = 0, lastWaveMembers = 0, lastWaveRelease = 0;
+        /// StrikeStaging: attack checks it held, strikes released by rule, and whether the current
+        /// staging has logged its STRIKE_STAGING hold line; strikes scored, the successes among
+        /// them, and the strike size after the last one.
+        int strikeHolds = 0, strikeThreshold = 0, strikeCaps = 0, strikeTimeouts = 0, strikeHoldLogged = 0;
+        int strikesScored = 0, strikeSuccesses = 0, strikeSize = 0;
     };
     ForceStats forceStats;
     /// Staged (+e): is the party strong enough against the visible enemy fighters and turrets

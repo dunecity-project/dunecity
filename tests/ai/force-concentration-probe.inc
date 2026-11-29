@@ -915,6 +915,160 @@ void runForceConcentrationProbe(Game& game) {
             } catch(...) { setConcrete(savedConcrete); throw; }
             setConcrete(savedConcrete);
         }
+
+        // ---- 9. StrikeStaging (docs/formations.md "Strike staging") ------------------------------
+        // Never in a campaign game; the pool's home point stands outside our streets; the real
+        // updateStrike scores a strike from its losses and the enemy structures its members
+        // destroyed (the hook credits members only) and sizes the next: x1.5 after a failure from the
+        // larger of its size and what left, at most 70% of the limit, 10% off after two successes in
+        // a row; the size, the streak and the strike that is out survive save/load, and a QuantBot
+        // stream from before SAVEGAMEVERSION_STRIKE_STAGING reads no strike state.
+        {
+            namespace Force=ForceConcentrationPolicy;
+            force.strikeStaging=true;
+            force.strikeStagingMaxPercent=70;
+            force.strikeStagingGrowth=1.5f;
+            getQuantBotConfig().recovery.enabled=true;
+            bot->armyPosture=ArmyPosturePolicy::Posture::Offensive;
+            bot->localSquadWithdraw=false;
+            bot->forceVariantOverride=QuantBot::kNoForceOverride;
+            require(bot->strikeStaging(),"StrikeStaging is off for a Custom Hard house with the switch on");
+            const GameType savedType=game.gameType;
+            for(const GameType type:{GameType::Campaign,GameType::CampaignCoop,GameType::Skirmish,GameType::SkirmishCoop}) {
+                game.gameType=type;
+                require(!bot->strikeStaging(),"StrikeStaging is on in a campaign game or single campaign mission");
+            }
+            game.gameType=savedType;
+            bot->gameMode=QuantBot::GameMode::Campaign;
+            require(!bot->strikeStaging(),"StrikeStaging is on for a house in campaign mode");
+            bot->gameMode=QuantBot::GameMode::Custom;
+            bot->duneCityCampaignGameCache=true;
+            require(!bot->strikeStaging(),"StrikeStaging is on in the Dune City campaign");
+            bot->duneCityCampaignGameCache.reset();
+            getQuantBotConfig().recovery.enabled=false;
+            require(!bot->strikeStaging(),"StrikeStaging is on without the army posture");
+            getQuantBotConfig().recovery.enabled=true;
+            require(bot->strikeStaging(),"StrikeStaging did not come back on");
+
+            const int clear=Force::kBundleClearMinTiles;
+            const Coord anchor=bot->armyAssemblyAnchor(), home=bot->strikeHomePoint(clear);
+            require(anchor.isValid() && home.isValid(),"The strike pool has no home point");
+            require(home==anchor || bot->builtUpDistance(home,clear)>=clear,"The strike pool's home point stands in our streets");
+
+            bot->militaryValueLimit=100000;
+            bot->customWave.members.clear();
+            auto* first=spawn(owner,Unit_Tank,Coord(30,4));
+            auto* second=spawn(owner,Unit_Tank,Coord(31,4));
+            publish();
+            const int tankPrice=std::max(100,currentGame->objectData.data[Unit_Tank][first->getProductionHouseID()].price);
+            game.gameCycleCount+=MILLI2CYCLES(Force::kStrikeMaxMs);
+            auto out=[&](Sint32 size,Sint32 successes,Sint32 value,Sint32 gatheredFor) {
+                bot->strike=QuantBot::Strike{};
+                bot->strike.size=size;
+                bot->strike.successes=successes;
+                bot->strike.launched=game.getGameCycleCount();
+                bot->strike.value=value;
+                bot->strike.gatheredFor=gatheredFor;
+                bot->strike.start=8750;
+                bot->strike.members={first->getObjectID(),second->getObjectID()};
+            };
+            bot->forceStats=QuantBot::ForceStats();
+            // Spent (nobody still attacks), nothing destroyed: a failure, sized from what left.
+            out(0,0,25000,8750);
+            bot->updateStrike();
+            require(!bot->strike.out() && bot->strike.size==37500 && bot->strike.successes==0
+                && bot->forceStats.strikesScored==1 && bot->forceStats.strikeSuccesses==0,
+                "A failed strike that left worth 25000 did not size the next at 37500");
+            out(37500,0,40000,37500);
+            bot->updateStrike();
+            require(bot->strike.size==60000,"A failed strike of 40000 did not size the next at 60000");
+            out(60000,0,60000,60000);
+            bot->updateStrike();
+            require(bot->strike.size==70000,"A failed strike of 60000 did not stop at the 70% cap");
+            out(70000,0,70000,70000);
+            bot->updateStrike();
+            require(bot->strike.size==70000 && bot->forceStats.strikeSize==70000,"A failed strike at the cap grew past it");
+            // A strike still attacking at full value is not scored; recalled by the posture it is.
+            out(13125,0,2*tankPrice,13125);
+            bot->customWave.members={first->getObjectID(),second->getObjectID()};
+            bot->updateStrike();
+            require(bot->strike.out(),"A strike still attacking at full value was scored");
+            bot->armyPosture=ArmyPosturePolicy::Posture::Withdrawing;
+            bot->updateStrike();
+            bot->armyPosture=ArmyPosturePolicy::Posture::Offensive;
+            require(!bot->strike.out() && bot->strike.size==19687,
+                "A recalled strike that lost nothing but reached nothing was not a failure");
+            // Expired: kStrikeMaxMs after it left, still attacking.
+            out(13125,0,2*tankPrice,13125);
+            bot->strike.launched=game.getGameCycleCount()-MILLI2CYCLES(Force::kStrikeMaxMs);
+            bot->updateStrike();
+            require(!bot->strike.out() && bot->strike.size==19687,"A strike out for kStrikeMaxMs was not scored");
+            // The hook credits the strike with the structures its members destroy, and only those.
+            out(70000,0,2*tankPrice,70000);
+            const int yardPrice=std::max(0,currentGame->objectData.data[Structure_ConstructionYard][HOUSE_ATREIDES].price);
+            bot->onHostileStructureDestroyed(Structure_ConstructionYard,HOUSE_ATREIDES,NONE_ID);
+            require(bot->strike.destroyed==0,"A structure destroyed by a non-member was credited to the strike");
+            bot->onHostileStructureDestroyed(Structure_ConstructionYard,HOUSE_ATREIDES,first->getObjectID());
+            require(yardPrice>0 && bot->strike.destroyed==yardPrice,"A member's destroyed structure was not credited to the strike");
+            bot->updateStrike();
+            require(bot->strike.out(),"A strike still attacking at full value was scored");
+            bot->customWave.members.clear();
+            bot->updateStrike();
+            require(!bot->strike.out() && bot->strike.size==70000 && bot->strike.successes==1
+                && bot->forceStats.strikeSuccesses==1,"A strike whose kills paid for it was not a success");
+            out(70000,1,2*tankPrice,70000);
+            bot->strike.reached=true;
+            bot->updateStrike();
+            require(bot->strike.size==63000 && bot->strike.successes==0,"Two successes in a row did not take 10% off");
+
+            // Save/load: the size, the streak and the strike that is out, byte for byte; an older
+            // stream (without the StrikeStaging tail) reads nothing and starts from the readiness.
+            out(44295,1,30000,44295);
+            bot->strike.target=first->getObjectID();
+            bot->strike.targetAt=first->getLocation().isValid() ? first->getLocation() : Coord(1,1);
+            bot->strike.reached=true;
+            bot->strike.destroyed=777;
+            {
+                OMemoryStream full; full.open();
+                bot->save(full);
+                const std::string bytes(full.getData(),full.getDataLength());
+                OMemoryStream tail; tail.open();
+                bot->saveTailsAfter(tail,SAVEGAMEVERSION_STRIKE_STAGING-1);
+                const Uint32 savedVersion=currentGame->loadedSavegameVersion;
+                bool same=false, legacyEmpty=false;
+                currentGame->loadedSavegameVersion=SAVEGAMEVERSION;
+                {
+                    IMemoryStream in(bytes.data(),bytes.size());
+                    QuantBot restored(in,owner);
+                    const auto& a=restored.strike;
+                    const auto& b=bot->strike;
+                    same=in.getRemainingLength()==0 && a.size==b.size && a.successes==b.successes && a.launched==b.launched
+                        && a.value==b.value && a.gatheredFor==b.gatheredFor && a.start==b.start && a.members==b.members
+                        && a.target==b.target && a.targetAt==b.targetAt && a.reached==b.reached && a.destroyed==b.destroyed;
+                    OMemoryStream again; again.open();
+                    restored.save(again);
+                    same=same && std::string(again.getData(),again.getDataLength())==bytes;
+                }
+                currentGame->loadedSavegameVersion=SAVEGAMEVERSION_STRIKE_STAGING-1;
+                {
+                    IMemoryStream legacyIn(bytes.data(),bytes.size()-tail.getDataLength());
+                    QuantBot legacy(legacyIn,owner);
+                    legacyEmpty=legacyIn.getRemainingLength()==0 && legacy.strike.size==0 && legacy.strike.successes==0
+                        && !legacy.strike.out() && legacy.strike.members.empty() && legacy.strike.destroyed==0;
+                }
+                currentGame->loadedSavegameVersion=savedVersion;
+                require(same,"A save and load changed the strike size, the streak or the strike that is out");
+                require(legacyEmpty,"A pre-StrikeStaging QuantBot stream read or invented StrikeStaging state");
+                SDL_Log("FORCE_PROBE: strike staging gate=1 home=%d,%d anchor=%d,%d ladder=37500,60000,70000,70000 "
+                        "recalled=19687 expired=19687 credited=%d decay=63000 tail_bytes=%zu save_load=1 legacy_empty=1",
+                        home.x,home.y,anchor.x,anchor.y,yardPrice,size_t(tail.getDataLength()));
+            }
+            bot->strike=QuantBot::Strike{};
+            bot->customWave.members.clear();
+            force.strikeStaging=false;
+            getQuantBotConfig().recovery.enabled=false;
+            retireAll();
+        }
     } catch(...) {
         getQuantBotConfig().recovery.enabled=savedRecovery;
         bot->forceVariantOverride=QuantBot::kNoForceOverride;

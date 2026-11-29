@@ -100,6 +100,7 @@
 #include "factory-continuation-probe.inc"
 #include "power-continuation-probe.inc"
 #include "infantry-cap-save-probe.inc"
+#include "strike-staging-save-probe.inc"
 
 int runCampaignBalanceProbe() {
     // These retained historical fixtures require policies deliberately absent
@@ -685,6 +686,11 @@ int runCampaignBalanceProbe() {
     }
     if (std::getenv("BALANCE_INFANTRY_CAP_SAVE")) {
         runInfantryCapSave(*game, minutes);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_STRIKE_STAGING_SAVE")) {
+        runStrikeStagingSave(*game, minutes);
         game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
         return MENU_QUIT_DEFAULT;
     }

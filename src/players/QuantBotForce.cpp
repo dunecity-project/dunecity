@@ -1756,11 +1756,16 @@ void QuantBot::updateMusters() {
 // any other. The point, its clock and the launch gate's wait are saved (9863).
 
 Coord QuantBot::forwardBundlePoint(int clearance) {
+    // StrikeStaging: a staging strike keeps its point until it leaves; a new point would send the
+    // units already gathered on another walk (docs/formations.md "Strike staging").
+    if (strikeStaging() && bundleGateSince != 0 && bundlePoint.isValid()) return bundlePoint;
     const Uint32 now = getGameCycleCount();
     const bool unsafe = bundlePoint.isValid() && (!getMap().tileExists(bundlePoint) || dangerAt(bundlePoint) != 0);
     if (!unsafe && bundleCycle != std::numeric_limits<Uint32>::max() && now >= bundleCycle
         && now - bundleCycle < Uint32(MILLI2CYCLES(30000))) return bundlePoint;
     bundleCycle = now;
+    // StrikeStaging pools the army at home, not on the way to the enemy.
+    if (strikeStaging()) { bundlePoint = strikeHomePoint(clearance); return bundlePoint; }
     const Coord home = armyAssemblyAnchor();
     if (home.isInvalid()) { bundlePoint = Coord::Invalid(); return bundlePoint; }
     const Coord towards = observedFrontDirection(home);
@@ -1799,6 +1804,155 @@ Coord QuantBot::forwardBundlePoint(int clearance) {
         .set("forward_percent", forwardPercent).set("clearance", clearance)
         .set("built_up_tiles", builtUpDistance(bundlePoint, clearance)));
     return bundlePoint;
+}
+
+// ---- Strike staging (StrikeStaging): the pool, the strike size and the strike that is out --------
+//
+// Stefan, 2026-11-29: "the ai needs to monitor the success of its assaults. if it is unsuccessful
+// at a certain assault size it needs to use a larger assault force next time, up until it gets to a
+// large percentage of total mlimit. it needs to pool existing units as well as newly built units
+// into this attack squad." docs/formations.md "Strike staging".
+
+Coord QuantBot::strikeHomePoint(int clearance) {
+    const Coord home = armyAssemblyAnchor();
+    if (home.isInvalid()) return home;
+    // Open ground with room for the army: no mountain, building, bloom, danger or planned site, and
+    // at least clearance tiles from our buildings and roads (outside the city's streets).
+    auto open = [&](Coord p) {
+        if (!getMap().tileExists(p)) return false;
+        const auto* tile = getMap().getTile(p);
+        return !tile->isMountain() && !tile->hasAStructure() && !tile->isSpiceBloom() && dangerAt(p) == 0
+            && !onPlannedSite(p) && builtUpDistance(p, clearance) >= clearance;
+    };
+    Coord point = home;
+    int found = 0;   // ring of the point; -1: none within kStrikeHomeSearchTiles, the anchor itself
+    if (!open(home)) {
+        point = Coord::Invalid();
+        const Coord towards = observedFrontDirection(home);
+        int64_t best = 0;
+        for (int ring = 1; ring <= kStrikeHomeSearchTiles && point.isInvalid(); ++ring) {
+            for (int dy = -ring; dy <= ring; ++dy)
+                for (int dx = -ring; dx <= ring; dx += std::abs(dy) == ring ? 1 : 2 * ring) {
+                    const Coord p = home + Coord(dx, dy);
+                    if (!open(p)) continue;
+                    const int64_t facing = int64_t(dx) * towards.x + int64_t(dy) * towards.y;
+                    if (point.isInvalid() || facing > best) { point = p; best = facing; }
+                }
+            if (point.isValid()) found = ring;
+        }
+        if (point.isInvalid()) { point = home; found = -1; }
+    }
+    traceDecision("strike_home_point", AITelemetry::Record().set("x", point.x).set("y", point.y)
+        .set("home_x", home.x).set("home_y", home.y).set("ring", found).set("clearance", clearance)
+        .set("built_up_tiles", builtUpDistance(point, clearance)));
+    return point;
+}
+
+int QuantBot::strikeGrowthPercent() const {
+    return int(std::lround(botConfig().force.strikeStagingGrowth * 100.0f));
+}
+
+int64_t QuantBot::strikeSizeNow(int64_t start, int64_t& cap) const {
+    cap = Force::strikeCap(start, militaryValueLimit, botConfig().force.strikeStagingMaxPercent);
+    return Force::strikeSize(strike.size, start, cap);
+}
+
+void QuantBot::startStrike(const std::vector<Uint32>& ids, int64_t value, int64_t size, int64_t start,
+                           const ObjectBase* objective) {
+    constexpr int64_t kMax = std::numeric_limits<Sint32>::max();
+    strike.launched = std::max<Uint32>(1, getGameCycleCount());
+    strike.value = Sint32(std::clamp<int64_t>(value, 0, kMax));
+    strike.gatheredFor = Sint32(std::clamp<int64_t>(size, 0, kMax));
+    strike.start = Sint32(std::clamp<int64_t>(start, 0, kMax));
+    strike.members.clear();
+    for (const Uint32 id : ids)
+        if (const auto* unit = dynamic_cast<const UnitBase*>(getObject(id)); unit && unit->isAGroundUnit())
+            strike.members.insert(id);
+    strike.target = objective ? objective->getObjectID() : NONE_ID;
+    strike.targetAt = objective ? objective->getLocation() : Coord::Invalid();
+    strike.reached = false;
+    strike.destroyed = 0;
+}
+
+void QuantBot::updateStrike() {
+    if (!strike.out()) return;
+    const Uint32 now = getGameCycleCount();
+    int64_t alive = 0, attacking = 0;
+    for (const Uint32 id : strike.members) {
+        const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+        if (!unit || unit->getOwner() != getHouse() || unit->getHealth() <= 0) continue;
+        const int64_t price = std::max(100, currentGame->objectData.data[unit->getItemID()][unit->getProductionHouseID()].price);
+        alive += price;
+        if (!customWave.members.count(id)) continue;
+        attacking += price;
+        if (!strike.reached && strike.targetAt.isValid() && tiles(unit->getLocation(), strike.targetAt) <= Force::kStrikeReachTiles)
+            strike.reached = true;
+    }
+    const auto end = Force::strikeEnd(ArmyPosturePolicy::holdsReinforcementsAtHome(armyPosture), attacking, strike.value,
+        ArmyPosturePolicy::elapsed(now, strike.launched), Uint32(MILLI2CYCLES(Force::kStrikeMaxMs)));
+    if (end == Force::kStrikeGoing) return;
+    const int64_t losses = std::max<int64_t>(0, int64_t(strike.value) - alive);
+    const bool success = Force::strikeSucceeded(strike.destroyed, losses, strike.reached);
+    const int64_t cap = Force::strikeCap(strike.start, militaryValueLimit, botConfig().force.strikeStagingMaxPercent);
+    const int growth = strikeGrowthPercent();
+    const auto next = Force::nextStrikeSize(strike.gatheredFor, strike.successes, success, strike.value, strike.start,
+                                            cap, growth);
+    ++forceStats.strikesScored;
+    if (success) ++forceStats.strikeSuccesses;
+    forceStats.strikeSize = int(std::min<int64_t>(next.size, std::numeric_limits<int>::max()));
+    SDL_Log("STRIKE_STAGING: house=%d event=scored end=%s success=%d destroyed=%d losses=%lld reached=%d value=%d "
+            "alive=%lld size=%d start=%d next=%lld streak=%d cap=%lld growth=%d members=%zu out_cycles=%u cycle=%u",
+            getHouse()->getHouseID(), Force::strikeEndName(end), int(success), strike.destroyed,
+            static_cast<long long>(losses), int(strike.reached), strike.value, static_cast<long long>(alive),
+            strike.gatheredFor, strike.start, static_cast<long long>(next.size), next.successes,
+            static_cast<long long>(cap), growth, strike.members.size(), ArmyPosturePolicy::elapsed(now, strike.launched), now);
+    traceDecision("strike_scored", AITelemetry::Record().set("end", Force::strikeEndName(end)).set("success", success)
+        .set("destroyed", strike.destroyed).set("losses", losses).set("reached", strike.reached)
+        .set("value", strike.value).set("size", strike.gatheredFor).set("next_size", next.size)
+        .set("streak", next.successes).set("cap", cap));
+    const Sint32 size = Sint32(std::min<int64_t>(next.size, std::numeric_limits<Sint32>::max()));
+    strike = Strike{};
+    strike.size = size;
+    strike.successes = next.successes;
+}
+
+void QuantBot::saveStrikeState(OutputStream& stream) const {
+    stream.writeSint32(strike.size);
+    stream.writeSint32(strike.successes);
+    stream.writeUint32(strike.launched);
+    stream.writeSint32(strike.value);
+    stream.writeSint32(strike.gatheredFor);
+    stream.writeSint32(strike.start);
+    stream.writeUint32(Uint32(strike.members.size()));
+    for (const Uint32 id : strike.members) stream.writeUint32(id);
+    stream.writeUint32(strike.target);
+    stream.writeSint32(strike.targetAt.x);
+    stream.writeSint32(strike.targetAt.y);
+    stream.writeBool(strike.reached);
+    stream.writeSint32(strike.destroyed);
+}
+
+void QuantBot::loadStrikeState(InputStream& stream) {
+    constexpr Uint32 kMaxMembers = 65536;
+    strike = Strike{};
+    strike.size = stream.readSint32();
+    strike.successes = stream.readSint32();
+    strike.launched = stream.readUint32();
+    strike.value = stream.readSint32();
+    strike.gatheredFor = stream.readSint32();
+    strike.start = stream.readSint32();
+    const Uint32 members = stream.readUint32();
+    if (members > kMaxMembers) throw std::runtime_error("Invalid strike members");
+    for (Uint32 i = 0; i < members; ++i) strike.members.insert(stream.readUint32());
+    strike.target = stream.readUint32();
+    strike.targetAt.x = stream.readSint32();
+    strike.targetAt.y = stream.readSint32();
+    strike.reached = stream.readBool();
+    strike.destroyed = stream.readSint32();
+    if (strike.size < 0 || strike.successes < 0 || strike.value < 0 || strike.gatheredFor < 0 || strike.start < 0
+        || strike.destroyed < 0 || (strike.targetAt.isValid() && !getMap().tileExists(strike.targetAt))
+        || strike.members.size() != members)
+        throw std::runtime_error("Invalid strike state");
 }
 
 bool QuantBot::bundleUnit(const UnitBase* unit, int radius, std::vector<BundleWalker>& walkers) {
@@ -1908,8 +2062,9 @@ void QuantBot::loadDefenceMemory(InputStream& stream) {
     estimateCycle = perimeterCycle = std::numeric_limits<Uint32>::max();
 }
 
-int QuantBot::bundledShareBps(const std::vector<Uint32>& ids, int radius) {
-    int64_t total = 0, bundledValue = 0;
+int64_t QuantBot::bundledValue(const std::vector<Uint32>& ids, int radius, int64_t& total) {
+    int64_t bundled = 0;
+    total = 0;
     for (const Uint32 id : ids) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
         if (!unit || unit->getHealth() <= 0) continue;
@@ -1917,9 +2072,15 @@ int QuantBot::bundledShareBps(const std::vector<Uint32>& ids, int radius) {
         total += price;
         const Coord at = unit->getLocation();
         if ((bundlePoint.isValid() && tiles(at, bundlePoint) <= radius)
-            || (bundleCentre.isValid() && tiles(at, bundleCentre) <= radius)) bundledValue += price;
+            || (bundleCentre.isValid() && tiles(at, bundleCentre) <= radius)) bundled += price;
     }
-    return total > 0 ? int(bundledValue * 10000 / total) : 10000;
+    return bundled;
+}
+
+int QuantBot::bundledShareBps(const std::vector<Uint32>& ids, int radius) {
+    int64_t total = 0;
+    const int64_t bundled = bundledValue(ids, radius, total);
+    return total > 0 ? int(bundled * 10000 / total) : 10000;
 }
 
 // ---- Two-angle attack (kForceSplit / kForceFlank) --------------------------------------------
