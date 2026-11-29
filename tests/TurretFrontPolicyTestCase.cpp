@@ -87,6 +87,14 @@ TEST_CASE("TurretFront: the four rules", "[ai][turret-front][policy]") {
     REQUIRE(TF::drillSiteScore(9, 0, 0) > TF::drillSiteScore(12, 0, 4));          // nearer first, by 3 tiles
     REQUIRE(TF::drillSiteScore(10, 0, 3) > TF::drillSiteScore(9, 0, 0));          // touching 3 beats a tile nearer
     REQUIRE(TF::drillSiteScore(9, 0, 3) > TF::drillSiteScore(9, 0, 0));           // then the mass
+    // The drill builds into one base, the enemy base whose centre is nearest its own (Stefan's save at
+    // minute 72: house 0 at (148,42); Ordos (143,140) before the Rebels (43,47) and the Mercenaries (40,143)).
+    const TF::BaseCentre save[] = {{2, 143, 140}, {5, 40, 143}, {7, 43, 47}};
+    REQUIRE(TF::drillBase(148, 42, save, save + 3) == 2);
+    REQUIRE(TF::drillBase(148, 42, save + 1, save + 3) == 7);                     // without Ordos
+    const TF::BaseCentre tie[] = {{5, 20, 10}, {7, 10, 20}};
+    REQUIRE(TF::drillBase(10, 10, tie, tie + 2) == 5);                            // a tie: the first listed
+    REQUIRE(TF::drillBase(10, 10, tie, tie) == -1);
     // (c) defenders' value in range first, a reaching enemy turret costs 3,000 credits of them.
     REQUIRE(TF::creepSiteScore(4000, 0, 2) > TF::creepSiteScore(4000, 1, 2));
     REQUIRE(TF::creepSiteScore(5000, 1, 2) > TF::creepSiteScore(1000, 0, 2));

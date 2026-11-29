@@ -585,7 +585,9 @@
 //      garrison reload uses the ordinary unit clock. No new save state.
 // 196: Soldier and Infantry squad range 3 applies only to Dune City (city) matches; vanilla is back to 2
 //      (Stefan: "the range change should only be for dunecity mod"). No save layout change.
-#define NETWORK_PROTOCOL_VERSION            196
+// 215: TurretDrill builds its mass into one enemy base, the one whose centre is nearest the house's own,
+//      instead of toward whichever enemy building stands nearest on every front. No save layout change.
+#define NETWORK_PROTOCOL_VERSION            215
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

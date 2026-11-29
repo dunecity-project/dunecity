@@ -28,6 +28,7 @@
 #include <structures/TurretBase.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <limits>
 #include <vector>
@@ -182,7 +183,10 @@ void QuantBot::scanTurretFront(BuildPass& pass, bool reinforce, bool advance, bo
     const size_t n = size_t(w) * size_t(h);
     auto index = [w](int x, int y) { return size_t(y) * size_t(w) + size_t(x); };
 
+    // Seen enemy building tiles, each marked with its owner's house ID + 1 (any mark seeds enemyDist),
+    // and the enemy houses seen: (e) builds into one of their bases.
     std::vector<uint8_t> enemySeed(n, 0);
+    std::array<bool, NUM_HOUSES> enemySeen{};
     std::vector<int32_t> ownTurretW(n, 0), ownBuildingW(n, 0), enemyTurretW(n, 0), enemyTileW(n, 0), contactW(n, 0);
     struct OwnTurret { Uint32 id; Coord at; };
     std::vector<OwnTurret> ownTurrets;
@@ -211,9 +215,11 @@ void QuantBot::scanTurretFront(BuildPass& pass, bool reinforce, bool advance, bo
             if (!map.getTile(at)->isExploredByTeam(teamID)) continue;
             if (item == Structure_Wall) continue;
             enemyKnown = true;
+            enemySeen[size_t(owner->getHouseID())] = true;
+            const uint8_t mark = uint8_t(owner->getHouseID() + 1);
             for (int y = at.y; y < at.y + size.y && y < h; ++y)
                 for (int x = at.x; x < at.x + size.x && x < w; ++x) {
-                    enemySeed[index(x, y)] = 1;
+                    enemySeed[index(x, y)] = mark;
                     enemyTileW[index(x, y)] = 1;
                 }
             if (enemyTurret(item)) enemyTurretW[index(at.x, at.y)] += 1;
@@ -321,41 +327,72 @@ void QuantBot::scanTurretFront(BuildPass& pass, bool reinforce, bool advance, bo
     turretFrontPlan.edge = edge;
     turretFrontPlan.armyLead = -1;
 
-    // (e) TurretDrill: once the edge is near an enemy base, the legal tile nearest it that at most
-    // one enemy turret reaches and no nearer than kDrillMinTiles to an enemy building, touching the
-    // mass, from which a turret reaches what it can shoot (Stefan's drill stood a median 11 tiles
-    // from enemy buildings, at the edge of the enemy turrets' reach). No count cap: the yard pays
-    // from cash beyond the economy's reserve, one order a pass.
+    // (e) TurretDrill: into one enemy base, that of the seen enemy house whose centre is nearest the
+    // house's own (TF::drillBase), once the edge is within kDrillStartTiles of that base: the legal
+    // tile nearest it that at most one enemy turret reaches and no nearer than kDrillMinTiles to any
+    // enemy building, touching the mass, from which a turret reaches what it can shoot (Stefan's drill
+    // stood a median 11 tiles from enemy buildings, at the edge of the enemy turrets' reach). No count
+    // cap: the yard pays from cash beyond the economy's reserve, one order a pass. The centres are
+    // findBaseCentre's, every building of the house, as QuantBot's other base-level choices take them
+    // (home fields, airlift drops, leader raids), so the choice holds while fog clears and the near
+    // edge falls; only a house with a seen building is a candidate, and the sites and distances use
+    // seen buildings alone.
     if (drill && buildUp && enemyKnown && turretFrontPlan.site.isInvalid() && !anchors.empty() && TF::drillStarts(edge)) {
-        const bool fireOnBuildings = currentGame->getGameInitSettings().getGameOptions().turretsFireOnBuildings;
-        std::vector<int32_t> targetW(n, 0);
-        for (const auto& contact : visibleGroundTurretThreats)
-            if (map.tileExists(contact.at)) targetW[index(contact.at.x, contact.at.y)] += contact.value;
-        if (fireOnBuildings)
-            for (size_t i = 0; i < n; ++i) if (enemyTileW[i]) targetW[i] += 100;
-        const TF::BoxSum targetSum(targetW, w, h);
-        int bestScore = std::numeric_limits<int>::min();
-        Coord best = Coord::Invalid();
-        const int window = BUILDRANGE + 1;
-        int examined = 0;
-        for (const Coord a : anchors) {
-            if (examined >= TF::kDrillAnchors) break;
-            ++examined;
-            for (int y = std::max(0, a.y - window); y <= std::min(h - 1, a.y + window + 3); ++y)
-                for (int x = std::max(0, a.x - window); x <= std::min(w - 1, a.x + window + 3); ++x) {
-                    const int d = distAt(x, y);
-                    if (!TF::drillSite(d, edge, int(enemyTurretSum.around(x, y, range)))) continue;
-                    const int score = TF::drillSiteScore(d, targetSum.around(x, y, range - 1),
-                                                         int(ownTurretSum.around(x, y, 1)));
-                    if (score <= bestScore || !massLegal(x, y)) continue;
-                    bestScore = score; best = Coord(x, y);
-                }
+        const Coord own = findBaseCentre(houseID);
+        std::array<TF::BaseCentre, NUM_HOUSES> bases;
+        size_t baseCount = 0;
+        for (int house = 0; house < NUM_HOUSES; ++house) {
+            if (!enemySeen[size_t(house)]) continue;
+            const Coord centre = findBaseCentre(house);
+            if (centre.isValid()) bases[baseCount++] = {house, centre.x, centre.y};
         }
-        if (best.isValid()) {
-            turretFrontPlan.site = best;
-            turretFrontPlan.mode = TurretFrontMode::Drill;
-            turretFrontPlan.anchor = Coord::Invalid();
-            turretDrilling = true;
+        if (own.isValid()) turretFrontPlan.drillBase = TF::drillBase(own.x, own.y, bases.data(), bases.data() + baseCount);
+    }
+    if (turretFrontPlan.drillBase >= 0) {
+        // enemyDist is built: enemySeed now seeds the tiles of that base alone.
+        const uint8_t mark = uint8_t(turretFrontPlan.drillBase + 1);
+        for (uint8_t& seed : enemySeed) seed = seed == mark;
+        const std::vector<uint16_t> baseDist = TF::chebyshevDistance(enemySeed, w, h, TF::kDistanceCap);
+        auto baseDistAt = [&](int x, int y) { return int(baseDist[index(x, y)]); };
+        // The kDrillAnchors own anchors nearest that base, nearest first (ties by tile index); the
+        // nearest is the edge toward it. anchors keeps its own order for (c) and (b).
+        std::array<Coord, TF::kDrillAnchors> nearest;
+        const auto nearestEnd = std::partial_sort_copy(anchors.begin(), anchors.end(), nearest.begin(), nearest.end(),
+            [&](Coord a, Coord b) {
+                const int da = baseDistAt(a.x, a.y), db = baseDistAt(b.x, b.y);
+                return da != db ? da < db : index(a.x, a.y) < index(b.x, b.y);
+            });
+        const int baseEdge = baseDistAt(nearest.front().x, nearest.front().y);
+        if (TF::drillStarts(baseEdge)) {
+            const bool fireOnBuildings = currentGame->getGameInitSettings().getGameOptions().turretsFireOnBuildings;
+            std::vector<int32_t> targetW(n, 0);
+            for (const auto& contact : visibleGroundTurretThreats)
+                if (map.tileExists(contact.at)) targetW[index(contact.at.x, contact.at.y)] += contact.value;
+            if (fireOnBuildings)
+                for (size_t i = 0; i < n; ++i) if (enemyTileW[i]) targetW[i] += 100;
+            const TF::BoxSum targetSum(targetW, w, h);
+            int bestScore = std::numeric_limits<int>::min();
+            Coord best = Coord::Invalid();
+            const int window = BUILDRANGE + 1;
+            for (auto anchor = nearest.begin(); anchor != nearestEnd; ++anchor) {
+                const Coord a = *anchor;
+                for (int y = std::max(0, a.y - window); y <= std::min(h - 1, a.y + window + 3); ++y)
+                    for (int x = std::max(0, a.x - window); x <= std::min(w - 1, a.x + window + 3); ++x) {
+                        const int d = baseDistAt(x, y);
+                        if (distAt(x, y) < TF::kDrillMinTiles
+                            || !TF::drillSite(d, baseEdge, int(enemyTurretSum.around(x, y, range)))) continue;
+                        const int score = TF::drillSiteScore(d, targetSum.around(x, y, range - 1),
+                                                             int(ownTurretSum.around(x, y, 1)));
+                        if (score <= bestScore || !massLegal(x, y)) continue;
+                        bestScore = score; best = Coord(x, y);
+                    }
+            }
+            if (best.isValid()) {
+                turretFrontPlan.site = best;
+                turretFrontPlan.mode = TurretFrontMode::Drill;
+                turretFrontPlan.anchor = Coord::Invalid();
+                turretDrilling = true;
+            }
         }
     }
 
@@ -510,7 +547,8 @@ void QuantBot::scanTurretFront(BuildPass& pass, bool reinforce, bool advance, bo
 
 void QuantBot::logTurretFrontState(Uint32 now) {
     // Why the switches did or did not act, every two game minutes per house with any of them on:
-    // the edge and the army's lead (b), and the orders so far by rule (ordered/placed/engaged/missed).
+    // the edge and the army's lead (b), the base the drill builds into (e), and the orders so far by
+    // rule (ordered/placed/engaged/missed).
     const Uint32 bucket = now / TurretFrontPolicy::kRetirePeriodCycles;
     if (bucket == turretStateBucket) return;
     turretStateBucket = bucket;
@@ -518,11 +556,12 @@ void QuantBot::logTurretFrontState(Uint32 now) {
     const auto& c = turretFrontCounts[size_t(TurretFrontMode::Creep)];
     const auto& a = turretFrontCounts[size_t(TurretFrontMode::Advance)];
     const auto& d = turretFrontCounts[size_t(TurretFrontMode::Drill)];
-    SDL_Log("TURRET_FRONT_STATE: house=%d edge=%d army_lead=%d army_units=%d mode=%d "
+    SDL_Log("TURRET_FRONT_STATE: house=%d edge=%d army_lead=%d army_units=%d mode=%d drill_base=%d "
             "reinforce=%d/%d/%d/%d creep=%d/%d/%d/%d advance=%d/%d/%d/%d drill=%d/%d/%d/%d retired=%d "
             "blocked=%d/%d/%d/%d/%d/%d cycle=%u",
             getHouse()->getHouseID(), turretFrontPlan.edge, turretFrontPlan.armyLead, turretFrontPlan.armyUnits,
-            int(turretFrontPlan.mode), r.ordered, r.placed, r.engaged, r.missed, c.ordered, c.placed, c.engaged, c.missed,
+            int(turretFrontPlan.mode), turretFrontPlan.drillBase, r.ordered, r.placed, r.engaged, r.missed,
+            c.ordered, c.placed, c.engaged, c.missed,
             a.ordered, a.placed, a.engaged, a.missed, d.ordered, d.placed, d.engaged, d.missed, turretRetired,
             turretFrontBlocked[BlockNotReached], turretFrontBlocked[BlockYardBusy], turretFrontBlocked[BlockUnavailable],
             turretFrontBlocked[BlockSiteGone], turretFrontBlocked[BlockPower], turretFrontBlocked[BlockFunds], now);

@@ -708,10 +708,11 @@ TurretCreep=0
 # RearTurretRetire: turrets far from every enemy are sold (demolished where selling is off), four
 # every two minutes, keeping the base's own coverage need.
 RearTurretRetire=0
-# TurretDrill: once the base's edge stands within 24 tiles of an enemy building, a dense mass of
-# Rocket Turrets is built straight toward and into that base, as close as each yard can place it,
-# for as long as cash beyond the economy's reserve lasts (no count cap). Stefan, 2026-11-27: "i just
-# build turrets into their base as a mass and they carved a hole in the ebemy base" (TurretFrontPolicy.h).
+# TurretDrill: into one enemy base, the one whose centre is nearest the house's own: once the base's
+# edge stands within 24 tiles of that base, a dense mass of Rocket Turrets is built straight toward and
+# into it, as close as each yard can place it, for as long as cash beyond the economy's reserve lasts
+# (no count cap). Stefan, 2026-11-27: "i just build turrets into their base as a mass and they carved a
+# hole in the ebemy base" (TurretFrontPolicy.h).
 TurretDrill=0
 # Low/no-spice city economy (below 20,000 spice per living house): yards from usable home room, up to 9;
 # MCV/plant/opening-zone savings capped at half of cash above 2,000; Palace opening and idle R/C/I zoning.
