@@ -704,7 +704,10 @@
 //      resumes after 5 s without a hit (Stefan, 2026-11-29: "i think the ais are spending all their money
 //      building under turret fire and also repairing under fire"; an unconditional AI rule, Rocket Turrets
 //      included). Human auto-repair is unchanged. Save 9923 carries each structure's last-hit cycle.
-#define NETWORK_PROTOCOL_VERSION            248
+// 249: AiRockExpansion (default off) offers far ground on a formation the city already holds, at least six tiles
+//      from its build range, while the city has nowhere left to zone; a yard deployed there is a colony.
+//      Changes AI orders with the switch on; no save change.
+#define NETWORK_PROTOCOL_VERSION            249
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

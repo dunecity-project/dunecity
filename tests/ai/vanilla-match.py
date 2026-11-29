@@ -276,7 +276,10 @@ PARALLEL_YARDS_FIELDS = ('house', 'event', 'income', 'backlog', 'target', 'base'
 PARALLEL_YARDS_ROW_FIELDS = KEY + PARALLEL_YARDS_FIELDS
 ROCK_EXPANSION_FIELDS = ('house', 'event', 'reason', 'own', 'mcv', 'item', 'zone', 'x', 'y', 'target_x', 'target_y',
                          'colony_x', 'colony_y', 'distance', 'zones', 'stall_s', 'no_zone_site', 'free_footprints',
-                         'site_open', 'colonies', 'yards', 'cycle')
+                         'site_open', 'colonies', 'yards', 'cycle', 'site', 'lost', 'defence', 'allowed', 'mcvs', 'limit',
+                         'mcv_due', 'owned', 'small', 'unreachable', 'reserved', 'room', 'enemy', 'eligible', 'refused',
+                         'only_owned', 'only_small', 'only_unreachable', 'only_reserved', 'only_room', 'only_enemy',
+                         'danger_route', 'starts')
 ROCK_EXPANSION_ROW_FIELDS = KEY + ROCK_EXPANSION_FIELDS
 # One row per AI_PLAN line (QuantBot AiPlanBuilding, docs/handover/2026-11-29-ai-plan-building.md): a building
 # the AI planned on its site (planned; refused when the engine would not take the plot), a plan adopted after a

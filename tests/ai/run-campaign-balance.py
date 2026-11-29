@@ -35,6 +35,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -1359,17 +1360,28 @@ if args.parallel_yards_probe:
             or any(' home=1 ' not in line or ' beyond=1 ' not in line for line in deployed)):
         raise RuntimeError(f'Expected four ordered and three home, beyond-target deployments, got {lines}')
 if args.rock_expansion_probe:
-    # Each trigger fired once, one colonist went for zone room alone and founded the colony, and the colony
-    # took the city's zones.
+    # Each trigger fired once. Two colonists went for zone room alone, each founding a colony of its own: one on
+    # the far end of the city's own formation (case own_formation), then one to the free formation (case D),
+    # whose colony took the city's zones.
     house, lines = probe_house_lines('ROCK_EXPANSION:', 'ROCK_EXPANSION_PASS:')
     events = {name: [line for line in lines if f'event={name} ' in line]
               for name in ('due', 'sent', 'deployed', 'placed')}
     reasons = sorted(line.split('reason=', 1)[1].split()[0] for line in events['due'])
+    def field(line, name):
+        found = re.search(rf'(?:^|\s){name}=(\S+)', line)
+        return found.group(1) if found else None
+    own_site = [field(line, 'site') for line in run_lines if 'ROCK_EXPANSION_CASE: case=own_formation ' in line]
+    colony = [field(line, 'colony') for line in run_lines if 'ROCK_EXPANSION_PASS:' in line]
+    deployed_at = [f"{field(line, 'x')},{field(line, 'y')}" for line in events['deployed']]
     if (house is None or reasons != ['no_zone_site', 'zone_stall']
-            or len(events['sent']) != 1 or ' own=1 ' not in events['sent'][0]
-            or len(events['deployed']) != 1 or ' own=1 ' not in events['deployed'][0]
-            or not any(' zone=1 ' in line and ' own=1 ' in line for line in events['placed'])):
-        raise RuntimeError(f'Expected both triggers, one own colonist and a zoned colony, got {lines}')
+            or len(events['sent']) != 2 or any(' own=1 ' not in line for line in events['sent'])
+            or len(events['deployed']) != 2 or any(' own=1 ' not in line for line in events['deployed'])
+            or len(own_site) != 1 or len(colony) != 1 or deployed_at != [own_site[0], colony[0]]
+            or not any(' zone=1 ' in line and ' own=1 ' in line
+                       and f"{field(line, 'colony_x')},{field(line, 'colony_y')}" == colony[0]
+                       for line in events['placed'])):
+        raise RuntimeError(f'Expected both triggers, two own colonists (own formation, then the free formation) '
+                           f'and a zoned colony, got {lines}')
 if args.plan_building_probe:
     # The probe house's AI_PLAN lines: none in the off arm; the plan made on the plot, adopted after the
     # disk load and built there (AI_PLACED plan=1); a look-ahead plan, if the AI made one, made behind it.

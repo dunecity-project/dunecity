@@ -27,6 +27,7 @@
 #include <players/GroundAccessPolicy.h>
 #include <players/UnitMixPolicy.h>
 #include <players/QuantBotColonisationPolicy.h>
+#include <players/RockExpansionPolicy.h>
 #include <players/QuantBotFoundationPolicy.h>
 #include <units/MCV.h>
 class Harvester;
@@ -587,6 +588,9 @@ private:
     bool clearMcvFootprint(const MCV* pMCV);
     /// Does this footprint share a rock formation with one of our structures?
     bool onOwnRockFormation(Coord site) const;
+    /// AiRockExpansion: a 2x2 yard footprint at \a site lies at least CityExpansionPolicy::kOwnFormationGap tiles
+    /// (chessboard) from every rock tile now in build range, as RockExpansionPolicy::choose() measures it.
+    bool farFromBuildRange(Coord site) const;
     /// Sites remembered by our other, still undeployed MCVs.
     std::vector<Coord> otherMcvSites(const MCV* mcv) const;
     /// Has the base built out its own rock, so that further growth needs a new
@@ -641,6 +645,11 @@ private:
     } cityExpansion;
     Uint32 rockSurveyCycle = std::numeric_limits<Uint32>::max();
     Coord rockExpansionSite = Coord::Invalid();
+    /// Diagnostics only (ROCK_EXPANSION gate line, not saved): the last base survey's free 2x2 rock sites by
+    /// the rules that refused them, and whether its chosen site then failed the reserved-structure or
+    /// ground-access check.
+    RockExpansionPolicy::Rejects rockSurveyRejects;
+    bool rockSurveyRefused = false;
     int availableBaseRock = 0;
     /// Building slots left on the base's own rock, and whether the placement
     /// search can still find room for another production building. Both are

@@ -492,6 +492,58 @@ void runRockExpansionProbe(Game& game) {
         "A new zone did not end the stall");
     SDL_Log("ROCK_EXPANSION_CASE: case=stall zones=%d",state.zoneCount);
 
+    // E. One formation (Alkozeltser 4 Cities' shared rock): a rock bridge joins home and the free formation, so its
+    //    far end is our own formation. No zone site at home. Off, that is home ground and no site is offered. On,
+    //    the far end at least kOwnFormationGap from the build range is offered, an MCV there is sent by
+    //    AiRockExpansion alone, and the yard it founds is a colony of its own.
+    {
+        using F=CityExpansionField;
+        // One row: it joins the formations but holds no 2x2 site of its own.
+        auto bridge=[&](int type){
+            for(int x=F::homeX1;x<F::farX0;++x) currentGameMap->getTile(f.at(x,F::rockY0).x,f.at(x,F::rockY0).y)->setType(type);
+        };
+        pollute(255);
+        bridge(Terrain_Rock);
+        f.require(bot->onOwnRockFormation(f.at(F::farX0+2,F::rockY0+4)),"The bridge did not join the formations");
+        f.useSwitches(false,false);
+        settle();
+        settle();
+        f.require(!bot->rockExpansionSite.isValid(),"Switch off: ground on our own formation was offered as new rock");
+        f.useSwitches(false,true);
+        settle();
+        settle();
+        f.require(state.noZoneSite && state.zoneRoomExhausted,"One formation: the trigger did not fire");
+        const Coord site=bot->rockExpansionSite;
+        f.require(site.isValid() && f.onFar(site) && bot->onOwnRockFormation(site) && bot->farFromBuildRange(site)
+            && bot->colonySiteOpen(),"Switch on: the far end of our own formation was not offered");
+        f.require(bot->colonisationMcvDue(0,0),"One formation: no colonist was due");
+        auto* mcv=static_cast<MCV*>(f.spawn(Unit_MCV,site.x-f.ground.x,site.y-f.ground.y));
+        f.require(mcv->getLocation()==site,"The MCV could not stand on the offered site");
+        const Uint32 id=mcv->getObjectID();
+        const Uint32 deadline=game.getGameCycleCount()+MILLI2CYCLES(10000);
+        while(f.alive(id) && game.getGameCycleCount()<deadline) {
+            if(game.getGameCycleCount()%50==0) bot->manageMcv(mcv);
+            f.tick(1);
+        }
+        f.require(!f.alive(id),"The MCV on the far end did not deploy");
+        f.require(currentGameMap->getTile(site)->hasAStructure() && state.colonies.size()==1
+            && state.colonies.front().yard==site && state.colonies.front().own,
+            "The yard on the far end of our own formation was not a colony of AiRockExpansion's own");
+        SDL_Log("ROCK_EXPANSION_CASE: case=own_formation site=%d,%d",site.x,site.y);
+        // Back to two formations and no colony for case D.
+        currentGameMap->getTile(site)->getNonInfantryGroundObject()->destroy();
+        game.processObjects();
+        f.require(!currentGameMap->getTile(site)->hasAStructure(),"The far-end yard could not be removed");
+        // A destroyed structure leaves its tiles owned (build range reads tile ownership): the far side is unowned
+        // again, as the fixture set it up.
+        for(int y=0;y<F::fieldY;++y) for(int x=F::farX0;x<F::fieldX;++x)
+            currentGameMap->getTile(f.at(x,y).x,f.at(x,y).y)->setOwner(INVALID);
+        f.require(!currentGameMap->isWithinBuildRange(site.x,site.y,f.house),"The far end stayed in build range");
+        state.colonies.clear();
+        bot->recentStructureLosses.clear();
+        bridge(Terrain_Sand);
+    }
+
     // D. Switch on, demand, and no zone site anywhere in the home build range: the city buys a colonist, sends it
     //    with its escort to the free formation, and the colony takes the city's zones.
     pollute(255);

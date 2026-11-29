@@ -319,6 +319,7 @@ Coord QuantBot::findRockExpansionSite(const MCV* mcv, bool needsLocalSpace) {
         out.unsafe=(dangerKnown&&tacticalDanger[y*w+x]>0)||blocked[y*w+x]
             ||yardLosses[y*w+x]>=kRepeatedYardLossLimit;
         const bool inBuildRange=out.rock&&anchors.anyWithin(x,y,BUILDRANGE);
+        out.home=inBuildRange;
         freeInRange[y*w+x]=inBuildRange&&out.free;
         // Room for a future building, which is not the same as a free tile:
         // zoned and reserved ground is spoken for, and a unit parked on rock
@@ -393,7 +394,14 @@ Coord QuantBot::findRockExpansionSite(const MCV* mcv, bool needsLocalSpace) {
             && (!mainYard || structure->getObjectID()<mainYard->getObjectID())) mainYard=structure;
     const int mainBase=mainYard ? mainYard->getY()*w+mainYard->getX() : -1;
     survey.next("ai.rock_survey.choose");
-    const auto result=RockExpansionPolicy::choose(w,h,tiles,starts,enemies,reserved,mainBase,civWars?24:48);
+    RockExpansionPolicy::Rejects rejects;
+    // AiRockExpansion: while its city has nowhere left to zone, far ground on a formation it already holds counts
+    // as other rock too (CityExpansionPolicy::kOwnFormationGap). Civ Wars team ends keep their own rule.
+    const int ownFormationGap=rockExpansionEnabled()&&cityExpansion.zoneRoomExhausted&&!civWars
+        ? CityExpansionPolicy::kOwnFormationGap : 0;
+    const auto result=RockExpansionPolicy::choose(w,h,tiles,starts,enemies,reserved,mainBase,civWars?24:48,
+        ownFormationGap,mcv ? nullptr : &rejects);
+    if(!mcv) {rockSurveyRejects=rejects;rockSurveyRefused=false;}
     if(!result.valid())return Coord::Invalid();
     const Coord site(result.x,result.y);
     if(!overlapsReservedStructure(site.x,site.y,2,2)&&preservesGroundAccess(Structure_ConstructionYard,site)) {
@@ -406,6 +414,7 @@ Coord QuantBot::findRockExpansionSite(const MCV* mcv, bool needsLocalSpace) {
             .set("base_production_room_blocked",baseProductionRoomBlocked));
         return site;
     }
+    if(!mcv) rockSurveyRefused=true;
     return Coord::Invalid();
 }
 
@@ -643,6 +652,17 @@ bool QuantBot::onOwnRockFormation(Coord site) const {
         }
     }
     return false;
+}
+
+bool QuantBot::farFromBuildRange(Coord site) const {
+    const auto& map=getMap();
+    const int gap=CityExpansionPolicy::kOwnFormationGap;
+    for(int y=site.y-gap+1;y<=site.y+gap;++y) for(int x=site.x-gap+1;x<=site.x+gap;++x) {
+        if(!map.tileExists(x,y)) continue;
+        const auto* tile=map.getTile(x,y);
+        if(tile->isRock()&&!tile->isMountain()&&map.isWithinBuildRange(x,y,getHouse())) return false;
+    }
+    return true;
 }
 
 namespace {
@@ -988,6 +1008,8 @@ void QuantBot::manageMcv(const MCV* pMCV) {
     const bool report=ready||lastMcvTrace[id]!=signature;
     const bool couldDeploy=pMCV->canDeploy();
     const bool ownFormation=report&&onOwnRockFormation(location);
+    // AiRockExpansion: far ground on a formation the city already holds is a colony too (kOwnFormationGap).
+    const bool farGround=ownFormation&&rockExpansionEnabled()&&farFromBuildRange(location);
     const int formationYards=report&&expansion ? yardsOnFormation(location) : 0;
     const bool colonyMission=report&&colonyMissionDue(pMCV);
     const bool deployed=ready&&doDeploy(pMCV);
@@ -1007,7 +1029,7 @@ void QuantBot::manageMcv(const MCV* pMCV) {
                 getGameCycleCount());
     }
     if(deployed) {
-        noteCityExpansionDeploy(id,location,ownFormation);
+        noteCityExpansionDeploy(id,location,ownFormation&&!farGround);
         colonistDeployed(id,location);
         cityLessons.mcvTracks.erase(id);
         mcvExpansionSites.erase(id);
@@ -1498,6 +1520,21 @@ void QuantBot::planCityExpansion(BuildPass& pass) {
                     (now - state.zoneGrowthCycle) / Uint32(MILLI2CYCLES(1000)), availableBaseFootprints,
                     int(colonySiteOpen()), house->getNumItems(Structure_ConstructionYard), now);
         state.zoneRoomExhausted = exhausted;
+        // Diagnostics (no decision reads it): each survey while the trigger holds, why a colonist may or may not go.
+        if (exhausted && survey) {
+            const int limit = getGameInitSettings().getGameOptions().maximumNumberOfConstructionYardsOverride;
+            const auto demand = colonisationDemand(house->getNumItems(Unit_MCV), limit);
+            const auto& r = rockSurveyRejects;
+            SDL_Log("ROCK_EXPANSION: house=%d event=gate site=%d lost=%d defence=%d allowed=%d mcvs=%d yards=%d limit=%d "
+                    "mcv_due=%d owned=%d small=%d unreachable=%d reserved=%d room=%d enemy=%d eligible=%d refused=%d "
+                    "only_owned=%d only_small=%d only_unreachable=%d only_reserved=%d only_room=%d only_enemy=%d "
+                    "danger_route=%d starts=%d cycle=%u", houseID, int(rockExpansionSite.isValid()), colonistsLost(),
+                    int(expansionDefenceReady()), int(QuantBotColonisationPolicy::colonisationAllowed(demand)),
+                    house->getNumItems(Unit_MCV), house->getNumItems(Structure_ConstructionYard), limit,
+                    int(QuantBotColonisationPolicy::due(demand)), r.owned, r.small, r.unreachable, r.reserved, r.room,
+                    r.enemy, r.eligible, int(rockSurveyRefused), r.onlyOwned, r.onlySmall, r.onlyUnreachable,
+                    r.onlyReserved, r.onlyRoom, r.onlyEnemy, r.dangerRoute, r.starts, now);
+        }
     } else {
         state.zoneRoomExhausted = state.noZoneSite = false;
         state.zoneCount = -1;

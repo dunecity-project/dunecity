@@ -29,6 +29,11 @@ inline constexpr int kMinYardCap = 1;
 inline constexpr int kMaxYardCap = 32;
 /// Zone growth that stood still this long while the city wants zones is a stall.
 inline constexpr int kZoneStallMinutes = 5;
+/// AiRockExpansion on a formation the city already holds: a colony site at least this many tiles (chessboard) from
+/// every tile in the current build range, so the new yard's range and the room around it are new ground. Alkozeltser
+/// 4 Cities' formations are large and shared; in the gate surveys that found no site, the city's own buildings on a
+/// formation were the only reason ground was refused (2026-11-29).
+inline constexpr int kOwnFormationGap = 6;
 
 /// Yards the income pays for: ceil(income / kIncomePerYard), 0 for none.
 inline int incomeYards(int incomePerMinute) {

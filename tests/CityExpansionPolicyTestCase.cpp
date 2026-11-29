@@ -5,6 +5,7 @@
 #include <players/CityExpansionPolicy.h>
 #include <players/QuantBotColonisationPolicy.h>
 #include <players/QuantBotConfig.h>
+#include <players/RockExpansionPolicy.h>
 
 #include <catch2/catch_all.hpp>
 
@@ -188,4 +189,54 @@ TEST_CASE("City expansion: the switches default off, round trip, clamp the cap a
     REQUIRE(load("AiParallelYardsCap=99\n", high));
     REQUIRE(low.force.aiParallelYardsCap == P::kMinYardCap);
     REQUIRE(high.force.aiParallelYardsCap == P::kMaxYardCap);
+}
+
+TEST_CASE("AiRockExpansion: far ground on a formation the city already holds is a site only with the gap",
+          "[ai][city-expansion][policy]") {
+    // One long formation (x 2..61, y 2..17), a building of ours at its west end with build range x 2..7, and sand
+    // around it. Alkozeltser 4 Cities' shared formations: the only other rock is the far end of our own.
+    constexpr int w = 70, h = 20;
+    std::vector<RockExpansionPolicy::Tile> tiles(w * h);
+    auto at = [&](int x, int y) { return y * w + x; };
+    for (auto& tile : tiles) { tile.free = true; tile.walkable = true; }
+    for (int y = 2; y < 18; ++y)
+        for (int x = 2; x < 62; ++x) {
+            tiles[at(x, y)].rock = true;
+            tiles[at(x, y)].home = x < 8;
+        }
+    tiles[at(3, 3)].owned = true;
+    tiles[at(3, 3)].free = false;
+    tiles[at(3, 3)].walkable = false;
+    const std::vector<int> starts{at(5, 5)}, none;
+
+    // Without the gap the whole formation is home: no site.
+    REQUIRE_FALSE(RockExpansionPolicy::choose(w, h, tiles, starts, none, none, at(3, 3)).valid());
+    RockExpansionPolicy::Rejects refused;
+    REQUIRE_FALSE(RockExpansionPolicy::choose(w, h, tiles, starts, none, none, at(3, 3), 48, 0, &refused).valid());
+    REQUIRE(refused.owned > 0);
+    REQUIRE(refused.onlyOwned == refused.owned);
+    REQUIRE(refused.eligible == 0);
+
+    // With it: the nearest site whose every tile is at least the gap from the build range (x <= 7).
+    RockExpansionPolicy::Rejects counted;
+    const auto site = RockExpansionPolicy::choose(w, h, tiles, starts, none, none, at(3, 3), 48, P::kOwnFormationGap,
+                                                  &counted);
+    REQUIRE(site.valid());
+    REQUIRE(site.x == 7 + P::kOwnFormationGap);
+    REQUIRE(counted.eligible > 0);
+    REQUIRE(counted.owned > 0);   // the ground inside the gap is still home
+
+    // The gap is measured from the build range, not the formation: a range reaching x 30 pushes the site past 36.
+    for (int y = 2; y < 18; ++y)
+        for (int x = 8; x <= 30; ++x) tiles[at(x, y)].home = true;
+    const auto farther = RockExpansionPolicy::choose(w, h, tiles, starts, none, none, at(3, 3), 48, P::kOwnFormationGap);
+    REQUIRE(farther.valid());
+    REQUIRE(farther.x == 30 + P::kOwnFormationGap);
+
+    // The other rules still hold: an enemy at x 38 refuses far ground within 12 tiles of it, so the site moves
+    // to x 50.
+    const std::vector<int> enemy{at(38, 9)};
+    const auto guarded = RockExpansionPolicy::choose(w, h, tiles, starts, enemy, none, at(3, 3), 48, P::kOwnFormationGap);
+    REQUIRE(guarded.valid());
+    REQUIRE(guarded.x == 50);
 }
