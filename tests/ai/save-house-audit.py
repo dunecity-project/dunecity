@@ -35,7 +35,9 @@ sys.path.insert(0, str(root / 'tests/performance'))
 from probe_profile import finish_game, probe_binary, require_free_space, restore_fixture_revisions, scratch_dir  # noqa: E402
 
 KEY = ('arm',)
-FIELDS = KEY + ('sha256', 'extra_minutes', 'wall_s', 'error')
+FIELDS = KEY + ('sha256', 'probe_hash', 'extra_minutes', 'rear202', 'rear202_complete',
+                'rear202_quiet_held', 'rear202_quiet_refill', 'far3_loaded', 'far3_released', 'far3_unreleased',
+                'wall_s', 'error')
 # houses.csv: one row per house and audit, the whole SAVE_HOUSE_AUDIT object in 'json'. The cluster appends
 # every game's CSV tables into the job's results; a .jsonl file is kept from one game only.
 HOUSE_FIELDS = ('arm', 'phase', 'minute', 'house', 'json')
@@ -85,8 +87,63 @@ def frozen_save(args):
         raise RuntimeError('Frozen save checksum mismatch')
     return data, digest, packed
 
+def file_hash(path):
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as handle:
+        for block in iter(lambda: handle.read(1 << 20), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def rear_audit(args, results, arm, lines):
+    markers = {name: 'SAVE_REAR202_' + name + ':'
+               for name in ('HOUSE', 'BAND', 'ZONE', 'RELEASE', 'HOLDFAR', 'REENTRY', 'RESULT')}
+    rows, native, errors = [], [], []
+    for line in lines:
+        for kind, marker in markers.items():
+            if marker not in line:
+                continue
+            data = json.loads(line.split(marker, 1)[1])
+            rows.append({'arm': arm, 'kind': kind, 'house': data.get('house', ''), 'zone': data.get('zone', ''),
+                         'cycle': data.get('cycle', ''), 'json': json.dumps(data, sort_keys=True)})
+            if kind == 'RESULT':
+                native.append(data)
+            if kind == 'HOUSE' and data['override']:
+                errors.append('unexpected AI config override')
+            break
+    if rows:
+        append(results / 'rear202.csv', ('arm', 'kind', 'house', 'zone', 'cycle', 'json'), rows)
+    if len(native) != 1:
+        return {}, ['expected one native rear audit result, observed %d' % len(native)]
+    result = native[0]
+    # GarrisonHoldRadius (Main, after Stefan's "you will notice many r/i/c far behind enemy lines do not get
+    # evacuated still"): every density-3 lot held far from the enemy at the load releases within the window
+    # unless the enemy came within the radius first.
+    if args.expect_hold_far:
+        if not result['far3_loaded'] or not result['far3_released']:
+            errors.append('no far density-3 lot released (loaded %s, released %s)'
+                          % (result['far3_loaded'], result['far3_released']))
+        if result['far3_unreleased']:
+            errors.append('far3_unreleased=%s' % result['far3_unreleased'])
+    if args.expected_revision and result['revision'] != args.expected_revision:
+        errors.append('loaded revision differs from the expected immutable save pin')
+    if not result['complete'] or result['cycles'] != 18750 or result['end_cycle'] - result['start_cycle'] != 18750:
+        errors.append('the saved world did not advance exactly five native game minutes')
+    for key in ('quiet_still_held', 'quiet_refills', 'foreign_thread', 'observer_errors'):
+        if result[key]:
+            errors.append('%s=%s' % (key, result[key]))
+    if not result['intact']:
+        errors.append('native log observer was replaced')
+    return result, errors
+
+
 
 def build_probe(args, scratch):
+    if args.prebuilt_probe:
+        binary = args.prebuilt_probe.resolve()
+        if not binary.is_file():
+            raise ValueError('--prebuilt-probe names no file')
+        return binary
     probe = scratch / 'probe'
     if not args.rebuild:
         try:
@@ -99,7 +156,8 @@ def build_probe(args, scratch):
     subprocess.run([sys.executable, str(root / 'tests/ai/run-campaign-balance.py'), '--build-dir', args.build_dir,
                     '--output-dir', str(probe), '--duel-map-size', '64', '--duel-map-seed', '1',
                     '--duel-sides', 'atreides:box,harkonnen:box', '--local-spectator', '--enemy-difficulty', 'hard',
-                    '--partner-difficulty', 'hard', '--minutes', '1', '--capture-mib', '256'],
+                    '--partner-difficulty', 'hard', '--minutes', '1', '--capture-mib', '256',
+                    '--build-only', '--headless-assets', '--no-ai-telemetry'],
                    cwd=root, check=True, capture_output=True, text=True)
     shutil.rmtree(probe / 'profile', ignore_errors=True)
     return probe_binary(probe)
@@ -118,6 +176,10 @@ def play(args, scratch, binary, key):
     restore_fixture_revisions(source_profile, [saved])
     run = out / 'run'
     env = dict(os.environ, BALANCE_SAVE_HOUSE_AUDIT='1')
+    if args.rear_garrisons_202:
+        env = {key: value for key, value in os.environ.items() if not key.startswith('BALANCE_')}
+        env['BALANCE_SAVE_HOUSE_AUDIT'] = '1'
+        env['BALANCE_SAVE_REAR_GARRISON_202'] = '1'
     if args.extra_minutes:
         env['BALANCE_SAVE_HOUSE_AUDIT_EXTRA'] = str(args.extra_minutes)
     if args.audit_at:
@@ -161,11 +223,18 @@ def play(args, scratch, binary, key):
     if economy:
         append(results / 'units.csv', ECONOMY, economy)
     passed = process.returncode == 0 and any(r['phase'] == 'loaded' for r in houses)
+    rear, rear_errors = rear_audit(args, results, arm, lines) if args.rear_garrisons_202 else ({}, [])
+    passed = passed and not rear_errors
     if log.exists():
         with log.open('rb') as source, gzip.open(results / (arm + '-run.log.gz'), 'wb') as dest:
             shutil.copyfileobj(source, dest)
-    row = {'arm': arm, 'sha256': digest, 'extra_minutes': args.extra_minutes,
-           'wall_s': round(time.time() - started, 2), 'error': '' if passed else 'rc=' + str(process.returncode)}
+    row = {'arm': arm, 'sha256': digest, 'probe_hash': file_hash(binary), 'extra_minutes': args.extra_minutes,
+           'rear202': int(args.rear_garrisons_202), 'rear202_complete': rear.get('complete', ''),
+           'rear202_quiet_held': rear.get('quiet_still_held', ''), 'rear202_quiet_refill': rear.get('quiet_refills', ''),
+           'far3_loaded': rear.get('far3_loaded', ''), 'far3_released': rear.get('far3_released', ''),
+           'far3_unreleased': rear.get('far3_unreleased', ''),
+           'wall_s': round(time.time() - started, 2),
+           'error': '; '.join(rear_errors) if rear_errors else '' if passed else 'rc=' + str(process.returncode)}
     append(results / 'games.csv', FIELDS, [row])
     finish_game(scratch, out, not passed)
     return row
@@ -185,6 +254,12 @@ def report(args):
 
 
 def run(args):
+    if args.rear_garrisons_202:
+        if args.arms != ['audit'] or args.arm or args.extra_minutes != 5:
+            raise ValueError('--rear-garrisons-202 requires the unchanged audit arm and exactly --extra-minutes 5')
+        _, _, options = frozen_save(args)
+        if options.has_section('Game Options'):
+            raise ValueError('rear audit retains the exact saved rules, not a Game Options override')
     require_free_space()
     with scratch_dir('save-house-audit', args.scratch) as scratch:
         binary = build_probe(args, scratch)
@@ -207,6 +282,10 @@ parser.add_argument('--wall-timeout', type=int, default=5400)
 parser.add_argument('--capture-mib', type=int, default=256)
 parser.add_argument('--scratch', type=Path)
 parser.add_argument('--rebuild', action='store_true')
+parser.add_argument('--prebuilt-probe', type=Path)
+parser.add_argument('--rear-garrisons-202', action='store_true')
+parser.add_argument('--expected-revision', default='')
+parser.add_argument('--expect-hold-far', action='store_true')
 parser.add_argument('--report', action='store_true')
 args = parser.parse_args()
 if not args.results:

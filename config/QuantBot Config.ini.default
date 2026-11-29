@@ -770,10 +770,15 @@ ZoneCaptureLevy=0
 ZoneGarrisonReinforce=0
 ZoneFrontGarrison=0
 # Independent of the six bundled tactics (Stefan, 2026-11-29: "dont give up a level 3 density
-# garrison. others u can give up"): never order occupants out of an occupied density-3 zone; lower
-# zones follow the ordinary release rules. Destruction, density overflow and explicit human
-# orders still apply; building damage alone never orders a retreat.
+# garrison. others u can give up"): never order occupants out of an occupied density-3 zone near the
+# enemy; lower zones follow the ordinary release rules. Destruction, density overflow and explicit
+# human orders still apply; building damage alone never orders a retreat.
 GarrisonHold=0
+# Stefan, 2026-11-29: "you will notice many r/i/c far behind enemy lines do not get evacuated still".
+# With GarrisonHold on, a zone the AI built itself with no enemy building or visible enemy unit within
+# this many tiles is no front lot (nobody is sent in) and at density 3 releases its crew unharmed;
+# captured zones stay held.
+GarrisonHoldRadius=30
 # Stefan, 2026-11-29: empty an occupied zone the AI built itself, below density 3, once no visible
 # enemy unit or building has been within 12 tiles for 10 s, so the lot can grow; contact sends the
 # crew back. GarrisonHold keeps only density 3, so it never applies here; captured zones are exempt.

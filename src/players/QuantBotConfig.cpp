@@ -611,6 +611,7 @@ QuantBotConfig::QuantBotConfig() {
     force.zoneGarrisonReinforce = false;
     force.zoneFrontGarrison = false;
     force.garrisonHold = false;
+    force.garrisonHoldRadius = 30;
     force.garrisonGrowRelease = false;
     force.zoneCaptureChain = false;
     // Stefan, 2026-11-28: infantry squads, more Barracks/WOR, infantry in the mix (docs/infantry-squads.md).
@@ -1202,6 +1203,7 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setBoolValue("Force Concentration", "ZoneGarrisonReinforce", force.zoneGarrisonReinforce);
         iniFile.setBoolValue("Force Concentration", "ZoneFrontGarrison", force.zoneFrontGarrison);
         iniFile.setBoolValue("Force Concentration", "GarrisonHold", force.garrisonHold);
+        iniFile.setIntValue("Force Concentration", "GarrisonHoldRadius", force.garrisonHoldRadius);
         iniFile.setBoolValue("Force Concentration", "GarrisonGrowRelease", force.garrisonGrowRelease);
         iniFile.setBoolValue("Force Concentration", "ZoneCaptureChain", force.zoneCaptureChain);
         iniFile.setBoolValue("Force Concentration", "SquadOrders", force.squadOrders);
@@ -1655,6 +1657,8 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
     force.zoneGarrisonReinforce = iniFile.getBoolValue("Force Concentration", "ZoneGarrisonReinforce", force.zoneGarrisonReinforce);
     force.zoneFrontGarrison = iniFile.getBoolValue("Force Concentration", "ZoneFrontGarrison", force.zoneFrontGarrison);
     force.garrisonHold = iniFile.getBoolValue("Force Concentration", "GarrisonHold", force.garrisonHold);
+    force.garrisonHoldRadius = std::clamp(
+        iniFile.getIntValue("Force Concentration", "GarrisonHoldRadius", force.garrisonHoldRadius), 1, 256);
     force.garrisonGrowRelease = iniFile.getBoolValue("Force Concentration", "GarrisonGrowRelease", force.garrisonGrowRelease);
     force.zoneCaptureChain = iniFile.getBoolValue("Force Concentration", "ZoneCaptureChain", force.zoneCaptureChain);
     force.squadOrders = iniFile.getBoolValue("Force Concentration", "SquadOrders", force.squadOrders);
@@ -2477,6 +2481,7 @@ std::string QuantBotConfig::getConfigHash() const {
     if (force.zoneGarrisonReinforce) addNamed("zoneGarrisonReinforce", force.zoneGarrisonReinforce);
     if (force.zoneFrontGarrison) addNamed("zoneFrontGarrison", force.zoneFrontGarrison);
     if (force.garrisonHold) addNamed("garrisonHold", force.garrisonHold);
+    if (force.garrisonHold) addNamed("garrisonHoldRadius", force.garrisonHoldRadius);
     if (force.garrisonGrowRelease) addNamed("garrisonGrowRelease", force.garrisonGrowRelease);
     if (force.zoneCaptureChain) addNamed("zoneCaptureChain", force.zoneCaptureChain);
     if (force.squadOrders) addNamed("squadOrders", force.squadOrders);

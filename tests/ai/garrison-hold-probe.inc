@@ -190,6 +190,26 @@ struct Fixture {
         require(result->isActive() && result->getHealth() > 0, name + ": real unit did not deploy");
         return result;
     }
+    // Main's GarrisonHoldRadius (after Stefan, 2026-11-29: "you will notice many r/i/c far behind enemy
+    // lines do not get evacuated still"): Hold keeps a density-3 lot only with a visible hostile within
+    // 30 tiles. A stopped, unarmed enemy MCV within 30 tiles of each NEAR lot and beyond 12 of every lot
+    // is neither a threat nor GrowRelease contact; FAR lots are more than 30 tiles from it.
+    UnitBase* nearEnemy(Coord at, const std::vector<const ZoneStructure*>& near,
+                        const std::vector<const ZoneStructure*>& clear, const std::vector<const ZoneStructure*>& far = {}) {
+        auto* mcv = spawn(enemy, Unit_MCV, at);
+        Command(opponent->getPlayerID(), CMD_UNIT_SETMODE, mcv->getObjectID(), STOP).executeCommand();
+        const auto gap = [&](const ZoneStructure* lot) { return blockDistance(at, lot->getClosestPoint(at)); };
+        require(mcv->isVisible(own->getTeamID()) && !mcv->canAttack() && !mcv->canCaptureStructures(),
+                name + ": the near enemy is not a visible harmless unit");
+        for(const auto* lot : near) require(gap(lot) > 12 && gap(lot) <= 30, name + ": near-enemy geometry differs");
+        for(const auto* lot : clear) require(gap(lot) > 12, name + ": the near enemy is GrowRelease contact");
+        for(const auto* lot : far) require(gap(lot) > 30, name + ": a far lot is within 30 tiles of the near enemy");
+        return mcv;
+    }
+    void nearEnemyStays(const UnitBase* mcv, Coord at) const {
+        require(unit(mcv->getObjectID()) == mcv && mcv->getHealth() > 0 && mcv->getLocation() == at,
+                name + ": the near enemy died or moved");
+    }
     void held(const ZoneStructure* target, const std::vector<Uint32>& ids) const {
         require(target && target->getGarrisonSize() == int(ids.size()), name + ": original occupancy changed");
         for(Uint32 id : ids) {
@@ -198,12 +218,12 @@ struct Fixture {
                     name + ": an original live ID is no longer physically hidden inside");
         }
     }
-    std::vector<Uint32> occupy(ZoneStructure* target, int count, bool mixed = false) {
+    std::vector<Uint32> occupy(ZoneStructure* target, int count, bool mixed = false, bool troopers = false) {
         const AIRole saved = bot->getRole();
         bot->setRole(AIRole::Builder); // Setup only: restored before any treatment observation.
         std::vector<Uint32> ids;
         for(int i = 0; i < count; ++i) {
-            auto* man = spawn(own, mixed && i % 2 ? Unit_Trooper : Unit_Soldier,
+            auto* man = spawn(own, troopers || (mixed && i % 2) ? Unit_Trooper : Unit_Soldier,
                               target->getLocation() + Coord(-1, i % 2));
             ids.push_back(man->getObjectID());
             queue(Command(bot->getPlayerID(), CMD_INFANTRY_CAPTURE, man->getObjectID(), target->getObjectID()));
@@ -239,6 +259,19 @@ void configSurface() {
     require(shipped.hasKey("Force Concentration", "GarrisonGrowRelease")
                 && !shipped.getBoolValue("Force Concentration", "GarrisonGrowRelease", true),
             "Actually shipped Dune City INI is missing GarrisonGrowRelease=0");
+    // GarrisonHoldRadius (Main, after Stefan's "you will notice many r/i/c far behind enemy lines do not get
+    // evacuated still"): 30 tiles in code and shipped INI, hashed only while Hold is on.
+    require(defaults.force.garrisonHoldRadius == 30 && probeConfig.force.garrisonHoldRadius == 30
+                && shipped.hasKey("Force Concentration", "GarrisonHoldRadius")
+                && shipped.getIntValue("Force Concentration", "GarrisonHoldRadius", 0) == 30,
+            "Code/shipped GarrisonHoldRadius is not 30");
+    auto radius = defaults;
+    radius.force.garrisonHoldRadius = 24;
+    require(radius.getConfigHash() == defaults.getConfigHash(), "GarrisonHoldRadius changed the hash with Hold OFF");
+    radius.force.garrisonHold = true;
+    auto radiusDefault = radius;
+    radiusDefault.force.garrisonHoldRadius = 30;
+    require(radius.getConfigHash() != radiusDefault.getConfigHash(), "GarrisonHoldRadius is not hashed with Hold ON");
     auto overlay = defaults;
     overlay.attackTimerMs = 12345;
     const std::string originalHash = overlay.getConfigHash();
@@ -252,19 +285,24 @@ void configSurface() {
                 && overlay.attackTimerMs == 12345 && overlay.getConfigHash() != holdHash,
             "GrowRelease overlay was not loaded/hashed independently of Hold");
     const std::string saved = outputDirectory + "/garrison-hold-saved.ini";
+    overlay.force.garrisonHoldRadius = 24;
     require(overlay.save(saved), "GarrisonHold save failed");
     const INIFile savedINI(saved);
     require(savedINI.getBoolValue("Force Concentration", "GarrisonHold", false)
-                && savedINI.getBoolValue("Force Concentration", "GarrisonGrowRelease", false),
-            "Saved INI lost GarrisonHold/GarrisonGrowRelease");
+                && savedINI.getBoolValue("Force Concentration", "GarrisonGrowRelease", false)
+                && savedINI.getIntValue("Force Concentration", "GarrisonHoldRadius", 0) == 24,
+            "Saved INI lost GarrisonHold/GarrisonGrowRelease/GarrisonHoldRadius");
     QuantBotConfig loaded;
     require(loaded.load(saved) && loaded.force.garrisonHold && loaded.force.garrisonGrowRelease
-                && loaded.attackTimerMs == 12345,
-            "GarrisonHold/GarrisonGrowRelease load/save round trip lost configuration");
+                && loaded.force.garrisonHoldRadius == 24 && loaded.attackTimerMs == 12345,
+            "GarrisonHold/GarrisonGrowRelease/GarrisonHoldRadius load/save round trip lost configuration");
+    overlay.force.garrisonHoldRadius = 30;
     require(overlay.applyOverrides(stylePath(false)) && overlay.getConfigHash() == originalHash,
             "OFF overlay failed to restore exactly the previous configuration/hash");
     std::printf("GARRISON_HOLD_CONFIG: code_default=0 shipped_default=0 saved_on=1 loaded_on=1 overlay_independent=1 off_hash_unchanged=1 on_hash_changed=1"
-                " grow_code_default=0 grow_shipped_default=0 grow_saved_on=1 grow_loaded_on=1 grow_hash_changed=1\n");
+                " grow_code_default=0 grow_shipped_default=0 grow_saved_on=1 grow_loaded_on=1 grow_hash_changed=1"
+                " radius_code_default=30 radius_shipped_default=30 radius_saved=24 radius_loaded=24"
+                " radius_off_hash_unchanged=1 radius_on_hash_changed=1\n");
 }
 
 int lotDensity(const ZoneStructure* zone) {
@@ -276,7 +314,8 @@ int lotPopulation(const ZoneStructure* zone) { return DuneCity::getStructurePopu
 // GarrisonHold (Stefan, 2026-11-29: "dont give up a level 3 density garrison. others u can give up"):
 // three full quiet lots of ours at densities 1, 2 and 3 under the ordinary rules (GrowRelease OFF).
 // OFF releases all three; ON releases density 1 and 2 the same way, at the same time, and keeps
-// density 3. The city clock stays paused so every lot keeps its declared density and live places.
+// density 3, which a harmless enemy keeps within GarrisonHoldRadius (hold_radius_on has far lots).
+// The city clock stays paused so every lot keeps its declared density and live places.
 void quiet(bool hold) {
     Fixture f(hold ? "quiet_on" : "quiet_default_off", hold, true, !hold);
     f.game->getCitySimulation()->setCityEffectsEnabled(false);
@@ -290,6 +329,8 @@ void quiet(bool hold) {
             f.name + ": declared densities or live places differ");
     const auto lowIds = f.occupy(low, low->getGarrisonCapacity()), midIds = f.occupy(mid, mid->getGarrisonCapacity());
     const auto topIds = f.occupy(top, top->getGarrisonCapacity());
+    const Coord enemyAt{40, 40};
+    const auto* enemy = f.nearEnemy(enemyAt, {top}, {low, mid});
     const std::vector<std::tuple<ZoneStructure*, int, std::vector<Uint32>>> lots{
         {low, 1, lowIds}, {mid, 2, midIds}, {top, 3, topIds}};
     for(const auto& [lot, density, ids] : lots) f.units("onset", lot->getObjectID(), ids);
@@ -299,6 +340,7 @@ void quiet(bool hold) {
     std::map<Uint32, Uint32> releasedAt; // lot -> cycles after onset when it was first empty
     f.until(60, [&] {
         require(f.bot->getRole() == AIRole::Both, f.name + ": controller role changed");
+        f.nearEnemyStays(enemy, enemyAt);
         for(const auto& [lot, density, ids] : lots) {
             require(lotDensity(lot) == density, f.name + ": a lot left its declared density");
             for(Uint32 id : ids) {
@@ -416,96 +458,229 @@ void replacement(bool hold, int density) {
         observedPasses, f.game->getGameCycleCount() - began);
 }
 
-// Stefan: "dont give up a level 3 density garrison" and "at 10% they stay till building blows up".
-// Run Both for over five game minutes, with a real distant enemy base and an empty alternative
-// shelter. Fixed city effects isolate the declared density, not the controller or native updates.
-// Neither distance, quiet-time/front reassignment nor the old low-HP relocation may empty a lot.
-void farDensity3Kept() {
-    Fixture f("far_density3_kept", true, true, false, false, false, true);
+// Stefan: "dont give up a level 3 density garrison" and "at 10% they stay till building blows up"; then
+// "you will notice many r/i/c far behind enemy lines do not get evacuated still", after which Main had
+// Hold keep density 3 only with a visible hostile within GarrisonHoldRadius (30 tiles). GrowRelease is on
+// as in the Air dev build. Two full density-3 lots of ours more than 30 tiles from every hostile (one at
+// 10% HP) release within 60 s with every original unharmed on the map; two within 30 tiles of a stopped
+// unarmed enemy MCV, beyond its 12-tile contact, keep their crews for five game minutes at 10% HP and one
+// HP; a far captured density-3 lot keeps both its men (captured lots are exempt). OFF is the unchanged
+// rule: GrowRelease keeps every density-3 crew and the captured lot keeps only its one.
+void holdRadius(bool hold) {
+    Fixture f(hold ? "hold_radius_on" : "hold_radius_off", hold, true, false, false, false, true);
     f.game->getCitySimulation()->setCityEffectsEnabled(false);
     auto* power = f.own->placeStructure(NONE_ID, Structure_WindTrap, 4, 4, true, true);
-    auto* enemyBase = f.enemy->placeStructure(NONE_ID, Structure_WindTrap, 58, 22, true, true);
-    require(power && enemyBase, f.name + ": real power/enemy base placement failed");
-    enemyBase->setVisible(VIS_ALL, true);
-    std::vector<ZoneStructure*> lots;
+    require(power, f.name + ": real power placement failed");
+    auto* farA = f.addZone(f.own, Structure_ZoneResidential, {8, 6}, 3);
+    auto* farB = f.addZone(f.own, Structure_ZoneResidential, {8, 16}, 3);
+    auto* nearC = f.addZone(f.own, Structure_ZoneResidential, {8, 26}, 3);
+    auto* nearD = f.addZone(f.own, Structure_ZoneResidential, {8, 36}, 3);
+    auto* captured = f.addZone(f.enemy, Structure_ZoneResidential, {24, 6}, 3);
+    const std::vector<ZoneStructure*> own{farA, farB, nearC, nearD};
     std::vector<std::vector<Uint32>> originals;
-    std::map<Uint32, int64_t> unitHealth;
-    for(int index = 0; index < 4; ++index) {
-        auto* lot = f.addZone(f.own, Structure_ZoneResidential, {8, 6 + index * 10}, 3);
-        require(lotDensity(lot) == 3 && lot->getGarrisonCapacity() == 3,
-                f.name + ": density-3 native capacity is not three");
-        lots.push_back(lot);
-        originals.push_back(f.occupy(lot, lot->getGarrisonCapacity(), true));
-        for(Uint32 id : originals.back()) unitHealth.emplace(id, f.unit(id)->getHealth().getRawValue());
+    for(auto* lot : own) {
+        require(lotDensity(lot) == 3 && lot->getGarrisonCapacity() == 3, f.name + ": density-3 native capacity is not three");
+        originals.push_back(f.occupy(lot, 3, true));
     }
-    auto* alternative = f.addZone(f.own, Structure_ZoneIndustrial, {20, 24}, 3);
+    const auto capturedIds = f.occupy(captured, 2, true);
+    require(captured->getOwner() == f.own && captured->getGarrisonOriginalOwner() == f.enemy->getHouseID()
+                && lotDensity(captured) == 3 && std::all_of(own.begin(), own.end(), [](const ZoneStructure* lot) {
+                       return lot->getGarrisonOriginalOwner() < 0; }),
+            f.name + ": native Capture did not mark only the enemy lot");
     require(f.own->getProducedPower() >= f.own->getPowerRequirement(),
             f.name + ": native power decay would contaminate the no-destruction fixture");
     // Setup only. No HP, density, policy, RNG or orders are forced during observation.
-    lots[1]->setHealth(FixPoint(lots[1]->getMaxHealth()) * 30 / 100);
-    lots[2]->setHealth(FixPoint(lots[2]->getMaxHealth()) * 10 / 100);
-    lots[3]->setHealth(FixPoint(1));
-    const int64_t boundaryHealth = lots[1]->getHealth().getRawValue();
-    const int64_t tenthHealth = lots[2]->getHealth().getRawValue();
-    const int64_t oneHealth = lots[3]->getHealth().getRawValue();
-    for(size_t index = 0; index < lots.size(); ++index)
-        f.units("onset", lots[index]->getObjectID(), originals[index]);
+    farB->setHealth(FixPoint(farB->getMaxHealth()) * 10 / 100);
+    nearC->setHealth(FixPoint(nearC->getMaxHealth()) * 10 / 100);
+    nearD->setHealth(FixPoint(1));
+    const Coord enemyAt{28, 42};
+    const auto* enemy = f.nearEnemy(enemyAt, {nearC, nearD}, {}, {farA, farB, captured});
+    // Every other hostile (the observer's starting MCV) is more than 30 tiles from every lot.
+    FixPoint farthestNear = 0, nearestFar = FixPt_MAX;
+    for(const auto* unit : unitList) {
+        if(unit->getOwner()->getTeamID() == f.own->getTeamID() || !unit->isActive() || unit->getHealth() <= 0) continue;
+        const Coord at = unit->getLocation();
+        for(const ZoneStructure* lot : {farA, farB, nearC, nearD, captured}) {
+            const FixPoint distance = blockDistance(at, lot->getClosestPoint(at));
+            const bool near = unit == enemy && (lot == nearC || lot == nearD);
+            require(near || distance > 30, f.name + ": another hostile is within 30 tiles of a lot");
+            if(near) farthestNear = std::max(farthestNear, distance);
+            else nearestFar = std::min(nearestFar, distance);
+        }
+    }
+    require(std::none_of(structureList.begin(), structureList.end(), [&](const StructureBase* structure) {
+                return structure->getOwner()->getTeamID() != f.own->getTeamID(); }),
+            f.name + ": an enemy building would make a front");
+    std::map<Uint32, int64_t> unitHealth;
+    for(const auto& ids : originals) for(Uint32 id : ids) unitHealth.emplace(id, f.unit(id)->getHealth().getRawValue());
+    for(Uint32 id : capturedIds) unitHealth.emplace(id, f.unit(id)->getHealth().getRawValue());
+    for(size_t index = 0; index < own.size(); ++index) f.units("onset", own[index]->getObjectID(), originals[index]);
+    f.units("onset", captured->getObjectID(), capturedIds);
     const Uint32 began = f.game->getGameCycleCount();
     const int passes = f.controllerPasses;
-    FixPoint minimumEnemyDistance = FixPt_MAX;
-    unsigned int lowHealthSamples = 0;
-    f.until(305, [&] {
+    std::map<Uint32, Uint32> releasedAt; // far lot -> cycles after onset when it was first empty
+    const int seconds = hold ? 305 : 60;
+    f.until(seconds, [&] {
         require(f.bot->getRole() == AIRole::Both, f.name + ": real controller role changed");
-        for(size_t index = 0; index < lots.size(); ++index) {
-            auto* lot = lots[index];
+        f.nearEnemyStays(enemy, enemyAt);
+        for(size_t index = 0; index < own.size(); ++index) {
+            auto* lot = own[index];
             require(f.zone(lot->getObjectID()) == lot && lotDensity(lot) == 3 && lot->getHealth() > 0,
                     f.name + ": a subject disappeared, died or left density 3");
-            f.held(lot, originals[index]);
             for(Uint32 id : originals[index])
-                require(f.unit(id)->getHealth().getRawValue() == unitHealth.at(id),
-                        f.name + ": an original's HP changed in the no-damage/no-hospital fixture");
-            lowHealthSamples += lot->getHealth() * 100 < FixPoint(lot->getMaxHealth()) * 30;
-            bool sawEnemy = false;
-            for(const auto* unit : unitList) {
-                if(unit->getOwner()->getTeamID() == f.own->getTeamID()
-                   || !unit->isActive() || unit->getHealth() <= 0 || unit->getLocation().isInvalid()) continue;
-                sawEnemy = true;
-                const FixPoint distance = blockDistance(unit->getLocation(), lot->getClosestPoint(unit->getLocation()));
-                minimumEnemyDistance = std::min(minimumEnemyDistance, distance);
-                require(distance > FixPoint(30), f.name + ": a hostile unit came within 30 tiles");
+                require(f.unit(id) && f.unit(id)->getHealth().getRawValue() == unitHealth.at(id),
+                        f.name + ": an original died or its HP changed in the no-damage/no-hospital fixture");
+            const bool far = lot == farA || lot == farB;
+            if(!hold || !far) {
+                f.held(lot, originals[index]);
+                continue;
             }
-            for(const auto* structure : structureList) {
-                if(structure->getOwner()->getTeamID() == f.own->getTeamID()
-                   || !structure->isActive() || structure->getHealth() <= 0) continue;
-                sawEnemy = true;
-                const Coord from = structure->getClosestPoint(lot->getLocation());
-                const FixPoint distance = blockDistance(from, lot->getClosestPoint(from));
-                minimumEnemyDistance = std::min(minimumEnemyDistance, distance);
-                require(distance > FixPoint(30), f.name + ": a hostile structure came within 30 tiles");
+            if(!releasedAt.count(lot->getObjectID())) {
+                if(lot->isGarrisoned()) {
+                    f.held(lot, originals[index]);
+                    continue;
+                }
+                releasedAt[lot->getObjectID()] = f.game->getGameCycleCount() - began;
             }
-            require(sawEnemy, f.name + ": distant-enemy exposure vanished");
+            require(!lot->isGarrisoned(), f.name + ": a far lot was refilled");
+            for(Uint32 id : originals[index])
+                require(f.unit(id)->isActive() && !f.unit(id)->isPickedUp(), f.name + ": a released original is not on the map");
         }
-        require(alternative->getGarrisonSize() == 0, f.name + ": an original relocated to the free shelter");
+        for(Uint32 id : capturedIds)
+            require(f.unit(id) && f.unit(id)->getHealth().getRawValue() == unitHealth.at(id),
+                    f.name + ": a captured-lot original died or its HP changed");
+        require(captured->getOwner() == f.own && captured->getGarrisonSize() >= 1,
+                f.name + ": the captured lot was handed back");
+        if(hold) f.held(captured, capturedIds);
         return false;
     });
     const Uint32 observedCycles = f.game->getGameCycleCount() - began;
     const int observedPasses = f.controllerPasses - passes;
-    require(observedCycles >= Uint32(MILLI2CYCLES(305000)) && observedPasses >= 40 && lowHealthSamples > 0,
-            f.name + ": five-minute real-controller/low-HP exposure was missing");
-    for(size_t index = 0; index < lots.size(); ++index) {
-        f.held(lots[index], originals[index]);
-        f.units("end", lots[index]->getObjectID(), originals[index]);
+    require(observedCycles >= Uint32(MILLI2CYCLES(seconds * 1000)) && observedPasses >= (hold ? 40 : 8),
+            f.name + ": real-controller exposure was missing");
+    auto released = [&](const ZoneStructure* lot) {
+        const auto at = releasedAt.find(lot->getObjectID());
+        return at == releasedAt.end() ? -1LL : static_cast<long long>(at->second);
+    };
+    if(hold)
+        for(const ZoneStructure* lot : {farA, farB})
+            require(released(lot) >= 0 && released(lot) <= static_cast<long long>(MILLI2CYCLES(60000)),
+                    f.name + ": a far density-3 lot was not released within 60 s");
+    else
+        require(captured->getGarrisonSize() == 1, f.name + ": OFF did not release the captured lot down to one");
+    int retained = 0, originalsTotal = int(capturedIds.size());
+    for(size_t index = 0; index < own.size(); ++index) {
+        f.units("end", own[index]->getObjectID(), originals[index]);
+        originalsTotal += int(originals[index].size());
+        for(Uint32 id : originals[index]) retained += int(f.inside(id, own[index]));
     }
-    std::printf("GARRISON_HOLD_RESULT: name=far_density3_kept hold=1 grow=1 density=3 permission=1 both=1"
-                " lots=%zu originals=%zu retained=%zu departures=0 alternative=%u alternative_occupants=%d"
-                " healthy=%u boundary=%u tenth=%u onehp=%u boundary_health_raw=%lld tenth_health_raw=%lld"
-                " onehp_health_raw=%lld max_health=%d min_enemy_distance_raw=%lld low_health_samples=%u"
-                " observed_seconds=305 cycles_per_second=%u city_frozen=1 units_hp_unchanged=1 ai_passes=%d cycles=%u\n",
-        lots.size(), unitHealth.size(), unitHealth.size(), alternative->getObjectID(), alternative->getGarrisonSize(),
-        lots[0]->getObjectID(), lots[1]->getObjectID(), lots[2]->getObjectID(), lots[3]->getObjectID(),
-        static_cast<long long>(boundaryHealth), static_cast<long long>(tenthHealth), static_cast<long long>(oneHealth),
-        lots[1]->getMaxHealth(), static_cast<long long>(minimumEnemyDistance.getRawValue()), lowHealthSamples,
+    f.units("end", captured->getObjectID(), capturedIds);
+    for(Uint32 id : capturedIds) retained += int(f.inside(id, captured));
+    std::printf("GARRISON_HOLD_RESULT: name=%s hold=%d grow=1 density=3 permission=1 both=1 radius=%d originals=%d"
+                " retained=%d departures=%d far_a=%u far_b=%u near_c=%u near_d=%u captured=%u enemy=%u"
+                " far_a_release=%lld far_b_release=%lld captured_occupants=%d near_distance_max_raw=%lld"
+                " far_distance_min_raw=%lld far_b_health_raw=%lld near_c_health_raw=%lld near_d_health_raw=%lld"
+                " max_health=%d observed_seconds=%d cycles_per_second=%u city_frozen=1 units_hp_unchanged=1"
+                " ai_passes=%d cycles=%u\n",
+        f.name.c_str(), int(hold), f.bot->botConfig().force.garrisonHoldRadius, originalsTotal, retained,
+        originalsTotal - retained, farA->getObjectID(), farB->getObjectID(), nearC->getObjectID(), nearD->getObjectID(),
+        captured->getObjectID(), enemy->getObjectID(), released(farA), released(farB), captured->getGarrisonSize(),
+        static_cast<long long>(farthestNear.getRawValue()), static_cast<long long>(nearestFar.getRawValue()),
+        static_cast<long long>(farB->getHealth().getRawValue()), static_cast<long long>(nearC->getHealth().getRawValue()),
+        static_cast<long long>(nearD->getHealth().getRawValue()), farB->getMaxHealth(), seconds,
         unsigned(MILLI2CYCLES(1000)), observedPasses, observedCycles);
+}
+
+// Main's decision on GarrisonHoldRadius for the front: "front lots are held only if they're really near the
+// enemy", measured to the nearest enemy building or visible hostile unit, and "the front fill must skip such
+// lots". A visible enemy Windtrap makes four own density-3 lots front lots: a full one and an empty one
+// within 30 tiles of it, a full one and an empty one farther than 30 tiles from every hostile. Six free
+// Troopers wait for the front fill. ON: the far full lot releases its crew unharmed within 60 s and
+// nobody is ordered into either far lot, while the near lots are held and filled. OFF: all four are
+// front lots as before; both empty lots are filled and both full ones keep their crews.
+void holdRadiusFront(bool hold) {
+    Fixture f(hold ? "hold_radius_front_on" : "hold_radius_front_off", hold, true, false, false, false, true);
+    f.game->getCitySimulation()->setCityEffectsEnabled(false);
+    require(f.own->placeStructure(NONE_ID, Structure_WindTrap, 4, 4, true, true), f.name + ": real power placement failed");
+    auto* nearFull = f.addZone(f.own, Structure_ZoneResidential, {30, 40}, 3);
+    auto* nearEmpty = f.addZone(f.own, Structure_ZoneResidential, {40, 24}, 3);
+    auto* farFull = f.addZone(f.own, Structure_ZoneResidential, {8, 6}, 3);
+    auto* farEmpty = f.addZone(f.own, Structure_ZoneResidential, {8, 20}, 3);
+    // Troopers only: a front lot with more than one Soldier hands Soldiers back for Troopers anyway.
+    const auto nearIds = f.occupy(nearFull, 3, false, true), farIds = f.occupy(farFull, 3, false, true);
+    auto* trap = dynamic_cast<StructureBase*>(f.enemy->placeStructure(NONE_ID, Structure_WindTrap, 56, 40, true, true));
+    require(trap, f.name + ": real enemy building placement failed");
+    trap->setVisible(VIS_ALL, true);
+    const auto gap = [&](const ZoneStructure* lot) {
+        const Coord from = trap->getClosestPoint(lot->getLocation());
+        return blockDistance(from, lot->getClosestPoint(from));
+    };
+    for(const auto* lot : {nearFull, nearEmpty}) require(gap(lot) > 12 && gap(lot) <= 30, f.name + ": near-lot geometry differs");
+    for(const auto* lot : {farFull, farEmpty}) {
+        require(gap(lot) > 30, f.name + ": far-lot geometry differs");
+        for(const auto* unit : unitList)
+            require(unit->getOwner() == f.own || blockDistance(unit->getLocation(), lot->getClosestPoint(unit->getLocation())) > 30,
+                    f.name + ": a hostile unit is within 30 tiles of a far lot");
+    }
+    std::vector<Uint32> free;
+    for(int i = 0; i < 6; ++i) free.push_back(f.spawn(f.own, Unit_Trooper, {20 + i % 3, 14 + i / 3})->getObjectID());
+    std::map<Uint32, int64_t> unitHealth;
+    for(Uint32 id : nearIds) unitHealth.emplace(id, f.unit(id)->getHealth().getRawValue());
+    for(Uint32 id : farIds) unitHealth.emplace(id, f.unit(id)->getHealth().getRawValue());
+    f.units("onset", nearFull->getObjectID(), nearIds);
+    f.units("onset", farFull->getObjectID(), farIds);
+    const Uint32 began = f.game->getGameCycleCount();
+    const int passes = f.controllerPasses;
+    long long farRelease = -1;
+    int farOrders = 0;
+    bool nearFilled = false, farFilled = false;
+    f.until(60, [&] {
+        require(f.bot->getRole() == AIRole::Both, f.name + ": real controller role changed");
+        require(trap->getHealth() > 0 && f.game->getObjectManager().getObject(trap->getObjectID()) == trap,
+                f.name + ": the enemy building died");
+        for(const auto& [id, health] : unitHealth)
+            require(f.unit(id) && f.unit(id)->getHealth().getRawValue() == health, f.name + ": an original died or lost HP");
+        f.held(nearFull, nearIds);
+        nearFilled |= nearEmpty->getGarrisonSize() > 0;
+        farFilled |= farEmpty->getGarrisonSize() > 0;
+        for(const auto* unit : unitList)
+            if(unit->getOwner() == f.own && unit->getAttackMode() == CAPTURE
+               && (unit->getTarget() == farEmpty || (unit->getTarget() == farFull && farRelease >= 0))) ++farOrders;
+        if(!hold || farRelease < 0) {
+            if(farFull->isGarrisoned()) f.held(farFull, farIds);
+            else if(hold) farRelease = f.game->getGameCycleCount() - began;
+            else require(false, f.name + ": OFF released the far front lot");
+        }
+        if(hold && farRelease >= 0) {
+            require(!farFull->isGarrisoned() && !farEmpty->isGarrisoned(), f.name + ": a far lot was refilled");
+            for(Uint32 id : farIds)
+                require(f.unit(id)->isActive() && !f.unit(id)->isPickedUp(), f.name + ": a released original is not on the map");
+        }
+        return false;
+    });
+    const int observedPasses = f.controllerPasses - passes;
+    require(observedPasses >= 8, f.name + ": fewer than eight witnessed real controller policy passes");
+    require(nearFilled, f.name + ": the front fill never manned the near empty front lot");
+    if(hold)
+        require(farRelease >= 0 && farRelease <= static_cast<long long>(MILLI2CYCLES(60000)) && !farFilled && farOrders == 0,
+                f.name + ": the far front lot was not released within 60 s, or a far lot was filled");
+    else
+        require(farFilled && farFull->getGarrisonSize() == 3, f.name + ": OFF no longer treats the far lots as the front");
+    f.units("end", nearFull->getObjectID(), nearIds);
+    f.units("end", farFull->getObjectID(), farIds);
+    int retained = 0;
+    for(Uint32 id : nearIds) retained += int(f.inside(id, nearFull));
+    for(Uint32 id : farIds) retained += int(f.inside(id, farFull));
+    std::printf("GARRISON_HOLD_RESULT: name=%s hold=%d grow=1 density=3 permission=1 both=1 originals=6 retained=%d"
+                " departures=%d near_full=%u near_empty=%u far_full=%u far_empty=%u enemy_building=%u"
+                " near_gap_raw=%lld,%lld far_gap_raw=%lld,%lld free_troopers=%zu far_release=%lld far_orders=%d"
+                " near_filled=%d far_filled=%d near_empty_occupants=%d far_empty_occupants=%d ai_passes=%d cycles=%u\n",
+        f.name.c_str(), int(hold), retained, 6 - retained, nearFull->getObjectID(), nearEmpty->getObjectID(),
+        farFull->getObjectID(), farEmpty->getObjectID(), trap->getObjectID(),
+        static_cast<long long>(gap(nearFull).getRawValue()), static_cast<long long>(gap(nearEmpty).getRawValue()),
+        static_cast<long long>(gap(farFull).getRawValue()), static_cast<long long>(gap(farEmpty).getRawValue()),
+        free.size(), farRelease, farOrders, int(nearFilled), int(farFilled), nearEmpty->getGarrisonSize(),
+        farEmpty->getGarrisonSize(), observedPasses, f.game->getGameCycleCount() - began);
 }
 
 void destruction() {
@@ -629,8 +804,9 @@ void growSaveRoundTrip(Fixture& f, const char* phase) {
 }
 
 // GarrisonGrowRelease: quiet lots of ours below density 3 empty after the full 10 s window, with Hold
-// on too (Hold keeps only density 3); density 3 and a captured lot keep their crews. The city clock
-// pauses during setup only, so each lot is manned at its starting density.
+// on too (Hold keeps only density 3); density 3 and a captured lot keep their crews. A harmless enemy
+// keeps the density-3 lot within GarrisonHoldRadius in both arms. The city clock pauses during setup
+// only, so each lot is manned at its starting density.
 void growQuiet(bool hold) {
     Fixture f(hold ? "grow_hold_quiet" : "grow_quiet", hold, true, false, false, false, true);
     auto* sim = f.game->getCitySimulation();
@@ -643,6 +819,8 @@ void growQuiet(bool hold) {
     // the full density-2 mid lot has two places; the density-3 top keeps the original pair.
     const auto lowIds = f.occupy(low, 1), midIds = f.occupy(mid, 2), topIds = f.occupy(top, 2);
     const auto capturedIds = f.occupy(captured, 1);
+    const Coord enemyAt{36, 44};
+    const auto* enemy = f.nearEnemy(enemyAt, {top}, {low, mid, captured});
     require(captured->getOwner() == f.own && captured->getGarrisonOriginalOwner() == f.enemy->getHouseID()
                 && low->getGarrisonOriginalOwner() < 0 && mid->getGarrisonOriginalOwner() < 0
                 && top->getGarrisonOriginalOwner() < 0, f.name + ": native Capture did not mark only the enemy lot");
@@ -660,6 +838,7 @@ void growQuiet(bool hold) {
     f.until(36, [&] {
         const Uint32 now = f.game->getGameCycleCount();
         require(f.bot->getRole() == AIRole::Both, f.name + ": controller role changed");
+        f.nearEnemyStays(enemy, enemyAt);
         f.held(top, topIds);
         f.held(captured, capturedIds);
         require(captured->getOwner() == f.own && captured->getGarrisonOriginalOwner() == f.enemy->getHouseID()
@@ -946,6 +1125,9 @@ void inactiveGuardRetry() {
             f.name + ": native power setup failed");
     auto* lot = f.addZone(f.own, Structure_ZoneResidential, {12, 12}, 3);
     const auto ids = f.occupy(lot, 2, true);
+    // Within GarrisonHoldRadius of a harmless enemy, so Hold keeps this density-3 lot.
+    const Coord enemyAt{32, 12};
+    const auto* enemy = f.nearEnemy(enemyAt, {lot}, {});
     for(Uint32 id : ids) require(f.unit(id)->getAttackMode() == GUARD,
             f.name + ": real sheltered infantry did not retain the rejected GUARD state");
     PlayerLogCapture logs;
@@ -961,6 +1143,7 @@ void inactiveGuardRetry() {
         f.bot->checkAllUnits();
         f.step();
         f.held(lot, ids);
+        f.nearEnemyStays(enemy, enemyAt);
     }
     const auto cpuUs = static_cast<long long>(1000000.0 * (std::clock() - started) / CLOCKS_PER_SEC);
     const int retries = logs.rejected - initialRejected;
@@ -1029,7 +1212,10 @@ int runGarrisonHoldProbe() {
     check("replacement_off", [] { replacement(false, 3); });
     check("replacement_on", [] { replacement(true, 3); });
     check("replacement_low_on", [] { replacement(true, 2); });
-    check("far_density3_kept", farDensity3Kept);
+    check("hold_radius_on", [] { holdRadius(true); });
+    check("hold_radius_off", [] { holdRadius(false); });
+    check("hold_radius_front_on", [] { holdRadiusFront(true); });
+    check("hold_radius_front_off", [] { holdRadiusFront(false); });
     check("destruction_on", destruction);
     check("permission_off", permissionOff);
     check("human_override", humanOverride);

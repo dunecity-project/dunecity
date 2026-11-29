@@ -678,7 +678,11 @@
 //      40% (Stefan, 2026-11-29: "the infantry are not getting healed"). A collapsing garrison leaves a full
 //      Trooper at 22 of 45 HP, which the 40% mark never sent. Every game with the rule on, saved ones too.
 //      Simulation change only; no command or save layout change.
-#define NETWORK_PROTOCOL_VERSION            241
+// 242: GarrisonHoldRadius (Stefan, 2026-11-29: "you will notice many r/i/c far behind enemy lines do not
+//      get evacuated still"): with the default-off GarrisonHold, a zone the AI built with no enemy building
+//      or visible hostile unit within 30 tiles is no front lot, and at density 3 releases its crew. New AI
+//      orders when on; no save layout change. (Placeholder; the final number is set at landing.)
+#define NETWORK_PROTOCOL_VERSION            242
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

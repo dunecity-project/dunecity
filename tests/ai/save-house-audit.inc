@@ -14,6 +14,7 @@
 #include <players/HumanPlayer.h>
 #include <map>
 #include <sstream>
+#include "save-rear-garrison-audit.inc"
 
 namespace SaveHouseAudit {
 inline int cheb(Coord a, Coord b) { return std::max(std::abs(a.x - b.x), std::abs(a.y - b.y)); }
@@ -130,6 +131,7 @@ inline void report(Game& game, const char* phase) {
 }
 
 inline void run(Game& game) {
+    SaveRearGarrisonAudit::Observer rear(game);
     report(game, "loaded");
     // Play on with the AI (BALANCE_SAVE_HOUSE_AUDIT_EXTRA minutes) and audit every 10 minutes, at each of
     // BALANCE_SAVE_HOUSE_AUDIT_AT (minutes after the load, "23,48") and at the end.
@@ -146,11 +148,13 @@ inline void run(Game& game) {
         size_t nextAt = 0;
         while (game.getGameCycleCount() < end && !game.finished) {
             game.updateGameState();
+            rear.step();
             if (game.getGameCycleCount() >= next) { report(game, "periodic"); next += minute * 10; }
             if (nextAt < at.size() && game.getGameCycleCount() >= at[nextAt]) { report(game, "at"); ++nextAt; }
         }
         report(game, "end");
     }
+    rear.finish();
     SDL_Log("CAMPAIGN_BALANCE_RESULT: level=1 seed=%u attack_percent=100 partner=hard enemy=hard cycle=%u outcome=save_house_audit",
             game.getGameInitSettings().getRandomSeed(), game.getGameCycleCount());
 }

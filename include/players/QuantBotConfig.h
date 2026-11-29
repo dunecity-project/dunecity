@@ -896,6 +896,12 @@ struct QuantBotConfig {
         /// Destruction, density overflow and explicit human orders still apply; damage alone never retreats.
         /// Raw preference, not one of the six bundled Garrisoning and Capturing tactics.
         bool garrisonHold;
+        /// GarrisonHold holds a lot only near the enemy (Main, 2026-11-29, after Stefan: "you will notice
+        /// many r/i/c far behind enemy lines do not get evacuated still"): a lot the house built itself
+        /// with no visible hostile unit or building within this many tiles is no front lot (the front
+        /// fill skips it) and at density 3 releases its crew unharmed. Captured lots stay held. Used only
+        /// with GarrisonHold.
+        int garrisonHoldRadius;
         /// Independent default-OFF policy (Stefan, 2026-11-29: "the ai evacuates a garrison if the
         /// enemy isn't near within 12 tiles and it isn't a level 3 density building they are in so it
         /// can grow"). An occupied zone the house built itself, below native density 3, empties after

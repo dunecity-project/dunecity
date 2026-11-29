@@ -2,7 +2,10 @@
 """Bounded OFF/ON GarrisonHold acceptance through real Both controllers and native effects.
 
 Stefan, 2026-11-29: "dont give up a level 3 density garrison. others u can give up". Hold keeps
-only density-3 crews; density 1 and 2 lots release and are replaced under the ordinary rules.
+only density-3 crews; density 1 and 2 lots release and are replaced under the ordinary rules. After
+Stefan's "you will notice many r/i/c far behind enemy lines do not get evacuated still", Main had Hold
+keep a density-3 lot only with a visible hostile within GarrisonHoldRadius (30 tiles); a lot of ours
+farther away releases its crew unharmed, captured lots stay held.
 Uses the configured production objects/assets, replacing main.cpp only. Records and checks the
 actual immutable source through compilation and execution; native assertions prove core behavior.
 """
@@ -33,7 +36,8 @@ CORE_PATHS = (
     'src/units/UnitBase.cpp',
 )
 CASES = {'config_surface', 'inactive_guard_retry', 'quiet_default_off', 'quiet_on', 'replacement_off', 'replacement_on',
-         'replacement_low_on', 'far_density3_kept', 'destruction_on', 'permission_off', 'human_override',
+         'replacement_low_on', 'hold_radius_on', 'hold_radius_off', 'hold_radius_front_on', 'hold_radius_front_off',
+         'destruction_on', 'permission_off', 'human_override',
          'grow_quiet', 'grow_hold_quiet', 'grow_contact', 'grow_shared_human'}
 
 
@@ -104,16 +108,18 @@ def inspect_log(text, returncode, out, provenance):
         'code_default': 0, 'shipped_default': 0, 'saved_on': 1, 'loaded_on': 1,
         'overlay_independent': 1, 'off_hash_unchanged': 1, 'on_hash_changed': 1,
         'grow_code_default': 0, 'grow_shipped_default': 0, 'grow_saved_on': 1, 'grow_loaded_on': 1,
-        'grow_hash_changed': 1,
+        'grow_hash_changed': 1, 'radius_code_default': 30, 'radius_shipped_default': 30, 'radius_saved': 24,
+        'radius_loaded': 24, 'radius_off_hash_unchanged': 1, 'radius_on_hash_changed': 1,
     }, 'Default/load/save/per-house/hash exposure did not activate')
     result = {row['name']: row for row in results}
     original_ids = {}
     for name, row in result.items():
         require(row['both'] == 1 and row['permission'] == int(name != 'permission_off'),
                 name + ': controller or core permission differs')
-        require(row['hold'] == int(name not in {'quiet_default_off', 'replacement_off', 'grow_quiet'}),
+        require(row['hold'] == int(name not in {'quiet_default_off', 'replacement_off', 'grow_quiet', 'hold_radius_off',
+                                                'hold_radius_front_off'}),
                 name + ': treatment was silently supplied by bundled tactics')
-        require(row.get('grow', 0) == int(name.startswith('grow_') or name == 'far_density3_kept'),
+        require(row.get('grow', 0) == int(name.startswith('grow_') or name.startswith('hold_radius_')),
                 name + ': GrowRelease treatment differs')
         if name == 'permission_off':
             continue
@@ -130,7 +136,7 @@ def inspect_log(text, returncode, out, provenance):
         original_ids[name] = onset
         if name != 'destruction_on':
             require(all(unit['live'] == 1 for unit in phases['end']), name + ': original unit died/disappeared')
-        if name in {'replacement_on', 'far_density3_kept'}:
+        if name == 'replacement_on':
             require(all(unit['inside'] == unit['hidden'] == 1 and unit['active'] == 0
                         for unit in phases['end']), name + ': original ID was not retained in real shelter')
         if name in {'quiet_default_off', 'human_override'}:
@@ -146,11 +152,15 @@ def inspect_log(text, returncode, out, provenance):
     require(all(row['density'] == 3 for name, row in blocked_rows),
             'GarrisonHold blocked an order below density 3: ' + repr(blocked_rows))
     require(all(result[name]['density'] == 3
-                for name in ('replacement_off', 'replacement_on', 'far_density3_kept', 'destruction_on', 'human_override'))
+                for name in ('replacement_off', 'replacement_on', 'hold_radius_on', 'hold_radius_off', 'destruction_on',
+                             'human_override'))
             and result['replacement_low_on']['density'] == 2, 'Declared Hold treatment densities differ')
-    for name in ('replacement_on', 'far_density3_kept', 'destruction_on', 'permission_off'):
+    for name in ('replacement_on', 'destruction_on', 'permission_off'):
         require(not events(name, 'release') and not [row for row in events(name, 'exit') if not row['destroyed']],
                 name + ': unauthorized ordinary evacuation of a density-3 lot while Hold was ON')
+    require(not any(events(name, 'hold_far_release') for name in native
+                    if name not in {'hold_radius_on', 'hold_radius_front_on'}),
+            'GarrisonHoldRadius released a lot outside hold_radius_on/hold_radius_front_on')
     off, on = result['quiet_default_off'], result['quiet_on']
     for row in (off, on):
         require((row['low_density'], row['mid_density'], row['top_density']) == (1, 2, 3)
@@ -213,27 +223,90 @@ def inspect_log(text, returncode, out, provenance):
                 for name in ('replacement_off', 'replacement_on', 'replacement_low_on')),
             'Full-Soldier replacement lacked an effective paired opportunity')
 
-    row = result['far_density3_kept']
-    require(row['lots'] == 4 and row['originals'] == row['retained'] == 12 and row['departures'] == 0
-            and row['alternative_occupants'] == 0 and row['observed_seconds'] >= 305
-            and row['cycles_per_second'] > 0 and row['cycles'] >= row['cycles_per_second'] * row['observed_seconds']
-            and row['ai_passes'] >= 40 and row['low_health_samples'] > 0 and row['city_frozen'] == 1
-            and row['units_hp_unchanged'] == 1 and row['min_enemy_distance_raw'] > 30 * (1 << 32),
-            'Distant density-3 crews were not retained for five real game minutes including low-HP exposure')
-    require(row['boundary_health_raw'] * 100 == row['max_health'] * 30 * (1 << 32)
-            and row['tenth_health_raw'] * 100 == row['max_health'] * 10 * (1 << 32)
-            and row['onehp_health_raw'] == 1 << 32,
-            'Density-3 health exposures were not the declared 30%, 10% and one HP')
-    require(not any(events('far_density3_kept', event) for event in
-                    ('exit', 'release', 'grow_release', 'front_relocate', 'relocation_attempt',
-                     'relocation_departure', 'relocation_arrival', 'capacity_exit')),
-            'A distant density-3 original left through a native or tactical automatic exit')
-    onset_health = {unit['id']: unit['health_raw'] for unit in units
-                    if unit['name'] == 'far_density3_kept' and unit['phase'] == 'onset'}
-    require(all(unit['health_raw'] == onset_health[unit['id']] for unit in units
-                if unit['name'] == 'far_density3_kept' and unit['phase'] == 'end'),
-            'Five-minute retention changed original infantry HP')
+    # GarrisonHoldRadius (Main, after Stefan's "you will notice many r/i/c far behind enemy lines do not get
+    # evacuated still"): this replaces far_density3_kept, whose distant density-3 crews Hold kept for five
+    # minutes. Far own lots now release unharmed within 60 s; near and captured lots keep their crews.
+    fixed = 1 << 32
+    for name in ('hold_radius_on', 'hold_radius_off'):
+        row = result[name]
+        require(row['radius'] == 30 and row['originals'] == 14 and row['city_frozen'] == row['units_hp_unchanged'] == 1
+                and 12 * fixed < row['near_distance_max_raw'] <= 30 * fixed and row['far_distance_min_raw'] > 30 * fixed
+                and row['cycles_per_second'] > 0
+                and row['cycles'] >= row['cycles_per_second'] * row['observed_seconds']
+                and row['far_b_health_raw'] * 100 == row['max_health'] * 10 * fixed
+                and row['near_c_health_raw'] * 100 == row['max_health'] * 10 * fixed
+                and row['near_d_health_raw'] == fixed,
+                name + ': near/far geometry, health exposures or real-controller exposure differ')
+        onset = {unit['id']: unit for unit in units if unit['name'] == name and unit['phase'] == 'onset'}
+        ending = [unit for unit in units if unit['name'] == name and unit['phase'] == 'end']
+        require(all(unit['health_raw'] == onset[unit['id']]['health_raw'] for unit in ending),
+                name + ': an original lost HP')
+        exits = events(name, 'exit')
+        require(all(event['destroyed'] == event['hurt'] == event['killed'] == 0 for event in exits)
+                and not events(name, 'grow_release'), name + ': an exit hurt an original or GrowRelease acted')
+        released = sorted(zone for zone in (row['far_a'], row['far_b'], row['captured'])
+                          if any(event['zone'] == zone for event in exits))
+        left = {unit['id'] for unit in ending if unit['inside'] == 0}
+        require(all(unit['active'] == 1 and unit['hidden'] == 0 for unit in ending if unit['id'] in left)
+                and all(unit['active'] == 0 and unit['hidden'] == 1 for unit in ending if unit['id'] not in left),
+                name + ': an original is neither in shelter nor on the map')
+        if name == 'hold_radius_on':
+            far = sorted([row['far_a'], row['far_b']])
+            cutoff = 60 * row['cycles_per_second']
+            require(row['retained'] == 8 and row['departures'] == 6 and row['captured_occupants'] == 2
+                    and 0 <= row['far_a_release'] <= cutoff and 0 <= row['far_b_release'] <= cutoff
+                    and row['observed_seconds'] >= 305 and row['ai_passes'] >= 40,
+                    name + ': far density-3 lots did not release within 60 s, or near/captured crews left')
+            require(sorted(event['zone'] for event in events(name, 'hold_far_release')) == far
+                    and all(event['density'] == 3 and event['deployed'] == 3 and event['remaining'] == 0
+                            and event['radius'] == 30 for event in events(name, 'hold_far_release'))
+                    and sorted(event['zone'] for event in events(name, 'release')) == far and released == far
+                    and sorted(event['zone'] for event in exits) == far,
+                    name + ': exactly the two far lots did not release through GarrisonHoldRadius')
+            require({unit['zone'] for unit in ending if unit['id'] in left} == set(far),
+                    name + ': an original left a near or captured lot')
+            blocked = events(name, 'hold_blocked')
+            require(blocked and all(event['zone'] == row['captured'] and event['density'] == 3 for event in blocked),
+                    name + ': the captured density-3 lot was not kept by Hold')
+            require(any(event['why'] == 'density3' and event['zone'] in (row['near_c'], row['near_d'])
+                        for event in events(name, 'grow_kept')), name + ': no near density-3 lot was kept')
+        else:
+            require(row['retained'] == 13 and row['departures'] == 1 and row['captured_occupants'] == 1
+                    and row['far_a_release'] == row['far_b_release'] == -1
+                    and row['observed_seconds'] >= 60 and row['ai_passes'] >= 8,
+                    name + ': OFF did not keep every own density-3 crew and release the captured lot to one')
+            require(not events(name, 'hold_far_release') and not events(name, 'hold_blocked')
+                    and [event['zone'] for event in events(name, 'release')] == [row['captured']]
+                    and released == [row['captured']] and len(exits) == 1 and exits[0]['deployed'] == 1,
+                    name + ': OFF changed: a radius release, a Hold guard, or another lot released')
 
+    # Main: "front lots are held only if they're really near the enemy" (an enemy building or visible hostile
+    # unit within 30 tiles), and "the front fill must skip such lots".
+    for name in ('hold_radius_front_on', 'hold_radius_front_off'):
+        row = result[name]
+        far = {row['far_full'], row['far_empty']}
+        front_orders = [event['zone'] for event in events(name, 'order') if event.get('why') == 'front']
+        exits = events(name, 'exit')
+        require(row['near_filled'] == 1 and row['near_empty'] in front_orders and row['ai_passes'] >= 8
+                and all(int(gap) > 12 * fixed and int(gap) <= 30 * fixed for gap in str(row['near_gap_raw']).split(','))
+                and all(int(gap) > 30 * fixed for gap in str(row['far_gap_raw']).split(','))
+                and all(event['destroyed'] == event['hurt'] == event['killed'] == 0 for event in exits),
+                name + ': near front lot was not filled, geometry differs, or an exit hurt an original')
+        if name == 'hold_radius_front_on':
+            require(row['retained'] == 3 and row['departures'] == 3
+                    and 0 <= row['far_release'] <= 60 * result['hold_radius_on']['cycles_per_second']
+                    and row['far_orders'] == 0 and row['far_filled'] == 0 and row['far_empty_occupants'] == 0
+                    and not far & set(front_orders),
+                    name + ': the far front lot was not released within 60 s, or the front fill sent men to a far lot')
+            require([event['zone'] for event in events(name, 'hold_far_release')] == [row['far_full']]
+                    and [event['zone'] for event in events(name, 'release')] == [row['far_full']]
+                    and [event['zone'] for event in exits] == [row['far_full']],
+                    name + ': exactly the far full front lot did not release through GarrisonHoldRadius')
+        else:
+            require(row['retained'] == 6 and row['departures'] == 0 and row['far_release'] == -1
+                    and row['far_filled'] == 1 and row['far_empty'] in front_orders
+                    and not events(name, 'hold_far_release') and not events(name, 'release') and not exits,
+                    name + ': OFF changed: the far lots stopped being front lots')
     row = result['destruction_on']
     exits = events('destruction_on', 'exit')
     require(len(exits) == 1 and exits[0]['zone'] == row['zone'] and exits[0]['destroyed'] == 1
@@ -303,13 +376,16 @@ def inspect_log(text, returncode, out, provenance):
               len(events('grow_quiet', 'grow_release')), len(events('grow_hold_quiet', 'grow_release')),
               result['grow_hold_quiet']['density3_holds'], len(returns), result['grow_contact']['refill_suppressed'],
               result['grow_contact']['ordered'] - result['grow_contact']['contact']), flush=True)
+    on, off = result['hold_radius_on'], result['hold_radius_off']
     print('GARRISON_HOLD_NUMBERS: quiet_off_exits=%d quiet_on_low_mid_exits=%d quiet_on_density3_retained=%d '
           'quiet_on_passes=%d replacement_off_exits=1 replacement_low_on_exits=1 replacement_on_exits=0 '
-          'far_density3_retained=%d far_observed_seconds=%d low_health_evacuations=0 destruction_living=2 destruction_killed=1 '
+          'radius_far_released=%d radius_far_release_cycles=%d,%d radius_near_captured_retained=%d '
+          'radius_observed_seconds=%d radius_off_retained=%d destruction_living=2 destruction_killed=1 '
           'permission_off_entries=0' % (
               result['quiet_default_off']['departures'], result['quiet_on']['departures'],
-              result['quiet_on']['retained'], result['quiet_on']['ai_passes'],
-              result['far_density3_kept']['retained'], result['far_density3_kept']['observed_seconds']), flush=True)
+              result['quiet_on']['retained'], result['quiet_on']['ai_passes'], on['departures'],
+              on['far_a_release'], on['far_b_release'], on['retained'], on['observed_seconds'], off['retained']),
+          flush=True)
 
 
 processes.install_signal_handlers()

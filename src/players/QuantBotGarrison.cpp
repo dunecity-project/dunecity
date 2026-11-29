@@ -87,8 +87,10 @@ constexpr int kGrowQuietMs = 10000;
 /// A lot at this native density cannot grow further and keeps its garrison.
 constexpr int kGrowTopDensity = 3;
 /// GarrisonHold (Stefan, 2026-11-29: "dont give up a level 3 density garrison. others u can give up"):
-/// with the raw switch on, the AI orders nobody out of an occupied lot at exactly this native density.
-/// Lower lots follow the ordinary quiet release, reassignment, replacement and relief rules.
+/// with the raw switch on, the AI orders nobody out of an occupied lot at exactly this native density
+/// while it is near the enemy (GarrisonHoldRadius; Main, after Stefan's "you will notice many r/i/c far
+/// behind enemy lines do not get evacuated still"). Lower lots follow the ordinary quiet release,
+/// reassignment, replacement and relief rules.
 constexpr int kHoldDensity = 3;
 
 ZoneStructure* zoneOnTile(const Map& map, int x, int y) {
@@ -147,9 +149,10 @@ int zoneDensity(const Map& map, const ZoneStructure* zone) {
     return map.tileExists(at.x, at.y) ? map.getTile(at.x, at.y)->getCityZoneDensity() : 0;
 }
 
-/// GarrisonHold applies to this lot now: the switch is on and the lot is at exactly density 3.
-bool holdKeeps(bool hold, const Map& map, const ZoneStructure* zone) {
-    return hold && zoneDensity(map, zone) == kHoldDensity;
+/// GarrisonHold applies to this lot now: the switch is on, the lot is at exactly density 3 and it is
+/// near the enemy (or captured, which Hold keeps wherever it is).
+bool holdKeeps(bool hold, const Map& map, const ZoneStructure* zone, bool near) {
+    return hold && near && zoneDensity(map, zone) == kHoldDensity;
 }
 
 /// Footprint to footprint: the tile gap between the zone and the building on each axis.
@@ -237,7 +240,8 @@ const UnitBase* QuantBot::rushZoneGarrison(const ZoneStructure* zone) {
                 return !unit || unit->getOwner() != getHouse();
             })) return nullptr;
         // GarrisonHold (Stefan: "dont give up a level 3 density garrison. others u can give up").
-        if (holdKeeps(force.garrisonHold, getMap(), zone)) {
+        // A shelter rushed here is threatened within kThreatRadius, well inside GarrisonHoldRadius.
+        if (holdKeeps(force.garrisonHold, getMap(), zone, true)) {
             recordZoneGarrisonHoldBlocked(zone, true);
             return nullptr;
         }
@@ -297,7 +301,9 @@ void QuantBot::updateZoneGarrisons() {
     // closer for kNoProgressSeconds; then it goes back to the army.
     std::vector<const UnitBase*> soldiers;
     std::vector<const UnitBase*> enemies;
-    std::vector<const UnitBase*> hostileUnits; // GarrisonGrowRelease contact: every visible live hostile unit
+    // GarrisonGrowRelease contact and GarrisonHold nearness: every visible live hostile unit.
+    const bool hostilesNeeded = growActive || force.garrisonHold;
+    std::vector<const UnitBase*> hostileUnits;
     std::map<Uint32, int> pending;   // zone -> own soldiers already ordered into it
     std::vector<Uint32> onTheirWay;
     int healthyTroopers = 0, captureTroopers = 0;
@@ -341,7 +347,7 @@ void QuantBot::updateZoneGarrisons() {
             soldiers.push_back(unit);
         } else if (unit->getOwner()->getTeamID() != team
                    && unit->getItemID() != Unit_Sandworm && unit->isVisible(team)) {
-            if (growActive) hostileUnits.push_back(unit);
+            if (hostilesNeeded) hostileUnits.push_back(unit);
             if (unit->canAttack() || unit->canCaptureStructures()) enemies.push_back(unit);
         }
     }
@@ -449,10 +455,10 @@ void QuantBot::updateZoneGarrisons() {
     std::vector<Coord> enemyBuildings;
     std::vector<Coord> enemyTurrets;
     std::vector<const ZoneStructure*> targets;
-    std::vector<const StructureBase*> hostileBuildings; // GarrisonGrowRelease contact only
+    std::vector<const StructureBase*> hostileBuildings; // GarrisonGrowRelease contact, GarrisonHold nearness
     for (const StructureBase* structure : getStructureList()) {
         if (structure->getOwner()->getTeamID() == team || !structure->isVisible(team)) continue;
-        if (growActive) hostileBuildings.push_back(structure);
+        if (hostilesNeeded) hostileBuildings.push_back(structure);
         enemyBuildings.push_back(structure->getLocation());
         if (structure->getItemID() == Structure_GunTurret || structure->getItemID() == Structure_RocketTurret) {
             enemyTurrets.push_back(structure->getLocation());
@@ -477,6 +483,28 @@ void QuantBot::updateZoneGarrisons() {
             || std::any_of(hostileBuildings.begin(), hostileBuildings.end(), [&](const StructureBase* building) {
                    return structureWithinZoneRadius(zone, building, kGrowContactRadius);
                });
+    };
+    // GarrisonHold holds a lot only near the enemy: a visible hostile unit or building within
+    // GarrisonHoldRadius of the lot's footprint.
+    auto holdNear = [&](const ZoneStructure* zone) {
+        const int radius = force.garrisonHoldRadius;
+        return std::any_of(hostileUnits.begin(), hostileUnits.end(), [&](const UnitBase* unit) {
+                   return withinZoneRadius(zone, unit->getLocation(), radius);
+               })
+            || std::any_of(hostileBuildings.begin(), hostileBuildings.end(), [&](const StructureBase* building) {
+                   return structureWithinZoneRadius(zone, building, radius);
+               });
+    };
+    // Main, after Stefan's "you will notice many r/i/c far behind enemy lines do not get evacuated
+    // still": with GarrisonHold on, a lot the house built itself and nobody hostile near is neither a
+    // front lot nor held at density 3. Captured lots are exempt. Each lot is measured once per pass.
+    std::map<Uint32, bool> farLots;
+    auto farFromEnemy = [&](const ZoneStructure* zone) {
+        if (!force.garrisonHold || zone->getGarrisonOriginalOwner() >= 0 || QuantBotInternal::capturedZone(zone))
+            return false;
+        const auto [it, fresh] = farLots.try_emplace(zone->getObjectID(), false);
+        if (fresh) it->second = !holdNear(zone);
+        return it->second;
     };
     auto growQuiet = [&](const ZoneStructure* zone) {
         const auto clock = zoneGrowQuietSince_.find(zone->getObjectID());
@@ -535,6 +563,7 @@ void QuantBot::updateZoneGarrisons() {
             if (structure->getOwner() != house) continue;
             auto* zone = dynamic_cast<ZoneStructure*>(const_cast<StructureBase*>(structure));
             if (zone == nullptr || zone->getHealth() <= 0 || zone->getGarrisonCapacity() <= 0) continue;
+            if (farFromEnemy(zone)) continue; // Not the front: nobody fills it, its crew is released.
             const Coord at = zone->getLocation();
             const DuneCity::ZoneFront::Point point{at.x, at.y};
             Coord enemy = enemyBuildings.front();
@@ -677,12 +706,16 @@ void QuantBot::updateZoneGarrisons() {
             // only density 3. A captured lot keeps the rules below: emptying it would hand it back.
             // A lot captured empty from outside is permanent but still not built here.
             const bool builtHere = !captured && !QuantBotInternal::capturedZone(zone);
-            const bool growKeeps = growActive && builtHere && !foreign && zoneDensity(map, zone) >= kGrowTopDensity;
-            if (growActive && builtHere && !foreign && !growKeeps) {
+            const int density = zoneDensity(map, zone);
+            if (growActive && builtHere && !foreign && density < kGrowTopDensity) {
                 if (growQuiet(zone)) growRelease(zone);
                 continue;
             }
             const bool isFront = atTheFront(zone);
+            // GarrisonHold far from the enemy: a density-3 lot the house built, with nobody hostile
+            // within GarrisonHoldRadius (so not a front lot either), gives its crew back.
+            const bool holdFar = !foreign && density == kHoldDensity && farFromEnemy(zone);
+            const bool growKeeps = growActive && builtHere && !foreign && density >= kGrowTopDensity && !holdFar;
             const bool upgrade = frontEnabled && isFront && soldiersInside > 1;
             if (foreign || (isFront && !upgrade)) continue;
             const bool threatened = std::any_of(enemies.begin(), enemies.end(), [&](const UnitBase* enemy) {
@@ -692,7 +725,7 @@ void QuantBot::updateZoneGarrisons() {
             const int keep = captured || upgrade ? 1 : 0;
             if (zone->getGarrisonSize() <= keep) {
                 if (frontEnabled && frontNeedsMen && captured && !isFront && soldiersInside == 0
-                    && !holdKeeps(force.garrisonHold, map, zone) && orders < kMaxOrdersPerPass
+                    && !holdKeeps(force.garrisonHold, map, zone, true) && orders < kMaxOrdersPerPass
                     && pending[zone->getObjectID()] == 0) {
                     const UnitBase* relief = nullptr;
                     FixPoint distance = FixPt_MAX;
@@ -712,7 +745,7 @@ void QuantBot::updateZoneGarrisons() {
                 continue;
             }
             // GarrisonHold (Stefan: "dont give up a level 3 density garrison. others u can give up").
-            if (holdKeeps(force.garrisonHold, map, zone)) {
+            if (holdKeeps(force.garrisonHold, map, zone, !holdFar)) {
                 recordZoneGarrisonHoldBlocked(zone, upgrade);
                 continue;
             }
@@ -728,6 +761,11 @@ void QuantBot::updateZoneGarrisons() {
                     SDL_Log("ZONE_GARRISON: event=front_relocate house=%d unit=%u item=%d zone=%u cycle=%u",
                         houseID, unit->getObjectID(), unit->getItemID(), zone->getObjectID(), now);
                 }
+            }
+            if (holdFar) {
+                SDL_Log("ZONE_GARRISON: event=hold_far_release house=%d zone=%u density=%d deployed=%d"
+                        " remaining=%d radius=%d cycle=%u",
+                    houseID, zone->getObjectID(), density, out, zone->getGarrisonSize(), force.garrisonHoldRadius, now);
             }
             SDL_Log("ZONE_GARRISON: event=release house=%d zone=%u deployed=%d ai_only=1 cycle=%u",
                 houseID, zone->getObjectID(), out, now);
