@@ -532,6 +532,15 @@ public:
     bool hasPendingPathRequest() const { return pathRequestQueued; }
     void markPathRequestActive() { pathRequestQueued = true; }
     void markPathRequestFinished() { pathRequestQueued = false; }
+    /// Navigation has nothing left to try toward a destination it has not reached: no step under
+    /// way or staged, no route left, no search in flight, and the last search has finished (its
+    /// re-search cooldown runs). A new destination before navigate() has had its tick to request a
+    /// route is not exhausted. Harvesters treated those navigating moments as blocked routes and
+    /// dropped their job; a nearly full one then shuttled between spice tiles without delivering.
+    bool routeExhausted() const {
+        return !moving && !nextSpotFound && pathList.empty() && !pathRequestQueued
+            && recalculatePathTimer > 0 && destination.isValid() && location != destination;
+    }
 
     inline void clearPath() {
         pathList.clear();

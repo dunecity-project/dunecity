@@ -1489,6 +1489,13 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             ${CMAKE_SOURCE_DIR}/tests/units/run-stalled-carryall-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/stalled-carryall-probe)
         set_tests_properties(stalled_carryall_probe PROPERTIES TIMEOUT 900 PROCESSORS 2)
+        # A harvester carrying spice returns and unloads within a bounded time: a route not yet
+        # requested, searched or stepped is not a blocked one (Stefan's 3v3 Civ Wars seed, where a
+        # 584-spice harvester shuttled between spice tiles and never delivered).
+        dunecity_add_test(headless nightly NAME harvester_delivery_probe COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/units/run-harvester-delivery-probe.py
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/harvester-delivery-probe)
+        set_tests_properties(harvester_delivery_probe PROPERTIES TIMEOUT 900 PROCESSORS 2)
         # Brutal only plans past its configured military value cap when the lobby
         # selected an explicit unit-count override; the engine count limit stays
         # the authority, and other difficulties keep the configured cap.

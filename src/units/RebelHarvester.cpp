@@ -187,7 +187,6 @@ void RebelHarvester::blitToScreen()
 void RebelHarvester::checkPos()
 {
     TrackedUnit::checkPos();
-    const bool familyActive = ModManager::instance().isTornieFamilyContentActive();
 
     // Log LONG-TERM stuck harvesters (30+ seconds) - ANY harvester not moving
     static std::map<Uint32, int> idleLogCounters;
@@ -245,9 +244,8 @@ void RebelHarvester::checkPos()
                 }
                 
                 // Check if path to refinery is blocked - request carryall if stuck.
-                // Waiting for the scheduler to compute a route is not a failure.
-                if(!awaitingPickup && !moving && pathList.empty() && destination != location
-                   && !hasPendingPathRequest() && (!familyActive || !nextSpotFound)) {
+                // A route not yet requested, still being searched or staged is not a failure.
+                if(!awaitingPickup && routeExhausted()) {
                     // Not moving, no path, but has a destination - path is likely blocked
                     returnPathFailCounter++;
                     if(returnPathFailCounter >= 3) {
@@ -284,8 +282,7 @@ void RebelHarvester::checkPos()
                             returnPathFailCounter = 0;
                         }
                     }
-                } else if(moving || !pathList.empty()
-                          || (familyActive && (nextSpotFound || hasPendingPathRequest()))) {
+                } else if(!routeExhausted()) {
                     // Successfully moving or have path - reset counter
                     returnPathFailCounter = 0;
                 }
@@ -324,10 +321,9 @@ void RebelHarvester::checkPos()
             }
         } else if (harvestingMode && !hasBookedCarrier() && destination.isValid() && (blockDistance(location, destination) >= MIN_CARRYALL_LIFT_DISTANCE)) {
             requestCarryall();
-        } else if(harvestingMode && destination != location && pathList.empty() && !moving
-                  && (!familyActive || (!nextSpotFound && !hasPendingPathRequest()))) {
-            // A queued route or staged final waypoint is still navigation, not a blockage.
-            // Give pathfinding a few cycles to resolve, then try carryall or give up
+        } else if(harvestingMode && routeExhausted()) {
+            // A route not yet requested, still being searched or staged is navigation, not a
+            // blockage. Give pathfinding a few cycles to resolve, then try carryall or give up
             pathFailCounter++;
             if(pathFailCounter >= 3) {
                 if(!hasBookedCarrier() && owner->hasCarryalls() && blockDistance(location, destination) >= MIN_CARRYALL_LIFT_DISTANCE) {
@@ -343,14 +339,13 @@ void RebelHarvester::checkPos()
                 }
                 // If already has a booked carrier, just wait
             }
-        } else if(harvestingMode && (!pathList.empty() || moving
-                  || (familyActive && (nextSpotFound || hasPendingPathRequest())))) {
+        } else if(harvestingMode) {
             // Successfully moving or have path - reset counter
             pathFailCounter = 0;
         } else if(respondable && !harvestingMode && attackMode != STOP) {
             if(spiceCheckCounter == 0) {
                 // If stuck with unreachable destination, reset guardPoint to try new area
-                if(destination != location && pathList.empty()) {
+                if(routeExhausted()) {
                     setGuardPoint(location);
                 }
                 
@@ -638,7 +633,7 @@ void RebelHarvester::move()
                 } else {
                     doReturn();
                 }
-            } else if(pathList.empty() && (!familyActive || (!nextSpotFound && !hasPendingPathRequest()))) {
+            } else if(routeExhausted()) {
                 // Stuck: in harvesting mode with a destination, but can't path there.
                 // If a carryall is coming to deliver us, preserve harvestingMode so
                 // checkPos() doesn't reset guardPoint/destination back to the old tile.

@@ -628,7 +628,11 @@
 // 226: Required AI Silo recovery (Stefan, 2026-11-29: "the ai needs to build silos when it is at
 //      capacity"): earned storage at 80% with income flowing latches a Silo order ahead of optional
 //      AI pacing until the store is below 60%. The latch is saved (SAVEGAMEVERSION 9920) and hashed.
-#define NETWORK_PROTOCOL_VERSION            226
+// 228: Harvesters (all mods) no longer treat a route not yet requested, still being searched or staged
+//      as a blocked one (UnitBase::routeExhausted): a 584-spice harvester on Stefan's 3v3 Civ Wars seed
+//      shuttled between spice tiles and never delivered. Simulation change only; no command or save
+//      layout change. (Reserved as 220; renumbered above live 226 at landing.)
+#define NETWORK_PROTOCOL_VERSION            228
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
