@@ -214,8 +214,13 @@ void checkOn(const std::string& mapData) {
 void checkOff(const std::string& mapData) {
     Fixture f = build(mapData, false);
     const int trap = health(f.trap), zone = health(f.zone);
+    const auto rocketBefore = f.game->getHouse(HOUSE_ATREIDES)->getCombatReward(Structure_RocketTurret);
     const auto lowest = play(f, {f.trap, f.zone}, 600);
     require(lowest[0] < trap || lowest[1] < zone, "With the option on no turret fired on a building");
+    const auto rocketRemoved = f.game->getHouse(HOUSE_ATREIDES)->getCombatReward(Structure_RocketTurret).hpRemovedMilli
+        - rocketBefore.hpRemovedMilli;
+    require(rocketRemoved > 0, "The Rocket Turret itself did not damage an enemy building with the option on");
+    record("rocket_building_damage", "rocket_hp_removed_milli=" + std::to_string(rocketRemoved));
     record("buildings_on", "building " + std::to_string(trap) + "->" + std::to_string(lowest[0]) + ", zone "
                   + std::to_string(zone) + "->" + std::to_string(lowest[1]));
 }
