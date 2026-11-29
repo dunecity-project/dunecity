@@ -453,7 +453,10 @@ int Tile::assignInfantry(Uint32 newObjectID, Sint8 currentPosition) {
             }
         }
 
-        newPosition = std::max(static_cast<Sint8>(0), std::min(newPosition, static_cast<Sint8>(NUM_INFANTRY_PER_TILE)));
+        // Every sub-position taken: a tile with five men still takes more, e.g. a second three-man
+        // squad delivered to the same factory spot (BuilderBase::update), and the extra man shares
+        // the last one. NUM_INFANTRY_PER_TILE itself indexed one past InfantryBase's offsets.
+        newPosition = std::max(static_cast<Sint8>(0), std::min(newPosition, static_cast<Sint8>(NUM_INFANTRY_PER_TILE - 1)));
     }
 
     appendOccupant(assignedInfantryList, newObjectID);

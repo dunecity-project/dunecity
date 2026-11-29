@@ -568,8 +568,28 @@ void sameTileStepCrushCheck() {
     check("crush_same_tile_step", "listed_once=1;new_subposition=1;legacy_duplicate_crushed=1;crushed_deaths=2");
 }
 
+void overfullTileCheck() {
+    // A second three-man squad delivered to the same factory spot (BuilderBase::update) puts a sixth
+    // man on a tile. Tile::assignInfantry gave him sub-position NUM_INFANTRY_PER_TILE, one past
+    // InfantryBase's offsets, and his real position came from the pointer stored after them: on the
+    // same seed and binary, vanilla Atreides mission 5 played differently in every process.
+    World world(0);
+    const Coord at(40, 40);
+    std::vector<const InfantryBase*> men;
+    for(int i = 0; i < 6; ++i) men.push_back(dynamic_cast<const InfantryBase*>(world.spawn(0, Unit_Trooper, at)));
+    for(const InfantryBase* man : men) {
+        require(man != nullptr, "Full-tile fixture lacks its real Troopers");
+        require(man->getTilePosition() >= 0 && man->getTilePosition() < NUM_INFANTRY_PER_TILE,
+                "A man on a full tile has no sub-position on it");
+        const int x = man->getRealX().lround() - at.x * TILESIZE, y = man->getRealY().lround() - at.y * TILESIZE;
+        require(x >= 0 && x < TILESIZE && y >= 0 && y < TILESIZE, "A man on a full tile stands off his tile");
+    }
+    check("full_tile_sub_positions", "men=6;sub_position_on_tile=6;real_position_on_tile=6");
+}
+
 void crushChecks() {
     sameTileStepCrushCheck();
+    overfullTileCheck();
     // Diagnostics only: no crush-rule intervention remains in the experiment.
     for(int item : {Unit_Soldier, Unit_Trooper}) {
         {

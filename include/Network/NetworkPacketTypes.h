@@ -658,7 +658,13 @@
 //      enemy building their own house or an ally is capturing (House::captureClaims, kept by
 //      UnitBase::syncCaptureClaim; rebuilt on load, not saved). Simulation change only; no command or save
 //      layout change.
-#define NETWORK_PROTOCOL_VERSION            237
+// 238: Infantry sub-positions stay on their tile (Tile::assignInfantry, InfantryBase subTileOffset): a sixth
+//      man on a tile, e.g. a second three-man squad delivered to an occupied factory spot, got sub-position 5
+//      and read past the five-entry offset table, taking a pointer's bytes as his realX/realY. That differed
+//      per process (ASLR), so one seed and binary gave different digests per host (vanilla Atreides m5 at
+//      473df00de). Simulation change only where a tile holds more than five men; no command or save layout
+//      change.
+#define NETWORK_PROTOCOL_VERSION            238
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
