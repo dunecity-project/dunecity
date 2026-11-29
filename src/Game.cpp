@@ -996,9 +996,14 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
             // City matches also give the Construction Yard 1000 credits of storage,
             // so city tax is banked before the first Refinery or Silo (Stefan,
             // 1.0.862). Stored in the save: older city saves keep a yard with none.
+            // City matches also give the Soldier and the Infantry squad weapon range 3 (Stefan, 2026-11-29,
+            // after the infantry balance study: "make range 3"; "the range change should only be for
+            // dunecity mod"). Vanilla keeps the configured 2.
             if (citySimEnabled_) for (int h = 0; h < NUM_HOUSES; ++h) {
                 objectData.data[Structure_NuclearPlant][h].hitpoints = 750;
                 objectData.data[Structure_ConstructionYard][h].capacity = 1000;
+                objectData.data[Unit_Soldier][h].weaponrange = 3;
+                objectData.data[Unit_Infantry][h].weaponrange = 3;
             }
 
             chaosMode.generate(objectData.data, gameInitSettings.isChaosModeEnabled(), randomGen);

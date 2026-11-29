@@ -591,7 +591,9 @@
 //      bed. No save layout change.
 // 200: No automatic low-health garrison retreat; Hospitals have zero garrison places.
 //      Safe capacity recovery empties legacy Hospital crews. Save9912 drops the old retreat latch.
-#define NETWORK_PROTOCOL_VERSION            200
+// 201: Soldier and Infantry squad range 3 applies only to Dune City (city) matches; vanilla is back to 2
+//      (Stefan: "the range change should only be for dunecity mod"). No save layout change.
+#define NETWORK_PROTOCOL_VERSION            201
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
