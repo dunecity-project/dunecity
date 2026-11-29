@@ -682,7 +682,11 @@
 //      get evacuated still"): with the default-off GarrisonHold, a zone the AI built with no enemy building
 //      or visible hostile unit within 30 tiles is no front lot, and at density 3 releases its crew. New AI
 //      orders when on; no save layout change. (Placeholder; the final number is set at landing.)
-#define NETWORK_PROTOCOL_VERSION            242
+// 243: GarrisonHoldRadius hysteresis (Main, 2026-11-29: "the front fill / re-garrison of that lot only resumes
+//      when an enemy is within 25 tiles"): with GarrisonHold on, an empty own zone nobody is walking into is
+//      no front lot until a hostile is within the radius minus 5. New AI orders when on; no save layout
+//      change. (Placeholder; the final number is set at landing.)
+#define NETWORK_PROTOCOL_VERSION            243
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

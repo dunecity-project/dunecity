@@ -683,6 +683,85 @@ void holdRadiusFront(bool hold) {
         farEmpty->getGarrisonSize(), observedPasses, f.game->getGameCycleCount() - began);
 }
 
+// Main, on a lot flipping on the GarrisonHoldRadius line: "release when nothing is within 30 tiles (as now),
+// but the front fill / re-garrison of that lot only resumes when an enemy is within 25 tiles", with "an
+// enemy oscillating between 27 and 33 tiles: at most one release and no refill". A visible enemy Windtrap
+// 47 tiles away makes a full own density-3 lot a front lot; six free Troopers wait for the front fill. An
+// enemy MCV stands 33, 27, 33, 27, 33 and 27 tiles from it for 12 s each, then 22 tiles: the lot releases
+// once, is not refilled while the enemy is 27 tiles away, and is manned again once it is 22 tiles away.
+void holdRadiusFlipFlop() {
+    Fixture f("hold_radius_flipflop", true, true, false, false, false, true);
+    f.game->getCitySimulation()->setCityEffectsEnabled(false);
+    require(f.own->placeStructure(NONE_ID, Structure_WindTrap, 4, 4, true, true), f.name + ": real power placement failed");
+    auto* lot = f.addZone(f.own, Structure_ZoneResidential, {8, 20}, 3);
+    const auto ids = f.occupy(lot, 3, false, true);
+    auto* trap = dynamic_cast<StructureBase*>(f.enemy->placeStructure(NONE_ID, Structure_WindTrap, 56, 20, true, true));
+    require(trap, f.name + ": real enemy building placement failed");
+    trap->setVisible(VIS_ALL, true);
+    const Coord trapAt = trap->getClosestPoint(lot->getLocation());
+    require(blockDistance(trapAt, lot->getClosestPoint(trapAt)) > 33, f.name + ": the enemy building is within 33 tiles");
+    for(int i = 0; i < 6; ++i) f.spawn(f.own, Unit_Trooper, {14 + i % 3, 30 + i / 3});
+    std::map<Uint32, int64_t> unitHealth;
+    for(Uint32 id : ids) unitHealth.emplace(id, f.unit(id)->getHealth().getRawValue());
+    f.units("onset", lot->getObjectID(), ids);
+    struct Phase { int gap, y, seconds; };
+    const std::vector<Phase> phases{{33, 20, 12}, {27, 20, 12}, {33, 21, 12}, {27, 21, 12}, {33, 22, 12}, {27, 22, 12}, {22, 20, 30}};
+    const Uint32 began = f.game->getGameCycleCount();
+    const int passes = f.controllerPasses;
+    UnitBase* enemy = nullptr;
+    int releases = 0, refills = 0, orders = 0;
+    bool wasManned = true;
+    long long refilledAt = -1;
+    std::vector<long long> distances;
+    for(size_t index = 0; index < phases.size(); ++index) {
+        const auto& phase = phases[index];
+        const bool last = index + 1 == phases.size();
+        if(enemy) {
+            require(f.unit(enemy->getObjectID()) == enemy && enemy->getHealth() > 0, f.name + ": the enemy MCV died");
+            enemy->handleDamage(100000, NONE_ID, f.own);
+        }
+        const Coord at{lot->getLocation().x + lot->getStructureSizeX() - 1 + phase.gap, phase.y};
+        enemy = f.spawn(f.enemy, Unit_MCV, at);
+        Command(f.opponent->getPlayerID(), CMD_UNIT_SETMODE, enemy->getObjectID(), STOP).executeCommand();
+        const FixPoint distance = blockDistance(at, lot->getClosestPoint(at));
+        require(phase.gap > 30 ? distance > 30 : phase.gap > 25 ? distance > 25 && distance <= 30 : distance <= 25,
+                f.name + ": oscillation geometry differs");
+        distances.push_back(static_cast<long long>(distance.getRawValue()));
+        f.until(phase.seconds, [&] {
+            require(f.unit(enemy->getObjectID()) == enemy && enemy->getHealth() > 0 && enemy->getLocation() == at,
+                    f.name + ": the enemy MCV died or moved");
+            for(const auto& [id, health] : unitHealth)
+                require(f.unit(id) && f.unit(id)->getHealth().getRawValue() == health, f.name + ": an original died or lost HP");
+            const bool manned = lot->isGarrisoned();
+            if(wasManned && !manned) ++releases;
+            if(!wasManned && manned) {
+                if(last && refilledAt < 0) refilledAt = f.game->getGameCycleCount() - began;
+                else if(!last) ++refills;
+            }
+            wasManned = manned;
+            if(!last)
+                for(const auto* unit : unitList)
+                    orders += int(unit->getOwner() == f.own && unit->getAttackMode() == CAPTURE && unit->getTarget() == lot);
+            return false;
+        });
+    }
+    const int observedPasses = f.controllerPasses - passes;
+    require(observedPasses >= 40, f.name + ": too few witnessed real controller policy passes");
+    require(releases == 1 && refills == 0 && orders == 0,
+            f.name + ": the lot on the radius line released more than once or was refilled before the enemy came within 25");
+    require(refilledAt >= 0, f.name + ": the front fill did not resume once the enemy was within 25 tiles");
+    f.units("end", lot->getObjectID(), ids);
+    int retained = 0;
+    for(Uint32 id : ids) retained += int(f.inside(id, lot));
+    std::string gaps;
+    for(long long raw : distances) gaps += (gaps.empty() ? "" : ",") + std::to_string(raw);
+    std::printf("GARRISON_HOLD_RESULT: name=hold_radius_flipflop hold=1 grow=1 density=3 permission=1 both=1 originals=3"
+                " retained=%d departures=%d zone=%u enemy_building=%u phases=%zu distances_raw=%s releases=%d refills=%d"
+                " oscillation_orders=%d refilled_at=%lld occupants=%d ai_passes=%d cycles=%u\n",
+        retained, 3 - retained, lot->getObjectID(), trap->getObjectID(), phases.size(), gaps.c_str(), releases, refills,
+        orders, refilledAt, lot->getGarrisonSize(), observedPasses, f.game->getGameCycleCount() - began);
+}
+
 void destruction() {
     Fixture f("destruction_on", true);
     auto* source = f.addZone(f.own, Structure_ZoneIndustrial, {32, 20}, 3);
@@ -933,6 +1012,13 @@ void growContact() {
     require(buildingGap == 12 && trap->getLocation().y == walled->getLocation().y && trap->isVisible(f.own->getTeamID())
                 && trap->getLocation().x + trap->getStructureSizeX() - 1 < far->getLocation().x - 12,
             f.name + ": building contact geometry differs");
+    // Main's GarrisonHoldRadius hysteresis: "the front fill / re-garrison of that lot only resumes when an enemy
+    // is within 25 tiles". The Windtrap is 28.5 tiles from the far lot, so a stopped, unarmed enemy MCV 17 tiles
+    // east keeps the resting lot a front lot whose refill GrowRelease must suppress. It is beyond 12 tiles of
+    // every lot, so it is no GrowRelease contact.
+    const Coord sentinelAt{62, 22};
+    const auto* sentinel = f.nearEnemy(sentinelAt, {far}, {walled});
+    require(blockDistance(sentinelAt, far->getClosestPoint(sentinelAt)) <= 25, f.name + ": the sentinel is beyond 25 tiles");
     const std::vector<std::pair<ZoneStructure*, std::vector<Uint32>>> lots{{walled, walledIds}, {far, farIds}};
     for(const auto& [lot, ids] : lots) f.units("onset", lot->getObjectID(), ids);
     const Uint32 began = f.game->getGameCycleCount(), window = MILLI2CYCLES(10000), slack = MILLI2CYCLES(3000);
@@ -956,6 +1042,7 @@ void growContact() {
     bool spare = false;
     f.until(8, [&] {
         require(!far->isGarrisoned(), f.name + ": the resting lot was refilled while quiet");
+        f.nearEnemyStays(sentinel, sentinelAt);
         for(const auto* unit : unitList) {
             require(unit->getOwner() != f.own || unit->getAttackMode() != CAPTURE || unit->getTarget() != far,
                     f.name + ": an AI soldier was sent into the resting lot while quiet");
@@ -989,6 +1076,9 @@ void growContact() {
             f.name + ": harmless unit contact geometry differs");
     const auto returnTo = [&](Uint32& orderedAt, const char* what) {
         const bool returned = f.until(10, [&] {
+            // A crew standing at the door is ordered and enters within one step; its entry is the order
+            // (the runner still requires the native grow_return order events).
+            if(orderedAt == 0 && far->getGarrisonSize() > 0) orderedAt = f.game->getGameCycleCount();
             if(orderedAt == 0)
                 for(const auto* unit : unitList)
                     if(unit->getOwner() == f.own && unit->getAttackMode() == CAPTURE && unit->getTarget() == far)
@@ -1216,6 +1306,7 @@ int runGarrisonHoldProbe() {
     check("hold_radius_off", [] { holdRadius(false); });
     check("hold_radius_front_on", [] { holdRadiusFront(true); });
     check("hold_radius_front_off", [] { holdRadiusFront(false); });
+    check("hold_radius_flipflop", holdRadiusFlipFlop);
     check("destruction_on", destruction);
     check("permission_off", permissionOff);
     check("human_override", humanOverride);

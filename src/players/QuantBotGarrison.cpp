@@ -92,6 +92,9 @@ constexpr int kGrowTopDensity = 3;
 /// behind enemy lines do not get evacuated still"). Lower lots follow the ordinary quiet release,
 /// reassignment, replacement and relief rules.
 constexpr int kHoldDensity = 3;
+/// GarrisonHoldRadius hysteresis: an empty lot released for being far is manned again only once the
+/// enemy is this many tiles nearer than the radius (Main: release beyond 30, refill within 25).
+constexpr int kHoldRefillMargin = 5;
 
 ZoneStructure* zoneOnTile(const Map& map, int x, int y) {
     if (!map.tileExists(x, y)) return nullptr;
@@ -484,10 +487,9 @@ void QuantBot::updateZoneGarrisons() {
                    return structureWithinZoneRadius(zone, building, kGrowContactRadius);
                });
     };
-    // GarrisonHold holds a lot only near the enemy: a visible hostile unit or building within
-    // GarrisonHoldRadius of the lot's footprint.
-    auto holdNear = [&](const ZoneStructure* zone) {
-        const int radius = force.garrisonHoldRadius;
+    // GarrisonHold holds a lot only near the enemy: a visible hostile unit or building within RADIUS
+    // of the lot's footprint.
+    auto holdNear = [&](const ZoneStructure* zone, int radius) {
         return std::any_of(hostileUnits.begin(), hostileUnits.end(), [&](const UnitBase* unit) {
                    return withinZoneRadius(zone, unit->getLocation(), radius);
                })
@@ -498,13 +500,24 @@ void QuantBot::updateZoneGarrisons() {
     // Main, after Stefan's "you will notice many r/i/c far behind enemy lines do not get evacuated
     // still": with GarrisonHold on, a lot the house built itself and nobody hostile near is neither a
     // front lot nor held at density 3. Captured lots are exempt. Each lot is measured once per pass.
+    const auto holdApplies = [&](const ZoneStructure* zone) {
+        return force.garrisonHold && zone->getGarrisonOriginalOwner() < 0 && !QuantBotInternal::capturedZone(zone);
+    };
     std::map<Uint32, bool> farLots;
     auto farFromEnemy = [&](const ZoneStructure* zone) {
-        if (!force.garrisonHold || zone->getGarrisonOriginalOwner() >= 0 || QuantBotInternal::capturedZone(zone))
-            return false;
+        if (!holdApplies(zone)) return false;
         const auto [it, fresh] = farLots.try_emplace(zone->getObjectID(), false);
-        if (fresh) it->second = !holdNear(zone);
+        if (fresh) it->second = !holdNear(zone, force.garrisonHoldRadius);
         return it->second;
+    };
+    // Distance hysteresis without saved state (Main: stop the flip-flop of a lot on the radius line):
+    // an empty lot nobody is walking into is manned again only once the enemy is within
+    // GarrisonHoldRadius - kHoldRefillMargin. Until then it is no front lot; a manned one stays.
+    auto refillWaits = [&](const ZoneStructure* zone) {
+        if (!holdApplies(zone) || zone->getGarrisonSize() != 0) return false;
+        const auto walking = pending.find(zone->getObjectID());
+        return (walking == pending.end() || walking->second == 0)
+            && !holdNear(zone, std::max(0, force.garrisonHoldRadius - kHoldRefillMargin));
     };
     auto growQuiet = [&](const ZoneStructure* zone) {
         const auto clock = zoneGrowQuietSince_.find(zone->getObjectID());
@@ -564,6 +577,7 @@ void QuantBot::updateZoneGarrisons() {
             auto* zone = dynamic_cast<ZoneStructure*>(const_cast<StructureBase*>(structure));
             if (zone == nullptr || zone->getHealth() <= 0 || zone->getGarrisonCapacity() <= 0) continue;
             if (farFromEnemy(zone)) continue; // Not the front: nobody fills it, its crew is released.
+            if (refillWaits(zone)) continue;
             const Coord at = zone->getLocation();
             const DuneCity::ZoneFront::Point point{at.x, at.y};
             Coord enemy = enemyBuildings.front();

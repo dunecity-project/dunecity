@@ -371,12 +371,16 @@ All level: no switch becomes a default. Raid and levy on `rs192-dunecity` (start
   still"; Main: "front lots are held only if they're really near the enemy"): a lot the AI built itself
   with no visible hostile unit or building within that many tiles is not near. It is no front lot, so the
   front fill skips it, and at density 3 its crew comes out unharmed as free soldiers. Captured lots stay
-  held. The key is used and hashed only with GarrisonHold on.
+  held. The key is used and hashed only with GarrisonHold on. Hysteresis without saved state (Main: "the
+  front fill / re-garrison of that lot only resumes when an enemy is within 25 tiles"): an empty own lot
+  nobody is walking into is no front lot until a hostile is within the radius minus 5.
   `garrison_hold_probe` compares OFF/ON through real controller passes, preserving original IDs: full
   quiet density 1/2/3 lots (ON releases 1 and 2 at the OFF time, keeps the near 3), full-Soldier
   replacement at density 3 (blocked) and 2 (replaced), far density-3 lots released within 60 s while near
   and captured ones stay five minutes (`hold_radius_on`/`hold_radius_off`), far front lots released and
-  never refilled while near ones are held and filled (`hold_radius_front_on`/`hold_radius_front_off`),
+  never refilled while near ones are held and filled (`hold_radius_front_on`/`hold_radius_front_off`), a
+  lot with an enemy oscillating between 27 and 33 tiles released once and refilled only at 22
+  (`hold_radius_flipflop`),
   and every blocked-release/replacement reason logged at density 3 only; battle arms are not yet qualified.
   Stefan's Air dev copy enables it; shipped/default configurations remain OFF.
 

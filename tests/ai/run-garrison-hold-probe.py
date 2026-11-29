@@ -37,6 +37,7 @@ CORE_PATHS = (
 )
 CASES = {'config_surface', 'inactive_guard_retry', 'quiet_default_off', 'quiet_on', 'replacement_off', 'replacement_on',
          'replacement_low_on', 'hold_radius_on', 'hold_radius_off', 'hold_radius_front_on', 'hold_radius_front_off',
+         'hold_radius_flipflop',
          'destruction_on', 'permission_off', 'human_override',
          'grow_quiet', 'grow_hold_quiet', 'grow_contact', 'grow_shared_human'}
 
@@ -159,8 +160,8 @@ def inspect_log(text, returncode, out, provenance):
         require(not events(name, 'release') and not [row for row in events(name, 'exit') if not row['destroyed']],
                 name + ': unauthorized ordinary evacuation of a density-3 lot while Hold was ON')
     require(not any(events(name, 'hold_far_release') for name in native
-                    if name not in {'hold_radius_on', 'hold_radius_front_on'}),
-            'GarrisonHoldRadius released a lot outside hold_radius_on/hold_radius_front_on')
+                    if name not in {'hold_radius_on', 'hold_radius_front_on', 'hold_radius_flipflop'}),
+            'GarrisonHoldRadius released a lot outside hold_radius_on/hold_radius_front_on/hold_radius_flipflop')
     off, on = result['quiet_default_off'], result['quiet_on']
     for row in (off, on):
         require((row['low_density'], row['mid_density'], row['top_density']) == (1, 2, 3)
@@ -307,6 +308,29 @@ def inspect_log(text, returncode, out, provenance):
                     and row['far_filled'] == 1 and row['far_empty'] in front_orders
                     and not events(name, 'hold_far_release') and not events(name, 'release') and not exits,
                     name + ': OFF changed: the far lots stopped being front lots')
+    # Main: "release when nothing is within 30 tiles (as now), but the front fill / re-garrison of that lot
+    # only resumes when an enemy is within 25 tiles", with "an enemy oscillating between 27 and 33 tiles: at
+    # most one release and no refill".
+    row = result['hold_radius_flipflop']
+    gaps = [int(gap) for gap in str(row['distances_raw']).split(',')]
+    orders = [event for event in events('hold_radius_flipflop', 'order') if event.get('zone') == row['zone']]
+    exits = events('hold_radius_flipflop', 'exit')
+    require(row['phases'] == len(gaps) == 7
+            and all(gap > 30 * fixed for gap in gaps[0:6:2]) and all(25 * fixed < gap <= 30 * fixed for gap in gaps[1:6:2])
+            and gaps[6] <= 25 * fixed and row['ai_passes'] >= 40,
+            'hold_radius_flipflop: oscillation geometry differs or too few real controller passes')
+    require(row['releases'] == 1 and row['refills'] == 0 and row['oscillation_orders'] == 0
+            and [event['zone'] for event in events('hold_radius_flipflop', 'hold_far_release')] == [row['zone']]
+            and [event['zone'] for event in events('hold_radius_flipflop', 'release')] == [row['zone']]
+            and len(exits) == 1 and exits[0]['deployed'] == 3
+            and exits[0]['destroyed'] == exits[0]['hurt'] == exits[0]['killed'] == 0,
+            'hold_radius_flipflop: the lot on the radius line released more than once, unharmed release missing, '
+            'or it was refilled while the enemy stayed beyond 25 tiles')
+    require(row['refilled_at'] >= 0 and row['occupants'] > 0 and orders
+            and all(event.get('why') == 'front' for event in orders)
+            and min(event['cycle'] for event in orders) - exits[0]['cycle']
+            >= 60 * result['hold_radius_on']['cycles_per_second'],
+            'hold_radius_flipflop: the front fill did not resume once the enemy came within 25 tiles')
     row = result['destruction_on']
     exits = events('destruction_on', 'exit')
     require(len(exits) == 1 and exits[0]['zone'] == row['zone'] and exits[0]['destroyed'] == 1
@@ -365,7 +389,9 @@ def inspect_log(text, returncode, out, provenance):
             and not events('grow_contact', 'release') and len(returns) >= 2 and row['refill_suppressed'] > 0
             and row['building_gap'] == 12 and row['far_back'] > 0 and row['ordered'] >= row['contact'] > 0
             and row['kept_cycles'] >= row['window'] and row['second_release'] - row['contact_end'] >= row['window']
-            and row['tank_ordered'] >= row['tank_contact'] >= row['second_release'] and row['tank_occupants'] > 0,
+            and row['tank_ordered'] >= row['tank_contact'] >= row['second_release'] and row['tank_occupants'] > 0
+            and any(row['contact'] <= event['cycle'] <= row['ordered'] for event in returns)
+            and any(row['tank_contact'] <= event['cycle'] <= row['tank_ordered'] for event in returns),
             'grow_contact: harmless or armed contact did not keep, return or restart the quiet window')
     row = result['grow_shared_human']
     require(not events('grow_shared_human', 'grow_release') and not events('grow_shared_human', 'release')

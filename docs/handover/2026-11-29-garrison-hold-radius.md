@@ -14,7 +14,8 @@ Main's decisions:
 ## Rule
 
 `GarrisonHoldRadius=30` under Force Concentration is used only with `GarrisonHold` on, so OFF is unchanged.
-It is hashed only with Hold on and needs no save change. The protocol placeholder is 242.
+It is hashed only with Hold on and needs no save change. The protocol placeholder is 242 (243 for the
+hysteresis below).
 
 A lot that is far from the enemy has no visible hostile unit or building within the radius of its footprint.
 For a far lot the house built itself (not captured) in a pass:
@@ -26,6 +27,11 @@ For a far lot the house built itself (not captured) in a pass:
 
 Captured lots, near lots, threatened lots and human-shared houses keep their previous rules. The distance is
 measured once per lot per pass.
+
+Hysteresis (Main, after the audit below: "release when nothing is within 30 tiles (as now), but the front
+fill / re-garrison of that lot only resumes when an enemy is within 25 tiles"): an empty own lot nobody is
+walking into is no front lot until an enemy building or visible hostile unit is within
+`GarrisonHoldRadius - 5` tiles. A manned lot between 25 and 30 tiles stays held. This needs no saved state.
 
 ## Hospital save audit (headless, exact Air revision `da3e9252…`, 5 game minutes)
 
@@ -50,8 +56,14 @@ No lot below density 3 was held without an enemy within 12 tiles.
 With the rule (test commit `ea9e6d78`, same production code as the handed commit), all 151 far lots
 (115 + 36) released on the first AI pass, within 0.8 s, with 340 men. Over the five minutes there were
 176 far releases (390 men, 0 hurt, 0 killed) and `far3_unreleased=0`. Two lots were refilled and released
-again (one five times) as a nearby enemy unit moved across the 30-tile line. No hysteresis was added,
-because it would need a saved clock.
+again (one five times) as a nearby enemy unit moved across the 30-tile line.
+
+With the hysteresis (test commit `eec86e45`, job `20261129T174325-HR-hospital-audit4-da105c`, base 414779718)
+all 151 far lots again released on the first AI pass (340 men). Over the five minutes there were 195 far
+releases at 182 lots (414 men, 0 hurt, 0 killed): 170 lots released once, 11 twice and one three times.
+The entries between them were 42 front, 5 defend and 2 reinforce orders (front entries only after an enemy
+came within 25 tiles); the second release came 54-218 s after the first, except one lot released again after
+6.4 s. The base moved between the two audits, so the games are not move-for-move comparable.
 
 Without the front rule (test commit `0eede978`), the 115 rear lots released. 16 lots that the front fill
 refilled were released again, 178 times in total.
@@ -81,9 +93,20 @@ hash ignores the radius with Hold OFF.
 unarmed enemy MCV within 30 tiles of its density-3 lot (beyond 12 of every lot), so Hold still applies.
 `front_line_garrison_probe` is unchanged.
 
+`grow_contact` gets a stopped, unarmed enemy MCV 17 tiles from its resting density-2 front lot (beyond 12 of
+every lot): its Windtrap is 28.5 tiles away, so without it the hysteresis would take the empty lot off the front
+and there would be no front refill for GrowRelease to suppress. With the MCV, its crew stands at the door and
+is ordered back and enters within one step on armed contact. The probe now counts that entry as the order, and
+the runner requires a native `grow_return` order between each contact and its observed return.
+
+`hold_radius_flipflop`: a visible enemy Windtrap 47 tiles away makes a full own density-3 lot a front lot,
+with six free Troopers waiting. An enemy MCV stands 33, 27, 33, 27, 33 and 27 tiles away for 12 s each,
+then 22 tiles. The lot releases exactly once, unharmed, nobody is ordered in while the enemy is 27 tiles
+away, and the front fill mans it again once the enemy is 22 tiles away.
+
 ## Not verified
 
 - Playtest on the Air.
 - Battle outcomes ON vs OFF. The front-follow gain (+0.133 on the Air map) was not re-measured with far
   front lots excluded.
-- Hysteresis for lots on the 30-tile line.
+- Lots whose nearest enemy stays between 25 and 30 tiles are no longer refilled once empty.
