@@ -56,12 +56,16 @@ friendly garrison without changing building ownership. Its reserved intent is no
 Inside, soldiers are hidden exactly as a Carryall's cargo is (`UnitBase::enterGarrison`: off the map, inactive,
 unselectable, no orders, no AI orders). Each keeps its health, house and weapon reload.
 
-**Firing out.** Each cycle the zone ticks its soldiers' reload clocks; when one is ready it picks the nearest
-visible enemy unit within the longest weapon range of its garrison, measured from the zone tile nearest the
+**Firing out.** Soldiers reload inside at their ordinary rate through their own unit update. The zone picks
+the nearest unit an occupant may attack, using that shooter's team/weapon visibility and the longest range
+of its garrison, measured from the zone tile nearest the
 target (lower object id on a tie; a search that finds nothing waits 8 cycles). Every soldier whose weapon
 reaches it fires its own weapon from that tile (`UnitBase::fireFromGarrison`: the Trooper's gun up close and its
 rocket further out, Trooper anti-air at aircraft, the Soldier only at ground targets). Kills and damage are
 credited to the soldier's type, as in the open. Garrisons shoot units, not buildings.
+Automatic Guard/Area Guard acquisition and attack leashes use the reachable building footprint, not its
+centre. A shot from a hidden occupant is answered at its actual host zone; damage and kill credit remain
+on the occupant. Capture of a foreign-occupied zone remains refused, not converted into assault.
 
 **Shelter.** Occupants take **no damage from hits on their building**. They retain their own
 health; there is no per-hit cover-damage remainder. Destruction is different:

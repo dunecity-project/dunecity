@@ -51,6 +51,17 @@ int liveValue(const ObjectBase* object) {
     const int price = currentGame->objectData.data[object->getItemID()][object->getProductionHouseID()].price;
     return std::max(1, (FixPoint(std::max(0, price)) * object->getHealth() / object->getMaxHealth()).lround());
 }
+/// A held zone threatens with the live value of its crew, not its own price (a 100-credit lot can
+/// hold five Troopers); 0 for any other contact.
+int garrisonCrewValue(const ObjectBase* contact) {
+    const auto* zone = contact && contact->isAStructure() ? dynamic_cast<const ZoneStructure*>(contact) : nullptr;
+    if (!zone) return 0;
+    int crew = 0;
+    for (const Uint32 id : zone->getGarrison())
+        if (const auto* unit = currentGame->getObjectManager().getObject(id); unit && unit->getHealth() > 0)
+            crew += liveValue(unit);
+    return crew;
+}
 } // namespace
 
 bool QuantBot::reconsiderRepairReturn(UnitBase* unit, Coord yard, bool carried) {
@@ -357,6 +368,14 @@ void QuantBot::scrambleUnitsAndDefend(const ObjectBase* intruder, bool clearingS
     AITelemetry::PerformanceScope perfScope("ai.scrambleUnitsAndDefend", getGameCycleCount(), getHouse()->getHouseID());
     if (builderOnly() || !intruder || intruder->getHealth() <= 0
         || intruder->getOwner()->getTeamID() == getHouse()->getTeamID()) return;
+    // Garrison fire: the shooter is hidden inside its zone (off the map, inactive, invisible), so no
+    // unit can attack it and a response aimed at it finds no responder. The zone it fires from is the
+    // contact, an ordinary Attack target under the usual team and visibility rules; the engine still
+    // refuses Capture of a held zone.
+    if (intruder->isAUnit())
+        if (const auto* host = static_cast<const UnitBase*>(intruder)->getGarrisonHost();
+            host && host->getOwner() && host->getOwner()->getTeamID() != getHouse()->getTeamID())
+            intruder = host;
     const Coord contact = intruder->getLocation();
     const auto* victim = intruder->isAUnit() ? static_cast<const UnitBase*>(intruder)->getTarget() : nullptr;
     const bool baseAttack = !clearingSpice && victim && victim->isAStructure()
@@ -454,7 +473,8 @@ void QuantBot::scrambleUnitsAndDefend(const ObjectBase* intruder, bool clearingS
         const int price = currentGame->objectData.data[object->getItemID()][object->getProductionHouseID()].price;
         return std::max(1,(FixPoint(price)*object->getHealth()/object->getMaxHealth()).lround());
     };
-    int threatValue = value(intruder), committed = 0;
+    const int garrisonCrew = garrisonCrewValue(intruder);
+    int threatValue = garrisonCrew > 0 ? garrisonCrew : value(intruder), committed = 0;
     // Sized defence (X, on by default, docs/formations.md "Round 5"): a worker under ground attack
     // counts the enemy within 12 tiles (not 8) and gets 1.5x it, the bundle first, or nobody
     // when everything in reach cannot match the threat.
@@ -812,7 +832,8 @@ void QuantBot::scrambleWholeArmyToDefend(const ObjectBase* intruder, const Objec
     const bool sized=forceVariant(kForceSizedDefence);
     const bool pool=forceVariant(kForcePool), recall=forceVariant(kForceRecall), muster=forceVariant(kForceMuster) || sized;
     const int threatTiles=pool || sized ? ForceConcentrationPolicy::kPoolThreatTiles : kBaseScrambleContactTiles;
-    int threat=value(intruder), committed=0;
+    const int garrisonCrew=garrisonCrewValue(intruder);
+    int threat=garrisonCrew>0 ? garrisonCrew : value(intruder), committed=0;
     int held=0, forcedKept=0, alreadyScrambled=0, retuned=0;
     std::vector<SimpleArmyPolicy::Responder> candidates;
     for (const auto* unit : getUnitList()) {

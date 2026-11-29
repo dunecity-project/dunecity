@@ -581,7 +581,9 @@
 //      Blocked exits wait without starving other lots. No save layout change.
 // 191: Stefan's default Soldier and Infantry squad weapon range is 3 tiles, not 2.
 //      Prices remain 30/50; no switch or save layout change.
-#define NETWORK_PROTOCOL_VERSION            191
+// 195: occupied-zone combat uses the reachable footprint and the hidden shooter's host;
+//      garrison reload uses the ordinary unit clock. No new save state.
+#define NETWORK_PROTOCOL_VERSION            195
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

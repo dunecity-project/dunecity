@@ -348,6 +348,129 @@ void checkCaptureOwnerChangedOutcomes() {
     record("capture_owner_changed", "real_capture_commands=2 native_ownership_changes=2 terminal_outcomes=2 old_house_binding=1");
 }
 
+void checkOccupiedZoneCombat(ATTACKMODE mode, bool ai) {
+    const char* name = ai ? "occupied_combat_ai" : mode == HUNT ? "occupied_combat_hunt"
+        : mode == AREAGUARD ? "occupied_combat_area_guard" : "occupied_combat_guard";
+    const bool oldFog = gModOptions.fogOfWar;
+    gModOptions.fogOfWar = true;
+    Fixture f(name, true, false, ai);
+    gModOptions.fogOfWar = oldFog;
+    require(f.game->getGameInitSettings().getGameOptions().fogOfWar, f.label + ": real fog is disabled");
+    require(f.own->placeStructure(NONE_ID, Structure_WindTrap, 8, 8, true, true)
+                && f.enemy->placeStructure(NONE_ID, Structure_WindTrap, 54, 54, true, true),
+            f.label + ": real power could not be supplied");
+    auto* zone = f.zone(f.enemy, Structure_ZoneIndustrial, 40, 40, 3);
+    require(f.enemy->placeStructure(NONE_ID, Structure_PoliceStation, 42, 42, true, true) != nullptr,
+            f.label + ": the adjacent police station is missing");
+    const auto soldier = [&](House* house, Coord at) {
+        auto* unit = house->createUnit(Unit_Soldier, true);
+        require(unit != nullptr, f.label + ": native Soldier creation failed");
+        unit->deploy(at); // Normal deployment owns visibility; do not reveal the map or the object.
+        require(unit->getWeaponRange() == 3, f.label + ": the default Soldier range is not three");
+        return unit;
+    };
+    auto* defender = soldier(f.enemy, Coord(39, 40));
+    const Uint32 defenderID = defender->getObjectID();
+    f.capture(defender, zone);
+    require(zone->getGarrisonSize() == 1 && hidden(defender), f.label + ": real garrison entry failed");
+    const FixPoint zoneHealth = zone->getHealth();
+    const auto attackReward = f.own->getCombatReward(Unit_Soldier);
+    const auto defenceReward = f.enemy->getCombatReward(Unit_Soldier);
+    const Uint32 shotsBefore = zone->garrisonShots_;
+    std::array<Uint32, 3> armyIDs{};
+    const int armySize = ai ? 3 : 1;
+    UnitBase* first = nullptr;
+    for(int i = 0; i < armySize; ++i) {
+        auto* unit = soldier(f.own, Coord(ai ? 35 : 37, 40 + i));
+        unit->doSetAttackMode(STOP); // Initial condition; the player widget/AI owns activation below.
+        armyIDs[i] = unit->getObjectID();
+        if(i == 0) first = unit;
+    }
+    require(!zone->mayEnterGarrison(first), f.label + ": occupied Capture was unexpectedly permitted");
+    f.capture(first, zone);
+    require(first->getAttackMode() != CAPTURE && first->getTarget() == nullptr,
+            f.label + ": refused Capture installed a hidden Attack or Capture");
+    bool responseObserved = false;
+    QuantBot* bot = nullptr;
+    if(ai) {
+        auto* asset = f.own->createUnit(Unit_Harvester, true);
+        require(asset != nullptr, f.label + ": the real AI worker asset could not be created");
+        asset->deploy(Coord(37, 40));
+        Command(f.playerOf(f.own), CMD_UNIT_SETMODE, asset->getObjectID(), STOP).executeCommand();
+        const FixPoint assetHealth = asset->getHealth();
+        bot = dynamic_cast<QuantBot*>(f.own->getPlayerList().front().get());
+        require(bot != nullptr, f.label + ": no real QuantBot owns the army");
+        for(int i = 0; i < armySize; ++i)
+            Command(f.playerOf(f.own), CMD_UNIT_SETMODE, armyIDs[i], GUARD).executeCommand();
+        bot->setRole(AIRole::Fighter);
+        require(f.runUntil(5, [&] {
+            if(asset->getHealth() >= assetHealth) return false;
+            // The damage callback must order a response now, not wait for a later wave.
+            for(int i = 0; i < armySize; ++i) {
+                const auto* unit = dynamic_cast<const UnitBase*>(f.game->getObjectManager().getObject(armyIDs[i]));
+                if(unit && unit->getTarget() == zone && unit->getAttackMode() != CAPTURE) responseObserved = true;
+            }
+            require(responseObserved, f.label + ": a real hidden-occupant hit sent no AI responder to its zone");
+            return true;
+        }), f.label + ": the real garrison never hit the AI's worker asset");
+    } else {
+        auto* panel = dynamic_cast<UnitInterface*>(selectUnits(f, {first}));
+        require(panel != nullptr, f.label + ": the actual Soldier command panel is missing");
+        TextButton* button = mode == HUNT ? &panel->huntButton
+            : mode == AREAGUARD ? &panel->areaGuardButton : &panel->guardButton;
+        require(button->isVisible() && button->isEnabled(), f.label + ": the real mode button is unavailable");
+        const int before = queued(*f.game, CMD_UNIT_SETMODE);
+        press(*button);
+        require(queued(*f.game, CMD_UNIT_SETMODE) == before + 1, f.label + ": the mode widget queued no real command");
+        require(f.runUntil(3, [&] { return first->getAttackMode() == mode; }),
+                f.label + ": the real Guard/Hunt/Area Guard command did not take effect");
+        if(mode == GUARD)
+            require(first->isInWeaponRange(zone) && first->isInGuardRange(zone) && first->isInAttackRange(zone),
+                    f.label + ": native Guard rejected the reachable three-tile structure edge");
+    }
+    bool armyTargeted = responseObserved;
+    bool cooldownObserved = false;
+    Uint32 lastShots = zone->garrisonShots_, lastShotCycle = NONE_ID;
+    int reloadSamples = 0;
+    const int reload = defender->getWeaponReloadTime();
+    require(f.runUntil(ai ? 30 : 90, [&] {
+        require(zone->getOwner() == f.enemy && zone->getGarrisonHouse() == f.enemy
+                    && zone->getGarrisonSize() == 1 && hidden(defender)
+                    && f.game->getObjectManager().getObject(defenderID) == defender,
+                f.label + ": combat changed ownership, containment or the actual occupant");
+        cooldownObserved = cooldownObserved || defender->primaryWeaponTimer > 0;
+        if(zone->garrisonShots_ != lastShots) {
+            require(zone->garrisonShots_ == lastShots + 1, f.label + ": one occupant emitted multiple shots in a tick");
+            const Uint32 cycle = f.game->getGameCycleCount();
+            if(lastShotCycle != NONE_ID) {
+                const int elapsed = int(cycle - lastShotCycle);
+                require(elapsed >= reload - 1 && (ai || elapsed <= reload + 1),
+                        f.label + ": hidden Soldier reload did not follow the native weapon clock");
+                ++reloadSamples;
+            }
+            lastShotCycle = cycle;
+            lastShots = zone->garrisonShots_;
+        }
+        for(int i = 0; i < armySize; ++i) {
+            const auto* unit = dynamic_cast<const UnitBase*>(f.game->getObjectManager().getObject(armyIDs[i]));
+            if(!unit) continue;
+            require(unit->getAttackMode() != CAPTURE && !hidden(unit),
+                    f.label + ": automatic combat became Capture against the occupied target");
+            armyTargeted = armyTargeted || unit->getTarget() == zone;
+        }
+        const auto& attack = f.own->getCombatReward(Unit_Soldier);
+        const auto& defence = f.enemy->getCombatReward(Unit_Soldier);
+        const bool both = armyTargeted && zone->getHealth() < zoneHealth
+            && attack.hpRemovedMilli > attackReward.hpRemovedMilli
+            && defence.hpRemovedMilli > defenceReward.hpRemovedMilli
+            && zone->garrisonShots_ >= shotsBefore + 2 && cooldownObserved && reloadSamples > 0;
+        return both && (ai || defence.kills > defenceReward.kills);
+    }), f.label + ": real army attack and repeated credited counterfire/kill did not both occur");
+    if(bot) require(!bot->switchedOff() && bot->initialMilitaryValue >= 0,
+                    f.label + ": no live QuantBot pass ran during the army response");
+    record(name, "industrial=1 police=1 fog=1 range=3 real_mode_or_ai=1 attack_damage=1 counter_damage=1 repeated_fire=1 native_reload=1 capture_refused=1");
+}
+
 void checkOccupiedCaptureLock() {
     checkOccupiedCaptureHealth(false);
     checkOccupiedCaptureHealth(true);
@@ -356,6 +479,10 @@ void checkOccupiedCaptureLock() {
     checkOccupiedCaptureLegacy(false);
     checkOccupiedCaptureLegacy(true);
     checkOccupiedCaptureHunt();
+    checkOccupiedZoneCombat(GUARD, false);
+    checkOccupiedZoneCombat(HUNT, false);
+    checkOccupiedZoneCombat(AREAGUARD, false);
+    checkOccupiedZoneCombat(GUARD, true);
     checkOccupiedCaptureAlly();
     checkOccupiedCaptureMixedFriendly();
 }

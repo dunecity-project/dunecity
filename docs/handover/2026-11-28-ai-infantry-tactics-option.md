@@ -362,3 +362,29 @@ No match rules, protocol, save layout, or assertion thresholds change.
   payouts, and positive/unique native terminal outcomes in the ninth occupied
   capture case. Full nightly, four AI gates, all three original real-game seeds
   and real-screen menu appearance remain integration/qualification work.
+
+## Air 191 occupied-zone combat repair acceptance — 2026-11-29
+
+Stefan: "you need to attack occupied buildings". In Air 191 an enemy-garrisoned
+Industrial zone beside a police station and the opposing army around it appeared
+not to shoot in either direction.
+
+- Native automatic Guard, Hunt and Area Guard, plus the real QuantBot army
+  chooser, must acquire an enemy-occupied zone as an Attack target and cause
+  positive real projectile damage. A rejected Capture must not strand autonomous
+  combat, but explicit/player/queued Capture refusal remains refusal, not assault.
+- Garrisoned Soldiers retain their default range **3**, target actual visible
+  enemies within that range, fire repeatedly through normal weapon cooldowns,
+  remove enemy HP and credit actual occupant shots/kills. Hidden containment must
+  not remove the building's ability to observe a target.
+- Exercise an Industrial-zone/police-station/nearby-army native scene with positive
+  attack **and** counterfire activation. Player modes use their actual widgets;
+  the AI arm uses a live QuantBot. No forced target, visibility cheat, injected
+  damage or counter reset may make the result appear successful.
+- Preserve friendly/allied and incompatible-weapon exclusions, the global capture
+  permission, occupied door/ownership rules, empty-zone capture-first behavior,
+  and the independently pending no-low-HP/Hospital rules.
+- Protocol **195** is reserved by Integrator. No new persistent field is planned;
+  preserve SAVE 9912 if the independent pending rule lands first. Existing native
+  registrations are reused; report exact pinned AWS assertions and untested save
+  or real-screen scope, then hand the artifact to Integrator for immediate Air.

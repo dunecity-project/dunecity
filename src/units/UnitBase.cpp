@@ -2068,7 +2068,7 @@ void UnitBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
 
     ObjectBase::handleDamage(damage, damagerID, damagerOwner, provenance);
 
-    ObjectBase* pDamager = currentGame->getObjectManager().getObject(damagerID);
+    const ObjectBase* pDamager = currentGame->getObjectManager().getObject(damagerID);
 
     if(pDamager != nullptr){
 
@@ -2079,8 +2079,10 @@ void UnitBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
             FormationOrders::breakHunt(formationGroup, pDamager);
         }
 
+        // Keep damage/kill credit on the occupant; retaliation targets its physical cover.
+        if(const auto* shooter = dynamic_cast<const UnitBase*>(pDamager))
+            if(const auto* host = shooter->getGarrisonHost()) pDamager = host;
         if(attackMode == HUNT && !forced) {
-            ObjectBase* pDamager = currentGame->getObjectManager().getObject(damagerID);
             if(canAttack(pDamager)) {
                 if(!target || target.getObjPointer() == nullptr || !isInWeaponRange(target.getObjPointer())) {
                     // no target or target not on weapon range => switch target
@@ -2154,7 +2156,7 @@ bool UnitBase::isInGuardRange(const ObjectBase* pObject) const  {
         checkRange = getViewRange();
     }
 
-    return (blockDistance(checkFrom, pObject->getCenterPoint()) <= checkRange*TILESIZE);
+    return blockDistance(checkFrom, pObject->getClosestCenterPoint(checkFrom / TILESIZE)) <= checkRange*TILESIZE;
 }
 
 bool UnitBase::isInAttackRange(const ObjectBase* pObject) const {
@@ -2204,7 +2206,7 @@ bool UnitBase::isInAttackRange(const ObjectBase* pObject) const {
         checkRange = getViewRange() + 1;
     }
 
-    return (blockDistance(checkFrom, pObject->getCenterPoint()) <= checkRange*TILESIZE);
+    return blockDistance(checkFrom, pObject->getClosestCenterPoint(checkFrom / TILESIZE)) <= checkRange*TILESIZE;
 }
 
 bool UnitBase::isInWeaponRange(const ObjectBase* object) const {
@@ -2347,6 +2349,23 @@ void UnitBase::enterGarrison() {
     attackPos.invalidate();
     attackMode = GUARD;
     destination.invalidate();
+}
+
+const ZoneStructure* UnitBase::getGarrisonHost() const {
+    if(active || !pickedUp || currentGameMap == nullptr || location.isInvalid()) return nullptr;
+    // enterGarrison keeps the last on-map ingress tile. A host touches that tile within the
+    // entry distance; check only that bounded neighbourhood, not every city's structure list.
+    const int radius = DuneCity::ZoneGarrison::kEntryDistance.lround();
+    for(int y = std::max(0, location.y - radius);
+        y <= std::min(currentGameMap->getSizeY() - 1, location.y + radius); ++y) {
+        for(int x = std::max(0, location.x - radius);
+            x <= std::min(currentGameMap->getSizeX() - 1, location.x + radius); ++x) {
+            const auto* zone = dynamic_cast<const ZoneStructure*>(currentGameMap->getTile(x, y)->getGroundObject());
+            if(zone != nullptr && std::find(zone->getGarrison().begin(), zone->getGarrison().end(), objectID)
+                                    != zone->getGarrison().end()) return zone;
+        }
+    }
+    return nullptr;
 }
 
 void UnitBase::doGarrisonRelocation(const ZoneStructure* zone) {

@@ -586,10 +586,9 @@ void ZoneStructure::dropDeadOccupants() {
 const ObjectBase* ZoneStructure::findGarrisonTarget(int range) const {
     const ObjectBase* best = nullptr;
     FixPoint bestDistance = FixPt_MAX;
+    // Each occupant owns its allegiance and visibility, including after deviation ends inside.
     auto consider = [&](const ObjectBase* candidate) {
-        if(candidate == nullptr || !candidate->isAUnit() || !candidate->isActive() || candidate->getHealth() <= 0
-           || candidate->getOwner()->getTeamID() == owner->getTeamID()
-           || !candidate->isVisible(owner->getTeamID())) return;
+        if(candidate == nullptr || !candidate->isAUnit() || !candidate->isActive() || candidate->getHealth() <= 0) return;
         const Coord at = candidate->getLocation();
         const FixPoint distance = blockDistance(getClosestPoint(at), at);
         if(distance > range) return;
@@ -649,9 +648,9 @@ void ZoneStructure::updateGarrison() {
 
     bool anyReady = false;
     int range = 0;
+    // Hidden units still run their ordinary reload countdown in UnitBase::update().
     for(const Uint32 id : garrison_) {
-        UnitBase* unit = occupantUnit(id);
-        unit->tickGarrisonWeapon();
+        const UnitBase* unit = occupantUnit(id);
         anyReady = anyReady || unit->garrisonWeaponReady();
         range = std::max(range, unit->getWeaponRange());
     }
@@ -661,9 +660,11 @@ void ZoneStructure::updateGarrison() {
     if(target != nullptr) {
         const Coord at = target->getLocation();
         if(!target->isActive() || target->getHealth() <= 0 || !target->isAUnit()
-           || target->getOwner()->getTeamID() == owner->getTeamID()
-           || !target->isVisible(owner->getTeamID())
-           || blockDistance(getClosestPoint(at), at) > range) {
+           || blockDistance(getClosestPoint(at), at) > range
+           || std::none_of(garrison_.begin(), garrison_.end(), [&](Uint32 id) {
+                  const UnitBase* unit = occupantUnit(id);
+                  return unit != nullptr && unit->canAttack(target);
+              })) {
             target = nullptr;
         }
     }

@@ -385,6 +385,8 @@ public:
     /// cargo is hidden (off the map, inactive, unselectable, no orders). Its health, house and
     /// weapon reload stay its own; ZoneStructure keeps the list and deploys it again.
     void enterGarrison();
+    /// The actual zone containing this hidden unit, or null. No container ownership is inferred.
+    const ZoneStructure* getGarrisonHost() const;
     /// A reserved automatic walk into this friendly shelter; cleared by arrival or a new order.
     Uint32 getGarrisonRelocationTarget() const { return garrisonRelocationTarget_; }
     void doGarrisonRelocation(const ZoneStructure* zone);
@@ -392,8 +394,7 @@ public:
     /// centre), with the damage and Trooper short-range rules of attack(). FROMTILE is the zone
     /// tile nearest the target. Returns false while reloading.
     bool fireFromGarrison(const ObjectBase* target, const Coord& muzzle, const Coord& fromTile);
-    /// A hidden unit does not run update(), so its garrison ticks the reload clock.
-    void tickGarrisonWeapon() { if(primaryWeaponTimer > 0) --primaryWeaponTimer; }
+    /// Readiness uses the ordinary unit reload clock, including while contained.
     bool garrisonWeaponReady() const { return numWeapons > 0 && primaryWeaponTimer == 0; }
 
     /**

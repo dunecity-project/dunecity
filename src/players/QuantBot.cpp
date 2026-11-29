@@ -1014,6 +1014,9 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
         && !campaignAIAttackFlag && !bPossiblyOwnFremen && (pObject->getItemID() != Unit_Saboteur)) {
         campaignAIAttackFlag = true;
     }
+    const ObjectBase* retaliationTarget = pDamager;
+    if(const auto* shooter = dynamic_cast<const UnitBase*>(pDamager))
+        if(const auto* host = shooter->getGarrisonHost()) retaliationTarget = host;
     // A confirmed hit on a building or worker we own makes the attacker a legal
     // air defence contact for a short grace, so the reload between volleys does
     // not read as the attack having stopped. Bounded: pruned on every air pass.
@@ -1025,7 +1028,7 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
         && !QuantBotInternal::capturedZone(pObject)
         && pDamager->getOwner()!=nullptr
         && pDamager->getOwner()->getTeamID()!=getHouse()->getTeamID()) {
-        assetAttackerContacts[damagerID]={getGameCycleCount(),pObject->isAStructure()};
+        assetAttackerContacts[retaliationTarget->getObjectID()]={getGameCycleCount(),pObject->isAStructure()};
     }
     if (pObject->isAStructure()) {
         // Repair is the builder's spending; a Fighter only defends the building.
@@ -1041,7 +1044,7 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
         }
         // no point scrambling to defend a missile
         if(pDamager->getItemID() != Structure_Palace) {
-            scrambleUnitsAndDefend(pDamager,false,pObject);
+            scrambleUnitsAndDefend(retaliationTarget,false,pObject);
         }
 
 	}
@@ -1060,7 +1063,7 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
         // A hit on a hunt party's member is contact (Blob waves): a gathering, marching or
         // reforming party unblobs into the fight before the per-unit reactions below.
         if (damage>0 && pDamager->getOwner()->getTeamID()!=getHouse()->getTeamID())
-            huntPartyMemberHit(pGroundUnit, pDamager);
+            huntPartyMemberHit(pGroundUnit, retaliationTarget);
 
         const bool autonomousAttack = engineHuntAttack(pGroundUnit);
 		// Stop him dead in his tracks if he's going to rally point. An MCV keeps
@@ -1076,7 +1079,7 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
 		}
 
         if (isCampaignEnemy() && damage>0 && campaignCombatUnit(pGroundUnit)
-            && pGroundUnit->canAttack(pDamager) && unitRole(pGroundUnit, {UnitRole::Repair}) == UnitRole::Free
+            && pGroundUnit->canAttack(retaliationTarget) && unitRole(pGroundUnit, {UnitRole::Repair}) == UnitRole::Free
             && pGroundUnit->getAttackMode()!=RETREAT) {
             // GUARD only searches its own weapon range, so a tank otherwise
             // remains idle while an outranging launcher kills it. Retaliation
@@ -1084,12 +1087,12 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
             if (!pGroundUnit->hasATarget() || !pGroundUnit->isInWeaponRange(pGroundUnit->getTarget())) {
                 const_cast<GroundUnit*>(pGroundUnit)->setGuardPoint(pGroundUnit->getLocation());
                 doSetAttackMode(pGroundUnit,AREAGUARD);
-                doAttackObject(pGroundUnit,pDamager,!pGroundUnit->isInAttackRange(pDamager));
-                defenceAssignments[pGroundUnit->getObjectID()]=pDamager->getObjectID();
+                doAttackObject(pGroundUnit,retaliationTarget,!pGroundUnit->isInAttackRange(retaliationTarget));
+                defenceAssignments[pGroundUnit->getObjectID()]=retaliationTarget->getObjectID();
                 traceDecision("campaign_retaliation",AITelemetry::Record()
-                    .set("unit",pGroundUnit->getObjectID()).set("target",damagerID));
+                    .set("unit",pGroundUnit->getObjectID()).set("target",retaliationTarget->getObjectID()));
             }
-            scrambleUnitsAndDefend(pDamager);
+            scrambleUnitsAndDefend(retaliationTarget);
         }
 
 		if (QuantBotInternal::harvesterItem(pGroundUnit->getItemID())) {
@@ -1099,7 +1102,7 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
 			if (pHarvester->isActive()) {
 				// A Palace is a missile's launcher, not a contact: never scramble to it (vanilla
 				// m22: a Death Hand on a harvester sent the army into the Sardaukar base).
-				if (pDamager->getItemID() != Structure_Palace) scrambleUnitsAndDefend(pDamager,false,pObject);
+                if (pDamager->getItemID() != Structure_Palace) scrambleUnitsAndDefend(retaliationTarget,false,pObject);
                 auto& safety = harvesterSafety[pHarvester->getObjectID()];
                 safety.nextCheck = 0;
                 safety.retreatUntil = getGameCycleCount() + MILLI2CYCLES(30000);
@@ -1123,9 +1126,9 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
 			for (const auto& entry : colonistEscorts()) {
 				if (entry.second != pGroundUnit->getObjectID()) continue;
 				const auto* escort = dynamic_cast<const UnitBase*>(getObject(entry.first));
-				if (escort && unitRole(escort, {UnitRole::Human}) == UnitRole::Free && escort->canAttack(pDamager)
-					&& escort->getTarget() != pDamager)
-					doAttackObject(escort, pDamager, false);
+                if (escort && unitRole(escort, {UnitRole::Human}) == UnitRole::Free && escort->canAttack(retaliationTarget)
+                    && escort->getTarget() != retaliationTarget)
+                    doAttackObject(escort, retaliationTarget, false);
 			}
 		}
 		else if (autonomousAttack && (pGroundUnit->getItemID() == Unit_Launcher
