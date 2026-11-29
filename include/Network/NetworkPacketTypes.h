@@ -718,7 +718,9 @@
 //      only where at most one enemy Rocket Turret reaches (Stefan, 2026-11-29: "don't build buildings in range of
 //      enemy rocket turrets. apart from rocket turrets" ... "place rocket turrets only where you can only be hit by
 //      one enemy rocket turret, not more than one"); AiPlanBuilding plans included. No save change.
-#define NETWORK_PROTOCOL_VERSION            252
+// 253: StrikeStaging (default off) releases wherever the pool stands, crowded pools leave/join, 3-min hold, gradual
+//      growth; Stefan's carryall rule applies to every house (UnitBase, unconditional). No save change.
+#define NETWORK_PROTOCOL_VERSION            253
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

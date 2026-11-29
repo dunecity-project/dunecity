@@ -1806,6 +1806,9 @@ private:
     /// readiness \a start, at \a objective (may be null).
     void startStrike(const std::vector<Uint32>& ids, int64_t value, int64_t size, int64_t start,
                      const ObjectBase* objective);
+    /// A crowded house's pool (ForceConcentrationPolicy::kStrikeJoin): \a ids, worth \a value, join
+    /// the strike that is out, so it is scored with them.
+    void joinStrike(const std::vector<Uint32>& ids, int64_t value);
     /// Follows the strike that is out and scores it once it retreated, died or went idle, or
     /// kStrikeMaxMs after it left (ForceConcentrationPolicy::strikeEnd), sizing the next one with
     /// nextStrikeSize. Called by updateCustomWave every AI pass.
@@ -1966,10 +1969,11 @@ private:
         /// the military value limit, and the last one's value, members and StrikeStaging release
         /// (ForceConcentrationPolicy::StrikeRelease; 0: not staged).
         int wavesLaunched = 0, waveLimitBps = 0, lastWaveValue = 0, lastWaveMembers = 0, lastWaveRelease = 0;
-        /// StrikeStaging: attack checks it held, strikes released by rule, and whether the current
-        /// staging has logged its STRIKE_STAGING hold line; strikes scored, the successes among
-        /// them, and the strike size after the last one.
-        int strikeHolds = 0, strikeThreshold = 0, strikeCaps = 0, strikeTimeouts = 0, strikeHoldLogged = 0;
+        /// StrikeStaging: attack checks it held, strikes released by rule, crowded pools that joined
+        /// the strike out, and whether the current staging has logged its STRIKE_STAGING hold line;
+        /// strikes scored, the successes among them, and the strike size after the last one.
+        int strikeHolds = 0, strikeThreshold = 0, strikeCaps = 0, strikeTimeouts = 0, strikeJoins = 0,
+            strikeHoldLogged = 0;
         int strikesScored = 0, strikeSuccesses = 0, strikeSize = 0;
     };
     ForceStats forceStats;

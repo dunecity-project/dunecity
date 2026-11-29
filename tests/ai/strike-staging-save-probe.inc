@@ -9,6 +9,15 @@
 // defending and garrisoned - with the adaptive strike size, the success streak and the units built
 // after the load that have stood in the pool or left in a strike. The bot's own STRIKE_STAGING lines
 // (hold, strike, scored) carry every size decision. tests/ai/strike-staging-save.py asserts the arms.
+// Stefan's save "notattacking" (2026-11-30): "big buildups of units and not doing anything with them";
+// "they all just not moving. even if they stuck they should be able to get a carryall to move them".
+// Every sample also takes a census of each QuantBot house's ground army (STRIKE_STAGING_SAVE_UNITS): its
+// attack modes, the units that want to move and have stood on one tile for 10 s and for the long-stall
+// rescue's 30 s, the units with no passable neighbouring tile (boxed in), those waiting for or riding a
+// Carryall, and its Carryalls; tests/ai/not-attacking-save.py reads it.
+
+#include <units/Carryall.h>
+#include <units/GroundUnit.h>
 
 namespace StrikeStagingSave {
 
@@ -29,6 +38,7 @@ struct Pool {
     std::set<Uint32> joined;
     std::set<Uint32> struck;     // every unit that left in a strike
     int rejoined = 0;            // strike members that had left in an earlier strike (survivors)
+    std::set<Uint32> lifted;     // ground units seen riding a Carryall since the load
 };
 
 Coord poolPoint(const QuantBot* quantBot) {
@@ -39,6 +49,63 @@ bool atPoint(const UnitBase* unit, Coord point) {
     const Coord at = unit->getLocation();
     return point.isValid() && std::max(std::abs(at.x - point.x), std::abs(at.y - point.y))
         <= ForceConcentrationPolicy::kBundleClearMaxTiles + 2;
+}
+
+/// A ground military unit the census and the lift count consider (the sample's army filter).
+bool armyUnit(const UnitBase* unit) {
+    return unit->getHealth() > 0 && unit->isAGroundUnit() && unit->canAttack()
+        && QuantBotBuildPolicy::militaryItem(unit->getItemID()) && unit->getItemID() != Unit_Saboteur;
+}
+
+/// No neighbouring tile the unit could step on now: walled in by buildings, terrain and units.
+bool boxedIn(const UnitBase* unit) {
+    const Coord at = unit->getLocation();
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx)
+            if ((dx || dy) && currentGameMap->tileExists(at + Coord(dx, dy)) && unit->canPass(at.x + dx, at.y + dy))
+                return false;
+    return true;
+}
+
+/// The house's ground army by attack mode, stall and Carryall state, and its Carryalls.
+void census(Game& game, const char* phase, Uint32 first, int h, const House* house, Pool& pool) {
+    std::array<int, ATTACKMODE_MAX> modes{};
+    int units = 0, other = 0, intent = 0, stalled10 = 0, stalled30 = 0, boxed = 0, awaiting = 0, riding = 0;
+    int carryalls = 0, booked = 0, carrying = 0, free = 0;
+    for (const auto* unit : unitList) {
+        if (unit->getOwner() != house || unit->getHealth() <= 0) continue;
+        if (isCarryallUnit(unit->getItemID())) {
+            const auto* carryall = static_cast<const Carryall*>(unit);
+            ++carryalls;
+            if (carryall->hasCargo()) ++carrying;
+            if (carryall->isBooked()) ++booked;
+            else if (!carryall->isDropOfferer() && carryall->isOwnedCarrier() && unit->isActive()
+                     && currentGameMap->tileExists(unit->getLocation())) ++free;
+            continue;
+        }
+        if (!armyUnit(unit)) continue;
+        if (unit->isPickedUp()) { ++riding; pool.lifted.insert(unit->getObjectID()); continue; }
+        if (!unit->isActive()) continue;
+        ++units;
+        const int mode = unit->getAttackMode();
+        if (mode >= 0 && mode < ATTACKMODE_MAX) ++modes[mode]; else ++other;
+        if (unit->hasMovementIntent()) ++intent;
+        if (unit->getStalledCycleCount() >= Uint32(MILLI2CYCLES(10000))) ++stalled10;
+        if (unit->isLongStalled()) ++stalled30;
+        if (boxedIn(unit)) ++boxed;
+        if (static_cast<const GroundUnit*>(unit)->isAwaitingPickup()) ++awaiting;
+    }
+    SDL_Log("STRIKE_STAGING_SAVE_UNITS: %s", AITelemetry::Record().set("phase", phase).set("house", h)
+        .set("cycle", game.getGameCycleCount()).set("elapsed", game.getGameCycleCount() - first)
+        .set("units", units).set("guard", modes[GUARD]).set("area_guard", modes[AREAGUARD])
+        .set("ambush", modes[AMBUSH]).set("hunt", modes[HUNT]).set("stop", modes[STOP])
+        .set("capture", modes[CAPTURE]).set("carryall_requested", modes[CARRYALLREQUESTED])
+        .set("retreat", modes[RETREAT]).set("hold", modes[HOLD])
+        .set("other_mode", other + modes[HARVEST] + modes[SABOTAGE]).set("intent", intent)
+        .set("stalled_10s", stalled10).set("stalled_30s", stalled30).set("boxed_in", boxed)
+        .set("awaiting_pickup", awaiting).set("riding", riding).set("lifted", static_cast<int64_t>(pool.lifted.size()))
+        .set("carryalls", carryalls).set("carryalls_booked", booked).set("carryalls_carrying", carrying)
+        .set("carryalls_free", free).json().c_str());
 }
 
 void sample(Game& game, const char* phase, Uint32 first, std::array<Pool, NUM_HOUSES>& pools) {
@@ -103,6 +170,7 @@ void sample(Game& game, const char* phase, Uint32 first, std::array<Pool, NUM_HO
             .set("kill_value", house->getKillValue()).set("loss_value", house->getLossValue())
             .set("structures_destroyed", house->getNumDestroyedStructures())
             .set("units_destroyed", house->getNumDestroyedUnits()).json().c_str());
+        census(game, phase, first, h, house, pool);
     }
 }
 } // namespace StrikeStagingSave
@@ -121,6 +189,11 @@ void runStrikeStagingSave(Game& game, int minutes) {
     Uint32 next = first + MILLI2CYCLES(30000);
     while (!game.finished && game.getGameCycleCount() < end) {
         game.updateGameState();
+        // Every army unit a Carryall picks up (the flight takes seconds; every 8th cycle sees it).
+        if ((game.getGameCycleCount() & 7) == 0)
+            for (const auto* unit : unitList)
+                if (unit->isPickedUp() && unit->getOwner() && StrikeStagingSave::armyUnit(unit))
+                    pools[unit->getOwner()->getHouseID()].lifted.insert(unit->getObjectID());
         // Every whole-army wave, as the house launched it (forceStats and the strike record are
         // updated at the launch).
         for (int h = 0; h < NUM_HOUSES; ++h) {

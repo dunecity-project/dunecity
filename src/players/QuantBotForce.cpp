@@ -1874,6 +1874,14 @@ void QuantBot::startStrike(const std::vector<Uint32>& ids, int64_t value, int64_
     strike.destroyed = 0;
 }
 
+void QuantBot::joinStrike(const std::vector<Uint32>& ids, int64_t value) {
+    constexpr int64_t kMax = std::numeric_limits<Sint32>::max();
+    strike.value = Sint32(std::clamp<int64_t>(int64_t(strike.value) + value, 0, kMax));
+    for (const Uint32 id : ids)
+        if (const auto* unit = dynamic_cast<const UnitBase*>(getObject(id)); unit && unit->isAGroundUnit())
+            strike.members.insert(id);
+}
+
 void QuantBot::updateStrike() {
     if (!strike.out()) return;
     const Uint32 now = getGameCycleCount();
@@ -1895,8 +1903,7 @@ void QuantBot::updateStrike() {
     const bool success = Force::strikeSucceeded(strike.destroyed, losses, strike.reached);
     const int64_t cap = Force::strikeCap(strike.start, militaryValueLimit, botConfig().force.strikeStagingMaxPercent);
     const int growth = strikeGrowthPercent();
-    const auto next = Force::nextStrikeSize(strike.gatheredFor, strike.successes, success, strike.value, strike.start,
-                                            cap, growth);
+    const auto next = Force::nextStrikeSize(strike.gatheredFor, strike.successes, success, strike.start, cap, growth);
     ++forceStats.strikesScored;
     if (success) ++forceStats.strikeSuccesses;
     forceStats.strikeSize = int(std::min<int64_t>(next.size, std::numeric_limits<int>::max()));

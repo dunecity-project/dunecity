@@ -3030,6 +3030,15 @@ UnitBase::PathRequestStats UnitBase::resolvePendingPathRequest() {
     return stats;
 }
 
+// Stefan's carryall rule (2026-11-30): "if units get stuck trying to move to a location, they can
+// call in a carryall". It holds for every house that owns a free Carryall, player or bot, whatever
+// the Manual Carryall Drops game rule says. A bot, or a player who ticked that rule, waits for a busy
+// fleet in CARRYALLREQUESTED as before; anyone else only takes a carrier that is free now and
+// otherwise carries on exactly as before, so a house with no free Carryall sees no change.
+static bool waitsForCarryall(const House* owner) {
+    return currentGame->getGameInitSettings().getGameOptions().manualCarryallDrops || owner->isAI();
+}
+
 void UnitBase::finishPathRequest(PathRequestStats& stats) {
     const bool pathFound = stats.pathFound;
 
@@ -3053,10 +3062,13 @@ void UnitBase::finishPathRequest(PathRequestStats& stats) {
                 if(getOwner()->hasCarryalls()
                    && this->isAGroundUnit()
                    && !static_cast<GroundUnit*>(this)->hasBookedCarrier()
-                   && (currentGame->getGameInitSettings().getGameOptions().manualCarryallDrops || getOwner()->isAI())
                    && currentDistance >= MIN_CARRYALL_LIFT_DISTANCE) {
-                    
-                    static_cast<GroundUnit*>(this)->requestCarryall();
+                    auto* ground = static_cast<GroundUnit*>(this);
+                    if(waitsForCarryall(getOwner())) {
+                        ground->requestCarryall();
+                    } else {
+                        ground->requestCarryallRescue();
+                    }
                     noProgressCount = 0;
                     carryallRequestCooldown = MILLI2CYCLES(2000); // 2 second cooldown (reduced from 5s)
                 }
@@ -3076,12 +3088,15 @@ void UnitBase::finishPathRequest(PathRequestStats& stats) {
                 setTarget(nullptr);
             }
 
-            if(getOwner()->hasCarryalls()
-               && this->isAGroundUnit()
-               && !static_cast<GroundUnit*>(this)->hasBookedCarrier()
-               && (currentGame->getGameInitSettings().getGameOptions().manualCarryallDrops || getOwner()->isAI())
-               && blockDistance(location, destination) >= MIN_CARRYALL_LIFT_DISTANCE) {
-                static_cast<GroundUnit*>(this)->requestCarryall();
+            auto* ground = this->isAGroundUnit() ? static_cast<GroundUnit*>(this) : nullptr;
+            const bool liftable = ground != nullptr && getOwner()->hasCarryalls()
+                && !ground->hasBookedCarrier()
+                && blockDistance(location, destination) >= MIN_CARRYALL_LIFT_DISTANCE;
+            if(liftable && waitsForCarryall(getOwner())) {
+                ground->requestCarryall();
+            } else if(liftable && ground->requestCarryallRescue()) {
+                // A free carrier is on its way: the order stands, and the carrier puts the unit down
+                // at its destination or the nearest free spot to it (Carryall::deployUnit).
             } else if(getOwner()->isAI()
                       && isHarvesterLikeUnit(getItemID())
                       && !harvesterIsReturning(this)
@@ -3197,12 +3212,8 @@ void UnitBase::tryLongStallCarryallRescue() {
     if(getOwner() == nullptr || !getOwner()->hasCarryalls()) {
         return;
     }
-    // The same authorization the existing automatic requests use: a human player opts in through
-    // the game option, a bot always manages its own transport.
-    if(!(currentGame->getGameInitSettings().getGameOptions().manualCarryallDrops
-         || getOwner()->isAI())) {
-        return;
-    }
+    // No Manual Carryall Drops check: Stefan's carryall rule (waitsForCarryall above) holds for every
+    // house, and this request is the polite one that only ever takes a carrier that is free.
 
     // Spread simultaneous stalls over at most one second of simulation time, including
     // the first attempt. The phase uses synchronized state, so worker timing cannot affect it.

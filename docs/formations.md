@@ -3531,16 +3531,18 @@ the whole-army Custom wave (`QuantBot::launchGroundHunt`; the rules are `ForceCo
   house's zone garrisons (a capture order at a zone) and the holders of a defence role are not in the
   pool and do not count as ready. Pooled units keep no role: base defence takes them as it takes the
   bundled reserve.
-- The release: the strike leaves when the value standing within `bundleRadius(n)+2` tiles of the point
-  reaches the strike size (`threshold`), every unit at the price the launch counts it; then the whole
-  pool leaves as one wave through the unchanged whole-army path, what is still walking included. At
-  the military cap (the house's whole military value within `kStrikeCapSlackPercent`, 5%, of the
-  limit) the pool cannot grow, so it leaves once `kBundleGateBps` (70%) of what can leave, at most the
-  size, stands there (`cap`). `StrikeStagingHoldMinutes` (1-60, default 15) after the pool was first
-  ready it leaves with whatever it has (`timeout`), on the saved `bundleGateSince` clock that only a
-  launch resets. Without a staging point everything that can leave counts as gathered.
+- The release: the strike leaves when what can leave is worth the strike size (`threshold`), wherever
+  it stands, every unit at the price the launch counts it; the whole pool leaves as one wave through
+  the unchanged whole-army path, what is still walking included. A crowded house (its whole military
+  value within `kStrikeCapSlackPercent`, 5%, of the limit, or over it) cannot grow its pool, so it
+  leaves at once with everything free (`cap`). `StrikeStagingHoldMinutes` (1-60, default 3) after the
+  pool was first ready it leaves with whatever it has (`timeout`), on the saved `bundleGateSince` clock
+  that only a launch resets. The value standing within `bundleRadius(n)+2` tiles of the point is
+  logged (`gathered`) but no longer decides anything.
 - One strike is out at a time: until it is scored the pool keeps gathering at home
-  (`attack_deferred`, `reason=strike_out`).
+  (`attack_deferred`, `reason=strike_out`), unless the house is crowded: then the pool joins the
+  strike that is out (`join`: its value and ground members are added to it), so a house at its unit
+  limit never parks the overflow at home.
 - Scoring (`updateStrike`, every `updateCustomWave`): a strike is scored when the house recalls its army
   (`retreated`), when its members still in the tracked wave are worth less than `kStrikeSpentPercent`
   (25%) of what left - dead or gone idle (`spent`) - or `kStrikeMaxMs` (6 minutes) after it left
@@ -3550,20 +3552,20 @@ the whole-army Custom wave (`QuantBot::launchGroundHunt`; the rules are `ForceCo
   it destroyed a structure. Anything else is a failure, a strike that lost nothing but reached nothing
   included.
 - The size (`nextStrikeSize`): the first strike gathers for the house readiness. After a failure the
-  next gathers for `StrikeStagingGrowth` (1.0-4.0, default 1.5) times the failed strike, at most
-  `StrikeStagingMaxPercent` (10-100, default 70) of the military value limit (the cap, never below the
-  readiness). The failed strike is the larger of its size and the value that actually left: a pool that
-  left above its size failed at what left. A success keeps the size; the `kStrikeDecayStreak`-th (2nd)
-  success in a row takes `kStrikeDecayPercent` (90%) of it, never below the readiness, and starts the
-  count again. On the group save (limit 100,000, readiness 8,750) failures alone run 8,750, 13,125,
-  19,687, 29,530, 44,295, 66,442, 70,000.
+  next gathers for `StrikeStagingGrowth` (1.0-4.0, default 1.5) times the size the failed strike
+  gathered for, whatever value left with it, at most `StrikeStagingMaxPercent` (10-100, default 70) of
+  the military value limit (the cap, never below the readiness). A success keeps the size; the
+  `kStrikeDecayStreak`-th (2nd) success in a row takes `kStrikeDecayPercent` (90%) of it, never below
+  the readiness, and starts the count again. On the group save (limit 100,000, readiness 8,750)
+  failures alone run 8,750, 13,125, 19,687, 29,530, 44,295, 66,442, 70,000.
 - Saved (`SAVEGAMEVERSION_STRIKE_STAGING`, 9921): the size, the success streak and the strike that is
   out (members, launch value and cycle, the size it gathered for, the readiness, objective, reached,
   structures destroyed). An older save starts with no size and no strike out, so its first strike
   gathers for the readiness.
 - Telemetry: `STRIKE_STAGING: event=hold ... size= start= cap= streak= gathered= point=x,y` (first
   hold of a staging), `event=strike reason=... value= size= start= cap= gathered= members= met=
-  target_at=x,y` and `event=scored end=... success= destroyed= losses= reached= value= size= next=
+  target_at=x,y`, `event=join value= members= strike_value= strike_members= army= limit=` and
+  `event=scored end=... success= destroyed= losses= reached= value= size= next=
   streak= cap= growth=`; the AI decision log adds `strike_home_point`, `strike_scored` and the
   `attack_deferred` reasons `strike_staging` (with `strike_size`, `gathered_value`, `held_cycles`) and
   `strike_out`. `forceStats` counts every whole-army wave and its value in basis points of the limit
@@ -3575,13 +3577,21 @@ Earlier versions (v1-v3) held a one-off strike of a fixed share of the limit or 
 (`StrikeStagingPercent` 40/60/80) at a forward bundle point. On the group save every first strike left
 on the hold timeout: the pool jammed in the city's streets on its way to the forward point, 12-60
 Troopers per house on garrison orders counted as ready, and base defence held part of the rest
-(`docs/handover/2026-11-29-strike-staging.md`).
+(`docs/handover/2026-11-29-strike-staging.md`). v4 counted only the value standing at the home point,
+held 15 minutes and sized the next strike from the value that left. On Stefan's save notattacking
+(2026-11-30: "the ai isn't attacking... big buildups of units and not doing anything with them")
+every house stood at 2-4 times its military value limit: 4,400-22,850 of 116,650-255,650 free
+reached the point through the city, so each pool waited out the 15 minutes, and every failed crowded
+strike set the next size to the 70,000 cap (`docs/handover/2026-11-30-not-attacking.md`).
 
-Tests: `ForceConcentrationPolicyTestCase.cpp` (the size ladder, the cap and floor boundaries, growth
-from what left, release, end and success boundaries), `quantbot_force_concentration` (the campaign gate,
-the home point outside the streets, the real `updateStrike` growth, cap and decay, the destroyed
-structure credit to members only, and the save roundtrip with an older save), `quantbot_strike_staging_campaign`
-(`tests/ai/strike-staging-campaign.py`: forced on, a vanilla and a Dune City campaign mission play the
-same simulation and ground waves as with it off), and `tests/ai/strike-staging-save.py` (the group save,
-30 minutes off and on: sizes follow the rule after every scored strike, stop at the cap, and new units
-join the pool). Study: `docs/handover/2026-11-29-strike-staging.md`.
+Tests: `ForceConcentrationPolicyTestCase.cpp` (the size ladder, the cap and floor boundaries, one growth
+step whatever left, the release wherever the pool stands, crowded, timeout and join, end and success
+boundaries), `quantbot_force_concentration` (the campaign gate, the home point outside the streets, the
+real `updateStrike` growth, cap and decay, a pool joining the strike that is out, the destroyed
+structure credit to members only, and the save roundtrip with an older save),
+`quantbot_strike_staging_campaign` (`tests/ai/strike-staging-campaign.py`: forced on, a vanilla and a
+Dune City campaign mission play the same simulation and ground waves as with it off),
+`tests/ai/strike-staging-save.py` (the group save, 30 minutes off and on: sizes follow the rule after
+every scored strike, stop at the cap, and new units join the pool) and `tests/ai/not-attacking-save.py`
+(the notattacking save, 10 minutes: every house launches within 240 s; per house the first launch,
+units and value sent, census and carryall lifts). Study: `docs/handover/2026-11-29-strike-staging.md`.

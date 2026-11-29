@@ -333,63 +333,66 @@ TEST_CASE("Force: a staged strike grows by its growth after each failure up to t
     // Failures from the readiness at x1.5 (150%): six to the cap, which it then keeps.
     const std::vector<int64_t> ladder{8750, 13125, 19687, 29530, 44295, 66442, 70000, 70000};
     for (size_t i = 0; i + 1 < ladder.size(); ++i) {
-        const auto next = nextStrikeSize(ladder[i], 0, false, ladder[i], 8750, 70000, 150);
+        const auto next = nextStrikeSize(ladder[i], 0, false, 8750, 70000, 150);
         REQUIRE(next.size == ladder[i + 1]);
         REQUIRE(next.successes == 0);
     }
-    REQUIRE(nextStrikeSize(0, 0, false, 0, 8750, 70000, 150).size == 13125);   // nothing scored yet: the start
+    REQUIRE(nextStrikeSize(0, 0, false, 8750, 70000, 150).size == 13125);   // nothing scored yet: the start
     // The cap boundary: 46666 x 1.5 = 69999 stays below it, 46667 x 1.5 = 70000.5 reaches it.
-    REQUIRE(nextStrikeSize(46666, 0, false, 46666, 8750, 70000, 150).size == 69999);
-    REQUIRE(nextStrikeSize(46667, 0, false, 46667, 8750, 70000, 150).size == 70000);
-    REQUIRE(nextStrikeSize(46668, 0, false, 46668, 8750, 70000, 150).size == 70000);
-    // A pool that left above its size failed at what left: the next strike is 1.5 times that ...
-    REQUIRE(nextStrikeSize(8750, 0, false, 25000, 8750, 70000, 150).size == 37500);
-    REQUIRE(nextStrikeSize(8750, 0, false, 46667, 8750, 70000, 150).size == 70000);
-    REQUIRE(nextStrikeSize(8750, 0, false, 120000, 8750, 70000, 150).size == 70000);
-    // ... and one that left below it (a timeout or the cap release) grows from its size.
-    REQUIRE(nextStrikeSize(13125, 0, false, 9000, 8750, 70000, 150).size == 19687);
+    REQUIRE(nextStrikeSize(46666, 0, false, 8750, 70000, 150).size == 69999);
+    REQUIRE(nextStrikeSize(46667, 0, false, 8750, 70000, 150).size == 70000);
+    REQUIRE(nextStrikeSize(46668, 0, false, 8750, 70000, 150).size == 70000);
+    // One growth step per failure, whatever value left with it (Main, 2026-11-30, on Stefan's save
+    // notattacking: "no jump from 8,750 straight to 70,000 after failures; grow gradually"): a crowded
+    // pool that left with 142,300 after gathering for 8,750 makes the next strike 13,125, not the cap.
+    REQUIRE(nextStrikeSize(8750, 0, false, 8750, 70000, 150).size == 13125);
+    REQUIRE(nextStrikeSize(13125, 0, false, 8750, 70000, 150).size == 19687);
     // The growth: StrikeStagingGrowth in percent, never below 100 (no shrinking on a failure).
-    REQUIRE(nextStrikeSize(8750, 0, false, 8750, 8750, 70000, 200).size == 17500);
-    REQUIRE(nextStrikeSize(8750, 0, false, 8750, 8750, 70000, 125).size == 10937);
-    REQUIRE(nextStrikeSize(13125, 0, false, 13125, 8750, 70000, 90).size == 13125);
+    REQUIRE(nextStrikeSize(8750, 0, false, 8750, 70000, 200).size == 17500);
+    REQUIRE(nextStrikeSize(8750, 0, false, 8750, 70000, 125).size == 10937);
+    REQUIRE(nextStrikeSize(13125, 0, false, 8750, 70000, 90).size == 13125);
     // A failure ends a success streak.
-    REQUIRE(nextStrikeSize(13125, 1, false, 13125, 8750, 70000, 150).successes == 0);
-    REQUIRE(nextStrikeSize(13125, 1, false, 13125, 8750, 70000, 150).size == 19687);
-    // A success keeps the size, whatever left; the second in a row takes 10% (truncating), never
-    // below the start, and starts the streak again.
-    REQUIRE(nextStrikeSize(44295, 0, true, 60000, 8750, 70000, 150).size == 44295);
-    REQUIRE(nextStrikeSize(44295, 0, true, 60000, 8750, 70000, 150).successes == 1);
-    REQUIRE(nextStrikeSize(44295, 1, true, 60000, 8750, 70000, 150).size == 39865);
-    REQUIRE(nextStrikeSize(44295, 1, true, 60000, 8750, 70000, 150).successes == 0);
-    REQUIRE(nextStrikeSize(70000, 1, true, 70000, 8750, 70000, 150).size == 63000);
-    REQUIRE(nextStrikeSize(9722, 1, true, 9722, 8750, 70000, 150).size == 8750);   // 8749.8 floors at the start
-    REQUIRE(nextStrikeSize(9723, 1, true, 9723, 8750, 70000, 150).size == 8750);   // 8750.7 truncates to 8750
-    REQUIRE(nextStrikeSize(9724, 1, true, 9724, 8750, 70000, 150).size == 8751);
-    REQUIRE(nextStrikeSize(0, 0, true, 20000, 8750, 70000, 150).size == 8750);
-    REQUIRE(nextStrikeSize(0, 0, true, 20000, 8750, 70000, 150).successes == 1);
+    REQUIRE(nextStrikeSize(13125, 1, false, 8750, 70000, 150).successes == 0);
+    REQUIRE(nextStrikeSize(13125, 1, false, 8750, 70000, 150).size == 19687);
+    // A success keeps the size; the second in a row takes 10% (truncating), never below the start, and
+    // starts the streak again.
+    REQUIRE(nextStrikeSize(44295, 0, true, 8750, 70000, 150).size == 44295);
+    REQUIRE(nextStrikeSize(44295, 0, true, 8750, 70000, 150).successes == 1);
+    REQUIRE(nextStrikeSize(44295, 1, true, 8750, 70000, 150).size == 39865);
+    REQUIRE(nextStrikeSize(44295, 1, true, 8750, 70000, 150).successes == 0);
+    REQUIRE(nextStrikeSize(70000, 1, true, 8750, 70000, 150).size == 63000);
+    REQUIRE(nextStrikeSize(9722, 1, true, 8750, 70000, 150).size == 8750);   // 8749.8 floors at the start
+    REQUIRE(nextStrikeSize(9723, 1, true, 8750, 70000, 150).size == 8750);   // 8750.7 truncates to 8750
+    REQUIRE(nextStrikeSize(9724, 1, true, 8750, 70000, 150).size == 8751);
+    REQUIRE(nextStrikeSize(0, 0, true, 8750, 70000, 150).size == 8750);
+    REQUIRE(nextStrikeSize(0, 0, true, 8750, 70000, 150).successes == 1);
     // A negative streak counts from none.
-    REQUIRE(nextStrikeSize(44295, -3, true, 44295, 8750, 70000, 150).successes == 1);
+    REQUIRE(nextStrikeSize(44295, -3, true, 8750, 70000, 150).successes == 1);
 }
 
-TEST_CASE("Force: a staged strike leaves at its size, at the military cap or when overdue", "[ai][force]") {
-    // The value standing at the staging point reaches the size: the strike leaves.
-    REQUIRE(strikeRelease(13125, 20000, 13125, 50000, 100000, false) == kStrikeThreshold);
-    REQUIRE(strikeRelease(13124, 20000, 13125, 50000, 100000, false) == kStrikeHold);
-    REQUIRE(strikeRelease(0, 0, 0, 0, 100000, false) == kStrikeThreshold);
-    // Within kStrikeCapSlackPercent of the limit no bigger pool can be built: it leaves once
-    // kBundleGateBps of what can leave, at most the size, stands at the point.
-    REQUIRE(strikeRelease(42000, 60000, 70000, 95000, 100000, false) == kStrikeCap);
-    REQUIRE(strikeRelease(41999, 60000, 70000, 95000, 100000, false) == kStrikeHold);
-    REQUIRE(strikeRelease(42000, 60000, 70000, 94999, 100000, false) == kStrikeHold);
-    REQUIRE(strikeRelease(35000, 60000, 50000, 95000, 100000, false) == kStrikeCap);
-    REQUIRE(strikeRelease(34999, 60000, 50000, 95000, 100000, false) == kStrikeHold);
-    // After the configured hold it leaves with what it has; a release by rule wins over the timeout.
-    REQUIRE(strikeRelease(0, 20000, 13125, 50000, 100000, true) == kStrikeTimeout);
-    REQUIRE(strikeRelease(13125, 20000, 13125, 50000, 100000, true) == kStrikeThreshold);
-    REQUIRE(strikeRelease(42000, 60000, 70000, 95000, 100000, true) == kStrikeCap);
+TEST_CASE("Force: a staged strike leaves at its size wherever the pool stands, when crowded or when overdue", "[ai][force]") {
+    // What can leave reaches the size: the strike leaves, however little of it stands at the point
+    // (Stefan's save notattacking: 7,850 of 172,700 had reached it through the city).
+    REQUIRE(strikeRelease(13125, 13125, 50000, 100000, false) == kStrikeThreshold);
+    REQUIRE(strikeRelease(13124, 13125, 50000, 100000, false) == kStrikeHold);
+    REQUIRE(strikeRelease(172700, 70000, 50000, 100000, false) == kStrikeThreshold);
+    REQUIRE(strikeRelease(0, 0, 0, 100000, false) == kStrikeThreshold);
+    // Crowded: the whole army within kStrikeCapSlackPercent of the limit cannot grow its pool, so it
+    // leaves at once below the size.
+    REQUIRE(strikeCrowded(95000, 100000));
+    REQUIRE_FALSE(strikeCrowded(94999, 100000));
+    REQUIRE(strikeCrowded(276230, 100000));
+    REQUIRE(strikeCrowded(0, 0));
+    REQUIRE(strikeRelease(1000, 70000, 95000, 100000, false) == kStrikeCap);
+    REQUIRE(strikeRelease(1000, 70000, 94999, 100000, false) == kStrikeHold);
+    // After the longest gather it leaves with what it has; a release by rule wins over the timeout.
+    REQUIRE(strikeRelease(0, 13125, 50000, 100000, true) == kStrikeTimeout);
+    REQUIRE(strikeRelease(13125, 13125, 50000, 100000, true) == kStrikeThreshold);
+    REQUIRE(strikeRelease(1000, 70000, 95000, 100000, true) == kStrikeCap);
     REQUIRE(std::string(strikeReleaseName(kStrikeThreshold)) == "threshold");
     REQUIRE(std::string(strikeReleaseName(kStrikeCap)) == "cap");
     REQUIRE(std::string(strikeReleaseName(kStrikeTimeout)) == "timeout");
+    REQUIRE(std::string(strikeReleaseName(kStrikeJoin)) == "join");
     REQUIRE(std::string(strikeReleaseName(kStrikeHold)) == "hold");
     REQUIRE(std::string(strikeReleaseName(0)) == "none");
 }

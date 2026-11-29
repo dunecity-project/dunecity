@@ -822,16 +822,18 @@ InfantryBeachhead=0
 # force next time, up until it gets to a large percentage of total mlimit. it needs to pool existing
 # units as well as newly built units into this attack squad." A Custom AI pools its free ground army
 # (idle field units, new units, a strike's survivors) at a staging point at home and launches it as one
-# strike once the value there reaches the strike size: the wave readiness at first, StrikeStagingGrowth
-# (1.0-4.0) times larger after each failed strike, at most StrikeStagingMaxPercent (10-100) of the
-# military value limit, 10% smaller after two successes in a row. A strike fails when the enemy
-# structures it destroyed are worth less than it lost or it never reached its target. After
-# StrikeStagingHoldMinutes (1-60) the pool leaves with what it has. Never in a campaign game.
-# docs/formations.md, "Strike staging".
+# strike once what can leave, wherever it stands, is worth the strike size: the wave readiness at first,
+# StrikeStagingGrowth (1.0-4.0) times the failed strike's size after each failed strike, at most
+# StrikeStagingMaxPercent (10-100) of the military value limit, 10% smaller after two successes in a row.
+# A strike fails when the enemy structures it destroyed are worth less than it lost or it never reached
+# its target. A house whose army is at the military value limit leaves at once, and joins the strike that
+# is out. After StrikeStagingHoldMinutes (1-60) the pool leaves with what it has (Stefan, 2026-11-30, on
+# armies waiting at home: "big buildups of units and not doing anything with them"). Never in a campaign
+# game. docs/formations.md, "Strike staging".
 StrikeStaging=0
 StrikeStagingMaxPercent=70
 StrikeStagingGrowth=1.5
-StrikeStagingHoldMinutes=15
+StrikeStagingHoldMinutes=3
 # Stateless existing-composition/technology experiment; paired outcomes rejected adoption.
 # Default OFF. No saved budget, save-format change or protocol change.
 SimpleTechSavings=0

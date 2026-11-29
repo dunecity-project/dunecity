@@ -573,25 +573,35 @@ inline bool bundleOrderFirst(int distanceA, uint32_t idA, int distanceB, uint32_
 /// the success of its assaults. if it is unsuccessful at a certain assault size it needs to use a
 /// larger assault force next time, up until it gets to a large percentage of total mlimit. it needs
 /// to pool existing units as well as newly built units into this attack squad."): the house's free
-/// ground army pools at a staging point at home and leaves as one strike once the value standing
-/// there reaches the strike size. The size starts at the house's wave readiness (the value an
+/// ground army pools at a staging point at home and leaves as one strike once what can leave is worth
+/// the strike size, wherever it stands. The size starts at the house's wave readiness (the value an
 /// ordinary wave leaves with); after every failed strike the next one is StrikeStagingGrowth times
-/// the failed one (the larger of its size and the value that actually left), at most
-/// StrikeStagingMaxPercent of the military value limit (the cap), and the kStrikeDecayStreak-th
-/// success in a row takes kStrikeDecayPercent of the size, never below the readiness. A house whose
-/// whole army is within kStrikeCapSlackPercent of the limit cannot grow its pool, so it leaves once
-/// kBundleGateBps of what can leave (at most the size) stands at the point; after the configured
-/// hold (QuantBotConfig StrikeStagingHoldMinutes) it leaves with whatever it has.
+/// the failed one's size, at most StrikeStagingMaxPercent of the military value limit (the cap), and
+/// the kStrikeDecayStreak-th success in a row takes kStrikeDecayPercent of the size, never below the
+/// readiness. A house whose whole army is within kStrikeCapSlackPercent of the limit (crowded: it
+/// cannot grow its pool) leaves at once with what can leave, and while a strike is out what can
+/// leave joins it; after the configured longest gather (QuantBotConfig StrikeStagingHoldMinutes) the
+/// pool leaves with whatever it has. Stefan's save notattacking (2026-11-30: "big buildups of units
+/// and not doing anything with them"): every scored strike had failed and set the next size to the
+/// cap, and only units standing at the point counted - 7,850 of 172,700 reached it through the
+/// city - so armies of two to four times the limit waited at home for the 15-minute hold.
 constexpr int kStrikeCapSlackPercent = 5;
 constexpr int kStrikeDecayPercent = 90;
 constexpr int kStrikeDecayStreak = 2;
 
-/// Why a staged strike leaves (kStrikeHold: it does not leave yet).
-enum StrikeRelease : int { kStrikeHold = 1, kStrikeThreshold, kStrikeCap, kStrikeTimeout };
+/// Why a staged strike leaves (kStrikeHold: it does not leave yet). kStrikeJoin: a crowded house's
+/// pool joins the strike that is out.
+enum StrikeRelease : int { kStrikeHold = 1, kStrikeThreshold, kStrikeCap, kStrikeTimeout, kStrikeJoin };
 
 inline const char* strikeReleaseName(int release) {
     return release == kStrikeThreshold ? "threshold" : release == kStrikeCap ? "cap"
-        : release == kStrikeTimeout ? "timeout" : release == kStrikeHold ? "hold" : "none";
+        : release == kStrikeTimeout ? "timeout" : release == kStrikeHold ? "hold"
+        : release == kStrikeJoin ? "join" : "none";
+}
+
+/// Is the house's whole military value \a army within kStrikeCapSlackPercent of \a militaryLimit?
+inline bool strikeCrowded(int64_t army, int64_t militaryLimit) {
+    return army * 100 >= std::max<int64_t>(0, militaryLimit) * (100 - kStrikeCapSlackPercent);
 }
 
 /// The largest strike: \a maxPercent (0..100) of \a militaryLimit, never below \a start.
@@ -606,32 +616,31 @@ inline int64_t strikeSize(int64_t size, int64_t start, int64_t cap) {
 }
 
 /// The size and the success streak once a strike is scored: it gathered for \a size (0: no strike
-/// scored yet, so \a start) and left worth \a launched, with \a successes successes in a row before
-/// it. A failure makes the next size \a growthPercent / 100 (truncating, at least 100) times the
-/// failed strike - the larger of its size and \a launched, since a pool that left above its size
-/// failed at what left - at most \a cap, and ends the streak. A success keeps the size and extends
-/// the streak; the kStrikeDecayStreak-th in a row takes kStrikeDecayPercent of the size (truncating,
+/// scored yet, so \a start), with \a successes successes in a row before it. A failure makes the next
+/// size \a growthPercent / 100 (truncating, at least 100) times the failed strike's size, at most
+/// \a cap, and ends the streak: the size grows a step at a time, whatever value left with the strike
+/// (a crowded pool or a timeout can leave above its size). A success keeps the size and extends the
+/// streak; the kStrikeDecayStreak-th in a row takes kStrikeDecayPercent of the size (truncating,
 /// never below \a start) and starts the streak again.
 struct StrikeSizing { int64_t size; int successes; };
-inline StrikeSizing nextStrikeSize(int64_t size, int successes, bool succeeded, int64_t launched, int64_t start,
-                                   int64_t cap, int growthPercent) {
+inline StrikeSizing nextStrikeSize(int64_t size, int successes, bool succeeded, int64_t start, int64_t cap,
+                                   int growthPercent) {
     const int64_t current = strikeSize(size, start, cap);
     if (!succeeded)
-        return {std::min(std::max(start, cap), std::max(current, launched) * std::max(100, growthPercent) / 100), 0};
+        return {std::min(std::max(start, cap), current * std::max(100, growthPercent) / 100), 0};
     const int streak = std::max(0, successes) + 1;
     if (streak < kStrikeDecayStreak) return {current, streak};
     return {std::max(start, current * kStrikeDecayPercent / 100), 0};
 }
 
-/// Does the staged strike leave now, and why? \a gathered is the pool's value standing at the
-/// staging point (all of \a available - the ground value that can leave - without a point),
-/// \a size the strike size, \a army the house's whole military value against \a militaryLimit,
-/// \a overdue: the pool has been ready for the configured hold.
-inline StrikeRelease strikeRelease(int64_t gathered, int64_t available, int64_t size, int64_t army,
-                                   int64_t militaryLimit, bool overdue) {
-    if (gathered >= size) return kStrikeThreshold;
-    if (army * 100 >= std::max<int64_t>(0, militaryLimit) * (100 - kStrikeCapSlackPercent)
-        && bundled(gathered, std::min(available, size))) return kStrikeCap;
+/// Does the staged strike leave now, and why? \a available is the ground value that can leave,
+/// wherever it stands: units still walking to the staging point, or held up in the streets on the
+/// way, count. \a size is the strike size, \a army the house's whole military value against
+/// \a militaryLimit, \a overdue: the pool has gathered for the longest gather.
+inline StrikeRelease strikeRelease(int64_t available, int64_t size, int64_t army, int64_t militaryLimit,
+                                   bool overdue) {
+    if (available >= size) return kStrikeThreshold;
+    if (strikeCrowded(army, militaryLimit)) return kStrikeCap;
     return overdue ? kStrikeTimeout : kStrikeHold;
 }
 

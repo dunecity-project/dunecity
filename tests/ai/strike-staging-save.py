@@ -10,8 +10,8 @@ existing [Research Lab Save] SHA256/GzipBase64 input; no private save is committ
 
 With the switch on (docs/formations.md "Strike staging"), every QuantBot house must run it, the pool must
 hold for its size (activation), strikes must leave and be scored, and every scored strike must size the
-next one exactly: after a failure StrikeStagingGrowth times the larger of its size and the value that
-left, never above the cap (StrikeStagingMaxPercent of the military value limit); after a success the
+next one exactly: after a failure StrikeStagingGrowth times its size, whatever value left with it (Main,
+2026-11-30: "grow gradually"), never above the cap (StrikeStagingMaxPercent of the military value limit); after a success the
 same size, and 10% off after the second in a row, never below the readiness. A house's next strike
 gathers for the size its last scored strike set (within that launch's readiness and cap), only one
 strike is out at a time, at least one failed strike must be followed by a larger one, and units built
@@ -122,7 +122,7 @@ def expected_next(event, streak_before):
     start, cap = event['start'], max(event['start'], event['cap'])
     current = min(max(event['size'], start), cap)
     if not event['success']:
-        return min(cap, max(current, event['value']) * max(100, event['growth']) // 100), 0
+        return min(cap, current * max(100, event['growth']) // 100), 0
     streak = max(0, streak_before) + 1
     if streak < DECAY_STREAK:
         return current, streak

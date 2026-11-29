@@ -919,10 +919,11 @@ void runForceConcentrationProbe(Game& game) {
         // ---- 9. StrikeStaging (docs/formations.md "Strike staging") ------------------------------
         // Never in a campaign game; the pool's home point stands outside our streets; the real
         // updateStrike scores a strike from its losses and the enemy structures its members
-        // destroyed (the hook credits members only) and sizes the next: x1.5 after a failure from the
-        // larger of its size and what left, at most 70% of the limit, 10% off after two successes in
-        // a row; the size, the streak and the strike that is out survive save/load, and a QuantBot
-        // stream from before SAVEGAMEVERSION_STRIKE_STAGING reads no strike state.
+        // destroyed (the hook credits members only) and sizes the next: x1.5 of its size after a
+        // failure whatever left with it, at most 70% of the limit, 10% off after two successes in a
+        // row; a crowded pool joins the strike that is out; the size, the streak and the strike that
+        // is out survive save/load, and a QuantBot stream from before SAVEGAMEVERSION_STRIKE_STAGING
+        // reads no strike state.
         {
             namespace Force=ForceConcentrationPolicy;
             force.strikeStaging=true;
@@ -973,21 +974,31 @@ void runForceConcentrationProbe(Game& game) {
                 bot->strike.members={first->getObjectID(),second->getObjectID()};
             };
             bot->forceStats=QuantBot::ForceStats();
-            // Spent (nobody still attacks), nothing destroyed: a failure, sized from what left.
+            // Spent (nobody still attacks), nothing destroyed: a failure, one growth step from the size
+            // it gathered for, whatever left (Main, 2026-11-30, on Stefan's save notattacking: "no jump
+            // from 8,750 straight to 70,000 after failures; grow gradually").
             out(0,0,25000,8750);
             bot->updateStrike();
-            require(!bot->strike.out() && bot->strike.size==37500 && bot->strike.successes==0
+            require(!bot->strike.out() && bot->strike.size==13125 && bot->strike.successes==0
                 && bot->forceStats.strikesScored==1 && bot->forceStats.strikeSuccesses==0,
-                "A failed strike that left worth 25000 did not size the next at 37500");
+                "A failed strike gathered for 8750 that left worth 25000 did not size the next at 13125");
             out(37500,0,40000,37500);
             bot->updateStrike();
-            require(bot->strike.size==60000,"A failed strike of 40000 did not size the next at 60000");
+            require(bot->strike.size==56250,"A failed strike of size 37500 did not size the next at 56250");
             out(60000,0,60000,60000);
             bot->updateStrike();
             require(bot->strike.size==70000,"A failed strike of 60000 did not stop at the 70% cap");
             out(70000,0,70000,70000);
             bot->updateStrike();
             require(bot->strike.size==70000 && bot->forceStats.strikeSize==70000,"A failed strike at the cap grew past it");
+            // A crowded house's pool joins the strike that is out: its value and ground members grow.
+            out(13125,0,2*tankPrice,13125);
+            auto* third=spawn(owner,Unit_Tank,Coord(32,4));
+            publish();
+            bot->joinStrike({third->getObjectID()},tankPrice);
+            require(bot->strike.out() && bot->strike.value==3*tankPrice && bot->strike.members.size()==3
+                && bot->strike.members.count(third->getObjectID()),
+                "A pool joining the strike that is out did not add its value and members");
             // A strike still attacking at full value is not scored; recalled by the posture it is.
             out(13125,0,2*tankPrice,13125);
             bot->customWave.members={first->getObjectID(),second->getObjectID()};
@@ -1059,7 +1070,7 @@ void runForceConcentrationProbe(Game& game) {
                 currentGame->loadedSavegameVersion=savedVersion;
                 require(same,"A save and load changed the strike size, the streak or the strike that is out");
                 require(legacyEmpty,"A pre-StrikeStaging QuantBot stream read or invented StrikeStaging state");
-                SDL_Log("FORCE_PROBE: strike staging gate=1 home=%d,%d anchor=%d,%d ladder=37500,60000,70000,70000 "
+                SDL_Log("FORCE_PROBE: strike staging gate=1 home=%d,%d anchor=%d,%d ladder=13125,56250,70000,70000 join=1 "
                         "recalled=19687 expired=19687 credited=%d decay=63000 tail_bytes=%zu save_load=1 legacy_empty=1",
                         home.x,home.y,anchor.x,anchor.y,yardPrice,size_t(tail.getDataLength()));
             }

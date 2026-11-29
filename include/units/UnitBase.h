@@ -762,7 +762,8 @@ protected:
     /// Restamps the stall clock at the current cycle and tile.
     void stampStallProgress();
 
-    /// Asks for a carryall once the long-stall threshold is reached, subject to the throttle.
+    /// Asks for a carryall once the long-stall threshold is reached, subject to the throttle. Every
+    /// house with a free Carryall, player or bot (Stefan's carryall rule, 2026-11-30).
     void tryLongStallCarryallRescue();
 
     bool SearchPathWithAStar(size_t& nodesExpanded, bool& invalidDestination);

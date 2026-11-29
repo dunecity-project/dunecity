@@ -638,7 +638,7 @@ QuantBotConfig::QuantBotConfig() {
     force.strikeStaging = false;
     force.strikeStagingMaxPercent = 70;
     force.strikeStagingGrowth = 1.5f;
-    force.strikeStagingHoldMinutes = 15;
+    force.strikeStagingHoldMinutes = 3;
     force.simpleTechSavings = false;
     force.launcherKiteExtraDistance = 2; // Accepted ON after the paired two-cohort outcome audit.
     force.exhaustedArmyDispatch = true;

@@ -47,6 +47,14 @@ M move, C capture, Shift+1..8 city overlays.
   Hunt and harvesters in Harvest, as in Dune Legacy. Until 1.0.873 every unit landed in Area
   Guard, which chases anything within ten tiles: units dropped at a factory's destination ran
   off after sandworms.
+- Stuck units call a carryall (Stefan, 2026-11-30: "if units get stuck trying to move to a location,
+  they can call in a carryall"): every house that owns a free Carryall, player or bot, whatever
+  Manual Carryall Drops says. A ground unit that has stood on one tile for thirty seconds while it
+  still wants to be elsewhere, or whose searches find no path, is collected and put down at its
+  destination or the nearest free spot to it (`UnitBase::tryLongStallCarryallRescue`,
+  `UnitBase::finishPathRequest`). With Manual Carryall Drops off a player's unit only takes a
+  Carryall that is free; with none free it carries on as before. Bots, and players who ticked the
+  rule, wait for a busy fleet as they did.
 
 ## 3. Shift-queued orders
 - Holding `Shift` while issuing move, attack-move, attack-object, patrol, capture, or harvester return

@@ -975,20 +975,23 @@ struct QuantBotConfig {
         /// until it gets to a large percentage of total mlimit. it needs to pool existing units as well
         /// as newly built units into this attack squad." A Custom whole-army house pools its free
         /// ground army - idle field units, new units and a strike's survivors - at a staging point at
-        /// home (open ground outside its streets) and launches it as one strike once the value there
-        /// reaches the strike size: first the wave readiness, then strikeStagingGrowth times larger
-        /// after each failed strike, at most strikeStagingMaxPercent of the military value limit, and
-        /// 10% smaller after two successes in a row (never below the readiness). One strike is out at a
-        /// time and is scored when it retreats, dies or goes idle (docs/formations.md "Strike
-        /// staging"). Zone garrisons and base defenders are not part of the pool. Never in a campaign
-        /// game. Needs the army posture (Recovery Enabled). Default OFF.
+        /// home (open ground outside its streets) and launches it as one strike once what can leave,
+        /// wherever it stands, is worth the strike size: first the wave readiness, then
+        /// strikeStagingGrowth times the failed strike's size after each failed strike, at most
+        /// strikeStagingMaxPercent of the military value limit, and 10% smaller after two successes in
+        /// a row (never below the readiness). A house whose army is at the military value limit
+        /// leaves at once and, while a strike is out, joins it. One strike is out at a time and is
+        /// scored when it retreats, dies or goes idle (docs/formations.md "Strike staging"). Zone
+        /// garrisons and base defenders are not part of the pool. Never in a campaign game. Needs the
+        /// army posture (Recovery Enabled). Default OFF.
         bool strikeStaging;
         /// The largest strike, percent of the military value limit (10..100, default 70).
         int strikeStagingMaxPercent;
         /// The factor a failed strike grows the next strike's size by (1.0..4.0, default 1.5).
         float strikeStagingGrowth;
-        /// The longest the pool waits for the strike size, in game minutes, before it leaves with what
-        /// it has (1..60, default 15).
+        /// The longest the pool gathers for the strike size, in game minutes, before it leaves with
+        /// what it has (1..60, default 3; Stefan's save notattacking, 2026-11-30: 15 kept armies of
+        /// two to three times the limit at home).
         int strikeStagingHoldMinutes;
         /// Stateless existing-composition/technology experiment, default OFF.
         /// Current paired outcome audits reject adoption; see HANDOVER.
