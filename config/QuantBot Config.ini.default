@@ -804,6 +804,14 @@ PlaneSpam=0
 # yard first tries the least threatened legal site. Seconds: 10..3600.
 AiCancelStuckBuild=0
 AiCancelStuckBuildSeconds=60
+# Stefan, 2026-11-30: "tech research is broken. i started at level 6 and no house is researching". 1: with the
+# match's Research Lab rule a Custom game's AI researches to tech 9 as required technology. Fighting at its base
+# (an enemy shooting its buildings or harvesters, an air fight) no longer vetoes its Lab or its studies,
+# CityResearchOrder and CityCapitalPacing never hold them, cash covering the Lab, the next study and a reserve is
+# a ready economy without spice or tax income, power counts only for the Lab's own need (a generator is built
+# first), and with Technology Installments a study starts as soon as it owns a Lab (the price is paid while the
+# study runs; a study without credits waits).
+AiSteadyResearch=0
 # Stefan, 2026-11-29: "AI should use the plan building feature for planning building placement like humans do".
 # 1: a Construction Yard's building order is a plan, as a human plans one (CMD_BUILDER_RESERVE_PLACEMENT), on the
 # site the placement rules choose; the engine places it there when it is finished. A yard holding only plans plans

@@ -2909,6 +2909,16 @@ private:
     /// Lab and studies (CityCapitalPacing), and a tax-covered city funds them from cash in hand
     /// without the working reserve (canFundTechInvestment). Every other Dune City AI rule applies.
     bool civWarsResearch() const;
+    /// AiSteadyResearch (Stefan, 2026-11-30: "i started at level 6 and no house is researching"): a Custom,
+    /// non-campaign house under the Research Lab rule researches to tech 9 as required technology, through
+    /// fighting at its base, never deferred (CityResearchOrder) or income-paced (CityCapitalPacing).
+    bool steadyResearch() const;
+    /// AiSteadyResearch with Technology Installments: a study takes nothing up front, so it needs no price
+    /// test and no savings, only a ready economy and an active Lab.
+    bool steadyResearchInstallments() const;
+    /// AiSteadyResearch economy (Main, 2026-11-30): cash in hand covers the Lab still to be built, the next
+    /// study and the research reserve, with or without spice or tax income.
+    bool steadyResearchFunded(BuildPass& pass);
     /// Break ordinary fleet/crime research vetoes; Civ Wars always retains progression.
     bool researchRequired(const BuildPass& pass) const;
     void planCityResearchOrder(BuildPass& pass);

@@ -724,7 +724,13 @@
 //      waits for the next scan, never the city turret search. No save change.
 // 255: Launcher and Deviator rockets fired at a building aim at its centre before the scatter, as Dune Dynasty and
 //      OpenDUNE aim (UnitBase::attack, unconditional); every other weapon keeps the nearest tile. No save change.
-#define NETWORK_PROTOCOL_VERSION            255
+// 256: With AiSteadyResearch on, a Custom AI under the Research Lab rule researches to tech 9 as required
+//      technology: fighting at its base no longer vetoes its Lab or studies, CityResearchOrder and
+//      CityCapitalPacing never hold them, cash covering Lab + study + reserve is a ready economy without
+//      income, power counts only for the Lab's own need, and an installment study starts with no upfront
+//      price (Stefan, 2026-11-30: "i started at level 6 and no house is researching"). Switch off: orders
+//      unchanged. No save change.
+#define NETWORK_PROTOCOL_VERSION            256
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

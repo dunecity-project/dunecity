@@ -628,6 +628,8 @@ QuantBotConfig::QuantBotConfig() {
     // Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it" (default off).
     force.aiCancelStuckBuild = false;
     force.aiCancelStuckBuildSeconds = 60;   // StuckBuild::kAiTimeoutSeconds (static_assert above)
+    // Stefan, 2026-11-30: "i started at level 6 and no house is researching" (default off).
+    force.aiSteadyResearch = false;
     // Stefan, 2026-11-29: "AI should use the plan building feature for planning building placement like humans do".
     force.aiPlanBuilding = false;
     force.aiPlanBuildingAhead = 2;
@@ -1218,6 +1220,7 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setBoolValue("Force Concentration", "PlaneSpam", force.planeSpam);
         iniFile.setBoolValue("Force Concentration", "AiCancelStuckBuild", force.aiCancelStuckBuild);
         iniFile.setIntValue("Force Concentration", "AiCancelStuckBuildSeconds", force.aiCancelStuckBuildSeconds);
+        iniFile.setBoolValue("Force Concentration", "AiSteadyResearch", force.aiSteadyResearch);
         iniFile.setBoolValue("Force Concentration", "AiPlanBuilding", force.aiPlanBuilding);
         iniFile.setIntValue("Force Concentration", "AiPlanBuildingAhead", force.aiPlanBuildingAhead);
         iniFile.setIntValue("Force Concentration", "AiPlanBuildingStaleSeconds", force.aiPlanBuildingStaleSeconds);
@@ -1674,6 +1677,7 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
     force.aiCancelStuckBuild = iniFile.getBoolValue("Force Concentration", "AiCancelStuckBuild", force.aiCancelStuckBuild);
     force.aiCancelStuckBuildSeconds = std::clamp(iniFile.getIntValue(
         "Force Concentration", "AiCancelStuckBuildSeconds", force.aiCancelStuckBuildSeconds), 10, 3600);
+    force.aiSteadyResearch = iniFile.getBoolValue("Force Concentration", "AiSteadyResearch", force.aiSteadyResearch);
     force.aiPlanBuilding = iniFile.getBoolValue("Force Concentration", "AiPlanBuilding", force.aiPlanBuilding);
     force.aiPlanBuildingAhead = std::clamp(iniFile.getIntValue(
         "Force Concentration", "AiPlanBuildingAhead", force.aiPlanBuildingAhead), 1, 5);
@@ -2500,6 +2504,7 @@ std::string QuantBotConfig::getConfigHash() const {
         addNamed("aiCancelStuckBuild", force.aiCancelStuckBuild);
         addNamed("aiCancelStuckBuildSeconds", force.aiCancelStuckBuildSeconds);
     }
+    if (force.aiSteadyResearch) addNamed("aiSteadyResearch", force.aiSteadyResearch);
     if (force.aiPlanBuilding) {
         addNamed("aiPlanBuilding", force.aiPlanBuilding);
         addNamed("aiPlanBuildingAhead", force.aiPlanBuildingAhead);

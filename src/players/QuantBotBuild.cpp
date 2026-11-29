@@ -756,7 +756,9 @@ void QuantBot::planCityResearchOrder(BuildPass& pass) {
         || !customRulesGame()
         || currentGame->getGameInitSettings().getInitialSpiceTilePermille() <= 0
         // Civilization Wars keeps its required research: the order was never measured there.
-        || civWarsResearch()) return;
+        || civWarsResearch()
+        // AiSteadyResearch researches to tech 9 whatever the intended army needs.
+        || steadyResearch()) return;
 
     // Use the future strategic mix, not the tech-filtered current mix, which
     // would deadlock a tech-1 opening before its first combat supplier.
@@ -813,13 +815,32 @@ bool QuantBot::civWarsResearch() const {
     return init.isCivilizationWars() || init.getModName() == "CivWars";
 }
 
+bool QuantBot::steadyResearch() const {
+    return botConfig().force.aiSteadyResearch && gameMode == GameMode::Custom && !campaignPolicyApplies()
+        && researchLabPolicyActive();
+}
+
+bool QuantBot::steadyResearchInstallments() const {
+    return steadyResearch() && currentGame->getGameInitSettings().getGameOptions().technologyInstallments;
+}
+
 bool QuantBot::researchRequired(const BuildPass& pass) const {
     return pass.cityResearchAllowed && researchLabPolicyActive() && (currentGame->getGameInitSettings().isCivilizationWars()
         || (botConfig().force.researchLabProgression && getHouse()->getTechLevel() < 9
             && (openingFleetIncomplete(pass) || pass.dangerousCrimeProperties > 0))
         || (botConfig().force.cityContinuousResearch && pass.citySimEnabled
             && gameMode == GameMode::Custom && !campaignPolicyApplies()
-            && lastCalculatedSpice > 0 && getHouse()->getTechLevel() < 9));
+            && lastCalculatedSpice > 0 && getHouse()->getTechLevel() < 9)
+        || (steadyResearch() && getHouse()->getTechLevel() < 9));
+}
+
+bool QuantBot::steadyResearchFunded(BuildPass& pass) {
+    // Cash in hand covers the Lab still to be built, the next study and the research reserve
+    // (canFundTechInvestment's required-technology reserve); queued purchases are already out of pass.money.
+    const int64_t lab = getHouse()->getNumItems(Structure_ResearchLab) > 0 ? 0
+        : buildingCapitalCost(pass,Structure_ResearchLab);
+    return std::min(pass.money,getHouse()->getCredits())
+        >= lab + getHouse()->getTechResearchCost() + std::max(300,pass.cityWorkingReserve);
 }
 
 bool QuantBot::economyReadyForCapital(BuildPass& pass) {
@@ -827,12 +848,18 @@ bool QuantBot::economyReadyForCapital(BuildPass& pass) {
         && pass.actualHarvesters >= std::max(1,std::min(2,pass.mapSpiceHarvesterTarget));
     const bool taxIncome = pass.citySimEnabled && getHouse()->getCapacity() > 0
         && pass.forecastTax > pass.forecastUpkeep;
-    return (spiceIncome || taxIncome) && pass.forecastNetIncome > 0
+    // AiSteadyResearch (Main, 2026-11-30): cash covering the Lab, the next study and its reserve is a
+    // ready economy without spice or tax income. Fighting at the base (an enemy shooting a building or
+    // harvester, an air fight; in a city war nearly every pass) no longer vetoes the Lab or a study, and
+    // power counts only for the Lab's own need, which buildResearchLab covers with a generator first; a
+    // study draws none.
+    const bool steady = steadyResearch() && getHouse()->getTechLevel() < 9;
+    return (((spiceIncome || taxIncome) && pass.forecastNetIncome > 0) || (steady && steadyResearchFunded(pass)))
         && !cityBootstrapNeeded(pass) && (researchRequired(pass) || !openingFleetIncomplete(pass))
-        && getHouse()->hasPower()
-        && (!(pass.citySimEnabled || pass.powerRules)
-            || getHouse()->getProducedPower() >= getHouse()->getPowerRequirement())
-        && !pass.defendingEconomy && !pass.airEngaged
+        && (steady || (getHouse()->hasPower()
+            && (!(pass.citySimEnabled || pass.powerRules)
+                || getHouse()->getProducedPower() >= getHouse()->getPowerRequirement())))
+        && (steady || (!pass.defendingEconomy && !pass.airEngaged))
         && (civWarsRules() || researchRequired(pass) || pass.dangerousCrimeProperties <= 0);
 }
 
@@ -952,7 +979,8 @@ void QuantBot::planTechResearch(BuildPass& pass) {
         if (!QuantBotBuildPolicy::civWarsResearchPacing(tech,firstWave,groundValue,minWaveValue())) return;
     }
     startTechResearch(pass);
-    if (!getHouse()->isTechResearchActive())
+    // An AiSteadyResearch installment study takes nothing up front: there is no price to save.
+    if (!getHouse()->isTechResearchActive() && !steadyResearchInstallments())
         pass.civWarsResearchReserve = QuantBotBuildPolicy::civWarsResearchSaving(
             getHouse()->getTechResearchCost(),pass.cityWorkingReserve,pass.forecastFunding);
 }
@@ -960,8 +988,11 @@ void QuantBot::planTechResearch(BuildPass& pass) {
 void QuantBot::startTechResearch(BuildPass& pass) {
     if (!pass.cityResearchAllowed || !researchLabPolicyActive() || getHouse()->isTechResearchActive() || getHouse()->getTechLevel() >= 9) return;
     const int cost = getHouse()->getTechResearchCost();
-    if (!spendingAdmits(pass, Structure_ResearchLab, cost, true)) return;
-    if (!canFundTechInvestment(pass,cost)) return;
+    // AiSteadyResearch with Technology Installments: the engine collects the price per cycle and pauses a
+    // study without credits, so a study needs only a ready economy (no price, reserve or projected-cash test).
+    const bool payAsYouGo = steadyResearchInstallments();
+    if (!spendingAdmits(pass, Structure_ResearchLab, payAsYouGo ? 0 : cost, true)) return;
+    if (payAsYouGo ? !techInvestmentReady(pass) : !canFundTechInvestment(pass,cost)) return;
     const StructureBase* lab = nullptr;
     for (const auto* structure : getStructureList())
         if (structure->getOwner() == getHouse() && structure->getItemID() == Structure_ResearchLab
@@ -4777,8 +4808,9 @@ bool QuantBot::spendingEmergency(BuildPass& pass, Uint32 item) {
 bool QuantBot::incomeTechAdmits(BuildPass& pass, Uint32 item, int cost, bool upgrade) {
     if ((pass.techIncomeLevel == 0 && pass.cityTechRefineries == 0)
         || !QuantBotBuildPolicy::incomeTechnologyProject(item, upgrade, getHouse()->getNumItems(item))) return true;
-    // Civilization Wars owns its research: Dune City's income pacing never holds its Lab or studies.
-    if (item == Structure_ResearchLab && civWarsResearch()) return true;
+    // Civilization Wars and AiSteadyResearch own their research: Dune City's income pacing never holds
+    // their Lab or studies.
+    if (item == Structure_ResearchLab && (civWarsResearch() || steadyResearch())) return true;
     // Opening harvest/transport unlocks pay for the income being measured, and
     // must not be held behind that income. Construction/civics upgrades are not
     // optional military technology and are outside this gate altogether.

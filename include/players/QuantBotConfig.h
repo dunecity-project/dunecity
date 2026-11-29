@@ -950,6 +950,16 @@ struct QuantBotConfig {
         /// Seconds a finished building may wait before AiCancelStuckBuild cancels it (10..3600, default 60).
         /// With the switch off it only dates the AI_STUCK_BUILD held line, which nothing acts on.
         int aiCancelStuckBuildSeconds;
+        /// Stefan, 2026-11-30: "tech research is broken. i started at level 6 and no house is researching".
+        /// With the match's Research Lab rule a Custom QuantBot researches to tech 9 as required technology
+        /// (QuantBot::steadyResearch): fighting at its base (an enemy shooting one of its buildings or
+        /// harvesters, an air fight) no longer vetoes its Lab or its studies, CityResearchOrder and
+        /// CityCapitalPacing never hold them, cash covering the Lab, the next study and the research reserve
+        /// is a ready economy without spice or tax income (QuantBot::steadyResearchFunded), power counts only
+        /// for the Lab's own need (buildResearchLab builds a generator first), and with Technology
+        /// Installments a study starts as soon as the house owns an active Lab (the engine collects the price
+        /// per cycle and pauses a study without credits). Default OFF.
+        bool aiSteadyResearch;
         /// Stefan, 2026-11-29: "AI should use the plan building feature for planning building placement like
         /// humans do" / "i said the ai should use planning mode for constructing buildings". A Construction Yard's
         /// building order is a plan (the human's CMD_BUILDER_RESERVE_PLACEMENT) on the site the placement rules

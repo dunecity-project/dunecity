@@ -910,6 +910,24 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --output-dir ${CMAKE_BINARY_DIR}/research-order-lab-capital)
         set_tests_properties(quantbot_research_order_lab_capital PROPERTIES TIMEOUT 600 PROCESSORS 2
             ENVIRONMENT "BALANCE_RESEARCH_ORDER_LAB_ONLY=1")
+        # AiSteadyResearch OFF/ON at tech 6 with Technology Installments (Stefan, 2026-11-30: "i started at
+        # level 6 and no house is researching"): a tax-only city under fire, where the human also researches
+        # on its own Lab, and a cash-rich start without spice or tax income (vanilla and Dune City).
+        foreach(tech6_test IN ITEMS tech6:fire:dunecity tech6_no_income_vanilla:no_income:vanilla
+                                    tech6_no_income_dunecity:no_income:dunecity)
+            string(REPLACE ":" ";" tech6_parts ${tech6_test})
+            list(GET tech6_parts 0 tech6_name)
+            list(GET tech6_parts 1 tech6_case)
+            list(GET tech6_parts 2 tech6_mod)
+            dunecity_add_test(headless nightly NAME quantbot_research_lab_${tech6_name} COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --research-lab-ai-probe --repeatable
+                --mod ${tech6_mod} --partner-difficulty hard --seed 1841712204
+                --no-ai-telemetry --path-workers 1 --wall-timeout 550
+                --build-dir ${CMAKE_BINARY_DIR}
+                --output-dir ${CMAKE_BINARY_DIR}/research-lab-${tech6_name})
+            set_tests_properties(quantbot_research_lab_${tech6_name} PROPERTIES TIMEOUT 600 PROCESSORS 2
+                ENVIRONMENT "BALANCE_RESEARCH_LAB_TECH6=${tech6_case}")
+        endforeach()
         dunecity_add_test(headless integration NAME quantbot_dunecity_audit_parser COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/test_dunecity_audit.py)
         set_tests_properties(quantbot_dunecity_audit_parser PROPERTIES TIMEOUT 60)

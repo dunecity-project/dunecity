@@ -44,7 +44,10 @@ set -euo pipefail
 # StrikeStaging: a Custom AI pools its free ground army at home and strikes with it as one force, larger
 # after every failed strike up to 70% of the military value limit; never in a campaign (Stefan,
 # 2026-11-29: "if it is unsuccessful at a certain assault size it needs to use a larger assault force").
-DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam AiCancelStuckBuild AiParallelYards AiRockExpansion AiPlanBuilding InfantryBeachhead StrikeStaging)
+# AiSteadyResearch: with the Research Lab rule a Custom AI researches to tech 9 through fighting at its base;
+# an installment study starts with no upfront price (Stefan, 2026-11-30: "i started at level 6 and no house
+# is researching").
+DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam AiCancelStuckBuild AiParallelYards AiRockExpansion AiPlanBuilding InfantryBeachhead StrikeStaging AiSteadyResearch)
 
 # Only the always-on service selects a LAN route; manual invocations retain ssh config.
 # Selection is read-only and happens once, before any copied bytes or remote mutation.
