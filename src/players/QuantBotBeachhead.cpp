@@ -206,8 +206,8 @@ std::map<int, QuantBot::BeachheadHold> QuantBot::surveyBeachheadFormations() con
         hold.low = Coord(std::min(hold.low.x, at.x), std::min(hold.low.y, at.y));
         hold.high = Coord(std::max(hold.high.x, at.x + size.x - 1), std::max(hold.high.y, at.y + size.y - 1));
     }
-    // Orders our yards already hold a site for count towards the build-out.
-    for (const auto& entry : reservedStructures) {
+    // Orders our yards already hold a site for, or plan, count towards the build-out.
+    for (const auto& entry : plannedStructures()) {
         const Uint32 item = entry.second.item;
         if (item != Structure_RocketTurret && !DuneCity::isCityZoneStructure(item)) continue;
         const auto it = held.find(beachheadFormationOf(entry.second.location, getStructureSize(item)));
@@ -421,7 +421,8 @@ Coord QuantBot::findBeachheadTurretSite(int formation, const BeachheadHold& hold
             if (object != nullptr && object->isAStructure() && object->getOwner() == getHouse()
                 && object->getItemID() == Structure_RocketTurret) return true;
         }
-        return std::any_of(reservedStructures.begin(), reservedStructures.end(), [&](const auto& entry) {
+        const auto planned = plannedStructures();
+        return std::any_of(planned.begin(), planned.end(), [&](const auto& entry) {
             return entry.second.item == Structure_RocketTurret
                 && std::abs(entry.second.location.x - x) <= 1 && std::abs(entry.second.location.y - y) <= 1;
         });

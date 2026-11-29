@@ -53,6 +53,7 @@ class ZoneStructure;
 
 #include <DataTypes.h>
 #include <algorithm>
+#include <iterator>
 #include <limits>
 #include <set>
 #include <map>
@@ -901,6 +902,47 @@ private:
     std::map<Uint32, std::list<Coord>> builderPlaceLocations;
     struct PlannedStructure { Uint32 item; Coord location; };
     std::map<Uint32, PlannedStructure> reservedStructures;
+    /// Every building the house has ordered on a site and not yet got standing: reservedStructures (an
+    /// ordinary order's site, keyed by the yard that keeps it) and, while AiPlanBuilding plans, every plan
+    /// the house's yards hold (keyed kPlannedPlot, never a yard: a yard planning again counts its own
+    /// plans). Every coverage and need count reads this, never reservedStructures alone, so a planned,
+    /// queued or building service counts as standing in every yard's decision (Stefan, 2026-11-29: "it
+    /// seems to plan but not think about what is already being planned to be built so it builds 5 police
+    /// in same spot").
+    static constexpr Uint32 kPlannedPlot = NONE_ID - 1;
+    using PlannedEntry = std::pair<const Uint32, PlannedStructure>;
+    class PlannedStructures {
+    public:
+        class iterator {
+        public:
+            using iterator_category = std::forward_iterator_tag;
+            using value_type = PlannedEntry;
+            using difference_type = std::ptrdiff_t;
+            using pointer = const PlannedEntry*;
+            using reference = const PlannedEntry&;
+            iterator(std::map<Uint32, PlannedStructure>::const_iterator site,
+                     std::map<Uint32, PlannedStructure>::const_iterator sitesEnd, const PlannedEntry* plan)
+                : site(site), sitesEnd(sitesEnd), plan(plan) {}
+            reference operator*() const { return site != sitesEnd ? *site : *plan; }
+            pointer operator->() const { return &**this; }
+            iterator& operator++() { if (site != sitesEnd) ++site; else ++plan; return *this; }
+            iterator operator++(int) { iterator old = *this; ++*this; return old; }
+            bool operator==(const iterator& other) const { return site == other.site && plan == other.plan; }
+            bool operator!=(const iterator& other) const { return !(*this == other); }
+        private:
+            std::map<Uint32, PlannedStructure>::const_iterator site, sitesEnd;
+            const PlannedEntry* plan;
+        };
+        PlannedStructures(const std::map<Uint32, PlannedStructure>& sites, const std::vector<PlannedEntry>& planned)
+            : sites(sites), planned(planned) {}
+        iterator begin() const { return {sites.begin(), sites.end(), planned.data()}; }
+        iterator end() const { return {sites.end(), sites.end(), planned.data() + planned.size()}; }
+        size_t size() const { return sites.size() + planned.size(); }
+    private:
+        const std::map<Uint32, PlannedStructure>& sites;
+        const std::vector<PlannedEntry>& planned;
+    };
+    PlannedStructures plannedStructures() const;
     // Recomputed every planning pass; zoning leaves two usable production plots.
     std::vector<PlannedStructure> cityProductionPlots;
     bool planningCityProductionPlots = false;
@@ -952,7 +994,11 @@ private:
     /// the cycle; planBuilding() and managePlans() refresh it when they change a plan.
     const std::vector<PlacementReservation::Footprint>& housePlans() const;
     mutable std::vector<PlacementReservation::Footprint> housePlansCache;
+    /// The same plans as buildings on their plots, for plannedStructures(). A plan whose plot failed
+    /// (Retry Planned Placement off) is an ordinary finished building with no site, and is left out.
+    mutable std::vector<PlannedEntry> housePlannedCache;
     mutable Uint32 housePlansCycle = std::numeric_limits<Uint32>::max();
+    void refreshHousePlans() const;
     /// When each yard ordered the building it is producing (an ordinary order, not a plan): the
     /// order-to-placement time AI_PLACED reports (order_s). Log only; checkpointed with the plans.
     struct OrderedBuilding { Uint32 item = 0; Uint32 cycle = 0; };

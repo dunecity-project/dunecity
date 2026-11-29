@@ -212,7 +212,7 @@ QuantBot::CoreDefenceSurvey QuantBot::surveyVanillaCoreDefence() const {
         };
         for (const auto* turret : getStructureList())
             if (turret->getOwner() == getHouse() && turret->getHealth() > 0) cover(turret->getItemID(), turret->getLocation());
-        for (const auto& entry : reservedStructures) cover(entry.second.item, entry.second.location);
+        for (const auto& entry : plannedStructures()) cover(entry.second.item, entry.second.location);
         survey.cores.push_back(core);
     }
     std::sort(survey.cores.begin(), survey.cores.end(), [](const CoreDefenceCore& a, const CoreDefenceCore& b) {

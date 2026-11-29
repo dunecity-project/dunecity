@@ -231,7 +231,7 @@ std::vector<std::array<int, 4>> QuantBot::reactorBlastSites(Uint32 item) const {
             const Coord location = structure->getLocation(), size = structure->getStructureSize();
             sites.push_back({location.x, location.y, size.x, size.y});
         }
-    for (const auto& entry : reservedStructures)
+    for (const auto& entry : plannedStructures())
         if (entry.first != planningBuilder && relevant(entry.second.item)) {
             const Coord size = getStructureSize(entry.second.item);
             sites.push_back({entry.second.location.x, entry.second.location.y, size.x, size.y});
@@ -466,7 +466,7 @@ bool QuantBot::preservesGroundAccess(Uint32 item, Coord pos, const std::vector<U
         const auto* tile=getMap().getTile(x,y);
         if (tile->isMountain()) return false;
         if (tile->hasAStructure() && !cleared(tile->getNonInfantryGroundObject())) return false;
-        for (const auto& entry:reservedStructures) {
+        for (const auto& entry:plannedStructures()) {
             if (entry.first==planningBuilder || !blocksGroundAccess(entry.second.item)) continue;
             const auto p=entry.second.location, extent=getStructureSize(entry.second.item);
             if (x>=p.x && x<p.x+extent.x && y>=p.y && y<p.y+extent.y) return false;
@@ -494,7 +494,7 @@ bool QuantBot::preservesGroundAccess(Uint32 item, Coord pos, const std::vector<U
             || !checked.insert(object->getObjectID()).second) continue;
         if (!keepsExit(object->getLocation(),getStructureSize(object->getItemID()))) return false;
     }
-    for (const auto& entry:reservedStructures) {
+    for (const auto& entry:plannedStructures()) {
         if (entry.first==planningBuilder || !needsGroundExit(entry.second.item)) continue;
         const auto p=entry.second.location, extent=getStructureSize(entry.second.item);
         if (CityPlacementPolicy::overlaps(pos.x-1,pos.y-1,size.x+2,size.y+2,p.x,p.y,extent.x,extent.y)
@@ -546,7 +546,7 @@ Coord QuantBot::findPalaceDistrictSite(Uint32 item, int minLots, bool lowValueLo
     for (const auto* structure : getStructureList())
         if (structure->getOwner() == getHouse() && structure->getHealth() > 0 && landmark(structure->getItemID()))
             palaces.push_back(structure->getLocation() + Coord(1, 1));
-    for (const auto& entry : reservedStructures)
+    for (const auto& entry : plannedStructures())
         if (landmark(entry.second.item)) palaces.push_back(entry.second.location + Coord(1, 1));
     // R/C lot origins no palace reaches yet, as a prefix-sum grid.
     std::vector<int> sum(size_t(w + 1) * (h + 1), 0);
@@ -806,7 +806,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
         for (const auto* structure : getStructureList())
             if (structure->getOwner() == getHouse() && structure->getHealth() > 0 && landmark(structure->getItemID()))
                 landmarkCentres.push_back(structure->getLocation() + Coord(1, 1));
-        for (const auto& entry : reservedStructures)
+        for (const auto& entry : plannedStructures())
             if (landmark(entry.second.item)) landmarkCentres.push_back(entry.second.location + Coord(1, 1));
     }
 
@@ -869,7 +869,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                 const auto location=structure->getLocation(), size=structure->getStructureSize();
                 key.push_back({static_cast<Uint32>(structure->getItemID()),location.x,location.y,size.x,size.y});
             }
-        for (const auto& entry : reservedStructures)
+        for (const auto& entry : plannedStructures())
             if (entry.first != planningBuilder) {
                 const auto location=entry.second.location, size=getStructureSize(entry.second.item);
                 key.push_back({static_cast<Uint32>(entry.second.item),location.x,location.y,size.x,size.y});
@@ -1062,7 +1062,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                 const Coord location = structure->getLocation(), size = structure->getStructureSize();
                 deathHandSites.push_back({location.x, location.y, size.x, size.y});
             }
-        for (const auto& entry : reservedStructures)
+        for (const auto& entry : plannedStructures())
             if (entry.first != planningBuilder && deathHandCritical(entry.second.item)) {
                 const Coord size = getStructureSize(entry.second.item);
                 deathHandSites.push_back({entry.second.location.x, entry.second.location.y, size.x, size.y});
@@ -2027,7 +2027,7 @@ QuantBot::BatteryGeometry QuantBot::batteryGeometry(Coord anchor, Coord forward)
             && (structure->getItemID() == Structure_RocketTurret
                 || structure->getItemID() == Structure_GunTurret))
             geometry.turrets.push_back(structure->getLocation());
-    for (const auto& entry : reservedStructures) {
+    for (const auto& entry : plannedStructures()) {
         // A yard's own reservation is the emplacement it is planning, not a
         // neighbour it has to keep clear of - the same exclusion
         // overlapsReservedStructure() makes. Without it a yard re-examining
@@ -2068,14 +2068,15 @@ Coord QuantBot::findThreatTurretPlaceLocation(Coord asset, Coord approach) {
     const Uint32 item=Structure_RocketTurret;
     const int range=std::max(1,currentGame->objectData.data[item][getHouse()->getHouseID()].weaponrange-1);
     const int clusterRadius=FrontBatteryPolicy::clusterRadius(range+1);
+    const auto planned = plannedStructures();
     std::vector<Coord> turrets;
     turrets.reserve(getHouse()->getNumItems(Structure_RocketTurret)
-        +getHouse()->getNumItems(Structure_GunTurret)+reservedStructures.size());
+        +getHouse()->getNumItems(Structure_GunTurret)+planned.size());
     for (const auto* structure:getStructureList())
         if (structure->getOwner()==getHouse() && structure->getHealth()>0
             && (structure->getItemID()==Structure_RocketTurret || structure->getItemID()==Structure_GunTurret))
             turrets.push_back(structure->getLocation());
-    for (const auto& entry:reservedStructures)
+    for (const auto& entry:planned)
         if (entry.first!=planningBuilder
             && (entry.second.item==Structure_RocketTurret || entry.second.item==Structure_GunTurret))
             turrets.push_back(entry.second.location);
@@ -2135,14 +2136,15 @@ Coord QuantBot::findVanillaCoreTurretPlaceLocation(Uint32 item, const CoreDefenc
     // search is one bounded window, never a whole-map sweep.
     const int range=std::max(1,data[item][getHouse()->getHouseID()].weaponrange-1);
     const int clusterRadius=FrontBatteryPolicy::clusterRadius(range+1);
+    const auto planned = plannedStructures();
     std::vector<Coord> turrets;
     turrets.reserve(getHouse()->getNumItems(Structure_RocketTurret)
-        +getHouse()->getNumItems(Structure_GunTurret)+reservedStructures.size());
+        +getHouse()->getNumItems(Structure_GunTurret)+planned.size());
     for (const auto* structure:getStructureList())
         if (structure->getOwner()==getHouse() && structure->getHealth()>0
             && (structure->getItemID()==Structure_RocketTurret || structure->getItemID()==Structure_GunTurret))
             turrets.push_back(structure->getLocation());
-    for (const auto& entry:reservedStructures)
+    for (const auto& entry:planned)
         if (entry.first!=planningBuilder
             && (entry.second.item==Structure_RocketTurret || entry.second.item==Structure_GunTurret))
             turrets.push_back(entry.second.location);
@@ -2461,7 +2463,7 @@ Coord QuantBot::findPerimeterTurretLocation() {
         if (structure->getOwner() == getHouse() && structure->getHealth() > 0
             && (structure->getItemID() == Structure_RocketTurret || structure->getItemID() == Structure_GunTurret))
             turrets.push_back(structure->getLocation());
-    for (const auto& entry : reservedStructures)
+    for (const auto& entry : plannedStructures())
         if (entry.first != planningBuilder
             && (entry.second.item == Structure_RocketTurret || entry.second.item == Structure_GunTurret))
             turrets.push_back(entry.second.location);
@@ -2522,7 +2524,7 @@ Coord QuantBot::findClusterTurretLocation(bool palaces) {
             : clusterCoreRank(structure->getItemID());
         if (rank >= 0) cores.push_back({rank, structure->getObjectID(), structure->getLocation(), structure->getStructureSize()});
     }
-    for (const auto& entry : reservedStructures)
+    for (const auto& entry : plannedStructures())
         if (entry.first != planningBuilder
             && (entry.second.item == Structure_RocketTurret || entry.second.item == Structure_GunTurret)) {
             turrets.push_back(entry.second.location);
@@ -2606,7 +2608,7 @@ Coord QuantBot::findAirRaidTurretSite(int* uncovered, bool* nearHit) {
     for (const StructureBase* structure : getStructureList())
         if (structure->getOwner() == getHouse() && structure->getHealth() > 0
             && structure->getItemID() == Structure_RocketTurret) turrets.push_back(structure->getLocation());
-    for (const auto& entry : reservedStructures)
+    for (const auto& entry : plannedStructures())
         if (entry.first != planningBuilder && entry.second.item == Structure_RocketTurret)
             turrets.push_back(entry.second.location);
     struct Target { int rank; Uint32 id; Coord origin, size, hit; };
@@ -2695,7 +2697,7 @@ Coord QuantBot::findAirportGuardSite(Uint32* airport, int* ring, int* unguarded)
         else if (structure->getItemID() == Structure_Airport)
             ports.push_back({structure->getObjectID(), structure->getLocation(), structure->getStructureSize()});
     }
-    for (const auto& entry : reservedStructures)
+    for (const auto& entry : plannedStructures())
         if (entry.first != planningBuilder && entry.second.item == Structure_RocketTurret)
             turrets.push_back(entry.second.location);
     std::sort(ports.begin(), ports.end(), [](const Port& a, const Port& b) { return a.id < b.id; });
@@ -2766,8 +2768,10 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
             available |= 1u << i;
     if (!available || (landValueOnly && !(available & 2))) return false;
     const unsigned mode = landValueOnly ? 2 : emergency ? 1 : 0;
-    // A yard with its own reservation excludes that plan from marginal gains.
+    // A yard with its own reservation excludes that plan from marginal gains; every other yard's
+    // reserved or planned building counts (plannedStructures).
     const Uint32 key = reservedStructures.count(planningBuilder) ? planningBuilder : NONE_ID;
+    const auto planned = plannedStructures();
     const bool servicePlan=cityLandValueServiceScope();
     const bool firstPoliceAllocation=servicePlan && cityFirstPoliceAllocationReady();
     CityLandValueBudget policeBudget;
@@ -2776,7 +2780,7 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
         for (Uint32 item:{Structure_PoliceStation,Structure_GunTurret,Structure_RocketTurret})
             nominalMilli+=getHouse()->getNumItems(item)
                 *DuneCity::annualPerMinute((DuneCity::getPoliceAnnualCost(item)*1000).lround());
-        for (const auto& plan:reservedStructures)
+        for (const auto& plan:planned)
             if (plan.first!=planningBuilder)
                 nominalMilli+=DuneCity::annualPerMinute((DuneCity::getPoliceAnnualCost(plan.second.item)*1000).lround());
         nominalMilli+=DuneCity::annualPerMinute((DuneCity::getPoliceAnnualCost(Structure_PoliceStation)*1000).lround());
@@ -2798,7 +2802,7 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
                     && !candidate.value.useful(false)) continue;
                 const auto& hs=sim->getHouseState(house);
                 const bool stationCommitted=getHouse()->getNumItems(Structure_PoliceStation)>0
-                    || std::any_of(reservedStructures.begin(),reservedStructures.end(),[](const auto& plan) {
+                    || std::any_of(planned.begin(),planned.end(),[](const auto& plan) {
                         return plan.second.item==Structure_PoliceStation;
                     });
                 // A lower service budget must not trigger a construction loop
@@ -2809,7 +2813,7 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
                 const int annualTax=DuneCity::annualPerMinute(DuneCity::computeAnnualTaxRevenue(hs.taxBaseEighths,hs.taxRate,hs.avgLandValue));
                 const int annualPower=getHouse()->isPowerRequired() ? getHouse()->getPowerRequirement()/8 : 0;
                 int committedCost=hs.nominalPoliceCost;
-                for (const auto& plan:reservedStructures)
+                for (const auto& plan:planned)
                     if (plan.first!=planningBuilder)
                         committedCost+=DuneCity::getPoliceAnnualCost(plan.second.item).lround();
                 committedCost=DuneCity::annualPerMinute(committedCost);
@@ -2861,7 +2865,7 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
     scan.begin = 0; scan.end = w*h;
 
     auto plannedTerrain = sim->getParkTerrain();
-    for (const auto& entry : reservedStructures) {
+    for (const auto& entry : planned) {
         if (entry.first == planningBuilder || !DuneCity::usesParkTerrain(entry.second.item)) continue;
         const auto& plan = entry.second;
         plannedTerrain.addSource(plan.location.x,plan.location.y,DuneCity::getParkLandValueBonus(plan.item));
@@ -2888,7 +2892,7 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
         if (structure->getItemID()==Structure_PoliceStation && structure->getHealth()>0)
             stationSites.push_back(structure->getLocation());
     }
-    for (const auto& entry:reservedStructures)
+    for (const auto& entry:planned)
         if (entry.first!=planningBuilder && entry.second.item==Structure_PoliceStation)
             stationSites.push_back(entry.second.location);
     DuneCity::CityMapLayer<int32_t> plannedPolice;
@@ -2906,7 +2910,7 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
             sim->getHouseState(owner->getHouseID()).policeFundingPercent,
             owner->getProducedPower()>=owner->getPowerRequirement());
     }
-    for (const auto& entry:reservedStructures) {
+    for (const auto& entry:planned) {
         if (entry.first==planningBuilder) continue;
         const auto& plan=entry.second;
         addSource(plan.item,plan.location,getStructureSize(plan.item),state.policeFundingPercent,powered);
@@ -2928,7 +2932,7 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
         const int landBlockSize = sim->getLandValueMap().getBlockSize();
         int plannedValue = plannedTerrain.landValueContribution(p.x,p.y,landBlockSize)
             - sim->getParkTerrain().landValueContribution(p.x,p.y,landBlockSize);
-        for (const auto& entry : reservedStructures) {
+        for (const auto& entry : planned) {
             if (entry.first == planningBuilder) continue;
             const auto& plan = entry.second;
             if (!DuneCity::usesParkTerrain(plan.item))
@@ -2949,7 +2953,7 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
                 if (std::max(std::abs(p.x-t.x),std::abs(p.y-t.y)) <= data[Structure_RocketTurret][house].weaponrange)
                     threat /= 2;
             }
-            for (const auto& entry : reservedStructures) {
+            for (const auto& entry : planned) {
                 if (entry.first == planningBuilder || entry.second.item != Structure_RocketTurret) continue;
                 const Coord t = entry.second.location;
                 if (std::max(std::abs(p.x-t.x),std::abs(p.y-t.y)) <= data[Structure_RocketTurret][house].weaponrange)
@@ -3188,8 +3192,9 @@ Coord QuantBot::findCityTurretPlaceLocation(Uint32 itemID, int* defenseScore, in
     CityPlanningPolicy::ScanWindow scan(w,h,getGameCycleCount(),getHouse()->getHouseID(),
         key == NONE_ID ? 1 : cityReadyYardCount);
     scan.begin = 0; scan.end = w*h; // Compare all owned districts before buying coverage.
+    const auto planned = plannedStructures();
     auto plannedTerrain = citySim->getParkTerrain();
-    for (const auto& entry : reservedStructures) {
+    for (const auto& entry : planned) {
         if (entry.first == planningBuilder || !DuneCity::usesParkTerrain(entry.second.item)) continue;
         const auto& plan = entry.second;
         plannedTerrain.addSource(plan.location.x,plan.location.y,DuneCity::getParkLandValueBonus(plan.item));
@@ -3227,7 +3232,7 @@ Coord QuantBot::findCityTurretPlaceLocation(Uint32 itemID, int* defenseScore, in
         else addTarget(structure->getItemID(), structure->getLocation(), structure->getStructureSize(),
                        structure->getObjectID());
     }
-    for (const auto& entry : reservedStructures) {
+    for (const auto& entry : planned) {
         const auto& plan = entry.second;
         if (plan.item == Structure_RocketTurret) {
             if (entry.first != planningBuilder) turrets.push_back(plan.location);
@@ -3272,7 +3277,7 @@ Coord QuantBot::findCityTurretPlaceLocation(Uint32 itemID, int* defenseScore, in
     }
     auto plannedCoverageAt = [&](Coord point) {
         int coverage = 0;
-        for (const auto& entry : reservedStructures) {
+        for (const auto& entry : planned) {
             if (entry.first == planningBuilder) continue;
             const int strength = DuneCity::getPoliceCoverage(entry.second.item);
             if (strength <= 0) continue;

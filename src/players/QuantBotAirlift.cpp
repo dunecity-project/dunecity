@@ -845,7 +845,7 @@ Coord QuantBot::colonistTurretSite(Coord yard,Uint32 supplier) const {
         const auto* tile=getMap().getTile(at);
         if (!tile->isRock() || tile->isMountain() || tile->hasAGroundObject() || tile->hasCityZone()) continue;
         bool reserved=false;
-        for (const auto& entry:reservedStructures)
+        for (const auto& entry:plannedStructures())
             if (entry.first!=supplier && entry.second.location==at) {reserved=true;break;}
         if (reserved) continue;
         int enemyGap=std::numeric_limits<int>::max();

@@ -2269,7 +2269,7 @@ int QuantBot::clusterTurrets() const {
         if (structure->getOwner() == getHouse() && structure->getHealth() > 0
             && (structure->getItemID() == Structure_RocketTurret || structure->getItemID() == Structure_GunTurret)
             && nearCore(structure->getLocation())) ++count;
-    for (const auto& entry : reservedStructures)
+    for (const auto& entry : plannedStructures())
         if ((entry.second.item == Structure_RocketTurret || entry.second.item == Structure_GunTurret)
             && nearCore(entry.second.location)) ++count;
     return count;

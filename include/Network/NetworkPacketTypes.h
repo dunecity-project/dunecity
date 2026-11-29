@@ -711,7 +711,10 @@
 //      if we just dont build under fire"): an AI structure's repair pays and heals under fire again, and an AI
 //      house saves for a replacement Palace again (its spare-cash-only follow-up is removed too), as before 248.
 //      Save 9924 no longer carries each structure's last-hit cycle.
-#define NETWORK_PROTOCOL_VERSION            250
+// 251: With AiPlanBuilding on, every QuantBot coverage and need check counts planned structures as standing
+//      services, so it no longer plans several Police Stations on one spot. With the switch off, orders are
+//      unchanged. No save change.
+#define NETWORK_PROTOCOL_VERSION            251
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

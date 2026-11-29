@@ -53,6 +53,7 @@
 #include "stuck-build-probe.inc"
 #include "city-expansion-probe.inc"
 #include "plan-building-probe.inc"
+#include "plan-services-probe.inc"
 #include "enemy-border-site-probe.inc"
 #include "enemy-proximity-probe.inc"
 #include "enemy-gap-audit.inc"
@@ -102,6 +103,7 @@
 #include "factory-continuation-probe.inc"
 #include "power-continuation-probe.inc"
 #include "infantry-cap-save-probe.inc"
+#include "police-cluster-save-probe.inc"
 #include "strike-staging-save-probe.inc"
 
 int runCampaignBalanceProbe() {
@@ -173,7 +175,7 @@ int runCampaignBalanceProbe() {
         if (!frozenGameOptions->hasSection("Game Options")) throw std::runtime_error("No [Game Options] in BALANCE_GAME_OPTIONS");
         applyGameOptionsFromConfig(*frozenGameOptions, "Game Options", settings.gameOptions);
     }
-    if (std::getenv("BALANCE_PLAN_BUILDING_PROBE")) {
+    if (std::getenv("BALANCE_PLAN_BUILDING_PROBE") || std::getenv("BALANCE_PLAN_SERVICES_PROBE")) {
         // AiPlanBuilding plays Stefan's plan rules without concrete (tests/ai/maps/air-1v3-game-options.ini).
         settings.gameOptions.planBuildingSites=true;
         settings.gameOptions.retryPlannedPlacement=true;
@@ -472,6 +474,10 @@ int runCampaignBalanceProbe() {
         runPolicePlacementProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
     }
+    if (std::getenv("BALANCE_PLAN_SERVICES_PROBE")) {
+        runPlanServicesProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
     if (std::getenv("BALANCE_POLICE_BUDGET_PROBE")) {
         runPoliceBudgetProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
@@ -694,6 +700,11 @@ int runCampaignBalanceProbe() {
     }
     if (std::getenv("BALANCE_INFANTRY_CAP_SAVE")) {
         runInfantryCapSave(*game, minutes);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_POLICE_CLUSTER_SAVE")) {
+        runPoliceClusterSave(*game, minutes);
         game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
         return MENU_QUIT_DEFAULT;
     }

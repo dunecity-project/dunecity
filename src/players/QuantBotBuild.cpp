@@ -1712,8 +1712,8 @@ QuantBot::CityLandValueBudget QuantBot::cityLandValueBudget(int spendable, int f
 }
 
 bool QuantBot::cityFirstPoliceAllocationReady() const {
-    // Bound the allocation by live/queued service, not the unsaved built-item
-    // statistics. Losing the station makes a fresh solvent rebuild eligible.
+    // Bound the allocation by live, queued and planned service (every yard's site and plan),
+    // not the unsaved built-item statistics. Losing the station makes a fresh solvent rebuild eligible.
     if (!cityLandValueServiceScope() || getHouse()->getNumItems(Structure_PoliceStation)>0
         || getHouse()->getNumItems(Structure_HeavyFactory)==0
         || getAIHarvesterCount()==0 || getAIRefineryBays()==0
@@ -1722,7 +1722,8 @@ bool QuantBot::cityFirstPoliceAllocationReady() const {
     const int zones=getHouse()->getNumItems(Structure_ZoneResidential)
         +getHouse()->getNumItems(Structure_ZoneCommercial)+getHouse()->getNumItems(Structure_ZoneIndustrial);
     if (state.getTotalPop()<=0 || zones<CityEconomyInvestmentPolicy::kBootstrapZoneSeed) return false;
-    return std::none_of(reservedStructures.begin(),reservedStructures.end(),[](const auto& plan) {
+    const auto planned=plannedStructures();
+    return std::none_of(planned.begin(),planned.end(),[](const auto& plan) {
         return plan.second.item==Structure_PoliceStation;
     });
 }
@@ -4439,7 +4440,7 @@ void QuantBot::planDefenceCoverage(BuildPass& pass) {
                 if (turret->getOwner()==getHouse() && turret->getHealth()>0
                     && turret->getItemID()==Structure_RocketTurret
                     && blockDistance(turret->getLocation(),at)<=range) ++cover;
-            for (const auto& entry:reservedStructures)
+            for (const auto& entry:plannedStructures())
                 if (entry.second.item==Structure_RocketTurret
                     && blockDistance(entry.second.location,at)<=range) ++cover;
             const int goal=RocketTurretPolicy::groundThreatGoal(value,botConfig().force.moreRocketTurrets);
@@ -4531,7 +4532,7 @@ int QuantBot::coreCoverageShortfall(BuildPass& pass) {
     for (const auto* structure:getStructureList())
         if (structure->getOwner()==getHouse() && structure->getHealth()>0
             && structure->getItemID()==Structure_RocketTurret) turrets.push_back(structure->getLocation());
-    for (const auto& entry:reservedStructures)
+    for (const auto& entry:plannedStructures())
         if (entry.second.item==Structure_RocketTurret) turrets.push_back(entry.second.location);
     int shortfall=0;
     pass.uncoveredCoreAssets=0;
@@ -4550,7 +4551,7 @@ int QuantBot::coreCoverageShortfall(BuildPass& pass) {
         if (structure->getOwner()==getHouse() && structure->getHealth()>0)
             account(structure->getItemID(),structure->getLocation(),structure->getStructureSize(),
                 structure->getObjectID());
-    for (const auto& entry:reservedStructures)
+    for (const auto& entry:plannedStructures())
         account(entry.second.item,entry.second.location,getStructureSize(entry.second.item),NONE_ID);
     return shortfall;
 }

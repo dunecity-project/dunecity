@@ -1072,6 +1072,15 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --build-dir ${CMAKE_BINARY_DIR}
             --output-dir ${CMAKE_BINARY_DIR}/plan-building-probe)
         set_tests_properties(quantbot_plan_building PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        # AiPlanBuilding plans count as standing services (Stefan, 2026-11-29: "it seems to plan but not think
+        # about what is already being planned to be built so it builds 5 police in same spot"): one planned
+        # station per district across three yards, and a plan gives the same coverage answers as an order.
+        dunecity_add_test(headless nightly NAME quantbot_plan_services COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --plan-services-probe --repeatable
+            --custom-map "${CMAKE_SOURCE_DIR}/data/maps/multiplayer/6P - 256x256 - Alkozeltser 4.ini"
+            --mod dunecity --build-dir ${CMAKE_BINARY_DIR}
+            --output-dir ${CMAKE_BINARY_DIR}/plan-services-probe)
+        set_tests_properties(quantbot_plan_services PROPERTIES TIMEOUT 180 PROCESSORS 2)
         dunecity_add_test(headless nightly NAME quantbot_enemy_border_site COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --enemy-border-site-probe
             --repeatable --level 9 --mod dunecity --concrete-required

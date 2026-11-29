@@ -39,9 +39,9 @@ Coord QuantBot::findParkDistrictSite(int* gainOut) {
     constexpr int tb = DuneCity::kParkTerrainBlockSize;
     const int terrainW = (w + tb - 1) / tb, terrainH = (h + tb - 1) / tb;
 
-    // The last scan's park terrain plus the park-terrain buildings other yards have reserved.
+    // The last scan's park terrain plus the park-terrain buildings other yards have reserved or planned.
     auto terrain = sim->getParkTerrain();
-    for (const auto& entry : reservedStructures) {
+    for (const auto& entry : plannedStructures()) {
         if (entry.first == planningBuilder || !DuneCity::usesParkTerrain(entry.second.item)) continue;
         terrain.addSource(entry.second.location.x, entry.second.location.y,
                           DuneCity::getParkLandValueBonus(entry.second.item));

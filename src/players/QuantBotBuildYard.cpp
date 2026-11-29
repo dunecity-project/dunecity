@@ -1059,7 +1059,7 @@ void QuantBot::planPalaceTurrets(BuildPass& pass) {
             turrets.push_back(structure->getLocation());
     }
     if (palaces.empty()) return;
-    for (const auto& entry : reservedStructures)
+    for (const auto& entry : plannedStructures())
         if (entry.second.item == Structure_RocketTurret) turrets.push_back(entry.second.location);
     int unguarded = 0;
     for (const auto& [origin, size] : palaces) {
@@ -4552,12 +4552,34 @@ bool QuantBot::planBuildingActive() const {
         && currentGame->getGameInitSettings().getGameOptions().planBuildingSites;
 }
 
-const std::vector<PlacementReservation::Footprint>& QuantBot::housePlans() const {
-    if (housePlansCycle != getGameCycleCount()) {
-        housePlansCache = ConstructionYard::reservedFootprints(getHouse());
-        housePlansCycle = getGameCycleCount();
+void QuantBot::refreshHousePlans() const {
+    if (housePlansCycle == getGameCycleCount()) return;
+    // ConstructionYard::reservedFootprints' walk (structure-list order), keeping each plan's building.
+    housePlansCache.clear();
+    housePlannedCache.clear();
+    for (const auto* structure : getStructureList()) {
+        if (structure->getOwner() != getHouse() || structure->getItemID() != Structure_ConstructionYard) continue;
+        for (const auto& entry : static_cast<const ConstructionYard*>(structure)->getProductionQueue()) {
+            if (entry.reservationID == 0) continue;
+            const Coord size = getStructureSize(entry.itemID);
+            housePlansCache.push_back({entry.plotX, entry.plotY, size.x, size.y});
+            if (!entry.reservationFailed)
+                housePlannedCache.emplace_back(kPlannedPlot, PlannedStructure{entry.itemID, Coord(entry.plotX, entry.plotY)});
+        }
     }
+    housePlansCycle = getGameCycleCount();
+}
+
+const std::vector<PlacementReservation::Footprint>& QuantBot::housePlans() const {
+    refreshHousePlans();
     return housePlansCache;
+}
+
+QuantBot::PlannedStructures QuantBot::plannedStructures() const {
+    static const std::vector<PlannedEntry> none;
+    if (!planBuildingActive()) return {reservedStructures, none};
+    refreshHousePlans();
+    return {reservedStructures, housePlannedCache};
 }
 
 bool QuantBot::overlapsHousePlan(int x, int y, int width, int height) const {

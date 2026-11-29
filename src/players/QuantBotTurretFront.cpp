@@ -225,7 +225,7 @@ void QuantBot::scanTurretFront(BuildPass& pass, bool reinforce, bool advance, bo
             if (enemyTurret(item)) enemyTurretW[index(at.x, at.y)] += 1;
         }
     }
-    for (const auto& entry : reservedStructures)
+    for (const auto& entry : plannedStructures())
         if (entry.second.item == Structure_RocketTurret && map.tileExists(entry.second.location))
             ownTurretW[index(entry.second.location.x, entry.second.location.y)] += 1;
     for (const auto& contact : visibleGroundTurretThreats)

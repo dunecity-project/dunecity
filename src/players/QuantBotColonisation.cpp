@@ -156,7 +156,7 @@ QuantBot::FieldExpansionPlan QuantBot::surveyFieldExpansion(const MCV* mcv) {
             if (s->getOwner() == getHouse() && s->getHealth() > 0
                 && (s->getItemID() == Structure_GunTurret || s->getItemID() == Structure_RocketTurret)
                 && blockDistance(at,s->getLocation()) <= 6) { covered = true; break; }
-        if (!covered) for (const auto& reservation : reservedStructures)
+        if (!covered) for (const auto& reservation : plannedStructures())
             if ((reservation.second.item == Structure_GunTurret || reservation.second.item == Structure_RocketTurret)
                 && blockDistance(at,reservation.second.location) <= 6) { covered = true; break; }
         if (covered) continue;
@@ -1128,7 +1128,7 @@ int QuantBot::expansionTurretsMissing(const StructureBase* yard, bool planned,
     int coverage=0;
     for (const auto& turret : facts.turrets)
         if (RocketTurretPolicy::coversBuilding(turret,yard->getLocation(),yard->getStructureSize(),radius)) ++coverage;
-    if (planned) for (const auto& entry:reservedStructures)
+    if (planned) for (const auto& entry:plannedStructures())
         if (entry.second.item==Structure_RocketTurret
             && RocketTurretPolicy::coversBuilding(entry.second.location,yard->getLocation(),yard->getStructureSize(),radius)) ++coverage;
     return std::max(0,3-coverage);

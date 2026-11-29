@@ -403,6 +403,9 @@ parser.add_argument('--rock-expansion-probe', action='store_true',
 parser.add_argument('--plan-building-probe', action='store_true',
                     help='AiPlanBuilding: the AI plans its building on the site it chose (off: an ordinary order), '
                          'zones and roads keep off the plot, a load adopts the plan and the yard builds it')
+parser.add_argument('--plan-services-probe', action='store_true',
+                    help='AiPlanBuilding: a planned police station or turret counts as standing for every yard '
+                         '(one station per district) and gives the same coverage answers as an ordered one')
 parser.add_argument('--enemy-border-site-probe', action='store_true',
                     help='Verify that QuantBot may build right up to enemy buildings (protocol 141): an '
                          'enemy building on the border costs nothing, light fire is a fallback site')
@@ -1128,6 +1131,7 @@ if args.human_stuck_build_probe: env['BALANCE_HUMAN_STUCK_BUILD_PROBE'] = '1'
 if args.parallel_yards_probe: env['BALANCE_PARALLEL_YARDS_PROBE'] = '1'
 if args.rock_expansion_probe: env['BALANCE_ROCK_EXPANSION_PROBE'] = '1'
 if args.plan_building_probe: env['BALANCE_PLAN_BUILDING_PROBE'] = '1'
+if args.plan_services_probe: env['BALANCE_PLAN_SERVICES_PROBE'] = '1'
 if args.enemy_border_site_probe: env['BALANCE_ENEMY_BORDER_SITE_PROBE'] = '1'
 if args.enemy_proximity_probe: env['BALANCE_ENEMY_PROXIMITY_PROBE'] = '1'
 if args.degradation_probe: env['BALANCE_DEGRADATION_PROBE'] = '1'
@@ -1382,6 +1386,10 @@ if args.infantry_lanes_probe:
 if args.garrison_military_cap_probe:
     print(*[line for line in run_lines if any(marker in line for marker in
            ('GARRISON_MILITARY_CAP_ARM:', 'GARRISON_MILITARY_CAP_CASE:'))], sep='\n')
+if args.plan_services_probe:
+    print(*[line[line.find('PLAN_SERVICES'):] for line in run_lines if 'PLAN_SERVICES' in line], sep='\n')
+    if sum('PLAN_SERVICES_PASS:' in line for line in run_lines) != 1 or any('PLAN_SERVICES_FAIL:' in line for line in run_lines):
+        raise RuntimeError('Expected one PLAN_SERVICES_PASS line and no failure')
 if args.silo_recovery_probe:
     print(*[line for line in run_lines if 'SILO_RECOVERY_' in line or 'STORAGE_RECOVERY:' in line], sep='\n')
 if args.plane_spam_probe:

@@ -98,10 +98,10 @@ int QuantBot::parkSourceLotGain(const DuneCity::ParkTerrainPolicy& terrain, int 
     return gain;
 }
 
-/// The last scan's park terrain plus the park-terrain buildings our yards have reserved.
+/// The last scan's park terrain plus the park-terrain buildings our yards have reserved or planned.
 DuneCity::ParkTerrainPolicy QuantBot::plannedParkTerrain() const {
     auto terrain = currentGame->getCitySimulation()->getParkTerrain();
-    for (const auto& entry : reservedStructures) {
+    for (const auto& entry : plannedStructures()) {
         if (!DuneCity::usesParkTerrain(entry.second.item)) continue;
         terrain.addSource(entry.second.location.x, entry.second.location.y,
                           DuneCity::getParkLandValueBonus(entry.second.item));
@@ -281,7 +281,7 @@ Coord QuantBot::findLotParkSite(int* gainOut, bool* lotCleared) {
     std::vector<Coord> parks;
     for (const auto* s : getStructureList())
         if (s->getOwner() == getHouse() && s->getItemID() == Structure_Park) parks.push_back(s->getLocation());
-    for (const auto& entry : reservedStructures)
+    for (const auto& entry : plannedStructures())
         if (entry.second.item == Structure_Park) parks.push_back(entry.second.location);
     Coord fill = Coord::Invalid();
     int fillGain = 0;
