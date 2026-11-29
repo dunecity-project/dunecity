@@ -617,6 +617,8 @@ const QuantBot* managedAutonomousAircraft(const ObjectBase& seeker) {
 
 bool isAutonomousTargetVetoed(const ObjectBase& seeker, const ObjectBase& candidate,
                               const QuantBot* autonomousAircraft) {
+    // A turret leaves a building its own house or an ally is capturing to the capturer.
+    if(seeker.isAStructure()) return seeker.getOwner()->spareForCapture(&candidate);
     if(seeker.getItemID() != Unit_Ornithopter) {
         return false;
     }

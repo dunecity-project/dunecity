@@ -37,6 +37,7 @@ class ObjectData;
 #include <players/Player.h>
 
 #include <memory>
+#include <unordered_map>
 
 // forward declarations
 class UnitBase;
@@ -370,6 +371,14 @@ public:
 
     const std::list<std::unique_ptr<Player> >& getPlayerList() const { return players; };
 
+    /// Capture targets: a structure one of this house's units has as its Capture target, including
+    /// on its way there. UnitBase::syncCaptureClaim keeps this as orders change; derived, not saved.
+    void addCaptureClaim(Uint32 structureID) { ++captureClaims[structureID]; }
+    void releaseCaptureClaim(Uint32 structureID);
+    /// Does this house or an ally have \a target as a Capture target? Its turrets and garrisons then
+    /// leave it to the capturer instead of auto-targeting it; units and explicit attack orders still may.
+    bool spareForCapture(const ObjectBase* target) const;
+
 protected:
     bool autoRepairEnabled = false;
     bool repairReturnEnabled = true;   ///< saved from SAVEGAMEVERSION_REPAIR_RETURN; on is the behaviour before it
@@ -470,6 +479,8 @@ protected:
     int numDestroyedUnits;
     int numDestroyedStructures;
     FixPoint harvestedSpice;
+
+    std::unordered_map<Uint32, Uint32> captureClaims; ///< structure ID -> units holding it as Capture target
 };
 
 #endif // HOUSE_H

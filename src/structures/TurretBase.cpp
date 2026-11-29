@@ -76,7 +76,9 @@ void TurretBase::save(OutputStream& stream) const {
 
 void TurretBase::updateStructureSpecificStuff() {
     if(target && (target.getObjPointer() != nullptr)) {
-        if(!canAttack(target.getObjPointer()) || !targetInWeaponRange()) {
+        // A building our side starts capturing is dropped unless a player ordered the attack.
+        if(!canAttack(target.getObjPointer()) || !targetInWeaponRange()
+           || (!wasForced() && owner->spareForCapture(target.getObjPointer()))) {
             // MULTIPLAYER-SAFE: Track when turret loses ornithopter target
             if(getItemID() == Structure_RocketTurret && isOrnithopterUnit(target.getObjPointer()->getItemID())) {
                 currentGame->combatStats.rocketTurretLosesOrniTarget++;
@@ -159,6 +161,7 @@ void TurretBase::updateStructureSpecificStuff() {
         }
         
         setTarget(newTarget);
+        setForced(false); // chosen by the turret, not ordered
         const Uint64 scanEnd = SDL_GetPerformanceCounter();
         
         // Record timing to Game's performance tracking system

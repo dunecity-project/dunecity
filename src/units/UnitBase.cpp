@@ -217,6 +217,7 @@ UnitBase::UnitBase(InputStream& stream) : ObjectBase(stream) {
     if(recalculatePathTimer < 0 && !currentGame->isSpectating()) {
         recalculatePathTimer = 0;
     }
+    syncCaptureClaim();
 }
 
 void UnitBase::registerUnit() {
@@ -262,6 +263,7 @@ bool UnitBase::canCaptureStructures() const {
 }
 
 UnitBase::~UnitBase() {
+    if(captureClaimHouse_ != nullptr) captureClaimHouse_->releaseCaptureClaim(captureClaim_);
     pathList.clear();
     removeFromSelectionLists();
 
@@ -834,6 +836,7 @@ void UnitBase::transferOwnership(House* newOwner) {
     originalHouseID = newOwner->getHouseID();
     newOwner->incrementUnits(itemID, false);
     graphic = pGFXManager->getObjPic(graphicID, newOwner->getHouseID());
+    syncCaptureClaim();
 }
 
 void UnitBase::drawSelectionBox() {
@@ -888,6 +891,16 @@ void UnitBase::noteZoneCaptureEnded(const ZoneStructure* zone, const char* reaso
     SDL_Log("ZONE_GARRISON: event=order_ended house=%d why=%s unit=%u item=%d zone=%u zone_house=%d occupants=%d cycle=%u",
             owner->getHouseID(), reason, objectID, itemID, zone->getObjectID(),
             zone->getOwner()->getHouseID(), zone->getGarrisonSize(), currentGame->getGameCycleCount());
+}
+
+void UnitBase::syncCaptureClaim() {
+    const Uint32 claim = attackMode == CAPTURE ? target.getObjectID() : NONE_ID;
+    House* house = claim != NONE_ID ? owner : nullptr;
+    if(claim == captureClaim_ && house == captureClaimHouse_) return;
+    if(captureClaimHouse_ != nullptr) captureClaimHouse_->releaseCaptureClaim(captureClaim_);
+    captureClaim_ = claim;
+    captureClaimHouse_ = house;
+    if(house != nullptr) house->addCaptureClaim(claim);
 }
 
 void UnitBase::engageTarget() {
@@ -2057,6 +2070,7 @@ void UnitBase::doSetAttackMode(ATTACKMODE newAttackMode) {
        && !target && pendingTargetRequest == TargetRequestKind::None) {
         enqueueTargetRequest(TargetRequestKind::Acquire);
     }
+    syncCaptureClaim();
 }
 
 void UnitBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
@@ -2325,6 +2339,7 @@ void UnitBase::setPickedUp(UnitBase* newCarrier) {
     }
 
     target.pointTo(newCarrier);
+    syncCaptureClaim();
 
     goingToRepairYard = false;
     forced = false;
@@ -2645,6 +2660,7 @@ void UnitBase::setTarget(const ObjectBase* newTarget) {
         static_cast<RepairYard*>(pNewTarget)->book();
         goingToRepairYard = true;
     }
+    syncCaptureClaim();
 }
 
 void UnitBase::enqueueTargetRequest(TargetRequestKind kind) {
@@ -3307,6 +3323,9 @@ void UnitBase::quitDeviation() {
 }
 
 bool UnitBase::update() {
+    // Direct attack-mode and owner assignments (deviation, carryall drop, order queue) skip
+    // setTarget/doSetAttackMode; catch them here once a cycle. Unchanged, this is one compare.
+    syncCaptureClaim();
     if(active) {
         // Player orders first, so a finished order hands over to the next one before this
         // cycle's targeting decides what the unit does.

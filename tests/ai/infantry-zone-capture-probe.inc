@@ -78,7 +78,7 @@ struct Fixture {
     std::vector<std::pair<Uint32, int>> densities; ///< every fixture lot and its declared density
 
     Fixture(std::string label, Roster roster = Roster::AI, bool permission = true,
-            bool rush = false, bool squads = false) : name(std::move(label)) {
+            bool rush = false, bool squads = false, bool buildingFire = false) : name(std::move(label)) {
         getQuantBotConfig() = probeConfig;
         auto& force = getQuantBotConfig().force;
         force.zoneGarrison = force.zoneGarrisonReinforce = rush;
@@ -94,9 +94,10 @@ struct Fixture {
         rules.instantBuild = false;
         // Stefan, protocol 206: "in dune city change it so rocket turrets fire on enemy buildings by default
         // again (option enabled). it also applies to garrisoned buildings: they fire on enemy buildings."
-        // squad_children's first captured lot holds a Trooper four tiles from the next child's enemy lot, so
-        // that default shoots it; each capture is checked on its own, keeping the unit-only combat premise.
-        rules.turretsFireOnBuildings = false;
+        // squad_children's first captured lot holds a Trooper four tiles from the next child's enemy lot.
+        // Unit-only combat by default; squad_children_building_fire turns the 206 default on to show that
+        // a garrison spares the lot its own house is capturing (House::spareForCapture).
+        rules.turretsFireOnBuildings = buildingFire;
         GameInitSettings init("infantry-zone-capture.ini", fixtureMap(), "Infantry zone probe", true, rules);
         init.randomSeed = 20261128;
         GameInitSettings::HouseInfo owners(HOUSE_HARKONNEN, 1);
@@ -512,8 +513,9 @@ void blocked(bool full) {
     require(target->getOwner() == f.enemy, f.name + ": excluded zone changed owner");
 }
 
-void squadChildren() {
-    Fixture f("squad_children", Roster::AI, true, false, true);
+void squadChildren(bool buildingFire) {
+    Fixture f(buildingFire ? "squad_children_building_fire" : "squad_children", Roster::AI, true, false, true,
+              buildingFire);
     f.bot->setRole(AIRole::Off); // Only the queued production order may buy units in this fixture.
     for(int x : {3, 6, 9, 12}) f.place(f.own, Structure_WindTrap, {x, 3});
     f.place(f.own, Structure_Radar, {3, 7});
@@ -542,12 +544,39 @@ void squadChildren() {
                 children.size(), price, children[0], children[1], children[2]);
     // Independent lots keep every engagement hostile at onset, including later children.
     std::string failures;
+    std::vector<Uint32> lots;
+    // Building fire: an own Gun Turret covers every lot and the later decoy as well.
+    const StructureBase* turret = buildingFire ? f.place(f.own, Structure_GunTurret, {30, 15}) : nullptr;
+    auto turretReaches = [&](const ObjectBase* building) {
+        const Coord at = building->getClosestPoint(turret->getLocation());
+        return blockDistance(turret->getLocation(), at) <= turret->getWeaponRange();
+    };
     for(size_t i = 0; i < children.size(); ++i) {
         try {
             auto* target = f.addZone(f.enemy, zoneKinds[i], {25 + int(i) * 4, 12});
+            lots.push_back(target->getObjectID());
             auto* man = f.unit(children[i]);
             require(man && man->getItemID() == Unit_Trooper, f.name + ": delivered child identity disappeared");
-            observeAttack(f, man, target, Exclusion::None, [&] { f.bot->doAttackObject(man, target, true); });
+            observeAttack(f, man, target, Exclusion::None, [&] {
+                f.bot->doAttackObject(man, target, true);
+                if(!buildingFire) return;
+                // Activation: the order registered the lot as our capture target while our turret and
+                // the previous child's garrison have it in range, which is what used to shoot it.
+                require(f.own->spareForCapture(target) && turretReaches(target),
+                        f.name + ": capture target not registered within the own turret's range");
+                std::printf("INFANTRY_ZONE_SQUAD_SPARED: unit=%u target=%u turret=%u\n",
+                            children[i], target->getObjectID(), turret->getObjectID());
+                if(i == 0) return;
+                const auto* held = f.zone(lots[i - 1]);
+                const auto* gunner = f.unit(children[i - 1]);
+                require(held && gunner && f.inside(gunner->getObjectID(), held) && held->getOwner() == f.own,
+                        f.name + ": previous child's garrison missing");
+                const Coord at = target->getClosestPoint(held->getLocation());
+                require(blockDistance(held->getClosestPoint(at), at) <= gunner->getWeaponRange(),
+                        f.name + ": capture target outside the previous garrison's range");
+                std::printf("INFANTRY_ZONE_SQUAD_SPARED: unit=%u target=%u garrison=%u\n",
+                            children[i], target->getObjectID(), held->getObjectID());
+            });
         } catch(const std::exception& error) {
             std::printf("INFANTRY_ZONE_SQUAD_CHILD: unit=%u pass=0 reason=%s\n", children[i], error.what());
             if(!failures.empty()) failures += "; ";
@@ -555,6 +584,25 @@ void squadChildren() {
         }
     }
     require(failures.empty(), f.name + ": delivered children failed: " + failures);
+    if(!buildingFire) return;
+    // Building fire still applies to an enemy lot nobody is capturing, in range of the turret and garrisons.
+    auto* decoy = f.addZone(f.enemy, Structure_ZoneResidential, {31, 17});
+    require(!f.own->spareForCapture(decoy) && turretReaches(decoy),
+            f.name + ": decoy lot registered as a capture target or outside the turret's range");
+    const FixPoint before = decoy->getHealth();
+    const Sint32 garrisonDealt = f.own->getNumItemDamageInflicted(Unit_Trooper);
+    const Sint32 turretDealt = f.own->getNumItemDamageInflicted(Structure_GunTurret);
+    require(f.until(20, [&] {
+        return f.own->getNumItemDamageInflicted(Unit_Trooper) > garrisonDealt
+            && f.own->getNumItemDamageInflicted(Structure_GunTurret) > turretDealt;
+    }) && decoy->getHealth() < before,
+            f.name + ": the turret and garrisons did not both shoot an enemy building nobody is capturing");
+    std::printf("INFANTRY_ZONE_SQUAD_DECOY: target=%u health_before_raw=%lld health_after_raw=%lld "
+                "garrison_damage=%d turret_damage=%d\n",
+                decoy->getObjectID(), static_cast<long long>(before.getRawValue()),
+                static_cast<long long>(decoy->getHealth().getRawValue()),
+                f.own->getNumItemDamageInflicted(Unit_Trooper) - garrisonDealt,
+                f.own->getNumItemDamageInflicted(Structure_GunTurret) - turretDealt);
 }
 
 // Rush observations are independent of the controller's order proposals/logs. Availability is
@@ -902,7 +950,8 @@ int runInfantryZoneCaptureProbe() {
             const std::string name = std::string("mixed_") + (human ? "human_" : "bot_") + (queued ? "command" : "player");
             check("capture", name, [&] { explicitAttack(name, Structure_ZoneIndustrial, Roster::Mixed, human, queued); });
         }
-        check("capture", "squad_children", squadChildren);
+        check("capture", "squad_children", [] { squadChildren(false); });
+        check("capture", "squad_children_building_fire", [] { squadChildren(true); });
         check("capture", "capture_threshold", [] {
             require(captureTotals.eligible > 0 && captureTotals.captures * 100 >= captureTotals.eligible * 90
                     && captureTotals.damage == 0, "Capture activation/rate/zero-damage threshold failed");

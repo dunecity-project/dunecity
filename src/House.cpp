@@ -1104,6 +1104,21 @@ bool House::isUnitLimitReached(int itemID) const {
 
 
 
+void House::releaseCaptureClaim(Uint32 structureID) {
+    const auto claim = captureClaims.find(structureID);
+    if(claim != captureClaims.end() && --claim->second == 0) captureClaims.erase(claim);
+}
+
+bool House::spareForCapture(const ObjectBase* target) const {
+    if(target == nullptr || !target->isAStructure()) return false;
+    const Uint32 id = target->getObjectID();
+    for(int h = 0; h < NUM_HOUSES; ++h) {
+        const House* ally = currentGame->getHouse(h);
+        if(ally != nullptr && ally->teamID == teamID && ally->captureClaims.count(id) != 0) return true;
+    }
+    return false;
+}
+
 void House::decrementUnits(int itemID, bool lost) {
     numUnits--;
     if(lost) numItemLosses[itemID]++;

@@ -692,6 +692,9 @@ protected:
     virtual void engageTarget();
     /// Record a genuine Capture cancellation before its target or owner changes.
     void noteZoneCaptureEnded(const ZoneStructure* zone, const char* reason) const;
+    /// Registers this unit's Capture target with its house (House::spareForCapture), releasing the
+    /// previous one. Runs when the target or attack mode changes and once a cycle in update().
+    void syncCaptureClaim();
     virtual void move();
 
     virtual void bumpyMovementOnRock(FixPoint fromDistanceX, FixPoint fromDistanceY, FixPoint toDistanceX, FixPoint toDistanceY);
@@ -789,6 +792,8 @@ protected:
     bool     pickedUp;               ///< Were we picked up by a carryall?
     bool     bFollow;                ///< Do we currently follow some other unit (specified by target)?
     Uint32   garrisonRelocationTarget_ = NONE_ID; ///< saved from SAVEGAMEVERSION_ZONE_GARRISON_SHELTER
+    Uint32   captureClaim_ = NONE_ID;       ///< Capture target registered with captureClaimHouse_; derived, not saved
+    House*   captureClaimHouse_ = nullptr;  ///< house holding captureClaim_, or null when none is registered
     Coord    huntTowardGoal;         ///< Where a doHuntToward() walk goes; invalid when none (SAVEGAMEVERSION 9854)
     Uint8    huntTowardRetries;      ///< Times that walk was resumed after the engine dropped it
 

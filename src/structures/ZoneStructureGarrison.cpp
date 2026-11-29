@@ -603,13 +603,16 @@ const ObjectBase* ZoneStructure::findGarrisonTarget(int range, bool includeBuild
     // touches it; inspect the bounded tile window, once at each building's nearest tile.
     // This needs neither a citywide structure scan nor a per-search deduplication allocation.
     if(best == nullptr && fireOnBuildings) {
+        // A building our side is capturing is left to the capturer.
+        const House* side = getGarrisonHouse() != nullptr ? getGarrisonHouse() : owner;
         for(int y = std::max(0, pos.y - range);
             y <= std::min(currentGameMap->getSizeY() - 1, pos.y + structureSize.y - 1 + range); ++y) {
             for(int x = std::max(0, pos.x - range);
                 x <= std::min(currentGameMap->getSizeX() - 1, pos.x + structureSize.x - 1 + range); ++x) {
                 const ObjectBase* building = currentGameMap->getTile(x, y)->getGroundObject();
                 if(building != nullptr && building->isAStructure()
-                   && building->getClosestPoint(pos) == Coord(x, y)) consider(building);
+                   && building->getClosestPoint(pos) == Coord(x, y) && !side->spareForCapture(building))
+                    consider(building);
             }
         }
     }
@@ -640,6 +643,7 @@ void ZoneStructure::updateGarrison() {
         const Coord at = target->getClosestPoint(getLocation());
         if(!target->isActive() || target->getHealth() <= 0
            || (!target->isAUnit() && !(fireOnBuildings && target->isAStructure()))
+           || getGarrisonHouse()->spareForCapture(target)
            || blockDistance(getClosestPoint(at), at) > range
            || std::none_of(garrison_.begin(), garrison_.end(), [&](Uint32 id) {
                   const UnitBase* unit = occupantUnit(id);

@@ -29,7 +29,7 @@ CAPTURE = {
     'permission_off_human_hunt', 'permission_off_ai_hunt', 'full_enemy', 'unreachable',
     'human_attack', 'human_hunt_forced_attack', 'nonzone_human', 'nonzone_ai',
     'mixed_human_player', 'mixed_human_command', 'mixed_bot_player', 'mixed_bot_command',
-    'squad_children', 'capture_threshold',
+    'squad_children', 'squad_children_building_fire', 'capture_threshold',
 }
 RUSH = {
     'rush_distance_3', 'rush_distance_6', 'rush_distance_9', 'rush_distance_10',
@@ -48,7 +48,7 @@ def fields(line):
 
 
 def inspect_log(text, returncode, group, out):
-    rows, cases, totals, onsets = [], [], [], []
+    rows, cases, totals, onsets, spared, decoys = [], [], [], [], [], []
     for line in text.splitlines():
         if 'INFANTRY_ZONE_' not in line:
             continue
@@ -65,6 +65,10 @@ def inspect_log(text, returncode, group, out):
             cases.append(record)
         elif line.startswith('INFANTRY_ZONE_GROUP:'):
             totals.append(record)
+        elif line.startswith('INFANTRY_ZONE_SQUAD_SPARED:'):
+            spared.append(record)
+        elif line.startswith('INFANTRY_ZONE_SQUAD_DECOY:'):
+            decoys.append(record)
     (out / 'observations.json').write_text(json.dumps(
         {'group': group, 'returncode': returncode, 'cases': cases, 'observations': rows,
          'onsets': onsets, 'totals': totals}, indent=2) + '\n', encoding='utf-8')
@@ -81,6 +85,7 @@ def inspect_log(text, returncode, group, out):
     if 'capture' in selected:
         expected_rows = Counter(CAPTURE - {'capture_threshold'})
         expected_rows['squad_children'] = 3
+        expected_rows['squad_children_building_fire'] = 3
         if Counter(row['name'] for row in capture) != expected_rows:
             raise RuntimeError('Missing capture/exclusion observation, including all three delivered children')
         eligible = sum(row['eligible'] for row in capture)
@@ -98,6 +103,16 @@ def inspect_log(text, returncode, group, out):
                     raise RuntimeError('Eligible engagement has an exclusion or lacks permission')
             elif row['captures'] != 0 or row['damage_raw'] <= 0 or sum(row[key] for key in EXCLUSIONS) != 1:
                 raise RuntimeError('Excluded engagement did not actually shoot/damage without capture: ' + row['name'])
+        # Building fire on: every capture target was registered in range of our turret, and each later one
+        # in range of the previous child's garrison (activation); an enemy lot nobody captured was still
+        # shot by both the turret and the garrisons.
+        fire = [row['target'] for row in capture if row['name'] == 'squad_children_building_fire']
+        turret = [row['target'] for row in spared if 'turret' in row]
+        garrison = [row['target'] for row in spared if 'garrison' in row]
+        if sorted(turret) != sorted(fire) or sorted(garrison) != sorted(fire[1:]):
+            raise RuntimeError('Building-fire capture targets were not all registered within turret/garrison range')
+        if len(decoys) != 1 or decoys[0]['garrison_damage'] <= 0 or decoys[0]['turret_damage'] <= 0:
+            raise RuntimeError('Turret and garrisons did not shoot the uncaptured enemy building')
         print(f'INFANTRY_ZONE_CAPTURE_NUMBERS: eligible={eligible} captures={captured} '
               f'damage_raw={damage} excluded={len(capture) - eligible}', flush=True)
     if 'rush' in selected:

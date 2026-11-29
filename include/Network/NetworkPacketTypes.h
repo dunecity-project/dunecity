@@ -654,7 +654,11 @@
 //      buildings on different rock formations and use them as a beachhead to grow a base of rocket
 //      turrets and other buildings"). New AI orders when on; no save layout change. (Reserved as 234;
 //      renumbered above live 235 at landing.)
-#define NETWORK_PROTOCOL_VERSION            236
+// 237: Spared capture targets (game rule, no switch): turrets and garrisons no longer auto-target an
+//      enemy building their own house or an ally is capturing (House::captureClaims, kept by
+//      UnitBase::syncCaptureClaim; rebuilt on load, not saved). Simulation change only; no command or save
+//      layout change.
+#define NETWORK_PROTOCOL_VERSION            237
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
