@@ -722,7 +722,9 @@
 //      growth; Stefan's carryall rule applies to every house (UnitBase, unconditional). No save change.
 // 254: TurretDrill (default off): a finished drill turret whose site is refused takes the drill's waiting site or
 //      waits for the next scan, never the city turret search. No save change.
-#define NETWORK_PROTOCOL_VERSION            254
+// 255: Launcher and Deviator rockets fired at a building aim at its centre before the scatter, as Dune Dynasty and
+//      OpenDUNE aim (UnitBase::attack, unconditional); every other weapon keeps the nearest tile. No save change.
+#define NETWORK_PROTOCOL_VERSION            255
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

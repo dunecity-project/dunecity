@@ -405,7 +405,12 @@ bool UnitBase::attack() {
 
             ObjectBase* pObject = target.getObjPointer();
             if(pObject != nullptr) {
-                targetCenterPoint = pObject->getClosestCenterPoint(location);
+                // Launcher and Deviator rockets aim at a building's centre and scatter from there, as Dune
+                // Dynasty and OpenDUNE aim (Tools_Index_GetTile); every other weapon keeps Dune Legacy's
+                // nearest footprint tile (docs/handover/2026-11-30-launcher-accuracy.md).
+                const bool rocketAtBuilding = pObject->isAStructure()
+                    && (bulletType == Bullet_Rocket || bulletType == Bullet_DRocket);
+                targetCenterPoint = rocketAtBuilding ? pObject->getCenterPoint() : pObject->getClosestCenterPoint(location);
                 bAirBullet = pObject->isAFlyingUnit();
             } else {
                 targetCenterPoint = currentGameMap->getTile(attackPos)->getCenterPoint();

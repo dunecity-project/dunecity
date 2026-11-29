@@ -1749,6 +1749,12 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --build-dir ${CMAKE_BINARY_DIR} --weapon-reloads
             --output-dir ${CMAKE_BINARY_DIR}/weapon-reload-probe)
         set_tests_properties(weapon_reload_probe PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        # Launcher and Deviator rockets launch at a building's centre (protocol 255), a Combat Tank's shell
+        # at its nearest tile; then Launcher hit rate, damage and time to kill against Dynasty/Legacy arms.
+        dunecity_add_test(headless nightly NAME launcher_accuracy_probe COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/units/run-launcher-accuracy-probe.py
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/launcher-accuracy-probe)
+        set_tests_properties(launcher_accuracy_probe PROPERTIES TIMEOUT 600 PROCESSORS 2)
         # Projectile mechanics and combat traces (headless); the save continuation is GUI, below.
         foreach(projectile_probe IN ITEMS mechanics combat)
             if(projectile_probe STREQUAL "mechanics")
