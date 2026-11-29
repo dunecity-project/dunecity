@@ -1532,7 +1532,11 @@ void QuantBot::planCityEconomyProjects(BuildPass& pass) {
             pass.economyProjectSite = findPalaceDistrictSite(Structure_Palace, Force::kPalaceOutnumberedMinLots);
             if (pass.economyProjectSite.isValid()) {
                 pass.economyProject = Structure_Palace;
-                pass.economyProjectReserve = data[Structure_Palace][houseID].price;
+                // A Palace replacing one the house has lost is bought from spare cash only, never saved
+                // for: saving its price froze the yard and every producer while a poor, attacked house
+                // rebuilt its tax (economy_first: 10,000 cycles without a zone after its Palace fell).
+                pass.economyProjectSpareOnly = getHouse()->getNumLostItems(Structure_Palace) > 0;
+                pass.economyProjectReserve = pass.economyProjectSpareOnly ? 0 : data[Structure_Palace][houseID].price;
             }
         }
         const bool stadiumDistricts = force.stadiumDistricts && !buildable(Structure_Palace);
