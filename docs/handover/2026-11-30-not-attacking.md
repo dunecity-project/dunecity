@@ -68,5 +68,12 @@ Carryall lifts of army units over the 10 minutes: 334, 398, 429 and 403.
 
 ## After
 
-The fix save run and the targeted ctest were submitted on the test commit. Their results are not
-recorded here yet: see the job IDs in the handoff.
+Test commit `ae82fb6eb`, landed as `9db9e8b35` (protocol 253).
+
+- Save run `20261130T014110-not-attacking-fix-0f14ac`: PASS. All 4 houses launch a wave within 1–12 s
+  of loading (before: 2 houses launched, both at the timeout).
+- Over the 10 minutes: 15 waves, 2,390 units and 971,650 value sent (before: 2 waves, 666 units,
+  276,750 value).
+- Targeted ctest `20261130T014258-not-attacking-fix-ctest-ac1fea`: 13/13 PASS.
+
+Not recorded here: per-house launch times and carryall lift counts for the fixed run.
