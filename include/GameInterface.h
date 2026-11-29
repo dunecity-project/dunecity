@@ -25,6 +25,7 @@
 #include <GUI/TextButton.h>
 #include <GUI/AircraftCountButton.h>
 #include <GUI/PictureButton.h>
+#include <GUI/SymbolButton.h>
 #include <GUI/PictureLabel.h>
 #include <GUI/Label.h>
 #include <GUI/dune/ChatManager.h>
@@ -160,6 +161,10 @@ private:
     TextButton          feedbackButton;
     TextButton          joinRequestButton;
     bool                joinRequestFlash = false;
+    /// The tool row at the top of the empty-selection stack: small icon buttons for map tools,
+    /// with room for three more beside Bulldoze. Only a playing human gets it (Game::mayUseBulldozeTool).
+    SymbolButton        bulldozeButton;         ///< Opens and closes the Bulldoze cursor (BulldozeTool.h)
+    bool                toolRowShown = false;   ///< the stack below starts under the tool row
     TextButton          autoRepairButton;
     TextButton          aiRoleButton;           ///< "AI behaviour": the house's AI partner's role
     bool                aiRoleInSidebar = false;///< sidebar row, or beside the zoom controls when the sidebar is full

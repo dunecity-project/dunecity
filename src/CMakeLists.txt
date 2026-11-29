@@ -124,6 +124,7 @@ target_sources(dunecity
         AStarSearch.cpp
         PathWorkerPool.cpp
         Bullet.cpp
+        BulldozeTool.cpp
         Choam.cpp
         Command.cpp
         CommandData.cpp

@@ -7,7 +7,7 @@
 #include <misc/MobilePlatform.h>
 
 namespace CursorAppearance {
-enum class Action { Pointer, Move, Attack, Capture, Drop, Heal, Repair, Return, Deploy, Destruct, Paths, Patrol };
+enum class Action { Pointer, Move, Attack, Capture, Drop, Heal, Repair, Return, Deploy, Destruct, Paths, Patrol, Bulldoze };
 /// Cursors that pick a map position keep their hotspot clear so the exact target stays visible.
 inline bool aimsAtHotspot(Action action) {
     return (action >= Action::Move && action <= Action::Heal) || action == Action::Patrol;
@@ -79,6 +79,13 @@ inline float shapeDistance(Action action, SDL_FPoint p) {
                 polygonDistance(p,{{19,4},{26,9},{19,14}}),
                 segmentDistance(p,{8,19},{24,19})-1.3f,
                 polygonDistance(p,{{9,14},{2,19},{9,24}})});
+        case Action::Bulldoze:
+            // A bulldozer facing left: blade and push arm, the body with its windowed cab, the track.
+            return std::min({polygonDistance(p,{{2,9},{6,11},{6,25},{2,25}}),
+                segmentDistance(p,{6,19},{11,19})-1.2f,
+                std::max(polygonDistance(p,{{10,12},{16,12},{16,5},{24,5},{25,12},{27,12},{27,19},{10,19}}),
+                    -polygonDistance(p,{{18,7},{23,7},{23,11},{18,11}})),
+                std::abs(segmentDistance(p,{12,23.5f},{24,23.5f})-2.3f)-1.0f});
     }
     return 1000;
 }

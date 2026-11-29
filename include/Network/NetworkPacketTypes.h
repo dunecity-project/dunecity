@@ -597,7 +597,10 @@
 //      time so you can spam them when you have excess money"): a bought plane launches in the cycle it
 //      is paid for, as up to protocol 136; bit 2 of the MOD18 city rules byte is written clear and
 //      ignored. Default-off QuantBot PlaneSpam. Save 9913.
-#define NETWORK_PROTOCOL_VERSION            202
+// 203: The sidebar Bulldoze tool: CMD_CITY_TOOL with CityTool_Bulldoze removes the issuer's own
+//      zone on that tile while nobody is inside, else the issuer's own road there; anything else
+//      is left alone. No new command or save layout change.
+#define NETWORK_PROTOCOL_VERSION            203
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

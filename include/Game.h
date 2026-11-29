@@ -38,6 +38,7 @@
 #include <misc/SDL2pp.h>
 #include <CursorManager.h>
 #include <Network/GameStateDigest.h>
+#include <BulldozeTool.h>
 #include <dunecity/CitySimulation.h>
 #include <dunecity/CityOverlay.h>
 #include <AStarSearch.h>
@@ -49,6 +50,7 @@
 
 #include <stdarg.h>
 #include <string>
+#include <tuple>
 #include <optional>
 #include <set>
 #include <map>
@@ -597,6 +599,10 @@ public:
     */
     inline void selectionChanged() {
         bSelectionChanged = true;
+        // The Bulldoze cursor works on an empty selection, like the sidebar row that opens it.
+        if(currentCursorMode == CursorMode_Bulldoze && !selectedList.empty()) {
+            setCursorMode(CursorMode_Normal);
+        }
         if(pInterface) {
             pInterface->updateObjectInterface();
         }
@@ -759,6 +765,12 @@ public:
         Draw the active city placement hint.
     */
     void drawCityPlacementHint();
+
+    /// Whether the local player may use the sidebar Bulldoze tool (BulldozeTool.h): a playing
+    /// human, not an observer or a replay.
+    bool mayUseBulldozeTool() const;
+    /// The sidebar Bulldoze button: opens the Bulldoze cursor, or closes it when it is open.
+    void toggleBulldozeTool();
 private:
 
     void startMatchAnalytics();
@@ -966,7 +978,8 @@ public:
         CursorMode_CityZone,
         CursorMode_CityRoad,
         CursorMode_Patrol,
-        CursorMode_SpiceBloom             ///< Picks where the selected Palace worm bursts (Sandworm::doSpiceBloom)
+        CursorMode_SpiceBloom,            ///< Picks where the selected Palace worm bursts (Sandworm::doSpiceBloom)
+        CursorMode_Bulldoze               ///< Sidebar Bulldoze tool: a dragged rectangle removes own buildings, zones and roads
     };
 
     /// Player position orders that go through issuePositionOrder().
@@ -1238,6 +1251,31 @@ private:
 
     bool        selectionMode = false;          ///< currently selection multiple units with a selection rectangle?
     SDL_Rect    selectionRect = {0, 0, 0, 0};   ///< the drawn rectangle while selection multiple units
+
+    // The sidebar Bulldoze tool (BulldozeTool.h): this machine's input state, never saved or sent.
+    bool        bulldozeDragging = false;       ///< left button held since a press on the map in the Bulldoze cursor
+    Coord       bulldozeDragStart;              ///< world position of that press
+    BulldozeTool::Plan bulldozePreview;         ///< what releasing the button now would remove, as last drawn
+    SDL_Rect    bulldozePreviewTiles{};         ///< the rectangle bulldozePreview was planned for...
+    Uint32      bulldozePreviewCycle = 0;       ///< ...in this game cycle; it is replanned when either changes
+    bool        bulldozePreviewValid = false;
+    std::tuple<bool, int, int, int, bool> bulldozeHintKey{}; ///< drag and counts bulldozeHintTexture shows
+    sdl2::texture_ptr bulldozeHintTexture;      ///< made again only when bulldozeHintKey changes
+    /**
+        The inclusive map tiles a Bulldoze sweep covers with the pointer at screen (x, y): from the
+        press while the button is held, else the tile under the pointer.
+        \return false when the pointer is off the map and no drag is under way
+    */
+    bool bulldozeSweepTiles(int screenX, int screenY, SDL_Rect& tiles) const;
+    /// The button came up at screen (x, y): sends the sweep's commands.
+    void finishBulldozeSweep(int screenX, int screenY);
+    /// The plan for these inclusive tiles, replanned into bulldozePreview only when they or the
+    /// game cycle changed; the preview and the release share it.
+    const BulldozeTool::Plan& refreshBulldozePreview(const SDL_Rect& tiles);
+    /// Tints what the sweep would remove and outlines the dragged rectangle.
+    void drawBulldozePreview();
+    /// What the Bulldoze cursor does and what the sweep under way removes.
+    void drawBulldozeHint();
 
     int         whatNextParam = GAME_NOTHING;
 

@@ -8,6 +8,7 @@
 
 #include <globals.h>
 #include <Game.h>
+#include <structures/ZoneStructure.h>
 #include <House.h>
 #include <players/Player.h>
 #include <Map.h>
@@ -440,7 +441,31 @@ void CitySimulation::executeCityCommand(int playerID, int commandID,
                     SDL_Log("CityTool: Road placed at (%d, %d)", x, y);
                 } break;
 
-                case CityTool_Bulldoze:
+                case CityTool_Bulldoze: {
+                    // The sidebar Bulldoze tool (BulldozeTool.h) removes only what the issuer's house
+                    // owns on this tile: its zone while nobody is inside (a crew that could not get out
+                    // keeps the zone standing, unharmed), or a road it laid. Never another house's, an
+                    // ally's, or a road nobody owns.
+                    const House* house = issuer->getHouse();
+                    for (const Uint32 objectID : tile->getNonInfantryGroundObjectList()) {
+                        // The item ID names the class (data.h isZoneStructure), so no RTTI: this file is
+                        // also linked into dunelegacy_tests without the object and structure code.
+                        ObjectBase* object = currentGame->getObjectManager().getObject(objectID);
+                        if (object == nullptr || !isZoneStructure(object->getItemID())) continue;
+                        auto* zone = static_cast<ZoneStructure*>(object);
+                        if (zone->getOwner() == house && !zone->isGarrisoned()) {
+                            zone->demolish();
+                            SDL_Log("CityTool: Zone bulldozed at (%d, %d) by house %d", x, y, house->getHouseID());
+                        }
+                        return;
+                    }
+                    if (!tile->isRoad() || tile->getOwner() != house->getHouseID()) {
+                        return;
+                    }
+                    tile->setRoad(false);
+                    SDL_Log("CityTool: Road bulldozed at (%d, %d) by house %d", x, y, tile->getOwner());
+                } break;
+
                 case CityTool_PowerLine:
                 default:
                     break;

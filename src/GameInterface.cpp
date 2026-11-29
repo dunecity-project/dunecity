@@ -34,6 +34,7 @@
 #include <GUI/ObjectInterfaces/ObjectInterface.h>
 #include <GUI/ObjectInterfaces/MultiUnitInterface.h>
 
+#include <misc/CursorAppearance.h>
 #include <misc/draw_util.h>
 #include <misc/SDL2pp.h>
 #include <misc/format.h>
@@ -62,6 +63,10 @@ namespace {
 // minimum supported interface height.
 constexpr int kSidebarRowHeight = 36;
 constexpr int kSidebarRowPitch = 38;
+// The tool row's icon buttons: the 26-pixel action icons of the unit panels (UnitActionBar),
+// on every platform, so the whole stack below still ends above the 480-line minimum.
+constexpr int kToolIconSize = 26;
+constexpr int kToolRowGap = 2;
 
 /// Short sidebar labels: the full names ("Heavy Vehicle Factory (5)") only fit the row at an
 /// unreadable font size. The tooltip keeps the full name.
@@ -264,6 +269,22 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     windowWidget.addWidget(&radarView, radarOrigin, radarSize);
     radarView.setOnRadarClick(std::bind(&Game::onRadarClick, currentGame, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
 
+    // Tool row: small icon buttons at the top of the empty-selection stack, with room for three
+    // more beside Bulldoze. Stefan: "need a little set of icons at top of menu one for bulldoze.
+    // for mass destroying buildings when renovating for human". Observers and replays have no
+    // tools, so their stack keeps its place.
+    int stackTop = 146;
+    toolRowShown = currentGame->mayUseBulldozeTool();
+    bulldozeButton.setSymbol(sdl2::surface_ptr{CursorAppearance::createIcon(CursorAppearance::Action::Bulldoze, 1.0f)});
+    bulldozeButton.setToggleButton(true);
+    bulldozeButton.setTooltipText(_("Bulldoze: drag over your own buildings, zones and roads to demolish them. "
+                                    "Right click or Esc stops."));
+    bulldozeButton.setOnClick([]() { currentGame->toggleBulldozeTool(); });
+    bulldozeButton.setVisible(toolRowShown);
+    windowWidget.addWidget(&bulldozeButton, Point(getRendererWidth() - sideBar.getSize().x + 24, stackTop),
+                           Point(kToolIconSize, kToolIconSize));
+    if(toolRowShown) stackTop += kToolIconSize + kToolRowGap;
+
     // add ornithopter selection shortcut button just below the radar
     ornithopterSelectButton.setText(_("Ornithopter"));
     tornieFamilyPresentation = ModManager::instance().isTornieFamilyContentActive();
@@ -279,7 +300,7 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     const Point ornithopterButtonSize(ornithopterButtonWidth, ornithopterButtonHeight);
     const Point ornithopterButtonPos(
         getRendererWidth() - sideBar.getSize().x + 24,
-        146
+        stackTop
     );
     ornithopterSelectButton.resize(ornithopterButtonSize.x, ornithopterButtonSize.y);
     windowWidget.addWidget(&ornithopterSelectButton, ornithopterButtonPos, ornithopterButtonSize);
@@ -294,7 +315,7 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     const Point chemicalCarryallButtonSize(ornithopterButtonWidth, chemicalCarryallButtonHeight);
     const Point chemicalCarryallButtonPos(
         getRendererWidth() - sideBar.getSize().x + 24,
-        146 + ornithopterButtonHeight + 4
+        stackTop + ornithopterButtonHeight + 4
     );
     chemicalCarryallSelectButton.resize(chemicalCarryallButtonSize.x, chemicalCarryallButtonSize.y);
     windowWidget.addWidget(&chemicalCarryallSelectButton, chemicalCarryallButtonPos, chemicalCarryallButtonSize);
@@ -307,7 +328,7 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
             Command(pLocalPlayer->getPlayerID(), CMD_HOUSE_AUTO_REPAIR,
                     pLocalHouse->isAutoRepairEnabled() ? 0u : 1u));
     });
-    const int autoRepairY = 146 + ornithopterButtonHeight + 4
+    const int autoRepairY = stackTop + ornithopterButtonHeight + 4
         + (ModManager::instance().isTornieContentActive() ? chemicalCarryallButtonHeight + 4 : 0);
     int sidebarRowY = autoRepairY;
     const auto nextSidebarRow = [&]() {
@@ -777,6 +798,11 @@ void GameInterface::updateJoinRequestButton() {
 
 void GameInterface::updateObjectInterface() {
     const auto& selection = currentGame->getSelectedList();
+
+    // The tool row yields the sidebar to a selection like the stack below it; the pressed
+    // Bulldoze button shows its cursor is open.
+    bulldozeButton.setVisible(toolRowShown && selection.empty() && currentGame->mayUseBulldozeTool());
+    bulldozeButton.setToggleState(currentGame->currentCursorMode == Game::CursorMode_Bulldoze);
 
     const std::string repairText = pLocalHouse && pLocalHouse->isAutoRepairEnabled()
         ? _("Auto repair on") : _("Auto repair off");

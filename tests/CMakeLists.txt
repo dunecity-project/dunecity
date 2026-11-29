@@ -1498,6 +1498,12 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             ${CMAKE_SOURCE_DIR}/tests/units/run-zone-garrison-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/zone-garrison-probe)
         set_tests_properties(zone_garrison_probe PROPERTIES TIMEOUT 420 PROCESSORS 2)
+        # Sidebar Bulldoze tool: the real icon and SDL drags at 640x480, 854x480 and 1280x720 remove
+        # only own buildings, zones and roads; a garrison walks out unharmed; cancel and road authority.
+        dunecity_add_test(headless nightly NAME bulldoze_tool_probe COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/units/run-bulldoze-tool-probe.py
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/bulldoze-tool-probe)
+        set_tests_properties(bulldoze_tool_probe PROPERTIES TIMEOUT 780 PROCESSORS 2)
         # Capture/release/retake R/C/I through real human/AI paths: the live holder receives
         # exactly one full tax payout and no former-owner or duplicate credit.
         dunecity_add_test(headless nightly NAME captured_zone_tax_probe COMMAND ${CMAKE_COMMAND} -E env

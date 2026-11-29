@@ -3060,6 +3060,10 @@ void Game::drawScreen()
         }
     }
 
+    if(currentCursorMode == CursorMode_Bulldoze) {
+        drawBulldozePreview();
+    }
+
 ///////////draw game selection rectangle
     if(selectionMode) {
 
@@ -3117,6 +3121,7 @@ void Game::drawScreen()
     worldDrawing.reset(); // Sidebar, menus, text and cursor stay at their original UI scale.
     pInterface->draw(Point(0,0));
     drawCityPlacementHint();
+    drawBulldozeHint();
     if(pNetworkManager && isSpectating() && pNetworkManager->observerCatchingUp()) {
         observerProgress.resize(std::min(580,sideBarPos.x-40),32);
         observerProgress.setProgress(pNetworkManager->lateJoinPercent());
@@ -3271,6 +3276,7 @@ void Game::doInput()
 
         if(screenborder->handleMiddlePan(event, mapTouchEnabled)) {
             selectionMode = false;
+            bulldozeDragging = false;
             continue;
         }
 
@@ -3405,6 +3411,15 @@ case CursorMode_Heal: {
 
                                 } break;
 
+                                case CursorMode_Bulldoze: {
+                                    // A press starts a sweep; the release sends it (finishBulldozeSweep).
+                                    if(screenborder->isScreenCoordInsideMap(mouse->x, mouse->y) == true) {
+                                        bulldozeDragging = true;
+                                        bulldozeDragStart = Coord(screenborder->screen2worldX(mouse->x),
+                                                                  screenborder->screen2worldY(mouse->y));
+                                    }
+                                } break;
+
                                 case CursorMode_Capture: {
 
                                     if(screenborder->isScreenCoordInsideMap(mouse->x, mouse->y) == true) {
@@ -3503,7 +3518,12 @@ case CursorMode_Heal: {
 
                     if(interfaceHandled) {
                         selectionMode = false;
+                        bulldozeDragging = false;   // Released on a sidebar control: the sweep is dropped.
                         break;
+                    }
+
+                    if(bulldozeDragging && mouse->button == SDL_BUTTON_LEFT) {
+                        finishBulldozeSweep(mouse->x, mouse->y);
                     }
 
                     if(selectionMode && mouse->button==SDL_BUTTON_LEFT && settings.general.leftClickOrders
@@ -3670,6 +3690,8 @@ void Game::setCursorMode(int mode)
     // Any mode change ends pre-placement planning; beginPlacementPlanning() sets it again.
     planningBuilderID = NONE_ID;
     planningItemID = ItemID_Invalid;
+    // ...and drops a Bulldoze sweep under way.
+    bulldozeDragging = false;
 
     // Every non-normal cursor mode exists to issue an order (place, attack, move, heal,
     // capture, carryall drop, city zone, city road). An observer keeps only the normal
@@ -3681,6 +3703,124 @@ void Game::setCursorMode(int mode)
         currentCursorMode = mode;
         cursorManager.setCursorMode(mode);
     }
+}
+
+bool Game::mayUseBulldozeTool() const
+{
+    return pLocalHouse != nullptr && pLocalPlayer != nullptr && currentGameMap != nullptr
+        && !isObserving() && !bReplay;
+}
+
+void Game::toggleBulldozeTool()
+{
+    if(currentCursorMode == CursorMode_Bulldoze) {
+        setCursorMode(CursorMode_Normal);
+    } else if(mayUseBulldozeTool()) {
+        setCursorMode(CursorMode_Bulldoze);
+    }
+}
+
+bool Game::bulldozeSweepTiles(int screenX, int screenY, SDL_Rect& tiles) const
+{
+    if(currentGameMap == nullptr || (!bulldozeDragging && !screenborder->isScreenCoordInsideMap(screenX, screenY))) {
+        return false;
+    }
+    // A drag's far corner stays on the map view, as the selection rectangle's does.
+    screenX = std::min(screenX, sideBarPos.x - 1);
+    screenY = std::max(screenY, topBarPos.y + topBarPos.h);
+    const int endX = screenborder->screen2MapX(screenX);
+    const int endY = screenborder->screen2MapY(screenY);
+    const int startX = bulldozeDragging ? bulldozeDragStart.x / TILESIZE : endX;
+    const int startY = bulldozeDragging ? bulldozeDragStart.y / TILESIZE : endY;
+    tiles.x = std::max(0, std::min(startX, endX));
+    tiles.y = std::max(0, std::min(startY, endY));
+    tiles.w = std::min(currentGameMap->getSizeX() - 1, std::max(startX, endX)) - tiles.x + 1;
+    tiles.h = std::min(currentGameMap->getSizeY() - 1, std::max(startY, endY)) - tiles.y + 1;
+    return tiles.w > 0 && tiles.h > 0;
+}
+
+void Game::finishBulldozeSweep(int screenX, int screenY)
+{
+    SDL_Rect tiles{};
+    const bool onMap = bulldozeSweepTiles(screenX, screenY, tiles);
+    bulldozeDragging = false;
+    if(!onMap || currentCursorMode != CursorMode_Bulldoze || !mayUseBulldozeTool()) {
+        return;
+    }
+    // The release removes exactly what the preview shows, from the same storage.
+    const BulldozeTool::Plan& plan = refreshBulldozePreview(tiles);
+    if(plan.targets.empty()) {
+        soundPlayer->playSound(Sound_InvalidAction);
+        return;
+    }
+    // The cursor stays open for the next sweep until a right click, Esc or the button closes it.
+    BulldozeTool::issue(plan, pLocalPlayer->getPlayerID(), cmdManager);
+    if(plan.truncated) {
+        addToNewsTicker(_("Bulldoze: sweep again for the rest of this area"));
+    }
+}
+
+const BulldozeTool::Plan& Game::refreshBulldozePreview(const SDL_Rect& tiles)
+{
+    // Replanned only when the rectangle or the game (a new cycle) changed, into the same storage.
+    if(!bulldozePreviewValid || bulldozePreviewCycle != gameCycleCount || !SDL_RectEquals(&tiles, &bulldozePreviewTiles)) {
+        BulldozeTool::plan(*pLocalHouse, tiles.x, tiles.y, tiles.x + tiles.w - 1, tiles.y + tiles.h - 1, bulldozePreview);
+        bulldozePreviewTiles = tiles;
+        bulldozePreviewCycle = gameCycleCount;
+        bulldozePreviewValid = true;
+    }
+    return bulldozePreview;
+}
+
+void Game::drawBulldozePreview()
+{
+    SDL_Rect tiles{};
+    if(!mayUseBulldozeTool() || !bulldozeSweepTiles(drawnMouseX, drawnMouseY, tiles)) {
+        bulldozePreview.clear();
+        bulldozePreviewValid = false;
+        return;
+    }
+    BulldozeTool::drawPreview(refreshBulldozePreview(tiles), tiles, bulldozeDragging);
+}
+
+void Game::drawBulldozeHint()
+{
+    if(currentCursorMode != CursorMode_Bulldoze) {
+        return;
+    }
+    // The text and its texture are made again only when what they say changes.
+    const auto key = bulldozeDragging
+        ? std::make_tuple(true, bulldozePreview.buildings, bulldozePreview.zones, bulldozePreview.roads, bulldozePreview.truncated)
+        : std::make_tuple(false, 0, 0, 0, false);
+    if(!bulldozeHintTexture || key != bulldozeHintKey) {
+        std::string hint = bulldozeDragging
+            ? fmt::sprintf(_("Bulldoze - Buildings: %d · Zones: %d · Roads: %d"),
+                           bulldozePreview.buildings, bulldozePreview.zones, bulldozePreview.roads)
+            : _("Bulldoze: drag over your own buildings, zones and roads");
+        if(bulldozeDragging && bulldozePreview.truncated) {
+            hint += "\n" + _("The rest of this area takes another sweep");
+        }
+        hint += "\n" + _("Release to demolish · Right click or Esc cancels");
+        bulldozeHintTexture = pFontManager->createTextureWithMultilineText(hint, COLOR_WHITE, 12, true);
+        bulldozeHintKey = key;
+    }
+    if(!bulldozeHintTexture) {
+        return;
+    }
+    int texW = 0;
+    int texH = 0;
+    SDL_QueryTexture(bulldozeHintTexture.get(), nullptr, nullptr, &texW, &texH);
+    const int hintX = 20;
+    const int hintY = std::max(90, topBarPos.h + 18);
+    SDL_Rect bgRect = {hintX - 6, hintY - 6, texW + 12, texH + 12};
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 180);
+    SDL_RenderFillRect(renderer, &bgRect);
+    SDL_SetRenderDrawColor(renderer, 255, 120, 90, 220);
+    SDL_RenderDrawRect(renderer, &bgRect);
+    SDL_Rect textRect = {hintX, hintY, texW, texH};
+    SDL_RenderCopy(renderer, bulldozeHintTexture.get(), nullptr, &textRect);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 }
 
 void Game::beginPlacementPlanning(Uint32 builderID, Uint32 itemID)
@@ -6732,7 +6872,8 @@ void Game::handleKeyInput(SDL_KeyboardEvent& keyboardEvent)
         } break;
 
         case SDLK_ESCAPE: {
-            if (currentCursorMode == CursorMode_CityZone || currentCursorMode == CursorMode_CityRoad || isPlanningPlacement()) {
+            if (currentCursorMode == CursorMode_CityZone || currentCursorMode == CursorMode_CityRoad
+                || currentCursorMode == CursorMode_Bulldoze || isPlanningPlacement()) {
                 setCursorMode(CursorMode_Normal);
             } else {
                 onOptions();

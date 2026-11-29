@@ -91,6 +91,7 @@ void presentWithCursor(int mode, bool contextual) {
                 break;
             case Game::CursorMode_CarryallDrop: action = Action::Drop; break;
             case Game::CursorMode_SpiceBloom: action = Action::Drop; break;
+            case Game::CursorMode_Bulldoze: action = Action::Bulldoze; break;
             default: break;
         }
         const float scale = getEffectiveCursorScale();
@@ -168,7 +169,9 @@ void CursorManager::setCursorMode(int /*mode*/) { applyCursorVisibilitySetting()
 
 bool CursorManager::canSetCursorMode(int mode, const std::vector<Uint32>& selectedObjects) {
     if (selectedObjects.empty()) {
-        return mode == Game::CursorMode_Normal || mode == Game::CursorMode_Placing;
+        // The sidebar Bulldoze tool works on an empty selection (Game::toggleBulldozeTool).
+        return mode == Game::CursorMode_Normal || mode == Game::CursorMode_Placing
+            || mode == Game::CursorMode_Bulldoze;
     }
 
     for (Uint32 objectID : selectedObjects) {
