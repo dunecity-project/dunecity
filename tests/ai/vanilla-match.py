@@ -52,7 +52,9 @@ bundle or perimeter, the outnumbered verdict) to army.csv, its waves to waves.cs
 composition per unit-mix slot every 10 game minutes and at the end (value built, lost and
 standing, combat reward; docs/ai-play-styles.md, section 8) to mix.csv and every Saboteur's release,
 sabotage or loss to saboteurs.csv, every building a QuantBot placed (with the gap to the nearest
-enemy building) to placements.csv; the run directory is
+enemy building) to placements.csv, and InfantryBeachhead's per-minute rock and beachhead counts
+(INFANTRY_BEACHHEAD_STATE) to beachhead_state.csv and its missions and orders (INFANTRY_BEACHHEAD) to
+beachhead.csv; the run directory is
 deleted straight away and games already in games.csv are skipped. --report prints the tables
 used in docs/formations.md, scored by tests/ai/match_score.py (placement score, time-outs
 negative, verdict on the paired difference; --scoring legacy for the old rule).
@@ -280,6 +282,16 @@ ROCK_EXPANSION_ROW_FIELDS = KEY + ROCK_EXPANSION_FIELDS
 PLAN_FIELDS = ('house', 'event', 'builder', 'item', 'x', 'y', 'queue', 'money', 'rule', 'verdict', 'order_s', 'reason',
                'stale_s', 'refund', 'credits_before', 'credits_after', 'cycle')
 PLAN_ROW_FIELDS = KEY + ('label',) + PLAN_FIELDS
+# InfantryBeachhead (src/players/QuantBotBeachhead.cpp): every custom-city QuantBot house's rock and beachhead
+# counts once a game minute, switch on or off (INFANTRY_BEACHHEAD_STATE: beachhead_state.csv), and every
+# mission, capture, beachhead made or lost and turret/zone order (INFANTRY_BEACHHEAD: beachhead.csv).
+BEACHHEAD_STATE_FIELDS = ('house', 'switch', 'formations', 'formation_tiles', 'rock_tiles', 'beachheads',
+                          'beachhead_tiles', 'beachhead_turrets', 'beachhead_zones', 'made', 'lost', 'orders',
+                          'captured', 'abandoned', 'turrets_ordered', 'turrets_placed', 'zones_ordered', 'zones_placed',
+                          'missed', 'cycle')
+BEACHHEAD_FIELDS = ('house', 'event', 'zone', 'zone_house', 'zone_item', 'formation', 'formation_tiles', 'unit', 'item',
+                    'escort', 'escort_item', 'distance10', 'guards', 'candidates', 'why', 'delay', 'garrison',
+                    'captured', 'structures', 'x', 'y', 'object', 'cost', 'turrets', 'zones', 'cycle')
 SKIRMISH_OPTIONS = root / 'tests/performance/data/stefan-game-options.ini'
 AIR_OPTIONS = root / 'tests/ai/maps/air-1v3-game-options.ini'
 INFANTRY_SETUP_FIELDS = ('config_hash', 'options_hash', 'map_hash', 'map_sha256', 'content_hash', 'data_hash', 'dev_switches',
@@ -716,6 +728,16 @@ def play(args, scratch, binary, key):
             if number in numbers:
                 plans[-1]['house'] = numbers[number]
     append(results / 'plans.csv', PLAN_ROW_FIELDS, plans)
+    for marker, name, fields in (('INFANTRY_BEACHHEAD_STATE:', 'beachhead_state.csv', BEACHHEAD_STATE_FIELDS),
+                                 ('INFANTRY_BEACHHEAD:', 'beachhead.csv', BEACHHEAD_FIELDS)):
+        beachhead = []
+        for data in (parse(l, marker) for l in lines if marker in l):
+            number = int(data['house'])
+            beachhead.append({**dict(zip(KEY, key)), 'label': label_of.get(number, ''),
+                              **{f: data.get(f, '') for f in fields}})
+            if number in numbers:
+                beachhead[-1]['house'] = numbers[number]
+        append(results / name, KEY + ('label',) + fields, beachhead)
     for marker, name, fields, row_fields in (('QUANTBOT_ROOM:', 'room.csv', ROOM_FIELDS, ROOM_ROW_FIELDS),
                                              ('WIND_TRAP_RETIRED:', 'windtraps.csv', WIND_TRAP_FIELDS,
                                               WIND_TRAP_ROW_FIELDS),
