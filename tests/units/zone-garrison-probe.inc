@@ -63,6 +63,7 @@
 #include <dunecity/ZoneFrontPolicy.h>
 #include <GUI/dune/InGameMenu.h>
 #include <GUI/dune/LoadSaveWindow.h>
+#include <GUI/dune/GameOptionsWindow.h>
 #include <GUI/dune/HouseStatsWindow.h>
 #include <sstream>
 #include <fstream>
@@ -1243,6 +1244,9 @@ int runZoneGarrisonProbe() {
     require(ModManager::instance().setActiveMod("dunecity"), "Missing the dunecity mod");
     settings.general.playerName = "Garrison tester";
     gModOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+    // Existing containment/capture controls keep their unit-only combat premise.
+    // Building-fire cases choose their arm through the actual Game Rules window.
+    gModOptions.turretsFireOnBuildings = false;
     require(gModOptions.garrisoningAndCapturing, "Garrisoning and Capturing is not on by default in the Dune City mod");
     if(std::getenv("ZONE_GARRISON_CAPTURE_LOCK_ONLY")) {
         checkOccupiedCaptureLock();

@@ -533,15 +533,12 @@ public:
         /// own nearest Hospital with a free bed (dunecity/HospitalCare.h). INI key "Wounded Infantry Seek
         /// Hospital"; bit 3 of the MOD19 byte (protocol 198), set when on: every older stream plays it off.
         bool        woundedInfantrySeekHospital = true;
-        /// Turrets Can Fire On Buildings (Game Rules, default off): off, Rocket and Gun Turrets fire on
-        /// units only, never on buildings or city zones, as in the original game, whose turret script
-        /// searched units alone. Stefan, 2026-11-27: "rocket turrets cannot fire on enemy buildings -
-        /// this did not happenin the original - only on units. make this default behaviour", "same with
-        /// gun turrets", and "we can add a option for "turrets can fire on buildings" as an option that
-        /// can be turned on but it should be off by default". On, turrets also fire on buildings, as up
-        /// to protocol 146. INI key "Turrets Can Fire On Buildings" (the earlier key "Turrets Target
-        /// Units Only" is still read, inverted, when the new one is absent); bit 5 of the MOD20 byte,
-        /// set when on.
+        /// Turrets Can Fire On Buildings (Game Rules): new Dune City games default on through
+        /// BundledGameOptions; vanilla and streams without the bit remain off. Rocket/Gun Turrets
+        /// may target enemy buildings, and city garrisons may do so after eligible enemy units.
+        /// Explicit player choices and saved match values remain authoritative.
+        /// INI key "Turrets Can Fire On Buildings"; the old "Turrets Target Units Only" key is
+        /// read inverted when absent. Bit 5 of the MOD20 byte is set when on.
         bool        turretsFireOnBuildings = false;
         /// DuneCity-content trooper small rockets track aircraft; ignored by other content.
         bool        trooperAntiAir;

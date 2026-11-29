@@ -1995,7 +1995,7 @@ TEST_CASE("Wounded Infantry Seek Hospital defaults on for new setups, is hashed,
     }
 }
 
-TEST_CASE("Turrets Can Fire On Buildings defaults off and its on state is hashed and carried in bit 5 of the MOD20 byte",
+TEST_CASE("Turrets Can Fire On Buildings defaults off in vanilla and its on state is hashed and carried in bit 5 of the MOD20 byte",
           "[turret][network][save]") {
     SettingsClass::GameOptionsClass defaults;
     REQUIRE_FALSE(defaults.turretsFireOnBuildings);
@@ -2092,6 +2092,9 @@ TEST_CASE("Garrisoning and Capturing defaults on and round-trips independently o
           "[garrison-capture][city][network][save]") {
     SettingsClass::GameOptionsClass defaults;
     REQUIRE(defaults.garrisoningAndCapturing);
+    REQUIRE_FALSE(defaults.turretsFireOnBuildings);
+    REQUIRE(BundledGameOptions::city().find("Turrets Can Fire On Buildings = true\n") != std::string::npos);
+    REQUIRE(BundledGameOptions::vanilla().find("Turrets Can Fire On Buildings = true\n") == std::string::npos);
     auto off = defaults;
     off.garrisoningAndCapturing = false;
     REQUIRE(off != defaults);
@@ -2106,6 +2109,7 @@ TEST_CASE("Garrisoning and Capturing defaults on and round-trips independently o
     options.technologyInstallments = GENERATE(false, true);
     options.startTechLevel = GENERATE(0, 5, 9);
     options.saboteurSkipsCityZones = GENERATE(false, true);
+    options.turretsFireOnBuildings = GENERATE(false, true);
     original.setGameOptions(options);
     OMemoryStream saved;
     saved.open();
@@ -2142,6 +2146,7 @@ TEST_CASE("Garrisoning and Capturing defaults on and round-trips independently o
             bytes.resize(bytes.size() - Mod20Bytes);
             expected.startTechLevel = 0;
             expected.saboteurSkipsCityZones = true;
+            expected.turretsFireOnBuildings = false; // No MOD20 bit: never adopt the new city default.
         }
         bytes.append("tail");
         IMemoryStream legacy(bytes.data(), bytes.size());

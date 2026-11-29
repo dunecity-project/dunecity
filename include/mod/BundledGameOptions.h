@@ -41,6 +41,7 @@ inline std::string city() {
            "Instant Build = false\n"
            "Only One Palace = false\n"
            "Rocket-Turrets Need Power = true\n"
+           "Turrets Can Fire On Buildings = true\n"
            "Sandworms Respawn = true\n"
            "Killed Sandworms Drop Spice = true\n"
            // Dune City plays with large armies on crowded maps, where the carryall is the only

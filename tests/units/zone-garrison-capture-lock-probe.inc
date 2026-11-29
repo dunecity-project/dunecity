@@ -470,6 +470,93 @@ void checkOccupiedZoneCombat(ATTACKMODE mode, bool ai) {
     record(name, "industrial=1 police=1 fog=1 range=3 real_mode_or_ai=1 attack_damage=1 counter_damage=1 repeated_fire=1 native_reload=1 capture_refused=1");
 }
 
+void checkGarrisonBuildingFire(bool enabled, int targetItem, bool unitsFirst = false, bool west = false) {
+    const std::string name = std::string("garrison_buildings_") + (enabled ? "on_" : "off_")
+        + std::to_string(targetItem) + (unitsFirst ? "_units_first" : "") + (west ? "_west_edge" : "");
+    const auto control = gModOptions;
+    GameOptionsWindow rules(gModOptions);
+    auto& button = rules.turretsFireOnBuildingsCheckbox;
+    require(button.isVisible() && button.isEnabled()
+            && button.getTooltipText().find("garrisons") != std::string::npos,
+            name + ": Game Rules does not offer/explain building fire");
+    if(button.isChecked() != enabled) press(button);
+    press(rules.okbutton);
+    require(rules.getGameOptions().turretsFireOnBuildings == enabled,
+            name + ": the actual checkbox/OK did not choose the arm");
+    gModOptions = rules.getGameOptions();
+    Fixture f(name);
+    gModOptions = control;
+    require(f.game->getGameInitSettings().getGameOptions().turretsFireOnBuildings == enabled,
+            name + ": the live game lost the chosen option");
+    auto* host = f.zone(f.own, Structure_ZoneIndustrial, 30, 30, 3);
+    auto* soldier = f.unit(f.own, Unit_Soldier, 29, 30, STOP);
+    require(soldier->getWeaponRange() == 3, name + ": default city Soldier range changed");
+    f.run(1);
+    require(captureByPlayer(f, {soldier}, host) == 1
+            && f.runUntil(5, [&] { return host->getGarrisonSize() == 1; }),
+            name + ": real Capture widget/map click did not put the soldier inside");
+    require(hidden(soldier), name + ": the shooter is not actually contained");
+
+    const Coord at = west ? Coord(26, 30) : Coord(unitsFirst ? 33 : 34, 30);
+    auto* target = f.enemy->placeStructure(NONE_ID, targetItem, at.x, at.y, true, true);
+    auto* ownBuilding = f.own->placeStructure(NONE_ID, Structure_WindTrap, 30, 26, true, true);
+    auto* allyBuilding = f.ally->placeStructure(NONE_ID, Structure_WindTrap, 30, 34, true, true);
+    require(target && ownBuilding && allyBuilding, name + ": cannot place in-range building targets");
+    const FixPoint targetHealth = target->getHealth();
+    const FixPoint ownHealth = ownBuilding->getHealth(), allyHealth = allyBuilding->getHealth();
+    const auto reward = f.own->getCombatReward(Unit_Soldier);
+    const int shots = host->garrisonShots_;
+    UnitBase* priority = unitsFirst ? f.unit(f.enemy, Unit_Harvester, 33, 33, STOP) : nullptr;
+    const FixPoint unitHealth = priority ? priority->getHealth() : 0;
+    if(enabled) {
+        require(f.runUntil(10, [&] {
+            return host->garrisonShots_ >= shots + 2
+                && (priority ? priority->getHealth() < unitHealth : target->getHealth() < targetHealth);
+        }), name + ": no repeated real projectile damage from the contained soldier");
+        require(f.own->getCombatReward(Unit_Soldier).hpRemovedMilli > reward.hpRemovedMilli,
+                name + ": building/unit damage was not credited to the actual occupant");
+        if(priority) require(host->garrisonTargetID_ == priority->getObjectID()
+                             && target->getHealth() == targetHealth,
+                             name + ": the closer building took priority over the enemy unit");
+    } else {
+        f.run(10);
+        require(host->garrisonShots_ == shots && target->getHealth() == targetHealth
+                && f.own->getCombatReward(Unit_Soldier).hpRemovedMilli == reward.hpRemovedMilli,
+                name + ": OFF still shot or damaged an enemy building");
+    }
+    require(ownBuilding->getHealth() == ownHealth && allyBuilding->getHealth() == allyHealth,
+            name + ": a friendly/allied building was damaged");
+    require(hidden(soldier) && host->getGarrisonSize() == 1 && target->getOwner() == f.enemy,
+            name + ": shooting released the soldier or captured the target");
+    if(enabled && !unitsFirst && !west && targetItem == Structure_WindTrap) {
+        require(f.runUntil(2, [] { return bulletList.empty(); }),
+                name + ": the real building volley did not finish before the unit arrived");
+        const FixPoint beforeUnit = target->getHealth();
+        const int beforeShots = host->garrisonShots_;
+        auto* arriving = f.unit(f.enemy, Unit_Harvester, 33, 33, STOP);
+        const FixPoint arrivingHealth = arriving->getHealth();
+        require(f.runUntil(10, [&] {
+            return host->garrisonShots_ > beforeShots && arriving->getHealth() < arrivingHealth;
+        }), name + ": an arriving enemy unit did not receive the next real volley");
+        require(host->garrisonTargetID_ == arriving->getObjectID() && target->getHealth() == beforeUnit,
+                name + ": a cached building was not preempted by the arriving unit");
+        record(name + "_arriving_unit", "unit_damage=1 cached_building_preempted=1");
+    }
+    const int fired = host->garrisonShots_ - shots;
+    const int removed = (targetHealth - target->getHealth()).lround();
+    auto* panel = selectZone(f, host);
+    require(panel->evacuateButton.isVisible() && panel->evacuateButton.isEnabled(),
+            name + ": the real Evacuate button is unavailable");
+    const int queuedBefore = queued(*f.game, CMD_ZONE_EVACUATE);
+    press(panel->evacuateButton);
+    require(queued(*f.game, CMD_ZONE_EVACUATE) == queuedBefore + 1
+            && f.runUntil(5, [&] { return !host->isGarrisoned(); })
+            && !hidden(soldier) && soldier->isRespondable(),
+            name + ": the real Evacuate button did not release the occupant");
+    record(name, "shots=" + std::to_string(fired) + " building_hp_removed=" + std::to_string(removed)
+           + " units_first=" + std::to_string(unitsFirst) + " real_capture_evacuation=1");
+}
+
 void checkOccupiedCaptureLock() {
     checkOccupiedCaptureHealth(false);
     checkOccupiedCaptureHealth(true);
@@ -484,4 +571,10 @@ void checkOccupiedCaptureLock() {
     checkOccupiedZoneCombat(GUARD, true);
     checkOccupiedCaptureAlly();
     checkOccupiedCaptureMixedFriendly();
+    for(const bool enabled : {false, true}) {
+        checkGarrisonBuildingFire(enabled, Structure_WindTrap);
+        checkGarrisonBuildingFire(enabled, Structure_ZoneResidential);
+    }
+    checkGarrisonBuildingFire(true, Structure_WindTrap, true);
+    checkGarrisonBuildingFire(true, Structure_WindTrap, false, true);
 }

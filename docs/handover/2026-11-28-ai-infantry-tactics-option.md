@@ -452,3 +452,30 @@ already passed their own qualification. Exact-source protocol195 checks are sepa
 Native Linux headless behaviour is verified within the stated scenes; Stefan's
 exact save, its hidden state, and real-screen Air GUI appearance remain unverified
 by this worker. No exact-save or fully-qualified release claim is made.
+
+## City turret and garrison building fire acceptance — 2026-11-29
+
+Stefan: "in dune city change it so rocket turrets fire on enemy buildings by
+default again (option enabled). it also applies to garrisoned buildings: they
+fire on enemy buildings."
+
+- New Dune City setups offer **Turrets Can Fire On Buildings** checked in the
+  real Game Rules window. Vanilla stays off; explicit remembered OFF and saved/replayed
+  match values remain authoritative, including old streams without the option bit.
+- The existing checkbox and tooltip explain that Rocket/Gun Turrets and city
+  garrisons auto-target enemy buildings/zones when checked and units only when
+  unchecked. No second option, mod or saved field is introduced.
+- Native Rocket Turret and occupied-zone scenes show positive projectile
+  damage to enemy buildings/zones with the rule ON and none with it OFF.
+  Occupants still target eligible enemy units ahead of buildings, exclude
+  friends/allies and incompatible targets, and use closest footprint range.
+  Building hits retain actual occupant credit. Capture and evacuation use
+  the real player's widgets/click path; the settings use the real checkbox/OK.
+- EnemyProximitySoftPenalty exempts turrets only while building fire is OFF.
+  With it ON, actual turret threat and placement refusal return; keep the
+  existing native ON/OFF danger assertions rather than relaxing a bound.
+- Protocol **206**, reserved by Integrator, covers deterministic target choice.
+  Existing wire/hash bits and legacy save fallback stay unchanged; preserve
+  independent Hospital SAVE9914 if it lands first. Reuse existing CTests,
+  run targeted AWS assertions, and report exact source/limits without a
+  fully-qualified or installed-Air claim.

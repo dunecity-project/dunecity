@@ -1,15 +1,9 @@
 // Included only by run-turret-target-probe.py, never by the shipped game.
 //
-// Turrets Can Fire On Buildings (protocol 147, default off): Rocket and Gun Turrets fire on units
-// only, as the original game's turret script did, never on buildings or city zones. Each check is a fresh
-// city game on a bare rock map, played by Game::updateGameState() alone; the attack order goes
-// through the command manager as a player's click does (CMD_TURRET_ATTACKOBJECT).
-//
-//   default (off) an enemy Wind Trap and an enemy Residential zone three tiles from an own Rocket Turret and
-//         Gun Turret take no damage, by the turrets' own search or by an attack order on each; an
-//         enemy Quad driven up beside them is shot
-//   on    with the option on, the same turrets damage the enemy building or zone (the protocol 146
-//         behaviour)
+// Turrets Can Fire On Buildings: new Dune City setups default on, vanilla stays off.
+// The actual Game Rules checkbox/OK chooses each arm. Explicit OFF keeps Rocket/Gun
+// Turrets on units only, including ordered building targets; ON allows building damage.
+// Each check is a fresh city game played through Game::updateGameState().
 #include <Command.h>
 #include <FileClasses/INIFile.h>
 #include <globals.h>
@@ -19,6 +13,7 @@
 #include <House.h>
 #include <Map.h>
 #include <mod/ModManager.h>
+#include <GUI/dune/GameOptionsWindow.h>
 #include <players/Player.h>
 #include <structures/StructureBase.h>
 #include <structures/TurretBase.h>
@@ -69,11 +64,50 @@ std::string fixtureMap() {
     return data;
 }
 
+SettingsClass::GameOptionsClass chooseBuildings(SettingsClass::GameOptionsClass options, bool enabled,
+                                               bool remember = false) {
+    GameOptionsWindow window(options);
+    auto& button = window.turretsFireOnBuildingsCheckbox;
+    require(button.isVisible() && button.isEnabled(), "Game Rules does not offer the building-fire checkbox");
+    require(button.getTooltipText().find("garrisons") != std::string::npos,
+            "The building-fire tooltip does not explain garrisons");
+    auto press = [](Widget& widget) {
+        widget.handleMouseLeft(5, 5, true);
+        widget.handleMouseLeft(5, 5, false);
+    };
+    if(button.isChecked() != enabled) press(button);
+    require(button.isChecked() == enabled, "The actual building-fire checkbox did not change");
+    if(remember) press(window.rememberDefaults);
+    press(window.okbutton);
+    require(window.getGameOptions().turretsFireOnBuildings == enabled,
+            "Game Rules OK lost the chosen building-fire value");
+    return window.getGameOptions();
+}
+
+void checkDefaults() {
+    require(gModOptions.turretsFireOnBuildings, "New Dune City setups do not default to building fire");
+    GameOptionsWindow offered(gModOptions);
+    require(offered.turretsFireOnBuildingsCheckbox.isChecked(),
+            "New Dune City Game Rules does not offer building fire checked");
+    const auto chosen = chooseBuildings(gModOptions, false, true);
+    require(!chosen.turretsFireOnBuildings
+            && !ModManager::instance().loadEffectiveGameOptions(settings.gameOptions).turretsFireOnBuildings,
+            "Remember for new games did not preserve the player's explicit OFF");
+    INIFile saved(getConfigFilepath());
+    require(!saved.getBoolValue(kDuneCityGameOptionsSection, "Turrets Can Fire On Buildings", true),
+            "The explicit OFF did not persist in the Dune City options section");
+    require(ModManager::instance().setActiveMod("vanilla"), "Cannot check vanilla defaults");
+    require(!ModManager::instance().loadEffectiveGameOptions(settings.gameOptions).turretsFireOnBuildings,
+            "Vanilla adopted Dune City's building-fire default");
+    require(ModManager::instance().setActiveMod("dunecity"), "Cannot restore Dune City");
+    record("defaults", "city_checked=1 vanilla_off=1 remembered_off=1 real_checkbox_ok=1");
+}
+
 /// Atreides is the human tester with the turrets; Harkonnen an AI Player house with no credits
 /// (it cannot repair what is hit).
 std::unique_ptr<Game> newGame(const std::string& mapData, bool unitsOnly) {
-    auto options = gModOptions;
-    options.turretsFireOnBuildings = !unitsOnly;
+    currentGame = nullptr;
+    auto options = chooseBuildings(gModOptions, !unitsOnly);
     options.immortalHumanPlayer = false;
     GameInitSettings init("turret-target.ini", mapData, "Turret target", true, options);
     init.randomSeed = 4711;
@@ -172,7 +206,7 @@ void checkOn(const std::string& mapData) {
     lowest = play(f, {quadID, f.trap, f.zone}, 600);
     require(lowest[0] < quadHealth, "The turrets did not fire on the enemy Quad");
     require(lowest[1] == trap && lowest[2] == zone, "A building was hit while the turrets shot the Quad");
-    record("on", "building " + std::to_string(trap) + "->" + std::to_string(lowest[1]) + ", zone "
+    record("buildings_off", "building " + std::to_string(trap) + "->" + std::to_string(lowest[1]) + ", zone "
                  + std::to_string(zone) + "->" + std::to_string(lowest[2]) + ", quad "
                  + std::to_string(quadHealth) + "->" + std::to_string(lowest[0]));
 }
@@ -182,7 +216,7 @@ void checkOff(const std::string& mapData) {
     const int trap = health(f.trap), zone = health(f.zone);
     const auto lowest = play(f, {f.trap, f.zone}, 600);
     require(lowest[0] < trap || lowest[1] < zone, "With the option on no turret fired on a building");
-    record("off", "building " + std::to_string(trap) + "->" + std::to_string(lowest[0]) + ", zone "
+    record("buildings_on", "building " + std::to_string(trap) + "->" + std::to_string(lowest[0]) + ", zone "
                   + std::to_string(zone) + "->" + std::to_string(lowest[1]));
 }
 
@@ -242,11 +276,11 @@ int runTurretTargetProbe() {
     settings.general.playerName = "Turret tester";
     gModOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
     gModOptions.garrisoningAndCapturing = false;
-    require(!gModOptions.turretsFireOnBuildings, "Turrets Can Fire On Buildings is not off by default");
     const std::string mapData = fixtureMap();
     gChecks.open(gOut + "/checks.csv");
     gChecks << "check,detail\n";
     checkIni();
+    checkDefaults();
     checkOn(mapData);
     checkOff(mapData);
     gChecks.close();

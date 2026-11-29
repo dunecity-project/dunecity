@@ -551,13 +551,15 @@ void ZoneStructure::dropDeadOccupants() {
     }
 }
 
-const ObjectBase* ZoneStructure::findGarrisonTarget(int range) const {
+const ObjectBase* ZoneStructure::findGarrisonTarget(int range, bool includeBuildings) const {
     const ObjectBase* best = nullptr;
     FixPoint bestDistance = FixPt_MAX;
+    const bool fireOnBuildings = includeBuildings
+        && currentGame->getGameInitSettings().getGameOptions().turretsFireOnBuildings;
     // Each occupant owns its allegiance and visibility, including after deviation ends inside.
     auto consider = [&](const ObjectBase* candidate) {
-        if(candidate == nullptr || !candidate->isAUnit() || !candidate->isActive() || candidate->getHealth() <= 0) return;
-        const Coord at = candidate->getLocation();
+        if(candidate == nullptr || !candidate->isActive() || candidate->getHealth() <= 0) return;
+        const Coord at = candidate->getClosestPoint(getLocation());
         const FixPoint distance = blockDistance(getClosestPoint(at), at);
         if(distance > range) return;
         bool someoneCan = false;
@@ -588,7 +590,7 @@ const ObjectBase* ZoneStructure::findGarrisonTarget(int range) const {
                 entries.clear();
                 if(!grid->isCellCoordValid(cell) || !grid->collectEntries(cell, entries)) continue;
                 for(const SpatialGridEntry& entry : entries) {
-                    if(entry.object != nullptr
+                    if(entry.object != nullptr && entry.object->isAUnit()
                        && entry.object->getGridHandle().matches(entry.key.objectId, entry.key.generation))
                         consider(entry.object);
                 }
@@ -596,6 +598,20 @@ const ObjectBase* ZoneStructure::findGarrisonTarget(int range) const {
         }
     } else {
         for(const UnitBase* unit : unitList) consider(unit);
+    }
+    // Keep units first. Building origins can lie outside the range although their footprint
+    // touches it; inspect the bounded tile window, once at each building's nearest tile.
+    // This needs neither a citywide structure scan nor a per-search deduplication allocation.
+    if(best == nullptr && fireOnBuildings) {
+        for(int y = std::max(0, pos.y - range);
+            y <= std::min(currentGameMap->getSizeY() - 1, pos.y + structureSize.y - 1 + range); ++y) {
+            for(int x = std::max(0, pos.x - range);
+                x <= std::min(currentGameMap->getSizeX() - 1, pos.x + structureSize.x - 1 + range); ++x) {
+                const ObjectBase* building = currentGameMap->getTile(x, y)->getGroundObject();
+                if(building != nullptr && building->isAStructure()
+                   && building->getClosestPoint(pos) == Coord(x, y)) consider(building);
+            }
+        }
     }
     return best;
 }
@@ -618,10 +634,12 @@ void ZoneStructure::updateGarrison() {
     }
     if(!anyReady || range <= 0) return;
 
+    const bool fireOnBuildings = currentGame->getGameInitSettings().getGameOptions().turretsFireOnBuildings;
     const ObjectBase* target = currentGame->getObjectManager().getObject(garrisonTargetID_);
     if(target != nullptr) {
-        const Coord at = target->getLocation();
-        if(!target->isActive() || target->getHealth() <= 0 || !target->isAUnit()
+        const Coord at = target->getClosestPoint(getLocation());
+        if(!target->isActive() || target->getHealth() <= 0
+           || (!target->isAUnit() && !(fireOnBuildings && target->isAStructure()))
            || blockDistance(getClosestPoint(at), at) > range
            || std::none_of(garrison_.begin(), garrison_.end(), [&](Uint32 id) {
                   const UnitBase* unit = occupantUnit(id);
@@ -630,13 +648,21 @@ void ZoneStructure::updateGarrison() {
             target = nullptr;
         }
     }
+    // An arriving unit preempts a cached building before the next volley. Keep a valid
+    // building if no unit qualifies; do not rescan its footprint window unnecessarily.
+    if(target != nullptr && target->isAStructure()) {
+        if(const ObjectBase* unit = findGarrisonTarget(range, false)) {
+            target = unit;
+            garrisonTargetID_ = unit->getObjectID();
+        }
+    }
     if(target == nullptr) {
         garrisonTargetID_ = NONE_ID;
         if(garrisonSearchTimer_ > 0) {
             --garrisonSearchTimer_;
             return;
         }
-        target = findGarrisonTarget(range);
+        target = findGarrisonTarget(range, true);
         if(target == nullptr) {
             garrisonSearchTimer_ = DuneCity::ZoneGarrison::kIdleSearchCycles;
             return;
@@ -644,7 +670,7 @@ void ZoneStructure::updateGarrison() {
         garrisonTargetID_ = target->getObjectID();
     }
 
-    const Coord fromTile = getClosestPoint(target->getLocation());
+    const Coord fromTile = getClosestPoint(target->getClosestPoint(getLocation()));
     Coord muzzle(fromTile.x * TILESIZE + TILESIZE / 2, fromTile.y * TILESIZE + TILESIZE / 2);
     // A gun moves only 20 pixels before testing structure collisions, less
     // than half a tile: launching at the tile centre hits our own cover.
@@ -657,7 +683,7 @@ void ZoneStructure::updateGarrison() {
         muzzle.x += dx * offset / extent;
         muzzle.y += dy * offset / extent;
     }
-    const FixPoint distance = blockDistance(fromTile, target->getLocation());
+    const FixPoint distance = blockDistance(fromTile, target->getClosestPoint(fromTile));
     for(const Uint32 id : garrison_) {
         UnitBase* unit = occupantUnit(id);
         if(unit->garrisonWeaponReady() && unit->canAttack(target) && distance <= unit->getWeaponRange()

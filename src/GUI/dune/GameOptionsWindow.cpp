@@ -257,7 +257,7 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
     vboxRight.addWidget(VSpacer::create(ruleGap));
 
     turretsFireOnBuildingsCheckbox.setText(_("Turrets Can Fire On Buildings"));
-    turretsFireOnBuildingsCheckbox.setTooltipText(_("If checked Rocket and Gun Turrets also fire on buildings and city zones. Unchecked they fire on units only, as in Dune II."));
+    turretsFireOnBuildingsCheckbox.setTooltipText(_("If checked Rocket and Gun Turrets also fire on enemy buildings and city zones; garrisons do too when no enemy unit is in range. Unchecked they target units only. On by default in Dune City."));
     turretsFireOnBuildingsCheckbox.setChecked(gameOptions.turretsFireOnBuildings);
     vboxRight.addWidget(&turretsFireOnBuildingsCheckbox);
     vboxRight.addWidget(VSpacer::create(ruleGap));

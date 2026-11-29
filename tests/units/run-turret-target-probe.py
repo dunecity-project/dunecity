@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Turrets Can Fire On Buildings (protocol 147, default off), in the existing native build.
+"""Turrets Can Fire On Buildings: city default ON, vanilla unchanged, in the existing native build.
 
 First the options INI: the current key round-trips and the earlier inverted key "Turrets Target
 Units Only" is still read when the current one is absent.
 
-Runs tests/units/turret-target-probe.inc: with the option off (the default) a Rocket Turret and a Gun
-Turret beside an enemy Wind Trap and Residential zone never damage them, by their own search or by
-an attack order, and do shoot an enemy Quad; with the option on they damage the building or zone.
-The whole probe runs twice and must log the same checks both times.
+Runs tests/units/turret-target-probe.inc through the actual Game Rules checkbox/OK:
+new Dune City setups offer ON, a remembered OFF persists, and vanilla remains OFF.
+With explicit OFF Rocket/Gun Turrets do not damage enemy buildings/zones but shoot
+enemy units; with ON they damage buildings/zones. Both runs must log identical checks.
 
 Outputs in --output-dir: checks.csv and run.log per run.
 """

@@ -127,7 +127,7 @@ private:
     bool hasGarrisonSpaceFor(const UnitBase* unit) const;
     bool mayReceiveGarrisonRelocation(const UnitBase* unit) const;
     void relocateGarrison();
-    const ObjectBase* findGarrisonTarget(int range) const;
+    const ObjectBase* findGarrisonTarget(int range, bool includeBuildings) const;
     void drawGarrisonSandbags() const;
 
     std::vector<Uint32> garrison_;          ///< saved from SAVEGAMEVERSION_ZONE_GARRISON

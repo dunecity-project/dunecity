@@ -64,11 +64,16 @@ unselectable, no orders, no AI orders). Each keeps its health, house and weapon 
 
 **Firing out.** Soldiers reload inside at their ordinary rate through their own unit update. The zone picks
 the nearest unit an occupant may attack, using that shooter's team/weapon visibility and the longest range
-of its garrison, measured from the zone tile nearest the
-target (lower object id on a tie; a search that finds nothing waits 8 cycles). Every soldier whose weapon
-reaches it fires its own weapon from that tile (`UnitBase::fireFromGarrison`: the Trooper's gun up close and its
-rocket further out, Trooper anti-air at aircraft, the Soldier only at ground targets). Kills and damage are
-credited to the soldier's type, as in the open. Garrisons shoot units, not buildings.
+of its garrison. With **Turrets Can Fire On Buildings** checked, it falls back to enemy buildings and
+city zones only when no eligible enemy unit is in range. The rule defaults on in new Dune City games;
+unchecked keeps the previous unit-only garrison behaviour. Explicit remembered choices and saved match
+values are retained; vanilla keeps its original default.
+Range is measured between the closest footprint tiles (lower object id on a tie; a search that finds
+nothing waits 8 cycles). Every soldier whose weapon reaches it fires its own weapon from that tile
+(`UnitBase::fireFromGarrison`: the Trooper's gun up close and its rocket further out, Trooper anti-air
+at aircraft, the Soldier only at ground targets). Kills and damage are credited to the actual soldier's
+type, including when it hits a building, as in the open. Friendly/allied and weapon-incompatible targets
+remain excluded. Building fallback scans only the bounded range window, not the city's structure list.
 Automatic Guard/Area Guard acquisition and attack leashes use the reachable building footprint, not its
 centre. A shot from a hidden occupant is answered at its actual host zone; damage and kill credit remain
 on the occupant. Capture of a foreign-occupied zone remains refused, not converted into assault.
