@@ -100,7 +100,7 @@ private:
 
     void updateRadarSurface(int mapSizeX, int mapSizeY, const RadarScaleInfo& scaleInfo);
 
-    /// True when the radar marks this City Airplane with a white cross (updateRadarSurface).
+    /// True when the radar marks this City Airplane with a cross in its owner's colour (updateRadarSurface).
     bool radarShowsCityPlane(const AmbientAirplane* plane) const;
 
     RadarMode currentRadarMode;             ///< the current mode of the radar

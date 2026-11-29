@@ -235,15 +235,18 @@ void RadarView::updateRadarSurface(int mapSizeX, int mapSizeY, const RadarScaleI
         }
     }
 
-    // City Airplanes as white crosses, five pixels wide, over the tile colours (Stefan,
+    // City Airplanes as crosses, five pixels wide, over the tile colours (Stefan,
     // 2026-11-24: "planes now appear to be invisible. can't see it on screen"). At Game Speed 2
     // a plane crosses a 960x600 view in about a third of a second; on the radar it is in sight
     // for its whole flight. As a tile colour it was one pixel in its house's colour, like any
     // unit, and on a map wider than 128 tiles the radar skips columns and rows, so it was not
-    // drawn at all for part of its path. Drawing only: nothing here is read by the game.
-    const Uint32 planeColor = MapRGBA(radarSurface->format, COLOR_WHITE);
+    // drawn at all for part of its path. The cross keeps the owner's radar colour, as the tile
+    // colours do (Stefan, 2026-11-29: "make the plane icons be the colour of the house that owns
+    // them"). Drawing only: nothing here is read by the game.
     for(const AmbientAirplane* plane : AmbientAirplane::all()) {
         if(!radarShowsCityPlane(plane)) continue;
+        const Uint32 planeColor = MapRGBA(radarSurface->format,
+            getHouseRadarColor(static_cast<HOUSETYPE>(plane->getOwner()->getHouseID())));
         const int centreX = static_cast<int>(std::floor(plane->getRealX().toFloat() / TILESIZE * scaleInfo.scale));
         const int centreY = static_cast<int>(std::floor(plane->getRealY().toFloat() / TILESIZE * scaleInfo.scale));
         for(int arm = -2; arm <= 2; ++arm) {

@@ -36,6 +36,7 @@
 #include <SpatialGrid.h>
 #include <sand.h>
 #include <mod/ModManager.h>
+#include <RadarView.h>
 #include <FileClasses/GFXManager.h>
 #include <dunecity/CityAircraftPolicy.h>
 #include <dunecity/CitySimulation.h>
@@ -1893,6 +1894,65 @@ void checkAirportFootprint() {
     currentGame = nullptr;
 }
 
+// ---------------------------------------------------------------------------
+// radar_colour
+// ---------------------------------------------------------------------------
+// Stefan, 2026-11-29: "make the plane icons be the colour of the house that owns them".
+// The real radar draws two houses' planes; each cross is its owner's radar colour, to the
+// owner and to an observer who sees both.
+void checkRadarPlaneHouseColours() {
+    auto game = newCityGame(1812);
+    auto* atreides = game->getHouse(HOUSE_ATREIDES);
+    auto* harkonnen = game->getHouse(HOUSE_HARKONNEN);
+    cityRequire(pLocalHouse == atreides, "the radar fixture is not played by Atreides");
+    cityRequire(getHouseRadarColor(HOUSE_ATREIDES) != getHouseRadarColor(HOUSE_HARKONNEN),
+                "the two houses share a radar colour");
+    const int sizeX = currentGameMap->getSizeX(), sizeY = currentGameMap->getSizeY();
+    std::vector<AmbientAirplane*> planes;
+    for(const auto& [owner, at] : {std::pair{atreides, Coord(sizeX / 4, sizeY / 4)},
+                                   std::pair{harkonnen, Coord(3 * sizeX / 4, 3 * sizeY / 4)}}) {
+        clearGround(at, 1, 1);
+        auto* plane = dynamic_cast<AmbientAirplane*>(owner->createUnit(Unit_AmbientAirplane, true));
+        cityRequire(plane != nullptr, "could not create a radar test airplane");
+        plane->deploy(at);
+        planes.push_back(plane);
+    }
+    RadarView view;
+    const auto info = RadarViewBase::calculateScaleAndOffsets(sizeX, sizeY);
+    // Every pixel of each shown plane's cross, as the real updateRadarSurface draws it.
+    const auto crossesInOwnerColours = [&](std::size_t expectedShown) {
+        view.updateRadarSurface(sizeX, sizeY, info);
+        SDL_Surface* surface = view.radarSurface.get();
+        std::size_t shown = 0;
+        for(const auto* plane : planes) {
+            if(!view.radarShowsCityPlane(plane)) continue;
+            ++shown;
+            const Uint32 expected = MapRGBA(surface->format,
+                getHouseRadarColor(static_cast<HOUSETYPE>(plane->getOwner()->getHouseID())));
+            const int centreX = static_cast<int>(std::floor(plane->getRealX().toFloat() / TILESIZE * info.scale));
+            const int centreY = static_cast<int>(std::floor(plane->getRealY().toFloat() / TILESIZE * info.scale));
+            for(int arm = -2; arm <= 2; ++arm)
+                for(const auto [dx, dy] : {std::pair{arm, 0}, std::pair{0, arm}}) {
+                    const int x = info.offsetX + centreX + dx, y = info.offsetY + centreY + dy;
+                    const Uint32 pixel = *(reinterpret_cast<const Uint32*>(
+                        static_cast<const Uint8*>(surface->pixels) + y * surface->pitch) + x);
+                    cityRequire(pixel == expected, "a radar plane cross is not its owner's house colour");
+                }
+        }
+        cityRequire(shown == expectedShown, "the radar did not mark the expected planes");
+    };
+    crossesInOwnerColours(1);                       // Atreides sees its own plane
+    pLocalHouse = harkonnen;
+    crossesInOwnerColours(1);                       // Harkonnen sees its own plane
+    pLocalHouse = atreides;
+    game->localObserver = true;
+    crossesInOwnerColours(2);                       // an observer sees both, each in its colour
+    game->localObserver = false;
+    record("radar_colour", "atreides_and_harkonnen_plane_crosses=owner_radar_colours own_view+observer");
+    game.reset();
+    currentGame = nullptr;
+}
+
 } // namespace
 
 int runCityAircraftProbe() {
@@ -1931,6 +1991,7 @@ int runCityAircraftProbe() {
         if(selected.empty() || selected.find(std::string(",") + name + ",") != std::string::npos) check();
     };
     phase("art", checkOriginalArtLoaded);
+    phase("radar_colour", checkRadarPlaneHouseColours);
     phase("motion", checkOriginalMotion);
     phase("sparse", checkSparseCongestedRoad);
     phase("launch", checkAirportLaunch);
