@@ -589,7 +589,9 @@
 //      MOD19 byte, set when on, so older streams play it off): every house's infantry below 40%
 //      health, out of contact and under no explicit order, go to their own Hospital with a free
 //      bed. No save layout change.
-#define NETWORK_PROTOCOL_VERSION            198
+// 200: No automatic low-health garrison retreat; Hospitals have zero garrison places.
+//      Safe capacity recovery empties legacy Hospital crews. Save9912 drops the old retreat latch.
+#define NETWORK_PROTOCOL_VERSION            200
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

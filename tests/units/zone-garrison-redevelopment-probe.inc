@@ -162,7 +162,8 @@ void checkPowerDeclineHeld() { checkRedevelopmentHeld(Redevelopment::PowerDeclin
 void checkCivicHeld() {
     using Overlay = ZoneStructure::CivicOverlay;
     bool allHeld = true;
-    for(const auto overlay : {Overlay::None, Overlay::Hospital, Overlay::Church}) {
+    // Hospitals cannot be garrisoned; their refusal and legacy recovery have their own native case.
+    for(const auto overlay : {Overlay::None, Overlay::Church}) {
         Fixture f("civic_held");
         auto* sim = f.game->getCitySimulation();
         sim->setCityEffectsEnabled(false);
@@ -240,7 +241,8 @@ void checkBundledHeld() {
     Coord entry;
     for(auto* structure : structureList) {
         auto* candidate = dynamic_cast<ZoneStructure*>(structure);
-        if(!candidate || candidate->getOwner() != f.enemy || candidate->tooDamagedToHold()) continue;
+        if(!candidate || candidate->getOwner() != f.enemy || candidate->getHealth() <= 0
+           || candidate->getCivicOverlay() == ZoneStructure::CivicOverlay::Hospital) continue;
         const auto at = candidate->getLocation();
         bool coherent = true;
         for(int dy = 0; dy < 2; ++dy) for(int dx = 0; dx < 2; ++dx) {
@@ -275,6 +277,8 @@ void checkBundledHeld() {
     // Develop this existing lot before the player enters; its real footprint, roads
     // and neighbouring city structures are retained.
     zone->setStartingLevel(2);
+    require(zone->getGarrisonCapacity() == 2,
+            "bundled_metropolis_held: developing the existing bundled house did not provide two places");
     const auto units = playerGarrison(f, zone, entry);
     require(zone->getOwner() == f.own, "bundled_metropolis_held: Capture did not take the enemy lot");
     const int density = lotDensity(zone), population = lotPopulation(zone);

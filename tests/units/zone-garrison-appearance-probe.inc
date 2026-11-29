@@ -20,8 +20,9 @@ void checkGarrisonAppearance() {
     GUIStyle::setGUIStyle(std::make_unique<DuneStyle>());
     auto* own = f.zone(f.own, Structure_ZoneResidential, 20, 20);
     auto* enemy = f.zone(f.enemy, Structure_ZoneCommercial, 44, 44);
-    auto* hospital = f.zone(f.enemy, Structure_ZoneResidential, 40, 24, 3);
-    hospital->setCivicOverlay(ZoneStructure::CivicOverlay::Hospital);
+    // Hospitals have no garrison; Church remains a legal captured civic for the layout check.
+    auto* church = f.zone(f.enemy, Structure_ZoneResidential, 40, 24, 3);
+    church->setCivicOverlay(ZoneStructure::CivicOverlay::Church);
     auto* ownMan = f.unit(f.own, Unit_Soldier, 19, 20);
     auto* enemyMan = f.unit(f.enemy, Unit_Trooper, 43, 44);
     auto* taker = f.unit(f.own, Unit_Soldier, 39, 24);
@@ -29,10 +30,10 @@ void checkGarrisonAppearance() {
     f.capture(enemyMan, enemy);
     require(f.runUntil(10, [&] { return own->isGarrisoned() && enemy->isGarrisoned(); }),
             "appearance: own/enemy fixtures did not garrison");
-    require(captureByPlayer(f, {taker}, hospital) == 1, "appearance: real Capture widget queued no hospital order");
-    require(f.runUntil(20, [&] { return hospital->getOwner() == f.own && hospital->isGarrisoned(); }),
-            "appearance: the hospital was not captured");
-    require(hospital->getGarrisonOriginalOwner() == f.enemy->getHouseID(), "appearance: hospital has no captured marker");
+    require(captureByPlayer(f, {taker}, church) == 1, "appearance: real Capture widget queued no Church order");
+    require(f.runUntil(20, [&] { return church->getOwner() == f.own && church->isGarrisoned(); }),
+            "appearance: the Church was not captured");
+    require(church->getGarrisonOriginalOwner() == f.enemy->getHouseID(), "appearance: Church has no captured marker");
 
     auto rgba = [](SDL_Surface* image, int x, int y) {
         Uint8 r, g, b, a;
@@ -50,7 +51,7 @@ void checkGarrisonAppearance() {
     // local-player-only tint must fail, including for an enemy garrison.
     houseToVisualHouse[f.own->getHouseID()] = HOUSE_ORDOS;
     houseToVisualHouse[f.enemy->getHouseID()] = HOUSE_ATREIDES;
-    for(auto* zone : {own, enemy, hospital}) {
+    for(auto* zone : {own, enemy, church}) {
         for(int zoom = 0; zoom < 3; ++zoom) {
             currentZoomlevel = zoom;
             screenborder->adjustScreenBorderToMapsize(kMapSize, kMapSize);
@@ -87,7 +88,7 @@ void checkGarrisonAppearance() {
             require(wrong == 0 && missing == 0 && *std::min_element(pixels.begin(), pixels.end()) > 0,
                     "appearance: sandbags/helmets are neutral, use the wrong house ramp, or vanish on enemy rendering");
             if(zoom == 1) save(composed.get(), std::string("garrison-house-colour-")
-                               + (zone == enemy ? "enemy" : zone == hospital ? "captured-hospital" : "own"));
+                               + (zone == enemy ? "enemy" : zone == church ? "captured-church" : "own"));
             if(zone == enemy && zoom == 1) {
                 zone->setFogged(true);
                 clear(); zone->blitToScreen(); auto fogged = renderReadSurface(renderer);
@@ -107,7 +108,7 @@ void checkGarrisonAppearance() {
     SDL_RenderSetLogicalSize(renderer, restore.width, restore.height);
     currentZoomlevel = restore.zoom;
     screenborder->adjustScreenBorderToMapsize(kMapSize, kMapSize);
-    selectZone(f, hospital); // actual click selects the same captured hospital as Stefan's screenshot
+    selectZone(f, church); // Real click selects the captured civic whose full marker must fit.
     struct Size { int width, height, scale; };
     for(int skin : {0, 1, 2}) for(const auto size : {Size{640, 480, 1}, Size{960, 600, 2}, Size{960, 600, 3}}) {
         MenuTheme::setUISkin(skin);
@@ -117,8 +118,8 @@ void checkGarrisonAppearance() {
         require(panelTarget != nullptr, "appearance: cannot allocate retina panel target");
         SDL_SetRenderTarget(renderer, panelTarget.get());
         SDL_RenderSetLogicalSize(renderer, size.width, size.height);
-        std::unique_ptr<ZoneStructureInterface> panel(ZoneStructureInterface::create(hospital->getObjectID()));
-        require(panel->update(), "appearance: captured hospital panel update failed");
+        std::unique_ptr<ZoneStructureInterface> panel(ZoneStructureInterface::create(church->getObjectID()));
+        require(panel->update(), "appearance: captured Church panel update failed");
         const auto& label = panel->garrisonLabel;
         // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
         require(label.getText().find("1/3") != std::string::npos
@@ -152,5 +153,5 @@ void checkGarrisonAppearance() {
              + std::to_string(size.width) + "x" + std::to_string(size.height) + "-scale" + std::to_string(size.scale));
     }
     record("appearance", "own/enemy/captured sandbags+helmets use remapped house ramps at all zooms; fog stays private; "
-           "captured Hospital status1/3 fits all3 skins at640x480 and Air960x600 2x/3x with2px Evacuate clearance");
+           "captured Church status1/3 fits all3 skins at640x480 and Air960x600 2x/3x with2px Evacuate clearance");
 }

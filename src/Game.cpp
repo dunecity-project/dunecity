@@ -8541,7 +8541,6 @@ GameStateDigest::Digest Game::computeStateDigest() const {
         objects.mixInt32(pObject->getLocation().x);
         objects.mixInt32(pObject->getLocation().y);
         const auto* zone = dynamic_cast<const ZoneStructure*>(pObject);
-        if(zone) objects.mixUint8(zone->hasAttemptedGarrisonRelocation() ? 1 : 0);
         if(zone && zone->isGarrisoned()) {
             objects.mixInt32(zone->getGarrisonSize());
             for(const Uint32 id : zone->getGarrison()) objects.mixUint32(id);

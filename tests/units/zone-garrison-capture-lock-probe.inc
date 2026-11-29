@@ -145,8 +145,8 @@ void checkOccupiedCaptureHealth(bool red) {
     Command(f.playerOf(f.enemy), CMD_UNIT_SETMODE, defender->getObjectID(), STOP).executeCommand();
     if(red) {
         Command(f.playerOf(f.enemy), CMD_STRUCTURE_REPAIR, zoneID).executeCommand();
-        require(z->repairing && f.runUntil(30, [&] { return !z->tooDamagedToHold(); }) && z->getHealth() > health,
-                f.label + ": real repair did not make the empty red zone valid for Capture");
+        require(z->repairing && f.runUntil(30, [&] { return z->getHealth() > health; }),
+                f.label + ": the owner's real repair did not heal the empty red zone");
     }
     require(captureByPlayer(f, {attacker}, z, !red, true) == 1,
             f.label + ": the real Capture cursor still refused the now-empty valid zone");
@@ -303,8 +303,7 @@ void checkOccupiedCaptureMixedFriendly() {
     auto* alliedCrew = f.unit(f.ally, Unit_Soldier, 29, 20);
     f.capture(alliedCrew, source);
     require(source->getGarrisonSize() == 1, f.label + ": allied source entry did not activate");
-    source->setHealth(relocationThreshold(source) - 1);
-    f.game->updateGameState();
+    startCapacityRelocation(*f.game, {source});
     require(f.runUntil(30, [&] { return target->getGarrisonSize() == 1 && hidden(alliedCrew); })
                 && target->getOwner() == f.own && target->getGarrisonHouse() == f.ally,
             f.label + ": real allied relocation did not leave a friendly crew in the own building");

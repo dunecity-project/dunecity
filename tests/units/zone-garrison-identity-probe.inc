@@ -92,19 +92,16 @@ void checkIdentityExit(const std::string& path, bool mixed) {
     if(path == "relocation") {
         auto before = identitySnapshot(units);
         const auto world = identityWorldIDs();
-        zone->setHealth(relocationThreshold(zone) - 1);
+        zone->foundationDegrades = false;
+        zone->setHealth(1);
         f.game->updateGameState();
-        require(zone->getGarrisonSize() == 3 && zone->hasAttemptedGarrisonRelocation(),
-                f.label + ": low-health no-destination path did not retain its real occupants");
+        require(zone->getGarrisonSize() == 3, f.label + ": one-HP shelter did not retain its real occupants");
         assertIdentity(f.label + "_no_destination", before, world, true);
         auto* destination = f.zone(f.own, Structure_ZoneResidential, 29, 24, 3);
-        zone->setHealth(relocationThreshold(zone));
-        f.game->updateGameState();
-        zone->setHealth(relocationThreshold(zone) - FixPoint::FromRawValue(1));
         before = identitySnapshot(units);
-        f.game->updateGameState();
+        startCapacityRelocation(*f.game, {zone});
         require(!zone->isGarrisoned() && destination->getGarrisonSize() == 0,
-                f.label + ": below-30% departure was not observed or occupants teleported");
+                f.label + ": density-overflow departure was not observed or occupants teleported");
         assertIdentity(f.label + "_departure", before, world);
         requireRelocationWalk(f, units, destination);
         assertIdentity(f.label + "_arrival", before, world, true);

@@ -893,7 +893,7 @@ struct QuantBotConfig {
         /// Independent default-OFF policy (Stefan, 2026-11-29: "dont give up a level 3 density
         /// garrison. others u can give up"): never order occupants out of an occupied zone at native
         /// density 3. Lower zones follow the ordinary release, replacement and relief rules.
-        /// Building-owned below-30% relocation, destruction and explicit human orders still apply.
+        /// Destruction, density overflow and explicit human orders still apply; damage alone never retreats.
         /// Raw preference, not one of the six bundled Garrisoning and Capturing tactics.
         bool garrisonHold;
         /// Independent default-OFF policy (Stefan, 2026-11-29: "the ai evacuates a garrison if the
@@ -902,8 +902,8 @@ struct QuantBotConfig {
         /// 10 s with no visible hostile unit or building within 12 tiles (a confirmed attack is
         /// contact too) and is not refilled while quiet; contact sends the crew back at once.
         /// GarrisonHold keeps only density 3, so it never applies to these releases. Captured zones
-        /// are exempt: emptying one hands it back to its owner. Native below-30% relocation,
-        /// destruction and explicit human orders still apply; a house shared with a human is never released.
+        /// are exempt: emptying one hands it back to its owner. Destruction, density overflow
+        /// and explicit human orders still apply; a house shared with a human is never released.
         bool garrisonGrowRelease;
         /// Zone Garrisons, house to house: from every zone we hold, soldiers take the next empty enemy
         /// zone across the street, block by block. Off unless measured.

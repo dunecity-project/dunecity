@@ -167,7 +167,8 @@ bool structureWithinZoneRadius(const ZoneStructure* zone, const StructureBase* s
 /// A legal order destination: a garrison place, or (Main's rule) an empty enemy house whose capturer
 /// takes it and stands outside. The second test is enemy-only, so own houses stay excluded.
 bool mayEnterOrCapture(const ZoneStructure* zone, const UnitBase* unit) {
-    return zone->mayEnterGarrison(unit) || zone->mayCaptureWithoutGarrison(unit);
+    return zone->getCivicOverlay() != ZoneStructure::CivicOverlay::Hospital
+        && (zone->mayEnterGarrison(unit) || zone->mayCaptureWithoutGarrison(unit));
 }
 
 } // namespace
@@ -200,7 +201,7 @@ const UnitBase* QuantBot::rushZoneGarrison(const ZoneStructure* zone) {
     const auto& force = botConfig().force;
     if (builderOnly() || !ZoneStructure::garrisonsEnabled()
         || (!wantsGarrisonTactic(force.zoneGarrison) && !wantsGarrisonTactic(force.zoneGarrisonReinforce))
-        || zone->getOwner() != getHouse() || zone->getHealth() <= 0 || zone->tooDamagedToHold()
+        || zone->getOwner() != getHouse() || zone->getHealth() <= 0
         || zone->getGarrisonCapacity() <= 0 || !hasOpenSide(getMap(), zone)) return nullptr;
     for (const Uint32 id : zone->getGarrison()) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
@@ -460,7 +461,8 @@ void QuantBot::updateZoneGarrisons() {
         // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0". An enemy house
         // holds nobody but is still captured: its capturer takes it and stands outside (Main's rule).
         const auto* zone = dynamic_cast<const ZoneStructure*>(structure);
-        if (zone == nullptr || zone->isGarrisoned() || zone->tooDamagedToHold() || !hasOpenSide(map, zone)) continue;
+        if (zone == nullptr || zone->isGarrisoned() || zone->getHealth() <= 0
+            || zone->getCivicOverlay() == ZoneStructure::CivicOverlay::Hospital || !hasOpenSide(map, zone)) continue;
         targets.push_back(zone);
     }
 
@@ -532,7 +534,7 @@ void QuantBot::updateZoneGarrisons() {
         for (const StructureBase* structure : getStructureList()) {
             if (structure->getOwner() != house) continue;
             auto* zone = dynamic_cast<ZoneStructure*>(const_cast<StructureBase*>(structure));
-            if (zone == nullptr || zone->getGarrisonCapacity() <= 0) continue;
+            if (zone == nullptr || zone->getHealth() <= 0 || zone->getGarrisonCapacity() <= 0) continue;
             const Coord at = zone->getLocation();
             const DuneCity::ZoneFront::Point point{at.x, at.y};
             Coord enemy = enemyBuildings.front();
@@ -562,7 +564,7 @@ void QuantBot::updateZoneGarrisons() {
     };
     frontKnown = frontEnabled && !enemyBuildings.empty();
     for (const auto& [distance, zone] : front)
-        if (!zone->tooDamagedToHold() && hasOpenSide(map, zone)
+        if (zone->getHealth() > 0 && hasOpenSide(map, zone)
             && zone->getGarrisonSize() + pending[zone->getObjectID()] == 0) ++emptyFront;
 
     // An own-zone order follows a moved front too. Existing occupants preserve captured
@@ -652,14 +654,14 @@ void QuantBot::updateZoneGarrisons() {
                 return dynamic_cast<const HumanPlayer*>(player.get()) != nullptr;
             })) return;
         const bool frontNeedsMen = std::any_of(front.begin(), front.end(), [&](const auto& entry) {
-            return !entry.second->tooDamagedToHold()
+            return entry.second->getHealth() > 0
                 && entry.second->getGarrisonSize() + pending[entry.second->getObjectID()] < entry.second->getGarrisonCapacity();
         });
         for (const StructureBase* structure : getStructureList()) {
             if (structure->getOwner() != house) continue;
             auto* zone = dynamic_cast<ZoneStructure*>(const_cast<StructureBase*>(structure));
             if (!zone || !zone->isGarrisoned() || zone->getGarrisonHouse() != house
-                || zone->tooDamagedToHold() || zoneGarrisonAttacks_.count(zone->getObjectID())) continue;
+                || zone->getHealth() <= 0 || zoneGarrisonAttacks_.count(zone->getObjectID())) continue;
             const bool captured = zone->getGarrisonOriginalOwner() >= 0;
             if (captured && !frontEnabled) continue;
             int soldiersInside = 0;
@@ -769,7 +771,7 @@ void QuantBot::updateZoneGarrisons() {
         for (const auto& [id, crew] : zoneGrowResting_) {
             if (orders >= kMaxOrdersPerPass) break;
             const auto* zone = dynamic_cast<const ZoneStructure*>(getObject(id));
-            if (!zone || zone->tooDamagedToHold() || !hasOpenSide(map, zone) || !growContact(zone)) continue;
+            if (!zone || zone->getHealth() <= 0 || !hasOpenSide(map, zone) || !growContact(zone)) continue;
             // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": the crew
             // comes back only to the places the resting lot has now.
             const int want = std::min(static_cast<int>(crew), zone->getGarrisonCapacity());
@@ -858,7 +860,7 @@ void QuantBot::updateZoneGarrisons() {
     for (int level = 1; level <= DuneCity::ZoneGarrison::kMaxCapacity && orders < kMaxOrdersPerPass; ++level) {
         for (const auto& [distance, zone] : front) {
             if (orders >= kMaxOrdersPerPass) break;
-            if (zone->tooDamagedToHold() || !hasOpenSide(map, zone) || level > zone->getGarrisonCapacity()) continue;
+            if (zone->getHealth() <= 0 || !hasOpenSide(map, zone) || level > zone->getGarrisonCapacity()) continue;
             const int have = zone->getGarrisonSize() + pending[zone->getObjectID()];
             if (have >= level) continue;
             if (growRests(zone)) {
@@ -877,7 +879,7 @@ void QuantBot::updateZoneGarrisons() {
     if (frontEnabled && !front.empty() && !house->isGroundUnitLimitReached()) {
         int frontVacancies = 0, availableTroopers = 0, queuedTroopers = 0;
         for (const auto& [distance, zone] : front) {
-            if (zone->tooDamagedToHold() || !hasOpenSide(map, zone)) continue;
+            if (zone->getHealth() <= 0 || !hasOpenSide(map, zone)) continue;
             if (growRests(zone)) {
                 noteGrowKept(2, zone);
                 continue;
@@ -937,8 +939,8 @@ void QuantBot::updateZoneGarrisons() {
             if (isFront) {
                 occupied += int(zone->isGarrisoned());
                 pendingFront += pending[zone->getObjectID()];
-                if (zone->tooDamagedToHold()) ++damaged;
-                else if (!hasOpenSide(map, zone)) ++blocked;
+                if (zone->getHealth() < zone->getMaxHealth()) ++damaged;
+                if (!hasOpenSide(map, zone)) ++blocked;
                 else { ++accessible; capacity += zone->getGarrisonCapacity(); }
             }
             for (const Uint32 id : zone->getGarrison()) {

@@ -87,7 +87,7 @@ public:
     static bool garrisonOrderAvailable(const ObjectBase* unit);
     bool isGarrisoned() const { return !garrison_.empty(); }
     int getGarrisonSize() const { return static_cast<int>(garrison_.size()); }
-    /// Capacity follows the actual tile density, not the rendered L0 house stage.
+    /// Capacity follows native density, except Hospitals always have zero places.
     int getGarrisonCapacity() const;
     /// Once per structure phase: release one newest surplus occupant from the oldest safe lot.
     static void reconcileGarrisonOverflow();
@@ -115,14 +115,8 @@ public:
     /// false is a captured zone going back to its original owner (no capture achievement).
     void transferOwnership(House* newOwner, bool capture = true);
     /// The house that owned this zone before its present garrison took it, or -1 when it is the
-    /// holder's own: once that garrison is gone, by order, at low health or killed, it goes back.
+    /// holder's own: once that garrison is gone by order, overflow or death, it goes back.
     int getGarrisonOriginalOwner() const { return garrisonOriginalOwner_; }
-    /// A below-threshold relocation has already been attempted since the last recovery.
-    bool hasAttemptedGarrisonRelocation() const { return garrisonRelocationAttempted_; }
-    /// Below this HP percentage, attempt one relocation; new entry is refused.
-    static int evacuateHealthPercent();
-    /// Too damaged to hold: below evacuateHealthPercent() of its hit points.
-    bool tooDamagedToHold() const;
 
 private:
     void drawZoneImage();
@@ -132,7 +126,7 @@ private:
     void returnCapturedZone();
     bool hasGarrisonSpaceFor(const UnitBase* unit) const;
     bool mayReceiveGarrisonRelocation(const UnitBase* unit) const;
-    void relocateGarrison(bool capacityChanged = false);
+    void relocateGarrison();
     const ObjectBase* findGarrisonTarget(int range) const;
     void drawGarrisonSandbags() const;
 
@@ -140,7 +134,6 @@ private:
     Uint32 garrisonTargetID_ = NONE_ID;     ///< saved
     Sint32 garrisonSearchTimer_ = 0;        ///< saved
     Sint32 garrisonOriginalOwner_ = -1;     ///< saved from SAVEGAMEVERSION_ZONE_GARRISON_RETURN
-    bool garrisonRelocationAttempted_ = false; ///< saved from SAVEGAMEVERSION_ZONE_GARRISON_SHELTER
     /// Shots the present garrison fired, and at aircraft: reported in the exit line of the match log
     /// only (not saved, no effect on play).
     int garrisonShots_ = 0;

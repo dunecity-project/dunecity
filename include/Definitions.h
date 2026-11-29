@@ -271,7 +271,11 @@
 // 9910: QuantBot persists GarrisonGrowRelease quiet clocks and resting lots after EconomyFirst.
 // 9911: Garrison capacity equals density; occupants no longer heal. ObjectData and zones
 //       omit the retired healing rate/remainders; older records are consumed without applying them.
-#define SAVEGAMEVERSION     9911
+// 9912: Garrison occupants no longer retreat at low building HP. The obsolete zone
+//       crossing latch is omitted; 9907..9911 records are consumed without restoring it.
+#define SAVEGAMEVERSION     9912
+/// First save without the automatic low-health garrison retreat latch.
+#define SAVEGAMEVERSION_ZONE_GARRISON_NO_AUTO_RETREAT 9912
 /// First save without garrison healing rate or occupant division remainders.
 #define SAVEGAMEVERSION_ZONE_GARRISON_NO_HEAL 9911
 /// First save with GarrisonGrowRelease quiet clocks and resting lots (QuantBot tail).

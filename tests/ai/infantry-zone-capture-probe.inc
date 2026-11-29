@@ -834,7 +834,7 @@ void rushDamage() {
         zone->getObjectID(), attacker->getObjectID(), f.game->getGameCycleCount() - 1,
         static_cast<long long>((before - zone->getHealth()).getRawValue()),
         static_cast<long long>(before.getRawValue()), static_cast<long long>(zone->getHealth().getRawValue()));
-    require(zone->getHealth() > 0 && !zone->tooDamagedToHold(), f.name + ": controlled single volley removed entry eligibility");
+    require(zone->getHealth() > 0, f.name + ": controlled single volley destroyed the entry destination");
     std::vector<RushReading> readings{reading};
     observeRush(f, readings);
 }

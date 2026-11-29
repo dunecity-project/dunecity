@@ -14,15 +14,21 @@ orders. There is no fallback to the classic red-health destroy-and-rebuild captu
 
 Who: the units that can capture (`UnitBase::canCaptureStructures`): Soldier and Trooper (and the Flame
 Trooper in Tornie content). What: Residential, Commercial and Industrial zones (`ZoneStructure`), the 2x2
-lot, provided its current density has room; civic overlays use the same limit.
+lot, provided its current density has room. Churches use that limit; Hospitals always have capacity zero.
 
 Stefan, 2026-11-29: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
-Capacity equals density: **0/1/2/3 occupants**, for humans and AI alike.
+Non-Hospital capacity equals density: **0/1/2/3 occupants**, for humans and AI alike.
 `ZoneStructure::getGarrisonCapacity()` reads the actual tile density, not the L0 house skin:
 houses cannot be garrisoned even when their growing house stack uses a larger-looking sprite.
 An empty enemy house can still be Captured: it changes owner permanently, but the capturer
 stays visible outside and the garrison remains zero. Owning a house does not give it an infantry slot.
 This limit is unconditional for humans and AI, including incoming relocation reservations.
+Stefan: "make hospitals not be garrisoned". This applies to every Hospital overlay, regardless of its
+underlying zone type or density. AI garrison/capture tactics never target Hospitals. Legacy Hospital
+crews loaded from saves leave unharmed through the same bounded safe capacity recovery below;
+pending crews cannot fire, and blocked exits wait safely rather than deleting an occupant.
+Hospital Care patients are separate from garrisons: the existing wounded-infantry treatment order
+still runs before ordinary Capture/garrison refusal.
 If a lot's limit falls, its excess newest arrivals leave unharmed, choosing the nearest reachable
 own/friendly shelter with room, otherwise safe adjacent tiles. A wholly blocked/hazardous perimeter
 keeps them sheltered until a safe exit opens, rather than deleting or injuring them to enforce a limit.
@@ -38,20 +44,20 @@ this scheduling; save **9911** still omits retired healing state and reads all f
 |---|---|
 | Own zone with room (below its live density limit) | The soldier walks to it and enters from any tile touching it (`kEntryDistance` 1.5, diagonals included). Owner unchanged. |
 | Own zone, full | Refused: the order is not taken. |
-| Ally's zone | Manual Capture is refused. Automatic emergency relocation may use a friendly zone with room, without changing its owner. |
+| Ally's zone | Manual Capture is refused. Density-overflow relocation may use friendly shelter with room, without changing its owner. |
 | Enemy zone nobody holds | The soldier enters when its density has room; a density-0 house is captured from beside it with the soldier remaining outside. Owner, tiles, power draw and building counts move; density, residents, civic overlay and health stay (`ZoneStructure::transferOwnership`). Counted as a loss for the old owner (its AI hears of it). |
-| Ownership target occupied by another house | Capture is refused, regardless of building health or team alliance. Use an actual Attack to clear hostile occupants; then issue a fresh Capture once the empty zone meets the normal entry-health rule. Capture never becomes an attack. |
+| Ownership target occupied by another house | Capture is refused, regardless of building HP or team alliance. Attack clears it only by destruction or killing the occupants; explicit orders can release them. A fresh Capture of an empty living eligible lot never becomes an attack. |
 
 **Live occupancy lock.** `ZoneStructure::heldAgainst` examines all occupants rather than only the first.
 Foreign crews block ownership Capture regardless of building HP. The owner may still reinforce its own
 building's friendly allied crew; this does not take ownership. Enemy crews also block that reinforcement.
 Direct entry/transfer, command/order admission, waiting-order dispatch and arrival/engagement enforce it.
 New foreign occupation invalidates old Capture orders. Hunt, movement and Attack cannot bypass the
-lock with classic damaged-building capture. Attack still damages without transferring ownership; after
-evacuation or the last occupant's death, a fresh Capture works once the normal entry-health rule is met.
-Same-house reinforcement retains the existing capacity and health checks.
-Automatic emergency relocation to friendly shelter remains a non-capturing transfer: it may share a
-friendly garrison without changing building ownership. Its reserved intent is not a player Capture order.
+lock with classic damaged-building capture. Attack damages without transferring ownership.
+An explicit evacuation or the last occupant's death permits a fresh Capture if the lot is still
+alive and has room. Critical building HP does not bar admission.
+Density-overflow relocation to friendly shelter is a non-capturing transfer: it may share a
+friendly garrison without changing ownership. Its reserved intent is not a player Capture order.
 
 Inside, soldiers are hidden exactly as a Carryall's cargo is (`UnitBase::enterGarrison`: off the map, inactive,
 unselectable, no orders, no AI orders). Each keeps its health, house and weapon reload.
@@ -84,11 +90,10 @@ The lock is derived from the existing occupant list; no additional option is req
 - The owner's **Evacuate** button on the zone panel (`CMD_ZONE_EVACUATE`, only the owner's command is obeyed)
   deploys every soldier on free tiles beside the zone, in Guard. An own zone stays with its owner; a captured
   one goes back (below).
-- **Below 30% health** (`kEvacuateHealthPercent`), once per drop below the line, occupants try to
-  walk into the nearest reachable same-owner or friendly zone with room. Destination ownership
-  does not change. With no eligible destination they stay inside; the attempt is not repeated
-  until the source building recovers to at least 30% and drops below it again. This applies to
-  human and AI garrisons alike. New entry into a building below the line is refused.
+- Stefan: "actually make units not vacate. at 10% they stay till building blows up".
+  **There is no automatic low-health evacuation or relocation**, at any positive building HP.
+  Free nearby room, repair and renewed damage do not trigger a retreat. This applies equally to
+  humans and AI. Explicit orders, density overflow and GarrisonGrowRelease remain independent.
 - Destruction or demolition deploys occupants before applying collapse injury through the normal
   on-map unit damage/death path. `[Map Settings] GarrisonCollapseDamagePercent = 50` in
   `ObjectData.ini` costs half maximum HP, rounded up. There is no minimum-one-HP guarantee:
@@ -102,7 +107,7 @@ The lock is derived from the existing occupant list; no additional option is req
   `zone_garrison_identity_probe` checks Trooper-only and mixed garrisons through every exit,
   counts unexpected survivors, and uses a 100% survivor control to expose this distinction.
 - **A captured zone is held only while occupied.** It remembers the house it was taken from (saved, format
-  9903). Once its garrison is gone, by Evacuate, at low health or because the last soldier inside was killed, it
+  9903). Once its garrison is gone by an explicit order, capacity recovery or the last soldier's death, it
   returns to that house: owner, tiles, power draw and counts, as when it was taken. A house the capture
   defeated gets nothing back. The zone panel shows `(captured)` after the garrison count.
 - Transport recovery (`Game::reconcileTransportContainment`) knows garrisons and leaves them inside.
@@ -148,16 +153,19 @@ neither is silently enabled here, and neither should reveal buildings through fo
 | Fits compact/desktop layout, paints every icon/bar | SDL dummy/software offscreen assertions and PNGs at 640x480 and 1024x768 |
 | No stale empty slots or new enemy disclosure | Real Evacuate clears roster/restores portrait; enemy map selection keeps generic inspect panel |
 | House-coloured bags and helmets, including enemies | Remapped own/enemy/captured-house pixel assertions at all three zooms; fogged render equals the plain building |
-| Captured Hospital marker stays clear of Evacuate | Complete single-line status, density3 capacity-three text and two-pixel gap assertions; modern/lapis/classic offscreen PNGs at 640x480 and Air 960x600 logical at 2x/3x physical scale |
+| Captured Church marker stays clear of Evacuate | Complete single-line status, density3 capacity-three text and two-pixel gap assertions; modern/lapis/classic offscreen PNGs at 640x480 and Air 960x600 logical at 2x/3x physical scale |
+| Damage alone never retreats | Real hits through 30%, 10% and one HP keep both original occupants despite free nearby room; active AI and five-minute Hold retention are checked separately |
+| Hospitals have no garrison | All twelve R/C/I × density boundaries refuse entry; an actual AI pass has three ready Troopers but no Hospital orders; a native legacy crew exits 2→1→0 unharmed |
 
 
 **Save format 9900.** A zone saves its occupants (object ids in the order they entered), its garrison's target
 and its search clock. The soldiers themselves are saved as hidden units, as Carryall cargo is.
 
-**Current save format 9911.** Exact unit HP, the once-per-crossing relocation flag, in-flight
-destination intent and tunable collapse percentage survive save/load. The obsolete damage debt
-(9905/9906), healing remainders and healing-rate field (9905..9910) are read and discarded;
-new saves write none of them. GarrisonGrowRelease still starts at its fixed format **9910**.
+**Garrison save layout 9912.** Exact unit HP, in-flight destination intent and tunable collapse
+percentage survive save/load. New saves omit the retired automatic-retreat latch, with no padding.
+Old 9907..9911 latch bytes are consumed and discarded, as are damage debt (9905/9906), healing
+remainders and healing rate (9905..9910). Their introduction markers stay fixed: no-heal **9911**,
+GarrisonGrowRelease **9910**. There is no runtime crossing state or crossing byte in the object hash.
 
 ## Follow-up (protocol 148, save 9903)
 
@@ -171,13 +179,13 @@ capture buildings"
   The default content is what DuneCity, vanilla and Dune2R games use. Mods with their own `ObjectData.ini`
   (Tornie, ArcaKev, Jericho and their Lite forms, the community mods) keep their authors' prices.
 - **Historical evacuation experiments** used `DUNECITY_TEST_GARRISON_EVACUATE_PERCENT`.
-  The current 30% relocation rule is deterministic match logic, not a per-process override.
+  That rule is retired: current match logic has no building-HP retreat threshold or process override.
 - **Entering.** A capture-ordered soldier enters on any cycle it stands within reach of its zone, not only the
   cycle it stopped (`InfantryBase::checkPos`). It reads its zone's owner every cycle, so it keeps the order when
   a comrade takes the zone first (its cached friendliness made it drop the order). A different house's
   occupant instead cancels the Capture. It never fires on the zone as part of Capture
   (`UnitBase::engageTarget`); firing requires an actual Attack. City zones never reach the Dune Legacy
-  destroy-and-rebuild capture branch, even at red health or after a low-health evacuation.
+  destroy-and-rebuild capture branch, even at red health or after an explicit evacuation.
 
 ### Historical evacuation threshold measurements
 
@@ -196,8 +204,8 @@ lost when the `aws` worker was stopped).
 
 Placement and exchange value are level at every threshold, and zones held at the last census do not
 separate (paired differences +2 to +5 zones, intervals about ±15). The measure that moves is soldier
-survival. These measurements selected 60% for the former damage-and-exit rule. Stefan's
-2026-11-28 shelter/30%-relocation instruction replaces that rule; this is not evidence for the new one.
+survival. These measurements selected 60% for the former damage-and-exit rule. Both that rule and
+the later 30% relocation are retired; this table is not evidence for current no-retreat shelter rules.
 
 ## QuantBot
 
@@ -314,15 +322,15 @@ All level: no switch becomes a default. Raid and levy on `rs192-dunecity` (start
 
 - `zone_garrison_probe` (headless nightly; `tests/units/zone-garrison-probe.inc`): density3 own zone (three
   enter via the player's Capture button, a fourth refused, owner kept), take (zone, tiles, density and power draw move), fire out (kill credited
-  to the Trooper), assault (occupied-target Capture refused; explicit Attack clears a held zone,
-  then the evacuee is defeated, the lot repaired and freshly Captured),
+  to the Trooper), assault (occupied-target Capture refused; Attack retains the crew until destruction,
+  then the collapse evacuee is defeated, the owner's replacement repaired and freshly Captured),
   manual evacuation (owner's command, an enemy's refused), collapse (normal damage and visible
-  deaths after deployment), captured-zone return, and exact 30% relocation boundaries with room,
-  reachability, friendly ownership, no-destination retention and saved once-per-crossing state,
-  original-owner save/load, rule-off cases, pictures `garrison-zoom0..2.png`, and **the player's own path**: units
+  deaths after deployment), captured-zone return, and retention at 30%, 10% and one HP with free room,
+  native save/load and repair/damage. Density-overflow walks retain reachability, reservations,
+  friendly ownership, exact original IDs and in-flight save/load. The player's own path is exercised: units are
   selected as a click selects them, the unit panel's real Capture button (and the C key), a real SDL mouse click
   on the zone through `Game::doInput`, the zone panel's `Garrison: n/capacity` and `(captured)` text and its real
-  Evacuate button; a full own zone, an ally's zone and a damaged zone refused; an enemy's Evacuate disabled.
+  Evacuate button; a full own zone, an ally's zone and a Hospital refused; an enemy's Evacuate disabled.
 - The probe also covers:
   - Capture-only controls for Soldiers, Troopers and mixed groups, no separate Garrison button or I key,
     correct cursor hints, sand refusal, own-zone entry and enemy-zone capture;
@@ -353,7 +361,7 @@ All level: no switch becomes a default. Raid and levy on `rs192-dunecity` (start
   QuantBot does not order anyone out of an occupied density-3 lot: no quiet release, Soldier
   replacement, front reassignment or captured relief there. Density 1 and 2 lots follow the ordinary
   release/replacement/relief rules (and GarrisonGrowRelease's 10 s/12-tile rule when that is on).
-  Building-owned below-30% relocation, collapse injury, permission OFF and human Evacuate stay native.
+  Collapse injury, density overflow, permission OFF and human Evacuate stay native; damage alone never retreats.
   `garrison_hold_probe` compares OFF/ON through real controller passes, preserving original IDs: full
   quiet density 1/2/3 lots (ON releases 1 and 2 at the OFF time, keeps 3), full-Soldier replacement at
   density 3 (blocked) and 2 (replaced), and every blocked-release/replacement reason logged at density 3

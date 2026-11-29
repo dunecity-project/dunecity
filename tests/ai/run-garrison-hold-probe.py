@@ -33,7 +33,7 @@ CORE_PATHS = (
     'src/units/UnitBase.cpp',
 )
 CASES = {'config_surface', 'quiet_default_off', 'quiet_on', 'replacement_off', 'replacement_on',
-         'replacement_low_on', 'relocation_on', 'destruction_on', 'permission_off', 'human_override',
+         'replacement_low_on', 'far_density3_kept', 'destruction_on', 'permission_off', 'human_override',
          'grow_quiet', 'grow_hold_quiet', 'grow_contact', 'grow_shared_human'}
 
 
@@ -105,7 +105,8 @@ def inspect_log(text, returncode, out, provenance):
                 name + ': controller or core permission differs')
         require(row['hold'] == int(name not in {'quiet_default_off', 'replacement_off', 'grow_quiet'}),
                 name + ': treatment was silently supplied by bundled tactics')
-        require(row.get('grow', 0) == int(name.startswith('grow_')), name + ': GrowRelease treatment differs')
+        require(row.get('grow', 0) == int(name.startswith('grow_') or name == 'far_density3_kept'),
+                name + ': GrowRelease treatment differs')
         if name == 'permission_off':
             continue
         phases = {phase: [unit for unit in units if unit['name'] == name and unit['phase'] == phase]
@@ -121,7 +122,7 @@ def inspect_log(text, returncode, out, provenance):
         original_ids[name] = onset
         if name != 'destruction_on':
             require(all(unit['live'] == 1 for unit in phases['end']), name + ': original unit died/disappeared')
-        if name in {'replacement_on', 'relocation_on'}:
+        if name in {'replacement_on', 'far_density3_kept'}:
             require(all(unit['inside'] == unit['hidden'] == 1 and unit['active'] == 0
                         for unit in phases['end']), name + ': original ID was not retained in real shelter')
         if name in {'quiet_default_off', 'human_override'}:
@@ -137,9 +138,9 @@ def inspect_log(text, returncode, out, provenance):
     require(all(row['density'] == 3 for name, row in blocked_rows),
             'GarrisonHold blocked an order below density 3: ' + repr(blocked_rows))
     require(all(result[name]['density'] == 3
-                for name in ('replacement_off', 'replacement_on', 'relocation_on', 'destruction_on', 'human_override'))
+                for name in ('replacement_off', 'replacement_on', 'far_density3_kept', 'destruction_on', 'human_override'))
             and result['replacement_low_on']['density'] == 2, 'Declared Hold treatment densities differ')
-    for name in ('replacement_on', 'relocation_on', 'destruction_on', 'permission_off'):
+    for name in ('replacement_on', 'far_density3_kept', 'destruction_on', 'permission_off'):
         require(not events(name, 'release') and not [row for row in events(name, 'exit') if not row['destroyed']],
                 name + ': unauthorized ordinary evacuation of a density-3 lot while Hold was ON')
     off, on = result['quiet_default_off'], result['quiet_on']
@@ -204,21 +205,26 @@ def inspect_log(text, returncode, out, provenance):
                 for name in ('replacement_off', 'replacement_on', 'replacement_low_on')),
             'Full-Soldier replacement lacked an effective paired opportunity')
 
-    row = result['relocation_on']
-    require(row['exact30_held'] == 1 and row['departures'] == row['walked'] == row['arrivals'] == row['originals']
-            and row['retained'] == row['originals'] and row['cycles'] > 0, 'Native below-30% walking relocation did not finish')
-    attempts = events('relocation_on', 'relocation_attempt')
-    departures = events('relocation_on', 'relocation_departure')
-    arrivals = events('relocation_on', 'relocation_arrival')
-    require(len(attempts) == 1 and attempts[0]['source'] == row['zone']
-            and attempts[0]['moving'] == attempts[0]['occupants'] == row['originals'] and attempts[0]['stayed'] == 0
-            and attempts[0]['health_raw'] == row['health_raw'] and attempts[0]['max_health'] == row['max_health'],
-            'Relocation was not the once-per-drop building-owned native event')
-    require(Counter(event['unit'] for event in departures) == Counter(original_ids['relocation_on'])
-            and Counter(event['unit'] for event in arrivals) == Counter(original_ids['relocation_on'])
-            and all(event['source'] == row['zone'] and event['destination'] == row['destination'] for event in departures)
-            and all(event['destination'] == row['destination'] for event in arrivals),
-            'Native relocation departure/arrival accounting lost original IDs')
+    row = result['far_density3_kept']
+    require(row['lots'] == 4 and row['originals'] == row['retained'] == 12 and row['departures'] == 0
+            and row['alternative_occupants'] == 0 and row['observed_seconds'] >= 305
+            and row['cycles_per_second'] > 0 and row['cycles'] >= row['cycles_per_second'] * row['observed_seconds']
+            and row['ai_passes'] >= 40 and row['low_health_samples'] > 0 and row['city_frozen'] == 1
+            and row['units_hp_unchanged'] == 1 and row['min_enemy_distance_raw'] > 30 * (1 << 32),
+            'Distant density-3 crews were not retained for five real game minutes including low-HP exposure')
+    require(row['boundary_health_raw'] * 100 == row['max_health'] * 30 * (1 << 32)
+            and row['tenth_health_raw'] * 100 == row['max_health'] * 10 * (1 << 32)
+            and row['onehp_health_raw'] == 1 << 32,
+            'Density-3 health exposures were not the declared 30%, 10% and one HP')
+    require(not any(events('far_density3_kept', event) for event in
+                    ('exit', 'release', 'grow_release', 'front_relocate', 'relocation_attempt',
+                     'relocation_departure', 'relocation_arrival', 'capacity_exit')),
+            'A distant density-3 original left through a native or tactical automatic exit')
+    onset_health = {unit['id']: unit['health_raw'] for unit in units
+                    if unit['name'] == 'far_density3_kept' and unit['phase'] == 'onset'}
+    require(all(unit['health_raw'] == onset_health[unit['id']] for unit in units
+                if unit['name'] == 'far_density3_kept' and unit['phase'] == 'end'),
+            'Five-minute retention changed original infantry HP')
 
     row = result['destruction_on']
     exits = events('destruction_on', 'exit')
@@ -291,11 +297,11 @@ def inspect_log(text, returncode, out, provenance):
               result['grow_contact']['ordered'] - result['grow_contact']['contact']), flush=True)
     print('GARRISON_HOLD_NUMBERS: quiet_off_exits=%d quiet_on_low_mid_exits=%d quiet_on_density3_retained=%d '
           'quiet_on_passes=%d replacement_off_exits=1 replacement_low_on_exits=1 replacement_on_exits=0 '
-          'relocation_departures=%d relocation_arrivals=%d destruction_living=2 destruction_killed=1 '
+          'far_density3_retained=%d far_observed_seconds=%d low_health_evacuations=0 destruction_living=2 destruction_killed=1 '
           'permission_off_entries=0' % (
               result['quiet_default_off']['departures'], result['quiet_on']['departures'],
               result['quiet_on']['retained'], result['quiet_on']['ai_passes'],
-              result['relocation_on']['departures'], result['relocation_on']['arrivals']), flush=True)
+              result['far_density3_kept']['retained'], result['far_density3_kept']['observed_seconds']), flush=True)
 
 
 processes.install_signal_handlers()

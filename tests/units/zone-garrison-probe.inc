@@ -348,24 +348,33 @@ void checkAssault() {
         return z->getHealth() < beforeAttack && f.own->getCombatReward(Unit_Trooper).hpRemovedMilli > removedBefore;
     }), "assault: explicit Attack never damaged the occupied zone and credited its Troopers");
     require(z->getOwner() == f.enemy, "assault: explicit Attack transferred ownership instead of only damaging it");
-    require(f.runUntil(120, [&] { return !z->isGarrisoned(); }),
-            "assault: the attackers never cleared the held zone");
-    require(z->getOwner() == f.enemy && z->tooDamagedToHold(),
-            "assault: the low-health evacuation did not preserve the damaged lot's owner");
+    const Uint32 destroyedZone = z->getObjectID();
+    const Coord site = z->getLocation();
+    require(f.runUntil(120, [&] {
+        const auto* held = dynamic_cast<const ZoneStructure*>(f.game->getObjectManager().getObject(destroyedZone));
+        if(!held || held->getHealth() <= 0) return true;
+        require(held->getOwner() == f.enemy && held->getGarrisonSize() == 1,
+                "assault: building damage alone cleared or captured a living held zone");
+        return false;
+    }), "assault: explicit Attack never destroyed the held building");
     for(const auto id : attackerIDs) if(f.alive(id)) {
         Command(f.playerOf(f.own), CMD_UNIT_SETMODE, id, GUARD).executeCommand();
         Command(f.playerOf(f.own), CMD_UNIT_ATTACKOBJECT, id, defenderID).executeCommand();
     }
     require(f.runUntil(10, [&] { return !f.alive(defenderID); }),
-            "assault: the evacuated defender was not killed");
+            "assault: the defender ejected by collapse was not killed");
     for(const auto id : attackerIDs)
         if(f.alive(id)) Command(f.playerOf(f.own), CMD_UNIT_SETMODE, id, STOP).executeCommand();
+    f.run(1); // Let the destroyed footprint and its in-flight projectiles finish normally.
+    require(!f.alive(destroyedZone), "assault: the destroyed zone remained live");
+    z = f.zone(f.enemy, Structure_ZoneIndustrial, site.x, site.y, 2);
+    z->foundationDegrades = false;
+    z->setHealth(1);
     const FixPoint damaged = z->getHealth();
     f.enemy->producedPower = 10000;
     Command(f.playerOf(f.enemy), CMD_STRUCTURE_REPAIR, z->getObjectID()).executeCommand();
-    require(z->repairing && f.runUntil(30, [&] { return !z->tooDamagedToHold(); })
-                && z->getHealth() > damaged,
-            "assault: the owner could not repair the evacuated lot through its real repair command");
+    require(z->repairing && f.runUntil(30, [&] { return z->getHealth() > damaged; }),
+            "assault: the owner could not repair its replacement through the real repair command");
     for(const auto id : attackerIDs)
         if(auto* attacker = dynamic_cast<UnitBase*>(f.game->getObjectManager().getObject(id)))
             f.capture(attacker, z);
@@ -378,8 +387,8 @@ void checkAssault() {
         if(a != nullptr && hidden(a)) ++inside;
     }
     require(inside > 0, "assault: Capture transferred ownership without putting a Trooper inside");
-    record("assault", "Capture refused, explicit Attack damaged and cleared the zone, evacuated defender dead, "
-           "owner repaired, fresh Capture took it, " + std::to_string(inside) + " of "
+    record("assault", "Capture refused, Attack kept the occupants inside until destruction, collapse defender dead, "
+           "owner rebuilt and repaired, fresh Capture took it, " + std::to_string(inside) + " of "
            + std::to_string(attackers.size()) + " Troopers inside, zone health "
            + std::to_string(z->getHealth().lround()) + "/" + std::to_string(z->getMaxHealth()));
 }
@@ -482,60 +491,55 @@ void checkReturn() {
     record("return", "evacuated and killed garrisons hand captured zones back (count, power, tiles); an own zone stays");
 }
 
-/// Exactly30% holds; below30 occupants walk into available shelter, a captured zone returns,
-/// and nobody may enter or take a lot that damaged.
+/// Stefan: "actually make units not vacate. at 10% they stay till building blows up".
+/// Real hits at the old 30%/10% lines and at one HP never retreat; explicit orders still work.
 void checkLowHealth() {
     Fixture f("low health");
-    const int percent = ZoneStructure::evacuateHealthPercent();
-    require(percent == DuneCity::ZoneGarrison::kEvacuateHealthPercent, "low health: the threshold is overridden");
     auto* z = f.zone(f.own, Structure_ZoneResidential, 20, 30);
     auto* destination = f.zone(f.own, Structure_ZoneCommercial, 28, 30);
+    z->foundationDegrades = false;
+    z->repairing = false;
     std::vector<UnitBase*> soldiers;
     for(int i = 0; i < 2; ++i) {
         soldiers.push_back(f.unit(f.own, i ? Unit_Trooper : Unit_Soldier, 19, 29 + i));
         f.capture(soldiers.back(), z);
     }
     require(f.runUntil(20, [&] { return z->getGarrisonSize() == 2; }), "low health: the soldiers did not enter");
-    const int max = z->getMaxHealth();
-    const int atLine = (max * percent + 99) / 100;   // the lowest health still held
-    z->setHealth(atLine);
-    f.run(1);
-    require(z->getGarrisonSize() == 2, "low health: the garrison left at " + std::to_string(atLine) + "/" + std::to_string(max));
-    z->setHealth(atLine - 1);
-    f.run(1);
-    require(!z->isGarrisoned() && z->getOwner() == f.own && z->hasAttemptedGarrisonRelocation(),
-            "low health: the garrison did not leave for available shelter below the threshold");
-    for(auto* s : soldiers)
-        require(s->isActive() && s->getHealth() > 0
-                    && s->getGarrisonRelocationTarget() == destination->getObjectID(),
-                "low health: a soldier did not receive a live walking relocation");
-    require(f.runUntil(30, [&] { return destination->getGarrisonSize() == 2; }),
-            "low health: the two relocated soldiers never arrived");
-    auto* refused = f.unit(f.own, Unit_Soldier, 19, 30);
-    f.capture(refused, z);
-    f.run(1);
-    require(!z->isGarrisoned() && refused->isActive(), "low health: a soldier entered a zone below the threshold");
-    // A captured zone returns when its occupants relocate into reachable friendly shelter.
+    const std::array<FixPoint, 2> health{{soldiers[0]->getHealth(), soldiers[1]->getHealth()}};
+    for(const int hp : {z->getMaxHealth() * 30 / 100, z->getMaxHealth() * 10 / 100, 1}) {
+        z->handleDamage(z->getHealth().floor() - hp, NONE_ID, f.enemy);
+        f.run(1);
+        require(z->getHealth() == hp && z->getGarrisonSize() == 2 && destination->getGarrisonSize() == 0,
+                "low health: damage alone moved occupants despite free friendly room");
+        for(size_t i = 0; i < soldiers.size(); ++i)
+            require(hidden(soldiers[i]) && soldiers[i]->getHealth() == health[i]
+                        && soldiers[i]->getGarrisonRelocationTarget() == NONE_ID,
+                    "low health: a protected original was damaged or assigned an automatic retreat");
+    }
+    Command(f.playerOf(f.own), CMD_ZONE_EVACUATE, z->getObjectID()).executeCommand();
+    require(!z->isGarrisoned(), "low health: the explicit Evacuate order was disabled");
+    for(size_t i = 0; i < soldiers.size(); ++i)
+        require(soldiers[i]->isActive() && soldiers[i]->getHealth() == health[i],
+                "low health: explicit evacuation injured or lost an original");
+    auto* late = f.unit(f.own, Unit_Soldier, 19, 30);
+    f.capture(late, z);
+    require(f.runUntil(20, [&] { return z->getGarrisonSize() == 1 && hidden(late); }),
+            "low health: a live one-HP own shelter refused admission");
     auto* foe = f.zone(f.enemy, Structure_ZoneIndustrial, 40, 30, 2);
-    auto* capturedDestination = f.zone(f.own, Structure_ZoneCommercial, 48, 30);
+    foe->foundationDegrades = false;
+    foe->setHealth(1);
     auto* trooper = f.unit(f.own, Unit_Trooper, 39, 30);
-    f.run(1);
     f.capture(trooper, foe);
-    require(foe->getOwner() == f.own, "low health: the enemy zone was not taken");
-    const int foeLine = (foe->getMaxHealth() * percent + 99) / 100;
-    foe->StructureBase::handleDamage(foe->getHealth().lround() - foeLine + 1, NONE_ID, f.enemy);
+    require(f.runUntil(20, [&] { return foe->getOwner() == f.own && foe->getGarrisonSize() == 1; }),
+            "low health: a live one-HP enemy shelter could not be captured");
     f.run(1);
-    require(!foe->isGarrisoned() && foe->getOwner() == f.enemy && trooper->isActive()
-                && trooper->getGarrisonRelocationTarget() == capturedDestination->getObjectID(),
-            "low health: a captured zone did not relocate its occupant and return");
-    require(f.runUntil(30, [&] { return capturedDestination->getGarrisonSize() == 1; }),
-            "low health: the captured zone's occupant never reached its new shelter");
-    auto* retaker = f.unit(f.own, Unit_Trooper, 39, 30);
-    f.capture(retaker, foe);
-    f.run(1);
-    require(foe->getOwner() == f.enemy && !foe->isGarrisoned(), "low health: a zone below the threshold was taken");
-    record("low_health", "held at " + std::to_string(atLine) + "/" + std::to_string(max) + " (" + std::to_string(percent)
-           + "%), walked below it into shelter; a captured zone went back; no entry below it");
+    require(foe->getOwner() == f.own && hidden(trooper) && trooper->getHealth() == trooper->getMaxHealth(),
+            "low health: critical HP automatically returned a captured shelter");
+    Command(f.playerOf(f.own), CMD_ZONE_EVACUATE, foe->getObjectID()).executeCommand();
+    require(!foe->isGarrisoned() && foe->getOwner() == f.enemy && trooper->isActive(),
+            "low health: explicit evacuation did not return the captured shelter");
+    record("low_health", "real_hits=3 health_levels=30pct,10pct,1hp held=2->2 unhurt=2 free_room=2"
+           " automatic_departures=0 explicit_exits=2 critical_own_entry=1 critical_enemy_capture=1 explicit_return=1");
 }
 
 void checkAlly() {
@@ -944,14 +948,14 @@ void checkPlayerRefused() {
     f.run(15);
     require(!allied->isGarrisoned() && allied->getOwner() == f.ally && visitor->isActive(),
             "player refused: an ally's zone was entered or taken");
-    // A zone below the threshold.
-    auto* damaged = f.zone(f.own, Structure_ZoneIndustrial, 30, 40);
-    damaged->setHealth(damaged->getMaxHealth() * ZoneStructure::evacuateHealthPercent() / 100 - 1);
+    // Stefan: "make hospitals not be garrisoned", regardless of the underlying zone type.
+    auto* hospital = f.zone(f.own, Structure_ZoneIndustrial, 30, 40);
+    hospital->setCivicOverlay(ZoneStructure::CivicOverlay::Hospital);
     auto* late = f.unit(f.own, Unit_Soldier, 27, 40);
     f.run(1);
-    captureByPlayer(f, {late}, damaged);
+    captureByPlayer(f, {late}, hospital);
     f.run(15);
-    require(!damaged->isGarrisoned() && late->isActive(), "player refused: a soldier went into a zone below the threshold");
+    require(!hospital->isGarrisoned() && late->isActive(), "player refused: a soldier garrisoned a Hospital");
     // An enemy's garrisoned zone: its panel shows the garrison but not an Evacuate we may press.
     auto* held = f.zone(f.enemy, Structure_ZoneResidential, 44, 44);
     auto* defender = f.unit(f.enemy, Unit_Soldier, 43, 43);
@@ -966,7 +970,7 @@ void checkPlayerRefused() {
         panel->update();
         require(!panel->evacuateButton.isEnabled(), "player refused: Evacuate is enabled on an enemy's zone");
     }
-    record("player_refused", "full own zone, ally's zone and a damaged zone not entered; enemy's Evacuate disabled");
+    record("player_refused", "full own zone, ally's zone and a Hospital not garrisoned; enemy's Evacuate disabled");
 }
 
 // --- Garrison button, reinforcement, garrison weapons, no pulling away, price -----------------------
@@ -1276,7 +1280,7 @@ int runZoneGarrisonProbe() {
     const auto checks = {checkOwnZone, checkTake, checkFireOut, checkAssault, checkEvacuate, checkDestroyed,
                         checkGarrisonDensityLimits, checkGarrisonDensityOverflow,
                         checkGarrisonDensityFallback, checkGarrisonDensityLegacySave,
-                        checkGarrisonDensityIndustrialFour, checkGarrisonDensityBounded,
+                        checkGarrisonDensityIndustrialFour, checkGarrisonDensityBounded, checkHospitalGarrisons,
                         checkReturn, checkLowHealth, checkAlly, checkContainment, checkSave, checkRuleOff,
                         checkPlayerOwnZone, checkPlayerTake, checkPlayerRefused, checkGarrisonButton,
                         checkGarrisonButtonRuleOff, checkReinforce, checkTrooperAir, checkTrooperTank, checkNoPull,
@@ -1289,7 +1293,7 @@ int runZoneGarrisonProbe() {
                         checkGarrisonRelocationReservations, checkGarrisonRelocationFriendly,
                         checkGarrisonRelocationCrossingSave, checkGarrisonRelocationTransitSave,
                         checkGarrisonRelocationCancellation, checkGarrisonRelocationAI,
-                        checkGarrisonRelocationDigest, checkGarrisonCaptureOwnershipChange,
+                        checkGarrisonCaptureOwnershipChange,
                         checkGarrisonStats, checkGarrisonCollapseStats};
     for(auto check : checks) {
         try {

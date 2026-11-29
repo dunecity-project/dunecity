@@ -12,8 +12,6 @@
 
 #include <fixmath/FixPoint.h>
 
-#include <cstdint>
-
 /// Zone Garrisons (match rule, default on; Stefan, 2026-11-27: "i want infantry and troopers to be
 /// able to occupy friendly and enemy R/I/C - using the capture command ... it now is owned by the
 /// house that occupies it"). Pure rules shared by ZoneStructure, InfantryBase, UnitBase and QuantBot;
@@ -40,14 +38,8 @@ inline const FixPoint kEntryDistance = 1.5_fix;
 /// Game cycles between target searches of a garrison whose last search found nothing.
 inline constexpr int kIdleSearchCycles = 8;
 
-/// Below 30% health, occupants attempt one move to a reachable friendly shelter.
-/// Without room elsewhere they stay inside until recovery and a later crossing.
-inline constexpr int kEvacuateHealthPercent = 30;
-
-/// Is a zone at HEALTH of MAXHEALTH too damaged to hold, at threshold PERCENT?
-inline constexpr bool belowEvacuateHealth(int health, int maxHealth, int percent) {
-    return percent > 0 && int64_t(health) * 100 < int64_t(maxHealth) * percent;
-}
+/// Stefan: "actually make units not vacate. at 10% they stay till building blows up".
+/// Damage alone never orders a retreat; explicit orders and capacity recovery remain independent.
 
 /// Garrison admission for a soldier of house OWN (team OWNTEAM) against a zone
 /// held by house ZONEOWNER (team ZONETEAM) with OCCUPANTS soldiers of house GARRISONHOUSE inside.

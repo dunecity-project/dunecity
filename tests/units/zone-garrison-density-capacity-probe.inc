@@ -442,3 +442,62 @@ void checkGarrisonDensityBounded() {
            "live=9 unharmed=9 outside=9 ticks=9 max_overflow_exits_per_tick=1 blocked_skipped=1"
            " newly_pending_sources=4 structure_churn=4 native_loads=5 stable_saved_cycle=1 newest_first=1");
 }
+
+void checkHospitalGarrisons() {
+    // Stefan: "make hospitals not be garrisoned", whatever their underlying type/density.
+    int refused = 0;
+    for(const int item : {Structure_ZoneResidential, Structure_ZoneCommercial, Structure_ZoneIndustrial}) {
+        for(int density = 0; density <= 3; ++density) {
+            Fixture f("hospital_no_garrison");
+            auto* hospital = f.zone(f.own, item, 24, 24, density);
+            hospital->setCivicOverlay(ZoneStructure::CivicOverlay::Hospital);
+            auto* visitor = f.unit(f.own, Unit_Soldier, 23, 24);
+            require(hospital->getGarrisonCapacity() == 0 && !hospital->mayEnterGarrison(visitor),
+                    "hospital: a type/density combination offered a garrison place");
+            require(captureByPlayer(f, {visitor}, hospital) == 1, "hospital: Capture button did not queue the actual trial");
+            f.run(1);
+            require(!hospital->isGarrisoned() && visitor->isActive() && !visitor->isPickedUp()
+                        && visitor->getHealth() == visitor->getMaxHealth(),
+                    "hospital: a healthy visitor entered, disappeared or was injured");
+            auto* panel = selectZone(f, hospital);
+            require(panel->garrisonRoster.count == 0 && !panel->evacuateButton.isVisible(),
+                    "hospital: the empty Hospital panel displayed a garrison");
+            ++refused;
+        }
+    }
+    require(refused == 12, "hospital: an R/C/I density boundary was not exercised");
+    Fixture f("hospital_legacy_garrison");
+    auto* hospital = f.zone(f.own, Structure_ZoneResidential, 24, 24, 3);
+    hospital->setCivicOverlay(ZoneStructure::CivicOverlay::Hospital);
+    auto* donor = f.zone(f.own, Structure_ZoneCommercial, 34, 24, 2);
+    const auto ids = enterLegalCrew(f, donor, 2);
+    const Uint32 hospitalID = hospital->getObjectID();
+    // Only the serialized legacy layout is assembled: both IDs first entered a legal shelter
+    // by Capture. Normal admission can never put either one in the Hospital.
+    assembleLegacyLayout(hospital, donor);
+    auto& care = f.game->getCitySimulation()->hospitalCare();
+    care.setOverlays({{hospitalID, static_cast<uint8_t>(ZoneStructure::CivicOverlay::Hospital)}});
+    care.setOverlayDays({{hospitalID, 1}});
+    care.houseChanges(f.own->getHouseID()) = {1, 1};
+    f.game->getCitySimulation()->setCityEffectsEnabled(true);
+    reloadNative(f, gOut + "/hospital-legacy-garrison.dls");
+    hospital = dynamic_cast<ZoneStructure*>(f.game->getObjectManager().getObject(hospitalID));
+    require(hospital && hospital->getCivicOverlay() == ZoneStructure::CivicOverlay::Hospital
+                && hospital->getGarrisonCapacity() == 0 && hospital->getGarrison() == ids,
+            "hospital: native load lost the Hospital overlay or its legacy occupant IDs");
+    for(int remaining : {1, 0}) {
+        f.game->updateGameState();
+        require(hospital->getGarrisonSize() == remaining,
+                "hospital: loaded crew did not use the safe one-exit-per-cycle capacity recovery");
+        for(const Uint32 id : ids) {
+            const auto* unit = densityCrewUnit(*f.game, id);
+            require(unit->getHealth() == unit->getMaxHealth(), "hospital: legacy recovery injured an occupant");
+        }
+    }
+    for(const Uint32 id : ids) {
+        const auto* unit = densityCrewUnit(*f.game, id);
+        require(unit->isActive() && !unit->isPickedUp(), "hospital: a legacy occupant remained hidden");
+    }
+    record("hospital_no_garrison", "type_density_refusals=12 capacity=0 loaded_legacy=2"
+           " after_tick1=1 after_tick2=0 live=2 unharmed=2 safe_capacity_recovery=1");
+}

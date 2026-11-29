@@ -83,7 +83,7 @@ protected:
         textVBox.addWidget(&garrisonLabel, (Sint32)22);
         textVBox.addWidget(VSpacer::create(2));
         evacuateButton.setText(_("Evacuate"));
-        evacuateButton.setTooltipText(_("The soldiers garrisoning this zone come out beside it. A captured zone goes back to its owner."));
+        evacuateButton.setTooltipText(_("The soldiers garrisoning this zone come out beside it. A captured zone goes back to its owner. Damage alone never orders a retreat."));
         evacuateButton.setOnClick([id = objectID] {
             if (currentGame && pLocalPlayer)
                 currentGame->getCommandManager().addCommand(Command(pLocalPlayer->getPlayerID(),
@@ -163,8 +163,7 @@ protected:
         const bool garrisoned = pZone->isGarrisoned();
         garrisonLabel.setVisible(garrisoned);
         // A captured zone says so: it goes back to its owner once the garrison leaves. The count is
-        // out of the lot's live capacity (Stefan: "density 3 = 5, density 2 = 3, density 1 = 1,
-        // density 0 (houses) = 0").
+        // out of native density (0/1/2/3), except Hospitals always have zero garrison places.
         if (garrisoned)
             garrisonLabel.setText(std::string(" ") + (pZone->getGarrisonOriginalOwner() >= 0 ? "" : _("Garrison") + std::string(": "))
                                   + std::to_string(pZone->getGarrisonSize())

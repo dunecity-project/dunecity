@@ -19,7 +19,7 @@ from probe_process import processes, run
 
 EXPECTED = (
     'geometry_policy', 'off', 'east_option', 'west_configured', 'diagonal', 'concave',
-    'separate_clusters', 'front_movement', 'unknown_enemy', 'blocked', 'damaged', 'no_idle',
+    'separate_clusters', 'front_movement', 'unknown_enemy', 'blocked', 'hospital', 'no_idle',
     'capacity', 'repair_exemption', 'shortage_squads', 'capture_reserve', 'capture_reserve_hold',
     'attacking_exemption', 'defending_exemption', 'human_shared', 'houses_front',
 )
@@ -156,12 +156,19 @@ def inspect_log(text, returncode, out):
                     and row.get('moved', 0) > 0 and row.get('moved', 0) + row.get('died', -1) == row.get('original')
                     for row in case['measures']), 'Captured rear kept reserves or lost its ownership-holding Soldier')
         require(case['events']['release'] > 0, 'Moving frontier never completed a real old-garrison release')
-    for name, counter in (('unknown_enemy', 'enemy_unseen'), ('blocked', 'blocked'), ('damaged', 'damaged')):
+    for name, counter in (('unknown_enemy', 'enemy_unseen'), ('blocked', 'blocked')):
         if name not in cases:
             continue
         case = cases[name]
         require(any(row.get(counter, 0) > 0 for row in case['status']), name + ': production never counted the exclusion')
         require(not case['events']['order'] and not case['events']['entered'], name + ': impossible/unknown frontage received orders or occupants')
+    if 'hospital' in cases:
+        case = cases['hospital']
+        require(any(row.get('capacity') == 0 and row.get('supplied') == 3 and row.get('pass') == 1
+                    for row in case['measures']), 'Hospital exclusion lacked three actual ready Troopers')
+        require(any(row.get('zones', 0) > 0 and row.get('front') == 0 for row in case['status'])
+                and not case['events']['order'] and not case['events']['entered'],
+                'The AI targeted or entered a zero-capacity Hospital')
     if 'no_idle' in cases:
         case = cases['no_idle']
         require(any(row.get('front', 0) > 0 and row.get('accessible', 0) > 0 and row.get('occupied') == 0

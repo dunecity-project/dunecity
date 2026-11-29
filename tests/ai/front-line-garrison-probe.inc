@@ -641,21 +641,24 @@ void excludedLot(const std::string& name) {
         for(int y = 14; y <= 17; ++y) for(int x = 23; x <= 26; ++x)
             if(x < 24 || x > 25 || y < 15 || y > 16) f.place(f.own, Structure_Wall, {x, y});
     }
-    if(name == "damaged") {
-        f.zone(lot)->setHealth(FixPoint(f.zone(lot)->getMaxHealth() * (ZoneStructure::evacuateHealthPercent() - 1) / 100));
-        require(f.zone(lot)->tooDamagedToHold(), "damaged fixture is not below the real threshold");
+    if(name == "hospital") {
+        // Stefan: "make hospitals not be garrisoned"; keep three real free Troopers available.
+        f.zone(lot)->setCivicOverlay(ZoneStructure::CivicOverlay::Hospital);
+        require(f.zone(lot)->getGarrisonCapacity() == 0, "Hospital offered an AI garrison place");
     }
     // Stefan: "change the garrison size max to be in line with density - 3 for density 3 and down to 0".
     if(name != "no_idle")
-        for(int i = 0, places = f.zone(lot)->getGarrisonCapacity(); i < places; ++i) f.spawn(f.own, Unit_Trooper, {20, 15});
+        for(int i = 0, places = name == "hospital" ? 3 : f.zone(lot)->getGarrisonCapacity(); i < places; ++i)
+            f.spawn(f.own, Unit_Trooper, {20, 15});
     if(unknown) require(!anchor->isVisible(f.own->getTeamID()) && f.observedFront().empty(), "unknown enemy fixture leaked a visible hostile building");
-    // One update window suffices for unknown visibility; a full minute exercises blocked/damaged/no-idle accounting.
+    // One update window suffices for unknown visibility; a full minute exercises blocked/Hospital/no-idle accounting.
     f.run(unknown ? 2 : 60);
     require(f.zone(lot)->getGarrisonSize() == 0, name + ": excluded frontage was actually garrisoned");
     if(unknown) require(!anchor->isVisible(f.own->getTeamID()) && f.observedFront().empty(), "unknown enemy became known during its observation window");
     for(const auto* man : unitList) if(man->getOwner() == f.own && man->getItemID() == Unit_Trooper)
         require(man->getAttackMode() != CAPTURE, name + ": an impossible garrison was nevertheless ordered");
-    SDL_Log("FRONT_LINE_GARRISON_EXCLUSION: name=%s counted=1 occupied=0 pass=1", name.c_str());
+    SDL_Log("FRONT_LINE_GARRISON_EXCLUSION: name=%s counted=1 occupied=0 capacity=%d supplied=%d pass=1",
+            name.c_str(), f.zone(lot)->getGarrisonCapacity(), name == "hospital" ? 3 : 0);
 }
 
 void capacityLimit() {
@@ -957,7 +960,7 @@ int runFrontLineGarrisonProbe() {
     check("concave", [] { frontage("concave", concave(), true, false); });
     check("separate_clusters", [] { frontage("separate_clusters", clusters(), false, true); });
     check("front_movement", movement);
-    for(const std::string name : {"unknown_enemy", "blocked", "damaged", "no_idle"})
+    for(const std::string name : {"unknown_enemy", "blocked", "hospital", "no_idle"})
         check(name.c_str(), [&] { excludedLot(name); });
     check("capacity", capacityLimit);
     check("repair_exemption", repairExemption);

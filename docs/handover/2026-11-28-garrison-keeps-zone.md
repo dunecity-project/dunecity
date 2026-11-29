@@ -325,3 +325,44 @@ battle difference was not traced and is not a conservation claim. The quiescent 
 fixture supplies the separate **9→9** conservation proof. Full save2 backlog drainage,
 three-platform multiplayer/replay digests, a new full nightly and Air installation are not
 verified by these targeted receipts. No public golden digest was repinned.
+
+## Protocol 200 / save 9912: no damage retreat; Hospitals have no garrison
+
+Stefan superseded the proposed 10% change before implementation:
+"actually make units not vacate. at 10% they stay till building blows up".
+He also requested: "make hospitals not be garrisoned". Both are unconditional existing-feature rules.
+
+- Removed the HP threshold, automatic departure/rearm logic, its public predicate/accessors,
+  saved attempt latch and object-hash byte. New writes omit the latch completely; native readers
+  consume and discard its historical 9907..9911 byte. No replacement flag or padding is added.
+  No-healing introduction stays **9911**, GrowRelease introduction **9910**; walking destination
+  intents and room reservations are still saved/hashed because density overflow still uses them.
+- Any living eligible non-Hospital may retain/admit occupants at one HP. Real hits, free nearby
+  shelter and repair followed by renewed damage never order a retreat. Explicit player/AI orders,
+  density overflow and GrowRelease remain independent. Destruction/demolition still eject through
+  the normal on-map path with the existing default **50% max-HP** collapse injury and visible deaths.
+- Every Hospital overlay has capacity **zero**, independent of R/C/I type or density; AI garrison
+  and capture tactics exclude it. On load, legacy Hospital IDs enter existing safe capacity recovery:
+  newest exits first, at most one global exit/cycle, unchanged HP, nearest eligible shelter or safe
+  adjacent fallback. Blocked crews wait protected until a safe exit opens and cannot fire. No
+  hospital-patient code or wounded-infantry Capture treatment branch is changed.
+- Regression assertions cover retention after actual 30%/10%/one-HP hits with free room, one-HP
+  capture/admission and explicit return, active AI retention, and native critical-HP round trips.
+  Walking geometry, ties, allied ownership, reservations, cancellation/hash and transit saves use
+  density overflow instead of the removed HP trigger. The obsolete crossing-latch hash test is
+  deleted because that state no longer exists; remaining intent-hash assertions stay.
+- Hospital refusal covers all twelve type/density combinations; a native assembled legacy crew
+  checks **2 loaded → 1 → 0**, alive and unhurt. Hospital-held census and captured-Hospital portrait
+  premises are retired: legal Church/ordinary occupancy keeps the census lock and captured-marker
+  screenshot coverage; Hospital non-admission/migration is tested separately.
+- FrontLineGarrison supplies the two-file Hold fixture migration: four density-3 lots, twelve
+  original IDs, full/30%/10%/one-HP exposures, a free alternative, every enemy over thirty tiles away,
+  and 305 real game seconds of Both-role controller passes. No duplicate Hold edits are made here.
+- The real-game audit no longer demands an HP-triggered departure/return opportunity. It instead
+  rejects non-capacity relocation attempts and returns not paired with a real emptying event;
+  forced positive retention, overflow and explicit-return activations remain native assertions.
+- ResearchLab's fake 9882/9883 projection contains no ZoneStructures and ObjectData is unchanged.
+  QualTriage's landed one-int collapse-suffix correction is preserved; `research_lab_probe` belongs
+  in this candidate's focused run rather than repeating the old reported failure.
+
+Prior 188 results above retain their original source identity and are not qualification of this rule.

@@ -43,7 +43,6 @@ parser.add_argument('--reuse', action='store_true', help='Only check the tables 
 args = parser.parse_args()
 out = args.output_dir.resolve()
 TAG = 'house-to-house'
-THRESHOLD = 30      # DuneCity::ZoneGarrison::kEvacuateHealthPercent; exact FixPoint32 HP
 TROOPER = '44'      # Unit_Trooper
 SOLDIER = '32'      # Unit_Soldier
 
@@ -111,10 +110,14 @@ departures = [r for r in rows if r['event'] == 'relocation_departure']
 arrivals = [r for r in rows if r['event'] == 'relocation_arrival']
 attempt_keys = [(r['seed'], r['source'], int(r['cycle'])) for r in attempts]
 departed_per_attempt = Counter((r['seed'], r['source'], int(r['cycle'])) for r in departures)
-critical = all(0 < int(r['health_raw']) * 100
-               < THRESHOLD * int(r['max_health']) * (1 << 32) for r in attempts)
-conserved = all(int(r['occupants']) > 0 and int(r['moving']) >= 0 and int(r['stayed']) >= 0
-                and int(r['moving']) + int(r['stayed']) == int(r['occupants'])
+# Stefan: "actually make units not vacate. at 10% they stay till building blows up".
+# Relocation is now exclusively capacity recovery; fresh games need not produce an overflow.
+capacity_exits = [r for r in rows if r['event'] == 'capacity_exit']
+capacity_per_attempt = Counter((r['seed'], r['source'], int(r['cycle'])) for r in capacity_exits)
+capacity_per_cycle = Counter((r['seed'], int(r['cycle'])) for r in capacity_exits)
+conserved = all(int(r['occupants']) > 0 and 0 <= int(r['moving']) <= capacity_per_attempt[key]
+                and int(r['stayed']) >= 0
+                and capacity_per_attempt[key] + int(r['stayed']) == int(r['occupants'])
                 and departed_per_attempt[key] == int(r['moving'])
                 for r, key in zip(attempts, attempt_keys))
 pending_relocation = defaultdict(list)
@@ -128,16 +131,17 @@ for r in sorted(departures + arrivals,
         pending_relocation[key].pop(0)
     else:
         bad_arrivals += 1
-accept(f'A4 below {THRESHOLD}% a garrison tries a reachable friendly shelter; blocked occupants stay inside',
-       len(attempts) >= 3 and len(departures) >= 3 and len(arrivals) >= 1
-       and critical and conserved and not bad_arrivals
+accept('A4 damage alone never orders retreat; capacity exits conserve occupants and reserved walks',
+       not any(r.get('low_health') == '1' for r in exits)
+       and conserved and not bad_arrivals
        and len(set(attempt_keys)) == len(attempt_keys)
+       and set(attempt_keys) == set(capacity_per_attempt)
+       and all(count == 1 for count in capacity_per_cycle.values())
        and set(departed_per_attempt) <= set(attempt_keys),
-       f'{len(attempts)} attempts, {len(departures)} actual departures, {len(arrivals)} matched arrivals, '
-       f'{sum(int(r["stayed"]) for r in attempts)} stayed sheltered, '
-       f'{sum(int(r["moving"]) == 0 for r in attempts)} no-departure attempts; '
-       f'{sum(map(len, pending_relocation.values()))} departures not yet observed arriving '
-       '(once-per-crossing/rearm and no-room progress are qualified by the bounded shelter probe)')
+       f'{len(attempts)} capacity attempts, {len(capacity_exits)} safe exits, '
+       f'{len(departures)} reserved departures, {len(arrivals)} matched arrivals; '
+       f'{sum(map(len, pending_relocation.values()))} still walking '
+       '(positive one-HP retention and overflow activation are qualified by the bounded native probes)')
 
 ruins = [r for r in exits if r['destroyed'] == '1' and int(r['occupants'] or 0) > 0]
 collapse_conserved = all(int(r['remaining']) == 0 and int(r['deployed']) >= 0 and int(r['killed']) >= 0
@@ -150,8 +154,14 @@ accept('A5 explosion injury uses normal on-map damage: survivors plus deaths acc
        f'{sum(int(r["killed"]) for r in ruins)} dead, {sum(int(r["hurt"]) for r in ruins)} actual HP lost')
 
 returned = count('returned')
-accept('A6 a captured zone goes back to its original owner when its garrison is gone, every game',
-       min(returned) >= 1, f'zones handed back per game {returned}')
+empty_keys = {(r['seed'], r.get('zone') or r.get('source'), int(r['cycle']))
+              for r in rows if r['event'] == 'killed_out'
+              or (r['event'] in ('exit', 'capacity_exit') and r.get('remaining') == '0'
+                  and r.get('destroyed') != '1')}
+return_rows = [r for r in rows if r['event'] == 'returned']
+accept('A6 a surviving captured zone returns only after its last occupant leaves',
+       all((r['seed'], r['zone'], int(r['cycle'])) in empty_keys and int(r['health']) > 0 for r in return_rows),
+       f'zones handed back per game {returned}; explicit return activation is covered by the native low-health case')
 
 raid = count('order', 'raid')
 raid_taken = sum(1 for r in taken)
@@ -164,7 +174,7 @@ accept('A8 the AI trains a levy of cheap Soldiers and walks them into enemy zone
        f'levy orders per game {count("order", "levy")}')
 
 # Every order paired with what became of it: the soldier went in, died on the way, was refused at the
-# door (zone full or below the threshold on arrival), the controller ended it (zone gone, held by
+# door (zone full, Hospital, or occupied by a different house), the controller ended it (zone gone, held by
 # another house, no progress), or it was still walking when the game ended. An order with none of
 # these before the soldier's next order is one something else took the soldier away from.
 outcomes = Counter()

@@ -235,7 +235,9 @@ ZoneStructure::ZoneStructure(InputStream& stream)
             stream.readUint64();
         }
     }
-    garrisonRelocationAttempted_ = savegameVersion >= SAVEGAMEVERSION_ZONE_GARRISON_SHELTER && stream.readBool();
+    if(savegameVersion >= SAVEGAMEVERSION_ZONE_GARRISON_SHELTER
+            && savegameVersion < SAVEGAMEVERSION_ZONE_GARRISON_NO_AUTO_RETREAT)
+        stream.readBool(); // Retired automatic-retreat latch; never restore it as live state.
 }
 
 int ZoneStructure::getResidentialPopulation() const {
@@ -290,7 +292,6 @@ void ZoneStructure::save(OutputStream& stream) const {
     stream.writeUint32(garrisonTargetID_);
     stream.writeSint32(garrisonSearchTimer_);
     stream.writeSint32(garrisonOriginalOwner_);
-    stream.writeBool(garrisonRelocationAttempted_);
 }
 
 bool ZoneStructure::canBePlacedAt(int x, int y, bool torch) const {

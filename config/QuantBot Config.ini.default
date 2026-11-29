@@ -772,8 +772,8 @@ ZoneGarrisonReinforce=0
 ZoneFrontGarrison=0
 # Independent of the six bundled tactics (Stefan, 2026-11-29: "dont give up a level 3 density
 # garrison. others u can give up"): never order occupants out of an occupied density-3 zone; lower
-# zones follow the ordinary release rules. Building-owned below-30% relocation, destruction and
-# explicit human orders still apply.
+# zones follow the ordinary release rules. Destruction, density overflow and explicit human
+# orders still apply; building damage alone never orders a retreat.
 GarrisonHold=0
 # Stefan, 2026-11-29: empty an occupied zone the AI built itself, below density 3, once no visible
 # enemy unit or building has been within 12 tiles for 10 s, so the lot can grow; contact sends the

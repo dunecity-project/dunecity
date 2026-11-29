@@ -13,9 +13,9 @@ void checkOccupantShelter() {
                 && units[0]->getHealth() == soldier && units[1]->getHealth() == trooper,
             "occupant_shelter: an actual 30-HP building hit hurt an occupant");
     for(int i = 0; i < 10; ++i) zone->handleDamage(1, NONE_ID, f.enemy);
-    require(zone->getHealth() == building - 40 && zone->getHealth() * 100 >= zone->getMaxHealth() * 30
+    require(zone->getHealth() == building - 40
                 && zone->getGarrisonSize() == 2 && units[0]->getHealth() == soldier && units[1]->getHealth() == trooper,
-            "occupant_shelter: actual chip damage at or above 30% hurt the two occupants");
+            "occupant_shelter: real chip damage hurt the protected occupants");
     f.game->gameInitSettings.gameType = GameType::CustomGame;
     f.game->gameType = GameType::CustomGame;
     f.game->gameInitSettings.gameOptions.immortalHumanPlayer = true;
@@ -235,7 +235,11 @@ void checkGarrisonLegacyHealth() {
     for(auto* unit : units) unit->handleDamage(4, NONE_ID, nullptr);
     const Uint32 version = f.game->loadedSavegameVersion;
     constexpr Uint32 sentinel = 0x47534c54;
-    for(const Uint32 legacy : {Uint32{9905}, Uint32{9906}, Uint32{9907}, Uint32{9909}, Uint32{9910}}) {
+    const std::array<Uint32, 7> legacyVersions{{9905, 9906, 9907, 9909, 9910, 9911,
+        SAVEGAMEVERSION_ZONE_GARRISON_NO_AUTO_RETREAT - 1}};
+    const size_t legacyCount = legacyVersions.back() > 9911 ? legacyVersions.size() : legacyVersions.size() - 1;
+    for(size_t index = 0; index < legacyCount; ++index) {
+        const Uint32 legacy = legacyVersions[index];
         OMemoryStream old;
         old.open();
         zone->StructureBase::save(old);
@@ -245,7 +249,7 @@ void checkGarrisonLegacyHealth() {
         old.writeUint32(NONE_ID);
         old.writeSint32(7);
         old.writeSint32(-1);
-        for(size_t i = 0; i < units.size(); ++i) {
+        for(size_t i = 0; legacy < SAVEGAMEVERSION_ZONE_GARRISON_NO_HEAL && i < units.size(); ++i) {
             if(legacy < SAVEGAMEVERSION_ZONE_GARRISON_SHELTER)
                 old.writeSint64(static_cast<int64_t>(i + 1) << 32);
             old.writeUint64(17 + i); // Nonzero historical healing state is deliberately discarded.
@@ -258,23 +262,22 @@ void checkGarrisonLegacyHealth() {
         {
             CommercialZone restored(input);
             require(restored.getGarrison() == zone->getGarrison()
-                        && restored.hasAttemptedGarrisonRelocation() == attempted
                         && input.readUint32() == sentinel && input.getRemainingLength() == 0,
-                    "garrison_legacy_health: retired state displaced occupants, relocation or the following record");
+                    "garrison_legacy_health: retired health/latch bytes displaced occupants or the following record");
             OMemoryStream modern;
             modern.open();
             restored.save(modern);
             modern.writeUint32(sentinel);
-            const size_t retired = (legacy < SAVEGAMEVERSION_ZONE_GARRISON_SHELTER ? 16 : 8) * units.size();
-            require(modern.getDataLength() + retired == old.getDataLength() + (attempted ? 0 : 1),
-                    "garrison_legacy_health: save9911 retained obsolete health bytes or lost its relocation bool");
+            const size_t retiredHealth = legacy < SAVEGAMEVERSION_ZONE_GARRISON_NO_HEAL
+                ? (legacy < SAVEGAMEVERSION_ZONE_GARRISON_SHELTER ? 16 : 8) * units.size() : 0;
+            require(modern.getDataLength() + retiredHealth + (attempted ? 1 : 0) == old.getDataLength(),
+                    "garrison_legacy_health: the new save retained obsolete health or retreat-latch bytes");
             f.game->loadedSavegameVersion = SAVEGAMEVERSION;
             IMemoryStream modernInput(modern.getData(), modern.getDataLength());
             CommercialZone reloaded(modernInput);
             require(reloaded.getGarrison() == restored.getGarrison()
-                        && reloaded.hasAttemptedGarrisonRelocation() == attempted
                         && modernInput.readUint32() == sentinel && modernInput.getRemainingLength() == 0,
-                    "garrison_legacy_health: clean save9911 lost exact stream alignment");
+                    "garrison_legacy_health: the new no-retreat save lost exact stream alignment");
         }
     }
     f.game->objectData.garrisonCollapseDamagePercent = 37;
@@ -316,8 +319,10 @@ void checkGarrisonLegacyHealth() {
                 "garrison_legacy_health: new ObjectData still contains the removed healing-rate field");
     }
     f.game->loadedSavegameVersion = version;
-    record("garrison_legacy_health", "old_versions=9905,9906,9907,9909,9910 health_debt=discarded_not_saved"
-           " clean_save=9911 zone_retired_bytes_per_unit=8 object_data_retired_bytes=4 alignment=preserved");
+    record("garrison_legacy_health", "old_versions=9905,9906,9907,9909,9910,9911,last_pre_no_retreat"
+           " clean_save=" + std::to_string(SAVEGAMEVERSION)
+           + " health_debt=discarded_not_saved old_latch=discarded_not_saved"
+           " zone_latch_bytes_removed=1 object_data_retired_bytes=4 alignment=preserved");
 }
 
 
@@ -353,21 +358,11 @@ void checkGarrisonCivicSave() {
         const auto units = playerGarrison(f, zone, Coord(22, 24));
         for(auto* unit : units) unit->setHealth(unit->getMaxHealth() - 4);
         for(int i = 0; i < 17; ++i) f.game->updateGameState();
-        const bool attempted = overlay == ZoneStructure::CivicOverlay::Church;
-        if(attempted) {
-            // The separate civic lot must not become a refuge in the failed-attempt save case.
-            civic->foundationDegrades = false;
-            civic->repairing = false;
-            civic->handleDamage(civic->getHealth().floor() - civic->getMaxHealth() / 4, NONE_ID, f.enemy);
-            require(civic->getHealth() * 100 < civic->getMaxHealth() * DuneCity::ZoneGarrison::kEvacuateHealthPercent,
-                    "civic_save: the separate civic lot remained an eligible relocation destination");
-            zone->foundationDegrades = false;
-            zone->repairing = false;
-            zone->handleDamage(zone->getHealth().floor() - zone->getMaxHealth() * 29 / 100, NONE_ID, f.enemy);
-            f.game->updateGameState();
-        }
-        require(zone->hasAttemptedGarrisonRelocation() == attempted && zone->getGarrisonSize() == 2,
-                "civic_save: the real no-destination crossing did not preserve the garrison and its attempt state");
+        // Stefan: "at 10% they stay till building blows up": native save/load must retain
+        // the originals even with a free civic shelter nearby and the source at one HP.
+        zone->foundationDegrades = false;
+        zone->repairing = false;
+        zone->setHealth(10);
         zone->handleDamage(9, NONE_ID, f.enemy);
         const auto occupants = zone->getGarrison();
         std::array<FixPoint, DuneCity::ZoneGarrison::kMaxCapacity> health{};
@@ -411,11 +406,9 @@ void checkGarrisonCivicSave() {
         require((std::array<int, 6>{loadedCity.resValve, loadedCity.comValve, loadedCity.indValve,
                     loadedCity.prevResPop, loadedCity.prevComPop, loadedCity.prevIndPop}) == demandState,
                 "civic_save: loading advanced demand valves or previous-population history");
-        require(zone->hasAttemptedGarrisonRelocation() == attempted,
-                "civic_save: reload changed the saved relocation crossing state");
-        require(f.game->getLoadedSavegameVersion() == SAVEGAMEVERSION_ZONE_GARRISON_NO_HEAL
+        require(f.game->getLoadedSavegameVersion() == SAVEGAMEVERSION
                     && f.game->objectData.garrisonCollapseDamagePercent == 33,
-                "civic_save: clean save9911 or collapse tuning did not survive save/load");
+                "civic_save: no-retreat save or collapse tuning did not survive save/load");
         std::vector<UnitBase*> loaded;
         for(size_t i = 0; i < occupants.size(); ++i) {
             auto* unit = dynamic_cast<UnitBase*>(f.game->getObjectManager().getObject(occupants[i]));
@@ -432,6 +425,12 @@ void checkGarrisonCivicSave() {
         // The reloaded density-2 lot is full with its two original occupants.
         require(panel->garrisonLabel.isVisible() && panel->garrisonLabel.getText().find("2/2") != std::string::npos,
                 "civic_save: loaded occupants exist but the player's garrison indicator disappeared");
+        require(zone->getHealth() == 1, "civic_save: native load did not preserve the one-HP source");
+        // Keep the following hit nonlethal; collapse injury is tested separately. Decay
+        // flags are fixture controls rather than persisted building state.
+        zone->foundationDegrades = false;
+        zone->repairing = false;
+        zone->setHealth(2);
         zone->handleDamage(1, NONE_ID, f.enemy);
         require(loaded[0]->getHealth() == health[0] && loaded[1]->getHealth() == health[1],
                 "civic_save: building damage after reload reached sheltered occupants");
@@ -445,7 +444,8 @@ void checkGarrisonCivicSave() {
         }
         playerEvacuate(f, zone, loaded);
         record("civic_save", "overlay=" + std::to_string(static_cast<int>(overlay))
-               + " infantry=2->2 interior_damage=0 healing=0 save=9911 relocation_attempted="
-               + std::to_string(attempted) + " collapse_percent=33 ui_count=2/2 evacuated=2 load_redevelopment=0 census_preserved=1");
+               + " infantry=2->2 interior_damage=0 healing=0 save=" + std::to_string(SAVEGAMEVERSION)
+               + " source_health=1 automatic_departures=0 collapse_percent=33 ui_count=2/2 evacuated=2"
+                 " load_redevelopment=0 census_preserved=1");
     }
 }

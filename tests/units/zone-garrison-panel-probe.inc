@@ -54,6 +54,8 @@ void checkGarrisonPanel() {
     require(captureByPlayer(f, occupants, zone) == 3, "panel: Capture did not order all three men");
     require(f.runUntil(40, [&] { return zone->getGarrisonSize() == 3; }), "panel: three men did not enter");
     panel = selectZone(f, zone);
+    require(panel->evacuateButton.getTooltipText().find("Damage alone never orders a retreat") != std::string::npos,
+            "panel: the explicit Evacuate tooltip still implies an automatic low-health exit");
 
     auto checkModel = [&] {
         require(panel->update(), "panel: live update lost the selected zone");

@@ -1,9 +1,19 @@
 // Included inside ZoneGarrisonProbe, after its shared fixture and player-input helpers.
-// Exercise real game cycles: shelter departure is a reserved walk, not a teleport or an
-// AI-only evacuation. Capacity, failed-attempt persistence and ownership changes are observable.
-
-FixPoint relocationThreshold(const ZoneStructure* zone) {
-    return FixPoint(zone->getMaxHealth()) * 30 / 100;
+// Real density-overflow departures are reserved walks, not teleports. Damage alone never
+// requests a departure (Stefan: "at 10% they stay till building blows up").
+void startCapacityRelocation(Game& game, std::initializer_list<ZoneStructure*> sources) {
+    int inside = 0;
+    for(auto* source : sources) {
+        inside += source->getGarrisonSize();
+        source->setStartingLevel(0);
+    }
+    while(inside > 0) {
+        game.updateGameState();
+        int after = 0;
+        for(const auto* source : sources) after += source->getGarrisonSize();
+        require(after == inside - 1, "capacity relocation: a real cycle did not release exactly one surplus original");
+        inside = after;
+    }
 }
 
 std::vector<UnitBase*> relocationPair(Fixture& f, ZoneStructure* source, bool playerClick = false) {
@@ -97,19 +107,17 @@ void checkGarrisonRelocationWalking() {
     auto units = relocationPair(f, source, true);
     const FixPoint firstHealth = units[0]->getHealth();
     const FixPoint secondHealth = units[1]->getHealth();
-    source->setHealth(relocationThreshold(source));
+    source->foundationDegrades = false;
+    source->setHealth(1);
     f.run(1);
-    require(source->getGarrisonSize() == 2 && !source->hasAttemptedGarrisonRelocation()
+    require(source->getGarrisonSize() == 2 && destination->getGarrisonSize() == 0
                 && units[0]->getHealth() == firstHealth && units[1]->getHealth() == secondHealth,
-            "relocation walking: exactly 30% changed the occupants or attempted relocation");
-    // One raw fixed-point unit below the boundary must trigger even when lround() is unchanged.
-    source->setHealth(relocationThreshold(source) - FixPoint::FromRawValue(1));
-    f.game->updateGameState();
-    require(source->getGarrisonSize() == 0 && source->hasAttemptedGarrisonRelocation()
-                && destination->getGarrisonSize() == 0,
-            "relocation walking: fractional below-30% did not depart, or teleported into the destination");
+            "relocation walking: one-HP building damage moved or injured legal occupants");
+    startCapacityRelocation(*f.game, {source});
+    require(source->getGarrisonSize() == 0 && destination->getGarrisonSize() == 0,
+            "relocation walking: capacity departure did not walk or teleported into the destination");
     requireRelocationWalk(f, units, destination);
-    record("relocation_walking", "real Capture button; 2 held at exactly30; fractional drop; 2 walk; 2 arrive");
+    record("relocation_walking", "real Capture button; 2 stay at one HP; density0 releases1/cycle; 2 walk; 2 arrive");
 }
 
 void checkGarrisonRelocationBlocked() {
@@ -127,8 +135,7 @@ void checkGarrisonRelocationBlocked() {
         }
     }
     auto units = relocationPair(f, source);
-    source->setHealth(relocationThreshold(source) - 1);
-    f.game->updateGameState();
+    startCapacityRelocation(*f.game, {source});
     require(source->getGarrisonSize() == 0 && blocked->getGarrisonSize() == 0,
             "relocation blocked: the source did not leave or selected the sealed destination");
     for(UnitBase* unit : units)
@@ -145,8 +152,7 @@ void checkGarrisonRelocationTie() {
     auto* second = f.zone(f.own, Structure_ZoneCommercial, 14, 20);
     require(first->getObjectID() < second->getObjectID(), "relocation tie: fixture IDs are not ordered");
     auto units = relocationPair(f, source);
-    source->setHealth(relocationThreshold(source) - 1);
-    f.game->updateGameState();
+    startCapacityRelocation(*f.game, {source});
     for(UnitBase* unit : units)
         require(unit->getGarrisonRelocationTarget() == first->getObjectID(),
                 "relocation tie: equal-distance selection did not use the lower stable object ID");
@@ -164,19 +170,19 @@ void checkGarrisonRelocationNoRoom() {
     require(full->getGarrisonCapacity() == 3, "relocation no room: the density-3 destination does not hold three");
     fillRelocationDestination(f, full, full->getGarrisonCapacity());
     auto units = relocationPair(f, source);
-    source->setHealth(relocationThreshold(source) - 1);
+    source->foundationDegrades = false;
+    source->setHealth(1);
     f.run(1);
-    require(source->getGarrisonSize() == 2 && source->hasAttemptedGarrisonRelocation(),
-            "relocation no room: occupants were ejected despite no room");
+    require(source->getGarrisonSize() == 2, "relocation no room: damage alone ejected occupants");
     for(const UnitBase* unit : units) require(hidden(unit), "relocation no room: a soldier is outside");
     auto* newlyAvailable = f.zone(f.own, Structure_ZoneIndustrial, 40, 40);
     Command(f.playerOf(f.own), CMD_ZONE_EVACUATE, full->getObjectID()).executeCommand();
     require(full->getGarrisonSize() == 0, "relocation no room: manual evacuation did not free the destination");
     f.run(3);
     require(source->getGarrisonSize() == 2 && newlyAvailable->getGarrisonSize() == 0,
-            "relocation no room: a new destination or newly free room caused a second attempt");
-    for(const UnitBase* unit : units) require(hidden(unit), "relocation no room: a latched occupant left later");
-    record("relocation_no_room", "2 stay hidden with full destination; new shelter/free room do not retry");
+            "relocation no room: new free room caused an automatic low-health exit");
+    for(const UnitBase* unit : units) require(hidden(unit), "relocation no room: a critical-HP occupant left later");
+    record("relocation_no_room", "2 stay at one HP; full destination/new shelter/newly free room never causes retreat");
 }
 
 void checkGarrisonRelocationReservations() {
@@ -189,25 +195,28 @@ void checkGarrisonRelocationReservations() {
     fillRelocationDestination(f, destination, 1);
     auto firstPair = relocationPair(f, first);
     auto secondPair = relocationPair(f, second);
-    first->setHealth(relocationThreshold(first) - 1);
-    second->setHealth(relocationThreshold(second) - 1);
-    f.game->updateGameState();
-    int reservations = 0;
+    startCapacityRelocation(*f.game, {first, second});
+    int reservations = 0, fallback = 0;
     std::vector<UnitBase*> walking;
     for(UnitBase* unit : {firstPair[0], firstPair[1], secondPair[0], secondPair[1]}) {
+        require(unit->isActive() && unit->getHealth() == unit->getMaxHealth(),
+                "relocation reservations: a surplus original was injured or lost");
         if(unit->getGarrisonRelocationTarget() == destination->getObjectID()) {
             ++reservations;
             walking.push_back(unit);
+        } else {
+            require(unit->getGarrisonRelocationTarget() == NONE_ID, "relocation reservations: fallback booked an unknown room");
+            ++fallback;
         }
     }
-    require(reservations == 2 && first->getGarrisonSize() + second->getGarrisonSize() == 2
+    require(reservations == 2 && fallback == 2 && first->getGarrisonSize() + second->getGarrisonSize() == 0
                 && destination->getGarrisonSize() == 1,
-            "relocation reservations: in-flight units did not consume the two remaining places");
+            "relocation reservations: two remaining places or the two unharmed fallback exits were miscounted");
     requireRelocationWalk(f, walking, destination);
     require(destination->getGarrisonSize() == 3
-                && first->getGarrisonSize() + second->getGarrisonSize() == 2,
-            "relocation reservations: capacity was exceeded or unreserved occupants were ejected");
-    record("relocation_reservations", "two simultaneous 2-person sources reserve only two remaining places");
+                && first->getGarrisonSize() + second->getGarrisonSize() == 0,
+            "relocation reservations: capacity was exceeded or a surplus original stayed hidden");
+    record("relocation_reservations", "two simultaneous density0 sources release4; reserve2 places; fallback2 unharmed; live4");
 }
 
 void checkGarrisonRelocationFriendly() {
@@ -225,8 +234,7 @@ void checkGarrisonRelocationFriendly() {
     auto units = relocationPair(f, source, true);
     const int ownStructures = f.own->getNumStructures();
     const int allyStructures = f.ally->getNumStructures();
-    source->setHealth(relocationThreshold(source) - 1);
-    f.game->updateGameState();
+    startCapacityRelocation(*f.game, {source});
     requireRelocationWalk(f, units, destination);
     require(destination->getGarrisonSize() == 3 && destination->getOwner() == f.ally
                 && destination->getGarrisonOriginalOwner() < 0
@@ -246,8 +254,7 @@ void checkGarrisonRelocationFriendly() {
     auto* allySource = f.zone(f.ally, Structure_ZoneIndustrial, 34, 42);
     auto* ownDestination = f.zone(f.own, Structure_ZoneCommercial, 34, 32, 3);
     auto alliedUnits = relocationPair(f, allySource);
-    allySource->setHealth(relocationThreshold(allySource) - 1);
-    f.game->updateGameState();
+    startCapacityRelocation(*f.game, {allySource});
     requireRelocationWalk(f, alliedUnits, ownDestination);
     require(ownDestination->getOwner() == f.own && ownDestination->getGarrisonHouse() == f.ally,
             "relocation friendly: own-zone allied-crew precondition did not occur");
@@ -270,16 +277,16 @@ void checkGarrisonRelocationCrossingSave() {
         auto units = relocationPair(f, source);
         sourceID = source->getObjectID();
         for(const UnitBase* unit : units) ids.push_back(unit->getObjectID());
-        source->setHealth(relocationThreshold(source) - 1);
+        source->foundationDegrades = false;
+        source->setHealth(1);
         f.run(1);
-        require(source->getGarrisonSize() == 2 && source->hasAttemptedGarrisonRelocation(),
-                "relocation crossing save: no-destination attempt did not latch with two inside");
-        require(f.game->saveGame(path), "relocation crossing save: could not save the failed attempt");
+        require(source->getGarrisonSize() == 2, "relocation save: damage alone did not retain the two originals");
+        require(f.game->saveGame(path), "relocation save: could not save the critical-HP occupants");
     }
     auto game = loadRelocationGame(path);
     auto* source = dynamic_cast<ZoneStructure*>(game->getObjectManager().getObject(sourceID));
-    require(source && source->hasAttemptedGarrisonRelocation() && source->getGarrison() == ids,
-            "relocation crossing save: load lost the attempt latch or occupants");
+    require(source && source->getHealth() == 1 && source->getGarrison() == ids,
+            "relocation save: load lost the critical-HP shelter or its occupants");
     auto* owner = game->getHouse(HOUSE_ATREIDES);
     auto* destination = dynamic_cast<ZoneStructure*>(owner->placeStructure(
         NONE_ID, Structure_ZoneCommercial, 32, 20, true, true));
@@ -288,23 +295,23 @@ void checkGarrisonRelocationCrossingSave() {
     destination->setVisible(VIS_ALL, true);
     for(int i = 0; i < MILLI2CYCLES(1000); ++i) game->updateGameState();
     require(source->getGarrison() == ids && destination->getGarrisonSize() == 0,
-            "relocation crossing save: load or a new destination retried the same crossing");
-    source->setHealth(relocationThreshold(source));
+            "relocation save: native load or new room caused an automatic retreat");
+    source->setHealth(source->getMaxHealth());
     game->updateGameState();
-    require(!source->hasAttemptedGarrisonRelocation() && source->getGarrisonSize() == 2,
-            "relocation crossing save: recovery to exactly30 did not re-arm relocation");
-    source->setHealth(relocationThreshold(source) - FixPoint::FromRawValue(1));
+    source->setHealth(1);
     game->updateGameState();
-    require(source->hasAttemptedGarrisonRelocation() && source->getGarrisonSize() == 0
-                && destination->getGarrisonSize() == 0,
-            "relocation crossing save: the recovered/new drop did not start a real walk");
+    require(source->getGarrisonSize() == 2 && destination->getGarrisonSize() == 0,
+            "relocation save: repair and renewed damage reintroduced automatic retreat");
+    startCapacityRelocation(*game, {source});
+    require(source->getGarrisonSize() == 0 && destination->getGarrisonSize() == 0,
+            "relocation save: density overflow did not start a real walk");
     for(const Uint32 id : ids) {
         const auto* unit = dynamic_cast<const UnitBase*>(game->getObjectManager().getObject(id));
         require(unit && unit->isActive() && unit->getGarrisonRelocationTarget() == destination->getObjectID(),
                 "relocation crossing save: a saved occupant did not reserve its new destination");
     }
     require(runRelocationUntil(*game, 45, [&] { return destination->getGarrisonSize() == 2; }),
-            "relocation crossing save: both saved occupants never arrived after the new crossing");
+            "relocation save: both saved occupants never arrived after capacity recovery");
     for(const Uint32 id : ids) {
         const auto* unit = dynamic_cast<const UnitBase*>(game->getObjectManager().getObject(id));
         require(unit && hidden(unit) && unit->getGarrisonRelocationTarget() == NONE_ID,
@@ -312,7 +319,7 @@ void checkGarrisonRelocationCrossingSave() {
     }
     game.reset();
     currentGame = nullptr;
-    record("relocation_crossing_save", "failed attempt survives save/load; no retry; exact30 recovery; new drop moves2");
+    record("relocation_crossing_save", "one-HP crew2 survives native load/new room/repair/new damage; density0 releases2 to walk");
 }
 
 void checkGarrisonRelocationTransitSave() {
@@ -326,8 +333,7 @@ void checkGarrisonRelocationTransitSave() {
         // The target is deliberately created after its units, exercising forward IDs on load.
         auto* destination = f.zone(f.ally, Structure_ZoneCommercial, 30, 20);
         destinationID = destination->getObjectID();
-        source->setHealth(relocationThreshold(source) - 1);
-        f.game->updateGameState();
+        startCapacityRelocation(*f.game, {source});
         for(const UnitBase* unit : units) {
             require(unit->isActive() && unit->getGarrisonRelocationTarget() == destinationID,
                     "relocation transit save: no live transfer intent to save");
@@ -364,8 +370,7 @@ void checkGarrisonRelocationCancellation() {
     auto* source = f.zone(f.own, Structure_ZoneResidential, 20, 10);
     auto* destination = f.zone(f.ally, Structure_ZoneCommercial, 44, 10);
     auto units = relocationPair(f, source);
-    source->setHealth(relocationThreshold(source) - 1);
-    f.game->updateGameState();
+    startCapacityRelocation(*f.game, {source});
     for(UnitBase* unit : units)
         require(unit->getGarrisonRelocationTarget() == destination->getObjectID(),
                 "relocation cancellation: a transfer did not start");
@@ -474,7 +479,7 @@ void checkGarrisonRelocationAIClass(const std::string& aiClass) {
         zone->setVisible(VIS_ALL, true);
     }
     // Keep the autonomous AI active, but put these own shelters at a real front. A quiet
-    // rear garrison may legitimately be released by tactics even at exactly 30% health.
+    // rear garrison may still be reassigned by tactical orders, independently of building HP.
     auto* enemyWindtrap = game->getHouse(HOUSE_ATREIDES)->placeStructure(
         NONE_ID, Structure_WindTrap, 17, 29, true, true);
     require(enemyWindtrap != nullptr, "relocation AI: could not establish a visible enemy front");
@@ -523,14 +528,24 @@ void checkGarrisonRelocationAIClass(const std::string& aiClass) {
     }
     require(runRelocationUntil(*game, 20, [&] { return source->getGarrisonSize() == 2; }),
             "relocation AI: both AI-owned soldiers did not enter");
-    source->setHealth(relocationThreshold(source));
-    for(int i = 0; i < MILLI2CYCLES(1000); ++i) game->updateGameState();
-    require(source->getGarrisonSize() == 2 && !source->hasAttemptedGarrisonRelocation(),
-            "relocation AI: exactly30 evacuated the AI's occupants");
-    source->setHealth(relocationThreshold(source) - 1);
-    game->updateGameState();
+    source->foundationDegrades = false;
+    source->repairing = false;
+    source->setHealth(1);
+    const std::array<FixPoint, 2> originalHealth{units[0]->getHealth(), units[1]->getHealth()};
+    for(int i = 0; i < MILLI2CYCLES(1000); ++i) {
+        game->updateGameState();
+        // Ordinary AI repair may raise building HP; it must not replace the original
+        // soldiers or make critical building damage reach them.
+        require(source->getGarrisonSize() == 2 && hidden(units[0]) && hidden(units[1])
+                    && units[0]->getHealth() == originalHealth[0] && units[1]->getHealth() == originalHealth[1]
+                    && source->getHealth() > 0 && source->getHealth() <= source->getMaxHealth() / 10,
+                "relocation AI: critical damage moved/hurt originals or the low-health exposure was lost: occupants="
+                    + std::to_string(source->getGarrisonSize()) + " building_hp_raw="
+                    + std::to_string(source->getHealth().getRawValue()));
+    }
+    startCapacityRelocation(*game, {source});
     require(source->getGarrisonSize() == 0 && destination->getGarrisonSize() == 0,
-            "relocation AI: the automatic AI path stayed inside or teleported");
+            "relocation AI: capacity overflow stayed hidden or teleported");
     const Coord firstExit = units[0]->getLocation();
     const Coord secondExit = units[1]->getLocation();
     bool firstWalked = false;
@@ -550,7 +565,7 @@ void checkGarrisonRelocationAIClass(const std::string& aiClass) {
                 "relocation AI: arrival did not clear the transfer intent");
     game.reset();
     currentGame = nullptr;
-    record("relocation_ai", aiClass + " owns both occupants; exact30 holds; below30 walks2 into its shelter");
+    record("relocation_ai", aiClass + " owns both originals; critical damage holds2 despite ordinary AI repair; density0 walks2");
 }
 
 void checkGarrisonRelocationAI() {
@@ -558,21 +573,3 @@ void checkGarrisonRelocationAI() {
     checkGarrisonRelocationAIClass("qBotSupportHard");
 }
 
-void checkGarrisonRelocationDigest() {
-    Fixture f("relocation digest");
-    auto* source = f.zone(f.own, Structure_ZoneResidential, 20, 20);
-    relocationPair(f, source);
-    const FixPoint low = relocationThreshold(source) - 1;
-    source->setHealth(low);
-    f.game->updateGameState();
-    require(source->hasAttemptedGarrisonRelocation() && source->getGarrisonSize() == 2,
-            "relocation digest: the failed attempt did not latch");
-    const auto attemptedHash = f.game->computeStateDigest().objectHash;
-    source->setHealth(relocationThreshold(source));
-    f.game->updateGameState();
-    require(!source->hasAttemptedGarrisonRelocation(), "relocation digest: recovery did not clear the latch");
-    source->setHealth(low);
-    require(f.game->computeStateDigest().objectHash != attemptedHash,
-            "relocation digest: identical HP/occupants with a different crossing latch hashed identically");
-    record("relocation_digest", "saved crossing latch is independently covered by the multiplayer object hash");
-}

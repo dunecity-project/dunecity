@@ -62,19 +62,12 @@ bool ZoneStructure::garrisonOrderAvailable(const ObjectBase* unit) {
 }
 
 int ZoneStructure::getGarrisonCapacity() const {
+    if(civicOverlay_ == CivicOverlay::Hospital) return 0;
     if(currentGameMap == nullptr || !currentGameMap->tileExists(location)) return 0;
     return DuneCity::ZoneGarrison::capacityForDensity(
         currentGameMap->getTile(location)->getCityZoneDensity());
 }
 
-int ZoneStructure::evacuateHealthPercent() {
-    return DuneCity::ZoneGarrison::kEvacuateHealthPercent;
-}
-
-bool ZoneStructure::tooDamagedToHold() const {
-    return evacuateHealthPercent() > 0
-        && getHealth() * 100 < FixPoint(getMaxHealth()) * evacuateHealthPercent();
-}
 
 const House* ZoneStructure::getGarrisonHouse() const {
     for(const Uint32 id : garrison_) {
@@ -114,7 +107,7 @@ bool ZoneStructure::captureWithoutGarrison(UnitBase* unit) {
 bool ZoneStructure::mayEnterGarrison(const UnitBase* unit) const {
     if(!garrisonsEnabled() || unit == nullptr || owner == nullptr || getHealth() <= 0
        || !unit->isActive() || unit->getHealth() <= 0 || !unit->canCaptureStructures()
-       || getLocation().isInvalid() || tooDamagedToHold()) return false;
+       || getLocation().isInvalid()) return false;
     if(unit->getGarrisonRelocationTarget() == objectID || unit->getOwner() == owner)
         return mayReceiveGarrisonRelocation(unit);
     if(!hasGarrisonSpaceFor(unit)) return false;
@@ -168,7 +161,7 @@ bool ZoneStructure::hasGarrisonSpaceFor(const UnitBase* unit) const {
 
 bool ZoneStructure::mayReceiveGarrisonRelocation(const UnitBase* unit) const {
     if(unit == nullptr || owner == nullptr || !isActive() || getHealth() <= 0
-       || getLocation().isInvalid() || tooDamagedToHold()
+       || getLocation().isInvalid()
        || owner->getTeamID() != unit->getOwner()->getTeamID()
        || !hasGarrisonSpaceFor(unit)) return false;
     for(const Uint32 id : garrison_) {
@@ -206,14 +199,15 @@ void ZoneStructure::reconcileGarrisonOverflow() {
     }
     // One potentially map-wide search per cycle. Blocked sources spend no slot; new object IDs
     // only increase, so structure churn cannot preempt older finite overflow. No saved cursor.
-    if(oldest) oldest->relocateGarrison(true);
+    if(oldest) oldest->relocateGarrison();
 }
 
-void ZoneStructure::relocateGarrison(bool capacityChanged) {
+void ZoneStructure::relocateGarrison() {
     const int holderHouse = owner->getHouseID();
     const int64_t healthRaw = getHealth().getRawValue();
     const int maxHealth = getMaxHealth();
     const int occupants = getGarrisonSize();
+    UnitBase* unit = occupantUnit(garrison_.back());
     int moving = 0;
     const int width = currentGameMap->getSizeX();
     const size_t tileCount = static_cast<size_t>(width) * currentGameMap->getSizeY();
@@ -223,116 +217,92 @@ void ZoneStructure::relocateGarrison(bool capacityChanged) {
         Coord(-1, -1), Coord(0, -1), Coord(1, -1), Coord(-1, 0),
         Coord(1, 0), Coord(-1, 1), Coord(0, 1), Coord(1, 1)
     }};
-
-    const size_t keep = capacityChanged ? garrison_.size() - 1 : 0;
-    // A reduced lot releases its newest arrivals first; low-health evacuation keeps its order.
-    for(size_t cursor = capacityChanged ? garrison_.size() : 0;
-        capacityChanged ? cursor > keep : cursor < garrison_.size();) {
-        const size_t i = capacityChanged ? --cursor : cursor;
-        UnitBase* unit = occupantUnit(garrison_[i]);
-        bool hasCandidate = false;
-        for(StructureBase* structure : structureList) {
-            const auto* zone = dynamic_cast<const ZoneStructure*>(structure);
-            if(zone && zone != this && zone->mayReceiveGarrisonRelocation(unit)) {
-                hasCandidate = true;
-                break;
-            }
+    bool hasCandidate = false;
+    for(StructureBase* structure : structureList) {
+        const auto* zone = dynamic_cast<const ZoneStructure*>(structure);
+        if(zone && zone != this && zone->mayReceiveGarrisonRelocation(unit)) {
+            hasCandidate = true;
+            break;
         }
-        if(!hasCandidate && !capacityChanged) {
-            ++cursor;
-            continue;
-        }
-
-        // A multi-source flood follows the same eight-neighbour canPathThrough policy as A*.
-        // Retain the source exit for each reachable tile: deploying on a random other side
-        // of the building could strand an otherwise reachable relocation.
-        frontier.clear();
-        int fallbackExit = -1;
-        for(int y = location.y - 1; y <= location.y + structureSize.y; ++y) {
-            for(int x = location.x - 1; x <= location.x + structureSize.x; ++x) {
-                if(x >= location.x && x < location.x + structureSize.x
-                   && y >= location.y && y < location.y + structureSize.y) continue;
-                if(capacityChanged ? !canExitGarrisonAt(*unit, x, y) : !unit->canPathThrough(x, y)) continue;
-                const int index = y * width + x;
-                if(capacityChanged && fallbackExit < 0) fallbackExit = index;
-                if(!hasCandidate) continue;
-                if(frontier.empty()) {
-                    exitOrigins.assign(tileCount, -1);
-                    if(frontier.capacity() < tileCount) frontier.reserve(tileCount);
-                }
-                exitOrigins[index] = index;
-                frontier.emplace_back(x, y);
-            }
-        }
-        for(size_t head = 0; head < frontier.size(); ++head) {
-            const Coord at = frontier[head];
-            for(const Coord& offset : neighbours) {
-                const Coord next = at + offset;
-                if(!currentGameMap->tileExists(next)) continue;
-                const int index = next.y * width + next.x;
-                if(exitOrigins[index] >= 0 || !unit->canPathThrough(next.x, next.y)) continue;
-                exitOrigins[index] = exitOrigins[at.y * width + at.x];
-                frontier.push_back(next);
-            }
-        }
-
-        ZoneStructure* best = nullptr;
-        FixPoint bestDistance = FixPt_MAX;
-        int bestExit = -1;
-        if(!frontier.empty()) for(StructureBase* structure : structureList) {
-            auto* zone = dynamic_cast<ZoneStructure*>(structure);
-            if(!zone || zone == this || !zone->mayReceiveGarrisonRelocation(unit)) continue;
-            const Coord targetAt = zone->getLocation();
-            const FixPoint distance = blockDistance(getClosestPoint(targetAt), zone->getClosestPoint(location));
-            if(distance > bestDistance || (distance == bestDistance && best
-               && zone->getObjectID() > best->getObjectID())) continue;
-            int exit = -1;
-            for(int y = targetAt.y - 1; y <= targetAt.y + zone->structureSize.y && exit < 0; ++y) {
-                for(int x = targetAt.x - 1; x <= targetAt.x + zone->structureSize.x; ++x) {
-                    const Coord approach(x, y);
-                    if(!currentGameMap->tileExists(approach)) continue;
-                    if(x >= targetAt.x && x < targetAt.x + zone->structureSize.x
-                       && y >= targetAt.y && y < targetAt.y + zone->structureSize.y) continue;
-                    exit = exitOrigins[y * width + x];
-                    if(exit >= 0) break;
-                }
-            }
-            if(exit < 0) continue;
-            best = zone;
-            bestDistance = distance;
-            bestExit = exit;
-        }
-        if(best == nullptr && !capacityChanged) {
-            ++cursor;
-            continue;
-        }
-        if(best == nullptr) bestExit = fallbackExit;
-        // A completely blocked perimeter waits for a safe exit rather than killing a crew.
-        if(bestExit < 0) continue;
-
-        // Remove this occupant before deployment hazards can run. Unmoved occupants remain
-        // hidden with unchanged health; every living departure books its own room.
-        garrison_.erase(garrison_.begin() + i);
-        garrisonTargetID_ = NONE_ID;
-        const Coord spot(bestExit % width, bestExit / width);
-        unit->setGuardPoint(spot);
-        unit->setForced(false);
-        unit->deploy(spot);
-        if(best && unit->isActive() && unit->getHealth() > 0) {
-            unit->doGarrisonRelocation(best);
-            if(unit->getGarrisonRelocationTarget() == best->getObjectID()) {
-                ++moving;
-                SDL_Log("ZONE_GARRISON: event=relocation_departure house=%d holder_house=%d unit=%u source=%u destination=%u cycle=%u",
-                        unit->getOwner()->getHouseID(), holderHouse, unit->getObjectID(), objectID,
-                        best->getObjectID(), currentGame->getGameCycleCount());
-            }
-        }
-        if(capacityChanged)
-            SDL_Log("ZONE_GARRISON: event=capacity_exit house=%d unit=%u source=%u destination=%u capacity=%d remaining=%d cycle=%u",
-                    unit->getOwner()->getHouseID(), unit->getObjectID(), objectID,
-                    best ? best->getObjectID() : NONE_ID, getGarrisonCapacity(), getGarrisonSize(),
-                    currentGame->getGameCycleCount());
     }
+    // One newest surplus occupant per cycle. A multi-source flood retains the safe source
+    // exit for each reachable tile, using the same eight-neighbour canPathThrough policy as A*.
+    int fallbackExit = -1;
+    for(int y = location.y - 1; y <= location.y + structureSize.y; ++y) {
+        for(int x = location.x - 1; x <= location.x + structureSize.x; ++x) {
+            if(x >= location.x && x < location.x + structureSize.x
+               && y >= location.y && y < location.y + structureSize.y) continue;
+            if(!canExitGarrisonAt(*unit, x, y)) continue;
+            const int index = y * width + x;
+            if(fallbackExit < 0) fallbackExit = index;
+            if(!hasCandidate) continue;
+            if(frontier.empty()) {
+                exitOrigins.assign(tileCount, -1);
+                frontier.reserve(tileCount);
+            }
+            exitOrigins[index] = index;
+            frontier.emplace_back(x, y);
+        }
+    }
+    for(size_t head = 0; head < frontier.size(); ++head) {
+        const Coord at = frontier[head];
+        for(const Coord& offset : neighbours) {
+            const Coord next = at + offset;
+            if(!currentGameMap->tileExists(next)) continue;
+            const int index = next.y * width + next.x;
+            if(exitOrigins[index] >= 0 || !unit->canPathThrough(next.x, next.y)) continue;
+            exitOrigins[index] = exitOrigins[at.y * width + at.x];
+            frontier.push_back(next);
+        }
+    }
+    ZoneStructure* best = nullptr;
+    FixPoint bestDistance = FixPt_MAX;
+    int bestExit = -1;
+    if(!frontier.empty()) for(StructureBase* structure : structureList) {
+        auto* zone = dynamic_cast<ZoneStructure*>(structure);
+        if(!zone || zone == this || !zone->mayReceiveGarrisonRelocation(unit)) continue;
+        const Coord targetAt = zone->getLocation();
+        const FixPoint distance = blockDistance(getClosestPoint(targetAt), zone->getClosestPoint(location));
+        if(distance > bestDistance || (distance == bestDistance && best
+           && zone->getObjectID() > best->getObjectID())) continue;
+        int exit = -1;
+        for(int y = targetAt.y - 1; y <= targetAt.y + zone->structureSize.y && exit < 0; ++y) {
+            for(int x = targetAt.x - 1; x <= targetAt.x + zone->structureSize.x; ++x) {
+                const Coord approach(x, y);
+                if(!currentGameMap->tileExists(approach)) continue;
+                if(x >= targetAt.x && x < targetAt.x + zone->structureSize.x
+                   && y >= targetAt.y && y < targetAt.y + zone->structureSize.y) continue;
+                exit = exitOrigins[y * width + x];
+                if(exit >= 0) break;
+            }
+        }
+        if(exit < 0) continue;
+        best = zone;
+        bestDistance = distance;
+        bestExit = exit;
+    }
+    if(best == nullptr) bestExit = fallbackExit;
+    // A completely blocked perimeter waits rather than injuring or deleting a crew.
+    if(bestExit < 0) return;
+    garrison_.pop_back();
+    garrisonTargetID_ = NONE_ID;
+    const Coord spot(bestExit % width, bestExit / width);
+    unit->setGuardPoint(spot);
+    unit->setForced(false);
+    unit->deploy(spot);
+    if(best && unit->isActive() && unit->getHealth() > 0) {
+        unit->doGarrisonRelocation(best);
+        if(unit->getGarrisonRelocationTarget() == best->getObjectID()) {
+            moving = 1;
+            SDL_Log("ZONE_GARRISON: event=relocation_departure house=%d holder_house=%d unit=%u source=%u destination=%u cycle=%u",
+                    unit->getOwner()->getHouseID(), holderHouse, unit->getObjectID(), objectID,
+                    best->getObjectID(), currentGame->getGameCycleCount());
+        }
+    }
+    SDL_Log("ZONE_GARRISON: event=capacity_exit house=%d unit=%u source=%u destination=%u capacity=%d remaining=%d cycle=%u",
+            unit->getOwner()->getHouseID(), unit->getObjectID(), objectID,
+            best ? best->getObjectID() : NONE_ID, getGarrisonCapacity(), getGarrisonSize(),
+            currentGame->getGameCycleCount());
     SDL_Log("ZONE_GARRISON: event=relocation_attempt house=%d source=%u health_raw=%lld max_health=%d occupants=%d moving=%d stayed=%d cycle=%u",
             holderHouse, objectID, static_cast<long long>(healthRaw), maxHealth, occupants, moving,
             getGarrisonSize(), currentGame->getGameCycleCount());
@@ -397,7 +367,6 @@ int ZoneStructure::evacuateGarrison(bool destroying, int keep) {
     int hurt = 0;
     int killed = 0;
     int localKilled = 0;
-    const bool lowHealth = !destroying && tooDamagedToHold();
     const int houseID = getGarrisonHouseID(garrison_);
     const size_t count = garrison_.size();
     std::array<Uint32, DuneCity::ZoneGarrison::kMaxCapacity> occupants;
@@ -476,8 +445,8 @@ int ZoneStructure::evacuateGarrison(bool destroying, int keep) {
     if(localKilled > 0)
         currentGame->addUrgentMessageToNewsTicker(_("Garrison casualties") + ": " + std::to_string(localKilled));
     if(owner != nullptr) {
-        SDL_Log("ZONE_GARRISON: event=exit house=%d zone=%u occupants=%d deployed=%d remaining=%d destroyed=%d low_health=%d hurt=%d killed=%d health=%d max_health=%d shots=%d air_shots=%d cycle=%u",
-                houseID, objectID, initialLive, deployed, getGarrisonSize(), destroying ? 1 : 0, lowHealth ? 1 : 0,
+        SDL_Log("ZONE_GARRISON: event=exit house=%d zone=%u occupants=%d deployed=%d remaining=%d destroyed=%d hurt=%d killed=%d health=%d max_health=%d shots=%d air_shots=%d cycle=%u",
+                houseID, objectID, initialLive, deployed, getGarrisonSize(), destroying ? 1 : 0,
                 hurt, killed, getHealth().lround(), getMaxHealth(), garrisonShots_, garrisonAirShots_, currentGame->getGameCycleCount());
     }
     if(garrison_.empty()) garrisonShots_ = garrisonAirShots_ = 0;
@@ -485,7 +454,6 @@ int ZoneStructure::evacuateGarrison(bool destroying, int keep) {
         AITelemetry::log().write(currentGame->getGameCycleCount(), owner->getHouseID(), -1, "zone_garrison_exit",
             AITelemetry::Record().set("zone", objectID).set("occupants", initialLive).set("deployed", deployed)
                 .set("remaining", getGarrisonSize()).set("destroyed", destroying).set("killed", killed)
-                .set("low_health", !destroying && tooDamagedToHold())
                 .set("health", getHealth().lround()).set("max_health", getMaxHealth()));
     }
     if(!destroying && garrison_.empty()) returnCapturedZone();
@@ -634,17 +602,11 @@ const ObjectBase* ZoneStructure::findGarrisonTarget(int range) const {
 
 void ZoneStructure::updateGarrison() {
     dropDeadOccupants();
-    const bool belowThreshold = tooDamagedToHold();
-    if(!belowThreshold) garrisonRelocationAttempted_ = false;
-    if(garrison_.empty() || owner == nullptr || currentGameMap == nullptr || getLocation().isInvalid()) return;
-    // Destruction owns zero-health ejection. A failed relocation is not retried until recovery.
+    if(garrison_.empty() || owner == nullptr || currentGameMap == nullptr || getLocation().isInvalid()
+       || civicOverlay_ == CivicOverlay::Hospital) return;
+    // Only destruction ejects because of building damage. Explicit orders and capacity recovery
+    // remain independent; a legal garrison stays even at one HP.
     if(getHealth() <= 0) return;
-    // Overfull lots use the global budget before ordinary low-health evacuation can take over.
-    if(belowThreshold && !garrisonRelocationAttempted_ && getGarrisonSize() <= getGarrisonCapacity()) {
-        garrisonRelocationAttempted_ = true;
-        relocateGarrison();
-        if(garrison_.empty()) return;
-    }
 
     bool anyReady = false;
     int range = 0;
