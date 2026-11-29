@@ -42,6 +42,9 @@
 #endif
 #include <windows.h>
 #endif
+#ifdef __APPLE__
+#include <pthread/qos.h>
+#endif
 
 namespace GamePerf {
 
@@ -64,6 +67,18 @@ inline double threadCpuMs() {
     timespec now{};
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
     return now.tv_sec * 1000.0 + now.tv_nsec / 1.0e6;
+#endif
+}
+
+/// The measured thread's scheduling class. On the loaded M4 Mini (4 performance, 6 efficiency
+/// cores) one SHA's identical 8-house runs measured 1.16-1.42 ms CPU per cycle while the
+/// calibration loop (fastest of five) did not move. User-interactive QoS asks for performance
+/// cores for the game cycles and the calibration alike; game-perf.py --check requires it.
+inline void preferPerformanceCores() {
+#ifdef __APPLE__
+    const int error = pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    std::printf("GAME_PERF_QOS: error=%d class=0x%x\n", error, static_cast<unsigned>(qos_class_self()));
+    std::fflush(stdout);
 #endif
 }
 
@@ -336,6 +351,7 @@ struct SaboteurShots {
 /// Plays @a cycles game cycles (or to the end of the match) and prints one GAME_PERF_RESULT line.
 /// @a perCycle runs before every cycle (the probe's digest hook); it is not timed.
 inline void run(Game& game, Uint32 cycles, const std::function<void()>& perCycle) {
+    preferPerformanceCores();
     if (std::getenv("BALANCE_PERF_MAINLOOP")) { runMainLoop(game, cycles); return; }
     const int renderEvery = std::getenv("BALANCE_PERF_RENDER_EVERY") ? std::atoi(std::getenv("BALANCE_PERF_RENDER_EVERY")) : 0;
     motionTrace.open();

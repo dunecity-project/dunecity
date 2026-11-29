@@ -2196,12 +2196,12 @@ if(APPLE AND CMAKE_GENERATOR STREQUAL "Ninja")
         # player starts it (main menu -> Random Skirmish -> Start, the app's whole per-frame work);
         # fails when per-frame time outside simulation and rendering exceeds its budget. Then 2
         # game minutes of Stefan's 8-house 384x384 save (1.0.849 fpsstillfucked.dls, rebuilt from
-        # tests/performance/data/eight-house-384); fails when the p99 simulation CPU per cycle or
-        # the p99 modelled 10-cycle frame exceeds its budget (1.0.849: 6.3 and 16.8 x calibration,
-        # budgets 3 and 9). docs/game-performance.md.
+        # tests/performance/data/eight-house-384), five times; fails when the p99 simulation CPU per
+        # cycle or the p99 modelled 10-cycle frame of the per-cycle median of those identical runs
+        # exceeds its budget (one run's p99 varied by +-7% on an unchanged SHA). docs/game-performance.md.
         dunecity_add_test(gui nightly LABELS "macos" NAME perf_regression COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/performance/game-perf.py --scenario stefan-map --minutes 6
-            --path-workers 1 --menu-launch 30 --eight-house 2 --check --label perf_regression
+            --path-workers 1 --menu-launch 30 --eight-house 2 --eight-house-repeats 5 --check --label perf_regression
             --build-dir ${CMAKE_BINARY_DIR})
         set_tests_properties(perf_regression PROPERTIES TIMEOUT 1200 RUN_SERIAL TRUE)
     endif()

@@ -37,6 +37,7 @@ import os
 import re
 import shlex
 import shutil
+import statistics
 import subprocess
 import sys
 import time
@@ -399,6 +400,8 @@ def run_one(args, scratch, index):
         result['mode'] = 'stepped'
     result['digests'] = re.findall(r'PROBE_DIGEST: (cycle=\d+ digest=[0-9a-f]+)', log)
     result['setup'] = [line.split('GAME_PERF_SETUP: ', 1)[1] for line in log.splitlines() if 'GAME_PERF_SETUP: ' in line]
+    qos = re.findall(r'GAME_PERF_QOS: error=(-?\d+) class=(0x[0-9a-f]+)', log)
+    result['qos'] = qos[-1][1] if qos and qos[-1][0] == '0' else None
     try:
         commit = subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'], cwd=source, text=True).strip()
     except subprocess.CalledProcessError:
@@ -516,6 +519,9 @@ def main():
                         help='8-house main loop (headless, 2 ms, frame pacing): p99 frame wall time / calibration')
     parser.add_argument('--budget-eight-frame-p99', type=float, default=EIGHT_BUDGETS['frame_cpu_p99'],
                         help='8-house: p99 of the modelled frame (--frame-cycles cycles of simulation CPU) / calibration')
+    parser.add_argument('--eight-house-repeats', type=int, default=1, metavar='N',
+                        help='8-house stepped runs; with N > 1 the budgets apply to the per-cycle median CPU of '
+                             'the N identical (digest-checked) runs over the median calibration, not to one run')
     args = parser.parse_args()
     if args.summary:
         summarize(args.summary)
@@ -530,14 +536,42 @@ def main():
             eight.scenario, eight.minutes, eight.label = 'eight-house', args.eight_house, args.label + '-eight-house'
             eight.save = eight.map = eight.save_profile = eight.csv = None
             eight.mainloop = eight.rendered = False
-            runs.append(lambda: run_one(eight, scratch, args.repeat + 1))
+            # The save continuation is deterministic: every repeat simulates the same cycles, so the
+            # per-cycle median over repeats removes one run's timing noise from the p99 tail.
+            repeats = max(1, args.eight_house_repeats)
+            eight_runs = []
+            for repeat in range(repeats):
+                one = argparse.Namespace(**vars(eight))
+                one.repeat = 1
+                if repeats > 1:
+                    one.csv = str(scratch / ('eight-house-%d.csv' % repeat))
+                    eight_runs.append(one.csv)
+                runs.append(lambda one=one, repeat=repeat: run_one(one, scratch, args.repeat + 1 + 2 * repeat))
             # The same minutes through the interactive main loop (headless, 2 ms game speed, frame
             # pacing): its cycles must digest exactly as the stepped run's, its frames stay bounded.
             loop = argparse.Namespace(**vars(eight))
             # Path search on its worker threads, as players run it: main-thread path time stays
             # below the floor that lets the frame-rate path budget adaptation act.
             loop.mainloop, loop.label, loop.path_workers = True, eight.label + '-mainloop', 0
-            runs.append(lambda: run_one(loop, scratch, args.repeat + 2))
+
+            def measured_loop():
+                # Its frames are wall time. A run whose own calibration loop ran >10% slower than
+                # the stepped runs' median measured a disturbed machine (2026-11-29: calibration
+                # 7.57 vs 6.51 ms, AI and render per frame both doubled), not this source: measure
+                # it again, at most three times; the last measurement is judged regardless.
+                for attempt in range(1, 4):
+                    result = run_one(loop, scratch, args.repeat + 2)
+                    if not eight_results or attempt == 3:
+                        return result
+                    reference = statistics.median(r['calibration_ms'] for r in eight_results)
+                    if result['calibration_ms'] <= 1.10 * reference:
+                        return result
+                    print('PERF_DISTURBED: %s attempt=%d/3 calibration=%.2fms > 1.10 x %.2fms of the stepped runs; '
+                          'measuring again' % (loop.label, attempt, result['calibration_ms'], reference), flush=True)
+            runs.append(measured_loop)
+        else:
+            eight_runs = []
+        eight_results = []
         failed = False
         stepped_digests = {}
         for run in runs:
@@ -564,7 +598,19 @@ def main():
                          frame['mean_ms'], result['windows'].get('frame.ai', {}).get('mean_ms', 0),
                          result['windows'].get('frame.render', {}).get('mean_ms', 0)), flush=True)
             if result['mode'] == 'stepped':
-                stepped_digests[result['scenario']] = result['digests']
+                stepped_digests.setdefault(result['scenario'], result['digests'])
+            if args.check and result['mode'] == 'stepped' and result['scenario'] == 'eight-house' and eight_runs:
+                eight_results.append(result)
+                print('PERF_SAMPLE: %s repeat=%d/%d calibration=%.2fms eight_cpu_p99=%.3f eight_frame_cpu_p99=%.3f'
+                      % (result['label'], len(eight_results), len(eight_runs), result['calibration_ms'],
+                         result['cpu']['p99'] / result['calibration_ms'],
+                         result['frame_cpu']['p99'] / result['calibration_ms']), flush=True)
+                if len(eight_results) < len(eight_runs):
+                    continue
+                result = median_of_repeats(eight_results, eight_runs)
+                print('PERF_MEDIAN: %s repeats=%d cycles=%d calibration=%.2fms (median of %s)'
+                      % (result['label'], len(eight_runs), result['cycles'], result['calibration_ms'],
+                         ' '.join('%.2f' % r['calibration_ms'] for r in eight_results)), flush=True)
             if args.check:
                 failures = check_budgets(result, args, stepped_digests)
                 for failure in failures:
@@ -576,8 +622,50 @@ def main():
             print('PERF_BUDGET_OK', flush=True)
 
 
+def percentile(values, p):
+    """game-perf.inc percentile(): the nearest-rank value of the sorted samples."""
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, int(p * (len(ordered) - 1) + 0.5))]
+
+
+def median_of_repeats(results, csv_paths):
+    """One stepped 8-house result from N identical runs: each cycle's median thread CPU across the
+    runs, the modelled frames and p99s from those cycles, over the runs' median calibration. The
+    runs must have simulated exactly the same cycles (same checkpoint digests)."""
+    if any(r['digests'] != results[0]['digests'] for r in results):
+        raise RuntimeError('8-house repeats diverged: %s' % [r['digests'][-1:] for r in results])
+    columns = []
+    for result, path in zip(results, csv_paths):
+        lines = Path(path).read_text().splitlines()
+        header = lines[0].split(',')
+        cycle, cpu = header.index('cycle'), header.index('cpu')
+        rows = [line.split(',') for line in lines[1:] if line]
+        column = [(int(row[cycle]), float(row[cpu])) for row in rows]
+        # The CSV is the run's own samples: its p99 must be the one the probe reported.
+        if len(column) != result['cycles'] or abs(percentile([v for _, v in column], 0.99) - result['cpu']['p99']) > 0.01:
+            raise RuntimeError('%s does not match its run (%d cycles, p99 %.3f)' % (path, result['cycles'], result['cpu']['p99']))
+        columns.append(column)
+    cycles = [c for c, _ in columns[0]]
+    if any([c for c, _ in column] != cycles for column in columns):
+        raise RuntimeError('8-house repeats measured different cycles')
+    cpu = [statistics.median(column[i][1] for column in columns) for i in range(len(cycles))]
+    frame_cycles = results[0]['frame_cycles']
+    frame_cpu = [sum(cpu[i:i + frame_cycles]) for i in range(0, len(cpu) - frame_cycles + 1, frame_cycles)]
+    return dict(mode='stepped', scenario=results[0]['scenario'], label=results[0]['label'] + '-median',
+                cycles=len(cycles), digests=results[0]['digests'],
+                qos=results[0].get('qos') if len({r.get('qos') for r in results}) == 1 else None,
+                calibration_ms=statistics.median(r['calibration_ms'] for r in results),
+                cpu={'p99': percentile(cpu, 0.99)}, frame_cpu={'p99': percentile(frame_cpu, 0.99)})
+
+
 def check_budgets(result, args, stepped_digests=None):
     """perf_regression budgets, as multiples of the calibration loop measured in the same process."""
+    # game-perf.inc preferPerformanceCores: a macOS game thread outside user-interactive QoS can
+    # run on efficiency cores while its calibration does not.
+    if sys.platform == 'darwin' and result['mode'] != 'menu-launch' and result.get('qos') != '0x21':
+        return ['measured thread QoS %s, not user-interactive (0x21)' % result.get('qos')]
     if result['mode'] == 'menu-launch':
         cal = result['calibration_ms']
         measured = {'menu_other': (result['other_ms'] / cal, args.budget_menu_other)}
