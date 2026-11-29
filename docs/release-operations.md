@@ -251,6 +251,12 @@ must remain explicit; do not invent a new tag merely to prove automation.
 
 ### Test tiers and frequent staging
 
+- Pre-push gate for public staging pushes (Main, 2026-11-29, after the bounded
+  `integration` set missed nightly reds twice, on 414779718 and 723c6c02c): run
+  the full AWS qualification selection (the same nightly/headless selection the
+  qualifier uses) on the exact candidate SHA through the queue, plus Mini
+  `perf_regression`. Push only when all of it is green. A bounded `integration`
+  pass alone is not enough for a public push.
 - `integration` is the bounded ordinary change gate; `nightly` retains broad
   regression coverage and collects every result without stop-on-first-failure;
   `release-smoke` checks the actual packaged candidate. Capability labels
