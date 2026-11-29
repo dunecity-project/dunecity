@@ -321,3 +321,21 @@ does not establish rear geometry, 12-tile contacts, or the reason every remainin
 neither do re-entry counts alone establish a quiet-refill bug. Exact spatial classification is
 the purpose of the separate private 202 diagnostic, not a claim proved by this log excerpt.
 
+
+### Exact-202 stale-save verdict: retained rear zones are density 3
+
+- The corrected observer at `6b465e0e634e656e1600691470039c5a2a6dbc4f`, based on the exact installed `d5681d4aa6fdcbac82667117484630ff433aca85`, passed AWS job `20261129T135024-FG202-stale5-fixed-879b12`. The earlier diagnostic did not compile because its new observer omitted the existing QuantBotInternal header; it is not counted as a successful run.
+- This is an unmodified saved-world simulation: cycles 366255–385005, exactly 18,750 native cycles / 300 game seconds; compiled save version 9913; pinned revision `95bbf1b911ce78d3c4624cee685f3e0b9a528fe2bc44593ef1c333beb0d76ad6`. Probe SHA-256 `50684cfcf4903a793f0a5d24f1f6a75ca0540e9d074ca01273bcce6f2cd7ce91`. The observer reported intact logging, no cross-thread observations and no observer errors.
+- Houses 1/4/5/7 all run Hold=1, Grow=1, effective front=1, config hash `abcaff4c899c78e2`. The raw archived front switch is 0; the saved city infantry-tactics option correctly makes it effective. The missing-Grow/pinned-rules hypothesis is refuted for this save.
+
+| Density | Quiet rear lots, loaded → 5 min | Garrisoned, loaded → 5 min | Grow evacuations while quiet/rear | Infantry evacuated |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 19 → 21 | 0 → 0 | 0 | 0 |
+| 1 | 82 → 87 | 1 → 0 | 8 events / 7 distinct zones | 8 |
+| 2 | 66 → 54 | 1 → 0 | 8 events / 8 distinct zones | 12 |
+| 3 | 2385 → 2400 | 557 → 554 | 0 Grow releases | 0 |
+
+- Counts are native per-snapshot classifications, not a fixed cohort: fronts, contacts and density can change during the window. Of the 30 total low-density Grow evacuations / 41 infantry, 16 events / 20 infantry were quiet rear events; the other 14 were front/contact classifications. All 30 emptied their zone. These totals exactly match the corresponding first five game minutes in the live Air log.
+- Every one of the 554 still-occupied quiet rear zones has native reason `density3_hold`: house 1 has 114, house 4 has 129, house 5 has 172, house 7 has 139. No below-density-3 quiet rear garrison remains and no mature quiet/resting low-density refill is observed. Per-zone IDs, owners, coordinates, density, contacts and reasons remain in the private `rear202.csv.gz`, not this public document.
+- The 13 entries following an evacuation are front=8, grow_return=4, defend=1, levy=0, capture-reserve=0. Six front entries and the defend entry followed actual growth to density 3. Four other entries have current enemy contacts. Two front-zone density-2 entries have no current contact, but their quiet clocks are only 3.968 s and 2.816 s, below the existing 10 s release hysteresis; neither is a quiet rear zone.
+- Verdict: this particular report reproduces the requested rule, “dont give up a level 3 density garrison. others u can give up”, rather than an evacuation defect. No production rule, archived INI, saved option, role, order or clock was changed to obtain the result. No new gameplay fix or protocol change is justified by this evidence.
