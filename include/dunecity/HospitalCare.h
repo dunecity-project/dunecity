@@ -78,8 +78,12 @@ constexpr int kHospitalBotHealthPercent = 60;
 constexpr uint32_t kHospitalQuietCycles = 500;
 /// Wounded Infantry Seek Hospital (match rule, protocol 198): any house's soldier below this share
 /// of its health goes to a Hospital, after the same quiet time as a QuantBot's (Stefan, 2026-11-29:
-/// "we also need badly wounded infantry to request pickup or walk to get repaired").
-constexpr int kHospitalSeekHealthPercent = 40;
+/// "we also need badly wounded infantry to request pickup or walk to get repaired"). Below half
+/// health, as the yellow health bar shows a badly damaged unit (BADLYDAMAGEDRATIO) and the automatic
+/// rule above sends one. Until protocol 241 it was 40%, under what a collapsing garrison leaves its
+/// survivors (its 50% damage takes a full Trooper to 22 of 45 HP): in Stefan's 2026-11-29 hospital
+/// save 192 of 309 wounded AI infantry stood idle at 22/45 beside free beds and were never sent.
+constexpr int kHospitalSeekHealthPercent = 50;
 /// The contact scan looks this many tiles round the soldier (the longest weapon reach in play).
 constexpr int kHospitalContactScanTiles = 9;
 /// A walk that has come no closer to its Hospital for this many cycles (one game minute at the

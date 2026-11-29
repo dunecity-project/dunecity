@@ -89,7 +89,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--build-dir', type=Path, default=root / 'build')
     parser.add_argument('--output-dir', type=Path)
-    parser.add_argument('--case', default='', help='run one check only (cap, overflow, lock, carryall, auto, bot_quiet, save, ui_repair, walkin, ui_no_hospital, ui_beds, ui_carryall, pacing, garrisons_on, seek, stats, metropolis)')
+    parser.add_argument('--case', default='', help='run one check only (cap, overflow, lock, carryall, auto, bot_quiet, save, ui_repair, walkin, ui_no_hospital, ui_beds, ui_carryall, pacing, garrisons_on, seek, seek_collapse, stats, metropolis)')
     args = parser.parse_args()
     build = args.build_dir.resolve()
     out = args.output_dir.resolve() if args.output_dir else Path(tempfile.mkdtemp(prefix='dunecity-hospital-care-'))

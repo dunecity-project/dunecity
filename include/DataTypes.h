@@ -529,7 +529,7 @@ public:
         bool        hospitalCare = true;
         /// Wounded infantry seek hospital (Game Rules, city games, default on; Stefan, 2026-11-29: "we
         /// also need badly wounded infantry to request pickup or walk to get repaired"). Every house's
-        /// soldier below 40% health, out of contact for about 8 s and under no explicit order goes to its
+        /// soldier below half health, out of contact for about 8 s and under no explicit order goes to its
         /// own nearest Hospital with a free bed (dunecity/HospitalCare.h). INI key "Wounded Infantry Seek
         /// Hospital"; bit 3 of the MOD19 byte (protocol 198), set when on: every older stream plays it off.
         bool        woundedInfantrySeekHospital = true;

@@ -56,6 +56,10 @@
 //             each only after the quiet time, and stays beside it healed; one at 50% never moves.
 //             Every bed claimed: a Soldier at 30% gets no trip or order until a bed frees, then takes
 //             it at the next recheck. Rule off: it stays where it is
+//   seek_collapse  Stefan's hospital save (2026-11-29, "the infantry are not getting healed"): a
+//             full Trooper of the human house and one of an AI house each come out of their own
+//             collapsing garrison at 22 of 45 HP (a yellow bar; the old 40% mark never sent them),
+//             go to their own Hospital after the quiet time, heal to full and raise its Healed count
 //   stats     The Hospital's panel shows Patients x/5, Healed N infantry and Healing: free; the count
 //             rises with each soldier healed to full, a heal costs nothing (a house with no credits
 //             heals too), and the count survives save and load and goes on counting
@@ -1668,6 +1672,97 @@ void checkSeek(const std::string& mapData) {
     finish(off);
 }
 
+/// Stefan's hospital save (2026-11-29: "the infantry are not getting healed"): 192 of 309 wounded
+/// AI infantry stood idle at 22 of 45 HP, what a collapsing garrison leaves a full Trooper, above the
+/// seek rule's old 40% mark. Each house's Trooper comes out of its own garrison by the real collapse
+/// and must go to its own Hospital by itself and heal to full there.
+void checkSeekCollapse(const std::string& mapData) {
+    auto game = seekGame(mapData, 34, true, "qBotSupportHard");
+    House* human = game->getHouse(HOUSE_ATREIDES);
+    House* ai = game->getHouse(HOUSE_HARKONNEN);
+    const std::vector<Uint32> hospitals{placeHospital(human, Coord(20, 20)), placeHospital(ai, Coord(46, 40))};
+    struct Case { House* house; Coord shelter, at; Uint32 hospital, zone = 0, unit = 0, ejected = 0, sent = 0; };
+    std::vector<Case> cases{{human, Coord(26, 24), Coord(25, 23), hospitals[0]}, {ai, Coord(40, 44), Coord(39, 43), hospitals[1]}};
+    for(auto& c : cases) {
+        // Commercial: the census never makes it a Hospital. Density 2 shelters three.
+        auto* shelter = dynamic_cast<ZoneStructure*>(c.house->placeStructure(NONE_ID, Structure_ZoneCommercial,
+                                                                               c.shelter.x, c.shelter.y, true, true));
+        require(shelter != nullptr, "Seek collapse: could not place the shelter zone");
+        shelter->setStartingLevel(2);
+        shelter->setVisible(VIS_ALL, true);
+        c.zone = shelter->getObjectID();
+        auto* trooper = soldier(c.house, c.at, 1, Unit_Trooper);
+        trooper->setHealth(FixPoint(trooper->getMaxHealth()));
+        c.unit = trooper->getObjectID();
+        game->getCommandManager().addCommand(Command(c.house->getPlayerList().front()->getPlayerID(), CMD_INFANTRY_CAPTURE,
+                                                     c.unit, c.zone));
+    }
+    playUntil(*game, hospitals, 400, [&] {
+        return std::all_of(cases.begin(), cases.end(), [](const Case& c) { return zone(c.zone)->getGarrisonSize() == 1; });
+    });
+    for(const auto& c : cases)
+        require(zone(c.zone)->getGarrisonSize() == 1 && unitByID(c.unit)->isPickedUp(), "Seek collapse: a Trooper did not garrison");
+    // The real collapse: the shelter is destroyed and its Trooper comes out with the collapse damage. No
+    // attacking house, so no bot answers the attack with orders of its own.
+    for(const auto& c : cases) zone(c.zone)->handleDamage(100000, NONE_ID, nullptr);
+    playUntil(*game, hospitals, 400, [&] {
+        for(auto& c : cases) if(!c.ejected && !zone(c.zone)) c.ejected = game->getGameCycleCount();
+        return std::all_of(cases.begin(), cases.end(), [](const Case& c) { return c.ejected != 0; });
+    });
+    std::string times;
+    for(auto& c : cases) {
+        auto* unit = unitByID(c.unit);
+        require(c.ejected != 0 && unit && unit->isActive() && !unit->isPickedUp(), "Seek collapse: a Trooper did not come out");
+        const int injury = static_cast<int>((int64_t{unit->getMaxHealth()} * game->objectData.garrisonCollapseDamagePercent + 99) / 100);
+        require(unit->getHealth().lround() == unit->getMaxHealth() - injury && unit->getHealth().lround() == 22,
+                "Seek collapse: the survivor is not at 22 of 45 HP, the collapse damage Stefan's save showed");
+        require(unit->getHealth() * 100 >= unit->getMaxHealth() * 40 && unit->getHealth() * 2 < unit->getMaxHealth(),
+                "Seek collapse: the survivor is not between the old 40% mark and half health");
+        require(!unit->wasForced() && unit->getOrderQueue().empty() && !care().trip(c.unit),
+                "Seek collapse: the survivor came out under an order");
+    }
+    const Uint32 healedBefore[2] = {care().healed(hospitals[0]), care().healed(hospitals[1])};
+    const Uint32 from = game->getGameCycleCount();
+    playUntil(*game, hospitals, DuneCity::kHospitalQuietCycles + 4 * DuneCity::kHospitalRecheckCycles, [&] {
+        for(auto& c : cases) if(!c.sent && care().trip(c.unit)) c.sent = game->getGameCycleCount();
+        return std::all_of(cases.begin(), cases.end(), [](const Case& c) { return c.sent != 0; });
+    });
+    for(const auto& c : cases) {
+        require(c.sent != 0, "Seek collapse: a Trooper at 22 of 45 HP beside a free bed was never sent (waited "
+                + std::to_string(game->getGameCycleCount() - from) + " cycles)");
+        require(care().trip(c.unit)->hospitalID == c.hospital, "Seek collapse: a Trooper went to another house's Hospital");
+        require(c.sent - c.ejected >= DuneCity::kHospitalQuietCycles
+                && c.sent - c.ejected <= DuneCity::kHospitalQuietCycles + 2 * DuneCity::kHospitalRecheckCycles,
+                "Seek collapse: a Trooper was not sent at the first recheck after its quiet time");
+    }
+    // Both trips run together: each Trooper heals beside its own Hospital, the Hospital counts it.
+    std::map<Uint32, bool> inBed;
+    const auto onTrip = [&] { return std::any_of(cases.begin(), cases.end(), [](const Case& c) { return care().trip(c.unit) != nullptr; }); };
+    for(int i = 0; i < 20000 && onTrip(); ++i) {
+        step(*game, hospitals);
+        for(const auto& c : cases) {
+            auto* unit = unitByID(c.unit);
+            require(unit && unit->getHealth() > 0, "Seek collapse: a Trooper died");
+            const auto* trip = care().trip(c.unit);
+            if(trip && trip->stage == HospitalTrip::Stage::Healing) {
+                inBed[c.unit] = true;
+                require(beside(zone(c.hospital), unit->getLocation()), "Seek collapse: healing away from its Hospital");
+            }
+        }
+    }
+    for(size_t i = 0; i < cases.size(); ++i) {
+        const auto* unit = unitByID(cases[i].unit);
+        require(inBed[cases[i].unit] && !care().trip(cases[i].unit) && unit->getHealth() == unit->getMaxHealth(),
+                std::string("Seek collapse: the ") + (i ? "AI" : "human") + " Trooper was not healed to full at its Hospital");
+        require(care().healed(cases[i].hospital) == healedBefore[i] + 1, "Seek collapse: the Hospital's Healed count did not rise");
+        times += std::string(i ? "; AI" : "human") + " Trooper sent " + std::to_string(cases[i].sent - cases[i].ejected)
+                 + " cycles after it came out";
+    }
+    record("seek_collapse", "a full Trooper out of a collapsing garrison at 22/45 HP (48.9%): " + times
+           + "; both healed to full at their own Hospital, each Healed count +1");
+    finish(game);
+}
+
 /// The Hospital's panel (Stefan, 2026-11-29: "make hospitals have stats on how many infantry they
 /// have healed. healing is free").
 void checkStats(const std::string& mapData) {
@@ -1768,6 +1863,7 @@ int runHospitalCareProbe() {
     if(wanted("pacing")) checkPacing(mapData);
     if(wanted("garrisons_on")) checkGarrisonsOn(mapData);
     if(wanted("seek")) checkSeek(mapData);
+    if(wanted("seek_collapse")) checkSeekCollapse(mapData);
     if(wanted("stats")) checkStats(mapData);
     if(wanted("metropolis")) checkMetropolis();
     gChecks.close();

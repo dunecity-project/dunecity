@@ -315,7 +315,7 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
         woundedInfantrySeekHospitalCheckbox.setText(_("Wounded infantry seek hospital"));
         woundedInfantrySeekHospitalCheckbox.setChecked(gameOptions.woundedInfantrySeekHospital);
         woundedInfantrySeekHospitalCheckbox.setExplanation(_("Wounded infantry seek hospital"),
-            _("Every house's infantry below 40% health (Saboteurs excepted) go by themselves to their own nearest Hospital with a free bed, once no enemy has had them in reach for about 8 seconds and they have no explicit move or attack order. Six or more tiles away they ask for a Carryall; otherwise they walk. Healed, they stay beside the Hospital. No Hospital or every bed taken: they stay where they are. Unchecked: only a human house with a Carryall sends its infantry below half health by itself."));
+            _("Every house's infantry below half health (a yellow or red health bar; Saboteurs excepted) go by themselves to their own nearest Hospital with a free bed, once no enemy has had them in reach for about 8 seconds and they have no explicit move or attack order. Six or more tiles away they ask for a Carryall; otherwise they walk. Healed, they stay beside the Hospital. No Hospital or every bed taken: they stay where they are. Unchecked: only a human house with a Carryall sends its infantry below half health by itself."));
         vboxRight.addWidget(&woundedInfantrySeekHospitalCheckbox);
         vboxRight.addWidget(VSpacer::create(ruleGap));
     }

@@ -12,7 +12,8 @@ Every kHospitalRecheckCycles (32), for every house, human and AI, an infantry un
 with a free bed when all of these hold:
 
 - it can be healed (not a Saboteur, not deviated);
-- it is below 40% health (`kHospitalSeekHealthPercent`);
+- it is below half health, a yellow or red health bar (`kHospitalSeekHealthPercent`, 50; it was 40% until
+  protocol 241, see below);
 - it is not garrisoned or carried;
 - it has no explicit order: no forced move or attack, not Hold or Capture, no queued orders, no Carryall request
   or booked carrier;
@@ -52,3 +53,27 @@ Job 20261129T112303-seek-v2-7ca596, cycles from placement:
 
 Settings: `CoopGameSettingsTestCase` "Wounded Infantry Seek Hospital ..." covers the hash, the bit, the round
 trip, and released or older streams playing it off.
+
+## Below half health (protocol 241)
+
+Stefan, 2026-11-29, from a save on the MacBook Air (`hospital-20261129.dls`, an all-QuantBot Brutal Metropolis
+game at minute 34): "the infantry are not getting healed". Hospital Care and the seek rule were both on, and the
+134 Hospitals had free beds, with no patients. Of the 309 wounded infantry, only 11 were below 40%. 208 were at
+40–49%, idle on Area Guard, out of contact, mostly 5–30 tiles from their own Hospital. 192 of those were
+Troopers at 22 of 45 HP. A collapsing garrison does 50% damage (`garrisonCollapseDamagePercent`), which leaves a
+full Trooper at 22/45 (48.9%). The Air log for that game counts 4358 soldiers ejected by collapse. With 40%, none
+of them were ever sent: after 10 more minutes of play, 174 of the 208 were still at the same health. Sent by hand
+(Repair), 226 of 226 got a trip and 207 healed. So healing itself, at 1 HP per 4 cycles with a rising Healed
+count, was working.
+
+The rule now sends infantry below half health. That is the engine's badly-damaged mark (yellow health bar), and
+the mark the automatic rule and the Repair Yard rule use. A Soldier at exactly 10/20 still stays. This applies to
+every game with the rule on, including saved games. Simulation change only; no save layout change.
+
+- `hospital_care_probe` case `seek_collapse`: a full Trooper of the human house and one of an AI house each come
+  out of their own collapsing garrison at 22/45. Each is sent to its own Hospital at the first recheck after the
+  quiet time and heals to full, and the Hospital's Healed count rises. With 40% this case fails: never sent.
+- `tests/ai/hospital-save-audit.py` replays Stefan's save headlessly. You supply the save as
+  `[Hospital Save]` in a game-options file; the save is never committed. Arms: natural play, an explicit Repair
+  order for every wounded soldier, a walk-in onto the Hospital, and a move onto it. Its pinned mod revision
+  `da3e9252…` is archived under `tests/saves/data/workshop/revisions/`.

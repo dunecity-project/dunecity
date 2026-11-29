@@ -20,6 +20,7 @@
 #include "city-placement-probe.inc"
 #include "land-value-audit.inc"
 #include "save-house-audit.inc"
+#include "hospital-save-audit.inc"
 #include "city-lessons-probe.inc"
 #include "controls-probe.inc"
 #include "stats-ui-probe.inc"
@@ -706,6 +707,11 @@ int runCampaignBalanceProbe() {
     }
     if (std::getenv("BALANCE_SAVE_HOUSE_AUDIT")) {
         SaveHouseAudit::run(*game);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_HOSPITAL_SAVE_AUDIT")) {
+        HospitalSaveAudit::run(*game);
         game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
         return MENU_QUIT_DEFAULT;
     }

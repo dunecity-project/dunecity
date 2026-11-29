@@ -674,7 +674,11 @@
 //      StrikeStagingMaxPercent of the military value limit; the house remembers the size, its success
 //      streak and the strike that is out. The hostile-structure hook names the attacker. Save 9921.
 //      (Reserved as 221, then 229 and 234; renumbered above live 239 at landing.)
-#define NETWORK_PROTOCOL_VERSION            240
+// 241: Wounded Infantry Seek Hospital sends infantry below half health (the yellow health bar), not below
+//      40% (Stefan, 2026-11-29: "the infantry are not getting healed"). A collapsing garrison leaves a full
+//      Trooper at 22 of 45 HP, which the 40% mark never sent. Every game with the rule on, saved ones too.
+//      Simulation change only; no command or save layout change.
+#define NETWORK_PROTOCOL_VERSION            241
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
