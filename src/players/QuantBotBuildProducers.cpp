@@ -81,6 +81,14 @@ void QuantBot::buildProducer(BuildPass& pass, const StructureBase* pStructure) {
     // A colony's material belongs to its mission, not to ordinary placement/recovery at home.
     if (buildColonistTurret(pass, turn)) return;
     if (recoverBuilderConstruction(pass, turn)) return;
+    // Storage overflow must reach the real founded queue before optional tech/pacing holds.
+    // A paid colony job and already accepted construction retain their ownership above.
+    if (storageOverflowRecovery && turn.pBuilder->getItemID() == Structure_ConstructionYard
+        && storageExpansionItem(pass, turn.pBuilder) == Structure_Silo
+        && queueFoundedStructure(pass, turn, Structure_Silo, __LINE__, "storage_overflow_recovery")) {
+        ++pass.itemCount[Structure_Silo];
+        return;
+    }
     // A selected ordinary-installment project needs no legacy yard-entry cash.
     if (pass.techSavings && cityHarvesterReplacementFloor(pass) <= pass.itemCount[Unit_Harvester]
         && buildTechSavings(pass, turn)) return;
@@ -158,6 +166,7 @@ void QuantBot::beginBuilderTurn(BuildPass& pass, BuilderTurn& turn) {
 }
 
 bool QuantBot::vanillaBoomAdmits(BuildPass& pass, Uint32 item) {
+    if (storageOverflowRecovery && item == Structure_Silo) return true;
     if (pass.vanillaPlan == QuantBotVanillaPolicy::Plan::None) return true;
     if (pass.vanillaBoldTechDeferred && (item == Structure_IX || item == Structure_Palace)) return false;
     if (pass.vanillaBoldMilitaryHeld && !pass.defendingEconomy && QuantBotBuildPolicy::militaryItem(item)) return false;
@@ -242,7 +251,7 @@ bool QuantBot::produceItemWithLogging(BuildPass& pass, BuilderTurn& turn, Uint32
     // CampaignHelperBeeline (default off): while the opening ladder is unfinished every order
     // from any producer is refused unless the ladder admits it. Slabs are admitted only as the
     // foundation of an admitted building (its selector or queueFoundedStructure vetted it).
-    if (pass.campaignHelperBeeline
+    if (pass.campaignHelperBeeline && !(storageOverflowRecovery && itemID == Structure_Silo)
         && !((itemID == Structure_Slab1 || itemID == Structure_Slab4)
             && rule && std::string_view(rule) == "building_foundation")
         && !campaignHelperBeelineAdmits(pass, itemID)) return false;
@@ -719,7 +728,8 @@ bool QuantBot::upgradeWithLogging(BuildPass& pass, BuilderTurn& turn, int source
 // founded queue and per-yard site reservation.
 bool QuantBot::queueFoundedStructure(BuildPass& pass, BuilderTurn& turn, Uint32 item, int sourceLine, const char* rule) {
     // CampaignHelperBeeline (default off): refuse before any foundation slab is ordered.
-    if (pass.campaignHelperBeeline && !campaignHelperBeelineAdmits(pass, item)) return false;
+    if (pass.campaignHelperBeeline && !(storageOverflowRecovery && item == Structure_Silo)
+        && !campaignHelperBeelineAdmits(pass, item)) return false;
     if (turn.pBuilder->getItemID()!=Structure_ConstructionYard
         || turn.pBuilder->isUpgrading() || turn.pBuilder->getProductionQueueSize()!=0
         || !vanillaBoomAdmits(pass, item)

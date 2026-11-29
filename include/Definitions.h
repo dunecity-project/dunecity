@@ -281,7 +281,12 @@
 // 9918: QuantBot's PlaneSpam window (CityAircraft::PlaneSpamWindow: start cycle, income then, last
 //       window's income, plane spend; QuantBot tail after GarrisonGrowRelease). An older save starts
 //       the window at cycle 0 with nothing counted.
-#define SAVEGAMEVERSION     9918
+// 9920: QuantBot's required Silo recovery latch (earned storage reached 80%, held until below 60%),
+//       a bool tail after the PlaneSpam window. An older save starts unlatched. 9915-9917 and 9919
+//       were reserved for unreleased changes and are never written.
+#define SAVEGAMEVERSION     9920
+/// First save with QuantBot's Silo recovery latch.
+#define SAVEGAMEVERSION_STORAGE_OVERFLOW_RECOVERY 9920
 /// First save with QuantBot's PlaneSpam window.
 #define SAVEGAMEVERSION_PLANE_SPAM_WINDOW 9918
 /// First save with each Hospital's healed-infantry count.

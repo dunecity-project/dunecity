@@ -798,8 +798,9 @@ void runOpeningEconomyProbe(Game& game) {
     require(silos==1,"Parallel yards duplicated or omitted the storage order");
     clearOrders();
     // A safe bank leaves missing core infrastructure ahead of optional storage.
-    // StorageCapacity deliberately overrides the former core gate only when
-    // earned receipts would overflow; retain both hashed policy arms.
+    // An overflowing bank does not wait for it in either StorageCapacity arm: the
+    // StorageCapacity=false control used to keep the core gate here, but Stefan
+    // (2026-11-29): "the ai needs to build silos when it is at capacity".
     auto destroyCore=[&](Uint32 item) {
         StructureBase* victim=nullptr;
         for(auto* structure:structureList)
@@ -816,18 +817,20 @@ void runOpeningEconomyProbe(Game& game) {
                 if(item==Structure_HighTechFactory && !game.isCitySimEnabled())continue;
                 destroyCore(item);
                 config->force.storageCapacity=false;
-                require(storageBuild(35025,35023,0)!=Structure_Silo,
-                    "Storage-off control displaced missing production core");
+                require(storageBuild(999999,35023,0)!=Structure_Silo,
+                    "Storage-off spare storage displaced missing production core");
+                require(storageBuild(35025,35023,0)==Structure_Silo && bot->storageOverflowRecovery,
+                    "Storage-off earned-income overflow waited for missing production core");
                 config->force.storageCapacity=true;
                 require(storageBuild(999999,35023,0)!=Structure_Silo,
                     "Spare storage displaced missing production core");
-                require(storageBuild(35025,35023,0)==Structure_Silo,
+                require(storageBuild(35025,35023,0)==Structure_Silo && bot->storageOverflowRecovery,
                     "Earned-income overflow waited for missing production core");
             }
         } catch(...) {bot->configOverride=savedConfig;throw;}
         bot->configOverride=savedConfig;
     }
-    SDL_Log("STORAGE_PRIORITY_PASS: spare banks retain core priority, overflow bypasses core only with StorageCapacity, "
+    SDL_Log("STORAGE_PRIORITY_PASS: spare banks retain core priority, overflow bypasses core in both StorageCapacity arms, "
         "all difficulties, spice/tax capacity, pending orders and absolute ceiling");
 
     // Vanilla and Dune2R progression. An enemy wing elsewhere on the map buys
@@ -918,9 +921,11 @@ void runOpeningEconomyProbe(Game& game) {
         house->numItem[Unit_Harvester]=3;
         require(build(4000)!=Structure_Refinery,"Empty bays kept expanding without workers to fill them");
 
-        // A pending bay delivers its vault before another storage project starts.
-        // Keep the former proportional-capacity rule as an explicit off control,
-        // then verify default-on deduplication and a genuinely full unserved bank.
+        // A pending bay delivers its vault before another storage project starts
+        // only when it actually relieves the bank. Keep the former proportional
+        // rule as an explicit off control; a bank latched at 80% keeps ordering
+        // Silos until it is below 60% of the capacity already on order (Stefan,
+        // 2026-11-29: "the ai needs to build silos when it is at capacity").
         const int bayCapacity=game.objectData.data[Structure_Refinery][HOUSE_ATREIDES].capacity;
         require(bayCapacity>0,"Fixture needs refinery storage capacity");
         auto storageWithBay=[&](int capacity,int stored,bool pending) {
@@ -949,9 +954,15 @@ void runOpeningEconomyProbe(Game& game) {
                 config->force.storageCapacity=true;
                 require(storageWithBay(20000,19999,false)==1,
                     "A genuinely overflowing bank without pending capacity failed to order storage");
-                require(storageWithBay(20000,19999,true)==0,
-                    "A pending refinery vault was duplicated by another storage order");
-                require(storageWithBay(20000,(20000+bayCapacity)*79/100,true)==0,
+                require(storageWithBay(20000,19999,true)==1 && bot->storageOverflowRecovery,
+                    "A queued refinery too small to relieve a full bank held back the required Silo");
+                require(storageWithBay(20000,(20000+bayCapacity)*79/100,true)==1 && bot->storageOverflowRecovery,
+                    "A bank still above 60% with its pending refinery counted waited for that bay");
+                require(storageWithBay(2*bayCapacity,2*bayCapacity*85/100,true)==0 && bot->storageOverflowRecovery,
+                    "A pending refinery vault that restores the headroom was duplicated by a Silo");
+                require(storageWithBay(20000,1000,false)==0 && !bot->storageOverflowRecovery,
+                    "A nearly empty bank kept storage recovery latched");
+                require(storageWithBay(20000,15000,true)==0 && !bot->storageOverflowRecovery,
                     "Pending refinery capacity was not counted before ordering another silo");
             } catch(...) {bot->configOverride=savedConfig;throw;}
             bot->configOverride=savedConfig;

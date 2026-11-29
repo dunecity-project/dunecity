@@ -8657,6 +8657,11 @@ GameStateDigest::Digest Game::computeStateDigest() const {
             continue;
         }
         houses.mixInt32(pHouse->getCredits());
+        for (const auto& player : pHouse->getPlayerList())
+            if (const auto* bot = dynamic_cast<const QuantBot*>(player.get())) {
+                houses.mixUint8(bot->getPlayerID());
+                houses.mixUint8(bot->isStorageOverflowRecovering() ? 1 : 0);
+            }
         houses.mixInt32(pHouse->getNumStructures());
         houses.mixInt32(pHouse->getNumUnits());
         // Mixed in its own right, not just through the credits it produces: two peers that

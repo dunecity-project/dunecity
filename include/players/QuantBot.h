@@ -99,6 +99,7 @@ public:
     void loadObserverRuntime(InputStream& stream);
     /// Read-only receipt from the last normal build pass; inspecting it never runs AI planning.
     const QuantBotVanillaPolicy::Observation& vanillaBoomObservation() const { return vanillaBoomReceipt; }
+    bool isStorageOverflowRecovering() const { return storageOverflowRecovery; }
 
     void update() override;
     void onHumanUnitOrder(Uint32 id);
@@ -409,6 +410,8 @@ private:
     Coord squadRallyLocation = Coord::Invalid();
     Uint32 rallySelectedCycle = std::numeric_limits<Uint32>::max();
     Uint32 nonServiceConstructionOrders = 3; // Respond immediately to a new crime emergency.
+    /// Required earned-income storage: trigger at 80%, continue until below 60% (save 9916).
+    bool storageOverflowRecovery = false;
     Uint32 powerDemandSampleCycle = 0;
     Sint32 powerDemandSample = 0;
     Sint32 projectedPowerDemandGrowth = 0;
@@ -2179,6 +2182,7 @@ private:
     UnitMixPolicy::Mix vanillaArmyCounterMix(const BuildPass& pass, const UnitMixPolicy::Mix& native) const;
     /// Income forecast, producer lanes and the shared-spending decision.
     void planCapitalForecast(BuildPass& pass);
+    void planStorageRecovery(BuildPass& pass);
     /// City yards, civic reserve, storage and the no-spice bootstrap.
     void planCityBootstrap(BuildPass& pass);
     /// First heavy factory funding and transport targets.

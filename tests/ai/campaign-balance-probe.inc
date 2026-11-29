@@ -60,6 +60,7 @@
 #include "campaign-helper-economy-probe.inc"
 #include "city-income-probe.inc"
 #include "credit-storage-probe.inc"
+#include "silo-recovery-probe.inc"
 #include "credit-capture-probe.inc"
 #include "refund-provenance-probe.inc"
 #include "campaign-city-economy-probe.inc"
@@ -432,6 +433,10 @@ int runCampaignBalanceProbe() {
     }
     if (std::getenv("BALANCE_SIDEBAR_GRID_PROBE")) {
         runSidebarGridProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_SILO_RECOVERY_PROBE")) {
+        runSiloRecoveryProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
     }
     if (std::getenv("BALANCE_CREDIT_STORAGE_PROBE")) {

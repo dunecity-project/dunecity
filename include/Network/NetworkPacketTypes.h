@@ -625,7 +625,10 @@
 // 224: The AI's heaps-of-money plane purchase (CityAircraft::richBuys, a game rule) waits like PlaneSpam
 //      for ten minutes of game time and a city with no legal zone site left (Main, 2026-11-29: "so
 //      starting cash never goes to planes"). No save layout change.
-#define NETWORK_PROTOCOL_VERSION            224
+// 226: Required AI Silo recovery (Stefan, 2026-11-29: "the ai needs to build silos when it is at
+//      capacity"): earned storage at 80% with income flowing latches a Silo order ahead of optional
+//      AI pacing until the store is below 60%. The latch is saved (SAVEGAMEVERSION 9920) and hashed.
+#define NETWORK_PROTOCOL_VERSION            226
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

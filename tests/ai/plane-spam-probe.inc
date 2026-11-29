@@ -233,6 +233,10 @@ void saveRoundTrip() {
     OMemoryStream tail;
     tail.open();
     world.bot->saveTailsAfter(tail, SAVEGAMEVERSION_PLANE_SPAM_WINDOW - 1);
+    // Later save versions append their own tails after this block.
+    OMemoryStream newer;
+    newer.open();
+    world.bot->saveTailsAfter(newer, SAVEGAMEVERSION_PLANE_SPAM_WINDOW);
     bool restoredSame = false, legacyEmpty = false;
     {
         IMemoryStream input(full.getData(), full.getDataLength());
@@ -246,11 +250,11 @@ void saveRoundTrip() {
         legacyEmpty = legacyInput.getRemainingLength() == 0 && legacy.planeSpamWindow_ == CA::PlaneSpamWindow{};
     }
     game.loadedSavegameVersion = previous;
-    require(tail.getDataLength() == 4 + 3 * 8, "The PlaneSpam window tail is not its 28 bytes");
+    require(tail.getDataLength() - newer.getDataLength() == 4 + 3 * 8, "The PlaneSpam window tail is not its 28 bytes");
     require(restoredSame, "A reload changed the PlaneSpam window");
     require(legacyEmpty, "A 9917 QuantBot stream read or invented a PlaneSpam window");
     SDL_Log("PLANE_SPAM_PROBE_SAVE: version=%d legacy_version=%d tail_bytes=%d restored=1 legacy_empty=1",
-            int(SAVEGAMEVERSION), int(SAVEGAMEVERSION_PLANE_SPAM_WINDOW - 1), int(tail.getDataLength()));
+            int(SAVEGAMEVERSION), int(SAVEGAMEVERSION_PLANE_SPAM_WINDOW - 1), int(tail.getDataLength() - newer.getDataLength()));
 }
 } // namespace PlaneSpamProbe
 

@@ -851,10 +851,12 @@ void runNoSpiceCityProbe(Game& game) {
         require(refinery && house->getCapacity()==2005,"Storage fixture must retain the real 2,005-credit physical store");
         house->storedCredits=0;house->startingCredits=0;house->cityCredits=0;
         house->addCityCredits(2005);house->producedPower=10000;
+        // Each arm starts unlatched, so the StorageCapacity controls below measure the
+        // optional rules; the required 80/60 recovery is latched explicitly where measured.
         auto storagePass=[&]() {
             cancelOrders(yard);
             bot->builderPlaceLocations.clear();bot->reservedStructures.clear();bot->clearPlacementCache();
-            bot->planningBuilder=yard->getObjectID();
+            bot->planningBuilder=yard->getObjectID();bot->storageOverflowRecovery=false;
             yard->updateBuildList();
             QuantBot::BuildPass pass(0);
             bot->planBuildInventory(pass);
@@ -873,6 +875,12 @@ void runNoSpiceCityProbe(Game& game) {
                 "Storage-off control no longer reproduces the missing production-core gate");
             require(bot->initialCityPopulation(Structure_Silo)>0 && !bot->cityAdmitsStructure(old,Structure_Silo),
                 "Storage-off control must reproduce the Silo's industrial-population cap refusal");
+            // Stefan (2026-11-29): "the ai needs to build silos when it is at capacity". With city
+            // tax flowing, the full bank requires its Silo in the storage-off arm too.
+            old.forecastTax=120;bot->planStorageRecovery(old);
+            require(bot->storageOverflowRecovery && bot->storageExpansionItem(old,yard)==Structure_Silo
+                && bot->cityAdmitsStructure(old,Structure_Silo),
+                "A full tax city with storage off and no production core did not require its Silo");
             config->force.storageCapacity=true;
             auto on=storagePass();
             require(bot->storageExpansionItem(on,yard)==Structure_Silo,

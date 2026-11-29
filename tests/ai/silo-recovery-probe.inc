@@ -1,0 +1,263 @@
+// Included only by campaign-balance-probe.inc, never by the shipped game.
+//
+// Required AI Silo recovery (protocol 212, save 9916). Stefan, playing a shared house on the
+// Air (2026-11-29): "the ai needs to build silos when it is at capacity. it doesn't seem to - i
+// manually built them". With income flowing, earned spice and city tax at 80% of the physical
+// store latch QuantBot::storageOverflowRecovery; the latched AI orders a Silo ahead of its
+// optional pacing holds until the store is below 60%.
+//
+// The measured house is the human's own, shared with a QuantBot partner as in Stefan's game.
+// Decisions run the real build pass (QuantBot::build -> buildProducer -> queueFoundedStructure);
+// the Silo is then paid for, produced and placed by ordinary game updates. Fixture funding sets
+// the earned pools directly, as the other storage fixtures do; nothing marks an order done.
+#include <players/HumanPlayer.h>
+#include <misc/IMemoryStream.h>
+#include <misc/OMemoryStream.h>
+#include <structures/BuilderBase.h>
+#include <structures/StructureBase.h>
+
+void runSiloRecoveryProbe(Game& game) {
+    auto require=[](bool ok,const char* why) {
+        if(!ok) {SDL_Log("SILO_RECOVERY_FAIL: %s",why);throw std::runtime_error(why);}
+    };
+    House* house=pLocalHouse;
+    require(house!=nullptr,"Missing the shared human house");
+    QuantBot* bot=nullptr;
+    bool human=false;
+    for(const auto& player:house->getPlayerList()) {
+        if(auto* candidate=dynamic_cast<QuantBot*>(player.get())) {if(!bot) bot=candidate;}
+        else if(dynamic_cast<HumanPlayer*>(player.get())) human=true;
+    }
+    require(bot && human,"The measured house must be shared by a human and a QuantBot partner");
+    require(!bot->fighterOnly() && !bot->isCampaignEnemy(),"The partner must be a building ally");
+    const int houseID=house->getHouseID();
+    const auto& data=game.objectData.data;
+    const int siloCapacity=data[Structure_Silo][houseID].capacity;
+    require(siloCapacity>0,"This mod's Silo stores nothing");
+
+    // A custom map starts from an MCV; the partner deploys it on its ordinary path.
+    auto yards=[&] {
+        std::vector<BuilderBase*> found;
+        for(auto* structure:structureList)
+            if(structure->getOwner()==house && structure->getItemID()==Structure_ConstructionYard)
+                found.push_back(static_cast<BuilderBase*>(structure));
+        return found;
+    };
+    const Uint32 yardDeadline=game.getGameCycleCount()+MILLI2CYCLES(60000);
+    do game.updateGameState(); while(yards().empty() && game.getGameCycleCount()<yardDeadline && !game.finished);
+    require(!yards().empty(),"The partner never deployed a Construction Yard");
+
+    // The income premise and the Silo's prerequisites: a Windtrap and a powered refinery with a
+    // harvester. Missing buildings are placed on the partner's own chosen sites; a missing
+    // harvester stands beside the refinery, as the engine's free delivery would leave it.
+    auto placeAt=[&](Uint32 item) {
+        bot->clearPlacementCache();
+        const Coord site=bot->findPlaceLocation(item);
+        require(site.isValid(),"No fixture site for a base building");
+        auto* placed=house->placeStructure(NONE_ID,item,site.x,site.y,false,true);
+        require(placed!=nullptr,"Fixture base building placement failed");
+        return placed;
+    };
+    if(house->getNumItems(Structure_WindTrap)==0) placeAt(Structure_WindTrap);
+    StructureBase* refinery=nullptr;
+    for(auto* structure:structureList)
+        if(structure->getOwner()==house && structure->getItemID()==Structure_Refinery) {refinery=structure;break;}
+    if(!refinery) refinery=placeAt(Structure_Refinery);
+    for(int traps=0;traps<4 && !house->hasPower();++traps) placeAt(Structure_WindTrap);
+    require(house->hasPower(),"Fixture base has no power");
+    if(house->getNumItems(Unit_Harvester)==0) {
+        const Coord at=refinery->getLocation();
+        bool placed=false;
+        for(int r=1;r<=6 && !placed;++r)
+            for(int dy=-r;dy<=r+2 && !placed;++dy)
+                for(int dx=-r;dx<=r+3 && !placed;++dx) {
+                    const int x=at.x+dx,y=at.y+dy;
+                    if(!currentGameMap->tileExists(x,y)) continue;
+                    const auto* tile=currentGameMap->getTile(x,y);
+                    if(tile->hasAnObject() || tile->isMountain()) continue;
+                    placed=house->placeUnit(Unit_Harvester,x,y)!=nullptr;
+                }
+    }
+    for(auto* builder:yards()) builder->updateBuildList();
+    for(int cycle=0;cycle<MILLI2CYCLES(5000) && !game.finished;++cycle) game.updateGameState();
+    SDL_Log("SILO_RECOVERY_FIXTURE: house=%d yards=%zu refineries=%d harvesters=%d windtraps=%d power=%d capacity=%d cycle=%u",
+        houseID,yards().size(),house->getNumItems(Structure_Refinery),house->getNumItems(Unit_Harvester),
+        house->getNumItems(Structure_WindTrap),int(house->hasPower()),house->getCapacity(),game.getGameCycleCount());
+    require(house->getNumItems(Unit_Harvester)>0 && house->getNumItems(Structure_Refinery)>0,
+        "Fixture house has no spice income");
+    require(yards().front()->isAvailableToBuild(Structure_Silo),"The partner's yard does not offer a Silo");
+
+    auto clearOrders=[&] {
+        for(auto* structure:structureList) if(structure->getOwner()==house && structure->isABuilder()) {
+            auto* builder=static_cast<BuilderBase*>(structure);
+            while(builder->getProductionQueueSize()) builder->doCancelItem(builder->getCurrentProducedItem());
+            builder->upgrading=false;
+        }
+        bot->builderPlaceLocations.clear();bot->reservedStructures.clear();bot->clearPlacementCache();
+    };
+    auto fill=[&](int percent) {
+        house->startingCredits=0;house->cityCredits=0;
+        house->storedCredits=FixPoint(house->getCapacity()*percent)/100;
+    };
+    auto siloOrders=[&] {
+        int silos=0;
+        for(auto* builder:yards()) for(const auto& order:builder->getProductionQueue())
+            silos+=order.itemID==Structure_Silo;
+        return silos;
+    };
+    // One real build pass at the given fill of the actual store.
+    auto decide=[&](int percent) {
+        clearOrders();fill(percent);
+        bot->build(bot->militaryUnitValue());
+        return siloOrders();
+    };
+    // Each yard's view of the recovery Silo, logged before a missing-order failure.
+    auto requireOrder=[&](bool ok,const char* why) {
+        if(ok) return;
+        const bool latched=bot->storageOverflowRecovery;
+        clearOrders();
+        QuantBot::BuildPass pass(0);
+        bot->resetBuildPass();bot->planBuildInventory(pass);bot->planBuildBudget(pass);
+        for(auto* builder:yards()) {
+            bot->planningBuilder=builder->getObjectID();bot->clearPlacementCache();
+            const Coord site=bot->findPlaceLocation(Structure_Silo);
+            const Uint32 storage=bot->storageExpansionItem(pass,builder);
+            QuantBot::BuilderTurn turn(pass.money);turn.pBuilder=builder;turn.pStructure=builder;
+            const bool queued=bot->queueFoundedStructure(pass,turn,Structure_Silo,__LINE__,"silo_recovery_diagnosis");
+            SDL_Log("SILO_RECOVERY_DIAG: yard=%u available=%d campaign_available=%d power=%d money=%d cost=%d "
+                "site=%d danger=%d latched=%d storage_item=%u founded=%d price=%d campaign=%d builder_only=%d "
+                "vanilla_economy=%d tech_savings=%d beeline=%d",builder->getObjectID(),
+                int(builder->isAvailableToBuild(Structure_Silo)),int(bot->campaignAvailableToBuild(builder,Structure_Silo)),
+                int(house->hasPower()),pass.money,bot->buildingCapitalCost(pass,Structure_Silo),int(site.isValid()),
+                site.isValid() ? bot->dangerAt(site,getStructureSize(Structure_Silo)) : -1,int(latched),storage,
+                int(queued),data[Structure_Silo][houseID].price,int(bot->campaignPolicyApplies()),
+                int(bot->builderOnly()),int(pass.vanillaEconomy),int(pass.techSavings),int(pass.campaignHelperBeeline));
+        }
+        require(false,why);
+    };
+
+    // --- Hysteresis: 80% starts recovery, it continues through the middle band, below 60% ends it.
+    bot->storageOverflowRecovery=false;
+    decide(70);
+    require(!bot->storageOverflowRecovery,"A 70% bank started required recovery without reaching 80%");
+    requireOrder(decide(90)==1 && bot->storageOverflowRecovery,"A 90% bank with flowing income ordered no Silo");
+    const int latchedOrders=decide(70);
+    require(bot->storageOverflowRecovery && latchedOrders==1,
+        "Recovery stopped in the 60-80% band before the bank fell below 60%");
+    decide(59);
+    require(!bot->storageOverflowRecovery,"Recovery stayed latched below 60%");
+    decide(70);
+    require(!bot->storageOverflowRecovery,"Recovery restarted at 70% without reaching 80% again");
+    SDL_Log("SILO_RECOVERY_HYSTERESIS_PASS: house=%d capacity=%d start=80 middle_orders=%d clear=60",
+        houseID,house->getCapacity(),latchedOrders);
+
+    // --- The latch is game state: it survives a save, an older save has none, and peers hash it.
+    require(decide(90)==1 && bot->storageOverflowRecovery,"Recovery did not latch again at 90%");
+    {
+        const auto previous=game.loadedSavegameVersion;
+        game.loadedSavegameVersion=SAVEGAMEVERSION;
+        OMemoryStream full;full.open();bot->save(full);
+        OMemoryStream tail;tail.open();bot->saveTailsAfter(tail,SAVEGAMEVERSION_STORAGE_OVERFLOW_RECOVERY-1);
+        bool restoredLatched=false,restoredWhole=false,legacyClear=false,legacyWhole=false;
+        {
+            IMemoryStream input(full.getData(),full.getDataLength());
+            QuantBot restored(input,house);
+            restoredWhole=input.getRemainingLength()==0;restoredLatched=restored.storageOverflowRecovery;
+        }
+        game.loadedSavegameVersion=SAVEGAMEVERSION_STORAGE_OVERFLOW_RECOVERY-1;
+        {
+            IMemoryStream legacyInput(full.getData(),full.getDataLength()-tail.getDataLength());
+            QuantBot legacy(legacyInput,house);
+            legacyWhole=legacyInput.getRemainingLength()==0;legacyClear=!legacy.storageOverflowRecovery;
+        }
+        game.loadedSavegameVersion=previous;
+        require(tail.getDataLength()>0,"The current save wrote no recovery latch");
+        require(restoredWhole && restoredLatched,"A reload lost the latched storage recovery");
+        require(legacyWhole && legacyClear,"An older QuantBot stream read or invented a recovery latch");
+        const auto latched=game.computeStateDigest();
+        bot->storageOverflowRecovery=false;
+        const auto clear=game.computeStateDigest();
+        bot->storageOverflowRecovery=true;
+        require(latched.houseHash!=clear.houseHash,"Peers cannot see a diverged recovery latch");
+        SDL_Log("SILO_RECOVERY_SAVE_PASS: version=%d legacy=%d tail_bytes=%d restored=1 legacy_clear=1 digest_mixed=1",
+            int(SAVEGAMEVERSION),int(SAVEGAMEVERSION_STORAGE_OVERFLOW_RECOVERY-1),int(tail.getDataLength()));
+    }
+
+    // --- No income, no emergency: a bank that is not filling is not overflowing.
+    if(!game.isCitySimEnabled()) {
+        const int savedSpice=bot->lastCalculatedSpice;
+        bot->storageOverflowRecovery=false;
+        bot->lastCalculatedSpice=0;
+        decide(90);
+        bot->lastCalculatedSpice=savedSpice;
+        require(!bot->storageOverflowRecovery,"Recovery latched without any spice or tax income");
+    }
+
+    // --- Ahead of the optional rules and holds: StorageCapacity off, EconomyFirst A (the Air dev
+    //     build's switch), both CityCapitalPacing levels and no SiloFillPercent backstop.
+    {
+        const auto savedConfig=bot->configOverride;
+        auto config=std::make_shared<QuantBotConfig>(bot->botConfig());
+        bot->configOverride=config;
+        try {
+            struct Arm {const char* name; bool storage; bool economyFirst; int pacing;};
+            for(const Arm arm:{Arm{"storage_off",false,false,2},Arm{"economy_first_a",true,true,2},
+                    Arm{"storage_off_economy_first_a",false,true,1},Arm{"pacing_off",true,false,0}}) {
+                config->force.storageCapacity=arm.storage;
+                config->force.economyFirst=arm.economyFirst;
+                config->force.economyFirstUnitPacing=0;config->force.economyFirstTurrets=false;
+                config->force.cityCapitalPacing=arm.pacing;config->force.siloFillPercent=0;
+                bot->storageOverflowRecovery=false;
+                const int orders=decide(90);
+                SDL_Log("SILO_RECOVERY_ARM: name=%s silo_orders=%d latched=%d",arm.name,orders,
+                    int(bot->storageOverflowRecovery));
+                require(orders==1 && bot->storageOverflowRecovery,"An optional storage rule or hold kept the Silo back");
+            }
+        } catch(...) {bot->configOverride=savedConfig;throw;}
+        bot->configOverride=savedConfig;
+    }
+
+    // --- Parallel yards: one recovery Silo between them, never one each.
+    if(yards().size()<2) placeAt(Structure_ConstructionYard);
+    require(yards().size()>=2,"No second yard for the parallel fixture");
+    bot->storageOverflowRecovery=false;
+    const int parallelOrders=decide(95);
+    require(bot->storageOverflowRecovery && parallelOrders==1,"Parallel yards duplicated or omitted the recovery Silo");
+    SDL_Log("SILO_RECOVERY_PARALLEL_PASS: yards=%zu silo_orders=%d",yards().size(),parallelOrders);
+
+    // --- The real game: from 90% the partner pays for, builds and places a Silo by itself.
+    clearOrders();
+    bot->storageOverflowRecovery=false;
+    fill(90);
+    const int capacityBefore=house->getCapacity();
+    const int silosBefore=house->getNumItems(Structure_Silo);
+    const Uint32 start=game.getGameCycleCount();
+    const Uint32 deadline=start+MILLI2CYCLES(240000);
+    Uint32 latchedAt=0,orderedAt=0;
+    while(house->getNumItems(Structure_Silo)==silosBefore && game.getGameCycleCount()<deadline && !game.finished) {
+        game.updateGameState();
+        if(!latchedAt && bot->storageOverflowRecovery) latchedAt=game.getGameCycleCount();
+        if(!orderedAt && siloOrders()>0) orderedAt=game.getGameCycleCount();
+        require(house->getEarnedCredits()<=FixPoint(house->getCapacity()),"Earned credits exceeded the store");
+    }
+    const Uint32 placedAt=game.getGameCycleCount();
+    SDL_Log("SILO_RECOVERY_GAME: house=%d capacity=%d->%d silos=%d->%d latched_cycle=%u ordered_cycle=%u "
+        "placed_cycle=%u start=%u bound=%u",houseID,capacityBefore,house->getCapacity(),silosBefore,
+        house->getNumItems(Structure_Silo),latchedAt,orderedAt,placedAt,start,deadline);
+    require(latchedAt>0,"The real game never latched required recovery at 90%");
+    require(orderedAt>0 && orderedAt>=latchedAt,"The real game never queued the recovery Silo");
+    require(house->getNumItems(Structure_Silo)>silosBefore,"The recovery Silo was not placed within four minutes");
+    require(house->getCapacity()>=capacityBefore+siloCapacity,"The placed Silo did not add its storage");
+
+    // --- Spice that would have been destroyed is banked: a full harvester load now fits whole.
+    const FixPoint headroom=FixPoint(house->getCapacity())-house->getEarnedCredits();
+    require(headroom>=HARVESTERMAXSPICE,"The store still has no room for one harvester load");
+    const FixPoint storedBefore=house->getStoredCredits();
+    house->addCredits(HARVESTERMAXSPICE,true);
+    require(house->getStoredCredits()-storedBefore==HARVESTERMAXSPICE,"A harvester load was partly destroyed");
+    SDL_Log("SILO_RECOVERY_BANK_PASS: load=%d headroom=%d banked=%d",HARVESTERMAXSPICE,headroom.lround(),
+        (house->getStoredCredits()-storedBefore).lround());
+    SDL_Log("SILO_RECOVERY_OK: mod=%s city=%d shared=1",ModManager::instance().getActiveModName().c_str(),
+        int(game.isCitySimEnabled()));
+    SDL_Log("CAMPAIGN_BALANCE_RESULT: probe=silo_recovery outcome=passed");
+}

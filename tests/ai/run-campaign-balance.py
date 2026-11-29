@@ -373,6 +373,8 @@ parser.add_argument('--spice-income-probe', action='store_true',
                     help='Verify the per-house spice delivery income factor against real refinery unloading')
 parser.add_argument('--credit-storage-probe', action='store_true',
                     help='Verify the shared spice/tax storage limit, exempt starting cash and refunds')
+parser.add_argument('--silo-recovery-probe', action='store_true',
+                    help='Verify the shared-house AI builds a Silo at 80%% storage until it is below 60%%')
 parser.add_argument('--stats-probe', action='store_true', help='Verify campaign results with a shared human/AI house')
 parser.add_argument('--growth-installment-probe', action='store_true',
                     help='Verify that a demanded Stadium/Airport and a planned reactor enter production '
@@ -1164,6 +1166,7 @@ if args.city_campaign_probe: env['BALANCE_CITY_CAMPAIGN_PROBE'] = '1'
 if args.no_population_victory_probe: env['BALANCE_NO_POPULATION_VICTORY_PROBE'] = '1'
 if args.spice_income_probe: env['BALANCE_SPICE_INCOME_PROBE'] = '1'
 if args.credit_storage_probe: env['BALANCE_CREDIT_STORAGE_PROBE'] = '1'
+if args.silo_recovery_probe: env['BALANCE_SILO_RECOVERY_PROBE'] = '1'
 if args.stats_probe: env['BALANCE_STATS_PROBE'] = '1'
 if args.pressure_probe: env['BALANCE_PRESSURE_PROBE'] = '1'
 if args.defence_probe: env['BALANCE_DEFENCE_PROBE'] = '1'
@@ -1281,6 +1284,8 @@ if args.infantry_lanes_probe:
 if args.garrison_military_cap_probe:
     print(*[line for line in run_lines if any(marker in line for marker in
            ('GARRISON_MILITARY_CAP_ARM:', 'GARRISON_MILITARY_CAP_CASE:'))], sep='\n')
+if args.silo_recovery_probe:
+    print(*[line for line in run_lines if 'SILO_RECOVERY_' in line or 'STORAGE_RECOVERY:' in line], sep='\n')
 if args.plane_spam_probe:
     print(*[line for line in run_lines if any(marker in line for marker in
            ('PLANE_SPAM_PROBE_', 'CITY_PLANE_SPAM:', 'CITY_PLANE_SPAM_HELD:'))], sep='\n')

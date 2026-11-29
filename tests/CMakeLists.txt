@@ -1278,6 +1278,24 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
                 --output-dir ${CMAKE_BINARY_DIR}/credit-storage-custom-${credit_mod}-probe)
             set_tests_properties(house_credit_storage_custom_${credit_mod} PROPERTIES TIMEOUT 300 PROCESSORS 2)
         endforeach()
+        # Required AI Silo recovery (protocol 212): a QuantBot sharing the human's house, as in
+        # Stefan's game, orders a Silo at 80% earned storage ahead of optional holds until the
+        # store is below 60%, places it within four game minutes and banks a full harvester load;
+        # the latch survives saves. A campaign partner and a Brutal custom-game partner.
+        foreach(silo_mod IN ITEMS vanilla dunecity)
+            dunecity_add_test(headless nightly NAME quantbot_silo_recovery_${silo_mod} COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --silo-recovery-probe --repeatable
+                --mod ${silo_mod} --build-dir ${CMAKE_BINARY_DIR}
+                --output-dir ${CMAKE_BINARY_DIR}/silo-recovery-${silo_mod}-probe)
+            set_tests_properties(quantbot_silo_recovery_${silo_mod} PROPERTIES TIMEOUT 300 PROCESSORS 2)
+            dunecity_add_test(headless nightly NAME quantbot_silo_recovery_custom_${silo_mod} COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --silo-recovery-probe --repeatable
+                --mod ${silo_mod} --partner-difficulty brutal
+                --custom-map "${CMAKE_SOURCE_DIR}/data/maps/multiplayer/2P - 128x128 - 1v1 - Habbanya-Penny.ini"
+                --build-dir ${CMAKE_BINARY_DIR}
+                --output-dir ${CMAKE_BINARY_DIR}/silo-recovery-custom-${silo_mod}-probe)
+            set_tests_properties(quantbot_silo_recovery_custom_${silo_mod} PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        endforeach()
         # One sealed native main, all runtime arms. Each seed retains both starting sides.
         # Singles use the exact common 1800-credit budget; squads buy real three-man orders.
         set(INFANTRY_BALANCE_RUNNER ${CMAKE_SOURCE_DIR}/tests/units/run-infantry-balance-probe.py)

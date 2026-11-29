@@ -689,6 +689,7 @@ void QuantBot::build(int militaryValue) {
     traceBuildState(pass);
     planUnitMix(pass);
     planCapitalForecast(pass);
+    planStorageRecovery(pass);
     planInfantrySquadSavings(pass);
     planCityBootstrap(pass);
     planOpeningProduction(pass);
@@ -2303,7 +2304,8 @@ bool QuantBot::cityAdmitsStructure(BuildPass& pass, Uint32 item) {
     // A Silo/refinery also houses industrial workers, but refusing the vault
     // at the population ceiling destroys the existing city's income. Zoning
     // keeps its cap; physical storage remains available to bank that income.
-    if (botConfig().force.storageCapacity && !DuneCity::isCityZoneStructure(item)
+    if ((botConfig().force.storageCapacity || (storageOverflowRecovery && item == Structure_Silo))
+        && !DuneCity::isCityZoneStructure(item)
         && currentGame->objectData.data[item][getHouse()->getHouseID()].capacity>0) return true;
     if(DuneCity::isCityZoneStructure(item)
         && !QuantBotCityPolicy::allowsZone(pass.cityZonesIncludingQueued,pass.cityGrowthLimits.sharedZoneCap)) return false;
@@ -4540,6 +4542,27 @@ int QuantBot::coreCoverageShortfall(BuildPass& pass) {
     return shortfall;
 }
 
+// Earned spice and city tax occupy the same physical vault; starting grants do not.
+// A full bank is required recovery, not an optional investment justified by future surplus
+// (Stefan, 2026-11-29: "the ai needs to build silos when it is at capacity"). It latches at
+// 80% while income flows and holds until the bank is below 60%. A campaign opponent keeps its
+// authored difficulty storage (CampaignDifficultyPolicy::siloFillPercent).
+void QuantBot::planStorageRecovery(BuildPass& pass) {
+    const int capacity = getHouse()->getCapacity();
+    const int ceiling = House::MAX_GAME_CREDITS - getHouse()->getStartingCredits().lround();
+    const FixPoint earned = getHouse()->getEarnedCredits();
+    const bool previous = storageOverflowRecovery;
+    if (capacity <= 0 || capacity >= ceiling || isCampaignEnemy() || earned * 5 < FixPoint(capacity) * 3)
+        storageOverflowRecovery = false;
+    else if ((pass.forecastSpice > 0 || pass.forecastTax > 0)
+        && earned * 5 >= FixPoint(capacity) * 4)
+        storageOverflowRecovery = true;
+    if (previous != storageOverflowRecovery)
+        SDL_Log("STORAGE_RECOVERY: house=%d active=%d stored=%d capacity=%d spice_income=%d tax_income=%d cycle=%u",
+            getHouse()->getHouseID(), storageOverflowRecovery, earned.lround(), capacity,
+            pass.forecastSpice, pass.forecastTax, getGameCycleCount());
+}
+
 // Earned spice and taxes share storage; grants do not occupy it. Predict the
 // surplus after real production, rather than waiting for a late-game factory
 // ladder or treating an unbuilt Silo as the only possible vault at tech 1.
@@ -4547,6 +4570,28 @@ Uint32 QuantBot::storageExpansionItem(BuildPass& pass, const BuilderBase* builde
     const int houseID = getHouse()->getHouseID();
     const auto& data = currentGame->objectData.data;
     const int capacity = getHouse()->getCapacity();
+    if (storageOverflowRecovery) {
+        if (builder->isUpgrading() || builder->getProductionQueueSize() != 0 || !getHouse()->hasPower()
+            || rawPlannedItemCount(pass, Structure_Silo) > getHouse()->getNumItems(Structure_Silo))
+            return NONE_ID;
+        int64_t projected = capacity;
+        const Uint32 last = ModManager::instance().isTornieFamilyContentActive() ? ItemID_LastID : Structure_LastID;
+        for (Uint32 item = Structure_FirstID; item <= last; ++item)
+            if (isStructure(item) && data[item][houseID].capacity > 0)
+                projected += int64_t(std::max(0, rawPlannedItemCount(pass, item)
+                    - getHouse()->getNumItems(item))) * data[item][houseID].capacity;
+        const int ceiling = House::MAX_GAME_CREDITS - getHouse()->getStartingCredits().lround();
+        // Wait for an accepted vault only when it actually provides the requested headroom.
+        if (getHouse()->getEarnedCredits() * 5 < FixPoint(int(std::min<int64_t>(projected, ceiling))) * 3)
+            return NONE_ID;
+        if (data[Structure_Silo][houseID].capacity > 0 && campaignAvailableToBuild(builder, Structure_Silo)
+            && pass.money >= buildingCapitalCost(pass, Structure_Silo)) {
+            const Coord site = findPlaceLocation(Structure_Silo);
+            if (site.isValid() && dangerAt(site, getStructureSize(Structure_Silo)) == 0) return Structure_Silo;
+        }
+        // No buildable, affordable, safe Silo: the ordinary rules below keep their other vaults
+        // (a tech-1 refinery) and objective storage.
+    }
     // A treasury goal needs the storage to hold it: earned credits never exceed capacity.
     if (const int goal = objectiveTarget(MissionObjectivePolicy::Credits); goal > 0) {
         int64_t projected = int64_t(capacity) + getHouse()->getStartingCredits().lround();
@@ -4699,6 +4744,7 @@ bool QuantBot::spendingEmergency(BuildPass& pass, Uint32 item) {
             || pass.readyGroundUnits < 6 || pass.readyGroundValue < pass.defenceMinimumValue
             || (pass.airEngaged && (CombatPowerPolicy::airCapableItem(int(item))
                 || QuantBotBuildPolicy::rocketInfantry(item)));
+    if (item == Structure_Silo && storageOverflowRecovery) return true;
     if (item == Structure_StarPort && getHouse()->getNumItems(item) == 0) return true;
     if ((item == Structure_WindTrap || item == Structure_NuclearPlant)
         && (!getHouse()->hasPower() || getHouse()->getProducedPower()

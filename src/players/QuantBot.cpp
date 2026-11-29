@@ -172,6 +172,7 @@ void QuantBot::init() {
 	// Clear idle harvester counters (important for loading saved games)
     idleHarvesterCounters.clear();
     harvesterMovingCounters.clear();
+    storageOverflowRecovery = false;
 
 	SDL_Log("QuantBot initialized with external configuration");
 }
