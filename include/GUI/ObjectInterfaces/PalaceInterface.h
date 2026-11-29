@@ -53,15 +53,14 @@ protected:
 
         weaponBox.addWidget(&weaponSelectButton, Point((SIDEBARWIDTH - 25 - getWidth(pTexture))/2,5), getTextureSize(pTexture));
 
-        sdl2::surface_ptr pText{ pFontManager->createSurfaceWithText(_("READY"), COLOR_WHITE, 12) };
-
-        sdl2::surface_ptr pReady{ SDL_CreateRGBSurface(0, getWidth(pTexture), getHeight(pTexture), SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
-        SDL_FillRect(pReady.get(), nullptr, COLOR_TRANSPARENT);
-
-        SDL_Rect dest = calcAlignedDrawingRect(pText.get(), pReady.get());
-        SDL_BlitSurface(pText.get(), nullptr, pReady.get(), &dest);
-
-        weaponSelectButton.setTextures(convertSurfaceToTexture(pReady.get()));
+        // The charged weapon's label: READY when a click fires it, otherwise why it cannot
+        // (Stefan, 2026-11-29: "the deploy button on freeman worms does not work"). A disabled
+        // button draws its picture unchanged and Button::drawOverlay shows no tooltip for it, so
+        // a dead READY looked exactly like a live one.
+        readyLabel_ = createWeaponLabel(pTexture, _("READY"));
+        wormOutLabel_ = createWeaponLabel(pTexture, _("WORM OUT"));
+        spectatingLabel_ = createWeaponLabel(pTexture, _("SPECTATING"));
+        weaponSelectButton.setTextures(readyLabel_.get());
         weaponSelectButton.setVisible(false);
 
         weaponSelectButton.setOnClick(std::bind(&PalaceInterface::onSpecial, this));
@@ -167,9 +166,14 @@ protected:
 
             weaponSelectButton.setVisible(pPalace->isSpecialWeaponReady());
             // One Palace worm a house at a time (PalaceWormRules.h): while it is out, the charged
-            // button stays shown but cannot be pressed, and says why.
+            // button stays shown but cannot be pressed. An observer's panel is read-only
+            // (GameInterface::makeContainerReadOnlyWhileObserving). Either way the label says why
+            // instead of READY; the label and the enabled state come from this one choice.
             const bool wormOut = pPalace->usesPalaceWorm() && Palace::findPalaceWorm(pPalace->getOwner()) != nullptr;
-            weaponSelectButton.setEnabled(!wormOut);
+            const WeaponLabel label = currentGame->isObserving() ? WeaponLabel::Spectating
+                : wormOut ? WeaponLabel::WormOut : WeaponLabel::Ready;
+            weaponSelectButton.setEnabled(label == WeaponLabel::Ready);
+            showWeaponLabel(label);
             weaponSelectButton.setTooltipText(pPalace->usesKleshmershNapalm() ? _("Napalm missile")
                 : wormOut ? _("The worm is still out")
                 : pPalace->usesPalaceWorm() ? _("Call a sandworm: Hunt eats enemy units on sand, Spice Bloom bursts it into spice") : "");
@@ -189,6 +193,33 @@ protected:
     }
 
 private:
+    enum class WeaponLabel { Ready, WormOut, Spectating };
+
+    /// TEXT centred on a transparent picture the size of the weapon picture PICTURE.
+    static sdl2::texture_ptr createWeaponLabel(SDL_Texture* picture, const std::string& text) {
+        sdl2::surface_ptr pText{ pFontManager->createSurfaceWithText(text, COLOR_WHITE, 12) };
+        sdl2::surface_ptr pLabel{ SDL_CreateRGBSurface(0, getWidth(picture), getHeight(picture), SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
+        SDL_FillRect(pLabel.get(), nullptr, COLOR_TRANSPARENT);
+        SDL_Rect dest = calcAlignedDrawingRect(pText.get(), pLabel.get());
+        SDL_BlitSurface(pText.get(), nullptr, pLabel.get(), &dest);
+        return convertSurfaceToTexture(pLabel.get());
+    }
+
+    SDL_Texture* weaponLabelTexture(WeaponLabel label) const {
+        switch(label) {
+            case WeaponLabel::WormOut:    return wormOutLabel_.get();
+            case WeaponLabel::Spectating: return spectatingLabel_.get();
+            case WeaponLabel::Ready:
+            default:                      return readyLabel_.get();
+        }
+    }
+
+    void showWeaponLabel(WeaponLabel label) {
+        if(label == shownLabel_) return;
+        shownLabel_ = label;
+        weaponSelectButton.setTextures(weaponLabelTexture(label));
+    }
+
     void onSpecial() {
         ObjectBase* pObject = currentGame->getObjectManager().getObject(objectID);
         if(pObject == nullptr) {
@@ -205,6 +236,10 @@ private:
         }
     };
 
+    sdl2::texture_ptr   readyLabel_;        ///< Declared before the button, which holds them non-owning
+    sdl2::texture_ptr   wormOutLabel_;
+    sdl2::texture_ptr   spectatingLabel_;
+    WeaponLabel         shownLabel_ = WeaponLabel::Ready;
     VBox                palaceVBox;
     StaticContainer     weaponBox;
     PictureProgressBar  weaponProgressBar;

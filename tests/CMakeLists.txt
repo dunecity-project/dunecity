@@ -1601,6 +1601,12 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             ${CMAKE_SOURCE_DIR}/tests/units/run-palace-worm-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/palace-worm-probe)
         set_tests_properties(palace_worm_probe PROPERTIES TIMEOUT 900 PROCESSORS 2)
+        # The Palace panel's READY clicked where it is drawn, through Game::doInput: the worm, the
+        # warriors, the saboteur and the Death Hand fire, a refused or spectated button says why.
+        dunecity_add_test(headless nightly NAME palace_ready_click_probe COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/units/run-palace-ready-click-probe.py
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/palace-ready-click-probe)
+        set_tests_properties(palace_ready_click_probe PROPERTIES TIMEOUT 600 PROCESSORS 2)
         # Four independent full QuantBot games: worm ON seeds 9101/9102/9103 and OFF seed 9101,
         # on generated 160x160 DuneCity. Each uses the existing inline path-workers=1 setting.
         dunecity_add_test(headless nightly NAME palace_worm_real_game COMMAND ${Python3_EXECUTABLE}
