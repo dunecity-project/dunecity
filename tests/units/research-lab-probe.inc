@@ -530,6 +530,26 @@ void researchWriteLegacyLayout(Game& game, Uint32 version, const std::string& fi
         }
         bytes.erase(offset + base.getDataLength() - relocationBytes, relocationBytes);
     }
+    // Every builder (Construction Yard, factory) has gained the human stuck-build wait (9922), the
+    // last field BuilderBase saves; these formats read the builder's own record straight after it.
+    static_assert(SAVEGAMEVERSION_HUMAN_STUCK_BUILD > 9883, "Synthetic legacy layouts predate the human stuck-build wait");
+    for(const StructureBase* structure : structureList) {
+        const auto* builder = dynamic_cast<const BuilderBase*>(structure);
+        if(builder == nullptr) continue;
+        OMemoryStream record;
+        record.open();
+        builder->save(record);
+        OMemoryStream base;
+        base.open();
+        builder->BuilderBase::save(base);
+        const std::string encoded(record.getData(), record.getDataLength());
+        const auto offset = bytes.find(encoded);
+        constexpr size_t stuckWaitBytes = sizeof(Uint32); // 9922, at the end of BuilderBase
+        researchRequire(base.getDataLength() >= stuckWaitBytes && base.getDataLength() <= encoded.size()
+                            && offset != std::string::npos && bytes.find(encoded, offset + 1) == std::string::npos,
+                        "Synthetic legacy fixture could not identify a plain serialized builder record");
+        bytes.erase(offset + base.getDataLength() - stuckWaitBytes, stuckWaitBytes);
+    }
     for(int id = 0; id < NUM_HOUSES; ++id) if(const auto* owner = game.getHouse(id)) {
         OMemoryStream house; house.open(); owner->save(house);
         const std::string encoded(house.getData(), house.getDataLength());
