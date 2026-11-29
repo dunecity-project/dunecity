@@ -8,10 +8,12 @@ Mac JUnit before the unchanged receipt check, so production verifies one frozen 
 A pass that needed the queue's retry on another worker counts as a failure here: the
 Mac run has no retries, and qualification must not be easier on AWS.
 
+    prepare --sha SHA --state FILE                 build the AWS trees while the Mini builds (optional)
     split   --build build --sha SHA --state FILE   classify the frozen plan, write the Mac regex
     submit  --state FILE                           start the AWS job (inside the Mini gate)
     finish  --build build --state FILE             wait outside the gate, merge, check
     cancel  --state FILE                           stop the AWS job after a failed Mac lane
+    release --state FILE                           drop the tree pin that prepare added
     check-ci-plan --build build                  reject bounded-CI gameplay already covered by AWS
 """
 import argparse
@@ -34,6 +36,9 @@ NAME = re.compile(r'[A-Za-z0-9_.\-]+\Z')
 SHA = re.compile(r'[0-9a-f]{40}\Z')
 # Qualification is short and gates staging; it goes ahead of research games.
 PRIORITY = 110
+# prepare: one registered quick test that starts no game. Its only purpose is a per-worker job
+# whose discovery makes that worker build the candidate's tree.
+PREPARE_TEST = 'display_version_tests'
 
 
 def properties(test):
@@ -105,6 +110,61 @@ def submit(state, run=subprocess.run, env=os.environ):
     return state
 
 
+def queue(run, command, timeout):
+    """A preparation queue call; refusal, timeout or a missing queue only skips preparation."""
+    try:
+        result = run(command, stdout=subprocess.PIPE, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return None, str(error)
+    lines = result.stdout.split() if result.stdout else []
+    return (lines[-1] if lines else '') if result.returncode == 0 else None, 'exit {}'.format(result.returncode)
+
+
+def prepare(sha, run=subprocess.run, env=os.environ):
+    """Start building the candidate's tree on every AWS worker before the Mini has its plan.
+
+    The queue builds a worker's tree for a source only when a job wants it there, and the real
+    AWS job exists only after the Mini's configure (`split` needs its CTest plan): 215 waited
+    2m36 for AWS tree builds after that submission. One single-test job per worker starts each
+    build at once; an operator source pin keeps the ready trees from being reused until
+    `release`, and the real job then finds them ready. Exact SHA only; nothing here gates
+    qualification: a refused step leaves the real submission to build the trees as before."""
+    if not SHA.fullmatch(sha):
+        raise ValueError('AWS preparation needs the candidate full SHA')
+    owner = 'github:{}:{}:qualify'.format(env['GITHUB_RUN_ID'], env['GITHUB_RUN_ATTEMPT'])
+    state = dict(sha=sha, owner=owner, jobs={}, pin=None)
+    for machine in MACHINES:
+        job, why = queue(run, ['dunecity-queue', 'ctest', '--cwd', env['GITHUB_WORKSPACE'], '--rev', sha,
+                               '--machines', machine, '--priority', str(PRIORITY), '--purpose', 'verification',
+                               '--tag', 'qualify-prepare-{}-{}'.format(env['GITHUB_RUN_ID'], machine),
+                               '--owner', owner, '-R', regex([PREPARE_TEST])], 300)
+        if job:
+            state['jobs'][machine] = job
+        else:
+            print('::warning::AWS tree preparation on {} was not started ({}); the qualification job '
+                  'prepares it'.format(machine, why), flush=True)
+    if state['jobs']:
+        name = 'qualify-prepare-{}-{}'.format(env['GITHUB_RUN_ID'], env['GITHUB_RUN_ATTEMPT'])
+        pinned, why = queue(run, ['dunecity-queue', 'pin', 'add', name, '--owner', owner, '--sid', sha], 120)
+        if pinned is None:
+            print('::warning::Prepared AWS trees are not pinned ({})'.format(why), flush=True)
+        else:
+            state['pin'] = name
+    print('Preparing {} on AWS: {}'.format(sha, ', '.join(
+        '{} {}'.format(machine, job) for machine, job in state['jobs'].items()) or 'none'), flush=True)
+    return state
+
+
+def release(state, run=subprocess.run):
+    """Drop prepare's source pin; its single-test jobs end on their own."""
+    if state.get('pin'):
+        released, why = queue(run, ['dunecity-queue', 'pin', 'release', state['pin'], '--owner', state['owner']], 120)
+        if released is None:
+            raise ValueError('Could not release AWS preparation pin {} ({})'.format(state['pin'], why))
+        state['pin'] = None
+    return state
+
+
 def cancel(state, run=subprocess.run):
     if state.get('job'):
         run(['dunecity-queue', 'cancel', state['job']], timeout=120)
@@ -172,7 +232,8 @@ def finish(build, state, timeout, run=subprocess.run, clock=time.monotonic):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=('split', 'submit', 'finish', 'cancel', 'check-ci-plan'))
+    parser.add_argument('command', choices=('prepare', 'split', 'submit', 'finish', 'cancel', 'release',
+                                            'check-ci-plan'))
     parser.add_argument('--state', type=Path)
     parser.add_argument('--build', type=Path, default=Path('build'))
     parser.add_argument('--sha')
@@ -193,9 +254,15 @@ def main(argv=None):
         save(args.state, state)
         print(regex(state['mac']))
         return 0
+    if args.command == 'prepare':
+        save(args.state, prepare(args.sha or ''))
+        return 0
     state = json.loads(args.state.read_text()) if args.state.exists() else {}
     if args.command == 'cancel':
         cancel(state)
+    elif args.command == 'release':
+        if state:
+            save(args.state, release(state))
     elif args.command == 'submit':
         save(args.state, submit(state))
     else:

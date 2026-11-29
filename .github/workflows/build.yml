@@ -1250,26 +1250,13 @@ jobs:
         with:
           ref: ${{ needs.select-inputs.outputs.sha }}
           persist-credentials: false
+      # Five downloads at once (download-artifact fetches up to five matches concurrently), each
+      # into dist/<artifact>/; the manifest reads dist by file name and requires every input. The
+      # receipt arrives last, so this download is the publication's critical path (215: 54 s serial).
       - uses: actions/download-artifact@v8
         with:
-          name: DuneCity-Windows-Installer
-          path: dist/windows
-      - uses: actions/download-artifact@v8
-        with:
-          name: DuneCity-macOS-DMG
-          path: dist/macos
-      - uses: actions/download-artifact@v8
-        with:
-          name: DuneCity-Linux-Packages
-          path: dist/linux
-      - uses: actions/download-artifact@v8
-        with:
-          name: DuneCity-Emscripten
-          path: dist/browser
-      - uses: actions/download-artifact@v8
-        with:
-          name: ${{ needs.staging-nightly.outputs.artifact }}
-          path: dist/headless
+          pattern: '{DuneCity-Windows-Installer,DuneCity-macOS-DMG,DuneCity-Linux-Packages,DuneCity-Emscripten,${{ needs.staging-nightly.outputs.artifact }}}'
+          path: dist
       - name: Preserve exact source and publication inputs
         env:
           GH_TOKEN: ${{ github.token }}

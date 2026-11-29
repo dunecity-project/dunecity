@@ -80,6 +80,15 @@ jobs:
         with:
           ref: ${{ needs.select-candidate.outputs.sha }}
           persist-credentials: false
+      # The AWS workers build this exact SHA while the Mini sets up and builds; the AWS job
+      # submitted after the Mini's configure then finds ready trees (215 waited 2m36 for them).
+      - name: Start AWS tree builds before the Mini build
+        if: runner.environment == 'self-hosted'
+        # An optimisation only: without it the AWS job builds its own trees, as before.
+        continue-on-error: true
+        run: |
+          python3 scripts/qualification-aws.py prepare --sha "$DUNECITY_CANDIDATE_SOURCE" \
+            --state "$RUNNER_TEMP/qualification-aws-prepare-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -158,6 +167,13 @@ jobs:
           else
             echo 'admitted=false' >> "$GITHUB_OUTPUT"
           fi
+      - name: Release the prepared AWS trees
+        if: always() && runner.environment == 'self-hosted'
+        # A pin left behind holds AWS trees, not a qualification result: report it, never gate.
+        continue-on-error: true
+        run: |
+          python3 scripts/qualification-aws.py release \
+            --state "$RUNNER_TEMP/qualification-aws-prepare-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
       - name: Freeze successful source/toolchain/test qualification
         run: |
           python3 scripts/release-automation.py record-build --platform macos-arm64-headless-qualification \

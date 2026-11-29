@@ -170,7 +170,7 @@ class CiPartitionTests(unittest.TestCase):
     def test_existing_commands_still_require_their_state_receipt(self):
         from contextlib import redirect_stderr
         import io
-        for command in ('split', 'submit', 'finish', 'cancel'):
+        for command in ('prepare', 'split', 'submit', 'finish', 'cancel', 'release'):
             with self.subTest(command=command), redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as raised:
                     aws.main([command])
@@ -266,6 +266,54 @@ class SubmitAndFinishTests(unittest.TestCase):
     def test_cancel_without_a_job_does_nothing(self):
         aws.cancel({}, run=lambda *args, **kwargs: self.fail('nothing to cancel'))
 
+    def test_prepare_starts_each_aws_tree_build_for_the_exact_sha_and_pins_it(self):
+        def run(command, **kwargs):
+            self.calls.append(command)
+            if command[:2] == ['dunecity-queue', 'ctest']:
+                return SimpleNamespace(returncode=0, stdout='prep-' + command[command.index('--machines') + 1] + '\n')
+            return SimpleNamespace(returncode=0, stdout='')
+        state = aws.prepare(SHA, run=run, env=self.env)
+        ctests = [command for command in self.calls if command[1] == 'ctest']
+        self.assertEqual(list(aws.MACHINES), [command[command.index('--machines') + 1] for command in ctests])
+        for command in ctests:
+            self.assertEqual(['--cwd', '/work/dunecity', '--rev', SHA], command[2:6])
+            # Exactly one worker per job: each job's discovery builds that worker's tree.
+            self.assertEqual('--priority', command[command.index('--machines') + 2])
+            self.assertEqual('^(display_version_tests)$', command[command.index('-R') + 1])
+            self.assertEqual(('110', 'github:77:1:qualify'),
+                             (command[command.index('--priority') + 1], command[command.index('--owner') + 1]))
+        self.assertEqual(['dunecity-queue', 'pin', 'add', 'qualify-prepare-77-1', '--owner', 'github:77:1:qualify',
+                          '--sid', SHA], self.calls[-1])
+        self.assertEqual({m: 'prep-' + m for m in aws.MACHINES}, state['jobs'])
+        self.calls.clear()
+        self.assertIsNone(aws.release(state, run=run)['pin'])
+        self.assertEqual([['dunecity-queue', 'pin', 'release', 'qualify-prepare-77-1', '--owner', 'github:77:1:qualify']],
+                         self.calls)
+        aws.release(state, run=lambda *args, **kwargs: self.fail('nothing to release'))
+
+    def test_preparation_never_gates_qualification_and_needs_the_full_sha(self):
+        from contextlib import redirect_stdout
+        import io
+        with self.assertRaisesRegex(ValueError, 'full SHA'):
+            aws.prepare(SHA[:12], run=lambda *args, **kwargs: self.fail('no queue call'), env=self.env)
+        outcomes = iter([SimpleNamespace(returncode=3, stdout=''), subprocess.TimeoutExpired('ctest', 300),
+                         FileNotFoundError('dunecity-queue')])
+
+        def refused(command, **kwargs):
+            self.calls.append(command)
+            outcome = next(outcomes)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+        with redirect_stdout(io.StringIO()) as output:
+            state = aws.prepare(SHA, run=refused, env=self.env)
+        self.assertEqual(({}, None), (state['jobs'], state['pin']))
+        self.assertEqual(3, len(self.calls))   # no pin without a started preparation
+        self.assertEqual(3, output.getvalue().count('::warning::'))
+        with self.assertRaisesRegex(ValueError, 'Could not release'):
+            aws.release(dict(state, pin='qualify-prepare-77-1', owner='github:77:1:qualify'),
+                        run=lambda *args, **kwargs: SimpleNamespace(returncode=1, stdout=''))
+
 
 class ReceiptTests(unittest.TestCase):
     def setUp(self):
@@ -322,6 +370,20 @@ class WorkflowTests(unittest.TestCase):
         self.assertLess(step.index('agent-workspace run'), loop_end)
         self.assertGreater(step.index('qualification-aws.py finish'), loop_end)
         self.assertIn('qualification-aws.py cancel', step)
+
+    def test_aws_trees_are_prepared_right_after_checkout_and_always_released(self):
+        workflow = (ROOT / '.github/workflows/qualify-release.yml').read_text()
+        qualify = workflow[workflow.index('  qualify:'):workflow.index('  mini-deadline:')]
+        prepare = qualify.index('qualification-aws.py prepare')
+        self.assertLess(qualify.index('ref: ${{ needs.select-candidate.outputs.sha }}'), prepare)
+        self.assertLess(prepare, qualify.index('Setup vcpkg'))
+        step = qualify[qualify.rindex('      - name:', 0, prepare):prepare]
+        self.assertIn('continue-on-error: true', step)   # never gates qualification
+        self.assertIn('continue-on-error: true', qualify[qualify.index('Release the prepared AWS trees'):].split('run:', 1)[0])
+        release = qualify[qualify.index('Release the prepared AWS trees'):]
+        self.assertLess(qualify.index('qualification-aws.py finish'), qualify.index('Release the prepared AWS trees'))
+        self.assertIn("if: always() && runner.environment == 'self-hosted'", release.split('run:', 1)[0])
+        self.assertEqual(2, qualify.count('qualification-aws-prepare-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json'))
 
     def test_automatic_qualification_overlaps_platform_ci(self):
         workflow = (ROOT / '.github/workflows/qualify-release.yml').read_text()
