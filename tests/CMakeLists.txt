@@ -1846,6 +1846,14 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             ${CMAKE_SOURCE_DIR}/tests/saves/run-save-roundtrip-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/save-roundtrip-probe)
         set_tests_properties(save_roundtrip_probe PROPERTIES TIMEOUT 600 PROCESSORS 2)
+        # A saved campaign hosted as co-op through the real lobby loads with Player 2 left on
+        # "Open: human co-op" (one human controller; 1.0.880 refused it with "Co-op requires a
+        # saved human house and two controllers"), with a QuantBot partner, with a second human,
+        # and alone from a save that held a partner; each solo game then runs 300 cycles.
+        dunecity_add_test(headless nightly NAME coop_save_load_probe COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/saves/run-save-roundtrip-probe.py --coop-load
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/coop-save-load-probe)
+        set_tests_properties(coop_save_load_probe PROPERTIES TIMEOUT 600 PROCESSORS 2)
         # A ground unit walled in on a real map really does stop moving, so the thirty-second
         # long-stall rescue can be measured against the engine instead of being simulated:
         # the clock survives a queued path request and a route cleared every cycle, and the

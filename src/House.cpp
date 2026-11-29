@@ -441,13 +441,24 @@ void House::configureNetworkPlayers(const std::vector<std::pair<std::string, std
 }
 
 void House::configureCoopPlayers(const std::vector<std::pair<std::string, std::string>>& desired) {
-    if(desired.size() != 2 || desired.front().second != HUMANPLAYERCLASS || players.empty()
+    // The lobby lets the host start alone with the partner seat open, exactly as a new co-op
+    // campaign does: one human controller now, a partner may join the running game later.
+    if(desired.empty() || desired.size() > 2 || desired.front().second != HUMANPLAYERCLASS || players.empty()
        || dynamic_cast<HumanPlayer*>(players.front().get()) == nullptr)
-        THROW(std::runtime_error, "Co-op requires a saved human house and two controllers.");
+        THROW(std::runtime_error, "Co-op requires a saved house led by a human player.");
     // Keep the first human's tutorial and statistics state and stable player ID.
     currentGame->unregisterPlayer(players.front().get());
     players.front()->setPlayername(desired.front().first);
     currentGame->registerPlayer(players.front().get());
+    if(desired.size() == 1) {
+        // A partner the save held is not taking part in this session.
+        while(players.size() > 1) {
+            currentGame->unregisterPlayer(players.back().get());
+            players.pop_back();
+        }
+        ai = false;
+        return;
+    }
     if(players.size() == 2 && players.back()->getPlayerclass() == desired.back().second) {
         currentGame->unregisterPlayer(players.back().get());
         players.back()->setPlayername(desired.back().first);
