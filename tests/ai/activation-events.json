@@ -50,5 +50,6 @@
   "air-deck-rock-expansion": {"fire": ["ROCK_EXPANSION: event=sent own=1"], "success": ["ROCK_EXPANSION: event=placed zone=1 own=1"], "note": "fire: an MCV no other rule would have sent; success: a zone placed on a colony it founded"},
   "air-deck-city-expansion": {"fire": ["PARALLEL_YARDS: event=ordered", "ROCK_EXPANSION: event=sent own=1"], "success": ["PARALLEL_YARDS: event=deployed beyond=1", "ROCK_EXPANSION: event=placed zone=1 own=1"], "note": "either counts here; parallel_yards.csv and rock_expansion.csv give each switch its own rate"},
   "ai-plan-building": {"fire": ["AI_PLAN: event=planned"], "success": ["AI_PLAN: event=built"]},
-  "air-deck-plan-building": {"fire": ["AI_PLAN: event=planned"], "success": ["AI_PLAN: event=built"]}
+  "air-deck-plan-building": {"fire": ["AI_PLAN: event=planned"], "success": ["AI_PLAN: event=built"]},
+  "air-dev-infantry-beachhead-on": {"fire": ["INFANTRY_BEACHHEAD: event=order"], "success": ["INFANTRY_BEACHHEAD: event=turret_placed"]}
 }

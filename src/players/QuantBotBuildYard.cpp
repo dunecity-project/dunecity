@@ -387,6 +387,11 @@ bool QuantBot::buildCustomYard(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
         chooseYardTurretFront(pass, turn, yardTurn);
         releaseUnfundedChoice();
     }
+    if (beachheadPlan_.active) {
+        // InfantryBeachhead (default off): Rocket Turrets, then zones, on a formation held through a capture.
+        chooseYardInfantryBeachhead(pass, turn, yardTurn);
+        releaseUnfundedChoice();
+    }
     if (extraAirportPlan.active) {
         // ExtraAirports (default off): another Airport while its free planes would repay it.
         chooseYardExtraAirport(pass, turn, yardTurn);
@@ -3428,8 +3433,10 @@ void QuantBot::vetYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yardT
     // Retry useful economic work when another yard claimed the strategic
     // order, or a chosen structure has no feasible footprint. Never
     // default to residential regardless of demand or power.
+    // A beachhead zone's site is the point of its order (InfantryBeachhead), whatever the general search finds.
     if (yardTurn.itemID != NONE_ID && yardTurn.itemID != Structure_RocketTurret
         && yardTurn.itemID != Structure_GunTurret && yardTurn.itemID != Structure_PoliceStation
+        && !(yardTurn.structureRule && std::string_view(yardTurn.structureRule) == "beachhead_zone")
         && !findPlaceLocation(yardTurn.itemID).isValid()) {
         if (pass.emitStatsLog) logDebug("PRODUCTION: CY=%u no site for item=%u", turn.pBuilder->getObjectID(), yardTurn.itemID);
         if (pass.emitStatsLog) traceDecision("construction_rejected", AITelemetry::Record()
@@ -3482,7 +3489,9 @@ void QuantBot::vetYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yardT
         && std::string_view(yardTurn.structureRule)!="ground_threat"
         && std::string_view(yardTurn.structureRule)!="vanilla_core_defence"
         && std::string_view(yardTurn.structureRule)!="turret_cluster"
-        && std::string_view(yardTurn.structureRule)!="air_raid_defence") {
+        && std::string_view(yardTurn.structureRule)!="air_raid_defence"
+        // InfantryBeachhead: the first turrets hold a captured formation; they cannot wait for the core.
+        && std::string_view(yardTurn.structureRule)!="beachhead_turret") {
         yardTurn.itemID=NONE_ID;
         yardTurn.crimeServiceSite=Coord::Invalid();
         yardTurn.structureRule="core_infrastructure_before_more_rockets";
@@ -3494,7 +3503,8 @@ void QuantBot::vetYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yardT
         && std::string_view(yardTurn.structureRule)!="perimeter_battery"
         && std::string_view(yardTurn.structureRule)!="turret_cluster"
         && std::string_view(yardTurn.structureRule)!="early_rocket_cover"
-        && std::string_view(yardTurn.structureRule)!="air_raid_defence") {
+        && std::string_view(yardTurn.structureRule)!="air_raid_defence"
+        && std::string_view(yardTurn.structureRule)!="beachhead_turret") {
         yardTurn.itemID=NONE_ID;yardTurn.crimeServiceSite=Coord::Invalid();
         yardTurn.structureRule="funded_standing_battery_required";
     }
@@ -3537,7 +3547,9 @@ void QuantBot::vetYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yardT
             // LowValuePalaces / FrontPalaces (default off; QuantBotCityLessons.cpp): the planned site is the
             // behaviour. Without these two the site was cleared here and the Palace placed by the general search.
             || std::string_view(yardTurn.structureRule) == "low_value_palace"
-            || std::string_view(yardTurn.structureRule) == "front_palace");
+            || std::string_view(yardTurn.structureRule) == "front_palace"
+            // InfantryBeachhead (default off): the zone's lot on the captured formation.
+            || std::string_view(yardTurn.structureRule) == "beachhead_zone");
     if (yardTurn.itemID != Structure_RocketTurret && yardTurn.itemID != Structure_PoliceStation && !protectedSite
         && !coreDefenceSite && !fieldSite && !economySite)
         yardTurn.crimeServiceSite = Coord::Invalid();

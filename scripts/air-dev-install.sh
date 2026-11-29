@@ -38,7 +38,9 @@ set -euo pipefail
 # AiPlanBuilding: the AI plans its buildings on their sites as a player does (Plan Building Sites), so the
 # plot is held while the building is made (Stefan, 2026-11-29: "the AI should use planning mode for
 # constructing buildings").
-DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam AiCancelStuckBuild AiParallelYards AiRockExpansion AiPlanBuilding)
+# InfantryBeachhead: AI infantry capture enemy zones on other rock formations, then Rocket Turrets and
+# zones grow there (Stefan, 2026-11-29: "use them as a beachhead to grow a base of rocket turrets").
+DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam AiCancelStuckBuild AiParallelYards AiRockExpansion AiPlanBuilding InfantryBeachhead)
 
 # Only the always-on service selects a LAN route; manual invocations retain ssh config.
 # Selection is read-only and happens once, before any copied bytes or remote mutation.

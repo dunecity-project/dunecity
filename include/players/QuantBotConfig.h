@@ -956,6 +956,13 @@ struct QuantBotConfig {
         int aiPlanBuildingAhead;
         /// Seconds a stale plan is kept before it is dropped (10..3600, default 60).
         int aiPlanBuildingStaleSeconds;
+        /// Stefan, 2026-11-29: "you can use infantry to capture enemy buildings on different rock
+        /// formations and use them as a beachhead to grow a base of rocket turrets and other buildings
+        /// to capture the terrain". In custom city games the house sends an infantry crew to a lightly
+        /// defended enemy zone on a rock formation where it has no buildings, and builds Rocket
+        /// Turrets first, then zones, on any formation it holds only through a captured zone
+        /// (QuantBotBeachhead.cpp). Never in campaigns. Default OFF.
+        bool infantryBeachhead;
         /// Stateless existing-composition/technology experiment, default OFF.
         /// Current paired outcome audits reject adoption; see HANDOVER.
         bool simpleTechSavings;

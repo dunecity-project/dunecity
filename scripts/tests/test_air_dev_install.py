@@ -120,6 +120,7 @@ class StagedSwapTests(unittest.TestCase):
         self.assertIn('AiRockExpansion', switches)
         self.assertNotIn('AiParallelYardsCap', switches)
         self.assertIn('AiPlanBuilding', switches)
+        self.assertIn('InfantryBeachhead', switches)
         self.assertNotIn('EconomyFirstUnitPacing', switches)
         self.assertNotIn('EconomyFirstTurrets', switches)
 

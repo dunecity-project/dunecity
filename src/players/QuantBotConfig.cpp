@@ -625,6 +625,7 @@ QuantBotConfig::QuantBotConfig() {
     force.aiPlanBuilding = false;
     force.aiPlanBuildingAhead = 2;
     force.aiPlanBuildingStaleSeconds = 60;
+    force.infantryBeachhead = false;
     force.simpleTechSavings = false;
     force.launcherKiteExtraDistance = 2; // Accepted ON after the paired two-cohort outcome audit.
     force.exhaustedArmyDispatch = true;
@@ -1206,6 +1207,7 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setBoolValue("Force Concentration", "AiPlanBuilding", force.aiPlanBuilding);
         iniFile.setIntValue("Force Concentration", "AiPlanBuildingAhead", force.aiPlanBuildingAhead);
         iniFile.setIntValue("Force Concentration", "AiPlanBuildingStaleSeconds", force.aiPlanBuildingStaleSeconds);
+        iniFile.setBoolValue("Force Concentration", "InfantryBeachhead", force.infantryBeachhead);
         iniFile.setBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
         iniFile.setIntValue("Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance);
         iniFile.setBoolValue("Force Concentration", "ExhaustedArmyDispatch", force.exhaustedArmyDispatch);
@@ -1657,6 +1659,7 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
         "Force Concentration", "AiPlanBuildingAhead", force.aiPlanBuildingAhead), 1, 5);
     force.aiPlanBuildingStaleSeconds = std::clamp(iniFile.getIntValue(
         "Force Concentration", "AiPlanBuildingStaleSeconds", force.aiPlanBuildingStaleSeconds), 10, 3600);
+    force.infantryBeachhead = iniFile.getBoolValue("Force Concentration", "InfantryBeachhead", force.infantryBeachhead);
     force.simpleTechSavings = iniFile.getBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
     force.launcherKiteExtraDistance = std::clamp(iniFile.getIntValue(
         "Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance), 0, 2);
@@ -2474,6 +2477,7 @@ std::string QuantBotConfig::getConfigHash() const {
         addNamed("aiPlanBuildingAhead", force.aiPlanBuildingAhead);
         addNamed("aiPlanBuildingStaleSeconds", force.aiPlanBuildingStaleSeconds);
     }
+    if (force.infantryBeachhead) addNamed("infantryBeachhead", force.infantryBeachhead);
     addNamed("simpleTechSavings", force.simpleTechSavings);
     addNamed("launcherKiteExtraDistance", force.launcherKiteExtraDistance);
     addNamed("exhaustedArmyDispatch", force.exhaustedArmyDispatch);

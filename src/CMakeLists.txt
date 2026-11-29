@@ -310,6 +310,7 @@ target_sources(dunecity
         players/QuantBotInfantry.cpp
         players/QuantBotInfantry.cpp
         players/QuantBotTurretFront.cpp
+        players/QuantBotBeachhead.cpp
         players/QuantBotCityLessons.cpp
         players/QuantBotRedevelop.cpp
         players/QuantBotArmy.cpp

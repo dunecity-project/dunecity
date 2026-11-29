@@ -650,7 +650,11 @@
 //      (CommandAuthorization::mayRemoveStructure), so a captured structure is nobody's to remove; the
 //      AI keeps the same rule. Derived from the saved original house; no save layout change.
 //      (Reserved as 231; renumbered above live 234 at landing.)
-#define NETWORK_PROTOCOL_VERSION            235
+// 236: Default-off QuantBot InfantryBeachhead (Stefan, 2026-11-29: "use infantry to capture enemy
+//      buildings on different rock formations and use them as a beachhead to grow a base of rocket
+//      turrets and other buildings"). New AI orders when on; no save layout change. (Reserved as 234;
+//      renumbered above live 235 at landing.)
+#define NETWORK_PROTOCOL_VERSION            236
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

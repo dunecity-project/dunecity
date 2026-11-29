@@ -808,6 +808,11 @@ AiCancelStuckBuildSeconds=60
 AiPlanBuilding=0
 AiPlanBuildingAhead=2
 AiPlanBuildingStaleSeconds=60
+# Stefan, 2026-11-29: "you can use infantry to capture enemy buildings on different rock formations and
+# use them as a beachhead to grow a base of rocket turrets and other buildings to capture the terrain".
+# Custom city games: infantry capture a lightly defended enemy zone on a rock formation without our
+# buildings; on a formation held only through a captured zone the yards build Rocket Turrets, then zones.
+InfantryBeachhead=0
 # Stateless existing-composition/technology experiment; paired outcomes rejected adoption.
 # Default OFF. No saved budget, save-format change or protocol change.
 SimpleTechSavings=0

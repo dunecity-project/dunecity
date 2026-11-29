@@ -1630,6 +1630,12 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/infantry_zone_capture_probe
             --case-group capture)
         set_tests_properties(infantry_zone_capture_probe PROPERTIES TIMEOUT 360 PROCESSORS 2)
+        # InfantryBeachhead (Stefan, 2026-11-29: "use them as a beachhead to grow a base of rocket turrets"):
+        # the real QuantBot captures an enemy lot on a separate rock islet and builds a Rocket Turret there.
+        dunecity_add_test(headless nightly LABELS "ai;garrison" NAME infantry_beachhead_probe
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ai/run-infantry-beachhead-probe.py
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/infantry_beachhead_probe)
+        set_tests_properties(infantry_beachhead_probe PROPERTIES TIMEOUT 1080 PROCESSORS 2)
         # The selected building's five individual portraits/HP bars: real player
         # Capture/Evacuate paths and offscreen pixels at compact/desktop sizes.
         dunecity_add_test(headless nightly NAME zone_garrison_panel_probe COMMAND ${CMAKE_COMMAND} -E env

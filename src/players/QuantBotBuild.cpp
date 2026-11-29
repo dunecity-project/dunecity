@@ -701,6 +701,7 @@ void QuantBot::build(int militaryValue) {
     planAirRaidDefence(pass);
     planAirportTurrets(pass);
     planTurretFront(pass);
+    planInfantryBeachhead(pass);
     planEconomyFirst(pass);
     planCityExpansion(pass);
     planExtraAirport(pass);

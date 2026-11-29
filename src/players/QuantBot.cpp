@@ -849,6 +849,8 @@ void QuantBot::update() {
 	}
 
     updateCampaignWave();
+    // InfantryBeachhead (default off): a capture crew claims its men before the garrison tactics.
+    updateInfantryBeachhead();
     // Threatened shelters claim free infantry before an idle/rally task can spend it elsewhere.
     const bool rushGarrisons = ZoneStructure::garrisonsEnabled()
         && (wantsGarrisonTactic(botConfig().force.zoneGarrison)

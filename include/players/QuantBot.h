@@ -2612,6 +2612,64 @@ private:
     void chooseYardTurretFront(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
     /// TURRET_LEDGER: every city house's turret count and upkeep, every two game minutes.
     void logTurretLedger(Uint32 now);
+    /// InfantryBeachhead (default off; QuantBotBeachhead.cpp). Stefan, 2026-11-29: "you can use infantry
+    /// to capture enemy buildings on different rock formations and use them as a beachhead to grow a
+    /// base of rocket turrets and other buildings to capture the terrain". A rock formation is a
+    /// 4-connected area of rock and slab (as onOwnRockFormation). The unit pass sends two free
+    /// Troopers/Soldiers to a lightly defended enemy zone on a formation where the house has no
+    /// building; a formation without our Construction Yard where we hold a captured zone is a
+    /// beachhead, and the yards build Rocket Turrets there first, then zones. Nothing here is saved:
+    /// a loaded game relabels the terrain and starts a new mission the same way on every peer.
+    /// A custom city game outside every campaign: where the switch acts and the state line is logged.
+    bool beachheadCityGame() const;
+    bool infantryBeachheadEnabled() const;
+    void updateInfantryBeachhead();
+    void planInfantryBeachhead(BuildPass& pass);
+    /// One beachhead order per scan across all yards: the waiting Rocket Turret (or the Wind Trap that
+    /// powers it) or zone, at its site.
+    void chooseYardInfantryBeachhead(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// What the house holds on one formation, with the turrets and zones its yards hold sites for there.
+    struct BeachheadHold {
+        int structures = 0, yards = 0, zones = 0, captured = 0, turrets = 0, rockTiles = 0;
+        int pendingTurrets = 0, pendingZones = 0;
+        Coord low = Coord::Invalid(), high = Coord::Invalid();   ///< bounds of our buildings there
+        std::vector<std::pair<Coord, Coord>> zoneRects;          ///< our zones there (origin, size)
+    };
+    void refreshBeachheadFormations(Uint32 now);
+    int beachheadFormationAt(int x, int y) const;
+    int beachheadFormationOf(Coord origin, Coord size) const;
+    std::map<int, BeachheadHold> surveyBeachheadFormations() const;
+    bool isBeachhead(int formation, const BeachheadHold& hold) const;
+    Coord findBeachheadTurretSite(int formation, const BeachheadHold& hold);
+    Coord findBeachheadZoneSite(int formation, const BeachheadHold& hold);
+    void trackBeachheadOrders(Uint32 now);
+    void logBeachheadState(Uint32 now, const std::map<int, BeachheadHold>& held) const;
+    std::vector<Uint32> beachheadLabels_;          ///< formation label of every tile, 0 off rock
+    std::vector<int> beachheadFormationTiles_;     ///< tiles of each label
+    std::vector<int> beachheadFormationKey_;       ///< each label's first tile index: its name in the logs
+    Uint32 beachheadLabelsCycle_ = std::numeric_limits<Uint32>::max();
+    struct BeachheadMission {
+        bool active = false;
+        Uint32 zone = NONE_ID, cycle = 0;
+        int formationKey = -1;
+        std::array<Uint32, 2> crew{{NONE_ID, NONE_ID}};
+    } beachheadMission_;
+    std::map<Uint32, Uint32> beachheadRetryAfter_;  ///< zone -> cycle it may be tried again
+    Uint32 beachheadNextMission_ = 0;
+    std::set<int> beachheadKnown_;                  ///< formation keys that are beachheads
+    struct BeachheadPlan {
+        bool active = false, ordered = false, turret = false;
+        int formationKey = -1, reserve = 0, turrets = 0, zones = 0;
+        Coord site = Coord::Invalid();
+    } beachheadPlan_;
+    Uint32 beachheadScanCycle_ = std::numeric_limits<Uint32>::max();
+    struct BeachheadOrder { Coord site; Uint32 item; int formationKey; Uint32 cycle; };
+    std::vector<BeachheadOrder> beachheadOrders_;   ///< logging only: placed or missed
+    struct BeachheadCounts {
+        int orders = 0, captured = 0, abandoned = 0, made = 0, lost = 0;
+        int turretsOrdered = 0, turretsPlaced = 0, zonesOrdered = 0, zonesPlaced = 0, missed = 0;
+    } beachheadCounts_;
+    Uint32 beachheadStateBucket_ = std::numeric_limits<Uint32>::max();
     /// ExtraAirports (default off; CityAircraft::extraAirportPays). This build pass's plan, scratch
     /// refilled by planExtraAirport every pass from the house's own plane record; nothing is saved.
     struct ExtraAirportPlan {
