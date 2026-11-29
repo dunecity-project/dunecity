@@ -31,13 +31,17 @@ public:
     int getPendingAircraft() const { return patrol.pendingAircraft; }
     ObjectInterface* getInterfaceContainer() override;
     /// City Plane Purchase: this Airport may launch a plane for CityAircraft::kPlanePrice now
-    /// (rule on, city game, powered, cooled down, the house below its plane limit and able to pay).
+    /// (rule on, city game, powered, the house below its plane limit and able to pay).
     bool canBuyAirplane() const;
-    /// Pays and launches; false, and nothing changes, unless canBuyAirplane().
+    /// Pays and launches in the same cycle; false, and nothing changes, unless canBuyAirplane().
     bool buyAirplane();
+    /// Loading a 9899-9912 save played under the retired City Plane Build Time: a positive purchase
+    /// clock is a plane already paid for and still being built, so it takes off now. True if it did.
+    bool launchLegacyBuild();
     /// The local player's Buy button: CMD_AIRPORT_BUY_AIRPLANE.
     void handleBuyAirplaneClick();
-    /// Game cycles until this Airport may sell its next plane.
+    /// Cycles left on the clock each sale starts at CityAircraft::kPurchaseCooldownMs; nothing waits
+    /// on it, probes read it to see a purchase.
     int getPurchaseCooldown() const { return purchaseCooldown; }
     /// Cycles until this Airport's free plane is ready (0: ready).
     int getFreePlaneTimer() const { return freePlaneTimer; }
@@ -52,26 +56,6 @@ public:
     /// launch restarts every Airport's clock. DUNECITY_TEST_FREE_PLANE_PER_AIRPORT=0/1 overrides it
     /// for experiments (read once per process, never a match rule).
     static bool freePlanePerAirport();
-    /// Match rule City Plane Build Time (default on; Stefan, 2026-11-26: "make buying planes take
-    /// time - so however long it takes for 1500 credits worth of unit by default it takes that long.
-    /// so the ai will want more airports to increase its build rate"). The Airport takes the price at
-    /// the order and launches the plane planeBuildCycles() later, one plane at a time, so N Airports
-    /// build N times as fast. DUNECITY_TEST_PLANE_BUILD_TIME=0/1 overrides it for experiments.
-    static bool planeBuildTime();
-    /// Game cycles a bought plane takes under planeBuildTime() (0 without it): the factory rule
-    /// (BuilderBase::updateProductionProgress pays price / (BuildTime x 15) a cycle, so an item takes
-    /// BuildTime x 15 cycles) applied to the plane's price at the rate of the house's Ornithopter,
-    /// the other aircraft: 1500 / 600 x 96 x 15 = 3,600 cycles, 57.6 s. Heavy Factory units spend
-    /// at the same rate (Siege Tank, Launcher) or close to it.
-    static int planeBuildCycles(int houseID);
-    /// True while this Airport is building a bought plane (planeBuildTime()).
-    bool isBuildingPlane() const { return planeBuildTime() && purchaseCooldown > 0; }
-    /// Percent of the bought plane built so far (0 when none is building), for the Airport panel.
-    int getPlaneBuildPercent() const;
-    /// Game cycles until the plane being built is ready (0 when none is building).
-    int getPlaneBuildRemaining() const { return isBuildingPlane() ? purchaseCooldown : 0; }
-    /// Airports of `house` building a plane now (0 without planeBuildTime()).
-    static int buildingPlanes(const House* house);
     /// True for a 3x3 Airport (see the class comment), false for the ordinary 4x4 one.
     bool isCompact() const { return compact; }
 

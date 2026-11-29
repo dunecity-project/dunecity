@@ -42,6 +42,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <random>
 #include <sstream>
@@ -90,9 +91,8 @@ struct Rules {
     bool patrol;
     bool carpet = false;    // City Plane Carpet Bombing: the stick instead of one aimed bomb a tile
     bool purchase = false;  // City Plane Purchase
-    // Protocol 137's rules are off unless a check asks for them, so the checks written for 136 keep
-    // their instant purchases and the one free plane a house (checkBuildTime, checkFreePerAirport).
-    bool buildTime = false;       // City Plane Build Time
+    // Protocol 137's free plane per Airport is off unless a check asks for it, so the checks written
+    // for 136 keep the one free plane a house (checkFreePerAirport).
     bool freePerAirport = false;  // City Plane Free Per Airport
     // Protocol 139's crash is off unless a check asks for it, so the crash checks written before it
     // keep the one-bomb crash (checkCrashBombs).
@@ -107,7 +107,6 @@ std::unique_ptr<Game> newGame(const std::string& mapData, int seed, const Rules&
     options.airportOrnithopterPatrol = rules.patrol;
     options.cityPlaneCarpetBombing = rules.carpet;
     options.cityPlanePurchase = rules.purchase;
-    options.cityPlaneBuildTime = rules.buildTime;
     options.cityPlaneFreePerAirport = rules.freePerAirport;
     options.cityPlaneCrashBombs = rules.crashBombs;
     // Every plane here flies a course the probe gives it, never a bombing run of its own choice.
@@ -1019,13 +1018,13 @@ void checkPurchase(const std::string& mapData) {
     }
 }
 
-// Stefan, 2026-11-26: "make buying planes take time - so however long it takes for 1500 credits
-// worth of unit by default it takes that long. so the ai will want more airports to increase its
-// build rate". City Plane Build Time: the price is paid at the order, the plane launches when its
-// Airport has built it (Airport::planeBuildCycles: 1500 / 600 x 96 x 15 = 3,600 cycles), one at a
-// time per Airport, so two Airports build two at once.
-void checkBuildTime(const std::string& mapData) {
-    auto game = newGame(mapData, 23, Rules{true, true, false, true, true, true, false});
+// Stefan, 2026-11-29: "revert planes so that they take no build time so you can spam them when you
+// have excess money". A plane takes off in the cycle it is paid for, from either Airport, and the
+// Airport sells the next at once (the protocol 137-201 City Plane Build Time made it wait 57.6 s, one
+// at a time per Airport). A 9899-9912 save played under that rule launches the planes its Airports
+// were still building when it loads; a current save launches nothing.
+void checkPaidLaunch(const std::string& mapData) {
+    auto game = newGame(mapData, 23, Rules{true, true, false, true, true});
     auto* owner = game->getHouse(HOUSE_ATREIDES);
     for(int i = 0; i < 8; ++i) place(owner, Structure_WindTrap, Coord(2 + 3 * (i / 4), 2 + 3 * (i % 4)));
     std::vector<Airport*> airports;
@@ -1035,33 +1034,81 @@ void checkBuildTime(const std::string& mapData) {
     }
     owner->startingCredits += 10000;
     const auto planes = [&] { return owner->getNumItems(Unit_AmbientAirplane); };
-    const int build = Airport::planeBuildCycles(HOUSE_ATREIDES);
-    require(build == 3600, "A bought plane does not take the build time of 1500 credits of Ornithopters (3,600 cycles): "
-                               + std::to_string(build));
-    const int before = owner->getCredits();
     const Uint32 ownPlayer = owner->getPlayerList().front()->getPlayerID();
-    Command(ownPlayer, CMD_AIRPORT_BUY_AIRPLANE, airports[0]->getObjectID()).executeCommand();
-    require(planes() == 0 && owner->getCredits() == before - CA::kPlanePrice && airports[0]->isBuildingPlane(),
-            "An order did not pay and start building instead of launching at once");
-    require(!airports[0]->canBuyAirplane() && airports[1]->canBuyAirplane(),
-            "An Airport took a second order while building, or a second Airport could not build");
-    Command(ownPlayer, CMD_AIRPORT_BUY_AIRPLANE, airports[1]->getObjectID()).executeCommand();
-    require(Airport::buildingPlanes(owner) == 2, "Two Airports are not building two planes");
-    for(int cycle = 1; cycle < build; ++cycle) game->updateGameState();
-    require(planes() == 0, "A plane launched before it was built");
-    for(int cycle = 0; cycle < 2 && planes() < 2; ++cycle) game->updateGameState();
-    require(planes() == 2 && Airport::buildingPlanes(owner) == 0 && airports[0]->canBuyAirplane(),
-            "The two built planes did not launch together and free their Airports");
-    record("build_time", "rule=1 build_cycles=" + std::to_string(build) + " two_airports_two_planes=1 paid_at_order=1");
+    for(int i = 0; i < 3; ++i) {
+        Airport* airport = airports[i % 2];
+        const Uint32 cycle = game->getGameCycleCount();
+        const int before = owner->getCredits();
+        Command(ownPlayer, CMD_AIRPORT_BUY_AIRPLANE, airport->getObjectID()).executeCommand();
+        require(game->getGameCycleCount() == cycle && planes() == i + 1 && owner->getCredits() == before - CA::kPlanePrice,
+                "A paid plane did not take off in the cycle it was paid for");
+        const AmbientAirplane* newest = nullptr;
+        for(const AmbientAirplane* plane : AmbientAirplane::all())
+            if(plane->getOwner() == owner && (!newest || plane->getObjectID() > newest->getObjectID())) newest = plane;
+        require(newest && newest->isBought() && newest->getTakeoffFrame() > 0, "The paid plane is not on its runway taking off");
+        require(airport->canBuyAirplane(), "An Airport held its next sale after a purchase");
+        game->updateGameState();
+    }
+    record("paid_launch", "rule=retired same_cycle_launches=3 next_sale_at_once=1");
+
+    // Airport 0 is building a paid plane, as in a 9899-9912 save under City Plane Build Time.
+    airports[0]->purchaseCooldown = 1234;
+    airports[1]->purchaseCooldown = 0;
+    const Uint32 firstAirport = airports[0]->getObjectID(), secondAirport = airports[1]->getObjectID();
+    const int savedPlanes = planes();
+    int loadedCredits = -1;
+    const std::string path = gOut + "/city-plane-paid-launch.dls";
+    require(game->saveGame(path), "Could not write the save");
     game.reset();
     currentGame = nullptr;
+    std::string bytes;
+    {
+        std::ifstream input(path, std::ios::binary);
+        bytes.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    }
+    const auto version = [&] { return Uint32(Uint8(bytes[4])) | Uint32(Uint8(bytes[5])) << 8
+                                      | Uint32(Uint8(bytes[6])) << 16 | Uint32(Uint8(bytes[7])) << 24; };
+    require(bytes.size() > 8 && version() == SAVEGAMEVERSION, "The save header is not the current version");
+    for(const bool legacy : {false, true}) {
+        std::string data = bytes;
+        if(legacy) {
+            const Uint32 old = SAVEGAMEVERSION_CITY_PLANE_NO_BUILD_TIME - 1;
+            for(int b = 0; b < 4; ++b) data[4 + b] = char((old >> (8 * b)) & 0xff);
+        }
+        const std::string file = gOut + (legacy ? "/city-plane-legacy-build.dls" : "/city-plane-current.dls");
+        std::ofstream(file, std::ios::binary).write(data.data(), std::streamsize(data.size()));
+        game = std::make_unique<Game>();
+        currentGame = game.get();
+        game->initGame(GameInitSettings(file));
+        game->initializeGameLoop();
+        owner = game->getHouse(HOUSE_ATREIDES);
+        const auto* first = dynamic_cast<Airport*>(game->getObjectManager().getObject(firstAirport));
+        const auto* second = dynamic_cast<Airport*>(game->getObjectManager().getObject(secondAirport));
+        require(first && second && game->getGameInitSettings().legacyCityPlaneBuildTime(), "The save lost its Airports");
+        // The legacy plane was paid for in the old game: its launch charges nothing again.
+        require(loadedCredits < 0 || owner->getCredits() == loadedCredits, "Launching a legacy build charged the house");
+        loadedCredits = owner->getCredits();
+        if(legacy) {
+            require(planes() == savedPlanes + 1 && first->getPurchaseCooldown() == MILLI2CYCLES(CA::kPurchaseCooldownMs)
+                        && second->getPurchaseCooldown() == 0,
+                    "A 9899-9912 save did not launch the one plane its Airport was building");
+        } else {
+            require(planes() == savedPlanes && first->getPurchaseCooldown() == 1234,
+                    "A current save launched a plane from its purchase clock");
+        }
+        record("paid_launch", std::string(legacy ? "save=" + std::to_string(SAVEGAMEVERSION_CITY_PLANE_NO_BUILD_TIME - 1)
+                                                 : "save=current")
+                                  + " planes=" + std::to_string(savedPlanes) + "->" + std::to_string(planes()));
+        game.reset();
+        currentGame = nullptr;
+    }
 }
 
 // Stefan, 2026-11-26: "you get a free plane per airport". City Plane Free Per Airport: three Airports
 // that stand at the start each launch their free plane at five minutes; off, the house has one.
 void checkFreePerAirport(const std::string& mapData) {
     for(const bool perAirport : {false, true}) {
-        auto game = newGame(mapData, 29, Rules{true, true, false, true, false, false, perAirport});
+        auto game = newGame(mapData, 29, Rules{true, true, false, true, false, perAirport});
         auto* owner = game->getHouse(HOUSE_ATREIDES);
         for(int i = 0; i < 8; ++i) place(owner, Structure_WindTrap, Coord(2 + 3 * (i / 4), 2 + 3 * (i % 4)));
         for(int i = 0; i < 3; ++i)
@@ -1567,7 +1614,7 @@ int runCityPlaneEffect() {
     check([&] { checkCrashBombs(mapData); });
     check([&] { checkBuildingSplash(mapData); });
     check([&] { checkPurchase(mapData); });
-    check([&] { checkBuildTime(mapData); });
+    check([&] { checkPaidLaunch(mapData); });
     check([&] { checkFreePerAirport(mapData); });
     check([&] { checkPictures(mapData); });
     check([&] { checkFall(mapData); });

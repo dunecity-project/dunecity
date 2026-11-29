@@ -1476,7 +1476,6 @@ int main(int argc, char *argv[]) {
             settings.gameOptions.cityPlaneCarpetBombing = myINIFile.getBoolValue("Game Options", "City Plane Carpet Bombing", true);
             settings.gameOptions.cityPlaneBombingRuns = myINIFile.getBoolValue("Game Options", "City Plane Bombing Runs", true);
             settings.gameOptions.cityPlanePurchase = myINIFile.getBoolValue("Game Options", "City Plane Purchase", true);
-            settings.gameOptions.cityPlaneBuildTime = myINIFile.getBoolValue("Game Options", "City Plane Build Time", true);
             settings.gameOptions.cityPlaneFreePerAirport = myINIFile.getBoolValue("Game Options", "City Plane Free Per Airport", true);
             settings.gameOptions.cityPlaneCrashBombs = myINIFile.getBoolValue("Game Options", "City Plane Crash Bombs", true);
             settings.gameOptions.garrisoningAndCapturing = myINIFile.getBoolValue("Game Options", "Garrisoning and Capturing", true);

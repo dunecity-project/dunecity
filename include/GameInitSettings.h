@@ -285,6 +285,11 @@ public:
         gameOptions = options;
         chaosCampaignEligible = chaosCampaignEligible && options.chaosMode;
     }
+    /// Read side only: the stream's city rules byte left bit 2 clear, which before protocol 202 meant
+    /// the retired City Plane Build Time rule was on. Only a save from 9899 up to 9912 consults it, to
+    /// launch the planes its Airports were still building (Game::loadSaveGame). Never written,
+    /// compared or hashed.
+    inline bool legacyCityPlaneBuildTime() const { return legacyPlaneBuildTime; }
     inline GraphicsSkin getCampaignGraphicsSkin() const { return campaignGraphicsSkin; };
     inline void setCampaignGraphicsSkin(GraphicsSkin skin) { campaignGraphicsSkin = skin; };
 
@@ -372,6 +377,7 @@ private:
     bool            localSpectator = false;
 
     SettingsClass::GameOptionsClass gameOptions;
+    bool            legacyPlaneBuildTime = false;   ///< See legacyCityPlaneBuildTime(); read side only
     GraphicsSkin    campaignGraphicsSkin = GraphicsSkin::SimCity;
 
     // Mod info for save/replay compatibility

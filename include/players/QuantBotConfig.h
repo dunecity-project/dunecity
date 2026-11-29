@@ -324,7 +324,7 @@ struct QuantBotConfig {
         int palaceWorm;
         bool buildUpToEnemy;                   ///< Default on (protocol 141): a site may touch enemy buildings at no cost, and light enemy fire is a fallback site (TacticalSafetyPolicy::enemyBorderTileScore). Off only for experiment arms (play style @old-enemy-spacing).
         bool airThreatTurrets;                 ///< Default off (no fewer buildings bombed in 48 paired matches): the same turrets before the first bomb, once another team can bomb it; paid ahead of strategic and civic savings.
-        bool extraAirports;                    ///< Default on: another Airport (up to 4) when its free planes and production would repay its price in 20 minutes, up to 8 for a rich house (CityAircraft::extraAirportPays, kMaxAirportsPerRichHouse).
+        bool extraAirports;                    ///< Default on: another Airport (up to 4) when its free planes would repay its price in 20 minutes (CityAircraft::extraAirportPays).
         bool airportTurrets;                   ///< Default off (same Airports bombed, level placement in 288 mixed matches): every own Airport keeps 4 Rocket Turrets within 5 tiles, refilled when lost (QuantBotAirDefencePolicy.h).
         bool hospitalInfantry;                 ///< Default off (level in two 288-game mixed screens: sent under fire -0.017, -0.09..+0.06; out of contact only -0.005, -0.09..+0.07): a soldier below 60% health with no armed enemy in reach for 500 cycles goes to a Hospital (match rule Hospital Care; dunecity/HospitalCare.h); a soldier on a trip is reserved until healed.
         /// Rocket Turrets at the front (default off until measured; TurretFrontPolicy.h). Each is its own arm.
@@ -926,6 +926,11 @@ struct QuantBotConfig {
         /// value: an order that would cross it is not placed, by any controller. Nothing already
         /// fielded is removed; over the cap the house just stops buying infantry. Default OFF.
         bool infantryCap;
+        /// Stefan, 2026-11-29: "the ai cant break the gridlock. the mass assaults will help but also mass
+        /// airplanes will too". With excess money (cash beyond twice its spending reserve,
+        /// CityAircraft::planeSpamBuys) and its army capped or stalled, the house buys city airplanes
+        /// up to the ten in the air in one build pass, whatever its planes' record. Default OFF.
+        bool planeSpam;
         /// Stateless existing-composition/technology experiment, default OFF.
         /// Current paired outcome audits reject adoption; see HANDOVER.
         bool simpleTechSavings;

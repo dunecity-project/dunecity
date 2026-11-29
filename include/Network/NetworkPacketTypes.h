@@ -593,7 +593,11 @@
 //      Safe capacity recovery empties legacy Hospital crews. Save9912 drops the old retreat latch.
 // 201: Soldier and Infantry squad range 3 applies only to Dune City (city) matches; vanilla is back to 2
 //      (Stefan: "the range change should only be for dunecity mod"). No save layout change.
-#define NETWORK_PROTOCOL_VERSION            201
+// 202: City Plane Build Time retired (Stefan, 2026-11-29: "revert planes so that they take no build
+//      time so you can spam them when you have excess money"): a bought plane launches in the cycle it
+//      is paid for, as up to protocol 136; bit 2 of the MOD18 city rules byte is written clear and
+//      ignored. Default-off QuantBot PlaneSpam. Save 9913.
+#define NETWORK_PROTOCOL_VERSION            202
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

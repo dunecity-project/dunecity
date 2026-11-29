@@ -5717,6 +5717,15 @@ bool Game::loadSaveGame(InputStream& stream) {
     // Sandworms of a save from before the Natives house still belong to the houses its map
     // named; they become Natives' now. (Newer saves already store them as Natives'.)
     if(savegameVersion < SAVEGAMEVERSION_NATIVES) retagSandwormsToNatives();
+    // City Plane Build Time is retired (protocol 202): a 9899-9912 save played under it may hold
+    // planes paid for and still being built. They take off now, as a purchase does today.
+    if(savegameVersion >= SAVEGAMEVERSION_CITY_PLANE_BUILD_TIME && savegameVersion < SAVEGAMEVERSION_CITY_PLANE_NO_BUILD_TIME
+       && gameInitSettings.legacyCityPlaneBuildTime()) {
+        std::vector<Airport*> airports;
+        for(StructureBase* structure : structureList)
+            if(structure->getItemID() == Structure_Airport) airports.push_back(static_cast<Airport*>(structure));
+        for(Airport* airport : airports) airport->launchLegacyBuild();
+    }
 
     // Reconstruct saved generation totals (including older constant-output windtraps)
     // from the loaded generators using current rules, without changing demand.

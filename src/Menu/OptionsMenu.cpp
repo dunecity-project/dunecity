@@ -924,7 +924,7 @@ void OptionsMenu::saveConfiguration2File() {
     myINIFile.setBoolValue("Game Options", "City Plane Carpet Bombing", settings.gameOptions.cityPlaneCarpetBombing);
     myINIFile.setBoolValue("Game Options", "City Plane Bombing Runs", settings.gameOptions.cityPlaneBombingRuns);
     myINIFile.setBoolValue("Game Options", "City Plane Purchase", settings.gameOptions.cityPlanePurchase);
-    myINIFile.setBoolValue("Game Options", "City Plane Build Time", settings.gameOptions.cityPlaneBuildTime);
+    myINIFile.removeKey("Game Options", "City Plane Build Time");   // retired at protocol 202
     myINIFile.setBoolValue("Game Options", "City Plane Free Per Airport", settings.gameOptions.cityPlaneFreePerAirport);
     myINIFile.setBoolValue("Game Options", "City Plane Crash Bombs", settings.gameOptions.cityPlaneCrashBombs);
     myINIFile.removeKey("Game Options", "Zone Garrisons");

@@ -685,38 +685,34 @@ inline constexpr bool richBuys(int64_t surplus) { return surplus >= kRichSurplus
 // be useful. one off 5k which gets paid back in 16.5 minutes i believe"; then "you get a free plane per
 // airport. you need to think that the free plane alone gets you free damage"). QuantBot switch
 // ExtraAirports, default on (protocol 137). The city counts one Airport (hasAirport), but under the
-// match rules City Plane Free Per Airport (Airport::freePlanePerAirport) and City Plane Build Time
-// (Airport::planeBuildTime) each Airport adds a free plane every kFreePlaneMs and builds one bought
-// plane at a time, so an extra Airport is worth what its free planes destroy and, while every Airport
-// is building, a production line worth what a bought plane destroys beyond its price for every plane it
-// can build. QuantBot builds one when its own planes' record says that pays back the Airport's price
-// within kAirportPaybackMinutes: value per ended flight v (the house's combat record of the plane: price
-// x share of hit points removed, buildings and units, bombs and crashes) times the free flights in that
-// time, plus (v - plane price) times the planes built in that time. 5,000 over 20 minutes and a free
-// plane every five is 1,250 a flight; a line alone
-// (57.6 s a plane) needs v of 1,740 at a 1,500 price.
+// match rule City Plane Free Per Airport (Airport::freePlanePerAirport) each Airport adds a free plane
+// every kFreePlaneMs, so an extra Airport is worth what its free planes destroy. QuantBot builds one
+// when its own planes' record says that pays back the Airport's price within kAirportPaybackMinutes:
+// value per ended flight (the house's combat record of the plane: price x share of hit points removed,
+// buildings and units, bombs and crashes) times the free flights in that time. 5,000 over 20 minutes
+// and a plane every five is 1,250 a flight. (Protocols 137-201 also counted an Airport as a production
+// line under City Plane Build Time; a bought plane now launches at once, so an Airport adds none.)
 inline constexpr int kAirportPaybackMinutes = 20;
 /// Flights of its own that must have ended before a computer player judges another Airport.
 inline constexpr int kAirportEvidenceFlights = 3;
-/// Airports a computer player builds at most under ExtraAirports on their payback, the first included.
+/// Airports a computer player builds at most under ExtraAirports, the first one included.
 inline constexpr int kMaxAirportsPerHouse = 4;
-/// A rich house (richBuys) whose Airports are all building planes builds more whatever their payback,
-/// up to this many (Stefan, 2026-11-26: "if an ai has a lot of money planes win games. they abliterate
-/// the enemy"): in planeswin.dls the rich Harkonnen turned its surplus into 882 planes from one Airport
-/// and they finished the last rival. With build time each Airport is one production line.
-inline constexpr int kMaxAirportsPerRichHouse = 8;
-/// `freePlaneMs`: an extra Airport's free plane every that many ms (0: it adds none). `buildMs`: the
-/// time it takes to build a bought plane of `planePrice` (0: planes are not built, they launch at once).
+/// `freePlaneMs`: an extra Airport's free plane every that many ms (0: it adds none).
 inline constexpr bool extraAirportPays(int64_t valuePerFlight, int flightsEnded, int64_t airportPrice,
-                                       int64_t freePlaneMs = kFreePlaneMs, int64_t planePrice = kPlanePrice,
-                                       int64_t buildMs = 0) {
-    const int64_t horizon = int64_t(kAirportPaybackMinutes) * 60000;
-    const int64_t margin = valuePerFlight > planePrice ? valuePerFlight - planePrice : 0;
-    const bool free = freePlaneMs > 0, built = buildMs > 0;
-    const int64_t gain = free && built ? horizon * (valuePerFlight * buildMs + margin * freePlaneMs)
-                       : free ? horizon * valuePerFlight : built ? horizon * margin : 0;
-    const int64_t cost = airportPrice * (free ? freePlaneMs : 1) * (built ? buildMs : 1);
-    return flightsEnded >= kAirportEvidenceFlights && (free || built) && gain >= cost;
+                                       int64_t freePlaneMs = kFreePlaneMs) {
+    return flightsEnded >= kAirportEvidenceFlights && freePlaneMs > 0
+        && valuePerFlight * kAirportPaybackMinutes * 60000 >= airportPrice * freePlaneMs;
+}
+
+// PlaneSpam (QuantBot switch, default off; Stefan, 2026-11-29: "revert planes so that they take no
+// build time so you can spam them when you have excess money. ... the ai cant break the gridlock. the
+// mass assaults will help but also mass airplanes will too"). Excess money is cash beyond twice the
+// house's spending reserve: `reserve` is what QuantBot::buyCityAirplanes always keeps after a plane
+// (the largest of the build pass's economy, strategic, civic and city working reserves, plus its cash
+// floor), so a house buys only while it would still hold that reserve twice over after paying. With
+// its army capped or stalled it then buys plane after plane, up to the ten in the air.
+inline constexpr bool planeSpamBuys(int64_t money, int64_t reserve, int price = kPlanePrice) {
+    return reserve >= 0 && money - price >= 2 * reserve;
 }
 
 // ---------------------------------------------------------------------------

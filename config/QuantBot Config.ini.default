@@ -735,9 +735,7 @@ AirliftColonists=0
 # it makes sense to buy more airports". Another Airport (up to 4) when this house's planes have
 # destroyed enough per flight for that Airport's free planes to repay its price within 20 minutes
 # (CityAircraft::extraAirportPays), from spare cash only: each Airport has its own free plane (City Plane
-# Free Per Airport) and builds one bought plane at a time (City Plane Build Time; counted while every
-# Airport is busy). A rich house (30,000 beyond its reserves and the Airport's price) with every
-# Airport building orders more, up to 8, whatever the payback. 0 = off.
+# Free Per Airport). A bought plane launches at once from any Airport. 0 = off.
 ExtraAirports=1
 # Save a solvent city's first useful Starport instead of zoning its price away.
 CityStarportSupply=1
@@ -789,6 +787,10 @@ InfantryInMix=0
 # Stefan, 2026-11-29: "cap troopers at 25% of army". All AI infantry, garrisoned and queued included,
 # at most 25% of the whole army military value; over it the AI stops buying infantry, never removes any.
 InfantryCap=0
+# Stefan, 2026-11-29: "the ai cant break the gridlock ... mass airplanes will too". Excess money (cash
+# beyond twice the house's spending reserve) and an army capped by its value limit or stalled (every
+# military producer busy) buy city airplanes up to the ten in the air in one build pass.
+PlaneSpam=0
 # Stateless existing-composition/technology experiment; paired outcomes rejected adoption.
 # Default OFF. No saved budget, save-format change or protocol change.
 SimpleTechSavings=0

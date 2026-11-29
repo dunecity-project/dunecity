@@ -524,10 +524,32 @@ void QuantBot::firePalaceWeapon(const Palace* pPalace) {
     buy". There is no wait between purchases; what decides is the record of the house's own
     planes (CityAircraft::purchasePays): the credit value their bombs have destroyed against
     1500 for every flight that has ended. The free plane gives the first evidence. One purchase
-    per Airport and build pass (the order is a command, so the count of planes in the air only
-    moves once it has run), up to the ten-plane limit (Airport::canBuyAirplane). A plane is
+    per Airport and build pass, up to the ten-plane limit (Airport::canBuyAirplane). A plane is
     only worth buying while another team has a building to bomb, and bombing must be on.
+
+    PlaneSpam (default off; Stefan, 2026-11-29: "the ai cant break the gridlock. the mass assaults
+    will help but also mass airplanes will too"): with excess money (CityAircraft::planeSpamBuys,
+    cash beyond twice `reserve`) and the army capped or stalled (planeSpamArmyHeld), an Airport
+    sells plane after plane in this pass, whatever the record, up to the ten in the air. Each
+    plane takes off as it is paid for, and City Plane Bombing Runs aim every leg of its flight at
+    an enemy building.
 */
+bool QuantBot::planeSpamArmyHeld(const BuildPass& pass, bool& capped, bool& stalled) const {
+    capped = pass.militaryValue >= pass.militaryBudget;
+    int producers = 0, busy = 0;
+    for (const StructureBase* structure : getStructureList()) {
+        if (structure->getOwner() != getHouse() || structure->getHealth() <= 0 || !structure->isABuilder()) continue;
+        const Uint32 item = structure->getItemID();
+        if (item != Structure_Barracks && item != Structure_WOR && item != Structure_LightFactory
+            && item != Structure_HeavyFactory && item != Structure_HighTechFactory) continue;
+        const auto* builder = static_cast<const BuilderBase*>(structure);
+        ++producers;
+        if (builder->getProductionQueueSize() > 0 || builder->isUpgrading()) ++busy;
+    }
+    stalled = busy == producers;
+    return capped || stalled;
+}
+
 void QuantBot::buyCityAirplanes(BuildPass& pass) {
     const auto& options = currentGame->getGameInitSettings().getGameOptions();
     if (!options.cityPlanePurchase || !options.cityPlaneBombing || builderOnly()) return;
@@ -545,9 +567,14 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
     cityPlaneBuyScore = CA::planeBuyScore(pass.armyPerformanceScore);
     const int price = CA::planePrice();
     const bool pays = CA::planeWorthBuying(rewardMilli, flightsEnded, pass.armyPerformanceScore, price);
+    bool capped = false, stalled = false;
+    const bool spam = botConfig().force.planeSpam && CA::planeSpamBuys(pass.money, reserve, price)
+        && planeSpamArmyHeld(pass, capped, stalled);
     // Or heaps of money: it buys although single planes do not pay, to break up a massively
-    // built city (CityAircraft::richBuys). Checked again at each Airport as the money goes.
-    if (!pays && !CA::richBuys(int64_t(pass.money) - reserve)) return;
+    // built city (CityAircraft::richBuys). Checked again before each plane as the money goes.
+    if (!pays && !spam && !CA::richBuys(int64_t(pass.money) - reserve)) return;
+    const int moneyBefore = pass.money;
+    int spamBought = 0;
     bool enemyBuilding = false, checked = false;
     for (const StructureBase* structure : getStructureList()) {
         if (structure->getOwner() != getHouse() || structure->getItemID() != Structure_Airport) continue;
@@ -563,16 +590,30 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
             }
         }
         if (!enemyBuilding) return;
-        if (!pays && !CA::richBuys(int64_t(pass.money) - reserve)) break;
-        if (!doBuyCityAirplane(airport)) continue;
-        pass.money -= price;
-        traceDecision("city_airplane_bought", AITelemetry::Record().set("airport", airport->getObjectID())
-            .set("price", price).set("spendable_after", pass.money).set("reserve", reserve)
-            .set("flights_ended", flightsEnded).set("destroyed_credits", destroyedCredits)
-            .set("pays", pays ? 1 : 0).set("plane_score", CA::planePerformanceScore(rewardMilli, flightsEnded, price))
-            .set("buy_score", cityPlaneBuyScore)
-            .set("planes", getHouse()->getNumItems(Unit_AmbientAirplane)));
+        // One plane per Airport and pass on the record or heaps of money; PlaneSpam buys on while
+        // the money stays excess.
+        for (bool more = true; more && airport->canBuyAirplane() && pass.money >= price + reserve;) {
+            const bool spamming = spam && CA::planeSpamBuys(pass.money, reserve, price);
+            if (!spamming && !pays && !CA::richBuys(int64_t(pass.money) - reserve)) break;
+            if (!doBuyCityAirplane(airport)) break;
+            pass.money -= price;
+            more = spamming;
+            if (spamming) ++spamBought;
+            traceDecision("city_airplane_bought", AITelemetry::Record().set("airport", airport->getObjectID())
+                .set("price", price).set("spendable_after", pass.money).set("reserve", reserve)
+                .set("flights_ended", flightsEnded).set("destroyed_credits", destroyedCredits)
+                .set("pays", pays ? 1 : 0).set("plane_score", CA::planePerformanceScore(rewardMilli, flightsEnded, price))
+                .set("buy_score", cityPlaneBuyScore).set("plane_spam", spamming ? 1 : 0)
+                .set("planes", getHouse()->getNumItems(Unit_AmbientAirplane)));
+        }
     }
+    if (spamBought == 0) return;
+    planeSpamBuys_ += spamBought;
+    // One line per spending pass for the match tables (tests/ai/plane-spam-save.py).
+    SDL_Log("CITY_PLANE_SPAM: house=%d bought=%d planes=%d money=%d->%d reserve=%d capped=%d stalled=%d "
+            "military=%d budget=%d cycle=%u", getHouse()->getHouseID(), spamBought,
+            getHouse()->getNumItems(Unit_AmbientAirplane), moneyBefore, pass.money, reserve, capped ? 1 : 0,
+            stalled ? 1 : 0, pass.militaryValue, pass.militaryBudget, getGameCycleCount());
 }
 
 void QuantBot::fighterPass() {

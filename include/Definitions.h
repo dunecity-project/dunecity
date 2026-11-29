@@ -273,7 +273,12 @@
 //       omit the retired healing rate/remainders; older records are consumed without applying them.
 // 9912: Garrison occupants no longer retreat at low building HP. The obsolete zone
 //       crossing latch is omitted; 9907..9911 records are consumed without restoring it.
-#define SAVEGAMEVERSION     9912
+// 9913: City Plane Build Time retired: an Airport's purchase clock follows a plane already launched,
+//       and bit 2 of the city rules byte is clear. A 9899-9912 save with the rule on launches the
+//       planes its Airports were building when it loads (Game::loadSaveGame). Layout unchanged.
+#define SAVEGAMEVERSION     9913
+/// First save in which no Airport is building a bought plane (City Plane Build Time retired).
+#define SAVEGAMEVERSION_CITY_PLANE_NO_BUILD_TIME 9913
 /// First save without the automatic low-health garrison retreat latch.
 #define SAVEGAMEVERSION_ZONE_GARRISON_NO_AUTO_RETREAT 9912
 /// First save without garrison healing rate or occupant division remainders.

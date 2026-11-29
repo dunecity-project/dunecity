@@ -366,7 +366,6 @@ GameInitSettings::GameInitSettings(InputStream& stream) {
     gameOptions.cityPlaneCarpetBombing = true;
     gameOptions.cityPlaneBombingRuns = true;
     gameOptions.cityPlanePurchase = true;
-    gameOptions.cityPlaneBuildTime = true;
     gameOptions.cityPlaneFreePerAirport = true;
     gameOptions.cityPlaneCrashBombs = true;
     // A Park counts as a road unless the stream carries the off bit (bit 6 of the city rules).
@@ -521,9 +520,12 @@ GameInitSettings::GameInitSettings(InputStream& stream) {
                     // so no value is invalid.
                     gameOptions.mountainScenery = (cityRules & 1) != 0;
                     gameOptions.unpoweredZonesVacate = (cityRules & 2) != 0;
-                    // Protocol 137: bits 2-3 are set when City Plane Build Time or City Plane Free Per
-                    // Airport is off, so a stream that plays the default rules is the byte it was.
-                    gameOptions.cityPlaneBuildTime = (cityRules & 4) == 0;
+                    // Bit 2 (protocols 137-201) was set when City Plane Build Time was off. That rule is
+                    // retired (protocol 202: a bought plane launches at once); the bit is consumed and
+                    // kept only for a 9899-9912 save's Airports still building a plane.
+                    legacyPlaneBuildTime = (cityRules & 4) == 0;
+                    // Protocol 137: bit 3 is set when City Plane Free Per Airport is off, so a stream
+                    // that plays the default rule is the byte it was.
                     gameOptions.cityPlaneFreePerAirport = (cityRules & 8) == 0;
                     // Protocol 139: bit 4 is set when City Plane Crash Bombs is off.
                     gameOptions.cityPlaneCrashBombs = (cityRules & 16) == 0;
@@ -761,8 +763,9 @@ void GameInitSettings::save(OutputStream& stream) const {
     stream.writeBool(gameOptions.damageLowersLandValue);
     stream.writeUint8((gameOptions.mountainScenery ? 1 : 0)
         | (gameOptions.unpoweredZonesVacate ? 2 : 0)
-        // Bits 2-3 (protocol 137): City Plane Build Time off, City Plane Free Per Airport off.
-        | (gameOptions.cityPlaneBuildTime ? 0 : 4) | (gameOptions.cityPlaneFreePerAirport ? 0 : 8)
+        // Bit 2 retired (City Plane Build Time, protocols 137-201), written clear. Bit 3 (protocol
+        // 137): City Plane Free Per Airport off.
+        | (gameOptions.cityPlaneFreePerAirport ? 0 : 8)
         // Bit 4 (protocol 139): City Plane Crash Bombs off.
         | (gameOptions.cityPlaneCrashBombs ? 0 : 16)
         // Bit 5 (originally protocol 144): Garrisoning and Capturing off.

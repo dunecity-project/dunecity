@@ -2551,7 +2551,6 @@ private:
         int flightsEnded = 0;         ///< own plane flights that have ended
         int64_t valuePerFlight = 0;   ///< combat record of the plane over its ended flights, credits
         int reserve = 0;              ///< cash that must remain after paying
-        bool rich = false;            ///< ordered as a rich house's production line, not on payback
     } extraAirportPlan;
     /// ExtraAirports switch, with the experiment-only DUNECITY_TEST_EXTRA_AIRPORTS override.
     bool extraAirportsEnabled() const;
@@ -2785,6 +2784,11 @@ private:
     /// City Plane Purchase: buys a city airplane at each own Airport that can sell one, from
     /// what this pass left over (QuantBotBuild.cpp).
     void buyCityAirplanes(BuildPass& pass);
+    /// PlaneSpam: the army cannot take this pass's money. `capped`: the queue-inclusive army is at
+    /// its military budget; `stalled`: every own military producer is busy, or the house has none.
+    bool planeSpamArmyHeld(const BuildPass& pass, bool& capped, bool& stalled) const;
+    /// Planes PlaneSpam bought (match log and probes only; not saved, no effect on play).
+    Uint64 planeSpamBuys_ = 0;
     /// The Fighter role's build-phase work instead of build(): retreat point and palace weapons.
     void fighterPass();
     void attack(int militaryValue);

@@ -2260,40 +2260,57 @@ TEST_CASE("Choosing an authored support faction never replaces a family campaign
     REQUIRE(context->slots[1].house != context->slots[2].house);
 }
 
-TEST_CASE("Protocol 137 city plane rules ride bits 2-3 of the MOD18 city rules byte, set only when off",
+// Stefan, 2026-11-29: "revert planes so that they take no build time so you can spam them when you have
+// excess money". City Plane Build Time (bit 2, protocols 137-201) is retired: written clear, read only
+// so a 9899-9912 save can launch the planes its Airports were building. Bit 3 is still City Plane Free
+// Per Airport, set only when off.
+TEST_CASE("Protocol 202 retires City Plane Build Time from bit 2 of the MOD18 city rules byte; bit 3 stays",
           "[combat][network][save]") {
     SettingsClass::GameOptionsClass defaults;
-    REQUIRE(defaults.cityPlaneBuildTime);
     REQUIRE(defaults.cityPlaneFreePerAirport);
     auto original = makeCoop(false, true);
     const auto plainOptions = original.getGameOptions();
-    REQUIRE(plainOptions.cityPlaneBuildTime);
     REQUIRE(plainOptions.cityPlaneFreePerAirport);
     OMemoryStream plainSaved; plainSaved.open(); original.save(plainSaved);
     const std::string plain(plainSaved.getData(), plainSaved.getDataLength());
 
     auto options = plainOptions;
-    options.cityPlaneBuildTime = GENERATE(true, false);
-    options.cityPlaneFreePerAirport = GENERATE(true, false);
+    options.cityPlaneFreePerAirport = false;
     original.setGameOptions(options);
     OMemoryStream saved; saved.open(); original.save(saved);
     const std::string encoded(saved.getData(), saved.getDataLength());
-    if(options.cityPlaneBuildTime && options.cityPlaneFreePerAirport) {
-        // The default rules leave the stream and the options hash as protocol 136 wrote them.
-        REQUIRE(encoded == plain);
-        REQUIRE(options.getHash() == plainOptions.getHash());
-    } else {
-        REQUIRE(encoded.size() == plain.size());
-        REQUIRE(encoded != plain);
-        REQUIRE(options != plainOptions);
-        REQUIRE(options.getHash() != plainOptions.getHash());
+    REQUIRE(encoded.size() == plain.size());
+    REQUIRE(options != plainOptions);
+    REQUIRE(options.getHash() != plainOptions.getHash());
+    // City Plane Free Per Airport off changes only the city rules byte, by bit 3; bit 2 is clear.
+    size_t rules = std::string::npos;
+    for(size_t i = 0; i < plain.size(); ++i) {
+        if(plain[i] == encoded[i]) continue;
+        REQUIRE(rules == std::string::npos);
+        rules = i;
     }
+    REQUIRE(rules != std::string::npos);
+    REQUIRE((Uint8(plain[rules]) ^ Uint8(encoded[rules])) == 8);
+    REQUIRE((Uint8(plain[rules]) & 4) == 0);
     saved.writeUint32(0xabcdef01u);
     IMemoryStream input(saved.getData(), saved.getDataLength());
     GameInitSettings restored(input);
     REQUIRE(restored.getGameOptions() == options);
     REQUIRE(restored.getGameOptions().getHash() == options.getHash());
     REQUIRE(input.readUint32() == 0xabcdef01u);
+    // Bit 2 clear is what protocols 137-201 wrote with City Plane Build Time on.
+    REQUIRE(restored.legacyCityPlaneBuildTime());
+
+    // A 137-201 stream with City Plane Build Time off set bit 2: the same options and hash today.
+    std::string legacy = plain;
+    legacy[rules] = char(Uint8(legacy[rules]) | 4);
+    IMemoryStream legacyInput(legacy.data(), legacy.size());
+    GameInitSettings legacyRestored(legacyInput);
+    REQUIRE(legacyRestored.getGameOptions() == plainOptions);
+    REQUIRE(legacyRestored.getGameOptions().getHash() == plainOptions.getHash());
+    REQUIRE_FALSE(legacyRestored.legacyCityPlaneBuildTime());
+    OMemoryStream rewritten; rewritten.open(); legacyRestored.save(rewritten);
+    REQUIRE(std::string(rewritten.getData(), rewritten.getDataLength()) == plain);
 }
 
 TEST_CASE("Protocol 139 City Plane Crash Bombs rides bit 4 of the MOD18 city rules byte, set only when off",

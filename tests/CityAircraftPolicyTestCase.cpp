@@ -492,13 +492,25 @@ TEST_CASE("Another Airport is built only when its free planes repay its price in
     CHECK(extraAirportPays(500, 10, 5000, 120000));
     CHECK_FALSE(extraAirportPays(499, 10, 5000, 120000));
     CHECK_FALSE(extraAirportPays(1000000, 10, 5000, 0));
-    // A production line alone (no free plane, 57.6 s a plane at 1,500): (v - 1500) x 20.8 >= 5,000.
-    CHECK(extraAirportPays(1740, 10, 5000, 0, 1500, 57600));
-    CHECK_FALSE(extraAirportPays(1739, 10, 5000, 0, 1500, 57600));
-    CHECK_FALSE(extraAirportPays(1500, 10, 5000, 0, 1500, 57600));   // a plane that only repays itself
-    // Both: the free plane's 1,000 x 4 plus the line's 100 x 20.8 is 6,083.
-    CHECK(extraAirportPays(1000, 10, 5000, 300000, 900, 57600));
-    CHECK_FALSE(extraAirportPays(900, 10, 5000, 300000, 1500, 57600));   // 900 x 4 = 3,600, no margin
+    // (The production-line arms of protocols 137-201 went with City Plane Build Time; Stefan, 2026-11-29:
+    // "revert planes so that they take no build time so you can spam them when you have excess money".)
+}
+
+TEST_CASE("PlaneSpam buys only from cash beyond twice the spending reserve", "[city][aircraft]") {
+    using namespace DuneCity::CityAircraft;
+    // Stefan, 2026-11-29: "the ai cant break the gridlock ... mass airplanes will too". After paying,
+    // the house still holds its reserve twice over.
+    CHECK(planeSpamBuys(2 * 8000 + kPlanePrice, 8000));
+    CHECK_FALSE(planeSpamBuys(2 * 8000 + kPlanePrice - 1, 8000));
+    CHECK(planeSpamBuys(kPlanePrice, 0));
+    CHECK_FALSE(planeSpamBuys(kPlanePrice - 1, 0));
+    CHECK_FALSE(planeSpamBuys(1000000, -1));
+    // Ten planes from 3,000 of reserve need 21,000 for the last one: 6,000 kept plus 15,000 spent.
+    int64_t money = 21000;
+    int planes = 0;
+    while (planes < kMaxPlanesPerHouse && planeSpamBuys(money, 3000)) { money -= kPlanePrice; ++planes; }
+    CHECK(planes == 10);
+    CHECK(money == 6000);
 }
 
 TEST_CASE("The city airplane is scored like a unit and bought against the army's score", "[city][aircraft]") {

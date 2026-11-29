@@ -90,6 +90,7 @@
 #include "infantry-lanes-probe.inc"
 #include "strict-squads-probe.inc"
 #include "garrison-military-cap-probe.inc"
+#include "plane-spam-probe.inc"
 #include "research-lab-continuation-probe.inc"
 #include "research-lab-ai-probe.inc"
 #include "factory-continuation-probe.inc"
@@ -179,6 +180,10 @@ int runCampaignBalanceProbe() {
     }
     if (std::getenv("BALANCE_GARRISON_MILITARY_CAP_PROBE")) {
         runGarrisonMilitaryCapProbe();
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_PLANE_SPAM_PROBE")) {
+        runPlaneSpamProbe();
         return MENU_QUIT_DEFAULT;
     }
     if (std::getenv("BALANCE_STRICT_SQUADS_PROBE")) {
@@ -693,7 +698,9 @@ int runCampaignBalanceProbe() {
         return MENU_QUIT_DEFAULT;
     }
     const TornieCampaignAudit tornieAudit(*game);
-    const Uint32 end = MILLI2CYCLES(minutes * 60000);
+    // --minutes-after-load: a save continues for --minutes beyond its own game minute.
+    const Uint32 end = (loadSave && std::getenv("BALANCE_MINUTES_AFTER_LOAD") ? game->getGameCycleCount() : 0)
+                       + MILLI2CYCLES(minutes * 60000);
     std::string outcome;
     SimHeap::releaseUnusedPages();
     const long long setupMs = ProbeDigest::millisecondsSince(probeStart);

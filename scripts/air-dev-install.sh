@@ -28,7 +28,9 @@ set -euo pipefail
 
 # No HospitalInfantry: the match rule Wounded Infantry Seek Hospital (Game Rules, protocol 198, on by
 # default) sends every house's wounded infantry, and a forced QuantBot switch would bypass turning it off.
-DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty)
+# PlaneSpam: AI houses with excess money and a capped or stalled army buy city airplanes up to ten in
+# the air (Stefan, 2026-11-29: "the ai cant break the gridlock ... mass airplanes will too").
+DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam)
 
 # Only the always-on service selects a LAN route; manual invocations retain ssh config.
 # Selection is read-only and happens once, before any copied bytes or remote mutation.

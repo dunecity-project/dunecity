@@ -37,8 +37,8 @@ Airport::Airport(InputStream& stream) : StructureBase(stream) {
     }
     if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_CITY_PLANE_PURCHASE) {
         purchaseCooldown = std::max(0, stream.readSint32());
-        // Before City Plane Build Time the clock only followed a purchase that had already launched
-        // its plane; under the rule it is the build of the next one, so an older save starts idle.
+        // A 9899-9912 save under City Plane Build Time keeps the build of a paid plane here;
+        // Game::loadSaveGame launches it (launchLegacyBuild). Older clocks start idle, as they did.
         if (currentGame->getLoadedSavegameVersion() < SAVEGAMEVERSION_CITY_PLANE_BUILD_TIME) purchaseCooldown = 0;
     }
     // An Airport from a save older than the 4x4 Airport is compact: its tiles in that save hold
@@ -74,25 +74,6 @@ bool Airport::freePlanePerAirport() {
     static const int override = experimentOverride("DUNECITY_TEST_FREE_PLANE_PER_AIRPORT");
     if (override >= 0) return override == 1;
     return currentGame != nullptr && currentGame->getGameInitSettings().getGameOptions().cityPlaneFreePerAirport;
-}
-
-bool Airport::planeBuildTime() {
-    static const int override = experimentOverride("DUNECITY_TEST_PLANE_BUILD_TIME");
-    if (override >= 0) return override == 1;
-    return currentGame != nullptr && currentGame->getGameInitSettings().getGameOptions().cityPlaneBuildTime;
-}
-
-int Airport::planeBuildCycles(int houseID) {
-    if (!planeBuildTime()) return 0;
-    const auto& orni = currentGame->objectData.data[Unit_Ornithopter][houseID];
-    if (orni.price <= 0 || orni.buildtime <= 0) return MILLI2CYCLES(60000);
-    return static_cast<int>(int64_t(DuneCity::CityAircraft::planePrice()) * orni.buildtime * 15 / orni.price);
-}
-
-int Airport::getPlaneBuildPercent() const {
-    const int total = planeBuildCycles(owner->getHouseID());
-    if (!isBuildingPlane() || total <= 0) return 0;
-    return std::clamp(100 - static_cast<int>(int64_t(purchaseCooldown) * 100 / total), 0, 99);
 }
 
 void Airport::init() {
@@ -171,40 +152,33 @@ bool Airport::canBuyAirplane() const {
     return currentGame->getGameInitSettings().getGameOptions().cityPlanePurchase
         && currentGame->isCitySimEnabled() && getHealth() > 0 && owner->hasPower()
         && currentGame->objectData.data[Unit_AmbientAirplane][owner->getHouseID()].enabled
-        && owner->getNumItems(Unit_AmbientAirplane) + buildingPlanes(owner) < CA::kMaxPlanesPerHouse
-        && owner->getCredits() >= CA::planePrice()
-        && !isBuildingPlane();
+        && owner->getNumItems(Unit_AmbientAirplane) < CA::kMaxPlanesPerHouse
+        && owner->getCredits() >= CA::planePrice();
 }
 
-int Airport::buildingPlanes(const House* house) {
-    if (!planeBuildTime()) return 0;
-    int building = 0;
-    for (const StructureBase* structure : structureList) {
-        if (structure->getOwner() == house && structure->getItemID() == Structure_Airport
-            && static_cast<const Airport*>(structure)->isBuildingPlane()) ++building;
-    }
-    return building;
+bool Airport::launchLegacyBuild() {
+    if (purchaseCooldown <= 0) return false;
+    purchaseCooldown = MILLI2CYCLES(DuneCity::CityAircraft::kPurchaseCooldownMs);
+    if (getHealth() <= 0 || !currentGame->isCitySimEnabled() || launchAirplane(true) == nullptr) return false;
+    SDL_Log("CITY_PLANE_LEGACY_BUILD_LAUNCHED: house=%d airport=%u cycle=%u", owner->getHouseID(), objectID,
+            currentGame->getGameCycleCount());
+    return true;
 }
 
 /**
     Stefan, 2026-11-23: "allow the ai to spawn planes for 1500 credits". Match rule City Plane
     Purchase: the Airport launches a plane now instead of waiting for its free roll, also while
     the house already has planes in the air, up to CA::kMaxPlanesPerHouse (Stefan, 2026-11-23:
-    "i should be able to buy more planes, up to 10"). A player buys as fast as he can pay;
-    purchaseCooldown, started here, holds nobody back; the probes read it to see a purchase. The same call serves a
-    human's Buy button (CMD_AIRPORT_BUY_AIRPLANE) and QuantBot (QuantBot::buyCityAirplanes).
+    "i should be able to buy more planes, up to 10"). A player buys as fast as he can pay, and the
+    plane takes off in the cycle it is paid for (Stefan, 2026-11-29: "revert planes so that they take
+    no build time so you can spam them when you have excess money"; the City Plane Build Time rule of
+    protocols 137-201 made it wait 57.6 s). purchaseCooldown, started here, holds nobody back; the
+    probes read it to see a purchase. The same call serves a human's Buy button
+    (CMD_AIRPORT_BUY_AIRPLANE) and QuantBot (QuantBot::buyCityAirplanes).
 */
 bool Airport::buyAirplane() {
     namespace CA = DuneCity::CityAircraft;
     if (!canBuyAirplane()) return false;
-    if (planeBuildTime()) {
-        // Paid now, launched when built (updateStructureSpecificStuff); the clock is the build.
-        owner->takeCredits(CA::planePrice());
-        purchaseCooldown = std::max(1, planeBuildCycles(owner->getHouseID()));
-        SDL_Log("CITY_PLANE_BOUGHT: house=%d price=%d build_cycles=%d airport=%u cycle=%u", owner->getHouseID(),
-                CA::planePrice(), purchaseCooldown, objectID, currentGame->getGameCycleCount());
-        return true;
-    }
     if (launchAirplane(true) == nullptr) return false;
     owner->takeCredits(CA::planePrice());
     purchaseCooldown = MILLI2CYCLES(CA::kPurchaseCooldownMs);
@@ -320,11 +294,7 @@ void Airport::logCover() const {
 void Airport::updateStructureSpecificStuff() {
     firstAnimFrame = lastAnimFrame = curAnimFrame =
         DuneCity::CitySprites::poweredFrame(currentGame->getGameCycleCount(), owner->hasPower());
-    if (purchaseCooldown > 0 && --purchaseCooldown == 0 && planeBuildTime() && getHealth() > 0
-        && currentGame->isCitySimEnabled()) {
-        // DUNECITY_TEST_PLANE_BUILD_TIME: the bought plane is built.
-        launchAirplane(true);
-    }
+    if (purchaseCooldown > 0) --purchaseCooldown;
     if (freePlaneTimer > 0) --freePlaneTimer;
     if (!currentGame->isCitySimEnabled() || getHealth() <= 0) return;
     if (currentGame->getGameCycleCount() % MILLI2CYCLES(5000) == 0) updateCityAircraft();

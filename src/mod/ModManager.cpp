@@ -1092,7 +1092,6 @@ SettingsClass::GameOptionsClass ModManager::loadEffectiveGameOptions(
             else if (key == "City Plane Carpet Bombing") result.cityPlaneCarpetBombing = parseBool(value);
             else if (key == "City Plane Bombing Runs") result.cityPlaneBombingRuns = parseBool(value);
             else if (key == "City Plane Purchase") result.cityPlanePurchase = parseBool(value);
-            else if (key == "City Plane Build Time") result.cityPlaneBuildTime = parseBool(value);
             else if (key == "City Plane Free Per Airport") result.cityPlaneFreePerAirport = parseBool(value);
             else if (key == "City Plane Crash Bombs") result.cityPlaneCrashBombs = parseBool(value);
             else if (key == "Garrisoning and Capturing") result.garrisoningAndCapturing = parseBool(value);

@@ -1306,19 +1306,16 @@ void QuantBot::planExtraAirport(BuildPass& pass) {
     // ExtraAirports (on by default; CityAircraft::extraAirportPays). Stefan, 2026-11-26: "the
     // airport economic value should be factored in by the ai to determine if it makes sense to buy
     // more airports", then "you get a free plane per airport. you need to think that the free plane
-    // alone gets you free damage ... if an ai has a lot of money planes win games". An extra Airport
-    // is worth the free planes it adds (City Plane Free Per Airport) and, under City Plane Build Time
-    // while every Airport is building, a production line. A rich house (CityAircraft::richBuys) with
-    // every Airport busy builds more up to kMaxAirportsPerRichHouse whatever the payback. The first
-    // Airport is the city's civic (planCivicForYard).
+    // alone gets you free damage". An extra Airport is worth the free planes it adds (City Plane Free
+    // Per Airport); a bought plane launches at once from any Airport, so it adds no production. The
+    // first Airport is the city's civic (planCivicForYard).
     namespace CA = DuneCity::CityAircraft;
     extraAirportPlan = ExtraAirportPlan();
-    if (!extraAirportsEnabled() || !pass.citySimEnabled
-        || (!Airport::freePlanePerAirport() && !Airport::planeBuildTime())
+    if (!extraAirportsEnabled() || !pass.citySimEnabled || !Airport::freePlanePerAirport()
         || !currentGame->getGameInitSettings().getGameOptions().cityPlaneBombing
         || getHouse()->getNumItems(Structure_Airport) == 0
         || pass.itemCount[Structure_Airport] > getHouse()->getNumItems(Structure_Airport)
-        || pass.itemCount[Structure_Airport] >= CA::kMaxAirportsPerRichHouse) return;
+        || pass.itemCount[Structure_Airport] >= CA::kMaxAirportsPerHouse) return;
     const int houseID = getHouse()->getHouseID();
     if (!currentGame->objectData.data[Unit_AmbientAirplane][houseID].enabled) return;
     extraAirportPlan.airports = pass.itemCount[Structure_Airport];
@@ -1327,22 +1324,11 @@ void QuantBot::planExtraAirport(BuildPass& pass) {
     extraAirportPlan.valuePerFlight = extraAirportPlan.flightsEnded > 0
         ? rewardMilli / 1000 / extraAirportPlan.flightsEnded : 0;
     const int64_t price = currentGame->objectData.data[Structure_Airport][houseID].price;
-    const int64_t freeMs = Airport::freePlanePerAirport() ? int64_t(Airport::freePlaneCharge()) * GAMESPEED_DEFAULT : 0;
-    // A production line counts only while every Airport is building: the house wants more planes
-    // than its Airports turn out.
-    const bool linesFull = Airport::planeBuildTime()
-        && Airport::buildingPlanes(getHouse()) >= getHouse()->getNumItems(Structure_Airport);
-    const int64_t buildMs = linesFull ? int64_t(Airport::planeBuildCycles(houseID)) * GAMESPEED_DEFAULT : 0;
-    if (freeMs == 0 && buildMs == 0) return;
+    if (!CA::extraAirportPays(extraAirportPlan.valuePerFlight, extraAirportPlan.flightsEnded, price,
+                              int64_t(Airport::freePlaneCharge()) * GAMESPEED_DEFAULT)) return;
     extraAirportPlan.reserve = std::max({pass.economyReserve, pass.strategicReserveCost, pass.civicReserveCost,
                                          pass.cityWorkingReserve, ForceConcentrationPolicy::kSpareCashReserve});
-    const bool pays = pass.itemCount[Structure_Airport] < CA::kMaxAirportsPerHouse
-        && CA::extraAirportPays(extraAirportPlan.valuePerFlight, extraAirportPlan.flightsEnded, price, freeMs,
-                                CA::planePrice(), buildMs);
-    // A rich house wants planes faster than its Airports build them: another production line.
-    extraAirportPlan.rich = !pays && linesFull
-        && CA::richBuys(int64_t(pass.money) - extraAirportPlan.reserve - price);
-    extraAirportPlan.active = pays || extraAirportPlan.rich;
+    extraAirportPlan.active = true;
 }
 
 void QuantBot::chooseYardExtraAirport(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn) {
@@ -1365,10 +1351,9 @@ void QuantBot::chooseYardExtraAirport(BuildPass& pass, BuilderTurn& turn, YardTu
         .set("value_per_flight", extraAirportPlan.valuePerFlight).set("price", cost)
         .set("money", pass.money).set("reserve", extraAirportPlan.reserve));
     // One line per order for the match tables (tests/ai/city_plane_economics.py).
-    SDL_Log("CITY_AIRPORT_EXTRA: house=%d airports=%d flights_ended=%d value_per_flight=%lld price=%d rich=%d cycle=%u",
+    SDL_Log("CITY_AIRPORT_EXTRA: house=%d airports=%d flights_ended=%d value_per_flight=%lld price=%d cycle=%u",
             houseID, extraAirportPlan.airports, extraAirportPlan.flightsEnded,
-            static_cast<long long>(extraAirportPlan.valuePerFlight), cost, extraAirportPlan.rich ? 1 : 0,
-            getGameCycleCount());
+            static_cast<long long>(extraAirportPlan.valuePerFlight), cost, getGameCycleCount());
 }
 
 void QuantBot::chooseYardTurretCluster(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn) {

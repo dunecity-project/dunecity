@@ -504,6 +504,8 @@ parser.add_argument('--strict-squads-probe', action='store_true',
                     help='Assert zero ordinary singles, counted air exceptions, full-quote savings and squad throughput')
 parser.add_argument('--garrison-military-cap-probe', action='store_true',
                     help='Assert garrisoned Troopers do not count toward the AI military value production limit')
+parser.add_argument('--plane-spam-probe', action='store_true',
+                    help='Assert PlaneSpam buys city airplanes up to ten in the air from excess money with a capped army')
 parser.add_argument('--pacing-probe', action='store_true', help='Verify enemy worker caps and small-wave readiness')
 parser.add_argument('--scenario', action='store_true',
                     help='AI scenario matrix game (tests/ai/scenario-matrix.py, scenario-match.inc): a campaign mission '
@@ -538,6 +540,8 @@ parser.add_argument('--mission', type=int, choices=range(1, 23),
 parser.add_argument('--seed', type=int, default=486409243)
 parser.add_argument('--minutes', type=int, default=20,
                     help='Game minute the run ends at (absolute; a --load-save continues from its own minute)')
+parser.add_argument('--minutes-after-load', action='store_true',
+                    help='With --load-save, --minutes counts from the save\'s own game minute')
 parser.add_argument('--attack-percent', type=int, choices=range(101), default=25)
 args = parser.parse_args()
 if args.helper_style and (not args.scenario or args.scenario_sides or args.skirmish or args.custom_map
@@ -1168,6 +1172,8 @@ if args.repair_capacity_probe: env['BALANCE_REPAIR_CAPACITY_PROBE'] = '1'
 if args.infantry_lanes_probe: env['BALANCE_INFANTRY_LANES_PROBE'] = '1'
 if args.strict_squads_probe: env['BALANCE_STRICT_SQUADS_PROBE'] = '1'
 if args.garrison_military_cap_probe: env['BALANCE_GARRISON_MILITARY_CAP_PROBE'] = '1'
+if args.plane_spam_probe: env['BALANCE_PLANE_SPAM_PROBE'] = '1'
+if args.minutes_after_load: env['BALANCE_MINUTES_AFTER_LOAD'] = '1'
 if args.scenario:
     env['BALANCE_SCENARIO'] = '1'
     if scenario_sides:
@@ -1260,6 +1266,9 @@ if args.infantry_lanes_probe:
 if args.garrison_military_cap_probe:
     print(*[line for line in run_lines if any(marker in line for marker in
            ('GARRISON_MILITARY_CAP_ARM:', 'GARRISON_MILITARY_CAP_CASE:'))], sep='\n')
+if args.plane_spam_probe:
+    print(*[line for line in run_lines if any(marker in line for marker in
+           ('PLANE_SPAM_PROBE_ARM:', 'PLANE_SPAM_PROBE_GATE:', 'PLANE_SPAM_PROBE_CASE:', 'CITY_PLANE_SPAM:'))], sep='\n')
 if args.strict_squads_probe:
     def squad_fields(line, marker):
         return dict(part.split('=', 1) for part in line.split(marker, 1)[1].split() if '=' in part)
