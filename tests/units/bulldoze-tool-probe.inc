@@ -85,6 +85,10 @@ struct Fixture {
     Fixture() {
         auto options = gModOptions;
         options.immortalHumanPlayer = false;
+        // The held zone's Trooper sits 5 tiles from the enemy zone and Wind Trap the sweep must leave;
+        // with Dune City's default building fire (protocol 206) it shoots them during the sweep.
+        // The sweep is checked on its own, so this fixture keeps the unit-only combat premise.
+        options.turretsFireOnBuildings = false;
         settings.general.playerName = "Bulldoze tester";
         GameInitSettings init("bulldoze-tool.ini", fixtureMap(), "Bulldoze tool", true, options);
         init.randomSeed = 23;
