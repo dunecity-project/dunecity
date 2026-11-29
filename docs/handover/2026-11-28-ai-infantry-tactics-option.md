@@ -479,3 +479,28 @@ fire on enemy buildings."
   independent Hospital SAVE9914 if it lands first. Reuse existing CTests,
   run targeted AWS assertions, and report exact source/limits without a
   fully-qualified or installed-Air claim.
+
+### Rocket-specific building-damage proof — 2026-11-29
+
+Test-only source `3af9bba33fd787f51e864ddae119bfbc27ffca21` has exact canonical
+protocol206/SAVE9914 parent `65dafddb4d58e3ff46f4d9dc8170c9ca7f2a4770`.
+Its only change is five native-test lines: the Rocket Turret's own
+`hpRemovedMilli` must increase in the building/zone-only ON scene, so Gun
+Turret damage alone cannot satisfy the existing aggregate assertion.
+
+AWS job `20261129T135206-city206-rocket-attribution-bd736a` passed
+`turret_target_probe` **1/1** (23.2 s), observed green at **13:56:21 AEDT**.
+The runner repeats all checks and requires identical records. Actual Rocket
+credit was **`rocket_hp_removed_milli=90000`** (cumulative credit, not a
+final-health delta). Existing OFF results stayed building **200→200**, zone
+**200→200**, Quad **130→71**; ON results were building **200→167**, zone
+**200→180**. Fresh city checked, vanilla off, remembered OFF and INI assertions
+also passed. No assertion was weakened.
+
+The earlier five-test core receipt remains source
+`3068bba008bf4c769b84b763479bac2696bc4e5c`, job
+`20261129T133447-city-building-fire206-v1-3b6473`; this targeted extension is not
+a fresh full qualification. It changes no runtime code, save fields, protocol
+or CMake metadata and does not claim CivWars207 inheritance or Air GUI proof.
+Main assigned the separate real CivWars default/shared-OFF assertions to that
+feature's owner; no unfinished child code was included here.
