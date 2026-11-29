@@ -411,6 +411,8 @@ dunecity_add_test(headless integration NAME direct_transport_tests COMMAND dunel
 # Local revision store: snapshots, pinning, verified imports and retired sharing-queue cleanup.
 dunecity_add_test(headless integration NAME workshop_store_tests COMMAND dunelegacy_tests "[workshop]")
 dunecity_add_test(headless integration NAME soundtrack_pack_tests COMMAND dunelegacy_tests "[music][soundtrack]")
+# Launch log archives: two capped, exact-tail archives; failures never truncate evidence.
+dunecity_add_test(headless integration NAME log_rotation_tests COMMAND dunelegacy_tests "[log-rotation]")
 dunecity_add_test(headless integration NAME preplace_queue_tests COMMAND dunelegacy_tests "[preplace]")
 dunecity_add_test(headless integration NAME save_compat_tests COMMAND dunelegacy_tests "[save-compat]")
 dunecity_add_test(headless integration NAME tornie_building_sale_tests COMMAND dunelegacy_tests "[tornie][sale]")

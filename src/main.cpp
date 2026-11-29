@@ -1159,6 +1159,12 @@ int main(int argc, char *argv[]) {
         if(bShowDebugLog == false) {
             // get utf8-encoded log file path
             std::string logfilePath = getLogFilepath();
+            // A failed archive step must not stop the game from launching: the
+            // session then truncates the old log as before and records why.
+            std::string logRotationError;
+            if(!rotateLogFileAtLaunch(logfilePath)) {
+                logRotationError = SDL_GetError();
+            }
             char* pLogfilePath = (char*) logfilePath.c_str();
 
             #ifdef _WIN32
@@ -1209,6 +1215,10 @@ int main(int argc, char *argv[]) {
             }
 
             #endif
+            if(!logRotationError.empty()) {
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Log archives were not rotated for '%s': %s",
+                            logfilePath.c_str(), logRotationError.c_str());
+            }
         }
 
         #endif

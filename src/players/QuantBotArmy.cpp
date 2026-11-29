@@ -5402,9 +5402,11 @@ void QuantBot::retreatAllUnits() {
                                 doSetAttackMode(pUnit, AREAGUARD);
                             }
                         }
-                        else if (pUnit->getAttackMode() == GUARD
+                        else if (pUnit->isActive() && pUnit->getAttackMode() == GUARD
                             && ((pUnit->getDestination() != squadRallyLocation) || (blockDistance(pUnit->getLocation(), squadRallyLocation) <= squadRadius))) {
-                            // A newly deployed unit has reached the rally point, or has been diverted => Change it to area guard
+                            // Hidden garrison/transport occupants cannot accept this order.
+                            // Player rejects them without changing GUARD; retrying only floods
+                            // the log. Keep all valid active-unit decisions unchanged.
                             logDebug("UNIT GUARD->AREAGUARD: %s at (%d,%d)", 
                                 getItemNameByID(pUnit->getItemID()).c_str(), 
                                 pUnit->getLocation().x, pUnit->getLocation().y);

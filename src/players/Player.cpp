@@ -22,6 +22,9 @@
 
 #include <cstring>
 #include <map>
+#include <cstdarg>
+#include <memory>
+#include <SDL_log.h>
 #include <players/QuantBotConfig.h>
 
 #include <Map.h>
@@ -71,26 +74,48 @@ void Player::save(OutputStream& stream) const {
     stream.writeString(playername);
 }
 
+namespace {
+void logPlayerMessage(SDL_LogPriority priority, const std::string& name, const House* owner,
+                      const char* format, va_list arguments) {
+    if(priority < SDL_LogGetPriority(SDL_LOG_CATEGORY_APPLICATION)) return;
+    char buffer[1024];
+    va_list copy;
+    va_copy(copy, arguments);
+    const int length = SDL_vsnprintf(buffer, sizeof(buffer), format, copy);
+    va_end(copy);
+    const std::string house = owner ? getHouseNameByNumber((HOUSETYPE)owner->getHouseID()) : "Observer";
+    if(length < 0) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s (%s): log formatting failed", name.c_str(), house.c_str());
+        return;
+    }
+    std::unique_ptr<char[]> overflow;
+    const char* message = buffer;
+    if(static_cast<size_t>(length) >= sizeof(buffer)) {
+        overflow.reset(new char[static_cast<size_t>(length) + 1]);
+        SDL_vsnprintf(overflow.get(), static_cast<size_t>(length) + 1, format, arguments);
+        message = overflow.get();
+    }
+    // Callers' trailing newlines would print as blank lines after SDL's own.
+    const size_t messageLength = std::strlen(message);
+    const int printed = static_cast<int>(messageLength > 0 && message[messageLength - 1] == '\n'
+        ? messageLength - 1 : messageLength);
+    SDL_LogMessage(SDL_LOG_CATEGORY_APPLICATION, priority, "%s (%s):   %.*s",
+                   name.c_str(), house.c_str(), printed, message);
+}
+}
+
 void Player::logDebug(const char* fmt, ...) const {
-//#ifdef DEBUG_AI
-    const std::string house = pHouse ? getHouseNameByNumber((HOUSETYPE) pHouse->getHouseID()) : "Observer";
-    fprintf(stderr, "%s (%s):   ", playername.c_str(), house.c_str());
-    va_list arg;
-    va_start(arg, fmt);
-    vfprintf(stderr, fmt, arg);
-    va_end(arg);
-    fprintf(stderr, "\n");
-//#endif
+    va_list arguments;
+    va_start(arguments, fmt);
+    logPlayerMessage(SDL_LOG_PRIORITY_DEBUG, playername, pHouse, fmt, arguments);
+    va_end(arguments);
 }
 
 void Player::logWarn(const char* fmt, ...) const {
-    const std::string house = pHouse ? getHouseNameByNumber((HOUSETYPE) pHouse->getHouseID()) : "Observer";
-    fprintf(stderr, "%s (%s):   ", playername.c_str(), house.c_str());
-    va_list arg;
-    va_start(arg, fmt);
-    vfprintf(stderr, fmt, arg);
-    va_end(arg);
-    fprintf(stderr, "\n");
+    va_list arguments;
+    va_start(arguments, fmt);
+    logPlayerMessage(SDL_LOG_PRIORITY_WARN, playername, pHouse, fmt, arguments);
+    va_end(arguments);
 }
 
 Random& Player::getRandomGen() const {

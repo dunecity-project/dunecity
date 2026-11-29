@@ -99,6 +99,14 @@ std::string readCompleteFile(const std::string& filename);
 */
 bool writeCompleteFile(const std::string& filename, const std::string& content);
 
+/**
+    Before a session opens its log, rotate .1/.2 archives, retaining only the
+    newest maxArchiveBytes of each. Never call on an actively written log.
+    The current log is never truncated or removed here; false reports an SDL
+    error, after which the caller may still open (and truncate) the next log.
+*/
+bool rotateLogFileAtLaunch(const std::string& filename, uint64_t maxArchiveBytes = uint64_t{256} << 20);
+
 
 /**
     Returns the base name of a file without the leading path and if specified without the trailing extension.

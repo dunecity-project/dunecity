@@ -32,7 +32,7 @@ CORE_PATHS = (
     'src/units/InfantryBase.cpp',
     'src/units/UnitBase.cpp',
 )
-CASES = {'config_surface', 'quiet_default_off', 'quiet_on', 'replacement_off', 'replacement_on',
+CASES = {'config_surface', 'inactive_guard_retry', 'quiet_default_off', 'quiet_on', 'replacement_off', 'replacement_on',
          'replacement_low_on', 'far_density3_kept', 'destruction_on', 'permission_off', 'human_override',
          'grow_quiet', 'grow_hold_quiet', 'grow_contact', 'grow_shared_human'}
 
@@ -48,7 +48,7 @@ def require(ok, why):
 
 
 def inspect_log(text, returncode, out, provenance):
-    cases, results, units, configs, summaries, begins, saves = [], [], [], [], [], [], []
+    cases, results, units, configs, summaries, begins, saves, retries = [], [], [], [], [], [], [], []
     native = defaultdict(list)
     active = None
     for line in text.splitlines():
@@ -72,6 +72,8 @@ def inspect_log(text, returncode, out, provenance):
                 active = None
             elif line.startswith('GARRISON_HOLD_SAVE:'):
                 saves.append(row)
+            elif line.startswith('GARRISON_HOLD_RETRY:'):
+                retries.append(row)
             elif line.startswith('GARRISON_HOLD_PASS:'):
                 summaries.append(row)
             elif line.startswith('GARRISON_HOLD_FAIL:'):
@@ -82,7 +84,7 @@ def inspect_log(text, returncode, out, provenance):
         'returncode': returncode, 'sourceCommit': provenance['sourceCommit'],
         'sourceFingerprint': provenance['sourceFingerprint'], 'begins': begins,
         'cases': cases, 'results': results, 'units': units, 'config': configs,
-        'native_events': native, 'summaries': summaries, 'saves': saves,
+        'native_events': native, 'summaries': summaries, 'saves': saves, 'mode_retries': retries,
     }, indent=2) + '\n', encoding='utf-8')
     require(returncode == 0 and 'GARRISON_HOLD_FAIL:' not in text
             and len(summaries) == 1 and summaries[0] == {'cases': len(CASES), 'failures': 0},
@@ -90,8 +92,14 @@ def inspect_log(text, returncode, out, provenance):
     require(Counter(row['name'] for row in begins) == Counter(CASES)
             and Counter(row['name'] for row in cases) == Counter(CASES)
             and all(row['pass'] == 1 for row in cases), 'Missing, duplicate or unsuccessful case markers')
-    require(Counter(row['name'] for row in results) == Counter(CASES - {'config_surface'}),
+    require(Counter(row['name'] for row in results) == Counter(CASES - {'config_surface', 'inactive_guard_retry'}),
             'Missing or duplicate native effect observations')
+    require(len(retries) == 1 and retries[0]['name'] == 'inactive_guard_retry'
+            and retries[0]['infantry'] == retries[0]['retained'] == 2
+            and retries[0]['passes'] == retries[0]['cycles'] == 512
+            and retries[0]['initial_rejected'] == 1 and retries[0]['rejected'] == retries[0]['guard_traces'] == 0
+            and retries[0]['active_accepted'] == retries[0]['logging_levels'] == retries[0]['long_payload'] == 1,
+            'Inactive guard rejection was not witnessed, repeatedly retried, or live diagnostics changed')
     require(len(configs) == 1 and configs[0] == {
         'code_default': 0, 'shipped_default': 0, 'saved_on': 1, 'loaded_on': 1,
         'overlay_independent': 1, 'off_hash_unchanged': 1, 'on_hash_changed': 1,

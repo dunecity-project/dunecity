@@ -21,6 +21,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdint>
+#include <cstring>
+#include <ctime>
+#include <SDL_log.h>
 #include <cstdlib>
 #include <map>
 #include <functional>
@@ -899,6 +902,97 @@ void growSharedHuman() {
                 " retained=0 departures=%zu human_commands=1 ai_passes=%d\n",
         source->getObjectID(), ids.size(), ids.size(), f.controllerPasses - passes);
 }
+struct PlayerLogCapture {
+    SDL_LogOutputFunction previous = nullptr;
+    void* previousData = nullptr;
+    SDL_LogPriority previousPriority = SDL_LogGetPriority(SDL_LOG_CATEGORY_APPLICATION);
+    int rejected = 0, guardTraces = 0, debug = 0, warnings = 0;
+    bool priorityOK = true, prefixOK = true, payloadExact = false;
+    const char* expectedPayload = nullptr;
+    PlayerLogCapture() {
+        SDL_LogGetOutputFunction(&previous, &previousData);
+        SDL_LogSetOutputFunction(collect, this);
+        SDL_LogSetPriority(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_VERBOSE);
+    }
+    ~PlayerLogCapture() {
+        SDL_LogSetOutputFunction(previous, previousData);
+        SDL_LogSetPriority(SDL_LOG_CATEGORY_APPLICATION, previousPriority);
+    }
+    static void SDLCALL collect(void* data, int category, SDL_LogPriority priority, const char* message) {
+        if(category != SDL_LOG_CATEGORY_APPLICATION) return;
+        auto& capture = *static_cast<PlayerLogCapture*>(data);
+        if(std::strstr(message, "tries to change the attack mode")) {
+            ++capture.rejected;
+            capture.priorityOK &= priority == SDL_LOG_PRIORITY_WARN;
+        }
+        if(std::strstr(message, "UNIT GUARD->AREAGUARD:")) {
+            ++capture.guardTraces;
+            capture.priorityOK &= priority == SDL_LOG_PRIORITY_DEBUG;
+        }
+        if(const char* marker = std::strstr(message, "AI_LOG_DIAGNOSTIC: ")) {
+            capture.debug += priority == SDL_LOG_PRIORITY_DEBUG;
+            capture.warnings += priority == SDL_LOG_PRIORITY_WARN;
+            capture.prefixOK &= std::strncmp(message, "Hold QuantBot (", sizeof("Hold QuantBot (") - 1) == 0;
+            if(capture.expectedPayload) capture.payloadExact =
+                std::strcmp(marker + sizeof("AI_LOG_DIAGNOSTIC: ") - 1, capture.expectedPayload) == 0;
+        }
+    }
+};
+
+void inactiveGuardRetry() {
+    Fixture f("inactive_guard_retry", true);
+    f.game->getCitySimulation()->setCityEffectsEnabled(false);
+    require(f.own->placeStructure(NONE_ID, Structure_WindTrap, 4, 4, true, true),
+            f.name + ": native power setup failed");
+    auto* lot = f.addZone(f.own, Structure_ZoneResidential, {12, 12}, 3);
+    const auto ids = f.occupy(lot, 2, true);
+    for(Uint32 id : ids) require(f.unit(id)->getAttackMode() == GUARD,
+            f.name + ": real sheltered infantry did not retain the rejected GUARD state");
+    PlayerLogCapture logs;
+    f.bot->doSetAttackMode(f.unit(ids.front()), AREAGUARD);
+    require(logs.rejected == 1 && f.unit(ids.front())->getAttackMode() == GUARD,
+            f.name + ": inactive-unit rejection was not actually exercised");
+    const int initialRejected = logs.rejected;
+    const int initialTraces = logs.guardTraces;
+    const Uint32 began = f.game->getGameCycleCount();
+    const std::clock_t started = std::clock();
+    constexpr int passes = 512;
+    for(int pass = 0; pass < passes; ++pass) {
+        f.bot->checkAllUnits();
+        f.step();
+        f.held(lot, ids);
+    }
+    const auto cpuUs = static_cast<long long>(1000000.0 * (std::clock() - started) / CLOCKS_PER_SEC);
+    const int retries = logs.rejected - initialRejected;
+    const int guardTraces = logs.guardTraces - initialTraces;
+    for(Uint32 id : ids) require(f.unit(id)->getAttackMode() == GUARD,
+            f.name + ": a hidden unit's attack mode changed");
+    auto* active = f.spawn(f.own, Unit_Trooper, {20, 20});
+    const int refusedBefore = logs.rejected;
+    f.bot->doSetAttackMode(active, AREAGUARD);
+    require(active->getAttackMode() == AREAGUARD && logs.rejected == refusedBefore,
+            f.name + ": valid active-unit mode order changed");
+    const std::string payload = std::string(5000, 'x') + "% kept";
+    logs.expectedPayload = payload.c_str();
+    f.bot->logDebug("AI_LOG_DIAGNOSTIC: %s", payload.c_str());
+    require(logs.debug == 1 && logs.payloadExact && logs.prefixOK,
+            f.name + ": enabled live diagnostic lost its prefix or long payload");
+    logs.expectedPayload = nullptr;
+    SDL_LogSetPriority(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_WARN);
+    f.bot->logDebug("AI_LOG_DIAGNOSTIC: hidden");
+    f.bot->logWarn("AI_LOG_DIAGNOSTIC: warning kept");
+    f.bot->doSetAttackMode(f.unit(ids.front()), AREAGUARD);
+    require(logs.debug == 1 && logs.warnings == 1 && logs.rejected == refusedBefore + 1 && logs.priorityOK,
+            f.name + ": normal priorities suppressed a warning or leaked DEBUG");
+    std::printf("GARRISON_HOLD_RETRY: name=inactive_guard_retry infantry=%zu passes=%d cycles=%u"
+                " initial_rejected=%d rejected=%d guard_traces=%d active_accepted=1"
+                " logging_levels=1 long_payload=1 retained=%d cpu_us=%lld\n",
+        ids.size(), passes, f.game->getGameCycleCount() - began, initialRejected, retries,
+        guardTraces, lot->getGarrisonSize(), cpuUs);
+    std::fflush(stdout);
+    require(retries == 0 && guardTraces == 0, f.name + ": rejected inactive guard orders were retried");
+}
+
 } // namespace GarrisonHoldProbe
 
 int runGarrisonHoldProbe() {
@@ -929,6 +1023,7 @@ int runGarrisonHoldProbe() {
         std::fflush(stdout);
     };
     check("config_surface", configSurface);
+    check("inactive_guard_retry", inactiveGuardRetry);
     check("quiet_default_off", [] { quiet(false); });
     check("quiet_on", [] { quiet(true); });
     check("replacement_off", [] { replacement(false, 3); });
