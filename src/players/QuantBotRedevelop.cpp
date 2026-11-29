@@ -566,10 +566,13 @@ void QuantBot::updateRedevelopmentOrders() {
                         if (ownLot(s, getHouse()))
                             homes = std::min(homes, CityPlacementPolicy::footprintDistance(o.site.x, o.site.y, 2, 2,
                                 s->getLocation().x, s->getLocation().y, s->getStructureSize().x, s->getStructureSize().y));
+                    // rocket_cover: enemy Rocket Turrets reaching the new site now (Stefan's range rule keeps it 0).
+                    const auto cover = rocketTurretCover();
                     SDL_Log("REDEVELOP: house=%d event=moved kind=relocation x=%d y=%d from_x=%d from_y=%d home_distance=%d "
-                            "harm=%d new_harm=%d old_demolished=%d cycle=%u", getHouse()->getHouseID(), o.site.x, o.site.y,
+                            "harm=%d new_harm=%d old_demolished=%d rocket_cover=%d cycle=%u", getHouse()->getHouseID(), o.site.x, o.site.y,
                             demolish ? old->getLocation().x : -1, demolish ? old->getLocation().y : -1,
-                            homes == 1000000 ? -1 : homes, o.harm, o.newHarm, int(demolish), cycle);
+                            homes == 1000000 ? -1 : homes, o.harm, o.newHarm, int(demolish),
+                            cover ? cover->rocketCover(o.site, getStructureSize(o.item)) : 0, cycle);
                     if (demolish) {
                         relocatedFrom.push_back({old->getLocation(), cycle});
                         traceDecision("pollution_relocation_done", AITelemetry::Record().set("zone", o.oldZone)

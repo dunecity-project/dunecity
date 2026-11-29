@@ -132,12 +132,17 @@ inline bool ordinarySiteUnderFireAllowed(int danger, int item, bool oldSpacing) 
 // Stefan, 2026-11-29: "penalise a little like pollution for building near enemy buildings. but you can build
 // next to enemy buildings see the save noman. they dont build near each other but turrets cant target buildings
 // anyway so they should be fine to".
-//  - Every AI, game rule with no switch: an enemy Gun or Rocket Turret never makes a building site dangerous,
-//    whether or not match rule Turrets Can Fire On Buildings lets it fire on that building (Stefan, asked
-//    "Should the AI build under turrets that can fire on buildings?": "yes"; then "turn it on by default i dont
-//    need an option for it - i want it on for the ai"). Its danger is left out of the site threat of every
-//    building but turrets, walls and Nuclear Plants (QuantBot::siteDangerAt). Enemy units and every other
-//    attacker keep theirs.
+// Rocket Turret range, every AI, game rule with no switch (Stefan, 2026-11-29, replacing the 245 rule that no
+// enemy turret made a site dangerous: "ok so don't build buildings in range of enemy rocket turrets. apart from
+// rocket turrets. you can build rocket turrets offensively - our creeping maginot line"):
+//  - No AI building (zones included; roads and concrete are not buildings) is placed with any footprint tile
+//    within an observed enemy Rocket Turret's weapon range (QuantBot::rocketTurretRangeBans), even when a held
+//    building accepts threatened ground. A Rocket Turret may be placed there, but only where at most one enemy
+//    Rocket Turret reaches it (Stefan: "but place rocket turrets only where you can only be hit by one enemy
+//    rocket turret, not more than one"), front and drill turrets included.
+//  - Outside that range a Rocket Turret leaves the site threat of every building but turrets, walls and
+//    Nuclear Plants (QuantBot::siteDangerAt): its range is the rule. Enemy Gun Turrets, units and every other
+//    attacker keep their danger as before 245.
 //  - EnemyProximitySoftPenalty (QuantBot switch, default off): the site pays enemyProximityPenalty for its
 //    distance to the nearest enemy building: about the pollution penalty of a lot beside industry
 //    (residentialCommercialEnvironmentScore, 3 a point of pollution), falling to nothing beyond
@@ -149,7 +154,12 @@ inline int enemyProximityPenalty(int gap) {
     return gap <= kEnemyProximityTiles ? kEnemyProximityStep * (kEnemyProximityTiles + 1 - std::max(1, gap)) : 0;
 }
 inline bool siteIgnoresAttacker(int item) {
-    return item == Structure_GunTurret || item == Structure_RocketTurret;
+    return item == Structure_RocketTurret;
+}
+// cover: how many observed enemy Rocket Turrets have the footprint in range.
+inline bool rocketTurretRangeBans(int item, int cover) {
+    if (item == Structure_Road || item == Structure_Slab1 || item == Structure_Slab4) return false;
+    return cover >= (item == Structure_RocketTurret ? 2 : 1);
 }
 inline bool enemyProximityScored(int item) {
     return item != Structure_GunTurret && item != Structure_RocketTurret && item != Structure_Wall;

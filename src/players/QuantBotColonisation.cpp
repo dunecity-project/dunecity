@@ -788,7 +788,9 @@ bool QuantBot::mcvMayDeployHere(const MCV* pMCV, bool expansion) {
 bool QuantBot::mcvSiteRulesAllow(const MCV* pMCV, bool expansion) {
     const Coord at=pMCV->getLocation();
     if(overlapsReservedStructure(at.x,at.y,2,2)
-        || !preservesGroundAccess(Structure_ConstructionYard,at)) return false;
+        || !preservesGroundAccess(Structure_ConstructionYard,at)
+        // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h): a yard is a building.
+        || rocketTurretRangeBans(at,getStructureSize(Structure_ConstructionYard),Structure_ConstructionYard)) return false;
     // An opening yard keeps the original rule: a legal footprint is enough.
     if(!expansion) return true;
     if(dangerAt(at,Coord(2,2))>0

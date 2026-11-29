@@ -1314,7 +1314,7 @@ int QuantBot::dangerAt(Coord pos, Coord size, bool losses) const {
     return danger;
 }
 
-std::shared_ptr<const std::vector<int>> QuantBot::buildingSiteDanger() const {
+std::shared_ptr<const QuantBot::SiteDanger> QuantBot::buildingSiteDanger() const {
     if (!currentGame) return nullptr;
     const int w = getMap().getSizeX(), h = getMap().getSizeY();
     const size_t tiles = static_cast<size_t>(w) * h;
@@ -1330,25 +1330,27 @@ std::shared_ptr<const std::vector<int>> QuantBot::buildingSiteDanger() const {
             p += Coord(structure->getStructureSizeX()/2, structure->getStructureSizeY()/2);
         if (p.isInvalid()) return;
         const Uint32 item = object->getItemID();
+        const bool rocket = object->isAStructure() && TacticalSafetyPolicy::siteIgnoresAttacker(item);
         stamps.push_back({p.x, p.y, TacticalSafetyPolicy::tacticalThreatRadius(item, object->getWeaponRange(), civWars),
-            TacticalSafetyPolicy::threatReachesRock(item, civWars),
-            object->isAStructure() && TacticalSafetyPolicy::siteIgnoresAttacker(item)});
+            rocket ? object->getWeaponRange() : 0, TacticalSafetyPolicy::threatReachesRock(item, civWars), rocket});
     };
     for (const auto* unit : getUnitList()) observe(unit, unit->isActive());
     for (const auto* structure : getStructureList()) observe(structure, true);
-    // The grid is a pure function of these stamps, tacticalDanger and the map's (fixed) rock, so an
-    // unchanged key reuses the last grid exactly.
+    // The grids are a pure function of these stamps, tacticalDanger and the map's (fixed) rock, so an
+    // unchanged key reuses the last grids exactly.
     auto& cache = siteDangerCache;
     if (cache.grid && cache.w == w && cache.h == h && cache.stamps == stamps && cache.tactical == tacticalDanger)
         return cache.grid;
-    // Only tiles an observed enemy Gun or Rocket Turret reaches now differ from tacticalDanger, the threat
+    // Only tiles an observed enemy Rocket Turret's stamp covers now differ from tacticalDanger, the threat
     // every other site reads (dangerAt). There both grids are stamped exactly like refreshTacticalDanger:
-    // `out` without the spared turrets, `all` with them.
+    // `others` without the Rocket Turrets, `all` with them.
     const bool haveTactical = tacticalDanger.size() == tiles;
-    auto grid = haveTactical ? std::make_shared<std::vector<int>>(tacticalDanger)
-                             : std::make_shared<std::vector<int>>(tiles, 0);
-    auto& out = *grid;
+    auto grid = std::make_shared<SiteDanger>();
+    grid->w = w;
+    grid->danger = haveTactical ? tacticalDanger : std::vector<int>(tiles, 0);
+    auto& out = grid->danger;
     if (std::any_of(stamps.begin(), stamps.end(), [](const auto& stamp) { return stamp.spared; })) {
+        if (const auto cover = rocketTurretCover()) grid->rocketRange = cover->rocketRange;
         std::vector<int> all(tiles, 0), others(tiles, 0);
         std::vector<uint8_t> covered(tiles, 0);
         for (const auto& stamp : stamps)
@@ -1373,18 +1375,69 @@ std::shared_ptr<const std::vector<int>> QuantBot::buildingSiteDanger() const {
     return cache.grid;
 }
 
-int QuantBot::siteDangerAt(Coord pos, Coord size, Uint32 item, const std::vector<int>* siteDanger) const {
+std::shared_ptr<const QuantBot::SiteDanger> QuantBot::rocketTurretCover() const {
+    if (!currentGame) return nullptr;
+    const int w = getMap().getSizeX(), h = getMap().getSizeY();
+    // The observed enemy Rocket Turrets buildingSiteDanger spares, at the same stamp tile.
+    auto& turrets = rocketCoverCache.scratch;
+    turrets.clear();
+    for (const auto* structure : getStructureList()) {
+        if (!TacticalSafetyPolicy::siteIgnoresAttacker(structure->getItemID())
+            || !TacticalSafetyPolicy::observedThreat(structure, getHouse()->getTeamID(), true)
+            || !structure->canAttack()) continue;
+        const Coord p = structure->getLocation()
+            + Coord(structure->getStructureSizeX()/2, structure->getStructureSizeY()/2);
+        if (!p.isInvalid()) turrets.push_back({p.x, p.y, structure->getWeaponRange()});
+    }
+    auto& cache = rocketCoverCache;
+    if (cache.grid && cache.w == w && cache.h == h && cache.turrets == turrets) return cache.grid;
+    auto grid = std::make_shared<SiteDanger>();
+    grid->w = w;
+    if (!turrets.empty()) {
+        grid->rocketRange.assign(static_cast<size_t>(w) * h, 0);
+        // The turret's own reach, measured as it measures a target (ObjectBase::targetInWeaponRange:
+        // blockDistance from the turret to the footprint's closest tile).
+        for (const auto& [tx, ty, range] : turrets)
+            for (int y = std::max(0, ty-range); y <= std::min(h-1, ty+range); ++y)
+                for (int x = std::max(0, tx-range); x <= std::min(w-1, tx+range); ++x)
+                    if (blockDistance(Coord(tx, ty), Coord(x, y)) <= range)
+                        grid->rocketRange[y*w+x] = uint8_t(std::min(255, grid->rocketRange[y*w+x] + 1));
+    }
+    cache.w = w; cache.h = h;
+    cache.turrets.swap(turrets);
+    cache.grid = std::move(grid);
+    return cache.grid;
+}
+
+int QuantBot::SiteDanger::rocketCover(Coord pos, Coord size) const {
+    if (rocketRange.empty() || pos.isInvalid()) return 0;
+    const int h = int(rocketRange.size()) / w;
+    int cover = 0;
+    for (int y = std::max(0,pos.y); y < std::min(h,pos.y+size.y); ++y)
+        for (int x = std::max(0,pos.x); x < std::min(w,pos.x+size.x); ++x)
+            cover = std::max(cover, int(rocketRange[y*w+x]));
+    return cover;
+}
+
+bool QuantBot::rocketTurretRangeBans(Coord pos, Coord size, Uint32 item, const SiteDanger* siteDanger) const {
+    if (!TacticalSafetyPolicy::rocketTurretRangeBans(item, 255)) return false;
+    std::shared_ptr<const SiteDanger> own;
+    if (!siteDanger) { own = rocketTurretCover(); siteDanger = own.get(); }
+    return siteDanger && TacticalSafetyPolicy::rocketTurretRangeBans(item, siteDanger->rocketCover(pos, size));
+}
+
+int QuantBot::siteDangerAt(Coord pos, Coord size, Uint32 item, const SiteDanger* siteDanger) const {
     // Reactors keep their own fire rule (TacticalSafetyPolicy::reactorSiteRank).
     if (!TacticalSafetyPolicy::enemyProximityScored(item) || item == Structure_NuclearPlant) return dangerAt(pos, size);
-    std::shared_ptr<const std::vector<int>> own;
+    std::shared_ptr<const SiteDanger> own;
     if (!siteDanger) { own = buildingSiteDanger(); siteDanger = own.get(); }
     const int w = getMap().getSizeX(), h = getMap().getSizeY();
-    if (!siteDanger || siteDanger->size() != static_cast<size_t>(w) * h) return dangerAt(pos, size);
+    if (!siteDanger || siteDanger->danger.size() != static_cast<size_t>(w) * h) return dangerAt(pos, size);
     if (pos.isInvalid()) return 0;
     int danger = 0;
     for (int y = std::max(0,pos.y); y < std::min(h,pos.y+size.y); ++y)
         for (int x = std::max(0,pos.x); x < std::min(w,pos.x+size.x); ++x)
-            danger = std::max(danger, (*siteDanger)[y*w+x]);
+            danger = std::max(danger, siteDanger->danger[y*w+x]);
     return danger;
 }
 

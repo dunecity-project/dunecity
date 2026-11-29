@@ -714,7 +714,11 @@
 // 251: With AiPlanBuilding on, every QuantBot coverage and need check counts planned structures as standing
 //      services, so it no longer plans several Police Stations on one spot. With the switch off, orders are
 //      unchanged. No save change.
-#define NETWORK_PROTOCOL_VERSION            251
+// 252: Every AI keeps its buildings out of enemy Rocket Turret range, apart from Rocket Turrets, which it places
+//      only where at most one enemy Rocket Turret reaches (Stefan, 2026-11-29: "don't build buildings in range of
+//      enemy rocket turrets. apart from rocket turrets" ... "place rocket turrets only where you can only be hit by
+//      one enemy rocket turret, not more than one"); AiPlanBuilding plans included. No save change.
+#define NETWORK_PROTOCOL_VERSION            252
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

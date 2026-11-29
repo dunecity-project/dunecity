@@ -71,3 +71,31 @@ placements in every game and failed `economy_first_variant_A` (zones placed by m
 before 245). Controls on `economy_first`: turret exemption off but the 245 grid kept, 3 vs 13 (unchanged, so not the
 turret rule); site danger read from `tacticalDanger` as before 245, 28 vs 11. The grid now equals `tacticalDanger`
 except on tiles an observed enemy Gun or Rocket Turret reaches now, which keep the 245 turret-free stamp.
+
+## Replaced: enemy Rocket Turret range (2026-11-29, after 246)
+
+Stefan: "ok so don't build buildings in range of enemy rocket turrets. apart from rocket turrets. you can build
+rocket turrets offensively - our creeping maginot line". Every AI, no switch:
+- No building (zones included; roads and concrete are not buildings) is placed with a footprint tile within an
+  observed enemy Rocket Turret's weapon range, measured as the turret measures a target (blockDistance to the
+  closest footprint tile). Enforced in `findPlaceLocation`, the yard's pre-stored site re-check, a final guard
+  before every yard placement (`enemy_rocket_turret_range`), Gun Turret searches, beachhead zone sites and MCV
+  deployment. Held buildings that accept threatened ground still never take such a site.
+- A Rocket Turret may be placed inside that range.
+- Outside the range a Rocket Turret adds no site danger. Enemy Gun Turrets are back to their pre-245 danger.
+- `buildingSiteDanger` (cached, 246 zone-growth form) now also carries the Rocket Turret range grid.
+
+`quantbot_enemy_proximity` retargeted, quoting him: a zone inside two enemy Rocket Turrets' range is refused
+(switch OFF/ON, fire rule off/on) and, on the real yard path, not placed on its planned site; an own Rocket Turret
+is placed inside that range; two Gun Turrets refuse the site; two Rocket Turrets whose stamp covers the site but
+whose range does not reach it leave it taken, and the real yard path places the zone there.
+
+Addition (Stefan): "but place rocket turrets only where you can only be hit by one enemy rocket turret, not more
+than one". An AI Rocket Turret site within range of two or more observed enemy Rocket Turrets is refused, in every
+turret search (front and drill masses, city, perimeter, cluster, air-raid, airport guard, threat, core, covered
+defence, beachhead, colonist), the front/beachhead order checks, the colonist placement and the yard's final guard.
+AiPlanBuilding plans are covered too: the engine places a finished plan on its plot by itself, past the yard's
+guard, so `planBuilding` refuses a banned plot and `managePlans` drops a plan at once when an enemy Rocket Turret
+comes to reach its plot (`AI_PLAN ... event=dropped reason=enemy_rocket_turret_range`). Before this, Stefan's slow
+save showed zones placed under up to seven visible enemy Rocket Turrets through planned plots.
+`quantbot_enemy_proximity` places an own Rocket Turret where one enemy turret reaches and refuses one where two do.

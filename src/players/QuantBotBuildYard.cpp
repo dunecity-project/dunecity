@@ -4078,6 +4078,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
 
             // Verify the location is still valid
             if (!industryCrowded && (!placingSlab || plannedSlabLegal(itemToBePlaced, location))
+                && !rocketTurretRangeBans(location, itemsize, itemToBePlaced)
                 && placeableAmongOwnUnits(location.x, location.y, itemsize.x, itemsize.y, itemToBePlaced)
                 && (itemToBePlaced != Structure_Road || !getMap().getTile(location.x,location.y)->isRoadConnection())
                 && cityRoadImpact(getMap(), location.x, location.y, itemsize.x, itemsize.y, itemToBePlaced).preservesConnections
@@ -4375,6 +4376,19 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                 }
             }
         }
+        // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h): whichever search chose this site, nothing
+        // but a Rocket Turret goes up within an enemy Rocket Turret's range, and no Rocket Turret within two.
+        if (location.isValid() && rocketTurretRangeBans(location, getStructureSize(itemToBePlaced), itemToBePlaced)) {
+            if (!yardTurn.placeLocations->empty() && yardTurn.placeLocations->front() == location)
+                yardTurn.placeLocations->pop_front();
+            placementCache.erase(itemToBePlaced);
+            turretSiteCache.erase(itemToBePlaced);
+            cityTurretSearch.invalidate();
+            waitReason = "enemy_rocket_turret_range";
+            if (pass.emitStatsLog) tracePlacementIssue("placement_deferred", "enemy_rocket_turret_range", location);
+            location = Coord::Invalid();
+            placementIssueHandled = true;
+        }
         // The footprint rule: our own units on the site are asked off it, as the
         // pre-placement queue asks them off a planned plot, and the building waits
         // for them instead of moving elsewhere. A unit that was ordered off and
@@ -4603,6 +4617,9 @@ bool QuantBot::planBuilding(BuildPass& pass, BuilderTurn& turn, Uint32 item, Coo
     const auto* yard = dynamic_cast<const ConstructionYard*>(turn.pBuilder);
     // The same order boundary an ordinary order passes (QuantBot::doProduceItem).
     if (!yard || site.isInvalid() || !campaignAvailableToBuild(yard, item)) return false;
+    // The engine places a finished plan on its plot by itself, past placeYardStructure's guard: Stefan's
+    // Rocket Turret range rule (TacticalSafetyPolicy.h) is kept here and in managePlans.
+    if (rocketTurretRangeBans(site, getStructureSize(item), item)) return false;
     const int queued = yard->getProductionQueueSize();
     if (!doReservePlacement(yard, item, site.x, site.y)) {
         // The engine's own answer for the plot; the order is placed as before.
@@ -4669,6 +4686,8 @@ void QuantBot::managePlans(BuildPass& pass) {
         // An AI-only house's plans are all ours: after a disk load (the records start empty) they are
         // adopted, dated from now. A house a player shares keeps its player's plans out of our hands.
         const bool adopt = getHouse()->isAI();
+        std::shared_ptr<const SiteDanger> rocketCover;
+        if (!live.empty()) rocketCover = rocketTurretCover();
         const Uint32 timeout = MILLI2CYCLES(Uint32(botConfig().force.aiPlanBuildingStaleSeconds) * 1000);
         for (const auto& [plot, plan] : live) {
             auto record = plans.find(plot);
@@ -4684,15 +4703,23 @@ void QuantBot::managePlans(BuildPass& pass) {
             // A plan whose plot failed (Retry Planned Placement off) is an ordinary finished building
             // now: the yard's placement (placeYardStructure) and AiCancelStuckBuild deal with it.
             if (plan.entry->reservationFailed) { rec.staleSince = 0; continue; }
+            // Stefan's Rocket Turret range rule: a plot an enemy Rocket Turret now reaches is dropped at once,
+            // before the engine places the finished building on it.
+            const bool rocketBanned = rocketTurretRangeBans(Coord(plot.first, plot.second), getStructureSize(item), item,
+                rocketCover.get());
             // Stale: its plot is blocked (finished and waiting on it, or no longer usable) or the
             // building is no longer in the yard's list.
             const char* reason = nullptr;
-            if (plan.front && plan.yard->isReservedPlacementBlocked()) reason = "plot_blocked";
+            if (rocketBanned) reason = "enemy_rocket_turret_range";
+            else if (plan.front && plan.yard->isReservedPlacementBlocked()) reason = "plot_blocked";
             else if (!ConstructionYard::plotTilesUsable(item, plot.first, plot.second)) reason = "plot_blocked";
             else if (!plan.yard->isAvailableToBuild(item)) reason = "not_available";
             if (!reason) { rec.staleSince = 0; continue; }
-            if (rec.staleSince == 0) { rec.staleSince = std::max<Uint32>(now, 1); continue; }
-            if (now - rec.staleSince < timeout) continue;
+            if (rocketBanned) { if (rec.staleSince == 0) rec.staleSince = std::max<Uint32>(now, 1); }
+            else {
+                if (rec.staleSince == 0) { rec.staleSince = std::max<Uint32>(now, 1); continue; }
+                if (now - rec.staleSince < timeout) continue;
+            }
             const Uint32 yardID = plan.yard->getObjectID();
             const int refund = plan.front ? plan.yard->getProductionProgress().lround() : 0;
             const int creditsBefore = getHouse()->getCredits();

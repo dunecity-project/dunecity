@@ -1017,31 +1017,55 @@ private:
     std::vector<UnsafeField> unsafeFields;
     void refreshTacticalDanger();
     int dangerAt(Coord pos, Coord size = Coord(1, 1), bool losses = false) const;
-    /// The tactical danger to a building site, without observed enemy Gun and Rocket Turrets, whether or not
-    /// they may fire on buildings (game rule, every AI; TacticalSafetyPolicy.h). tacticalDanger, except on the
-    /// tiles a turret reaches now: there today's other attackers plus whatever tacticalDanger holds beyond
-    /// today's stamps, so a turret missing from a stale cache never cancels another attacker's fire. Null
-    /// without a game. The last grid is reused while its exact inputs (every attacker's stamp,
+    /// A building site's view of enemy fire (game rule, every AI; TacticalSafetyPolicy.h, "Rocket Turret
+    /// range"). `danger` is tacticalDanger without observed enemy Rocket Turrets: tacticalDanger, except on
+    /// the tiles a Rocket Turret's stamp covers now, where it is today's other attackers plus whatever
+    /// tacticalDanger holds beyond today's stamps (a turret missing from a stale cache never cancels another
+    /// attacker's fire). `rocketRange` counts, per tile, the observed enemy Rocket Turrets whose weapon range
+    /// reaches it, measured as the turret measures a target; empty when none is observed.
+    struct SiteDanger {
+        std::vector<int> danger;
+        std::vector<uint8_t> rocketRange;
+        int w = 0;
+        /// The most enemy Rocket Turrets reaching any tile of the footprint.
+        int rocketCover(Coord pos, Coord size) const;
+    };
+    /// Null without a game. The last grids are reused while their exact inputs (every attacker's stamp,
     /// tacticalDanger, map size) are unchanged.
-    std::shared_ptr<const std::vector<int>> buildingSiteDanger() const;
+    std::shared_ptr<const SiteDanger> buildingSiteDanger() const;
     /// Derived state for buildingSiteDanger; never serialised.
     struct SiteDangerCache {
         struct Stamp {
-            int x = 0, y = 0, radius = 0;
+            int x = 0, y = 0, radius = 0, range = 0;
             bool reachesRock = false, spared = false;
             bool operator==(const Stamp& o) const {
-                return x == o.x && y == o.y && radius == o.radius && reachesRock == o.reachesRock && spared == o.spared;
+                return x == o.x && y == o.y && radius == o.radius && range == o.range
+                    && reachesRock == o.reachesRock && spared == o.spared;
             }
         };
         std::vector<Stamp> stamps, scratch;
         std::vector<int> tactical;
         int w = 0, h = 0;
-        std::shared_ptr<const std::vector<int>> grid;
+        std::shared_ptr<const SiteDanger> grid;
     };
     mutable SiteDangerCache siteDangerCache;
+    /// Only the Rocket Turret range part of a SiteDanger (`danger` left empty): what the range rule reads,
+    /// without the attacker-wide danger grid. Null without a game; reused while the observed enemy Rocket
+    /// Turrets (tile and range) and the map size are unchanged.
+    std::shared_ptr<const SiteDanger> rocketTurretCover() const;
+    struct RocketCoverCache {
+        std::vector<std::array<int, 3>> turrets, scratch;  ///< x, y, weapon range
+        int w = 0, h = 0;
+        std::shared_ptr<const SiteDanger> grid;
+    };
+    mutable RocketCoverCache rocketCoverCache;
     /// A building site's tactical danger: dangerAt for turrets, walls and Nuclear Plants, otherwise the most
-    /// of @a siteDanger (buildingSiteDanger(), or null to compute it for this one site) over the footprint.
-    int siteDangerAt(Coord pos, Coord size, Uint32 item, const std::vector<int>* siteDanger = nullptr) const;
+    /// of @a siteDanger's danger (buildingSiteDanger(), or null to compute it) over the footprint.
+    int siteDangerAt(Coord pos, Coord size, Uint32 item, const SiteDanger* siteDanger = nullptr) const;
+    /// Stefan's Rocket Turret range rule (TacticalSafetyPolicy::rocketTurretRangeBans): true when @a item may
+    /// not stand on this footprint: any building but a Rocket Turret within one enemy Rocket Turret's range,
+    /// a Rocket Turret within two.
+    bool rocketTurretRangeBans(Coord pos, Coord size, Uint32 item, const SiteDanger* siteDanger = nullptr) const;
     bool reactorClearance(Uint32 item, Coord pos) const;
     /// The footprints (x, y, w, h) a placement of @a item must keep reactor blast clearance from:
     /// for a reactor every own protected building, for a protected building every own reactor

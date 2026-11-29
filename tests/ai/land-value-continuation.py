@@ -232,8 +232,16 @@ def acceptance(args):
 
     moved = events('pollution-relocation', 'REDEVELOP:', event='moved')
     demolished = [m for m in moved if m.get('old_demolished') == '1']
+    # Stefan, 2026-11-29: "ok so don't build buildings in range of enemy rocket turrets. apart from rocket turrets.
+    # you can build rocket turrets offensively - our creeping maginot line". In this save that rule leaves fewer
+    # legal Industrial sites (relocate_no_site 9 vs 0 searches), so 2 moves, not 3 (Main approved, 2026-11-30);
+    # each move gives one effect read, so the reads below need 2 as well.
     line('"demolishing and rebuilding ... moving ... industrial zones to different areas"', t,
-         '%d Industrial zones rebuilt elsewhere and the old one demolished (need 3)' % len(demolished), len(demolished) >= 3)
+         '%d Industrial zones rebuilt elsewhere and the old one demolished (need 2)' % len(demolished), len(demolished) >= 2)
+    in_range = [m for m in moved if m.get('rocket_cover', '0') != '0']
+    line('... never inside enemy Rocket Turret range (Stefan\'s rule)', t,
+         '%d of %d moves land in range of an enemy Rocket Turret (need 0)' % (len(in_range), len(moved)),
+         bool(moved) and all('rocket_cover' in m for m in moved) and not in_range)
     worse = [m for m in demolished if 2 * int(m.get('new_harm', 0)) > int(m.get('harm', 0))]
     clear = sum(1 for m in demolished if int(m.get('home_distance', -1)) > 5)
     line('... "to different areas": the new site costs our homes at most half the old one', t,
@@ -242,9 +250,9 @@ def acceptance(args):
     reloc = activity('pollution-relocation')
     checked, cleaner, raised = reloc.get('relocation_checked', 0), reloc.get('relocation_cleaner', 0), reloc.get('relocation_raised', 0)
     line('... the homes around a moved zone get less pollution', t,
-         'cleaner in %d of %d reads (need half, 3 reads)' % (cleaner, checked), checked >= 3 and 2 * cleaner >= checked)
+         'cleaner in %d of %d reads (need half, 2 reads)' % (cleaner, checked), checked >= 2 and 2 * cleaner >= checked)
     line('... and more land value', t, 'raised in %d of %d reads (need half)' % (raised, checked),
-         checked >= 3 and 2 * raised >= checked)
+         checked >= 2 and 2 * raised >= checked)
     line('"moving factories"', '-', 'no switch moves one (the save has no Dune factory; besides Industrial zones its '
          'polluters are 1-2 Refineries and an Airport a house)', 'NOT DONE')
     line('"adding in more palaces" / "destroying and adding palaces"', 'quantbot_city_lessons (LowValuePalaces, seewhatidid-ai)',

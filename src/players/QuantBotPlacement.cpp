@@ -1013,11 +1013,14 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
         return !blastChecked || clearsBlastSites(blastSites, Coord(x, y), Coord(newSizeX, newSizeY));
     };
 
-    // Enemy Gun and Rocket Turrets never make a building site dangerous (TacticalSafetyPolicy.h). With
-    // EnemyProximitySoftPenalty (default off) a site near an enemy building pays a pollution-sized penalty.
+    // No building but a Rocket Turret within an enemy Rocket Turret's range; outside it a Rocket Turret makes
+    // no building site dangerous (TacticalSafetyPolicy.h). With EnemyProximitySoftPenalty (default off) a site
+    // near an enemy building pays a pollution-sized penalty.
     const bool scored = TacticalSafetyPolicy::enemyProximityScored(itemID);
     const bool enemyProximity = botConfig().force.enemyProximitySoftPenalty && scored;
+    const bool rocketRangeBanned = TacticalSafetyPolicy::rocketTurretRangeBans(itemID, 255);
     const auto siteDanger = scored ? buildingSiteDanger() : nullptr;
+    const auto rocketCover = !rocketRangeBanned ? nullptr : siteDanger ? siteDanger : rocketTurretCover();
     std::vector<uint16_t> enemyBuildingDistance;
     if (enemyProximity) {
         std::vector<uint8_t> seed(static_cast<size_t>(mapW) * mapH, 0);
@@ -1215,6 +1218,11 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                     continue;
                 }
                 if (!preservesGroundAccess(itemID,Coord(placeLocationX,placeLocationY))) { ++accessRejected; continue; }
+                // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h): never tolerated.
+                if (rocketRangeBanned && rocketCover && rocketTurretRangeBans(Coord(placeLocationX, placeLocationY),
+                        Coord(newSizeX, newSizeY), itemID, rocketCover.get())) {
+                    ++threatRejected; continue;
+                }
                 if (itemID != Structure_RocketTurret && itemID != Structure_GunTurret && itemID != Structure_Wall
                     && itemID != Structure_NuclearPlant
                     && nearRecentStructureLoss(placeLocationX, placeLocationY, newSizeX, newSizeY)) { ++lossRejected; continue; }
@@ -2063,6 +2071,8 @@ QuantBot::BatteryGeometry QuantBot::batteryGeometry(Coord anchor, Coord forward)
 }
 
 Coord QuantBot::findThreatTurretPlaceLocation(Coord asset, Coord approach) {
+    // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h).
+    const auto rocketCover = rocketTurretCover();
     AITelemetry::PerformanceScope perfScope("ai.findThreatTurretPlaceLocation",getGameCycleCount(),getHouse()->getHouseID());
     if (asset.isInvalid() || approach.isInvalid()) return Coord::Invalid();
     const Uint32 item=Structure_RocketTurret;
@@ -2089,7 +2099,7 @@ Coord QuantBot::findThreatTurretPlaceLocation(Coord asset, Coord approach) {
         for (int x=std::max(0,asset.x-range);x<=std::min(getMap().getSizeX()-1,asset.x+range);++x) {
             const Coord at(x,y);
             if (blockDistance(at,asset)>range
-                || !placeableAmongOwnUnits(x,y,1,1,item)
+                || (!placeableAmongOwnUnits(x,y,1,1,item) || rocketTurretRangeBans(Coord(x,y),Coord(1,1),item,rocketCover.get()))
                 || overlapsReservedStructure(x,y,1,1)
                 || !preservesGroundAccess(item,at)
                 || !cityRoadImpact(getMap(),x,y,1,1,item).preservesConnections
@@ -2129,6 +2139,8 @@ Coord QuantBot::findThreatTurretPlaceLocation(Coord asset, Coord approach) {
 }
 
 Coord QuantBot::findVanillaCoreTurretPlaceLocation(Uint32 item, const CoreDefenceCore& core) {
+    // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h).
+    const auto rocketCover = rocketTurretCover();
     AITelemetry::PerformanceScope perfScope("ai.findVanillaCoreTurretPlaceLocation",getGameCycleCount(),getHouse()->getHouseID(),item);
     if (core.at.isInvalid()) return Coord::Invalid();
     const auto& data=currentGame->objectData.data;
@@ -2168,7 +2180,7 @@ Coord QuantBot::findVanillaCoreTurretPlaceLocation(Uint32 item, const CoreDefenc
         for (int x=std::max(0,core.at.x-range);x<=std::min(getMap().getSizeX()-1,core.at.x+range);++x) {
             const Coord at(x,y);
             if (blockDistance(at,core.at)>range
-                || !placeableAmongOwnUnits(x,y,1,1,item)
+                || (!placeableAmongOwnUnits(x,y,1,1,item) || rocketTurretRangeBans(Coord(x,y),Coord(1,1),item,rocketCover.get()))
                 || overlapsReservedStructure(x,y,1,1)
                 || !preservesGroundAccess(item,at)
                 || !cityRoadImpact(getMap(),x,y,1,1,item).preservesConnections) continue;
@@ -2200,6 +2212,8 @@ Coord QuantBot::findVanillaCoreTurretPlaceLocation(Uint32 item, const CoreDefenc
 }
 
 Coord QuantBot::findCoveredDefencePlaceLocation(Uint32 item, Coord home) {
+    // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h).
+    const auto rocketCover = rocketTurretCover();
     AITelemetry::PerformanceScope perfScope("ai.findCoveredDefencePlaceLocation",getGameCycleCount(),getHouse()->getHouseID(),item);
     const Coord size=getStructureSize(item);
     const int range=std::max(0,currentGame->objectData.data[Structure_RocketTurret][getHouse()->getHouseID()].weaponrange
@@ -2225,7 +2239,7 @@ Coord QuantBot::findCoveredDefencePlaceLocation(Uint32 item, Coord home) {
                     seen=std::abs(turrets[j].x-x)<=3 && std::abs(turrets[j].y-y)<=3;
                 if (seen) continue;
                 const Coord at(x,y);
-                if (!placeableAmongOwnUnits(x,y,size.x,size.y,item)
+                if ((!placeableAmongOwnUnits(x,y,size.x,size.y,item) || rocketTurretRangeBans(Coord(x,y),Coord(size.x,size.y),item,rocketCover.get()))
                     || overlapsReservedStructure(x,y,size.x,size.y)
                     || !preservesGroundAccess(item,at)
                     || !cityRoadImpact(getMap(),x,y,size.x,size.y,item).preservesConnections
@@ -2246,6 +2260,8 @@ Coord QuantBot::findCoveredDefencePlaceLocation(Uint32 item, Coord home) {
 }
 
 Coord QuantBot::findTurretPlaceLocation(Uint32 itemID) {
+    // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h).
+    const auto rocketCover = rocketTurretCover();
     AITelemetry::PerformanceScope perfScope("ai.findTurretPlaceLocation", getGameCycleCount(), getHouse()->getHouseID(), itemID);
     // One search per item per build pass. Several rules call this purely to ask
     // whether a legal site exists, and the map and reservations cannot change
@@ -2310,7 +2326,7 @@ Coord QuantBot::findTurretPlaceLocation(Uint32 itemID) {
 	for (int x = 0; x <= getMap().getSizeX() - newSizeX; x++) {
 		for (int y = 0; y <= getMap().getSizeY() - newSizeY; y++) {
 			// First check if this location is valid for building (own units are traffic)
-			if (placeableAmongOwnUnits(x, y, newSizeX, newSizeY, itemID)) {
+			if ((placeableAmongOwnUnits(x, y, newSizeX, newSizeY, itemID) && !rocketTurretRangeBans(Coord(x,y),Coord(newSizeX,newSizeY),itemID,rocketCover.get()))) {
 
                 if (overlapsReservedStructure(x, y, newSizeX, newSizeY)
                     || !preservesGroundAccess(itemID,Coord(x,y))) continue;
@@ -2454,6 +2470,8 @@ Coord QuantBot::findTurretPlaceLocation(Uint32 itemID) {
 // then nearest the front line through the base centre, then nearest the outermost building;
 // ties go to the first tile in row order.
 Coord QuantBot::findPerimeterTurretLocation() {
+    // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h).
+    const auto rocketCover = rocketTurretCover();
     AITelemetry::PerformanceScope perfScope("ai.findPerimeterTurretLocation", getGameCycleCount(), getHouse()->getHouseID());
     namespace Force = ForceConcentrationPolicy;
     const Perimeter& p = perimeter();
@@ -2478,7 +2496,7 @@ Coord QuantBot::findPerimeterTurretLocation() {
             const int along = int((int64_t(dx) * p.forward.x + int64_t(dy) * p.forward.y) / p.length);
             const int across = int((int64_t(dy) * p.forward.x - int64_t(dx) * p.forward.y) / p.length);
             if (!Force::onPerimeterBand(along, across, p.depth)) continue;
-            if (!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret)) continue;
+            if ((!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret) || rocketTurretRangeBans(Coord(x,y),Coord(1,1),Structure_RocketTurret,rocketCover.get()))) continue;
             if (overlapsReservedStructure(x, y, 1, 1) || !preservesGroundAccess(Structure_RocketTurret, Coord(x, y))) continue;
             if (!cityRoadImpact(getMap(), x, y, 1, 1, Structure_RocketTurret).preservesConnections) continue;
             if (currentGame->isCitySimEnabled()
@@ -2508,6 +2526,8 @@ Coord QuantBot::findPerimeterTurretLocation() {
 }
 
 Coord QuantBot::findClusterTurretLocation(bool palaces) {
+    // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h).
+    const auto rocketCover = rocketTurretCover();
     AITelemetry::PerformanceScope perfScope("ai.findClusterTurretLocation", getGameCycleCount(), getHouse()->getHouseID());
     namespace Force = ForceConcentrationPolicy;
     using QuantBotInternal::clusterCoreRank;
@@ -2550,7 +2570,7 @@ Coord QuantBot::findClusterTurretLocation(bool palaces) {
                 const Coord p(x, y);
                 const int d = footprintDistance(p, core.origin, core.size);
                 if (d < 1 || d > reach) continue;
-                if (!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret)) continue;
+                if ((!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret) || rocketTurretRangeBans(Coord(x,y),Coord(1,1),Structure_RocketTurret,rocketCover.get()))) continue;
                 if (overlapsReservedStructure(x, y, 1, 1) || !preservesGroundAccess(Structure_RocketTurret, p)) continue;
                 if (!cityRoadImpact(getMap(), x, y, 1, 1, Structure_RocketTurret).preservesConnections) continue;
                 if (currentGame->isCitySimEnabled()
@@ -2597,6 +2617,8 @@ Coord QuantBot::findClusterTurretLocation(bool palaces) {
 // turrets. The legality checks are the ones every turret search here uses. One bounded window per
 // building tried, at most kTargetsTried of them.
 Coord QuantBot::findAirRaidTurretSite(int* uncovered, bool* nearHit) {
+    // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h).
+    const auto rocketCover = rocketTurretCover();
     AITelemetry::PerformanceScope perfScope("ai.findAirRaidTurretSite", getGameCycleCount(), getHouse()->getHouseID());
     namespace Air = QuantBotAirDefencePolicy;
     if (uncovered) *uncovered = 0;
@@ -2652,7 +2674,7 @@ Coord QuantBot::findAirRaidTurretSite(int* uncovered, bool* nearHit) {
                 for (const Coord turret : turrets)
                     nearest = std::min(nearest, Air::tileDistance(turret.x, turret.y, x, y));
                 if (!Air::spacedEnough(nearest)) continue;
-                if (!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret)) continue;
+                if ((!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret) || rocketTurretRangeBans(Coord(x,y),Coord(1,1),Structure_RocketTurret,rocketCover.get()))) continue;
                 if (overlapsReservedStructure(x, y, 1, 1) || !preservesGroundAccess(Structure_RocketTurret, Coord(x, y))) continue;
                 if (!cityRoadImpact(getMap(), x, y, 1, 1, Structure_RocketTurret).preservesConnections) continue;
                 if (currentGame->isCitySimEnabled()
@@ -2683,6 +2705,8 @@ Coord QuantBot::findAirRaidTurretSite(int* uncovered, bool* nearHit) {
 // the ring tile farthest from every own Rocket Turret, then nearest the Airport. The legality
 // checks are the ones every turret search here uses. One bounded window per Airport.
 Coord QuantBot::findAirportGuardSite(Uint32* airport, int* ring, int* unguarded) {
+    // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h).
+    const auto rocketCover = rocketTurretCover();
     AITelemetry::PerformanceScope perfScope("ai.findAirportGuardSite", getGameCycleCount(), getHouse()->getHouseID());
     namespace Air = QuantBotAirDefencePolicy;
     if (airport) *airport = NONE_ID;
@@ -2720,7 +2744,7 @@ Coord QuantBot::findAirportGuardSite(Uint32* airport, int* ring, int* unguarded)
                 for (const Coord turret : turrets)
                     nearest = std::min(nearest, Air::tileDistance(turret.x, turret.y, x, y));
                 if (!Air::airportGuardSpaced(nearest)) continue;
-                if (!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret)) continue;
+                if ((!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret) || rocketTurretRangeBans(Coord(x,y),Coord(1,1),Structure_RocketTurret,rocketCover.get()))) continue;
                 if (overlapsReservedStructure(x, y, 1, 1) || !preservesGroundAccess(Structure_RocketTurret, Coord(x, y))) continue;
                 if (!cityRoadImpact(getMap(), x, y, 1, 1, Structure_RocketTurret).preservesConnections) continue;
                 if (currentGame->isCitySimEnabled()
@@ -2747,6 +2771,7 @@ Coord QuantBot::findAirportGuardSite(Uint32* airport, int* ring, int* unguarded)
 
 bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money, bool emergency,
                                          Uint32& selectedItem, Coord& selectedSite, bool landValueOnly, Uint32 requiredItem) {
+    const auto rocketCover = rocketTurretCover();  // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h)
     AITelemetry::PerformanceScope perfScope("ai.selectCityServiceInvestment", getGameCycleCount(), getHouse()->getHouseID());
     using CityServiceInvestmentPolicy::Value;
     const auto* sim = currentGame->getCitySimulation();
@@ -3010,6 +3035,7 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
             if (cell<scan.begin || cell>=scan.end) continue;
             if (candidates[y*(w+1)+x]<=0 || overlapsReservedStructure(x,y,size.x,size.y)
                 || !placeableAmongOwnUnits(x,y,size.x,size.y,item)
+                || rocketTurretRangeBans(Coord(x,y),size,item,rocketCover.get())
                 || !preservesGroundAccess(item,Coord(x,y))) continue;
             const auto road = cityRoadImpact(getMap(),x,y,size.x,size.y,item);
             if (!road.preservesConnections || (item == Structure_RocketTurret && road.junctionBonus <= 0)
@@ -3165,6 +3191,8 @@ int rocketCoverageTier(QuantBot::Difficulty difficulty) {
 
 Coord QuantBot::findCityTurretPlaceLocation(Uint32 itemID, int* defenseScore, int* amenityScore,
                                             int* crimeBenefit, int* crimeHotspot) {
+    // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h).
+    const auto rocketCover = rocketTurretCover();
     AITelemetry::PerformanceScope perfScope("ai.findCityTurretPlaceLocation", getGameCycleCount(), getHouse()->getHouseID(), itemID);
     if (defenseScore) *defenseScore = 0;
     if (amenityScore) *amenityScore = 0;
@@ -3299,7 +3327,7 @@ Coord QuantBot::findCityTurretPlaceLocation(Uint32 itemID, int* defenseScore, in
     for (int cell=scan.begin;cell<scan.end;++cell) {
         const int x=cell%w, y=cell/w;
         if (!candidates[y*w+x] || overlapsReservedStructure(x, y, 1, 1)) continue;
-        if (!placeableAmongOwnUnits(x, y, 1, 1, itemID)) continue;
+        if ((!placeableAmongOwnUnits(x, y, 1, 1, itemID) || rocketTurretRangeBans(Coord(x,y),Coord(1,1),itemID,rocketCover.get()))) continue;
         if (!preservesGroundAccess(itemID,Coord(x,y))) continue;
         const auto roads = cityRoadImpact(getMap(), x, y, 1, 1, itemID);
         if (!roads.preservesConnections
@@ -3358,9 +3386,20 @@ Coord QuantBot::findCityTurretPlaceLocation(Uint32 itemID, int* defenseScore, in
 }
 
 Coord QuantBot::findEffectiveTurretPlaceLocation(Uint32 itemID) {
-    if (currentGame && currentGame->isCitySimEnabled() && itemID == Structure_RocketTurret)
-        return findCityTurretPlaceLocation(itemID);
-    return findTurretPlaceLocation(itemID);
+    auto search = [&] {
+        return currentGame && currentGame->isCitySimEnabled() && itemID == Structure_RocketTurret
+            ? findCityTurretPlaceLocation(itemID) : findTurretPlaceLocation(itemID);
+    };
+    Coord site = search();
+    // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h): the searches filter their candidates, but a
+    // cached answer can predate an enemy Rocket Turret. Search once more from scratch.
+    if (site.isValid() && rocketTurretRangeBans(site, getStructureSize(itemID), itemID)) {
+        turretSiteCache.erase(itemID);
+        cityTurretSearch.invalidate();
+        site = search();
+        if (site.isValid() && rocketTurretRangeBans(site, getStructureSize(itemID), itemID)) site = Coord::Invalid();
+    }
+    return site;
 }
 
 Coord QuantBot::findFrontBatteryPlaceLocation() {

@@ -430,10 +430,12 @@ Coord QuantBot::findBeachheadTurretSite(int formation, const BeachheadHold& hold
     const Coord centre((hold.low.x + hold.high.x) / 2, (hold.low.y + hold.high.y) / 2);
     Coord best = Coord::Invalid();
     int bestScore = INT_MIN;
+    const auto rocketCover = rocketTurretCover();  // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h)
     for (int y = y0; y <= y1; ++y) for (int x = x0; x <= x1; ++x) {
         if (beachheadFormationAt(x, y) != formation || ownTurretNear(x, y)) continue;
         // The legality of every turret search (findAirportGuardSite, the front turrets).
-        if (!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret)) continue;
+        if (!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret)
+            || rocketTurretRangeBans(Coord(x, y), Coord(1, 1), Structure_RocketTurret, rocketCover.get())) continue;
         if (overlapsReservedStructure(x, y, 1, 1) || !preservesGroundAccess(Structure_RocketTurret, Coord(x, y))) continue;
         if (!cityRoadImpact(map, x, y, 1, 1, Structure_RocketTurret).preservesConnections) continue;
         if (wouldLandlockNeighbouringZone(map, houseID, x, y, 1, 1)) continue;
@@ -488,7 +490,8 @@ Coord QuantBot::findBeachheadZoneSite(int formation, const BeachheadHold& hold) 
                     plot.location.x - 1, plot.location.y - 1, plotSize.x + 2, plotSize.y + 2);
             })) continue;
         if (citySim && DuneCity::isPollutionBlockingGrowth(citySim->getPollutionDensityMap().worldGet(x, y), role, 1)) continue;
-        if (siteDangerAt(Coord(x, y), size, item, siteDanger.get()) > 0) continue;
+        if (siteDangerAt(Coord(x, y), size, item, siteDanger.get()) > 0
+            || rocketTurretRangeBans(Coord(x, y), size, item, siteDanger.get())) continue;
         if (!preservesGroundAccess(item, Coord(x, y))) continue;
         const auto roads = cityRoadImpact(map, x, y, size.x, size.y, item);
         if (!roads.preservesConnections || wouldLandlockNeighbouringZone(map, houseID, x, y, size.x, size.y)) continue;
@@ -620,7 +623,8 @@ void QuantBot::chooseYardInfantryBeachhead(BuildPass& pass, BuilderTurn& turn, Y
     int cost = 0;
     if (beachheadPlan_.turret) {
         if (!campaignAvailableToBuild(turn.pBuilder, Structure_RocketTurret)) return;
-        if (!placeableAmongOwnUnits(site.x, site.y, 1, 1, Structure_RocketTurret) || overlapsReservedStructure(site.x, site.y, 1, 1)) {
+        if (!placeableAmongOwnUnits(site.x, site.y, 1, 1, Structure_RocketTurret) || overlapsReservedStructure(site.x, site.y, 1, 1)
+            || rocketTurretRangeBans(site, Coord(1, 1), Structure_RocketTurret)) {
             siteGone();
             return;
         }
@@ -653,6 +657,7 @@ void QuantBot::chooseYardInfantryBeachhead(BuildPass& pass, BuilderTurn& turn, Y
         auto* citySim = currentGame->getCitySimulation();
         if (!placeableAmongOwnUnits(site.x, site.y, size.x, size.y, item) || overlapsReservedStructure(site.x, site.y, size.x, size.y)
             || nearRecentStructureLoss(site.x, site.y, size.x, size.y) || siteDangerAt(site, size, item) > 0
+            || rocketTurretRangeBans(site, size, item)
             || (citySim && DuneCity::isPollutionBlockingGrowth(citySim->getPollutionDensityMap().worldGet(site.x, site.y),
                                                                DuneCity::getStructureCityRole(item), 1))) {
             siteGone();

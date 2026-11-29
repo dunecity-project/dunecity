@@ -839,9 +839,11 @@ bool QuantBot::airliftHolds(Uint32 id) const {
 
 Coord QuantBot::colonistTurretSite(Coord yard,Uint32 supplier) const {
     Coord best=Coord::Invalid();int bestEnemy=std::numeric_limits<int>::max(),bestGap=std::numeric_limits<int>::max();
+    const auto rocketCover=rocketTurretCover();  // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h)
     for (int y=yard.y-2;y<=yard.y+3;++y) for (int x=yard.x-2;x<=yard.x+3;++x) {
         const Coord at(x,y);
         if (!getMap().tileExists(at) || (x>=yard.x && x<yard.x+2 && y>=yard.y && y<yard.y+2)) continue;
+        if (rocketTurretRangeBans(at,Coord(1,1),Structure_RocketTurret,rocketCover.get())) continue;
         const auto* tile=getMap().getTile(at);
         if (!tile->isRock() || tile->isMountain() || tile->hasAGroundObject() || tile->hasCityZone()) continue;
         bool reserved=false;
@@ -1006,7 +1008,8 @@ bool QuantBot::buildColonistTurret(BuildPass& pass,BuilderTurn& turn) {
         if (const auto reserved=reservedStructures.find(job.objective);reserved!=reservedStructures.end()) at=reserved->second.location;
         if (!at.isValid() || !getMap().okayToPlaceStructure(at.x,at.y,1,1,false,getHouse(),false,Structure_RocketTurret))
             at=colonistTurretSite(job.drop,job.objective);
-        if (!at.isValid() || !getMap().okayToPlaceStructure(at.x,at.y,1,1,false,getHouse(),false,Structure_RocketTurret)) return true;
+        if (!at.isValid() || !getMap().okayToPlaceStructure(at.x,at.y,1,1,false,getHouse(),false,Structure_RocketTurret)
+            || rocketTurretRangeBans(at,Coord(1,1),Structure_RocketTurret)) return true;
         const auto held=heldWithoutSiteSince.find(job.objective);
         const int holdingSeconds=held==heldWithoutSiteSince.end() ? 0 : int((now-held->second)*GAMESPEED_DEFAULT/1000);
         if (doPlaceStructure(static_cast<const ConstructionYard*>(turn.pBuilder),at.x,at.y)) {

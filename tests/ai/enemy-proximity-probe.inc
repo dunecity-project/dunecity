@@ -1,19 +1,27 @@
 // Building next to enemy buildings (Stefan, 2026-11-29: "penalise a little like pollution for building near enemy
 // buildings. but you can build next to enemy buildings see the save noman. they dont build near each other but
-// turrets cant target buildings anyway so they should be fine to"). Enemy Gun and Rocket Turrets never make a
-// building site dangerous, for every AI and whether or not they can fire on buildings (Stefan, asked "Should the
-// AI build under turrets that can fire on buildings?": "yes"; then "turn it on by default i dont need an option
-// for it - i want it on for the ai"). EnemyProximitySoftPenalty (QuantBot switch, default off) adds the penalty.
-// TacticalSafetyPolicy::enemyProximityPenalty and QuantBot::buildingSiteDanger have the rules.
+// turrets cant target buildings anyway so they should be fine to"). Enemy Rocket Turret range, every AI, no switch
+// (Stefan, 2026-11-29, replacing 245: "ok so don't build buildings in range of enemy rocket turrets. apart from
+// rocket turrets. you can build rocket turrets offensively - our creeping maginot line"). EnemyProximitySoftPenalty
+// (QuantBot switch, default off) adds the proximity penalty. TacticalSafetyPolicy.h and QuantBot::buildingSiteDanger
+// have the rules.
 //
-// A Residential zone site next to an enemy Wind Trap, inside the reach of two enemy Rocket Turrets, is the only
-// site the search can take (danger elsewhere comes from other enemy fire, which every AI keeps):
+// A Residential zone site next to an enemy Wind Trap is the only site the search can take (danger elsewhere comes
+// from other enemy fire, which every AI keeps):
 //  1. ON and OFF score that site exactly the penalty for touching an enemy building apart (no turrets yet).
-//  2. With the turrets, OFF and ON both take it, with match rule Turrets Can Fire On Buildings off and on.
-//  3. A stale tactical picture, taken with two enemy Tanks and no turrets, then two turrets appear before the
-//     next refresh: OFF and ON still count the Tanks' fire in full (the new turrets cancel nothing).
-//  4. The real yard path, switch OFF, with turrets that can fire on buildings (the Dune City default): a
-//     finished zone is placed on that site, touching the enemy building.
+//  2. Two enemy Rocket Turrets with the site inside their range: refused, switch OFF and ON, match rule Turrets
+//     Can Fire On Buildings off and on, although the turrets add no site danger. A Rocket Turret may not stand
+//     where both reach (Stefan: "but place rocket turrets only where you can only be hit by one enemy rocket
+//     turret, not more than one").
+//  3. Two enemy Gun Turrets covering the site: heavy fire, refused, as before 245.
+//  4. Two enemy Rocket Turrets whose stamp covers the site but whose range does not reach it: taken (before 245
+//     their heavy fire refused it).
+//  5. A stale tactical picture, taken with two enemy Tanks and no turrets, then the outside-range turrets appear
+//     before the next refresh: OFF and ON still count the Tanks' fire in full.
+//  6. The real yard path, switch OFF, turrets firing on buildings (the Dune City default): a finished zone planned
+//     on the site inside Rocket Turret range is not placed there; a finished Rocket Turret planned on a buildable
+//     tile both enemy turrets reach is not placed there, and once one of them is gone it is placed on that tile,
+//     where a zone or Gun Turret is still banned; with only the outside-range turrets the zone is placed on the site.
 void runEnemyProximityProbe(Game& game) {
     auto require=[](bool ok,const char* why){if(!ok){SDL_Log("ENEMY_PROXIMITY_FAIL: %s",why);throw std::runtime_error(why);}};
     require(game.isCitySimEnabled(),"Run the enemy-proximity fixture with the Dune City mod");
@@ -147,43 +155,117 @@ void runEnemyProximityProbe(Game& game) {
         "ON and OFF do not differ by the penalty for touching an enemy building");
     SDL_Log("ENEMY_PROXIMITY_SCORE: site=(%d,%d) tried=%d off_score=%d on_score=%d",site.x,site.y,tried,offScore,onScore);
 
-    // 2. Two enemy Rocket Turrets whose reach covers the site: heavy fire, from turrets alone.
-    std::vector<StructureBase*> turrets;
+    // 2. Two enemy Rocket Turrets with the site inside their range.
     const Coord one=getStructureSize(Structure_RocketTurret);
-    for(int radius=3;radius<=6 && turrets.size()<2;++radius)
-        for(int y=site.y-radius;y<=site.y+span.y-1+radius && turrets.size()<2;++y)
-            for(int x=site.x-radius;x<=site.x+span.x-1+radius && turrets.size()<2;++x) {
-                if(CityPlacementPolicy::footprintDistance(x,y,one.x,one.y,site.x,site.y,span.x,span.y)!=radius) continue;
-                if(!free2x2(Coord(x,y),Structure_RocketTurret)) continue;
-                StructureBase* placed=enemy->placeStructure(NONE_ID,Structure_RocketTurret,x,y,false,true);
-                if(!placed) continue;
-                placed->setVisible(team,true);
-                refresh();
-                if(search(true,nullptr)!=site) { sell(placed); continue; }   // took the site's last exit or road
-                turrets.push_back(placed);
-            }
-    require(turrets.size()==2,"No room for two enemy Rocket Turrets around the site");
-    refresh();
-    const int danger=bot->dangerAt(site,span);
-    require(danger>=2*TacticalSafetyPolicy::kLightFire,"The turrets do not put the site under heavy fire");
+    const int rocketRange=game.objectData.data[Structure_RocketTurret][enemy->getHouseID()].weaponrange;
+    auto closest=[&](Coord at){ return Coord(std::clamp(at.x,site.x,site.x+span.x-1),std::clamp(at.y,site.y,site.y+span.y-1)); };
+    auto reachesSite=[&](Coord at){ return blockDistance(at,closest(at))<=rocketRange; };
+    // Enemy turrets of `what` on tiles `fits` accepts, footprint distance 2..maxRadius from the site, nearest first.
+    auto placeTurrets=[&](Uint32 what,int maxRadius,auto fits){
+        std::vector<StructureBase*> placedTurrets;
+        for(int radius=2;radius<=maxRadius && placedTurrets.size()<2;++radius)
+            for(int y=site.y-radius;y<=site.y+span.y-1+radius && placedTurrets.size()<2;++y)
+                for(int x=site.x-radius;x<=site.x+span.x-1+radius && placedTurrets.size()<2;++x) {
+                    if(CityPlacementPolicy::footprintDistance(x,y,one.x,one.y,site.x,site.y,span.x,span.y)!=radius) continue;
+                    if(!fits(Coord(x,y)) || !free2x2(Coord(x,y),what)) continue;
+                    StructureBase* placed=enemy->placeStructure(NONE_ID,what,x,y,false,true);
+                    if(!placed) continue;
+                    placed->setVisible(team,true);
+                    placedTurrets.push_back(placed);
+                }
+        refresh();
+        return placedTurrets;
+    };
+    std::vector<StructureBase*> turrets=placeTurrets(Structure_RocketTurret,6,[&](Coord at){ return reachesSite(at); });
+    require(turrets.size()==2,"No room for two enemy Rocket Turrets in range of the site");
+    std::vector<Coord> inRangeAt;
+    for(auto* turret:turrets) inRangeAt.push_back(turret->getLocation());
     for(const bool firing:{false,true}) {
         rules.turretsFireOnBuildings=firing;
         refresh();
-        require(bot->dangerAt(site,span)==danger,"The fire-on-buildings rule changed the turrets' tactical danger");
         for(const bool on:{false,true}) {
             setSwitch(on);
             const auto siteDanger=bot->buildingSiteDanger();
-            require(bot->siteDangerAt(site,span,item,siteDanger.get())==0,"A building site still counts the enemy turrets");
-            int score=0;
-            const Coord at=search(on,&score);
-            SDL_Log("ENEMY_PROXIMITY_SITE: site=(%d,%d) danger=%d fire_on_buildings=%d switch=%d took=(%d,%d) score=%d",
-                site.x,site.y,danger,int(firing),int(on),at.x,at.y,score);
-            require(at==site && touching(at),"The AI refused the site under the enemy turrets");
+            require(bot->siteDangerAt(site,span,item,siteDanger.get())==0,"Rocket Turrets added site danger");
+            require(bot->rocketTurretRangeBans(site,span,item,siteDanger.get()),"The site is not banned inside Rocket Turret range");
+            const Coord at=search(on,nullptr);
+            SDL_Log("ENEMY_PROXIMITY_ROCKET_RANGE: site=(%d,%d) range=%d fire_on_buildings=%d switch=%d took=(%d,%d)",
+                site.x,site.y,rocketRange,int(firing),int(on),at.x,at.y);
+            require(at!=site,"The AI took a site inside enemy Rocket Turret range");
+        }
+    }
+    rules.turretsFireOnBuildings=false;
+    // A Rocket Turret may stand where exactly one enemy Rocket Turret reaches it, not where two do (Stefan: "but
+    // place rocket turrets only where you can only be hit by one enemy rocket turret, not more than one"). A free
+    // tile off the site and its edge, where the house may build at all (beside its own buildings), in range of both
+    // turrets; step 6 orders a Rocket Turret there under both, then under one.
+    Coord crossfire=Coord::Invalid();
+    {
+        const auto cover=bot->buildingSiteDanger();
+        require(cover!=nullptr,"No site danger grids");
+        for(int y=site.y-rocketRange-6;y<=site.y+span.y+rocketRange+6 && crossfire.isInvalid();++y)
+            for(int x=site.x-rocketRange-6;x<=site.x+span.x+rocketRange+6 && crossfire.isInvalid();++x) {
+                const Coord at(x,y);
+                if(CityPlacementPolicy::footprintDistance(x,y,one.x,one.y,site.x,site.y,span.x,span.y)<3) continue;
+                if(!free2x2(at,Structure_RocketTurret)
+                    || !currentGameMap->okayToPlaceStructure(x,y,one.x,one.y,false,house,false,Structure_RocketTurret)
+                    || !bot->placeableAmongOwnUnits(x,y,one.x,one.y,Structure_RocketTurret)) continue;
+                if(cover->rocketCover(at,one)>=2) crossfire=at;
+            }
+    }
+    require(crossfire.isValid(),"No buildable tile in range of two enemy Rocket Turrets");
+    require(bot->rocketTurretRangeBans(crossfire,one,Structure_RocketTurret),
+        "A Rocket Turret is allowed where two enemy Rocket Turrets reach it");
+    SDL_Log("ENEMY_PROXIMITY_ROCKET_CROSSFIRE: two_turrets=(%d,%d)",crossfire.x,crossfire.y);
+    for(auto* turret:turrets) sell(turret);
+    turrets.clear();
+    refresh();
+    require(search(true,nullptr)==site && search(false,nullptr)==site,"The site is not legal without the turrets");
+
+    // 3. Two enemy Gun Turrets covering the site keep their danger, as before 245.
+    {
+        const int gunRadius=TacticalSafetyPolicy::tacticalThreatRadius(Structure_GunTurret,
+            game.objectData.data[Structure_GunTurret][enemy->getHouseID()].weaponrange);
+        auto guns=placeTurrets(Structure_GunTurret,gunRadius,[&](Coord){ return true; });
+        require(guns.size()==2,"No room for two enemy Gun Turrets around the site");
+        const int gunDanger=bot->dangerAt(site,span);
+        require(gunDanger>=2*TacticalSafetyPolicy::kLightFire,"The Gun Turrets do not put the site under heavy fire");
+        for(const bool on:{false,true}) {
+            setSwitch(on);
+            require(bot->siteDangerAt(site,span,item)==gunDanger,"A building site left out enemy Gun Turret fire");
+            const Coord at=search(on,nullptr);
+            SDL_Log("ENEMY_PROXIMITY_GUN: site=(%d,%d) danger=%d switch=%d took=(%d,%d)",site.x,site.y,gunDanger,int(on),at.x,at.y);
+            require(at!=site,"The AI took a site under two enemy Gun Turrets");
+        }
+        for(auto* gun:guns) sell(gun);
+        refresh();
+    }
+
+    // 4. Outside Rocket Turret range: two turrets whose stamp (range + 2) covers the site, out of reach of it.
+    turrets=placeTurrets(Structure_RocketTurret,rocketRange+2,[&](Coord at){
+        return !reachesSite(at) && CityPlacementPolicy::footprintDistance(at.x,at.y,one.x,one.y,site.x,site.y,span.x,span.y)
+            <=TacticalSafetyPolicy::tacticalThreatRadius(Structure_RocketTurret,rocketRange); });
+    require(turrets.size()==2,"No room for two enemy Rocket Turrets just outside range of the site");
+    require(search(true,nullptr)==site,"An outside-range turret took the site's exit or road");
+    const int danger=bot->dangerAt(site,span);
+    require(danger>=2*TacticalSafetyPolicy::kLightFire,"The outside-range turrets do not put the site under heavy fire");
+    for(const bool firing:{false,true}) {
+        rules.turretsFireOnBuildings=firing;
+        refresh();
+        for(const bool on:{false,true}) {
+            setSwitch(on);
+            const auto siteDanger=bot->buildingSiteDanger();
+            require(!bot->rocketTurretRangeBans(site,span,item,siteDanger.get()),"The site is banned outside Rocket Turret range");
+            require(bot->siteDangerAt(site,span,item,siteDanger.get())==0,"Rocket Turrets out of range added site danger");
+            const Coord at=search(on,nullptr);
+            SDL_Log("ENEMY_PROXIMITY_SITE: site=(%d,%d) danger=%d fire_on_buildings=%d switch=%d took=(%d,%d)",
+                site.x,site.y,danger,int(firing),int(on),at.x,at.y);
+            require(at==site && touching(at),"The AI refused a site outside enemy Rocket Turret range");
         }
     }
     rules.turretsFireOnBuildings=false;
 
-    // 3b. Stale tactical picture: Tanks in it, turrets not yet.
+    // 5. Stale tactical picture: Tanks in it, turrets not yet.
     std::vector<Coord> turretAt;
     for(auto* turret:turrets){turretAt.push_back(turret->getLocation());sell(turret);}
     turrets.clear();
@@ -214,35 +296,85 @@ void runEnemyProximityProbe(Game& game) {
         SDL_Log("ENEMY_PROXIMITY_STALE: switch=%d tanks=%d tank_danger=%d site_danger=%d took=(%d,%d)",
             int(on),int(tanks.size()),tankDanger,staleDanger,staleAt.x,staleAt.y);
     }
-    for(auto* tank:tanks) tank->destroy();
+    // The Tanks go, and so does any crew a destroyed Tank may bail out (UnitBase::destroy spawns a
+    // Soldier at random): only the turrets stay.
+    for(std::vector<UnitBase*> hostile;;hostile.clear()) {
+        for(auto* unit:unitList) if(unit->getOwner() && unit->getOwner()->getTeamID()!=team) hostile.push_back(unit);
+        if(hostile.empty()) break;
+        for(auto* unit:hostile) unit->destroy();
+    }
     refresh();
     require(bot->siteDangerAt(site,span,item)==0,"The site counts the turrets once the Tanks are gone");
 
-    // 4. The real yard path, switch OFF, under turrets that can fire on buildings: a finished zone is placed on
-    //    the site touching the enemy building.
+    // 6. The real yard path, switch OFF, turrets firing on buildings.
     rules.turretsFireOnBuildings=true;
-    while(yard->getProductionQueueSize())yard->doCancelItem(yard->getCurrentProducedItem());
-    yard->upgrading=false;
-    if(!yard->getBuildItem(item)) yard->buildList.push_back(BuildItem(item,100));
-    house->addCredits(10000);
-    yard->doProduceItem(item,false);
-    require(yard->getCurrentProducedItem()==item,"Fixture zone did not enter production");
-    yard->productionProgress=yard->getBuildItem(item)->price;yard->setWaitingToPlace();
-    require(yard->isWaitingToPlace(),"Fixture zone is not finished");
-    const int zonesBefore=house->getNumItems(item);
-    bot->planningBuilder=NONE_ID;
     setSwitch(false);
+    bot->planningBuilder=NONE_ID;
+    auto finish=[&](Uint32 what){
+        while(yard->getProductionQueueSize())yard->doCancelItem(yard->getCurrentProducedItem());
+        yard->upgrading=false;
+        if(!yard->getBuildItem(what)) yard->buildList.push_back(BuildItem(what,100));
+        house->addCredits(10000);
+        yard->doProduceItem(what,false);
+        require(yard->getCurrentProducedItem()==what,"Fixture building did not enter production");
+        yard->productionProgress=yard->getBuildItem(what)->price;yard->setWaitingToPlace();
+        require(yard->isWaitingToPlace(),"Fixture building is not finished");
+    };
+    auto standsAt=[&](Uint32 what,Coord at){
+        for(auto* building:structureList)
+            if(building->getOwner()==house && building->getItemID()==what && building->getLocation()==at) return true;
+        return false;
+    };
+    for(auto* turret:turrets) sell(turret);   // the outside-range pair comes back for the last placement
+    turrets.clear();
+    std::vector<StructureBase*> inRange;
+    for(const Coord at:inRangeAt)
+        if(StructureBase* placed=enemy->placeStructure(NONE_ID,Structure_RocketTurret,at.x,at.y,false,true)){
+            placed->setVisible(team,true);inRange.push_back(placed);
+        }
+    require(inRange.size()==2,"The in-range enemy Rocket Turrets did not come back");
+    refresh();
+    const int zonesBefore=house->getNumItems(item);
+    finish(item);
+    bot->builderPlaceLocations[yard->getObjectID()]={site};
+    bot->build(0);
+    require(!standsAt(item,site),"The AI placed a zone inside enemy Rocket Turret range");
+    require(house->getNumItems(item)==zonesBefore,"The AI placed the zone elsewhere under heavy fire");
+    finish(Structure_RocketTurret);
+    bot->builderPlaceLocations[yard->getObjectID()]={crossfire};
     refresh();
     bot->build(0);
-    require(!yard->isWaitingToPlace() && house->getNumItems(item)==zonesBefore+1,
-        "The AI did not place the zone under turrets that can fire on buildings");
-    bool atSite=false;
-    for(auto* building:structureList)
-        if(building->getOwner()==house && building->getItemID()==item && building->getLocation()==site) atSite=true;
-    require(atSite,"The AI placed the zone somewhere else");
+    require(!standsAt(Structure_RocketTurret,crossfire),"The AI placed a Rocket Turret where two enemy Rocket Turrets reach it");
+    // One of the pair goes: the same tile is now in range of exactly one enemy Rocket Turret.
+    sell(inRange.back());
+    inRange.pop_back();
+    refresh();
+    const Coord creep=crossfire;
+    require(!bot->rocketTurretRangeBans(creep,one,Structure_RocketTurret),
+        "A Rocket Turret is banned where one enemy Rocket Turret reaches it");
+    require(bot->rocketTurretRangeBans(creep,one,item) && bot->rocketTurretRangeBans(creep,getStructureSize(Structure_GunTurret),
+        Structure_GunTurret),"A zone or Gun Turret is allowed inside Rocket Turret range");
+    finish(Structure_RocketTurret);
+    bot->builderPlaceLocations[yard->getObjectID()]={creep};
+    refresh();
+    bot->build(0);
+    require(standsAt(Structure_RocketTurret,creep),
+        "The AI did not place its Rocket Turret where one enemy Rocket Turret reaches it");
+    for(auto* turret:inRange) sell(turret);
+    for(const Coord at:turretAt)
+        if(StructureBase* placed=enemy->placeStructure(NONE_ID,Structure_RocketTurret,at.x,at.y,false,true)){
+            placed->setVisible(team,true);turrets.push_back(placed);
+        }
+    require(turrets.size()==2,"The outside-range enemy Rocket Turrets did not come back");
+    finish(item);
+    refresh();
+    bot->build(0);
+    require(!yard->isWaitingToPlace() && house->getNumItems(item)==zonesBefore+1 && standsAt(item,site),
+        "The AI did not place the zone outside enemy Rocket Turret range");
     other.clear();
     rules.turretsFireOnBuildings=false;
-    SDL_Log("ENEMY_PROXIMITY_PASS: zone=(%d,%d) touches enemy Wind Trap (%d,%d) under %d turret danger, turrets fire "
-        "on buildings, switch off",site.x,site.y,wind->getLocation().x,wind->getLocation().y,danger);
+    SDL_Log("ENEMY_PROXIMITY_PASS: zone=(%d,%d) refused inside Rocket Turret range %d, placed beside enemy Wind Trap (%d,%d) "
+        "with outside-range turret danger %d; own Rocket Turret refused at (%d,%d) in two turrets' range, placed there in one's",
+        site.x,site.y,rocketRange,wind->getLocation().x,wind->getLocation().y,danger,crossfire.x,crossfire.y);
     SDL_Log("CAMPAIGN_BALANCE_RESULT: probe=enemy_proximity outcome=passed");
 }

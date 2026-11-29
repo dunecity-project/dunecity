@@ -239,10 +239,16 @@ void QuantBot::scanTurretFront(BuildPass& pass, bool reinforce, bool advance, bo
         for (int r = 1; r <= 4; ++r) if (ownTurretSum.around(x, y, r) > 0) return r;
         return 5;
     };
+    // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h): a front or drill turret stands within the
+    // range of at most one enemy Rocket Turret.
+    const auto rocketCover = rocketTurretCover();
+    auto rocketBanned = [&](int x, int y) {
+        return rocketTurretRangeBans(Coord(x, y), Coord(1, 1), Structure_RocketTurret, rocketCover.get());
+    };
     // The legality every turret search here uses (findAirportGuardSite), cheapest checks first.
     auto legal = [&](int x, int y) {
         if (!map.tileExists(x, y) || !TF::spaced(int(ownTurretSum.around(x, y, TF::kMinSpacing - 1)))) return false;
-        if (!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret)) return false;
+        if (!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret) || rocketBanned(x, y)) return false;
         if (overlapsReservedStructure(x, y, 1, 1) || !preservesGroundAccess(Structure_RocketTurret, Coord(x, y))) return false;
         if (!cityRoadImpact(map, x, y, 1, 1, Structure_RocketTurret).preservesConnections) return false;
         if (currentGame->isCitySimEnabled() && wouldLandlockNeighbouringZone(map, houseID, x, y, 1, 1)) return false;
@@ -259,7 +265,7 @@ void QuantBot::scanTurretFront(BuildPass& pass, bool reinforce, bool advance, bo
     // but every site keeps kDrillCorridorNeighbours passable neighbours.
     auto massLegal = [&](int x, int y) {
         if (!map.tileExists(x, y) || ownTurretW[index(x, y)] > 0) return false;
-        if (!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret)) return false;
+        if (!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret) || rocketBanned(x, y)) return false;
         if (overlapsReservedStructure(x, y, 1, 1) || !preservesGroundAccess(Structure_RocketTurret, Coord(x, y))) return false;
         if (!cityRoadImpact(map, x, y, 1, 1, Structure_RocketTurret).preservesConnections) return false;
         if (currentGame->isCitySimEnabled() && wouldLandlockNeighbouringZone(map, houseID, x, y, 1, 1)) return false;
@@ -621,7 +627,8 @@ void QuantBot::chooseYardTurretFront(BuildPass& pass, BuilderTurn& turn, YardTur
     if (yardTurn.itemID != NONE_ID || yardTurn.skipRemainingStructureLogic) { ++turretFrontBlocked[BlockYardBusy]; return; }
     if (!campaignAvailableToBuild(turn.pBuilder, Structure_RocketTurret)) { ++turretFrontBlocked[BlockUnavailable]; return; }
     const Coord site = turretFrontPlan.site;
-    if (!placeableAmongOwnUnits(site.x, site.y, 1, 1, Structure_RocketTurret) || overlapsReservedStructure(site.x, site.y, 1, 1)) {
+    if (!placeableAmongOwnUnits(site.x, site.y, 1, 1, Structure_RocketTurret) || overlapsReservedStructure(site.x, site.y, 1, 1)
+        || rocketTurretRangeBans(site, Coord(1, 1), Structure_RocketTurret)) {
         ++turretFrontBlocked[BlockSiteGone];
         turretFrontPlan.site = Coord::Invalid();
         turretFrontPlan.active = false;
