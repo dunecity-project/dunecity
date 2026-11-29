@@ -43,8 +43,9 @@ the full-bank episode. The cause above is the code path, not a replay of his gam
   - the city population cap (`cityAdmitsStructure`)
 - If no Silo can be ordered (locked at tech 1, unaffordable, or no site), the ordinary rules keep
   their other vaults, such as a tech-1 refinery.
-- Campaign opponents (`isCampaignEnemy`) never latch; they keep their authored difficulty
-  storage. Campaign partners, custom games and the Dune City campaign get the rule.
+- Campaign opponents get the rule too (Stefan, 2026-11-29, asked "Should campaign enemies get the
+  silo rule?": "yes"). Their authored difficulty storage (`siloFillPercent`) still applies otherwise.
+  Originally (protocol 226) campaign opponents were excluded.
 - The latch is saved, restored and mixed into the house digest. Older saves load unlatched and
   consume no byte.
 
@@ -94,3 +95,15 @@ after 9918, so a newer tail does not change its 28-byte check.
 - No whole-suite or AWS qualification.
 - No multiplayer desync run.
 - No measurement of balance impact on AI-vs-AI win rates.
+
+## Campaign opponents (follow-up, 2026-11-29)
+
+Stefan, asked "Should campaign enemies get the silo rule?": "yes". `planStorageRecovery` no longer
+skips `isCampaignEnemy`. `silo-recovery-probe.inc` now also measures the campaign opponent QuantBot
+in the two campaign tests:
+- vanilla: from 90% the opponent's own game latches, orders and places a Silo; capacity rises by one
+  Silo. The test requires a free Silo site here, so this path is always exercised.
+- Dune City campaign: the opponent latches, but its authored base has no free Silo footprint (its
+  telemetry reports `base_free_footprints=1`, `base_production_room_blocked=1`), so no order is
+  possible; the test requires the latch and logs `SILO_RECOVERY_CAMPAIGN_NO_SITE`.
+- Custom games have no campaign opponent; the test requires that.

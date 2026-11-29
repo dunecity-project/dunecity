@@ -50,3 +50,17 @@ every legal 2x2 origin within 3 tiles of an enemy building (`ENEMY_GAP_CENSUS`).
 | existing placement/separation/strategy | quantbot_enemy_border_site, quantbot_held_site_threat, quantbot_police_placement, tile_non_infantry_lookup, quantbot_strategy, quantbot_redevelop_low_save, genome contracts, activation report | 9 of 9 passed (20261129T105538-ctest-1da953) | PASS |
 
 Not verified: OFF/ON outcome over many games (no score study run); Air GUI play.
+
+## Follow-up: turrets never make a building site dangerous, for every AI (2026-11-29)
+
+Stefan, asked "Should the AI build under turrets that can fire on buildings?": "yes"; then "turn it on by
+default i dont need an option for it - i want it on for the ai". The turret part is now a game rule with no
+switch: `buildingSiteDanger`/`siteDangerAt` leave out observed enemy Gun and Rocket Turrets for every AI,
+whether or not match rule Turrets Can Fire On Buildings is on (`TacticalSafetyPolicy::siteIgnoresAttacker`).
+Turrets, walls and Nuclear Plants keep `dangerAt`; enemy units and other attackers still count. The 20-a-tile
+proximity penalty stays behind `EnemyProximitySoftPenalty` (default 0).
+
+`quantbot_enemy_proximity` changed expectations (Stefan's words above): with the turrets, the site is taken
+with the switch OFF and ON and with the fire-on-buildings rule off and on; the stale-picture Tanks still keep
+it refused OFF and ON; the real yard path now runs with the switch OFF and the rule on, and places the zone
+on the site touching the enemy building.

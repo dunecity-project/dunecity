@@ -4558,14 +4558,15 @@ int QuantBot::coreCoverageShortfall(BuildPass& pass) {
 // Earned spice and city tax occupy the same physical vault; starting grants do not.
 // A full bank is required recovery, not an optional investment justified by future surplus
 // (Stefan, 2026-11-29: "the ai needs to build silos when it is at capacity"). It latches at
-// 80% while income flows and holds until the bank is below 60%. A campaign opponent keeps its
-// authored difficulty storage (CampaignDifficultyPolicy::siloFillPercent).
+// 80% while income flows and holds until the bank is below 60%. Campaign opponents get it too
+// (Stefan, 2026-11-29, asked "Should campaign enemies get the silo rule?": "yes"); their
+// authored difficulty storage (CampaignDifficultyPolicy::siloFillPercent) applies otherwise.
 void QuantBot::planStorageRecovery(BuildPass& pass) {
     const int capacity = getHouse()->getCapacity();
     const int ceiling = House::MAX_GAME_CREDITS - getHouse()->getStartingCredits().lround();
     const FixPoint earned = getHouse()->getEarnedCredits();
     const bool previous = storageOverflowRecovery;
-    if (capacity <= 0 || capacity >= ceiling || isCampaignEnemy() || earned * 5 < FixPoint(capacity) * 3)
+    if (capacity <= 0 || capacity >= ceiling || earned * 5 < FixPoint(capacity) * 3)
         storageOverflowRecovery = false;
     else if ((pass.forecastSpice > 0 || pass.forecastTax > 0)
         && earned * 5 >= FixPoint(capacity) * 4)

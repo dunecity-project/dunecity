@@ -462,8 +462,7 @@ Coord QuantBot::findBeachheadZoneSite(int formation, const BeachheadHold& hold) 
     auto* citySim = currentGame->getCitySimulation();
     const auto role = DuneCity::getStructureCityRole(item);
     const bool concrete = getGameInitSettings().getGameOptions().concreteRequired;
-    const std::vector<int> siteDanger = botConfig().force.enemyProximitySoftPenalty
-        ? buildingSiteDanger() : std::vector<int>();
+    const std::vector<int> siteDanger = buildingSiteDanger();
     const int x0 = std::max(0, hold.low.x - kSiteMargin - size.x + 1);
     const int y0 = std::max(0, hold.low.y - kSiteMargin - size.y + 1);
     const int x1 = std::min(map.getSizeX() - size.x, hold.high.x + kSiteMargin);

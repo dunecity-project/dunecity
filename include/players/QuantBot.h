@@ -962,15 +962,13 @@ private:
     std::vector<UnsafeField> unsafeFields;
     void refreshTacticalDanger();
     int dangerAt(Coord pos, Coord size = Coord(1, 1), bool losses = false) const;
-    /// EnemyProximitySoftPenalty (default off; TacticalSafetyPolicy.h): the tactical danger to a building
-    /// site, without observed enemy Gun and Rocket Turrets that cannot fire on buildings. Stamped from the
-    /// world as it stands now, plus whatever the cached tacticalDanger holds beyond today's stamps, so a
-    /// stale cache can never subtract a turret it has not seen yet (no saved state). Empty when the switch
-    /// is off or turrets may fire on buildings.
+    /// The tactical danger to a building site, without observed enemy Gun and Rocket Turrets, whether or not
+    /// they may fire on buildings (game rule, every AI; TacticalSafetyPolicy.h). Stamped from the world as it
+    /// stands now, plus whatever the cached tacticalDanger holds beyond today's stamps, so a stale cache can
+    /// never subtract a turret it has not seen yet (no saved state).
     std::vector<int> buildingSiteDanger() const;
-    /// A building site's tactical danger: dangerAt, or for a building that enemy turrets cannot fire on
-    /// with EnemyProximitySoftPenalty on, the most of @a siteDanger (buildingSiteDanger(), or null to
-    /// compute it for this one site) over the footprint.
+    /// A building site's tactical danger: dangerAt for turrets, walls and Nuclear Plants, otherwise the most
+    /// of @a siteDanger (buildingSiteDanger(), or null to compute it for this one site) over the footprint.
     int siteDangerAt(Coord pos, Coord size, Uint32 item, const std::vector<int>* siteDanger = nullptr) const;
     bool reactorClearance(Uint32 item, Coord pos) const;
     /// The footprints (x, y, w, h) a placement of @a item must keep reactor blast clearance from:

@@ -1316,9 +1316,7 @@ int QuantBot::dangerAt(Coord pos, Coord size, bool losses) const {
 
 std::vector<int> QuantBot::buildingSiteDanger() const {
     std::vector<int> grid;
-    if (!botConfig().force.enemyProximitySoftPenalty || !currentGame) return grid;
-    const bool fireOnBuildings = currentGame->getGameInitSettings().getGameOptions().turretsFireOnBuildings;
-    if (fireOnBuildings) return grid;
+    if (!currentGame) return grid;
     const int w = getMap().getSizeX(), h = getMap().getSizeY();
     const size_t tiles = static_cast<size_t>(w) * h;
     const bool civWars = civWarsRules();
@@ -1334,7 +1332,7 @@ std::vector<int> QuantBot::buildingSiteDanger() const {
             p += Coord(structure->getStructureSizeX()/2, structure->getStructureSizeY()/2);
         if (p.isInvalid()) return;
         const Uint32 item = object->getItemID();
-        const bool spared = object->isAStructure() && TacticalSafetyPolicy::turretSparesBuildings(item, fireOnBuildings);
+        const bool spared = object->isAStructure() && TacticalSafetyPolicy::siteIgnoresAttacker(item);
         const bool reachesRock = TacticalSafetyPolicy::threatReachesRock(item, civWars);
         const int radius = TacticalSafetyPolicy::tacticalThreatRadius(item, object->getWeaponRange(), civWars);
         for (int y = std::max(0, p.y-radius); y <= std::min(h-1, p.y+radius); ++y)
@@ -1358,8 +1356,7 @@ std::vector<int> QuantBot::buildingSiteDanger() const {
 
 int QuantBot::siteDangerAt(Coord pos, Coord size, Uint32 item, const std::vector<int>* siteDanger) const {
     // Reactors keep their own fire rule (TacticalSafetyPolicy::reactorSiteRank).
-    if (!botConfig().force.enemyProximitySoftPenalty || !TacticalSafetyPolicy::enemyProximityScored(item)
-        || item == Structure_NuclearPlant) return dangerAt(pos, size);
+    if (!TacticalSafetyPolicy::enemyProximityScored(item) || item == Structure_NuclearPlant) return dangerAt(pos, size);
     std::vector<int> own;
     if (!siteDanger) { own = buildingSiteDanger(); siteDanger = &own; }
     const int w = getMap().getSizeX(), h = getMap().getSizeY();

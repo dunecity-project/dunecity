@@ -1013,11 +1013,11 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
         return !blastChecked || clearsBlastSites(blastSites, Coord(x, y), Coord(newSizeX, newSizeY));
     };
 
-    // EnemyProximitySoftPenalty (default off; TacticalSafetyPolicy.h): enemy turrets that cannot fire on
-    // buildings leave the site threat, and a site near an enemy building pays a pollution-sized penalty.
-    const bool enemyProximity = botConfig().force.enemyProximitySoftPenalty
-        && TacticalSafetyPolicy::enemyProximityScored(itemID);
-    const std::vector<int> siteDanger = enemyProximity ? buildingSiteDanger() : std::vector<int>();
+    // Enemy Gun and Rocket Turrets never make a building site dangerous (TacticalSafetyPolicy.h). With
+    // EnemyProximitySoftPenalty (default off) a site near an enemy building pays a pollution-sized penalty.
+    const bool scored = TacticalSafetyPolicy::enemyProximityScored(itemID);
+    const bool enemyProximity = botConfig().force.enemyProximitySoftPenalty && scored;
+    const std::vector<int> siteDanger = scored ? buildingSiteDanger() : std::vector<int>();
     std::vector<uint16_t> enemyBuildingDistance;
     if (enemyProximity) {
         std::vector<uint8_t> seed(static_cast<size_t>(mapW) * mapH, 0);

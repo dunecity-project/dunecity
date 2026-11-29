@@ -129,24 +129,27 @@ inline bool ordinarySiteUnderFireAllowed(int danger, int item, bool oldSpacing) 
     if (danger <= 0) return true;
     return !oldSpacing && item != Structure_NuclearPlant && danger <= kLightFire;
 }
-// EnemyProximitySoftPenalty (QuantBot switch, default off; Stefan, 2026-11-29: "penalise a little like
-// pollution for building near enemy buildings. but you can build next to enemy buildings see the save noman.
-// they dont build near each other but turrets cant target buildings anyway so they should be fine to").
-//  - A Gun or Rocket Turret that cannot fire on buildings (match rule Turrets Can Fire On Buildings off, the
-//    default; TurretBase::targetAllowed) no longer makes a building site dangerous: its danger is left out
-//    of the site threat of every building but turrets, walls and Nuclear Plants (QuantBot::siteDangerAt).
-//    Enemy units and every other attacker keep theirs.
-//  - Instead the site pays enemyProximityPenalty for its distance to the nearest enemy building: about the
-//    pollution penalty of a lot beside industry (residentialCommercialEnvironmentScore, 3 a point of
-//    pollution), falling to nothing beyond kEnemyProximityTiles.
+// Stefan, 2026-11-29: "penalise a little like pollution for building near enemy buildings. but you can build
+// next to enemy buildings see the save noman. they dont build near each other but turrets cant target buildings
+// anyway so they should be fine to".
+//  - Every AI, game rule with no switch: an enemy Gun or Rocket Turret never makes a building site dangerous,
+//    whether or not match rule Turrets Can Fire On Buildings lets it fire on that building (Stefan, asked
+//    "Should the AI build under turrets that can fire on buildings?": "yes"; then "turn it on by default i dont
+//    need an option for it - i want it on for the ai"). Its danger is left out of the site threat of every
+//    building but turrets, walls and Nuclear Plants (QuantBot::siteDangerAt). Enemy units and every other
+//    attacker keep theirs.
+//  - EnemyProximitySoftPenalty (QuantBot switch, default off): the site pays enemyProximityPenalty for its
+//    distance to the nearest enemy building: about the pollution penalty of a lot beside industry
+//    (residentialCommercialEnvironmentScore, 3 a point of pollution), falling to nothing beyond
+//    kEnemyProximityTiles.
 constexpr int kEnemyProximityTiles = 5;
 constexpr int kEnemyProximityStep = 20;
 // gap: Chebyshev tiles from the footprint to the nearest enemy building (walls excluded), 1 = touching it.
 inline int enemyProximityPenalty(int gap) {
     return gap <= kEnemyProximityTiles ? kEnemyProximityStep * (kEnemyProximityTiles + 1 - std::max(1, gap)) : 0;
 }
-inline bool turretSparesBuildings(int item, bool turretsFireOnBuildings) {
-    return !turretsFireOnBuildings && (item == Structure_GunTurret || item == Structure_RocketTurret);
+inline bool siteIgnoresAttacker(int item) {
+    return item == Structure_GunTurret || item == Structure_RocketTurret;
 }
 inline bool enemyProximityScored(int item) {
     return item != Structure_GunTurret && item != Structure_RocketTurret && item != Structure_Wall;

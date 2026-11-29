@@ -6,7 +6,8 @@
 // store latch QuantBot::storageOverflowRecovery; the latched AI orders a Silo ahead of its
 // optional pacing holds until the store is below 60%.
 //
-// The measured house is the human's own, shared with a QuantBot partner as in Stefan's game.
+// The measured house is the human's own, shared with a QuantBot partner as in Stefan's game. In a campaign the
+// opponent QuantBot is measured too (Stefan, 2026-11-29: campaign enemies get the rule).
 // Decisions run the real build pass (QuantBot::build -> buildProducer -> queueFoundedStructure);
 // the Silo is then paid for, produced and placed by ordinary game updates. Fixture funding sets
 // the earned pools directly, as the other storage fixtures do; nothing marks an order done.
@@ -257,6 +258,78 @@ void runSiloRecoveryProbe(Game& game) {
     require(house->getStoredCredits()-storedBefore==HARVESTERMAXSPICE,"A harvester load was partly destroyed");
     SDL_Log("SILO_RECOVERY_BANK_PASS: load=%d headroom=%d banked=%d",HARVESTERMAXSPICE,headroom.lround(),
         (house->getStoredCredits()-storedBefore).lround());
+
+    // --- Campaign opponents get the rule too (Stefan, 2026-11-29, asked "Should campaign enemies get the silo
+    //     rule?": "yes"): from 90% an opponent's own game latches, orders and places a Silo.
+    QuantBot* enemyBot=nullptr;House* enemy=nullptr;
+    for(int h=0;h<NUM_HOUSES && !enemyBot;++h) {
+        House* other=game.getHouse(h);
+        if(!other || other==house) continue;
+        for(const auto& player:other->getPlayerList())
+            if(auto* candidate=dynamic_cast<QuantBot*>(player.get());candidate && candidate->isCampaignEnemy()) {
+                enemyBot=candidate;enemy=other;break;
+            }
+    }
+    require((enemyBot!=nullptr)==bot->campaignPolicyApplies(),
+        "A campaign fixture has no campaign opponent QuantBot, or a custom game has one");
+    if(enemyBot) {
+        auto enemySilos=[&] {
+            int silos=0;
+            for(auto* structure:structureList) if(structure->getOwner()==enemy && structure->isABuilder())
+                for(const auto& order:static_cast<BuilderBase*>(structure)->getProductionQueue())
+                    silos+=order.itemID==Structure_Silo;
+            return silos;
+        };
+        bool enemyYard=false,enemyOffers=false,enemySite=false;
+        for(auto* structure:structureList)
+            if(structure->getOwner()==enemy && structure->getItemID()==Structure_ConstructionYard) {
+                auto* builder=static_cast<BuilderBase*>(structure);
+                while(builder->getProductionQueueSize()) builder->doCancelItem(builder->getCurrentProducedItem());
+                builder->upgrading=false;
+                enemyYard=true;
+                enemyOffers|=enemyBot->campaignAvailableToBuild(builder,Structure_Silo);
+                enemyBot->planningBuilder=builder->getObjectID();enemyBot->clearPlacementCache();
+                enemySite|=enemyBot->findPlaceLocation(Structure_Silo).isValid();
+            }
+        enemyBot->planningBuilder=NONE_ID;enemyBot->clearPlacementCache();
+        const int enemyCapacity=enemy->getCapacity();
+        SDL_Log("SILO_RECOVERY_CAMPAIGN_FIXTURE: house=%d difficulty=%d yard=%d offers_silo=%d silo_site=%d capacity=%d "
+            "refineries=%d harvesters=%d silos=%d power=%d",enemy->getHouseID(),int(enemyBot->difficulty),int(enemyYard),
+            int(enemyOffers),int(enemySite),enemyCapacity,enemy->getNumItems(Structure_Refinery),
+            enemy->getNumItems(Unit_Harvester),enemy->getNumItems(Structure_Silo),int(enemy->hasPower()));
+        require(enemyYard && enemyCapacity>0,"The campaign opponent has no Construction Yard or no storage");
+        require(enemyOffers,"The campaign opponent's yard does not offer a Silo");
+        // The Dune City campaign opponent's authored base is full (no free Silo footprint); it still latches, and
+        // the vanilla campaign carries the order and placement.
+        require(enemySite || game.isCitySimEnabled(),"The vanilla campaign opponent has no Silo site to exercise");
+        enemy->startingCredits=0;enemy->cityCredits=0;
+        enemy->storedCredits=FixPoint(enemyCapacity*90)/100;
+        enemyBot->storageOverflowRecovery=false;
+        const int enemySilosBefore=enemy->getNumItems(Structure_Silo);
+        const Uint32 enemyStart=game.getGameCycleCount();
+        const Uint32 enemyDeadline=enemyStart+MILLI2CYCLES(240000);
+        Uint32 enemyLatchedAt=0,enemyOrderedAt=0;
+        while(enemy->getNumItems(Structure_Silo)==enemySilosBefore && game.getGameCycleCount()<enemyDeadline
+                && !game.finished && (enemySite || !enemyLatchedAt)) {
+            game.updateGameState();
+            if(!enemyLatchedAt && enemyBot->storageOverflowRecovery) enemyLatchedAt=game.getGameCycleCount();
+            if(!enemyOrderedAt && enemySilos()>0) enemyOrderedAt=game.getGameCycleCount();
+        }
+        SDL_Log("SILO_RECOVERY_CAMPAIGN_ENEMY: house=%d capacity=%d->%d silos=%d->%d latched_cycle=%u ordered_cycle=%u "
+            "placed_cycle=%u start=%u bound=%u",enemy->getHouseID(),enemyCapacity,enemy->getCapacity(),enemySilosBefore,
+            enemy->getNumItems(Structure_Silo),enemyLatchedAt,enemyOrderedAt,game.getGameCycleCount(),enemyStart,
+            enemyDeadline);
+        require(enemyLatchedAt>0,"The campaign opponent never latched required recovery at 90%");
+        if(!enemySite) {
+            SDL_Log("SILO_RECOVERY_CAMPAIGN_NO_SITE: house=%d latched_cycle=%u",enemy->getHouseID(),enemyLatchedAt);
+        } else {
+            require(enemyOrderedAt>0 && enemyOrderedAt>=enemyLatchedAt,"The campaign opponent never queued the recovery Silo");
+            require(enemy->getNumItems(Structure_Silo)>enemySilosBefore,
+                "The campaign opponent's recovery Silo was not placed within four minutes");
+            require(enemy->getCapacity()>=enemyCapacity+data[Structure_Silo][enemy->getHouseID()].capacity,
+                "The campaign opponent's Silo did not add its storage");
+        }
+    }
     SDL_Log("SILO_RECOVERY_OK: mod=%s city=%d shared=1",ModManager::instance().getActiveModName().c_str(),
         int(game.isCitySimEnabled()));
     SDL_Log("CAMPAIGN_BALANCE_RESULT: probe=silo_recovery outcome=passed");

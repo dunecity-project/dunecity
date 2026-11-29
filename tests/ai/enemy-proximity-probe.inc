@@ -1,16 +1,19 @@
-// EnemyProximitySoftPenalty (QuantBot switch, default off; Stefan, 2026-11-29: "penalise a little like pollution
-// for building near enemy buildings. but you can build next to enemy buildings see the save noman. they dont
-// build near each other but turrets cant target buildings anyway so they should be fine to").
+// Building next to enemy buildings (Stefan, 2026-11-29: "penalise a little like pollution for building near enemy
+// buildings. but you can build next to enemy buildings see the save noman. they dont build near each other but
+// turrets cant target buildings anyway so they should be fine to"). Enemy Gun and Rocket Turrets never make a
+// building site dangerous, for every AI and whether or not they can fire on buildings (Stefan, asked "Should the
+// AI build under turrets that can fire on buildings?": "yes"; then "turn it on by default i dont need an option
+// for it - i want it on for the ai"). EnemyProximitySoftPenalty (QuantBot switch, default off) adds the penalty.
 // TacticalSafetyPolicy::enemyProximityPenalty and QuantBot::buildingSiteDanger have the rules.
 //
 // A Residential zone site next to an enemy Wind Trap, inside the reach of two enemy Rocket Turrets, is the only
-// site the search can take (danger elsewhere comes from other enemy fire, which the switch keeps):
+// site the search can take (danger elsewhere comes from other enemy fire, which every AI keeps):
 //  1. ON and OFF score that site exactly the penalty for touching an enemy building apart (no turrets yet).
-//  2. With the turrets, OFF refuses it (heavy fire) and ON takes it: the turrets cannot fire on buildings.
-//  3. With match rule Turrets Can Fire On Buildings on, ON refuses it too.
-//  3b. A stale tactical picture, taken with two enemy Tanks and no turrets, then two turrets appear before the
-//     next refresh: ON still counts the Tanks' fire in full (the new turrets cancel nothing).
-//  4. The real yard path: a finished zone is held OFF and placed on that site, touching the enemy building, ON.
+//  2. With the turrets, OFF and ON both take it, with match rule Turrets Can Fire On Buildings off and on.
+//  3. A stale tactical picture, taken with two enemy Tanks and no turrets, then two turrets appear before the
+//     next refresh: OFF and ON still count the Tanks' fire in full (the new turrets cancel nothing).
+//  4. The real yard path, switch OFF, with turrets that can fire on buildings (the Dune City default): a
+//     finished zone is placed on that site, touching the enemy building.
 void runEnemyProximityProbe(Game& game) {
     auto require=[](bool ok,const char* why){if(!ok){SDL_Log("ENEMY_PROXIMITY_FAIL: %s",why);throw std::runtime_error(why);}};
     require(game.isCitySimEnabled(),"Run the enemy-proximity fixture with the Dune City mod");
@@ -162,21 +165,22 @@ void runEnemyProximityProbe(Game& game) {
     require(turrets.size()==2,"No room for two enemy Rocket Turrets around the site");
     refresh();
     const int danger=bot->dangerAt(site,span);
-    setSwitch(true);
-    const auto siteDanger=bot->buildingSiteDanger();
     require(danger>=2*TacticalSafetyPolicy::kLightFire,"The turrets do not put the site under heavy fire");
-    require(bot->siteDangerAt(site,span,item,&siteDanger)==0,"ON still counts turrets that cannot fire on buildings");
-    const Coord offSite=search(false,nullptr);
-    require(offSite.isInvalid() || !touching(offSite),"OFF took a site under the enemy turrets' heavy fire");
-    const Coord onSite=search(true,&onScore);
-    require(onSite==site && touching(onSite),"ON did not take the site touching the enemy building");
-    SDL_Log("ENEMY_PROXIMITY_SITE: site=(%d,%d) danger=%d off=(%d,%d) on=(%d,%d) on_score=%d",
-        site.x,site.y,danger,offSite.x,offSite.y,onSite.x,onSite.y,onScore);
-
-    // 3. Turrets that can fire on buildings keep their danger.
-    rules.turretsFireOnBuildings=true;
-    refresh();
-    require(search(true,nullptr)!=site,"ON took the site when the turrets can fire on buildings");
+    for(const bool firing:{false,true}) {
+        rules.turretsFireOnBuildings=firing;
+        refresh();
+        require(bot->dangerAt(site,span)==danger,"The fire-on-buildings rule changed the turrets' tactical danger");
+        for(const bool on:{false,true}) {
+            setSwitch(on);
+            const auto siteDanger=bot->buildingSiteDanger();
+            require(bot->siteDangerAt(site,span,item,&siteDanger)==0,"A building site still counts the enemy turrets");
+            int score=0;
+            const Coord at=search(on,&score);
+            SDL_Log("ENEMY_PROXIMITY_SITE: site=(%d,%d) danger=%d fire_on_buildings=%d switch=%d took=(%d,%d) score=%d",
+                site.x,site.y,danger,int(firing),int(on),at.x,at.y,score);
+            require(at==site && touching(at),"The AI refused the site under the enemy turrets");
+        }
+    }
     rules.turretsFireOnBuildings=false;
 
     // 3b. Stale tactical picture: Tanks in it, turrets not yet.
@@ -201,18 +205,22 @@ void runEnemyProximityProbe(Game& game) {
         }
     require(turrets.size()==2,"The enemy Rocket Turrets did not come back");
     require(bot->dangerAt(site,span)==tankDanger,"The tactical picture is not stale");
-    setSwitch(true);
-    const int staleDanger=bot->siteDangerAt(site,span,item);
-    require(staleDanger==tankDanger,"ON let turrets missing from a stale picture cancel the Tanks' fire");
-    const Coord staleAt=search(true,nullptr);
-    require(staleAt!=site,"ON took the site under the Tanks' heavy fire");
-    SDL_Log("ENEMY_PROXIMITY_STALE: tanks=%d tank_danger=%d site_danger=%d on=(%d,%d)",
-        int(tanks.size()),tankDanger,staleDanger,staleAt.x,staleAt.y);
+    for(const bool on:{false,true}) {
+        setSwitch(on);
+        const int staleDanger=bot->siteDangerAt(site,span,item);
+        require(staleDanger==tankDanger,"Turrets missing from a stale picture cancelled the Tanks' fire");
+        const Coord staleAt=search(on,nullptr);
+        require(staleAt!=site,"The AI took the site under the Tanks' heavy fire");
+        SDL_Log("ENEMY_PROXIMITY_STALE: switch=%d tanks=%d tank_danger=%d site_danger=%d took=(%d,%d)",
+            int(on),int(tanks.size()),tankDanger,staleDanger,staleAt.x,staleAt.y);
+    }
     for(auto* tank:tanks) tank->destroy();
     refresh();
-    require(bot->siteDangerAt(site,span,item)==0,"ON counts the turrets once the Tanks are gone");
+    require(bot->siteDangerAt(site,span,item)==0,"The site counts the turrets once the Tanks are gone");
 
-    // 4. The real yard path: a finished zone, held OFF, placed ON on the site touching the enemy building.
+    // 4. The real yard path, switch OFF, under turrets that can fire on buildings: a finished zone is placed on
+    //    the site touching the enemy building.
+    rules.turretsFireOnBuildings=true;
     while(yard->getProductionQueueSize())yard->doCancelItem(yard->getCurrentProducedItem());
     yard->upgrading=false;
     if(!yard->getBuildItem(item)) yard->buildList.push_back(BuildItem(item,100));
@@ -226,18 +234,15 @@ void runEnemyProximityProbe(Game& game) {
     setSwitch(false);
     refresh();
     bot->build(0);
-    require(yard->isWaitingToPlace() && house->getNumItems(item)==zonesBefore,"OFF placed the zone under the turrets");
-    setSwitch(true);
-    refresh();
-    bot->build(0);
-    require(!yard->isWaitingToPlace() && house->getNumItems(item)==zonesBefore+1,"ON did not place the zone");
+    require(!yard->isWaitingToPlace() && house->getNumItems(item)==zonesBefore+1,
+        "The AI did not place the zone under turrets that can fire on buildings");
     bool atSite=false;
     for(auto* building:structureList)
         if(building->getOwner()==house && building->getItemID()==item && building->getLocation()==site) atSite=true;
-    require(atSite,"ON placed the zone somewhere else");
+    require(atSite,"The AI placed the zone somewhere else");
     other.clear();
-    setSwitch(false);
-    SDL_Log("ENEMY_PROXIMITY_PASS: zone=(%d,%d) touches enemy Wind Trap (%d,%d) under %d turret danger; OFF refused it",
-        site.x,site.y,wind->getLocation().x,wind->getLocation().y,danger);
+    rules.turretsFireOnBuildings=false;
+    SDL_Log("ENEMY_PROXIMITY_PASS: zone=(%d,%d) touches enemy Wind Trap (%d,%d) under %d turret danger, turrets fire "
+        "on buildings, switch off",site.x,site.y,wind->getLocation().x,wind->getLocation().y,danger);
     SDL_Log("CAMPAIGN_BALANCE_RESULT: probe=enemy_proximity outcome=passed");
 }

@@ -691,7 +691,10 @@
 //      house's finished building that has waited three times the AI's AiCancelStuckBuild timeout
 //      (StuckBuild::kHumanTimeoutSeconds, 180 s) in a Construction Yard to be placed is cancelled and
 //      refunded. Save 9922 carries the wait. (Placeholder; the final number is set at landing.)
-#define NETWORK_PROTOCOL_VERSION            244
+// 245: Every AI builds under enemy Gun/Rocket Turrets, whether or not they fire on buildings (Stefan, 2026-11-29:
+//      "turn it on by default i dont need an option for it - i want it on for the ai"; no switch), and campaign
+//      opponents get required Silo recovery (Stefan: "yes"). Changes AI orders in every game; no save change.
+#define NETWORK_PROTOCOL_VERSION            245
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
