@@ -81,7 +81,7 @@ struct Fixture {
     House* own = nullptr;
     std::string label;
 
-    explicit Fixture(const std::string& name) : label(name) {
+    explicit Fixture(const std::string& name, bool city = true) : label(name) {
         auto options = gModOptions;
         options.immortalHumanPlayer = false;
         GameInitSettings init("infantry-squad.ini", fixtureMap(), "Infantry squads", true, options);
@@ -100,7 +100,7 @@ struct Fixture {
         game->initializeGameLoop();
         own = game->getHouse(HOUSE_ORDOS);
         require(own != nullptr, label + ": fixture house missing");
-        require(game->isCitySimEnabled(), label + ": the fixture is not a city game");
+        require(game->isCitySimEnabled() == city, label + ": the fixture's city mode is wrong");
         own->startingCredits = 20000;
         own->enforceCreditCeiling();
     }
@@ -263,39 +263,61 @@ void infantry() {
     record("infantry", "one click: 50 credits, three Soldiers");
 }
 
-/// Stefan, 2026-11-29: "make range 3". Each Soldier a player buys, alone or in the Infantry squad, holding
-/// (HOLD) with a visible enemy Soldier 4 tiles away does not hurt it; moved to 3 tiles, it does.
+/// A Soldier holding (HOLD) does not hurt a visible enemy Soldier RANGE+1 tiles away; moved to RANGE tiles, it does.
+void holdFire(Fixture& f, UnitBase* man, int y, int range, const std::string& what) {
+    House* enemy = f.game->getHouse(HOUSE_HARKONNEN);
+    require(enemy != nullptr, f.label + ": enemy house missing");
+    require(man->getWeaponRange() == range, what + " has range " + std::to_string(man->getWeaponRange()));
+    for(const int distance : {range + 1, range}) {
+        man->doSetAttackMode(HOLD);
+        man->setLocation(30, y);
+        man->setDestination(man->getLocation());
+        auto* target = enemy->placeUnit(Unit_Soldier, 30 + distance, y, true);
+        require(target != nullptr, f.label + ": cannot place the enemy Soldier");
+        target->doSetAttackMode(STOP);
+        target->setVisible(VIS_ALL, true);
+        // A spotter's view: the Soldier (view 1) only engages on ground its house has explored.
+        for(int x = 30; x <= 30 + distance; ++x)
+            currentGameMap->getTile(x, y)->setExplored(f.own->getHouseID(), f.game->getGameCycleCount());
+        const FixPoint health = target->getHealth();
+        const bool hit = f.runUntil(8, [&] { return target->getHealth() < health; });
+        require(man->getHealth() > 0 && man->getLocation() == Coord(30, y), what + " moved or died");
+        require(hit == (distance == range), what + (hit ? " hit" : " did not hit") + " an enemy "
+                + std::to_string(distance) + " tiles away");
+        target->destroy();
+        f.run(1);
+    }
+}
+
+/// Stefan, 2026-11-29: "make range 3" ... "the range change should only be for dunecity mod". Each Soldier a
+/// player buys in Dune City, alone or in the Infantry squad, fires at 3 tiles and not at 4.
 void range() {
     Fixture f("range");
     auto* barracks = f.producer(Structure_Barracks, 10, 10);
-    House* enemy = f.game->getHouse(HOUSE_HARKONNEN);
-    require(enemy != nullptr, "range: enemy house missing");
     for(const auto& [item, price, men] : {std::tuple<Uint32, int, int>{Unit_Soldier, 30, 1}, {Unit_Infantry, 50, 3}}) {
         const auto bought = buyOnce(f, barracks, item, Unit_Soldier, price, men);
-        for(std::size_t k = 0; k < bought.size(); ++k) {
-            UnitBase* man = bought[k];
-            require(man->getWeaponRange() == 3, "range: item " + std::to_string(item) + " gave a Soldier of range "
-                    + std::to_string(man->getWeaponRange()));
-            const int y = 24 + 8 * static_cast<int>(k) + (item == Unit_Infantry ? 8 : 0);
-            for(const int distance : {4, 3}) {
-                man->doSetAttackMode(HOLD);
-                man->setLocation(30, y);
-                man->setDestination(man->getLocation());
-                auto* target = enemy->placeUnit(Unit_Soldier, 30 + distance, y, true);
-                require(target != nullptr, "range: cannot place the enemy Soldier");
-                target->doSetAttackMode(STOP);
-                target->setVisible(VIS_ALL, true);
-                const FixPoint health = target->getHealth();
-                const bool hit = f.runUntil(8, [&] { return target->getHealth() < health; });
-                require(man->getHealth() > 0 && man->getLocation() == Coord(30, y), "range: the Soldier moved or died");
-                require(hit == (distance == 3), "range: item " + std::to_string(item) + " Soldier "
-                        + (hit ? "hit" : "did not hit") + " an enemy " + std::to_string(distance) + " tiles away");
-                target->destroy();
-                f.run(1);
-            }
-        }
+        for(std::size_t k = 0; k < bought.size(); ++k)
+            holdFire(f, bought[k], 24 + 8 * static_cast<int>(k) + (item == Unit_Infantry ? 8 : 0), 3,
+                     "range: item " + std::to_string(item) + " Soldier");
     }
     record("range", "Soldier and each of the Infantry squad's three: no hit at 4 tiles, hit at 3");
+}
+
+/// Vanilla keeps range 2 for the Soldier and the Infantry squad: fires at 2 tiles, not at 3.
+void rangeVanilla() {
+    require(ModManager::instance().setActiveMod("vanilla"), "Missing the vanilla mod");
+    const auto cityOptions = gModOptions;
+    gModOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+    struct Restore { SettingsClass::GameOptionsClass options; ~Restore() {
+        ModManager::instance().setActiveMod("dunecity"); gModOptions = options; } } restore{cityOptions};
+    Fixture f("range_vanilla", false);
+    for(const int item : {Unit_Soldier, Unit_Infantry})
+        require(f.game->objectData.data[item][f.own->getHouseID()].weaponrange == 2,
+                "range_vanilla: item " + std::to_string(item) + " range is not 2");
+    auto* man = f.own->placeUnit(Unit_Soldier, 30, 24, true);
+    require(man != nullptr, "range_vanilla: cannot place the Soldier");
+    holdFire(f, man, 24, 2, "range_vanilla: Soldier");
+    record("range_vanilla", "Soldier and Infantry data range 2; no hit at 3 tiles, hit at 2");
 }
 
 void singles() {
@@ -498,6 +520,7 @@ int runInfantrySquadProbe() {
     int failed = 0;
     const std::vector<std::pair<const char*, void (*)()>> cases = {
         {"build_list", buildList}, {"troopers", troopers}, {"infantry", infantry}, {"singles", singles}, {"range", range},
+        {"range_vanilla", rangeVanilla},
         {"barracks_tax", [] { housingTax("barracks_tax", Structure_Barracks); }},
         {"wor_tax", [] { housingTax("wor_tax", Structure_WOR); }},
         {"land_value", landValue}, {"police", police}};

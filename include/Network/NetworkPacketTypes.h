@@ -583,7 +583,9 @@
 //      Prices remain 30/50; no switch or save layout change.
 // 195: occupied-zone combat uses the reachable footprint and the hidden shooter's host;
 //      garrison reload uses the ordinary unit clock. No new save state.
-#define NETWORK_PROTOCOL_VERSION            195
+// 196: Soldier and Infantry squad range 3 applies only to Dune City (city) matches; vanilla is back to 2
+//      (Stefan: "the range change should only be for dunecity mod"). No save layout change.
+#define NETWORK_PROTOCOL_VERSION            196
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
