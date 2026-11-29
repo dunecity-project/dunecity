@@ -77,3 +77,13 @@ every game with the rule on, including saved games. Simulation change only; no s
   `[Hospital Save]` in a game-options file; the save is never committed. Arms: natural play, an explicit Repair
   order for every wounded soldier, a walk-in onto the Hospital, and a move onto it. Its pinned mod revision
   `da3e9252…` is archived under `tests/saves/data/workshop/revisions/`.
+
+## Own house only
+
+Stefan, 2026-11-29: "[h]ealing should only be done of infantry in hospitals owned by the same house as the
+infantry". This holds unconditionally, with no switch. Every route to a Hospital, and the heal itself, takes only
+the soldier's own house's Hospitals (`usableZone`: `zone->getOwner() == owner`, house not team). That covers the
+seek rule, the automatic and QuantBot rules, the Repair order, a move onto a Hospital, and a right-click or Capture
+click on it. An ally's Hospital is refused like an enemy's. A Hospital that changes hands ends the old owner's trips
+to it (`hospital_lost`) and heals the new owner's men. `hospital_care_probe` case `own_house` covers the ally, and a
+Hospital captured from outside; case `garrisons_on` covers the enemy.

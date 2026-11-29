@@ -60,6 +60,11 @@
 //             full Trooper of the human house and one of an AI house each come out of their own
 //             collapsing garrison at 22 of 45 HP (a yellow bar; the old 40% mark never sent them),
 //             go to their own Hospital after the quiet time, heal to full and raise its Healed count
+//   own_house Stefan (2026-11-29): "[h]ealing should only be done of infantry in hospitals owned by the
+//             same house as the infantry". The player's Hospital heals the player's Trooper; an allied
+//             house's (same team) is never admitted or healed by its Repair order, a move onto or a
+//             right-click on the Hospital, or the seek rule. Captured from outside by an enemy Trooper,
+//             it heals that Trooper and no longer takes the player's
 //   stats     The Hospital's panel shows Patients x/5, Healed N infantry and Healing: free; the count
 //             rises with each soldier healed to full, a heal costs nothing (a house with no credits
 //             heals too), and the count survives save and load and goes on counting
@@ -129,7 +134,7 @@ void record(const std::string& check, const std::string& detail) {
     SDL_Log("HOSPITAL_CARE_PROBE_CHECK: %s %s", check.c_str(), detail.c_str());
 }
 
-std::string fixtureMap() {
+std::string fixtureMap(int players = 2) {
     std::string data = "[BASIC]\nVersion=2\nWinFlags=3\nLoseFlags=1\nTimeOut=0\nTechLevel=8\n[MAP]\nSizeX="
                        + std::to_string(kMapSize) + "\nSizeY=" + std::to_string(kMapSize) + "\n";
     for(int row = 0; row < kMapSize; ++row) {
@@ -139,15 +144,17 @@ std::string fixtureMap() {
     }
     // MCVs keep the houses alive, far from everything.
     data += "[Player1]\nCredits=5000\nQuota=0\n[Player2]\nCredits=5000\nQuota=0\n"
-            "[UNITS]\nID001=Player1,MCV,256,0,64,Area Guard\nID002=Player2,MCV,256,"
-            + std::to_string(kMapSize * kMapSize - 1) + ",64,Area Guard\n";
+            + std::string(players > 2 ? "[Player3]\nCredits=5000\nQuota=0\n" : "")
+            + "[UNITS]\nID001=Player1,MCV,256,0,64,Area Guard\nID002=Player2,MCV,256,"
+            + std::to_string(kMapSize * kMapSize - 1) + ",64,Area Guard\n"
+            + (players > 2 ? "ID003=Player3,MCV,256," + std::to_string((kMapSize - 1) * kMapSize) + ",64,Area Guard\n" : "");
     return data;
 }
 
 /// Atreides is the human tester; Harkonnen an AI Player house (no QuantBot), or with \a aiClass
-/// another AI player class.
+/// another AI player class. With \a ally, Ordos joins Atreides' team as a support QuantBot (fixtureMap(3)).
 std::unique_ptr<Game> newGame(const std::string& mapData, int seed, bool hospitalCare,
-                              const std::string& aiClass = "AIPlayer:hard", bool slowCityYear = true) {
+                              const std::string& aiClass = "AIPlayer:hard", bool slowCityYear = true, bool ally = false) {
     auto options = gModOptions;
     options.hospitalCare = hospitalCare;
     options.slowCityYear = slowCityYear;
@@ -160,6 +167,11 @@ std::unique_ptr<Game> newGame(const std::string& mapData, int seed, bool hospita
     GameInitSettings::HouseInfo ai(HOUSE_HARKONNEN, 2);
     ai.addPlayerInfo({"Hospital AI", aiClass});
     init.addHouseInfo(ai);
+    if(ally) {
+        GameInitSettings::HouseInfo friendHouse(HOUSE_ORDOS, 1);
+        friendHouse.addPlayerInfo({"Hospital ally", "qBotSupportHard"});
+        init.addHouseInfo(friendHouse);
+    }
 
     auto game = std::make_unique<Game>();
     currentGame = game.get();
@@ -1763,6 +1775,75 @@ void checkSeekCollapse(const std::string& mapData) {
     finish(game);
 }
 
+/// Stefan, 2026-11-29: "[h]ealing should only be done of infantry in hospitals owned by the same house as the
+/// infantry". Not an ally's (same team) and not, once captured, the old owner's.
+void checkOwnHouse() {
+    const auto saved = gModOptions;
+    gModOptions.garrisoningAndCapturing = true;
+    gModOptions.woundedInfantrySeekHospital = true;
+    auto game = newGame(fixtureMap(3), 62, true, "qBotSupportHard", true, true);
+    gModOptions = saved;
+    House* own = game->getHouse(HOUSE_ATREIDES);
+    House* ally = game->getHouse(HOUSE_ORDOS);
+    House* enemy = game->getHouse(HOUSE_HARKONNEN);
+    require(ally != nullptr && ally->getTeamID() == own->getTeamID() && enemy->getTeamID() != own->getTeamID()
+            && HC::seeksHospital(), "Own house: the fixture has no ally, no enemy or no seek rule");
+    const Uint32 hospital = placeHospital(own, Coord(30, 30));
+    const std::vector<Uint32> hospitals{hospital};
+    const auto playerOf = [](const House* house) { return house->getPlayerList().front()->getPlayerID(); };
+    auto& commands = game->getCommandManager();
+    const Uint32 healedBefore = care().healed(hospital);
+    auto* mine = woundedAt(own, Coord(29, 29), 25, Unit_Trooper);
+    // Two allied Troopers beside the Hospital: one its owner sends by every route a player has, one
+    // left idle, unforced and quiet for the seek rule.
+    auto* sent = woundedAt(ally, Coord(32, 31), 25, Unit_Trooper);
+    auto* idle = woundedAt(ally, Coord(32, 29), 25, Unit_Trooper);
+    const FixPoint allyHealth[2] = {sent->getHealth(), idle->getHealth()};
+    require(HC::walkInHospital(sent, zone(hospital), Coord::Invalid(), 0) == nullptr
+            && HC::walkInHospital(sent, nullptr, Coord(30, 30), DuneCity::kHospitalWalkInTiles) == nullptr,
+            "Own house: an allied soldier may walk into the player's Hospital");
+    commands.addCommand(Command(playerOf(ally), CMD_UNIT_SENDTOREPAIR, sent->getObjectID()));
+    step(*game, hospitals, 2);
+    commands.addCommand(Command(playerOf(ally), CMD_UNIT_MOVE2POS, sent->getObjectID(), 30u, 30u, 1u));
+    step(*game, hospitals, 2);
+    commands.addCommand(Command(playerOf(ally), CMD_UNIT_MOVE2OBJECT, sent->getObjectID(), hospital));
+    order(*game, mine->getObjectID());
+    healsThere(*game, hospitals, mine->getObjectID(), hospital, "Own house (the player's Trooper)");
+    const auto allyRefused = [&](const char* when) {
+        require(!care().trip(sent->getObjectID()) && !care().trip(idle->getObjectID()),
+                std::string("Own house: an allied Trooper was put on a trip to the player's Hospital ") + when);
+        require(sent->getHealth() <= allyHealth[0] && idle->getHealth() <= allyHealth[1],
+                std::string("Own house: an allied Trooper gained health at the player's Hospital ") + when);
+    };
+    allyRefused("while the player's healed");
+    for(Uint32 i = 0; i < DuneCity::kHospitalQuietCycles + 4 * DuneCity::kHospitalRecheckCycles; ++i) {
+        step(*game, hospitals);
+        allyRefused("by the seek rule");
+    }
+    require(HC::patientCount(zone(hospital)) == 0 && care().healed(hospital) == healedBefore + 1,
+            "Own house: the player's Hospital counted a soldier not of its house");
+
+    // Captured: the player's and the ally's men leave the map; an enemy Trooper takes the Hospital
+    // from outside and heals there; a wounded Trooper of the player's is no longer sent to it.
+    mine->cancelDeployment();
+    sent->cancelDeployment();
+    idle->cancelDeployment();
+    auto* raider = woundedAt(enemy, Coord(29, 32), 25, Unit_Trooper);
+    commands.addCommand(Command(playerOf(enemy), CMD_INFANTRY_CAPTURE, raider->getObjectID(), hospital));
+    playUntil(*game, hospitals, 400, [&] { return zone(hospital)->getOwner() == enemy; });
+    require(zone(hospital)->getOwner() == enemy, "Own house: the enemy Trooper did not capture the Hospital");
+    auto* left = woundedAt(own, Coord(12, 50), 25, Unit_Trooper);
+    order(*game, left->getObjectID());
+    commands.addCommand(Command(playerOf(enemy), CMD_UNIT_SENDTOREPAIR, raider->getObjectID()));
+    healsThere(*game, hospitals, raider->getObjectID(), hospital, "Own house (captured, the new owner's Trooper)");
+    require(!care().trip(left->getObjectID()) && left->getHealth() < left->getMaxHealth(),
+            "Own house: the old owner's Trooper was sent to the captured Hospital");
+    require(care().healed(hospital) == healedBefore + 2, "Own house: the captured Hospital did not count its new owner's man");
+    record("own_house", "own Trooper healed; the ally's two Troopers (Repair, move onto, right-click, seek) never "
+           "admitted or healed; captured from outside, it healed the captor's Trooper and refused the player's");
+    finish(game);
+}
+
 /// The Hospital's panel (Stefan, 2026-11-29: "make hospitals have stats on how many infantry they
 /// have healed. healing is free").
 void checkStats(const std::string& mapData) {
@@ -1864,6 +1945,7 @@ int runHospitalCareProbe() {
     if(wanted("garrisons_on")) checkGarrisonsOn(mapData);
     if(wanted("seek")) checkSeek(mapData);
     if(wanted("seek_collapse")) checkSeekCollapse(mapData);
+    if(wanted("own_house")) checkOwnHouse();
     if(wanted("stats")) checkStats(mapData);
     if(wanted("metropolis")) checkMetropolis();
     gChecks.close();
