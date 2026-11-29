@@ -1161,6 +1161,7 @@ TEST_CASE("MOD13 shared factory queue is hashed, append-only and required when a
         expected.mountainScenery = false;
         expected.unpoweredZonesVacate = false;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE_FALSE(restored.getGameOptions().sharedFactoryQueue);
         REQUIRE(restored.isChaosCampaignEligible() == original.isChaosCampaignEligible());
@@ -1215,6 +1216,7 @@ TEST_CASE("MOD14 Micropolis land value is hashed, append-only and required when 
         expected.mountainScenery = false;
         expected.unpoweredZonesVacate = false;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE(restored.getGameOptions().getHash() == expected.getHash());
         REQUIRE_FALSE(restored.getGameOptions().micropolisLandValue);
@@ -1272,6 +1274,7 @@ TEST_CASE("MOD15 Research Lab and Trooper Anti-Air are independent shared saved 
         expected.mountainScenery = false;
         expected.unpoweredZonesVacate = false;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
     }
@@ -1445,6 +1448,7 @@ TEST_CASE("MOD16 Starport Population is a hashed saved rule that older streams r
         expected.mountainScenery = false;
         expected.unpoweredZonesVacate = false;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
     }
@@ -1537,6 +1541,7 @@ TEST_CASE("MOD18 pace and land value rules preserve frozen MOD17 streams",
         GameInitSettings restored(input);
         auto expected = options;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE(restored.getGameOptions().getHash() == expected.getHash());
         REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
@@ -1565,6 +1570,7 @@ TEST_CASE("MOD18 pace and land value rules preserve frozen MOD17 streams",
         expected.mountainScenery = false;
         expected.unpoweredZonesVacate = false;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
     }
@@ -1581,6 +1587,7 @@ TEST_CASE("MOD18 pace and land value rules preserve frozen MOD17 streams",
         expected.mountainScenery = false;
         expected.unpoweredZonesVacate = false;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
     }
@@ -1611,6 +1618,7 @@ TEST_CASE("MOD18 pace and land value rules preserve frozen MOD17 streams",
         auto expected = options;
         expected.unpoweredZonesVacate = false;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
     }
@@ -1654,7 +1662,8 @@ TEST_CASE("MOD19 technology installments default off and are hashed, saved and r
     const std::string encoded(saved.getData(), saved.getDataLength());
     const auto marker = encoded.rfind("KDOM");
     REQUIRE(marker != std::string::npos);
-    REQUIRE(encoded[encoded.size() - Mod20Bytes - 1] == static_cast<char>(options.technologyInstallments));
+    REQUIRE(encoded[encoded.size() - Mod20Bytes - 1]
+            == static_cast<char>((options.technologyInstallments ? 1 : 0) | (options.woundedInfantrySeekHospital ? 8 : 0)));
 
     SECTION("both payment modes round-trip without consuming the next record") {
         saved.writeUint32(0xabcdef01u);
@@ -1713,7 +1722,8 @@ TEST_CASE("All Units for All Houses round-trips independently of installments an
     const auto rulesOffset = encoded.size() - Mod20Bytes - Mod19Bytes;
     REQUIRE(static_cast<Uint8>(encoded[rulesOffset])
             == static_cast<Uint8>((options.technologyInstallments ? 1 : 0)
-                | (options.allUnitsForAllHouses ? 4 : 0)));
+                | (options.allUnitsForAllHouses ? 4 : 0)
+                | (options.woundedInfantrySeekHospital ? 8 : 0)));
     REQUIRE((static_cast<Uint8>(encoded[rulesOffset - 1]) & 32)
             == (options.garrisoningAndCapturing ? 0 : 32));
     REQUIRE(static_cast<Uint8>(encoded.back()) == static_cast<Uint8>(options.startTechLevel | 0xf0));
@@ -1760,6 +1770,8 @@ TEST_CASE("Older MOD18 MOD19 and MOD20 streams keep house rosters and ignore ret
     auto expected = options;
     expected.allUnitsForAllHouses = false;
     expected.technologyInstallments = (legacyRules & 1) != 0;
+    // Released MOD19 bytes (0-3) and streams without one never carry Wounded Infantry Seek Hospital.
+    expected.woundedInfantrySeekHospital = false;
     if(legacyMarker != 'K') {
         bytes.resize(bytes.size() - Mod20Bytes);
         expected.startTechLevel = 0;
@@ -1934,6 +1946,55 @@ TEST_CASE("Hospital Care defaults on and its off state is hashed and carried in 
     }
 }
 
+TEST_CASE("Wounded Infantry Seek Hospital defaults on for new setups, is hashed, carried in bit 3 of the MOD19 byte "
+          "and plays off in older streams", "[city][hospital][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE(defaults.woundedInfantrySeekHospital);
+    auto off = defaults;
+    off.woundedInfantrySeekHospital = false;
+    REQUIRE(off != defaults);
+    REQUIRE(off.getHash() != defaults.getHash());
+
+    auto original = makeCoop(false, true);
+    auto options = original.getGameOptions();
+    options.technologyInstallments = GENERATE(false, true);
+    options.allUnitsForAllHouses = GENERATE(false, true);
+    options.woundedInfantrySeekHospital = GENERATE(true, false);
+    original.setGameOptions(options);
+    const auto encoded = initialSettingsBytes(original);
+    const auto rulesOffset = encoded.size() - Mod20Bytes - Mod19Bytes;
+    REQUIRE(static_cast<Uint8>(encoded[rulesOffset])
+            == static_cast<Uint8>((options.technologyInstallments ? 1 : 0) | (options.allUnitsForAllHouses ? 4 : 0)
+                                  | (options.woundedInfantrySeekHospital ? 8 : 0)));
+
+    SECTION("every state round-trips without consuming the next record") {
+        auto bytes = encoded;
+        bytes.append("tail");
+        IMemoryStream input(bytes.data(), bytes.size());
+        GameInitSettings restored(input);
+        REQUIRE(restored.getGameOptions() == options);
+        REQUIRE(restored.getGameOptions().getHash() == options.getHash());
+        REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
+        REQUIRE(initialSettingsBytes(restored) == encoded);
+    }
+    SECTION("a released MOD19 byte (bit 3 clear) and a stream older than MOD19 play it off") {
+        auto bytes = encoded;
+        bytes[rulesOffset] = static_cast<char>(static_cast<Uint8>(bytes[rulesOffset]) & ~8);
+        IMemoryStream released(bytes.data(), bytes.size());
+        GameInitSettings fromReleased(released);
+        REQUIRE_FALSE(fromReleased.getGameOptions().woundedInfantrySeekHospital);
+        REQUIRE(fromReleased.getGameOptions().technologyInstallments == options.technologyInstallments);
+        REQUIRE(fromReleased.getGameOptions().allUnitsForAllHouses == options.allUnitsForAllHouses);
+
+        auto older = encoded;
+        older[older.rfind("KDOM")] = 'I';
+        older.resize(older.size() - Mod20Bytes - Mod19Bytes);
+        IMemoryStream input(older.data(), older.size());
+        GameInitSettings restored(input);
+        REQUIRE_FALSE(restored.getGameOptions().woundedInfantrySeekHospital);
+    }
+}
+
 TEST_CASE("Turrets Can Fire On Buildings defaults off and its on state is hashed and carried in bit 5 of the MOD20 byte",
           "[turret][network][save]") {
     SettingsClass::GameOptionsClass defaults;
@@ -2053,7 +2114,7 @@ TEST_CASE("Garrisoning and Capturing defaults on and round-trips independently o
     REQUIRE((static_cast<Uint8>(encoded[encoded.size() - Mod20Bytes - Mod19Bytes - 1]) & 32)
             == (options.garrisoningAndCapturing ? 0 : 32));
     REQUIRE(static_cast<Uint8>(encoded[encoded.size() - Mod20Bytes - 1])
-            == static_cast<Uint8>(options.technologyInstallments));
+            == static_cast<Uint8>((options.technologyInstallments ? 1 : 0) | (options.woundedInfantrySeekHospital ? 8 : 0)));
     saved.writeUint32(0xabcdef01u);
     IMemoryStream input(saved.getData(), saved.getDataLength());
     GameInitSettings restored(input);
@@ -2073,6 +2134,7 @@ TEST_CASE("Garrisoning and Capturing defaults on and round-trips independently o
         bytes[bytes.size() - Mod20Bytes - 1] = static_cast<char>(legacyByte);
         auto expected = serializedOptions;
         expected.technologyInstallments = (legacyByte & 1) != 0;
+        expected.woundedInfantrySeekHospital = false;
         if(!hasStartTechLevel) {
             const auto marker = bytes.rfind("KDOM");
             REQUIRE(marker != std::string::npos);

@@ -182,6 +182,10 @@ bool enabled() {
     return state() != nullptr && currentGame->getGameInitSettings().getGameOptions().hospitalCare;
 }
 
+bool seeksHospital() {
+    return enabled() && currentGame->getGameInitSettings().getGameOptions().woundedInfantrySeekHospital;
+}
+
 bool isHospital(const StructureBase* structure) {
     const auto* zone = dynamic_cast<const ZoneStructure*>(structure);
     return zone && zone->getHealth() > 0 && zone->getZoneType() == ZoneType::Residential
@@ -352,17 +356,44 @@ static void considerBotSoldier(HospitalCareState& care, GroundUnit* unit, Uint32
     if(ZoneStructure* zone = chooseHospital(care, unit, 0, false)) dispatch(care, unit, zone, "quiet");
 }
 
+/// Wounded Infantry Seek Hospital: any house's soldier below kHospitalSeekHealthPercent, under no
+/// explicit order, goes once it has been out of contact for kHospitalQuietCycles; the clock restarts
+/// at every contact or order. Without a Hospital with a free bed nothing is ordered, and the clock
+/// is kept so it goes at the first recheck after a bed frees.
+static void considerSeeker(HospitalCareState& care, GroundUnit* unit, Uint32 cycle,
+                           HospitalCareState::QuietClocks& quiet) {
+    const ATTACKMODE mode = unit->getAttackMode();
+    if(!canBeHealed(unit) || unit->isPickedUp() || !unit->isActive() || unit->wasForced()
+        || mode == HOLD || mode == CAPTURE || mode == CARRYALLREQUESTED
+        || unit->isAwaitingPickup() || unit->hasBookedCarrier() || !unit->getOrderQueue().empty()
+        || unit->getHealth() * 100 >= unit->getMaxHealth() * kHospitalSeekHealthPercent
+        || care.trip(unit->getObjectID()) || inContact(unit)) {
+        return;
+    }
+    const auto it = care.quietSince().find(unit->getObjectID());
+    const Uint32 since = it != care.quietSince().end() ? it->second : cycle;
+    if(cycle - since < kHospitalQuietCycles) {
+        quiet[unit->getObjectID()] = since;
+        return;
+    }
+    ZoneStructure* zone = chooseHospital(care, unit, 0, true);
+    if(!zone || !dispatch(care, unit, zone, "seek")) quiet[unit->getObjectID()] = since;
+}
+
 static void considerEveryone(HospitalCareState& care, Uint32 cycle) {
     if(cycle % kHospitalRecheckCycles != 0) return;
     const bool anyHospital = std::any_of(care.overlays().begin(), care.overlays().end(), [](const auto& entry) {
         return entry.second == static_cast<uint8_t>(ZoneStructure::CivicOverlay::Hospital);
     });
     if(!anyHospital) { care.setQuietSince({}); return; }
+    const bool seek = currentGame->getGameInitSettings().getGameOptions().woundedInfantrySeekHospital;
     HospitalCareState::QuietClocks quiet;
     for(UnitBase* unit : unitList) {
         if(!unit->isInfantry()) continue;
         if(botSends(unit->getOwner())) {
             considerBotSoldier(care, static_cast<GroundUnit*>(unit), cycle, quiet);
+        } else if(seek) {
+            considerSeeker(care, static_cast<GroundUnit*>(unit), cycle, quiet);
         } else if(unit->getHealth() * 100 < unit->getMaxHealth() * kHospitalAutoHealthPercent) {
             considerAutomatic(static_cast<GroundUnit*>(unit));
         }

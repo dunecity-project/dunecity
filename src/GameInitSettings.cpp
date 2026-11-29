@@ -353,6 +353,9 @@ GameInitSettings::GameInitSettings(InputStream& stream) {
     gameOptions.saboteurHunt = true;
     gameOptions.saboteurSkipsCityZones = true;
     gameOptions.hospitalCare = true;
+    // Wounded Infantry Seek Hospital (protocol 198) is a new rule: only a stream carrying its on bit
+    // plays it, so every older save, replay and peer keeps the old behaviour.
+    gameOptions.woundedInfantrySeekHospital = false;
     gameOptions.turretsFireOnBuildings = false;
     // Likewise the Trooper Ornithopter reach: only an explicit off bit turns it off.
     gameOptions.trooperOrnithopterReach = true;
@@ -533,11 +536,13 @@ GameInitSettings::GameInitSettings(InputStream& stream) {
                 }
             }
             if(hasTechnologyInstallments) {
-                // Bit 0 is installments, bit 2 is All Units for All Houses. Released protocol
-                // 152 used bit 1 for a retired rule; it must not enable either current rule.
+                // Bit 0 is installments, bit 2 is All Units for All Houses, bit 3 (protocol 198) is
+                // Wounded Infantry Seek Hospital. Released protocol 152 used bit 1 for a retired
+                // rule; it must not enable any current rule.
                 const Uint8 rules = stream.readUint8();
                 gameOptions.technologyInstallments = (rules & 1) != 0;
                 gameOptions.allUnitsForAllHouses = (rules & 4) != 0;
+                gameOptions.woundedInfantrySeekHospital = (rules & 8) != 0;
             }
             if(hasStartTechLevel) {
                 // Refused, not clamped: both peers must play the level the host chose.
@@ -766,10 +771,12 @@ void GameInitSettings::save(OutputStream& stream) const {
         | (gameOptions.parksCountAsRoads ? 0 : 64)
         // Bit 7 (protocol 145): Fremen Palace Worm off.
         | (gameOptions.fremenPalaceWorm ? 0 : 128));
-    // MOD19: bit 0 is installments, bit 2 is All Units for All Houses; retired bit 1 stays clear.
-    // Older setups keep upfront payments and their house-specific unit rosters.
+    // MOD19: bit 0 is installments, bit 2 is All Units for All Houses, bit 3 (protocol 198) is
+    // Wounded Infantry Seek Hospital; retired bit 1 stays clear. Older setups keep upfront payments,
+    // their house-specific unit rosters and no automatic Hospital trips.
     stream.writeUint8(static_cast<Uint8>((gameOptions.technologyInstallments ? 1 : 0)
-        | (gameOptions.allUnitsForAllHouses ? 4 : 0)));
+        | (gameOptions.allUnitsForAllHouses ? 4 : 0)
+        | (gameOptions.woundedInfantrySeekHospital ? 8 : 0)));
     // MOD20: 0 keeps the map's tech level, which is what every older stream means.
     // Bit 7: the Saboteur hunt is off (the default, on, leaves the byte as it was).
     stream.writeUint8(static_cast<Uint8>(std::clamp(gameOptions.startTechLevel, 0, 9)

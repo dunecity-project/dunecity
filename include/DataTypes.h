@@ -337,6 +337,7 @@ public:
                     && (saboteurHunt == goc.saboteurHunt)
                     && (saboteurSkipsCityZones == goc.saboteurSkipsCityZones)
                     && (hospitalCare == goc.hospitalCare)
+                    && (woundedInfantrySeekHospital == goc.woundedInfantrySeekHospital)
                     && (turretsFireOnBuildings == goc.turretsFireOnBuildings)
                     && (trooperAntiAir == goc.trooperAntiAir)
                     && (trooperOrnithopterReach == goc.trooperOrnithopterReach)
@@ -427,6 +428,7 @@ public:
             if(!saboteurHunt) optStr += "/saboteurHunt=0";
             if(!saboteurSkipsCityZones) optStr += "/saboteurSkipsCityZones=0";
             if(!hospitalCare) optStr += "/hospitalCare=0";
+            if(!woundedInfantrySeekHospital) optStr += "/woundedInfantrySeekHospital=0";
             if(turretsFireOnBuildings) optStr += "/turretsFireOnBuildings=1";
             if(allUnitsForAllHouses) optStr += "/allUnitsForAllHouses=1";
             // Note: immortalHumanPlayer is intentionally excluded as it's a per-player setting
@@ -527,6 +529,12 @@ public:
         /// a Hospital with a patient keeps its type. Off, infantry are sent to Repair Yards as up to
         /// protocol 145. INI key only; bit 6 of the MOD20 byte, set when off.
         bool        hospitalCare = true;
+        /// Wounded infantry seek hospital (Game Rules, city games, default on; Stefan, 2026-11-29: "we
+        /// also need badly wounded infantry to request pickup or walk to get repaired"). Every house's
+        /// soldier below 40% health, out of contact for about 8 s and under no explicit order goes to its
+        /// own nearest Hospital with a free bed (dunecity/HospitalCare.h). INI key "Wounded Infantry Seek
+        /// Hospital"; bit 3 of the MOD19 byte (protocol 198), set when on: every older stream plays it off.
+        bool        woundedInfantrySeekHospital = true;
         /// Turrets Can Fire On Buildings (Game Rules, default off): off, Rocket and Gun Turrets fire on
         /// units only, never on buildings or city zones, as in the original game, whose turret script
         /// searched units alone. Stefan, 2026-11-27: "rocket turrets cannot fire on enemy buildings -

@@ -195,6 +195,7 @@ void writeGameOptionsToConfig(INIFile& config, const std::string& section, const
     config.setBoolValue(section, "Saboteur Hunt", options.saboteurHunt);
     config.setBoolValue(section, "Saboteurs Skip City Zones", options.saboteurSkipsCityZones);
     config.setBoolValue(section, "Hospital Care", options.hospitalCare);
+    config.setBoolValue(section, "Wounded Infantry Seek Hospital", options.woundedInfantrySeekHospital);
     config.setBoolValue(section, "Turrets Can Fire On Buildings", options.turretsFireOnBuildings);
     config.setBoolValue(section, "Starport Population", options.starportPopulation);
     config.setBoolValue(section, "Allied Control", options.alliedControl);
@@ -279,6 +280,7 @@ void applyGameOptionsFromConfig(const INIFile& config, const std::string& sectio
     readBool("Saboteur Hunt", options.saboteurHunt);
     readBool("Saboteurs Skip City Zones", options.saboteurSkipsCityZones);
     readBool("Hospital Care", options.hospitalCare);
+    readBool("Wounded Infantry Seek Hospital", options.woundedInfantrySeekHospital);
     // The rule's first key, "Turrets Target Units Only" (its inverse), still counts when the
     // current key is absent.
     if(config.hasKey(section, "Turrets Can Fire On Buildings"))

@@ -585,7 +585,11 @@
 //      garrison reload uses the ordinary unit clock. No new save state.
 // 197: QuantBot EnemyProximitySoftPenalty (default off): enemy turrets that cannot fire on buildings leave
 //      the building-site threat; a site near an enemy building pays a small penalty. No save layout change.
-#define NETWORK_PROTOCOL_VERSION            197
+// 198: match rule Wounded Infantry Seek Hospital (Game Rules, city games, default on; bit 3 of the
+//      MOD19 byte, set when on, so older streams play it off): every house's infantry below 40%
+//      health, out of contact and under no explicit order, go to their own Hospital with a free
+//      bed. No save layout change.
+#define NETWORK_PROTOCOL_VERSION            198
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

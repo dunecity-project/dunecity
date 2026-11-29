@@ -120,6 +120,7 @@ private:
     Checkbox technologyInstallmentsCheckbox;
     DamageRulesCheckbox garrisoningAndCapturingCheckbox;
     DamageRulesCheckbox allUnitsForAllHousesCheckbox;
+    DamageRulesCheckbox woundedInfantrySeekHospitalCheckbox;  ///< City games: Wounded infantry seek hospital
     HBox researchPaceHBox;
     Label researchPaceLabel;
     DropDownBox researchPaceDropDownBox;

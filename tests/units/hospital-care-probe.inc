@@ -51,6 +51,11 @@
 //             heal to full beside it within a bounded time and never garrison it; a QuantBot house
 //             with HospitalInfantry on (Stefan's Air copy) sends its quiet wounded Soldier and
 //             Trooper by itself and they heal to full
+//   seek      Wounded Infantry Seek Hospital, garrisons on: a human Soldier at 30% walks to its
+//             Hospital (3 tiles) or is flown by the Carryall (18 tiles), an AI house's goes to its own,
+//             each only after the quiet time, and stays beside it healed; one at 50% never moves.
+//             Every bed claimed: a Soldier at 30% gets no trip or order until a bed frees, then takes
+//             it at the next recheck. Rule off: it stays where it is
 //
 // A Hospital is a Residential zone the census marked; the bare fixture has no population, so the
 // census would clear it. keep() puts the fixture's Hospitals back after every cycle (as a city
@@ -1525,6 +1530,140 @@ void checkGarrisonsOn(const std::string& mapData) {
     finish(bots);
 }
 
+/// Wounded Infantry Seek Hospital (protocol 198; Stefan, 2026-11-29: "we also need badly wounded
+/// infantry to request pickup or walk to get repaired"), with garrisons on as Stefan plays.
+std::unique_ptr<Game> seekGame(const std::string& mapData, int seed, bool rule, const std::string& aiClass = "AIPlayer:hard") {
+    const auto saved = gModOptions;
+    gModOptions.garrisoningAndCapturing = true;
+    gModOptions.woundedInfantrySeekHospital = rule;
+    auto game = newGame(mapData, seed, true, aiClass);
+    gModOptions = saved;
+    require(game->getGameInitSettings().getGameOptions().woundedInfantrySeekHospital == rule
+            && HC::seeksHospital() == rule, "The game did not keep its Wounded Infantry Seek Hospital rule");
+    return game;
+}
+
+GroundUnit* woundedAt(House* house, Coord at, int percent, int item = Unit_Soldier) {
+    auto* unit = soldier(house, at, 1, item);
+    unit->setHealth(FixPoint(std::max(1, unit->getMaxHealth() * percent / 100)));
+    return unit;
+}
+
+void checkSeek(const std::string& mapData) {
+    // 1. One game: a human Soldier at 30% 3 tiles from its Hospital walks; one at 30% 18 tiles away
+    //    is flown by the house's Carryall; one at 50% stays; an AI house's Soldier at 30% goes to
+    //    its own Hospital. Each is sent only after kHospitalQuietCycles without contact. The AI is a
+    //    support QuantBot (HospitalInfantry off), which leaves the soldier where it is put.
+    auto game = seekGame(mapData, 31, true, "qBotSupportHard");
+    House* human = game->getHouse(HOUSE_ATREIDES);
+    House* ai = game->getHouse(HOUSE_HARKONNEN);
+    const Uint32 hospital = placeHospital(human, Coord(20, 20));
+    const Uint32 aiHospital = placeHospital(ai, Coord(46, 26));
+    const std::vector<Uint32> hospitals{hospital, aiHospital};
+    parkCarryall(human, Coord(12, 14));
+    auto* nearMan = woundedAt(human, Coord(25, 21), 30);
+    auto* farMan = woundedAt(human, Coord(40, 10), 30);
+    auto* halfMan = woundedAt(human, Coord(25, 25), 50);
+    auto* aiMan = woundedAt(ai, Coord(50, 28), 30);
+    const Coord halfAt = halfMan->getLocation();
+    struct Watch { GroundUnit* unit; Uint32 hospital; Uint32 sent = 0, healed = 0; bool carried = false; };
+    std::vector<Watch> goers{{nearMan, hospital}, {farMan, hospital}, {aiMan, aiHospital}};
+    const Uint32 from = game->getGameCycleCount();
+    constexpr Uint32 kBound = 8000;
+    while(game->getGameCycleCount() - from < kBound
+          && std::any_of(goers.begin(), goers.end(), [](const Watch& w) { return w.healed == 0; })) {
+        step(*game, hospitals);
+        const Uint32 now = game->getGameCycleCount();
+        for(auto& w : goers) {
+            require(w.unit->getHealth() > 0, "Seek: a soldier died");
+            const auto* trip = care().trip(w.unit->getObjectID());
+            if(trip && !w.sent) {
+                w.sent = now;
+                require(trip->hospitalID == w.hospital, "Seek: a soldier went to another house's Hospital");
+                require(now - from >= DuneCity::kHospitalQuietCycles, "Seek: a soldier went before its quiet time");
+            }
+            if(w.unit->isPickedUp()) w.carried = true;
+            if(w.sent && !trip && !w.healed) {
+                require(w.unit->getHealth() == w.unit->getMaxHealth() && beside(zone(w.hospital), w.unit->getLocation()),
+                        "Seek: a trip ended without the soldier healed beside its Hospital");
+                w.healed = now;
+            }
+        }
+        require(!care().trip(halfMan->getObjectID()) && halfMan->getLocation() == halfAt,
+                "Seek: a Soldier at 50% health moved or went to the Hospital");
+    }
+    for(const auto& w : goers)
+        require(w.healed != 0, "Seek: a soldier at 30% was not healed within " + std::to_string(kBound) + " cycles");
+    require(!goers[0].carried, "Seek: the Soldier 3 tiles from its Hospital was flown, not walked");
+    require(goers[1].carried, "Seek: the Soldier 18 tiles from its Hospital was not flown by the Carryall");
+    // Healed, each stays beside its Hospital: no second trip, no walk away.
+    std::vector<Coord> stayed;
+    for(const auto& w : goers) stayed.push_back(w.unit->getLocation());
+    step(*game, hospitals, 1000);
+    for(size_t i = 0; i < goers.size(); ++i)
+        require(!care().trip(goers[i].unit->getObjectID()) && goers[i].unit->getLocation() == stayed[i],
+                "Seek: a healed soldier went on another trip or walked away");
+    require(!care().trip(halfMan->getObjectID()) && halfMan->getLocation() == halfAt,
+            "Seek: the Soldier at 50% health moved");
+    const auto cyclesOf = [&](const Watch& w) {
+        return "sent at " + std::to_string(w.sent - from) + ", healed at " + std::to_string(w.healed - from);
+    };
+    record("seek_walk", "human Soldier at 30% 3 tiles away walked: " + cyclesOf(goers[0]) + " cycles; stayed beside the Hospital");
+    record("seek_carryall", "human Soldier at 30% 18 tiles away was flown by the Carryall: " + cyclesOf(goers[1]) + " cycles");
+    record("seek_ai", "AI house's Soldier at 30% went to its own Hospital: " + cyclesOf(goers[2]) + " cycles");
+    record("seek_half", "a Soldier at 50% stayed where it stood for " + std::to_string(game->getGameCycleCount() - from) + " cycles");
+    finish(game);
+
+    // 2. Every bed claimed: a Soldier at 30% beside the Hospital gets no trip and no order while the
+    //    five patients come and heal, then takes the first free bed.
+    auto full = seekGame(mapData, 32, true);
+    House* owner = full->getHouse(HOUSE_ATREIDES);
+    const std::vector<Uint32> fullHospitals{placeHospital(owner, Coord(20, 20))};
+    std::vector<Uint32> patients;
+    for(int i = 0; i < DuneCity::kHospitalBeds; ++i) {
+        auto* patient = woundedAt(owner, Coord(34 + i, 34), 25);
+        patients.push_back(patient->getObjectID());
+        order(*full, patient->getObjectID());
+    }
+    auto* waiting = woundedAt(owner, Coord(22, 23), 30);
+    const Coord waitAt = waiting->getLocation();
+    step(*full, fullHospitals, 3);
+    require(care().claims(fullHospitals[0]) == DuneCity::kHospitalBeds, "Seek: the five patients did not claim every bed");
+    Uint32 freedAt = 0, waitingSent = 0;
+    int idleChecks = 0;
+    for(int i = 0; i < 12000 && !waitingSent; ++i) {
+        step(*full, fullHospitals);
+        const bool bedFree = care().claims(fullHospitals[0]) < DuneCity::kHospitalBeds;
+        if(bedFree && !freedAt) freedAt = full->getGameCycleCount();
+        if(care().trip(waiting->getObjectID())) { waitingSent = full->getGameCycleCount(); break; }
+        require(waiting->getLocation() == waitAt && !waiting->wasForced() && waiting->getDestination() == waitAt
+                && waiting->getAttackMode() == GUARD, "Seek: the Soldier moved or was ordered while every bed was claimed");
+        if(!bedFree) ++idleChecks;
+    }
+    require(freedAt != 0 && waitingSent != 0, "Seek: the waiting Soldier never went when a bed freed");
+    require(waitingSent >= freedAt && waitingSent - freedAt <= static_cast<Uint32>(DuneCity::kHospitalRecheckCycles),
+            "Seek: the waiting Soldier did not take the first free bed at the next recheck");
+    for(int i = 0; i < 4000 && care().trip(waiting->getObjectID()); ++i) step(*full, fullHospitals);
+    require(!care().trip(waiting->getObjectID()) && waiting->getHealth() == waiting->getMaxHealth(),
+            "Seek: the waiting Soldier was not healed after a bed freed");
+    record("seek_full", "every bed claimed for " + std::to_string(idleChecks) + " cycles: the Soldier at 30% stood without a "
+           "trip or order, then went " + std::to_string(waitingSent - freedAt) + " cycles after a bed freed and healed to full");
+    finish(full);
+
+    // 3. The rule off: the same Soldier at 30% (no Carryall, so the old automatic rule does not
+    //    apply either) stays where it is.
+    auto off = seekGame(mapData, 33, false);
+    House* offOwner = off->getHouse(HOUSE_ATREIDES);
+    const std::vector<Uint32> offHospitals{placeHospital(offOwner, Coord(20, 20))};
+    auto* offMan = woundedAt(offOwner, Coord(25, 21), 30);
+    const Coord offAt = offMan->getLocation();
+    step(*off, offHospitals, 3000);
+    require(!care().trip(offMan->getObjectID()) && offMan->getLocation() == offAt
+            && offMan->getHealth() < offMan->getMaxHealth(), "Seek: a soldier went to the Hospital with the rule off");
+    record("seek_off", "rule off: a Soldier at 30% without a Carryall stayed where it stood for 3000 cycles");
+    finish(off);
+}
+
 } // namespace HospitalCareProbe
 
 int runHospitalCareProbe() {
@@ -1537,6 +1676,9 @@ int runHospitalCareProbe() {
     gModOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
     gModOptions.garrisoningAndCapturing = false;
     require(gModOptions.hospitalCare, "Hospital Care is not on by default");
+    require(gModOptions.woundedInfantrySeekHospital, "Wounded Infantry Seek Hospital is not on by default");
+    // Every check but seek tests Hospital Care's own rules: the soldiers it places stay where they are put.
+    gModOptions.woundedInfantrySeekHospital = false;
     const std::string mapData = fixtureMap();
     const char* only = std::getenv("HOSPITAL_CARE_CASE");
     auto wanted = [&](const char* name) { return !only || !*only || std::string(only) == name; };
@@ -1557,6 +1699,7 @@ int runHospitalCareProbe() {
     if(wanted("ui_carryall")) checkUiCarryall(mapData);
     if(wanted("pacing")) checkPacing(mapData);
     if(wanted("garrisons_on")) checkGarrisonsOn(mapData);
+    if(wanted("seek")) checkSeek(mapData);
     if(wanted("metropolis")) checkMetropolis();
     gChecks.close();
     SDL_Log("HOSPITAL_CARE_PROBE_PASS");

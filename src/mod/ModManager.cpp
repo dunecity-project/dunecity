@@ -1102,6 +1102,7 @@ SettingsClass::GameOptionsClass ModManager::loadEffectiveGameOptions(
             else if (key == "Saboteur Hunt") result.saboteurHunt = parseBool(value);
             else if (key == "Saboteurs Skip City Zones") result.saboteurSkipsCityZones = parseBool(value);
             else if (key == "Hospital Care") result.hospitalCare = parseBool(value);
+            else if (key == "Wounded Infantry Seek Hospital") result.woundedInfantrySeekHospital = parseBool(value);
             else if (key == "Turrets Can Fire On Buildings") {
                 result.turretsFireOnBuildings = parseBool(value);
                 turretsFireOnBuildingsKey = true;

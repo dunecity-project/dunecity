@@ -76,6 +76,10 @@ constexpr int kHospitalBotHealthPercent = 60;
 /// The first measurement sent soldiers the moment they were hit: 637 of 891 trips a game ended
 /// with the soldier dead on the way, a median 169 cycles after it was sent.
 constexpr uint32_t kHospitalQuietCycles = 500;
+/// Wounded Infantry Seek Hospital (match rule, protocol 198): any house's soldier below this share
+/// of its health goes to a Hospital, after the same quiet time as a QuantBot's (Stefan, 2026-11-29:
+/// "we also need badly wounded infantry to request pickup or walk to get repaired").
+constexpr int kHospitalSeekHealthPercent = 40;
 /// The contact scan looks this many tiles round the soldier (the longest weapon reach in play).
 constexpr int kHospitalContactScanTiles = 9;
 /// A walk that has come no closer to its Hospital for this many cycles (one game minute at the
@@ -342,7 +346,17 @@ RepairButton repairButtonFor(const UnitBase* unit);
 /// The automatic rule, checked by update() every kHospitalRecheckCycles for every soldier while
 /// its house has a Hospital (InfantryBase::checkPos does not run GroundUnit's): a human house's
 /// soldier below half health, if the house has Carryalls, as for vehicles and Repair Yards.
+/// With Wounded Infantry Seek Hospital on, that rule's place is taken by the seek rule below.
 void considerAutomatic(GroundUnit* unit);
+
+/// The match rule Wounded Infantry Seek Hospital (Game Rules, default on in Dune City) in a running
+/// city game with Hospital Care on. Every kHospitalRecheckCycles, every house's soldier below
+/// kHospitalSeekHealthPercent that is not garrisoned or carried, holds no explicit order (forced
+/// move or attack, Hold, Capture, queued orders, a Carryall request) and has been out of contact for
+/// kHospitalQuietCycles goes to its own nearest Hospital with a free bed: flown by a Carryall 6+
+/// tiles away, else walking. Healed, it stays beside the Hospital. No Hospital with a free bed: it
+/// stays where it is (nothing is ordered). A QuantBot house with HospitalInfantry keeps its own 60%.
+bool seeksHospital();
 
 /// An armed enemy (a unit or structure that can attack) has \a unit within its weapon reach, or
 /// is within the soldier's own: the soldier is in contact.
