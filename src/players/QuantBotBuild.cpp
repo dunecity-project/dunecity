@@ -532,8 +532,10 @@ void QuantBot::firePalaceWeapon(const Palace* pPalace) {
     plane takes off as it is paid for, and City Plane Bombing Runs aim every leg of its flight at
     an enemy building. Not before the economy is built out (Main, 2026-11-29, after every AI spent
     its starting cash on planes in Stefan's Alkozeltser game): ten minutes into the game, with the
-    city built out (planeSpamCityBuiltOut), and only while this ten-minute window's plane spend
-    stays within 30% of the house's income (CityAircraft::PlaneSpamWindow).
+    city built out (cityBuiltOutForPlanes), and only while this ten-minute window's plane spend
+    stays within 30% of the house's income (CityAircraft::PlaneSpamWindow). Heaps of money
+    (CityAircraft::richBuys) wait for the same ten minutes and built-out city (protocol 224; Main,
+    2026-11-29: "so starting cash never goes to planes").
 */
 bool QuantBot::planeSpamArmyHeld(const BuildPass& pass, bool& capped, bool& stalled) const {
     capped = pass.militaryValue >= pass.militaryBudget;
@@ -551,7 +553,7 @@ bool QuantBot::planeSpamArmyHeld(const BuildPass& pass, bool& capped, bool& stal
     return capped || stalled;
 }
 
-bool QuantBot::planeSpamCityBuiltOut(BuildPass& pass) {
+bool QuantBot::cityBuiltOutForPlanes(BuildPass& pass) {
     if (!pass.citySimEnabled) return true;
     for (const Uint32 zone : {Structure_ZoneResidential, Structure_ZoneCommercial, Structure_ZoneIndustrial}) {
         if (cityAdmitsStructure(pass, zone) && findPlaceLocation(zone).isValid()) return false;
@@ -584,14 +586,20 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
     const int price = CA::planePrice();
     const bool pays = CA::planeWorthBuying(rewardMilli, flightsEnded, pass.armyPerformanceScore, price);
     bool capped = false, stalled = false;
+    // The city built out is a placement search: run at most once a pass, and only when asked.
+    int builtOut = -1;
+    const auto cityBuiltOut = [&]() {
+        if (builtOut < 0) builtOut = cityBuiltOutForPlanes(pass) ? 1 : 0;
+        return builtOut == 1;
+    };
     // The PlaneSpam rule as first landed, then the economy gates in order of cost: ten minutes of
-    // game time, this window's plane budget, the city built out (a placement search).
+    // game time, this window's plane budget, the city built out.
     const bool excessHeld = botConfig().force.planeSpam && CA::planeSpamBuys(pass.money, reserve, price)
         && planeSpamArmyHeld(pass, capped, stalled);
     const char* held = !excessHeld ? nullptr
-        : !CA::planeSpamOpeningOver(cycle) ? "opening"
+        : !CA::planeOpeningOver(cycle) ? "opening"
         : !planeSpamWindow_.allows(income, price) ? "budget"
-        : !planeSpamCityBuiltOut(pass) ? "city" : nullptr;
+        : !cityBuiltOut() ? "city" : nullptr;
     const bool spam = excessHeld && held == nullptr;
     if (held && cycle / MILLI2CYCLES(60 * 1000) != planeSpamHeldLogMinute_) {
         // At most one line a minute per house (tests/ai/plane-spam-save.py counts them).
@@ -602,7 +610,13 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
     }
     // Or heaps of money: it buys although single planes do not pay, to break up a massively
     // built city (CityAircraft::richBuys). Checked again before each plane as the money goes.
-    if (!pays && !spam && !CA::richBuys(int64_t(pass.money) - reserve)) return;
+    // Like PlaneSpam, not before ten minutes nor while the city can still zone (Main, 2026-11-29,
+    // after the AIs of Stefan's Alkozeltser game put their starting cash into planes: "gate the
+    // 'heaps of money' rule ... so starting cash never goes to planes"; a game rule, no switch).
+    const auto rich = [&](int64_t surplus) {
+        return CA::richBuys(surplus) && CA::planeOpeningOver(cycle) && cityBuiltOut();
+    };
+    if (!pays && !spam && !rich(int64_t(pass.money) - reserve)) return;
     const int moneyBefore = pass.money;
     int spamBought = 0;
     bool enemyBuilding = false, checked = false;
@@ -625,7 +639,7 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
         for (bool more = true; more && airport->canBuyAirplane() && pass.money >= price + reserve;) {
             const bool spamming = spam && CA::planeSpamBuys(pass.money, reserve, price)
                 && planeSpamWindow_.allows(income, price);
-            if (!spamming && !pays && !CA::richBuys(int64_t(pass.money) - reserve)) break;
+            if (!spamming && !pays && !rich(int64_t(pass.money) - reserve)) break;
             if (!doBuyCityAirplane(airport)) break;
             pass.money -= price;
             planeSpamWindow_.spent += price;

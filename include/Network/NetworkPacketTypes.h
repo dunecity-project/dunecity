@@ -622,7 +622,10 @@
 //      city built out (no admitted zone kind has a legal site), and a plane spend within 30% of the
 //      house's income per ten-minute window (Main, 2026-11-29: "Starting cash isn't 'excess'").
 //      Save 9918 carries the window.
-#define NETWORK_PROTOCOL_VERSION            218
+// 224: The AI's heaps-of-money plane purchase (CityAircraft::richBuys, a game rule) waits like PlaneSpam
+//      for ten minutes of game time and a city with no legal zone site left (Main, 2026-11-29: "so
+//      starting cash never goes to planes"). No save layout change.
+#define NETWORK_PROTOCOL_VERSION            224
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

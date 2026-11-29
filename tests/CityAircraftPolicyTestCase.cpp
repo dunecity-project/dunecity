@@ -516,10 +516,10 @@ TEST_CASE("PlaneSpam buys only from cash beyond twice the spending reserve", "[c
 TEST_CASE("PlaneSpam waits ten minutes and spends at most 30% of a window's income", "[city][aircraft]") {
     using namespace DuneCity::CityAircraft;
     // Main, 2026-11-29, from Stefan's Alkozeltser game: "Starting cash isn't 'excess'".
-    CHECK(kPlaneSpamOpeningCycles == 37500);   // ten minutes at 16 ms a cycle
-    CHECK_FALSE(planeSpamOpeningOver(0));
-    CHECK_FALSE(planeSpamOpeningOver(kPlaneSpamOpeningCycles - 1));
-    CHECK(planeSpamOpeningOver(kPlaneSpamOpeningCycles));
+    CHECK(kPlaneOpeningCycles == 37500);   // ten minutes at 16 ms a cycle
+    CHECK_FALSE(planeOpeningOver(0));
+    CHECK_FALSE(planeOpeningOver(kPlaneOpeningCycles - 1));
+    CHECK(planeOpeningOver(kPlaneOpeningCycles));
 
     // A fresh game: no income, no budget, whatever the starting cash.
     PlaneSpamWindow window;

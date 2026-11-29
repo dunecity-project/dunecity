@@ -38,8 +38,12 @@ mass airplanes will too".
     last window's, or this window's so far if more). The window is a QuantBot save tail; an older save
     starts it at cycle 0, so its first roll takes the average ten minutes of everything earned so far.
   `CITY_PLANE_SPAM_HELD` (one line a minute per house) names the gate that held a house that had
-  excess money and a held army: `opening`, `budget` or `city`. The one-plane-a-pass rules (the planes'
-  record, and heaps of money at 30,000 beyond the reserve) are unchanged and also buy with PlaneSpam off.
+  excess money and a held army: `opening`, `budget` or `city`. The one-plane-a-pass rule on the planes'
+  record is unchanged and also buys with PlaneSpam off.
+- **Heaps of money wait too** (protocol 224, no save change; a game rule, no switch). The AI's other
+  one-plane-a-pass rule, 30,000 or more beyond its reserve, used to buy from cycle 25 with starting cash.
+  It now needs the same ten minutes and built-out city as PlaneSpam, with PlaneSpam on or off (Main,
+  2026-11-29: "gate the 'heaps of money' rule ... so starting cash never goes to planes").
 
 ## Tests
 
@@ -49,8 +53,8 @@ mass airplanes will too".
 | Legacy 9899-9912 pending build launches on load; 9913 does not | `city_plane_effect` (`checkPaidLaunch`) |
 | Free-plane timer and cap unchanged | `city_plane_effect` (existing free/cap checks) |
 | Cap respected under PlaneSpam; ON buys with excess, OFF and poor do not | `plane_spam_probe` |
-| No PlaneSpam in the first ten minutes (25,000: no plane at all; 100,000: only the one-a-pass rich rule); the same house spams at ten minutes | `plane_spam_probe` (`opening`) |
-| No PlaneSpam while the city still has a zone site; blocked sites allow it | `plane_spam_probe` (`zoneSites`, arms) |
+| A fresh start buys no plane at all in its first ten minutes (25,000 and 100,000, PlaneSpam on; 100,000 off); at ten minutes it spams (on) or heaps of money buy one (off) | `plane_spam_probe` (`opening`) |
+| No plane, by PlaneSpam or heaps of money, while the city still has a zone site; blocked sites allow them | `plane_spam_probe` (`zoneSites`, arms) |
 | Spend capped at 30% of the window's income (6,000 of 20,000: four planes) | `plane_spam_probe` (`budget` arm) |
 | Window saved and restored; a 9917 QuantBot stream reads none | `plane_spam_probe` (`saveRoundTrip`) |
 | Opening clock, window roll, budget, legacy average | `dunelegacy_tests` (CityAircraftPolicy) |

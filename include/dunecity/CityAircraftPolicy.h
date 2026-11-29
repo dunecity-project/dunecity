@@ -677,6 +677,9 @@ inline constexpr bool planeWorthBuying(int64_t rewardMilli, int flightsEnded, in
 // Airport and build pass, for as long as it stays that rich; the ten planes in the air are its
 // only limit. On Metropolis, a million credits a house and 928 Rocket Turrets, that was 819
 // planes and 455 buildings in six minutes: slow, costly, and the thing that moves a stalemate.
+// Since protocol 224 not before ten minutes of game time nor while the house's city can still zone,
+// as PlaneSpam (QuantBot::buyCityAirplanes; Main, 2026-11-29: "gate the 'heaps of money' rule ...
+// so starting cash never goes to planes"). The Metropolis measurement above predates that.
 inline constexpr int kRichSurplus = 2 * kMaxPlanesPerHouse * kPlanePrice;   // 30,000
 inline constexpr bool richBuys(int64_t surplus) { return surplus >= kRichSurplus; }
 
@@ -718,16 +721,16 @@ inline constexpr bool planeSpamBuys(int64_t money, int64_t reserve, int price = 
 // PlaneSpam waits for the economy (Main, 2026-11-29, from Stefan's finished Alkozeltser game: every AI
 // fired PlaneSpam in its first seconds and spent its starting cash on planes while the human's tax
 // economy compounded and won; "Starting cash isn't 'excess'"). A house spams only
-//  - from ten minutes of game time (kPlaneSpamOpeningCycles),
+//  - from ten minutes of game time (kPlaneOpeningCycles; the heaps-of-money rule waits for it too),
 //  - with its city built out: no zone kind its growth target still admits has a legal site
-//    (QuantBot::planeSpamCityBuiltOut), and
+//    (QuantBot::cityBuiltOutForPlanes; heaps of money too), and
 //  - within its plane budget: what it pays for planes in the current ten-minute window, every plane
 //    it buys counted, stays within 30% of its income (PlaneSpamWindow).
-inline constexpr Uint32 kPlaneSpamOpeningCycles = MILLI2CYCLES(10 * 60 * 1000);
+inline constexpr Uint32 kPlaneOpeningCycles = MILLI2CYCLES(10 * 60 * 1000);
 inline constexpr Uint32 kPlaneSpamWindowCycles = MILLI2CYCLES(10 * 60 * 1000);
 inline constexpr int kPlaneSpamIncomePercent = 30;
 
-inline constexpr bool planeSpamOpeningOver(Uint32 gameCycle) { return gameCycle >= kPlaneSpamOpeningCycles; }
+inline constexpr bool planeOpeningOver(Uint32 gameCycle) { return gameCycle >= kPlaneOpeningCycles; }
 
 /// A house's plane spend against its income, ten minutes at a time. Income is the house's cumulative
 /// spice harvested plus city tax received (both saved House statistics), so starting cash is none of

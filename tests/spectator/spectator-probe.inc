@@ -709,9 +709,9 @@ void runSpectatorProbe(std::unique_ptr<Game>& owned, const std::string& savePath
     // rule, and is reported below type by type whenever it occurs.
     // Up to 2026-11-23 this asked instead that the reloaded factions had no fewer buildings and
     // units after 400 cycles than at the reload, which holds only while nothing fights. The
-    // factions of this fixture hold about a million credits each, so they buy City Airplanes
-    // from cycle 25 (CityAircraft::richBuys) and bomb each other before the save and after the
-    // reload alike.
+    // factions of this fixture hold about a million credits each, so they bought City Airplanes
+    // from cycle 25 (CityAircraft::richBuys) and bombed each other before the save and after the
+    // reload alike. Since protocol 224 heaps of money buy no plane before ten minutes of game time.
     const auto standing = [](Game& match) {
         std::map<int, std::pair<int, int>> result;
         for(House* house : housesWithControllers(match))

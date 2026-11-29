@@ -11,8 +11,10 @@
 // Not before the economy is built out (Main, 2026-11-29, after every AI spent its starting cash on planes
 // in Stefan's Alkozeltser game: "Starting cash isn't 'excess'"):
 //  - nothing in the first ten minutes, whatever the starting cash; at ten minutes the same house spams;
-//  - nothing while a zone kind the city still admits has a legal site (QuantBot::planeSpamCityBuiltOut);
+//  - nothing while a zone kind the city still admits has a legal site (QuantBot::cityBuiltOutForPlanes);
 //    the fixture blocks every site by turning the free rock to mountain;
+//  - heaps of money (CityAircraft::richBuys, a game rule) wait for the same ten minutes and built-out
+//    city since protocol 224, PlaneSpam on or off;
 //  - at most 30% of the window's income on planes (CityAircraft::PlaneSpamWindow), saved with QuantBot.
 // Full QuantBot::build() decides; the planes are the real Airport's.
 
@@ -89,7 +91,7 @@ struct Fixture {
 
     bool builtOut() {
         auto pass = world.observePlan();
-        const bool builtOut = world.bot->planeSpamCityBuiltOut(pass);
+        const bool builtOut = world.bot->cityBuiltOutForPlanes(pass);
         for (const Uint32 zone : {Structure_ZoneResidential, Structure_ZoneCommercial, Structure_ZoneIndustrial}) {
             pass = world.observePlan();
             const bool admitted = world.bot->cityAdmitsStructure(pass, zone);
@@ -155,13 +157,15 @@ void gate() {
     SDL_Log("PLANE_SPAM_PROBE_GATE: idle_held=0 capped_held=1");
 }
 
-// A fresh start with plenty of cash, everything else allowing PlaneSpam: no PlaneSpam in the first ten
-// minutes, then the same house spams at ten minutes. 25,000 is excess (beyond twice the 3,000 cash floor)
-// but not heaps of money (CityAircraft::richBuys), so no plane at all is bought before ten minutes.
-// 100,000 is heaps: that rule (on with PlaneSpam off too) buys one plane per Airport and pass.
-void opening(int credits) {
+// A fresh start with plenty of cash, everything else allowing PlaneSpam: no plane at all in the first
+// ten minutes, then at ten minutes the same house spams (or, PlaneSpam off, heaps of money buy their
+// one plane a pass). 25,000 is excess (beyond twice the 3,000 cash floor) but not heaps of money
+// (CityAircraft::richBuys); 100,000 is heaps. Main, 2026-11-29: "gate the 'heaps of money' rule ...
+// so starting cash never goes to planes ... The test: a 100k-cash new game buys 0 planes in its first
+// 10 minutes" (until protocol 224 heaps of money bought one plane a pass from the start).
+void opening(int credits, bool planeSpam) {
     const bool rich = CA::richBuys(credits - QuantBot::kCityAirplaneCashFloor);
-    Fixture fixture(true);
+    Fixture fixture(planeSpam);
     auto& world = fixture.world;
     fixture.blockZoneSites();
     require(fixture.builtOut(), "Blocking every free rock tile left a legal zone site");
@@ -170,32 +174,35 @@ void opening(int credits) {
     int passes = 0;
     for (const Uint32 cycle : {Uint32(MILLI2CYCLES(30 * 1000)), Uint32(MILLI2CYCLES(2 * 60 * 1000)),
                                Uint32(MILLI2CYCLES(5 * 60 * 1000)), Uint32(MILLI2CYCLES(9 * 60 * 1000)),
-                               CA::kPlaneSpamOpeningCycles - 1}) {
+                               CA::kPlaneOpeningCycles - 1}) {
         fixture.at(cycle);
         // Income enough for every plane: only the clock holds it back.
         fixture.earned(100000, false);
         require(world.bot->planeSpamWindow_.allows(world.bot->planeSpamIncome()),
                 "PlaneSpam opening fixture has no plane budget");
-        const int before = fixture.planes();
         world.build();
         ++passes;
-        require(world.bot->planeSpamBuys_ == 0, "A fresh start bought planes with PlaneSpam in its first ten minutes");
-        require(rich ? fixture.planes() <= before + 1 : fixture.planes() == 0,
-                "A fresh start bought more than the one plane a pass heaps of money buy in its first ten minutes");
+        require(world.bot->planeSpamBuys_ == 0 && fixture.planes() == 0,
+                "A fresh start bought a plane in its first ten minutes");
     }
-    const int beforeOpening = fixture.planes();
-    fixture.at(CA::kPlaneSpamOpeningCycles);
+    fixture.at(CA::kPlaneOpeningCycles);
     world.build();
     const int planes = fixture.planes();
-    // Only PlaneSpam buys more than one plane a pass.
-    require(world.bot->planeSpamBuys_ >= 1 && planes > beforeOpening + 1,
-            "At ten minutes the same house with excess money did not spam planes");
-    SDL_Log("PLANE_SPAM_PROBE_OPENING: credits=%d passes=%d planes_before_10min=%d planes_at_10min=%d "
-            "spam_at_10min=%llu", credits, passes, beforeOpening, planes,
+    if (planeSpam) {
+        // Only PlaneSpam buys more than one plane a pass.
+        require(world.bot->planeSpamBuys_ >= 1 && planes > 1,
+                "At ten minutes the same house with excess money did not spam planes");
+    } else {
+        require(rich && world.bot->planeSpamBuys_ == 0 && planes == 1,
+                "At ten minutes heaps of money did not buy their one plane a pass");
+    }
+    SDL_Log("PLANE_SPAM_PROBE_OPENING: credits=%d spam=%d passes=%d planes_before_10min=0 planes_at_10min=%d "
+            "spam_at_10min=%llu", credits, planeSpam ? 1 : 0, passes, planes,
             static_cast<unsigned long long>(world.bot->planeSpamBuys_));
 }
 
-// Twenty minutes in, rich, capped, with a budget, but the city can still zone: no PlaneSpam.
+// Twenty minutes in, rich, capped, with a budget, but the city can still zone: no plane, neither by
+// PlaneSpam nor by heaps of money.
 void zoneSites() {
     Fixture fixture(true);
     auto& world = fixture.world;
@@ -206,8 +213,9 @@ void zoneSites() {
     require(!fixture.builtOut(), "The PlaneSpam fixture city has no legal zone site to grow into");
     const Arm arm = fixture.pass2();
     require(arm.spamSecond == 0, "PlaneSpam bought planes while the city could still zone");
+    require(arm.afterSecond == 0, "Heaps of money bought a plane while the city could still zone");
     SDL_Log("PLANE_SPAM_PROBE_SITES: built_out=0 spam_bought=%llu planes=%d",
-            static_cast<unsigned long long>(arm.spamSecond), arm.planes);
+            static_cast<unsigned long long>(arm.spamSecond), arm.afterSecond);
 }
 
 // The window survives a reload; a save from before it (9917) starts with nothing counted.
@@ -249,8 +257,9 @@ void saveRoundTrip() {
 void runPlaneSpamProbe() {
     using namespace PlaneSpamProbe;
     gate();
-    opening(25000);
-    opening(100000);
+    opening(25000, true);
+    opening(100000, true);
+    opening(100000, false);
     zoneSites();
     saveRoundTrip();
     // A budget for every plane: 30% of 200,000 is 60,000.

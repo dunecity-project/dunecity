@@ -2815,7 +2815,7 @@ private:
     Uint32 planeSpamHeldLogMinute_ = std::numeric_limits<Uint32>::max();
     /// PlaneSpam's economy gate: no zone kind the city's growth target still admits
     /// (cityAdmitsStructure) has a legal site (findPlaceLocation). True outside Dune City.
-    bool planeSpamCityBuiltOut(BuildPass& pass);
+    bool cityBuiltOutForPlanes(BuildPass& pass);
     /// The house's cumulative income: spice harvested plus city tax received (whole credits).
     int64_t planeSpamIncome() const;
     /// This house's plane spend in the current ten-minute window (SAVEGAMEVERSION 9918).
