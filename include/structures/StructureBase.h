@@ -173,18 +173,6 @@ public:
 
     bool isRepairing() const { return repairing; }
 
-    /// The game cycle of the last hit that took hit points (ObjectBase::handleDamage), or kNeverDamaged.
-    static constexpr Uint32 kNeverDamaged = std::numeric_limits<Uint32>::max();
-    Uint32 getLastDamageCycle() const { return lastDamageCycle_; }
-    void noteDamaged(Uint32 cycle) { lastDamageCycle_ = cycle; }
-
-    /// How long after a hit an AI structure neither pays for nor gains repair (Stefan, 2026-11-29: "i think
-    /// the ais are spending all their money building under turret fire and also repairing under fire").
-    /// Longer than every turret, infantry and tank reload, so a building under steady fire stays held.
-    static constexpr Uint32 kAiRepairHoldCycles = MILLI2CYCLES(5000);
-    /// An AI house's structure hit within kAiRepairHoldCycles: its repair stays switched on but is held.
-    bool isRepairHeldUnderFire() const;
-
     Coord getClosestPoint(const Coord& objectLocation) const override;
 
     inline short getStructureSizeX() const { return structureSize.x; }
@@ -235,7 +223,6 @@ protected:
 
     // structure state
     bool    repairing;          ///< currently repairing?
-    Uint32  lastDamageCycle_ = kNeverDamaged; ///< ObjectBase::handleDamage; saved since SAVEGAMEVERSION_STRUCTURE_LAST_HIT
 
     // Dynasty-aligned degradation (see include/dunecity/StructureDegradation.h).
     // The two mechanisms are independent: power damage always runs, foundation

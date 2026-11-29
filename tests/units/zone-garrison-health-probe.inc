@@ -235,7 +235,6 @@ void checkGarrisonLegacyHealth() {
     for(auto* unit : units) unit->handleDamage(4, NONE_ID, nullptr);
     const Uint32 version = f.game->loadedSavegameVersion;
     constexpr Uint32 sentinel = 0x47534c54;
-    constexpr size_t lastHitBytes = sizeof(Uint32); // 9923, at the end of StructureBase
     const std::array<Uint32, 7> legacyVersions{{9905, 9906, 9907, 9909, 9910, 9911,
         SAVEGAMEVERSION_ZONE_GARRISON_NO_AUTO_RETREAT - 1}};
     const size_t legacyCount = legacyVersions.back() > 9911 ? legacyVersions.size() : legacyVersions.size() - 1;
@@ -243,18 +242,7 @@ void checkGarrisonLegacyHealth() {
         const Uint32 legacy = legacyVersions[index];
         OMemoryStream old;
         old.open();
-        {
-            // These layouts end the StructureBase record before the last-hit cycle (9923).
-            static_assert(SAVEGAMEVERSION_STRUCTURE_LAST_HIT > SAVEGAMEVERSION_ZONE_GARRISON_NO_AUTO_RETREAT,
-                          "Legacy garrison layouts predate the last-hit cycle");
-            OMemoryStream base;
-            base.open();
-            zone->StructureBase::save(base);
-            require(base.getDataLength() > lastHitBytes,
-                    "garrison_legacy_health: the StructureBase record has no last-hit cycle to drop");
-            for(size_t i = 0; i + lastHitBytes < base.getDataLength(); ++i)
-                old.writeUint8(static_cast<Uint8>(base.getData()[i]));
-        }
+        zone->StructureBase::save(old);
         old.writeUint8(static_cast<uint8_t>(zone->getZoneType()));
         DuneCity::ResidentialPopulation::write(old, zone->getResidentialPopulation());
         old.writeUint32Vector(zone->getGarrison());
@@ -282,7 +270,7 @@ void checkGarrisonLegacyHealth() {
             modern.writeUint32(sentinel);
             const size_t retiredHealth = legacy < SAVEGAMEVERSION_ZONE_GARRISON_NO_HEAL
                 ? (legacy < SAVEGAMEVERSION_ZONE_GARRISON_SHELTER ? 16 : 8) * units.size() : 0;
-            require(modern.getDataLength() + retiredHealth + (attempted ? 1 : 0) == old.getDataLength() + lastHitBytes,
+            require(modern.getDataLength() + retiredHealth + (attempted ? 1 : 0) == old.getDataLength(),
                     "garrison_legacy_health: the new save retained obsolete health or retreat-latch bytes");
             f.game->loadedSavegameVersion = SAVEGAMEVERSION;
             IMemoryStream modernInput(modern.getData(), modern.getDataLength());
@@ -330,11 +318,43 @@ void checkGarrisonLegacyHealth() {
         require(clean.getDataLength() == encoded.size(),
                 "garrison_legacy_health: new ObjectData still contains the removed healing-rate field");
     }
+    {
+        // Only 9923 saved each structure's last-hit cycle, at the end of the StructureBase record, for the
+        // removed AI repair hold (Stefan: "i dont think we need the repair rule if we just dont build under
+        // fire"). It is read and discarded; the resave has the current layout without it.
+        OMemoryStream base;
+        base.open();
+        zone->StructureBase::save(base);
+        OMemoryStream current;
+        current.open();
+        zone->save(current);
+        require(base.getDataLength() < current.getDataLength(),
+                "garrison_legacy_health: the zone record does not start with its StructureBase record");
+        OMemoryStream old;
+        old.open();
+        for(size_t i = 0; i < current.getDataLength(); ++i) {
+            if(i == base.getDataLength()) old.writeUint32(4321); // the retired last-hit cycle
+            old.writeUint8(static_cast<Uint8>(current.getData()[i]));
+        }
+        old.writeUint32(sentinel);
+        f.game->loadedSavegameVersion = SAVEGAMEVERSION_STRUCTURE_LAST_HIT;
+        IMemoryStream input(old.getData(), old.getDataLength());
+        CommercialZone restored(input);
+        require(restored.getGarrison() == zone->getGarrison()
+                    && input.readUint32() == sentinel && input.getRemainingLength() == 0,
+                "garrison_legacy_health: a 9923 last-hit cycle displaced occupants or the following record");
+        OMemoryStream modern;
+        modern.open();
+        restored.save(modern);
+        require(modern.getDataLength() == current.getDataLength(),
+                "garrison_legacy_health: the new save retained the 9923 last-hit cycle");
+    }
     f.game->loadedSavegameVersion = version;
     record("garrison_legacy_health", "old_versions=9905,9906,9907,9909,9910,9911,last_pre_no_retreat"
            " clean_save=" + std::to_string(SAVEGAMEVERSION)
            + " health_debt=discarded_not_saved old_latch=discarded_not_saved"
-           " zone_latch_bytes_removed=1 object_data_retired_bytes=4 alignment=preserved");
+           " zone_latch_bytes_removed=1 object_data_retired_bytes=4 last_hit_9923=discarded_not_saved"
+           " alignment=preserved");
 }
 
 

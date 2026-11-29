@@ -293,9 +293,13 @@
 //       final number is set at landing.)
 // 9923: Each structure's last-hit cycle (StructureBase::lastDamageCycle_, the tail of the StructureBase record),
 //       which holds an AI structure's repair for 5 s after each hit. An older save's structures start unhit.
-#define SAVEGAMEVERSION     9923
-/// First save with each structure's last-hit cycle.
+// 9924: The last-hit cycle is gone again with the AI repair hold it served (protocol 250). A 9923 save's
+//       field is read and discarded.
+#define SAVEGAMEVERSION     9924
+/// The only save with each structure's last-hit cycle (retired in SAVEGAMEVERSION_STRUCTURE_NO_LAST_HIT).
 #define SAVEGAMEVERSION_STRUCTURE_LAST_HIT 9923
+/// First save without each structure's last-hit cycle.
+#define SAVEGAMEVERSION_STRUCTURE_NO_LAST_HIT 9924
 /// First save with each builder's stuck-placement wait.
 #define SAVEGAMEVERSION_HUMAN_STUCK_BUILD 9922
 /// First save with StrikeStaging's strike size, streak and strike record (QuantBot tail).

@@ -343,9 +343,6 @@ void ObjectBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
             setHealth(newHealth);
         }
     }
-    if(damage > 0 && healthBefore > 0 && isAStructure()) {
-        static_cast<StructureBase*>(this)->noteDamaged(currentGame->getGameCycleCount());
-    }
 
     if(getOwner() == pLocalHouse) {
         musicPlayer->changeMusic(MUSIC_ATTACK);

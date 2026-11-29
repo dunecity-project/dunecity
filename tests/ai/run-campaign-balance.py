@@ -393,9 +393,6 @@ parser.add_argument('--stuck-build-probe', action='store_true',
 parser.add_argument('--human-stuck-build-probe', action='store_true',
                     help='Stuck builds for people: a human-only house\'s finished building is cancelled and refunded '
                          'only after three times the AI timeout; ones placed in time never are; AI yards untouched')
-parser.add_argument('--repair-under-fire-probe', action='store_true',
-                    help='An AI structure hit within the last 5 s neither pays for nor gains repair and resumes 5 s '
-                         'after the last hit (also after a disk save); human auto-repair under fire is unchanged')
 parser.add_argument('--parallel-yards-probe', action='store_true',
                     help='AiParallelYards: the yard target follows net income and build backlog with the switch '
                          'on (MCVs deployed at home, none beyond the target); off, the same city buys none')
@@ -1128,7 +1125,6 @@ if args.reactor_safety_probe: env['BALANCE_REACTOR_SAFETY_PROBE'] = '1'
 if args.held_site_threat_probe: env['BALANCE_HELD_SITE_THREAT_PROBE'] = '1'
 if args.stuck_build_probe: env['BALANCE_STUCK_BUILD_PROBE'] = '1'
 if args.human_stuck_build_probe: env['BALANCE_HUMAN_STUCK_BUILD_PROBE'] = '1'
-if args.repair_under_fire_probe: env['BALANCE_REPAIR_UNDER_FIRE_PROBE'] = '1'
 if args.parallel_yards_probe: env['BALANCE_PARALLEL_YARDS_PROBE'] = '1'
 if args.rock_expansion_probe: env['BALANCE_ROCK_EXPANSION_PROBE'] = '1'
 if args.plan_building_probe: env['BALANCE_PLAN_BUILDING_PROBE'] = '1'
@@ -1321,27 +1317,6 @@ if args.human_stuck_build_probe:
             or abs(int(cancel['credits_after']) - int(cancel['credits_before']) - refund) > 1
             or cancel['next_item'] != stuck_fields['next']):
         raise RuntimeError(f'The human cancel is wrong: {cancel} (pass {pass_fields}, stuck {stuck_fields})')
-if args.repair_under_fire_probe:
-    # The AI structure was held on every tick under fire, paid and healed nothing, and resumed exactly 5 s after
-    # its last hit, in the isolated ticks and in the reloaded game loop; the human one was charged on every tick.
-    print(*[line[line.find('REPAIR_UNDER_FIRE'):] for line in run_lines if 'REPAIR_UNDER_FIRE' in line], sep='\n')
-    def fields(marker):
-        found = [line for line in run_lines if marker in line]
-        if len(found) != 1:
-            raise RuntimeError(f'Expected one {marker} line, got {found}')
-        return dict(part.split('=', 1) for part in found[0].split(marker, 1)[1].split() if '=' in part)
-    passed = fields('REPAIR_UNDER_FIRE_PASS:')
-    held, human = fields('REPAIR_UNDER_FIRE_AI:'), fields('REPAIR_UNDER_FIRE_HUMAN:')
-    resume, saved = fields('REPAIR_UNDER_FIRE_RESUME:'), fields('REPAIR_UNDER_FIRE_SAVE:')
-    hold = int(passed['hold_cycles'])
-    if (int(held['hits']) < 5 or int(held['held_ticks']) <= 0 or held['paid'] != '0' or held['healed'] != '0'
-            or int(human['charged_ticks']) != int(held['held_ticks']) or float(human['paid']) <= 0
-            or float(human['healed']) <= 0 or human['house'] != passed['human_house'] or held['house'] != passed['ai_house']
-            or int(resume['resumed_after_cycles']) != hold or float(resume['paid']) <= 0 or float(resume['healed']) <= 0
-            or int(saved['loop_held_cycles']) != hold
-            # The loop's first repair is on the cycle 5 s after the hit; the count then moves one on.
-            or int(saved['resumed_cycle']) - int(saved['last_hit']) != hold + 1):
-        raise RuntimeError(f'Repair under fire is wrong: {held} {human} {resume} {saved} (pass {passed})')
 def probe_house_lines(marker, pass_marker):
     """The probe house's `marker` lines, the house read from its single `pass_marker` line."""
     passed = [line for line in run_lines if pass_marker in line]

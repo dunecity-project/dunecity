@@ -530,36 +530,25 @@ void researchWriteLegacyLayout(Game& game, Uint32 version, const std::string& fi
         }
         bytes.erase(offset + base.getDataLength() - relocationBytes, relocationBytes);
     }
-    // Every structure has gained its last-hit cycle (9923), the last field StructureBase saves, and every
-    // builder (Construction Yard, factory) the human stuck-build wait (9922), the last field BuilderBase
-    // saves; these formats read the next part of the record straight after each. The later field goes
-    // first, so the record's offset still marks the earlier one.
-    static_assert(SAVEGAMEVERSION_HUMAN_STUCK_BUILD > 9883 && SAVEGAMEVERSION_STRUCTURE_LAST_HIT > 9883,
-                  "Synthetic legacy layouts predate the human stuck-build wait and the last-hit cycle");
+    // Every builder (Construction Yard, factory) has gained the human stuck-build wait (9922), the
+    // last field BuilderBase saves; these formats read the builder's own record straight after it.
+    static_assert(SAVEGAMEVERSION_HUMAN_STUCK_BUILD > 9883, "Synthetic legacy layouts predate the human stuck-build wait");
     for(const StructureBase* structure : structureList) {
+        const auto* builder = dynamic_cast<const BuilderBase*>(structure);
+        if(builder == nullptr) continue;
         OMemoryStream record;
         record.open();
-        structure->save(record);
+        builder->save(record);
         OMemoryStream base;
         base.open();
-        structure->StructureBase::save(base);
+        builder->BuilderBase::save(base);
         const std::string encoded(record.getData(), record.getDataLength());
         const auto offset = bytes.find(encoded);
-        constexpr size_t lastHitBytes = sizeof(Uint32); // 9923, at the end of StructureBase
-        researchRequire(base.getDataLength() >= lastHitBytes && base.getDataLength() <= encoded.size()
+        constexpr size_t stuckWaitBytes = sizeof(Uint32); // 9922, at the end of BuilderBase
+        researchRequire(base.getDataLength() >= stuckWaitBytes && base.getDataLength() <= encoded.size()
                             && offset != std::string::npos && bytes.find(encoded, offset + 1) == std::string::npos,
-                        "Synthetic legacy fixture could not identify a plain serialized structure record");
-        if(const auto* builder = dynamic_cast<const BuilderBase*>(structure)) {
-            OMemoryStream builderBase;
-            builderBase.open();
-            builder->BuilderBase::save(builderBase);
-            constexpr size_t stuckWaitBytes = sizeof(Uint32); // 9922, at the end of BuilderBase
-            researchRequire(builderBase.getDataLength() >= base.getDataLength() + stuckWaitBytes
-                                && builderBase.getDataLength() <= encoded.size(),
-                            "Synthetic legacy fixture could not identify a plain serialized builder record");
-            bytes.erase(offset + builderBase.getDataLength() - stuckWaitBytes, stuckWaitBytes);
-        }
-        bytes.erase(offset + base.getDataLength() - lastHitBytes, lastHitBytes);
+                        "Synthetic legacy fixture could not identify a plain serialized builder record");
+        bytes.erase(offset + base.getDataLength() - stuckWaitBytes, stuckWaitBytes);
     }
     for(int id = 0; id < NUM_HOUSES; ++id) if(const auto* owner = game.getHouse(id)) {
         OMemoryStream house; house.open(); owner->save(house);

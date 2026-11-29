@@ -707,7 +707,11 @@
 // 249: AiRockExpansion (default off) offers far ground on a formation the city already holds, at least six tiles
 //      from its build range, while the city has nowhere left to zone; a yard deployed there is a colony.
 //      Changes AI orders with the switch on; no save change.
-#define NETWORK_PROTOCOL_VERSION            249
+// 250: The AI repair-under-fire hold (248) is removed (Stefan, 2026-11-29: "i dont think we need the repair rule
+//      if we just dont build under fire"): an AI structure's repair pays and heals under fire again, and an AI
+//      house saves for a replacement Palace again (its spare-cash-only follow-up is removed too), as before 248.
+//      Save 9924 no longer carries each structure's last-hit cycle.
+#define NETWORK_PROTOCOL_VERSION            250
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

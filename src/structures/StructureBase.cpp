@@ -136,8 +136,9 @@ StructureBase::StructureBase(InputStream& stream): ObjectBase(stream) {
         }
         productionHouseID_ = productionHouse;
     }
-    if(currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_STRUCTURE_LAST_HIT) {
-        lastDamageCycle_ = stream.readUint32();
+    if(currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_STRUCTURE_LAST_HIT
+            && currentGame->getLoadedSavegameVersion() < SAVEGAMEVERSION_STRUCTURE_NO_LAST_HIT) {
+        stream.readUint32(); // Retired last-hit cycle of the removed AI repair hold; never restore it.
     }
 }
 
@@ -222,7 +223,6 @@ void StructureBase::save(OutputStream& stream) const {
     stream.writeUint8(cityOccupancy_);
     stream.writeBool(scoutpostConversion_);
     stream.writeSint32(productionHouseID_);
-    stream.writeUint32(lastDamageCycle_);
 }
 
 void StructureBase::assignToMap(const Coord& pos) {
@@ -399,7 +399,7 @@ void StructureBase::blitToScreen() {
         }
 
         if(!transitionTiming) {
-            if(repairing && !isRepairHeldUnderFire() && getHealth() < getMaxHealth()) {
+            if(repairing && getHealth() < getMaxHealth()) {
                 visualState = GFXManager::EnhancedBuildingState::Repair;
                 transitionTiming = true;
             } else if(isBadlyDamaged()) {
@@ -674,11 +674,6 @@ void StructureBase::doSell() {
     StructureBase::destroy();
 }
 
-bool StructureBase::isRepairHeldUnderFire() const {
-    return owner->isAI() && lastDamageCycle_ != kNeverDamaged
-        && currentGame->getGameCycleCount() - lastDamageCycle_ < kAiRepairHoldCycles;
-}
-
 void StructureBase::handleRepairClick() {
     currentGame->getCommandManager().addCommand(Command(pLocalPlayer->getPlayerID(), CMD_STRUCTURE_REPAIR,objectID));
 }
@@ -766,9 +761,7 @@ bool StructureBase::update() {
         doRepair();
     }
     if(repairing) {
-        if(isRepairHeldUnderFire()) {
-            // Held: no charge and no hit points this tick; the repair resumes once the hits stop.
-        } else if(owner->getCredits() >= 5) {
+        if(owner->getCredits() >= 5) {
             // Original dune 2 is doing the repair calculation with fix-point math (multiply everything with 256).
             // It is calculating what fraction 2 hitpoints of the maximum health would be.
             int fraction = (2*256)/getMaxHealth();
