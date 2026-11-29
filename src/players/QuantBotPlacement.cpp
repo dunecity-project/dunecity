@@ -1017,7 +1017,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
     // EnemyProximitySoftPenalty (default off) a site near an enemy building pays a pollution-sized penalty.
     const bool scored = TacticalSafetyPolicy::enemyProximityScored(itemID);
     const bool enemyProximity = botConfig().force.enemyProximitySoftPenalty && scored;
-    const std::vector<int> siteDanger = scored ? buildingSiteDanger() : std::vector<int>();
+    const auto siteDanger = scored ? buildingSiteDanger() : nullptr;
     std::vector<uint16_t> enemyBuildingDistance;
     if (enemyProximity) {
         std::vector<uint8_t> seed(static_cast<size_t>(mapW) * mapH, 0);
@@ -1224,7 +1224,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                 // heavy fire is refused (protocol 141).
                 int siteThreat = 0;
                 if (itemID != Structure_RocketTurret && itemID != Structure_GunTurret && itemID != Structure_Wall) {
-                    siteThreat = siteDangerAt(Coord(placeLocationX, placeLocationY), Coord(newSizeX, newSizeY), itemID, &siteDanger);
+                    siteThreat = siteDangerAt(Coord(placeLocationX, placeLocationY), Coord(newSizeX, newSizeY), itemID, siteDanger.get());
                     if (!placementToleratesThreat
                         && !TacticalSafetyPolicy::ordinarySiteUnderFireAllowed(siteThreat, itemID, oldSpacing)) {
                         ++threatRejected; continue;

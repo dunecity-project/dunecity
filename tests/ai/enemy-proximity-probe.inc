@@ -173,7 +173,7 @@ void runEnemyProximityProbe(Game& game) {
         for(const bool on:{false,true}) {
             setSwitch(on);
             const auto siteDanger=bot->buildingSiteDanger();
-            require(bot->siteDangerAt(site,span,item,&siteDanger)==0,"A building site still counts the enemy turrets");
+            require(bot->siteDangerAt(site,span,item,siteDanger.get())==0,"A building site still counts the enemy turrets");
             int score=0;
             const Coord at=search(on,&score);
             SDL_Log("ENEMY_PROXIMITY_SITE: site=(%d,%d) danger=%d fire_on_buildings=%d switch=%d took=(%d,%d) score=%d",

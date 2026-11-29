@@ -462,7 +462,7 @@ Coord QuantBot::findBeachheadZoneSite(int formation, const BeachheadHold& hold) 
     auto* citySim = currentGame->getCitySimulation();
     const auto role = DuneCity::getStructureCityRole(item);
     const bool concrete = getGameInitSettings().getGameOptions().concreteRequired;
-    const std::vector<int> siteDanger = buildingSiteDanger();
+    const auto siteDanger = buildingSiteDanger();
     const int x0 = std::max(0, hold.low.x - kSiteMargin - size.x + 1);
     const int y0 = std::max(0, hold.low.y - kSiteMargin - size.y + 1);
     const int x1 = std::min(map.getSizeX() - size.x, hold.high.x + kSiteMargin);
@@ -487,7 +487,7 @@ Coord QuantBot::findBeachheadZoneSite(int formation, const BeachheadHold& hold) 
                     plot.location.x - 1, plot.location.y - 1, plotSize.x + 2, plotSize.y + 2);
             })) continue;
         if (citySim && DuneCity::isPollutionBlockingGrowth(citySim->getPollutionDensityMap().worldGet(x, y), role, 1)) continue;
-        if (siteDangerAt(Coord(x, y), size, item, siteDanger.empty() ? nullptr : &siteDanger) > 0) continue;
+        if (siteDangerAt(Coord(x, y), size, item, siteDanger.get()) > 0) continue;
         if (!preservesGroundAccess(item, Coord(x, y))) continue;
         const auto roads = cityRoadImpact(map, x, y, size.x, size.y, item);
         if (!roads.preservesConnections || wouldLandlockNeighbouringZone(map, houseID, x, y, size.x, size.y)) continue;

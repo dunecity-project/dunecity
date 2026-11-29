@@ -965,8 +965,24 @@ private:
     /// The tactical danger to a building site, without observed enemy Gun and Rocket Turrets, whether or not
     /// they may fire on buildings (game rule, every AI; TacticalSafetyPolicy.h). Stamped from the world as it
     /// stands now, plus whatever the cached tacticalDanger holds beyond today's stamps, so a stale cache can
-    /// never subtract a turret it has not seen yet (no saved state).
-    std::vector<int> buildingSiteDanger() const;
+    /// never subtract a turret it has not seen yet. Null without a game. The last grid is reused while its
+    /// exact inputs (every attacker's stamp, tacticalDanger, map size) are unchanged.
+    std::shared_ptr<const std::vector<int>> buildingSiteDanger() const;
+    /// Derived state for buildingSiteDanger; never serialised.
+    struct SiteDangerCache {
+        struct Stamp {
+            int x = 0, y = 0, radius = 0;
+            bool reachesRock = false, spared = false;
+            bool operator==(const Stamp& o) const {
+                return x == o.x && y == o.y && radius == o.radius && reachesRock == o.reachesRock && spared == o.spared;
+            }
+        };
+        std::vector<Stamp> stamps, scratch;
+        std::vector<int> tactical;
+        int w = 0, h = 0;
+        std::shared_ptr<const std::vector<int>> grid;
+    };
+    mutable SiteDangerCache siteDangerCache;
     /// A building site's tactical danger: dangerAt for turrets, walls and Nuclear Plants, otherwise the most
     /// of @a siteDanger (buildingSiteDanger(), or null to compute it for this one site) over the footprint.
     int siteDangerAt(Coord pos, Coord size, Uint32 item, const std::vector<int>* siteDanger = nullptr) const;
