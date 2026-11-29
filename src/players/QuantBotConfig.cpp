@@ -20,6 +20,7 @@
 #include <players/CityExpansionPolicy.h>
 #include <players/QuantBotCoreDefencePolicy.h>
 #include <players/QuantBotVanillaPolicy.h>
+#include <structures/StuckBuildPolicy.h>
 #include <FormationPlanner.h>
 #include <FileClasses/FileManager.h>
 #include <FileClasses/INIFile.h>
@@ -622,7 +623,7 @@ QuantBotConfig::QuantBotConfig() {
     force.planeSpam = false;
     // Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it" (default off).
     force.aiCancelStuckBuild = false;
-    force.aiCancelStuckBuildSeconds = 60;
+    force.aiCancelStuckBuildSeconds = StuckBuild::kAiTimeoutSeconds;
     // Stefan, 2026-11-29: "AI should use the plan building feature for planning building placement like humans do".
     force.aiPlanBuilding = false;
     force.aiPlanBuildingAhead = 2;

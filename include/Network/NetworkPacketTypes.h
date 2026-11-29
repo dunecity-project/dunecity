@@ -686,7 +686,12 @@
 //      when an enemy is within 25 tiles"): with GarrisonHold on, an empty own zone nobody is walking into is
 //      no front lot until a hostile is within the radius minus 5. New AI orders when on; no save layout
 //      change. (Placeholder; the final number is set at landing.)
-#define NETWORK_PROTOCOL_VERSION            243
+// 244: Stuck builds are cancelled for people too (Stefan, 2026-11-29, asked whether stuck-build cancel
+//      should also apply to human build items: "after a while yes"; a game rule, no switch): a human-only
+//      house's finished building that has waited three times the AI's AiCancelStuckBuild timeout
+//      (StuckBuild::kHumanTimeoutSeconds, 180 s) in a Construction Yard to be placed is cancelled and
+//      refunded. Save 9922 carries the wait. (Placeholder; the final number is set at landing.)
+#define NETWORK_PROTOCOL_VERSION            244
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

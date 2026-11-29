@@ -1036,6 +1036,16 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --build-dir ${CMAKE_BINARY_DIR}
             --output-dir ${CMAKE_BINARY_DIR}/stuck-build-probe)
         set_tests_properties(quantbot_cancel_stuck_build PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        # Stuck builds for people (docs/handover/2026-11-29-human-stuck-build-cancel.md): a human-only
+        # house's finished building is cancelled and refunded after three times the AI timeout, never
+        # sooner, and never once placed in time; AI yards are left to their AI. Enemy attacks are off so
+        # the fixture yard sees out its waits.
+        dunecity_add_test(headless nightly NAME human_cancel_stuck_build COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --human-stuck-build-probe
+            --repeatable --mod dunecity --attack-percent 0
+            --build-dir ${CMAKE_BINARY_DIR}
+            --output-dir ${CMAKE_BINARY_DIR}/human-stuck-build-probe)
+        set_tests_properties(human_cancel_stuck_build PROPERTIES TIMEOUT 600 PROCESSORS 2)
         # AiParallelYards and AiRockExpansion (docs/handover/2026-11-29-ai-city-expansion.md): yards follow
         # income and build backlog and stay home; a city with nowhere left to zone settles free rock and zones it.
         dunecity_add_test(headless nightly NAME quantbot_parallel_yards COMMAND ${Python3_EXECUTABLE}

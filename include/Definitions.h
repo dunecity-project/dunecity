@@ -287,7 +287,13 @@
 // 9921: QuantBot persists StrikeStaging's adaptive strike size, its success streak and the strike that
 //       is out (QuantBot::saveStrikeState, the QuantBot tail after the Silo recovery latch). An older
 //       save starts at size 0 (the wave readiness), no streak and no strike out.
-#define SAVEGAMEVERSION     9921
+// 9922: Each builder's stuck-placement wait (BuilderBase::stuckPlacementWaitCycles, the tail after
+//       upgradeProgressFromStartingCredits): how long a human-only house's finished building has waited
+//       in a Construction Yard to be placed. An older save starts every wait at 0. (Placeholder; the
+//       final number is set at landing.)
+#define SAVEGAMEVERSION     9922
+/// First save with each builder's stuck-placement wait.
+#define SAVEGAMEVERSION_HUMAN_STUCK_BUILD 9922
 /// First save with StrikeStaging's strike size, streak and strike record (QuantBot tail).
 #define SAVEGAMEVERSION_STRIKE_STAGING 9921
 /// First save with QuantBot's Silo recovery latch.

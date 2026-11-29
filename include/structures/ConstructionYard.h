@@ -119,6 +119,12 @@ private:
     /// Once a second, own idle units are moved off every planned plot of this yard.
     void keepPlannedPlotsClear();
 
+    /// A human-only house's finished building that has waited StuckBuild::kHumanTimeoutCycles to be
+    /// placed, by hand or on its planned plot, is cancelled and refunded as the AI's AiCancelStuckBuild
+    /// cancels its own (Stefan, 2026-11-29: "after a while yes"; always on). Counts the wait in
+    /// stuckPlacementWaitCycles.
+    void updateStuckPlacement();
+
     /// Shared Yard Queue: an idle yard takes the next waiting planned order of another yard.
     void takeSharedQueueWork();
 

@@ -389,6 +389,9 @@ parser.add_argument('--held-site-threat-probe', action='store_true',
 parser.add_argument('--stuck-build-probe', action='store_true',
                     help='AiCancelStuckBuild: a finished building with no legal site is held for good with the '
                          'switch off, cancelled and refunded after its timeout with it on (the yard goes on)')
+parser.add_argument('--human-stuck-build-probe', action='store_true',
+                    help='Stuck builds for people: a human-only house\'s finished building is cancelled and refunded '
+                         'only after three times the AI timeout; ones placed in time never are; AI yards untouched')
 parser.add_argument('--parallel-yards-probe', action='store_true',
                     help='AiParallelYards: the yard target follows net income and build backlog with the switch '
                          'on (MCVs deployed at home, none beyond the target); off, the same city buys none')
@@ -1120,6 +1123,7 @@ if args.nuclear_probe or args.reactor_safety_probe: env['BALANCE_NUCLEAR_PROBE']
 if args.reactor_safety_probe: env['BALANCE_REACTOR_SAFETY_PROBE'] = '1'
 if args.held_site_threat_probe: env['BALANCE_HELD_SITE_THREAT_PROBE'] = '1'
 if args.stuck_build_probe: env['BALANCE_STUCK_BUILD_PROBE'] = '1'
+if args.human_stuck_build_probe: env['BALANCE_HUMAN_STUCK_BUILD_PROBE'] = '1'
 if args.parallel_yards_probe: env['BALANCE_PARALLEL_YARDS_PROBE'] = '1'
 if args.rock_expansion_probe: env['BALANCE_ROCK_EXPANSION_PROBE'] = '1'
 if args.plan_building_probe: env['BALANCE_PLAN_BUILDING_PROBE'] = '1'
@@ -1291,6 +1295,27 @@ if args.stuck_build_probe:
     cancelled = [line for line in stuck if 'event=cancelled' in line and 'freed=1' in line]
     if house is None or len(held_off) != 1 or len(cancelled) != 1:
         raise RuntimeError(f'Expected one counted off-arm hold and one cancel, got {stuck}')
+if args.human_stuck_build_probe:
+    # One cancel, of the probe house's Silo, after the human timeout, refunded in full.
+    print(*[line[line.find('HUMAN_STUCK_BUILD'):] for line in run_lines if 'HUMAN_STUCK_BUILD' in line], sep='\n')
+    passed = [line for line in run_lines if 'HUMAN_STUCK_BUILD_PASS:' in line]
+    stuck = [line for line in run_lines if 'HUMAN_STUCK_BUILD_STUCK:' in line]
+    cancelled = [dict(part.split('=', 1) for part in line.split('HUMAN_STUCK_BUILD:', 1)[1].split() if '=' in part)
+                 for line in run_lines if 'HUMAN_STUCK_BUILD:' in line]
+    if len(passed) != 1 or len(stuck) != 1 or len(cancelled) != 1:
+        raise RuntimeError(f'Expected one pass and exactly one human cancel, got {len(passed)} and {cancelled}')
+    pass_fields = dict(part.split('=', 1) for part in passed[0].split('HUMAN_STUCK_BUILD_PASS:', 1)[1].split())
+    stuck_fields = dict(part.split('=', 1) for part in stuck[0].split('HUMAN_STUCK_BUILD_STUCK:', 1)[1].split()
+                        if '=' in part and not part.startswith('message'))
+    cancel = cancelled[0]
+    refund = int(cancel['refund'])
+    if (cancel['event'] != 'cancelled' or cancel['house'] != pass_fields['house'] or cancel['item'] != stuck_fields['cancelled']
+            or cancel['wait_s'] != pass_fields['timeout_s'] or int(pass_fields['timeout_s']) != 3 * int(pass_fields['ai_timeout_s'])
+            or refund <= 0 or refund != int(stuck_fields['price'])
+            # Credits are whole-credit roundings of fixed-point pools.
+            or abs(int(cancel['credits_after']) - int(cancel['credits_before']) - refund) > 1
+            or cancel['next_item'] != stuck_fields['next']):
+        raise RuntimeError(f'The human cancel is wrong: {cancel} (pass {pass_fields}, stuck {stuck_fields})')
 def probe_house_lines(marker, pass_marker):
     """The probe house's `marker` lines, the house read from its single `pass_marker` line."""
     passed = [line for line in run_lines if pass_marker in line]

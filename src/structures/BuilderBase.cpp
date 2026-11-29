@@ -243,6 +243,8 @@ BuilderBase::BuilderBase(InputStream& stream) : StructureBase(stream) {
     }
     if(currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_TORNIE546)
         upgradeProgressFromStartingCredits = stream.readFixPoint();
+    if(currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_HUMAN_STUCK_BUILD)
+        stuckPlacementWaitCycles = stream.readUint32();
 }
 
 void BuilderBase::init() {
@@ -287,6 +289,7 @@ void BuilderBase::save(OutputStream& stream) const {
         stream.writeUint32(reservedPlacementWaitCycles);
     }
     stream.writeFixPoint(upgradeProgressFromStartingCredits);
+    stream.writeUint32(stuckPlacementWaitCycles);
 }
 
 ObjectInterface* BuilderBase::getInterfaceContainer() {
@@ -384,6 +387,7 @@ void BuilderBase::setOwner(House *no) {
             order.reservationFailed = false;
         }
         reservedPlacementWaitCycles = 0;
+        stuckPlacementWaitCycles = 0;
     }
     this->owner = no;
 }
@@ -536,6 +540,7 @@ void BuilderBase::produceNextAvailableItem() {
     clearProductionProgress();
     bCurrentItemOnHold = false;
     reservedPlacementWaitCycles = 0;
+    stuckPlacementWaitCycles = 0;
 }
 
 int BuilderBase::getMaxUpgradeLevel() const {

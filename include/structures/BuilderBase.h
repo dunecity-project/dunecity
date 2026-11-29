@@ -298,6 +298,10 @@ protected:
 
     Uint32   nextReservationID = 1;  ///< Next placement reservation id handed out by this builder
     Uint32   reservedPlacementWaitCycles = 0; ///< Cycles the finished front reservation has waited for units to clear its plot
+    /// Cycles a human-only house's finished building has waited in this Construction Yard to be
+    /// placed, by hand or on its planned plot (ConstructionYard::updateStuckPlacement). Saved
+    /// (SAVEGAMEVERSION_HUMAN_STUCK_BUILD).
+    Uint32   stuckPlacementWaitCycles = 0;
 
     /// Clear the progress and the payment provenance together: money already
     /// spent is gone, so a later refund must not claim a starting-cash share
