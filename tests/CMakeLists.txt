@@ -1522,6 +1522,12 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             ${CMAKE_SOURCE_DIR}/tests/units/run-bulldoze-tool-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/bulldoze-tool-probe)
         set_tests_properties(bulldoze_tool_probe PROPERTIES TIMEOUT 780 PROCESSORS 2)
+        # Sidebar repair row: the real buttons through Game::doInput at 640x480, 854x480 and 1280x720.
+        # Repair all repairs only; Repair & upgrade all also starts the cheapest upgrades the credits cover.
+        dunecity_add_test(headless nightly NAME repair_upgrade_all_probe COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/units/run-repair-upgrade-all-probe.py
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/repair-upgrade-all-probe)
+        set_tests_properties(repair_upgrade_all_probe PROPERTIES TIMEOUT 780 PROCESSORS 2)
         # Capture/release/retake R/C/I through real human/AI paths: the live holder receives
         # exactly one full tax payout and no former-owner or duplicate credit.
         dunecity_add_test(headless nightly NAME captured_zone_tax_probe COMMAND ${CMAKE_COMMAND} -E env

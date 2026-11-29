@@ -51,6 +51,8 @@
 #include <algorithm>
 #include <cstdlib>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <sand.h>
 #include <structures/BuilderBase.h>
@@ -109,6 +111,20 @@ AIRole nextAiRole(AIRole role) {
         case AIRole::Both:
         default:              return AIRole::Off;
     }
+}
+
+/// The repair row's option switch: an up and a down arrow, the sign for "switch the option".
+sdl2::surface_ptr createOptionSwitchSymbol() {
+    constexpr int width = 11, arrowRows = 6, gap = 3, height = 2 * arrowRows + gap;
+    sdl2::surface_ptr symbol{SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGBA32)};
+    if(!symbol) return symbol;
+    SDL_FillRect(symbol.get(), nullptr, SDL_MapRGBA(symbol->format, 0, 0, 0, 0));
+    const Uint32 white = SDL_MapRGBA(symbol->format, 255, 255, 255, 255);
+    for(int row = 0; row < arrowRows; ++row) {
+        drawHLine(symbol.get(), width / 2 - row, row, width / 2 + row, white);
+        drawHLine(symbol.get(), width / 2 - row, height - 1 - row, width / 2 + row, white);
+    }
+    return symbol;
 }
 }
 
@@ -321,13 +337,15 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     windowWidget.addWidget(&chemicalCarryallSelectButton, chemicalCarryallButtonPos, chemicalCarryallButtonSize);
     chemicalCarryallSelectButton.setVisible(tornieFamilyPresentation);
 
-    autoRepairButton.setText(_("Auto repair off"));
-    autoRepairButton.setTooltipText(_("Automatically start paid building repairs. Off stops new automatic repairs."));
-    autoRepairButton.setOnClick([]() {
-        if (pLocalHouse && pLocalPlayer) currentGame->getCommandManager().addCommand(
-            Command(pLocalPlayer->getPlayerID(), CMD_HOUSE_AUTO_REPAIR,
-                    pLocalHouse->isAutoRepairEnabled() ? 0u : 1u));
+    // The repair row: the main button performs the chosen option; the narrow switch beside it
+    // chooses between Repair all (the default) and Repair & upgrade all.
+    autoRepairButton.setOnClick([this]() { onRepairButton(); });
+    repairOptionButton.setSymbol(createOptionSwitchSymbol());
+    repairOptionButton.setOnClick([this]() {
+        repairUpgradeOption = !repairUpgradeOption;
+        refreshRepairRow();
     });
+    refreshRepairRow();
     const int autoRepairY = stackTop + ornithopterButtonHeight + 4
         + (ModManager::instance().isTornieContentActive() ? chemicalCarryallButtonHeight + 4 : 0);
     int sidebarRowY = autoRepairY;
@@ -336,9 +354,14 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
         sidebarRowY += kSidebarRowPitch;
         return y;
     };
+    const int repairRowY = nextSidebarRow();
+    constexpr int kRepairOptionWidth = 22;
     windowWidget.addWidget(&autoRepairButton,
-        Point(getRendererWidth() - sideBar.getSize().x + 24, nextSidebarRow()),
-        Point(ornithopterButtonWidth, kSidebarRowHeight));
+        Point(getRendererWidth() - sideBar.getSize().x + 24, repairRowY),
+        Point(ornithopterButtonWidth - kRepairOptionWidth - 2, kSidebarRowHeight));
+    windowWidget.addWidget(&repairOptionButton,
+        Point(getRendererWidth() - sideBar.getSize().x + 24 + ornithopterButtonWidth - kRepairOptionWidth, repairRowY),
+        Point(kRepairOptionWidth, kSidebarRowHeight));
 
     // AI behaviour: switch the house's AI partner between None, Build, Fight and Both. Only a
     // house with a QuantBot partner gets it. It takes the row under Auto repair when the whole
@@ -568,6 +591,61 @@ void GameInterface::updateBuilderButtons(bool nothingSelected) {
         }
         y += kSidebarRowPitch;
     }
+}
+
+void GameInterface::refreshRepairRow() {
+    const bool on = pLocalHouse && pLocalHouse->isAutoRepairEnabled();
+    const std::string text = repairUpgradeOption ? _("Repair & upgrade")
+                                                 : on ? _("Repair all: on") : _("Repair all: off");
+    if(autoRepairButton.getText() == text) return;
+    autoRepairButton.setText(text);
+    autoRepairButton.setTooltipText(repairUpgradeOption
+        ? _("Repair & upgrade all: switch automatic repair on and start every upgrade your credits "
+            "cover, cheapest first.")
+        : _("Repair all: automatically start paid building repairs. Click to switch on or off."));
+    repairOptionButton.setTooltipText(repairUpgradeOption ? _("Options: switch back to Repair all")
+                                                          : _("Options: switch to Repair & upgrade all"));
+}
+
+void GameInterface::onRepairButton() {
+    if(!pLocalHouse || !pLocalPlayer || currentGame->isObserving()) return;
+    if(repairUpgradeOption) {
+        repairAndUpgradeAll();
+        return;
+    }
+    currentGame->getCommandManager().addCommand(Command(pLocalPlayer->getPlayerID(), CMD_HOUSE_AUTO_REPAIR,
+                                                        pLocalHouse->isAutoRepairEnabled() ? 0u : 1u));
+}
+
+void GameInterface::repairAndUpgradeAll() {
+    auto& commands = currentGame->getCommandManager();
+    const Uint8 player = pLocalPlayer->getPlayerID();
+    if(!pLocalHouse->isAutoRepairEnabled()) commands.addCommand(Command(player, CMD_HOUSE_AUTO_REPAIR, 1u));
+    // Every own builder the house's technology lets upgrade that is not upgrading already
+    // (BuilderBase::canStartUpgrade, which the command checks again when it runs).
+    std::vector<std::pair<int, Uint32>> upgrades;   // cost, builder
+    for(const StructureBase* structure : structureList) {
+        if(structure->getOwner() != pLocalHouse || !structure->isABuilder()) continue;
+        const auto* builder = static_cast<const BuilderBase*>(structure);
+        if(!builder->isUpgrading() && builder->isAllowedToUpgrade())
+            upgrades.emplace_back(builder->getUpgradeCost(), builder->getObjectID());
+    }
+    std::sort(upgrades.begin(), upgrades.end());
+    // Cheapest first, while the balance covers every upgrade started so far: an upgrade is
+    // paid over time, so starting more than the credits cover only leaves them paused.
+    int credits = pLocalHouse->getCredits();
+    int started = 0;
+    for(const auto& [cost, builderID] : upgrades) {
+        if(cost > credits) break;
+        credits -= cost;
+        commands.addCommand(Command(player, CMD_BUILDER_UPGRADE, builderID));
+        ++started;
+    }
+    const int eligible = static_cast<int>(upgrades.size());
+    repairUpgradeStatus = eligible == 0 ? _("Repair all on. Nothing to upgrade")
+        : fmt::sprintf(_("Repair all on. Upgrading %d of %d"), started, eligible)
+          + (started < eligible ? _(" (credits)") : "");
+    currentGame->addUrgentMessageToNewsTicker(repairUpgradeStatus);
 }
 
 void GameInterface::draw(Point position) {
@@ -804,12 +882,11 @@ void GameInterface::updateObjectInterface() {
     bulldozeButton.setVisible(toolRowShown && selection.empty() && currentGame->mayUseBulldozeTool());
     bulldozeButton.setToggleState(currentGame->currentCursorMode == Game::CursorMode_Bulldoze);
 
-    const std::string repairText = pLocalHouse && pLocalHouse->isAutoRepairEnabled()
-        ? _("Auto repair on") : _("Auto repair off");
-    if (autoRepairButton.getText() != repairText) autoRepairButton.setText(repairText);
-    // Auto repair is an order about a house's credits, so it is not an observer's to give.
-    autoRepairButton.setVisible(selection.empty() && pLocalHouse && pLocalPlayer
-                                && !currentGame->isObserving());
+    refreshRepairRow();
+    // Repairs and upgrades are orders about a house's credits, so they are not an observer's to give.
+    const bool showRepairRow = selection.empty() && pLocalHouse && pLocalPlayer && !currentGame->isObserving();
+    autoRepairButton.setVisible(showRepairRow);
+    repairOptionButton.setVisible(showRepairRow);
     // The partner's live role, which a command changes a few cycles after the click.
     const QuantBot* partner = localAiPartner();
     if(partner) {
