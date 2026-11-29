@@ -632,7 +632,10 @@
 //      as a blocked one (UnitBase::routeExhausted): a 584-spice harvester on Stefan's 3v3 Civ Wars seed
 //      shuttled between spice tiles and never delivered. Simulation change only; no command or save
 //      layout change. (Reserved as 220; renumbered above live 226 at landing.)
-#define NETWORK_PROTOCOL_VERSION            228
+// 232: A tile lists each occupant once (Tile::appendOccupant); squash and rock/mountain destroy walk a
+//      snapshot (study188 SIGSEGV fix, faf26dc2d). A same-tile step no longer duplicates an occupant,
+//      which can change tile occupancy and so the simulation. No command or save layout change.
+#define NETWORK_PROTOCOL_VERSION            232
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
