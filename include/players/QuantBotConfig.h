@@ -931,7 +931,8 @@ struct QuantBotConfig {
         /// CityAircraft::planeSpamBuys) and its army capped or stalled, the house buys city airplanes
         /// up to the ten in the air in one build pass, whatever its planes' record: from ten minutes
         /// in, with its city built out, and within 30% of its income per ten minutes
-        /// (CityAircraft::PlaneSpamWindow). Default OFF.
+        /// (CityAircraft::PlaneSpamWindow); with five times its reserve or more, from ten minutes in
+        /// whatever the city or the budget (CityAircraft::planeMoneyAbundant). Default OFF.
         bool planeSpam;
         /// Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it". A Construction
         /// Yard's finished building that has waited aiCancelStuckBuildSeconds to be placed (no legal site,

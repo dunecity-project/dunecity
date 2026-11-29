@@ -36,6 +36,7 @@ KEY = ('arm',)
 FIELDS = KEY + ('sha256', 'wall_s', 'error')
 CYCLES_PER_SECOND = 62.5   # MILLI2CYCLES: one game cycle is 16 ms at the default speed
 MAX_PLANES = 10
+OPENING_CYCLE = 37500      # CityAircraft::kPlaneOpeningCycles: no AI plane purchase from savings before ten minutes
 UNIT_NAMES = None
 
 
@@ -89,7 +90,7 @@ def measure(lines):
     minutes PlaneSpam was held back by its economy gates (CITY_PLANE_SPAM_HELD, at most one a minute)."""
     loaded_cycle = None
     houses = defaultdict(Counter)
-    first_spam, peak = {}, defaultdict(int)
+    first_spam, peak, first_after_opening = {}, defaultdict(int), {}
     loaded, ended = {}, {}
     for line in lines:
         if 'UNIT_ECONOMY:' in line:
@@ -106,7 +107,10 @@ def measure(lines):
             first_spam.setdefault(data['house'], int(data['cycle']))
             peak[data['house']] = max(peak[data['house']], int(data['planes']))
         elif 'CITY_PLANE_BOUGHT:' in line:
-            houses[fields(line, 'CITY_PLANE_BOUGHT:')['house']]['bought'] += 1
+            data = fields(line, 'CITY_PLANE_BOUGHT:')
+            houses[data['house']]['bought'] += 1
+            if int(data['cycle']) >= OPENING_CYCLE:
+                first_after_opening.setdefault(data['house'], int(data['cycle']))
         elif 'CITY_PLANE_SPAM_HELD:' in line:
             data = fields(line, 'CITY_PLANE_SPAM_HELD:')
             houses[data['house']]['held_' + data['reason']] += 1
@@ -131,6 +135,10 @@ def measure(lines):
         if house in first_spam:
             row['first_spam_s'] = round((first_spam[house] - start) / CYCLES_PER_SECOND, 1)
             row['peak_planes'] = peak[house]
+        if house in first_after_opening:
+            # Seconds from the ten-minute mark (or the load, if later) to its first plane bought.
+            row['first_buy_after_opening_s'] = round(
+                (first_after_opening[house] - max(OPENING_CYCLE, start)) / CYCLES_PER_SECOND, 1)
         result['houses'][house] = row
         total.update(houses[house])
     result['total'] = dict(total)

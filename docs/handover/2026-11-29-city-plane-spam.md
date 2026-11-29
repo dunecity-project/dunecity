@@ -44,6 +44,13 @@ mass airplanes will too".
   one-plane-a-pass rule, 30,000 or more beyond its reserve, used to buy from cycle 25 with starting cash.
   It now needs the same ten minutes and built-out city as PlaneSpam, with PlaneSpam on or off (Main,
   2026-11-29: "gate the 'heaps of money' rule ... so starting cash never goes to planes").
+- **Abundant money is not held** (protocol 239, no save change). Stefan's Metropolis save
+  (`noplaneswarm-20261129.dls`, Air 09e92e4dc): AIs with 600,000-850,000 credits waited for planes; after
+  the ten-minute mark some were held by the built-out city or the 30% budget. Now a house with at least
+  five times its reserve (`CityAircraft::planeMoneyAbundant`) is held by neither, for PlaneSpam and
+  heaps of money alike (Main, 2026-11-29: "an AI with credits >= 5x its reserve after the 10-minute mark
+  must not wait more than about 1 minute for planes"). The ten-minute opening, PlaneSpam's excess rule
+  and its held army still apply.
 
 ## Tests
 
@@ -54,8 +61,10 @@ mass airplanes will too".
 | Free-plane timer and cap unchanged | `city_plane_effect` (existing free/cap checks) |
 | Cap respected under PlaneSpam; ON buys with excess, OFF and poor do not | `plane_spam_probe` |
 | A fresh start buys no plane at all in its first ten minutes (25,000 and 100,000, PlaneSpam on; 100,000 off); at ten minutes it spams (on) or heaps of money buy one (off) | `plane_spam_probe` (`opening`) |
-| No plane, by PlaneSpam or heaps of money, while the city still has a zone site; blocked sites allow them | `plane_spam_probe` (`zoneSites`, arms) |
-| Spend capped at 30% of the window's income (6,000 of 20,000: four planes) | `plane_spam_probe` (`budget` arm) |
+| No plane, by PlaneSpam or heaps of money, while the city still has a zone site (14,000: excess, under five reserves); blocked sites allow them | `plane_spam_probe` (`zoneSites`, arms) |
+| Abundant money (100,000) spams to ten with open zone sites and no budget | `plane_spam_probe` (`zoneSites`) |
+| Spend capped at 30% of the window's income (3,000 of 10,000 from 14,000: two planes); abundant 100,000 not held by 30% of 20,000 | `plane_spam_probe` (`budget`, `abundant-budget` arms) |
+| Abundance at five reserves | `dunelegacy_tests` (CityAircraftPolicy) |
 | Window saved and restored; a 9917 QuantBot stream reads none | `plane_spam_probe` (`saveRoundTrip`) |
 | Opening clock, window roll, budget, legacy average | `dunelegacy_tests` (CityAircraftPolicy) |
 | Option bit 2 retired, hash and re-save equal | `dunelegacy_tests` (CoopGameSettings) |

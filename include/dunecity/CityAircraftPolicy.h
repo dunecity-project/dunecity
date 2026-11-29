@@ -732,6 +732,16 @@ inline constexpr int kPlaneSpamIncomePercent = 30;
 
 inline constexpr bool planeOpeningOver(Uint32 gameCycle) { return gameCycle >= kPlaneOpeningCycles; }
 
+/// Money far above any spend need: at least five times the reserve buyCityAirplanes keeps after a
+/// plane. From ten minutes in, neither the built-out city nor the 30% budget holds such a house's
+/// planes back (Main, 2026-11-29, after Stefan's Metropolis AIs sat on 600,000 credits and more:
+/// "an AI with credits >= 5x its reserve after the 10-minute mark must not wait more than about
+/// 1 minute for planes"). The opening clock, the excess rule and the held army still apply.
+inline constexpr int kPlaneAbundantReserves = 5;
+inline constexpr bool planeMoneyAbundant(int64_t money, int64_t reserve) {
+    return reserve > 0 && money >= kPlaneAbundantReserves * reserve;
+}
+
 /// A house's plane spend against its income, ten minutes at a time. Income is the house's cumulative
 /// spice harvested plus city tax received (both saved House statistics), so starting cash is none of
 /// it. The window rolls when ten minutes have passed: its income, scaled to ten minutes if the roll

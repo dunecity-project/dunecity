@@ -664,7 +664,12 @@
 //      per process (ASLR), so one seed and binary gave different digests per host (vanilla Atreides m5 at
 //      473df00de). Simulation change only where a tile holds more than five men; no command or save layout
 //      change.
-#define NETWORK_PROTOCOL_VERSION            238
+// 239: City plane purchase for a house with money far above any spend need (five times its reserve,
+//      CityAircraft::planeMoneyAbundant): from ten minutes in, neither the built-out city nor the 30%
+//      PlaneSpam budget holds its planes back, for PlaneSpam and the heaps-of-money rule alike (Main,
+//      2026-11-29, from Stefan's Metropolis save: "must not wait more than about 1 minute for
+//      planes"). No save layout change. (Placeholder 238; renumbered above live 238 at landing.)
+#define NETWORK_PROTOCOL_VERSION            239
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

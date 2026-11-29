@@ -33,6 +33,7 @@ struct Arm {
     Uint64 spamSecond = 0;    ///< and in both passes
     int credits = 0;          ///< house credits after the first pass
     int64_t allowance = 0;    ///< the window's plane budget after the first pass
+    int reserve = 0;          ///< the reserve the first pass kept after a plane
 };
 
 struct Fixture {
@@ -112,6 +113,7 @@ struct Fixture {
         arm.credits = world.owner->getCredits();
         arm.spamBought = world.bot->planeSpamBuys_ - before;
         arm.allowance = world.bot->planeSpamWindow_.allowance(world.bot->planeSpamIncome());
+        arm.reserve = world.bot->cityPlaneReserve_;
         for (const AmbientAirplane* plane : AmbientAirplane::all())
             arm.bought += plane->getOwner() == world.owner && plane->isBought();
         world.build();
@@ -201,21 +203,36 @@ void opening(int credits, bool planeSpam) {
             static_cast<unsigned long long>(world.bot->planeSpamBuys_));
 }
 
-// Twenty minutes in, rich, capped, with a budget, but the city can still zone: no plane, neither by
-// PlaneSpam nor by heaps of money.
-void zoneSites() {
+// Twenty minutes in, capped, the city still able to zone. 14,000 is excess (beyond twice the reserve plus
+// a plane) but not abundant (under five times the reserve) nor heaps of money: no plane, neither by
+// PlaneSpam nor by heaps of money. 100,000 is abundant: with no budget at all and the city able to zone,
+// PlaneSpam fills the ten in one pass (Main, 2026-11-29: "an AI with credits >= 5x its reserve after
+// the 10-minute mark must not wait more than about 1 minute for planes (the built-out or 30% cap must
+// not hold it)"; until protocol 239 open zone sites held it).
+Arm zoneSites(int credits, int64_t income, bool expectAbundant) {
     Fixture fixture(true);
     auto& world = fixture.world;
     fixture.at(kLate);
     fixture.cap();
-    world.cash(100000);
-    fixture.earned(1000000, true);
+    world.cash(credits);
+    fixture.earned(income, true);
     require(!fixture.builtOut(), "The PlaneSpam fixture city has no legal zone site to grow into");
     const Arm arm = fixture.pass2();
-    require(arm.spamSecond == 0, "PlaneSpam bought planes while the city could still zone");
-    require(arm.afterSecond == 0, "Heaps of money bought a plane while the city could still zone");
-    SDL_Log("PLANE_SPAM_PROBE_SITES: built_out=0 spam_bought=%llu planes=%d",
+    const bool abundant = CA::planeMoneyAbundant(credits, arm.reserve);
+    require(abundant == expectAbundant, "The zone-site fixture's reserve moved its money across five reserves");
+    if (abundant) {
+        require(arm.planes == CA::kMaxPlanesPerHouse && arm.spamBought >= Uint64(CA::kMaxPlanesPerHouse - 1),
+                "Abundant money with open zone sites and no budget did not spam planes");
+    } else {
+        require(CA::planeSpamBuys(credits, arm.reserve) && !CA::richBuys(credits - arm.reserve),
+                "The zone-site fixture's money is not plain excess");
+        require(arm.spamSecond == 0, "PlaneSpam bought planes while the city could still zone");
+        require(arm.afterSecond == 0, "Heaps of money bought a plane while the city could still zone");
+    }
+    SDL_Log("PLANE_SPAM_PROBE_SITES: built_out=0 credits=%d reserve=%d abundant=%d income=%lld spam_bought=%llu "
+            "planes=%d", credits, arm.reserve, abundant ? 1 : 0, static_cast<long long>(income),
             static_cast<unsigned long long>(arm.spamSecond), arm.afterSecond);
+    return arm;
 }
 
 // The window survives a reload; a save from before it (9917) starts with nothing counted.
@@ -264,14 +281,18 @@ void runPlaneSpamProbe() {
     opening(25000, true);
     opening(100000, true);
     opening(100000, false);
-    zoneSites();
+    zoneSites(14000, 1000000, false);
+    zoneSites(100000, 0, true);
     saveRoundTrip();
     // A budget for every plane: 30% of 200,000 is 60,000.
     const Arm off = play("off", false, 100000, 200000);
     const Arm on = play("on", true, 100000, 200000);
     const Arm poor = play("poor", true, 7000, 200000);
-    // 30% of 20,000 is 6,000: four planes.
-    const Arm capped = play("budget", true, 100000, 20000);
+    // 30% of 10,000 is 3,000: two planes, from 14,000 (excess, under five reserves).
+    const Arm capped = play("budget", true, 14000, 10000);
+    // 100,000 is abundant: 30% of 20,000 (four planes) does not hold it (Main, 2026-11-29: "the built-out
+    // or 30% cap must not hold it"; until protocol 239 this arm bought exactly four).
+    const Arm abundant = play("abundant-budget", true, 100000, 20000);
     // Off: the record or heaps of money buy one plane per Airport and pass, never PlaneSpam.
     require(off.spamSecond == 0 && off.planes <= 1, "With PlaneSpam off the AI bought more than one plane a pass");
     // On, with excess money and a capped army: the in-flight cap in one pass, each paid plane in the air.
@@ -281,10 +302,15 @@ void runPlaneSpamProbe() {
     require(on.afterSecond == CA::kMaxPlanesPerHouse, "PlaneSpam bought past the ten planes in the air");
     // On, with 7,000 (under twice the 3,000 cash floor plus a plane): no excess, no spam.
     require(poor.spamSecond == 0 && poor.planes == 0, "PlaneSpam bought planes without excess money");
-    // On, rich, with a 6,000 budget: exactly four planes by PlaneSpam, in this pass and the next together.
-    require(capped.allowance == 6000, "The PlaneSpam budget is not 30% of the window's income");
-    require(capped.spamBought == 4 && capped.spamSecond == 4,
+    // On, 14,000 with a 3,000 budget: exactly two planes by PlaneSpam, in this pass and the next together.
+    require(!CA::planeMoneyAbundant(14000, capped.reserve) && CA::planeSpamBuys(14000 - 2 * 1500, capped.reserve),
+            "The budget arm's money is abundant, or too little for more than two planes");
+    require(capped.allowance == 3000, "The PlaneSpam budget is not 30% of the window's income");
+    require(capped.spamBought == 2 && capped.spamSecond == 2,
             "PlaneSpam spent more or less than 30% of the window's income on planes");
+    require(CA::planeMoneyAbundant(100000, abundant.reserve) && abundant.allowance == 6000
+                && abundant.planes == CA::kMaxPlanesPerHouse && abundant.spamBought >= Uint64(CA::kMaxPlanesPerHouse - 1),
+            "Abundant money was held by the 30% budget");
     SDL_Log("PLANE_SPAM_PROBE_CASE: off_planes=%d on_planes=%d on_spam=%llu poor_planes=%d budget_spam=%llu "
             "budget_planes=%d passed=1", off.planes, on.planes, static_cast<unsigned long long>(on.spamBought),
             poor.planes, static_cast<unsigned long long>(capped.spamSecond), capped.afterSecond);

@@ -556,6 +556,18 @@ TEST_CASE("PlaneSpam waits ten minutes and spends at most 30% of a window's inco
     CHECK(legacy.allowance(500000) == 15000);
 }
 
+TEST_CASE("Money at five times the reserve is abundant", "[city][aircraft]") {
+    using namespace DuneCity::CityAircraft;
+    // Main, 2026-11-29: "an AI with credits >= 5x its reserve after the 10-minute mark must not wait more
+    // than about 1 minute for planes (the built-out or 30% cap must not hold it)".
+    CHECK(kPlaneAbundantReserves == 5);
+    CHECK(planeMoneyAbundant(16500, 3300));
+    CHECK_FALSE(planeMoneyAbundant(16499, 3300));
+    CHECK(planeMoneyAbundant(800000, 3300));
+    CHECK_FALSE(planeMoneyAbundant(1000000, 0));
+    CHECK_FALSE(planeMoneyAbundant(1000000, -1));
+}
+
 TEST_CASE("The city airplane is scored like a unit and bought against the army's score", "[city][aircraft]") {
     using namespace DuneCity::CityAircraft;
     // Value destroyed (milli credits) per price of the flights that ended, plus one price of prior.

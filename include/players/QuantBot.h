@@ -2941,6 +2941,8 @@ private:
     Uint64 planeSpamBuys_ = 0;
     /// Minute of the last CITY_PLANE_SPAM_HELD line (log only; not saved, no effect on play).
     Uint32 planeSpamHeldLogMinute_ = std::numeric_limits<Uint32>::max();
+    /// The reserve the last buyCityAirplanes pass kept after a plane (probes only; not saved, no effect on play).
+    int cityPlaneReserve_ = 0;
     /// PlaneSpam's economy gate: no zone kind the city's growth target still admits
     /// (cityAdmitsStructure) has a legal site (findPlaceLocation). True outside Dune City.
     bool cityBuiltOutForPlanes(BuildPass& pass);

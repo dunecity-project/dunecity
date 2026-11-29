@@ -575,6 +575,7 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
     planeSpamWindow_.roll(cycle, income);
     const int reserve = std::max({pass.economyReserve, pass.strategicReserveCost, pass.civicReserveCost,
                                   pass.cityWorkingReserve, 0}) + kCityAirplaneCashFloor;
+    cityPlaneReserve_ = reserve;
     // Do this house's planes pay? Every removal of a plane counts as a loss with the house,
     // shot down or flown off the map alike, so the losses are the flights that have ended.
     const int flightsEnded = getHouse()->getNumLostItems(Unit_AmbientAirplane);
@@ -592,12 +593,18 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
         if (builtOut < 0) builtOut = cityBuiltOutForPlanes(pass) ? 1 : 0;
         return builtOut == 1;
     };
+    // Money far above any spend need (CityAircraft::planeMoneyAbundant: five times the reserve) after
+    // the ten minutes: neither the built-out city nor the window's 30% budget holds planes back (Main,
+    // 2026-11-29, after Stefan's Metropolis AIs sat on 600,000+ held by them: "an AI with credits >= 5x
+    // its reserve after the 10-minute mark must not wait more than about 1 minute for planes").
+    const auto abundant = [&]() { return CA::planeMoneyAbundant(pass.money, reserve); };
     // The PlaneSpam rule as first landed, then the economy gates in order of cost: ten minutes of
     // game time, this window's plane budget, the city built out.
     const bool excessHeld = botConfig().force.planeSpam && CA::planeSpamBuys(pass.money, reserve, price)
         && planeSpamArmyHeld(pass, capped, stalled);
     const char* held = !excessHeld ? nullptr
         : !CA::planeOpeningOver(cycle) ? "opening"
+        : abundant() ? nullptr
         : !planeSpamWindow_.allows(income, price) ? "budget"
         : !cityBuiltOut() ? "city" : nullptr;
     const bool spam = excessHeld && held == nullptr;
@@ -612,9 +619,10 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
     // built city (CityAircraft::richBuys). Checked again before each plane as the money goes.
     // Like PlaneSpam, not before ten minutes nor while the city can still zone (Main, 2026-11-29,
     // after the AIs of Stefan's Alkozeltser game put their starting cash into planes: "gate the
-    // 'heaps of money' rule ... so starting cash never goes to planes"; a game rule, no switch).
+    // 'heaps of money' rule ... so starting cash never goes to planes"; a game rule, no switch),
+    // unless the money is abundant.
     const auto rich = [&](int64_t surplus) {
-        return CA::richBuys(surplus) && CA::planeOpeningOver(cycle) && cityBuiltOut();
+        return CA::richBuys(surplus) && CA::planeOpeningOver(cycle) && (abundant() || cityBuiltOut());
     };
     if (!pays && !spam && !rich(int64_t(pass.money) - reserve)) return;
     const int moneyBefore = pass.money;
@@ -638,7 +646,7 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
         // the money stays excess and the window's budget lasts.
         for (bool more = true; more && airport->canBuyAirplane() && pass.money >= price + reserve;) {
             const bool spamming = spam && CA::planeSpamBuys(pass.money, reserve, price)
-                && planeSpamWindow_.allows(income, price);
+                && (abundant() || (planeSpamWindow_.allows(income, price) && cityBuiltOut()));
             if (!spamming && !pays && !rich(int64_t(pass.money) - reserve)) break;
             if (!doBuyCityAirplane(airport)) break;
             pass.money -= price;
@@ -657,10 +665,11 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
     planeSpamBuys_ += spamBought;
     // One line per spending pass for the match tables (tests/ai/plane-spam-save.py).
     SDL_Log("CITY_PLANE_SPAM: house=%d bought=%d planes=%d money=%d->%d reserve=%d capped=%d stalled=%d "
-            "military=%d budget=%d spent=%lld allowance=%lld cycle=%u", getHouse()->getHouseID(), spamBought,
-            getHouse()->getNumItems(Unit_AmbientAirplane), moneyBefore, pass.money, reserve, capped ? 1 : 0,
-            stalled ? 1 : 0, pass.militaryValue, pass.militaryBudget, static_cast<long long>(planeSpamWindow_.spent),
-            static_cast<long long>(planeSpamWindow_.allowance(income)), cycle);
+            "military=%d budget=%d spent=%lld allowance=%lld abundant=%d cycle=%u", getHouse()->getHouseID(),
+            spamBought, getHouse()->getNumItems(Unit_AmbientAirplane), moneyBefore, pass.money, reserve,
+            capped ? 1 : 0, stalled ? 1 : 0, pass.militaryValue, pass.militaryBudget,
+            static_cast<long long>(planeSpamWindow_.spent), static_cast<long long>(planeSpamWindow_.allowance(income)),
+            CA::planeMoneyAbundant(moneyBefore, reserve) ? 1 : 0, cycle);
 }
 
 void QuantBot::fighterPass() {
