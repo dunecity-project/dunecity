@@ -56,3 +56,24 @@ time bound assumed faster walking than the fixture terrain allows.
 
 Not verified: placement effect of `HospitalInfantry` with the current garrison rules (only activation was
 measured; the earlier screens were level); a human-played Air session.
+
+## Hospital stats; healing is free (protocol 205, save 9914)
+
+Stefan, 2026-11-29: "make hospitals have stats on how many infantry they have healed. healing is free".
+
+**Healing cost credits before this change:** 0.2 credits per hit point (`kHospitalHealCostTenths`), taken on
+every heal tick. A house with no credits healed nobody, so its soldiers stood in their beds forever. Healing is
+now unconditional and free, and there is no switch. The Carryall pickup never charged anything.
+
+The Hospital zone panel uses the gap under Powered (the garrison line and Evacuate share that block; a Hospital
+is never garrisoned) for three lines:
+- `Patients: x/5`
+- `Healed: N infantry`
+- `Healing: free`
+
+The count is per Hospital and counts soldiers healed to full there (`HospitalCareState::healed`). It is saved
+after the pacing record in the CitySimulation stream (`SAVEGAMEVERSION_HOSPITAL_HEALED_COUNT` 9914). An older
+save starts every Hospital at 0. A count is dropped when its zone is gone.
+
+There is no house-wide total: the City Budget window shows only the Hospital count. Probe: `hospital_care_probe`
+case `stats`; case `cap` now requires 0 credits paid.

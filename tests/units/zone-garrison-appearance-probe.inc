@@ -132,9 +132,14 @@ void checkGarrisonAppearance() {
                     && label.getMinimumSize().y <= label.getSize().y,
                 "appearance: captured status wraps or clips in this skin/scale");
         int y = 80, labelBottom = -1, buttonTop = -1;
+        // The garrison line and Evacuate sit in one overlaid row block (a Hospital's care shares it).
         for(const auto& row : panel->textVBox.containedWidgets) {
-            if(row.pWidget == &panel->garrisonLabel) labelBottom = y + row.pWidget->getSize().y;
-            if(row.pWidget == &panel->evacuateButton) buttonTop = y;
+            if(row.pWidget == &panel->gapRows) {
+                for(const auto& cell : panel->gapRows.containedWidgets) {
+                    if(cell.pWidget == &panel->garrisonLabel) labelBottom = y + cell.position.y + cell.pWidget->getSize().y;
+                    if(cell.pWidget == &panel->evacuateButton) buttonTop = y + cell.position.y;
+                }
+            }
             y += row.pWidget->getSize().y;
         }
         require(labelBottom > 0 && buttonTop >= labelBottom + 2

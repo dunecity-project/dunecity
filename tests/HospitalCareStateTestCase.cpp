@@ -116,3 +116,32 @@ TEST_CASE("Civic overlay pacing refuses an impossible house count", "[city][hosp
     HospitalCareState loaded;
     REQUIRE_THROWS(loaded.loadPacing(in));
 }
+
+TEST_CASE("Each Hospital's healed count round-trips after the pacing record and goes with clear()",
+          "[city][hospital][save]") {
+    HospitalCareState care;
+    REQUIRE(care.healed(40) == 0);
+    care.addHealed(40);
+    care.addHealed(40);
+    care.addHealed(41);
+    REQUIRE(care.healed(40) == 2);
+    REQUIRE(care.healed(41) == 1);
+
+    OMemoryStream out;
+    out.open();
+    care.saveHealed(out);
+    out.writeUint32(0xfeedbeefu);
+    IMemoryStream in(out.getData(), out.getDataLength());
+    HospitalCareState loaded;
+    loaded.addHealed(7);   // replaced, not merged
+    loaded.loadHealed(in);
+    REQUIRE(in.readUint32() == 0xfeedbeefu);
+    REQUIRE(loaded.healedCounts() == care.healedCounts());
+    REQUIRE(loaded.healed(7) == 0);
+
+    loaded.forgetHealed(40);
+    REQUIRE(loaded.healed(40) == 0);
+    REQUIRE(loaded.healed(41) == 1);
+    loaded.clear();
+    REQUIRE(loaded.healedCounts().empty());
+}

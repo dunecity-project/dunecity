@@ -154,7 +154,9 @@ void finishTrip(HospitalCareState& care, Uint32 id, const char* why) {
     auto* left = dynamic_cast<UnitBase*>(currentGame->getObjectManager().getObject(id));
     if(left && t && t->priorMode != 0xff && left->getAttackMode() == HOLD && left->getHealth() > 0)
         left->doSetAttackMode(static_cast<ATTACKMODE>(t->priorMode));
-    logEvent(std::string(why) == "healed" ? "healed" : "ended", left, id, t ? t->hospitalID : 0, why);
+    const bool healed = std::string(why) == "healed";
+    if(healed && t) care.addHealed(t->hospitalID);
+    logEvent(healed ? "healed" : "ended", left, id, t ? t->hospitalID : 0, why);
     care.cancel(id);
 }
 
@@ -200,6 +202,11 @@ bool isLockedHospital(const StructureBase* zone) {
 int patientCount(const StructureBase* zone) {
     const auto* care = state();
     return zone && care ? care->patients(zone->getObjectID()) : 0;
+}
+
+uint32_t healedCount(const StructureBase* zone) {
+    const auto* care = state();
+    return zone && care ? care->healed(zone->getObjectID()) : 0;
 }
 
 const HospitalTrip* tripOf(const UnitBase* unit) {
@@ -407,10 +414,17 @@ void update() {
     if(!currentGame->getGameInitSettings().getGameOptions().hospitalCare) { care->trips().clear(); return; }
     const Uint32 cycle = currentGame->getGameCycleCount();
     considerEveryone(*care, cycle);
+    if(cycle % kHospitalRecheckCycles == 0) {
+        // A count goes with its zone. The iterator moves on before its entry is erased.
+        for(auto it = care->healedCounts().begin(); it != care->healedCounts().end();) {
+            const Uint32 zoneID = it->first;
+            ++it;
+            if(!zoneByID(zoneID)) care->forgetHealed(zoneID);
+        }
+    }
     if(care->trips().empty()) return;
 
     const bool healTick = cycle % kHospitalHealIntervalCycles == 0;
-    const FixPoint cost = FixPoint(kHospitalHealCostTenths) / 10;
 
     // Ordered by soldier ID, so admission to a contested bed is the same on every peer.
     std::vector<std::pair<Uint32, const char*>> ended;  // (soldier, why)
@@ -430,9 +444,9 @@ void update() {
                 ended.emplace_back(unitID, "left_bed");
                 continue;
             }
-            if(healTick) {
-                if(unit->getOwner()->takeCredits(cost) > 0) unit->addHealth();
-            }
+            // Healing is free (Stefan, 2026-11-29); until protocol 205 it cost 0.2 credits a hit
+            // point and a house with no credits healed nobody.
+            if(healTick) unit->addHealth();
             if(unit->getHealth() >= unit->getMaxHealth()) ended.emplace_back(unitID, "healed");
             continue;
         }

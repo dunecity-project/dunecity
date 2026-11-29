@@ -56,6 +56,9 @@
 //             each only after the quiet time, and stays beside it healed; one at 50% never moves.
 //             Every bed claimed: a Soldier at 30% gets no trip or order until a bed frees, then takes
 //             it at the next recheck. Rule off: it stays where it is
+//   stats     The Hospital's panel shows Patients x/5, Healed N infantry and Healing: free; the count
+//             rises with each soldier healed to full, a heal costs nothing (a house with no credits
+//             heals too), and the count survives save and load and goes on counting
 //
 // A Hospital is a Residential zone the census marked; the bare fixture has no population, so the
 // census would clear it. keep() puts the fixture's Hospitals back after every cycle (as a city
@@ -74,6 +77,7 @@
 #include <GameInterface.h>
 #include <GUI/ObjectInterfaces/UnitInterface.h>
 #include <GUI/ObjectInterfaces/MultiUnitInterface.h>
+#include <GUI/ObjectInterfaces/ZoneStructureInterface.h>
 #include <misc/Hotkeys.h>
 #include <misc/FileSystem.h>
 #include <Menu/CustomGameMenu.h>
@@ -292,8 +296,8 @@ void checkCap(const std::string& mapData, bool second) {
         require(unit->getAttackMode() == GUARD, "A healed soldier did not get its Guard mode back");
     }
     const int paid = before - owner->getCredits();
-    // 7 soldiers x 16 hit points x 0.2 credits = 22.4 (credits are shown rounded).
-    require(paid >= 21 && paid <= 24, "The house did not pay 0.2 credits a hit point");
+    // Healing is free (protocol 205; it was 0.2 credits a hit point).
+    require(paid == 0, "The house paid " + std::to_string(paid) + " credits for free healing");
     SDL_Log("HOSPITAL_CARE_PROBE_DIAG: most=%d waited=%d paid=%d", most, waited, paid);
     if(!second) {
         require(most == DuneCity::kHospitalBeds, "Five soldiers never healed together");
@@ -1664,6 +1668,70 @@ void checkSeek(const std::string& mapData) {
     finish(off);
 }
 
+/// The Hospital's panel (Stefan, 2026-11-29: "make hospitals have stats on how many infantry they
+/// have healed. healing is free").
+void checkStats(const std::string& mapData) {
+    auto game = newGame(mapData, 41, true);
+    House* owner = game->getHouse(HOUSE_ATREIDES);
+    const Uint32 hospital = placeHospital(owner, Coord(20, 20));
+    const std::vector<Uint32> hospitals{hospital};
+    const auto panelText = [hospital](Game& g) {
+        auto* panel = dynamic_cast<ZoneStructureInterface*>(select(g, {hospital}));
+        require(panel != nullptr, "Stats: selecting the Hospital opened no zone panel");
+        require(panel->hospitalLabel.isVisible() && !panel->evacuateButton.isVisible(),
+                "Stats: the Hospital panel shows no care rows");
+        return panel->hospitalLabel.getText();
+    };
+    const auto requireText = [](const std::string& text, const std::vector<std::string>& parts) {
+        for(const auto& part : parts)
+            require(text.find(part) != std::string::npos, "Stats: the Hospital panel reads \"" + text + "\", not \"" + part + "\"");
+    };
+    // One soldier heals beside the Hospital; the panel shows it as a patient, then counts it.
+    const auto heal = [&](Game& g, int health) {
+        const Uint32 id = soldier(g.getHouse(HOUSE_ATREIDES), Coord(22, 21), health)->getObjectID();
+        order(g, id);
+        bool shownAsPatient = false;
+        for(int i = 0; i < 4000 && (care().trip(id) || !shownAsPatient); ++i) {
+            step(g, hospitals);
+            if(!shownAsPatient && care().patients(hospital) == 1) {
+                requireText(panelText(g), {"Patients: 1/5"});
+                shownAsPatient = true;
+            }
+        }
+        const auto* unit = unitByID(id);
+        require(shownAsPatient && !care().trip(id) && unit && unit->getHealth() == unit->getMaxHealth(),
+                "Stats: a soldier was not healed to full at the Hospital");
+    };
+
+    requireText(panelText(*game), {"Patients: 0/5", "Healed: 0 infantry", "Healing: free"});
+    const int credits = owner->getCredits();
+    heal(*game, 5);
+    require(owner->getCredits() == credits, "Stats: a heal changed the house's credits");
+    requireText(panelText(*game), {"Patients: 0/5", "Healed: 1 infantry"});
+    // A house with no credits heals as well (until protocol 205 it healed nobody).
+    owner->takeCredits(FixPoint(owner->getCredits()) + 1);
+    require(owner->getCredits() == 0, "Stats: the house still has credits");
+    heal(*game, 1);
+    require(owner->getCredits() == 0, "Stats: a heal at no credits changed the house's credits");
+    requireText(panelText(*game), {"Healed: 2 infantry"});
+    require(care().healed(hospital) == 2, "Stats: the Hospital did not count two soldiers");
+
+    const std::string path = gOut + "/hospital-stats.dls";
+    require(game->saveGame(path), "Stats: could not write the save");
+    finish(game);
+    game = std::make_unique<Game>();
+    currentGame = game.get();
+    game->initGame(GameInitSettings(path));
+    game->initializeGameLoop();
+    require(care().healed(hospital) == 2, "Stats: the loaded Hospital lost its healed count");
+    requireText(panelText(*game), {"Healed: 2 infantry", "Healing: free"});
+    heal(*game, 3);
+    requireText(panelText(*game), {"Healed: 3 infantry"});
+    record("stats", "panel Healed 0 -> 1 -> 2 (the second at 0 credits, credits unchanged by both), 2 after save and "
+                    "load, 3 after one more; Patients 1/5 while healing; Healing: free");
+    finish(game);
+}
+
 } // namespace HospitalCareProbe
 
 int runHospitalCareProbe() {
@@ -1700,6 +1768,7 @@ int runHospitalCareProbe() {
     if(wanted("pacing")) checkPacing(mapData);
     if(wanted("garrisons_on")) checkGarrisonsOn(mapData);
     if(wanted("seek")) checkSeek(mapData);
+    if(wanted("stats")) checkStats(mapData);
     if(wanted("metropolis")) checkMetropolis();
     gChecks.close();
     SDL_Log("HOSPITAL_CARE_PROBE_PASS");

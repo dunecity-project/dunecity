@@ -155,6 +155,8 @@ void CitySimulation::load(InputStream& stream) {
     if (loadedVersion >= SAVEGAMEVERSION_HOSPITAL_CARE) hospitalCare_.load(stream);
     // Civic overlay pacing; an older save's overlays count their age from the day it loads.
     if (loadedVersion >= SAVEGAMEVERSION_CIVIC_PACING) hospitalCare_.loadPacing(stream);
+    // Each Hospital's healed-infantry count; an older save starts every Hospital at 0.
+    if (loadedVersion >= SAVEGAMEVERSION_HOSPITAL_HEALED_COUNT) hospitalCare_.loadHealed(stream);
     hospitalOverlaysPending_ = true;
 }
 
@@ -180,6 +182,7 @@ void CitySimulation::save(OutputStream& stream) const {
     saveCrimeUnrest(stream,crimeUnrestProgress_);
     hospitalCare_.save(stream);
     hospitalCare_.savePacing(stream);
+    hospitalCare_.saveHealed(stream);
 }
 
 void CitySimulation::saveObserverRuntime(OutputStream& stream) const {

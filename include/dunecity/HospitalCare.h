@@ -36,7 +36,8 @@
 //
 // The trips and the census overlays are saved in the CitySimulation stream
 // (SAVEGAMEVERSION_HOSPITAL_CARE), so a reloaded game heals, locks and dispatches exactly as the
-// uninterrupted one. HospitalCareState is plain data (unit tested); the game-side rules that read
+// uninterrupted one; each Hospital's healed-infantry count follows from
+// SAVEGAMEVERSION_HOSPITAL_HEALED_COUNT. HospitalCareState is plain data (unit tested); the game-side rules that read
 // units and structures are the HospitalCare functions below (src/dunecity/HospitalCare.cpp).
 
 #include <DataTypes.h>
@@ -61,11 +62,10 @@ namespace DuneCity {
 /// A Hospital heals at most this many soldiers at a time.
 constexpr int kHospitalBeds = 5;
 /// One hit point per patient every this many game cycles (a quarter of a Repair Yard's rate for a
-/// single vehicle; five beds make a Hospital 1.25 Repair Yards of throughput).
+/// single vehicle; five beds make a Hospital 1.25 Repair Yards of throughput). Healing is free
+/// (Stefan, 2026-11-29: "healing is free"); until protocol 205 it cost 0.2 credits a hit point, and
+/// a house without credits healed nobody.
 constexpr int kHospitalHealIntervalCycles = 4;
-/// Credits per hit point, in tenths: 0.2 credits. A Soldier (20 HP, 60 credits) costs 4 credits
-/// from near death, about 6.7% of its price, as a Quad's full repair is 6.5% of its price.
-constexpr int kHospitalHealCostTenths = 2;
 /// The automatic rule sends a soldier below half health, as a Repair Yard's rule does vehicles.
 constexpr int kHospitalAutoHealthPercent = 50;
 /// The automatic rule and a waiting soldier look again every this many cycles.
@@ -187,8 +187,39 @@ public:
         return houseChanges_[house];
     }
 
-    void clear() { trips_.clear(); overlays_.clear(); quietSince_.clear(); clearPacing(); }
+    /// Infantry healed to full, by Hospital zone ID, for the zone panel (Stefan, 2026-11-29: "make
+    /// hospitals have stats on how many infantry they have healed"). Saved from
+    /// SAVEGAMEVERSION_HOSPITAL_HEALED_COUNT (saveHealed / loadHealed, after the pacing record); an
+    /// older save starts every Hospital at 0. An entry goes with its zone.
+    using HealedCounts = std::map<uint32_t, uint32_t>;
+    const HealedCounts& healedCounts() const { return healed_; }
+    uint32_t healed(uint32_t hospitalID) const {
+        const auto it = healed_.find(hospitalID);
+        return it == healed_.end() ? 0 : it->second;
+    }
+    void addHealed(uint32_t hospitalID) { ++healed_[hospitalID]; }
+    void forgetHealed(uint32_t hospitalID) { healed_.erase(hospitalID); }
+
+    void clear() { trips_.clear(); overlays_.clear(); quietSince_.clear(); clearPacing(); healed_.clear(); }
     void clearPacing() { overlayDays_.clear(); houseChanges_.clear(); }
+
+    void saveHealed(OutputStream& stream) const {
+        stream.writeUint32(static_cast<Uint32>(healed_.size()));
+        for(const auto& [zone, count] : healed_) {
+            stream.writeUint32(zone);
+            stream.writeUint32(count);
+        }
+    }
+
+    void loadHealed(InputStream& stream) {
+        healed_.clear();
+        const Uint32 count = stream.readUint32();
+        stream.requireReadableElements(count, 8);
+        for(Uint32 i = 0; i < count; ++i) {
+            const Uint32 zone = stream.readUint32();
+            healed_[zone] = stream.readUint32();
+        }
+    }
 
     void savePacing(OutputStream& stream) const {
         stream.writeUint32(static_cast<Uint32>(overlayDays_.size()));
@@ -287,6 +318,7 @@ private:
     QuietClocks quietSince_;
     OverlayDays overlayDays_;
     std::vector<HouseChanges> houseChanges_;
+    HealedCounts healed_;
 };
 
 /// Game-side rules (src/dunecity/HospitalCare.cpp). All of them are no-ops outside a city game or
@@ -305,6 +337,9 @@ bool isLockedHospital(const StructureBase* zone);
 
 /// Soldiers healing at this Hospital now (0..kHospitalBeds).
 int patientCount(const StructureBase* zone);
+
+/// Infantry this Hospital has healed to full (the zone panel's "Healed" line).
+uint32_t healedCount(const StructureBase* zone);
 
 /// The soldier's Hospital trip, or nullptr.
 const HospitalTrip* tripOf(const UnitBase* unit);

@@ -276,7 +276,11 @@
 // 9913: City Plane Build Time retired: an Airport's purchase clock follows a plane already launched,
 //       and bit 2 of the city rules byte is clear. A 9899-9912 save with the rule on launches the
 //       planes its Airports were building when it loads (Game::loadSaveGame). Layout unchanged.
-#define SAVEGAMEVERSION     9913
+// 9914: Each Hospital's count of infantry healed to full (HospitalCareState::saveHealed, after the
+//       civic pacing record in the CitySimulation stream). An older save's Hospitals start at 0.
+#define SAVEGAMEVERSION     9914
+/// First save with each Hospital's healed-infantry count.
+#define SAVEGAMEVERSION_HOSPITAL_HEALED_COUNT 9914
 /// First save in which no Airport is building a bought plane (City Plane Build Time retired).
 #define SAVEGAMEVERSION_CITY_PLANE_NO_BUILD_TIME 9913
 /// First save without the automatic low-health garrison retreat latch.

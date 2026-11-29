@@ -30,11 +30,13 @@
 #include <structures/ZoneStructure.h>
 #include <dunecity/CityConstants.h>
 #include <dunecity/ZoneGarrisonPolicy.h>
+#include <dunecity/HospitalCare.h>
 
 #include <GUI/Label.h>
 #include <GUI/TextButton.h>
 #include <Command.h>
 #include <GUI/VBox.h>
+#include <GUI/StaticContainer.h>
 
 #include <misc/string_util.h>
 
@@ -80,8 +82,7 @@ protected:
         garrisonLabel.setTextFontSize(12);
         garrisonLabel.setTextColor(color, COLOR_TRANSPARENT);
         garrisonLabel.setVisible(false);
-        textVBox.addWidget(&garrisonLabel, (Sint32)22);
-        textVBox.addWidget(VSpacer::create(2));
+        gapRows.addWidget(&garrisonLabel, Point(0,0), Point(1,22));
         evacuateButton.setText(_("Evacuate"));
         evacuateButton.setTooltipText(_("The soldiers garrisoning this zone come out beside it. A captured zone goes back to its owner. Damage alone never orders a retreat."));
         evacuateButton.setOnClick([id = objectID] {
@@ -90,7 +91,14 @@ protected:
                     CMD_ZONE_EVACUATE, static_cast<Uint32>(id)));
         });
         evacuateButton.setVisible(false);
-        textVBox.addWidget(&evacuateButton, (Sint32)22);
+        gapRows.addWidget(&evacuateButton, Point(0,24), Point(1,22));
+        // A Hospital has no garrison places: the same rows show its care (Stefan, 2026-11-29:
+        // "make hospitals have stats on how many infantry they have healed. healing is free").
+        hospitalLabel.setTextFontSize(12);
+        hospitalLabel.setTextColor(color, COLOR_TRANSPARENT);
+        hospitalLabel.setVisible(false);
+        gapRows.addWidget(&hospitalLabel, Point(0,0), Point(1,46));
+        textVBox.addWidget(&gapRows, (Sint32)46);
 
         cityStats_.attachTo(textVBox, color, /*isZone=*/true);
 
@@ -171,6 +179,23 @@ protected:
                                   + (pZone->getGarrisonOriginalOwner() >= 0 ? " " + _("(captured)") : std::string()));
         evacuateButton.setVisible(garrisoned);
         evacuateButton.setEnabled(garrisoned && currentGame->canControlHouse(pZone->getOwner()));
+
+        const bool hospital = !garrisoned && pZone->getCivicOverlay() == ZoneStructure::CivicOverlay::Hospital;
+        hospitalLabel.setVisible(hospital);
+        if (hospital) {
+            const int width = std::max(1, gapRows.getSize().x);
+            const auto fitted = [width](const std::string& line) {
+                return CityStatText::fit(line, width, [](const std::string& candidate) {
+                    return GUIStyle::getInstance().getMinimumLabelSize(candidate, 12).x;
+                });
+            };
+            hospitalLabel.setText(
+                fitted(" " + _("Patients") + ": " + std::to_string(DuneCity::HospitalCare::patientCount(pZone))
+                       + "/" + std::to_string(DuneCity::kHospitalBeds))
+                + "\n" + fitted(" " + _("Healed") + ": " + std::to_string(DuneCity::HospitalCare::healedCount(pZone))
+                                + " " + _("infantry"))
+                + "\n" + fitted(" " + _("Healing") + ": " + _("free")));
+        }
 
         cityStats_.update(pZone);
 
@@ -258,10 +283,24 @@ private:
 
     VBox    textVBox;
 
+    /// Rows drawn over one another in the same place, each spanning the column: the garrison line
+    /// and Evacuate, or a Hospital's care (a Hospital is never garrisoned).
+    class OverlaidRows : public StaticContainer {
+    public:
+        using StaticContainer::resize;
+        void resize(Uint32 width, Uint32 height) override {
+            for(auto& data : containedWidgets) data.size.x = static_cast<Sint32>(width);
+            StaticContainer::resize(width, height);
+        }
+        /// The rows take the column's width; they never widen it (their text is fitted).
+        Point getMinimumSize() const override { return Point(0, StaticContainer::getMinimumSize().y); }
+    } gapRows;
+
     Label   zoneNameLabel;
     Label   densityLabel;
     Label   poweredLabel;
     Label   garrisonLabel;
+    Label   hospitalLabel;
     TextButton evacuateButton;
 
     CityStatsBox cityStats_;

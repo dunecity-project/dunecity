@@ -600,7 +600,10 @@
 // 203: The sidebar Bulldoze tool: CMD_CITY_TOOL with CityTool_Bulldoze removes the issuer's own
 //      zone on that tile while nobody is inside, else the issuer's own road there; anything else
 //      is left alone. No new command or save layout change.
-#define NETWORK_PROTOCOL_VERSION            203
+// 205: Hospital healing is free (it charged 0.2 credits a hit point, and stalled at 0 credits), and
+//      each Hospital counts the infantry it has healed to full (Stefan, 2026-11-29: "make hospitals
+//      have stats on how many infantry they have healed. healing is free"). Save 9914.
+#define NETWORK_PROTOCOL_VERSION            205
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
