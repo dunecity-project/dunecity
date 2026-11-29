@@ -18,6 +18,7 @@
 
 #include <structures/StructureBase.h>
 
+#include <CommandAuthorization.h>
 #include <globals.h>
 
 #include <House.h>
@@ -585,8 +586,18 @@ void StructureBase::handleActionClick(int xPos, int yPos) {
     }
 }
 
+bool StructureBase::isCaptured() const {
+    return owner != nullptr && owner->getHouseID() != originalHouseID;
+}
+
+bool StructureBase::mayBeRemovedBy(const House* house) const {
+    return house != nullptr && owner != nullptr
+        && CommandAuthorization::mayRemoveStructure(house->getHouseID(), owner->getHouseID(), originalHouseID);
+}
+
 bool StructureBase::canSell() const {
-    if(!currentGame || !owner || getHealth() <= 0
+    // Nobody sells a captured structure (CommandAuthorization::mayRemoveStructure).
+    if(!currentGame || !owner || getHealth() <= 0 || isCaptured()
        || !ModManager::instance().isTornieFamilyContentActive()
        || !currentGame->getGameInitSettings().getGameOptions().sellingBuildings
        || itemID == Structure_Slab1 || itemID == Structure_Slab4) {
@@ -615,7 +626,7 @@ int StructureBase::getSaleRefund() const {
 
 void StructureBase::handleSellClick() {
     if(canSell() && pLocalPlayer && !currentGame->isObserving()
-       && currentGame->canControlHouse(owner)) {
+       && mayBeRemovedBy(pLocalPlayer->getHouse())) {
         currentGame->getCommandManager().addCommand(
             Command(pLocalPlayer->getPlayerID(), CMD_STRUCTURE_SELL, objectID));
     }

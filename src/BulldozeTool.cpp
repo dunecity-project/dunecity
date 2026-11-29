@@ -33,7 +33,8 @@ bool buildingsAreSold() {
 
 /// How an own structure comes down, or false when the sweep leaves it standing.
 bool removalOf(const StructureBase& structure, bool sold, Target::Kind& kind) {
-    if(structure.getHealth() <= 0) return false;
+    // Captured: held but not built by this house, so not its to remove (CommandAuthorization::mayRemoveStructure).
+    if(structure.getHealth() <= 0 || structure.isCaptured()) return false;
     if(const auto* zone = dynamic_cast<const ZoneStructure*>(&structure)) {
         // A zone held only by its garrison is still the other house's: the occupants leaving
         // would hand it back, and demolishing it with them inside would hurt them.

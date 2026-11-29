@@ -101,6 +101,22 @@ public:
     void handleSellClick();
     void doSell();
 
+    /**
+        A captured structure is held by a house other than the one that built it: the structure
+        counterpart of a deviated unit (UnitBase::wasDeviated). ObjectBase::owner is the house in
+        control, whose colour it wears on the map and radar; ObjectBase::originalHouseID is the house
+        that built it, which the panel names ("Captured from <house>"). Infantry capture keeps the
+        builder (InfantryBase), and a zone's garrison or outside capture never changes it
+        (ZoneStructure::transferOwnership), so recapture by the builder clears the state and capture
+        by a third house keeps the first builder. ObjectBase saves both houses, so a save from before
+        the state existed derives it from the bytes it already has.
+    */
+    bool isCaptured() const;
+
+    /// Whether HOUSE may Destroy, Sell, demolish or bulldoze this structure
+    /// (CommandAuthorization::mayRemoveStructure): only the house holding it that also built it.
+    bool mayBeRemovedBy(const House* house) const;
+
     int getTechnologyHouseID() const;
     int getProductionHouseID() const override;
     void setProductionHouseID(int houseID);

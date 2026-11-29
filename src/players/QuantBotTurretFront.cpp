@@ -526,7 +526,8 @@ void QuantBot::scanTurretFront(BuildPass& pass, bool reinforce, bool advance, bo
             for (const auto& candidate : rear) {
                 if (retired >= allowance) break;
                 auto* structure = dynamic_cast<StructureBase*>(currentGame->getObjectManager().getObject(candidate.id));
-                if (structure == nullptr || structure->getOwner() != getHouse() || structure->getHealth() <= 0) continue;
+                // Never one it captured: removal is for the house that built it (mayBeRemovedBy).
+                if (structure == nullptr || !structure->mayBeRemovedBy(getHouse()) || structure->getHealth() <= 0) continue;
                 const bool sold = structure->canSell();
                 const int refund = sold ? structure->getSaleRefund() : 0;
                 // One line per turret for the match tables (tests/ai/turret-front-report.py).

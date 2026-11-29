@@ -155,6 +155,9 @@ protected:
             // Use the portrait's existing space: no build-list rows are lost at 640x480.
             objPicture.setVisible(!upgrading);
             starportTimerLabel.setVisible(!upgrading);
+            // The captured stamp sits on the portrait, so it gives way to the upgrade rows with it.
+            updateCapturedLabel(pBuilder);
+            if(upgrading) capturedLabel.setVisible(false);
             if(upgrading) {
                 const FixPoint percent = cost > 0 ? pBuilder->getUpgradeProgress() * 100 / cost : FixPoint(0);
                 upgradeProgressBar.setProgress(percent.toDouble());

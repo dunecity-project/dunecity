@@ -520,7 +520,8 @@ bool QuantBot::redevelopmentZones(Uint32 item, Coord pos, std::vector<Uint32>& z
         const auto* object = tile->getNonInfantryGroundObject();
         if (!object) { if (tile->isBlocked() || tile->hasCityZone()) return false; continue; }
         const auto* zone = dynamic_cast<const ZoneStructure*>(object);
-        if (!zone || zone->getOwner() != getHouse()) return false;
+        // Only a lot it built is cleared (StructureBase::mayBeRemovedBy): a captured one stands.
+        if (!zone || !zone->mayBeRemovedBy(getHouse())) return false;
         const Coord z = zone->getLocation();
         if (zone->getCivicOverlay() != ZoneStructure::CivicOverlay::None) return false;
         if (lotPark ? sim->getLandValueMap().worldGet(z.x,z.y) > RedevelopmentPolicy::kLotParkMaxValue
@@ -3413,10 +3414,11 @@ bool QuantBot::batteryClearanceZones(Coord pos, std::vector<Uint32>& zones, Coor
 
     // The occupant must be one of this house's own R/C/I lots. Roads, services,
     // essential buildings, anything foreign and anything that is not a zone at
-    // all fall out here, because nothing else is a ZoneStructure of ours.
+    // all fall out here, because nothing else is a ZoneStructure of ours. A lot it
+    // captured is not its to clear either (StructureBase::mayBeRemovedBy).
     const ObjectBase* object = tile->getNonInfantryGroundObject();
     const auto* zone = dynamic_cast<const ZoneStructure*>(object);
-    if (!zone || zone->getOwner() != getHouse() || zone->getHealth() <= 0) return false;
+    if (!zone || !zone->mayBeRemovedBy(getHouse()) || zone->getHealth() <= 0) return false;
     if (!DuneCity::isCityZoneStructure(zone->getItemID())) return false;
 
     const Coord lot = zone->getLocation();
@@ -3727,7 +3729,7 @@ bool QuantBot::commitBatteryClearance(const BuilderBase* builder, Uint32 itemToB
     int displaced = 0;
     for (const Uint32 id : lots) {
         auto* zone = dynamic_cast<ZoneStructure*>(currentGame->getObjectManager().getObject(id));
-        if (!zone || zone->getOwner() != getHouse()) continue;
+        if (!zone || !zone->mayBeRemovedBy(getHouse())) continue;
         const Coord z = zone->getLocation();
         const auto& state = sim->getHouseState(getHouse()->getHouseID());
         const int demand = zone->getItemID() == Structure_ZoneResidential ? state.resValve

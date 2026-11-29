@@ -56,6 +56,9 @@ protected:
     explicit ZoneStructureInterface(int objectID) : DefaultStructureInterface(objectID) {
         constexpr Uint32 color = COLOR_WHITE;
         objPicture.setVisible(false);
+        // The roster holds the portrait's place, so the captured line takes the Destroy button's,
+        // which a captured zone never shows (StructureBase::mayBeRemovedBy).
+        topBox.setWidgetGeometry(&capturedLabel, Point(28, 0), Point(SIDEBARWIDTH - 53, 24));
         zonePreview.objectID = objectID;
         topBox.addWidget(&zonePreview, Point(4,24), Point(SIDEBARWIDTH-33,54));
         // Use the existing portrait area: a 3-by-2 grid fits five occupants even

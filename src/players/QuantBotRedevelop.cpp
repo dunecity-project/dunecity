@@ -131,8 +131,9 @@ void QuantBot::keepParkPassages() {
     const auto& force = botConfig().force;
     if ((!force.roadLaneParks && !force.lotParks) || getGameCycleCount() % MILLI2CYCLES(1000) != 0) return;
     std::vector<StructureBase*> cut;
+    // Only a Park it built may go (StructureBase::mayBeRemovedBy): a captured one stays.
     for (const auto* s : getStructureList())
-        if (s->getOwner() == getHouse() && s->getItemID() == Structure_Park && s->getHealth() > 0
+        if (s->mayBeRemovedBy(getHouse()) && s->getItemID() == Structure_Park && s->getHealth() > 0
             && !parkKeepsUnitPassage(s->getLocation().x, s->getLocation().y))
             cut.push_back(const_cast<StructureBase*>(s));
     for (auto* park : cut) {
@@ -361,8 +362,9 @@ bool QuantBot::findPollutionRelocation(Uint32& zoneID, Coord& site, int& harm, i
         return total;
     };
     int emission = 0, valueGain = 0;
+    // Moving a zone demolishes it, so only an Industrial zone it built moves (StructureBase::mayBeRemovedBy).
     for (const auto* s : getStructureList()) {
-        if (s->getOwner() != getHouse() || s->getHealth() <= 0 || s->getItemID() != Structure_ZoneIndustrial) continue;
+        if (!s->mayBeRemovedBy(getHouse()) || s->getHealth() <= 0 || s->getItemID() != Structure_ZoneIndustrial) continue;
         const Coord o = s->getLocation();
         const int e = DuneCity::getPollutionEmission(Structure_ZoneIndustrial, map.getTile(o.x, o.y)->getCityZoneDensity());
         const Harm cost = harmAt(o, s->getStructureSize(), e, true);
@@ -555,7 +557,7 @@ void QuantBot::updateRedevelopmentOrders() {
                         R::kindName(o.kind), o.site.x, o.site.y, cycle);
                 if (o.kind == R::Relocation) {
                     auto* old = dynamic_cast<ZoneStructure*>(currentGame->getObjectManager().getObject(o.oldZone));
-                    const bool demolish = old && old->getOwner() == getHouse();
+                    const bool demolish = old && old->mayBeRemovedBy(getHouse());
                     int homes = 1000000;
                     for (const auto* s : getStructureList())
                         if (ownLot(s, getHouse()))

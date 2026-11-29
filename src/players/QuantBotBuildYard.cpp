@@ -1457,7 +1457,8 @@ void QuantBot::planCityEconomyProjects(BuildPass& pass) {
             Uint32 chosen = NONE_ID;
             int best = -1;
             for (const auto* structure : getStructureList()) {
-                if (structure->getOwner() != getHouse() || structure->getHealth() <= 0
+                // Only a trap it built may go (StructureBase::mayBeRemovedBy): a captured one stays.
+                if (!structure->mayBeRemovedBy(getHouse()) || structure->getHealth() <= 0
                     || structure->getItemID() != Structure_WindTrap) continue;
                 int near = 0;
                 const Coord at = structure->getLocation();
@@ -3784,7 +3785,7 @@ bool QuantBot::placeYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
                 AITelemetry::Record removed;
                 for (Uint32 id : zonesToRemove) {
                     auto* zone=dynamic_cast<ZoneStructure*>(currentGame->getObjectManager().getObject(id));
-                    if (!zone || zone->getOwner()!=getHouse()) continue;
+                    if (!zone || !zone->mayBeRemovedBy(getHouse())) continue;
                     const Coord z=zone->getLocation();
                     const auto* sim=currentGame->getCitySimulation();
                     const auto& state=sim->getHouseState(getHouse()->getHouseID());

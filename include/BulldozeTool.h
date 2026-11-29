@@ -59,10 +59,11 @@ constexpr int kMaxCommands = 256;
 /**
     Fills RESULT (reusing its storage) with the structures, zones and roads of HOUSE inside the
     inclusive tile rectangle that a sweep removes, row by row from the top-left tile. Left standing:
-    anything of another house, roads nobody owns, a zone this house holds only by its garrison (the
-    occupants leaving would hand it back), a Nuclear Plant where buildings are destroyed rather than
-    sold (it detonates on everyone around it), and a building the sell rule refuses where buildings
-    are sold.
+    anything of another house, roads nobody owns, anything this house holds but did not build (a
+    captured structure or zone, StructureBase::isCaptured: Stefan, "you can't bulldoze buildings not
+    originally owned by you"), a zone this house holds only by its garrison (the occupants leaving
+    would hand it back), a Nuclear Plant where buildings are destroyed rather than sold (it detonates
+    on everyone around it), and a building the sell rule refuses where buildings are sold.
 */
 void plan(const House& house, int x1, int y1, int x2, int y2, Plan& result);
 

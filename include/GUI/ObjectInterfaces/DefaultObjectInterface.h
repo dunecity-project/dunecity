@@ -32,8 +32,11 @@
 
 #include <misc/exceptions.h>
 
+#include <FileClasses/TextManager.h>
+
 #include <ObjectBase.h>
 #include <House.h>
+#include <structures/StructureBase.h>
 #include <units/UnitBase.h>
 
 
@@ -49,6 +52,10 @@ public:
     /// The owner line of the plain inspect panel (another house's object): its house name,
     /// e.g. "Natives" for a sandworm or a crime trooper. Empty until showOwnerName().
     const std::string& getOwnerName() const { return ownerLabel.getText(); }
+
+    /// The panel's "Captured from <house>" line (updateCapturedLabel); empty unless the panel's
+    /// structure is captured.
+    const std::string& getCapturedText() const { return capturedLabel.getText(); }
 
 protected:
     explicit DefaultObjectInterface(int objectID) : ObjectInterface() {
@@ -76,6 +83,15 @@ protected:
         objPicture.setTexture(resolveItemPicture(itemID, pictureHouse));
 
         topBoxHBox.addWidget(Spacer::create());
+
+        // A captured structure's builder house (updateCapturedLabel), stamped across the top of the
+        // portrait. The zone panel, whose portrait place holds its garrison roster, moves it into
+        // the Destroy button's place, which stays empty while the zone is captured.
+        capturedLabel.setTextFontSize(10);
+        capturedLabel.setAlignment(static_cast<Alignment_Enum>(Alignment_HCenter | Alignment_VCenter));
+        capturedLabel.setVisible(false);
+        topBox.addWidget(&capturedLabel, Point(0, 22), Point(SIDEBARWIDTH - 25, 24));
+        updateCapturedLabel(pObject);
     };
 
     virtual ~DefaultObjectInterface() { ; };
@@ -118,6 +134,32 @@ protected:
     }
 
     /**
+        A captured structure (StructureBase::isCaptured) keeps both of its houses, as a deviated unit
+        does: it wears its controller's colour on the map and radar, and its panel names the house that
+        built it, in that house's colour - "Captured from <house>". Hidden and empty otherwise.
+    */
+    void updateCapturedLabel(const ObjectBase* pObject) {
+        const auto* structure = pObject != nullptr && pObject->isAStructure()
+            ? static_cast<const StructureBase*>(pObject) : nullptr;
+        const bool captured = structure != nullptr && structure->isCaptured();
+        std::string text;
+        if(captured) {
+            const int builtBy = structure->getOriginalHouseID();
+            try {
+                text = _("Captured from") + " " + getHouseNameByNumber(static_cast<HOUSETYPE>(builtBy));
+            } catch(const std::exception&) {
+                text = _("Captured");   // a house slot without a name in this mod
+            }
+            if(text != capturedLabel.getText()) {
+                capturedLabel.setTextColor(getHouseColorRGB(getHouseVisualHouse(builtBy), 3), COLOR_DEFAULT,
+                                           COLOR_RGBA(0, 0, 0, 176));
+            }
+        }
+        capturedLabel.setText(text);
+        capturedLabel.setVisible(captured);
+    }
+
+    /**
         This method updates the object interface.
         If the object doesn't exists anymore then update returns false.
         \return true = everything ok, false = the object container should be removed
@@ -125,6 +167,7 @@ protected:
     bool update() override
     {
         ObjectBase* pObject = currentGame->getObjectManager().getObject(objectID);
+        updateCapturedLabel(pObject);
         return (pObject != nullptr);
     }
 
@@ -136,6 +179,7 @@ protected:
     HBox            mainHBox;
     PictureLabel    objPicture;
     Label           ownerLabel;
+    Label           capturedLabel;
 };
 
 #endif // DEFAULTOBJECTINTERFACE_H

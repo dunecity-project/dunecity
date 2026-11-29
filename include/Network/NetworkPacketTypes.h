@@ -644,7 +644,13 @@
 //      constructing buildings"): the AI's spectator checkpoint carries the house's own plans
 //      (QuantBot::plans) and each yard's order time (QuantBot::orderedBuildings). No save layout
 //      change. (Reserved as 223; renumbered above live 233 at landing.)
-#define NETWORK_PROTOCOL_VERSION            234
+// 235: captured buildings (Stefan, 2026-11-29: "you can't bulldoze buildings not originally owned by
+//      you"): CMD_STRUCTURE_DEMOLISH, CMD_STRUCTURE_SELL, CMD_ZONE_DEMOLISH and the Bulldoze city tool
+//      refuse an issuer that does not both hold and have built the structure
+//      (CommandAuthorization::mayRemoveStructure), so a captured structure is nobody's to remove; the
+//      AI keeps the same rule. Derived from the saved original house; no save layout change.
+//      (Reserved as 231; renumbered above live 234 at landing.)
+#define NETWORK_PROTOCOL_VERSION            235
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

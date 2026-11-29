@@ -104,13 +104,13 @@ inline bool ornithopterItem(Uint32 item) {
 // A zone its current owner did not build: taken by a garrison (handed back when the garrison
 // leaves, getGarrisonOriginalOwner()) or captured empty from outside (permanent, no return
 // marker). ZoneStructure::transferOwnership never changes ObjectBase's original house, so both
-// captures read as an owner other than it, and a zone retaken by its builder is its own again.
-// Ornithopters do not fly to its defence and GarrisonGrowRelease does not treat it as built here.
-// Stefan: "ornithopters should not rush to defend captured enemy buildings that are garrisonned.
-// only buildings which are originally owned by them, not captured ones".
+// captures read as captured (StructureBase::isCaptured), and a zone retaken by its builder is its
+// own again. Ornithopters do not fly to its defence and GarrisonGrowRelease does not treat it as
+// built here. Stefan: "ornithopters should not rush to defend captured enemy buildings that are
+// garrisonned. only buildings which are originally owned by them, not captured ones".
 inline bool capturedZone(const ObjectBase* object) {
     const auto* zone = object && object->isAStructure() ? dynamic_cast<const ZoneStructure*>(object) : nullptr;
-    return zone && zone->getOwner() && zone->getOriginalHouseID() != zone->getOwner()->getHouseID();
+    return zone && zone->isCaptured();
 }
 inline bool harvesterItem(Uint32 item) {
     return item == Unit_Harvester || ((item == Unit_CapacityHarvester || item == Unit_FastHarvester)

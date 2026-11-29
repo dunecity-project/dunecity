@@ -447,8 +447,9 @@ void CitySimulation::executeCityCommand(int playerID, int commandID,
                 case CityTool_Bulldoze: {
                     // The sidebar Bulldoze tool (BulldozeTool.h) removes only what the issuer's house
                     // owns on this tile: its zone while nobody is inside (a crew that could not get out
-                    // keeps the zone standing, unharmed), or a road it laid. Never another house's, an
-                    // ally's, or a road nobody owns.
+                    // keeps the zone standing, unharmed) and only if it also built it (a captured zone is
+                    // nobody's to remove, CommandAuthorization::mayRemoveStructure), or a road it laid.
+                    // Never another house's, an ally's, or a road nobody owns.
                     const House* house = issuer->getHouse();
                     for (const Uint32 objectID : tile->getNonInfantryGroundObjectList()) {
                         // The item ID names the class (data.h isZoneStructure), so no RTTI: this file is
@@ -456,7 +457,9 @@ void CitySimulation::executeCityCommand(int playerID, int commandID,
                         ObjectBase* object = currentGame->getObjectManager().getObject(objectID);
                         if (object == nullptr || !isZoneStructure(object->getItemID())) continue;
                         auto* zone = static_cast<ZoneStructure*>(object);
-                        if (zone->getOwner() == house && !zone->isGarrisoned()) {
+                        if (zone->getOwner() == house && !zone->isGarrisoned()
+                            && CommandAuthorization::mayRemoveStructure(house->getHouseID(),
+                                   zone->getOwner()->getHouseID(), zone->getOriginalHouseID())) {
                             zone->demolish();
                             SDL_Log("CityTool: Zone bulldozed at (%d, %d) by house %d", x, y, house->getHouseID());
                         }

@@ -15,6 +15,10 @@
 //            sends nothing
 // authority  CMD_CITY_TOOL bulldoze from an enemy, an ally or no player leaves an own road; the
 //            owner's command leaves enemy, ally and unowned roads and a plain tile, and removes its own
+// captured   an enemy Wind Trap taken by infantry and an enemy zone taken by a garrison keep their
+//            builder beside their holder; their panels say "Captured from Harkonnen" with no Destroy
+//            or Sell; Destroy, Sell, the zone demolition and the Bulldoze city tool from the captor or
+//            the builder, and a sweep, leave both standing; the builder retaking it ends the state
 #include <Game.h>
 #include <House.h>
 #include <Map.h>
@@ -32,6 +36,7 @@
 #include <dunecity/CitySimulation.h>
 #include <dunecity/CityConstants.h>
 #include <misc/draw_util.h>
+#include <GUI/ObjectInterfaces/DefaultStructureInterface.h>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -593,6 +598,91 @@ void checkBlockedExit(const std::string& size) {
            + " allied walls: CMD_CITY_TOOL bulldoze and a real sweep leave the zone with 2 unharmed Soldiers inside");
 }
 
+/// Stefan: "you can't bulldoze buildings not originally owned by you. capturing enemy buildings should
+/// have a state similar to deviated units where both attributes are maintained".
+void checkCaptured(const std::string& size) {
+    Fixture f;
+    Game& game = *f.game;
+    const Uint8 me = pLocalPlayer->getPlayerID();
+    const Uint8 builder = f.playerOf(f.enemy);
+    const auto structureAt = [&](Coord at, const House* house) -> StructureBase* {
+        auto* s = const_cast<StructureBase*>(dynamic_cast<const StructureBase*>(currentGameMap->getTile(at)->getGroundObject()));
+        return s != nullptr && s->getOwner() == house ? s : nullptr;
+    };
+    // Infantry capture (InfantryBase): an enemy Wind Trap in the red with a Soldier beside it.
+    auto* enemyTrap = f.building(f.enemy, Structure_WindTrap, 20, 30);
+    const Coord trapAt = enemyTrap->getLocation();
+    enemyTrap->setHealth(enemyTrap->getMaxHealth() / 5);
+    auto* soldier = f.unit(f.own, Unit_Soldier, trapAt.x - 1, trapAt.y);
+    Command(me, CMD_INFANTRY_CAPTURE, soldier->getObjectID(), enemyTrap->getObjectID()).executeCommand();
+    require(f.runUntil(40, [&] { return structureAt(trapAt, f.own) != nullptr; }),
+            "captured: the Soldier did not take the enemy Wind Trap");
+    StructureBase* trap = structureAt(trapAt, f.own);
+    // Garrison capture (ZoneStructure::transferOwnership): a Trooper walks into an enemy zone.
+    auto* zone = f.zone(f.enemy, Structure_ZoneCommercial, 36, 30);
+    f.capture(f.unit(f.own, Unit_Trooper, 40, 30), zone);
+    require(f.runUntil(40, [&] { return zone->getOwner() == f.own; }), "captured: the Trooper did not take the enemy zone");
+    f.run(1);
+    const Uint32 trapID = trap->getObjectID(), zoneID = zone->getObjectID();
+    for(const StructureBase* s : std::initializer_list<const StructureBase*>{trap, zone})
+        require(s->isCaptured() && s->getOwner() == f.own && s->getOriginalHouseID() == f.enemy->getHouseID()
+                    && !s->mayBeRemovedBy(f.own) && !s->mayBeRemovedBy(f.enemy) && !s->canSell(),
+                "captured: a captured structure does not keep its builder beside its holder");
+
+    // The panels name the builder and offer no Destroy or Sell.
+    for(StructureBase* s : {trap, static_cast<StructureBase*>(zone)}) {
+        game.unselectAll(game.selectedList);
+        game.selectedList.clear();
+        game.selectedList.insert(s->getObjectID());
+        s->setSelected(true);
+        game.selectionChanged();
+        game.pInterface->updateObjectInterface();
+        auto* panel = dynamic_cast<DefaultStructureInterface*>(game.pInterface->pObjectContainer);
+        require(panel != nullptr, "captured: no owner panel for a captured structure");
+        panel->update();
+        require(panel->getCapturedText() == "Captured from Harkonnen" && panel->capturedLabel.isVisible()
+                    && !panel->destroyButton.isVisible() && !panel->sellButton.isVisible(),
+                "captured: the panel shows '" + panel->getCapturedText() + "' or offers Destroy/Sell");
+    }
+    game.unselectAll(game.selectedList);
+    game.selectedList.clear();
+    game.selectionChanged();
+
+    // Every removal path, from the captor and from the builder (another peer's player): refused.
+    const std::vector<Uint32> bulldozeZone{static_cast<Uint32>(zone->getLocation().x),
+        static_cast<Uint32>(zone->getLocation().y), static_cast<Uint32>(DuneCity::CityTool_Bulldoze)};
+    for(const Uint8 player : {me, builder}) {
+        Command(player, CMD_STRUCTURE_DEMOLISH, trapID).executeCommand();
+        Command(player, CMD_STRUCTURE_SELL, trapID).executeCommand();
+        Command(player, CMD_STRUCTURE_DEMOLISH, zoneID).executeCommand();
+        Command(player, CMD_ZONE_DEMOLISH, zoneID).executeCommand();
+        Command(player, CMD_CITY_TOOL, bulldozeZone[0], bulldozeZone[1], bulldozeZone[2]).executeCommand();
+    }
+    BulldozeTool::Plan plan;
+    BulldozeTool::plan(*f.own, 15, 25, 45, 35, plan);
+    require(plan.targets.empty(), "captured: the Bulldoze sweep plans to remove a captured structure");
+    f.run(1);
+    require(f.alive(trapID) && f.alive(zoneID) && trap->getOwner() == f.own && zone->getOwner() == f.own,
+            "captured: a removal command took a captured structure down");
+
+    // The builder retakes its Wind Trap: the state ends, and it may remove it again.
+    trap->setHealth(trap->getMaxHealth() / 5);
+    auto* back = f.unit(f.enemy, Unit_Soldier, trapAt.x - 1, trapAt.y);
+    Command(builder, CMD_INFANTRY_CAPTURE, back->getObjectID(), trapID).executeCommand();
+    require(f.runUntil(40, [&] { return structureAt(trapAt, f.enemy) != nullptr; }),
+            "captured: the builder did not retake its Wind Trap");
+    StructureBase* retaken = structureAt(trapAt, f.enemy);
+    require(!retaken->isCaptured() && retaken->getOriginalHouseID() == f.enemy->getHouseID()
+                && retaken->mayBeRemovedBy(f.enemy) && !retaken->mayBeRemovedBy(f.own),
+            "captured: the builder's recapture did not end the captured state");
+    const Uint32 retakenID = retaken->getObjectID();
+    Command(builder, CMD_STRUCTURE_DEMOLISH, retakenID).executeCommand();
+    f.run(1);
+    require(!f.alive(retakenID), "captured: the builder could not demolish its retaken Wind Trap");
+    record("captured", size + " infantry-captured Wind Trap and garrison-captured zone: 'Captured from Harkonnen', no"
+           " Destroy/Sell, 5 removal commands x 2 players and a sweep refused; builder recapture clears");
+}
+
 } // namespace BulldozeToolProbe
 
 int runBulldozeToolProbe() {
@@ -609,7 +699,9 @@ int runBulldozeToolProbe() {
         gModOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
         checkTool(size);
         checkBlockedExit(size);
-        SDL_Log("BULLDOZE_TOOL_PROBE_PASS: %s sidebar, sweep, click, cancel, blocked exit and road authority", size.c_str());
+        checkCaptured(size);
+        SDL_Log("BULLDOZE_TOOL_PROBE_PASS: %s sidebar, sweep, click, cancel, blocked exit, road authority and captured",
+                size.c_str());
     } catch(const std::exception& error) {
         SDL_Log("BULLDOZE_TOOL_PROBE_EXCEPTION: %s", error.what());
         currentGame = nullptr;

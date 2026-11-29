@@ -128,6 +128,13 @@ bool mayActOnObject(Uint8 playerID, CMDTYPE commandID, Uint32 objectID, const Ob
     return false;
 }
 
+/// Removal (Destroy, Sell, zone demolition) needs the issuer's house to hold the structure and to
+/// have built it (CommandAuthorization::mayRemoveStructure); a captured structure is nobody's to remove.
+bool mayRemoveStructure(Uint8 playerID, const StructureBase* structure) {
+    const Player* issuer = currentGame->getPlayerByID(playerID);
+    return issuer != nullptr && structure != nullptr && structure->mayBeRemovedBy(issuer->getHouse());
+}
+
 } // namespace
 
 void Command::executeCommand() const {
@@ -442,7 +449,8 @@ case CMD_INFANTRY_CAPTURE: {
             }
             if(!ModManager::instance().isTornieFamilyContentActive()) return;
             auto* structure = dynamic_cast<StructureBase*>(currentGame->getObjectManager().getObject(parameter[0]));
-            if(!mayActOnObject(playerID, commandID, parameter[0], structure)) return;
+            if(!mayActOnObject(playerID, commandID, parameter[0], structure)
+               || !mayRemoveStructure(playerID, structure)) return;
             structure->doSell();
         } break;
 
@@ -914,16 +922,14 @@ case CMD_INFANTRY_CAPTURE: {
 
         case CMD_STRUCTURE_DEMOLISH: {
             if (parameter.size() != 1) return;
-            const auto* issuer = currentGame->getPlayerByID(playerID);
             auto* structure = dynamic_cast<StructureBase*>(currentGame->getObjectManager().getObject(parameter[0]));
-            if (issuer && structure && issuer->getHouse() == structure->getOwner()) structure->demolish();
+            if (mayRemoveStructure(playerID, structure)) structure->demolish();
         } break;
 
         case CMD_ZONE_DEMOLISH: {
             if (parameter.size() != 1 || !currentGame->isCitySimEnabled()) return;
-            const auto* issuer = currentGame->getPlayerByID(playerID);
             auto* zone = dynamic_cast<ZoneStructure*>(currentGame->getObjectManager().getObject(parameter[0]));
-            if (issuer && zone && issuer->getHouse() == zone->getOwner()) zone->demolish();
+            if (mayRemoveStructure(playerID, zone)) zone->demolish();
         } break;
 
         case CMD_POLICE_REINFORCEMENTS: {
