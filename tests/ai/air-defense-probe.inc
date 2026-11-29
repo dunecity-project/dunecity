@@ -503,6 +503,12 @@ void runAirDefenseProbe(Game& game) {
             bot->defenceAssignments.clear();bot->defenceResponseCycles.clear();
             for(auto* bird:fleet) {bird->setVisible(VIS_ALL,false);bot->doSetAttackMode(bird,STOP);}
             for(auto* ground:{prey,foot,escortA,escortB,deviator}) ground->setVisible(VIS_ALL,false);
+            // Retired, they also give their ground back: nothing processes them any more, so each
+            // would keep the tile it stopped on. Since harvesters keep a route still being requested
+            // or searched (protocol 228), the workers drive off to spice instead of dropping the job
+            // where they spawned; worker1 stopped on the launcher rescue's mountain ring below.
+            for(auto* ground:{prey,foot,escortA,escortB,deviator,worker1,worker2})
+                if(ground) currentGameMap->removeObjectFromMap(ground->getObjectID());
             turret->setVisible(VIS_ALL,false);
             // Hand the fixture back exactly as the human-order check left it.
             bot->onHumanUnitOrder(air->getObjectID());bot->doAttackObject(air,raid,true);
