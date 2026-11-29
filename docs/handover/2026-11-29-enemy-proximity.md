@@ -83,7 +83,8 @@ rocket turrets offensively - our creeping maginot line". Every AI, no switch:
   deployment. Held buildings that accept threatened ground still never take such a site.
 - A Rocket Turret may be placed inside that range.
 - Outside the range a Rocket Turret adds no site danger. Enemy Gun Turrets are back to their pre-245 danger.
-- `buildingSiteDanger` (cached, 246 zone-growth form) now also carries the Rocket Turret range grid.
+- The range grid is `rocketTurretCover` (cached on the observed enemy Rocket Turrets alone); `buildingSiteDanger`
+  (cached, 246 zone-growth form) copies it for searches that also score danger.
 
 `quantbot_enemy_proximity` retargeted, quoting him: a zone inside two enemy Rocket Turrets' range is refused
 (switch OFF/ON, fire rule off/on) and, on the real yard path, not placed on its planned site; an own Rocket Turret
@@ -98,4 +99,38 @@ AiPlanBuilding plans are covered too: the engine places a finished plan on its p
 guard, so `planBuilding` refuses a banned plot and `managePlans` drops a plan at once when an enemy Rocket Turret
 comes to reach its plot (`AI_PLAN ... event=dropped reason=enemy_rocket_turret_range`). Before this, Stefan's slow
 save showed zones placed under up to seven visible enemy Rocket Turrets through planned plots.
-`quantbot_enemy_proximity` places an own Rocket Turret where one enemy turret reaches and refuses one where two do.
+`quantbot_enemy_proximity` orders an own Rocket Turret on a buildable tile two enemy turrets reach (refused), then,
+with one of them gone, on the same tile (placed), where a zone or Gun Turret is still banned.
+
+### Results (landed a9c913d9a, protocol 252; test commit 1a54f9987 on 56297ce43)
+
+Targeted `20261130T001739-rtrange-rebased-f8a74d`: 41/42. Passed include `quantbot_enemy_proximity`,
+`quantbot_plan_building`, `zone_garrison_real_game` (A7 raids [3,2,2]; red on base 56297ce43, [2,0,3]),
+`quantbot_strategy`, `economy_first` and variants A-E, `quantbot_air-defense_*`, `turret_front_probe`,
+`cross_platform_city_medium(_units_off)`, `quantbot_redevelop_low_save`. Red: `turret_drill_save` 247 vs control
+247, red on base too (269 vs 271). Perf `eight_cpu_p99` 1.518 (base 1.502), 1.534 on a first run.
+
+`quantbot_redevelop_low_save` expectation changed (Main approved, quoting the rule above): the rule leaves fewer
+legal Industrial sites on this save (relocate_no_site 9 vs 0, no_clear_site 11 vs 3), so 2 moves instead of 6
+(need 2, was 3; reads need 2, one per move). New assertion: no move lands in enemy Rocket Turret range
+(`REDEVELOP ... rocket_cover`), 0 of 2.
+
+Stefan's slow save (minute 77.6, 10 minutes on, 3 replicates, all AI houses, no repair-under-fire rule):
+
+| measure | base 56297ce43 | with the rule |
+|---|---|---|
+| value placed in enemy turret range | 127,050 | 5,167 |
+| non-Rocket-Turret buildings placed in visible Rocket Turret range | (not counted) | 0 |
+| structures lost | 1,258 | 409 |
+| structure value lost | 185,733 | 64,750 |
+| repair on structures hit in the last 5 s | 85,548 | 53,931 |
+| credits gained | -1,843 | -10,228 |
+| structure value gained | 7,583 | 15,700 |
+| units lost (value) | 232,590 | 268,950 |
+| Dune score gained | 3,964 | 3,234 |
+
+Jobs: `20261130T003120-rtrange-audit-base56297-57c0ec`, `20261130T003107-rtrange-audit-rebased-cd9334`. Before
+the plan fix the same audit showed 93 zones and 28 two-turret Rocket Turrets placed in visible range; after, 0.
+
+Not verified: human-visible play on the Air; games where the AI cannot see the turret (the rule reads observed
+turrets only).
