@@ -21,6 +21,7 @@
 #include <players/CityLessonsPolicy.h>
 #include "QuantBotInternal.h"
 #include <players/RocketTurretPolicy.h>
+#include <players/TurretFrontPolicy.h>
 
 #include <array>
 
@@ -1009,6 +1010,33 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
         return !blastChecked || clearsBlastSites(blastSites, Coord(x, y), Coord(newSizeX, newSizeY));
     };
 
+    // EnemyProximitySoftPenalty (default off; TacticalSafetyPolicy.h): enemy turrets that cannot fire on
+    // buildings leave the site threat, and a site near an enemy building pays a pollution-sized penalty.
+    const bool enemyProximity = botConfig().force.enemyProximitySoftPenalty
+        && TacticalSafetyPolicy::enemyProximityScored(itemID);
+    const std::vector<int> siteDanger = enemyProximity ? buildingSiteDanger() : std::vector<int>();
+    std::vector<uint16_t> enemyBuildingDistance;
+    if (enemyProximity) {
+        std::vector<uint8_t> seed(static_cast<size_t>(mapW) * mapH, 0);
+        for (const auto* structure : getStructureList()) {
+            if (!structure->getOwner() || structure->getHealth() <= 0 || structure->getItemID() == Structure_Wall
+                || structure->getOwner()->getTeamID() == getHouse()->getTeamID()) continue;
+            const Coord at = structure->getLocation(), size = structure->getStructureSize();
+            for (int y = std::max(0, at.y); y < std::min(mapH, at.y + size.y); ++y)
+                for (int x = std::max(0, at.x); x < std::min(mapW, at.x + size.x); ++x)
+                    seed[static_cast<size_t>(y) * mapW + x] = 1;
+        }
+        enemyBuildingDistance = TurretFrontPolicy::chebyshevDistance(seed, mapW, mapH,
+            TacticalSafetyPolicy::kEnemyProximityTiles + 1);
+    }
+    auto enemyProximityPenaltyAt = [&](int x0, int y0) {
+        int distance = TacticalSafetyPolicy::kEnemyProximityTiles + 1;
+        for (int y = y0; y < y0 + newSizeY; ++y)
+            for (int x = x0; x < x0 + newSizeX; ++x)
+                distance = std::min(distance, int(enemyBuildingDistance[static_cast<size_t>(y) * mapW + x]));
+        return TacticalSafetyPolicy::enemyProximityPenalty(distance);
+    };
+
     // force.spreadVsDeathHand: while an enemy palace can fire a Death Hand, a critical building
     // keeps kDeathHandSpreadTiles clear tiles from our other critical buildings and their
     // reservations, so one missile cannot hit two of them. A hard filter only while some legal
@@ -1193,7 +1221,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                 // heavy fire is refused (protocol 141).
                 int siteThreat = 0;
                 if (itemID != Structure_RocketTurret && itemID != Structure_GunTurret && itemID != Structure_Wall) {
-                    siteThreat = dangerAt(Coord(placeLocationX, placeLocationY), Coord(newSizeX, newSizeY));
+                    siteThreat = siteDangerAt(Coord(placeLocationX, placeLocationY), Coord(newSizeX, newSizeY), itemID, &siteDanger);
                     if (!placementToleratesThreat
                         && !TacticalSafetyPolicy::ordinarySiteUnderFireAllowed(siteThreat, itemID, oldSpacing)) {
                         ++threatRejected; continue;
@@ -1613,6 +1641,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                     for (const auto& lot : landValueLots)
                         locationScore += DuneCity::falloff(bonus, std::max(std::abs(lot.x + 1 - cx), std::abs(lot.y + 1 - cy)), radius + 1);
                 }
+                if (enemyProximity) locationScore -= enemyProximityPenaltyAt(placeLocationX, placeLocationY);
 
                 int siteTier = 0;
                 // Plain numbers per candidate; the telemetry record is written once, for the

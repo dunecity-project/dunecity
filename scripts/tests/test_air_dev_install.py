@@ -113,6 +113,7 @@ class StagedSwapTests(unittest.TestCase):
         self.assertIn('GarrisonGrowRelease', switches)
         self.assertIn('AirliftColonists', switches)
         self.assertIn('InfantryCap', switches)
+        self.assertIn('EnemyProximitySoftPenalty', switches)
         self.assertNotIn('EconomyFirstUnitPacing', switches)
         self.assertNotIn('EconomyFirstTurrets', switches)
 

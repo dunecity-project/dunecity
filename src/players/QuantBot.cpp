@@ -1307,6 +1307,64 @@ int QuantBot::dangerAt(Coord pos, Coord size, bool losses) const {
     return danger;
 }
 
+std::vector<int> QuantBot::buildingSiteDanger() const {
+    std::vector<int> grid;
+    if (!botConfig().force.enemyProximitySoftPenalty || !currentGame) return grid;
+    const bool fireOnBuildings = currentGame->getGameInitSettings().getGameOptions().turretsFireOnBuildings;
+    if (fireOnBuildings) return grid;
+    const int w = getMap().getSizeX(), h = getMap().getSizeY();
+    const size_t tiles = static_cast<size_t>(w) * h;
+    const bool civWars = civWarsRules();
+    // Both grids come from the world as it stands now, stamped exactly like
+    // refreshTacticalDanger: `grid` without the spared turrets, `all` with them.
+    std::vector<int> all(tiles, 0);
+    grid.assign(tiles, 0);
+    auto observe = [&](const ObjectBase* object, bool active) {
+        if (!TacticalSafetyPolicy::observedThreat(object, getHouse()->getTeamID(), active)
+            || !object->canAttack() || object->getItemID() == Structure_Palace) return;
+        Coord p = object->getLocation();
+        if (const auto* structure = dynamic_cast<const StructureBase*>(object))
+            p += Coord(structure->getStructureSizeX()/2, structure->getStructureSizeY()/2);
+        if (p.isInvalid()) return;
+        const Uint32 item = object->getItemID();
+        const bool spared = object->isAStructure() && TacticalSafetyPolicy::turretSparesBuildings(item, fireOnBuildings);
+        const bool reachesRock = TacticalSafetyPolicy::threatReachesRock(item, civWars);
+        const int radius = TacticalSafetyPolicy::tacticalThreatRadius(item, object->getWeaponRange(), civWars);
+        for (int y = std::max(0, p.y-radius); y <= std::min(h-1, p.y+radius); ++y)
+            for (int x = std::max(0, p.x-radius); x <= std::min(w-1, p.x+radius); ++x)
+                if (reachesRock || !getMap().getTile(x,y)->isRock()) {
+                    all[y*w+x] = std::min(10000, all[y*w+x] + 100);
+                    if (!spared) grid[y*w+x] = std::min(10000, grid[y*w+x] + 100);
+                }
+    };
+    for (const auto* unit : getUnitList()) observe(unit, unit->isActive());
+    for (const auto* structure : getStructureList()) observe(structure, true);
+    // The cached tacticalDanger may be up to a refresh old. Whatever it holds
+    // beyond today's stamps (attackers since moved or lost from sight) still
+    // counts, so the result is never below the current non-turret threat nor
+    // below the cached threat less today's own stamps.
+    if (tacticalDanger.size() == tiles)
+        for (size_t i = 0; i < tiles; ++i)
+            grid[i] = std::min(10000, grid[i] + std::max(0, tacticalDanger[i] - all[i]));
+    return grid;
+}
+
+int QuantBot::siteDangerAt(Coord pos, Coord size, Uint32 item, const std::vector<int>* siteDanger) const {
+    // Reactors keep their own fire rule (TacticalSafetyPolicy::reactorSiteRank).
+    if (!botConfig().force.enemyProximitySoftPenalty || !TacticalSafetyPolicy::enemyProximityScored(item)
+        || item == Structure_NuclearPlant) return dangerAt(pos, size);
+    std::vector<int> own;
+    if (!siteDanger) { own = buildingSiteDanger(); siteDanger = &own; }
+    const int w = getMap().getSizeX(), h = getMap().getSizeY();
+    if (siteDanger->size() != static_cast<size_t>(w) * h) return dangerAt(pos, size);
+    if (pos.isInvalid()) return 0;
+    int danger = 0;
+    for (int y = std::max(0,pos.y); y < std::min(h,pos.y+size.y); ++y)
+        for (int x = std::max(0,pos.x); x < std::min(w,pos.x+size.x); ++x)
+            danger = std::max(danger, (*siteDanger)[y*w+x]);
+    return danger;
+}
+
 int QuantBot::initialRefineryBays() const {
     return initialItemCount[Structure_Refinery] + (ModManager::instance().isTornieFamilyContentActive()
         ? 2 * initialItemCount[Structure_Doublefinery] + initialItemCount[Structure_Worfinery] : 0);

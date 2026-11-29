@@ -29,6 +29,7 @@
   "road-lane-parks": {"fire": ["REDEVELOP: event=ordered kind=lane_park"], "success": ["REDEVELOP: event=effect kind=lane_park raised=1"]},
   "lot-parks": {"fire": ["REDEVELOP: event=ordered kind=lot_clear", "REDEVELOP: event=ordered kind=lot_fill"], "success": ["REDEVELOP: event=effect kind=lot_clear raised=1", "REDEVELOP: event=effect kind=lot_fill raised=1"]},
   "pollution-relocation": {"fire": ["REDEVELOP: event=ordered kind=relocation"], "success": ["REDEVELOP: event=effect kind=relocation raised=1"]},
+  "enemy-proximity-soft-penalty": {"fire": ["ENEMY_PROXIMITY: event=placed"], "success": ["ENEMY_PROXIMITY: event=placed in_turret_reach=1"]},
   "industry-separation": {"fire": ["INDUSTRY_PLACED: separated=1"], "success": ["INDUSTRY_PLACED: separated=1 near_homes=0"]},
   "redevelop-all": {"fire": ["REDEVELOP: event=ordered kind=lane_park", "REDEVELOP: event=ordered kind=lot_clear", "REDEVELOP: event=ordered kind=lot_fill", "REDEVELOP: event=ordered kind=relocation", "INDUSTRY_PLACED: separated=1"], "success": ["REDEVELOP: event=effect kind=lane_park raised=1", "REDEVELOP: event=effect kind=lot_clear raised=1", "REDEVELOP: event=effect kind=lot_fill raised=1", "REDEVELOP: event=effect kind=relocation raised=1", "INDUSTRY_PLACED: separated=1 near_homes=0"]},
   "zone-garrison": {"fire": ["ZONE_GARRISON: event=order why=defend", "ZONE_GARRISON: event=order why=take"], "success": ["ZONE_GARRISON: event=entered"]},

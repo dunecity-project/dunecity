@@ -583,7 +583,9 @@
 //      Prices remain 30/50; no switch or save layout change.
 // 195: occupied-zone combat uses the reachable footprint and the hidden shooter's host;
 //      garrison reload uses the ordinary unit clock. No new save state.
-#define NETWORK_PROTOCOL_VERSION            195
+// 197: QuantBot EnemyProximitySoftPenalty (default off): enemy turrets that cannot fire on buildings leave
+//      the building-site threat; a site near an enemy building pays a small penalty. No save layout change.
+#define NETWORK_PROTOCOL_VERSION            197
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

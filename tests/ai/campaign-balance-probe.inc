@@ -50,6 +50,8 @@
 #include "campaign-nuclear-probe.inc"
 #include "held-site-threat-probe.inc"
 #include "enemy-border-site-probe.inc"
+#include "enemy-proximity-probe.inc"
+#include "enemy-gap-audit.inc"
 #include "campaign-defence-probe.inc"
 #include "campaign-pacing-probe.inc"
 #include "campaign-repair-probe.inc"
@@ -545,6 +547,10 @@ int runCampaignBalanceProbe() {
         runEnemyBorderSiteProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
     }
+    if (std::getenv("BALANCE_ENEMY_PROXIMITY_PROBE")) {
+        runEnemyProximityProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
     if (std::getenv("BALANCE_NUCLEAR_PROBE")) {
         runCampaignNuclearProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
@@ -648,6 +654,11 @@ int runCampaignBalanceProbe() {
     }
     if (std::getenv("BALANCE_FACTORY_CONTINUATION")) {
         runFactoryContinuation(*game, minutes);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_ENEMY_GAP_AUDIT")) {
+        EnemyGapAudit::run(*game);
         game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
         return MENU_QUIT_DEFAULT;
     }

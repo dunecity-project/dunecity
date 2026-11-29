@@ -4043,7 +4043,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                     || itemToBePlaced == Structure_Wall || itemToBePlaced == Structure_Road
                     || itemToBePlaced == Structure_Slab1 || itemToBePlaced == Structure_Slab4
                     || (!nearRecentStructureLoss(location.x, location.y, itemsize.x, itemsize.y)
-                        && (threatTolerant || dangerAt(location,itemsize) == 0)
+                        && (threatTolerant || siteDangerAt(location,itemsize,itemToBePlaced) == 0)
                         && TacticalSafetyPolicy::reactorPlacementAllowed(itemToBePlaced,reactorClearance(itemToBePlaced,location))))) {
                 yardTurn.placeLocations->pop_front();
                 logDebug("PRODUCTION: Using pre-stored location (%d,%d) for itemID: %d", location.x, location.y, itemToBePlaced);
@@ -4383,6 +4383,17 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                     "old_spacing=%d cycle=%u", houseID, int(itemToBePlaced), location.x, location.y, enemyGap,
                     enemyItem, dangerAt(location, span), int(threatTolerant),
                     int(usesOldEnemySpacing()), getGameCycleCount());
+                // EnemyProximitySoftPenalty: a building placed in reach of enemy turrets that cannot fire on it
+                // (in_turret_reach=1: only those turrets threatened the site) or within the penalty band.
+                if (botConfig().force.enemyProximitySoftPenalty && TacticalSafetyPolicy::enemyProximityScored(itemToBePlaced)) {
+                    const int threat = dangerAt(location, span), siteThreat = siteDangerAt(location, span, itemToBePlaced);
+                    const int distance = enemyGap < 0 ? -1 : enemyGap + 1;
+                    if (threat > siteThreat || (distance > 0 && distance <= TacticalSafetyPolicy::kEnemyProximityTiles))
+                        SDL_Log("ENEMY_PROXIMITY: house=%d event=placed item=%d x=%d y=%d enemy_gap=%d penalty=%d threat=%d "
+                            "site_threat=%d in_turret_reach=%d cycle=%u", houseID, int(itemToBePlaced), location.x, location.y,
+                            enemyGap, distance > 0 ? TacticalSafetyPolicy::enemyProximityPenalty(distance) : 0, threat,
+                            siteThreat, int(threat > siteThreat && siteThreat == 0), getGameCycleCount());
+                }
             }
             if (itemToBePlaced != Structure_Slab1 && itemToBePlaced != Structure_Slab4) {
                 if (placed) { reservedStructures.erase(planningBuilder); heldWithoutSiteSince.erase(yardID); }

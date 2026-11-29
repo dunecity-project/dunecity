@@ -394,6 +394,7 @@ QuantBotConfig::QuantBotConfig() {
     force.lotParks = false;
     force.pollutionRelocation = false;
     force.industrySeparation = false;
+    force.enemyProximitySoftPenalty = false;
     force.landmarkAnchoring = true;
     force.palaceDenseClearing = true;
     force.palaceTurrets = false;
@@ -971,6 +972,7 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setBoolValue("Force Concentration", "LotParks", force.lotParks);
         iniFile.setBoolValue("Force Concentration", "PollutionRelocation", force.pollutionRelocation);
         iniFile.setBoolValue("Force Concentration", "IndustrySeparation", force.industrySeparation);
+        iniFile.setBoolValue("Force Concentration", "EnemyProximitySoftPenalty", force.enemyProximitySoftPenalty);
         iniFile.setBoolValue("Force Concentration", "LandmarkAnchoring", force.landmarkAnchoring);
         iniFile.setBoolValue("Force Concentration", "PalaceDenseClearing", force.palaceDenseClearing);
         iniFile.setBoolValue("Force Concentration", "PalaceTurrets", force.palaceTurrets);
@@ -1370,6 +1372,8 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
     force.lotParks = iniFile.getBoolValue("Force Concentration", "LotParks", force.lotParks);
     force.pollutionRelocation = iniFile.getBoolValue("Force Concentration", "PollutionRelocation", force.pollutionRelocation);
     force.industrySeparation = iniFile.getBoolValue("Force Concentration", "IndustrySeparation", force.industrySeparation);
+    force.enemyProximitySoftPenalty = iniFile.getBoolValue("Force Concentration", "EnemyProximitySoftPenalty",
+        force.enemyProximitySoftPenalty);
     force.landmarkAnchoring = iniFile.getBoolValue("Force Concentration", "LandmarkAnchoring", force.landmarkAnchoring);
     force.palaceDenseClearing = iniFile.getBoolValue("Force Concentration", "PalaceDenseClearing", force.palaceDenseClearing);
     force.palaceTurrets = iniFile.getBoolValue("Force Concentration", "PalaceTurrets", force.palaceTurrets);
@@ -2197,6 +2201,7 @@ std::string QuantBotConfig::getConfigHash() const {
     if (force.lotParks) addNamed("lotParks", force.lotParks);
     if (force.pollutionRelocation) addNamed("pollutionRelocation", force.pollutionRelocation);
     if (force.industrySeparation) addNamed("industrySeparation", force.industrySeparation);
+    if (force.enemyProximitySoftPenalty) addNamed("enemyProximitySoftPenalty", force.enemyProximitySoftPenalty);
     if (force.landmarkAnchoring) addNamed("landmarkAnchoring", force.landmarkAnchoring);
     if (force.palaceDenseClearing) addNamed("palaceDenseClearing", force.palaceDenseClearing);
     if (force.palaceTurrets) addNamed("palaceTurrets", force.palaceTurrets);

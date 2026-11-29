@@ -387,6 +387,9 @@ parser.add_argument('--held-site-threat-probe', action='store_true',
 parser.add_argument('--enemy-border-site-probe', action='store_true',
                     help='Verify that QuantBot may build right up to enemy buildings (protocol 141): an '
                          'enemy building on the border costs nothing, light fire is a fallback site')
+parser.add_argument('--enemy-proximity-probe', action='store_true',
+                    help='Verify EnemyProximitySoftPenalty: ON a zone may touch an enemy building inside enemy '
+                         'turrets that cannot fire on buildings, at a small penalty; OFF refuses that site')
 parser.add_argument('--degradation-probe', action='store_true',
                     help='Verify Dynasty-aligned power damage, foundation decay and their save state')
 parser.add_argument('--radar-probe', action='store_true')
@@ -1098,6 +1101,7 @@ if args.nuclear_probe or args.reactor_safety_probe: env['BALANCE_NUCLEAR_PROBE']
 if args.reactor_safety_probe: env['BALANCE_REACTOR_SAFETY_PROBE'] = '1'
 if args.held_site_threat_probe: env['BALANCE_HELD_SITE_THREAT_PROBE'] = '1'
 if args.enemy_border_site_probe: env['BALANCE_ENEMY_BORDER_SITE_PROBE'] = '1'
+if args.enemy_proximity_probe: env['BALANCE_ENEMY_PROXIMITY_PROBE'] = '1'
 if args.degradation_probe: env['BALANCE_DEGRADATION_PROBE'] = '1'
 if args.radar_probe: env['BALANCE_RADAR_PROBE'] = '1'
 if args.army_probe: env['BALANCE_ARMY_PROBE'] = '1'

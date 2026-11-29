@@ -1010,6 +1010,15 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --build-dir ${CMAKE_BINARY_DIR}
             --output-dir ${CMAKE_BINARY_DIR}/enemy-border-site-probe)
         set_tests_properties(quantbot_enemy_border_site PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        # Stefan, 2026-11-29: "penalise a little like pollution for building near enemy buildings. but you can
+        # build next to enemy buildings" (EnemyProximitySoftPenalty, default off).
+        dunecity_add_test(headless nightly NAME quantbot_enemy_proximity COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --enemy-proximity-probe
+            --repeatable --level 9 --mod dunecity --concrete-required
+            --custom-map "${CMAKE_SOURCE_DIR}/data/maps/singleplayer/4P - 192x192 - DuneCity.ini"
+            --build-dir ${CMAKE_BINARY_DIR}
+            --output-dir ${CMAKE_BINARY_DIR}/enemy-proximity-probe)
+        set_tests_properties(quantbot_enemy_proximity PROPERTIES TIMEOUT 300 PROCESSORS 2)
         foreach(no_spice_map IN ITEMS dunecity low-cash)
             dunecity_add_test(headless nightly NAME quantbot_no_spice_income_${no_spice_map} COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/ai/run-no-spice-city-progress.py

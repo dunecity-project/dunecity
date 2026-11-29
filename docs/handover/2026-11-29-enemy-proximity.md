@@ -1,0 +1,52 @@
+# EnemyProximitySoftPenalty (protocol 197, QuantBot switch, default 0, Air dev ON)
+
+Stefan, 2026-11-29: "penalise a little like pollution for building near enemy buildings. but you can build next
+to enemy buildings see the save noman. they dont build near each other but turrets cant target buildings anyway
+so they should be fine to".
+
+## Cause, from the save (noman-20261129.dls, build 188, Dune City mod revision 95bb…, archived data only)
+
+`tests/ai/enemy-gap-audit.py` loads the save headless and, before play, asks `QuantBot::findPlaceLocation` for
+R/C/I zones and a Wind Trap with one safety input removed at a time (`ENEMY_GAP_ABLATION`), and classifies
+every legal 2x2 origin within 3 tiles of an enemy building (`ENEMY_GAP_CENSUS`). Results:
+`~/Documents/projects/dunecity-results/enemy-gap-noman-v2` (job 20261129T110108-job-fabe62).
+
+- The rule: the site threat in `findPlaceLocation` (`TacticalSafetyPolicy::ordinarySiteUnderFireAllowed`,
+  protocol 141). Every observed enemy weapon whose reach (range + 2) covers a footprint adds 100. Two or more
+  refuse the site; one ranks it after every safe site. Enemy Gun and Rocket Turrets line every front.
+- Census: in all four AI houses, every legal site within 3 tiles of an enemy building was under heavy fire
+  (`clear=0`; house 1: 147 of 147, house 4: 87 of 87, house 5: 108 of 120 plus 12 recent-loss, house 7: 8 of 8).
+- Ablation, OFF: house 1's R zone goes 33 tiles from the enemy (danger 0); without turret danger it goes 8 tiles
+  away. House 4 has no R/C site at all; without turret danger it gets one 5 tiles from the enemy. Recent-loss
+  danger and the score did not move the choice toward the enemy on their own.
+- Turrets cannot fire on buildings while match rule Turrets Can Fire On Buildings is off (the default; the save
+  has it off), so their danger to a building site is not real.
+- Not the cause: build range, the old -10 enemy-border tile score (off since 141), IndustrySeparation.
+  Remaining (unchanged, military): enemy units' and other attackers' danger; most near-enemy sites stay
+  under that fire at the load (`heavy_fire_without_turrets`), but it moves with the units.
+
+## Change (switch ON)
+
+- `QuantBot::buildingSiteDanger` / `siteDangerAt`: a building site's threat leaves out observed enemy Gun/Rocket
+  Turrets that cannot fire on buildings (`TacticalSafetyPolicy::turretSparesBuildings`, only while the match rule
+  is off). Turrets, walls and Nuclear Plants keep `dangerAt`. Used by the placement search and the yard's
+  placement re-check. The grid is stamped from the world as it stands now, with and without the spared
+  turrets; whatever the cached `tacticalDanger` (up to 2 s old) holds beyond today's full stamp is added back.
+  A turret missing from a stale cache therefore never cancels another attacker's fire (Integrator review;
+  probe step 3b), and the result is a pure function of the world plus the saved grid: no new saved state.
+- `TacticalSafetyPolicy::enemyProximityPenalty`: 20 per tile within 5 tiles of an enemy building (walls
+  excluded), 100 when touching. That is the size of the pollution term on a lot beside industry
+  (`residentialCommercialEnvironmentScore`, 3 per point).
+- `ENEMY_PROXIMITY: event=placed ... in_turret_reach=1` is the activation line (`activation-events.json`).
+
+## Acceptance
+
+| Request line | Test | Measured | Result |
+|---|---|---|---|
+| a zone may be built next to an enemy building | `quantbot_enemy_proximity` (4P DuneCity, real yard) | ON: the finished Residential zone placed touching the enemy Wind Trap under 2 enemy Rocket Turrets; OFF holds it | PASS (20261129T111312-ctest-e34de9, d3ea357d) |
+| "penalise a little like pollution" | `quantbot_enemy_proximity` | ON vs OFF score of the touching site differs by exactly 100 | PASS (same job) |
+| turrets that can fire on buildings still count | `quantbot_enemy_proximity` | ON refuses the site with the rule on | PASS (same job) |
+| noman: cities expand into the gap (10 game minutes) | `enemy-gap-audit.py` on noman | new buildings touching an enemy building: ON 48, OFF 2; within 3 tiles: ON 128, OFF 4; new buildings ON 432, OFF 303; ENEMY_PROXIMITY events 467 (263 in turret reach) | ON expands |
+| existing placement/separation/strategy | quantbot_enemy_border_site, quantbot_held_site_threat, quantbot_police_placement, tile_non_infantry_lookup, quantbot_strategy, quantbot_redevelop_low_save, genome contracts, activation report | 9 of 9 passed (20261129T105538-ctest-1da953) | PASS |
+
+Not verified: OFF/ON outcome over many games (no score study run); Air GUI play.
