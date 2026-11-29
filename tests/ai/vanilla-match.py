@@ -279,7 +279,8 @@ ROCK_EXPANSION_FIELDS = ('house', 'event', 'reason', 'own', 'mcv', 'item', 'zone
                          'site_open', 'colonies', 'yards', 'cycle', 'site', 'lost', 'defence', 'allowed', 'mcvs', 'limit',
                          'mcv_due', 'owned', 'small', 'unreachable', 'reserved', 'room', 'enemy', 'eligible', 'refused',
                          'only_owned', 'only_small', 'only_unreachable', 'only_reserved', 'only_room', 'only_enemy',
-                         'danger_route', 'starts')
+                         'danger_route', 'starts', 'near0', 'near1', 'near3', 'own_far', 'own_far_eligible',
+                         'own_far_small', 'own_far_unreachable', 'own_far_reserved', 'own_far_room', 'own_far_enemy')
 ROCK_EXPANSION_ROW_FIELDS = KEY + ROCK_EXPANSION_FIELDS
 # One row per AI_PLAN line (QuantBot AiPlanBuilding, docs/handover/2026-11-29-ai-plan-building.md): a building
 # the AI planned on its site (planned; refused when the engine would not take the plot), a plan adopted after a

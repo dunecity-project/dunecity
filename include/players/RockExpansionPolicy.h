@@ -14,10 +14,16 @@ struct Site { int x=-1,y=-1,room=0,clearance=0,distance=0,baseDistance=0; bool v
 // (its formation holds this house's own building, the formation is too small, no safe ground route,
 // another colonist's formation, too little room around it, an enemy within 12 tiles), or as eligible;
 // only* counts the sites that one rule alone refuses, dangerRoute the unreachable ones a route over
-// unsafe ground would reach, starts the route search's start tiles.
+// unsafe ground would reach, starts the route search's start tiles. With an ownFormationGap: onlyOwnedNear
+// splits the onlyOwned sites by their distance to the build range (0, 1-2, 3 up to the gap); ownFar counts the
+// sites on a formation holding this house's buildings that clear the gap, ownFarFirst under the first other
+// rule that refuses them (small, unreachable, reserved, room, enemy) and ownFarEligible those none refuses.
 struct Rejects {
     int owned=0, small=0, unreachable=0, reserved=0, room=0, enemy=0, eligible=0;
     int onlyOwned=0, onlySmall=0, onlyUnreachable=0, onlyReserved=0, onlyRoom=0, onlyEnemy=0, dangerRoute=0, starts=0;
+    std::array<int,3> onlyOwnedNear{};
+    int ownFar=0, ownFarEligible=0;
+    std::array<int,5> ownFarFirst{};
 };
 // Safety and usable room are eligibility checks. Among eligible sites, main
 // base distance is the first ranking key, never extra clearance or island size.
@@ -142,8 +148,9 @@ inline Site choose(int w,int h,const std::vector<Tile>& tiles,
         int clearance=enemyDistance[i];
         for(const auto& [ex,ey]:offMapEnemies) clearance=std::min(clearance,std::max(std::abs(x-ex),std::abs(y-ey)));
         // Every tile of the 2x2 site has to clear the gap.
-        bool farFromHome=ownFormationGap>0;
-        if(farFromHome) for(int d:{0,1,w,w+1}) if(homeDistance[i+d]<ownFormationGap) farFromHome=false;
+        int homeGap=ownFormationGap>0 ? ownFormationGap : 0;
+        if(ownFormationGap>0) for(int d:{0,1,w,w+1}) homeGap=std::min(homeGap,homeDistance[i+d]);
+        const bool farFromHome=ownFormationGap>0&&homeGap>=ownFormationGap;
         const bool fails[6]={occupied[c]&&!farFromHome,freeCount[c]<minimumRoom,distance[i]<0,bool(reservedComponent[c]),
                              room<minimumRoom,clearance<12};
         if(rejects) {
@@ -155,6 +162,11 @@ inline Site choose(int w,int h,const std::vector<Tile>& tiles,
             if(which>=0) ++*first[which]; else ++rejects->eligible;
             if(count==1) ++*only[which];
             if(fails[2]&&anyRoute[i]) ++rejects->dangerRoute;
+            if(count==1&&which==0&&ownFormationGap>0) ++rejects->onlyOwnedNear[homeGap==0 ? 0 : homeGap<3 ? 1 : 2];
+            if(occupied[c]&&farFromHome) {
+                ++rejects->ownFar;
+                if(which<0) ++rejects->ownFarEligible; else ++rejects->ownFarFirst[which-1];
+            }
         }
         if(fails[0]||fails[1]||fails[2]||fails[3]||fails[4]||fails[5])continue;
         // Manhattan map distance from the main construction yard. MCV BFS

@@ -1528,12 +1528,16 @@ void QuantBot::planCityExpansion(BuildPass& pass) {
             SDL_Log("ROCK_EXPANSION: house=%d event=gate site=%d lost=%d defence=%d allowed=%d mcvs=%d yards=%d limit=%d "
                     "mcv_due=%d owned=%d small=%d unreachable=%d reserved=%d room=%d enemy=%d eligible=%d refused=%d "
                     "only_owned=%d only_small=%d only_unreachable=%d only_reserved=%d only_room=%d only_enemy=%d "
-                    "danger_route=%d starts=%d cycle=%u", houseID, int(rockExpansionSite.isValid()), colonistsLost(),
+                    "danger_route=%d starts=%d near0=%d near1=%d near3=%d own_far=%d own_far_eligible=%d "
+                    "own_far_small=%d own_far_unreachable=%d own_far_reserved=%d own_far_room=%d own_far_enemy=%d "
+                    "cycle=%u", houseID, int(rockExpansionSite.isValid()), colonistsLost(),
                     int(expansionDefenceReady()), int(QuantBotColonisationPolicy::colonisationAllowed(demand)),
                     house->getNumItems(Unit_MCV), house->getNumItems(Structure_ConstructionYard), limit,
                     int(QuantBotColonisationPolicy::due(demand)), r.owned, r.small, r.unreachable, r.reserved, r.room,
                     r.enemy, r.eligible, int(rockSurveyRefused), r.onlyOwned, r.onlySmall, r.onlyUnreachable,
-                    r.onlyReserved, r.onlyRoom, r.onlyEnemy, r.dangerRoute, r.starts, now);
+                    r.onlyReserved, r.onlyRoom, r.onlyEnemy, r.dangerRoute, r.starts, r.onlyOwnedNear[0],
+                    r.onlyOwnedNear[1], r.onlyOwnedNear[2], r.ownFar, r.ownFarEligible, r.ownFarFirst[0],
+                    r.ownFarFirst[1], r.ownFarFirst[2], r.ownFarFirst[3], r.ownFarFirst[4], now);
         }
     } else {
         state.zoneRoomExhausted = state.noZoneSite = false;
