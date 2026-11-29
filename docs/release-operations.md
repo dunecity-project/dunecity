@@ -234,6 +234,12 @@ must remain explicit; do not invent a new tag merely to prove automation.
   DMG from that ZIP, without compiling, signing or recreating the ZIP. Thus DMG
   generation does not block CI-ready. A missing DMG without a valid deferral
   marker is an error, never permission to rebuild.
+  Windows integration CI likewise retains its normal Release/OFF EXE and ZIP.
+  Staging downloads only the independently green exact-SHA producer's artifact,
+  verifies the original run/attempt, Release/OFF/PCH-off configuration and both
+  package digests, and keeps its original build metadata. It does not initialize
+  MSVC, restore SDKs, recompile or rebuild the installer a second time. Publication
+  still requires every CI job and the exact-source green AWS receipt.
   The standalone CPack recipe must provide its full package description, not
   only the summary inherited by a configured CMake build. Its regression runs
   real CPack on a tiny payload (ZIP everywhere, DragNDrop on macOS); mocked tool

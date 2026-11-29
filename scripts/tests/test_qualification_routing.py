@@ -133,6 +133,30 @@ class LinuxSanitizerCacheTests(unittest.TestCase):
                       "-L '${{ needs.select-inputs.outputs.tier }}' -LE gui", run_tests)
 
 
+
+class WindowsPackageReuseTests(unittest.TestCase):
+    def test_windows_packages_are_produced_once_and_exact_ci_artifacts_are_reused(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/build.yml').read_text()
+        lane = workflow.split('  build-windows:\n', 1)[1].split('\n  release-headless-qualification:', 1)[0]
+        self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/integrate/feature-batch'", lane)
+        reuse = lane.split('      - name: Reuse the green integration Windows packages\n', 1)[1]
+        self.assertIn('run-id: ${{ needs.select-inputs.outputs.windows_run }}', reuse)
+        self.assertIn('name: DuneCity-Windows-Installer', reuse)
+        self.assertIn('digest-mismatch: error', reuse)
+        self.assertIn('validate-windows-reuse --sha "$env:SOURCE_SHA" --run-id "$env:SOURCE_RUN"', reuse)
+        for name in ('Install NSIS', 'Preflight Windows installer configuration',
+                     'Check installer desktop shortcut', 'Initialise the MSVC x64 toolchain',
+                     'Install sccache', 'Setup vcpkg', 'Configure CMake', 'Build',
+                     'Check nested game stack budgets', 'Verify secure relay support'):
+            step = lane.split('      - name: ' + name + '\n', 1)[1].split('\n      - ', 1)[0]
+            self.assertIn("if: needs.select-inputs.outputs.windows_run == ''", step)
+        for name in ('Create Installer Package', 'Record Windows package inputs'):
+            step = lane.split('      - name: ' + name + '\n', 1)[1].split('\n      - ', 1)[0]
+            self.assertIn("env.PACKAGE_BUILD == 'true'", step)
+            self.assertIn("needs.select-inputs.outputs.windows_run == ''", step)
+            self.assertIn('inputs.windows_cache_probe != true', step)
+        self.assertIn('staging-nightly', workflow.split('  dev-release:\n', 1)[1])
+
 class SkirmishShardCoverageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
