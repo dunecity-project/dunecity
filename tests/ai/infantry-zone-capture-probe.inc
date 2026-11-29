@@ -92,6 +92,11 @@ struct Fixture {
         rules.concreteRequired = false;
         rules.immortalHumanPlayer = false;
         rules.instantBuild = false;
+        // Stefan, protocol 206: "in dune city change it so rocket turrets fire on enemy buildings by default
+        // again (option enabled). it also applies to garrisoned buildings: they fire on enemy buildings."
+        // squad_children's first captured lot holds a Trooper four tiles from the next child's enemy lot, so
+        // that default shoots it; each capture is checked on its own, keeping the unit-only combat premise.
+        rules.turretsFireOnBuildings = false;
         GameInitSettings init("infantry-zone-capture.ini", fixtureMap(), "Infantry zone probe", true, rules);
         init.randomSeed = 20261128;
         GameInitSettings::HouseInfo owners(HOUSE_HARKONNEN, 1);
