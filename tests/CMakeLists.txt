@@ -1046,6 +1046,16 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --build-dir ${CMAKE_BINARY_DIR}
             --output-dir ${CMAKE_BINARY_DIR}/human-stuck-build-probe)
         set_tests_properties(human_cancel_stuck_build PROPERTIES TIMEOUT 600 PROCESSORS 2)
+        # AI repair under fire (Stefan, 2026-11-29: "i think the ais are spending all their money building
+        # under turret fire and also repairing under fire"; an unconditional AI rule): an AI structure hit within
+        # the last 5 s is neither charged nor healed, resumes 5 s after its last hit (across a disk save too),
+        # and human auto-repair under the same hits is unchanged. Enemy attacks are off so only the probe hits.
+        dunecity_add_test(headless nightly NAME ai_repair_under_fire COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --repair-under-fire-probe
+            --repeatable --mod dunecity --attack-percent 0
+            --build-dir ${CMAKE_BINARY_DIR}
+            --output-dir ${CMAKE_BINARY_DIR}/repair-under-fire-probe)
+        set_tests_properties(ai_repair_under_fire PROPERTIES TIMEOUT 600 PROCESSORS 2)
         # AiParallelYards and AiRockExpansion (docs/handover/2026-11-29-ai-city-expansion.md): yards follow
         # income and build backlog and stay home; a city with nowhere left to zone settles free rock and zones it.
         dunecity_add_test(headless nightly NAME quantbot_parallel_yards COMMAND ${Python3_EXECUTABLE}

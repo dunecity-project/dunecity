@@ -700,7 +700,11 @@
 // 247: Parks and the pollution-relocation estimate count only land value the Micropolis formula moves
 //      past its 1..250 clamp; the derived CitySimulation land-value base layer is appended to the
 //      spectator observer runtime stream. No save change; default games' land value unchanged.
-#define NETWORK_PROTOCOL_VERSION            247
+// 248: An AI structure hit within the last 5 s neither pays for nor gains repair; its repair stays on and
+//      resumes after 5 s without a hit (Stefan, 2026-11-29: "i think the ais are spending all their money
+//      building under turret fire and also repairing under fire"; an unconditional AI rule, Rocket Turrets
+//      included). Human auto-repair is unchanged. Save 9923 carries each structure's last-hit cycle.
+#define NETWORK_PROTOCOL_VERSION            248
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

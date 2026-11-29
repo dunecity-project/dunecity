@@ -235,6 +235,7 @@ void checkGarrisonLegacyHealth() {
     for(auto* unit : units) unit->handleDamage(4, NONE_ID, nullptr);
     const Uint32 version = f.game->loadedSavegameVersion;
     constexpr Uint32 sentinel = 0x47534c54;
+    constexpr size_t lastHitBytes = sizeof(Uint32); // 9923, at the end of StructureBase
     const std::array<Uint32, 7> legacyVersions{{9905, 9906, 9907, 9909, 9910, 9911,
         SAVEGAMEVERSION_ZONE_GARRISON_NO_AUTO_RETREAT - 1}};
     const size_t legacyCount = legacyVersions.back() > 9911 ? legacyVersions.size() : legacyVersions.size() - 1;
@@ -242,7 +243,18 @@ void checkGarrisonLegacyHealth() {
         const Uint32 legacy = legacyVersions[index];
         OMemoryStream old;
         old.open();
-        zone->StructureBase::save(old);
+        {
+            // These layouts end the StructureBase record before the last-hit cycle (9923).
+            static_assert(SAVEGAMEVERSION_STRUCTURE_LAST_HIT > SAVEGAMEVERSION_ZONE_GARRISON_NO_AUTO_RETREAT,
+                          "Legacy garrison layouts predate the last-hit cycle");
+            OMemoryStream base;
+            base.open();
+            zone->StructureBase::save(base);
+            require(base.getDataLength() > lastHitBytes,
+                    "garrison_legacy_health: the StructureBase record has no last-hit cycle to drop");
+            for(size_t i = 0; i + lastHitBytes < base.getDataLength(); ++i)
+                old.writeUint8(static_cast<Uint8>(base.getData()[i]));
+        }
         old.writeUint8(static_cast<uint8_t>(zone->getZoneType()));
         DuneCity::ResidentialPopulation::write(old, zone->getResidentialPopulation());
         old.writeUint32Vector(zone->getGarrison());
@@ -270,7 +282,7 @@ void checkGarrisonLegacyHealth() {
             modern.writeUint32(sentinel);
             const size_t retiredHealth = legacy < SAVEGAMEVERSION_ZONE_GARRISON_NO_HEAL
                 ? (legacy < SAVEGAMEVERSION_ZONE_GARRISON_SHELTER ? 16 : 8) * units.size() : 0;
-            require(modern.getDataLength() + retiredHealth + (attempted ? 1 : 0) == old.getDataLength(),
+            require(modern.getDataLength() + retiredHealth + (attempted ? 1 : 0) == old.getDataLength() + lastHitBytes,
                     "garrison_legacy_health: the new save retained obsolete health or retreat-latch bytes");
             f.game->loadedSavegameVersion = SAVEGAMEVERSION;
             IMemoryStream modernInput(modern.getData(), modern.getDataLength());

@@ -291,7 +291,11 @@
 //       upgradeProgressFromStartingCredits): how long a human-only house's finished building has waited
 //       in a Construction Yard to be placed. An older save starts every wait at 0. (Placeholder; the
 //       final number is set at landing.)
-#define SAVEGAMEVERSION     9922
+// 9923: Each structure's last-hit cycle (StructureBase::lastDamageCycle_, the tail of the StructureBase record),
+//       which holds an AI structure's repair for 5 s after each hit. An older save's structures start unhit.
+#define SAVEGAMEVERSION     9923
+/// First save with each structure's last-hit cycle.
+#define SAVEGAMEVERSION_STRUCTURE_LAST_HIT 9923
 /// First save with each builder's stuck-placement wait.
 #define SAVEGAMEVERSION_HUMAN_STUCK_BUILD 9922
 /// First save with StrikeStaging's strike size, streak and strike record (QuantBot tail).

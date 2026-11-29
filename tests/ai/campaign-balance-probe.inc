@@ -72,6 +72,7 @@
 #include "spice-income-probe.inc"
 #include "preplace-queue-probe.inc"
 #include "human-stuck-build-probe.inc"
+#include "repair-under-fire-probe.inc"
 #include "sidebar-grid-probe.inc"
 #include "formation-wave-measure.inc"
 #include "wave-formation-probe.inc"
@@ -319,10 +320,11 @@ int runCampaignBalanceProbe() {
     for (const auto& [h,team] : roster) {
         GameInitSettings::HouseInfo info(static_cast<HOUSETYPE>(h), team);
         if (h==humanHouse && !localSpectator) info.addPlayerInfo({settings.general.playerName,"HumanPlayer"});
-        // The pre-placement, sidebar grid and human stuck-build probes drive the human house
-        // alone: a partner AI would order and place from the same yards.
+        // The pre-placement, sidebar grid, human stuck-build and repair-under-fire probes drive the
+        // human house alone: a partner AI would order and place from the same yards, or make it an AI house.
         if (!((std::getenv("BALANCE_PREPLACE_PROBE") || std::getenv("BALANCE_SIDEBAR_GRID_PROBE")
-               || std::getenv("BALANCE_HUMAN_STUCK_BUILD_PROBE")) && h==humanHouse)) {
+               || std::getenv("BALANCE_HUMAN_STUCK_BUILD_PROBE") || std::getenv("BALANCE_REPAIR_UNDER_FIRE_PROBE"))
+              && h==humanHouse)) {
             std::string playerClass = h==humanHouse ? partnerClass : enemyClass;
             if (!matchSides.empty()) {
                 const auto side = std::find_if(matchSides.begin(), matchSides.end(), [h=h](const auto& s) { return s.house == h; });
@@ -569,6 +571,11 @@ int runCampaignBalanceProbe() {
     }
     if (std::getenv("BALANCE_STUCK_BUILD_PROBE")) {
         runStuckBuildProbe(game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_REPAIR_UNDER_FIRE_PROBE")) {
+        // Takes the owning pointer: it saves and reloads the match.
+        runRepairUnderFireProbe(game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
     }
     if (std::getenv("BALANCE_HUMAN_STUCK_BUILD_PROBE")) {
