@@ -1341,25 +1341,31 @@ std::shared_ptr<const std::vector<int>> QuantBot::buildingSiteDanger() const {
     auto& cache = siteDangerCache;
     if (cache.grid && cache.w == w && cache.h == h && cache.stamps == stamps && cache.tactical == tacticalDanger)
         return cache.grid;
-    // Both grids are stamped exactly like refreshTacticalDanger: `grid` without the spared turrets,
-    // `all` with them.
-    std::vector<int> all(tiles, 0);
-    auto grid = std::make_shared<std::vector<int>>(tiles, 0);
+    // Only tiles an observed enemy Gun or Rocket Turret reaches now differ from tacticalDanger, the threat
+    // every other site reads (dangerAt). There both grids are stamped exactly like refreshTacticalDanger:
+    // `out` without the spared turrets, `all` with them.
+    const bool haveTactical = tacticalDanger.size() == tiles;
+    auto grid = haveTactical ? std::make_shared<std::vector<int>>(tacticalDanger)
+                             : std::make_shared<std::vector<int>>(tiles, 0);
     auto& out = *grid;
-    for (const auto& stamp : stamps)
-        for (int y = std::max(0, stamp.y-stamp.radius); y <= std::min(h-1, stamp.y+stamp.radius); ++y)
-            for (int x = std::max(0, stamp.x-stamp.radius); x <= std::min(w-1, stamp.x+stamp.radius); ++x)
-                if (stamp.reachesRock || !getMap().getTile(x,y)->isRock()) {
-                    all[y*w+x] = std::min(10000, all[y*w+x] + 100);
-                    if (!stamp.spared) out[y*w+x] = std::min(10000, out[y*w+x] + 100);
-                }
-    // The cached tacticalDanger may be up to a refresh old. Whatever it holds
-    // beyond today's stamps (attackers since moved or lost from sight) still
-    // counts, so the result is never below the current non-turret threat nor
-    // below the cached threat less today's own stamps.
-    if (tacticalDanger.size() == tiles)
+    if (std::any_of(stamps.begin(), stamps.end(), [](const auto& stamp) { return stamp.spared; })) {
+        std::vector<int> all(tiles, 0), others(tiles, 0);
+        std::vector<uint8_t> covered(tiles, 0);
+        for (const auto& stamp : stamps)
+            for (int y = std::max(0, stamp.y-stamp.radius); y <= std::min(h-1, stamp.y+stamp.radius); ++y)
+                for (int x = std::max(0, stamp.x-stamp.radius); x <= std::min(w-1, stamp.x+stamp.radius); ++x)
+                    if (stamp.reachesRock || !getMap().getTile(x,y)->isRock()) {
+                        all[y*w+x] = std::min(10000, all[y*w+x] + 100);
+                        if (stamp.spared) covered[y*w+x] = 1;
+                        else others[y*w+x] = std::min(10000, others[y*w+x] + 100);
+                    }
+        // Under a turret: today's other attackers, plus whatever the cached tacticalDanger (up to a
+        // refresh old) holds beyond today's stamps (attackers since moved or lost from sight), so a
+        // turret missing from the cache never cancels another attacker's fire.
         for (size_t i = 0; i < tiles; ++i)
-            out[i] = std::min(10000, out[i] + std::max(0, tacticalDanger[i] - all[i]));
+            if (covered[i])
+                out[i] = std::min(10000, others[i] + std::max(0, (haveTactical ? tacticalDanger[i] : 0) - all[i]));
+    }
     cache.w = w; cache.h = h;
     cache.stamps.swap(stamps);
     cache.tactical = tacticalDanger;

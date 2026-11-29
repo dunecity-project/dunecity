@@ -694,7 +694,10 @@
 // 245: Every AI builds under enemy Gun/Rocket Turrets, whether or not they fire on buildings (Stefan, 2026-11-29:
 //      "turn it on by default i dont need an option for it - i want it on for the ai"; no switch), and campaign
 //      opponents get required Silo recovery (Stefan: "yes"). Changes AI orders in every game; no save change.
-#define NETWORK_PROTOCOL_VERSION            245
+// 246: The 245 site-danger grid equals tacticalDanger except on tiles an observed enemy Gun/Rocket Turret
+//      reaches (those keep the turret-free stamp, Stefan's rule unchanged); 245 had shifted every AI's
+//      placements away from turrets too. Changes AI orders; no save change.
+#define NETWORK_PROTOCOL_VERSION            246
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

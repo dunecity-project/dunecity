@@ -963,10 +963,11 @@ private:
     void refreshTacticalDanger();
     int dangerAt(Coord pos, Coord size = Coord(1, 1), bool losses = false) const;
     /// The tactical danger to a building site, without observed enemy Gun and Rocket Turrets, whether or not
-    /// they may fire on buildings (game rule, every AI; TacticalSafetyPolicy.h). Stamped from the world as it
-    /// stands now, plus whatever the cached tacticalDanger holds beyond today's stamps, so a stale cache can
-    /// never subtract a turret it has not seen yet. Null without a game. The last grid is reused while its
-    /// exact inputs (every attacker's stamp, tacticalDanger, map size) are unchanged.
+    /// they may fire on buildings (game rule, every AI; TacticalSafetyPolicy.h). tacticalDanger, except on the
+    /// tiles a turret reaches now: there today's other attackers plus whatever tacticalDanger holds beyond
+    /// today's stamps, so a turret missing from a stale cache never cancels another attacker's fire. Null
+    /// without a game. The last grid is reused while its exact inputs (every attacker's stamp,
+    /// tacticalDanger, map size) are unchanged.
     std::shared_ptr<const std::vector<int>> buildingSiteDanger() const;
     /// Derived state for buildingSiteDanger; never serialised.
     struct SiteDangerCache {

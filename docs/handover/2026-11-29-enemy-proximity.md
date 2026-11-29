@@ -64,3 +64,10 @@ proximity penalty stays behind `EnemyProximitySoftPenalty` (default 0).
 with the switch OFF and ON and with the fire-on-buildings rule off and on; the stale-picture Tanks still keep
 it refused OFF and ON; the real yard path now runs with the switch OFF and the rule on, and places the zone
 on the site touching the enemy building.
+
+Fix (2026-11-29, after 245): 245 applied the "today's stamps plus the cached excess" grid to every tile, so with no
+turret near a site it still differed from `tacticalDanger` (it added attackers' current positions). That changed
+placements in every game and failed `economy_first_variant_A` (zones placed by minute 10: 3 vs 13, against 28 vs 11
+before 245). Controls on `economy_first`: turret exemption off but the 245 grid kept, 3 vs 13 (unchanged, so not the
+turret rule); site danger read from `tacticalDanger` as before 245, 28 vs 11. The grid now equals `tacticalDanger`
+except on tiles an observed enemy Gun or Rocket Turret reaches now, which keep the 245 turret-free stamp.
