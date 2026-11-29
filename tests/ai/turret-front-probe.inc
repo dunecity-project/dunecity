@@ -26,8 +26,9 @@
 //                   a turret within range of them, which stands and fires on them
 //   creep-off       the same with the switch off: no creep order
 //   creep-covered   switch on, two enemy Rocket Turrets cover the Quads: no creep order
-//   retire-on       20 own turrets deep in the rear, 4 at the front, 2 by the Palace: rear turrets
-//                   go, at most four a review, front and Palace turrets stay
+//   retire-on       20 own turrets deep in the rear, 4 at the front, 2 by the Palace, and a bot
+//                   without cash (the turrets stay the fixture's): rear turrets go, at most four a
+//                   review, front and Palace turrets stay
 //   retire-off      the same with the switch off: every turret stays
 //   drill-on        an enemy base 18 tiles from the own base's edge, guarded by Quads: TurretDrill
 //                   builds a dense mass toward and into it (turrets touching, within range of the
@@ -260,12 +261,12 @@ int health(Uint32 id) {
     return object ? int(lround(object->getHealth())) : 0;
 }
 
-/// Plays until \a done or \a cycles; returns the cycles played. The bot's cash is topped up to
-/// 5,000 whenever it falls below (a mid-game income; the fixture has no harvesting economy, and the
-/// bot otherwise spends its starting credits on its base before the case's situation matters).
-template<typename Done> int play(Fixture& f, int cycles, Done done) {
+/// Plays until \a done or \a cycles; returns the cycles played. With \a topUp the bot's cash is topped
+/// up to 5,000 whenever it falls below (a mid-game income; the fixture has no harvesting economy, and
+/// the bot otherwise spends its starting credits on its base before the case's situation matters).
+template<typename Done> int play(Fixture& f, int cycles, Done done, bool topUp = true) {
     for(int c = 0; c < cycles; ++c) {
-        if(f.own->getCredits() < 5000) f.own->addCredits(FixPoint(5000 - f.own->getCredits()));
+        if(topUp && f.own->getCredits() < 5000) f.own->addCredits(FixPoint(5000 - f.own->getCredits()));
         f.game->updateGameState();
         if(c % 64 == 0 && done()) return c;
     }
@@ -447,9 +448,15 @@ void retire(bool on) {
         for(Uint32 id : ids) n += int(health(id) > 0);
         return n;
     };
-    // Two reviews (kRetirePeriodCycles each) and a margin.
+    // The bot keeps no cash and gets no top-up, so every turret is one the fixture placed. With money
+    // it grew a city into the deep rear and covered it with turrets deeper than these: since protocol
+    // 226 the topped-up vault, always full, latches Silo recovery at cycle 199, the city then starts
+    // beside the rear turrets, and the second review retired three of the bot's own new turrets
+    // (staging 7a3187ab0).
+    f.own->takeCredits(FixPoint(f.own->getCredits()));
+    // Reviews at the start and every kRetirePeriodCycles after it: three, and a margin.
     const int cycles = int(2 * TurretFrontPolicy::kRetirePeriodCycles) + 600;
-    play(f, cycles, [] { return false; });
+    play(f, cycles, [] { return false; }, false);
     const int rearLeft = standing(rear), frontLeft = standing(front), palaceLeft = standing(palace);
     if(!on) {
         require(rearLeft == 20 && frontLeft == 4 && palaceLeft == 2 && f.bot->turretRetired == 0,
