@@ -104,9 +104,30 @@ with six free Troopers waiting. An enemy MCV stands 33, 27, 33, 27, 33 and 27 ti
 then 22 tiles. The lot releases exactly once, unharmed, nobody is ordered in while the enemy is 27 tiles
 away, and the front fill mans it again once the enemy is 22 tiles away.
 
+## Front-follow recheck on the Air map (Main: "Report whether the +0.133 gain holds")
+
+The study188 front contrast was replayed at base a63e2d79a (HoldRadius and hysteresis in), priority 10: Air
+1v3, 90 game minutes, seeds 9441-9464 x four seat rotations, 96 games, no errors. The candidate seat
+`garrison-grow-hold-air-on` (front follow) played three `garrison-front-air-off` seats. The study188 private
+chooser (`[Play Style] ZoneFrontGarrison=0` vetoes the front planner) is carried only in private commit
+c885a9e3; current code has no front-OFF switch while Garrisoning and Capturing is on. In the jobs
+`20261129T184630-HR-front2-air-aws-7f0bb7`, `…184637-HR-front2-air-aws-mel2-f7bc59` and
+`…184646-HR-front2-air-aws-mel4-204977`, only the candidate house logged front orders. The run was
+scored as study188: match_score per game, candidate minus the mean of the controls, then the mean of the
+per-seed means, with a 10,000-draw bootstrap.
+
+| Run | Candidate | Control | Difference | 95% CI |
+|---|---:|---:|---:|---:|
+| study188 (frozen 188) | -0.090 | -0.223 | +0.133 | [+0.046, +0.219] |
+| a63e2d79a + HoldRadius | -0.110 | -0.155 | +0.045 | [-0.064, +0.155] |
+
+The gain does not hold clearly: the estimate is a third of before, and its interval includes 0.
+Eliminations rose (candidate 35/96, controls 106/288; study188 14/96 and 68/288). The base moved by 55
+protocol versions, so this does not separate HoldRadius from everything else that changed. A first
+attempt with the 188 styles alone (`d5896a5a`) played four identical seats and was discarded.
+
 ## Not verified
 
 - Playtest on the Air.
-- Battle outcomes ON vs OFF. The front-follow gain (+0.133 on the Air map) was not re-measured with far
-  front lots excluded.
+- Front follow with HoldRadius against front follow without it on the same base.
 - Lots whose nearest enemy stays between 25 and 30 tiles are no longer refilled once empty.
