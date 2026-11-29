@@ -88,6 +88,45 @@ Revision saveMod(const std::string& modName) {
     const bool bundled=bundledMod(modName);
     if(bundled) id.clear(); // Derive from complete content, including optional asset packs.
     else if(id.empty()) id=newID();
+    const auto capture=[&](const fs::path& directory) {
+        auto r=store().capture("mod",id,info.displayName.empty()?modName:info.displayName,
+                               manager.getContentBase(modName),"",directory);
+        // Bundled identities derive from content; writing a pointer would alter
+        // integrity-checked installer payloads such as Tornie.
+        if(!bundled) pointer(metadata,r);
+        return r;
+    };
+    if(manager.getRuleChain(modName).size()>1) {
+        // A submod's revision is its complete effective mod: its own files, the ObjectData.ini
+        // and QuantBot Config.ini it plays, one GameOptions.ini holding its rule layers in the
+        // order they apply, and its metadata without the Parent Mod link. A pinned game never
+        // follows a later parent, and the submod's own folder keeps only its own files.
+        const auto stage=store().root()/(".mod-"+newID());
+        try {
+            fs::create_directories(stage);
+            for(const auto& entry:fs::recursive_directory_iterator(path)) {
+                const auto target=stage/fs::relative(entry.path(),path);
+                if(entry.is_directory()) fs::create_directories(target);
+                else if(entry.is_regular_file()) fs::copy_file(entry.path(),target);
+            }
+            fs::copy_file(manager.getObjectDataPath(modName),stage/"ObjectData.ini",fs::copy_options::overwrite_existing);
+            fs::copy_file(manager.getQuantBotConfigPath(modName),stage/"QuantBot Config.ini",fs::copy_options::overwrite_existing);
+            std::string options;
+            for(const auto& layer:manager.getGameOptionsLayers(modName)) {
+                if(!fs::is_regular_file(layer)) continue;
+                auto bytes=readFile(layer);
+                if(!bytes.empty()&&bytes.back()!='\n') bytes+='\n';
+                options+=bytes;
+            }
+            atomicWrite(stage/"GameOptions.ini",options);
+            INIFile modIni((stage/"mod.ini").string());
+            modIni.removeKey("Mod","Parent Mod");
+            if(!modIni.saveChangesTo((stage/"mod.ini").string())) throw std::runtime_error("Cannot save the mod's metadata.");
+            auto r=capture(stage);
+            fs::remove_all(stage);
+            return r;
+        } catch(...) { std::error_code e;fs::remove_all(stage,e);throw; }
+    }
     // Materialize the effective rules rather than depending on a mutable vanilla fallback.
     for(const char* file:{"ObjectData.ini","QuantBot Config.ini","GameOptions.ini"}) {
         if(!fs::exists(path/file)) {
@@ -96,12 +135,7 @@ Revision saveMod(const std::string& modName) {
             fs::copy_file(fallback,path/file);
         }
     }
-    auto r=store().capture("mod",id,info.displayName.empty()?modName:info.displayName,
-                           manager.getContentBase(modName),"",path);
-    // Bundled identities derive from content; writing a pointer would alter
-    // integrity-checked installer payloads such as Tornie.
-    if(!bundled) pointer(metadata,r);
-    return r;
+    return capture(path);
 }
 bool bundledModMatchesRevisionAtGameVersion(const std::string& modName,const std::string& gameVersion,
                                            const std::string& revisionHash) {

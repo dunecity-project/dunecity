@@ -16,12 +16,11 @@
 #include <random>
 
 namespace CivWars {
+// Stefan, 2026-11-29: "civwars is really just dune city mod with a different map seeding to
+// start and research at beginning" ... "plus research on". The rules are Dune City's, inherited
+// through the CivWars mod (Parent Mod = dunecity); a generated match adds only its research.
 SettingsClass::GameOptionsClass matchRules(SettingsClass::GameOptionsClass rules) {
     rules.researchLab = true;
-    rules.sandwormsRespawn = true;
-    rules.trooperAntiAir = true;
-    rules.cityEffects = true;
-    rules.originalUnitDamage = true;
     rules.startTechLevel = 0;   // always its generated level 1, raised by research
     return rules;
 }

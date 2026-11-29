@@ -82,6 +82,13 @@ public:
     bool isTornieContentActive() const {
         return activeContentBase == "Tornie";
     }
+    /**
+     * Dune City or a mod built on it: a submod such as Civilization Wars, an editable copy, or a
+     * pinned Workshop revision of either, by declared content base. Every Dune City rule gate
+     * asks this (or isDuneCityContentActive() for the active mod); a folder name never decides it.
+     */
+    bool isDuneCityFamily(const std::string& name) const;
+    /// isDuneCityFamily() for the active mod, cached on activation for per-frame gates.
     bool isDuneCityContentActive() const {
         return initialized && activeContentBase == "dunecity";
     }
@@ -136,28 +143,51 @@ public:
      */
     ModInfo getModInfo(const std::string& name) const;
     
+    // === Submods ===
+
+    /**
+     * The mods whose rules @a name plays, its own first: the mod, then the installed mod its
+     * mod.ini names as `Parent Mod`, and so on. A submod ships only its own differences and plays
+     * everything else from its parent, including that parent's later changes (Civilization Wars
+     * is Dune City's submod). Vanilla is every mod's base already and never a parent; a pinned
+     * Workshop revision is a complete copy of its effective rules and never inherits.
+     */
+    std::vector<std::string> getRuleChain(const std::string& name) const;
+
+    /// The mod whose Game Rules choices @a name plays and saves: the root of its rule chain.
+    std::string getRulesOwner(const std::string& name) const;
+
+    /**
+     * The GameOptions.ini files that make @a name's rules, in the order they apply: its rules
+     * owner's own (vanilla's when it has none), then each submod's own down to @a name. The
+     * player's Game Rules choices apply after the first file, so a submod's own rules win.
+     */
+    std::vector<std::string> getGameOptionsLayers(const std::string& name) const;
+
+    /**
+     * Game Rules keys the active mod's submod GameOptions.ini files set (Civilization Wars:
+     * Research Lab). The submod owns them: player choices never override them, and saving Game
+     * Rules from the submod keeps the rules owner's own choices for them unchanged.
+     */
+    std::vector<std::string> getActiveSubmodGameOptionKeys() const;
+
+    /**
+     * The ObjectData.ini / QuantBot Config.ini @a name plays: its own, else its parent mods'
+     * (getRuleChain()), else vanilla's, else the install template.
+     */
+    std::string getObjectDataPath(const std::string& name) const;
+    std::string getQuantBotConfigPath(const std::string& name) const;
+
     // === Path getters for active mod ===
     
-    /**
-     * Get path to active mod's ObjectData.ini.
-     * Falls back to vanilla if mod doesn't have this file.
-     */
+    /// getObjectDataPath() for the active mod.
     std::string getActiveObjectDataPath() const;
     
-    /**
-     * Get path to active mod's QuantBot Config.ini.
-     * Falls back to vanilla if mod doesn't have this file.
-     */
+    /// getQuantBotConfigPath() for the active mod.
     std::string getActiveQuantBotConfigPath() const;
     
     /**
-     * Get path to active mod's GameOptions.ini.
-     * Falls back to vanilla if mod doesn't have this file.
-     */
-    std::string getActiveGameOptionsPath() const;
-    
-    /**
-     * Load game options from active mod's GameOptions.ini.
+     * Load game options from the active mod's GameOptions.ini layers (getGameOptionsLayers()).
      * \param baseOptions The base options to override (usually settings.gameOptions)
      * \return Options with mod overrides applied
      */
@@ -359,6 +389,25 @@ private:
      */
     std::string computeCombinedChecksumForDirectory(const std::string& modName,
                                                     const std::filesystem::path& directory) const;
+
+    /// getRuleChain() for a mod whose own files are in @a directory (a staged received copy).
+    std::vector<std::string> ruleChainFrom(const std::string& name, const std::filesystem::path& directory) const;
+
+    /// The folders @a chain's rules come from: @a own for its first mod, then each parent's.
+    std::vector<std::filesystem::path> ruleDirectories(const std::vector<std::string>& chain,
+                                                       const std::filesystem::path& own) const;
+
+    /// The first of @a directories holding @a file, else vanilla's file, else the install's
+    /// @a templateName (when given and present); the mod's own path when nothing exists.
+    std::string resolveRuleFile(const std::vector<std::filesystem::path>& directories, bool vanillaItself,
+                                const char* file, const char* templateName) const;
+
+    /// getGameOptionsLayers() over explicit folders.
+    std::vector<std::string> gameOptionsLayers(const std::vector<std::filesystem::path>& directories,
+                                               bool vanillaItself) const;
+
+    /// The checksum part for @a layers: one file hashes exactly as it always has.
+    static std::string hashGameOptionsLayers(const std::vector<std::string>& layers);
 
     /**
      * Returns true when the installed mod's ObjectData.ini canonical hash

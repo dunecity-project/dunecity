@@ -174,8 +174,7 @@ OptionsMenu::OptionsMenu() : MenuBase()
     pages[0].addWidget(&introHBox, 32);
     pages[0].addWidget(VSpacer::create(6));
 
-    const bool duneCityActive = ModManager::instance().isInitialized()
-        && ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) == "dunecity";
+    const bool duneCityActive = ModManager::instance().isDuneCityContentActive();
     duneCitySkinHBox.addWidget(Spacer::create(), 0.5);
     duneCitySkinHBox.addWidget(optionLabel(_("Campaign Graphics Skin")), 190);
     duneCityCampaignSkinDropDownBox.addEntry(_("Classic"), 0);

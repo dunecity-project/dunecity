@@ -22,7 +22,7 @@ bool immutableMod(const std::string& name) {
 bool bundledMod(const std::string& name) {
     return name == "vanilla" || name == "dunecity" || name == "Dune2R"
         || name == "Tornie" || name == "TornieLite" || name == "Jericho"
-        || name == "JerichoLite" || name == "ArcaKev" || name == "ArcaKevLite";
+        || name == "JerichoLite" || name == "ArcaKev" || name == "ArcaKevLite" || name == "CivWars";
 }
 }
 

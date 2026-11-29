@@ -797,9 +797,9 @@ struct QuantBotConfig {
         int cityGrowthTaxPopulation;
         /// Batch3 City economy experiments, each 0 = OFF, 1/2 = hashed levels; default 0 except
         /// CityCapitalPacing (docs/ai-scenario-matrix.md, "Batch3 City economy experiments"). Only
-        /// DuneCity Custom skirmish on an initially spice-bearing map
-        /// (QuantBot::cityEconomyExperimentScope); Vanilla, campaigns, Civilization Wars and
-        /// no-spice maps are inert.
+        /// Dune City family (Civilization Wars included) Custom skirmish on an initially
+        /// spice-bearing map (QuantBot::citySpiceScope); Vanilla, campaigns and no-spice maps are
+        /// inert. Civilization Wars' Lab and studies are never income-held (civWarsResearch).
         /// TechIncomeTiming's 1x/2x income gate for producer technology, research-enabled only;
         /// default 2 since protocol 120 (1 in protocols 118-119).
         int cityCapitalPacing;

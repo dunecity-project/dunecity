@@ -806,6 +806,13 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             ${CMAKE_SOURCE_DIR}/tests/mods/run-shipped-mod-update-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/shipped-mod-update-probe)
         set_tests_properties(shipped_mod_update PROPERTIES TIMEOUT 600 PROCESSORS 2)
+        # Civilization Wars is Dune City's submod: an update drops its copied rule files, it plays
+        # Dune City's files and Game Rules choices with its own Research Lab, the shipped QuantBot
+        # switches reach it, and an old Civ Wars save keeps its pinned revision.
+        dunecity_add_test(headless nightly NAME civwars_submod COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/mods/run-civwars-submod-probe.py
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/civwars-submod-probe)
+        set_tests_properties(civwars_submod PROPERTIES TIMEOUT 900 PROCESSORS 2)
         # Sihaya-Phonics stacks two scenario sandworms on tile 790. The second
         # cannot be placed and is destroyed while an observed game's map loads,
         # before any local player exists; that crashed 1.0.830 at startup.

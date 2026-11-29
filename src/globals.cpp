@@ -139,7 +139,8 @@ std::string userGameOptionsSection() {
     if(!mods.isInitialized() || mods.getActiveModName() == "vanilla") {
         return std::string();
     }
-    return "Game Options " + mods.getActiveModName();
+    // A submod plays its parent's Game Rules choices: Civilization Wars reads and saves Dune City's.
+    return "Game Options " + mods.getRulesOwner(mods.getActiveModName());
 }
 
 void writeGameOptionsToConfig(INIFile& config, const std::string& section, const SettingsClass::GameOptionsClass& options) {
@@ -314,15 +315,26 @@ void saveGameOptionsAsDefaults(const SettingsClass::GameOptionsClass& chosen) {
         // copying it to "Game Options" exported those mod defaults to vanilla and every other mod:
         // changing any single option while Dune City was active used to carry Dune City's whole
         // rule set - now including its carryall default - into vanilla play.
+        //
+        // A submod saves into its rules owner's section (Civilization Wars into Dune City's). Its own
+        // rules (Civilization Wars: Research Lab) are not choices: the owner's choices for those
+        // keys stay exactly as they were.
+        struct Kept { std::string key; bool present; std::string value; };
+        std::vector<Kept> kept;
+        for(const auto& key : ModManager::instance().getActiveSubmodGameOptionKeys())
+            kept.push_back({key, config.hasKey(section, key), config.getStringValue(section, key)});
         writeGameOptionsToConfig(config, section, options);
+        for(const auto& entry : kept) {
+            if(entry.present) config.setStringValue(section, entry.key, entry.value);
+            else config.removeKey(section, entry.key);
+        }
     }
     if(!config.saveChangesTo(getConfigFilepath())) {
         SDL_Log("Warning: could not save the game option defaults to the configuration file");
     }
 
     effectiveGameOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
-    SDL_Log("Game options saved as defaults%s%s", section.empty() ? "" : " for mod ",
-            section.empty() ? "" : ModManager::instance().getActiveModName().c_str());
+    SDL_Log("Game options saved as defaults%s%s", section.empty() ? "" : " in ", section.c_str());
 }
 
 void loadCustomPalette() {
@@ -397,8 +409,7 @@ int getHouseColorPaletteIndexFromSlot(int colorSlot) {
 
 bool isDuneCityHouseColorSlot(int colorSlot) {
     return colorSlot >= HOUSE_HARKONNEN && colorSlot <= HOUSE_REBELS
-        && ModManager::instance().isInitialized()
-        && ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) == "dunecity";
+        && ModManager::instance().isDuneCityContentActive();
 }
 
 SDL_Color getHouseColorSDL(int colorSlot, int shadeOffset) {

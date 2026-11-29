@@ -740,8 +740,8 @@ private:
     };
     HarvesterRaidPlan planHarvesterRaid() const;
     /// SpiceBloomHarvest (docs/ai-scenario-matrix.md, "Spice bloom harvest"; default OFF): an
-    /// autonomous Custom Medium/Hard/Brutal house outside Civilization Wars and human alliances,
-    /// in Vanilla and DuneCity alike.
+    /// autonomous Custom Medium/Hard/Brutal house outside human alliances, in Vanilla, DuneCity and
+    /// its submods (Civilization Wars) alike.
     bool spiceBloomHarvestScope() const;
     /// The unit pass hook: on every fourth pass, at most one cheap idle ranged unit is sent to
     /// fire at a useful, unwasteful bloom on our side (players/QuantBotSpiceBloomPolicy.h).
@@ -1407,10 +1407,9 @@ private:
     /// Economic experiments use original occupied controllers and saved grid
     /// metadata, never surviving Houses or map/mission identifiers.
     bool citySpiceFfaScope(unsigned minimumControllers) const;
-    /// Any-roster DuneCity Custom skirmish whose original map starts with spice.
+    /// Any-roster Dune City family (isDuneCityContentActive: Dune City, Civilization Wars, copies)
+    /// Custom skirmish whose original map starts with spice; also the Batch3 City economy scope.
     bool citySpiceScope() const;
-    /// Batch3 City economy experiments: citySpiceScope() outside Civilization Wars.
-    bool cityEconomyExperimentScope() const;
     /// Stefan's spice rule (full knowledge, true simulation state, never fog):
     /// spice on tiles whose vehicle terrain region one of our anchors opens onto
     /// is credited to the house whose nearest anchor (Chebyshev to the footprint)
@@ -2604,6 +2603,12 @@ private:
     void traceCapitalOutcome(BuildPass& pass);
     /// Match option and hashed policy switch; never consumes RNG or adds saved AI state.
     bool researchLabPolicyActive() const;
+    /// Stefan, 2026-11-29: Civ Wars "is really just dune city mod with a different map seeding to
+    /// start and research at beginning" ... "plus research on". Its research is its own (generated
+    /// match or CivWars mod): never Dune City's deferral (CityResearchOrder) or income pacing of its
+    /// Lab and studies (CityCapitalPacing), and a tax-covered city funds them from cash in hand
+    /// without the working reserve (canFundTechInvestment). Every other Dune City AI rule applies.
+    bool civWarsResearch() const;
     /// Break ordinary fleet/crime research vetoes; Civ Wars always retains progression.
     bool researchRequired(const BuildPass& pass) const;
     void planCityResearchOrder(BuildPass& pass);

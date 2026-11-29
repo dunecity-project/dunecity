@@ -609,7 +609,10 @@
 //      drawn from the match's random generator over the whole map instead of the sand nearest the
 //      Palace (Stefan, 2026-11-29: "they should spawn randomly on sand. if there is no sand on the
 //      map they don't spawn"). Consumes one random draw a summon. No save layout change.
-#define NETWORK_PROTOCOL_VERSION            209
+// 211: Civilization Wars is Dune City's submod (Stefan, 2026-11-29: "civ wars. we want to make this
+//      a submod"): it plays Dune City's rules, files and AI scopes with its own research, so its
+//      approved token and AI differ. No command or save layout change.
+#define NETWORK_PROTOCOL_VERSION            211
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

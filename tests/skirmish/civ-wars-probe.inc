@@ -53,6 +53,10 @@ void captureCivMap(const std::string& name) {
 void runCivMenu() {
     const bool savedDamage = settings.gameOptions.originalUnitDamage;
     const bool effectiveDamage = effectiveGameOptions.originalUnitDamage;
+    // Stefan, 2026-11-29: "civwars is really just dune city mod with a different map seeding to
+    // start and research at beginning" ... "plus research on". Civ Wars plays Dune City's rules.
+    skirmishRequire(RandomSkirmish::activateMod("dunecity"), "Cannot read Dune City's rules");
+    const auto duneCityRules = effectiveGameOptions;
     CivWarsMenu menu;
     probeSelect(menu.teamsBox, 3);
     probeSelect(menu.sizeBox, 0);
@@ -66,11 +70,18 @@ void runCivMenu() {
     skirmishRequire(menu.prepareStart(init), "Civilization Wars Start could not prepare a match");
     skirmishRequire(init.getModName() == "CivWars" && init.isCivilizationWars() && init.isLocalSpectator(),
                     "Civilization Wars Start lost its mod, marker or Spectate");
-    skirmishRequire(init.getGameOptions().researchLab && init.getGameOptions().sandwormsRespawn
-                    && init.getGameOptions().trooperAntiAir, "Civilization Wars Start lost required rules");
-    skirmishRequire(init.getGameOptions().originalUnitDamage
-                    && settings.gameOptions.originalUnitDamage == savedDamage,
-                    "Civ Wars must enable original unit damage without changing the global preference");
+    const auto& played = init.getGameOptions();
+    skirmishRequire(played.researchLab && played.startTechLevel == 0
+                    && played.originalUnitDamage == duneCityRules.originalUnitDamage
+                    && played.sandwormsRespawn == duneCityRules.sandwormsRespawn
+                    && played.trooperAntiAir == duneCityRules.trooperAntiAir
+                    && played.cityEffects == duneCityRules.cityEffects
+                    && played.allUnitsForAllHouses == duneCityRules.allUnitsForAllHouses
+                    && played.hospitalCare == duneCityRules.hospitalCare
+                    && played.turretsFireOnBuildings == duneCityRules.turretsFireOnBuildings,
+                    "Civilization Wars Start did not play Dune City's rules with research on");
+    skirmishRequire(settings.gameOptions.originalUnitDamage == savedDamage,
+                    "Civ Wars changed the global original-damage preference");
     skirmishRequire(menu.readParams().wormsPerLane == CivWarsGenerator::kMaxWormsPerLane
                     && init.getFiledata().find("WormsPerLane=10") != std::string::npos,
                     "Civ Wars menu did not accept ten worms per lane");
@@ -127,8 +138,10 @@ void runCivMenu() {
 // Start callback, generation, rules and roster stay production code; this body
 // then drives the actual human SDL/command path without injecting income/state.
 void runCivResearchGame(const GameInitSettings& init) {
+    const bool duneCityDamage = effectiveGameOptions.originalUnitDamage; // Civ Wars: Dune City's rule
     auto game = startMatch(init);
-    skirmishRequire(init.getGameOptions().originalUnitDamage, "Civ Wars lost original unit damage");
+    skirmishRequire(init.getGameOptions().originalUnitDamage == duneCityDamage,
+                    "Civ Wars did not play Dune City's unit damage rule");
     const bool installments = init.getGameOptions().technologyInstallments;
     const char* expectedInstallments = std::getenv("SKIRMISH_RESEARCH_INSTALLMENTS");
     skirmishRequire(expectedInstallments && *expectedInstallments == (installments ? '1' : '0'),
@@ -316,7 +329,8 @@ void runCivMatch(const std::string& name) {
     const std::string picture = name + "-" + std::to_string(viewWidth) + "x" + std::to_string(viewHeight);
     skirmishRequire(game->techLevel == 1 && game->isCitySimEnabled() && game->isObserving()
                     && game->getGameInitSettings().isCivilizationWars(), "Civilization Wars match did not load its fixed mode");
-    skirmishRequire(init.getGameOptions().originalUnitDamage, "Civ Wars AI game lost original unit damage");
+    skirmishRequire(init.getGameOptions().originalUnitDamage == effectiveGameOptions.originalUnitDamage,
+                    "Civ Wars AI game did not play Dune City's unit damage rule");
     int worms = 0;
     for(const auto* unit : unitList) worms += unit->getItemID() == Unit_Sandworm;
     skirmishRequire(worms == params.wormsPerLane * 3, "Generated per-lane worms did not load");

@@ -16,7 +16,8 @@
 #include <array>
 
 namespace CivWars {
-/// Fixed mode requirements; all other rules are chosen in Game Rules.
+/// The generated match's research (Research Lab on, generated tech 1); every other rule is
+/// Dune City's, chosen in Game Rules.
 SettingsClass::GameOptionsClass matchRules(SettingsClass::GameOptionsClass rules);
 GameInitSettings makeInit(const SkirmishGenerator::Result& result,
                           const SettingsClass::GameOptionsClass& rules,

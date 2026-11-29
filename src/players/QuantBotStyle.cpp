@@ -241,10 +241,11 @@ int QuantBot::duelOpeningPlan() const {
     if (!plan || !autonomousCustomArmy()
         || getGameCycleCount() >= Uint32(MILLI2CYCLES(8 * 60000))) return 0;
     const auto& settings = currentGame->getGameInitSettings();
-    if (settings.getModName() != "vanilla" && settings.getModName() != "dunecity") return 0;
+    const bool city = ModManager::instance().isDuneCityContentActive();
+    if (settings.getModName() != "vanilla" && !city) return 0;
     // The fresh duel screen rejected this opening in Vanilla; only the city
     // production gap justified confirmation. Other plans remain experiment arms.
-    if (plan == 2 && settings.getModName() != "dunecity") return 0;
+    if (plan == 2 && !city) return 0;
     if (settings.getInitialSpiceTilePermille() <= 0) return 0;
     size_t controllers = 0;
     bool enemy = false;

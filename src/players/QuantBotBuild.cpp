@@ -161,13 +161,11 @@ bool QuantBot::simpleTechPolicyActive() const {
 
 bool QuantBot::economicFleetRatioActive() const {
     const auto& force = botConfig().force;
-    return (force.economicFleetRatios || (force.cityFleetRatios > 0 && cityEconomyExperimentScope()))
+    return (force.economicFleetRatios || (force.cityFleetRatios > 0 && citySpiceScope()))
         && currentGame && currentGameMap
         && lastCalculatedSpice > 0 && (difficulty == Difficulty::Hard || difficulty == Difficulty::Brutal)
         && !builderOnly()
         && !ModManager::instance().isTornieFamilyContentActive()
-        && !currentGame->getGameInitSettings().isCivilizationWars()
-        && currentGame->getGameInitSettings().getModName() != "CivWars"
         && (!campaignPolicyApplies() || isAlliedWithHuman());
 }
 
@@ -695,8 +693,7 @@ void QuantBot::planCityResearchOrder(BuildPass& pass) {
         || !customRulesGame()
         || currentGame->getGameInitSettings().getInitialSpiceTilePermille() <= 0
         // Civilization Wars keeps its required research: the order was never measured there.
-        || currentGame->getGameInitSettings().isCivilizationWars()
-        || currentGame->getGameInitSettings().getModName() == "CivWars") return;
+        || civWarsResearch()) return;
 
     // Use the future strategic mix, not the tech-filtered current mix, which
     // would deadlock a tech-1 opening before its first combat supplier.
@@ -746,6 +743,11 @@ void QuantBot::planCityResearchOrder(BuildPass& pass) {
 bool QuantBot::researchLabPolicyActive() const {
     return currentGame && currentGame->getGameInitSettings().getGameOptions().researchLab
         && botConfig().force.researchLab && !switchedOff() && !fighterOnly();
+}
+
+bool QuantBot::civWarsResearch() const {
+    const auto& init = currentGame->getGameInitSettings();
+    return init.isCivilizationWars() || init.getModName() == "CivWars";
 }
 
 bool QuantBot::researchRequired(const BuildPass& pass) const {
@@ -817,6 +819,11 @@ bool QuantBot::canFundTechInvestment(BuildPass& pass, int cost) {
     investment.projectedCash = investment.cash;
     investment.cost = cost;
     investment.reserve = std::max(300,pass.cityWorkingReserve);
+    // Civ Wars' Lab and studies are its mode (research at beginning): a city whose
+    // tax covers its upkeep pays them from cash in hand, never behind the working
+    // reserve for a replacement tank/harvester that a tax-only start cannot save.
+    if (civWarsResearch() && pass.citySimEnabled && pass.forecastTax > pass.forecastUpkeep)
+        investment.reserve = 0;
     return QuantBotBuildPolicy::canFundTechInvestment(investment);
 }
 
@@ -2589,7 +2596,7 @@ int QuantBot::cityHarvesterReplacementFloor(BuildPass& pass) {
     // Batch3 CityWorkerReplacement applies the City FFA floor to every City
     // economy roster with its own payback horizon; the FFA switch keeps precedence.
     const bool ffa = force.cityHarvesterReplacement && citySpiceFfaScope(4);
-    if (!ffa && (force.cityWorkerReplacement == 0 || !cityEconomyExperimentScope())) return -1;
+    if (!ffa && (force.cityWorkerReplacement == 0 || !citySpiceScope())) return -1;
     int lost = getHouse()->getNumLostItems(Unit_Harvester);
     if (ModManager::instance().isTornieFamilyContentActive())
         lost += getHouse()->getNumLostItems(Unit_CapacityHarvester)
@@ -3814,7 +3821,7 @@ void QuantBot::planCapitalForecast(BuildPass& pass) {
     pass.forecastFunding = std::max(0,pass.money+pass.forecastNetIncome);
     // Batch3 refinery gates (docs/ai-scenario-matrix.md, "Batch3 City economy
     // experiments") size from this pass's spice plan.
-    const bool cityEconomy = lastCalculatedSpice > 0 && cityEconomyExperimentScope();
+    const bool cityEconomy = lastCalculatedSpice > 0 && citySpiceScope();
     if (cityEconomy) {
         pass.cityTechRefineries = QuantBotBuildPolicy::cityRefineryGateBays(
             force.cityTechRefineries, pass.spiceHarvesterTarget);
@@ -4660,6 +4667,8 @@ bool QuantBot::spendingEmergency(BuildPass& pass, Uint32 item) {
 bool QuantBot::incomeTechAdmits(BuildPass& pass, Uint32 item, int cost, bool upgrade) {
     if ((pass.techIncomeLevel == 0 && pass.cityTechRefineries == 0)
         || !QuantBotBuildPolicy::incomeTechnologyProject(item, upgrade, getHouse()->getNumItems(item))) return true;
+    // Civilization Wars owns its research: Dune City's income pacing never holds its Lab or studies.
+    if (item == Structure_ResearchLab && civWarsResearch()) return true;
     // Opening harvest/transport unlocks pay for the income being measured, and
     // must not be held behind that income. Construction/civics upgrades are not
     // optional military technology and are outside this gate altogether.

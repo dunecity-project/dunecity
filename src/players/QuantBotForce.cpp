@@ -186,12 +186,8 @@ QuantBotVanillaPolicy::Plan QuantBot::vanillaBoldPlan(QuantBotVanillaPolicy::Obs
 
 bool QuantBot::citySpiceScope() const {
     if (!autonomousCustomArmy() || fighterOnly() || !currentGame->isCitySimEnabled()
-        || getGameInitSettings().getModName() != "dunecity") return false;
+        || !ModManager::instance().isDuneCityContentActive()) return false;
     return customRulesGame() && getGameInitSettings().getInitialSpiceTilePermille() > 0;
-}
-
-bool QuantBot::cityEconomyExperimentScope() const {
-    return citySpiceScope() && !getGameInitSettings().isCivilizationWars();
 }
 
 bool QuantBot::citySpiceFfaScope(unsigned minimumControllers) const {
@@ -707,7 +703,7 @@ int QuantBot::vultureOpportunity(const std::vector<Uint32>& strikeUnits) {
     if (level == 0 || !autonomousCustomArmy()) return -1;
     const auto& init = currentGame->getGameInitSettings();
     if (!customRulesGame()) return -1;
-    if (init.getModName() != "vanilla" && init.getModName() != "dunecity") return -1;
+    if (init.getModName() != "vanilla" && !ModManager::instance().isDuneCityContentActive()) return -1;
     // Scope is the original occupied controller roster, not surviving runtime houses.
     std::array<int, NUM_HOUSES> teams;
     teams.fill(-1);
@@ -823,7 +819,7 @@ const ObjectBase* QuantBot::allyWaveObjective() const {
 bool QuantBot::teamCoordinationGame() const {
     if (!autonomousCustomArmy()) return false;
     const auto& init = currentGame->getGameInitSettings();
-    if (init.getModName() != "vanilla" && init.getModName() != "dunecity") return false;
+    if (init.getModName() != "vanilla" && !ModManager::instance().isDuneCityContentActive()) return false;
     int friends = 0, enemies = 0;
     for (const auto& house : init.getHouseInfoList()) {
         if (house.playerInfoList.empty()) continue;

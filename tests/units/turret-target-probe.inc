@@ -89,6 +89,14 @@ void checkDefaults() {
     GameOptionsWindow offered(gModOptions);
     require(offered.turretsFireOnBuildingsCheckbox.isChecked(),
             "New Dune City Game Rules does not offer building fire checked");
+    require(ModManager::instance().setActiveMod("CivWars"), "Cannot check the real CivWars child defaults");
+    auto civRules = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+    {
+        GameOptionsWindow civOffered(civRules);
+        require(civRules.turretsFireOnBuildings && civOffered.turretsFireOnBuildingsCheckbox.isChecked(),
+                "CivWars did not inherit Dune City's default in its actual Game Rules window");
+    }
+    require(ModManager::instance().setActiveMod("dunecity"), "Cannot restore Dune City for Remember");
     const auto chosen = chooseBuildings(gModOptions, false, true);
     require(!chosen.turretsFireOnBuildings
             && !ModManager::instance().loadEffectiveGameOptions(settings.gameOptions).turretsFireOnBuildings,
@@ -96,11 +104,14 @@ void checkDefaults() {
     INIFile saved(getConfigFilepath());
     require(!saved.getBoolValue(kDuneCityGameOptionsSection, "Turrets Can Fire On Buildings", true),
             "The explicit OFF did not persist in the Dune City options section");
+    require(ModManager::instance().setActiveMod("CivWars"), "Cannot check the shared CivWars OFF choice");
+    require(!ModManager::instance().loadEffectiveGameOptions(settings.gameOptions).turretsFireOnBuildings,
+            "CivWars did not honor the player's shared Dune City OFF choice");
     require(ModManager::instance().setActiveMod("vanilla"), "Cannot check vanilla defaults");
     require(!ModManager::instance().loadEffectiveGameOptions(settings.gameOptions).turretsFireOnBuildings,
             "Vanilla adopted Dune City's building-fire default");
     require(ModManager::instance().setActiveMod("dunecity"), "Cannot restore Dune City");
-    record("defaults", "city_checked=1 vanilla_off=1 remembered_off=1 real_checkbox_ok=1");
+    record("defaults", "city_checked=1 civwars_checked=1 vanilla_off=1 shared_remembered_off=1 real_checkbox_ok=1");
 }
 
 /// Atreides is the human tester with the turrets; Harkonnen an AI Player house with no credits

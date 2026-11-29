@@ -181,6 +181,9 @@ struct OnlineRandomProbeState {
     bool playersShown = false;
     TechResearch::Pace pace = TechResearch::Pace::Slow;
     bool requireInitialPace = false;
+    // Civ Wars plays the rules its menu was opened with (Dune City's, with the player's Dune City
+    // Game Rules choices), adding only research; every Civ Wars flow sets this from those rules.
+    bool sandwormsRespawn = false;
     std::string path;
 };
 OnlineRandomProbeState* onlineRandomProbe = nullptr;
@@ -264,9 +267,12 @@ bool driveOnlineRandomSkirmishProbe(MenuBase& menu) {
         menuRequire(setup.rules.researchPace == state.pace, "Generated online player setup lost Research Pace");
         requireResearchPaceStream(players->gameInitSettings, state.pace);
         if(state.civWars) {
+            SDL_Log("MENU_PROBE: civwars online setup mod=%s civ=%d lab=%d worms=%d expected-worms=%d",
+                players->gameInitSettings.getModName().c_str(), players->gameInitSettings.isCivilizationWars() ? 1 : 0,
+                setup.rules.researchLab ? 1 : 0, setup.rules.sandwormsRespawn ? 1 : 0, state.sandwormsRespawn ? 1 : 0);
             menuRequire(players->gameInitSettings.getModName() == "CivWars"
                 && players->gameInitSettings.isCivilizationWars()
-                && setup.rules.researchLab && setup.rules.sandwormsRespawn,
+                && setup.rules.researchLab && setup.rules.sandwormsRespawn == state.sandwormsRespawn,
                 "CivWars online lost the mode/mod/rules in player setup");
             for(int slot = 0; slot < players->numHouses; ++slot)
                 menuRequire(players->houseInfo[slot].teamDropDown.getSelectedEntryIntData()
@@ -396,6 +402,7 @@ void verifyResearchPaceMenus(const CustomPlaySetup& fixture) {
         requireResearchPaceStream(init, TechResearch::Pace::VerySlow);
         OnlineRandomProbeState state;
         state.civWars = true;
+        state.sandwormsRespawn = defaults.sandwormsRespawn;
         state.pace = TechResearch::Pace::VerySlow;
         state.requireInitialPace = true;
         onlineRandomProbe = &state;
@@ -417,6 +424,7 @@ void verifyResearchPaceMenus(const CustomPlaySetup& fixture) {
         CustomGameMenu browser(false, false, &setup);
         OnlineRandomProbeState state;
         state.civWars = civWars;
+        state.sandwormsRespawn = setup.rules.sandwormsRespawn;
         state.pace = TechResearch::Pace::Fast;
         state.requireInitialPace = true;
         onlineRandomProbe = &state;
@@ -2432,6 +2440,8 @@ int runMenuProbe() {
             state.publicGame = false;
             onlineRandomProbe = &state;
             menuRequire(RandomSkirmish::activateMod("CivWars"), "Cannot activate CivWars for online hosting");
+            // Play Online starts from Civ Wars' effective rules: Dune City's, as this profile chose them.
+            state.sandwormsRespawn = effectiveGameOptions.sandwormsRespawn;
             menu.visibilityChoice.setSelectedItem(0);
             menu.hostRandomSkirmishButton.handleMouseLeft(10,10,true);
             menu.hostRandomSkirmishButton.handleMouseLeft(10,10,false);
