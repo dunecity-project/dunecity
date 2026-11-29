@@ -98,6 +98,8 @@ void QuantBot::buildProducer(BuildPass& pass, const StructureBase* pStructure) {
     if (buildCampaignRepairYard(pass, turn)) return;
     reserveBuilderCash(pass, turn);
     if (buildColonistTransport(pass, turn)) return;
+    // AiParallelYards first: past the base rules' target its MCVs are its own; below it EconomyFirst's.
+    if (parallelYardsMcv(pass, turn)) return;
     if (economyFirstMcv(pass, turn)) return;
     if (buildCityHarvesterReplacement(pass, turn)) return;
     if (turn.pBuilder->getItemID() != Structure_ConstructionYard && buildTechSavings(pass, turn)) return;
@@ -390,9 +392,11 @@ bool QuantBot::produceItemWithLogging(BuildPass& pass, BuilderTurn& turn, Uint32
     const bool techInstallment = pass.techSavings
         && turn.installmentProject != NONE_ID && turn.installmentProject == spendingItem;
     if (!compositionAdmits(pass, itemID) || !spendingAdmits(pass, spendingItem, quotedPrice)) return false;
-    // EconomyFirst's MCV is paid from its own hold (QuantBot::economyFirstMcv); the opening-capital test that
-    // kept every AI house on Stefan's Air map at one yard does not apply to it.
-    const bool economyFirstMcvOrder = itemID==Unit_MCV && rule && std::string_view(rule)=="economy_first_mcv";
+    // EconomyFirst's and AiParallelYards' MCVs are paid from their own holds (QuantBot::economyFirstMcv,
+    // parallelYardsMcv); the opening-capital test that kept every AI house on Stefan's Air map at one yard
+    // does not apply to them.
+    const bool economyFirstMcvOrder = itemID==Unit_MCV && rule && (std::string_view(rule)=="economy_first_mcv"
+        || std::string_view(rule)=="parallel_yards_mcv");
     const bool economyFirstRunway = !pass.capacityMcvRunway
         || int64_t(pass.cashFlow.projectedCash) - pass.capacityMcvOrderedCost >= int64_t(quotedPrice) + pass.cashBuffer;
     if (itemID==Unit_MCV && (economyFirstMcvOrder ? !economyFirstRunway
@@ -1285,10 +1289,12 @@ void QuantBot::reserveBuilderCash(BuildPass& pass, BuilderTurn& turn) {
     if (producer != Structure_ConstructionYard)
         protectedCash = std::max({protectedCash, pass.turretClusterReserve, pass.economyProjectReserve,
                                   pass.turretDrillReserve});
-    // EconomyFirst (default off): unit producers leave the hold for the yards (the Heavy Factory's MCV is
-    // ordered from it in economyFirstMcv).
+    // EconomyFirst and AiParallelYards (default off): unit producers leave the hold for the yards (the Heavy
+    // Factory's MCV is ordered from it in economyFirstMcv / parallelYardsMcv).
     if (producer != Structure_ConstructionYard && pass.economyFirstHold > 0)
         protectedCash = std::max(protectedCash, pass.economyFirstHold);
+    if (producer != Structure_ConstructionYard && pass.parallelYardsHold > 0)
+        protectedCash = std::max(protectedCash, pass.parallelYardsHold);
     turn.reserve.reserved = pass.money - QuantBotBuildPolicy::spendableCredits(pass.money,protectedCash);
     pass.money -= turn.reserve.reserved;
 }

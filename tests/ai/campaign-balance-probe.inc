@@ -50,6 +50,7 @@
 #include "campaign-nuclear-probe.inc"
 #include "held-site-threat-probe.inc"
 #include "stuck-build-probe.inc"
+#include "city-expansion-probe.inc"
 #include "enemy-border-site-probe.inc"
 #include "enemy-proximity-probe.inc"
 #include "enemy-gap-audit.inc"
@@ -556,6 +557,14 @@ int runCampaignBalanceProbe() {
     }
     if (std::getenv("BALANCE_STUCK_BUILD_PROBE")) {
         runStuckBuildProbe(game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_PARALLEL_YARDS_PROBE")) {
+        runParallelYardsProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_ROCK_EXPANSION_PROBE")) {
+        runRockExpansionProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
     }
     if (std::getenv("BALANCE_ENEMY_BORDER_SITE_PROBE")) {

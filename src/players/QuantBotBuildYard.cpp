@@ -4423,6 +4423,10 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                             enemyGap, distance > 0 ? TacticalSafetyPolicy::enemyProximityPenalty(distance) : 0, threat,
                             siteThreat, int(threat > siteThreat && siteThreat == 0), getGameCycleCount());
                 }
+                // AiRockExpansion: a zone or Rocket Turret growing a colony it founded (ROCK_EXPANSION placed).
+                if (rockExpansionEnabled()
+                    && (DuneCity::isCityZoneStructure(itemToBePlaced) || itemToBePlaced == Structure_RocketTurret))
+                    noteColonyPlacement(itemToBePlaced, location);
             }
             if (itemToBePlaced != Structure_Slab1 && itemToBePlaced != Structure_Slab4) {
                 if (placed) { reservedStructures.erase(planningBuilder); heldWithoutSiteSince.erase(yardID); }

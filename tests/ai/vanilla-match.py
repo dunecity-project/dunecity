@@ -94,7 +94,7 @@ MAPS = {
     'x-factor': '2P - 32x32 - X-Factor.ini',
 }
 HOUSE_NUMBERS = {'harkonnen': 0, 'atreides': 1, 'ordos': 2, 'fremen': 3, 'sardaukar': 4, 'mercenary': 5,
-                 'neutral': 6}
+                 'neutral': 6, 'rebels': 7}
 HOUSE_PAIRS = (('atreides', 'harkonnen'), ('ordos', 'atreides'), ('harkonnen', 'ordos'))
 FFA_HOUSES = ('harkonnen', 'atreides', 'ordos', 'sardaukar')
 KEY = ('tag', 'difficulty', 'map', 'seed', 'sides')
@@ -259,6 +259,19 @@ WIND_TRAP_ROW_FIELDS = KEY + WIND_TRAP_FIELDS
 STUCK_FIELDS = ('house', 'event', 'builder', 'item', 'wait_s', 'reason', 'switch', 'refund', 'credits_before',
                 'credits_after', 'freed', 'next_item', 'tolerated', 'cycle')
 STUCK_ROW_FIELDS = KEY + STUCK_FIELDS
+# One row per PARALLEL_YARDS and ROCK_EXPANSION line (QuantBot AiParallelYards and AiRockExpansion,
+# docs/handover/2026-11-29-ai-city-expansion.md). PARALLEL_YARDS: the yard target every 30 s (target), each MCV
+# the switch ordered or could not (ordered, runway, refused, upgrade, unavailable; mcv=1 when an MCV was
+# ordered) and each yard deployed at home (deployed: mcv is the unit, beyond=1 past the base rules' target).
+# ROCK_EXPANSION: the zone-room trigger firing (due), a colonist sent (own=1 when no other rule would have
+# sent it), its colony founded (deployed) and each zone or Rocket Turret placed on a colony (placed).
+PARALLEL_YARDS_FIELDS = ('house', 'event', 'income', 'backlog', 'target', 'base', 'yards', 'capacity', 'hold', 'cap',
+                         'credits', 'mcv', 'x', 'y', 'home', 'beyond', 'cycle')
+PARALLEL_YARDS_ROW_FIELDS = KEY + PARALLEL_YARDS_FIELDS
+ROCK_EXPANSION_FIELDS = ('house', 'event', 'reason', 'own', 'mcv', 'item', 'zone', 'x', 'y', 'target_x', 'target_y',
+                         'colony_x', 'colony_y', 'distance', 'zones', 'stall_s', 'no_zone_site', 'free_footprints',
+                         'site_open', 'colonies', 'yards', 'cycle')
+ROCK_EXPANSION_ROW_FIELDS = KEY + ROCK_EXPANSION_FIELDS
 SKIRMISH_OPTIONS = root / 'tests/performance/data/stefan-game-options.ini'
 AIR_OPTIONS = root / 'tests/ai/maps/air-1v3-game-options.ini'
 INFANTRY_SETUP_FIELDS = ('config_hash', 'options_hash', 'map_hash', 'map_sha256', 'content_hash', 'data_hash', 'dev_switches',
@@ -688,7 +701,11 @@ def play(args, scratch, binary, key):
     for marker, name, fields, row_fields in (('QUANTBOT_ROOM:', 'room.csv', ROOM_FIELDS, ROOM_ROW_FIELDS),
                                              ('WIND_TRAP_RETIRED:', 'windtraps.csv', WIND_TRAP_FIELDS,
                                               WIND_TRAP_ROW_FIELDS),
-                                             ('AI_STUCK_BUILD:', 'stuck.csv', STUCK_FIELDS, STUCK_ROW_FIELDS)):
+                                             ('AI_STUCK_BUILD:', 'stuck.csv', STUCK_FIELDS, STUCK_ROW_FIELDS),
+                                             ('PARALLEL_YARDS:', 'parallel_yards.csv', PARALLEL_YARDS_FIELDS,
+                                              PARALLEL_YARDS_ROW_FIELDS),
+                                             ('ROCK_EXPANSION:', 'rock_expansion.csv', ROCK_EXPANSION_FIELDS,
+                                              ROCK_EXPANSION_ROW_FIELDS)):
         rows = [{**dict(zip(KEY, key)), **{f: data.get(f, '') for f in fields}}
                 for data in (parse(l, marker) for l in lines if marker in l)]
         append(results / name, row_fields, rows)

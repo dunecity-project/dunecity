@@ -635,7 +635,12 @@
 // 232: A tile lists each occupant once (Tile::appendOccupant); squash and rock/mountain destroy walk a
 //      snapshot (study188 SIGSEGV fix, faf26dc2d). A same-tile step no longer duplicates an occupant,
 //      which can change tile occupancy and so the simulation. No command or save layout change.
-#define NETWORK_PROTOCOL_VERSION            232
+// 233: QuantBot AiParallelYards and AiRockExpansion (default off; Stefan's winning city, 2026-11-29:
+//      18 yards by minute 20 and about 2,300 placements on other rock). New config keys enter the
+//      QuantBot config hash only when on; the zone-room trigger (no zone site, zone growth clock)
+//      is appended to the observer checkpoint. No save layout change. (Reserved as 219, then 229;
+//      renumbered above live 232 at landing.)
+#define NETWORK_PROTOCOL_VERSION            233
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

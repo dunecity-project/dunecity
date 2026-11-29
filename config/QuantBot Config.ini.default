@@ -809,6 +809,17 @@ LauncherKiteExtraDistance=2
 # reachable spice, affordable units, income and pending cargo are all exhausted.
 # Manual orders, defence and saboteur ownership are unchanged; 0 keeps legacy holds.
 ExhaustedArmyDispatch=1
+# Stefan, 2026-11-29 (his winning city: 18 Construction Yards by minute 20, about 2,300 placements on
+# other rock, the AIs 4-6 yards and never off their home rock). Custom city games, never campaigns.
+# AiParallelYards: one yard per 1,500 credits a minute of net income, or one more than standing while
+# every yard is busy for over 20 seconds, up to AiParallelYardsCap (1-32) and the lobby yard limit;
+# the MCVs deploy on the home rock.
+AiParallelYards=0
+AiParallelYardsCap=16
+# AiRockExpansion: no legal site left for a zone the city wants, or no zone growth for 5 minutes,
+# sends an escorted MCV to the nearest free rock formation reachable by ground; zones and turrets
+# grow there by the normal rules, and the next formation follows when that one is full.
+AiRockExpansion=0
 # Experimental fixed fleet ratios; no effect unless the master switch is on.
 # Reachable remaining spice is shared across the originally occupied houses.
 # Existing assets and accepted orders are never removed.

@@ -606,11 +606,38 @@ private:
     /// Is this MCV's job settling another formation rather than growing the
     /// base? A built-out base, or a formation already running its share of
     /// yards, sends it to a surveyed destination when one exists.
-    bool colonyMissionDue(const MCV* pMCV) const;
+    /// \a byZoneRoom receives whether AiRockExpansion's reason alone sent it.
+    bool colonyMissionDue(const MCV* pMCV, bool* byZoneRoom = nullptr) const;
     /// Our construction yards on the rock formation containing \a at.
     int yardsOnFormation(Coord at) const;
     /// Distinct rock formations holding at least one of our yards.
     int yardFormations() const;
+    /// AiParallelYards and AiRockExpansion (default off; QuantBotColonisation.cpp, CityExpansionPolicy.h).
+    bool parallelYardsEnabled() const;
+    bool rockExpansionEnabled() const;
+    /// Custom city game, no campaign or helper, a yard standing: where either switch may act.
+    bool cityExpansionScope() const;
+    /// Every yard busy, the soonest of them done more than CityExpansionPolicy::kBacklogSeconds away.
+    bool yardBuildBacklog() const;
+    /// MCV_DEPLOYED's counterpart for both switches: PARALLEL_YARDS and ROCK_EXPANSION deployed lines.
+    void noteCityExpansionDeploy(Uint32 mcv, Coord site, bool homeFormation);
+    /// ROCK_EXPANSION placed: a zone or Rocket Turret whose nearest yard is one AiRockExpansion founded.
+    void noteColonyPlacement(Uint32 item, Coord location);
+    struct CityExpansionState {
+        /// AiRockExpansion's trigger, part of the observer checkpoint (protocol 219): the last zone-site
+        /// survey found no legal site for any zone type the city wants, the zones counted at the last
+        /// pass, when they last grew, and when the sites were last surveyed. A disk load restarts them.
+        bool zoneRoomExhausted = false, noZoneSite = false;
+        int zoneCount = -1;
+        Uint32 zoneGrowthCycle = 0, zoneSurveyCycle = std::numeric_limits<Uint32>::max();
+        /// Evidence for the logs only (not saved): the last pass's yard target before AiParallelYards,
+        /// the MCVs AiRockExpansion sent (whether its reason alone sent them), and the yards they founded.
+        int parallelBase = 0;
+        Uint32 refusedMinute = 0;   ///< 1 + the minute of the last refused MCV logged
+        std::map<Uint32, bool> colonists;
+        struct Colony { Coord yard; bool own = false; };
+        std::vector<Colony> colonies;
+    } cityExpansion;
     Uint32 rockSurveyCycle = std::numeric_limits<Uint32>::max();
     Coord rockExpansionSite = Coord::Invalid();
     int availableBaseRock = 0;
@@ -2223,6 +2250,12 @@ private:
     /// An idle Heavy Factory buys a missing MCV from the hold, preserving production runway.
     /// Only an accepted MCV/upgrade consumes this factory turn; Starports retain ordinary buying.
     bool economyFirstMcv(BuildPass& pass, BuilderTurn& turn);
+    /// AiRockExpansion's zone-room trigger and AiParallelYards' yard target and hold, after EconomyFirst's
+    /// (QuantBotColonisation.cpp, CityExpansionPolicy.h).
+    void planCityExpansion(BuildPass& pass);
+    /// AiParallelYards: an idle Heavy Factory buys an MCV the raised yard target lacks, from the hold, with
+    /// EconomyFirst's working runway; below the base target EconomyFirst orders its own.
+    bool parallelYardsMcv(BuildPass& pass, BuilderTurn& turn);
     /// EconomyFirst: the zone an idle yard orders now (his R/I/C mix), NONE_ID while zones already have his
     /// share of the yard's orders, power is short or none is affordable or placeable.
     Uint32 economyFirstZone(BuildPass& pass);

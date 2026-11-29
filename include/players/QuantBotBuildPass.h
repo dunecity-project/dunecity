@@ -323,6 +323,12 @@ struct QuantBot::BuildPass {
     int economyFirstHold{};
     bool economyFirstActive{};       ///< EconomyFirst acts this pass (the Starport is held even under threat)
     int economyFirstMcvsOrdered{};   ///< MCVs EconomyFirst ordered this pass (the yard target counts them)
+    /// AiParallelYards (default off): it acts this pass, the yard target before it raised it, the cash
+    /// unit producers leave for its MCVs, and the MCVs it ordered this pass.
+    bool parallelYardsActive{};
+    int parallelYardsBase{};
+    int parallelYardsHold{};
+    int parallelYardsMcvsOrdered{};
     Coord economyProjectSite = Coord::Invalid();
     bool economyProjectOrdered{};
     /// Beyond the core limits: bought only from cash kSpareCashReserve above its price, never saved for.

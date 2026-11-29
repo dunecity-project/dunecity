@@ -953,6 +953,22 @@ struct QuantBotConfig {
         /// holds once reachable spice, affordable units and all income/cargo are exhausted.
         /// Manual orders, defence and saboteur ownership remain authoritative.
         bool exhaustedArmyDispatch;
+        /// Stefan's winning city, 2026-11-29 (Alkozeltser 4 Cities, six Brutal QuantBots): 18 Construction
+        /// Yards by minute 20 against the AIs' 4-6, from extra MCVs deployed at home. Custom city games
+        /// (never campaigns or helpers): the yard target rises to one yard per
+        /// CityExpansionPolicy::kIncomePerYard of net income a minute, or one more than standing while every
+        /// yard is busy for longer than kBacklogSeconds, up to aiParallelYardsCap and the lobby yard limit;
+        /// the Heavy Factory buys the MCVs and they deploy on the home rock. Default OFF.
+        bool aiParallelYards;
+        /// That cap, 1-32 (default 16). Hashed only when not the default.
+        int aiParallelYardsCap;
+        /// His city then grew on other rock formations (about 2,300 placements off home) while the AIs'
+        /// zones stopped at 300-330 and never left their home rock. Custom city games: when no zone type the
+        /// city wants has a legal site left in build range, or its zone count stood still for
+        /// CityExpansionPolicy::kZoneStallMinutes, an escorted MCV settles the nearest free or contested
+        /// formation reachable by ground (RockExpansionPolicy) and zones and turrets grow there by the
+        /// normal placement rules; the next formation follows when that one is full. Default OFF.
+        bool aiRockExpansion;
         /// Experimental/default 0 (Regression807, docs/ai-scenario-matrix.md "Difficulty ladder"):
         /// restores the pre-ladder (1.0.807) Custom Medium. 1: no banked-credit surplus army and no
         /// heavy-factory walk after the starport opening; 2: also the standing 40% raid share

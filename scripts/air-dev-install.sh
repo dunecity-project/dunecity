@@ -33,7 +33,9 @@ set -euo pipefail
 # minutes in, once their city is built out, within 30% of their income per ten minutes.
 # AiCancelStuckBuild: a finished building that has waited 60 s for a site is cancelled and refunded, so
 # the yard goes on (Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it").
-DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam AiCancelStuckBuild)
+# AiParallelYards and AiRockExpansion: yards scale with income and backlog, and full or stalled cities
+# settle other rock (his winning city, 2026-11-29: 18 yards by minute 20, about 2,300 placements off home).
+DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam AiCancelStuckBuild AiParallelYards AiRockExpansion)
 
 # Only the always-on service selects a LAN route; manual invocations retain ssh config.
 # Selection is read-only and happens once, before any copied bytes or remote mutation.

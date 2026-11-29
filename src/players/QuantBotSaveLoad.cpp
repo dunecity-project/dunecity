@@ -610,6 +610,12 @@ void QuantBot::saveObserverRuntime(OutputStream& s) const {
     for(const auto& e : stuckBuilds) {
         s.writeUint32(e.first); s.writeUint32(e.second.item); s.writeUint32(e.second.since); s.writeBool(e.second.reported);
     }
+    // Protocol 219: AiRockExpansion's zone-room trigger (planCityExpansion).
+    s.writeBool(cityExpansion.zoneRoomExhausted);
+    s.writeBool(cityExpansion.noZoneSite);
+    s.writeSint32(cityExpansion.zoneCount);
+    s.writeUint32(cityExpansion.zoneGrowthCycle);
+    s.writeUint32(cityExpansion.zoneSurveyCycle);
 }
 
 void QuantBot::loadObserverRuntime(InputStream& s) {
@@ -675,4 +681,9 @@ void QuantBot::loadObserverRuntime(InputStream& s) {
         auto& stuck=stuckBuilds[id];
         stuck.item=s.readUint32(); stuck.since=s.readUint32(); stuck.reported=s.readBool();
     }
+    cityExpansion.zoneRoomExhausted=s.readBool();
+    cityExpansion.noZoneSite=s.readBool();
+    cityExpansion.zoneCount=s.readSint32();
+    cityExpansion.zoneGrowthCycle=s.readUint32();
+    cityExpansion.zoneSurveyCycle=s.readUint32();
 }

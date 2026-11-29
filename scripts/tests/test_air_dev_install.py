@@ -116,6 +116,9 @@ class StagedSwapTests(unittest.TestCase):
         self.assertIn('EnemyProximitySoftPenalty', switches)
         self.assertIn('PlaneSpam', switches)
         self.assertIn('AiCancelStuckBuild', switches)
+        self.assertIn('AiParallelYards', switches)
+        self.assertIn('AiRockExpansion', switches)
+        self.assertNotIn('AiParallelYardsCap', switches)
         self.assertNotIn('EconomyFirstUnitPacing', switches)
         self.assertNotIn('EconomyFirstTurrets', switches)
 

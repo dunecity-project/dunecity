@@ -187,6 +187,7 @@ target_sources(dunelegacy_tests
         CityAircraftPolicyTestCase.cpp
         TurretFrontPolicyTestCase.cpp
         CityLessonsPolicyTestCase.cpp
+        CityExpansionPolicyTestCase.cpp
         RendererSizeTestCase.cpp
         HotkeysTestCase.cpp
         CursorAppearanceTestCase.cpp
@@ -477,6 +478,7 @@ dunecity_add_test(headless nightly NAME civilization_wars_tests COMMAND dunelega
 # Formation planner (docs/formations.md): determinism, layout, fallback, edges, catch-up.
 dunecity_add_test(headless integration NAME formation_planner_tests COMMAND dunelegacy_tests "[formation]")
 dunecity_add_test(headless integration NAME city_lessons_policy COMMAND dunelegacy_tests "[city-lessons]")
+dunecity_add_test(headless integration NAME city_expansion_policy COMMAND dunelegacy_tests "[city-expansion]")
 dunecity_add_test(headless integration NAME original_campaign_policy COMMAND dunelegacy_tests "[campaign-ai]")
 
 # Sidebar build grid geometry (docs/sidebar-grid.md): slots, hit-testing, row scrolling.
@@ -1028,6 +1030,22 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --build-dir ${CMAKE_BINARY_DIR}
             --output-dir ${CMAKE_BINARY_DIR}/stuck-build-probe)
         set_tests_properties(quantbot_cancel_stuck_build PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        # AiParallelYards and AiRockExpansion (docs/handover/2026-11-29-ai-city-expansion.md): yards follow
+        # income and build backlog and stay home; a city with nowhere left to zone settles free rock and zones it.
+        dunecity_add_test(headless nightly NAME quantbot_parallel_yards COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --parallel-yards-probe --repeatable
+            --mod dunecity
+            --custom-map "${CMAKE_SOURCE_DIR}/data/maps/singleplayer/5P - 128x128 - All against Atreides.ini"
+            --build-dir ${CMAKE_BINARY_DIR}
+            --output-dir ${CMAKE_BINARY_DIR}/parallel-yards-probe)
+        set_tests_properties(quantbot_parallel_yards PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        dunecity_add_test(headless nightly NAME quantbot_rock_expansion COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --rock-expansion-probe --repeatable
+            --mod dunecity
+            --custom-map "${CMAKE_SOURCE_DIR}/data/maps/singleplayer/5P - 128x128 - All against Atreides.ini"
+            --build-dir ${CMAKE_BINARY_DIR}
+            --output-dir ${CMAKE_BINARY_DIR}/rock-expansion-probe)
+        set_tests_properties(quantbot_rock_expansion PROPERTIES TIMEOUT 300 PROCESSORS 2)
         dunecity_add_test(headless nightly NAME quantbot_enemy_border_site COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --enemy-border-site-probe
             --repeatable --level 9 --mod dunecity --concrete-required

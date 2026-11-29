@@ -389,6 +389,13 @@ parser.add_argument('--held-site-threat-probe', action='store_true',
 parser.add_argument('--stuck-build-probe', action='store_true',
                     help='AiCancelStuckBuild: a finished building with no legal site is held for good with the '
                          'switch off, cancelled and refunded after its timeout with it on (the yard goes on)')
+parser.add_argument('--parallel-yards-probe', action='store_true',
+                    help='AiParallelYards: the yard target follows net income and build backlog with the switch '
+                         'on (MCVs deployed at home, none beyond the target); off, the same city buys none')
+parser.add_argument('--rock-expansion-probe', action='store_true',
+                    help='AiRockExpansion: a city with zone demand and no zone site (or five minutes without a '
+                         'new zone) sends an escorted MCV to free rock and zones the colony; off or without '
+                         'demand, nothing moves')
 parser.add_argument('--enemy-border-site-probe', action='store_true',
                     help='Verify that QuantBot may build right up to enemy buildings (protocol 141): an '
                          'enemy building on the border costs nothing, light fire is a fallback site')
@@ -1110,6 +1117,8 @@ if args.nuclear_probe or args.reactor_safety_probe: env['BALANCE_NUCLEAR_PROBE']
 if args.reactor_safety_probe: env['BALANCE_REACTOR_SAFETY_PROBE'] = '1'
 if args.held_site_threat_probe: env['BALANCE_HELD_SITE_THREAT_PROBE'] = '1'
 if args.stuck_build_probe: env['BALANCE_STUCK_BUILD_PROBE'] = '1'
+if args.parallel_yards_probe: env['BALANCE_PARALLEL_YARDS_PROBE'] = '1'
+if args.rock_expansion_probe: env['BALANCE_ROCK_EXPANSION_PROBE'] = '1'
 if args.enemy_border_site_probe: env['BALANCE_ENEMY_BORDER_SITE_PROBE'] = '1'
 if args.enemy_proximity_probe: env['BALANCE_ENEMY_PROXIMITY_PROBE'] = '1'
 if args.degradation_probe: env['BALANCE_DEGRADATION_PROBE'] = '1'
@@ -1278,6 +1287,35 @@ if args.stuck_build_probe:
     cancelled = [line for line in stuck if 'event=cancelled' in line and 'freed=1' in line]
     if house is None or len(held_off) != 1 or len(cancelled) != 1:
         raise RuntimeError(f'Expected one counted off-arm hold and one cancel, got {stuck}')
+def probe_house_lines(marker, pass_marker):
+    """The probe house's `marker` lines, the house read from its single `pass_marker` line."""
+    passed = [line for line in run_lines if pass_marker in line]
+    house = passed[0].split('house=', 1)[1].split()[0] if len(passed) == 1 else None
+    lines = [line[line.find(marker):] for line in run_lines if marker in line and f' house={house} ' in line]
+    print(*[line for line in run_lines if pass_marker in line or marker.rstrip(':') + '_CASE:' in line], sep='\n')
+    print(*lines, sep='\n')
+    return house, lines
+if args.parallel_yards_probe:
+    # Three yards ordered for income and one for the backlog; the three income yards deployed at home, all
+    # beyond the base rules' target.
+    house, lines = probe_house_lines('PARALLEL_YARDS:', 'PARALLEL_YARDS_PASS:')
+    ordered = [line for line in lines if 'event=ordered' in line]
+    deployed = [line for line in lines if 'event=deployed' in line]
+    if (house is None or len(ordered) != 4 or len(deployed) != 3
+            or any(' home=1 ' not in line or ' beyond=1 ' not in line for line in deployed)):
+        raise RuntimeError(f'Expected four ordered and three home, beyond-target deployments, got {lines}')
+if args.rock_expansion_probe:
+    # Each trigger fired once, one colonist went for zone room alone and founded the colony, and the colony
+    # took the city's zones.
+    house, lines = probe_house_lines('ROCK_EXPANSION:', 'ROCK_EXPANSION_PASS:')
+    events = {name: [line for line in lines if f'event={name} ' in line]
+              for name in ('due', 'sent', 'deployed', 'placed')}
+    reasons = sorted(line.split('reason=', 1)[1].split()[0] for line in events['due'])
+    if (house is None or reasons != ['no_zone_site', 'zone_stall']
+            or len(events['sent']) != 1 or ' own=1 ' not in events['sent'][0]
+            or len(events['deployed']) != 1 or ' own=1 ' not in events['deployed'][0]
+            or not any(' zone=1 ' in line and ' own=1 ' in line for line in events['placed'])):
+        raise RuntimeError(f'Expected both triggers, one own colonist and a zoned colony, got {lines}')
 if args.infantry_lanes_probe:
     print(*[line for line in run_lines if any(marker in line for marker in
            ('INFANTRY_LANES_FIXTURE:', 'INFANTRY_LANES_ARM:', 'INFANTRY_LANES_CASE:'))], sep='\n')

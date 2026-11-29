@@ -45,5 +45,8 @@
   "infantry-in-mix": {"fire": ["INFANTRY_BUY: reason=city_infantry_share"], "success": ["INFANTRY_MIX_DELIVERED:"]},
   "infantry-squads": {"fire": ["INFANTRY_BUY: reason=city_infantry_share"], "success": ["INFANTRY_MIX_DELIVERED:"]},
   "ai-cancel-stuck-build": {"fire": ["AI_STUCK_BUILD: event=cancelled"], "success": ["AI_STUCK_BUILD: event=cancelled freed=1"]},
-  "air-deck-stuck-cancel": {"fire": ["AI_STUCK_BUILD: event=cancelled"], "success": ["AI_STUCK_BUILD: event=cancelled freed=1"]}
+  "air-deck-stuck-cancel": {"fire": ["AI_STUCK_BUILD: event=cancelled"], "success": ["AI_STUCK_BUILD: event=cancelled freed=1"]},
+  "air-deck-parallel-yards": {"fire": ["PARALLEL_YARDS: event=ordered"], "success": ["PARALLEL_YARDS: event=deployed beyond=1"], "note": "success: a yard deployed at home past the base rules' own target"},
+  "air-deck-rock-expansion": {"fire": ["ROCK_EXPANSION: event=sent own=1"], "success": ["ROCK_EXPANSION: event=placed zone=1 own=1"], "note": "fire: an MCV no other rule would have sent; success: a zone placed on a colony it founded"},
+  "air-deck-city-expansion": {"fire": ["PARALLEL_YARDS: event=ordered", "ROCK_EXPANSION: event=sent own=1"], "success": ["PARALLEL_YARDS: event=deployed beyond=1", "ROCK_EXPANSION: event=placed zone=1 own=1"], "note": "either counts here; parallel_yards.csv and rock_expansion.csv give each switch its own rate"}
 }

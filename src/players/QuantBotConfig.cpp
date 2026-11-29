@@ -17,6 +17,7 @@
 
 #include <players/QuantBotConfig.h>
 #include <players/CityLessonsPolicy.h>
+#include <players/CityExpansionPolicy.h>
 #include <players/QuantBotCoreDefencePolicy.h>
 #include <players/QuantBotVanillaPolicy.h>
 #include <FormationPlanner.h>
@@ -623,6 +624,10 @@ QuantBotConfig::QuantBotConfig() {
     force.simpleTechSavings = false;
     force.launcherKiteExtraDistance = 2; // Accepted ON after the paired two-cohort outcome audit.
     force.exhaustedArmyDispatch = true;
+    // Stefan's winning city, 2026-11-29 (docs/handover/2026-11-29-ai-city-expansion.md).
+    force.aiParallelYards = false;
+    force.aiParallelYardsCap = 16;   // CityExpansionPolicy::kDefaultYardCap (a literal: genome_model.py reads these defaults)
+    force.aiRockExpansion = false;
     force.mediumClassic = 0; // Regression807 diagnostic: 1.0.807 Custom Medium economy (1) / army (2).
 
     // === GENERAL AI BEHAVIOR ===
@@ -1197,6 +1202,9 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
         iniFile.setIntValue("Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance);
         iniFile.setBoolValue("Force Concentration", "ExhaustedArmyDispatch", force.exhaustedArmyDispatch);
+        iniFile.setBoolValue("Force Concentration", "AiParallelYards", force.aiParallelYards);
+        iniFile.setIntValue("Force Concentration", "AiParallelYardsCap", force.aiParallelYardsCap);
+        iniFile.setBoolValue("Force Concentration", "AiRockExpansion", force.aiRockExpansion);
         iniFile.setIntValue("Force Concentration", "MediumClassic", force.mediumClassic);
 
         // === TARGET PRIORITIES ===
@@ -1642,6 +1650,10 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
         "Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance), 0, 2);
     force.exhaustedArmyDispatch = iniFile.getBoolValue(
         "Force Concentration", "ExhaustedArmyDispatch", force.exhaustedArmyDispatch);
+    force.aiParallelYards = iniFile.getBoolValue("Force Concentration", "AiParallelYards", force.aiParallelYards);
+    force.aiParallelYardsCap = std::clamp(iniFile.getIntValue("Force Concentration", "AiParallelYardsCap",
+        force.aiParallelYardsCap), CityExpansionPolicy::kMinYardCap, CityExpansionPolicy::kMaxYardCap);
+    force.aiRockExpansion = iniFile.getBoolValue("Force Concentration", "AiRockExpansion", force.aiRockExpansion);
     force.mediumClassic = std::clamp(iniFile.getIntValue(
         "Force Concentration", "MediumClassic", force.mediumClassic), 0, 2);
     // [Strategy]: optional keys, never written by save(); a malformed value keeps the current one.
@@ -2448,6 +2460,10 @@ std::string QuantBotConfig::getConfigHash() const {
     addNamed("simpleTechSavings", force.simpleTechSavings);
     addNamed("launcherKiteExtraDistance", force.launcherKiteExtraDistance);
     addNamed("exhaustedArmyDispatch", force.exhaustedArmyDispatch);
+    if (force.aiParallelYards) addNamed("aiParallelYards", force.aiParallelYards);
+    if (force.aiParallelYardsCap != CityExpansionPolicy::kDefaultYardCap)
+        addNamed("aiParallelYardsCap", force.aiParallelYardsCap);
+    if (force.aiRockExpansion) addNamed("aiRockExpansion", force.aiRockExpansion);
     addNamed("mediumClassic", force.mediumClassic);
     configStr += "|/FORCE|";
     addNamed("civWarsStrategy", civWarsStrategy);

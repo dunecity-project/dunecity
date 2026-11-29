@@ -207,7 +207,8 @@ bool QuantBot::economyFirstMcv(BuildPass& pass, BuilderTurn& turn) {
     const Uint32 producer = turn.pBuilder->getItemID();
     // The Starport keeps buying: its bargains now leave the hold (buildStarPort's bargainReserve).
     if (!pass.economyFirstActive || producer != Structure_HeavyFactory) return false;
-    if (pass.cityConstructionCapacity + pass.economyFirstMcvsOrdered >= pass.cityYardTarget) return false;
+    if (pass.cityConstructionCapacity + pass.economyFirstMcvsOrdered + pass.parallelYardsMcvsOrdered
+        >= pass.cityYardTarget) return false;
     const auto* builder = turn.pBuilder;
     // A busy or held factory, or one that cannot add a unit, does its ordinary work: blocking it here starved
     // affordable military production (quantbot_shared-spending_dunecity at 32601bbb0).
