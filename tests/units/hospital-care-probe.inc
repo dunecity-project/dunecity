@@ -44,6 +44,13 @@
 //             never moves; a house gains at most one Hospital a quarter year, loses a surplus one
 //             only after four city years and at most one a year; Churches likewise. Patients sent
 //             by right-click keep a Hospital that is due to go until they stop coming
+//   garrisons_on  Garrisoning and Capturing on, as Stefan plays (the other checks turn it off): an
+//             enemy Soldier beside the player's Hospital, its QuantBot house sending wounded infantry
+//             to Hospitals and its player ordering it to repair, is never admitted and gains no health;
+//             the player's wounded Soldier (Capture click on the Hospital) and Trooper (Repair order)
+//             heal to full beside it within a bounded time and never garrison it; a QuantBot house
+//             with HospitalInfantry on (Stefan's Air copy) sends its quiet wounded Soldier and
+//             Trooper by itself and they heal to full
 //
 // A Hospital is a Residential zone the census marked; the bare fixture has no population, so the
 // census would clear it. keep() puts the fixture's Hospitals back after every cycle (as a city
@@ -70,6 +77,7 @@
 #include <players/PlayerFactory.h>
 #include <units/Carryall.h>
 #include <units/GroundUnit.h>
+#include <units/InfantryBase.h>
 #include <dunecity/CitySimulation.h>
 #include <dunecity/HospitalCare.h>
 #include <sand.h>
@@ -1376,6 +1384,147 @@ void checkPacing(const std::string& mapData) {
     finish(game);
 }
 
+/// Stefan's own rules: Garrisoning and Capturing on (the Dune City default the other checks turn
+/// off). Stefan, 2026-11-29: "find out why infantry can't get healed by hospital like i had asked for".
+void checkGarrisonsOn(const std::string& mapData) {
+    const bool savedGarrisons = gModOptions.garrisoningAndCapturing;
+    gModOptions.garrisoningAndCapturing = true;
+    auto game = newGame(mapData, 24, true);
+    gModOptions.garrisoningAndCapturing = savedGarrisons;
+    require(ZoneStructure::garrisonsEnabled(), "Garrisoning and Capturing is not on");
+    House* owner = game->getHouse(HOUSE_ATREIDES);
+    House* enemy = game->getHouse(HOUSE_HARKONNEN);
+    const Uint32 hospital = placeHospital(owner, Coord(20, 20));
+    const std::vector<Uint32> hospitals{hospital};
+    step(*game, hospitals, 2);
+
+    // 1. An enemy soldier beside the player's Hospital, whose QuantBot house sends its wounded to
+    //    Hospitals (so only ownership can refuse it) and whose player orders it to repair, is
+    //    never admitted and never gains health. It stands still: a soldier beside an empty fixture
+    //    zone (density 0) would capture it from outside, which a populated Hospital never allows.
+    QuantBot* enemyBot = nullptr;
+    for(const auto& player : enemy->getPlayerList()) if(!enemyBot) enemyBot = dynamic_cast<QuantBot*>(player.get());
+    require(enemyBot != nullptr, "The enemy house is not a QuantBot");
+    auto enemyConfig = std::make_shared<QuantBotConfig>(enemyBot->botConfig());
+    enemyConfig->force.hospitalInfantry = true;
+    enemyBot->configOverride = enemyConfig;
+    require(enemyBot->sendsInfantryToHospital(), "HospitalInfantry did not switch on for the enemy bot");
+    auto* raider = soldier(enemy, Coord(19, 22), 1);
+    raider->setHealth(FixPoint(std::max(1, raider->getMaxHealth() / 4)));
+    raider->doSetAttackMode(HOLD);
+    raider->setActive(false);
+    const FixPoint raiderHealth = raider->getHealth();
+    game->getCommandManager().addCommand(Command(enemyBot->getPlayerID(), CMD_UNIT_SENDTOREPAIR, raider->getObjectID()));
+    require(HC::walkInHospital(raider, zone(hospital), Coord::Invalid(), 0) == nullptr
+            && HC::walkInHospital(raider, nullptr, Coord(19, 22), DuneCity::kHospitalWalkInTiles) == nullptr,
+            "An enemy soldier may walk into the player's Hospital");
+    for(int i = 0; i < 1200; ++i) {
+        step(*game, hospitals);
+        require(!care().trip(raider->getObjectID()), "An enemy soldier was put on a trip to the player's Hospital");
+        require(raider->getHealth() <= raiderHealth, "An enemy soldier gained health at the player's Hospital");
+    }
+    require(HC::patientCount(zone(hospital)) == 0, "The player's Hospital admitted an enemy");
+    require(zone(hospital)->getOwner() == owner, "The player's Hospital changed hands");
+    // Taken off the map so the player's soldiers below do not shoot it; only its time beside the
+    // Hospital is evidence.
+    const FixPoint raiderAfter = raider->getHealth();
+    raider->cancelDeployment();
+
+    // 2. The player's wounded Soldier (Capture click on the Hospital) and Trooper (the Repair
+    //    order) both heal to full beside it, and neither enters it as a garrison.
+    auto* man = soldier(owner, Coord(32, 20), 1);
+    man->setHealth(FixPoint(std::max(1, man->getMaxHealth() / 4)));
+    auto* trooper = soldier(owner, Coord(34, 26), 1, Unit_Trooper);
+    trooper->setHealth(FixPoint(std::max(1, trooper->getMaxHealth() / 4)));
+    auto* manInfantry = dynamic_cast<InfantryBase*>(man);
+    require(manInfantry != nullptr, "The Soldier is not infantry");
+    select(*game, {man->getObjectID()});
+    const size_t queued = commandCount(*game);
+    manInfantry->handleCaptureClick(21, 21);
+    require(commandCount(*game) == queued + 1, "The Capture click on the Hospital did not queue one command");
+    order(*game, trooper->getObjectID());
+    // Bounded: once in a bed, 1 HP every kHospitalHealIntervalCycles to full; the whole trip from
+    // about ten tiles away (measured 2,754 and 3,786 cycles, mostly walking) within 6,000 cycles.
+    const std::vector<Uint32> mine{man->getObjectID(), trooper->getObjectID()};
+    const Uint32 from = game->getGameCycleCount();
+    constexpr Uint32 kTripBound = 6000;
+    std::map<Uint32, Uint32> bedAt, doneAt;
+    std::map<Uint32, int> deficit;
+    playUntil(*game, hospitals, 200, [&] {
+        return std::all_of(mine.begin(), mine.end(), [](Uint32 id) { return care().trip(id) != nullptr; });
+    });
+    for(Uint32 id : mine)
+        require(care().trip(id) && care().trip(id)->hospitalID == hospital, "Garrisons on: no trip to the player's Hospital");
+    while(doneAt.size() < mine.size() && game->getGameCycleCount() - from <= kTripBound) {
+        step(*game, hospitals);
+        for(Uint32 id : mine) {
+            auto* unit = unitByID(id);
+            require(unit && unit->getHealth() > 0, "Garrisons on: a soldier died");
+            require(!unit->goingToRepairYard && !unit->isPickedUp(), "Garrisons on: a soldier went for a Repair Yard or was carried");
+            require(zone(hospital)->getGarrisonSize() == 0, "Garrisons on: a soldier entered the Hospital as a garrison");
+            const auto* trip = care().trip(id);
+            if(trip && trip->stage == HospitalTrip::Stage::Healing && !bedAt.count(id)) {
+                require(beside(zone(hospital), unit->getLocation()), "Garrisons on: healing away from the Hospital");
+                bedAt[id] = game->getGameCycleCount();
+                deficit[id] = unit->getMaxHealth() - unit->getHealth().lround();
+            }
+            if(!trip && !doneAt.count(id)) doneAt[id] = game->getGameCycleCount();
+        }
+    }
+    std::string times;
+    for(Uint32 id : mine) {
+        auto* unit = unitByID(id);
+        require(doneAt.count(id) && bedAt.count(id) && unit->getHealth() == unit->getMaxHealth(),
+                "Garrisons on: the " + std::string(unit->getItemID() == Unit_Trooper ? "Trooper" : "Soldier")
+                + " was not healed to full within " + std::to_string(kTripBound) + " cycles");
+        const Uint32 inBed = doneAt[id] - bedAt[id];
+        const Uint32 bedBound = static_cast<Uint32>((deficit[id] + 2) * DuneCity::kHospitalHealIntervalCycles);
+        require(inBed <= bedBound, "Garrisons on: " + std::to_string(deficit[id]) + " HP took " + std::to_string(inBed)
+                + " cycles in bed, over " + std::to_string(bedBound));
+        times += (times.empty() ? "" : ", ") + std::string(unit->getItemID() == Unit_Trooper ? "Trooper " : "Soldier ")
+                 + std::to_string(doneAt[id] - from) + " cycles (" + std::to_string(deficit[id]) + " HP in "
+                 + std::to_string(inBed) + " in bed)";
+    }
+    record("garrisons_on", "Garrisoning and Capturing on: a wounded Soldier (Capture click) and Trooper (Repair order) healed "
+           "to full at the player's Hospital: " + times + "; never garrisoned; an enemy QuantBot Soldier beside it, "
+           "ordered to repair, was never admitted and gained no health in 1200 cycles (" + std::to_string(raiderHealth.lround())
+           + " -> " + std::to_string(raiderAfter.lround()) + " HP)");
+    finish(game);
+
+    // 3. A QuantBot house with HospitalInfantry on (as in Stefan's Air copy) and garrisons on:
+    //    its quiet wounded Soldier and Trooper go to its Hospital by themselves and heal to full.
+    gModOptions.garrisoningAndCapturing = true;
+    auto bots = newGame(mapData, 25, true, "qBotSupportHard");
+    gModOptions.garrisoningAndCapturing = savedGarrisons;
+    House* botHouse = bots->getHouse(HOUSE_HARKONNEN);
+    QuantBot* bot = nullptr;
+    for(const auto& player : botHouse->getPlayerList()) if(!bot) bot = dynamic_cast<QuantBot*>(player.get());
+    require(bot != nullptr, "The second house is not a QuantBot");
+    auto config = std::make_shared<QuantBotConfig>(bot->botConfig());
+    config->force.hospitalInfantry = true;
+    bot->configOverride = config;
+    require(bot->sendsInfantryToHospital(), "HospitalInfantry did not switch on for the bot");
+    const std::vector<Uint32> botHospitals{placeHospital(botHouse, Coord(40, 40))};
+    auto* botMan = soldier(botHouse, Coord(30, 30), 1);
+    botMan->setHealth(FixPoint(std::max(1, botMan->getMaxHealth() * 2 / 5)));
+    auto* botTrooper = soldier(botHouse, Coord(31, 33), 1, Unit_Trooper);
+    botTrooper->setHealth(FixPoint(std::max(1, botTrooper->getMaxHealth() * 2 / 5)));
+    const std::vector<Uint32> botUnits{botMan->getObjectID(), botTrooper->getObjectID()};
+    const Uint32 botFrom = bots->getGameCycleCount();
+    const int waited = playUntil(*bots, botHospitals, DuneCity::kHospitalQuietCycles + 4 * DuneCity::kHospitalRecheckCycles, [&] {
+        return std::all_of(botUnits.begin(), botUnits.end(), [](Uint32 id) { return care().trip(id) != nullptr; });
+    });
+    require(std::all_of(botUnits.begin(), botUnits.end(), [](Uint32 id) { return care().trip(id) != nullptr; }),
+            "A quiet wounded QuantBot Soldier or Trooper was not sent to its Hospital (waited "
+            + std::to_string(waited) + " cycles)");
+    healsThere(*bots, botHospitals, botUnits, botHospitals[0], "QuantBot Soldier and Trooper with garrisons on");
+    require(zone(botHospitals[0])->getGarrisonSize() == 0, "A bot soldier entered the Hospital as a garrison");
+    record("garrisons_on_bot", "HospitalInfantry and garrisons on: a quiet QuantBot Soldier and Trooper at 40% were sent after "
+           + std::to_string(waited) + " cycles and healed to full at their Hospital, "
+           + std::to_string(bots->getGameCycleCount() - botFrom) + " cycles in all");
+    finish(bots);
+}
+
 } // namespace HospitalCareProbe
 
 int runHospitalCareProbe() {
@@ -1407,6 +1556,7 @@ int runHospitalCareProbe() {
     if(wanted("ui_beds")) checkUiBeds(mapData);
     if(wanted("ui_carryall")) checkUiCarryall(mapData);
     if(wanted("pacing")) checkPacing(mapData);
+    if(wanted("garrisons_on")) checkGarrisonsOn(mapData);
     if(wanted("metropolis")) checkMetropolis();
     gChecks.close();
     SDL_Log("HOSPITAL_CARE_PROBE_PASS");
