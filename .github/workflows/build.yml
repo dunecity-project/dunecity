@@ -77,6 +77,7 @@ jobs:
       ios: ${{ steps.select.outputs.ios }}
       ios_dispatch: ${{ steps.select.outputs.ios_dispatch }}
       macos_run: ${{ steps.select.outputs.macos_run }}
+      windows_run: ${{ steps.select.outputs.windows_run }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -374,16 +375,36 @@ jobs:
     # Wait for version check on tag builds; run unconditionally otherwise
     needs: [select-inputs, verify-version]
     if: ${{ !cancelled() && needs.select-inputs.outputs.run == 'true' && (needs.select-inputs.outputs.tier != 'nightly' || needs.select-inputs.outputs.package == 'true') && inputs.linux_audio_probe != true && inputs.android_package_probe != true && inputs.macos_skin_probe != true && (needs.verify-version.result == 'success' || needs.verify-version.result == 'skipped') }}
+    env:
+      PACKAGE_BUILD: ${{ needs.select-inputs.outputs.package == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/integrate/feature-batch') }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.select-inputs.outputs.sha }}
           persist-credentials: false
+      - name: Reuse the green integration Windows packages
+        if: needs.select-inputs.outputs.windows_run != ''
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.select-inputs.outputs.windows_run }}
+          name: DuneCity-Windows-Installer
+          path: build
+          digest-mismatch: error
+      - name: Validate the exact-source Windows packages
+        if: needs.select-inputs.outputs.windows_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.select-inputs.outputs.sha }}
+          SOURCE_RUN: ${{ needs.select-inputs.outputs.windows_run }}
+        run: python scripts/release-automation.py validate-windows-reuse --sha "$env:SOURCE_SHA" --run-id "$env:SOURCE_RUN" --directory build
 
       - name: Install NSIS
+        if: needs.select-inputs.outputs.windows_run == ''
         run: choco install nsis --no-progress -y
 
       - name: Preflight Windows installer configuration
+        if: needs.select-inputs.outputs.windows_run == ''
         run: |
           cmake -S tests/windows-installer -B installer-preflight
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -394,6 +415,7 @@ jobs:
           }
 
       - name: Check installer desktop shortcut
+        if: needs.select-inputs.outputs.windows_run == ''
         run: |
           # The fixture installer on this disposable runner: a default silent install must
           # create the desktop shortcut and the uninstaller must remove it.
@@ -409,6 +431,7 @@ jobs:
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $link)) { throw 'The uninstaller did not remove the desktop shortcut' }
 
       - name: Set Windows dependency cache location
+        if: needs.select-inputs.outputs.windows_run == ''
         id: windows-vcpkg-cache
         run: |
           $cache = Join-Path $env:LOCALAPPDATA 'vcpkg/archives'
@@ -423,6 +446,7 @@ jobs:
           "dependencies=$dependencies" >> $env:GITHUB_OUTPUT
 
       - name: Cache Windows dependency binaries
+        if: needs.select-inputs.outputs.windows_run == ''
         uses: actions/cache@v6
         with:
           path: ${{ steps.windows-vcpkg-cache.outputs.path }}
@@ -435,16 +459,19 @@ jobs:
       # on its own, but Ninja plus a compiler launcher is what makes the
       # compile cache usable at all.
       - name: Initialise the MSVC x64 toolchain
+        if: needs.select-inputs.outputs.windows_run == ''
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
 
       - name: Install sccache
+        if: needs.select-inputs.outputs.windows_run == ''
         uses: mozilla-actions/sccache-action@v0.0.9
         with:
           version: v0.18.0
 
       - name: Set Windows compiler cache location
+        if: needs.select-inputs.outputs.windows_run == ''
         id: windows-sccache
         run: |
           $cache = Join-Path $env:LOCALAPPDATA 'sccache'
@@ -460,6 +487,7 @@ jobs:
       # on success; the prefixes restore the newest cache built on the same
       # runner image (object hits depend on the exact compiler binary).
       - name: Cache Windows compiled objects
+        if: needs.select-inputs.outputs.windows_run == ''
         uses: actions/cache@v6
         with:
           path: ${{ steps.windows-sccache.outputs.path }}
@@ -469,11 +497,13 @@ jobs:
             sccache-windows-x64-v1-
 
       - name: Setup vcpkg
+        if: needs.select-inputs.outputs.windows_run == ''
         uses: lukka/run-vcpkg@v11
         with:
           vcpkgJsonGlob: 'vcpkg.json'
 
       - uses: actions/setup-node@v4
+        if: needs.select-inputs.outputs.windows_run == ''
         with:
           node-version: '22'
           cache: npm
@@ -483,6 +513,7 @@ jobs:
       # platform (the packet streams and WebRtcTransport alias include them);
       # headers ship in the git package, so no prepare/build scripts are needed.
       - name: Install the pinned p2pkit SDK headers
+        if: needs.select-inputs.outputs.windows_run == ''
         working-directory: platform/web
         run: npm ci --ignore-scripts
 
@@ -490,12 +521,14 @@ jobs:
       # default cache. Use the persisted files provider, as on Linux/macOS.
       # vcpkg validates package ABIs before reusing restored binaries.
       - name: Enable Windows dependency binary caching
+        if: needs.select-inputs.outputs.windows_run == ''
         env:
           WINDOWS_VCPKG_CACHE: ${{ steps.windows-vcpkg-cache.outputs.path }}
         run: |
           "VCPKG_BINARY_SOURCES=clear;files,$env:WINDOWS_VCPKG_CACHE,readwrite" >> $env:GITHUB_ENV
 
       - name: Configure CMake
+        if: needs.select-inputs.outputs.windows_run == ''
         # Quote the -D arg so PowerShell expands $env:VCPKG_ROOT instead
         # of treating the colon-slash as a literal string. Without the
         # quotes CMake gets the unexpanded path and fails to find the
@@ -515,6 +548,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build
+        if: needs.select-inputs.outputs.windows_run == ''
         # Ninja schedules source files concurrently, unlike MSBuild /m which
         # primarily schedules projects. Bound memory use to four compilers.
         timeout-minutes: 30
@@ -528,7 +562,7 @@ jobs:
       # build above filled the cache; throw the build tree away and prove the
       # rebuild is served from it. Nothing here publishes.
       - name: Probe the compiler cache with a clean rebuild
-        if: ${{ inputs.windows_cache_probe }}
+        if: ${{ inputs.windows_cache_probe && needs.select-inputs.outputs.windows_run == '' }}
         timeout-minutes: 30
         run: |
           Remove-Item -Recurse -Force build
@@ -564,11 +598,13 @@ jobs:
           }
 
       - name: Check nested game stack budgets
+        if: needs.select-inputs.outputs.windows_run == ''
         run: |
           python scripts/check-windows-nested-game-stack.py --build-dir build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify secure relay support
+        if: needs.select-inputs.outputs.windows_run == ''
         run: |
           $game = Get-ChildItem build -Recurse -Filter dunecity.exe | Select-Object -First 1
           if (-not $game) { throw "Game binary missing" }
@@ -576,7 +612,7 @@ jobs:
           if ($probe.ExitCode -ne 0) { exit $probe.ExitCode }
 
       - name: Create Installer Package
-        if: needs.select-inputs.outputs.package == 'true' && inputs.windows_cache_probe != true
+        if: env.PACKAGE_BUILD == 'true' && needs.select-inputs.outputs.windows_run == '' && inputs.windows_cache_probe != true
         run: |
           cd build
           cmake --install . --prefix install --config Release
@@ -594,7 +630,7 @@ jobs:
           }
 
       - name: Preserve installer diagnostics on failure
-        if: failure()
+        if: failure() && needs.select-inputs.outputs.windows_run == ''
         uses: actions/upload-artifact@v7
         with:
           name: Windows-installer-diagnostics-${{ github.run_attempt }}
@@ -607,10 +643,10 @@ jobs:
             build/*.exe
 
       - name: Record Windows package inputs
-        if: success() && needs.select-inputs.outputs.package == 'true' && inputs.windows_cache_probe != true
+        if: success() && env.PACKAGE_BUILD == 'true' && needs.select-inputs.outputs.windows_run == '' && inputs.windows_cache_probe != true
         run: python scripts/release-automation.py record-build --platform windows-x64 --build-root build --output build/build-inputs-windows-x64.json
       - name: Upload Installer
-        if: success() && needs.select-inputs.outputs.package == 'true' && inputs.windows_cache_probe != true
+        if: success() && env.PACKAGE_BUILD == 'true' && inputs.windows_cache_probe != true
         uses: actions/upload-artifact@v7
         with:
           name: DuneCity-Windows-Installer

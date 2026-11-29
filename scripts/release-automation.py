@@ -234,6 +234,14 @@ def reusable_macos_run(sha):
     return str(qualified['id']) if len(packages) == 1 and not packages[0]['expired'] else ''
 
 
+def reusable_windows_run(sha):
+    """Use the normal Release/OFF Windows producer only after its exact-source CI is green."""
+    qualified = qualification_for(sha)
+    artifacts = api(f'repos/{repository()}/actions/runs/{qualified["id"]}/artifacts?per_page=100')['artifacts']
+    packages = [item for item in artifacts if item['name'] == 'DuneCity-Windows-Installer']
+    return str(qualified['id']) if len(packages) == 1 and not packages[0]['expired'] else ''
+
+
 def require_staging_qualification(receipt, sha):
     """Require a green full plan, with authenticated AWS games and Mini quick checks."""
     qualification = receipt.get('qualification', {})
@@ -474,7 +482,7 @@ def plan(args):
                  ('windows_cache_probe', 'linux_audio_probe', 'android_package_probe', 'macos_skin_probe'))
     stable = name == 'push' and ref.startswith('refs/tags/') and bool(STABLE.fullmatch(ref[10:]))
     values = dict(sha=sha, run=True, package=stable or probes, stable=stable,
-                  staging=False, ios=False, ios_dispatch=False, tier='integration', macos_run='',
+                  staging=False, ios=False, ios_dispatch=False, tier='integration', macos_run='', windows_run='',
                   tag=ref[10:] if stable else '', reason='integration CI')
     if str(inputs.get('ios_staging', '')).lower() == 'true' or (name == 'schedule' and event.get('schedule') == IOS_CRON):
         if probes:
@@ -533,6 +541,7 @@ def plan(args):
         # The nightly Mac job still owns GUI coverage; do not replace it with a copy.
         if package and not nightly:
             values['macos_run'] = reusable_macos_run(sha)
+            values['windows_run'] = reusable_windows_run(sha)
     if str(inputs.get('nightly_probe', '')).lower() == 'true':
         # The nightly tier otherwise runs once a day from its cron, so a defect
         # in it could not be reproduced or checked on demand.
@@ -977,6 +986,11 @@ def record_build(args):
         toolchainFileSha256={key: digest(value) for key, value in metadata.items()
                              if key.startswith(('CMAKE_C_COMPILER:', 'CMAKE_CXX_COMPILER:', 'CMAKE_TOOLCHAIN_FILE:'))
                              and Path(value).is_file()})
+    if args.platform == 'windows-x64':
+        result.update(sourceRunId=os.environ.get('GITHUB_RUN_ID'),
+                      sourceRunAttempt=os.environ.get('GITHUB_RUN_ATTEMPT'),
+                      packageSha256={path.name: digest(path) for extension in ('*.exe', '*.zip')
+                                     for path in args.build_root.glob(extension)})
     if args.platform == 'macos-arm64-headless-qualification':
         result.update(qualification=headless_qualification(args.build_root, exception_policy(result['sourceCommit'])),
                       qualificationWorkflow=QUALIFY_WORKFLOW,
@@ -987,6 +1001,33 @@ def record_build(args):
                       qualifyingRunId=os.environ.get('GITHUB_RUN_ID'),
                       qualifyingRunAttempt=os.environ.get('GITHUB_RUN_ATTEMPT'))
     write_json(args.output, result)
+
+
+def validate_windows_reuse(args):
+    """Keep the exact successful producer's packages/configuration; never rebuild or restamp."""
+    sha = full_sha(args.sha)
+    source = qualification_for(sha)
+    metadata = json.loads((args.directory / 'build-inputs-windows-x64.json').read_text())
+    configuration = metadata.get('configuration', {})
+    if (source['id'] != args.run_id or metadata.get('sourceRunId') != str(args.run_id)
+            or metadata.get('sourceRunAttempt') != str(source['run_attempt'])
+            or metadata.get('sourceCommit') != sha or metadata.get('platform') != 'windows-x64'
+            or metadata.get('releaseBuild') != 'OFF'
+            or any(configuration.get(key) != value for key, value in {
+                'CMAKE_BUILD_TYPE:STRING': 'Release', 'DUNECITY_RELEASE_BUILD:BOOL': 'OFF',
+                'DUNECITY_ENABLE_PCH:BOOL': 'OFF'}.items())):
+        raise ValueError('Reused Windows package source/run/Release-OFF configuration does not match')
+    version = re.search(r'project\(DuneCity VERSION ([0-9.]+)', (ROOT / 'CMakeLists.txt').read_text())[1]
+    names = {name for name in desktop_names(version) if '-Windows-' in name}
+    packages = {path.name: path for extension in ('*.exe', '*.zip')
+                for path in args.directory.glob(extension)}
+    if set(packages) != names or set(metadata.get('packageSha256', {})) != names:
+        raise ValueError('Reused Windows package set does not match the exact version')
+    for name, path in packages.items():
+        if (path.is_symlink() or not path.is_file() or path.stat().st_size == 0
+                or digest(path) != metadata['packageSha256'][name]):
+            raise ValueError('Reused Windows package digest differs: ' + name)
+    print(f'Reused Windows Release/OFF packages from exact-source CI {source["id"]}/{source["run_attempt"]}')
 
 
 def make_manifest(args):
@@ -1719,6 +1760,7 @@ def main():
     p = commands.add_parser('browser-inputs'); p.add_argument('--tag', required=True); p.add_argument('--directory', type=Path, required=True); p.add_argument('--output', type=Path, required=True); p.add_argument('--service-output', type=Path, required=True); p.set_defaults(func=browser_inputs)
     p = commands.add_parser('select-publication'); p.add_argument('--tag', default=''); p.add_argument('--directory', type=Path, default=Path('upstream-publication')); p.add_argument('--stable-only', action='store_true'); p.set_defaults(func=select_publication)
     p = commands.add_parser('record-build'); p.add_argument('--platform', required=True); p.add_argument('--build-root', type=Path, required=True); p.add_argument('--output', type=Path, required=True); p.set_defaults(func=record_build)
+    p = commands.add_parser('validate-windows-reuse'); p.add_argument('--sha', required=True); p.add_argument('--run-id', required=True, type=int); p.add_argument('--directory', type=Path, required=True); p.set_defaults(func=validate_windows_reuse)
     p = commands.add_parser('reservation-token'); p.add_argument('--sha', required=True); p.set_defaults(func=reservation_token)
     p = commands.add_parser('ios-build-number'); p.add_argument('--run-number', required=True); p.add_argument('--attempt', required=True); p.set_defaults(func=lambda a: print(ios_build_number(a.run_number, a.attempt)))
     p = commands.add_parser('ios-inputs'); p.add_argument('--tag', required=True); p.add_argument('--sha', required=True); p.add_argument('--output', type=Path, required=True); p.set_defaults(func=ios_inputs)
