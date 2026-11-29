@@ -363,11 +363,14 @@ No match rules, protocol, save layout, or assertion thresholds change.
   capture case. Full nightly, four AI gates, all three original real-game seeds
   and real-screen menu appearance remain integration/qualification work.
 
-## Air 191 occupied-zone combat repair acceptance — 2026-11-29
+## Occupied-zone combat repair acceptance — 2026-11-29
 
-Stefan: "you need to attack occupied buildings". In Air 191 an enemy-garrisoned
-Industrial zone beside a police station and the opposing army around it appeared
-not to shoot in either direction.
+Stefan: "you need to attack occupied buildings". He reported an enemy-garrisoned
+Industrial zone beside a police station, with the opposing army around it, apparently
+not shooting in either direction. The reported game PID had started at 10:18.
+Integrator's later read-only installed-source inspection still identified `f154` /
+protocol188 before the first Air191 installation at 11:04:42. That earlier observation
+is not an Air191 scene capture and is not evidence of stale CMake configuration.
 
 - Native automatic Guard, Hunt and Area Guard, plus the real QuantBot army
   chooser, must acquire an enemy-occupied zone as an Attack target and cause
@@ -388,3 +391,64 @@ not to shoot in either direction.
   preserve SAVE 9912 if the independent pending rule lands first. Existing native
   registrations are reused; report exact pinned AWS assertions and untested save
   or real-screen scope, then hand the artifact to Integrator for immediate Air.
+
+### 2026-11-29 occupied-zone combat: native evidence and repair
+
+Stefan's reported occupied-zone standoff prompted a new native Industrial-plus-Police
+scene with fog enabled and the default Soldier weapon range at three tiles. Actual
+Guard, Hunt and Area Guard widgets, and a separate live QuantBot worker-defence
+response, must damage the enemy-occupied Industrial while its occupant fires back
+repeatedly. Explicit Capture remains refused, and the occupant stays inside.
+
+The unchanged-runtime control `067c0a8768e6827fb08cb18f262da64b3f1c14d2`
+(parent `edecb8788d74b5031d009fe59da1171a7695a1dc`) failed
+`occupied_zone_capture_probe` on AWS job
+`20261129T110537-occupied-combat-control-b29083`, at the new assertion:
+`occupied_combat_guard: native Guard rejected the reachable three-tile structure edge`.
+Native acquisition and weapon range use the closest structure footprint, but the
+Guard/attack leash used its centre. Both leash checks now use the closest footprint
+centre consistently; ordinary moving-unit centre semantics stay unchanged.
+
+Garrison bullets still name the actual occupant as shooter for damage and kill credit.
+Native retaliation and QuantBot defence instead resolve that hidden shooter to its
+physical host. The shared lookup checks only the bounded neighbourhood of the retained
+ingress tile and verifies actual garrison membership: no citywide scan, heap allocation,
+cache or saved field. AI response strength includes the live crew, rather than treating
+an occupied civilian building as an unarmed contact.
+
+Garrison target eligibility now follows the actual crew's weapons and allegiance and
+revalidates a cached target against them. Reload uses the ordinary contained-unit
+clock exactly once; the zone's extra decrement was removed. The old double decrement
+sped firing up, so it is not presented as the cause of a no-fire scene. A crew/zone
+allegiance mismatch after deviation expiry is a reachable target-selection edge case,
+not an established explanation of Stefan's particular save.
+
+Repair source `6f23fbe94ea501abfbadd37fd3d4862ad55b6153`
+(parent `c9bd6b5a38391bee9e8054f2bd251c5c9a69d995`) passed all six selected
+AWS regressions in terminal job `20261129T110634-occupied-combat-195-944bdb`:
+`occupied_zone_capture_probe`, `zone_garrison_probe`, `zone_garrison_identity_probe`,
+`zone_garrison_stats_probe`, `infantry_zone_capture_probe`, and `zone_trooper_rush_probe`.
+The occupied-zone log records positive attack damage, counter-damage, repeated fire
+and native reload in all four new scenes; the human scenes also assert actual occupant
+kill credit. AI response must already target the host on the first real worker hit,
+not merely arrive later by an unrelated attack wave. No target, damage, reload timer
+or map visibility is injected to satisfy these assertions. No existing assertion was
+removed or weakened, and no CMake/test-registration metadata changed.
+
+The nine owned paths from repair test commit
+`6f23fbe94ea501abfbadd37fd3d4862ad55b6153` landed in canonical protocol195 source
+`cc0edee0b31f0d8dedd653ee9c076f6169437883`. Integrator's deployment record confirms
+the actual Air installation at **2026-11-29 11:20:40**, **108.2 seconds**
+landing-to-install. The subsequent process-speed metadata source
+`43efad15a74bbc25f950188fa29e65801be7551c`, with the same game code, was actually
+installed at **11:21:30**. These are installation receipts, not full qualification.
+
+The repair adds no saved fields. Preserve the independent SAVE9912,
+no-automatic-low-HP-exit/Hospital0, bulldoze and strike rules. No separate option,
+mod, door-permission change, capture conversion or AI front-dispatch change is added.
+The six-probe PASS above belongs to immutable worker test source `6f23fbe94`;
+it is not a claim that canonical `cc0edee0b` or metadata source `43efad15a`
+already passed their own qualification. Exact-source protocol195 checks are separate.
+Native Linux headless behaviour is verified within the stated scenes; Stefan's
+exact save, its hidden state, and real-screen Air GUI appearance remain unverified
+by this worker. No exact-save or fully-qualified release claim is made.

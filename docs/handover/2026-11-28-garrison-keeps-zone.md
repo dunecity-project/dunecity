@@ -366,3 +366,38 @@ He also requested: "make hospitals not be garrisoned". Both are unconditional ex
   in this candidate's focused run rather than repeating the old reported failure.
 
 Prior 188 results above retain their original source identity and are not qualification of this rule.
+
+### Protocol 200 focused receipt (2026-11-29)
+
+- **Green immutable test commit:** `5ca1473bea55f989db65f97b21c246965147e6ee`;
+  parent `149df7cd821b599d355fc3c947bca24bc5eb7407`. Protocol **200**, save **9912**.
+- **AWS mel4 job:** `20261129T113916-garrison-stay-hospital-200-v3-d17b7b`, **9/9 passed**:
+  `zone_garrison_probe` (all 58 native cases), `zone_garrison_identity_probe`,
+  `zone_garrison_panel_probe`, `occupied_zone_capture_probe`, `garrison_hold_probe`,
+  `front_line_garrison_probe`, `infantry_zone_capture_probe`, `hospital_care_probe`,
+  and `research_lab_probe`. Terminal report read; 4m11s submission-to-finish, 2m59s from first test.
+- Former low-HP departure branch: `src/structures/ZoneStructureGarrison.cpp:638-647`
+  at pre-change commit `30123c0998670f01220ff80cbfc3f7a23ab2b0fe`.
+- **Actual real-hit counts:** three hits to 30%, 10% and one HP keep **2→2**, both unhurt,
+  despite two free destination places; **automatic departures 0**, explicit exits 2. Critical
+  own entry and enemy capture each activate once. A separate nearly-destroyed lot has
+  **1/200 HP**, **2→2**, zero occupant HP loss.
+- **Hospitals:** all **12** type/density refusals activate with capacity 0. Native legacy
+  save/load has **2 loaded → 1 after tick 1 → 0 after tick 2**, **2 live, 2 unharmed**.
+- **Civic native saves:** separate Hospital and Church overlays each preserve the ordinary
+  lot's **2→2**, one HP, **2/2** selected panel, zero healing, census and explicit evacuation.
+- **Both-role Hold:** four density-3 lots, **12→12 original IDs**, **0 departures**,
+  **305 game seconds**, **381 real AI passes**, **38,126 critical-HP samples**,
+  unchanged occupant HP, all visible enemies over 30 tiles away; alternative shelter remains empty.
+- **Destruction:** default collapse 50%, max HP 91 gives injury 46; normal on-map occupant
+  and standing-unit deaths activate, the 45-HP survivor lives, and friendly ticker activation is 1.
+- Earlier attempts are retained, not green claims: `20261129T112232-garrison-stay-hospital-200-5e5d54`
+  had 5/9 pass and four shared native compile failures (one retired-helper caller).
+  `20261129T112830-garrison-stay-hospital-200-v2-950392` had 3/4 pass; core reported 3/58
+  stale fixture premises. Corrections develop the bundled density-0 lot before checking capacity,
+  make the post-load hit nonlethal and freeze fixture decay, and permit ordinary AI repair while
+  asserting critical building HP and exact unchanged originals. The final 58/58 does not suppress cases.
+- **Unverified here:** new full nightly, long real-game audit, three-platform multiplayer/replay
+  digests and the actual Air deployment. No public golden digest was repinned. The exact green SHA,
+  production patch and 28-path manifest were handed to Integrator immediately on green; this
+  append-only evidence receipt does not delay that playtest.
