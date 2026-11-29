@@ -134,10 +134,16 @@ styles predate AiParallelYards/AiRockExpansion in the Air dev set, so neither ar
   | 5 | 397170 vs 353720 | 132 vs 178 | 269460 vs 236830 | better |
   | 7 | 438250 vs 387030 | 265 vs 270 | 521310 vs 498820 | better |
 
-- Study, 24 seeds x 4 rotations (jobs 20261129T155753-strike-staging-v4-air-3c5319 and
-  20261129T155758-strike-staging-v4-bigcity-60d93a): Air 1v3 +0.039 [-0.082, +0.155], BigCityLife
-  +0.145 [-0.004, +0.293], both level with the controls. On the Air map the candidate launched 3.86
-  waves per house-game at 29.5% of the limit (controls 12.31 at 13.0%), destroyed 466 structures (379),
-  killed 269450 (227485) and lost 254685 (231292); strikes threshold/cap/timeout 225/40/102, 356 scored,
-  11% succeeded, final size 47803; activation 95% hold, 100% strike at size. BigCityLife: 92 threshold
-  strikes, 87 scored, 41% succeeded, 11% of house-games held.
+- Study, 24 seeds x 4 rotations. Air 1v3 (job 20261129T155753-strike-staging-v4-air-3c5319): +0.039
+  [-0.082, +0.155], level with the controls. The candidate launched 3.86 waves per house-game at 29.5%
+  of the limit (controls 12.31 at 13.0%), destroyed 466 structures (379), killed 269450 (227485) and
+  lost 254685 (231292); strikes threshold/cap/timeout 225/40/102, 356 scored, 11% succeeded, final size
+  47803; activation 95% hold, 100% strike at size.
+- BigCityLife in city mode (`--map-mod dunecity`; job 20261129T172230-strike-staging-v4-bigcity-city-10a645
+  on 615e6fba5, 96/96 games): +0.026 [-0.054, +0.107], level with the controls. The candidate launched
+  7.11 waves per house-game at 23.5% of the limit (controls 24.83 at 19.8%), destroyed 1038.5 structures
+  (1030.6), killed 756925 (759286) and lost 695895 (783396); strikes threshold/cap/timeout 457/43/183,
+  674 scored, 2% succeeded, final size 53766; activation 100% hold, 100% strike at size. The earlier
+  BigCityLife arm (job 20261129T155758-strike-staging-v4-bigcity-60d93a, +0.145 [-0.004, +0.293])
+  omitted `--map-mod dunecity` and so played vanilla rules without the city; it does not measure the
+  Dune City game.
