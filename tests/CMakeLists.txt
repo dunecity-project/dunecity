@@ -716,13 +716,19 @@ if((APPLE OR WIN32 OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja
             ${CMAKE_SOURCE_DIR}/tests/ai/test_genome_qualification.py
             SourceIdentityTests.test_source_identity_matches_committed_blobs_not_modified_worktree)
         set_tests_properties(source_identity_regression PROPERTIES TIMEOUT 60)
-        # Shared CHOAM stock RNG at 352b068b4: all three native OS agree at cycle 93750.
-        # OFF proof d68a5895 keeps 3b; three-OS receipts: docs/handover/2026-11-28-nightly-probe-parallelism.md.
+        # Repinned 2026-11-29 at 0b3d5aaab (protocol 239): all three native OS agree at cycle 93750, twice each
+        # (Mac/Linux/Windows jobs 20261129T171356/171357-golden-repin239-*). It first moved at protocol 200,
+        # Stefan: "actually make units not vacate. at 10% they stay till building blows up" and "make hospitals
+        # not be garrisoned" (docs/zone-garrisons.md). It moved again with the unconditional rules landed by
+        # 239: 216 drill one base, 226 required Silo recovery ("the AI must build silos at capacity"), 228
+        # harvester routes, 232 one tile entry per occupant, 235 captured buildings and 237 spared capture
+        # targets. Earlier: shared CHOAM stock RNG at 352b068b4; OFF proof d68a5895
+        # (docs/handover/2026-11-28-nightly-probe-parallelism.md).
         dunecity_add_test(headless nightly NAME cross_platform_city_medium COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --repeatable
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/cross-platform-city-medium
             --scenario --mod dunecity --house harkonnen --local-spectator --seed 9101 --minutes 25
-            --capture-mib 256 --path-workers 1 --expect-digest d9e3cf7b09985f0f
+            --capture-mib 256 --path-workers 1 --expect-digest d124851978f9ab8c
             --scenario-sides harkonnen:1:qBotMedium,atreides:2:qBotMedium
             --scenario-style city-construction-capital-off
             --skirmish size=160,base=cy,army=0,city=0,spice=0,sand=65,rock=30,mountain=5,tech=9,credits=3000,seed=9101)
@@ -732,7 +738,7 @@ if((APPLE OR WIN32 OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/cross-platform-city-medium-units-off
             --scenario --mod dunecity --house harkonnen --local-spectator --seed 9101 --minutes 25
             --game-options ${CMAKE_SOURCE_DIR}/tests/ai/game-options/all-units-off.ini
-            --capture-mib 256 --path-workers 1 --expect-digest 3b3265b11dc676e5
+            --capture-mib 256 --path-workers 1 --expect-digest 1ee25c88e8d5ec14
             --scenario-sides harkonnen:1:qBotMedium,atreides:2:qBotMedium
             --scenario-style city-construction-capital-off
             --skirmish size=160,base=cy,army=0,city=0,spice=0,sand=65,rock=30,mountain=5,tech=9,credits=3000,seed=9101)
