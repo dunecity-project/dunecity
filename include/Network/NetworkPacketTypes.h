@@ -612,7 +612,10 @@
 // 211: Civilization Wars is Dune City's submod (Stefan, 2026-11-29: "civ wars. we want to make this
 //      a submod"): it plays Dune City's rules, files and AI scopes with its own research, so its
 //      approved token and AI differ. No command or save layout change.
-#define NETWORK_PROTOCOL_VERSION            211
+// 213: QuantBot AiCancelStuckBuild (default off; Stefan, 2026-11-29: "if a building is stuck on
+//      waiting for too long, cancel it"): the AI's spectator checkpoint carries each yard's waiting
+//      finished building and since when (QuantBot::stuckBuilds). No save layout change.
+#define NETWORK_PROTOCOL_VERSION            213
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

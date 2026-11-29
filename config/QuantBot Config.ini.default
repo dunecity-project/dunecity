@@ -791,6 +791,13 @@ InfantryCap=0
 # beyond twice the house's spending reserve) and an army capped by its value limit or stalled (every
 # military producer busy) buy city airplanes up to the ten in the air in one build pass.
 PlaneSpam=0
+# Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it". 1: a Construction Yard's
+# finished building that has waited AiCancelStuckBuildSeconds to be placed (no legal site, its planned site
+# blocked, own units or ground access in the way) is cancelled and refunded as a player's cancel is, so the
+# yard goes on with its queue; the house orders the building again once it has a site. At the timeout the
+# yard first tries the least threatened legal site. Seconds: 10..3600.
+AiCancelStuckBuild=0
+AiCancelStuckBuildSeconds=60
 # Stateless existing-composition/technology experiment; paired outcomes rejected adoption.
 # Default OFF. No saved budget, save-format change or protocol change.
 SimpleTechSavings=0

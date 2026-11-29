@@ -43,5 +43,7 @@
   "squad-orders": {"fire": ["INFANTRY_ORDER: ai=1 squad_offered=1"], "success": ["INFANTRY_SQUAD: event=delivered men=3"]},
   "infantry-lanes": {"fire": ["INFANTRY_LANE: event=ordered"], "success": ["INFANTRY_LANE: event=standing"]},
   "infantry-in-mix": {"fire": ["INFANTRY_BUY: reason=city_infantry_share"], "success": ["INFANTRY_MIX_DELIVERED:"]},
-  "infantry-squads": {"fire": ["INFANTRY_BUY: reason=city_infantry_share"], "success": ["INFANTRY_MIX_DELIVERED:"]}
+  "infantry-squads": {"fire": ["INFANTRY_BUY: reason=city_infantry_share"], "success": ["INFANTRY_MIX_DELIVERED:"]},
+  "ai-cancel-stuck-build": {"fire": ["AI_STUCK_BUILD: event=cancelled"], "success": ["AI_STUCK_BUILD: event=cancelled freed=1"]},
+  "air-deck-stuck-cancel": {"fire": ["AI_STUCK_BUILD: event=cancelled"], "success": ["AI_STUCK_BUILD: event=cancelled freed=1"]}
 }

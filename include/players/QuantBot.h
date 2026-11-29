@@ -886,6 +886,18 @@ private:
     /// Network checkpoint state (saveObserverRuntime); a disk load starts the wait again.
     std::map<Uint32, Uint32> heldWithoutSiteSince;
     static constexpr Uint32 kHeldThreatGrace = MILLI2CYCLES(60000);
+    /// AiCancelStuckBuild (default off; Stefan, 2026-11-29: "if a building is stuck on waiting for too
+    /// long, cancel it"): each yard (builder ID) whose finished building waits to be placed, with that
+    /// item and the build pass that first saw it finished. Kept with the switch off as well, where it
+    /// only dates the AI_STUCK_BUILD held line (`reported`); on, the building is cancelled and refunded
+    /// once it has waited stuckBuildTimeout(). Network checkpoint state (saveObserverRuntime, protocol
+    /// 213); a disk load starts every wait again, as it does heldWithoutSiteSince.
+    struct StuckBuild { Uint32 item = 0; Uint32 since = 0; bool reported = false; };
+    std::map<Uint32, StuckBuild> stuckBuilds;
+    /// AiCancelStuckBuildSeconds in game cycles.
+    Uint32 stuckBuildTimeout() const;
+    /// Starts, keeps or ends the yard's wait in stuckBuilds for this pass (and drops yards we lost).
+    void trackStuckBuild(const BuilderBase* yard);
     /// Set only around a held building's site search: threatened sites are accepted, least
     /// threatened first, and the search bypasses placementCache.
     bool placementToleratesThreat = false;
@@ -2778,6 +2790,9 @@ private:
     void useSpareYardCapacity(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
     /// Places a finished structure; true ends the turn.
     bool placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// AiCancelStuckBuild: the yard's finished building is cancelled through the ordinary cancel/refund
+    /// path (Player::doCancelItem) and its site plans dropped, so the yard goes on with its queue.
+    void cancelStuckBuild(BuildPass& pass, YardTurn& yardTurn, const char* reason);
     bool onInstallments(BuilderTurn& turn, Uint32 item);
     bool hasPowerBufferForTurret(BuildPass& pass);
     void selectCrimeService(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn, const char* rule);

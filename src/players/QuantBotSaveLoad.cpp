@@ -581,6 +581,11 @@ void QuantBot::saveObserverRuntime(OutputStream& s) const {
     // Protocol 135: how long each yard has held a finished building with no safe site.
     s.writeUint32(heldWithoutSiteSince.size());
     for(const auto& e : heldWithoutSiteSince) { s.writeUint32(e.first); s.writeUint32(e.second); }
+    // Protocol 213 (AiCancelStuckBuild): each yard's finished building waiting to be placed, and since when.
+    s.writeUint32(stuckBuilds.size());
+    for(const auto& e : stuckBuilds) {
+        s.writeUint32(e.first); s.writeUint32(e.second.item); s.writeUint32(e.second.since); s.writeBool(e.second.reported);
+    }
 }
 
 void QuantBot::loadObserverRuntime(InputStream& s) {
@@ -640,4 +645,10 @@ void QuantBot::loadObserverRuntime(InputStream& s) {
     repairPressureSince = s.readUint32();
     heldWithoutSiteSince.clear();
     for(Uint32 n=count(); n; --n) { const auto id=s.readUint32(); heldWithoutSiteSince[id]=s.readUint32(); }
+    stuckBuilds.clear();
+    for(Uint32 n=count(); n; --n) {
+        const auto id=s.readUint32();
+        auto& stuck=stuckBuilds[id];
+        stuck.item=s.readUint32(); stuck.since=s.readUint32(); stuck.reported=s.readBool();
+    }
 }

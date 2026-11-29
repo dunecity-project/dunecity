@@ -1019,6 +1019,15 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --build-dir ${CMAKE_BINARY_DIR}
             --output-dir ${CMAKE_BINARY_DIR}/held-site-threat-probe)
         set_tests_properties(quantbot_held_site_threat PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        # AiCancelStuckBuild (docs/handover/2026-11-29-ai-cancel-stuck-build.md): off holds a finished
+        # building with no legal site as before; on cancels and refunds it after the timeout.
+        dunecity_add_test(headless nightly NAME quantbot_cancel_stuck_build COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --stuck-build-probe
+            --repeatable --level 9 --mod dunecity --concrete-required
+            --custom-map "${CMAKE_SOURCE_DIR}/data/maps/singleplayer/4P - 192x192 - DuneCity.ini"
+            --build-dir ${CMAKE_BINARY_DIR}
+            --output-dir ${CMAKE_BINARY_DIR}/stuck-build-probe)
+        set_tests_properties(quantbot_cancel_stuck_build PROPERTIES TIMEOUT 300 PROCESSORS 2)
         dunecity_add_test(headless nightly NAME quantbot_enemy_border_site COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --enemy-border-site-probe
             --repeatable --level 9 --mod dunecity --concrete-required

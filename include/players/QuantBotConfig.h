@@ -931,6 +931,16 @@ struct QuantBotConfig {
         /// CityAircraft::planeSpamBuys) and its army capped or stalled, the house buys city airplanes
         /// up to the ten in the air in one build pass, whatever its planes' record. Default OFF.
         bool planeSpam;
+        /// Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it". A Construction
+        /// Yard's finished building that has waited aiCancelStuckBuildSeconds to be placed (no legal site,
+        /// its planned site blocked, own units or ground access in the way) is cancelled through the
+        /// ordinary cancel/refund path, so the yard goes on with its queue and the house plans the building
+        /// again when it has a site. At the timeout the yard first tries the least threatened legal site
+        /// (the held-building fallback). Default OFF.
+        bool aiCancelStuckBuild;
+        /// Seconds a finished building may wait before AiCancelStuckBuild cancels it (10..3600, default 60).
+        /// With the switch off it only dates the AI_STUCK_BUILD held line, which nothing acts on.
+        int aiCancelStuckBuildSeconds;
         /// Stateless existing-composition/technology experiment, default OFF.
         /// Current paired outcome audits reject adoption; see HANDOVER.
         bool simpleTechSavings;

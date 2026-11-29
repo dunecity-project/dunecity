@@ -3898,6 +3898,26 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
     int houseID = getHouse()->getHouseID();
     const Uint32 yardID = turn.pBuilder->getObjectID();
     if (!turn.pBuilder->isWaitingToPlace()) heldWithoutSiteSince.erase(yardID);
+    // AiCancelStuckBuild: how long this yard's finished building has waited (with the switch off
+    // only for the AI_STUCK_BUILD held line), and why it waits this pass.
+    trackStuckBuild(turn.pBuilder);
+    const char* waitReason = "waiting";
+    // Once the finished building has waited the timeout, the wait is counted (AI_STUCK_BUILD held,
+    // switch off too) and, switch on, the building is cancelled and refunded.
+    auto settleStuckWait = [&]() {
+        if (!turn.pBuilder->isWaitingToPlace()) return;
+        const auto stuck = stuckBuilds.find(yardID);
+        if (stuck == stuckBuilds.end() || stuck->second.item != turn.pBuilder->getCurrentProducedItem()
+            || getGameCycleCount() - stuck->second.since < stuckBuildTimeout()) return;
+        if (!stuck->second.reported) {
+            stuck->second.reported = true;
+            SDL_Log("AI_STUCK_BUILD: house=%d event=held builder=%u item=%d wait_s=%u reason=%s switch=%d cycle=%u",
+                houseID, yardID, int(stuck->second.item),
+                (getGameCycleCount() - stuck->second.since) * GAMESPEED_DEFAULT / 1000, waitReason,
+                int(botConfig().force.aiCancelStuckBuild), getGameCycleCount());
+        }
+        if (botConfig().force.aiCancelStuckBuild) cancelStuckBuild(pass, yardTurn, waitReason);
+    };
     if (turn.pBuilder->isWaitingToPlace()) {
         Uint32 itemToBePlaced = turn.pBuilder->getCurrentProducedItem();
         // A finished building held for want of a safe site for kHeldThreatGrace takes the least
@@ -3905,8 +3925,12 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
         // Reactors keep their own safety rule (cancelled and refunded below), roads and slabs
         // their own ground rules.
         const auto held = heldWithoutSiteSince.find(yardID);
-        const bool threatTolerant = held != heldWithoutSiteSince.end()
-            && getGameCycleCount() - held->second >= kHeldThreatGrace
+        // AiCancelStuckBuild: a building about to be cancelled gets this fallback first, whatever held it.
+        const auto stuckClock = stuckBuilds.find(yardID);
+        const bool stuckDue = botConfig().force.aiCancelStuckBuild && stuckClock != stuckBuilds.end()
+            && getGameCycleCount() - stuckClock->second.since >= stuckBuildTimeout();
+        const bool threatTolerant = ((held != heldWithoutSiteSince.end()
+            && getGameCycleCount() - held->second >= kHeldThreatGrace) || stuckDue)
             && itemToBePlaced != Structure_NuclearPlant && itemToBePlaced != Structure_Road
             && itemToBePlaced != Structure_Slab1 && itemToBePlaced != Structure_Slab4;
         auto searchSite = [&](Uint32 item) {
@@ -3988,6 +4012,10 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                 reservedStructures.erase(planningBuilder);
                 yardTurn.placeLocations->clear();
                 clearPlacementCache();
+            } else {
+                // The material waits for its lot's clearance (pass budget or cash).
+                waitReason = "battery_clearance_deferred";
+                settleStuckWait();
             }
             return true;
         }
@@ -4044,8 +4072,9 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                 if (location.isValid()) {
                     yardTurn.placeLocations->pop_front();
                     tracePlacementIssue("placement_replan","road_redirected_to_gap",location);
-                } else if (pass.emitStatsLog) {
-                    tracePlacementIssue("placement_deferred","road_waiting_for_useful_gap",oldSite);
+                } else {
+                    waitReason = "road_waiting_for_useful_gap";
+                    if (pass.emitStatsLog) tracePlacementIssue("placement_deferred","road_waiting_for_useful_gap",oldSite);
                 }
                 placementIssueHandled = true;
             } else if (placingSlab) {
@@ -4120,6 +4149,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                             else if (tileBlocksOwnPlacement(tile)) watch->blockedChecks |= L::kBlockUnit;
                         }
                 }
+                waitReason = "lesson_palace_site_blocked";
                 if (pass.emitStatsLog) tracePlacementIssue("placement_deferred", "lesson_palace_site_blocked", location);
                 location = Coord::Invalid();
                 placementIssueHandled = true;
@@ -4129,6 +4159,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                 // The order is dropped after RedevelopmentPolicy::kOrderTimeoutMs, and then this
                 // finished building is placed by the ordinary search.
                 noteHeld();
+                waitReason = "redevelopment_site_blocked";
                 if (pass.emitStatsLog) tracePlacementIssue("placement_deferred", "redevelopment_site_blocked", location);
                 location = Coord::Invalid();
                 placementIssueHandled = true;
@@ -4152,6 +4183,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                 } else if (location.isInvalid()) {
                     yardTurn.placeLocations->push_front(oldSite);
                     noteHeld();
+                    waitReason = "planned_site_blocked";
                     if (pass.emitStatsLog) tracePlacementIssue("placement_deferred", "planned_site_blocked", oldSite);
                 } else {
                     tracePlacementIssue("placement_replan",
@@ -4243,6 +4275,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
             }
         }
         if (location.isValid() && !preservesGroundAccess(itemToBePlaced,location)) {
+            waitReason = "ground_exit_blocked";
             tracePlacementIssue("placement_deferred", "ground_exit_blocked", location);
             location=Coord::Invalid();
             placementIssueHandled=true;
@@ -4324,6 +4357,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                     yardTurn.placeLocations->push_front(location);
                 if (!placingSlab && itemToBePlaced != Structure_Road)
                     reservedStructures[planningBuilder] = {itemToBePlaced, location};
+                waitReason = "own_units_leaving_site";
                 if (pass.emitStatsLog) tracePlacementIssue("placement_deferred", "own_units_leaving_site", location);
                 location = Coord::Invalid();
                 placementIssueHandled = true;
@@ -4340,6 +4374,16 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
             if (!placed && itemToBePlaced == Structure_Road) yardTurn.placeLocations->push_front(location);
             traceDecision("placement_result", AITelemetry::Record().set("builder", planningBuilder)
                 .set("item", itemToBePlaced).set("x", location.x).set("y", location.y).set("success", placed));
+            if (!placed) waitReason = "placement_refused";
+            if (const auto clock = stuckBuilds.find(yardID); placed && clock != stuckBuilds.end()) {
+                // A building reported stuck (AI_STUCK_BUILD held) found its site after all.
+                if (clock->second.reported)
+                    SDL_Log("AI_STUCK_BUILD: house=%d event=placed builder=%u item=%d wait_s=%u tolerated=%d cycle=%u",
+                        houseID, yardID, int(itemToBePlaced),
+                        (getGameCycleCount() - clock->second.since) * GAMESPEED_DEFAULT / 1000, int(threatTolerant),
+                        getGameCycleCount());
+                stuckBuilds.erase(clock);
+            }
             if (placed && pass.economyFirstActive) {
                 if (DuneCity::isCityZoneStructure(itemToBePlaced)) ++cityLessons.economyFirstZonesPlaced;
                 if (itemToBePlaced == Structure_RocketTurret && cityLessons.economyFirstTurretBuilders.erase(yardID)>0)
@@ -4392,8 +4436,63 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
             noteHeld();
             if (pass.emitStatsLog) logDebug("PRODUCTION: Holding finished item %d until a legal site is available; search=%s",
                 itemToBePlaced, placementScoreDetails[itemToBePlaced].json().c_str());
+            waitReason = "no_dynamic_site";
             if (pass.emitStatsLog) tracePlacementIssue("placement_deferred", "no_dynamic_site", location);
         }
     }
+    settleStuckWait();
     return false;
+}
+
+Uint32 QuantBot::stuckBuildTimeout() const {
+    return MILLI2CYCLES(Uint32(botConfig().force.aiCancelStuckBuildSeconds) * 1000);
+}
+
+void QuantBot::trackStuckBuild(const BuilderBase* yard) {
+    const Uint32 now = getGameCycleCount();
+    // A yard that is gone (destroyed, sold or captured) leaves no wait behind.
+    for (auto it = stuckBuilds.begin(); it != stuckBuilds.end();) {
+        const auto* builder = dynamic_cast<const BuilderBase*>(getObject(it->first));
+        if (builder && builder->getOwner() == getHouse()) ++it;
+        else it = stuckBuilds.erase(it);
+    }
+    const Uint32 yardID = yard->getObjectID(), item = yard->getCurrentProducedItem();
+    const bool waiting = yard->isWaitingToPlace();
+    auto found = stuckBuilds.find(yardID);
+    if (found != stuckBuilds.end() && (!waiting || found->second.item != item)) {
+        // Another rule cancelled it, or the player did: a reported wait ends here.
+        if (found->second.reported)
+            SDL_Log("AI_STUCK_BUILD: house=%d event=ended builder=%u item=%d wait_s=%u cycle=%u",
+                getHouse()->getHouseID(), yardID, int(found->second.item),
+                (now - found->second.since) * GAMESPEED_DEFAULT / 1000, now);
+        stuckBuilds.erase(found);
+        found = stuckBuilds.end();
+    }
+    if (waiting && found == stuckBuilds.end()) stuckBuilds.emplace(yardID, StuckBuild{item, now, false});
+}
+
+void QuantBot::cancelStuckBuild(BuildPass& pass, YardTurn& yardTurn, const char* reason) {
+    const ConstructionYard* yard = yardTurn.pConstYard;
+    const Uint32 yardID = yard->getObjectID(), item = yard->getCurrentProducedItem(), now = getGameCycleCount();
+    const auto stuck = stuckBuilds.find(yardID);
+    const Uint32 waited = stuck == stuckBuilds.end() ? 0 : (now - stuck->second.since) * GAMESPEED_DEFAULT / 1000;
+    const int progress = yard->getProductionProgress().lround(), creditsBefore = getHouse()->getCredits();
+    // The player's own cancel (CMD_BUILDER_CANCEL_ITEM): BuilderBase::doCancelItem removes the newest
+    // queued order of the item and refunds the finished one's progress when that is the one it removes.
+    // A later order of the same building goes first, so the finished one is cancelled on a later pass.
+    doCancelItem(yard, item);
+    const bool freed = !yard->isWaitingToPlace() || yard->getCurrentProducedItem() != item;
+    SDL_Log("AI_STUCK_BUILD: house=%d event=cancelled builder=%u item=%d wait_s=%u refund=%d credits_before=%d "
+        "credits_after=%d freed=%d next_item=%d reason=%s cycle=%u", getHouse()->getHouseID(), yardID, int(item),
+        waited, freed ? progress : 0, creditsBefore, getHouse()->getCredits(), int(freed),
+        int(yard->getCurrentProducedItem()), reason, now);
+    traceDecision("placement_cancel", AITelemetry::Record().set("builder", yardID).set("item", item)
+        .set("reason", "stuck_timeout").set("wait_reason", reason).set("wait_s", waited).set("freed", freed));
+    if (pass.itemCount[item] > 0) --pass.itemCount[item];
+    if (!freed) return;
+    yardTurn.placeLocations->clear();
+    reservedStructures.erase(yardID);
+    heldWithoutSiteSince.erase(yardID);
+    stuckBuilds.erase(yardID);
+    clearPlacementCache();
 }

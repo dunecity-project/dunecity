@@ -253,6 +253,12 @@ ROOM_ROW_FIELDS = KEY + ROOM_FIELDS
 WIND_TRAP_FIELDS = ('house', 'object', 'cycle', 'wind_traps', 'nuclear', 'lots_near', 'free_rock', 'footprints',
                     'room_blocked', 'built_out', 'produced', 'required')
 WIND_TRAP_ROW_FIELDS = KEY + WIND_TRAP_FIELDS
+# One row per AI_STUCK_BUILD line (QuantBot AiCancelStuckBuild, docs/handover/2026-11-29-ai-cancel-stuck-build.md):
+# a yard's finished building that waited AiCancelStuckBuildSeconds to be placed (held, counted with the switch
+# off too), its cancel and refund (cancelled, switch on), or how a counted wait ended (placed, ended).
+STUCK_FIELDS = ('house', 'event', 'builder', 'item', 'wait_s', 'reason', 'switch', 'refund', 'credits_before',
+                'credits_after', 'freed', 'next_item', 'tolerated', 'cycle')
+STUCK_ROW_FIELDS = KEY + STUCK_FIELDS
 SKIRMISH_OPTIONS = root / 'tests/performance/data/stefan-game-options.ini'
 AIR_OPTIONS = root / 'tests/ai/maps/air-1v3-game-options.ini'
 INFANTRY_SETUP_FIELDS = ('config_hash', 'options_hash', 'map_hash', 'map_sha256', 'content_hash', 'data_hash', 'dev_switches',
@@ -681,7 +687,8 @@ def play(args, scratch, binary, key):
     append(results / 'placements.csv', PLACED_ROW_FIELDS, placements)
     for marker, name, fields, row_fields in (('QUANTBOT_ROOM:', 'room.csv', ROOM_FIELDS, ROOM_ROW_FIELDS),
                                              ('WIND_TRAP_RETIRED:', 'windtraps.csv', WIND_TRAP_FIELDS,
-                                              WIND_TRAP_ROW_FIELDS)):
+                                              WIND_TRAP_ROW_FIELDS),
+                                             ('AI_STUCK_BUILD:', 'stuck.csv', STUCK_FIELDS, STUCK_ROW_FIELDS)):
         rows = [{**dict(zip(KEY, key)), **{f: data.get(f, '') for f in fields}}
                 for data in (parse(l, marker) for l in lines if marker in l)]
         append(results / name, row_fields, rows)
