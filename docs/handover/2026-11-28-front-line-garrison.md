@@ -173,3 +173,151 @@ and private CTest arguments and **must not be cherry-picked**. No actual Air185 
 The nine public paths landed separately as `267a819c2d8f38e9b217c58550c14cfc08f91bc4` (protocol185,
 SAVE9911); personal inputs and private CTest arguments were excluded. The automatic native build
 completed, but the Air was offline and no installation receipt had been observed at this write-up.
+
+## 2026-11-29: exact-188 saved-world release and current-capacity front proof
+
+These measurements pin public gameplay baseline
+`f15493ff1c4cd1f3ae8e754e0fc99b3af28e96d6` (188 / SAVE 9911), not a later integration HEAD.
+Private study/audit source `3eed320fc7236f80f64d18ecd3002e2653484ad2` adds read-only
+observations and a private front chooser override: follow (-1), OFF (0), ON (1).
+There is **no production tri-state, default change or protocol change**. The override cannot
+bypass the global permission. All nine Air AI switches, including InfantryCap, are explicit in
+the study profiles; the exact old saves instead retain their archived configuration.
+
+All three AWS workers passed four mixed-style canaries each. All twelve games and both
+actual-save runs recorded the same executable SHA-256:
+`4572c18a3421677210d39873472c01479867e8dacd5fa945beb1fe3b131be470`.
+Canary jobs were `20261129T113630-FG188-canary-aws-036c34`,
+`20261129T113630-FG188-canary-aws-mel2-fd3fb7`, and
+`20261129T113631-FG188-canary-aws-mel4-94373d`. The report's 26 focused tests passed in 1.916 s.
+
+### Natural loaded saves: no forced evacuation or replacement game
+
+Both exact saves `1` and `2` loaded their pinned 003a configuration. All four QuantBots
+actually ran Hold = 1, Grow = 1, effective front = 1, and **InfantryCap = 0**;
+the configuration hash was `a952fd99b2e7dbe1`. Each loaded world advanced exactly
+3,750 ordinary native cycles: **60 game seconds**. The observer changed no AI role,
+rule, actor, city clock, garrison policy, or order.
+
+| Save | Initial qualifying quiet own low-density rear lots | Natural Grow releases | Lost eligibility | Violations |
+| --- | ---: | ---: | ---: | ---: |
+| `2` | 723 | 696 | 27 | 0 |
+| `1` | 0 | unactuated for this stratum | 0 | 0 |
+
+Save `2` released qualifying crews after 10.480–11.152 s (median 10.544 s).
+For houses 0/2/3/4, qualifying/released counts were 152/143, 195/191, 182/179, and 194/183.
+Of 27 eligibility deviations, 26 acquired nearby enemy-unit contact and one became front-facing;
+no continuously eligible lot remained held. **1,016** qualifying original infantry retained
+exact raw HP at natural release, across 765,415 sheltered HP checks. Nine nonquiet originals
+changed HP: these are explicit out-of-scope deviations, not a claim that combat deals no damage.
+Job `20261129T113631-FG188-save2-8797c3` passed.
+
+Save `1` contained four low-density garrisons classified as front and two density-3 garrisons,
+so its requested **nonfront** activation count was zero. The probe deliberately reports
+unactuated, not PASS: `20261129T113631-FG188-save1-27a770`. Nevertheless, all five original
+occupants of zones 52/57/58/81 naturally Grow-released within the same window, with unchanged
+exit HP. This does not prove continuous sheltered HP for an unexposed nonfront cohort.
+
+### Default-follow and force-OFF isolation
+
+The initial extra force-OFF fixture demanded a particular newly spawned defender immediately
+after a manual same-cycle policy call. Test-only descendant
+`55b6d03f08a098188589f1ce58bc6b702e79cbf4` instead observes the next real Both-controller
+response, preserves the active capture, and accepts the actual eligible responding identity.
+Only that native fixture changed; study gameplay/audit source and executable remain
+3eed320/4572c18a above. Job `20261129T114927-FG188-front-native-natural-e8699d`
+passed all 24 cases in 34.9 s.
+
+At the current density-to-capacity mapping 0/1/2/3, east/west covered 7/7 lots with 21/21
+eligible Troopers; diagonal covered 5/5 with 15/15, concave 7/7 with 21/21, and separate
+colonies 6/6 with 16/16 survivors. A moved front received 20/21 originals; the real loss
+counter accounted for the one death. A purchased 200-credit squad delivered all three men.
+Both capture-reserve arms retained 21/21 front originals and delivered a real Trooper capture
+mission. Human-shared occupants stayed held.
+
+Follow and forced ON produced 120/120 identical full native-state digests. Forced OFF retained
+real capture and reactive garrisoning: the actual defender received its order after 38 cycles
+(0.608 s) and entered after 71 cycles (1.136 s), without taking the capture crew.
+Forced ON with global permission OFF admitted zero occupants. These are controlled-fixture
+results, not natural Air/BigCity coverage or efficacy estimates.
+
+### Frozen efficacy design and retained artifacts
+
+The 576-game design comprises three one-bit contrasts against Hold = 1, Grow = 1:
+Hold 11 versus 01, Grow 11 versus 10, and front follow versus forced OFF (both 11).
+Each contrast uses the Air map for 90 game minutes and BigCity for 120, with the same
+24 seeds (9441–9464) and all four seat rotations. Each worker runs eight complete seed blocks;
+all jobs use priority 10 on aws, aws-mel2, or aws-mel4. There is no 00 factorial arm.
+
+The estimator is candidate score minus the mean of its three controls within each game,
+averaged over four rotations per seed, then over 24 seed means. The percentile interval uses
+10,000 bootstrap draws of seed means with RNG seed 20261128 and sorted indices 249/9749,
+using the pinned `match_score.py`. No dead, unexposed, lost, or failed case is selectively
+removed. Missing actuation or provenance remains an explicit incomplete experiment.
+
+Verdict interpretation treats interval endpoints within 1e-12 of zero as floating-point
+roundoff, without changing any score, resample, raw endpoint, or observation. A raw endpoint
+such as -5.8e-18 is not evidence of a nonzero effect. This report-only correction leaves the
+frozen gameplay source, executable, and experiment unchanged.
+The analysis-only correction is `273552ad5b2a9d5ac59a724e45d573629160ad78`; all 28 focused
+regressions passed in 1.903 s. `analysis188-provenance.json` records its unchanged inputs.
+
+The immutable source and job ledger are `study188-manifest.json` and
+`study188-admissions.json` in external artifact root
+`garrison188-save-audit-and-efficacy-20261129T102545-15b5df` under
+`/private/tmp/dunecity-work/<owner>/`. Every study result directory is under that root's
+`results/`, outside staging. The five completed preflight directories were moved byte-for-byte
+to `staging-output-relocation/outputs/`; `preflight188-result-paths.json` preserves their
+original-to-retained mapping. Historical queue invocation paths were not rewritten.
+
+## 2026-11-29: density-3 abandonment was a native low-health exit
+
+A read-only Air inspection distinguished the **installed 188** executable
+(`8b1bc330362588434de6794e77bc315df7b693f2b20318ddfcaf674f90d93d0e`)
+from the separately staged 191 app. PID 36361 started at 10:18; staging or installing a newer
+app does not replace a running game's code. This is a historical observation, not a claim
+that the subsequent fix is now installed.
+
+The active log proves Hold = 1 / Grow = 1 for all four AI houses. Lines 10940509–10940512
+show original IDs 13670/11066/12422 leaving zone 15141 for 12384 at cycle 322016 through
+native `relocation_departure`/`relocation_attempt`: building HP 53.1667/200, **26.5833%**.
+This native below-30% path bypassed the AI Hold check; no 30-tile voluntary-release rule
+was found. **[INFERENCE]** It explains the reported abandonment, but those log lines do not
+encode the reported density or enemy distance. Neither is inferred merely from crew size.
+
+GarrisonKeepsZone's no-low-health-exit change uses protocol 200 / SAVE 9912. It **supersedes**
+the below-30% relocation exception in the historical sections above. Stefan's rules are
+"dont give up a level 3 density garrison" and "at 10% they stay till building blows up".
+The supplied native far-retention regression is in green source
+`5ca1473bea55f989db65f97b21c246965147e6ee`, job
+`20261129T113916-garrison-stay-hospital-200-v3-d17b7b` (9/9, including all 14 Hold cases).
+
+It retained **12/12 same original IDs, zero exits, and unchanged infantry HP** for
+19,062 real cycles (304.992 s), across 381 witnessed Both-controller passes.
+The measured minimum enemy distance was 50.2426 tiles (>30). Four fixed-density-3 lots
+covered healthy, 30%, 10%, and 1-HP buildings; a real alternative shelter stayed empty.
+Only city effects were paused to hold the declared densities; ordinary controller and
+native game updates continued. Destruction and explicit-order exits remain separately tested.
+No separate density-3 switch or extra production protocol was needed.
+
+## 2026-11-29: current-202 stale-save log evidence
+
+A read-only inspection of the running Air build
+`d5681d4aa6fdcbac82667117484630ff433aca85` proves that archived revision
+`95bbf1b911ce78d3c4624cee685f3e0b9a528fe2bc44593ef1c333beb0d76ad6` contains
+Grow = 1 and Hold = 1. All four actual AI houses (1/4/5/7) log effective front = 1.
+The archived raw front switch is 0; the saved default-on city option correctly enables it.
+This is not another missing-Grow or stale-configuration-cache case.
+
+Within the loaded session's first five game minutes (cycles 366255–385005), native logs record
+**30 full low-density evacuations and 41 deployed infantry**, with zero remaining occupants
+in all 30 release records. Houses 1/4/5/7 released 8/6/12/4 lots respectively.
+Density 1 accounts for 10 releases / 10 men; density 2 for 20 / 31.
+Thirteen subsequent entries into previously released lots have recorded order sources:
+front 8, grow_return 4, and defend 1. These are infantry counts, not an inferred Trooper-only count.
+
+The later six-house new-game session is excluded from those numbers. The live log alone
+does not establish rear geometry, 12-tile contacts, or the reason every remaining lot is held;
+neither do re-entry counts alone establish a quiet-refill bug. Exact spatial classification is
+the purpose of the separate private 202 diagnostic, not a claim proved by this log excerpt.
+
