@@ -81,6 +81,15 @@ std::string replaceAll(std::string text, const std::string& from, const std::str
     return text;
 }
 
+// The number of packs a catalog's text declares (its PackCount). The shipped catalog's
+// count changes whenever artwork is retired or added, so the tests read it from there.
+size_t declaredPacks(const std::string& contents) {
+    const std::string field = "\nPackCount=";
+    const auto at = contents.find(field);
+    REQUIRE(at != std::string::npos);
+    return std::stoul(contents.substr(at + field.size()));
+}
+
 // A catalog published at another asset revision without the Harkonnen Infantry pack,
 // which is the shape production still serves online.
 std::string withoutInfantryPack(std::string contents, const std::string& currentRevision,
@@ -90,12 +99,15 @@ std::string withoutInfantryPack(std::string contents, const std::string& current
     REQUIRE(infantry != std::string::npos);
     REQUIRE(following != std::string::npos);
     REQUIRE(contents.find("ID=harkonneninfantry") != std::string::npos);
+    const size_t packs = declaredPacks(contents);
     contents.erase(infantry, following - infantry);
-    for(int pack = 3; pack <= 5; ++pack) {
+    for(size_t pack = 3; pack < packs; ++pack) {
         contents = replaceAll(contents, "[Pack." + std::to_string(pack) + "]",
                               "[Pack." + std::to_string(pack - 1) + "]");
     }
-    contents = replaceAll(contents, "PackCount=6", "PackCount=5");
+    contents = replaceAll(contents, "PackCount=" + std::to_string(packs),
+                          "PackCount=" + std::to_string(packs - 1));
+    REQUIRE(declaredPacks(contents) == packs - 1);
     REQUIRE(contents.find("ID=harkonneninfantry") == std::string::npos);
     return replaceAll(contents, currentRevision, newRevision);
 }
@@ -119,8 +131,8 @@ std::string withCatalogVersion(std::string contents, uint64_t version) {
     return contents.insert(contents.find('\n', revision) + 1, field + "\n");
 }
 
-// The catalog production still publishes online: an older asset revision, five packs
-// without Harkonnen Infantry, and no publication counter at all.
+// The catalog production still publishes online: an older asset revision, the bundled
+// packs without Harkonnen Infantry, and no publication counter at all.
 std::string olderPublishedCatalog(const std::string& contents, const std::string& currentRevision) {
     return withoutCatalogVersion(withoutInfantryPack(contents, currentRevision));
 }
@@ -457,7 +469,8 @@ TEST_CASE("An older published Dune2R catalog cannot remove the shipped artwork",
     const auto revision = manager.getRevision();
     const auto version = manager.getCatalogVersion();
     REQUIRE(version > 1700000000u);
-    REQUIRE(manager.getPacks().size() == 6);
+    const size_t shipped = declaredPacks(fixture.contents);
+    REQUIRE(manager.getPacks().size() == shipped);
     const auto older = olderPublishedCatalog(fixture.contents, revision);
 
     const auto refused = manager.applyCatalog(older);
@@ -466,7 +479,7 @@ TEST_CASE("An older published Dune2R catalog cannot remove the shipped artwork",
     CHECK(refused.message.find("older than the installed") != std::string::npos);
     CHECK(manager.getRevision() == revision);
     CHECK(manager.getCatalogVersion() == version);
-    CHECK(manager.getPacks().size() == 6);
+    CHECK(manager.getPacks().size() == shipped);
     CHECK_FALSE(std::filesystem::exists(fixture.root / "asset-catalog-online.ini"));
 
     // A profile that production already refreshed holds that older catalog on disk.
@@ -478,7 +491,7 @@ TEST_CASE("An older published Dune2R catalog cannot remove the shipped artwork",
     Dune2RAssetManager reloaded(fixture.root.string());
     CHECK(reloaded.getRevision() == revision);
     CHECK(reloaded.getCatalogVersion() == version);
-    REQUIRE(reloaded.getPacks().size() == 6);
+    REQUIRE(reloaded.getPacks().size() == shipped);
     const auto& packs = reloaded.getPacks();
     CHECK(std::any_of(packs.begin(), packs.end(),
                       [](const auto& pack) { return pack.id == "harkonneninfantry"; }));
@@ -610,8 +623,9 @@ TEST_CASE("A newer Dune2R publication cannot drop a bundled asset pack", "[Dune2
     Dune2RAssetManager manager(fixture.root.string());
     const auto revision = manager.getRevision();
     const auto version = manager.getCatalogVersion();
-    REQUIRE(manager.getPacks().size() == 6);
-    REQUIRE(manager.getRequiredPackIDs().size() == 6);
+    const size_t shipped = declaredPacks(fixture.contents);
+    REQUIRE(manager.getPacks().size() == shipped);
+    REQUIRE(manager.getRequiredPackIDs().size() == shipped);
 
     // Another branch may have published a higher counter, but a build that ships the
     // Infantry pack must never be talked out of it.
@@ -622,7 +636,7 @@ TEST_CASE("A newer Dune2R publication cannot drop a bundled asset pack", "[Dune2
     CHECK_FALSE(refused.success);
     CHECK(refused.message.find("missing the bundled asset pack harkonneninfantry")
           != std::string::npos);
-    CHECK(manager.getPacks().size() == 6);
+    CHECK(manager.getPacks().size() == shipped);
     CHECK(manager.getCatalogVersion() == version);
     CHECK_FALSE(std::filesystem::exists(fixture.root / "asset-catalog-online.ini"));
 
@@ -634,22 +648,23 @@ TEST_CASE("A newer Dune2R publication cannot drop a bundled asset pack", "[Dune2
     Dune2RAssetManager reloaded(fixture.root.string());
     CHECK(reloaded.getRevision() == revision);
     CHECK(reloaded.getCatalogVersion() == version);
-    REQUIRE(reloaded.getPacks().size() == 6);
+    REQUIRE(reloaded.getPacks().size() == shipped);
     const auto& packs = reloaded.getPacks();
     CHECK(std::any_of(packs.begin(), packs.end(),
                       [](const auto& pack) { return pack.id == "harkonneninfantry"; }));
 
     // Adding a pack is allowed: the floor is a minimum, not an exact set.
     auto extended = withCatalogVersion(fixture.contents, version + 1);
-    extended = replaceAll(extended, "PackCount=6", "PackCount=7");
-    extended += "\n[Pack.6]\nID=extra\nDisplayName=Added Pack\nVariant=remastered\n"
-                "Unit=extraunit\nFileCount=1\nFile.0=unit.ini|7|"
+    extended = replaceAll(extended, "PackCount=" + std::to_string(shipped),
+                          "PackCount=" + std::to_string(shipped + 1));
+    extended += "\n[Pack." + std::to_string(shipped) + "]\nID=extra\nDisplayName=Added Pack\n"
+                "Variant=remastered\nUnit=extraunit\nFileCount=1\nFile.0=unit.ini|7|"
                 + Dune2RAssetManager::sha256Bytes("[Unit]\n") + "\n";
     const auto accepted = reloaded.applyCatalog(extended);
     INFO(accepted.message);
     REQUIRE(accepted.success);
     CHECK(accepted.changed);
-    CHECK(reloaded.getPacks().size() == 7);
+    CHECK(reloaded.getPacks().size() == shipped + 1);
 }
 
 TEST_CASE("Legacy Dune2R catalogs keep their refreshed-online precedence", "[Dune2RAssets]") {
