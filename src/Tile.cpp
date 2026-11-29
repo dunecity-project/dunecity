@@ -40,14 +40,21 @@
 #include <units/AirUnit.h>
 
 #include <utility>
+#include <vector>
 
 #define FOGTIME MILLI2CYCLES(10 * 1000)
 
 namespace {
 
+// A tile lists an object once. A unit stepping onto its own tile (an infantry sub-position
+// change) is assigned there again; a second entry made one destroy() free the node that
+// squash() was about to visit.
 void appendOccupant(std::forward_list<Uint32>& occupants, Uint32 id) {
     auto tail = occupants.before_begin();
-    for (auto it = occupants.begin(); it != occupants.end(); ++it) tail = it;
+    for (auto it = occupants.begin(); it != occupants.end(); ++it) {
+        if (*it == id) return;
+        tail = it;
+    }
     occupants.insert_after(tail, id);
 }
 
@@ -965,34 +972,30 @@ void Tile::setType(int newType) {
         if (isRock()) {
             sandRegion = NONE_ID;
             if (hasAnUndergroundUnit()) {
-                auto iter = assignedUndergroundUnitList.begin();
-
-                do {
-                    ObjectBase* current = currentGame->getObjectManager().getObject(*iter);
-                    ++iter;
-
+                // destroy() unassigns every copy of the id: visit a snapshot (see squash()).
+                const std::vector<Uint32> occupants(assignedUndergroundUnitList.begin(), assignedUndergroundUnitList.end());
+                for (const Uint32 id : occupants) {
+                    ObjectBase* current = currentGame->getObjectManager().getObject(id);
                     if(current == nullptr)
                         continue;
 
                     unassignUndergroundUnit(current->getObjectID());
                     current->destroy();
-                } while(iter != assignedUndergroundUnitList.end());
+                }
             }
 
             if (type == Terrain_Mountain) {
                 if (hasANonInfantryGroundObject()) {
-                    auto iter = assignedNonInfantryGroundObjectList.begin();
-
-                    do {
-                        ObjectBase* current = currentGame->getObjectManager().getObject(*iter);
-                        ++iter;
-
+                    // destroy() unassigns every copy of the id: visit a snapshot (see squash()).
+                    const std::vector<Uint32> occupants(assignedNonInfantryGroundObjectList.begin(), assignedNonInfantryGroundObjectList.end());
+                    for (const Uint32 id : occupants) {
+                        ObjectBase* current = currentGame->getObjectManager().getObject(id);
                         if(current == nullptr)
                             continue;
 
                         unassignNonInfantryGroundObject(current->getObjectID());
                         current->destroy();
-                    } while(iter != assignedNonInfantryGroundObjectList.end());
+                    }
                 }
             }
         }
@@ -1006,11 +1009,12 @@ void Tile::setType(int newType) {
 void Tile::squash(UnitBase* crusher) const {
     if (!hasInfantry()) return;
 
-    auto iter = assignedInfantryList.begin();
-    do {
-        InfantryBase* current = static_cast<InfantryBase*>(currentGame->getObjectManager().getObject(*iter));
-        ++iter;
-
+    // A crushed unit's destroy() unassigns every copy of its id from the map, which may free
+    // the node a live iterator points at: visit a snapshot. A unit already destroyed earlier
+    // in the walk is no longer in the object manager and is skipped.
+    const std::vector<Uint32> victims(assignedInfantryList.begin(), assignedInfantryList.end());
+    for (const Uint32 id : victims) {
+        InfantryBase* current = static_cast<InfantryBase*>(currentGame->getObjectManager().getObject(id));
         if(current == nullptr)
             continue;
 
@@ -1019,7 +1023,7 @@ void Tile::squash(UnitBase* crusher) const {
                 current->getItemID(), InfantryBalance::DeathCause::Crushed);
         AchievementEvents::crushed(current, crusher);
         current->squash();
-    } while(iter != assignedInfantryList.end());
+    }
 }
 
 

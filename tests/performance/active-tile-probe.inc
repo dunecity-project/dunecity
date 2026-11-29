@@ -57,23 +57,27 @@ void checkOccupantStorage() {
     for (Uint32 id : {50u, 60u, 50u}) tile.assignUndergroundUnit(id);
     for (Uint32 id : {70u, 80u, 70u}) tile.assignNonInfantryGroundObject(id);
     auto ids = [](const auto& list) { return std::vector<Uint32>(list.begin(), list.end()); };
-    require(ids(tile.getAirUnitList()) == std::vector<Uint32>{20, 10, 20}, "Air insertion order and duplicates");
-    require(ids(tile.getInfantryList()) == std::vector<Uint32>{30, 40, 30}, "Infantry insertion order and duplicates");
-    require(ids(tile.getUndergroundUnitList()) == std::vector<Uint32>{50, 60, 50}, "Underground insertion order and duplicates");
-    require(ids(tile.getNonInfantryGroundObjectList()) == std::vector<Uint32>{70, 80, 70}, "Ground insertion order and duplicates");
-    require(tile.infantryNotFull(), "Three infantry leave room");
-    tile.assignInfantry(90, 3);
-    tile.assignInfantry(100, 4);
+    // A tile lists an object once: a repeated assignment (a unit stepping onto its own tile)
+    // keeps the first entry, so one removal can never free a node another walk still holds.
+    require(ids(tile.getAirUnitList()) == std::vector<Uint32>{20, 10}, "Air insertion order without duplicates");
+    require(ids(tile.getInfantryList()) == std::vector<Uint32>{30, 40}, "Infantry insertion order without duplicates");
+    require(ids(tile.getUndergroundUnitList()) == std::vector<Uint32>{50, 60}, "Underground insertion order without duplicates");
+    require(ids(tile.getNonInfantryGroundObjectList()) == std::vector<Uint32>{70, 80}, "Ground insertion order without duplicates");
+    require(tile.infantryNotFull(), "Two infantry leave room");
+    tile.assignInfantry(90, 2);
+    tile.assignInfantry(100, 3);
+    tile.assignInfantry(90, 2);
+    require(tile.infantryNotFull(), "A repeated infantry assignment does not take a second place");
+    tile.assignInfantry(110, 4);
     require(!tile.infantryNotFull(), "Five infantry fill a tile");
-    // Destruction loops advance before removing the current node.
     auto successor = std::next(tile.getAirUnitList().begin());
     tile.unassignAirUnit(20);
     require(*successor == 10 && ids(tile.getAirUnitList()) == std::vector<Uint32>{10},
-            "Removing all matching air ids preserves successor iterators");
+            "Removing an air id preserves successor iterators");
     tile.unassignInfantry(30, 0);
     tile.unassignUndergroundUnit(50);
     tile.unassignNonInfantryGroundObject(70);
-    require(ids(tile.getInfantryList()) == std::vector<Uint32>{40, 90, 100} && tile.infantryNotFull(),
+    require(ids(tile.getInfantryList()) == std::vector<Uint32>{40, 90, 100, 110} && tile.infantryNotFull(),
             "Infantry removal preserves order and frees room");
     require(ids(tile.getUndergroundUnitList()) == std::vector<Uint32>{60}, "Underground removal preserves order");
     require(ids(tile.getNonInfantryGroundObjectList()) == std::vector<Uint32>{80}, "Ground removal preserves order");

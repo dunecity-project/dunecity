@@ -17,6 +17,7 @@
 #include <mod/ModManager.h>
 #include <structures/BuilderBase.h>
 #include <structures/ZoneStructure.h>
+#include <units/InfantryBase.h>
 #include <units/TrackedUnit.h>
 #include <units/UnitBase.h>
 #include <sand.h>
@@ -530,7 +531,45 @@ void weaponChecks() {
     check("death_source", "lethal_shot=1;lethal_splash=1;duplicate_callbacks=0");
 }
 
+void sameTileStepCrushCheck() {
+    // Study188 crash (BigCity seed 9452, SIGSEGV in Tile::squash): a Trooper's route step onto its
+    // own tile (UnitBase::navigate -> InfantryBase::assignToMap) listed it there twice; a tank
+    // then crushed the tile, and the Trooper's destroy() freed the node squash() read next.
+    World world(0);
+    auto* trooper = dynamic_cast<InfantryBase*>(world.spawn(0, Unit_Trooper, Coord(40, 40)));
+    auto* soldier = dynamic_cast<InfantryBase*>(world.spawn(0, Unit_Soldier, Coord(40, 40)));
+    auto* tank = dynamic_cast<TrackedUnit*>(world.spawn(1, Unit_Tank, Coord(38, 40)));
+    require(trooper && soldier && tank, "Same-tile crush fixture lacks its real units");
+    Tile* tile = currentGameMap->getTile(40, 40);
+    const auto listed = [tile](Uint32 id) {
+        return std::count(tile->getInfantryList().begin(), tile->getInfantryList().end(), id);
+    };
+    const Uint32 trooperID = trooper->getObjectID(), soldierID = soldier->getObjectID();
+    const int before = trooper->getTilePosition();
+    trooper->assignToMap(trooper->getLocation());
+    require(trooper->getTilePosition() != before && trooper->getTilePosition() != soldier->getTilePosition(),
+            "A same-tile step no longer moves the Trooper to a free sub-position");
+    require(listed(trooperID) == 1 && listed(soldierID) == 1,
+            "A same-tile step listed the Trooper on its own tile twice");
+    // A save written before the fix can still hold the duplicate: squash must survive it.
+    tile->assignedInfantryList.push_front(trooperID);
+    require(listed(trooperID) == 2, "Legacy duplicate fixture was not installed");
+    Observation observation; observation.add(trooper, 0, 1); observation.add(soldier, 0, 1); active = &observation;
+    tile->squash(tank);
+    active = nullptr;
+    const auto* trooperAfter = world.unit(trooperID);
+    const auto* soldierAfter = world.unit(soldierID);
+    require((!trooperAfter || trooperAfter->getHealth() <= 0) && (!soldierAfter || soldierAfter->getHealth() <= 0),
+            "Crushing a tile with a duplicated Trooper left an occupant alive");
+    for(const auto& man : observation.men)
+        require(man.died && man.cause == static_cast<int>(InfantryBalance::DeathCause::Crushed),
+                "Same-tile crush death was missed or misclassified");
+    require(!tile->hasInfantry(), "Crushed occupants are still listed on their tile");
+    check("crush_same_tile_step", "listed_once=1;new_subposition=1;legacy_duplicate_crushed=1;crushed_deaths=2");
+}
+
 void crushChecks() {
+    sameTileStepCrushCheck();
     // Diagnostics only: no crush-rule intervention remains in the experiment.
     for(int item : {Unit_Soldier, Unit_Trooper}) {
         {
