@@ -615,7 +615,10 @@
 // 213: QuantBot AiCancelStuckBuild (default off; Stefan, 2026-11-29: "if a building is stuck on
 //      waiting for too long, cancel it"): the AI's spectator checkpoint carries each yard's waiting
 //      finished building and since when (QuantBot::stuckBuilds). No save layout change.
-#define NETWORK_PROTOCOL_VERSION            213
+// 216: TurretDrill builds its mass into one enemy base, the one whose centre is nearest the house's own,
+//      instead of toward whichever enemy building stands nearest on every front (public 215 on the
+//      staging line). No save layout change.
+#define NETWORK_PROTOCOL_VERSION            216
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

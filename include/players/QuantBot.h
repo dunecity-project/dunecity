@@ -2510,6 +2510,7 @@ private:
         int edge = 0;            ///< the edge's distance to the nearest enemy building
         int armyLead = -1;       ///< (b) the army lead's distance to it (-1: not computed)
         int armyUnits = 0;       ///< (b) own ground combat units counted for the lead
+        int drillBase = -1;      ///< (e) the enemy house whose base the drill builds into (-1: none)
     } turretFrontPlan;
     Uint32 turretFrontScanCycle = std::numeric_limits<Uint32>::max();
     Uint32 turretRetireBucket = std::numeric_limits<Uint32>::max();

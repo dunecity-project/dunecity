@@ -41,12 +41,13 @@
         base's own coverage need. With (b) it is the moving line: the belt goes forward and the
         turrets it leaves behind stop drawing upkeep.
 
-    (e) TurretDrill: once the base's edge stands within kDrillStartTiles of an enemy building, a dense
-        mass of touching Rocket Turrets is built toward that base: each order takes the legal tile
-        nearest the enemy that at most one enemy turret reaches and no nearer than 4 tiles to an enemy
-        building, preferring tiles from which the turret reaches what it can shoot, for as long as cash beyond the economy's reserve lasts (no count cap; one
-        order a build pass). Stefan, 2026-11-27, after doing it by hand on Metropolis: "i just build
-        turrets into their base as a mass and they carved a hole in the ebemy base".
+    (e) TurretDrill: once the base's edge stands within kDrillStartTiles of the enemy base whose centre
+        is nearest its own (drillBase), a dense mass of touching Rocket Turrets is built toward and into
+        that base: each order takes the legal tile nearest it that at most one enemy turret reaches and
+        no nearer than 4 tiles to any enemy building, preferring tiles from which the turret reaches what
+        it can shoot, for as long as cash beyond the economy's reserve lasts (no count cap; one order a
+        build pass). Stefan, 2026-11-27, after doing it by hand on Metropolis: "i just build turrets into
+        their base as a mass and they carved a hole in the ebemy base".
 
     Everything here is integer and geometric: Chebyshev distances on the tile grid and box counts.
 */
@@ -216,9 +217,26 @@ inline int creepSiteScore(int64_t defenderValueInRange, int enemyTurretsInReach,
 /// tile nearer the enemy, four are worth two tiles. Stefan's turrets touched another 94-97% of the
 /// time; at 15 a neighbour the drill's touched 56-72% (seewhatiddid.dls demonstration).
 constexpr int kMassTouchWeight = 50;
-/// The drill starts once the base's edge stands this close to an enemy building.
+/// The drill builds into one enemy base at a time: the base whose centre (QuantBot::findBaseCentre)
+/// is nearest the house's own, by squared tile distance, ties to the first listed. Its sites used to
+/// go to whichever enemy building stood nearest, so the mass split across every front within reach:
+/// Stefan's save played on with footprint Guard reach put 85 turrets toward Ordos and 94 toward the
+/// Rebels, and Ordos lost 159 structures against the control's 227. He built his mass into Ordos;
+/// with all of the drill's there, Ordos lost 288.
+struct BaseCentre { int house = -1; int x = 0; int y = 0; };
+/// The house of the base the drill builds into, or -1 when [\a first, \a last) is empty.
+inline int drillBase(int ownX, int ownY, const BaseCentre* first, const BaseCentre* last) {
+    int house = -1;
+    int64_t nearest = 0;
+    for (const BaseCentre* base = first; base != last; ++base) {
+        const int64_t dx = base->x - ownX, dy = base->y - ownY, distance = dx * dx + dy * dy;
+        if (house < 0 || distance < nearest) { house = base->house; nearest = distance; }
+    }
+    return house;
+}
+/// The drill starts once the base's edge stands this close to a building of the base it drills into.
 constexpr int kDrillStartTiles = 24;
-/// Anchors examined per drill search, nearest the enemy first.
+/// Anchors examined per drill search, nearest that base first.
 constexpr int kDrillAnchors = 24;
 /// A drilling house scans again this soon after each order (2 s at normal speed).
 constexpr uint32_t kDrillScanPeriodCycles = 128;
