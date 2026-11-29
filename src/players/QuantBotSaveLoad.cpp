@@ -272,6 +272,8 @@ QuantBot::QuantBot(InputStream& stream, House* associatedHouse) : Player(stream,
     if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_ECONOMY_FIRST_STATE) loadEconomyFirstState(stream);
     // SAVEGAMEVERSION_GARRISON_GROW_RELEASE: an older save has no quiet clocks and no resting lots.
     if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_GARRISON_GROW_RELEASE) loadGarrisonGrowState(stream);
+    // SAVEGAMEVERSION_PLANE_SPAM_WINDOW: an older save starts the window at cycle 0, nothing counted.
+    if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_PLANE_SPAM_WINDOW) loadPlaneSpamWindow(stream);
     resolveStrategyProfile();
     // An older save has no posture, so the defaults above stand: offensive, an
     // empty ledger and no tracked wave. The first update() rebuilds the baseline
@@ -433,6 +435,24 @@ void QuantBot::saveTailsAfter(OutputStream& stream, Uint32 version) const {
     if (version < SAVEGAMEVERSION_AIRLIFT) saveAirlift(stream);
     if (version < SAVEGAMEVERSION_ECONOMY_FIRST_STATE) saveEconomyFirstState(stream);
     if (version < SAVEGAMEVERSION_GARRISON_GROW_RELEASE) saveGarrisonGrowState(stream);
+    if (version < SAVEGAMEVERSION_PLANE_SPAM_WINDOW) savePlaneSpamWindow(stream);
+}
+
+// PlaneSpam: a reload must neither refill the window's plane budget nor restart its income.
+void QuantBot::savePlaneSpamWindow(OutputStream& stream) const {
+    stream.writeUint32(planeSpamWindow_.start);
+    stream.writeSint64(planeSpamWindow_.incomeAtStart);
+    stream.writeSint64(planeSpamWindow_.previousIncome);
+    stream.writeSint64(planeSpamWindow_.spent);
+}
+
+void QuantBot::loadPlaneSpamWindow(InputStream& stream) {
+    planeSpamWindow_.start = stream.readUint32();
+    planeSpamWindow_.incomeAtStart = stream.readSint64();
+    planeSpamWindow_.previousIncome = stream.readSint64();
+    planeSpamWindow_.spent = stream.readSint64();
+    if (planeSpamWindow_.incomeAtStart < 0 || planeSpamWindow_.previousIncome < 0 || planeSpamWindow_.spent < 0)
+        throw std::runtime_error("Invalid PlaneSpam window");
 }
 
 // These counters decide the next paid order and cannot be reset on disk reload or a checkpoint.

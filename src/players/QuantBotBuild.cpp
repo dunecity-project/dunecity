@@ -530,7 +530,10 @@ void QuantBot::firePalaceWeapon(const Palace* pPalace) {
     cash beyond twice `reserve`) and the army capped or stalled (planeSpamArmyHeld), an Airport
     sells plane after plane in this pass, whatever the record, up to the ten in the air. Each
     plane takes off as it is paid for, and City Plane Bombing Runs aim every leg of its flight at
-    an enemy building.
+    an enemy building. Not before the economy is built out (Main, 2026-11-29, after every AI spent
+    its starting cash on planes in Stefan's Alkozeltser game): ten minutes into the game, with the
+    city built out (planeSpamCityBuiltOut), and only while this ten-minute window's plane spend
+    stays within 30% of the house's income (CityAircraft::PlaneSpamWindow).
 */
 bool QuantBot::planeSpamArmyHeld(const BuildPass& pass, bool& capped, bool& stalled) const {
     capped = pass.militaryValue >= pass.militaryBudget;
@@ -548,11 +551,26 @@ bool QuantBot::planeSpamArmyHeld(const BuildPass& pass, bool& capped, bool& stal
     return capped || stalled;
 }
 
+bool QuantBot::planeSpamCityBuiltOut(BuildPass& pass) {
+    if (!pass.citySimEnabled) return true;
+    for (const Uint32 zone : {Structure_ZoneResidential, Structure_ZoneCommercial, Structure_ZoneIndustrial}) {
+        if (cityAdmitsStructure(pass, zone) && findPlaceLocation(zone).isValid()) return false;
+    }
+    return true;
+}
+
+int64_t QuantBot::planeSpamIncome() const {
+    return int64_t(getHouse()->getHarvestedSpice().lround()) + getHouse()->getCityTaxReceipts().lround();
+}
+
 void QuantBot::buyCityAirplanes(BuildPass& pass) {
     const auto& options = currentGame->getGameInitSettings().getGameOptions();
     if (!options.cityPlanePurchase || !options.cityPlaneBombing || builderOnly()) return;
     if (getHouse()->getNumItems(Structure_Airport) == 0) return;
     namespace CA = DuneCity::CityAircraft;
+    const Uint32 cycle = getGameCycleCount();
+    const int64_t income = planeSpamIncome();
+    planeSpamWindow_.roll(cycle, income);
     const int reserve = std::max({pass.economyReserve, pass.strategicReserveCost, pass.civicReserveCost,
                                   pass.cityWorkingReserve, 0}) + kCityAirplaneCashFloor;
     // Do this house's planes pay? Every removal of a plane counts as a loss with the house,
@@ -566,8 +584,22 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
     const int price = CA::planePrice();
     const bool pays = CA::planeWorthBuying(rewardMilli, flightsEnded, pass.armyPerformanceScore, price);
     bool capped = false, stalled = false;
-    const bool spam = botConfig().force.planeSpam && CA::planeSpamBuys(pass.money, reserve, price)
+    // The PlaneSpam rule as first landed, then the economy gates in order of cost: ten minutes of
+    // game time, this window's plane budget, the city built out (a placement search).
+    const bool excessHeld = botConfig().force.planeSpam && CA::planeSpamBuys(pass.money, reserve, price)
         && planeSpamArmyHeld(pass, capped, stalled);
+    const char* held = !excessHeld ? nullptr
+        : !CA::planeSpamOpeningOver(cycle) ? "opening"
+        : !planeSpamWindow_.allows(income, price) ? "budget"
+        : !planeSpamCityBuiltOut(pass) ? "city" : nullptr;
+    const bool spam = excessHeld && held == nullptr;
+    if (held && cycle / MILLI2CYCLES(60 * 1000) != planeSpamHeldLogMinute_) {
+        // At most one line a minute per house (tests/ai/plane-spam-save.py counts them).
+        planeSpamHeldLogMinute_ = cycle / MILLI2CYCLES(60 * 1000);
+        SDL_Log("CITY_PLANE_SPAM_HELD: house=%d reason=%s money=%d reserve=%d spent=%lld allowance=%lld cycle=%u",
+                getHouse()->getHouseID(), held, pass.money, reserve, static_cast<long long>(planeSpamWindow_.spent),
+                static_cast<long long>(planeSpamWindow_.allowance(income)), cycle);
+    }
     // Or heaps of money: it buys although single planes do not pay, to break up a massively
     // built city (CityAircraft::richBuys). Checked again before each plane as the money goes.
     if (!pays && !spam && !CA::richBuys(int64_t(pass.money) - reserve)) return;
@@ -589,12 +621,14 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
         }
         if (!enemyBuilding) return;
         // One plane per Airport and pass on the record or heaps of money; PlaneSpam buys on while
-        // the money stays excess.
+        // the money stays excess and the window's budget lasts.
         for (bool more = true; more && airport->canBuyAirplane() && pass.money >= price + reserve;) {
-            const bool spamming = spam && CA::planeSpamBuys(pass.money, reserve, price);
+            const bool spamming = spam && CA::planeSpamBuys(pass.money, reserve, price)
+                && planeSpamWindow_.allows(income, price);
             if (!spamming && !pays && !CA::richBuys(int64_t(pass.money) - reserve)) break;
             if (!doBuyCityAirplane(airport)) break;
             pass.money -= price;
+            planeSpamWindow_.spent += price;
             more = spamming;
             if (spamming) ++spamBought;
             traceDecision("city_airplane_bought", AITelemetry::Record().set("airport", airport->getObjectID())
@@ -609,9 +643,10 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
     planeSpamBuys_ += spamBought;
     // One line per spending pass for the match tables (tests/ai/plane-spam-save.py).
     SDL_Log("CITY_PLANE_SPAM: house=%d bought=%d planes=%d money=%d->%d reserve=%d capped=%d stalled=%d "
-            "military=%d budget=%d cycle=%u", getHouse()->getHouseID(), spamBought,
+            "military=%d budget=%d spent=%lld allowance=%lld cycle=%u", getHouse()->getHouseID(), spamBought,
             getHouse()->getNumItems(Unit_AmbientAirplane), moneyBefore, pass.money, reserve, capped ? 1 : 0,
-            stalled ? 1 : 0, pass.militaryValue, pass.militaryBudget, getGameCycleCount());
+            stalled ? 1 : 0, pass.militaryValue, pass.militaryBudget, static_cast<long long>(planeSpamWindow_.spent),
+            static_cast<long long>(planeSpamWindow_.allowance(income)), cycle);
 }
 
 void QuantBot::fighterPass() {

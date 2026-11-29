@@ -278,7 +278,12 @@
 //       planes its Airports were building when it loads (Game::loadSaveGame). Layout unchanged.
 // 9914: Each Hospital's count of infantry healed to full (HospitalCareState::saveHealed, after the
 //       civic pacing record in the CitySimulation stream). An older save's Hospitals start at 0.
-#define SAVEGAMEVERSION     9914
+// 9918: QuantBot's PlaneSpam window (CityAircraft::PlaneSpamWindow: start cycle, income then, last
+//       window's income, plane spend; QuantBot tail after GarrisonGrowRelease). An older save starts
+//       the window at cycle 0 with nothing counted.
+#define SAVEGAMEVERSION     9918
+/// First save with QuantBot's PlaneSpam window.
+#define SAVEGAMEVERSION_PLANE_SPAM_WINDOW 9918
 /// First save with each Hospital's healed-infantry count.
 #define SAVEGAMEVERSION_HOSPITAL_HEALED_COUNT 9914
 /// First save in which no Airport is building a bought plane (City Plane Build Time retired).

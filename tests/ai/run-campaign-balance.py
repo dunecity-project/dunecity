@@ -1283,7 +1283,7 @@ if args.garrison_military_cap_probe:
            ('GARRISON_MILITARY_CAP_ARM:', 'GARRISON_MILITARY_CAP_CASE:'))], sep='\n')
 if args.plane_spam_probe:
     print(*[line for line in run_lines if any(marker in line for marker in
-           ('PLANE_SPAM_PROBE_ARM:', 'PLANE_SPAM_PROBE_GATE:', 'PLANE_SPAM_PROBE_CASE:', 'CITY_PLANE_SPAM:'))], sep='\n')
+           ('PLANE_SPAM_PROBE_', 'CITY_PLANE_SPAM:', 'CITY_PLANE_SPAM_HELD:'))], sep='\n')
 if args.strict_squads_probe:
     def squad_fields(line, marker):
         return dict(part.split('=', 1) for part in line.split(marker, 1)[1].split() if '=' in part)

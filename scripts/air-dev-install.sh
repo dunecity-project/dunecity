@@ -29,7 +29,8 @@ set -euo pipefail
 # No HospitalInfantry: the match rule Wounded Infantry Seek Hospital (Game Rules, protocol 198, on by
 # default) sends every house's wounded infantry, and a forced QuantBot switch would bypass turning it off.
 # PlaneSpam: AI houses with excess money and a capped or stalled army buy city airplanes up to ten in
-# the air (Stefan, 2026-11-29: "the ai cant break the gridlock ... mass airplanes will too").
+# the air (Stefan, 2026-11-29: "the ai cant break the gridlock ... mass airplanes will too"), from ten
+# minutes in, once their city is built out, within 30% of their income per ten minutes.
 # AiCancelStuckBuild: a finished building that has waited 60 s for a site is cancelled and refunded, so
 # the yard goes on (Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it").
 DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam AiCancelStuckBuild)

@@ -513,6 +513,49 @@ TEST_CASE("PlaneSpam buys only from cash beyond twice the spending reserve", "[c
     CHECK(money == 6000);
 }
 
+TEST_CASE("PlaneSpam waits ten minutes and spends at most 30% of a window's income", "[city][aircraft]") {
+    using namespace DuneCity::CityAircraft;
+    // Main, 2026-11-29, from Stefan's Alkozeltser game: "Starting cash isn't 'excess'".
+    CHECK(kPlaneSpamOpeningCycles == 37500);   // ten minutes at 16 ms a cycle
+    CHECK_FALSE(planeSpamOpeningOver(0));
+    CHECK_FALSE(planeSpamOpeningOver(kPlaneSpamOpeningCycles - 1));
+    CHECK(planeSpamOpeningOver(kPlaneSpamOpeningCycles));
+
+    // A fresh game: no income, no budget, whatever the starting cash.
+    PlaneSpamWindow window;
+    window.roll(100, 0);
+    CHECK(window == PlaneSpamWindow{});
+    CHECK(window.allowance(0) == 0);
+    CHECK_FALSE(window.allows(0));
+    // Within the first window the budget is 30% of what has come in so far.
+    CHECK(window.allowance(10000) == 3000);
+    CHECK(window.allows(10000));
+    CHECK_FALSE(window.allows(4999));
+    // At ten minutes the window rolls: 20,000 earned is the last window's income; nothing spent yet.
+    window.spent = 3000;
+    window.roll(kPlaneSpamWindowCycles, 20000);
+    CHECK(window.start == kPlaneSpamWindowCycles);
+    CHECK(window.incomeAtStart == 20000);
+    CHECK(window.previousIncome == 20000);
+    CHECK(window.spent == 0);
+    // 30% of 20,000 is four planes; the fifth would be 7,500.
+    int planes = 0;
+    while (window.allows(20000)) { window.spent += kPlanePrice; ++planes; }
+    CHECK(planes == 4);
+    // A better current window raises the budget: 30,000 earned so far allows 9,000.
+    CHECK(window.allowance(20000 + 30000) == 9000);
+    CHECK(window.allows(20000 + 30000));
+    // A late roll scales to ten minutes: 60,000 over twenty minutes is 30,000 a window.
+    window.roll(3 * kPlaneSpamWindowCycles, 80000);
+    CHECK(window.previousIncome == 30000);
+    CHECK(window.spent == 0);
+    // A save from before the window starts at cycle 0: its first roll averages the whole game.
+    PlaneSpamWindow legacy;
+    legacy.roll(10 * kPlaneSpamWindowCycles, 500000);
+    CHECK(legacy.previousIncome == 50000);
+    CHECK(legacy.allowance(500000) == 15000);
+}
+
 TEST_CASE("The city airplane is scored like a unit and bought against the army's score", "[city][aircraft]") {
     using namespace DuneCity::CityAircraft;
     // Value destroyed (milli credits) per price of the flights that ended, plus one price of prior.

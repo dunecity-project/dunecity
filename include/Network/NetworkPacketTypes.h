@@ -618,7 +618,11 @@
 // 216: TurretDrill builds its mass into one enemy base, the one whose centre is nearest the house's own,
 //      instead of toward whichever enemy building stands nearest on every front (public 215 on the
 //      staging line). No save layout change.
-#define NETWORK_PROTOCOL_VERSION            216
+// 218: PlaneSpam (QuantBot switch, default off) waits for the economy: ten minutes of game time, the
+//      city built out (no admitted zone kind has a legal site), and a plane spend within 30% of the
+//      house's income per ten-minute window (Main, 2026-11-29: "Starting cash isn't 'excess'").
+//      Save 9918 carries the window.
+#define NETWORK_PROTOCOL_VERSION            218
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

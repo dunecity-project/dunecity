@@ -85,7 +85,8 @@ def unit_names():
 
 def measure(lines):
     """Per house and in total: planes bought (and by PlaneSpam), the first PlaneSpam purchase after the
-    load, the most planes in the air at a purchase, buildings destroyed by planes, buildings lost."""
+    load, the most planes in the air at a purchase, buildings destroyed by planes, buildings lost, and the
+    minutes PlaneSpam was held back by its economy gates (CITY_PLANE_SPAM_HELD, at most one a minute)."""
     loaded_cycle = None
     houses = defaultdict(Counter)
     first_spam, peak = {}, defaultdict(int)
@@ -106,6 +107,9 @@ def measure(lines):
             peak[data['house']] = max(peak[data['house']], int(data['planes']))
         elif 'CITY_PLANE_BOUGHT:' in line:
             houses[fields(line, 'CITY_PLANE_BOUGHT:')['house']]['bought'] += 1
+        elif 'CITY_PLANE_SPAM_HELD:' in line:
+            data = fields(line, 'CITY_PLANE_SPAM_HELD:')
+            houses[data['house']]['held_' + data['reason']] += 1
         elif 'CITY_PLANE_LEGACY_BUILD_LAUNCHED:' in line:
             houses[fields(line, 'CITY_PLANE_LEGACY_BUILD_LAUNCHED:')['house']]['legacy_launched'] += 1
         elif 'CITY_PLANE_KILL:' in line or 'CITY_PLANE_CRASH_KILL:' in line:
@@ -142,9 +146,11 @@ def assess(arm, summary, args):
     if summary['loaded_cycle'] is None:
         return False, ['FAIL no UNIT_ECONOMY loaded rows: the save did not load']
     notes.append('bought=%d spam_bought=%d legacy_launched=%d plane_building_kills=%d buildings_lost=%d first_spam_s=%s'
-                 ' peak_planes=%d' % (total.get('bought', 0), total.get('spam_bought', 0),
-                                      total.get('legacy_launched', 0), total.get('plane_building_kills', 0),
-                                      total.get('buildings_lost', 0), summary['first_spam_s'], summary['peak_planes']))
+                 ' peak_planes=%d held=%s' % (total.get('bought', 0), total.get('spam_bought', 0),
+                                              total.get('legacy_launched', 0), total.get('plane_building_kills', 0),
+                                              total.get('buildings_lost', 0), summary['first_spam_s'],
+                                              summary['peak_planes'],
+                                              {k[5:]: v for k, v in sorted(total.items()) if k.startswith('held_')}))
     if arm == 'off' and total.get('spam_bought', 0):
         notes.append('FAIL PlaneSpam off bought %d planes as PlaneSpam' % total['spam_bought'])
         passed = False

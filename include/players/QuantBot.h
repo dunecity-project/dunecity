@@ -46,6 +46,7 @@ class ZoneStructure;
 #include <players/UnitMixPolicy.h>
 #include <players/AIDecisionLog.h>
 #include <dunecity/SpatialFields.h>
+#include <dunecity/CityAircraftPolicy.h>
 #include <dunecity/ParkTerrainPolicy.h>
 #include <players/RedevelopmentPolicy.h>
 
@@ -2810,6 +2811,17 @@ private:
     bool planeSpamArmyHeld(const BuildPass& pass, bool& capped, bool& stalled) const;
     /// Planes PlaneSpam bought (match log and probes only; not saved, no effect on play).
     Uint64 planeSpamBuys_ = 0;
+    /// Minute of the last CITY_PLANE_SPAM_HELD line (log only; not saved, no effect on play).
+    Uint32 planeSpamHeldLogMinute_ = std::numeric_limits<Uint32>::max();
+    /// PlaneSpam's economy gate: no zone kind the city's growth target still admits
+    /// (cityAdmitsStructure) has a legal site (findPlaceLocation). True outside Dune City.
+    bool planeSpamCityBuiltOut(BuildPass& pass);
+    /// The house's cumulative income: spice harvested plus city tax received (whole credits).
+    int64_t planeSpamIncome() const;
+    /// This house's plane spend in the current ten-minute window (SAVEGAMEVERSION 9918).
+    DuneCity::CityAircraft::PlaneSpamWindow planeSpamWindow_{};
+    void savePlaneSpamWindow(OutputStream& stream) const;
+    void loadPlaneSpamWindow(InputStream& stream);
     /// The Fighter role's build-phase work instead of build(): retreat point and palace weapons.
     void fighterPass();
     void attack(int militaryValue);

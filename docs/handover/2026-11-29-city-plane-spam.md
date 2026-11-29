@@ -26,6 +26,20 @@ mass airplanes will too".
     High-Tech Factory busy or upgrading (stalled),
   the house keeps buying planes until ten are in the air or the excess is spent. The planes fly the
   existing City Plane Bombing Runs (each leg crosses an enemy building). Log: `CITY_PLANE_SPAM`.
+- **PlaneSpam waits for the economy** (protocol 218, save 9918). In Stefan's finished game (Alkozeltser
+  4 Cities, six Brutal AIs, Air 209) every AI fired PlaneSpam in its first seconds and spent its starting
+  cash on planes, then had 1-9k for the build-up while the human's tax economy compounded and won (Main:
+  "Starting cash isn't 'excess'"). Now PlaneSpam also needs
+  - ten minutes of game time;
+  - the city built out: no zone kind the AI's growth target still admits (zone cap and population
+    ceiling, `cityAdmitsStructure`) has a legal site (`findPlaceLocation`); and
+  - budget: in the current ten-minute window, every plane the house paid for counted, the spend stays
+    within 30% of its income (spice harvested plus city tax received, both saved House statistics; the
+    last window's, or this window's so far if more). The window is a QuantBot save tail; an older save
+    starts it at cycle 0, so its first roll takes the average ten minutes of everything earned so far.
+  `CITY_PLANE_SPAM_HELD` (one line a minute per house) names the gate that held a house that had
+  excess money and a held army: `opening`, `budget` or `city`. The one-plane-a-pass rules (the planes'
+  record, and heaps of money at 30,000 beyond the reserve) are unchanged and also buy with PlaneSpam off.
 
 ## Tests
 
@@ -35,6 +49,11 @@ mass airplanes will too".
 | Legacy 9899-9912 pending build launches on load; 9913 does not | `city_plane_effect` (`checkPaidLaunch`) |
 | Free-plane timer and cap unchanged | `city_plane_effect` (existing free/cap checks) |
 | Cap respected under PlaneSpam; ON buys with excess, OFF and poor do not | `plane_spam_probe` |
+| No PlaneSpam in the first ten minutes (25,000: no plane at all; 100,000: only the one-a-pass rich rule); the same house spams at ten minutes | `plane_spam_probe` (`opening`) |
+| No PlaneSpam while the city still has a zone site; blocked sites allow it | `plane_spam_probe` (`zoneSites`, arms) |
+| Spend capped at 30% of the window's income (6,000 of 20,000: four planes) | `plane_spam_probe` (`budget` arm) |
+| Window saved and restored; a 9917 QuantBot stream reads none | `plane_spam_probe` (`saveRoundTrip`) |
+| Opening clock, window roll, budget, legacy average | `dunelegacy_tests` (CityAircraftPolicy) |
 | Option bit 2 retired, hash and re-save equal | `dunelegacy_tests` (CoopGameSettings) |
 | Excess rule | `dunelegacy_tests` (CityAircraftPolicy) |
 

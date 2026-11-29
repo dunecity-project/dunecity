@@ -8,6 +8,12 @@
 //    producer busy, or none): QuantBot::planeSpamArmyHeld.
 //  - Then one build pass buys plane after plane, each taking off as it is paid for, up to the ten in
 //    the air; the next pass buys none while ten fly. Off, the same house buys at most one per Airport.
+// Not before the economy is built out (Main, 2026-11-29, after every AI spent its starting cash on planes
+// in Stefan's Alkozeltser game: "Starting cash isn't 'excess'"):
+//  - nothing in the first ten minutes, whatever the starting cash; at ten minutes the same house spams;
+//  - nothing while a zone kind the city still admits has a legal site (QuantBot::planeSpamCityBuiltOut);
+//    the fixture blocks every site by turning the free rock to mountain;
+//  - at most 30% of the window's income on planes (CityAircraft::PlaneSpamWindow), saved with QuantBot.
 // Full QuantBot::build() decides; the planes are the real Airport's.
 
 #include <structures/Airport.h>
@@ -15,13 +21,16 @@
 
 namespace PlaneSpamProbe {
 using TechProductionProbe::require;
+namespace CA = DuneCity::CityAircraft;
 
 struct Arm {
     int planes = 0;           ///< own city airplanes in the air after the first pass
     int bought = 0;           ///< of them bought (paid and launched in that pass)
     int afterSecond = 0;      ///< after a second pass
-    Uint64 spamBought = 0;    ///< planes PlaneSpam bought
+    Uint64 spamBought = 0;    ///< planes PlaneSpam bought in the first pass
+    Uint64 spamSecond = 0;    ///< and in both passes
     int credits = 0;          ///< house credits after the first pass
+    int64_t allowance = 0;    ///< the window's plane budget after the first pass
 };
 
 struct Fixture {
@@ -53,25 +62,81 @@ struct Fixture {
 
     /// The army at its value limit: production can take no more of the money.
     void cap() { world.bot->militaryValueLimit = world.bot->militaryUnitValue(); }
+
+    void at(Uint32 cycle) { world.game->gameCycleCount = cycle; }
+
+    /// The house has earned `credits` (spice harvested, no tax). With `fullWindow`, a whole window ends
+    /// at this cycle with nothing counted before it, so its income is exactly `credits`.
+    void earned(int64_t credits, bool fullWindow) {
+        world.owner->harvestedSpice = FixPoint(static_cast<int>(credits));
+        world.owner->cityTaxReceipts = 0;
+        require(world.bot->planeSpamIncome() == credits, "PlaneSpam fixture income is not the house's");
+        if (fullWindow) world.bot->planeSpamWindow_ = {world.game->gameCycleCount - CA::kPlaneSpamWindowCycles, 0, 0, 0};
+    }
+
+    /// No legal zone site: every rock or slab tile without a structure or zone becomes mountain (zones
+    /// anchor on rock or slab; units do not count, a zone may be placed where they stand).
+    void blockZoneSites() {
+        auto* map = currentGameMap;
+        for (int x = 0; x < map->getSizeX(); ++x)
+            for (int y = 0; y < map->getSizeY(); ++y) {
+                auto* tile = map->getTile(x, y);
+                const auto type = tile->getType();
+                if ((type == Terrain_Rock || type == Terrain_Slab) && !tile->hasAStructure() && !tile->hasCityZone())
+                    tile->setType(Terrain_Mountain);
+            }
+    }
+
+    bool builtOut() {
+        auto pass = world.observePlan();
+        const bool builtOut = world.bot->planeSpamCityBuiltOut(pass);
+        for (const Uint32 zone : {Structure_ZoneResidential, Structure_ZoneCommercial, Structure_ZoneIndustrial}) {
+            pass = world.observePlan();
+            const bool admitted = world.bot->cityAdmitsStructure(pass, zone);
+            const Coord site = world.bot->findPlaceLocation(zone);
+            const auto* tile = site.isValid() ? currentGameMap->getTile(site) : nullptr;
+            SDL_Log("PLANE_SPAM_PROBE_ZONE_SITE: zone=%u admitted=%d site=%d,%d terrain=%d structure=%d built_out=%d",
+                    zone, admitted ? 1 : 0, site.x, site.y, tile ? int(tile->getType()) : -1,
+                    tile && tile->hasAStructure() ? 1 : 0, builtOut ? 1 : 0);
+        }
+        return builtOut;
+    }
+
+    Arm pass2() {
+        Arm arm;
+        const Uint64 before = world.bot->planeSpamBuys_;
+        world.build();
+        arm.planes = planes();
+        arm.credits = world.owner->getCredits();
+        arm.spamBought = world.bot->planeSpamBuys_ - before;
+        arm.allowance = world.bot->planeSpamWindow_.allowance(world.bot->planeSpamIncome());
+        for (const AmbientAirplane* plane : AmbientAirplane::all())
+            arm.bought += plane->getOwner() == world.owner && plane->isBought();
+        world.build();
+        arm.afterSecond = planes();
+        arm.spamSecond = world.bot->planeSpamBuys_ - before;
+        return arm;
+    }
 };
 
-Arm play(bool planeSpam, int credits) {
+constexpr Uint32 kLate = MILLI2CYCLES(20 * 60 * 1000);
+
+/// Twenty minutes in, city built out (sites blocked), the army capped: the PlaneSpam rule as landed,
+/// with `income` the last window's.
+Arm play(const char* name, bool planeSpam, int credits, int64_t income) {
     Fixture fixture(planeSpam);
-    auto& world = fixture.world;
+    fixture.at(kLate);
+    fixture.blockZoneSites();
+    require(fixture.builtOut(), "Blocking every free rock tile left a legal zone site");
     fixture.cap();
-    world.cash(credits);
-    Arm arm;
-    world.build();
-    arm.planes = fixture.planes();
-    arm.credits = world.owner->getCredits();
-    arm.spamBought = world.bot->planeSpamBuys_;
-    for (const AmbientAirplane* plane : AmbientAirplane::all())
-        arm.bought += plane->getOwner() == world.owner && plane->isBought();
-    world.build();
-    arm.afterSecond = fixture.planes();
-    SDL_Log("PLANE_SPAM_PROBE_ARM: spam=%d credits=%d planes=%d bought=%d after_second_pass=%d spam_bought=%llu "
-            "credits_after=%d", planeSpam ? 1 : 0, credits, arm.planes, arm.bought, arm.afterSecond,
-            static_cast<unsigned long long>(arm.spamBought), arm.credits);
+    fixture.world.cash(credits);
+    fixture.earned(income, true);
+    const Arm arm = fixture.pass2();
+    SDL_Log("PLANE_SPAM_PROBE_ARM: arm=%s spam=%d credits=%d income=%lld planes=%d bought=%d after_second_pass=%d "
+            "spam_bought=%llu spam_both=%llu credits_after=%d allowance=%lld", name, planeSpam ? 1 : 0, credits,
+            static_cast<long long>(income), arm.planes, arm.bought, arm.afterSecond,
+            static_cast<unsigned long long>(arm.spamBought), static_cast<unsigned long long>(arm.spamSecond),
+            arm.credits, static_cast<long long>(arm.allowance));
     return arm;
 }
 
@@ -89,25 +154,126 @@ void gate() {
             "An army at its value limit does not count as capped");
     SDL_Log("PLANE_SPAM_PROBE_GATE: idle_held=0 capped_held=1");
 }
+
+// A fresh start with plenty of cash, everything else allowing PlaneSpam: no PlaneSpam in the first ten
+// minutes, then the same house spams at ten minutes. 25,000 is excess (beyond twice the 3,000 cash floor)
+// but not heaps of money (CityAircraft::richBuys), so no plane at all is bought before ten minutes.
+// 100,000 is heaps: that rule (on with PlaneSpam off too) buys one plane per Airport and pass.
+void opening(int credits) {
+    const bool rich = CA::richBuys(credits - QuantBot::kCityAirplaneCashFloor);
+    Fixture fixture(true);
+    auto& world = fixture.world;
+    fixture.blockZoneSites();
+    require(fixture.builtOut(), "Blocking every free rock tile left a legal zone site");
+    fixture.cap();
+    world.cash(credits);
+    int passes = 0;
+    for (const Uint32 cycle : {Uint32(MILLI2CYCLES(30 * 1000)), Uint32(MILLI2CYCLES(2 * 60 * 1000)),
+                               Uint32(MILLI2CYCLES(5 * 60 * 1000)), Uint32(MILLI2CYCLES(9 * 60 * 1000)),
+                               CA::kPlaneSpamOpeningCycles - 1}) {
+        fixture.at(cycle);
+        // Income enough for every plane: only the clock holds it back.
+        fixture.earned(100000, false);
+        require(world.bot->planeSpamWindow_.allows(world.bot->planeSpamIncome()),
+                "PlaneSpam opening fixture has no plane budget");
+        const int before = fixture.planes();
+        world.build();
+        ++passes;
+        require(world.bot->planeSpamBuys_ == 0, "A fresh start bought planes with PlaneSpam in its first ten minutes");
+        require(rich ? fixture.planes() <= before + 1 : fixture.planes() == 0,
+                "A fresh start bought more than the one plane a pass heaps of money buy in its first ten minutes");
+    }
+    const int beforeOpening = fixture.planes();
+    fixture.at(CA::kPlaneSpamOpeningCycles);
+    world.build();
+    const int planes = fixture.planes();
+    // Only PlaneSpam buys more than one plane a pass.
+    require(world.bot->planeSpamBuys_ >= 1 && planes > beforeOpening + 1,
+            "At ten minutes the same house with excess money did not spam planes");
+    SDL_Log("PLANE_SPAM_PROBE_OPENING: credits=%d passes=%d planes_before_10min=%d planes_at_10min=%d "
+            "spam_at_10min=%llu", credits, passes, beforeOpening, planes,
+            static_cast<unsigned long long>(world.bot->planeSpamBuys_));
+}
+
+// Twenty minutes in, rich, capped, with a budget, but the city can still zone: no PlaneSpam.
+void zoneSites() {
+    Fixture fixture(true);
+    auto& world = fixture.world;
+    fixture.at(kLate);
+    fixture.cap();
+    world.cash(100000);
+    fixture.earned(1000000, true);
+    require(!fixture.builtOut(), "The PlaneSpam fixture city has no legal zone site to grow into");
+    const Arm arm = fixture.pass2();
+    require(arm.spamSecond == 0, "PlaneSpam bought planes while the city could still zone");
+    SDL_Log("PLANE_SPAM_PROBE_SITES: built_out=0 spam_bought=%llu planes=%d",
+            static_cast<unsigned long long>(arm.spamSecond), arm.planes);
+}
+
+// The window survives a reload; a save from before it (9917) starts with nothing counted.
+void saveRoundTrip() {
+    Fixture fixture(true);
+    auto& world = fixture.world;
+    auto& game = *world.game;
+    fixture.at(kLate);
+    world.bot->planeSpamWindow_ = {kLate - 100, 123456, 54321, 4500};
+    const auto previous = game.loadedSavegameVersion;
+    game.loadedSavegameVersion = SAVEGAMEVERSION;
+    OMemoryStream full;
+    full.open();
+    world.bot->save(full);
+    OMemoryStream tail;
+    tail.open();
+    world.bot->saveTailsAfter(tail, SAVEGAMEVERSION_PLANE_SPAM_WINDOW - 1);
+    bool restoredSame = false, legacyEmpty = false;
+    {
+        IMemoryStream input(full.getData(), full.getDataLength());
+        QuantBot restored(input, world.owner);
+        restoredSame = input.getRemainingLength() == 0 && restored.planeSpamWindow_ == world.bot->planeSpamWindow_;
+    }
+    game.loadedSavegameVersion = SAVEGAMEVERSION_PLANE_SPAM_WINDOW - 1;
+    {
+        IMemoryStream legacyInput(full.getData(), full.getDataLength() - tail.getDataLength());
+        QuantBot legacy(legacyInput, world.owner);
+        legacyEmpty = legacyInput.getRemainingLength() == 0 && legacy.planeSpamWindow_ == CA::PlaneSpamWindow{};
+    }
+    game.loadedSavegameVersion = previous;
+    require(tail.getDataLength() == 4 + 3 * 8, "The PlaneSpam window tail is not its 28 bytes");
+    require(restoredSame, "A reload changed the PlaneSpam window");
+    require(legacyEmpty, "A 9917 QuantBot stream read or invented a PlaneSpam window");
+    SDL_Log("PLANE_SPAM_PROBE_SAVE: version=%d legacy_version=%d tail_bytes=%d restored=1 legacy_empty=1",
+            int(SAVEGAMEVERSION), int(SAVEGAMEVERSION_PLANE_SPAM_WINDOW - 1), int(tail.getDataLength()));
+}
 } // namespace PlaneSpamProbe
 
 void runPlaneSpamProbe() {
     using namespace PlaneSpamProbe;
-    namespace CA = DuneCity::CityAircraft;
     gate();
-    const Arm off = play(false, 100000);
-    const Arm on = play(true, 100000);
-    const Arm poor = play(true, 7000);
+    opening(25000);
+    opening(100000);
+    zoneSites();
+    saveRoundTrip();
+    // A budget for every plane: 30% of 200,000 is 60,000.
+    const Arm off = play("off", false, 100000, 200000);
+    const Arm on = play("on", true, 100000, 200000);
+    const Arm poor = play("poor", true, 7000, 200000);
+    // 30% of 20,000 is 6,000: four planes.
+    const Arm capped = play("budget", true, 100000, 20000);
     // Off: the record or heaps of money buy one plane per Airport and pass, never PlaneSpam.
-    require(off.spamBought == 0 && off.planes <= 1, "With PlaneSpam off the AI bought more than one plane a pass");
+    require(off.spamSecond == 0 && off.planes <= 1, "With PlaneSpam off the AI bought more than one plane a pass");
     // On, with excess money and a capped army: the in-flight cap in one pass, each paid plane in the air.
     require(on.planes == CA::kMaxPlanesPerHouse && on.bought == on.planes
                 && on.spamBought >= Uint64(CA::kMaxPlanesPerHouse - 1),
             "With PlaneSpam on and excess money the AI did not buy planes up to the ten in the air");
     require(on.afterSecond == CA::kMaxPlanesPerHouse, "PlaneSpam bought past the ten planes in the air");
     // On, with 7,000 (under twice the 3,000 cash floor plus a plane): no excess, no spam.
-    require(poor.spamBought == 0 && poor.planes == 0, "PlaneSpam bought planes without excess money");
-    SDL_Log("PLANE_SPAM_PROBE_CASE: off_planes=%d on_planes=%d on_spam=%llu poor_planes=%d passed=1",
-            off.planes, on.planes, static_cast<unsigned long long>(on.spamBought), poor.planes);
+    require(poor.spamSecond == 0 && poor.planes == 0, "PlaneSpam bought planes without excess money");
+    // On, rich, with a 6,000 budget: exactly four planes by PlaneSpam, in this pass and the next together.
+    require(capped.allowance == 6000, "The PlaneSpam budget is not 30% of the window's income");
+    require(capped.spamBought == 4 && capped.spamSecond == 4,
+            "PlaneSpam spent more or less than 30% of the window's income on planes");
+    SDL_Log("PLANE_SPAM_PROBE_CASE: off_planes=%d on_planes=%d on_spam=%llu poor_planes=%d budget_spam=%llu "
+            "budget_planes=%d passed=1", off.planes, on.planes, static_cast<unsigned long long>(on.spamBought),
+            poor.planes, static_cast<unsigned long long>(capped.spamSecond), capped.afterSecond);
     SDL_Log("CAMPAIGN_BALANCE_RESULT: probe=plane-spam outcome=passed");
 }

@@ -715,6 +715,56 @@ inline constexpr bool planeSpamBuys(int64_t money, int64_t reserve, int price = 
     return reserve >= 0 && money - price >= 2 * reserve;
 }
 
+// PlaneSpam waits for the economy (Main, 2026-11-29, from Stefan's finished Alkozeltser game: every AI
+// fired PlaneSpam in its first seconds and spent its starting cash on planes while the human's tax
+// economy compounded and won; "Starting cash isn't 'excess'"). A house spams only
+//  - from ten minutes of game time (kPlaneSpamOpeningCycles),
+//  - with its city built out: no zone kind its growth target still admits has a legal site
+//    (QuantBot::planeSpamCityBuiltOut), and
+//  - within its plane budget: what it pays for planes in the current ten-minute window, every plane
+//    it buys counted, stays within 30% of its income (PlaneSpamWindow).
+inline constexpr Uint32 kPlaneSpamOpeningCycles = MILLI2CYCLES(10 * 60 * 1000);
+inline constexpr Uint32 kPlaneSpamWindowCycles = MILLI2CYCLES(10 * 60 * 1000);
+inline constexpr int kPlaneSpamIncomePercent = 30;
+
+inline constexpr bool planeSpamOpeningOver(Uint32 gameCycle) { return gameCycle >= kPlaneSpamOpeningCycles; }
+
+/// A house's plane spend against its income, ten minutes at a time. Income is the house's cumulative
+/// spice harvested plus city tax received (both saved House statistics), so starting cash is none of
+/// it. The window rolls when ten minutes have passed: its income, scaled to ten minutes if the roll
+/// came later, becomes `previousIncome`. A game, or a save from before the window (SAVEGAMEVERSION
+/// 9918), starts at cycle 0 with nothing counted; its first roll then takes the average ten minutes
+/// of everything earned so far. Saved by QuantBot (savePlaneSpamWindow): the spend so far decides
+/// the next purchase.
+struct PlaneSpamWindow {
+    Uint32 start = 0;            ///< game cycle the current window began
+    int64_t incomeAtStart = 0;   ///< the house's cumulative income then
+    int64_t previousIncome = 0;  ///< income of the last complete window, per ten minutes
+    int64_t spent = 0;           ///< credits paid for planes in the current window
+
+    constexpr void roll(Uint32 gameCycle, int64_t income) {
+        if (gameCycle < start || gameCycle - start < kPlaneSpamWindowCycles) return;
+        const int64_t elapsed = gameCycle - start;
+        const int64_t earned = income > incomeAtStart ? income - incomeAtStart : 0;
+        previousIncome = earned * kPlaneSpamWindowCycles / elapsed;
+        start = gameCycle;
+        incomeAtStart = income;
+        spent = 0;
+    }
+    /// The window's plane budget: 30% of the last window's income, or of this window's so far if more.
+    constexpr int64_t allowance(int64_t income) const {
+        const int64_t current = income > incomeAtStart ? income - incomeAtStart : 0;
+        return std::max(previousIncome, current) * kPlaneSpamIncomePercent / 100;
+    }
+    constexpr bool allows(int64_t income, int price = kPlanePrice) const {
+        return spent + price <= allowance(income);
+    }
+    constexpr bool operator==(const PlaneSpamWindow& other) const {
+        return start == other.start && incomeAtStart == other.incomeAtStart
+            && previousIncome == other.previousIncome && spent == other.spent;
+    }
+};
+
 // ---------------------------------------------------------------------------
 // Anti-air against the airplane (match rule GameOptionsClass::cityPlaneDefence).
 //

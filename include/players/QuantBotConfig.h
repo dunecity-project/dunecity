@@ -929,7 +929,9 @@ struct QuantBotConfig {
         /// Stefan, 2026-11-29: "the ai cant break the gridlock. the mass assaults will help but also mass
         /// airplanes will too". With excess money (cash beyond twice its spending reserve,
         /// CityAircraft::planeSpamBuys) and its army capped or stalled, the house buys city airplanes
-        /// up to the ten in the air in one build pass, whatever its planes' record. Default OFF.
+        /// up to the ten in the air in one build pass, whatever its planes' record: from ten minutes
+        /// in, with its city built out, and within 30% of its income per ten minutes
+        /// (CityAircraft::PlaneSpamWindow). Default OFF.
         bool planeSpam;
         /// Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it". A Construction
         /// Yard's finished building that has waited aiCancelStuckBuildSeconds to be placed (no legal site,
