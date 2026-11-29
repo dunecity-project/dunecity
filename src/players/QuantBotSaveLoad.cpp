@@ -616,6 +616,15 @@ void QuantBot::saveObserverRuntime(OutputStream& s) const {
     s.writeSint32(cityExpansion.zoneCount);
     s.writeUint32(cityExpansion.zoneGrowthCycle);
     s.writeUint32(cityExpansion.zoneSurveyCycle);
+    // Protocol 234 (AiPlanBuilding): the house's own plans by plot, and when each yard ordered the
+    // ordinary building it is producing (AI_PLACED order_s).
+    s.writeUint32(plans.size());
+    for(const auto& [plot, plan] : plans) {
+        s.writeSint32(plot.first); s.writeSint32(plot.second);
+        s.writeUint32(plan.item); s.writeUint32(plan.yard); s.writeUint32(plan.planned); s.writeUint32(plan.staleSince);
+    }
+    s.writeUint32(orderedBuildings.size());
+    for(const auto& e : orderedBuildings) { s.writeUint32(e.first); s.writeUint32(e.second.item); s.writeUint32(e.second.cycle); }
 }
 
 void QuantBot::loadObserverRuntime(InputStream& s) {
@@ -686,4 +695,18 @@ void QuantBot::loadObserverRuntime(InputStream& s) {
     cityExpansion.zoneCount=s.readSint32();
     cityExpansion.zoneGrowthCycle=s.readUint32();
     cityExpansion.zoneSurveyCycle=s.readUint32();
+    plans.clear();
+    for(Uint32 n=count(); n; --n) {
+        const int x=s.readSint32(), y=s.readSint32();
+        auto& plan=plans[{x, y}];
+        plan.item=s.readUint32(); plan.yard=s.readUint32(); plan.planned=s.readUint32(); plan.staleSince=s.readUint32();
+    }
+    orderedBuildings.clear();
+    for(Uint32 n=count(); n; --n) {
+        const auto id=s.readUint32();
+        auto& order=orderedBuildings[id];
+        order.item=s.readUint32(); order.cycle=s.readUint32();
+    }
+    // The plot cache is rebuilt from the restored yards on first use.
+    housePlansCycle=std::numeric_limits<Uint32>::max();
 }

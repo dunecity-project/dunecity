@@ -35,7 +35,10 @@ set -euo pipefail
 # the yard goes on (Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it").
 # AiParallelYards and AiRockExpansion: yards scale with income and backlog, and full or stalled cities
 # settle other rock (his winning city, 2026-11-29: 18 yards by minute 20, about 2,300 placements off home).
-DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam AiCancelStuckBuild AiParallelYards AiRockExpansion)
+# AiPlanBuilding: the AI plans its buildings on their sites as a player does (Plan Building Sites), so the
+# plot is held while the building is made (Stefan, 2026-11-29: "the AI should use planning mode for
+# constructing buildings").
+DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam AiCancelStuckBuild AiParallelYards AiRockExpansion AiPlanBuilding)
 
 # Only the always-on service selects a LAN route; manual invocations retain ssh config.
 # Selection is read-only and happens once, before any copied bytes or remote mutation.

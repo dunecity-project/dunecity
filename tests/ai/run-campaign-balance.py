@@ -396,6 +396,9 @@ parser.add_argument('--rock-expansion-probe', action='store_true',
                     help='AiRockExpansion: a city with zone demand and no zone site (or five minutes without a '
                          'new zone) sends an escorted MCV to free rock and zones the colony; off or without '
                          'demand, nothing moves')
+parser.add_argument('--plan-building-probe', action='store_true',
+                    help='AiPlanBuilding: the AI plans its building on the site it chose (off: an ordinary order), '
+                         'zones and roads keep off the plot, a load adopts the plan and the yard builds it')
 parser.add_argument('--enemy-border-site-probe', action='store_true',
                     help='Verify that QuantBot may build right up to enemy buildings (protocol 141): an '
                          'enemy building on the border costs nothing, light fire is a fallback site')
@@ -1119,6 +1122,7 @@ if args.held_site_threat_probe: env['BALANCE_HELD_SITE_THREAT_PROBE'] = '1'
 if args.stuck_build_probe: env['BALANCE_STUCK_BUILD_PROBE'] = '1'
 if args.parallel_yards_probe: env['BALANCE_PARALLEL_YARDS_PROBE'] = '1'
 if args.rock_expansion_probe: env['BALANCE_ROCK_EXPANSION_PROBE'] = '1'
+if args.plan_building_probe: env['BALANCE_PLAN_BUILDING_PROBE'] = '1'
 if args.enemy_border_site_probe: env['BALANCE_ENEMY_BORDER_SITE_PROBE'] = '1'
 if args.enemy_proximity_probe: env['BALANCE_ENEMY_PROXIMITY_PROBE'] = '1'
 if args.degradation_probe: env['BALANCE_DEGRADATION_PROBE'] = '1'
@@ -1316,6 +1320,25 @@ if args.rock_expansion_probe:
             or len(events['deployed']) != 1 or ' own=1 ' not in events['deployed'][0]
             or not any(' zone=1 ' in line and ' own=1 ' in line for line in events['placed'])):
         raise RuntimeError(f'Expected both triggers, one own colonist and a zoned colony, got {lines}')
+if args.plan_building_probe:
+    # The probe house's AI_PLAN lines: none in the off arm; the plan made on the plot, adopted after the
+    # disk load and built there (AI_PLACED plan=1); a look-ahead plan, if the AI made one, made behind it.
+    passed = [line[line.find('PLAN_BUILDING_PASS:'):] for line in run_lines if 'PLAN_BUILDING_PASS:' in line]
+    off = [index for index, line in enumerate(run_lines) if 'PLAN_BUILDING_OFF:' in line]
+    if len(passed) != 1 or len(off) != 1: raise RuntimeError('Expected one PLAN_BUILDING_OFF and one PLAN_BUILDING_PASS line')
+    fields = dict(part.split('=', 1) for part in passed[0].split()[1:] if '=' in part)
+    house, plot, ahead = fields['house'], f" x={fields['x']} y={fields['y']} ", f" x={fields['ahead_x']} y={fields['ahead_y']} "
+    plans = [(index, line[line.find('AI_PLAN:'):]) for index, line in enumerate(run_lines)
+             if 'AI_PLAN:' in line and f' house={house} ' in line]
+    print(run_lines[off[0]][run_lines[off[0]].find('PLAN_BUILDING_OFF:'):], passed[0], *[line for _, line in plans], sep='\n')
+    def events(event, where): return [line for _, line in plans if f' event={event} ' in line and where in line]
+    placed = [line for line in run_lines if 'AI_PLACED:' in line and f' house={house} ' in line and plot in line
+              and ' plan=1 ' in line]
+    if any(index < off[0] for index, _ in plans):
+        raise RuntimeError('The off arm planned')
+    if not events('planned', plot) or not events('adopted', plot) or not events('built', plot) or not placed \
+            or (fields['ahead_item'] != '0' and not events('planned', ahead + 'queue=1 ')):
+        raise RuntimeError(f'Expected the plan made, adopted and built (and any look-ahead plan), got {plans} {placed}')
 if args.infantry_lanes_probe:
     print(*[line for line in run_lines if any(marker in line for marker in
            ('INFANTRY_LANES_FIXTURE:', 'INFANTRY_LANES_ARM:', 'INFANTRY_LANES_CASE:'))], sep='\n')

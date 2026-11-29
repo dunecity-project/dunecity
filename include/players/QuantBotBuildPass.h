@@ -489,6 +489,8 @@ struct QuantBot::BuilderTurn {
     bool emergencyFoundationOrder{};
     /// Foundation orders inherit their actual building's budget and emergency.
     Uint32 spendingItem{NONE_ID};
+    /// AiPlanBuilding: the site this building order is planned on (invalid: an ordinary order).
+    Coord planSite = Coord::Invalid();
 
     // reserveBuilderCash()
     bool expansionProducer{};

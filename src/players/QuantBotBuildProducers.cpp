@@ -483,7 +483,13 @@ bool QuantBot::produceItemWithLogging(BuildPass& pass, BuilderTurn& turn, Uint32
         return mix;
     }();
     const bool emergencySingle = infantrySingleEmergency(pass, turn.pBuilder, itemID);
-    doProduceItem(turn.pBuilder, itemID, emergencySingle);
+    // AiPlanBuilding: the yard's building order is a plan on its chosen site (a reactor on the site
+    // rechecked above), as a human plans one; a refused plan is ordered as before, except behind
+    // the yard's plans, where only plans go (yardOrderSlots).
+    const Coord planSite = itemID == Structure_NuclearPlant && nuclearSite.isValid() ? nuclearSite : turn.planSite;
+    const bool planned = turn.planSite.isValid() && itemID == requestedItem
+        && planBuilding(pass, turn, itemID, planSite, rule);
+    if (!planned && !(turn.planSite.isValid() && before > 0)) doProduceItem(turn.pBuilder, itemID, emergencySingle);
     const bool accepted = turn.pBuilder->getProductionQueueSize() > before;
     if (accepted) {
         if (emergencySingle) {
@@ -588,7 +594,7 @@ bool QuantBot::produceItemWithLogging(BuildPass& pass, BuilderTurn& turn, Uint32
         || (pass.cityGrowthProtected && pass.capitalCandidates[pass.capitalChoice].builder==turn.pBuilder->getObjectID()
             && DuneCity::isCityZoneStructure(itemID))))
         pass.capitalConsumed=true;
-    if (accepted && nuclearSite.isValid()) {
+    if (accepted && nuclearSite.isValid() && !planned) {
         reservedStructures[planningBuilder]={itemID,nuclearSite};
         auto& sites=builderPlaceLocations[planningBuilder];
         if (sites.empty()) sites.push_back(nuclearSite);
@@ -707,6 +713,10 @@ bool QuantBot::upgradeWithLogging(BuildPass& pass, BuilderTurn& turn, int source
     // CampaignHelperBeeline (default off): no upgrade the opening ladder does not need.
     if (pass.campaignHelperBeeline && !campaignHelperBeelineAdmitsUpgrade(pass, turn.pBuilder)) return false;
     if (!vanillaBoomUpgradeAdmitted(pass, turn.pBuilder)) return false;
+    // AiPlanBuilding: a yard choosing its next plan behind its plans (yardOrderSlots) only plans; an
+    // upgrade would stop the planned building's production.
+    if (turn.pBuilder->getItemID() == Structure_ConstructionYard && turn.pBuilder->getProductionQueueSize() > 0
+        && yardOrderSlots(turn.pBuilder) > 1) return false;
     const int price=turn.pBuilder->getUpgradeCost();
     if (!campaignYardUpgradeReady(pass, turn.pBuilder)) return false;
     const bool simpleProject = pass.techSavings && pass.techSavingActive

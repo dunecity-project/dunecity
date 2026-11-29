@@ -237,8 +237,10 @@ PLANE_FIELDS = ('house', 'object', 'target_house', 'target_item', 'target_name',
 PLANE_ROW_FIELDS = KEY + ('event',) + PLANE_FIELDS
 # One row per building a QuantBot placed (not slabs or roads): the clear tiles to the nearest enemy
 # building (enemy_gap 0 = touching, -1 = none standing), the tactical danger on the site and
-# whether a held building took it (protocol 141, "build right up to enemy buildings").
-PLACED_FIELDS = ('house', 'item', 'x', 'y', 'enemy_gap', 'enemy_item', 'threat', 'tolerated', 'old_spacing', 'cycle')
+# whether a held building took it (protocol 141, "build right up to enemy buildings"); the seconds
+# from its order to its placement (order_s, -1 unknown) and whether the yard built the AI's plan (plan).
+PLACED_FIELDS = ('house', 'item', 'x', 'y', 'enemy_gap', 'enemy_item', 'threat', 'tolerated', 'old_spacing', 'order_s',
+                 'plan', 'cycle')
 PLACED_ROW_FIELDS = KEY + ('label',) + PLACED_FIELDS
 # One row per house and unit/structure type at the end of a game (UNIT_ECONOMY, House::logUnitEconomy):
 # built, lost, price and the combat record's damage value, for tests/ai/unit-economy-report.py.
@@ -272,6 +274,12 @@ ROCK_EXPANSION_FIELDS = ('house', 'event', 'reason', 'own', 'mcv', 'item', 'zone
                          'colony_x', 'colony_y', 'distance', 'zones', 'stall_s', 'no_zone_site', 'free_footprints',
                          'site_open', 'colonies', 'yards', 'cycle')
 ROCK_EXPANSION_ROW_FIELDS = KEY + ROCK_EXPANSION_FIELDS
+# One row per AI_PLAN line (QuantBot AiPlanBuilding, docs/handover/2026-11-29-ai-plan-building.md): a building
+# the AI planned on its site (planned; refused when the engine would not take the plot), a plan adopted after a
+# load, built on its plot, gone (cancelled by the engine) or dropped when it went stale (with its refund).
+PLAN_FIELDS = ('house', 'event', 'builder', 'item', 'x', 'y', 'queue', 'money', 'rule', 'verdict', 'order_s', 'reason',
+               'stale_s', 'refund', 'credits_before', 'credits_after', 'cycle')
+PLAN_ROW_FIELDS = KEY + ('label',) + PLAN_FIELDS
 SKIRMISH_OPTIONS = root / 'tests/performance/data/stefan-game-options.ini'
 AIR_OPTIONS = root / 'tests/ai/maps/air-1v3-game-options.ini'
 INFANTRY_SETUP_FIELDS = ('config_hash', 'options_hash', 'map_hash', 'map_sha256', 'content_hash', 'data_hash', 'dev_switches',
@@ -698,6 +706,16 @@ def play(args, scratch, binary, key):
             if number in numbers:
                 placements[-1]['house'] = numbers[number]
     append(results / 'placements.csv', PLACED_ROW_FIELDS, placements)
+    plans = []
+    for l in lines:
+        if 'AI_PLAN:' in l:
+            data = parse(l, 'AI_PLAN:')
+            number = int(data['house'])
+            plans.append({**dict(zip(KEY, key)), 'label': label_of.get(number, ''),
+                          **{f: data.get(f, '') for f in PLAN_FIELDS}})
+            if number in numbers:
+                plans[-1]['house'] = numbers[number]
+    append(results / 'plans.csv', PLAN_ROW_FIELDS, plans)
     for marker, name, fields, row_fields in (('QUANTBOT_ROOM:', 'room.csv', ROOM_FIELDS, ROOM_ROW_FIELDS),
                                              ('WIND_TRAP_RETIRED:', 'windtraps.csv', WIND_TRAP_FIELDS,
                                               WIND_TRAP_ROW_FIELDS),

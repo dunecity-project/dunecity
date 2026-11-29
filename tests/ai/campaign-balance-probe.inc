@@ -51,6 +51,7 @@
 #include "held-site-threat-probe.inc"
 #include "stuck-build-probe.inc"
 #include "city-expansion-probe.inc"
+#include "plan-building-probe.inc"
 #include "enemy-border-site-probe.inc"
 #include "enemy-proximity-probe.inc"
 #include "enemy-gap-audit.inc"
@@ -168,6 +169,13 @@ int runCampaignBalanceProbe() {
         frozenGameOptions.emplace(options);
         if (!frozenGameOptions->hasSection("Game Options")) throw std::runtime_error("No [Game Options] in BALANCE_GAME_OPTIONS");
         applyGameOptionsFromConfig(*frozenGameOptions, "Game Options", settings.gameOptions);
+    }
+    if (std::getenv("BALANCE_PLAN_BUILDING_PROBE")) {
+        // AiPlanBuilding plays Stefan's plan rules without concrete (tests/ai/maps/air-1v3-game-options.ini).
+        settings.gameOptions.planBuildingSites=true;
+        settings.gameOptions.retryPlannedPlacement=true;
+        settings.gameOptions.sharedYardQueue=true;
+        settings.gameOptions.concreteRequired=false;
     }
     if(std::getenv("BALANCE_ACHIEVEMENTS_PROBE")) {
         runAchievementRuntimeProbe();
@@ -565,6 +573,10 @@ int runCampaignBalanceProbe() {
     }
     if (std::getenv("BALANCE_ROCK_EXPANSION_PROBE")) {
         runRockExpansionProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_PLAN_BUILDING_PROBE")) {
+        runPlanBuildingProbe(game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
     }
     if (std::getenv("BALANCE_ENEMY_BORDER_SITE_PROBE")) {

@@ -714,6 +714,8 @@ void QuantBot::build(int militaryValue) {
     if (pass.techSavingActive && pass.techResearch) startTechResearch(pass);
 
     phaseScope.next("ai.build.orders");
+    // AiPlanBuilding: plans the yards finished or lost are reported and stale ones dropped first.
+    managePlans(pass);
     planBuildOrder(pass);
     for (const auto& entry : pass.planningOrder) {
         const auto* pStructure = dynamic_cast<const StructureBase*>(getObject(entry.second));
@@ -6532,7 +6534,9 @@ void QuantBot::manageCityBuilding() {
             if (!currentGameMap->tileExists(road.x, road.y)) break;
             Tile* tile = currentGameMap->getTile(road.x, road.y);
             if (tile->isRoadConnection()) continue;
-            if (tile->hasCityZone() || tile->hasAStructure() || !tile->isRock() || tile->isMountain()) break;
+            // AiPlanBuilding: a planned plot keeps its ground for its building, as a structure does.
+            if (tile->hasCityZone() || tile->hasAStructure() || !tile->isRock() || tile->isMountain()
+                || overlapsHousePlan(road.x, road.y, 1, 1)) break;
             if (tile->hasAGroundObject() && tile->getDestroyedStructureTile() == DestroyedStructure_None) break;
             if (!scheduledRoads.emplace(road.x, road.y).second) continue;
             currentGame->getCommandManager().addCommand(Command(getPlayerID(), CMD_CITY_TOOL,
@@ -6575,6 +6579,8 @@ void QuantBot::manageCityBuilding() {
             if (!tile->isRock() || tile->isMountain()) continue;
             // Allow rubble tiles (destroyed structures) — road clears the rubble
             if (tile->hasAGroundObject() && tile->getDestroyedStructureTile() == DestroyedStructure_None) continue;
+            // AiPlanBuilding: no road on a planned plot; its building is coming.
+            if (overlapsHousePlan(tx, ty, 1, 1)) continue;
 
             bool nearStructure = false;
             bool nearRoadOrStructure = false;

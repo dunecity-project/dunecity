@@ -943,6 +943,19 @@ struct QuantBotConfig {
         /// Seconds a finished building may wait before AiCancelStuckBuild cancels it (10..3600, default 60).
         /// With the switch off it only dates the AI_STUCK_BUILD held line, which nothing acts on.
         int aiCancelStuckBuildSeconds;
+        /// Stefan, 2026-11-29: "AI should use the plan building feature for planning building placement like
+        /// humans do" / "i said the ai should use planning mode for constructing buildings". A Construction Yard's
+        /// building order is a plan (the human's CMD_BUILDER_RESERVE_PLACEMENT) on the site the placement rules
+        /// choose; the engine places it there when it is finished. A yard holding only plans plans its next
+        /// building while the first is built, up to aiPlanBuildingAhead orders, and the house's own zone, road
+        /// and building searches keep off every plan. A plan stale for aiPlanBuildingStaleSeconds (its plot
+        /// blocked, or the building no longer available) is cancelled (CMD_BUILDER_CANCEL_RESERVATION).
+        /// Custom games only, never a campaign; needs the match rule Plan Building Sites. Default OFF.
+        bool aiPlanBuilding;
+        /// Orders a yard may hold as plans, the one under construction included (1..5, default 2).
+        int aiPlanBuildingAhead;
+        /// Seconds a stale plan is kept before it is dropped (10..3600, default 60).
+        int aiPlanBuildingStaleSeconds;
         /// Stateless existing-composition/technology experiment, default OFF.
         /// Current paired outcome audits reject adoption; see HANDOVER.
         bool simpleTechSavings;

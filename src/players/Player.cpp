@@ -428,6 +428,25 @@ void Player::doMoveOwnUnitsOffPlot(const ConstructionYard* pConstYard, Uint32 it
     }
 }
 
+bool Player::doReservePlacement(const ConstructionYard* pConstYard, Uint32 itemID, int x, int y) const {
+    // CMD_BUILDER_RESERVE_PLACEMENT's executor: the match rule first, then the yard's own checks.
+    if(!currentGame->getGameInitSettings().getGameOptions().planBuildingSites) return false;
+    if(pConstYard->getOwner() != getHouse() || !pConstYard->isActive()) {
+        logWarn("The player '%s' tries to plan a building in a construction yard he doesn't own or that is inactive!\n", playername.c_str());
+        return false;
+    }
+    return const_cast<ConstructionYard*>(pConstYard)->doReservePlacement(itemID, x, y);
+}
+
+bool Player::doCancelReservation(const ConstructionYard* pConstYard, Uint32 reservationID) const {
+    // CMD_BUILDER_CANCEL_RESERVATION's executor.
+    if(pConstYard->getOwner() != getHouse() || !pConstYard->isActive()) {
+        logWarn("The player '%s' tries to cancel a plan in a construction yard he doesn't own or that is inactive!\n", playername.c_str());
+        return false;
+    }
+    return const_cast<ConstructionYard*>(pConstYard)->doCancelReservation(reservationID);
+}
+
 bool Player::doBuyCityAirplane(const Airport* airport) const {
     return airport->getOwner() == getHouse() && airport->isActive() && const_cast<Airport*>(airport)->buyAirplane();
 }

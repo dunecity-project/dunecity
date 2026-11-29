@@ -64,7 +64,9 @@ void QuantBot::buildConstructionYard(BuildPass& pass, BuilderTurn& turn) {
     if (turn.pBuilder->getProductionQueueSize() == 0) yardTurn.placeLocations->clear();
     traceYardStatus(pass, turn, yardTurn);
 
-    if (!turn.pBuilder->isUpgrading() && getHouse()->getCredits() >= 100 && (turn.pBuilder->getProductionQueueSize() < 1) && turn.pBuilder->getBuildListSize()) {
+    // AiPlanBuilding: a yard holding only its plans plans its next building while the first is built.
+    if (!turn.pBuilder->isUpgrading() && getHouse()->getCredits() >= 100
+        && (turn.pBuilder->getProductionQueueSize() < yardOrderSlots(turn.pBuilder)) && turn.pBuilder->getBuildListSize()) {
         // Campaign Build order, iterate through the buildings, if the number that exist
         // is less than the number that should exist, then build the one that is missing
 
@@ -807,8 +809,9 @@ void QuantBot::startYardSelection(BuildPass& pass, BuilderTurn& turn, YardTurn& 
         if (yardTurn.itemID!=NONE_ID) yardTurn.structureRule="dedicated_city_growth";
     }
 
-    // Skip build order if something is already queued
-    if (turn.pBuilder->getProductionQueueSize() > 0) {
+    // Skip build order if something is already queued. AiPlanBuilding: a yard holding only its
+    // plans still to be finished chooses its next plan (yardOrderSlots); off, this is queue > 0.
+    if (turn.pBuilder->getProductionQueueSize() >= yardOrderSlots(turn.pBuilder)) {
         yardTurn.skipRemainingStructureLogic = true;
     }
 }
@@ -3679,6 +3682,28 @@ bool QuantBot::placeYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
             return true;
         }
         const auto& foundations=plan.orders;
+        // A Park needs no foundation, but the site its rule chose (a spare lane, a cleared lot,
+        // a district block) is the point of the order: keep it rather than re-searching at placement.
+        // So is a relocated Industrial zone's site, clear of our homes.
+        const bool keepsChosenSite = yardTurn.crimeServiceSite.isValid()
+            && (yardTurn.itemID == Structure_Park
+                || (yardTurn.itemID == Structure_ZoneIndustrial && yardTurn.structureRule
+                    && std::string_view(yardTurn.structureRule) == "pollution_relocation")
+                // LowValuePalaces / FrontPalaces: the planned site is the behaviour (their first test runs
+                // showed every Palace placed elsewhere by the placement re-search).
+                || (yardTurn.itemID == Structure_Palace && yardTurn.structureRule
+                    && (std::string_view(yardTurn.structureRule) == "low_value_palace"
+                        || std::string_view(yardTurn.structureRule) == "front_palace")));
+        // AiPlanBuilding: the building is planned on its site as a human plans one; the yard places it
+        // there when it is finished. Not a building on foundations (a slab under a planned plot would
+        // overlap it), a redevelopment or battery-clearance site (occupied until the building comes),
+        // a site its rule watches itself (keepsChosenSite), a road or a slab.
+        const bool planOrder = planBuildingActive() && foundations.empty() && !redevelop && !batteryClearance
+            && !keepsChosenSite && ConstructionYard::isReservableItem(yardTurn.itemID)
+            && yardTurn.itemID != Structure_Road && yardTurn.itemID != Structure_Slab1
+            && yardTurn.itemID != Structure_Slab4;
+        // Behind its plans (AiPlanBuildingAhead, yardOrderSlots) a yard only plans.
+        if (turn.pBuilder->getProductionQueueSize() > 0 && !planOrder) return true;
         int foundationCost=0;
         for (const auto& foundation:foundations) foundationCost+=purchasePrice(turn.pBuilder,foundation.item);
         if (!spendingAdmits(pass, yardTurn.itemID, purchasePrice(turn.pBuilder, yardTurn.itemID) + foundationCost))
@@ -3732,22 +3757,15 @@ bool QuantBot::placeYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
             cancelFoundations();
             return true;
         }
-        // A Park needs no foundation, but the site its rule chose (a spare lane, a cleared lot,
-        // a district block) is the point of the order: keep it rather than re-searching at placement.
-        // So is a relocated Industrial zone's site, clear of our homes.
-        const bool keepsChosenSite = yardTurn.crimeServiceSite.isValid()
-            && (yardTurn.itemID == Structure_Park
-                || (yardTurn.itemID == Structure_ZoneIndustrial && yardTurn.structureRule
-                    && std::string_view(yardTurn.structureRule) == "pollution_relocation")
-                // LowValuePalaces / FrontPalaces: the planned site is the behaviour (their first test runs
-                // showed every Palace placed elsewhere by the placement re-search).
-                || (yardTurn.itemID == Structure_Palace && yardTurn.structureRule
-                    && (std::string_view(yardTurn.structureRule) == "low_value_palace"
-                        || std::string_view(yardTurn.structureRule) == "front_palace")));
         if (!foundations.empty() || keepsChosenSite)
             yardTurn.placeLocations->push_back(selectedPlaceLocation);
-
-        if (produceItemWithLogging(pass, turn, yardTurn.itemID, __LINE__, yardTurn.structureRule)) {
+        turn.planSite = planOrder ? selectedPlaceLocation : Coord::Invalid();
+        const bool ordered = produceItemWithLogging(pass, turn, yardTurn.itemID, __LINE__, yardTurn.structureRule);
+        turn.planSite = Coord::Invalid();
+        // The engine holds a plan's plot: no site of our own to keep or place for it.
+        const bool asPlan = ordered && planOrder && turn.pBuilder->getProductionQueue().back().reservationID != 0;
+        if (ordered && !asPlan) orderedBuildings[planningBuilder] = {yardTurn.itemID, getGameCycleCount()};
+        if (ordered) {
             if (pass.cityLandValueServices && yardTurn.itemID==Structure_PoliceStation)
                 traceDecision("city_land_value_police_order",AITelemetry::Record()
                     .set("builder",turn.pBuilder->getObjectID()).set("x",selectedPlaceLocation.x)
@@ -3796,7 +3814,7 @@ bool QuantBot::placeYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
                     : std::min(freeWorkers, std::max(0,pass.engineHarvesterLimit
                         - pass.itemCount[Unit_Harvester] - pass.itemCount[Unit_RebelHarvester]));
             }
-            reservedStructures[planningBuilder] = {yardTurn.itemID, selectedPlaceLocation};
+            if (!asPlan) reservedStructures[planningBuilder] = {yardTurn.itemID, selectedPlaceLocation};
             // AirRaidTurrets: the order stands, so it counts against the pace and the raid's cap.
             if (yardTurn.itemID == Structure_RocketTurret && yardTurn.structureRule
                 && std::string_view(yardTurn.structureRule) == "air_raid_defence")
@@ -3815,7 +3833,7 @@ bool QuantBot::placeYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
                     .set("airport", airportGuardPlan.airport).set("ring", airportGuardPlan.ring)
                     .set("unguarded", airportGuardPlan.unguarded).set("money", pass.money));
             }
-            if (yardTurn.placeLocations->empty()) yardTurn.placeLocations->push_back(selectedPlaceLocation);
+            if (!asPlan && yardTurn.placeLocations->empty()) yardTurn.placeLocations->push_back(selectedPlaceLocation);
             traceDecision("site_reserved", AITelemetry::Record().set("builder", planningBuilder)
                 .set("item", yardTurn.itemID).set("x", selectedPlaceLocation.x).set("y", selectedPlaceLocation.y));
             pass.orderedThisTick.insert(yardTurn.itemID);
@@ -4384,49 +4402,14 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                         getGameCycleCount());
                 stuckBuilds.erase(clock);
             }
-            if (placed && pass.economyFirstActive) {
-                if (DuneCity::isCityZoneStructure(itemToBePlaced)) ++cityLessons.economyFirstZonesPlaced;
-                if (itemToBePlaced == Structure_RocketTurret && cityLessons.economyFirstTurretBuilders.erase(yardID)>0)
-                    SDL_Log("ECONOMY_FIRST: house=%d event=turret_placed x=%d y=%d cycle=%u", houseID,
-                        location.x, location.y, getGameCycleCount());
-            }
-            if (placed && itemToBePlaced == Structure_ZoneIndustrial) noteIndustryPlaced(location);
-            if (placed && (itemToBePlaced == Structure_ZoneResidential || itemToBePlaced == Structure_ZoneCommercial))
-                noteHomePlaced(location);
-            if (placed && itemToBePlaced != Structure_Slab1 && itemToBePlaced != Structure_Slab4
-                && itemToBePlaced != Structure_Road) {
-                // How close the base grows to the enemy's (protocol 141): clear tiles between the new
-                // footprint and the nearest enemy building (0 = touching, -1 = none standing).
-                // vanilla-match.py collects these lines into placements.csv.
-                const Coord span = getStructureSize(itemToBePlaced);
-                int enemyGap = -1, enemyItem = -1;
-                for (const auto* structure : getStructureList()) {
-                    if (!structure->getOwner() || structure->getHealth() <= 0
-                        || structure->getOwner()->getTeamID() == getHouse()->getTeamID()) continue;
-                    const Coord at = structure->getLocation(), size = structure->getStructureSize();
-                    const int gap = CityPlacementPolicy::footprintDistance(location.x, location.y, span.x, span.y,
-                        at.x, at.y, size.x, size.y) - 1;
-                    if (enemyGap < 0 || gap < enemyGap) { enemyGap = gap; enemyItem = structure->getItemID(); }
+            if (placed) {
+                int orderSeconds = -1;
+                if (const auto order = orderedBuildings.find(yardID);
+                    order != orderedBuildings.end() && order->second.item == itemToBePlaced) {
+                    orderSeconds = int((getGameCycleCount() - order->second.cycle) * GAMESPEED_DEFAULT / 1000);
+                    orderedBuildings.erase(order);
                 }
-                SDL_Log("AI_PLACED: house=%d item=%d x=%d y=%d enemy_gap=%d enemy_item=%d threat=%d tolerated=%d "
-                    "old_spacing=%d cycle=%u", houseID, int(itemToBePlaced), location.x, location.y, enemyGap,
-                    enemyItem, dangerAt(location, span), int(threatTolerant),
-                    int(usesOldEnemySpacing()), getGameCycleCount());
-                // EnemyProximitySoftPenalty: a building placed in reach of enemy turrets that cannot fire on it
-                // (in_turret_reach=1: only those turrets threatened the site) or within the penalty band.
-                if (botConfig().force.enemyProximitySoftPenalty && TacticalSafetyPolicy::enemyProximityScored(itemToBePlaced)) {
-                    const int threat = dangerAt(location, span), siteThreat = siteDangerAt(location, span, itemToBePlaced);
-                    const int distance = enemyGap < 0 ? -1 : enemyGap + 1;
-                    if (threat > siteThreat || (distance > 0 && distance <= TacticalSafetyPolicy::kEnemyProximityTiles))
-                        SDL_Log("ENEMY_PROXIMITY: house=%d event=placed item=%d x=%d y=%d enemy_gap=%d penalty=%d threat=%d "
-                            "site_threat=%d in_turret_reach=%d cycle=%u", houseID, int(itemToBePlaced), location.x, location.y,
-                            enemyGap, distance > 0 ? TacticalSafetyPolicy::enemyProximityPenalty(distance) : 0, threat,
-                            siteThreat, int(threat > siteThreat && siteThreat == 0), getGameCycleCount());
-                }
-                // AiRockExpansion: a zone or Rocket Turret growing a colony it founded (ROCK_EXPANSION placed).
-                if (rockExpansionEnabled()
-                    && (DuneCity::isCityZoneStructure(itemToBePlaced) || itemToBePlaced == Structure_RocketTurret))
-                    noteColonyPlacement(itemToBePlaced, location);
+                notePlaced(pass, yardID, itemToBePlaced, location, threatTolerant, orderSeconds, false);
             }
             if (itemToBePlaced != Structure_Slab1 && itemToBePlaced != Structure_Slab4) {
                 if (placed) { reservedStructures.erase(planningBuilder); heldWithoutSiteSince.erase(yardID); }
@@ -4499,4 +4482,199 @@ void QuantBot::cancelStuckBuild(BuildPass& pass, YardTurn& yardTurn, const char*
     heldWithoutSiteSince.erase(yardID);
     stuckBuilds.erase(yardID);
     clearPlacementCache();
+}
+
+void QuantBot::notePlaced(BuildPass& pass, Uint32 yardID, Uint32 item, Coord location, bool threatTolerant,
+                          int orderSeconds, bool plan) {
+    const int houseID = getHouse()->getHouseID();
+    if (pass.economyFirstActive) {
+        if (DuneCity::isCityZoneStructure(item)) ++cityLessons.economyFirstZonesPlaced;
+        if (item == Structure_RocketTurret && cityLessons.economyFirstTurretBuilders.erase(yardID)>0)
+            SDL_Log("ECONOMY_FIRST: house=%d event=turret_placed x=%d y=%d cycle=%u", houseID,
+                location.x, location.y, getGameCycleCount());
+    }
+    if (item == Structure_ZoneIndustrial) noteIndustryPlaced(location);
+    if (item == Structure_ZoneResidential || item == Structure_ZoneCommercial) noteHomePlaced(location);
+    // AiRockExpansion: a zone or Rocket Turret growing a colony it founded (ROCK_EXPANSION placed), whether
+    // the yard placed it or the engine built it on our plan (AiPlanBuilding).
+    if (rockExpansionEnabled() && (DuneCity::isCityZoneStructure(item) || item == Structure_RocketTurret))
+        noteColonyPlacement(item, location);
+    if (item == Structure_Slab1 || item == Structure_Slab4 || item == Structure_Road) return;
+    // How close the base grows to the enemy's (protocol 141): clear tiles between the new
+    // footprint and the nearest enemy building (0 = touching, -1 = none standing). order_s: seconds
+    // from the order (-1: not known); plan=1: the engine placed it on our plan (AiPlanBuilding).
+    // vanilla-match.py collects these lines into placements.csv.
+    const Coord span = getStructureSize(item);
+    int enemyGap = -1, enemyItem = -1;
+    for (const auto* structure : getStructureList()) {
+        if (!structure->getOwner() || structure->getHealth() <= 0
+            || structure->getOwner()->getTeamID() == getHouse()->getTeamID()) continue;
+        const Coord at = structure->getLocation(), size = structure->getStructureSize();
+        const int gap = CityPlacementPolicy::footprintDistance(location.x, location.y, span.x, span.y,
+            at.x, at.y, size.x, size.y) - 1;
+        if (enemyGap < 0 || gap < enemyGap) { enemyGap = gap; enemyItem = structure->getItemID(); }
+    }
+    SDL_Log("AI_PLACED: house=%d item=%d x=%d y=%d enemy_gap=%d enemy_item=%d threat=%d tolerated=%d "
+        "old_spacing=%d order_s=%d plan=%d cycle=%u", houseID, int(item), location.x, location.y, enemyGap,
+        enemyItem, dangerAt(location, span), int(threatTolerant),
+        int(usesOldEnemySpacing()), orderSeconds, int(plan), getGameCycleCount());
+    // EnemyProximitySoftPenalty: a building placed in reach of enemy turrets that cannot fire on it
+    // (in_turret_reach=1: only those turrets threatened the site) or within the penalty band.
+    if (botConfig().force.enemyProximitySoftPenalty && TacticalSafetyPolicy::enemyProximityScored(item)) {
+        const int threat = dangerAt(location, span), siteThreat = siteDangerAt(location, span, item);
+        const int distance = enemyGap < 0 ? -1 : enemyGap + 1;
+        if (threat > siteThreat || (distance > 0 && distance <= TacticalSafetyPolicy::kEnemyProximityTiles))
+            SDL_Log("ENEMY_PROXIMITY: house=%d event=placed item=%d x=%d y=%d enemy_gap=%d penalty=%d threat=%d "
+                "site_threat=%d in_turret_reach=%d cycle=%u", houseID, int(item), location.x, location.y,
+                enemyGap, distance > 0 ? TacticalSafetyPolicy::enemyProximityPenalty(distance) : 0, threat,
+                siteThreat, int(threat > siteThreat && siteThreat == 0), getGameCycleCount());
+    }
+}
+
+bool QuantBot::planBuildingActive() const {
+    // Custom and multiplayer games only, never a campaign; and only where the match lets
+    // everyone plan (the command's own rule).
+    return botConfig().force.aiPlanBuilding && currentGame && gameMode == GameMode::Custom
+        && !campaignPolicyApplies() && !currentGame->getGameInitSettings().isDuneCityCampaign()
+        && currentGame->getGameInitSettings().getGameOptions().planBuildingSites;
+}
+
+const std::vector<PlacementReservation::Footprint>& QuantBot::housePlans() const {
+    if (housePlansCycle != getGameCycleCount()) {
+        housePlansCache = ConstructionYard::reservedFootprints(getHouse());
+        housePlansCycle = getGameCycleCount();
+    }
+    return housePlansCache;
+}
+
+bool QuantBot::overlapsHousePlan(int x, int y, int width, int height) const {
+    if (!planBuildingActive()) return false;
+    for (const auto& plot : housePlans())
+        if (PlacementReservation::overlaps({x, y, width, height}, plot)) return true;
+    return false;
+}
+
+int QuantBot::yardOrderSlots(const BuilderBase* yard) const {
+    if (!planBuildingActive() || yard->getItemID() != Structure_ConstructionYard
+        || yard->isWaitingToPlace() || yard->isAwaitingReservedPlacement()) return 1;
+    const auto& queue = yard->getProductionQueue();
+    if (queue.empty()) return 1;
+    for (const auto& entry : queue)
+        if (entry.reservationID == 0 || entry.reservationFailed || !plans.count({entry.plotX, entry.plotY})) return 1;
+    return botConfig().force.aiPlanBuildingAhead;
+}
+
+bool QuantBot::planBuilding(BuildPass& pass, BuilderTurn& turn, Uint32 item, Coord site, const char* rule) {
+    const auto* yard = dynamic_cast<const ConstructionYard*>(turn.pBuilder);
+    // The same order boundary an ordinary order passes (QuantBot::doProduceItem).
+    if (!yard || site.isInvalid() || !campaignAvailableToBuild(yard, item)) return false;
+    const int queued = yard->getProductionQueueSize();
+    if (!doReservePlacement(yard, item, site.x, site.y)) {
+        // The engine's own answer for the plot; the order is placed as before.
+        static constexpr const char* kVerdicts[] = {"valid", "blocked", "overlap", "out_of_range"};
+        SDL_Log("AI_PLAN: house=%d event=refused builder=%u item=%d x=%d y=%d verdict=%s rule=%s cycle=%u",
+            getHouse()->getHouseID(), yard->getObjectID(), int(item), site.x, site.y,
+            kVerdicts[int(yard->checkReservationPlot(item, site.x, site.y))], rule ? rule : "", getGameCycleCount());
+        return false;
+    }
+    plans[{site.x, site.y}] = PlanRecord{item, yard->getObjectID(), getGameCycleCount(), 0};
+    housePlansCycle = std::numeric_limits<Uint32>::max();
+    clearPlacementCache();
+    SDL_Log("AI_PLAN: house=%d event=planned builder=%u item=%d x=%d y=%d queue=%d money=%d rule=%s cycle=%u",
+        getHouse()->getHouseID(), yard->getObjectID(), int(item), site.x, site.y, queued, pass.money,
+        rule ? rule : "", getGameCycleCount());
+    traceDecision("plan_reserved", AITelemetry::Record().set("builder", yard->getObjectID()).set("item", item)
+        .set("x", site.x).set("y", site.y).set("queue_before", queued));
+    return true;
+}
+
+void QuantBot::managePlans(BuildPass& pass) {
+    // Order times of yards we no longer own.
+    for (auto it = orderedBuildings.begin(); it != orderedBuildings.end();) {
+        const auto* yard = dynamic_cast<const BuilderBase*>(getObject(it->first));
+        if (yard && yard->getOwner() == getHouse()) ++it;
+        else it = orderedBuildings.erase(it);
+    }
+    const bool active = planBuildingActive();
+    if (!active && plans.empty()) return;
+    const Uint32 now = getGameCycleCount();
+    const int houseID = getHouse()->getHouseID();
+    const auto seconds = [now](Uint32 since) { return int((now - since) * GAMESPEED_DEFAULT / 1000); };
+    // Every plan the house's yards hold, by plot (plans never overlap, so plots are unique).
+    struct Live { const ConstructionYard* yard; const ProductionQueueItem* entry; bool front; };
+    std::map<std::pair<int,int>, Live> live;
+    for (const auto* structure : getStructureList()) {
+        if (structure->getOwner() != getHouse() || structure->getItemID() != Structure_ConstructionYard) continue;
+        const auto* yard = static_cast<const ConstructionYard*>(structure);
+        bool front = true;
+        for (const auto& entry : yard->getProductionQueue()) {
+            if (entry.reservationID != 0) live.emplace(std::pair{entry.plotX, entry.plotY}, Live{yard, &entry, front});
+            front = false;
+        }
+    }
+    bool changed = false;
+    // Plans the yards no longer hold: built (the engine placed the building on its plot) or gone
+    // (cancelled by the engine, a hostile unit on the plot or its range lost, or the yard lost).
+    for (auto it = plans.begin(); it != plans.end();) {
+        const auto held = live.find(it->first);
+        if (held != live.end() && held->second.entry->itemID == it->second.item) { ++it; continue; }
+        const Coord plot(it->first.first, it->first.second);
+        const auto* standing = getMap().tileExists(plot)
+            ? dynamic_cast<const StructureBase*>(getMap().getTile(plot)->getGroundObject()) : nullptr;
+        const bool built = standing && standing->getOwner() == getHouse() && standing->getItemID() == it->second.item
+            && standing->getLocation() == plot;
+        SDL_Log("AI_PLAN: house=%d event=%s builder=%u item=%d x=%d y=%d order_s=%d cycle=%u", houseID,
+            built ? "built" : "gone", it->second.yard, int(it->second.item), plot.x, plot.y,
+            seconds(it->second.planned), now);
+        if (built) notePlaced(pass, it->second.yard, it->second.item, plot, false, seconds(it->second.planned), true);
+        it = plans.erase(it);
+        changed = true;
+    }
+    if (active) {
+        // An AI-only house's plans are all ours: after a disk load (the records start empty) they are
+        // adopted, dated from now. A house a player shares keeps its player's plans out of our hands.
+        const bool adopt = getHouse()->isAI();
+        const Uint32 timeout = MILLI2CYCLES(Uint32(botConfig().force.aiPlanBuildingStaleSeconds) * 1000);
+        for (const auto& [plot, plan] : live) {
+            auto record = plans.find(plot);
+            if (record == plans.end()) {
+                if (!adopt) continue;
+                record = plans.emplace(plot, PlanRecord{plan.entry->itemID, plan.yard->getObjectID(), now, 0}).first;
+                SDL_Log("AI_PLAN: house=%d event=adopted builder=%u item=%d x=%d y=%d cycle=%u", houseID,
+                    plan.yard->getObjectID(), int(plan.entry->itemID), plot.first, plot.second, now);
+            }
+            PlanRecord& rec = record->second;
+            rec.yard = plan.yard->getObjectID();
+            const Uint32 item = plan.entry->itemID;
+            // A plan whose plot failed (Retry Planned Placement off) is an ordinary finished building
+            // now: the yard's placement (placeYardStructure) and AiCancelStuckBuild deal with it.
+            if (plan.entry->reservationFailed) { rec.staleSince = 0; continue; }
+            // Stale: its plot is blocked (finished and waiting on it, or no longer usable) or the
+            // building is no longer in the yard's list.
+            const char* reason = nullptr;
+            if (plan.front && plan.yard->isReservedPlacementBlocked()) reason = "plot_blocked";
+            else if (!ConstructionYard::plotTilesUsable(item, plot.first, plot.second)) reason = "plot_blocked";
+            else if (!plan.yard->isAvailableToBuild(item)) reason = "not_available";
+            if (!reason) { rec.staleSince = 0; continue; }
+            if (rec.staleSince == 0) { rec.staleSince = std::max<Uint32>(now, 1); continue; }
+            if (now - rec.staleSince < timeout) continue;
+            const Uint32 yardID = plan.yard->getObjectID();
+            const int refund = plan.front ? plan.yard->getProductionProgress().lround() : 0;
+            const int creditsBefore = getHouse()->getCredits();
+            if (!doCancelReservation(plan.yard, plan.entry->reservationID)) continue;
+            SDL_Log("AI_PLAN: house=%d event=dropped builder=%u item=%d x=%d y=%d reason=%s stale_s=%d order_s=%d "
+                "refund=%d credits_before=%d credits_after=%d cycle=%u", houseID, yardID, int(item), plot.first,
+                plot.second, reason, seconds(rec.staleSince), seconds(rec.planned), refund, creditsBefore,
+                getHouse()->getCredits(), now);
+            traceDecision("plan_dropped", AITelemetry::Record().set("builder", yardID).set("item", item)
+                .set("x", plot.first).set("y", plot.second).set("reason", reason));
+            if (pass.itemCount[item] > 0) --pass.itemCount[item];
+            plans.erase(record);
+            changed = true;
+        }
+    }
+    if (changed) {
+        housePlansCycle = std::numeric_limits<Uint32>::max();
+        clearPlacementCache();
+    }
 }

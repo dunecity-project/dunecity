@@ -307,7 +307,9 @@ bool QuantBot::overlapsReservedStructure(int x, int y, int width, int height) co
         if (CityPlacementPolicy::overlaps(x, y, width, height,
                 plan.location.x, plan.location.y, size.x, size.y)) return true;
     }
-    return false;
+    // AiPlanBuilding: the house's plans (ours, and a sharing player's) are taken, the planning
+    // yard's own included; every zone, road and building search keeps off them.
+    return overlapsHousePlan(x, y, width, height);
 }
 
 bool QuantBot::ownUnitCannotLeave(const UnitBase* unit) const {
@@ -365,7 +367,7 @@ bool QuantBot::onPlannedSite(Coord p) const {
         if (CityPlacementPolicy::overlaps(p.x, p.y, 1, 1, entry.second.location.x, entry.second.location.y,
                 size.x, size.y)) return true;
     }
-    return false;
+    return overlapsHousePlan(p.x, p.y, 1, 1);
 }
 
 void QuantBot::keepPlannedSitesClear() {

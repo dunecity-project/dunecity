@@ -215,6 +215,10 @@ bool ConstructionYard::mayReserveItem(Uint32 itemID) const {
              && (buildItem->num > 0 || owner->getNumItems(Structure_Palace) > 0));
 }
 
+bool ConstructionYard::plotTilesUsable(Uint32 itemID, int x, int y) {
+    return plotTilesOk(itemID, x, y);
+}
+
 std::vector<PlacementReservation::Footprint> ConstructionYard::reservedFootprints(const House* house) {
     std::vector<PlacementReservation::Footprint> footprints;
     for(const StructureBase* structure : structureList) {

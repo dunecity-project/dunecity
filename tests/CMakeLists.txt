@@ -1046,6 +1046,16 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --build-dir ${CMAKE_BINARY_DIR}
             --output-dir ${CMAKE_BINARY_DIR}/rock-expansion-probe)
         set_tests_properties(quantbot_rock_expansion PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        # AiPlanBuilding (Stefan, 2026-11-29: "the AI should use planning mode for constructing buildings"):
+        # off, an ordinary order placed by the AI; on, the same building planned on the same site, zones and
+        # roads kept off the plot, the plan adopted after a disk load and built there by the yard.
+        dunecity_add_test(headless nightly NAME quantbot_plan_building COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --plan-building-probe
+            --repeatable --level 9 --mod dunecity
+            --custom-map "${CMAKE_SOURCE_DIR}/data/maps/singleplayer/4P - 192x192 - DuneCity.ini"
+            --build-dir ${CMAKE_BINARY_DIR}
+            --output-dir ${CMAKE_BINARY_DIR}/plan-building-probe)
+        set_tests_properties(quantbot_plan_building PROPERTIES TIMEOUT 300 PROCESSORS 2)
         dunecity_add_test(headless nightly NAME quantbot_enemy_border_site COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --enemy-border-site-probe
             --repeatable --level 9 --mod dunecity --concrete-required

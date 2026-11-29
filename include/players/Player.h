@@ -259,6 +259,27 @@ protected:
     void doMoveOwnUnitsOffPlot(const ConstructionYard* pConstYard, Uint32 itemID, int x, int y) const;
 
     /**
+        Plans a building as a human does with the planning cursor (CMD_BUILDER_RESERVE_PLACEMENT): the
+        order is queued and its plot reserved in one step; the yard places it there when it is finished.
+        Refused, as on every peer, while the match rule Plan Building Sites is off.
+        \param  pConstYard  the construction yard to order from
+        \param  itemID      the structure to plan
+        \param  x           the x coordinate of the plot (in tile coordinates)
+        \param  y           the y coordinate of the plot (in tile coordinates)
+        \return true if the plan was queued
+    */
+    bool doReservePlacement(const ConstructionYard* pConstYard, Uint32 itemID, int x, int y) const;
+
+    /**
+        Cancels one planned order (CMD_BUILDER_CANCEL_RESERVATION, a right-click on its ghost); the
+        order under construction refunds its progress as an ordinary cancel does.
+        \param  pConstYard      the construction yard holding the plan
+        \param  reservationID   the plan's reservation id in that yard
+        \return true if the plan was found and cancelled
+    */
+    bool doCancelReservation(const ConstructionYard* pConstYard, Uint32 reservationID) const;
+
+    /**
         Activate the special palace weapon Fremen or Saboteur. For the Deathhand see doLaunchDeathhand.
         \param  pPalace the palace to activate the special weapon of
     */

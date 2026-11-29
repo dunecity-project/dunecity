@@ -799,6 +799,15 @@ PlaneSpam=0
 # yard first tries the least threatened legal site. Seconds: 10..3600.
 AiCancelStuckBuild=0
 AiCancelStuckBuildSeconds=60
+# Stefan, 2026-11-29: "AI should use the plan building feature for planning building placement like humans do".
+# 1: a Construction Yard's building order is a plan, as a human plans one (CMD_BUILDER_RESERVE_PLACEMENT), on the
+# site the placement rules choose; the engine places it there when it is finished. A yard holding only plans plans
+# its next building while the first is built, up to AiPlanBuildingAhead orders (1..5), and the house's own zone,
+# road and building searches keep off its plans. A plan stale for AiPlanBuildingStaleSeconds (10..3600: plot
+# blocked, building no longer available) is cancelled. Custom games only; needs the match rule Plan Building Sites.
+AiPlanBuilding=0
+AiPlanBuildingAhead=2
+AiPlanBuildingStaleSeconds=60
 # Stateless existing-composition/technology experiment; paired outcomes rejected adoption.
 # Default OFF. No saved budget, save-format change or protocol change.
 SimpleTechSavings=0

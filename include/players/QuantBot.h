@@ -61,6 +61,7 @@ class ZoneStructure;
 #include <optional>
 #include <vector>
 #include <list>
+#include <structures/PlacementReservationPolicy.h>
 
 #include <players/QuantBotBuildPolicy.h>
 
@@ -929,6 +930,25 @@ private:
     Uint32 stuckBuildTimeout() const;
     /// Starts, keeps or ends the yard's wait in stuckBuilds for this pass (and drops yards we lost).
     void trackStuckBuild(const BuilderBase* yard);
+    /// AiPlanBuilding (default off; Stefan, 2026-11-29: "AI should use the plan building feature for
+    /// planning building placement like humans do" / "the AI should use planning mode for constructing
+    /// buildings"): the house's own plans (engine reservations it made), by plot: the building, the yard
+    /// holding it (Shared Yard Queue moves plans), the cycle it was planned, and since when it has been
+    /// stale (0: it is not). Network checkpoint state (saveObserverRuntime, protocol 234); a disk load
+    /// adopts an AI-only house's plans again, dated from the load, on every peer alike.
+    struct PlanRecord { Uint32 item = 0; Uint32 yard = 0; Uint32 planned = 0; Uint32 staleSince = 0; };
+    std::map<std::pair<int,int>, PlanRecord> plans;
+    bool planBuildingActive() const;
+    /// Every plot the house's yards hold planned (ConstructionYard::reservedFootprints), cached for
+    /// the cycle; planBuilding() and managePlans() refresh it when they change a plan.
+    const std::vector<PlacementReservation::Footprint>& housePlans() const;
+    mutable std::vector<PlacementReservation::Footprint> housePlansCache;
+    mutable Uint32 housePlansCycle = std::numeric_limits<Uint32>::max();
+    /// When each yard ordered the building it is producing (an ordinary order, not a plan): the
+    /// order-to-placement time AI_PLACED reports (order_s). Log only; checkpointed with the plans.
+    struct OrderedBuilding { Uint32 item = 0; Uint32 cycle = 0; };
+    std::map<Uint32, OrderedBuilding> orderedBuildings;
+    bool overlapsHousePlan(int x, int y, int width, int height) const;
     /// Set only around a held building's site search: threatened sites are accepted, least
     /// threatened first, and the search bypasses placementCache.
     bool placementToleratesThreat = false;
@@ -2832,6 +2852,19 @@ private:
     /// AiCancelStuckBuild: the yard's finished building is cancelled through the ordinary cancel/refund
     /// path (Player::doCancelItem) and its site plans dropped, so the yard goes on with its queue.
     void cancelStuckBuild(BuildPass& pass, YardTurn& yardTurn, const char* reason);
+    /// AiPlanBuilding: how many orders the yard may hold before its planner runs again. 1, or
+    /// AiPlanBuildingAhead while every order in it is a plan of ours still to be finished.
+    int yardOrderSlots(const BuilderBase* yard) const;
+    /// AiPlanBuilding: plans the yard's building on site as a human plans one (Player::doReservePlacement).
+    /// False: the plan was refused and the building is ordered as before.
+    bool planBuilding(BuildPass& pass, BuilderTurn& turn, Uint32 item, Coord site, const char* rule);
+    /// AiPlanBuilding: reports plans the yards finished, dates stale plans and cancels those stale for
+    /// AiPlanBuildingStaleSeconds (Player::doCancelReservation). Once a build pass.
+    void managePlans(BuildPass& pass);
+    /// Bookkeeping and the AI_PLACED line for a building of ours just placed, by the yard's
+    /// placement (placeYardStructure) or by the engine on its plan (managePlans).
+    void notePlaced(BuildPass& pass, Uint32 yardID, Uint32 item, Coord location, bool threatTolerant,
+                    int orderSeconds, bool plan);
     bool onInstallments(BuilderTurn& turn, Uint32 item);
     bool hasPowerBufferForTurret(BuildPass& pass);
     void selectCrimeService(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn, const char* rule);

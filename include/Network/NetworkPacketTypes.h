@@ -640,7 +640,11 @@
 //      QuantBot config hash only when on; the zone-room trigger (no zone site, zone growth clock)
 //      is appended to the observer checkpoint. No save layout change. (Reserved as 219, then 229;
 //      renumbered above live 232 at landing.)
-#define NETWORK_PROTOCOL_VERSION            233
+// 234: QuantBot AiPlanBuilding (default off; Stefan, 2026-11-29: "the AI should use planning mode for
+//      constructing buildings"): the AI's spectator checkpoint carries the house's own plans
+//      (QuantBot::plans) and each yard's order time (QuantBot::orderedBuildings). No save layout
+//      change. (Reserved as 223; renumbered above live 233 at landing.)
+#define NETWORK_PROTOCOL_VERSION            234
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
