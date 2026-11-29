@@ -74,6 +74,7 @@ int QuantBot::parkSourceLotGain(const DuneCity::ParkTerrainPolicy& terrain, int 
                                 Coord skip) const {
     const auto* sim = currentGame->getCitySimulation();
     const auto& landValue = sim->getLandValueMap();
+    const auto& landValueBase = sim->getLandValueBaseMap();
     const int bs = std::max(1, landValue.getBlockSize());
     constexpr int tb = DuneCity::kParkTerrainBlockSize;
     const int w = getMap().getSizeX(), h = getMap().getSizeY();
@@ -92,7 +93,7 @@ int QuantBot::parkSourceLotGain(const DuneCity::ParkTerrainPolicy& terrain, int 
     }
     int gain = 0;
     for (const auto& [bx, by] : blocks)
-        gain += ParkDistrictPolicy::blockGain(landValue.get(bx, by),
+        gain += ParkDistrictPolicy::blockGain(landValue.get(bx, by), landValueBase.get(bx, by),
             terrain.marginalGain(cx, cy, strength, bx * bs, by * bs, bs));
     return gain;
 }
@@ -342,6 +343,7 @@ bool QuantBot::findPollutionRelocation(Uint32& zoneID, Coord& site, int& harm, i
     zoneID = NONE_ID; site = Coord::Invalid(); harm = newHarm = 0;
     const Map& map = getMap();
     const auto& landValue = currentGame->getCitySimulation()->getLandValueMap();
+    const auto& landValueBase = currentGame->getCitySimulation()->getLandValueBaseMap();
     std::vector<std::pair<Coord, Coord>> lots;
     for (const auto* s : getStructureList())
         if (ownLot(s, getHouse())) lots.push_back({s->getLocation(), s->getStructureSize()});
@@ -352,12 +354,13 @@ bool QuantBot::findPollutionRelocation(Uint32& zoneID, Coord& site, int& harm, i
             const int pollution = RedevelopmentPolicy::pollutionHarm(emission,
                 centreDistance(pos, size, o, lotSize), DuneCity::kPollutionRadius);
             if (pollution == 0) continue;
-            const int value = landValue.worldGet(o.x, o.y);
+            const int value = landValue.worldGet(o.x, o.y), base = landValueBase.worldGet(o.x, o.y);
             total.pollution += pollution;
-            // As for park siting, a lot already at the floor has unknown excess pollution:
-            // reducing it is not evidence that land value can rise. The ceiling limits gains too.
-            total.value += removing ? ParkDistrictPolicy::blockGain(value, pollution)
-                : std::min(pollution, std::max(0, value - 1));
+            // As for park siting, only what the formula moves past its clamp counts: a lot whose
+            // formula sits under the floor gains nothing from less pollution and loses nothing to more.
+            total.value += removing ? ParkDistrictPolicy::blockGain(value, base, pollution)
+                : std::min(std::max(0, value - 1),
+                           DuneCity::clampLandValue(base) - DuneCity::clampLandValue(base - pollution));
         }
         return total;
     };

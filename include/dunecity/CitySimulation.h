@@ -180,6 +180,7 @@ public:
     const CityMapLayer<uint8_t>& getTrafficDensityMap() const { return trafficDensityMap_; }
     const CityMapLayer<uint8_t>& getPollutionDensityMap() const { return pollutionDensityMap_; }
     const CityMapLayer<uint8_t>& getLandValueMap() const { return landValueMap_; }
+    const CityMapLayer<int16_t>& getLandValueBaseMap() const { return landValueBaseMap_; }
     const ParkTerrainPolicy& getParkTerrain() const { return parkTerrain_; }
     const CityMapLayer<int32_t>& getPoliceCoverageMap() const { return policeCoverageMap_; }
     const CityMapLayer<uint16_t>& getCrimeBeforePoliceMap() const { return crimeBeforePoliceMap_; }
@@ -252,6 +253,9 @@ private:
     CityMapLayer<uint8_t> trafficDensityMap_;
     CityMapLayer<uint8_t> pollutionDensityMap_;
     CityMapLayer<uint8_t> landValueMap_;
+    /// Per block, the Micropolis formula before its 1..250 clamp and the stamps added after it
+    /// (computeRawLandValue): what a park or less pollution moves. Derived, rebuilt by every effects scan.
+    CityMapLayer<int16_t> landValueBaseMap_;
     ParkTerrainPolicy parkTerrain_; // derived from scenery/structures; rebuilt, not serialized
     CityMapLayer<uint8_t> hostileLandValuePenaltyMap_;
     CityMapLayer<uint16_t> crimeRateMap_;

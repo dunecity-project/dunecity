@@ -144,10 +144,10 @@ TEST_CASE("ParkDistricts: a park per two R+C lots, only where it adds land value
     CHECK(parkCap(kMinLots - 1) == 0);
     CHECK(parkCap(kMinLots) == kMinLots / kLotsPerPark);
     CHECK(parkCap(30) == 15);
-    CHECK(blockGain(100, 7) == 7);
-    CHECK(blockGain(246, 7) == 4);          // never past the 250 ceiling
-    CHECK(blockGain(kMaxLandValue, 7) == 0);
-    CHECK(blockGain(100, -3) == 0);
+    CHECK(blockGain(100, 100, 7) == 7);
+    CHECK(blockGain(246, 246, 7) == 4);          // never past the 250 ceiling
+    CHECK(blockGain(kMaxLandValue, kMaxLandValue, 7) == 0);
+    CHECK(blockGain(100, 100, -3) == 0);
     CHECK(wantsPark(10, 2, false, kMinGain));
     CHECK_FALSE(wantsPark(10, 2, true, 20));      // one at a time
     CHECK_FALSE(wantsPark(10, 5, false, 20));     // at the cap
@@ -255,8 +255,18 @@ TEST_CASE("Redevelopment activity: every switch's counters reach the match log",
 }
 
 TEST_CASE("ParkDistrictPolicy: a block at the land-value floor gains nothing from a park", "[ai][park]") {
-    CHECK(ParkDistrictPolicy::blockGain(1, 15) == 0);
-    CHECK(ParkDistrictPolicy::blockGain(0, 15) == 0);
-    CHECK(ParkDistrictPolicy::blockGain(2, 15) == 15);
-    CHECK(ParkDistrictPolicy::blockGain(DuneCity::kMaxLandValue - 5, 15) == 5);
+    CHECK(ParkDistrictPolicy::blockGain(1, 1, 15) == 0);
+    CHECK(ParkDistrictPolicy::blockGain(0, 0, 15) == 0);
+    CHECK(ParkDistrictPolicy::blockGain(2, 2, 15) == 15);
+    CHECK(ParkDistrictPolicy::blockGain(DuneCity::kMaxLandValue - 5, DuneCity::kMaxLandValue - 5, 15) == 5);
+}
+
+TEST_CASE("ParkDistrictPolicy: a park gains only what lifts the formula past its floor", "[ai][park]") {
+    // The stamps lift the final value to 31 while pollution holds the formula at -40: no gain.
+    CHECK(ParkDistrictPolicy::blockGain(31, -40, 15) == 0);
+    // From -10 the park's 15 lifts the formula to 5: the clamp keeps 4 of them.
+    CHECK(ParkDistrictPolicy::blockGain(31, -10, 15) == 4);
+    CHECK(ParkDistrictPolicy::blockGain(31, 1, 15) == 15);
+    CHECK(DuneCity::computeBaseLandValue(0, 7, 200) == 1);
+    CHECK(DuneCity::computeRawLandValue(0, 7, 200) == -57);
 }

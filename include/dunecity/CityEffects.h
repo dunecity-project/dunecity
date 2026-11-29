@@ -396,10 +396,12 @@ inline int falloff(int strength, int distance, int radius) {
 // and land everyone in tier 0.
 constexpr int kLandValueDistanceClamp = 64;  ///< SC scan.cpp line 408
 
-inline int computeBaseLandValue(int distanceFromCenter,
-                                int terrainBonus,
-                                int pollution,
-                                int crime = 0) {
+/// The Micropolis formula before its clamp: how far a block's land value sits above or below the
+/// floor before the Palace/Stadium and open-sand stamps are added (CitySimulation::getLandValueBaseMap).
+inline int computeRawLandValue(int distanceFromCenter,
+                               int terrainBonus,
+                               int pollution,
+                               int crime = 0) {
     int dist = distanceFromCenter;
     if (dist < 0)                          dist = 0;
     if (dist > kLandValueDistanceClamp)    dist = kLandValueDistanceClamp;
@@ -409,9 +411,21 @@ inline int computeBaseLandValue(int distanceFromCenter,
     if (crime > kCrimeLandValueThreshold) {
         v -= kCrimeLandValuePenalty;
     }
-    if (v < 1)             v = 1;
-    if (v > kMaxLandValue) v = kMaxLandValue;
     return v;
+}
+
+/// The formula's 1..250 clamp.
+inline int clampLandValue(int raw) {
+    if (raw < 1)             return 1;
+    if (raw > kMaxLandValue) return kMaxLandValue;
+    return raw;
+}
+
+inline int computeBaseLandValue(int distanceFromCenter,
+                                int terrainBonus,
+                                int pollution,
+                                int crime = 0) {
+    return clampLandValue(computeRawLandValue(distanceFromCenter, terrainBonus, pollution, crime));
 }
 
 // --- Crime formula -----------------------------------------------------------

@@ -52,6 +52,7 @@ void CitySimulation::init(int width, int height) {
     trafficDensityMap_.init(width, height, 2);
     pollutionDensityMap_.init(width, height, 2);
     landValueMap_.init(width, height, 2);
+    landValueBaseMap_.init(width, height, 2);
     parkTerrain_.init(width, height);
     crimeRateMap_.init(width, height, 2);
     crimeUnrestProgress_.assign(kMaxCityHouses * ((width+15)/16) * ((height+15)/16), {});
@@ -205,7 +206,7 @@ void CitySimulation::saveObserverRuntime(OutputStream& stream) const {
     layer(powerGridMap_); layer(trafficDensityMap_); layer(pollutionDensityMap_);
     layer(landValueMap_); layer(hostileLandValuePenaltyMap_); layer(crimeRateMap_);
     layer(policeCoverageMap_); layer(crimeBeforePoliceMap_); layer(populationDensityMap_);
-    layer(growthRateMap_); layer(parkTerrain_.sources_);
+    layer(growthRateMap_); layer(parkTerrain_.sources_); layer(landValueBaseMap_);
 }
 
 void CitySimulation::loadObserverRuntime(InputStream& stream) {
@@ -238,7 +239,7 @@ void CitySimulation::loadObserverRuntime(InputStream& stream) {
     layer(powerGridMap_); layer(trafficDensityMap_); layer(pollutionDensityMap_);
     layer(landValueMap_); layer(hostileLandValuePenaltyMap_); layer(crimeRateMap_);
     layer(policeCoverageMap_); layer(crimeBeforePoliceMap_); layer(populationDensityMap_);
-    layer(growthRateMap_); layer(parkTerrain_.sources_);
+    layer(growthRateMap_); layer(parkTerrain_.sources_); layer(landValueBaseMap_);
 }
 
 // --- HouseCityState self-serializing impls ---

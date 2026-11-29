@@ -33,6 +33,7 @@ Coord QuantBot::findParkDistrictSite(int* gainOut) {
     const Map& map = getMap();
     const int w = map.getSizeX(), h = map.getSizeY();
     const auto& landValue = sim->getLandValueMap();
+    const auto& landValueBase = sim->getLandValueBaseMap();
     const int bs = std::max(1, landValue.getBlockSize());
     const int blocksW = (w + bs - 1) / bs, blocksH = (h + bs - 1) / bs;
     constexpr int tb = DuneCity::kParkTerrainBlockSize;
@@ -78,7 +79,7 @@ Coord QuantBot::findParkDistrictSite(int* gainOut) {
             for (int by = y0; by <= y1; ++by)
                 for (int bx = x0; bx <= x1; ++bx) {
                     if (!lotBlock[size_t(by) * blocksW + bx]) continue;
-                    gain += ParkDistrictPolicy::blockGain(landValue.get(bx, by),
+                    gain += ParkDistrictPolicy::blockGain(landValue.get(bx, by), landValueBase.get(bx, by),
                         terrain.marginalGain(cx, cy, DuneCity::kParkLandValueBonus, bx * bs, by * bs, bs));
                 }
             if (gain >= ParkDistrictPolicy::kMinGain) candidates.push_back({gain, sx, sy});

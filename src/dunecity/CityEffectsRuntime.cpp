@@ -512,6 +512,7 @@ void CitySimulation::runEffectsScans() {
             const int idx = by * blocksW + bx;
             if (!developed[idx]) {
                 landValueMap_.set(bx, by, 0);
+                landValueBaseMap_.set(bx, by, 0);
                 continue;
             }
             const int worldX = bx * bs;
@@ -523,12 +524,13 @@ void CitySimulation::runEffectsScans() {
             // is reset and recomputed below. This matches SC's one-tick
             // feedback delay; on the very first scan crime is zero and
             // no -20 penalty fires.
-            const int v = computeBaseLandValue(
+            const int raw = computeRawLandValue(
                 dist,
                 terrainRaw[idx] + parkTerrain_.landValueContribution(worldX,worldY,bs),
                 pollutionDensityMap_.get(bx, by),
                 crimeRateMap_.get(bx, by));
-            landValueMap_.set(bx, by, static_cast<uint8_t>(v));
+            landValueBaseMap_.set(bx, by, static_cast<int16_t>(raw));
+            landValueMap_.set(bx, by, static_cast<uint8_t>(clampLandValue(raw)));
         }
     }
 

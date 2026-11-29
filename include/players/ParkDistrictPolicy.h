@@ -22,13 +22,17 @@ constexpr int kLotReach = 2 * DuneCity::kParkTerrainBlockSize - 1;
 
 inline int parkCap(int lots) { return lots < kMinLots ? 0 : lots / kLotsPerPark; }
 
-/// Land value a park adds to one block, never past the land-value ceiling. A block at the floor (1)
-/// gains nothing: its pollution already outweighs its value by an unknown amount, so a park's few
-/// points are lost under the clamp (on Stefan's low.dls, LotParks cleared lots for such neighbours and
-/// their land value moved +0.1 a lot).
-inline int blockGain(int landValue, int marginalGain) {
+/// Land value a park (or less pollution) adds to one block: the Micropolis formula moves from \a base
+/// (CitySimulation::getLandValueBaseMap, before its 1..250 clamp and the Palace and open-sand stamps
+/// added after it) to base + \a marginalGain, and only what clears the clamp counts, never past the
+/// ceiling of the block's final \a landValue. Heavy pollution holds the formula under the floor, so a
+/// park's few points are lost there even where the stamps lift the final value well above 1 (at 246,
+/// 32 of the 39 lot-Park reads that did not move had at least 100 pollution a lot; on Stefan's low.dls
+/// LotParks moved such lots +0.1 a lot). A final value at the floor (the hostile penalty) gains nothing.
+inline int blockGain(int landValue, int base, int marginalGain) {
     if (landValue <= 1) return 0;
-    return std::min(std::max(0, DuneCity::kMaxLandValue - landValue), std::max(0, marginalGain));
+    const int realised = DuneCity::clampLandValue(base + marginalGain) - DuneCity::clampLandValue(base);
+    return std::min(std::max(0, DuneCity::kMaxLandValue - landValue), std::max(0, realised));
 }
 
 /// Whether another park is worth ordering now.

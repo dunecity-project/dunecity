@@ -2341,7 +2341,10 @@ Fixes it forced:
 - the ordinary Industrial site as relocation fallback when no clear ground is in reach;
 - vacated sites kept free of Industrial zones for 10 minutes;
 - a Park that became the only unit link is removed and its road restored;
-- `ParkDistrictPolicy::blockGain` counts nothing for blocks at the land-value floor.
+- `ParkDistrictPolicy::blockGain` counts only what moves the Micropolis formula past its floor
+  (`CitySimulation::getLandValueBaseMap`, before the Palace and open-sand stamps): a park by heavily
+  polluted lots gains nothing even where the stamps lift their final value above 1, and the
+  pollution-relocation estimate reads the same way.
 
 Not done: moving factories (none in that save); Palaces are LowValuePalaces (`quantbot_city_lessons`, passed at `86dcb77ea`).
 
