@@ -42,6 +42,10 @@
 #include <optional>
 #include <unordered_set>
 
+// The constructor keeps AiCancelStuckBuildSeconds' default a literal (tests/ai/genome_model.py reads the
+// defaults from the source); the human stuck-build timeout is three times this one.
+static_assert(StuckBuild::kAiTimeoutSeconds == 60, "AiCancelStuckBuildSeconds' default is StuckBuild::kAiTimeoutSeconds");
+
 // Constructor with default values
 QuantBotConfig::QuantBotConfig() {
     
@@ -623,7 +627,7 @@ QuantBotConfig::QuantBotConfig() {
     force.planeSpam = false;
     // Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it" (default off).
     force.aiCancelStuckBuild = false;
-    force.aiCancelStuckBuildSeconds = StuckBuild::kAiTimeoutSeconds;
+    force.aiCancelStuckBuildSeconds = 60;   // StuckBuild::kAiTimeoutSeconds (static_assert above)
     // Stefan, 2026-11-29: "AI should use the plan building feature for planning building placement like humans do".
     force.aiPlanBuilding = false;
     force.aiPlanBuildingAhead = 2;
