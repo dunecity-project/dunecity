@@ -13,7 +13,12 @@ played on for 23 game minutes (to minute 95, his moremaginot save) twice, headle
 Garrisoning and Capturing is pinned off in both continuations: this fixture measures turret-drill
 effects, not the later garrison protection/healing rules. The native audit verifies the effective
 rule, zero held zones/occupants and zero garrison entries in both arms.
-Turrets fire on units only in both (the default rule). What he did by minute 95, measured from his saves
+Turrets Can Fire On Buildings is on in both, the Dune City default (Stefan, 2026-11-29, protocol 206: "in dune
+city change it so rocket turrets fire on enemy buildings by default again (option enabled)"), as in his
+demonstration (1.0.880, where turrets hit buildings). Pinned off, the drill's turrets could not shoot the base
+they carve into, and Ordos's losses away from the mass (Death Hand, reactor chain blasts, the other houses)
+swung by up to 90 between RNG replicates against the 18-72 the mass added near it. What he did by minute 95,
+measured from his saves
 (outputs/seewhatidid-20261127/analysis/acceptance-list.md): 76 more Rocket Turrets standing, 96% touching
 another, median 10 tiles to the nearest enemy building, 18 within 8 tiles, +308k R-Turret damage value,
 Ordos (engine house 2) lost 276 structures. The tolerance is half of each count and the measured band for the
@@ -35,7 +40,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
 SAVE = root / 'tests/saves/data/seewhatidid-dunecity.dls.gz'
-ARMS = {'drill': 'drill:0=turret-drill;buildings=0', 'control': 'control:;buildings=0'}
+ARMS = {'drill': 'drill:0=turret-drill;buildings=1', 'control': 'control:;buildings=1'}
 MINUTES = 23
 OWN, ORDOS, ENEMIES = 0, 2, (2, 5, 7)
 

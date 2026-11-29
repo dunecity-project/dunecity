@@ -720,7 +720,9 @@
 //      one enemy rocket turret, not more than one"); AiPlanBuilding plans included. No save change.
 // 253: StrikeStaging (default off) releases wherever the pool stands, crowded pools leave/join, 3-min hold, gradual
 //      growth; Stefan's carryall rule applies to every house (UnitBase, unconditional). No save change.
-#define NETWORK_PROTOCOL_VERSION            253
+// 254: TurretDrill (default off): a finished drill turret whose site is refused takes the drill's waiting site or
+//      waits for the next scan, never the city turret search. No save change.
+#define NETWORK_PROTOCOL_VERSION            254
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

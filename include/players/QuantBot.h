@@ -2773,6 +2773,14 @@ private:
     /// One Rocket Turret per pass across all yards at the waiting site, or the Wind Trap that
     /// powers it; from cash beyond the economy's reserve only.
     void chooseYardTurretFront(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// TurretDrill: a drill order whose turret is not up yet stands at \a site, and the drill's last
+    /// scan found a site (it is still drilling).
+    bool drillOrderWaiting(Coord site) const;
+    /// TurretDrill: for the finished turret of the drill order at \a blocked, whose site the yard refused
+    /// at placement, the drill's waiting site, checked as a stored site is; the order moves with it.
+    /// Invalid while none waits: the turret waits for the next scan (kDrillScanPeriodCycles) instead of
+    /// the city turret search, which put 22-37 drill turrets a game 15 tiles or more from the mass.
+    Coord takeDrillSite(Coord blocked);
     /// TURRET_LEDGER: every city house's turret count and upkeep, every two game minutes.
     void logTurretLedger(Uint32 now);
     /// InfantryBeachhead (default off; QuantBotBeachhead.cpp). Stefan, 2026-11-29: "you can use infantry

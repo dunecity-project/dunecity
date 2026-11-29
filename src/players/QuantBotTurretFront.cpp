@@ -673,3 +673,27 @@ void QuantBot::chooseYardTurretFront(BuildPass& pass, BuilderTurn& turn, YardTur
     // The next scan picks the next site; this one is now the yard's reservation.
     turretFrontPlan.site = Coord::Invalid();
 }
+
+bool QuantBot::drillOrderWaiting(Coord site) const {
+    return turretDrilling && std::any_of(turretFrontOrders.begin(), turretFrontOrders.end(),
+        [&](const TurretFrontOrder& order) {
+            return order.turret == NONE_ID && order.mode == TurretFrontMode::Drill && order.site == site;
+        });
+}
+
+Coord QuantBot::takeDrillSite(Coord blocked) {
+    // The site the last scan chose for the mass and no yard has ordered, checked as a stored site is
+    // at placement (placeYardStructure); the refused order follows its turret there.
+    const Coord site = turretFrontPlan.site;
+    if (turretFrontPlan.mode != TurretFrontMode::Drill || site.isInvalid() || site == blocked
+        || !placeableAmongOwnUnits(site.x, site.y, 1, 1, Structure_RocketTurret)
+        || overlapsReservedStructure(site.x, site.y, 1, 1)
+        || rocketTurretRangeBans(site, Coord(1, 1), Structure_RocketTurret)
+        || !cityRoadImpact(getMap(), site.x, site.y, 1, 1, Structure_RocketTurret).preservesConnections
+        || !preservesGroundAccess(Structure_RocketTurret, site)) return Coord::Invalid();
+    for (auto& order : turretFrontOrders)
+        if (order.turret == NONE_ID && order.mode == TurretFrontMode::Drill && order.site == blocked) order.site = site;
+    turretFrontPlan.site = Coord::Invalid();
+    turretFrontPlan.active = false;
+    return site;
+}

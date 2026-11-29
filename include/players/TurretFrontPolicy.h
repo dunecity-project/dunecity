@@ -46,8 +46,10 @@
         that base: each order takes the legal tile nearest it that at most one enemy turret reaches and
         no nearer than 4 tiles to any enemy building, preferring tiles from which the turret reaches what
         it can shoot, for as long as cash beyond the economy's reserve lasts (no count cap; one order a
-        build pass). Stefan, 2026-11-27, after doing it by hand on Metropolis: "i just build turrets into
-        their base as a mass and they carved a hole in the ebemy base".
+        build pass). A drill turret whose site is refused when it is finished takes the drill's waiting
+        site, or waits for the next scan, never the city turret search. Stefan, 2026-11-27, after doing it
+        by hand on Metropolis: "i just build turrets into their base as a mass and they carved a hole in
+        the ebemy base".
 
     Everything here is integer and geometric: Chebyshev distances on the tile grid and box counts.
 */

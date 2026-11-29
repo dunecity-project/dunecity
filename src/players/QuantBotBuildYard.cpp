@@ -4195,6 +4195,22 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                 if (pass.emitStatsLog) tracePlacementIssue("placement_deferred", "redevelopment_site_blocked", location);
                 location = Coord::Invalid();
                 placementIssueHandled = true;
+            } else if (itemToBePlaced == Structure_RocketTurret && drillOrderWaiting(location)) {
+                // TurretDrill: a drill turret stays in the mass. It takes the drill's waiting site, or
+                // waits for the next scan; the city turret search below put 22-37 drill turrets a game
+                // 15 tiles or more from the mass. Once the drill finds no site, or the order is missed
+                // (TurretFrontPolicy::kPlaceTimeoutCycles), it is placed by that search.
+                const Coord blocked = location;
+                location = takeDrillSite(blocked);
+                if (location.isValid()) {
+                    yardTurn.placeLocations->pop_front();
+                    tracePlacementIssue("placement_replan", "drill_site_moved", blocked);
+                } else {
+                    noteHeld();
+                    waitReason = "drill_site_blocked";
+                    if (pass.emitStatsLog) tracePlacementIssue("placement_deferred", "drill_site_blocked", blocked);
+                }
+                placementIssueHandled = true;
             } else {
                 // Try another legal site if this one was blocked. The
                 // final foundation check below still applies to that site.
