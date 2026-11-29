@@ -117,8 +117,46 @@ Two Alkozeltser games crashed deterministically (seeds 9456 and 9458; both retri
 in those games. The crash was reported to the integrator for the city-plane owner, and the evidence is
 kept with the job results.
 
+## AiRockExpansion on Alkozeltser: the own-formation rule and the closed site gate
+
+Owner: omp:01a22707-bab8-72ee-bdae-3598ae8dd195:RockExpansion2 (continuing AiCityExpansion4).
+
+Change (landed as `ef65b3000`, protocol 249). With the switch on and the zone trigger held, a formation the
+city already holds also offers 2x2 sites at least `kOwnFormationGap` (6) tiles from its build range. A
+yard deployed there is a colony of its own. Native case `own_formation` in `quantbot_rock_expansion`: off,
+no site is offered; on, the far end is offered, an MCV deploys there, and the colony counts as `own=1`.
+The harness asserts both colonists: the own-formation one, then the free-formation one. Targeted job
+`20261129T225314-rock-expansion-own-formation-v2-5770bc` passed 12/12, including `quantbot_air-defense_*`.
+
+Funnel: Alkozeltser, rock expansion on for all six houses, seeds 9441-9446, 60 min, 36 house-games:
+
+| Stage | Before (`32db2c436`, diag2) | After (`ecbf98d28`) | After plus diagnostics (`c2f470645`) |
+| --- | --- | --- | --- |
+| House-games with the trigger | 20 | 21 | 17 |
+| Gate surveys / site closed | 399 / 265 | 468 / 335 | 155 / 107 |
+| House-games with a site open | 11 | 11 | 9 |
+| Colonists sent by the switch alone (`own=1`) | 6 (4 house-games) | 6 (4 house-games) | 12 (3 house-games) |
+| House-games with a colony zone (`own=1`) | 4 | 4 | 3 |
+
+The own-formation rule did not change the result. Every game ended at the same time with the same
+winner, and 5 of the 6 `own=1` sends were identical. The third run is on a later base (with
+repair-under-fire), so the rule did not cause its extra sends.
+
+Why (diagnostic fields `near0/near1/near3/own_far*` on the gate line, test commit `c2f470645`, job
+`20261129T230205-rock-expansion-diag3-alk-c3d6e7`):
+- Every free 2x2 site on an own formation lies inside the build range: near0 = 7,305 site-surveys, near1
+  and near3 = 0. Only 42 own-formation site-surveys cleared the gap, and the room rule refused all of
+  them. [INFERENCE] The map's city roads and buildings give each house build range across its formations.
+- The safe-route rule closes the gate. All 107 closed surveys had sites that only a route over enemy
+  threat ground reaches (danger_route 35,615 against unreachable 34,478). In 25 of them, that rule alone
+  refused a site.
+- With a site open, the core-defence gate (`expansionDefenceReady`) was closed in 25 of 48 surveys.
+
+Next lever (not done here): the colonist route over observed-threat ground (`RockExpansionPolicy::choose`
+drivable tiles). That changes what risk a colonist takes, so it needs its own switch decision and study.
+
 ## Not verified
 
-- AiRockExpansion has no proven effect: it is NOT TESTED on BigCity (no open site) and on Alkozeltser,
-  and rarely zones a colony on the Air map.
+- AiRockExpansion has no proven effect: it is NOT TESTED on BigCity (no open site). On Alkozeltser the
+  own-formation rule does not open the gate (see above), and it rarely zones a colony on the Air map.
 - No GUI or Air playtest yet.
