@@ -27,12 +27,12 @@ switch caused. `vanilla-match.py` writes them to `parallel_yards.csv` and `rock_
 
 | Check | Test | Result |
 | --- | --- | --- |
-| Yard target from income/backlog/cap; stall clock; config default, round trip, clamp, hash | `city_expansion_policy` (Catch2 `[city-expansion]`, integration) | see targeted run below |
-| Off: income buys no MCV. On: 4,000/min gives exactly 3 home yards and 7,000/min gives exactly 5. A busy backlog orders exactly one MCV, and no MCV when off or a yard is idle | `quantbot_parallel_yards` (engine probe, nightly) | see targeted run below |
-| No zone demand: nothing fires. Off: the MCV stays home. On: the stall fires at 5:00 but not at 4:59, and a new zone clears it. No zone site: an escorted MCV founds a far colony, which gets a zone. The trigger survives a spectator checkpoint | `quantbot_rock_expansion` (engine probe, nightly) | see targeted run below |
+| Yard target from income/backlog/cap; stall clock; config default, round trip, clamp, hash | `city_expansion_policy` (Catch2 `[city-expansion]`, integration) | PASS (job 20261129T161215-ctest-221b84) |
+| Off: income buys no MCV. On: 4,000/min gives exactly 3 home yards and 7,000/min gives exactly 5. A busy backlog orders exactly one MCV, and no MCV when off or a yard is idle | `quantbot_parallel_yards` (engine probe, nightly) | PASS (job 20261129T161215-ctest-221b84) |
+| No zone demand: nothing fires. Off: the MCV stays home. On: the stall fires at 5:00 but not at 4:59, and a new zone clears it. No zone site: an escorted MCV founds a far colony, which gets a zone. The trigger survives a spectator checkpoint | `quantbot_rock_expansion` (engine probe, nightly) | PASS (job 20261129T161215-ctest-221b84) |
 | Air `DEV_SWITCHES` contains both switches, but not the cap | `scripts/tests/test_air_dev_install.py` | passes locally (14) |
 
-Targeted run: test commit `TESTSHA`, job `TESTJOB`. It covers the regex `city_expansion_policy`,
+Targeted run: test commit `89dcb3ea732dff85b8a35688fde3dabca2aeca18`, job `20261129T161215-ctest-221b84`. All 10 tests passed (green 2026-11-29T05:16:01Z). The first run (`ecd6bbd4`, job `20261129T160601-ctest-accac4`) failed `quantbot_parallel_yards` because of fixture isolation: the house kept its three map yards in `numItem`, so the AI counted 5 yards against a target of 3. The fixture now zeroes and restores that count, and no assertion changed. Observed in the probes: `ordered` and `deployed beyond=1` (4,000/min gives 3 yards, 7,000/min gives 5); `sent own=1`, `deployed` and `placed zone=1 own=1` on the far colony. It covers the regex `city_expansion_policy`,
 `quantbot_parallel_yards`, `quantbot_rock_expansion`, `quantbot_mcv_deployment`,
 `quantbot_strategic_site_stall`, `quantbot_enemy_proximity`, `city_lessons_policy`,
 `genome_registry_contract`, `quantbot_activation_report` and `quantbot_cancel_stuck_build`.
@@ -46,17 +46,79 @@ off, parallel, rock, both, off, off.
 
 | Map | Job | Games | Minutes |
 | --- | --- | --- | --- |
-| air-1v3 (dunecity) | STUDYAIR | 96 | 90 |
-| bigcitylife | STUDYBIG | 96 | 120 |
-| Alkozeltser 4 Cities (dunecity, 6 houses incl. Rebels) | STUDYALK | 144 | 80 |
+| air-1v3 (dunecity) | 20261129T161649-city-expansion-air-9bbe6d | 96 | 90 |
+| bigcitylife (dunecity) | 20261129T171926-city-expansion-bigcity-city-080434 | 96 | 120 |
+| Alkozeltser 4 Cities (dunecity, 6 houses incl. Rebels) | 20261129T161700-city-expansion-alkozeltser-ec8c82 | 142 of 144 | 80 |
 
-Measures: yards, zones and tax a minute at 20/40/60 min; each arm's score difference from the control,
-with its 95% CI; each switch's activation rate from `parallel_yards.csv` and `rock_expansion.csv`.
-Results: pending.
+Job `20261129T161657-city-expansion-bigcity-a1e2cc` is void. It omitted `--map-mod dunecity`, so bigcitylife
+played vanilla, with no city simulation, no zones and no switch events; it was rerun as above.
+
+Measures: yards, zones and tax a minute at 20/40/60 min (the last `economy_state` row at or before the
+minute, mean over the house-games still running); each arm's score difference from the control in the same
+games (placement score, `match_score.py`; 95% CI from a seed-clustered bootstrap); and activation per
+house-game from `parallel_yards.csv` and `rock_expansion.csv`. On Alkozeltser the control is the mean of
+its three seats.
+
+### Score difference from the control (95% CI)
+
+| Map | AiParallelYards | AiRockExpansion | Both |
+| --- | --- | --- | --- |
+| air-1v3 | +0.093 [-0.014, +0.199] | +0.247 [+0.120, +0.372] | +0.051 [-0.055, +0.160] |
+| bigcitylife | +0.119 [+0.023, +0.213] | 0.000 (never acted: identical games) | +0.119 [+0.022, +0.214] |
+| Alkozeltser 4 Cities | +0.045 [-0.015, +0.105] | -0.017 [-0.079, +0.037] (NOT TESTED) | +0.062 [+0.010, +0.112] |
+
+### Yards / zones / tax a minute at 20/40/60 min
+
+| Map | Arm | Yards | Zones | Tax/min |
+| --- | --- | --- | --- | --- |
+| air-1v3 | off | 2.1/3.3/4.0 | 114/191/276 | 2,687/5,187/9,157 |
+| air-1v3 | parallel yards | 2.1/3.6/6.0 | 116/194/337 | 2,714/5,181/11,048 |
+| air-1v3 | rock expansion | 2.1/3.8/5.2 | 115/196/323 | 2,689/5,182/10,784 |
+| air-1v3 | both | 2.1/3.5/5.5 | 114/188/293 | 2,675/4,949/9,435 |
+| bigcitylife | off (= rock expansion) | 3.2/7.3/8.2 | 96/279/513 | 3,459/11,100/18,758 |
+| bigcitylife | parallel yards (= both) | 3.2/8.0/11.1 | 96/286/610 | 3,459/11,179/21,279 |
+| Alkozeltser | off | 4.7/3.6/3.4 | 146/156/175 | 8,998/9,944/11,171 |
+| Alkozeltser | parallel yards | 12.8/10.4/11.2 | 229/286/392 | 11,932/15,459/21,443 |
+| Alkozeltser | rock expansion | 4.8/3.4/3.0 | 139/152/147 | 8,327/9,352/9,219 |
+| Alkozeltser | both | 12.8/11.8/7.8 | 242/356/301 | 12,550/19,299/16,110 |
+
+Houses still running at minute 60 on Alkozeltser: 309 of 426 off seats and 103 of 142 in each other arm.
+The 60-minute means there cover survivors only.
+
+### Activation (share of the arm's house-games)
+
+| Map | Arm | PY ordered | PY deployed beyond | RE due | RE sent own | RE zone own |
+| --- | --- | --- | --- | --- | --- | --- |
+| air-1v3 | parallel yards | 51% | 52% | - | - | - |
+| air-1v3 | rock expansion | - | - | 86% | 20% | 5% |
+| air-1v3 | both | 44% | 47% | 84% | 33% | 18% |
+| bigcitylife | parallel yards | 54% | 54% | - | - | - |
+| bigcitylife | rock expansion | - | - | 89% | 0% | 0% |
+| bigcitylife | both | 54% | 54% | 94% | 0% | 0% |
+| Alkozeltser | parallel yards | 100% | 100% | - | - | - |
+| Alkozeltser | rock expansion | - | - | 70% | 10% | 9% |
+| Alkozeltser | both | 100% | 100% | 100% | 32% | 31% |
+
+Reading:
+- AiParallelYards acts in about half the house-games on the Air map and BigCity, and in every
+  Alkozeltser game. There it roughly triples yards (about 11 against 3-4) and doubles tax a minute by
+  minute 60 (21.4k against 11.2k). The score gain is significant on BigCity and inside the CI elsewhere.
+- AiRockExpansion: the trigger fires often, but the MCV rarely goes. On BigCity every trigger had
+  `site_open=0` (no free reachable formation), so that arm played exactly the control's games: NOT TESTED
+  there. On Alkozeltser alone it is NOT TESTED (zone on its own colony in 9% of house-games). On the Air
+  map it zoned a colony in only 5% of house-games, yet scored +0.25 [+0.12, +0.37], and its yards rose
+  too (5.2 against 4.0 at minute 60). How a rarely acting switch does this is unexplained. Treat it as
+  unattributed until a trace shows the path.
+- Both switches together: the best Alkozeltser arm (+0.062 [+0.010, +0.112]; 19.3k tax at minute 40
+  against 9.9k).
+
+Two Alkozeltser games crashed deterministically (seeds 9456 and 9458; both retries reproduced them):
+`std::out_of_range`, `Map.h:164 Tile (±33M, …) does not exist`, next to city-plane events. Every arm sat
+in those games. The crash was reported to the integrator for the city-plane owner, and the evidence is
+kept with the job results.
 
 ## Not verified
 
-- Activation on real maps is unmeasured until the study reports. AiParallelYards may rarely act on the
-  Air map, where the EconomyFirst room target (9) exceeds what the AI's income of 2-4.7k a minute pays
-  for. AiRockExpansion fires only once a city runs out of zone sites or stalls.
+- AiRockExpansion has no proven effect: it is NOT TESTED on BigCity (no open site) and on Alkozeltser,
+  and rarely zones a colony on the Air map.
 - No GUI or Air playtest yet.
