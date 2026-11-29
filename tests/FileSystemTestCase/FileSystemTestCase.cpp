@@ -110,8 +110,11 @@ TEST_CASE("Failed log archive admission never truncates current evidence", "[fil
     CHECK(log.get("") == "current evidence");
     std::filesystem::create_directory(log.path + ".1");
     REQUIRE_FALSE(rotateLogFileAtLaunch(log.path, 64));
+    // Read the error before any other SDL call, as main.cpp does: sdl2-compat's
+    // SDL_RWread (used by log.get) clears it, while vcpkg SDL2 keeps it.
+    const std::string error = SDL_GetError();
     CHECK(log.get("") == "current evidence");
-    CHECK(*SDL_GetError() != '\0');
+    CHECK_FALSE(error.empty());
 }
 
 #ifndef _WIN32
