@@ -13,9 +13,14 @@
       cadence of the Atreides and Ordos Palaces. The worm is stronger than 12 warriors against an
       army on sand and useless against one on rock, so it is not a weapon that needs the 10-minute
       Death Hand charge.
-    - One worm a house at a time (kMaxPerHouse). A second Palace that charges while the worm is out
-      keeps its charge until the worm is gone. With a 3-minute life and a 5-minute charge one Palace
-      never meets this limit.
+    - One worm a Palace (kWormsPerPalace; Stefan, 2026-11-29: "the freeman quantbot ai is not deploying
+      its worms", with five Palaces and one worm a house the other four sat on READY). A house with N
+      Palaces may have N worms out; a Palace that charges while they are all out keeps its charge until
+      one is gone. With a 3-minute life and a 5-minute charge one Palace never meets this limit.
+    - Where: a free sand tile chosen at random over the whole map (Stefan, 2026-11-29: "they should
+      spawn randomly on sand. if there is no sand on the map they don't spawn"), from the match's own
+      random generator so every player sees the same tile. Up to 1.0.904 it surfaced on the sand nearest
+      the Palace. No free sand: nothing happens, the Palace keeps its charge.
     - Life: kLifetimeMs, 3 game minutes, then it dives and is gone (no spice), unless it is on its
       way to a Spice Bloom: then it bursts where it is. Long enough to cross
       a 128-tile map at its speed (about 2.5 tiles a second) and eat; short enough that a Fremen
@@ -38,7 +43,7 @@ constexpr int kLifetimeMs = 3 * 60 * 1000;
 constexpr int kMeals = 6;
 constexpr int kBloomRadius = 4;
 constexpr int kBloomSnapTiles = 6;
-constexpr int kMaxPerHouse = 1;
+constexpr int kWormsPerPalace = 1;
 
 } // namespace PalaceWorm
 

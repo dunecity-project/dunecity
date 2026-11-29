@@ -605,7 +605,11 @@
 //      have stats on how many infantry they have healed. healing is free"). Save 9914.
 // 206: New Dune City setups enable Turrets Can Fire On Buildings; the existing option also lets
 //      city garrisons target buildings after eligible units. Existing wire/save bits unchanged.
-#define NETWORK_PROTOCOL_VERSION            206
+// 209: Fremen Palace worm: one worm a Palace instead of one a house, surfacing on a free sand tile
+//      drawn from the match's random generator over the whole map instead of the sand nearest the
+//      Palace (Stefan, 2026-11-29: "they should spawn randomly on sand. if there is no sand on the
+//      map they don't spawn"). Consumes one random draw a summon. No save layout change.
+#define NETWORK_PROTOCOL_VERSION            209
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

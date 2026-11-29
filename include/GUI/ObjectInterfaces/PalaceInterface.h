@@ -169,7 +169,8 @@ protected:
             // button stays shown but cannot be pressed. An observer's panel is read-only
             // (GameInterface::makeContainerReadOnlyWhileObserving). Either way the label says why
             // instead of READY; the label and the enabled state come from this one choice.
-            const bool wormOut = pPalace->usesPalaceWorm() && Palace::findPalaceWorm(pPalace->getOwner()) != nullptr;
+            // One worm a Palace (PalaceWormRules.h): blocked only while every Palace of the house has its worm out.
+            const bool wormOut = pPalace->usesPalaceWorm() && Palace::palaceWormsAllOut(pPalace->getOwner());
             const WeaponLabel label = currentGame->isObserving() ? WeaponLabel::Spectating
                 : wormOut ? WeaponLabel::WormOut : WeaponLabel::Ready;
             weaponSelectButton.setEnabled(label == WeaponLabel::Ready);

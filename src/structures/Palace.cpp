@@ -229,6 +229,21 @@ Sandworm* Palace::findPalaceWorm(const House* house) {
     return nullptr;
 }
 
+int Palace::countPalaceWorms(const House* house) {
+    int out = 0;
+    for(const auto* unit : unitList) {
+        if(unit->getItemID() != Unit_Sandworm || unit->getOwner() != house) continue;
+        const auto* worm = static_cast<const Sandworm*>(unit);
+        if(worm->isPalaceWorm() && worm->isActive()) ++out;
+    }
+    return out;
+}
+
+bool Palace::palaceWormsAllOut(const House* house) {
+    if(house == nullptr) return true;
+    return countPalaceWorms(house) >= house->getNumItems(Structure_Palace) * PalaceWorm::kWormsPerPalace;
+}
+
 bool Palace::usesLightVehicleCall() const {
     const HOUSETYPE originalHouse = static_cast<HOUSETYPE>(getTechnologyHouseID());
 
@@ -504,42 +519,36 @@ bool Palace::callFremen() {
 }
 
 /**
-    The Fremen Palace worm (include/units/PalaceWormRules.h): it surfaces on the sand tile nearest
-    the Palace that no worm or ground object holds, searched ring by ring (nearest first, then
-    lowest y and x), and waits in Guard for a human owner's orders. An AI owner's worm hunts, and a
-    QuantBot owner takes it over in QuantBot::managePalaceWorm. With a worm of the house still out, or no sand on the map, nothing
-    happens and the Palace keeps its charge.
+    The Fremen Palace worm (include/units/PalaceWormRules.h): it surfaces on a free sand tile chosen
+    at random over the whole map (no rock, no worm underneath, no ground object; the match's random
+    generator, so every player picks the same tile) and waits in Guard for a human owner's orders. An
+    AI owner's worm hunts, and a QuantBot owner takes it over in QuantBot::managePalaceWorm. With a
+    worm out for every Palace the house owns, or no free sand on the map, nothing happens and the
+    Palace keeps its charge.
 */
 bool Palace::summonPalaceWorm() {
-    if(findPalaceWorm(getOwner()) != nullptr) {
+    if(palaceWormsAllOut(getOwner())) {
         if(getOwner() == pLocalHouse) currentGame->addToNewsTicker(_("The worm is still out"));
         return false;
     }
-    const Coord centre = getLocation() + Coord(getStructureSize().x/2, getStructureSize().y/2);
-    const int maxRing = std::max(currentGameMap->getSizeX(), currentGameMap->getSizeY());
-    // Ring by ring outwards; the nearest by straight-line distance wins (then lowest y and x). A
-    // tile in ring r is at least r away, so the search ends once r*r passes the best found.
-    Coord spot = Coord::Invalid();
-    int best = std::numeric_limits<int>::max();
-    for(int ring = 1; ring <= maxRing && ring*ring <= best; ++ring) {
-        for(int y = centre.y - ring; y <= centre.y + ring; ++y) {
-            for(int x = centre.x - ring; x <= centre.x + ring; ++x) {
-                if(std::max(std::abs(x - centre.x), std::abs(y - centre.y)) != ring) continue;
-                if(!currentGameMap->tileExists(x, y)) continue;
-                const Tile* tile = currentGameMap->getTile(x, y);
-                if(tile->isRock() || tile->hasAnUndergroundUnit() || tile->hasAGroundObject()) continue;
-                const int distance = (x - centre.x)*(x - centre.x) + (y - centre.y)*(y - centre.y);
-                if(distance < best || (distance == best && (y < spot.y || (y == spot.y && x < spot.x)))) {
-                    best = distance;
-                    spot = Coord(x, y);
-                }
-            }
-        }
-    }
-    if(spot.isInvalid()) {
+    // A free sand tile at random over the whole map: count them row by row, draw one ordinal from
+    // the match's random generator, then rescan to that tile. Two map passes once a charge, no heap.
+    const auto freeSand = [](const Tile* tile) {
+        return !tile->isRock() && !tile->hasAnUndergroundUnit() && !tile->hasAGroundObject();
+    };
+    int candidates = 0;
+    for(int y = 0; y < currentGameMap->getSizeY(); ++y)
+        for(int x = 0; x < currentGameMap->getSizeX(); ++x)
+            if(freeSand(currentGameMap->getTile(x, y))) ++candidates;
+    if(candidates == 0) {
         if(getOwner() == pLocalHouse) currentGame->addToNewsTicker(_("No sand for the worm"));
         return false;
     }
+    int ordinal = currentGame->randomGen.rand(0, candidates - 1);
+    Coord spot = Coord::Invalid();
+    for(int y = 0; y < currentGameMap->getSizeY() && spot.isInvalid(); ++y)
+        for(int x = 0; x < currentGameMap->getSizeX(); ++x)
+            if(freeSand(currentGameMap->getTile(x, y)) && ordinal-- == 0) { spot = Coord(x, y); break; }
     Sandworm* worm = Sandworm::createPalaceWorm(getOwner());
     worm->deploy(spot);
     // An AI house's worm hunts from the start: an AI Player has no orders for it, and QuantBot

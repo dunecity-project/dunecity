@@ -4,9 +4,9 @@
 // the west (x 0-23) where the Palace stands, sand in the east (x 24-63) with a rock island at
 // x 44-47, y 40-43. Fremen (team 1) owns the Palace; Harkonnen (team 2) is the enemy.
 //
-//  - control: the worm surfaces on the sand nearest the Palace, belongs to Fremen, takes move
-//    orders, never leaves the sand, is not attacked by its own side, and a second Palace charge
-//    waits while it is out;
+//  - control: the worm surfaces on a free sand tile (chosen at random over the map), belongs to
+//    Fremen, takes move orders, never leaves the sand, is not attacked by its own side, and the
+//    same Palace charging again waits while its worm is out;
 //  - hunt: in Hunt it eats the enemy units on its sand, never one on rock or one of its own side,
 //    and the kills are credited to the Fremen house (Stats: Sandworm kills, the Tanks' kills);
 //  - spice bloom: it bursts into a spice field where it was sent (a spot on rock moves to the
@@ -17,7 +17,8 @@
 //  - save/load: a worm on its way to burst is still Fremen's, with its life and its order;
 //  - the rule off (and Atreides with it on): the Palace calls Fremen warriors as before;
 //  - the player's own path: the Palace panel's special button (hidden while charging, disabled
-//    while the worm is out, the warriors' button for other houses and with the rule off), a click
+//    while a worm is out for every Palace the house owns: a second Palace calls its own worm first;
+//    the warriors' button for other houses and with the rule off), a click
 //    that selects the worm, its Hunt button, the Attack cursor and a right click on an enemy unit,
 //    the Spice Bloom button and cursor (right click cancels it, a spot deep in rock is refused),
 //    all through Game::doInput with real SDL mouse events and the real panel widgets;
@@ -213,7 +214,7 @@ struct Fixture {
     }
 };
 
-/// It surfaces on the sand nearest the Palace, is Fremen's, moves where it is sent and never onto rock.
+/// It surfaces on free sand somewhere on the map, is Fremen's, moves where it is sent and never onto rock.
 inline void control() {
     Fixture f("HumanPlayer", "control");
     auto* own = f.unit(f.owner, Unit_Trooper, 22, 31, GUARD);
@@ -222,27 +223,27 @@ inline void control() {
     const Uint32 wormID = worm->getObjectID();
     require(worm->getOwner() == f.owner && worm->isPalaceWorm() && !worm->isWildSandworm(),
             f.label + ": the worm is not the Fremen house's own");
-    require(worm->getLocation() == Coord(24, 31), f.label + ": the worm did not surface on the sand nearest the Palace ("
-            + std::to_string(worm->getLocation().x) + "," + std::to_string(worm->getLocation().y) + ")");
+    const Coord surfaced = worm->getLocation();
+    require(currentGameMap->tileExists(surfaced) && !f.onRock(surfaced), f.label + ": the worm did not surface on sand ("
+            + std::to_string(surfaced.x) + "," + std::to_string(surfaced.y) + ")");
+    require(currentGameMap->getTile(surfaced)->getUndergroundUnit() == worm, f.label + ": the worm is not under its tile");
     require(worm->isRespondable() && worm->getAttackMode() == GUARD, f.label + ": the worm does not wait for orders in Guard");
     require(worm->getPalaceWormCyclesLeft() == MILLI2CYCLES(PalaceWorm::kLifetimeMs), f.label + ": wrong life");
     require(!f.palace->isSpecialWeaponReady(), f.label + ": the Palace did not start charging again");
     require(!own->canAttack(worm), f.label + ": a Fremen Trooper may attack its own worm");
     require(!worm->canAttack(own), f.label + ": the worm may eat its own side");
 
-    // A second charge waits while the worm is out.
+    // The same Palace charging again waits while its worm is out: one worm a Palace.
     f.palace->specialWeaponTimer = 0;
     f.palace->doSpecialWeapon();
-    int worms = 0;
-    for(const auto* u : unitList) if(u->getItemID() == Unit_Sandworm && u->getOwner() == f.owner) ++worms;
-    require(worms == PalaceWorm::kMaxPerHouse && f.palace->isSpecialWeaponReady(),
-            f.label + ": a second Palace charge called another worm or was used up");
+    require(Palace::countPalaceWorms(f.owner) == PalaceWorm::kWormsPerPalace && f.palace->isSpecialWeaponReady(),
+            f.label + ": a second charge of the same Palace called another worm or was used up");
 
     // A move order through the network command, as a player sends it.
     Command(f.ownerPlayerID(), CMD_UNIT_MOVE2POS, wormID, 40, 20, 1).executeCommand();
     int seconds = f.runUntil(wormID, 60, [&] { return worm->getLocation() == Coord(40, 20); });
     require(worm->getLocation() == Coord(40, 20), f.label + ": the worm did not reach its move order");
-    SDL_Log("PALACE_WORM_CASE: %s surfaced at 24,31 beside the Palace and reached 40,20 in %d s", f.label.c_str(), seconds);
+    SDL_Log("PALACE_WORM_CASE: %s surfaced on sand at %d,%d and reached 40,20 in %d s", f.label.c_str(), surfaced.x, surfaced.y, seconds);
 
     // Onto the rock island: it stops at the sand's edge.
     worm->doMove2Pos(45, 41, true);
@@ -622,17 +623,28 @@ inline void playerWormStillOut() {
     auto* second = static_cast<Palace*>(f.owner->placeStructure(NONE_ID, Structure_Palace, 10, 20, true, true));
     require(second != nullptr, f.label + ": cannot place the second Palace");
     pressPalaceSpecial(f, true);
+    // One worm a Palace: the second Palace's charge is its own and calls a second worm.
     second->specialWeaponTimer = 0;
     runSeconds(f, 1);
     auto* panel = selectByClick<PalaceInterface>(f, second->getLocation() + Coord(1, 1), second->getObjectID(), "the second Palace");
+    require(panel->weaponSelectButton.isVisible() && panel->weaponSelectButton.isEnabled(),
+            f.label + ": the second Palace's button is not enabled while only the first Palace's worm is out");
+    press(panel->weaponSelectButton);
+    runSeconds(f, 1);
+    require(Palace::countPalaceWorms(f.owner) == 2 * PalaceWorm::kWormsPerPalace && !second->isSpecialWeaponReady(),
+            f.label + ": the second Palace did not call its own worm");
+    // Both worms out: a Palace that charges again is blocked, and says why.
+    f.palace->specialWeaponTimer = 0;
+    runSeconds(f, 1);
+    panel = selectByClick<PalaceInterface>(f, f.palace->getLocation() + Coord(1, 1), f.palace->getObjectID(), "the first Palace");
     require(panel->weaponSelectButton.isVisible() && !panel->weaponSelectButton.isEnabled(),
-            f.label + ": the second Palace's button is not shown disabled while the worm is out");
+            f.label + ": the first Palace's button is not shown disabled while every Palace has its worm out");
     require(panel->weaponSelectButton.getTooltipText().find("still out") != std::string::npos,
             f.label + ": the disabled button does not say the worm is still out");
     const int before = queued(*f.game, CMD_PALACE_SPECIALWEAPON);
     press(panel->weaponSelectButton);
     require(queued(*f.game, CMD_PALACE_SPECIALWEAPON) == before, f.label + ": the disabled button sent a command");
-    SDL_Log("PALACE_WORM_CASE: %s second Palace charged: button shown disabled, 'still out', sends nothing", f.label.c_str());
+    SDL_Log("PALACE_WORM_CASE: %s second Palace called its own worm; with both out the first Palace's button is disabled, 'still out', sends nothing", f.label.c_str());
 }
 
 /// Atreides with the rule on, and Fremen with it off: the button shows and calls the warriors.
@@ -672,10 +684,15 @@ inline void quantBotLevel(int level) {
     const auto* refinery = f.owner->placeStructure(NONE_ID, Structure_Refinery, 19, 10, true, true);
     require(refinery != nullptr, f.label + ": cannot place the Refinery");
     const Coord refineryCentre = refinery->getCenterPoint() / TILESIZE;
-    const Uint32 a = f.unit(f.enemy, Unit_Tank, 44, 28)->getObjectID();
-    const Uint32 b = f.unit(f.enemy, Unit_SiegeTank, 46, 30)->getObjectID();
     Sandworm* worm = aiFires(f);
     const Uint32 wormID = worm->getObjectID();
+    // The prey stands well away from wherever the worm surfaced (it surfaces on random sand), so
+    // QuantBot's own hunt order, the PALACE_WORM hunt line this case is checked for, comes before
+    // the worm finds the Tanks by itself.
+    const Coord preyA = f.sandNear(worm, worm->getLocation(), 18);
+    const Coord preyB = f.sandNear(worm, preyA, 2);
+    const Uint32 a = f.unit(f.enemy, Unit_Tank, preyA.x, preyA.y)->getObjectID();
+    const Uint32 b = f.unit(f.enemy, Unit_SiegeTank, preyB.x, preyB.y)->getObjectID();
     if(level == 0) {
         // It bursts beside the refinery straight away, the Tanks left alone.
         f.runUntil(wormID, 3, [&] { return worm->hasBloomOrder(); });

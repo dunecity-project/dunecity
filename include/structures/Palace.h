@@ -82,8 +82,13 @@ public:
     /// The Fremen Palace calls a worm its house controls (match rule Fremen Palace Worm,
     /// include/units/PalaceWormRules.h) instead of Fremen warriors.
     bool usesPalaceWorm() const;
-    /// The house's Palace worm while one is out, else nullptr.
+    /// One of the house's Palace worms while any is out, else nullptr.
     static class Sandworm* findPalaceWorm(const House* house);
+    /// The house's Palace worms out right now.
+    static int countPalaceWorms(const House* house);
+    /// True when the house has a worm out for every Palace it owns (PalaceWorm::kWormsPerPalace), so
+    /// a charged Palace must wait; both the summon and the Palace panel read this.
+    static bool palaceWormsAllOut(const House* house);
     static int getSpecialWeaponCooldownForHouse(int houseID);
     int getMaxSpecialWeaponTimer() const {
         return getSpecialWeaponCooldownForHouse(getTechnologyHouseID());

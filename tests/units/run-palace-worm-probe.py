@@ -63,6 +63,10 @@ def compile_command(production):
     for option in ('-MD', '-MMD'):
         if option in argv:
             argv.remove(option)
+    # This checkout's headers first: an --overlay-source checked from a private worktree against a
+    # shared build tree must see its own include/ (e.g. a changed Palace.h), not the build's source.
+    # Before the first flag: the command may start with a launcher such as ccache, then the compiler.
+    argv.insert(next(i for i, argument in enumerate(argv) if argument.startswith('-')), '-I' + str(root / 'include'))
     return argv
 
 
@@ -125,6 +129,7 @@ def check_case_events(text):
         'HumanPlayer/player-hunt-button': {'summoned': (1, 1), 'ate': (1, 1)},
         'HumanPlayer/player-attack-click': {'summoned': (1, 1), 'ate': (2, 2)},
         'HumanPlayer/player-spice-bloom': {'summoned': (1, 1), 'bloom_order': (1, 1), 'bloom': (1, 1)},
+        'HumanPlayer/player-worm-still-out': {'summoned': (2, 2)},
         'HumanPlayer/bundled-deserted': {'summoned': (1, 1), 'ate': (1, None), 'bloom_order': (1, 1), 'bloom': (1, 1), 'spice': (1, 1)},
         'HumanPlayer/bloom-under-fire': {'bloom_order': (1, 1), 'bloom_cancelled': (0, 0), 'bloom': (1, 1)},
         'qBotHard/bloom-under-fire': {'bloom_order': (1, 1), 'bloom_cancelled': (0, 0), 'bloom': (1, 1)},
