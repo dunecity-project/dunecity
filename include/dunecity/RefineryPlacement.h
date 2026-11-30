@@ -1,0 +1,40 @@
+#ifndef DUNECITY_REFINERY_PLACEMENT_H
+#define DUNECITY_REFINERY_PLACEMENT_H
+
+#include <data.h>
+
+namespace RefineryPlacement {
+inline bool refinery(int item) {
+    return item == Structure_Refinery || item == Structure_Doublefinery || item == Structure_Worfinery;
+}
+
+// N/S/W/E. A corner is not a side, a road is not sand, and an occupied sand tile
+// is not a harvester's way into the desert. Units are transient traffic, not buildings.
+template<class Map>
+unsigned sandSides(const Map& map, int x, int y, int w, int h) {
+    auto harvestable = [&](int tx, int ty) {
+        if (!map.tileExists(tx, ty)) return false;
+        const auto* tile = map.getTile(tx, ty);
+        return !tile->hasAStructure() && !tile->hasCityZone() && !tile->isRoad()
+            && (tile->isSand() || tile->isDunes() || tile->hasSpice());
+    };
+    unsigned sides = 0;
+    for (int dx = 0; dx < w; ++dx) {
+        if (harvestable(x + dx, y - 1)) sides |= 1;
+        if (harvestable(x + dx, y + h)) sides |= 2;
+    }
+    for (int dy = 0; dy < h; ++dy) {
+        if (harvestable(x - 1, y + dy)) sides |= 4;
+        if (harvestable(x + w, y + dy)) sides |= 8;
+    }
+    return sides;
+}
+
+// Ring offsets, including their corners. The sand-facing side never gets auto-paved;
+// the other sides keep city frontage and the existing road network's connections.
+inline bool onSandSide(unsigned sides, int dx, int dy, int w, int h) {
+    return ((sides & 1) && dy == -1) || ((sides & 2) && dy == h)
+        || ((sides & 4) && dx == -1) || ((sides & 8) && dx == w);
+}
+} // namespace RefineryPlacement
+#endif

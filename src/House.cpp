@@ -37,6 +37,7 @@
 #include <Map.h>
 #include <SoundPlayer.h>
 #include <mod/ModManager.h>
+#include <dunecity/RefineryPlacement.h>
 
 #include <structures/StructureBase.h>
 #include <structures/Airport.h>
@@ -1748,7 +1749,7 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
 
             // DuneCity: when city-sim mode is active, auto-pave a 1-tile
             // road ring around any freshly-placed building (zones AND
-            // regular Dune structures like Refineries/Barracks/etc.) so
+            // regular Dune structures) so
             // every plot is road-accessible by default — the SimCity
             // "zone with road frontage" pattern, generalised. Only empty
             // rock tiles get the flag; sand, mountain, and tiles with
@@ -1761,6 +1762,10 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
             if (currentGame && currentGame->isCitySimEnabled() && itemID != Structure_Wall && itemID != Structure_Park) {
                 const int sx = newStructure->getStructureSizeX();
                 const int sy = newStructure->getStructureSizeY();
+                // A refinery's harvester side touches sand, not a road. Keep
+                // city frontage on the other sides, without paving this edge.
+                const unsigned sandSides = RefineryPlacement::refinery(itemID)
+                    ? RefineryPlacement::sandSides(*currentGameMap, xPos, yPos, sx, sy) : 0;
                 for (int dy = 0; dy < sy; ++dy) {
                     for (int dx = 0; dx < sx; ++dx) {
                         if (Tile* t = currentGameMap->getTile(xPos + dx, yPos + dy)) {
@@ -1772,6 +1777,7 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
                     for (int dx = -1; dx <= sx; ++dx) {
                         const bool onFootprint = (dx >= 0 && dx < sx && dy >= 0 && dy < sy);
                         if (onFootprint) continue;
+                        if (RefineryPlacement::onSandSide(sandSides, dx, dy, sx, sy)) continue;
                         const int tx = xPos + dx;
                         const int ty = yPos + dy;
                         if (!currentGameMap->tileExists(tx, ty)) continue;
