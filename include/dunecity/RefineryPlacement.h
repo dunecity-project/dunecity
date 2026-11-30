@@ -2,6 +2,7 @@
 #define DUNECITY_REFINERY_PLACEMENT_H
 
 #include <data.h>
+#include <dunecity/CityConstants.h>
 #include <structures/StructureBase.h>
 
 namespace RefineryPlacement {
@@ -75,6 +76,28 @@ bool sandFrontageAt(const Map& map, int x, int y) {
         if (overlapsSandSide(sides, at.x, at.y, size.x, size.y, x, y, 1, 1)) return true;
     }
     return false;
+}
+
+// The city side must really be paveable, not another refinery's protected
+// harvester frontage. Callers may also exclude reserved/soon-covered tiles.
+template<class Map, class Available>
+bool cityFrontage(const Map& map, int x, int y, int w, int h, unsigned sides, Available available) {
+    for (int dy = -1; dy <= h; ++dy) for (int dx = -1; dx <= w; ++dx) {
+        if (dx >= 0 && dx < w && dy >= 0 && dy < h) continue;
+        if (onSandSide(sides, dx, dy, w, h)) continue;
+        const int tx = x + dx, ty = y + dy;
+        if (!map.tileExists(tx, ty) || !available(tx, ty)) continue;
+        const auto* tile = map.getTile(tx, ty);
+        if (tile->isRoad()) return true;
+        if (!tile->hasAGroundObject() && !tile->hasCityZone()
+            && DuneCity::isCityBuildableTerrain(tile->getType()) && !sandFrontageAt(map, tx, ty)) return true;
+    }
+    return false;
+}
+
+template<class Map>
+bool cityFrontage(const Map& map, int x, int y, int w, int h, unsigned sides) {
+    return cityFrontage(map, x, y, w, h, sides, [](int, int) { return true; });
 }
 } // namespace RefineryPlacement
 #endif

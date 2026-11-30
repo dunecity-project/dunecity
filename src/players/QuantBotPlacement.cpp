@@ -460,6 +460,17 @@ bool QuantBot::preservesGroundAccess(Uint32 item, Coord pos, const std::vector<U
     if (!blocksGroundAccess(item)) return true;
     if (!pos.isValid()) return false;
     const auto size=getStructureSize(item);
+    const bool city = currentGame && currentGame->isCitySimEnabled();
+    const unsigned newSandSides = city && RefineryPlacement::refinery(item)
+        ? RefineryPlacement::sandSides(getMap(), pos.x, pos.y, size.x, size.y) : 0;
+    auto keepsRefineryCityFrontage = [&](Coord at, Coord extent) {
+        return !city || RefineryPlacement::cityFrontage(getMap(), at.x, at.y, extent.x, extent.y,
+            RefineryPlacement::sandSides(getMap(), at.x, at.y, extent.x, extent.y),
+            [&](int tx, int ty) {
+                return !(tx >= pos.x && tx < pos.x + size.x && ty >= pos.y && ty < pos.y + size.y)
+                    && !RefineryPlacement::overlapsSandSide(newSandSides, pos.x, pos.y, size.x, size.y, tx, ty, 1, 1);
+            });
+    };
     // A lot this placement is about to demolish is already gone as far as local
     // passage is concerned: the building only stands once the ground is clear.
     // Judging it against the lot still in place would reject exactly the
@@ -504,6 +515,7 @@ bool QuantBot::preservesGroundAccess(Uint32 item, Coord pos, const std::vector<U
             const unsigned sides = RefineryPlacement::sandSides(getMap(), at.x, at.y, extent.x, extent.y);
             if (RefineryPlacement::overlapsSandSide(sides, at.x, at.y, extent.x, extent.y,
                     pos.x, pos.y, size.x, size.y)) return false;
+            if (!keepsRefineryCityFrontage(at, extent)) return false;
         }
         if (!keepsExit(object->getLocation(),getStructureSize(object->getItemID()))) return false;
     }
@@ -512,6 +524,7 @@ bool QuantBot::preservesGroundAccess(Uint32 item, Coord pos, const std::vector<U
         const auto p=entry.second.location, extent=getStructureSize(entry.second.item);
         if (CityPlacementPolicy::overlaps(pos.x-1,pos.y-1,size.x+2,size.y+2,p.x,p.y,extent.x,extent.y)
             && !keepsExit(p,extent)) return false;
+        if (RefineryPlacement::refinery(entry.second.item) && !keepsRefineryCityFrontage(p, extent)) return false;
     }
     return true;
 }
@@ -1483,17 +1496,10 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
         if (refineryPlacement && currentGame && currentGame->isCitySimEnabled()) {
             // Refinery industry still needs one city-side frontage. Sand-side
             // access is for harvesters, and never counts as a road requirement.
-            bool cityFrontage = false;
-            for (int dy = -1; dy <= newSizeY && !cityFrontage; ++dy)
-                for (int dx = -1; dx <= newSizeX && !cityFrontage; ++dx) {
-                    if (dx >= 0 && dx < newSizeX && dy >= 0 && dy < newSizeY) continue;
-                    if (RefineryPlacement::onSandSide(sandSides, dx, dy, newSizeX, newSizeY)) continue;
-                    if (!getMap().tileExists(placeLocationX + dx, placeLocationY + dy)) continue;
-                    const Tile* tile = getMap().getTile(placeLocationX + dx, placeLocationY + dy);
-                    cityFrontage = tile->isRoad() || (!tile->hasAGroundObject() && !tile->hasCityZone()
-                        && DuneCity::isCityBuildableTerrain(tile->getType()));
-                }
-            if (!cityFrontage) { ++roadRejected; continue; }
+            if (!RefineryPlacement::cityFrontage(getMap(), placeLocationX, placeLocationY, newSizeX, newSizeY,
+                    sandSides, [&](int tx, int ty) { return !overlapsReservedStructure(tx, ty, 1, 1); })) {
+                ++roadRejected; continue;
+            }
         }
 
 		// === CITY MODE: grid alignment + road spacing + zone-type scoring ===

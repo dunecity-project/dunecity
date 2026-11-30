@@ -4400,8 +4400,10 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
         }
         if (location.isValid() && RefineryPlacement::refinery(itemToBePlaced)) {
             const Coord size = getStructureSize(itemToBePlaced);
-            if (!RefineryPlacement::roadFreeSandSides(getMap(), location.x, location.y, size.x, size.y)
-                || siteDangerAt(location, size, itemToBePlaced) > 0) {
+            const unsigned sides = RefineryPlacement::roadFreeSandSides(getMap(), location.x, location.y, size.x, size.y);
+            if (!sides || siteDangerAt(location, size, itemToBePlaced) > 0
+                || (currentGame->isCitySimEnabled()
+                    && !RefineryPlacement::cityFrontage(getMap(), location.x, location.y, size.x, size.y, sides))) {
                 placementCache.erase(itemToBePlaced);
                 waitReason = "refinery_needs_safe_sand_edge";
                 tracePlacementIssue("placement_deferred", waitReason, location);
@@ -4655,8 +4657,10 @@ bool QuantBot::planBuilding(BuildPass& pass, BuilderTurn& turn, Uint32 item, Coo
     if (rocketTurretRangeBans(site, getStructureSize(item), item)) return false;
     if (RefineryPlacement::refinery(item)) {
         const Coord size = getStructureSize(item);
-        if (!RefineryPlacement::roadFreeSandSides(getMap(), site.x, site.y, size.x, size.y)
-            || siteDangerAt(site, size, item) > 0) return false;
+        const unsigned sides = RefineryPlacement::roadFreeSandSides(getMap(), site.x, site.y, size.x, size.y);
+        if (!sides || siteDangerAt(site, size, item) > 0
+            || (currentGame->isCitySimEnabled()
+                && !RefineryPlacement::cityFrontage(getMap(), site.x, site.y, size.x, size.y, sides))) return false;
     }
     const int queued = yard->getProductionQueueSize();
     if (!doReservePlacement(yard, item, site.x, site.y)) {
@@ -4746,9 +4750,11 @@ void QuantBot::managePlans(BuildPass& pass) {
             const bool rocketBanned = rocketTurretRangeBans(Coord(plot.first, plot.second), getStructureSize(item), item,
                 rocketCover.get());
             const Coord at(plot.first, plot.second), size = getStructureSize(item);
+            const unsigned refinerySides = RefineryPlacement::refinery(item)
+                ? RefineryPlacement::roadFreeSandSides(getMap(), at.x, at.y, size.x, size.y) : 0;
             const bool refineryBanned = RefineryPlacement::refinery(item)
-                && (!RefineryPlacement::roadFreeSandSides(getMap(), at.x, at.y, size.x, size.y)
-                    || siteDangerAt(at, size, item) > 0);
+                && (!refinerySides || siteDangerAt(at, size, item) > 0 || (currentGame->isCitySimEnabled()
+                    && !RefineryPlacement::cityFrontage(getMap(), at.x, at.y, size.x, size.y, refinerySides)));
             // Stale: its plot is blocked (finished and waiting on it, or no longer usable) or the
             // building is no longer in the yard's list.
             const char* reason = nullptr;

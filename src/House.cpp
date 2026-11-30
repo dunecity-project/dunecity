@@ -1601,6 +1601,32 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
         }
     }
 
+    auto queuedSandFrontage = [&](int tx, int ty) {
+        int yardsLeft = getNumItems(Structure_ConstructionYard);
+        for (const auto* structure : structureList) {
+            if (!yardsLeft) break;
+            if (structure->getOwner() != this || structure->getItemID() != Structure_ConstructionYard) continue;
+            --yardsLeft;
+            for (const auto& entry : static_cast<const ConstructionYard*>(structure)->getProductionQueue()) {
+                if (!entry.reservationID || entry.reservationFailed || !RefineryPlacement::refinery(entry.itemID)) continue;
+                if (RefineryPlacement::refinery(itemID) && entry.plotX == xPos && entry.plotY == yPos) continue;
+                const Coord size = getStructureSize(entry.itemID);
+                const unsigned sides = RefineryPlacement::sandSides(*currentGameMap,
+                    entry.plotX, entry.plotY, size.x, size.y);
+                if (RefineryPlacement::overlapsSandSide(sides, entry.plotX, entry.plotY,
+                        size.x, size.y, tx, ty, 1, 1)) return true;
+            }
+        }
+        return false;
+    };
+    if (!byScenario && isAI() && currentGame->isCitySimEnabled() && RefineryPlacement::refinery(itemID)) {
+        const unsigned sides = RefineryPlacement::sandSides(*currentGameMap,
+            xPos, yPos, requestedStructureSize.x, requestedStructureSize.y);
+        if (!RefineryPlacement::cityFrontage(*currentGameMap, xPos, yPos, requestedStructureSize.x,
+                requestedStructureSize.y, sides, [&](int tx, int ty) { return !queuedSandFrontage(tx, ty); }))
+            return nullptr;
+    }
+
     BuilderBase* pBuilder = (builderID == NONE_ID) ? nullptr : dynamic_cast<BuilderBase*>(currentGame->getObjectManager().getObject(builderID));
 
     if(currentGame->getGameInitSettings().getGameOptions().onlyOnePalace && pBuilder != nullptr && itemID == Structure_Palace && getNumItems(Structure_Palace) > 0) {
@@ -1636,23 +1662,9 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
         } break;
 
         case (Structure_Road): {
-            if (!byScenario && isAI()) {
-                if (RefineryPlacement::sandFrontageAt(*currentGameMap, xPos, yPos)) return nullptr;
-                int yardsLeft = getNumItems(Structure_ConstructionYard);
-                for (const auto* structure : structureList) {
-                    if (!yardsLeft) break;
-                    if (structure->getOwner() != this || structure->getItemID() != Structure_ConstructionYard) continue;
-                    --yardsLeft;
-                    for (const auto& entry : static_cast<const ConstructionYard*>(structure)->getProductionQueue()) {
-                        if (!entry.reservationID || entry.reservationFailed || !RefineryPlacement::refinery(entry.itemID)) continue;
-                        const Coord size = getStructureSize(entry.itemID);
-                        const unsigned sides = RefineryPlacement::sandSides(*currentGameMap,
-                            entry.plotX, entry.plotY, size.x, size.y);
-                        if (RefineryPlacement::overlapsSandSide(sides, entry.plotX, entry.plotY,
-                                size.x, size.y, xPos, yPos, 1, 1)) return nullptr;
-                    }
-                }
-            }
+            if (!byScenario && isAI()
+                && (RefineryPlacement::sandFrontageAt(*currentGameMap, xPos, yPos) || queuedSandFrontage(xPos, yPos)))
+                return nullptr;
             // Road is a tile-state structure (like Slab1) — not selectable,
             // no StructureBase object, just a flag on the underlying rock.
             // Power flows globally in DuneCity, so roads don't conduct

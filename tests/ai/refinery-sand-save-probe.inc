@@ -1,4 +1,5 @@
 #include <players/CityPlacementPolicy.h>
+#include <dunecity/RefineryPlacement.h>
 
 // Stefan, 2026-11-30: "place BY THE FUCKING SAND". Exact private save, real AI continuation.
 // The unchanged-save arm injects nothing; the separate labelled positive fixture sets up terrain/material.
@@ -60,8 +61,10 @@ int enumerate(Game& game, QuantBot& quantBot, const House& house, const char* ph
                 if (!currentGameMap->tileExists(x + dx, y + dy)) continue;
                 const Tile* tile = currentGameMap->getTile(x + dx, y + dy);
                 if (sandSide(dx, dy)) road |= tile->isRoad();
-                else citySide |= tile->isRoad() || (!tile->hasAGroundObject() && !tile->hasCityZone()
-                    && DuneCity::isCityBuildableTerrain(tile->getType()));
+                else citySide |= !quantBot.overlapsReservedStructure(x + dx, y + dy, 1, 1)
+                    && (tile->isRoad() || (!tile->hasAGroundObject() && !tile->hasCityZone()
+                        && DuneCity::isCityBuildableTerrain(tile->getType())
+                        && !RefineryPlacement::sandFrontageAt(*currentGameMap, x + dx, y + dy)));
             }
             if (road) { ++roaded; continue; }
             bool taken = false, productionPlot = false;
@@ -103,7 +106,7 @@ int enumerate(Game& game, QuantBot& quantBot, const House& house, const char* ph
         }
     SDL_Log("REFINERY_SAND_ENUM: %s", AITelemetry::Record().set("house", house.getHouseID()).set("phase", phase)
         .set("cycle", game.getGameCycleCount()).set("legal", legal).set("terrain_or_reach", terrain)
-        .set("units", units).set("no_sand", noSand).set("sand_side_road", roaded).set("reserved", reserved)
+        .set("occupied", units).set("no_sand", noSand).set("sand_side_road", roaded).set("reserved", reserved)
         .set("production_plot", plots).set("rocket_range", rocket).set("under_fire", fire)
         .set("recent_loss", loss).set("reactor", reactor).set("ground_access", access).set("city_frontage", frontage).json().c_str());
     return legal;
