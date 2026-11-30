@@ -55,3 +55,42 @@ and builds a Rocket Turret on the islet, turret ordered after the capture and be
 five game minutes; OFF, run as long as the slower ON game needed plus 30 s, sends no mission and builds
 nothing there; a lot under an enemy turret and a lot on the bot's own rock are no targets; a campaign
 controller never acts.
+
+## 2026-11-30: why missions are abandoned, and the crew's way (protocol 257, placeholder)
+
+Study bh225 (b6d09edca, 8 seeds x 4 seats, one ON house against three OFF): on air-1v3, 163 of 167
+missions were abandoned and 4 captured. Joining each order's crew with the garrison log:
+the whole crew died on its way in 110 missions (58 pairs, 51 single soldiers, 1 with an untraced partner),
+the target was garrisoned before the crew arrived in 28, an Ordos Deviator converted the crew in 14,
+the zone was destroyed in 8, 2 timed out and 1 stalled. The Rocket Turret range rule (protocol 252) never
+ends a mission; it only refuses build-out sites (below).
+
+Logged since: the abandoned line gives `why` (`target_defended`, `taken_by_other`, `crew_killed`,
+`crew_deviated`, `no_progress`, `released`, `zone_gone`, `allied`, `timeout`), each member's fate
+(`killed`, `deviated`, `held_by_other`, `no_progress`, `refused_at_zone`, `released`, `underway`,
+`none`), where the last member left the way (`x`, `y`, `left10`, `health`, `near`: visible enemy fighters
+within six tiles, `sand`) and who holds the zone now; `made` says `via=order|other`. The state line
+counts where the scans stopped (`crew_unfit`, `no_crew`, `zones_seen`, `off_rock`, `own_rock`,
+`small_rock`, `held`, `retry`, `unreachable`, `no_side`, `turret`, `guarded`, `way_unsafe`) and the
+build-out needs without a site (`no_site`), with those where the Rocket Turret range rule refused a site
+every other test passed (`rt_refused`).
+
+Local instrumented games (air-1v3, all four houses ON, seeds 9441-9447, 45 min, 28 house-games): 98
+orders, 1 capture, 94 abandoned, 66 of them `crew_killed`. Crews were picked mid-fight: the first two
+died 2.4 s after the order at half health with 6 and 11 enemy fighters within six tiles; killed crews
+had a median 3 enemies near and 36% health when last seen, 53 tiles short of the zone.
+
+Change (switch on only): a crew member must be at least 75% healthy and outside every observed enemy
+attacker's reach (`tacticalDanger`), and its straight way to the zone must stay outside it until the
+zone's six-tile guard radius; the nearest six able soldiers are tried, nearest first. Same seeds: 23
+orders, 2 captures, 19 abandoned (9 `crew_killed`, 7 `target_defended`).
+
+BigCityLife never orders: its four bases share one 27.6k-tile rock formation, so 99.7% of enemy-zone
+checks are refused as `own_rock` and the rest as `small_rock` (formations under 16 tiles). Its
+beachheads are made by the garrison tactics' captures on small slab formations. Making orders fire there
+needs a rule for enclaves on shared rock; that is a separate design decision.
+
+`infantry_beachhead_probe` adds `way_under_fire` (an enemy Gun Turret on the straight way, 22 tiles from
+the lot: no crew for a game minute and the lot refused for its way; once it is destroyed the crew goes
+and captures), `hurt_crew` (Troopers at 60%: none sent and counted unfit; healed, they go) and
+`crew_killed` (a crew killed on its way: one abandoned line, `why=crew_killed`, members `killed`).

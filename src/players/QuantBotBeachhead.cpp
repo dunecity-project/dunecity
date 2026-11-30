@@ -15,8 +15,10 @@
 // The unit pass sends a capture crew (the nearest free Trooper or Soldier, and the next one as its
 // escort) to a lightly defended enemy zone on a formation where the house has no building: no
 // visible enemy turret within kTurretGuardRadius, at most kMaxGuards visible enemy fighters within
-// kGuardRadius (ZoneCaptureRaid's radii). One mission at a time. Once on its way the crew belongs to
-// the Zone Garrisons pass, which ends an order that stalls or meets a garrison.
+// kGuardRadius (ZoneCaptureRaid's radii). A crew member is fit to go (at least kCrewHealthPercent
+// healthy) and its straight way to the zone stays out of every observed enemy attacker's reach
+// (tacticalDanger) until the zone's guard radius. One mission at a time. Once on its way the crew
+// belongs to the Zone Garrisons pass, which ends an order that stalls or meets a garrison.
 //
 // A formation without our Construction Yard where we hold a captured zone (from any tactic) is a
 // beachhead, and stays one while we hold a building there. The build pass picks one beachhead order
@@ -26,8 +28,11 @@
 //
 // Nothing here is saved. The labels are the terrain's; the mission, the retry times, the beachheads
 // already made and the order log are runtime memory that every peer rebuilds the same way after a load.
-// INFANTRY_BEACHHEAD lines record every mission and order; INFANTRY_BEACHHEAD_STATE, every minute for
-// every custom-city QuantBot house (switch on or off), the rock it holds.
+// INFANTRY_BEACHHEAD lines record every mission and order, and why an abandoned mission ended (target
+// defended, taken by another house, crew killed or deviated, no progress, released, zone gone, timeout)
+// with each crew member's fate; INFANTRY_BEACHHEAD_STATE, every minute for every custom-city QuantBot
+// house (switch on or off), the rock it holds, where the mission scans stopped and the build-out sites
+// the Rocket Turret range rule refused.
 
 #include "QuantBotInternal.h"
 #include <players/QuantBotBuildPass.h>
@@ -40,6 +45,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <vector>
@@ -61,6 +67,13 @@ constexpr int kGuardRadius = 6;
 constexpr int kMaxGuards = 1;
 /// The nearest kGuardChecks candidates are examined for guards, nearest first.
 constexpr int kGuardChecks = 24;
+/// A crew member starts at least this healthy (percent) and outside every observed enemy attacker's
+/// reach (tacticalDanger), and walks a straight way that stays outside it until the zone's guard radius.
+/// bh225 air-1v3 (b6d09edca): the whole crew died on the way in 110 of 167 missions; in the logged
+/// rerun soldiers were picked mid-fight at half health with 6 to 16 enemy fighters within six tiles.
+constexpr int kCrewHealthPercent = 75;
+/// The nearest kWayChecks soldiers able to take a candidate are examined for a clear way, nearest first.
+constexpr int kWayChecks = 6;
 /// A new target is looked for every kScanMs; the next mission waits kMissionGapMs after one ends.
 constexpr Uint32 kScanMs = 4000;
 constexpr Uint32 kMissionGapMs = 30000;
@@ -118,6 +131,21 @@ int footprintGap(Coord a, Coord aSize, Coord b, Coord bSize) {
             : from >= otherFrom + otherSize ? from - (otherFrom + otherSize - 1) : 0;
     };
     return std::max(gap(a.x, aSize.x, b.x, bSize.x), gap(a.y, aSize.y, b.y, bSize.y));
+}
+
+/// Every tile of the straight line from @a from to @a to (Bresenham), @a from first, passes @a ok.
+template<class Ok> bool everyLineTile(Coord from, Coord to, Ok&& ok) {
+    int x = from.x, y = from.y;
+    const int dx = std::abs(to.x - x), dy = -std::abs(to.y - y);
+    const int sx = x < to.x ? 1 : -1, sy = y < to.y ? 1 : -1;
+    int error = dx + dy;
+    while (true) {
+        if (!ok(Coord(x, y))) return false;
+        if (x == to.x && y == to.y) return true;
+        const int twice = 2 * error;
+        if (twice >= dy) { error += dy; x += sx; }
+        if (twice <= dx) { error += dx; y += sy; }
+    }
 }
 
 } // namespace
@@ -223,6 +251,16 @@ bool QuantBot::isBeachhead(int formation, const BeachheadHold& hold) const {
     return hold.captured > 0 || beachheadKnown_.count(beachheadFormationKey_[size_t(formation)]) > 0;
 }
 
+void QuantBot::noteBeachheadCrewEnded(Uint32 unit, const char* why) {
+    if (!beachheadMission_.active || unit == NONE_ID) return;
+    for (size_t i = 0; i < beachheadMission_.crew.size(); ++i) {
+        BeachheadCrewWatch& watch = beachheadMission_.watch[i];
+        if (beachheadMission_.crew[i] != unit || watch.fate != nullptr) continue;
+        watch.fate = why;
+        watch.left = getGameCycleCount();
+    }
+}
+
 void QuantBot::updateInfantryBeachhead() {
     if (!infantryBeachheadEnabled() || builderOnly() || !ZoneStructure::garrisonsEnabled()) return;
     AITelemetry::PerformanceScope perfScope("ai.infantryBeachhead", getGameCycleCount(), getHouse()->getHouseID());
@@ -233,32 +271,92 @@ void QuantBot::updateInfantryBeachhead() {
 
     // The mission under way: captured, or abandoned when its zone is gone or taken by an ally, its
     // crew is no longer on the way (dead, or the Zone Garrisons pass ended the order), or it times out.
+    // Every member on its way is watched each pass, so the abandoned line says where and why it ended.
     if (beachheadMission_.active) {
         BeachheadMission& mission = beachheadMission_;
         const auto* zone = dynamic_cast<const ZoneStructure*>(getObject(mission.zone));
         const char* end = nullptr;
         bool captured = false;
+        size_t lead = 0;   // the member the abandoned line describes: the last to leave the way
         if (zone == nullptr || zone->getHealth() <= 0) end = "zone_gone";
         else if (zone->getOwner() == house) captured = true;
         else if (zone->getOwner()->getTeamID() == team) end = "allied";
         else {
-            const bool underway = std::any_of(mission.crew.begin(), mission.crew.end(), [&](Uint32 id) {
-                const auto* unit = id == NONE_ID ? nullptr : dynamic_cast<const UnitBase*>(getObject(id));
-                return unit != nullptr && unit->getHealth() > 0 && unit->getAttackMode() == CAPTURE
-                    && unit->getTarget() == zone;
-            });
-            if (!underway) end = "crew_lost";
-            else if (now - mission.cycle >= Uint32(MILLI2CYCLES(kMissionTimeoutMs))) end = "timeout";
+            bool underway = false;
+            std::vector<Coord> enemies;
+            bool enemiesKnown = false;
+            for (size_t i = 0; i < mission.crew.size(); ++i) {
+                BeachheadCrewWatch& watch = mission.watch[i];
+                if (mission.crew[i] == NONE_ID) continue;
+                if (watch.fate == nullptr) {
+                    const auto* unit = dynamic_cast<const UnitBase*>(getObject(mission.crew[i]));
+                    if (unit == nullptr || unit->getHealth() <= 0) watch.fate = "killed";
+                    else if (unit->getOwner() != house) watch.fate = "deviated";
+                    else if (unit->getAttackMode() != CAPTURE || unit->getTarget() != zone)
+                        watch.fate = zone->heldAgainst(unit) ? "held_by_other"
+                            : watch.left10 >= 0 && watch.left10 <= 10 ? "refused_at_zone" : "released";
+                    else {
+                        underway = true;
+                        if (unit->isActive() && unit->getLocation().isValid()) {
+                            if (!enemiesKnown) {
+                                enemiesKnown = true;
+                                for (const UnitBase* other : getUnitList())
+                                    if (other->isActive() && other->getHealth() > 0 && other->getOwner()->getTeamID() != team
+                                        && other->getItemID() != Unit_Sandworm && other->isVisible(team) && other->canAttack())
+                                        enemies.push_back(other->getLocation());
+                            }
+                            watch.last = unit->getLocation();
+                            watch.left10 = tenths(blockDistance(watch.last, zone->getClosestPoint(watch.last)));
+                            watch.health = (unit->getHealth() * 100 / unit->getMaxHealth()).lround();
+                            watch.near = int(std::count_if(enemies.begin(), enemies.end(), [&](Coord at) {
+                                return gapTo(at, watch.last, Coord(1, 1)) <= kGuardRadius;
+                            }));
+                        }
+                        continue;
+                    }
+                    watch.left = now;
+                }
+                if (mission.watch[lead].fate == nullptr || mission.crew[lead] == NONE_ID
+                    || watch.left >= mission.watch[lead].left) lead = i;
+            }
+            if (!underway) {
+                const auto fated = [&](const char* fate) {
+                    for (size_t i = 0; i < mission.crew.size(); ++i)
+                        if (mission.crew[i] != NONE_ID && std::strcmp(mission.watch[i].fate, fate) == 0) return true;
+                    return false;
+                };
+                bool allKilled = true;
+                for (size_t i = 0; i < mission.crew.size(); ++i)
+                    if (mission.crew[i] != NONE_ID && std::strcmp(mission.watch[i].fate, "killed") != 0) allKilled = false;
+                // Target defended (an enemy garrison holds it), taken by another house, pair killed,
+                // deviated, stalled (Zone Garrisons: no progress) or released to another order.
+                const House* holder = zone->getGarrisonHouse();
+                end = fated("held_by_other") || (holder != nullptr && holder->getTeamID() != team) ? "target_defended"
+                    : zone->getOwner()->getHouseID() != mission.zoneHouse ? "taken_by_other"
+                    : allKilled ? "crew_killed"
+                    : fated("deviated") ? "crew_deviated"
+                    : fated("no_progress") ? "no_progress"
+                    : "released";
+            } else if (now - mission.cycle >= Uint32(MILLI2CYCLES(kMissionTimeoutMs))) end = "timeout";
         }
         if (captured) {
             ++beachheadCounts_.captured;
+            beachheadCapturedKeys_.insert(mission.formationKey);
             SDL_Log("INFANTRY_BEACHHEAD: event=captured house=%d zone=%u formation=%d delay=%u garrison=%d cycle=%u",
                     houseID, mission.zone, mission.formationKey, now - mission.cycle, zone->getGarrisonSize(), now);
         } else if (end != nullptr) {
             ++beachheadCounts_.abandoned;
             beachheadRetryAfter_[mission.zone] = now + MILLI2CYCLES(kRetryMs);
-            SDL_Log("INFANTRY_BEACHHEAD: event=abandoned house=%d zone=%u formation=%d why=%s delay=%u cycle=%u",
-                    houseID, mission.zone, mission.formationKey, end, now - mission.cycle, now);
+            const BeachheadCrewWatch& watch = mission.watch[lead];
+            const bool sand = watch.last.isValid() && !getMap().getTile(watch.last)->isRock();
+            const auto fateName = [&](size_t i) {
+                return mission.crew[i] == NONE_ID ? "none" : mission.watch[i].fate ? mission.watch[i].fate : "underway";
+            };
+            SDL_Log("INFANTRY_BEACHHEAD: event=abandoned house=%d zone=%u formation=%d why=%s fate0=%s fate1=%s"
+                    " x=%d y=%d left10=%d health=%d near=%d sand=%d zone_now=%d delay=%u cycle=%u",
+                    houseID, mission.zone, mission.formationKey, end, fateName(0), fateName(1),
+                    watch.last.x, watch.last.y, watch.left10, watch.health, watch.near, int(sand),
+                    zone != nullptr ? zone->getOwner()->getHouseID() : -1, now - mission.cycle, now);
         }
         if (!captured && end == nullptr) return;
         mission = BeachheadMission();
@@ -269,20 +367,29 @@ void QuantBot::updateInfantryBeachhead() {
     beachheadNextMission_ = now + MILLI2CYCLES(kScanMs);
     for (auto it = beachheadRetryAfter_.begin(); it != beachheadRetryAfter_.end();)
         it = now >= it->second ? beachheadRetryAfter_.erase(it) : std::next(it);
+    BeachheadFunnel& funnel = beachheadFunnel_;
+    ++funnel.scans;
 
-    // Free capture-capable infantry, and the visible enemy units that could fight or capture.
+    // Free capture-capable infantry fit to go (healthy, out of every observed enemy attacker's reach),
+    // and the visible enemy units that could fight or capture.
     std::vector<const UnitBase*> crew;
     std::vector<Coord> guards;
     for (const UnitBase* unit : getUnitList()) {
         if (!unit->isActive() || unit->getHealth() <= 0) continue;
         if (unit->getOwner() == house) {
-            if (captureSoldier(unit) && unit->canCaptureStructures() && spareForZoneGarrison(unit)) crew.push_back(unit);
+            if (!captureSoldier(unit) || !unit->canCaptureStructures() || !spareForZoneGarrison(unit)) continue;
+            if (unit->getHealth() * 100 < unit->getMaxHealth() * kCrewHealthPercent || dangerAt(unit->getLocation()) > 0)
+                ++funnel.crewUnfit;
+            else crew.push_back(unit);
         } else if (unit->getOwner()->getTeamID() != team && unit->getItemID() != Unit_Sandworm
                    && unit->isVisible(team) && (unit->canAttack() || unit->canCaptureStructures())) {
             guards.push_back(unit->getLocation());
         }
     }
-    if (crew.empty()) return;
+    if (crew.empty()) {
+        ++funnel.noCrew;
+        return;
+    }
 
     refreshBeachheadFormations(now);
     const Map& map = getMap();
@@ -299,23 +406,31 @@ void QuantBot::updateInfantryBeachhead() {
         }
     }
 
-    // Candidate zones on formations we hold nothing on, nearest free soldier first.
+    // Candidate zones on formations we hold nothing on, nearest free soldier first. The funnel counts
+    // each enemy zone's first refusal.
     struct Candidate { const ZoneStructure* zone; int label; FixPoint distance; };
     std::vector<Candidate> candidates;
     for (const StructureBase* structure : getStructureList()) {
         const auto* zone = dynamic_cast<const ZoneStructure*>(structure);
         if (zone == nullptr || zone->getHealth() <= 0 || zone->getOwner()->getTeamID() == team
-            || !zone->isVisible(team) || zone->getGarrisonSize() > 0
-            || zone->getCivicOverlay() == ZoneStructure::CivicOverlay::Hospital
-            || beachheadRetryAfter_.count(zone->getObjectID()) > 0) continue;
+            || !zone->isVisible(team)) continue;
+        ++funnel.zones;
         const int label = beachheadFormationOf(zone->getLocation(), zone->getStructureSize());
-        if (label <= 0 || ours[size_t(label)] || beachheadFormationTiles_[size_t(label)] < kMinFormationTiles) continue;
+        if (label <= 0) { ++funnel.offRock; continue; }
+        if (ours[size_t(label)]) { ++funnel.ownRock; continue; }
+        if (beachheadFormationTiles_[size_t(label)] < kMinFormationTiles) { ++funnel.smallRock; continue; }
+        if (zone->getGarrisonSize() > 0 || zone->getCivicOverlay() == ZoneStructure::CivicOverlay::Hospital) {
+            ++funnel.held;
+            continue;
+        }
+        if (beachheadRetryAfter_.count(zone->getObjectID()) > 0) { ++funnel.retry; continue; }
         FixPoint best = FixPt_MAX;
         for (const UnitBase* unit : crew) {
             const FixPoint distance = blockDistance(unit->getLocation(), zone->getClosestPoint(unit->getLocation()));
             if (distance < best && (zone->mayEnterGarrison(unit) || zone->mayCaptureWithoutGarrison(unit))) best = distance;
         }
-        if (best > kReach || !hasOpenSide(map, zone)) continue;
+        if (best > kReach) { ++funnel.unreachable; continue; }
+        if (!hasOpenSide(map, zone)) { ++funnel.noSide; continue; }
         candidates.push_back({zone, label, best});
     }
     if (candidates.empty()) return;
@@ -328,26 +443,52 @@ void QuantBot::updateInfantryBeachhead() {
         const Coord origin = zone->getLocation(), size = zone->getStructureSize();
         if (std::any_of(turrets.begin(), turrets.end(), [&](const auto& turret) {
                 return footprintGap(origin, size, turret.first, turret.second) <= kTurretGuardRadius;
-            })) continue;
+            })) {
+            ++funnel.turret;
+            continue;
+        }
         const int nearby = int(std::count_if(guards.begin(), guards.end(), [&](Coord at) {
             return gapTo(at, origin, size) <= kGuardRadius;
         }));
-        if (nearby > kMaxGuards) continue;
+        if (nearby > kMaxGuards) {
+            ++funnel.guarded;
+            continue;
+        }
 
-        // The nearest soldier that may take it captures; the next nearest goes with it.
-        std::array<const UnitBase*, 2> team2{nullptr, nullptr};
-        std::array<FixPoint, 2> distance{FixPt_MAX, FixPt_MAX};
+        // The nearest soldier that may take it and whose straight way there stays out of every observed
+        // enemy attacker's reach until the zone's guard radius captures; the next such soldier goes with it.
+        std::vector<std::pair<FixPoint, const UnitBase*>> able;
         for (const UnitBase* unit : crew) {
             const FixPoint d = blockDistance(unit->getLocation(), zone->getClosestPoint(unit->getLocation()));
             if (d > kReach || !(zone->mayEnterGarrison(unit) || zone->mayCaptureWithoutGarrison(unit))) continue;
-            if (d < distance[0]) { team2[1] = team2[0]; distance[1] = distance[0]; team2[0] = unit; distance[0] = d; }
-            else if (d < distance[1]) { team2[1] = unit; distance[1] = d; }
+            able.emplace_back(d, unit);
         }
-        if (team2[0] == nullptr) continue;
+        std::sort(able.begin(), able.end(), [](const auto& a, const auto& b) {
+            return a.first != b.first ? a.first < b.first : a.second->getObjectID() < b.second->getObjectID();
+        });
+        const auto clearWay = [&](const UnitBase* unit) {
+            const Coord from = unit->getLocation();
+            return everyLineTile(from, zone->getClosestPoint(from), [&](Coord at) {
+                return gapTo(at, origin, size) <= kGuardRadius || dangerAt(at) == 0;
+            });
+        };
+        std::array<const UnitBase*, 2> team2{nullptr, nullptr};
+        std::array<FixPoint, 2> distance{FixPt_MAX, FixPt_MAX};
+        for (size_t a = 0; a < able.size() && a < size_t(kWayChecks) && team2[1] == nullptr; ++a) {
+            if (!clearWay(able[a].second)) continue;
+            const size_t member = team2[0] == nullptr ? 0 : 1;
+            team2[member] = able[a].second;
+            distance[member] = able[a].first;
+        }
+        if (team2[0] == nullptr) {
+            ++funnel.wayUnsafe;
+            continue;
+        }
         BeachheadMission mission;
         mission.zone = zone->getObjectID();
         mission.cycle = now;
         mission.formationKey = beachheadFormationKey_[size_t(candidates[size_t(i)].label)];
+        mission.zoneHouse = zone->getOwner()->getHouseID();
         for (size_t member = 0; member < team2.size(); ++member) {
             const UnitBase* unit = team2[member];
             if (unit == nullptr) continue;
@@ -407,7 +548,7 @@ void QuantBot::trackBeachheadOrders(Uint32 now) {
     }
 }
 
-Coord QuantBot::findBeachheadTurretSite(int formation, const BeachheadHold& hold) {
+Coord QuantBot::findBeachheadTurretSite(int formation, const BeachheadHold& hold, bool* rtRefused) {
     const Map& map = getMap();
     const int houseID = getHouse()->getHouseID();
     if (hold.low.isInvalid()) return Coord::Invalid();
@@ -434,8 +575,7 @@ Coord QuantBot::findBeachheadTurretSite(int formation, const BeachheadHold& hold
     for (int y = y0; y <= y1; ++y) for (int x = x0; x <= x1; ++x) {
         if (beachheadFormationAt(x, y) != formation || ownTurretNear(x, y)) continue;
         // The legality of every turret search (findAirportGuardSite, the front turrets).
-        if (!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret)
-            || rocketTurretRangeBans(Coord(x, y), Coord(1, 1), Structure_RocketTurret, rocketCover.get())) continue;
+        if (!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret)) continue;
         if (overlapsReservedStructure(x, y, 1, 1) || !preservesGroundAccess(Structure_RocketTurret, Coord(x, y))) continue;
         if (!cityRoadImpact(map, x, y, 1, 1, Structure_RocketTurret).preservesConnections) continue;
         if (wouldLandlockNeighbouringZone(map, houseID, x, y, 1, 1)) continue;
@@ -446,6 +586,11 @@ Coord QuantBot::findBeachheadTurretSite(int formation, const BeachheadHold& hold
             if (!tile->isMountain() && !tile->hasAStructure()) ++passable;
         }
         if (!FrontBatteryPolicy::keepsCorridor(passable)) continue;
+        // Last, so a refusal here is the range rule's alone.
+        if (rocketTurretRangeBans(Coord(x, y), Coord(1, 1), Structure_RocketTurret, rocketCover.get())) {
+            if (rtRefused != nullptr) *rtRefused = true;
+            continue;
+        }
         // Beside the zones we hold there, out of the line of fire where there is a choice.
         int gap = std::max(std::abs(x - centre.x), std::abs(y - centre.y));
         for (const auto& rect : hold.zoneRects) gap = std::min(gap, gapTo(Coord(x, y), rect.first, rect.second));
@@ -455,7 +600,7 @@ Coord QuantBot::findBeachheadTurretSite(int formation, const BeachheadHold& hold
     return best;
 }
 
-Coord QuantBot::findBeachheadZoneSite(int formation, const BeachheadHold& hold) {
+Coord QuantBot::findBeachheadZoneSite(int formation, const BeachheadHold& hold, bool* rtRefused) {
     const Map& map = getMap();
     const int houseID = getHouse()->getHouseID();
     if (hold.low.isInvalid()) return Coord::Invalid();
@@ -490,11 +635,15 @@ Coord QuantBot::findBeachheadZoneSite(int formation, const BeachheadHold& hold) 
                     plot.location.x - 1, plot.location.y - 1, plotSize.x + 2, plotSize.y + 2);
             })) continue;
         if (citySim && DuneCity::isPollutionBlockingGrowth(citySim->getPollutionDensityMap().worldGet(x, y), role, 1)) continue;
-        if (siteDangerAt(Coord(x, y), size, item, siteDanger.get()) > 0
-            || rocketTurretRangeBans(Coord(x, y), size, item, siteDanger.get())) continue;
+        if (siteDangerAt(Coord(x, y), size, item, siteDanger.get()) > 0) continue;
         if (!preservesGroundAccess(item, Coord(x, y))) continue;
         const auto roads = cityRoadImpact(map, x, y, size.x, size.y, item);
         if (!roads.preservesConnections || wouldLandlockNeighbouringZone(map, houseID, x, y, size.x, size.y)) continue;
+        // Last, so a refusal here is the range rule's alone.
+        if (rocketTurretRangeBans(Coord(x, y), size, item, siteDanger.get())) {
+            if (rtRefused != nullptr) *rtRefused = true;
+            continue;
+        }
         // On the formation, beside what we hold there, close to its middle.
         int touching = 0;
         for (int ty = y - 1; ty <= y + size.y; ++ty)
@@ -522,12 +671,17 @@ void QuantBot::logBeachheadState(Uint32 now, const std::map<int, BeachheadHold>&
         beachheadZones += hold.zones;
     }
     const auto& c = beachheadCounts_;
+    const auto& f = beachheadFunnel_;
     SDL_Log("INFANTRY_BEACHHEAD_STATE: house=%d switch=%d formations=%d formation_tiles=%d rock_tiles=%d beachheads=%d"
             " beachhead_tiles=%d beachhead_turrets=%d beachhead_zones=%d made=%d lost=%d orders=%d captured=%d abandoned=%d"
-            " turrets_ordered=%d turrets_placed=%d zones_ordered=%d zones_placed=%d missed=%d cycle=%u",
+            " turrets_ordered=%d turrets_placed=%d zones_ordered=%d zones_placed=%d missed=%d scans=%d crew_unfit=%d"
+            " no_crew=%d zones_seen=%d off_rock=%d own_rock=%d small_rock=%d held=%d retry=%d unreachable=%d no_side=%d"
+            " turret=%d guarded=%d way_unsafe=%d no_site=%d rt_refused=%d cycle=%u",
             getHouse()->getHouseID(), int(infantryBeachheadEnabled()), int(held.size()), formationTiles, rockTiles,
             beachheads, beachheadTiles, beachheadTurrets, beachheadZones, c.made, c.lost, c.orders, c.captured, c.abandoned,
-            c.turretsOrdered, c.turretsPlaced, c.zonesOrdered, c.zonesPlaced, c.missed, now);
+            c.turretsOrdered, c.turretsPlaced, c.zonesOrdered, c.zonesPlaced, c.missed, f.scans, f.crewUnfit, f.noCrew,
+            f.zones, f.offRock, f.ownRock, f.smallRock, f.held, f.retry, f.unreachable, f.noSide, f.turret, f.guarded,
+            f.wayUnsafe, beachheadNoSite_, beachheadRtRefused_, now);
 }
 
 void QuantBot::planInfantryBeachhead(BuildPass& pass) {
@@ -558,8 +712,10 @@ void QuantBot::planInfantryBeachhead(BuildPass& pass) {
             current.insert(key);
             if (beachheadKnown_.count(key)) continue;
             ++beachheadCounts_.made;
-            SDL_Log("INFANTRY_BEACHHEAD: event=made house=%d formation=%d formation_tiles=%d captured=%d structures=%d cycle=%u",
-                    houseID, key, beachheadFormationTiles_[size_t(label)], hold.captured, hold.structures, now);
+            const bool byOrder = beachheadCapturedKeys_.erase(key) > 0;
+            SDL_Log("INFANTRY_BEACHHEAD: event=made house=%d formation=%d formation_tiles=%d captured=%d structures=%d via=%s"
+                    " cycle=%u", houseID, key, beachheadFormationTiles_[size_t(label)], hold.captured, hold.structures,
+                    byOrder ? "order" : "other", now);
         }
         for (const int key : beachheadKnown_) {
             if (current.count(key)) continue;
@@ -589,8 +745,14 @@ void QuantBot::planInfantryBeachhead(BuildPass& pass) {
         });
         for (const Need& need : needs) {
             const BeachheadHold& hold = held.at(need.label);
-            const Coord site = need.turret ? findBeachheadTurretSite(need.label, hold) : findBeachheadZoneSite(need.label, hold);
-            if (site.isInvalid()) continue;
+            bool rtRefused = false;
+            const Coord site = need.turret ? findBeachheadTurretSite(need.label, hold, &rtRefused)
+                                           : findBeachheadZoneSite(need.label, hold, &rtRefused);
+            if (site.isInvalid()) {
+                ++beachheadNoSite_;
+                if (rtRefused) ++beachheadRtRefused_;
+                continue;
+            }
             beachheadPlan_.active = true;
             beachheadPlan_.turret = need.turret;
             beachheadPlan_.formationKey = need.key;

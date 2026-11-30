@@ -730,7 +730,11 @@
 //      income, power counts only for the Lab's own need, and an installment study starts with no upfront
 //      price (Stefan, 2026-11-30: "i started at level 6 and no house is researching"). Switch off: orders
 //      unchanged. No save change.
-#define NETWORK_PROTOCOL_VERSION            256
+// 257: InfantryBeachhead (default off) sends a capture crew only from soldiers at least 75% healthy and outside
+//      every observed enemy attacker's reach, along a straight way that stays outside it until the zone's guard
+//      radius (bh225 air-1v3: the whole crew died on its way in 110 of 167 missions). Switch off: orders
+//      unchanged. No save change. (Placeholder; the final number is set at landing.)
+#define NETWORK_PROTOCOL_VERSION            257
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

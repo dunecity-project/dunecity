@@ -289,15 +289,20 @@ PLAN_FIELDS = ('house', 'event', 'builder', 'item', 'x', 'y', 'queue', 'money', 
                'stale_s', 'refund', 'credits_before', 'credits_after', 'cycle')
 PLAN_ROW_FIELDS = KEY + ('label',) + PLAN_FIELDS
 # InfantryBeachhead (src/players/QuantBotBeachhead.cpp): every custom-city QuantBot house's rock and beachhead
-# counts once a game minute, switch on or off (INFANTRY_BEACHHEAD_STATE: beachhead_state.csv), and every
-# mission, capture, beachhead made or lost and turret/zone order (INFANTRY_BEACHHEAD: beachhead.csv).
+# counts once a game minute, switch on or off, with where the mission scans stopped and the build-out sites
+# the Rocket Turret range rule refused (INFANTRY_BEACHHEAD_STATE: beachhead_state.csv), and every mission,
+# capture, abandonment (why, each crew member's fate, where the last one left the way), beachhead made
+# (by an order or another tactic) or lost and turret/zone order (INFANTRY_BEACHHEAD: beachhead.csv).
 BEACHHEAD_STATE_FIELDS = ('house', 'switch', 'formations', 'formation_tiles', 'rock_tiles', 'beachheads',
                           'beachhead_tiles', 'beachhead_turrets', 'beachhead_zones', 'made', 'lost', 'orders',
                           'captured', 'abandoned', 'turrets_ordered', 'turrets_placed', 'zones_ordered', 'zones_placed',
-                          'missed', 'cycle')
+                          'missed', 'scans', 'crew_unfit', 'no_crew', 'zones_seen', 'off_rock', 'own_rock', 'small_rock',
+                          'held', 'retry', 'unreachable', 'no_side', 'turret', 'guarded', 'way_unsafe', 'no_site',
+                          'rt_refused', 'cycle')
 BEACHHEAD_FIELDS = ('house', 'event', 'zone', 'zone_house', 'zone_item', 'formation', 'formation_tiles', 'unit', 'item',
-                    'escort', 'escort_item', 'distance10', 'guards', 'candidates', 'why', 'delay', 'garrison',
-                    'captured', 'structures', 'x', 'y', 'object', 'cost', 'turrets', 'zones', 'cycle')
+                    'escort', 'escort_item', 'distance10', 'guards', 'candidates', 'why', 'fate0', 'fate1', 'left10',
+                    'health', 'near', 'sand', 'zone_now', 'via', 'delay', 'garrison', 'captured', 'structures', 'x', 'y',
+                    'object', 'cost', 'turrets', 'zones', 'cycle')
 SKIRMISH_OPTIONS = root / 'tests/performance/data/stefan-game-options.ini'
 AIR_OPTIONS = root / 'tests/ai/maps/air-1v3-game-options.ini'
 INFANTRY_SETUP_FIELDS = ('config_hash', 'options_hash', 'map_hash', 'map_sha256', 'content_hash', 'data_hash', 'dev_switches',

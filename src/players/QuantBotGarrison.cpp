@@ -343,6 +343,7 @@ void QuantBot::updateZoneGarrisons() {
                     continue;
                 }
                 logLine("order_ended", unit, zone, end);
+                noteBeachheadCrewEnded(unit->getObjectID(), end);
                 zoneGarrisonProgress_.erase(unit->getObjectID());
                 doSetAttackMode(unit, AREAGUARD);
                 continue;

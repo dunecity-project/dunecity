@@ -320,6 +320,89 @@ void connected() {
             "connected: a lot on the base's own rock was taken as a beachhead");
 }
 
+/// The way there (bh225 air-1v3: the whole crew died on its way in 110 of 167 missions). An enemy Gun
+/// Turret stands on the straight way from the bot's Troopers to the islet lot, well beyond the lot's
+/// turret and guard radii, where the old rule sent the crew: while it stands no crew is sent, and the
+/// lot is refused for its way; once it is destroyed the same lot is ordered and captured.
+void wayUnderFire() {
+    Fixture f("way_under_fire", true);
+    auto* lot = f.addZone(f.enemy, target, 0);
+    const Uint32 lotID = lot->getObjectID();
+    const Coord post(40, 22);
+    currentGameMap->getTile(post)->setType(Terrain_Rock);
+    const Uint32 turretID = f.place(f.enemy, Structure_GunTurret, post)->getObjectID();
+    require(blockDistance(post, lot->getClosestPoint(post)) > 12, "way_under_fire: the turret guards the lot itself");
+    const Uint32 start = f.cycle();
+    Watch watch;
+    f.until(kQuietSeconds, [&] { observe(f, lot, lotID, watch); return false; });
+    const auto& funnel = f.bot->beachheadFunnel_;
+    const int refused = funnel.wayUnsafe, before = f.bot->beachheadCounts_.orders;
+    require(f.object(turretID) != nullptr, "way_under_fire: the turret fell before the quiet minute ended");
+    require(before == 0 && !f.bot->beachheadMission_.active, "way_under_fire: a crew was sent along a way under fire");
+    require(refused > 0, "way_under_fire: the lot was never refused for its way");
+    f.object(turretID)->handleDamage(100000, NONE_ID, f.own);
+    const Uint32 cleared = f.cycle();
+    const bool ordered = f.until(30, [&] { observe(f, lot, lotID, watch); return f.bot->beachheadCounts_.orders > 0; });
+    f.until(kBoundSeconds, [&] { observe(f, lot, lotID, watch); return watch.capture != noCycle; });
+    report("way_under_fire", f, 0, start, watch, lotID);
+    std::printf("INFANTRY_BEACHHEAD_WAY: name=way_under_fire refused_way=%d orders_under_fire=%d cleared=%u order=%u"
+                " capture=%u\n", refused, before, cleared, watch.order, watch.capture);
+    std::fflush(stdout);
+    require(f.object(turretID) == nullptr, "way_under_fire: the turret was not destroyed");
+    require(ordered && watch.order >= cleared, "way_under_fire: no crew was sent once the way was clear");
+    require(watch.capture != noCycle, "way_under_fire: the lot was not captured once the way was clear");
+}
+
+/// Fit to go: with every Trooper hurt to 60% (above the garrison passes' half-health mark, below
+/// kCrewHealthPercent) no crew is sent and the soldiers are counted unfit; healed, they go.
+void hurtCrew() {
+    Fixture f("hurt_crew", true);
+    auto* lot = f.addZone(f.enemy, target, 0);
+    const Uint32 lotID = lot->getObjectID();
+    const auto hurt = [&](int percent) {
+        for(const Uint32 id : f.troopers) {
+            auto* unit = dynamic_cast<UnitBase*>(f.object(id));
+            require(unit != nullptr, "hurt_crew: a Trooper is missing");
+            unit->setHealth(FixPoint(unit->getMaxHealth()) * percent / 100);
+        }
+    };
+    hurt(60);
+    const Uint32 start = f.cycle();
+    Watch watch;
+    f.until(kQuietSeconds, [&] { observe(f, lot, lotID, watch); return false; });
+    const int unfit = f.bot->beachheadFunnel_.crewUnfit, before = f.bot->beachheadCounts_.orders;
+    require(before == 0 && !f.bot->beachheadMission_.active, "hurt_crew: a crew of hurt Troopers was sent");
+    require(unfit > 0, "hurt_crew: the hurt Troopers were never counted unfit");
+    hurt(100);
+    const Uint32 healed = f.cycle();
+    const bool ordered = f.until(30, [&] { observe(f, lot, lotID, watch); return f.bot->beachheadCounts_.orders > 0; });
+    report("hurt_crew", f, 0, start, watch, lotID);
+    std::printf("INFANTRY_BEACHHEAD_FIT: name=hurt_crew crew_unfit=%d orders_hurt=%d healed=%u order=%u\n",
+                unfit, before, healed, watch.order);
+    std::fflush(stdout);
+    require(ordered && watch.order >= healed, "hurt_crew: no crew was sent once the Troopers were healed");
+}
+
+/// The abandoned line says why: a crew killed on its way ends its mission as crew_killed (the runner
+/// reads each member's fate from the line).
+void crewKilled() {
+    Fixture f("crew_killed", true);
+    auto* lot = f.addZone(f.enemy, target, 0);
+    const Uint32 lotID = lot->getObjectID();
+    const Uint32 start = f.cycle();
+    Watch watch;
+    const bool sent = f.until(30, [&] { observe(f, lot, lotID, watch); return f.bot->beachheadMission_.active; });
+    require(sent, "crew_killed: no crew was sent");
+    const auto crew = f.bot->beachheadMission_.crew;
+    f.until(5, [&] { observe(f, lot, lotID, watch); return false; });
+    for(const Uint32 id : crew)
+        if(auto* unit = id == NONE_ID ? nullptr : f.object(id)) unit->handleDamage(100000, NONE_ID, f.enemy);
+    const bool ended = f.until(10, [&] { observe(f, lot, lotID, watch); return !f.bot->beachheadMission_.active; });
+    report("crew_killed", f, 0, start, watch, lotID);
+    require(ended && f.bot->beachheadCounts_.abandoned == 1 && f.bot->beachheadCounts_.captured == 0,
+            "crew_killed: the mission of a killed crew did not end as abandoned");
+}
+
 /// Campaigns never: the same switch reads off for a campaign controller.
 void campaignGate() {
     Fixture f("campaign_gate", true);
@@ -360,6 +443,9 @@ int runInfantryBeachheadProbe() {
     check("off", switchOff);
     check("guarded", guarded);
     check("connected", connected);
+    check("way_under_fire", wayUnderFire);
+    check("hurt_crew", hurtCrew);
+    check("crew_killed", crewKilled);
     check("campaign_gate", campaignGate);
     if(failures == 0) std::printf("INFANTRY_BEACHHEAD_PASS: cases=%d\n", cases);
     std::fflush(stdout);

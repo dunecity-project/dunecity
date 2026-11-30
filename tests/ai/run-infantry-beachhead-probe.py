@@ -8,7 +8,10 @@ plays a city map with its base rock, a separate rock islet holding an enemy zone
 Switch on: its own passes capture the islet lot and build a Rocket Turret there (turret first) within
 five game minutes, for a house lot (captured from outside) and a density-2 lot (garrisoned). Switch off:
 no mission, nothing built on the islet. A lot under an enemy turret and a lot on the bot's own rock are
-no targets, and a campaign controller never acts.
+no targets, and a campaign controller never acts. The crew's way (bh225 air-1v3: the whole crew died on
+its way in 110 of 167 missions): no crew walks a straight way under an enemy Gun Turret's fire, or goes
+hurt below 75%, and each goes once the turret is destroyed or the Troopers are healed; a crew killed on
+its way ends its mission with why=crew_killed and each member's fate.
 """
 import argparse
 from collections import Counter
@@ -27,7 +30,8 @@ from probe_profile import (NATIVE_TARGET, discard_profile_assets, native_build_c
                            native_probe_binary, native_probe_includes, require_free_space, scratch_dir)
 from probe_process import processes, run
 
-CASES = ('on_house', 'on_garrison', 'off', 'guarded', 'connected', 'campaign_gate')
+CASES = ('on_house', 'on_garrison', 'off', 'guarded', 'connected', 'way_under_fire', 'hurt_crew', 'crew_killed',
+         'campaign_gate')
 ON = ('on_house', 'on_garrison')
 NO_CYCLE = 4294967295
 BOUND_CYCLES = 300 * 1000 // 16
@@ -40,12 +44,13 @@ def fields(line):
 
 
 def inspect_log(text, returncode, out):
-    cases, results, events = [], {}, {name: [] for name in CASES}
+    cases, results, extra, events = [], {}, {}, {name: [] for name in CASES}
     states = {name: [] for name in CASES}
     pending_events, pending_states = [], []
     for line in text.splitlines():
         for marker in ('INFANTRY_BEACHHEAD_CASE:', 'INFANTRY_BEACHHEAD_FAIL:', 'INFANTRY_BEACHHEAD_RESULT:',
-                       'INFANTRY_BEACHHEAD_PASS:', 'INFANTRY_BEACHHEAD:', 'INFANTRY_BEACHHEAD_STATE:'):
+                       'INFANTRY_BEACHHEAD_PASS:', 'INFANTRY_BEACHHEAD_WAY:', 'INFANTRY_BEACHHEAD_FIT:',
+                       'INFANTRY_BEACHHEAD:', 'INFANTRY_BEACHHEAD_STATE:'):
             if marker in line:
                 line = line[line.index(marker):]
                 break
@@ -61,6 +66,8 @@ def inspect_log(text, returncode, out):
         print(line, flush=True)
         if line.startswith('INFANTRY_BEACHHEAD_RESULT:'):
             results[record['name']] = record
+        elif line.startswith(('INFANTRY_BEACHHEAD_WAY:', 'INFANTRY_BEACHHEAD_FIT:')):
+            extra[record['name']] = record
         elif line.startswith(('INFANTRY_BEACHHEAD_CASE:', 'INFANTRY_BEACHHEAD_FAIL:')):
             cases.append(record)
             # The engine lines since the previous case marker are this case's (each case is its own game).
@@ -69,7 +76,7 @@ def inspect_log(text, returncode, out):
                 states[record['name']] = pending_states
             pending_events, pending_states = [], []
     (out / 'observations.json').write_text(json.dumps(
-        {'returncode': returncode, 'cases': cases, 'results': results, 'events': events,
+        {'returncode': returncode, 'cases': cases, 'results': results, 'extra': extra, 'events': events,
          'states': {name: rows[-3:] for name, rows in states.items()}}, indent=2) + '\n', encoding='utf-8')
     if returncode != 0 or 'INFANTRY_BEACHHEAD_FAIL:' in text or text.count('INFANTRY_BEACHHEAD_PASS:') != 1:
         raise RuntimeError('Native infantry beachhead assertions failed: ' + str(out / 'run.log'))
@@ -103,6 +110,26 @@ def inspect_log(text, returncode, out):
             raise RuntimeError(name + ': a crew was sent at a lot that is no beachhead target')
     if results['campaign_gate']['campaign'] != 0:
         raise RuntimeError('campaign_gate: the switch acted for a campaign controller')
+    # The crew's way and fitness: refused while under fire or hurt, sent once clear or healed.
+    for name, key, refusal, idle, since in (('way_under_fire', 'INFANTRY_BEACHHEAD_WAY', 'refused_way',
+                                              'orders_under_fire', 'cleared'),
+                                             ('hurt_crew', 'INFANTRY_BEACHHEAD_FIT', 'crew_unfit', 'orders_hurt',
+                                              'healed')):
+        row = extra.get(name)
+        if row is None:
+            raise RuntimeError(f'{name}: no {key} line')
+        if row[refusal] < 1 or row[idle] != 0:
+            raise RuntimeError(f'{name}: not refused ({refusal}={row[refusal]}, {idle}={row[idle]})')
+        orders = [line['cycle'] for line in events[name] if line.get('event') == 'order' and line.get('house') == BOT_HOUSE]
+        if row['order'] == NO_CYCLE or row['order'] < row[since] or not orders or min(orders) < row[since]:
+            raise RuntimeError(f'{name}: the crew was not sent only after the way was clear or the crew fit')
+    if extra['way_under_fire']['capture'] == NO_CYCLE:
+        raise RuntimeError('way_under_fire: the lot was not captured once the way was clear')
+    killed = [line for line in events['crew_killed'] if line.get('event') == 'abandoned' and line.get('house') == BOT_HOUSE]
+    if len(killed) != 1 or killed[0].get('why') != 'crew_killed' or killed[0].get('fate0') != 'killed' \
+            or killed[0].get('fate1') not in ('killed', 'none'):
+        raise RuntimeError('crew_killed: no single abandoned line with why=crew_killed and killed members: '
+                           + json.dumps(killed))
     for name in ON:
         row = results[name]
         print(f'INFANTRY_BEACHHEAD_NUMBERS: name={name} order_s={(row["order"] - row["start"]) * 16 / 1000:.1f} '

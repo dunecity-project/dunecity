@@ -2787,9 +2787,10 @@ private:
     /// to capture enemy buildings on different rock formations and use them as a beachhead to grow a
     /// base of rocket turrets and other buildings to capture the terrain". A rock formation is a
     /// 4-connected area of rock and slab (as onOwnRockFormation). The unit pass sends two free
-    /// Troopers/Soldiers to a lightly defended enemy zone on a formation where the house has no
-    /// building; a formation without our Construction Yard where we hold a captured zone is a
-    /// beachhead, and the yards build Rocket Turrets there first, then zones. Nothing here is saved:
+    /// Troopers/Soldiers, fit to go and with a straight way clear of observed enemy fire, to a lightly
+    /// defended enemy zone on a formation where the house has no building; a formation without our
+    /// Construction Yard where we hold a captured zone is a beachhead, and the yards build Rocket
+    /// Turrets there first, then zones. Nothing here is saved:
     /// a loaded game relabels the terrain and starts a new mission the same way on every peer.
     /// A custom city game outside every campaign: where the switch acts and the state line is logged.
     bool beachheadCityGame() const;
@@ -2811,20 +2812,46 @@ private:
     int beachheadFormationOf(Coord origin, Coord size) const;
     std::map<int, BeachheadHold> surveyBeachheadFormations() const;
     bool isBeachhead(int formation, const BeachheadHold& hold) const;
-    Coord findBeachheadTurretSite(int formation, const BeachheadHold& hold);
-    Coord findBeachheadZoneSite(int formation, const BeachheadHold& hold);
+    /// The best legal site for the next Rocket Turret (zone) there; @a rtRefused is set when Stefan's Rocket
+    /// Turret range rule refused a site every other test passed.
+    Coord findBeachheadTurretSite(int formation, const BeachheadHold& hold, bool* rtRefused = nullptr);
+    Coord findBeachheadZoneSite(int formation, const BeachheadHold& hold, bool* rtRefused = nullptr);
     void trackBeachheadOrders(Uint32 now);
     void logBeachheadState(Uint32 now, const std::map<int, BeachheadHold>& held) const;
     std::vector<Uint32> beachheadLabels_;          ///< formation label of every tile, 0 off rock
     std::vector<int> beachheadFormationTiles_;     ///< tiles of each label
     std::vector<int> beachheadFormationKey_;       ///< each label's first tile index: its name in the logs
     Uint32 beachheadLabelsCycle_ = std::numeric_limits<Uint32>::max();
+    /// One crew member's way to the zone, for the abandoned line: where it was last seen on its way, its
+    /// distance to the zone then (tenths of a tile), its health (percent) and the visible enemy fighters
+    /// within kGuardRadius of it then, and why and when it left the way (fate null while it is on it).
+    struct BeachheadCrewWatch {
+        Coord last = Coord::Invalid();
+        int left10 = -1, health = 0, near = 0;
+        const char* fate = nullptr;
+        Uint32 left = 0;
+    };
     struct BeachheadMission {
         bool active = false;
         Uint32 zone = NONE_ID, cycle = 0;
-        int formationKey = -1;
+        int formationKey = -1, zoneHouse = -1;
         std::array<Uint32, 2> crew{{NONE_ID, NONE_ID}};
+        std::array<BeachheadCrewWatch, 2> watch{};
     } beachheadMission_;
+    /// The Zone Garrisons pass ended @a unit's Capture order (@a why, a literal): a crew member keeps it.
+    void noteBeachheadCrewEnded(Uint32 unit, const char* why);
+    /// Formations our missions captured on: a beachhead made there was made by an order (log only).
+    std::set<int> beachheadCapturedKeys_;
+    /// Where the scans without a mission stopped (cumulative, on the state line): scans, free soldiers
+    /// refused as hurt or under enemy fire, scans without a fit soldier, the enemy zones they saw, each
+    /// zone's first refusal, and lightly defended zones no fit soldier had a clear way to.
+    struct BeachheadFunnel {
+        int scans = 0, crewUnfit = 0, noCrew = 0, zones = 0, offRock = 0, ownRock = 0, smallRock = 0, held = 0,
+            retry = 0, unreachable = 0, noSide = 0, turret = 0, guarded = 0, wayUnsafe = 0;
+    } beachheadFunnel_;
+    /// Build-out needs that found no legal site, and those of them where the Rocket Turret range rule
+    /// (protocol 252) refused a site every earlier test had passed (cumulative, on the state line).
+    int beachheadNoSite_ = 0, beachheadRtRefused_ = 0;
     std::map<Uint32, Uint32> beachheadRetryAfter_;  ///< zone -> cycle it may be tried again
     Uint32 beachheadNextMission_ = 0;
     std::set<int> beachheadKnown_;                  ///< formation keys that are beachheads
