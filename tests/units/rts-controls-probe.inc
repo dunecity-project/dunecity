@@ -690,6 +690,100 @@ int runRtsControlsProbe() {
                 " rebound Guard ignores E; unbound Stop ignores S; unit and group tooltips agree");
     }
 
+    // Empty-selection right drags through the real SDL/Game input path, headless.
+    {
+        SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+        const auto savedCenter = screenborder->getCurrentCenter();
+        const bool savedOrders = settings.general.leftClickOrders;
+        const bool savedInvert = settings.general.invertRightDragPan;
+        const Uint32 tank = spawn(owner, Unit_Tank, Coord(4, 18));
+        auto select = [&](Uint32 id) {
+            game->unselectAll(game->selectedList); game->selectedList.clear();
+            if(id != NONE_ID) {
+                game->selectedList.insert(id);
+                game->getObjectManager().getObject(id)->setSelected(true);
+            }
+            game->selectionChanged(); game->pInterface->updateObjectInterface();
+        };
+        auto send = [&](Uint32 type, Coord pointer) {
+            SDL_Event event{}; event.type = type;
+            if(type == SDL_MOUSEMOTION) {
+                event.motion.x = pointer.x; event.motion.y = pointer.y;
+                event.motion.state = SDL_BUTTON_RMASK;
+            } else {
+                event.button.button = SDL_BUTTON_RIGHT;
+                event.button.x = pointer.x; event.button.y = pointer.y;
+            }
+            rtsRequire(SDL_PushEvent(&event) == 1, "Right-drag input rejected");
+            game->doInput();
+        };
+        const auto& area = screenborder->getScreenRect();
+        const Coord pointer(area.x + area.w/2, area.y + area.h/2);
+        const Coord end = pointer + Coord(24, -18);
+        auto centerMap = [&]() {
+            screenborder->setNewScreenCenter(Coord(currentGameMap->getSizeX()*TILESIZE/2,
+                                                    currentGameMap->getSizeY()*TILESIZE/2));
+        };
+        auto moveCommands = [&]() {
+            int count = 0;
+            for(const auto& [cycle, slot] : game->cmdManager.timeslot)
+                for(const auto& command : slot) if(command.getCommandID() == CMD_UNIT_MOVE2POS) ++count;
+            return count;
+        };
+        settings.general.leftClickOrders = false;
+        // Prime the hover position: button events do not update drawnMouseX/Y;
+        // otherwise the fixture's old (0,0) pointer can edge-scroll before motion.
+        send(SDL_MOUSEMOTION, pointer);
+        select(NONE_ID); centerMap();
+        const auto center = screenborder->getCurrentCenter();
+        const int before = moveCommands();
+        send(SDL_MOUSEBUTTONDOWN, pointer);
+        send(SDL_MOUSEMOTION, pointer + Coord(4, 4));
+        rtsRequire(!screenborder->isMousePanning() && screenborder->getCurrentCenter() == center,
+                   "Sub-threshold right click panned");
+        send(SDL_MOUSEBUTTONUP, pointer + Coord(4, 4));
+        rtsRequire(!screenborder->isRightDragArmed() && moveCommands() == before,
+                   "Ordinary empty right click retained drag or issued an order");
+        for(bool invert : {false, true}) {
+            settings.general.invertRightDragPan = invert;
+            centerMap();
+            const Coord delta(screenborder->screen2worldX(end.x) - screenborder->screen2worldX(pointer.x),
+                              screenborder->screen2worldY(end.y) - screenborder->screen2worldY(pointer.y));
+            send(SDL_MOUSEBUTTONDOWN, pointer); send(SDL_MOUSEMOTION, end);
+            rtsRequire(screenborder->isMousePanning() && screenborder->getCurrentCenter() ==
+                       (invert ? center + delta : center - delta), "Right drag did not track expected zoom pixels/direction");
+            send(SDL_MOUSEBUTTONUP, end);
+            rtsRequire(!screenborder->isRightDragArmed() && moveCommands() == before, "Right drag issued a unit command or stuck");
+        }
+        // A unit's right-drag remains an immediate move order, not a camera grab.
+        select(tank); centerMap();
+        send(SDL_MOUSEBUTTONDOWN, pointer); send(SDL_MOUSEMOTION, end); send(SDL_MOUSEBUTTONUP, end);
+        rtsRequire(screenborder->getCurrentCenter() == center && !screenborder->isRightDragArmed()
+                   && moveCommands() == before + 1, "Selected-unit right order became a pan");
+        select(factoryID); centerMap();
+        send(SDL_MOUSEBUTTONDOWN, pointer); send(SDL_MOUSEMOTION, end); send(SDL_MOUSEBUTTONUP, end);
+        rtsRequire(screenborder->getCurrentCenter() == center && !screenborder->isRightDragArmed(),
+                   "Selected-building right drag panned");
+        // Left-click-order cancellation must not arm a drag after clearing selection.
+        settings.general.leftClickOrders = true; select(tank);
+        send(SDL_MOUSEBUTTONDOWN, pointer); send(SDL_MOUSEMOTION, end); send(SDL_MOUSEBUTTONUP, end);
+        rtsRequire(game->selectedList.empty() && screenborder->getCurrentCenter() == center,
+                   "Selection-clearing right press armed pan");
+        game->setCursorMode(Game::CursorMode_Placing);
+        send(SDL_MOUSEBUTTONDOWN, pointer); send(SDL_MOUSEMOTION, end); send(SDL_MOUSEBUTTONUP, end);
+        rtsRequire(game->currentCursorMode == Game::CursorMode_Normal && screenborder->getCurrentCenter() == center,
+                   "Placement cancellation turned into pan");
+        const Coord sidebar(area.x + area.w + 10, area.y + area.h - 30);
+        send(SDL_MOUSEBUTTONDOWN, sidebar); send(SDL_MOUSEMOTION, end); send(SDL_MOUSEBUTTONUP, end);
+        rtsRequire(!screenborder->isRightDragArmed() && screenborder->getCurrentCenter() == center,
+                   "Sidebar press armed map pan");
+        settings.general.leftClickOrders = savedOrders;
+        settings.general.invertRightDragPan = savedInvert;
+        select(NONE_ID); retire(tank);
+        screenborder->setNewScreenCenter(savedCenter);
+        SDL_Log("RTS_CONTROLS_RIGHTDRAG_PASS: threshold, grab/invert pixels, unit/building/placement/sidebar gating, selection cancel");
+    }
+
     // ---- 5. Save round trip: queue, patrol, HOLD and repeat flags --------------------------
     const Uint32 queued = spawn(owner, Unit_Tank, Coord(2, 2));
     const Uint32 patroller = spawn(owner, Unit_Tank, Coord(2, 9));

@@ -98,3 +98,62 @@ TEST_CASE("On an offscreen zoom board, screen pixels map to the world point draw
     CHECK_FALSE(border.drawsOffscreen());
     CHECK(border.getDrawingRect().y == area.y);
 }
+
+TEST_CASE("Right drag waits for threshold, tracks zoom pixels in either direction and clamps", "[zoom][right-drag-pan]") {
+    RestoreZoom restore;
+    CHECK_FALSE(SettingsClass::GeneralClass{}.invertRightDragPan);
+    const SDL_Rect area{0, 32, 800, 600};
+    for(int step = 0; step < ZoomSteps::kCount; ++step) {
+        const auto render = ZoomSteps::renderFor(step, area.w, area.h, 8192);
+        REQUIRE(render);
+        currentZoomlevel = render->spriteLevel;
+        for(bool invert : {false, true}) {
+            INFO("zoom " << step << " invert " << invert);
+            ScreenBorder border(area);
+            border.setDrawingBoardSize(render->boardWidth, render->boardHeight);
+            border.adjustScreenBorderToMapsize(128, 128);
+            border.setNewScreenCenter({4096, 4096});
+            const Coord center = border.getCurrentCenter();
+            SDL_MouseButtonEvent press{};
+            press.button = SDL_BUTTON_RIGHT; press.x = 400; press.y = 300;
+            border.armRightDragPan(press);
+            SDL_Event event{}; event.type = SDL_MOUSEMOTION;
+            event.motion.x = 404; event.motion.y = 304;
+            CHECK_FALSE(border.handleRightDragPan(event, true, invert));
+            CHECK_FALSE(border.isMousePanning());
+            CHECK(border.getCurrentCenter() == center);
+            const Coord delta(border.screen2worldX(424) - border.screen2worldX(400),
+                              border.screen2worldY(282) - border.screen2worldY(300));
+            // Many one-pixel events must equal one total movement, even at fractional zoom.
+            for(int dx = 5; dx <= 24; ++dx) {
+                event.motion.x = 400 + dx; event.motion.y = 282;
+                REQUIRE(border.handleRightDragPan(event, true, invert));
+            }
+            CHECK(border.getCurrentCenter() == (invert ? center + delta : center - delta));
+            event.type = SDL_MOUSEBUTTONUP; event.button.button = SDL_BUTTON_RIGHT;
+            CHECK(border.handleRightDragPan(event, true, invert));
+            CHECK_FALSE(border.isRightDragArmed());
+            const Coord released = border.getCurrentCenter();
+            event.type = SDL_MOUSEMOTION; event.motion.x = 450; event.motion.y = 330;
+            CHECK_FALSE(border.handleRightDragPan(event, true, invert));
+            CHECK(border.getCurrentCenter() == released);
+
+            border.armRightDragPan(press);
+            event.motion.x = invert ? -100000 : 100000;
+            event.motion.y = event.motion.x;
+            REQUIRE(border.handleRightDragPan(event, true, invert));
+            CHECK(border.getTopLeftCorner() == Coord(0, 0));
+            event.motion.x += invert ? 20 : -20;
+            event.motion.y += invert ? 20 : -20;
+            REQUIRE(border.handleRightDragPan(event, true, invert));
+            CHECK(border.getTopLeftCorner().x > 0);
+            CHECK(border.getTopLeftCorner().y > 0);
+            event.type = SDL_WINDOWEVENT; event.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+            border.handleRightDragPan(event, true, invert);
+            CHECK_FALSE(border.isRightDragArmed());
+            border.armRightDragPan(press);
+            border.handleRightDragPan(SDL_Event{}, false, invert);
+            CHECK_FALSE(border.isRightDragArmed());
+        }
+    }
+}

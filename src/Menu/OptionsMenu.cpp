@@ -398,6 +398,8 @@ OptionsMenu::OptionsMenu() : MenuBase()
     addControl(cameraKeysHBox,wasdCameraCheckbox,"WASD camera (W/A/S/D hotkeys then need Shift)",settings.general.wasdCamera);
     wasdCameraCheckbox.setTooltipText(_("Off: W, A, S and D are command keys (A Attack Move, S Stop, D Carryall drop). On: they scroll the map and a command on one of them needs Shift; the Hotkeys tab and the tooltips show the keys in effect."));
     addControl(mouseOrdersHBox,leftClickOrdersCheckbox,"Left-click orders (drag to select, right-click cancels)",settings.general.leftClickOrders);
+    addControl(rightDragPanHBox,invertRightDragPanCheckbox,"Invert right-drag pan",settings.general.invertRightDragPan);
+    invertRightDragPanCheckbox.setTooltipText(_("With nothing selected, hold right mouse and drag the map. Off: grab the map, moving it with the cursor. On: scroll the view in the cursor's direction."));
     addControl(movementPathsHBox,movementPathsCheckbox,"Show movement paths for selected units",settings.general.showMovementPaths);
     addControl(formationMovesHBox,formationMovesCheckbox,"Move groups in formation",settings.general.formationMoves);
     formationMovesCheckbox.setTooltipText(fmt::sprintf(_("Two or more ground units ordered to one spot spread out in the chosen shape (Box, Combined arms, Line or Column) and keep the slowest one's pace; attack-move and patrol hunt in formation until they meet the enemy. %s switches it in game, %s picks the shape, and the unit panel shows both; picking a shape forms the selected units up in it where they stand."),
@@ -595,6 +597,7 @@ void OptionsMenu::onChangeOption(bool bInteractive) {
     bChanged |= settings.general.scrollSpeed != scrollSpeedDropDownBox.getSelectedEntryIntData();
     bChanged |= settings.general.wasdCamera != wasdCameraCheckbox.isChecked();
     bChanged |= settings.general.leftClickOrders != leftClickOrdersCheckbox.isChecked();
+    bChanged |= settings.general.invertRightDragPan != invertRightDragPanCheckbox.isChecked();
     bChanged |= settings.general.showMovementPaths != movementPathsCheckbox.isChecked();
     bChanged |= settings.general.formationMoves != formationMovesCheckbox.isChecked();
     bChanged |= settings.general.diagnosticLogs != diagnosticLogsCheckbox.isChecked();
@@ -673,6 +676,7 @@ void OptionsMenu::onOptionsOK() {
     settings.general.scrollSpeed = scrollSpeedDropDownBox.getSelectedEntryIntData();
     settings.general.wasdCamera=wasdCameraCheckbox.isChecked();
     settings.general.leftClickOrders=leftClickOrdersCheckbox.isChecked();
+    settings.general.invertRightDragPan=invertRightDragPanCheckbox.isChecked();
     settings.general.showMovementPaths=movementPathsCheckbox.isChecked();
     settings.general.formationMoves=formationMovesCheckbox.isChecked();
     settings.general.diagnosticLogs=diagnosticLogsCheckbox.isChecked();
@@ -846,6 +850,7 @@ void OptionsMenu::saveConfiguration2File() {
     myINIFile.setIntValue("General","Scroll Speed",settings.general.scrollSpeed);
     myINIFile.setBoolValue("General","WASD Camera",settings.general.wasdCamera);
     myINIFile.setBoolValue("General","Left Click Orders",settings.general.leftClickOrders);
+    myINIFile.setBoolValue("General","Invert Right-Drag Pan",settings.general.invertRightDragPan);
     myINIFile.setBoolValue("General","Movement Paths",settings.general.showMovementPaths);
     myINIFile.setBoolValue("General","Formation Moves",settings.general.formationMoves);
     myINIFile.setIntValue("General","Formation Shape",settings.general.formationShape);

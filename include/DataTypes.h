@@ -190,6 +190,7 @@ public:
         int             duneCityCampaignSkin = 0; ///< 0=SimCity, 1=Dune2; presentation only
         bool            wasdCamera = false;
         bool            leftClickOrders = false;
+        bool            invertRightDragPan = false; ///< Off: grab map; on: scroll view with mouse movement
         bool            showMovementPaths = true;
         bool            formationMoves = true;    ///< Move groups of 2+ ground units in formation (Ctrl+F)
         int             formationShape = 0;       ///< FormationPlanner::Shape id of player formation orders (Ctrl+Shift+F, unit panel); removed ids load as Box

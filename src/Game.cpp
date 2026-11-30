@@ -3279,6 +3279,12 @@ void Game::doInput()
             bulldozeDragging = false;
             continue;
         }
+        if(screenborder->handleRightDragPan(event, mapTouchEnabled && selectedList.empty()
+                && currentCursorMode == CursorMode_Normal, settings.general.invertRightDragPan)) {
+            selectionMode = false;
+            bulldozeDragging = false;
+            continue;
+        }
 
         if(pNetworkManager && pNetworkManager->lateJoinPaused() && event.type!=SDL_QUIT && dynamic_cast<JoinProgressWindow*>(pInGameMenu.get())==nullptr) continue;
         if(pInGameMenu != nullptr) {
@@ -3465,6 +3471,7 @@ case CursorMode_Heal: {
 
                         case SDL_BUTTON_RIGHT: {
                             //if the right mouse button is pressed
+                            const bool mayPan = selectedList.empty() && currentCursorMode == CursorMode_Normal;
 
                             if(currentCursorMode != CursorMode_Normal) {
                                 //cancel special cursor mode
@@ -3492,6 +3499,9 @@ case CursorMode_Heal: {
                                     }
                                 }
                             }
+                            // Existing click actions above remain immediate (including plot cancellation).
+                            // Only an empty selection at the original press can start a map grab.
+                            if(mayPan) screenborder->armRightDragPan(*mouse);
                         } break;    //end of SDL_BUTTON_RIGHT
                     }
                 } break;
@@ -3635,9 +3645,10 @@ case CursorMode_Heal: {
         }
     }
 
-    if(screenborder->isMousePanning() && (pInGameMenu || pInGameMentat
+    if((screenborder->isMousePanning() || screenborder->isRightDragArmed()) && (pInGameMenu || pInGameMentat
        || pWaitingForOtherPlayers || pInterface->hasChildWindow())) {
         screenborder->handleMiddlePan(SDL_Event{}, false);
+        screenborder->handleRightDragPan(SDL_Event{}, false, settings.general.invertRightDragPan);
     }
     const bool touchPointer = pointerIsTouch();
     if((pInGameMenu == nullptr) && (pInGameMentat == nullptr) && (pWaitingForOtherPlayers == nullptr)

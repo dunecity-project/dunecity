@@ -96,6 +96,8 @@ private:
     HBox        scrollHBox;
     HBox        cameraKeysHBox, mouseOrdersHBox, movementPathsHBox, formationMovesHBox;
     Checkbox    wasdCameraCheckbox, leftClickOrdersCheckbox, movementPathsCheckbox, formationMovesCheckbox;
+    HBox        rightDragPanHBox;
+    Checkbox    invertRightDragPanCheckbox;
     DropDownBox scrollSpeedDropDownBox;
     HBox        introHBox;
     HBox        diagnosticLogsHBox;

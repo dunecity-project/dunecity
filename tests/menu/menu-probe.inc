@@ -2662,6 +2662,8 @@ int runMenuProbe() {
         menuRequire(menu.interfaceSizeDropDownBox.getParent()==&menu.interfaceHBox,"Interface size missing from Settings");
         menuRequire(menu.pages[1].getMinimumSize().y <= menu.pages[1].getSize().y,"Graphics controls overflow");
         menuRequire(menu.pages[4].getMinimumSize().y <= menu.pages[4].getSize().y,"Advanced controls overflow");
+        menuRequire(menu.pages[3].getMinimumSize().y <= menu.pages[3].getSize().y,"Controls overflow");
+        menuRequire(menu.invertRightDragPanCheckbox.isChecked()==settings.general.invertRightDragPan,"Right-drag preference not reflected in Settings");
         menuRequire(menu.diagnosticLogsCheckbox.isChecked()==settings.general.diagnosticLogs,"Diagnostic preference not reflected in Settings");
         menu.diagnosticLogsCheckbox.setChecked(!settings.general.diagnosticLogs);
         menu.onChangeOption(true);
@@ -2678,9 +2680,11 @@ int runMenuProbe() {
         menu.playSFXCheckbox.setChecked(!settings.audio.playSFX);
         menu.wasdCameraCheckbox.setChecked(true);
         menu.leftClickOrdersCheckbox.setChecked(true);
+        menu.invertRightDragPanCheckbox.setChecked(true);
         menu.movementPathsCheckbox.setChecked(false);
         menu.onOptionsOK();
         menuRequire(settings.general.wasdCamera && settings.general.leftClickOrders && !settings.general.showMovementPaths,"Input options not applied");
+        menuRequire(settings.general.invertRightDragPan,"Right-drag preference not applied");
         INIFile savedOptions(getConfigFilepath());
         menuRequire(settings.general.diagnosticLogs==diagnostics
             && savedOptions.getBoolValue("General","Diagnostic Logs",!diagnostics)==diagnostics,"Diagnostic preference not applied/persisted");
@@ -2689,6 +2693,7 @@ int runMenuProbe() {
         menuRequire(savedOptions.getBoolValue("General","WASD Camera",false)
             && savedOptions.getBoolValue("General","Left Click Orders",false)
             && !savedOptions.getBoolValue("General","Movement Paths",true),"Input options not persisted");
+        menuRequire(savedOptions.getBoolValue("General","Invert Right-Drag Pan",false),"Right-drag preference not persisted");
         menuRequire(menu.isQuiting(),"Unchanged legacy network field blocked audio apply");
     }
     {

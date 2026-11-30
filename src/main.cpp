@@ -1319,6 +1319,7 @@ int main(int argc, char *argv[]) {
             constexpr bool defaultLeftClickOrders = false;
 #endif
             settings.general.leftClickOrders = myINIFile.getBoolValue("General","Left Click Orders",defaultLeftClickOrders);
+            settings.general.invertRightDragPan = myINIFile.getBoolValue("General","Invert Right-Drag Pan",false);
             settings.general.showMovementPaths = myINIFile.getBoolValue("General","Movement Paths",true);
             settings.general.formationMoves = myINIFile.getBoolValue("General","Formation Moves",true);
             settings.general.formationShape = static_cast<int>(FormationPlanner::shapeFromId(

@@ -207,7 +207,18 @@ public:
     /// Local mouse camera controls, shared by games and the map editor.
     /// Consumed middle-button events never reach selection, commands or painting.
     bool handleMiddlePan(const SDL_Event& event, bool enabled);
-    bool isMousePanning() const { return mousePanning; }
+    bool isMousePanning() const { return mousePanning || rightDrag == RightDrag::Panning; }
+
+    /// Right-button map grab. Game::doInput arms it on a right press with nothing selected;
+    /// the press becomes a drag only once the pointer has moved more than kRightDragThreshold
+    /// pixels, so a right click that stays put is unchanged. The drag follows the pointer 1:1
+    /// at the current zoom: by default the map moves with it (the view scrolls the opposite
+    /// way); invert scrolls the view the way the mouse moves. Returns true for the events the
+    /// drag consumed (its motion and its release).
+    static constexpr int kRightDragThreshold = 4;
+    void armRightDragPan(const SDL_MouseButtonEvent& press);
+    bool handleRightDragPan(const SDL_Event& event, bool enabled, bool invert);
+    bool isRightDragArmed() const { return rightDrag != RightDrag::Idle; }
     /// One zoom step per wheel notch; fractional trackpad input is accumulated/rate-limited.
     int mouseWheelZoom(const SDL_MouseWheelEvent& wheel);
     void resetMouseWheelZoom() { wheelRemainder = 0; wheelSmooth = false; }
@@ -427,6 +438,12 @@ private:
     bool mousePanning = false;
     int cursorBeforePan = SDL_ENABLE;
     Coord panAnchor;
+    enum class RightDrag { Idle, Pending, Panning };
+    RightDrag rightDrag = RightDrag::Idle;
+    Coord rightDragPointer, rightDragCenter;
+    void endRightDragPan();
+    /// View centre in world coordinates without the shaking offset, as setNewScreenCenter takes it.
+    Coord viewCenter() const { return topLeftCorner + (bottomRightCorner - topLeftCorner)/2; }
     float wheelRemainder = 0;
     Uint32 wheelLastEvent = 0;
     Uint32 wheelLastStep = 0;
