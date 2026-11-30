@@ -16,6 +16,7 @@
 #include <misc/OMemoryStream.h>
 #include <structures/BuilderBase.h>
 #include <structures/StructureBase.h>
+#include <dunecity/RefineryPlacement.h>
 
 void runSiloRecoveryProbe(Game& game) {
     auto require=[](bool ok,const char* why) {
@@ -44,6 +45,43 @@ void runSiloRecoveryProbe(Game& game) {
                 found.push_back(static_cast<BuilderBase*>(structure));
         return found;
     };
+    // Stefan: "building placement algorithm look at current logs and save 'place by sand' - refineries don't need road between them and the sand - save space place BY THE FUCKING SAND".
+    // Silo recovery needs a harvesting base, not an inland-refinery exception.
+    // Put the starting MCV beside EXISTING reachable shore; the partner still
+    // has to deploy it normally, and every Silo behaviour assertion stays.
+    if (yards().empty()) {
+        UnitBase* mcv = nullptr;
+        for (auto* unit : unitList)
+            if (unit->getOwner() == house && unit->getItemID() == Unit_MCV) { mcv = unit; break; }
+        require(mcv != nullptr, "Custom Silo fixture has no starting MCV");
+        const Coord cySize = getStructureSize(Structure_ConstructionYard);
+        const Coord refSize = getStructureSize(Structure_Refinery);
+        Coord chosen = Coord::Invalid();
+        int closest = std::numeric_limits<int>::max();
+        for (int y = 0; y + refSize.y <= currentGameMap->getSizeY(); ++y)
+            for (int x = 0; x + refSize.x <= currentGameMap->getSizeX(); ++x) {
+                const unsigned sides = RefineryPlacement::roadFreeSandSides(*currentGameMap,
+                    x, y, refSize.x, refSize.y);
+                if (!sides || !currentGameMap->okayToPlaceStructure(x, y, refSize.x, refSize.y, false, nullptr)
+                    || bot->siteDangerAt(Coord(x, y), refSize, Structure_Refinery) > 0
+                    || bot->rocketTurretRangeBans(Coord(x, y), refSize, Structure_Refinery)) continue;
+                if (game.isCitySimEnabled() && !RefineryPlacement::cityFrontage(*currentGameMap,
+                        x, y, refSize.x, refSize.y, sides)) continue;
+                const Coord candidates[] = {Coord(x - cySize.x - 1, y), Coord(x + refSize.x + 1, y),
+                    Coord(x, y - cySize.y - 1), Coord(x, y + refSize.y + 1)};
+                for (const Coord at : candidates) {
+                    if (!currentGameMap->okayToPlaceStructure(at.x, at.y, cySize.x, cySize.y, false, nullptr)
+                        || bot->siteDangerAt(at, cySize, Structure_ConstructionYard) > 0
+                        || bot->rocketTurretRangeBans(at, cySize, Structure_ConstructionYard)) continue;
+                    const int distance = std::abs(at.x - mcv->getLocation().x) + std::abs(at.y - mcv->getLocation().y);
+                    if (distance < closest) { closest = distance; chosen = at; }
+                }
+            }
+        require(chosen.isValid(), "Silo fixture has no safe natural shore for its harvesting base");
+        mcv->setLocation(chosen);
+        SDL_Log("SILO_RECOVERY_SETUP: house=%d mcv=%u x=%d y=%d natural_shore=1",
+            houseID, mcv->getObjectID(), chosen.x, chosen.y);
+    }
     const Uint32 yardDeadline=game.getGameCycleCount()+MILLI2CYCLES(60000);
     do game.updateGameState(); while(yards().empty() && game.getGameCycleCount()<yardDeadline && !game.finished);
     require(!yards().empty(),"The partner never deployed a Construction Yard");

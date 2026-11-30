@@ -17,6 +17,9 @@ def production_map(path):
     # therefore proves production (infantry from destroyed structures do not).
     # Separate rock/spice islands keep this a five-minute production smoke rather
     # than an early-conquest race. This is not a balance/combat benchmark.
+    # Stefan: "building placement algorithm look at current logs and save 'place by sand' - refineries don't need road between them and the sand - save space place BY THE FUCKING SAND".
+    # This production fixture supplies reachable shore, not an inland-refinery
+    # exception: each yard starts on its rock island near the existing sand.
     size = 256
     rows = []
     for y in range(size):
@@ -26,8 +29,8 @@ def production_map(path):
                     'TimeOut=0\n[MAP]\nSizeX=256\nSizeY=256\n' + '\n'.join(rows)
                     + '\n[Player1]\nCredits=50000\nBrain=Team1\n'
                     '[Player2]\nCredits=50000\nBrain=Team2\n'
-                    '[STRUCTURES]\nID000=Player1,Const Yard,256,5140\n'
-                    'ID001=Player2,Const Yard,256,60396\n', encoding='ascii')
+                    '[STRUCTURES]\nID000=Player1,Const Yard,256,5179\n'
+                    'ID001=Player2,Const Yard,256,60354\n', encoding='ascii')
 
 
 def check_payload(entry):
