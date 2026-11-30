@@ -132,6 +132,11 @@ inline void report(Game& game, const char* phase) {
 
 inline void run(Game& game) {
     SaveRearGarrisonAudit::Observer rear(game);
+    // BALANCE_SAVE_RNG_SKEW=k (k != 0): replicate k of the continuation, the game's random generator reseeded
+    // after the load (turret_drill_save pools four, tests/ai/turret-drill-save.py). 0 or unset: the save's own.
+    if (const char* skew = std::getenv("BALANCE_SAVE_RNG_SKEW"))
+        if (const int k = std::atoi(skew))
+            game.randomGen.setSeed(game.randomGen.getSeed() ^ (0x9E3779B9u * Uint32(k)));
     report(game, "loaded");
     // Play on with the AI (BALANCE_SAVE_HOUSE_AUDIT_EXTRA minutes) and audit every 10 minutes, at each of
     // BALANCE_SAVE_HOUSE_AUDIT_AT (minutes after the load, "23,48") and at the end.

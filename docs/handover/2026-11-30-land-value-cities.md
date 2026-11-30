@@ -67,6 +67,48 @@ Targeted set on the fix: 10/10 PASS (`20261130T150641-lvc-fix2-targeted-e23629`)
 cases). Goldens: `20261130T150642/150643-lvc-golden2-*`. Activation count: diagnostic run
 `20261130T152057-lvc-activation-32534e`.
 
-Not verified: other saves with touching cities, effects-scan time on the Mini performance gate,
-and play on the Air. The clean-read acceptance approved for LauncherCentreAim (6945324d7) was not
-needed and is not included.
+Not verified: play on the Air. The clean-read acceptance approved for LauncherCentreAim (6945324d7)
+was not needed and is not included. `perf_regression` passed on the Mini in the push gate
+(`20261130T160151-i7-gate-perf-1b9a7ade2-8bd2b9`).
+
+## Push gate: two single-game lines flipped, now pooled (Main approved)
+
+The push gate on 1b9a7ade2 (`20261130T160150-i7-gate-aws-1b9a7ade2-732158`) failed two lines that
+passed on 833a538b9: `turret_drill_save` "Ordos structures lost ... above the control" (353 against
+365) and `palace_worm_real_game` A4 (10 of 23 bursts near a Fremen refinery). Both games are played
+differently by 258. In Stefan's save the rule moves 3,589 of 7,678 developed blocks at the load
+and 6,945 of 8,078 by minute 95 (mean distance 43 against 60). In the 160x160 games no block moves
+until two houses' cities meet; at each game's last scan, 0 (seeds 9103, 9104) to 927 (9105) of
+1,500-2,800 blocks.
+
+Neither line measured a product change. Diagnostic runs (never landed) of four RNG replicates of the
+turret drill and six seeds of the worm, at both commits (`20261130T163412-lvc-red-diag-833-62a518`,
+`20261130T163412-lvc-red-diag-1b9a-9535d7`):
+
+| Ordos structures lost, drill / control | replicate 0 | 1 | 2 | 3 | pooled, a game |
+|---|---|---|---|---|---|
+| 833a538b9 (257) | 258 / 225 | 361 / 359 | 448 / 345 | 355 / 374 FAIL | 356 / 326 |
+| 1b9a7ade2 (258) | 353 / 365 FAIL | 412 / 410 | 358 / 334 | 339 / 303 | 366 / 353 |
+
+Every other line passed in all eight replicate pairs. The worm's flip was seed 9102 alone: before
+258, Fremen was wiped out there (no lots at minute 45) after 10 worms, 1 of 4 bursts near; after,
+it survived with 20 worms, 2 of 10 near. Seeds 9101, 9103, 9104 and 9106 played identically. Over
+six seeds A4 stood at 28 of 45 before and 29 of 52 after.
+
+Expectation change, Main, 2026-11-30: "pooling over more samples with unchanged thresholds is
+stronger evidence, not a loosening". `turret_drill_save` plays four RNG replicates per arm
+(`BALANCE_SAVE_RNG_SKEW` 0-3 in `tests/ai/save-house-audit.inc`; 0 is the save's own) and asserts
+each line on the four pooled, against four times the per-game threshold; the switch must fire in
+every replicate. Replicate k of the drill is paired with replicate k of the control.
+`palace_worm_real_game` plays seeds 9101-9106. No threshold changed.
+
+Main's condition was that the pooled tests still fail a broken feature
+(`20261130T165743-lvc-pooled-neg-37d5ff`, never landed):
+
+- drill arm playing the control: 5 lines FAIL (no drill orders, 49% touching, 5 within 8 tiles a
+  game, damage and Ordos losses tied with the control at 268k and 353 a game);
+- Palace worm bloom sites anchored on the enemies' refineries: A4 FAIL, 0 of 28 bursts near (median
+  73.5 tiles).
+
+Cost: `turret_drill_save` runs eight games at once (PROCESSORS 8), 611 s on aws-mel4 and 890 s on
+the Mini; `palace_worm_real_game` seven, 338 s on aws-mel2.

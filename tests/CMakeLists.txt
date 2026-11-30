@@ -1543,12 +1543,13 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
         set_tests_properties(turret_front_probe PROPERTIES TIMEOUT 2400 PROCESSORS 2)
         # Stefan's turret drill demonstration as the acceptance test (CLAUDE.md "Asked-for behaviour",
         # rule 3): his save tests/saves/data/seewhatidid-dunecity.dls.gz played on 23 minutes with
-        # TurretDrill on and off; the drill must reach half his footprint by minute 95 (new turrets, mass,
-        # stand-off, damage, Ordos structures lost) and beat the control. tests/ai/turret-drill-save.py.
+        # TurretDrill on and off, four RNG replicates each (eight games at once), pooled; the drill must reach
+        # half his footprint by minute 95 (new turrets, mass, stand-off, damage, Ordos structures lost) and
+        # beat the control. tests/ai/turret-drill-save.py.
         dunecity_add_test(headless nightly NAME turret_drill_save COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/turret-drill-save.py
             --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/turret-drill-save)
-        set_tests_properties(turret_drill_save PROPERTIES TIMEOUT 2700 PROCESSORS 2)
+        set_tests_properties(turret_drill_save PROPERTIES TIMEOUT 2700 PROCESSORS 8)
         # EconomyFirst (Stefan's last Air game, 2026-11-28: "the ai needs to escape the poverty trap on low / no
         # spice maps"): on his map with the switch on, house Neutral orders MCVs, holds unit cash, zones and adds
         # zones ahead of the same game with it off; off it never acts; on a spice-rich map it does not act.
@@ -1741,7 +1742,7 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             ${CMAKE_SOURCE_DIR}/tests/units/run-palace-ready-click-probe.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/palace-ready-click-probe)
         set_tests_properties(palace_ready_click_probe PROPERTIES TIMEOUT 600 PROCESSORS 2)
-        # Four independent full QuantBot games: worm ON seeds 9101/9102/9103 and OFF seed 9101,
+        # Seven independent full QuantBot games: worm ON seeds 9101-9106 and OFF seed 9101, pooled,
         # on generated 160x160 DuneCity. Each uses the existing inline path-workers=1 setting.
         dunecity_add_test(headless nightly NAME palace_worm_real_game COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/run-palace-worm-real-game.py

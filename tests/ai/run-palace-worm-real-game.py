@@ -5,8 +5,12 @@ Stefan, 2026-11-27: "i want freeman house to get a worm as its palace special - 
 over the worm and can eat enemy units with it via hunt, or can explode to create spice where the ai
 wants near its base", and the AI behaviour tweaked to use it.
 
-Plays QuantBot Brutal free-for-alls through tests/ai/vanilla-match.py, with the rule on and, for one
-seed, off, and asserts each acceptance line from the PALACE_WORM lines of the match log (worms.csv).
+Plays QuantBot Brutal free-for-alls through tests/ai/vanilla-match.py, with the rule on (seeds 9101-9106)
+and, for one seed, off, and asserts each acceptance line from the PALACE_WORM lines of the match log
+(worms.csv), pooled over the games. Six seeds, not three, since 2026-11-30: with three, A4 rested on one
+game's few bursts (seed 9102: 1 of 4 bursts near a refinery when Fremen was wiped out early, 2 of 10 when it
+survived), and a change elsewhere flipped it; over six it stood at 28 of 45 and 29 of 52. Main, 2026-11-30:
+"pooling over more samples with unchanged thresholds is stronger evidence, not a loosening".
 The map is the game's own Random Skirmish, 4 players, 160x160, DuneCity (rs160-dunecity, Fremen,
 Harkonnen, Atreides, Ordos), the set-up of the OFF/ON measurement and of quantbot_ffa_army_deploys:
 there the Fremen house starts with a Palace and its first charge is due at 5 minutes. On the bundled
@@ -48,7 +52,7 @@ parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.R
 parser.add_argument('--build-dir', default=str(root / 'build'))
 parser.add_argument('--output-dir', type=Path, required=True)
 parser.add_argument('--map', default='rs160-dunecity')
-parser.add_argument('--seeds', nargs='+', type=int, default=[9101, 9102, 9103])
+parser.add_argument('--seeds', nargs='+', type=int, default=[9101, 9102, 9103, 9104, 9105, 9106])
 parser.add_argument('--minutes', type=int, default=45)
 parser.add_argument('--jobs', type=int, default=1,
                     help='Independent complete matches at once, across both arms (default: full serial run)')
