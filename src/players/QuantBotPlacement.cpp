@@ -1199,7 +1199,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                 if (cityZonePlacement && getGameInitSettings().getGameOptions().concreteRequired
                     && !getMap().okayToPlaceStructure(placeLocationX,placeLocationY,newSizeX,newSizeY,false,getHouse(),true)) continue;
                 const unsigned sandSides = refineryPlacement
-                    ? RefineryPlacement::sandSides(getMap(), placeLocationX, placeLocationY, newSizeX, newSizeY) : 0;
+                    ? RefineryPlacement::roadFreeSandSides(getMap(), placeLocationX, placeLocationY, newSizeX, newSizeY) : 0;
                 if (refineryPlacement && !sandSides) { ++sandRejected; continue; }
                 ++candidates;
                 if (overlapsReservedStructure(placeLocationX, placeLocationY, newSizeX, newSizeY)) { ++reservedRejected; continue; }

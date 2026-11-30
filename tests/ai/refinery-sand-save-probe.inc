@@ -78,8 +78,15 @@ void run(Game& game, int minutes) {
         check(false);
     }
     for (int h = 0; h < NUM_HOUSES; ++h)
-        if (const House* house = game.getHouse(h); house && bot(house))
-            SDL_Log("REFINERY_SAND_HOUSE: house=%d added=%d cycle=%u", h, added[h], game.getGameCycleCount());
+        if (const House* house = game.getHouse(h); house && bot(house)) {
+            // Only after the measured continuation: expose a zero-activation
+            // house's actual safe-sand-site/funding state, without ordering one.
+            auto* quantBot = const_cast<QuantBot*>(bot(house));
+            quantBot->clearPlacementCache();
+            const Coord nextSite = quantBot->findPlaceLocation(Structure_Refinery);
+            SDL_Log("REFINERY_SAND_HOUSE: house=%d added=%d safe_edge=%d site_x=%d site_y=%d credits=%d cycle=%u",
+                h, added[h], int(nextSite.isValid()), nextSite.x, nextSite.y, house->getCredits(), game.getGameCycleCount());
+        }
     SDL_Log("CAMPAIGN_BALANCE_RESULT: level=1 seed=%u attack_percent=100 partner=hard enemy=hard cycle=%u outcome=refinery_sand_save",
         game.getGameInitSettings().getRandomSeed(), game.getGameCycleCount());
 }

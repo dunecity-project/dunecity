@@ -4082,7 +4082,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
             if (!industryCrowded && (!placingSlab || plannedSlabLegal(itemToBePlaced, location))
                 && !rocketTurretRangeBans(location, itemsize, itemToBePlaced)
                 && (!RefineryPlacement::refinery(itemToBePlaced)
-                    || RefineryPlacement::sandSides(getMap(), location.x, location.y, itemsize.x, itemsize.y))
+                    || RefineryPlacement::roadFreeSandSides(getMap(), location.x, location.y, itemsize.x, itemsize.y))
                 && placeableAmongOwnUnits(location.x, location.y, itemsize.x, itemsize.y, itemToBePlaced)
                 && (itemToBePlaced != Structure_Road || !getMap().getTile(location.x,location.y)->isRoadConnection())
                 && cityRoadImpact(getMap(), location.x, location.y, itemsize.x, itemsize.y, itemToBePlaced).preservesConnections
@@ -4365,7 +4365,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                         && getMap().okayToPlaceStructure(site.x,site.y,span.x,span.y,
                             false,getHouse(),false,itemToBePlaced)
                         && (!RefineryPlacement::refinery(itemToBePlaced)
-                            || RefineryPlacement::sandSides(getMap(), site.x, site.y, span.x, span.y))
+                            || RefineryPlacement::roadFreeSandSides(getMap(), site.x, site.y, span.x, span.y))
                         && !overlapsReservedStructure(site.x,site.y,span.x,span.y)
                         && preservesGroundAccess(itemToBePlaced,site)
                         && (itemToBePlaced==Structure_RocketTurret || itemToBePlaced==Structure_GunTurret
@@ -4400,7 +4400,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
         }
         if (location.isValid() && RefineryPlacement::refinery(itemToBePlaced)) {
             const Coord size = getStructureSize(itemToBePlaced);
-            if (!RefineryPlacement::sandSides(getMap(), location.x, location.y, size.x, size.y)
+            if (!RefineryPlacement::roadFreeSandSides(getMap(), location.x, location.y, size.x, size.y)
                 || siteDangerAt(location, size, itemToBePlaced) > 0) {
                 placementCache.erase(itemToBePlaced);
                 waitReason = "refinery_needs_safe_sand_edge";
@@ -4655,7 +4655,7 @@ bool QuantBot::planBuilding(BuildPass& pass, BuilderTurn& turn, Uint32 item, Coo
     if (rocketTurretRangeBans(site, getStructureSize(item), item)) return false;
     if (RefineryPlacement::refinery(item)) {
         const Coord size = getStructureSize(item);
-        if (!RefineryPlacement::sandSides(getMap(), site.x, site.y, size.x, size.y)
+        if (!RefineryPlacement::roadFreeSandSides(getMap(), site.x, site.y, size.x, size.y)
             || siteDangerAt(site, size, item) > 0) return false;
     }
     const int queued = yard->getProductionQueueSize();
@@ -4747,7 +4747,7 @@ void QuantBot::managePlans(BuildPass& pass) {
                 rocketCover.get());
             const Coord at(plot.first, plot.second), size = getStructureSize(item);
             const bool refineryBanned = RefineryPlacement::refinery(item)
-                && (!RefineryPlacement::sandSides(getMap(), at.x, at.y, size.x, size.y)
+                && (!RefineryPlacement::roadFreeSandSides(getMap(), at.x, at.y, size.x, size.y)
                     || siteDangerAt(at, size, item) > 0);
             // Stale: its plot is blocked (finished and waiting on it, or no longer usable) or the
             // building is no longer in the yard's list.

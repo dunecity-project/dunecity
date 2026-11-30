@@ -73,6 +73,8 @@ def assess(sites, houses):
                      f'before_road_tiles={[s["roads"] for s in before]} '
                      f'after_sand_gaps={[s["sand_gap"] for s in added]} '
                      f'after_road_tiles={[s["roads"] for s in added]}')
+        notes.append(f'house={h} safe_edge={house["safe_edge"]} '
+                     f'next_site=({house["site_x"]},{house["site_y"]}) credits={house["credits"]}')
         if not added or house['added'] != len(added):
             passed = False
             notes.append(f'FAIL house={h} did not actually place its next refinery')

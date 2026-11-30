@@ -140,7 +140,7 @@ QuantBot::FieldExpansionPlan QuantBot::surveyFieldExpansion(const MCV* mcv) {
         const auto size = getStructureSize(item);
         return getMap().okayToPlaceStructure(at.x,at.y,size.x,size.y,false,inRange ? getHouse() : nullptr,true)
             && (!RefineryPlacement::refinery(item)
-                || RefineryPlacement::sandSides(getMap(), at.x, at.y, size.x, size.y))
+                || RefineryPlacement::roadFreeSandSides(getMap(), at.x, at.y, size.x, size.y))
             && !overlapsReservedStructure(at.x,at.y,size.x,size.y)
             && !nearRecentStructureLoss(at.x,at.y,size.x,size.y)
             && preservesGroundAccess(item,at) && dangerAt(at,size) == 0;

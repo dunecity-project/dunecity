@@ -36,5 +36,18 @@ inline bool onSandSide(unsigned sides, int dx, int dy, int w, int h) {
     return ((sides & 1) && dy == -1) || ((sides & 2) && dy == h)
         || ((sides & 4) && dx == -1) || ((sides & 8) && dx == w);
 }
+
+// Do not use an old road ring as the desert frontage, nor erase a neighbour's
+// roads to manufacture it. Choose an already road-free sand edge instead.
+template<class Map>
+unsigned roadFreeSandSides(const Map& map, int x, int y, int w, int h) {
+    const unsigned sides = sandSides(map, x, y, w, h);
+    if (!sides) return 0;
+    for (int dy = -1; dy <= h; ++dy) for (int dx = -1; dx <= w; ++dx) {
+        if (!onSandSide(sides, dx, dy, w, h) || !map.tileExists(x + dx, y + dy)) continue;
+        if (map.getTile(x + dx, y + dy)->isRoad()) return 0;
+    }
+    return sides;
+}
 } // namespace RefineryPlacement
 #endif
