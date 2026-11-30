@@ -49,5 +49,16 @@ unsigned roadFreeSandSides(const Map& map, int x, int y, int w, int h) {
     }
     return sides;
 }
+
+inline bool overlapsSandSide(unsigned sides, int rx, int ry, int rw, int rh,
+                             int x, int y, int w, int h) {
+    auto overlaps = [&](int sx, int sy, int sw, int sh) {
+        return x < sx + sw && sx < x + w && y < sy + sh && sy < y + h;
+    };
+    return ((sides & 1) && overlaps(rx - 1, ry - 1, rw + 2, 1))
+        || ((sides & 2) && overlaps(rx - 1, ry + rh, rw + 2, 1))
+        || ((sides & 4) && overlaps(rx - 1, ry - 1, 1, rh + 2))
+        || ((sides & 8) && overlaps(rx + rw, ry - 1, 1, rh + 2));
+}
 } // namespace RefineryPlacement
 #endif

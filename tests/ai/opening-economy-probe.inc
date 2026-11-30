@@ -28,8 +28,21 @@ void runOpeningEconomyProbe(Game& game) {
     }
     game.gameCycleCount=123;bot->update();
     require(house->getNumItems(Structure_HeavyFactory)==0,"Opening must start without heavy production");
-    for(int y=0;y<currentGameMap->getSizeY();++y)for(int x=0;x<currentGameMap->getSizeX();++x)
-        if(!currentGameMap->getTile(x,y)->hasAStructure())currentGameMap->getTile(x,y)->setType(Terrain_Slab);
+    // Stefan: "refineries don't need road between them and the sand - save space place
+    // BY THE FUCKING SAND". The economic fixture cannot pave the whole desert away
+    // and then ask the real refinery chooser to find a sand edge. Keep a desert row
+    // within the yard's reach; all funding, priority and foundation assertions stay.
+    auto pavePlain=[&] {
+        const int sandY = yard->getY() >= 3 ? yard->getY() - 3
+            : yard->getY() + yard->getStructureSizeY() + 2;
+        for(int y=0;y<currentGameMap->getSizeY();++y)for(int x=0;x<currentGameMap->getSizeX();++x) {
+            auto* tile=currentGameMap->getTile(x,y);
+            if(tile->hasAStructure())continue;
+            tile->setType(y==sandY ? Terrain_Sand : Terrain_Slab);
+            if(y==sandY)tile->setRoad(false);
+        }
+    };
+    pavePlain();
     auto clearOrders=[&] {
         for(auto* structure:structureList)if(structure->getOwner()==house && structure->isABuilder()) {
             auto* builder=static_cast<BuilderBase*>(structure);
@@ -130,10 +143,6 @@ void runOpeningEconomyProbe(Game& game) {
             auto* tile=currentGameMap->getTile(x,y);
             if(!tile->hasAStructure() && tile->isConcrete())tile->setType(Terrain_Rock);
         }
-    };
-    auto pavePlain=[&] {
-        for(int y=0;y<currentGameMap->getSizeY();++y)for(int x=0;x<currentGameMap->getSizeX();++x)
-            if(!currentGameMap->getTile(x,y)->hasAStructure())currentGameMap->getTile(x,y)->setType(Terrain_Slab);
     };
 
     place(Structure_WindTrap);place(Structure_Refinery);
@@ -306,8 +315,7 @@ void runOpeningEconomyProbe(Game& game) {
         game.gameInitSettings.gameOptions.concreteRequired=savedConcrete;
         game.objectData.data[Structure_Slab4][HOUSE_ATREIDES]=slab4;
         yard->updateBuildList();
-        for(int y=0;y<currentGameMap->getSizeY();++y)for(int x=0;x<currentGameMap->getSizeX();++x)
-            if(!currentGameMap->getTile(x,y)->hasAStructure())currentGameMap->getTile(x,y)->setType(Terrain_Slab);
+        pavePlain();
         SDL_Log("FOUNDATION_POLICY_PASS: all difficulties, early yard upgrade, singles, bulk and concrete disabled");
     }
     require(build(100000)==Structure_LightFactory,"Rich empty-market opening failed to unlock factory before extra refineries");

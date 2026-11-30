@@ -301,12 +301,18 @@ bool QuantBot::nearRecentStructureLoss(int x, int y, int width, int height) cons
 }
 
 bool QuantBot::overlapsReservedStructure(int x, int y, int width, int height) const {
-    for (const auto& entry : reservedStructures) {
+    for (const auto& entry : plannedStructures()) {
         if (entry.first == planningBuilder) continue;
         const auto& plan = entry.second;
         const auto size = getStructureSize(plan.item);
         if (CityPlacementPolicy::overlaps(x, y, width, height,
                 plan.location.x, plan.location.y, size.x, size.y)) return true;
+        if (RefineryPlacement::refinery(plan.item)) {
+            const unsigned sides = RefineryPlacement::sandSides(getMap(),
+                plan.location.x, plan.location.y, size.x, size.y);
+            if (RefineryPlacement::overlapsSandSide(sides, plan.location.x, plan.location.y,
+                    size.x, size.y, x, y, width, height)) return true;
+        }
     }
     // AiPlanBuilding: the house's plans (ours, and a sharing player's) are taken, the planning
     // yard's own included; every zone, road and building search keeps off them.
@@ -493,6 +499,12 @@ bool QuantBot::preservesGroundAccess(Uint32 item, Coord pos, const std::vector<U
         const auto* object=getMap().getTile(x,y)->getNonInfantryGroundObject();
         if (!object || !object->isAStructure() || !needsGroundExit(object->getItemID())
             || !checked.insert(object->getObjectID()).second) continue;
+        if (RefineryPlacement::refinery(object->getItemID())) {
+            const Coord at = object->getLocation(), extent = getStructureSize(object->getItemID());
+            const unsigned sides = RefineryPlacement::sandSides(getMap(), at.x, at.y, extent.x, extent.y);
+            if (RefineryPlacement::overlapsSandSide(sides, at.x, at.y, extent.x, extent.y,
+                    pos.x, pos.y, size.x, size.y)) return false;
+        }
         if (!keepsExit(object->getLocation(),getStructureSize(object->getItemID()))) return false;
     }
     for (const auto& entry:plannedStructures()) {

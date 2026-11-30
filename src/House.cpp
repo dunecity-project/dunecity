@@ -1766,6 +1766,39 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
                 // city frontage on the other sides, without paving this edge.
                 const unsigned sandSides = RefineryPlacement::refinery(itemID)
                     ? RefineryPlacement::sandSides(*currentGameMap, xPos, yPos, sx, sy) : 0;
+                struct SandEdge { Coord at, size; unsigned sides; };
+                std::vector<SandEdge> plannedSandEdges;
+                int yardsLeft = getNumItems(Structure_ConstructionYard);
+                for (const auto* structure : structureList) {
+                    if (!yardsLeft) break;
+                    if (structure->getOwner() != this || structure->getItemID() != Structure_ConstructionYard) continue;
+                    --yardsLeft;
+                    for (const auto& entry : static_cast<const ConstructionYard*>(structure)->getProductionQueue()) {
+                        if (!entry.reservationID || entry.reservationFailed || !RefineryPlacement::refinery(entry.itemID)) continue;
+                        const Coord size = getStructureSize(entry.itemID);
+                        const unsigned sides = RefineryPlacement::sandSides(*currentGameMap,
+                            entry.plotX, entry.plotY, size.x, size.y);
+                        if (sides) plannedSandEdges.push_back({Coord(entry.plotX, entry.plotY), size, sides});
+                    }
+                }
+                auto protectedSandEdge = [&](int tx, int ty) {
+                    for (const auto& edge : plannedSandEdges)
+                        if (RefineryPlacement::overlapsSandSide(edge.sides, edge.at.x, edge.at.y,
+                                edge.size.x, edge.size.y, tx, ty, 1, 1)) return true;
+                    // A road beside a standing refinery is at most one tile from
+                    // its footprint: inspect that neighbourhood, never every building.
+                    for (int ny = ty - 1; ny <= ty + 1; ++ny)
+                        for (int nx = tx - 1; nx <= tx + 1; ++nx) {
+                            if (!currentGameMap->tileExists(nx, ny)) continue;
+                            const auto* ref = dynamic_cast<const StructureBase*>(
+                                currentGameMap->getTile(nx, ny)->getNonInfantryGroundObject());
+                            if (!ref || ref == newStructure || !RefineryPlacement::refinery(ref->getItemID())) continue;
+                            const Coord at = ref->getLocation(), size = ref->getStructureSize();
+                            const unsigned sides = RefineryPlacement::sandSides(*currentGameMap, at.x, at.y, size.x, size.y);
+                            if (RefineryPlacement::overlapsSandSide(sides, at.x, at.y, size.x, size.y, tx, ty, 1, 1)) return true;
+                        }
+                    return false;
+                };
                 for (int dy = 0; dy < sy; ++dy) {
                     for (int dx = 0; dx < sx; ++dx) {
                         if (Tile* t = currentGameMap->getTile(xPos + dx, yPos + dy)) {
@@ -1778,6 +1811,7 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
                         const bool onFootprint = (dx >= 0 && dx < sx && dy >= 0 && dy < sy);
                         if (onFootprint) continue;
                         if (RefineryPlacement::onSandSide(sandSides, dx, dy, sx, sy)) continue;
+                        if (protectedSandEdge(xPos + dx, yPos + dy)) continue;
                         const int tx = xPos + dx;
                         const int ty = yPos + dy;
                         if (!currentGameMap->tileExists(tx, ty)) continue;
