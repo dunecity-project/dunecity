@@ -146,7 +146,8 @@ void QuantBot::keepParkPassages() {
         park->demolish();
         if (auto* tile = currentGameMap->getTile(p.x, p.y)) {
             tile->setDestroyedStructureTile(DestroyedStructure_None);
-            if (!RefineryPlacement::sandFrontageAt(getMap(), p.x, p.y)) tile->setRoad(true);
+            if (!overlapsReservedStructure(p.x, p.y, 1, 1)
+                && !RefineryPlacement::sandFrontageAt(getMap(), p.x, p.y)) tile->setRoad(true);
         }
     }
 }
