@@ -381,17 +381,17 @@ bool QuantBot::findPollutionRelocation(Uint32& zoneID, Coord& site, int& harm, i
     if (zoneID == NONE_ID) { redevelopmentActivity.note("relocate_no_value_gain"); return false; }
     // The new site keeps clear of our homes whatever IndustrySeparation says: a relocation that
     // moved the polluter next to other lots would be no relocation.
-    placementCache.erase(Structure_ZoneIndustrial);
+    invalidatePlacementCache(Structure_ZoneIndustrial);
     industrySeparationSearch = true;
     site = findPlaceLocation(Structure_ZoneIndustrial);
     industrySeparationSearch = false;
-    placementCache.erase(Structure_ZoneIndustrial);
+    invalidatePlacementCache(Structure_ZoneIndustrial);
     // A city with no ground clear of its homes in reach (low.dls: 61 of 73 searches) still moves the
     // polluter to a different area when the ordinary Industrial site at least halves the harm.
     if (!site.isValid()) {
         redevelopmentActivity.note("relocate_no_clear_site");
         site = findPlaceLocation(Structure_ZoneIndustrial);
-        placementCache.erase(Structure_ZoneIndustrial);
+        invalidatePlacementCache(Structure_ZoneIndustrial);
     }
     if (!site.isValid()) { redevelopmentActivity.note("relocate_no_site"); return false; }
     const Harm replacement = harmAt(site, getStructureSize(Structure_ZoneIndustrial), emission, false);

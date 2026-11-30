@@ -557,7 +557,7 @@ bool QuantBot::planeSpamArmyHeld(const BuildPass& pass, bool& capped, bool& stal
 bool QuantBot::cityBuiltOutForPlanes(BuildPass& pass) {
     if (!pass.citySimEnabled) return true;
     for (const Uint32 zone : {Structure_ZoneResidential, Structure_ZoneCommercial, Structure_ZoneIndustrial}) {
-        if (cityAdmitsStructure(pass, zone) && findPlaceLocation(zone).isValid()) return false;
+        if (cityAdmitsStructure(pass, zone) && findPlaceLocation(zone, cityPlacementPurpose(pass, zone)).isValid()) return false;
     }
     return true;
 }
@@ -1280,7 +1280,7 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
                         [item](const auto& plot) { return plot.item==item; })) continue;
             }
             clearPlacementCache(false);
-            const Coord site=findPlaceLocation(item);
+            const Coord site=findPlaceLocation(item, cityPlacementPurpose(pass, item));
             if (site.isValid()) cityProductionPlots.push_back({item,site});
         }
         planningCityProductionPlots=false;clearPlacementCache(false);
@@ -1843,7 +1843,7 @@ void QuantBot::planStrategicReserve(BuildPass& pass) {
     }
     // Reserve only the cost of a feasible order. An unplaceable structure must
     // not freeze production indefinitely, and excess funds remain spendable.
-    if (pass.strategicReserveItem != NONE_ID && !findPlaceLocation(pass.strategicReserveItem).isValid()) {
+    if (pass.strategicReserveItem != NONE_ID && !findPlaceLocation(pass.strategicReserveItem, cityPlacementPurpose(pass, pass.strategicReserveItem)).isValid()) {
         pass.strategicReserveItem = NONE_ID;
     }
     pass.strategicReserveCost = pass.strategicReserveItem == NONE_ID ? 0
@@ -2547,7 +2547,7 @@ Uint32 QuantBot::chooseCityZone(BuildPass& pass, const BuilderBase* builder, boo
         if (selected == NONE_ID) {
             if (!cityAdmitsStructure(pass, candidate)) reason = "city_limit";
             else if (!campaignAvailableToBuild(builder,candidate)) reason = "unavailable";
-            else if (!findPlaceLocation(candidate).isValid()) reason = "no_site";
+            else if (!findPlaceLocation(candidate, cityPlacementPurpose(pass, candidate)).isValid()) reason = "no_site";
             else { selected = candidate; reason = "selected"; }
         }
         evaluated.set(std::to_string(candidate), reason);
@@ -2610,7 +2610,7 @@ QuantBot::CivicPlan QuantBot::planCivicForYard(BuildPass& pass, const BuilderBas
             return plan;
         }
         if (campaignAvailableToBuild(yard, step)) {
-            if (!findPlaceLocation(step).isValid()) {
+            if (!findPlaceLocation(step, cityPlacementPurpose(pass, step)).isValid()) {
                 plan.reason = step == plan.civic ? "civic_no_site" : "prerequisite_no_site";
                 return plan;
             }
@@ -2802,7 +2802,7 @@ Uint32 QuantBot::chooseCityEconomy(BuildPass& pass, const BuilderBase* builder, 
         return result;
     };
     if (zone != NONE_ID) {
-        const Coord site = findPlaceLocation(zone);
+        const Coord site = findPlaceLocation(zone, cityPlacementPurpose(pass, zone));
         const bool industry = zone == Structure_ZoneIndustrial;
         const int pollution = sim->getPollutionDensityMap().worldGet(site.x,site.y);
         const int crime = sim->getCrimeRateMap().worldGet(site.x,site.y);
@@ -3689,7 +3689,7 @@ Uint32 QuantBot::trooperInfrastructureItem(BuildPass& pass, const BuilderBase* y
     // Positive income qualifies the first WOR for protected savings even when
     // this short forecast cannot yet fund it. Actual queueing keeps every cash
     // and city working-capital check; repeat growth must not prevent saving.
-    if ((requireCash && pass.money < fundedCost) || !findPlaceLocation(candidate).isValid()) return NONE_ID;
+    if ((requireCash && pass.money < fundedCost) || !findPlaceLocation(candidate, cityPlacementPurpose(pass, candidate)).isValid()) return NONE_ID;
     return candidate;
 }
 
@@ -4251,7 +4251,7 @@ void QuantBot::planCityBootstrap(BuildPass& pass) {
                 if (!campaignAvailableToBuild(builder,item)) continue;
                 const int cost = buildingCapitalCost(pass, item);
                 if (pass.cityStorageItem != NONE_ID && cost >= pass.cityStorageCost) continue;
-                if (!findPlaceLocation(item).isValid()) continue;
+                if (!findPlaceLocation(item, cityPlacementPurpose(pass, item)).isValid()) continue;
                 pass.cityStorageItem = item; pass.cityStorageCost = cost;
             }
         }
@@ -4270,7 +4270,7 @@ Uint32 QuantBot::affordableCityZone(BuildPass& pass, const BuilderBase* builder,
     const Uint32 zone=chooseCityZone(pass, builder,false);
     if (zone==NONE_ID || purchasePrice(builder,zone)>budget) return NONE_ID;
     if (pass.techSavings) {
-        const Coord site=findPlaceLocation(zone);
+        const Coord site=findPlaceLocation(zone, cityPlacementPurpose(pass, zone));
         if (site.isInvalid()) return NONE_ID;
         const auto foundation=foundationPlan(builder,zone,site);
         if (!foundation.complete) return NONE_ID;
@@ -4323,6 +4323,11 @@ bool QuantBot::cityBootstrapNeeded(BuildPass& pass) {
         && (pass.cityZonesIncludingQueued == 0
             || CityEconomyInvestmentPolicy::cityStorageMissing(pass.cityStorageCapacityIncludingQueued)
             || pass.ownResValve > 0 || pass.ownComValve > 0 || pass.ownIndValve > 0);
+}
+
+QuantBot::PlacementPurpose QuantBot::cityPlacementPurpose(BuildPass& pass, Uint32 item) {
+    return DuneCity::isCityZoneStructure(item) && cityBootstrapNeeded(pass)
+        ? PlacementPurpose::CityBootstrap : PlacementPurpose::Ordinary;
 }
 
 int QuantBot::cityBootstrapReserve(BuildPass& pass) {
@@ -4723,7 +4728,7 @@ Uint32 QuantBot::storageExpansionItem(BuildPass& pass, const BuilderBase* builde
         const int spending = int(int64_t(pass.activeProductionBurn)*lead/DuneCity::kCyclesPerMinute);
         if (!QuantBotBuildPolicy::storageCapacityNeeded(getHouse()->getEarnedCredits().lround(),
                 int(projectedCapacity),receipts,spending,pass.capitalOrderedCost)) continue;
-        const Coord site = findPlaceLocation(item);
+        const Coord site = findPlaceLocation(item, cityPlacementPurpose(pass, item));
         if (site.isInvalid() || dangerAt(site,size)>0) continue;
         choice=item;choiceCost=cost;choiceCapacity=added;
     }
@@ -5069,7 +5074,7 @@ void QuantBot::planTechSavings(BuildPass& pass) {
                 < getHouse()->getPowerRequirement() + pass.committedPowerDemand + std::max(0, data[item][house].power))
                 continue;
             planningBuilder = builder->getObjectID(); clearPlacementCache(false, true);
-            candidate.site = findPlaceLocation(item);
+            candidate.site = findPlaceLocation(item, cityPlacementPurpose(pass, item));
             if (!candidate.site.isValid()) continue;
             const auto foundation = foundationPlan(builder, item, candidate.site);
             if (!foundation.complete) continue;
@@ -5316,7 +5321,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
                     Coord site=Coord::Invalid();
                     for (Uint32 item:{Structure_WindTrap,Structure_NuclearPlant}) {
                         if (!campaignAvailableToBuild(builder,item)) continue;
-                        const Coord at=findPlaceLocation(item);
+                        const Coord at=findPlaceLocation(item, cityPlacementPurpose(pass, item));
                         if (!at.isValid()) continue;
                         if (generator!=NONE_ID) {
                             if (pass.money<buildingCapitalCost(pass,item)) continue;
@@ -5855,7 +5860,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
         const auto* builder=dynamic_cast<const BuilderBase*>(getObject(candidate.builder));
         if (!builder) continue;
         planningBuilder=candidate.builder;clearPlacementCache(false,true);
-        const Coord site=candidate.site.isValid() ? candidate.site : findPlaceLocation(candidate.item);
+        const Coord site=candidate.site.isValid() ? candidate.site : findPlaceLocation(candidate.item, cityPlacementPurpose(pass, candidate.item));
         std::vector<Uint32> removed;
         if (site.isValid()) {
             redevelopmentZones(candidate.item,site,removed);
@@ -5976,7 +5981,7 @@ void QuantBot::planVanillaBoldCapital(BuildPass& pass) {
                 candidate.price = candidate.cost = purchasePrice(builder, goal);
                 if (isStructure(goal)) {
                     planningBuilder = builder->getObjectID(); clearPlacementCache(false, true);
-                    candidate.site = findPlaceLocation(goal);
+                    candidate.site = findPlaceLocation(goal, cityPlacementPurpose(pass, goal));
                     if (candidate.site.isInvalid()) continue;
                     const auto foundation = foundationPlan(builder, goal, candidate.site);
                     if (!foundation.complete) continue;

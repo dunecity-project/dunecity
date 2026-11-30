@@ -669,7 +669,13 @@ private:
     static constexpr int kMcvDeployRoom = 12;
     /// How far past the footprint clearMcvFootprint() looks for free ground.
     static constexpr int kMcvClearanceReach = 6;
-    Coord findPlaceLocation(Uint32 itemID);
+    enum class PlacementPurpose : Uint32 { Ordinary = 0, CityBootstrap = Uint32{1} << 31 };
+    static_assert(ItemID_LastID < (Uint32{1} << 31), "Placement-purpose bit must not overlap item IDs");
+    static Uint32 placementCacheKey(Uint32 item, PlacementPurpose purpose = PlacementPurpose::Ordinary) {
+        return item | static_cast<Uint32>(purpose);
+    }
+    Coord findPlaceLocation(Uint32 itemID, PlacementPurpose purpose = PlacementPurpose::Ordinary);
+    void invalidatePlacementCache(Uint32 itemID);
     /// `clearedZones` are object ids this placement is about to demolish; their
     /// tiles count as passable, because by the time the building stands they
     /// are. Pass nothing for an ordinary placement.
@@ -3024,6 +3030,7 @@ private:
     int buildingCapitalCost(BuildPass& pass, Uint32 item);
     int cityBuildTicks(BuildPass& pass, Uint32 item);
     bool cityBootstrapNeeded(BuildPass& pass);
+    PlacementPurpose cityPlacementPurpose(BuildPass& pass, Uint32 item);
     int cityBootstrapReserve(BuildPass& pass);
     int coreCoverageShortfall(BuildPass& pass);
     Uint32 storageExpansionItem(BuildPass& pass, const BuilderBase* builder);

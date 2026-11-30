@@ -743,7 +743,9 @@
 //      inland refineries are replanned and road maintenance preserves the sand access. No save change.
 // 260: Custom AI skips refinery projects without a legal site and moves free anti-air responders into
 //      range of visible residual aircraft after observed ground targets are gone. No save change.
-#define NETWORK_PROTOCOL_VERSION            260
+// 261: Required city tax-seed lots may use unfunded virtual production space after ordinary sites,
+//      while preserving actual paid blueprints and every physical and safety guard. No save change.
+#define NETWORK_PROTOCOL_VERSION            261
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

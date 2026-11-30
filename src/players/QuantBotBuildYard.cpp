@@ -290,7 +290,7 @@ bool QuantBot::buildCampaignYard(BuildPass& pass, BuilderTurn& turn, YardTurn& y
         const Uint32 zoneID = chooseCityZone(pass, turn.pBuilder, false);
 
         if (zoneID != NONE_ID && campaignAvailableToBuild(turn.pBuilder,zoneID)
-            && findPlaceLocation(zoneID).isValid()) {
+            && findPlaceLocation(zoneID, cityPlacementPurpose(pass, zoneID)).isValid()) {
             if (queueFoundedStructure(pass, turn, zoneID, __LINE__)) pass.itemCount[zoneID]++;
             logDebug("***CampAI CITY-ZONE: Building %s (R:%d C:%d I:%d valves=R%+d C%+d I%+d)",
                 getItemNameByID(zoneID).c_str(), resCount, comCount, indCount,
@@ -3277,7 +3277,7 @@ void QuantBot::chooseYardCivicAndDefence(BuildPass& pass, BuilderTurn& turn, Yar
             const Uint32 zoneID = chooseCityEconomy(pass, turn.pBuilder, false);
 
             if (zoneID != NONE_ID && campaignAvailableToBuild(turn.pBuilder,zoneID)
-                && findPlaceLocation(zoneID).isValid()) {
+                && findPlaceLocation(zoneID, cityPlacementPurpose(pass, zoneID)).isValid()) {
                 yardTurn.itemID = zoneID; yardTurn.structureRule = "city_economy";
                 logDebug("CITY-ZONE: Building %s (R:%d C:%d I:%d valves=R%+d C%+d I%+d surplus=%d)",
                     getItemNameByID(zoneID).c_str(), resCount, comCount, indCount,
@@ -3441,12 +3441,12 @@ void QuantBot::vetYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yardT
     if (yardTurn.itemID != NONE_ID && yardTurn.itemID != Structure_RocketTurret
         && yardTurn.itemID != Structure_GunTurret && yardTurn.itemID != Structure_PoliceStation
         && !(yardTurn.structureRule && std::string_view(yardTurn.structureRule) == "beachhead_zone")
-        && !findPlaceLocation(yardTurn.itemID).isValid()) {
+        && !findPlaceLocation(yardTurn.itemID, cityPlacementPurpose(pass, yardTurn.itemID)).isValid()) {
         if (pass.emitStatsLog) logDebug("PRODUCTION: CY=%u no site for item=%u", turn.pBuilder->getObjectID(), yardTurn.itemID);
         if (pass.emitStatsLog) traceDecision("construction_rejected", AITelemetry::Record()
             .set("builder", turn.pBuilder->getObjectID()).set("item", yardTurn.itemID)
             .set("rule", yardTurn.structureRule).set("reason", "no_site")
-            .set("placement",placementScoreDetails[yardTurn.itemID]));
+            .set("placement",placementScoreDetails[placementCacheKey(yardTurn.itemID, cityPlacementPurpose(pass, yardTurn.itemID))]));
         yardTurn.itemID = NONE_ID;
     }
     if (yardTurn.isCitySim && yardTurn.itemID != NONE_ID
@@ -3596,7 +3596,7 @@ bool QuantBot::placeYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
             if (selectedPlaceLocation.isInvalid())
                 selectedPlaceLocation = findBatteryClearanceSite();
         } else selectedPlaceLocation = (yardTurn.itemID == Structure_RocketTurret || yardTurn.itemID == Structure_GunTurret)
-            ? findEffectiveTurretPlaceLocation(yardTurn.itemID) : findPlaceLocation(yardTurn.itemID);
+            ? findEffectiveTurretPlaceLocation(yardTurn.itemID) : findPlaceLocation(yardTurn.itemID, cityPlacementPurpose(pass, yardTurn.itemID));
     }
 
     // An idle yard does not wait for a dearer project while it can
@@ -3637,7 +3637,7 @@ bool QuantBot::placeYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
         // the ordinary ladder chooses first (quantbot_no_spice_city at 32601bbb0: the zone used to take the first order).
         if (zone==NONE_ID && pass.economyFirstActive) { zone=economyFirstZone(pass); zoneRule="economy_first_zone"; }
         if (zone!=NONE_ID) {
-            yardTurn.itemID=zone;selectedPlaceLocation=findPlaceLocation(zone);
+            yardTurn.itemID=zone;selectedPlaceLocation=findPlaceLocation(zone, cityPlacementPurpose(pass, zone));
             yardTurn.crimeServiceSite=Coord::Invalid();yardTurn.structureRule=zoneRule;
             yardTurn.skipRemainingStructureLogic=false;
         }
@@ -3655,8 +3655,10 @@ bool QuantBot::placeYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
             const int x = selectedPlaceLocation.x, y = selectedPlaceLocation.y;
             const auto size = getStructureSize(yardTurn.itemID);
             const auto roads = cityRoadImpact(getMap(), x, y, size.x, size.y, yardTurn.itemID);
-            if (placementCache.count(yardTurn.itemID) && placementCache[yardTurn.itemID] == selectedPlaceLocation)
-                site.set("placement_quality", placementScoreDetails[yardTurn.itemID]);
+            const auto cacheKey = placementCacheKey(yardTurn.itemID, cityPlacementPurpose(pass, yardTurn.itemID));
+            const auto cached = placementCache.find(cacheKey);
+            if (cached != placementCache.end() && cached->second == selectedPlaceLocation)
+                site.set("placement_quality", placementScoreDetails[cacheKey]);
             site.set("road_connections_preserved", roads.preservesConnections)
                 .set("roads_covered", roads.roadsCovered).set("redundant_roads_reused",roads.redundantRoadsCovered).set("junction_bonus", roads.junctionBonus);
             site.set("pollution", sim->getPollutionDensityMap().worldGet(x, y))
@@ -3970,9 +3972,9 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
             && !RefineryPlacement::refinery(itemToBePlaced)
             && itemToBePlaced != Structure_Slab1 && itemToBePlaced != Structure_Slab4;
         auto searchSite = [&](Uint32 item) {
-            if (!threatTolerant) return findPlaceLocation(item);
+            if (!threatTolerant) return findPlaceLocation(item, cityPlacementPurpose(pass, item));
             placementToleratesThreat = true;
-            const Coord site = findPlaceLocation(item);
+            const Coord site = findPlaceLocation(item, cityPlacementPurpose(pass, item));
             placementToleratesThreat = false;
             return site;
         };
@@ -4009,7 +4011,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                 .set("road_connections_kept", site.isValid()
                     && cityRoadImpact(getMap(), site.x, site.y, size.x, size.y, itemToBePlaced).preservesConnections)
                 .set("ground_access_kept", site.isValid() && preservesGroundAccess(itemToBePlaced, site))
-                .set("placement_quality",placementScoreDetails[itemToBePlaced]).set("planned_locations_remaining", yardTurn.placeLocations->size()).set("tiles", tiles));
+                .set("placement_quality",placementScoreDetails[placementCacheKey(itemToBePlaced, cityPlacementPurpose(pass, itemToBePlaced))]).set("planned_locations_remaining", yardTurn.placeLocations->size()).set("tiles", tiles));
         };
 
 
@@ -4223,7 +4225,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                 // final foundation check below still applies to that site.
                 const Coord oldSite = location;
                 yardTurn.placeLocations->pop_front();
-                placementCache.erase(itemToBePlaced);
+                invalidatePlacementCache(itemToBePlaced);
                 location = (itemToBePlaced == Structure_RocketTurret || itemToBePlaced == Structure_GunTurret)
                     ? findEffectiveTurretPlaceLocation(itemToBePlaced) : searchSite(itemToBePlaced);
                 if (location.isInvalid() && industryCrowded) {
@@ -4407,7 +4409,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
             if (!sides || siteDangerAt(location, size, itemToBePlaced) > 0
                 || (currentGame->isCitySimEnabled()
                     && !RefineryPlacement::cityFrontage(getMap(), location.x, location.y, size.x, size.y, sides))) {
-                placementCache.erase(itemToBePlaced);
+                invalidatePlacementCache(itemToBePlaced);
                 waitReason = "refinery_needs_safe_sand_edge";
                 tracePlacementIssue("placement_deferred", waitReason, location);
                 location = Coord::Invalid();
@@ -4419,7 +4421,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
         if (location.isValid() && rocketTurretRangeBans(location, getStructureSize(itemToBePlaced), itemToBePlaced)) {
             if (!yardTurn.placeLocations->empty() && yardTurn.placeLocations->front() == location)
                 yardTurn.placeLocations->pop_front();
-            placementCache.erase(itemToBePlaced);
+            invalidatePlacementCache(itemToBePlaced);
             turretSiteCache.erase(itemToBePlaced);
             cityTurretSearch.invalidate();
             waitReason = "enemy_rocket_turret_range";
@@ -4487,7 +4489,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
         else if (!placementIssueHandled) {
             noteHeld();
             if (pass.emitStatsLog) logDebug("PRODUCTION: Holding finished item %d until a legal site is available; search=%s",
-                itemToBePlaced, placementScoreDetails[itemToBePlaced].json().c_str());
+                itemToBePlaced, placementScoreDetails[placementCacheKey(itemToBePlaced, cityPlacementPurpose(pass, itemToBePlaced))].json().c_str());
             waitReason = "no_dynamic_site";
             if (pass.emitStatsLog) tracePlacementIssue("placement_deferred", "no_dynamic_site", location);
         }

@@ -106,6 +106,7 @@
 #include "police-cluster-save-probe.inc"
 #include "strike-staging-save-probe.inc"
 #include "refinery-sand-save-probe.inc"
+#include "city-bootstrap-placement-probe.inc"
 
 int runCampaignBalanceProbe() {
     // These retained historical fixtures require policies deliberately absent
@@ -706,6 +707,11 @@ int runCampaignBalanceProbe() {
     }
     if (std::getenv("BALANCE_POLICE_CLUSTER_SAVE")) {
         runPoliceClusterSave(*game, minutes);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_CITY_BOOTSTRAP_SITE_PROBE")) {
+        CityBootstrapPlacementProbe::run(*game);
         game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
         return MENU_QUIT_DEFAULT;
     }

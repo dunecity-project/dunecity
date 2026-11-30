@@ -1126,6 +1126,13 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             set_tests_properties(quantbot_no_spice_income_${no_spice_map}
                 PROPERTIES TIMEOUT 400 PROCESSORS 2)
         endforeach()
+        # Stefan: "place BY THE FUCKING SAND". Preserve the paid four-lot tax
+        # opening and all real-blueprint/physical/safety gates under that rule.
+        dunecity_add_test(headless nightly NAME quantbot_city_bootstrap_placement COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/city-bootstrap-placement.py
+            --build-dir ${CMAKE_BINARY_DIR}
+            --output-dir ${CMAKE_BINARY_DIR}/city-bootstrap-placement)
+        set_tests_properties(quantbot_city_bootstrap_placement PROPERTIES TIMEOUT 600 PROCESSORS 3)
         foreach(starport_mod IN ITEMS vanilla dunecity)
             dunecity_add_test(headless nightly NAME quantbot_starport_${starport_mod} COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --starport-probe --level 9 --repeatable

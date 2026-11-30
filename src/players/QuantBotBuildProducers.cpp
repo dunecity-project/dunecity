@@ -463,7 +463,7 @@ bool QuantBot::produceItemWithLogging(BuildPass& pass, BuilderTurn& turn, Uint32
     if (itemID==Structure_NuclearPlant) {
         // Campaign rebuild/power orders bypass the general site
         // reservation path. Recheck and reserve at queue acceptance.
-        placementCache.erase(itemID);
+        invalidatePlacementCache(itemID);
         nuclearSite=findPlaceLocation(itemID);
         if (!nuclearSite.isValid()) {
             traceDecision("construction_rejected",AITelemetry::Record()
@@ -754,7 +754,7 @@ bool QuantBot::queueFoundedStructure(BuildPass& pass, BuilderTurn& turn, Uint32 
     clearPlacementCache(false,true);
     const Coord site=item==Structure_RepairYard && pass.repairCapacityDemand ? repairCapacitySite(pass)
         : item==Structure_RocketTurret || item==Structure_GunTurret
-            ? findEffectiveTurretPlaceLocation(item) : findPlaceLocation(item);
+            ? findEffectiveTurretPlaceLocation(item) : findPlaceLocation(item, cityPlacementPurpose(pass, item));
     if (!site.isValid()) return false;
     // Legacy campaign reconstruction and power orders share the
     // one foundation rule: no site it cannot prepare in full.

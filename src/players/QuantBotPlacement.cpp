@@ -731,11 +731,17 @@ Coord QuantBot::findRedevelopmentSite(Uint32 item) {
     return best;
 }
 
-Coord QuantBot::findPlaceLocation(Uint32 itemID) {
+void QuantBot::invalidatePlacementCache(Uint32 itemID) {
+    placementCache.erase(placementCacheKey(itemID));
+    placementCache.erase(placementCacheKey(itemID, PlacementPurpose::CityBootstrap));
+}
+
+Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
     AITelemetry::PerformanceScope perfScope("ai.findPlaceLocation", getGameCycleCount(), getHouse()->getHouseID(), itemID);
     refreshTacticalDanger();
     int accessRejected = 0, pollutionRejected = 0, reservedRejected = 0, roadRejected = 0, neighbourRejected = 0;
-    int productionPlotRejected = 0;
+    int productionPlotRejected = 0, productionPlotFallbackCandidates = 0;
+    const Uint32 cacheKey = placementCacheKey(itemID, purpose);
     int searchPassUsed = 0;
     const auto* repairBuilder = itemID == Structure_RepairYard && repairCapacityDemandActive()
         ? dynamic_cast<const BuilderBase*>(getObject(planningBuilder)) : nullptr;
@@ -752,7 +758,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
     if (itemID == Structure_Park) return findParkDistrictSite();
 	// Check per-build-cycle cache first
 	// A threat-tolerant search (a held finished building) neither reads nor writes the cache.
-	auto cacheIt = placementCache.find(itemID);
+	auto cacheIt = placementCache.find(cacheKey);
 	if (!placementToleratesThreat && cacheIt != placementCache.end()) {
         AITelemetry::log().performance(getGameCycleCount(),getHouse()->getHouseID(),"ai.placement_cache_hit",1,itemID,false);
 		return cacheIt->second;
@@ -774,6 +780,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
     int bestSiteTier = -1;
     int bestInfill=0;
     bool bestSafe=false;
+    bool bestProductionPlotFallback = false;
     const bool factoryPlacement = TacticalSafetyPolicy::productionFactory(itemID);
     auto bestFactoryRank = TacticalSafetyPolicy::factorySiteRank(1,-1,-1,0);
     AITelemetry::Record bestQuality;
@@ -788,7 +795,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
     const bool rankThreat = placementToleratesThreat || !oldSpacing;
     // A pass may stop early only once it holds a safe site (or any site, when threats are tolerated).
     auto bestSettled = [&] {
-        return bestLocation.isValid() && (placementToleratesThreat || bestThreat <= 0);
+        return bestLocation.isValid() && !bestProductionPlotFallback && (placementToleratesThreat || bestThreat <= 0);
     };
 
 	bool itemIsBuilder = (itemID == Structure_HeavyFactory
@@ -803,6 +810,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
 	// pack into blocks that landlock the inner lots.
 	const bool cityZonePlacement = currentGame && currentGame->isCitySimEnabled()
 		&& DuneCity::isCityZoneStructure(itemID);
+    const bool bootstrapZonePlacement = cityZonePlacement && purpose == PlacementPurpose::CityBootstrap;
 	const int houseID = getHouse()->getHouseID();
 
 	// Bound search to radius around base center instead of scanning entire map
@@ -1241,10 +1249,10 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                 }
                 ++candidates;
                 if (overlapsReservedStructure(placeLocationX, placeLocationY, newSizeX, newSizeY)) { ++reservedRejected; continue; }
-                // In DuneCity every structure keeps off the reserved factory/repair plots (a
-                // factory may use its own; an emergency power plant may use any): five
-                // refineries on the heavy factory's plot left Ordos m17 without one for 80 min.
-                if ((cityZonePlacement || planningCityProductionPlots
+                // Virtual future production plots yield only to the required tax seed,
+                // and only after every ordinary site. Real queued blueprints were
+                // rejected above and never yield. All physical/safety gates still run.
+                const bool productionPlotFallback = (cityZonePlacement || planningCityProductionPlots
                         || (citySim && !(!getHouse()->hasPower()
                             && (itemID==Structure_WindTrap || itemID==Structure_NuclearPlant))))
                     && std::any_of(cityProductionPlots.begin(),cityProductionPlots.end(),[&](const auto& plot) {
@@ -1253,7 +1261,8 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                         // Leave access around the future factory/repair footprint.
                         return CityPlacementPolicy::overlaps(placeLocationX,placeLocationY,newSizeX,newSizeY,
                             plot.location.x-1,plot.location.y-1,size.x+2,size.y+2);
-                    })) { ++productionPlotRejected; continue; }
+                    });
+                if (productionPlotFallback && !bootstrapZonePlacement) { ++productionPlotRejected; continue; }
                 // Use the same origin sample and role-specific gate as zone growth.
                 // Industry tolerates pollution; R/C must not become vacant dead lots.
                 if (citySim && cityZonePlacement && DuneCity::isPollutionBlockingGrowth(
@@ -1277,9 +1286,10 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                 int siteThreat = 0;
                 if (itemID != Structure_RocketTurret && itemID != Structure_GunTurret && itemID != Structure_Wall) {
                     siteThreat = siteDangerAt(Coord(placeLocationX, placeLocationY), Coord(newSizeX, newSizeY), itemID, siteDanger.get());
-                    // Stefan's sand rule never moves a refinery under fire, even
-                    // when an already-finished building would otherwise tolerate it.
-                    if (refineryPlacement && siteThreat > 0) { ++threatRejected; continue; }
+                    // New virtual production space, like refinery frontage,
+                    // requires zero fire. Ordinary eligibility stays unchanged.
+                    if ((refineryPlacement || (bootstrapZonePlacement && productionPlotFallback))
+                        && siteThreat > 0) { ++threatRejected; continue; }
                     if (!placementToleratesThreat
                         && !TacticalSafetyPolicy::ordinarySiteUnderFireAllowed(siteThreat, itemID, oldSpacing)) {
                         ++threatRejected; continue;
@@ -1820,13 +1830,16 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                     repairSites.push_back({Coord(placeLocationX, placeLocationY), spread, shielded, depth,
                         lossRisk == 0, infill, siteTier, locationScore, relaxRoading, repairQuality});
                 }
+                if (productionPlotFallback && siteThreat <= 0) ++productionPlotFallbackCandidates;
 				if (rankThreat && siteThreat != bestThreat ? siteThreat < bestThreat
                     : spreadVsDeathHand && spread != bestSpread ? spread
+                    : bootstrapZonePlacement && bestLocation.isValid() && productionPlotFallback != bestProductionPlotFallback ? !productionPlotFallback
                     : refineryPlacement && spiceDistance != bestSpiceDistance ? spiceDistance < bestSpiceDistance
                     : itemID == Structure_NuclearPlant ? reactorRank > bestReactorRank
                     : factoryPlacement ? factoryRank > bestFactoryRank
                     : CityPlacementPolicy::preferCitySite(lossRisk==0,infill,siteTier,locationScore,
                         bestSafe,bestInfill,bestSiteTier,bestLocationScore)) {
+                    bestProductionPlotFallback = productionPlotFallback;
                     bestSpread = spread;
                     bestThreat = siteThreat;
                     bestSpiceDistance = spiceDistance;
@@ -1890,7 +1903,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
             bestQuality.set("redevelopment",1); roadingRelaxed=false;
         }
     }
-	if (!placementToleratesThreat) placementCache[itemID] = bestLocation;
+	if (!placementToleratesThreat) placementCache[cacheKey] = bestLocation;
     if (placementToleratesThreat) bestQuality.set("threat_tolerated",1);
     bestQuality.set("site_threat",bestLocation.isValid() && bestThreat != std::numeric_limits<int>::max() ? bestThreat : 0);
     bestQuality.set("roading_relaxed",roadingRelaxed)
@@ -1901,6 +1914,9 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
         .set("reserved_rejections",reservedRejected).set("road_rejections",roadRejected).set("neighbour_rejections",neighbourRejected)
         .set("ground_access_rejections",accessRejected).set("pollution_rejections",pollutionRejected)
         .set("refinery_sand_rejections", sandRejected).set("refinery_sand_sides", int(bestSandSides));
+    if (bootstrapZonePlacement)
+        bestQuality.set("production_plot_fallback",bestLocation.isValid() && bestProductionPlotFallback)
+            .set("safe_production_plot_fallback_candidates",productionPlotFallbackCandidates);
     if (refineryPlacement && bestSpiceDistance != DuneCity::kOctileFar)
         bestQuality.set("nearest_spice_tiles", FixPoint::FromRawValue(bestSpiceDistance).lround());
     bestQuality
@@ -1913,7 +1929,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
     AITelemetry::log().performance(getGameCycleCount(),getHouse()->getHouseID(),
         "ai.anchor.field_hits",static_cast<int64_t>(anchorFieldCache.hits),-1,false);
     anchorFieldCache.builds = anchorFieldCache.hits = 0;
-    placementScoreDetails[itemID] = bestQuality;
+    placementScoreDetails[cacheKey] = bestQuality;
     if (cityRefineryLogistics) {
         auto& lastSite = refinerySpiceSiteTrace[itemID == Structure_Refinery ? 0 : 1];
         if (bestLocation != lastSite) {
