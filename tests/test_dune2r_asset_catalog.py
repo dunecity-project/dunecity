@@ -104,6 +104,31 @@ class AssetCatalogTests(unittest.TestCase):
             self.assertEqual(second, third)
             self.assertEqual(catalog.catalog_version(third), 1)
 
+    def test_retiring_artwork_keeps_its_compatibility_marker_out_of_the_catalog(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = CatalogRepository(directory)
+            retired = repo.unit.parent / "retired"
+            retired.mkdir()
+            (retired / "unit.ini").write_text("[Unit]\nItemID=41\n[Idle.east]\nAtlas=idle.png\n")
+            (retired / "idle.png").write_bytes(b"retired artwork")
+            first = repo.publish(b"retained artwork", "Two visual packs")
+            before = catalog.build_catalog(repo.path, first)
+            self.assertIn("ID=retired\n", before)
+            (retired / "idle.png").unlink()
+            marker = b"[Unit]\nItemID=41\n"
+            (retired / "unit.ini").write_bytes(marker)
+            second = repo.publish(b"retained artwork", "Retire artwork, retain compatibility")
+            after = catalog.build_catalog(repo.path, second, before)
+            self.assertEqual((retired / "unit.ini").read_bytes(), marker)
+            self.assertEqual(catalog.git_blob(repo.path, second, retired / "unit.ini"), marker)
+            self.assertNotIn("ID=retired\n", after)
+            self.assertIn("ID=gravel\n", after)
+            self.assertIn("PackCount=1\n", after)
+            self.assertEqual(catalog.catalog_version(after), 2)
+            self.assertEqual(catalog.build_catalog(repo.path, second, after), after)
+            # A later retirement must not change how an older immutable target builds.
+            self.assertEqual(catalog.build_catalog(repo.path, first, before), before)
+
     def test_changed_metadata_at_the_same_revision_is_a_new_publication(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = CatalogRepository(directory)
@@ -147,6 +172,42 @@ class AssetCatalogTests(unittest.TestCase):
             self.skipTest("the pinned asset commit is not present in this clone")
         # Regenerating the checked-in catalog keeps both its target and its number.
         self.assertEqual(catalog.build_catalog(repo, shipped["Catalog"]["Revision"], text), text)
+
+    def test_shipped_packs_match_source_artwork_and_manifest_references(self):
+        repo = Path(__file__).resolve().parents[1]
+        root = repo / "mods/Dune2R/graphics_hd/units"
+        shipped = configparser.ConfigParser(interpolation=None)
+        shipped.read(repo / "mods/Dune2R/asset-catalog.ini", encoding="ascii")
+        packs = [shipped[f"Pack.{index}"] for index in range(shipped.getint("Catalog", "PackCount"))]
+        artwork = {path.parent.relative_to(root).parts[0] for path in root.rglob("*.png")}
+        self.assertEqual({pack["ID"] for pack in packs}, artwork)
+        self.assertNotIn("ordostank", artwork)
+        self.assertTrue((root / "ordostank/unit.ini").is_file())
+        for pack in packs:
+            with self.subTest(pack=pack["ID"]):
+                directory = root / pack["ID"]
+                files = {}
+                for index in range(pack.getint("FileCount")):
+                    relative, size, digest = pack[f"File.{index}"].split("|")
+                    data = (directory / relative).read_bytes()
+                    self.assertEqual(len(data), int(size))
+                    self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
+                    files[relative] = data
+                self.assertEqual(set(files), {
+                    path.relative_to(directory).as_posix()
+                    for path in directory.rglob("*") if path.is_file()
+                })
+                manifest = configparser.ConfigParser(interpolation=None)
+                for name in ("unit.ini", "building.ini", "tile.ini"):
+                    if name in files:
+                        manifest.read_string(files[name].decode("utf-8-sig"))
+                references = {
+                    value for section in manifest.sections()
+                    for key, value in manifest[section].items()
+                    if key in {"atlas", "still", "image", "compact"} or key.startswith("atlas.")
+                }
+                self.assertTrue(references)
+                self.assertLessEqual(references, set(files))
 
 
 if __name__ == "__main__":
