@@ -131,8 +131,10 @@ void runStrategicSiteProbe(Game& game) {
     // Round only the final witness up: 2 minutes plus one tick already violates the bound.
     longestIdle=int((longestIdleCycles+minute-1)/minute);
     require(sawOverdue,"Siting probe never exercised the overdue Palace rule");
-    require(built()>before,"Unsiteable Palace starved every other completed structure");
+    // The yard-starvation symptom is checked first, so the legacy arm reports it even when it also completes
+    // nothing (as it did once Launcher rockets aimed at building centres, protocol 255; Main, 2026-11-30).
     require(longestIdle<=2,"Unsiteable Palace kept every Construction Yard idle for over two minutes");
+    require(built()>before,"Unsiteable Palace starved every other completed structure");
     require(longestCapped<=2,"Unsiteable Palace left credits at the storage cap for over two minutes");
     SDL_Log("STRATEGIC_SITE_PASS: completed=%d longest_idle=%d longest_capped=%d",built()-before,longestIdle,longestCapped);
     SDL_Log("CAMPAIGN_BALANCE_RESULT: probe=strategic_site outcome=passed");
