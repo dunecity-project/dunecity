@@ -77,7 +77,8 @@ def assess(sites, houses):
             passed = False
             notes.append(f'FAIL house={h} did not actually place its next refinery')
         for site in added:
-            if site['sand_gap'] != 0 or not site['sand_tiles'] or site['sand_side_roads']:
+            if (site['sand_gap'] != 0 or not site['sand_tiles'] or site['sand_side_roads']
+                    or site['roads'] == 0 or site['site_threat'] > 0 or site['rocket_banned']):
                 passed = False
                 notes.append('FAIL ' + json.dumps(site, sort_keys=True))
     return passed, notes
@@ -167,7 +168,7 @@ parser.add_argument('--build-dir', default=str(root / 'build-int'))
 parser.add_argument('--results', required=True)
 parser.add_argument('--game-options', help='Frozen private save input; required for play, not probe preparation')
 parser.add_argument('--label', default='continue')
-parser.add_argument('--minutes', type=int, default=3)
+parser.add_argument('--minutes', type=int, default=5)
 parser.add_argument('--wall-timeout', type=int, default=600)
 parser.add_argument('--capture-mib', type=int, default=256)
 parser.add_argument('--scratch', type=Path)

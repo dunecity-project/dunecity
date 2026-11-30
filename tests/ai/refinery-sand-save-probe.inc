@@ -48,10 +48,15 @@ void site(Game& game, const StructureBase& building, bool loaded) {
         if (((sides & 1) && dy == -1) || ((sides & 2) && dy == size.y)
             || ((sides & 4) && dx == -1) || ((sides & 8) && dx == size.x)) ++sandSideRoads;
     }
+    auto* quantBot = const_cast<QuantBot*>(bot(building.getOwner()));
+    quantBot->refreshTacticalDanger();
+    const int threat = quantBot->siteDangerAt(at, size, building.getItemID());
+    const bool rocketBanned = quantBot->rocketTurretRangeBans(at, size, building.getItemID());
     SDL_Log("REFINERY_SAND_SITE: %s", AITelemetry::Record().set("loaded", loaded).set("house", building.getOwner()->getHouseID())
         .set("object", building.getObjectID()).set("item", building.getItemID()).set("x", at.x).set("y", at.y)
         .set("w", size.x).set("h", size.y).set("sand_gap", sandGap).set("spice_gap", spiceGap)
         .set("sand_tiles", sandTiles).set("sand_sides", int(sides)).set("roads", roads)
+        .set("site_threat", threat).set("rocket_banned", rocketBanned)
         .set("sand_side_roads", sandSideRoads).set("cycle", game.getGameCycleCount()).json().c_str());
 }
 

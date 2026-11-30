@@ -1455,6 +1455,22 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
 			locationScore -= lround(blockDistance(baseCenter, Coord(placeLocationX, placeLocationY)));
 		}
 
+        if (refineryPlacement && currentGame && currentGame->isCitySimEnabled()) {
+            // Refinery industry still needs one city-side frontage. Sand-side
+            // access is for harvesters, and never counts as a road requirement.
+            bool cityFrontage = false;
+            for (int dy = -1; dy <= newSizeY && !cityFrontage; ++dy)
+                for (int dx = -1; dx <= newSizeX && !cityFrontage; ++dx) {
+                    if (dx >= 0 && dx < newSizeX && dy >= 0 && dy < newSizeY) continue;
+                    if (RefineryPlacement::onSandSide(sandSides, dx, dy, newSizeX, newSizeY)) continue;
+                    if (!getMap().tileExists(placeLocationX + dx, placeLocationY + dy)) continue;
+                    const Tile* tile = getMap().getTile(placeLocationX + dx, placeLocationY + dy);
+                    cityFrontage = tile->isRoad() || (!tile->hasAGroundObject() && !tile->hasCityZone()
+                        && DuneCity::isCityBuildableTerrain(tile->getType()));
+                }
+            if (!cityFrontage) { ++roadRejected; continue; }
+        }
+
 		// === CITY MODE: grid alignment + road spacing + zone-type scoring ===
         if (currentGame && currentGame->isCitySimEnabled() && !refineryPlacement) {
 
