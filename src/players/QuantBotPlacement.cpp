@@ -22,6 +22,7 @@
 #include "QuantBotInternal.h"
 #include <players/RocketTurretPolicy.h>
 #include <players/TurretFrontPolicy.h>
+#include <dunecity/RefineryPlacement.h>
 
 #include <array>
 
@@ -300,12 +301,18 @@ bool QuantBot::nearRecentStructureLoss(int x, int y, int width, int height) cons
 }
 
 bool QuantBot::overlapsReservedStructure(int x, int y, int width, int height) const {
-    for (const auto& entry : reservedStructures) {
+    for (const auto& entry : plannedStructures()) {
         if (entry.first == planningBuilder) continue;
         const auto& plan = entry.second;
         const auto size = getStructureSize(plan.item);
         if (CityPlacementPolicy::overlaps(x, y, width, height,
                 plan.location.x, plan.location.y, size.x, size.y)) return true;
+        if (RefineryPlacement::refinery(plan.item)) {
+            const unsigned sides = RefineryPlacement::sandSides(getMap(),
+                plan.location.x, plan.location.y, size.x, size.y);
+            if (RefineryPlacement::overlapsSandSide(sides, plan.location.x, plan.location.y,
+                    size.x, size.y, x, y, width, height)) return true;
+        }
     }
     // AiPlanBuilding: the house's plans (ours, and a sharing player's) are taken, the planning
     // yard's own included; every zone, road and building search keeps off them.
@@ -453,6 +460,17 @@ bool QuantBot::preservesGroundAccess(Uint32 item, Coord pos, const std::vector<U
     if (!blocksGroundAccess(item)) return true;
     if (!pos.isValid()) return false;
     const auto size=getStructureSize(item);
+    const bool city = currentGame && currentGame->isCitySimEnabled();
+    const unsigned newSandSides = city && RefineryPlacement::refinery(item)
+        ? RefineryPlacement::sandSides(getMap(), pos.x, pos.y, size.x, size.y) : 0;
+    auto keepsRefineryCityFrontage = [&](Coord at, Coord extent) {
+        return !city || RefineryPlacement::cityFrontage(getMap(), at.x, at.y, extent.x, extent.y,
+            RefineryPlacement::sandSides(getMap(), at.x, at.y, extent.x, extent.y),
+            [&](int tx, int ty) {
+                return !(tx >= pos.x && tx < pos.x + size.x && ty >= pos.y && ty < pos.y + size.y)
+                    && !RefineryPlacement::overlapsSandSide(newSandSides, pos.x, pos.y, size.x, size.y, tx, ty, 1, 1);
+            });
+    };
     // A lot this placement is about to demolish is already gone as far as local
     // passage is concerned: the building only stands once the ground is clear.
     // Judging it against the lot still in place would reject exactly the
@@ -492,6 +510,13 @@ bool QuantBot::preservesGroundAccess(Uint32 item, Coord pos, const std::vector<U
         const auto* object=getMap().getTile(x,y)->getNonInfantryGroundObject();
         if (!object || !object->isAStructure() || !needsGroundExit(object->getItemID())
             || !checked.insert(object->getObjectID()).second) continue;
+        if (RefineryPlacement::refinery(object->getItemID())) {
+            const Coord at = object->getLocation(), extent = getStructureSize(object->getItemID());
+            const unsigned sides = RefineryPlacement::sandSides(getMap(), at.x, at.y, extent.x, extent.y);
+            if (RefineryPlacement::overlapsSandSide(sides, at.x, at.y, extent.x, extent.y,
+                    pos.x, pos.y, size.x, size.y)) return false;
+            if (!keepsRefineryCityFrontage(at, extent)) return false;
+        }
         if (!keepsExit(object->getLocation(),getStructureSize(object->getItemID()))) return false;
     }
     for (const auto& entry:plannedStructures()) {
@@ -499,6 +524,7 @@ bool QuantBot::preservesGroundAccess(Uint32 item, Coord pos, const std::vector<U
         const auto p=entry.second.location, extent=getStructureSize(entry.second.item);
         if (CityPlacementPolicy::overlaps(pos.x-1,pos.y-1,size.x+2,size.y+2,p.x,p.y,extent.x,extent.y)
             && !keepsExit(p,extent)) return false;
+        if (RefineryPlacement::refinery(entry.second.item) && !keepsRefineryCityFrontage(p, extent)) return false;
     }
     return true;
 }
@@ -735,6 +761,10 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
 
 	int newSizeX = getStructureSize(itemID).x;
 	int newSizeY = getStructureSize(itemID).y;
+    const bool refineryPlacement = RefineryPlacement::refinery(itemID);
+    int sandRejected = 0;
+    int64_t bestSpiceDistance = DuneCity::kOctileFar;
+    unsigned bestSandSides = 0;
 
 	squadRallyLocation = findSquadRallyLocation();
 	Coord baseCenter = findBaseCentre(getHouse()->getHouseID());
@@ -939,14 +969,12 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
 	// Pre-collect spice tile positions for refinery placement (avoids O(N^2) inner loop)
 	std::vector<Coord> spiceTiles;
     int spStartX = 0, spStartY = 0, spEndX = -1, spEndY = -1;
-    if (!cityRefineryLogistics && (itemID == Structure_Refinery
-        || (itemID == Structure_Doublefinery && ModManager::instance().isTornieFamilyContentActive()))) {
-		// Only scan spice in a wider area around the base (no need for full map)
-		int spiceRadius = searchRadius + 30;
-		spStartX = std::max(0, baseCenter.x - spiceRadius);
-		spStartY = std::max(0, baseCenter.y - spiceRadius);
-		spEndX = std::min(mapW - 1, baseCenter.x + spiceRadius);
-		spEndY = std::min(mapH - 1, baseCenter.y + spiceRadius);
+    if (refineryPlacement) {
+        // Every house uses the nearest real spice field, including a distant field
+        // beyond the first search box. Terrain/side access is unconditional.
+        spStartX = spStartY = 0;
+        spEndX = mapW - 1;
+        spEndY = mapH - 1;
         // Map::spiceTileBits() is clear exactly where hasSpice() is false, so a clear bit
         // skips the tile without reading it; the same tiles in the same order.
         const Uint64* spiceBits = &getMap() == currentGameMap ? currentGameMap->spiceTileBits() : nullptr;
@@ -1135,7 +1163,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
         getGameCycleCount(), getHouse()->getHouseID(), static_cast<int>(itemID));
     for (int searchPass=0; searchPass<3; ++searchPass) {
         if (searchPass==1) {
-            if (bestSettled() && itemID != Structure_NuclearPlant && !(spreadVsDeathHand && !bestSpread)) break;
+            if (bestSettled() && !refineryPlacement && itemID != Structure_NuclearPlant && !(spreadVsDeathHand && !bestSpread)) break;
             startX=0; startY=0; endX=mapW-newSizeX; endY=mapH-newSizeY;
         }
         if (searchPass==2 && ((bestSettled() && !(spreadVsDeathHand && !bestSpread)) || !roadingFallbackItem)) break;
@@ -1195,6 +1223,22 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                 // are enabled, choose a footprint that can actually be prepared.
                 if (cityZonePlacement && getGameInitSettings().getGameOptions().concreteRequired
                     && !getMap().okayToPlaceStructure(placeLocationX,placeLocationY,newSizeX,newSizeY,false,getHouse(),true)) continue;
+                const unsigned sandSides = refineryPlacement
+                    ? RefineryPlacement::roadFreeSandSides(getMap(), placeLocationX, placeLocationY, newSizeX, newSizeY) : 0;
+                if (refineryPlacement && !sandSides) { ++sandRejected; continue; }
+                if (refineryPlacement) {
+                    bool edgeReserved = false;
+                    for (const auto& entry : plannedStructures()) {
+                        if (entry.first == planningBuilder) continue;
+                        const auto& plan = entry.second;
+                        const Coord size = getStructureSize(plan.item);
+                        if (RefineryPlacement::overlapsSandSide(sandSides, placeLocationX, placeLocationY,
+                                newSizeX, newSizeY, plan.location.x, plan.location.y, size.x, size.y)) {
+                            edgeReserved = true; break;
+                        }
+                    }
+                    if (edgeReserved) { ++reservedRejected; continue; }
+                }
                 ++candidates;
                 if (overlapsReservedStructure(placeLocationX, placeLocationY, newSizeX, newSizeY)) { ++reservedRejected; continue; }
                 // In DuneCity every structure keeps off the reserved factory/repair plots (a
@@ -1233,6 +1277,9 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                 int siteThreat = 0;
                 if (itemID != Structure_RocketTurret && itemID != Structure_GunTurret && itemID != Structure_Wall) {
                     siteThreat = siteDangerAt(Coord(placeLocationX, placeLocationY), Coord(newSizeX, newSizeY), itemID, siteDanger.get());
+                    // Stefan's sand rule never moves a refinery under fire, even
+                    // when an already-finished building would otherwise tolerate it.
+                    if (refineryPlacement && siteThreat > 0) { ++threatRejected; continue; }
                     if (!placementToleratesThreat
                         && !TacticalSafetyPolicy::ordinarySiteUnderFireAllowed(siteThreat, itemID, oldSpacing)) {
                         ++threatRejected; continue;
@@ -1391,7 +1438,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
             if (!factoryPlacement)
 			    locationScore -= lround(blockDistance(squadRallyLocation, Coord(placeLocationX, placeLocationY)));
 			locationScore -= lround(blockDistance(baseCenter, Coord(placeLocationX, placeLocationY)));
-        } else if (itemID == Structure_Refinery || (itemID == Structure_Doublefinery && ModManager::instance().isTornieFamilyContentActive())) {
+        } else if (refineryPlacement) {
             if (cityRefineryLogistics) {
                 // Native spice preference peaks at +50 and loses 2 points per tile.
                 // Keep that range: +1 per full 700-spice cargo of our nearby mass,
@@ -1446,8 +1493,17 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
 			locationScore -= lround(blockDistance(baseCenter, Coord(placeLocationX, placeLocationY)));
 		}
 
+        if (refineryPlacement && currentGame && currentGame->isCitySimEnabled()) {
+            // Refinery industry still needs one city-side frontage. Sand-side
+            // access is for harvesters, and never counts as a road requirement.
+            if (!RefineryPlacement::cityFrontage(getMap(), placeLocationX, placeLocationY, newSizeX, newSizeY,
+                    sandSides, [&](int tx, int ty) { return !overlapsReservedStructure(tx, ty, 1, 1); })) {
+                ++roadRejected; continue;
+            }
+        }
+
 		// === CITY MODE: grid alignment + road spacing + zone-type scoring ===
-		if (currentGame && currentGame->isCitySimEnabled()) {
+        if (currentGame && currentGame->isCitySimEnabled() && !refineryPlacement) {
 
 			// Grid alignment: snap to a 3-cell grid (2-tile footprint +
 			// 1-tile road gap) anchored on the base centre. Positions
@@ -1734,6 +1790,11 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                 const auto reactorRank = TacticalSafetyPolicy::reactorSiteRank(fireRisk,lossRisk,enemyClearance,clearsReactor,rear,locationScore);
                 quality.enemyClearance = enemyClearance; quality.lossRisk = lossRisk; quality.fireRisk = fireRisk;
                 quality.rear = rear; quality.clearsReactor = clearsReactor;
+                int64_t spiceDistance = DuneCity::kOctileFar;
+                if (refineryPlacement && !spiceTiles.empty())
+                    for (int sx = placeLocationX; sx < placeLocationEndX; ++sx)
+                        for (int sy = placeLocationY; sy < placeLocationEndY; ++sy)
+                            spiceDistance = std::min(spiceDistance, nearestSpiceRaw(sx, sy));
 
 				// Pick this location if it has the best score. force.spreadVsDeathHand: a site
 				// spaced from the other critical buildings outranks every unspaced one.
@@ -1761,12 +1822,15 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                 }
 				if (rankThreat && siteThreat != bestThreat ? siteThreat < bestThreat
                     : spreadVsDeathHand && spread != bestSpread ? spread
+                    : refineryPlacement && spiceDistance != bestSpiceDistance ? spiceDistance < bestSpiceDistance
                     : itemID == Structure_NuclearPlant ? reactorRank > bestReactorRank
                     : factoryPlacement ? factoryRank > bestFactoryRank
                     : CityPlacementPolicy::preferCitySite(lossRisk==0,infill,siteTier,locationScore,
                         bestSafe,bestInfill,bestSiteTier,bestLocationScore)) {
                     bestSpread = spread;
                     bestThreat = siteThreat;
+                    bestSpiceDistance = spiceDistance;
+                    bestSandSides = sandSides;
                     bestReactorRank = reactorRank;
                     bestFactoryRank = factoryRank;
                     bestSiteTier = siteTier;
@@ -1836,6 +1900,10 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
         .set("production_plot_rejections",productionPlotRejected)
         .set("reserved_rejections",reservedRejected).set("road_rejections",roadRejected).set("neighbour_rejections",neighbourRejected)
         .set("ground_access_rejections",accessRejected).set("pollution_rejections",pollutionRejected)
+        .set("refinery_sand_rejections", sandRejected).set("refinery_sand_sides", int(bestSandSides));
+    if (refineryPlacement && bestSpiceDistance != DuneCity::kOctileFar)
+        bestQuality.set("nearest_spice_tiles", FixPoint::FromRawValue(bestSpiceDistance).lround());
+    bestQuality
         .set("build_range_skipped",static_cast<int>(buildRangeSkipped));
     AITelemetry::log().performance(getGameCycleCount(),getHouse()->getHouseID(),
         "ai.placement.build_range_skipped",static_cast<int64_t>(buildRangeSkipped),

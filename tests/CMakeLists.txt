@@ -724,11 +724,14 @@ if((APPLE OR WIN32 OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja
         # harvester routes, 232 one tile entry per occupant, 235 captured buildings and 237 spared capture
         # targets. Earlier: shared CHOAM stock RNG at 352b068b4; OFF proof d68a5895
         # (docs/handover/2026-11-28-nightly-probe-parallelism.md).
+        # Repinned 2026-11-30 at 9390307093: macOS/Linux/Windows agreed twice apiece at cycle 93750.
+        # Stefan: "building placement algorithm look at current logs and save 'place by sand' - refineries don't need road between them and the sand - save space place BY THE FUCKING SAND".
+        # Refinery footprints now touch sand and keep that side road-free, rather than using inland road rings.
         dunecity_add_test(headless nightly NAME cross_platform_city_medium COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --repeatable
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/cross-platform-city-medium
             --scenario --mod dunecity --house harkonnen --local-spectator --seed 9101 --minutes 25
-            --capture-mib 256 --path-workers 1 --expect-digest d124851978f9ab8c
+            --capture-mib 256 --path-workers 1 --expect-digest 54a4055c72869516
             --scenario-sides harkonnen:1:qBotMedium,atreides:2:qBotMedium
             --scenario-style city-construction-capital-off
             --skirmish size=160,base=cy,army=0,city=0,spice=0,sand=65,rock=30,mountain=5,tech=9,credits=3000,seed=9101)
@@ -738,7 +741,7 @@ if((APPLE OR WIN32 OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/cross-platform-city-medium-units-off
             --scenario --mod dunecity --house harkonnen --local-spectator --seed 9101 --minutes 25
             --game-options ${CMAKE_SOURCE_DIR}/tests/ai/game-options/all-units-off.ini
-            --capture-mib 256 --path-workers 1 --expect-digest 1ee25c88e8d5ec14
+            --capture-mib 256 --path-workers 1 --expect-digest f9b29adb206649cf
             --scenario-sides harkonnen:1:qBotMedium,atreides:2:qBotMedium
             --scenario-style city-construction-capital-off
             --skirmish size=160,base=cy,army=0,city=0,spice=0,sand=65,rock=30,mountain=5,tech=9,credits=3000,seed=9101)

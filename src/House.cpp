@@ -37,6 +37,7 @@
 #include <Map.h>
 #include <SoundPlayer.h>
 #include <mod/ModManager.h>
+#include <dunecity/RefineryPlacement.h>
 
 #include <structures/StructureBase.h>
 #include <structures/Airport.h>
@@ -1600,6 +1601,32 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
         }
     }
 
+    auto queuedSandFrontage = [&](int tx, int ty) {
+        int yardsLeft = getNumItems(Structure_ConstructionYard);
+        for (const auto* structure : structureList) {
+            if (!yardsLeft) break;
+            if (structure->getOwner() != this || structure->getItemID() != Structure_ConstructionYard) continue;
+            --yardsLeft;
+            for (const auto& entry : static_cast<const ConstructionYard*>(structure)->getProductionQueue()) {
+                if (!entry.reservationID || entry.reservationFailed || !RefineryPlacement::refinery(entry.itemID)) continue;
+                if (RefineryPlacement::refinery(itemID) && entry.plotX == xPos && entry.plotY == yPos) continue;
+                const Coord size = getStructureSize(entry.itemID);
+                const unsigned sides = RefineryPlacement::sandSides(*currentGameMap,
+                    entry.plotX, entry.plotY, size.x, size.y);
+                if (RefineryPlacement::overlapsSandSide(sides, entry.plotX, entry.plotY,
+                        size.x, size.y, tx, ty, 1, 1)) return true;
+            }
+        }
+        return false;
+    };
+    if (!byScenario && isAI() && currentGame->isCitySimEnabled() && RefineryPlacement::refinery(itemID)) {
+        const unsigned sides = RefineryPlacement::sandSides(*currentGameMap,
+            xPos, yPos, requestedStructureSize.x, requestedStructureSize.y);
+        if (!RefineryPlacement::cityFrontage(*currentGameMap, xPos, yPos, requestedStructureSize.x,
+                requestedStructureSize.y, sides, [&](int tx, int ty) { return !queuedSandFrontage(tx, ty); }))
+            return nullptr;
+    }
+
     BuilderBase* pBuilder = (builderID == NONE_ID) ? nullptr : dynamic_cast<BuilderBase*>(currentGame->getObjectManager().getObject(builderID));
 
     if(currentGame->getGameInitSettings().getGameOptions().onlyOnePalace && pBuilder != nullptr && itemID == Structure_Palace && getNumItems(Structure_Palace) > 0) {
@@ -1635,6 +1662,9 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
         } break;
 
         case (Structure_Road): {
+            if (!byScenario && isAI()
+                && (RefineryPlacement::sandFrontageAt(*currentGameMap, xPos, yPos) || queuedSandFrontage(xPos, yPos)))
+                return nullptr;
             // Road is a tile-state structure (like Slab1) — not selectable,
             // no StructureBase object, just a flag on the underlying rock.
             // Power flows globally in DuneCity, so roads don't conduct
@@ -1748,7 +1778,7 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
 
             // DuneCity: when city-sim mode is active, auto-pave a 1-tile
             // road ring around any freshly-placed building (zones AND
-            // regular Dune structures like Refineries/Barracks/etc.) so
+            // regular Dune structures) so
             // every plot is road-accessible by default — the SimCity
             // "zone with road frontage" pattern, generalised. Only empty
             // rock tiles get the flag; sand, mountain, and tiles with
@@ -1761,6 +1791,31 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
             if (currentGame && currentGame->isCitySimEnabled() && itemID != Structure_Wall && itemID != Structure_Park) {
                 const int sx = newStructure->getStructureSizeX();
                 const int sy = newStructure->getStructureSizeY();
+                // A refinery's harvester side touches sand, not a road. Keep
+                // city frontage on the other sides, without paving this edge.
+                const unsigned sandSides = RefineryPlacement::refinery(itemID)
+                    ? RefineryPlacement::sandSides(*currentGameMap, xPos, yPos, sx, sy) : 0;
+                struct SandEdge { Coord at, size; unsigned sides; };
+                std::vector<SandEdge> plannedSandEdges;
+                int yardsLeft = getNumItems(Structure_ConstructionYard);
+                for (const auto* structure : structureList) {
+                    if (!yardsLeft) break;
+                    if (structure->getOwner() != this || structure->getItemID() != Structure_ConstructionYard) continue;
+                    --yardsLeft;
+                    for (const auto& entry : static_cast<const ConstructionYard*>(structure)->getProductionQueue()) {
+                        if (!entry.reservationID || entry.reservationFailed || !RefineryPlacement::refinery(entry.itemID)) continue;
+                        const Coord size = getStructureSize(entry.itemID);
+                        const unsigned sides = RefineryPlacement::sandSides(*currentGameMap,
+                            entry.plotX, entry.plotY, size.x, size.y);
+                        if (sides) plannedSandEdges.push_back({Coord(entry.plotX, entry.plotY), size, sides});
+                    }
+                }
+                auto protectedSandEdge = [&](int tx, int ty) {
+                    for (const auto& edge : plannedSandEdges)
+                        if (RefineryPlacement::overlapsSandSide(edge.sides, edge.at.x, edge.at.y,
+                                edge.size.x, edge.size.y, tx, ty, 1, 1)) return true;
+                    return RefineryPlacement::sandFrontageAt(*currentGameMap, tx, ty);
+                };
                 for (int dy = 0; dy < sy; ++dy) {
                     for (int dx = 0; dx < sx; ++dx) {
                         if (Tile* t = currentGameMap->getTile(xPos + dx, yPos + dy)) {
@@ -1772,12 +1827,14 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
                     for (int dx = -1; dx <= sx; ++dx) {
                         const bool onFootprint = (dx >= 0 && dx < sx && dy >= 0 && dy < sy);
                         if (onFootprint) continue;
+                        if (RefineryPlacement::onSandSide(sandSides, dx, dy, sx, sy)) continue;
                         const int tx = xPos + dx;
                         const int ty = yPos + dy;
                         if (!currentGameMap->tileExists(tx, ty)) continue;
                         Tile* t = currentGameMap->getTile(tx, ty);
                         if (t->hasAGroundObject()) continue;
                         if (!DuneCity::isCityBuildableTerrain(t->getType())) continue;
+                        if (protectedSandEdge(xPos + dx, yPos + dy)) continue;
                         // Road overlay preserves the underlying tile/concrete owner.
                         t->setRoad(true);
                     }
