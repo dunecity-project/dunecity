@@ -53,7 +53,7 @@ more from the same city. The rule follows Micropolis (`s_scan.c`, `s_sim.c` Coll
 | | Rule on (Micropolis) | Rule off (before 110) |
 |---|---|---|
 | Developed 2x2 block | holds a road or a building | holds a road or any ground object, units included |
-| City centre (per connected city) | centre of mass of its buildings, each counted once at its centre; walls excluded | centroid of its developed blocks |
+| City centre | one per city: a house's own connected developed blocks (where it owns a road or a building), with the developed blocks no house owns that touch them, at the centre of mass of that house's buildings there, each counted once at its centre; walls excluded. A block in two houses' cities takes the nearer centre (protocol 258) | one per connected area of developed blocks, whoever owns them, at its blocks' centroid |
 | House average land value | mean over every developed block where the house owns a road tile or a building, by area, roads included | mean over one sample per building, at its top-left tile, roads excluded |
 
 Micropolis taxes one city with `TotalPop * LVAverage / 120 * CityTax * FLevels`, where
@@ -62,6 +62,22 @@ half-resolution block. DuneCity keeps that per house. Industrial is taxed like c
 both. Under the old rule many small buildings (walls, turrets, windtraps) each counted as much
 as a zone, and parked units and roads pulled the centre away from the zones, so a large mixed
 base earned less per citizen than a compact AI city.
+
+Micropolis simulates one city, its player's, and centres it on the centre of mass of every zone
+(`micropolis.h:2052-2053` `cityCenterX/Y`; `scan.cpp:176-183` in `populationDensityScan`, "Find
+Center of Mass for City"). With several houses on one map, that is one city per house. Before
+protocol 258 the rule flood-filled developed blocks whoever owned them, so wherever two houses'
+developed blocks touched, their cities became one, centred between them. In
+`quantbot_redevelop_low_save` five houses' cities (0, 1, 4, 5, 6) were one 6,900-block city
+centred at (96,96). A house 0 lot at (147,150) was 13 tiles from its own buildings' centre and
+104 from that one, so its distance term fell from 112 to 8 when house 0's new roads beside its
+relocated Industrial zone touched house 6's road at (126,120); house 4's city joined house 0's
+through ownerless road tiles at (96,184)-(96,188) (probes `20261130T143648-lvc-probe-f0de6c`,
+`20261130T144812-lvc-probe2-1aae93`). Each house's own blocks never reached the far city. Now a
+house's cities are its own blocks, joined by the ownerless blocks that touch them (the road ring
+around a building keeps bare rock's owner, none), and only its own buildings centre them
+(`cityCentreDistances`, `CityEffects.h`). Ownerless blocks no house's city reaches form cities of
+their own.
 
 The block land value itself is unchanged by the Micropolis rule: `4*(34 - distance/2)` +
 terrain (open sand counts as water; mountains count as forest with Mountain Scenery on),

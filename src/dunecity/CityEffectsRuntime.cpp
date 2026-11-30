@@ -352,7 +352,8 @@ void CitySimulation::runEffectsScans() {
     // Per-block "developed" flag (see micropolisLandValue above).
     std::vector<uint8_t> developed(blocksW * blocksH, 0);
     // Micropolis land value: the city houses owning a developed tile of each block (a building's
-    // owner, or a road tile's owner). Each such block counts once in its owners' average.
+    // owner, or a road tile's owner). Each such block belongs to its owners' cities and counts
+    // once in their averages.
     std::vector<uint32_t> blockOwners(micropolisLandValue ? blocksW * blocksH : 0, 0);
 
     // Sub-phase timings inside terrain_value. Diagnostic only: they measure the
@@ -418,79 +419,24 @@ void CitySimulation::runEffectsScans() {
     smoothBlocks(terrainRaw);
     smoothBlocks(terrainRaw);
 
-    // Per-CITY centres, not a single global centroid.
-    //
-    // SC's formula assumes one contiguous city: the centroid of all
-    // developed tiles IS the city's heart. On a two-player map with
-    // cities in opposite corners, a global centroid lands in the empty
-    // desert between them — making `dis = 34 - dist/2` clamp to 0 for
-    // every block in both cities, killing the within-city gradient and
-    // breaking the dist contribution entirely.
-    //
-    // Fix: flood-fill developed blocks into clusters and give each
-    // cluster its own centroid. Every developed block measures distance
-    // to ITS cluster's centroid, recovering SC's "centre is best, edges
-    // less so" gradient inside each city independently.
-    std::vector<int> clusterId(blocksW * blocksH, -1);
-    std::vector<long long> sumX, sumY;
-    std::vector<long long> count;
-    {
-        std::vector<std::pair<int,int>> queue;
-        queue.reserve(blocksW * blocksH);
-        for (int by = 0; by < blocksH; ++by) {
-            for (int bx = 0; bx < blocksW; ++bx) {
-                if (!developed[by * blocksW + bx]) continue;
-                if (clusterId[by * blocksW + bx] != -1) continue;
-                const int cid = static_cast<int>(sumX.size());
-                sumX.push_back(0); sumY.push_back(0); count.push_back(0);
-                queue.clear();
-                queue.push_back({bx, by});
-                clusterId[by * blocksW + bx] = cid;
-                while (!queue.empty()) {
-                    auto [qx, qy] = queue.back();
-                    queue.pop_back();
-                    sumX[cid] += qx * bs;
-                    sumY[cid] += qy * bs;
-                    count[cid] += 1;
-                    static const int DX[4] = {1, -1, 0, 0};
-                    static const int DY[4] = {0, 0, 1, -1};
-                    for (int d = 0; d < 4; ++d) {
-                        const int nx = qx + DX[d];
-                        const int ny = qy + DY[d];
-                        if (nx < 0 || ny < 0 || nx >= blocksW || ny >= blocksH) continue;
-                        const int nidx = ny * blocksW + nx;
-                        if (!developed[nidx] || clusterId[nidx] != -1) continue;
-                        clusterId[nidx] = cid;
-                        queue.push_back({nx, ny});
-                    }
-                }
-            }
-        }
-    }
-    std::vector<int> clusterCenterWx(sumX.size()), clusterCenterWy(sumX.size());
-    for (size_t c = 0; c < sumX.size(); ++c) {
-        clusterCenterWx[c] = static_cast<int>(sumX[c] / count[c]);
-        clusterCenterWy[c] = static_cast<int>(sumY[c] / count[c]);
-    }
+    // City centres, one per city (cityCentreDistances, CityEffects.h): with the Micropolis rule a
+    // house's own developed blocks and the ownerless ones touching them, centred on its own
+    // buildings, so a neighbour's city never sets its centre; with it off, any developed blocks
+    // that touch, centred on their centroid.
+    std::vector<CityZoneCentre> zones;
     if (micropolisLandValue) {
         // Micropolis's city centre is the centre of mass of its zones, every building counted
-        // once at its centre; roads, walls and units do not move it. A cluster without such a
+        // once at its centre; roads, walls and units do not move it. A city without such a
         // building (roads only) keeps the centroid of its developed blocks.
-        std::vector<long long> zoneX(sumX.size(), 0), zoneY(sumX.size(), 0), zones(sumX.size(), 0);
         placedBuildings([&](int x, int y, const StructureBase* building) {
             if (building->getItemID() == Structure_Wall || building->getItemID() == Structure_Park) return;
             const Coord size = building->getStructureSize();
-            const int cx = std::min(mapWidth_ - 1, x + size.x / 2), cy = std::min(mapHeight_ - 1, y + size.y / 2);
-            const int cid = clusterId[(cy / bs) * blocksW + cx / bs];
-            if (cid < 0) return;
-            zoneX[cid] += cx; zoneY[cid] += cy; ++zones[cid];
+            const int owner = building->getOwner() ? building->getOwner()->getHouseID() : -1;
+            zones.push_back({std::min(mapWidth_ - 1, x + size.x / 2), std::min(mapHeight_ - 1, y + size.y / 2),
+                             owner >= 0 && owner < kMaxCityHouses ? owner : -1});
         });
-        for (size_t c = 0; c < sumX.size(); ++c)
-            if (zones[c] > 0) {
-                clusterCenterWx[c] = static_cast<int>(zoneX[c] / zones[c]);
-                clusterCenterWy[c] = static_cast<int>(zoneY[c] / zones[c]);
-            }
     }
+    const std::vector<int> centreDistance = cityCentreDistances(blocksW, blocksH, bs, developed, blockOwners, zones);
 
     // Mountains and park-like structure origins share Micropolis's natural-terrain
     // source grid and one-pass kernel, before pollution and clamping.
@@ -500,7 +446,7 @@ void CitySimulation::runEffectsScans() {
     });
 
     // SC formula (scan.cpp::pollutionTerrainLandValueScan), evaluated per
-    // block. Distance is measured to THIS block's cluster centre.
+    // block. Distance is measured to THIS block's city centre.
     //     dis = 34 - getCityCenterDistance(worldX, worldY) / 2;
     //     dis = dis * 4;
     //     dis += terrainDensity;
@@ -517,9 +463,7 @@ void CitySimulation::runEffectsScans() {
             }
             const int worldX = bx * bs;
             const int worldY = by * bs;
-            const int cid = clusterId[idx];
-            const int dist = std::abs(worldX - clusterCenterWx[cid])
-                           + std::abs(worldY - clusterCenterWy[cid]);
+            const int dist = centreDistance[idx];
             // Crime is read from the PREVIOUS scan tick — crimeRateMap_
             // is reset and recomputed below. This matches SC's one-tick
             // feedback delay; on the very first scan crime is zero and

@@ -734,7 +734,12 @@
 //      every observed enemy attacker's reach, along a straight way that stays outside it until the zone's guard
 //      radius (bh225 air-1v3: the whole crew died on its way in 110 of 167 missions). Switch off: orders
 //      unchanged. No save change. (Placeholder; the final number is set at landing.)
-#define NETWORK_PROTOCOL_VERSION            257
+// 258: With Micropolis Land Value on, a house's cities are its own developed blocks and the ownerless ones
+//      touching them, centred on its own buildings, as Micropolis centres its one player's city on that city's
+//      zones (CityEffects.h cityCentreDistances): a neighbour's road or city touching yours no longer joins
+//      them or moves your centre; a block in two houses' cities takes the nearer centre. Rule off: unchanged.
+//      No save change.
+#define NETWORK_PROTOCOL_VERSION            258
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

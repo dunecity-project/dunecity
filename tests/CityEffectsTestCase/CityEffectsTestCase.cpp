@@ -1463,6 +1463,48 @@ TEST_CASE("AI park gain matches runtime with overlap and mismatched grid alignme
     CHECK(computeBaseLandValue(0,7,0)-computeBaseLandValue(0,0,0) == 7);
 }
 
+TEST_CASE("City centres: a neighbour's city that touches yours never joins it or moves its centre", "[city-effects][land-value]") {
+    // Two houses' cities side by side on one row of 2x2 blocks: house 0 owns blocks 0-3 with one
+    // building at tile x=2, house 1 owns blocks 4-7 with buildings at x=12 and x=14.
+    const std::vector<uint8_t> developed(8, 1);
+    const std::vector<uint32_t> owners{1, 1, 1, 1, 2, 2, 2, 2};
+    const std::vector<CityZoneCentre> zones{{2, 0, 0}, {12, 0, 1}, {14, 0, 1}};
+    // Micropolis Land Value: Micropolis centres its one city, the player's, on that city's zones,
+    // so each house measures from its own buildings (centres x=2 and x=13).
+    CHECK(cityCentreDistances(8, 1, 2, developed, owners, zones) == std::vector<int>{2, 0, 2, 4, 5, 3, 1, 1});
+    // Without owners every touching block is one city: all three buildings pull it to x=9.
+    CHECK(cityCentreDistances(8, 1, 2, developed, {}, zones) == std::vector<int>{9, 7, 5, 3, 1, 1, 3, 5});
+    // A road no city house owns between them (a road ring keeps bare rock's owner) joins neither
+    // city to the other: each still measures from its own buildings, x=0 and x=10, and the road
+    // blocks take the nearer centre.
+    CHECK(cityCentreDistances(6, 1, 2, std::vector<uint8_t>(6, 1), {1, 1, 0, 0, 2, 2}, {{0, 0, 0}, {10, 0, 1}})
+          == std::vector<int>{0, 2, 4, 4, 2, 0});
+    CHECK(cityCentreDistances(6, 1, 2, std::vector<uint8_t>(6, 1), {}, {{0, 0, 0}, {10, 0, 1}})
+          == std::vector<int>{5, 3, 1, 1, 3, 5});
+}
+
+TEST_CASE("City centres: a shared block takes the nearer centre; ownerless blocks join the city they touch", "[city-effects][land-value]") {
+    // Row 0: house 0 owns blocks 0-3 (building at x=0), house 1 owns blocks 3-5 (building at x=10),
+    // so block 3 holds both houses' tiles. Row 1: two ownerless developed blocks under house 0's
+    // city. Row 2: two ownerless blocks no house's city reaches.
+    const std::vector<uint8_t> developed{1, 1, 1, 1, 1, 1,
+                                         1, 1, 0, 0, 0, 0,
+                                         0, 0, 0, 0, 1, 1};
+    const std::vector<uint32_t> owners{1, 1, 1, 3, 2, 2,
+                                       0, 0, 0, 0, 0, 0,
+                                       0, 0, 0, 0, 0, 0};
+    const std::vector<CityZoneCentre> zones{{0, 0, 0}, {10, 0, 1}};
+    // Block 3 is 6 from house 0's centre and 4 from house 1's. Row 1 measures from house 0's
+    // centre; row 2's pair is a city of its own, centred on its blocks' centroid (9,4).
+    CHECK(cityCentreDistances(6, 3, 2, developed, owners, zones) == std::vector<int>{0, 2, 4, 4, 2, 0,
+                                                                                     2, 4, -1, -1, -1, -1,
+                                                                                     -1, -1, -1, -1, 1, 1});
+}
+
+TEST_CASE("City centres with Micropolis Land Value off: each touching area is centred on its blocks", "[city-effects][land-value]") {
+    CHECK(cityCentreDistances(5, 1, 2, {1, 1, 0, 1, 1}, {}, {}) == std::vector<int>{1, 1, -1, 1, 1});
+}
+
 TEST_CASE("Latest government factory tiers apply to old high-density occupancy", "[city-effects][role]") {
     CHECK(effectiveCityLevel(Structure_LightFactory,3) == 1);
     CHECK(getZonePopulation(Structure_LightFactory,3) == 1);

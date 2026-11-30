@@ -4,11 +4,12 @@
 // LAND_VALUE_AUDIT line per city house with its R/C lot land value and what holds it down.
 //
 // A lot's land value is Micropolis's (CityEffects.h computeBaseLandValue): a distance term
-// (34 - d/2) * 4 with d the Manhattan distance to its developed cluster's zone centre (clamped
-// to 64), plus park terrain and sand, minus pollution and 20 for crime above 190, plus the
-// Palace/Stadium stamp (+40 falling off over 8 tiles). The audit recomputes the distance term
-// from the same clusters and reads every other input from the live maps, so the parts it
-// prints are the engine's, not a model of them.
+// (34 - d/2) * 4 with d the Manhattan distance to its city's zone centre (clamped to 64; a city
+// is a house's own connected developed blocks and the ownerless ones touching them,
+// CityEffects.h cityCentreDistances), plus park terrain and sand, minus pollution and 20 for
+// crime above 190, plus the Palace/Stadium stamp (+40 falling off over 8 tiles). The audit
+// recomputes the distance term with the engine's cityCentreDistances and reads every other
+// input from the live maps, so the parts it prints are the engine's, not a model of them.
 #include <dunecity/CityEffects.h>
 #include <dunecity/CitySimulation.h>
 #include <structures/StructureBase.h>
@@ -22,54 +23,38 @@ struct Lot { int x, y, lv, pollution, crime, park, distanceTerm, palace, pollute
 
 inline bool landmark(Uint32 item) { return item == Structure_Palace || item == Structure_Stadium; }
 
-// Developed clusters and their zone centres, as runEffectsScans() builds them (micropolis rules).
+// Each block's distance term, from the developed blocks, their owners and the zone centres as
+// runEffectsScans() collects them (micropolis rules).
 inline std::vector<int> distanceTerms(int bs, int blocksW, int blocksH) {
     const int w = currentGameMap->getSizeX(), h = currentGameMap->getSizeY();
+    constexpr int kNoBuilding = -2;
+    std::vector<int> building(size_t(w) * h, kNoBuilding);
+    std::vector<DuneCity::CityZoneCentre> zones;
+    for (const auto* s : structureList) {
+        const Coord o = s->getLocation(), size = s->getStructureSize();
+        const int owner = s->getOwner() ? s->getOwner()->getHouseID() : -1;
+        if (DuneCity::developsLandValueBlock(s->getItemID()))
+            for (int y = o.y; y < o.y + size.y; ++y) for (int x = o.x; x < o.x + size.x; ++x)
+                if (x >= 0 && y >= 0 && x < w && y < h) building[size_t(y) * w + x] = owner;
+        if (s->getItemID() != Structure_Wall && s->getItemID() != Structure_Park)
+            zones.push_back({std::min(w - 1, o.x + size.x / 2), std::min(h - 1, o.y + size.y / 2),
+                             owner >= 0 && owner < DuneCity::kMaxCityHouses ? owner : -1});
+    }
     std::vector<uint8_t> developed(size_t(blocksW) * blocksH, 0);
-    std::vector<int> owner(size_t(w) * h, -1);
-    for (const auto* s : structureList) {
-        const Coord o = s->getLocation(), size = s->getStructureSize();
-        for (int y = o.y; y < o.y + size.y; ++y) for (int x = o.x; x < o.x + size.x; ++x)
-            if (x >= 0 && y >= 0 && x < w && y < h) owner[size_t(y) * w + x] = 1;
+    std::vector<uint32_t> owners(developed.size(), 0);
+    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+        const Tile* tile = currentGameMap->getTile(x, y);
+        const int b = building[size_t(y) * w + x];
+        if (!tile->isRoad() && b == kNoBuilding) continue;
+        const size_t i = size_t(y / bs) * blocksW + x / bs;
+        developed[i] = 1;
+        const int owner = b != kNoBuilding ? b : tile->getOwner();
+        if (owner >= 0 && owner < DuneCity::kMaxCityHouses) owners[i] |= 1u << owner;
     }
-    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x)
-        if (currentGameMap->getTile(x, y)->isRoad() || owner[size_t(y) * w + x] >= 0)
-            developed[size_t(y / bs) * blocksW + x / bs] = 1;
-    std::vector<int> cluster(developed.size(), -1);
-    std::vector<long long> sx, sy, n;
-    for (int by = 0; by < blocksH; ++by) for (int bx = 0; bx < blocksW; ++bx) {
-        if (!developed[size_t(by) * blocksW + bx] || cluster[size_t(by) * blocksW + bx] >= 0) continue;
-        const int id = int(sx.size()); sx.push_back(0); sy.push_back(0); n.push_back(0);
-        std::vector<std::pair<int,int>> stack{{bx, by}}; cluster[size_t(by) * blocksW + bx] = id;
-        while (!stack.empty()) {
-            auto [qx, qy] = stack.back(); stack.pop_back();
-            sx[id] += qx * bs; sy[id] += qy * bs; ++n[id];
-            const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
-            for (int d = 0; d < 4; ++d) {
-                const int nx = qx + dx[d], ny = qy + dy[d];
-                if (nx < 0 || ny < 0 || nx >= blocksW || ny >= blocksH) continue;
-                const size_t i = size_t(ny) * blocksW + nx;
-                if (developed[i] && cluster[i] < 0) { cluster[i] = id; stack.push_back({nx, ny}); }
-            }
-        }
-    }
-    std::vector<long long> zx(sx.size(), 0), zy(sx.size(), 0), zn(sx.size(), 0);
-    for (const auto* s : structureList) {
-        if (s->getItemID() == Structure_Wall || s->getItemID() == Structure_Park) continue;
-        const Coord o = s->getLocation(), size = s->getStructureSize();
-        const int cx = std::min(w - 1, o.x + size.x / 2), cy = std::min(h - 1, o.y + size.y / 2);
-        const int id = cluster[size_t(cy / bs) * blocksW + cx / bs];
-        if (id < 0) continue;
-        zx[id] += cx; zy[id] += cy; ++zn[id];
-    }
+    const auto distance = DuneCity::cityCentreDistances(blocksW, blocksH, bs, developed, owners, zones);
     std::vector<int> term(developed.size(), 0);
-    for (int by = 0; by < blocksH; ++by) for (int bx = 0; bx < blocksW; ++bx) {
-        const int id = cluster[size_t(by) * blocksW + bx];
-        if (id < 0) continue;
-        const long long cx = zn[id] ? zx[id] / zn[id] : sx[id] / n[id], cy = zn[id] ? zy[id] / zn[id] : sy[id] / n[id];
-        const int d = std::min<int>(DuneCity::kLandValueDistanceClamp, int(std::abs(bx * bs - cx) + std::abs(by * bs - cy)));
-        term[size_t(by) * blocksW + bx] = (34 - d / 2) * 4;
-    }
+    for (size_t i = 0; i < term.size(); ++i)
+        if (distance[i] >= 0) term[i] = (34 - std::min(DuneCity::kLandValueDistanceClamp, distance[i]) / 2) * 4;
     return term;
 }
 

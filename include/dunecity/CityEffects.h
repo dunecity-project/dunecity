@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <vector>
 
 namespace DuneCity {
 
@@ -426,6 +428,87 @@ inline int computeBaseLandValue(int distanceFromCenter,
                                 int pollution,
                                 int crime = 0) {
     return clampLandValue(computeRawLandValue(distanceFromCenter, terrainBonus, pollution, crime));
+}
+
+// --- City centres ------------------------------------------------------------
+//
+// SC's one global centroid would land in the empty desert between two players' cities, clamp
+// `dis = 34 - dist/2` to 0 in both and flatten SC's "centre is best, edges less so" gradient, so
+// each city gets its own centre.
+
+/// One building counted in its city's centre: its centre tile and its owner (-1: no city house).
+struct CityZoneCentre { int x, y, house; };
+
+/// Per land-value block (row-major, `bs` tiles square), the Manhattan distance from the block's
+/// origin tile to its city's centre, before getCityCenterDistance's clamp to 64; -1 where the block
+/// is undeveloped. A city is a 4-connected area of developed blocks, centred on the centre of mass
+/// of the `zones` whose centre tile lies in it, or on its blocks' centroid when it holds none.
+///
+/// `owners` empty (Micropolis Land Value off): developed blocks that touch are one city, whoever owns them.
+/// `owners` given, per block a bit for each city house owning a road or a building there (Micropolis
+/// Land Value on): Micropolis simulates one city, its player's, centred on the centre of mass of every
+/// zone (micropolis.h:2052-2053 `cityCenterX/Y`; scan.cpp:176-183 in `populationDensityScan`, "Find
+/// Center of Mass for City"). So a house's cities are its own developed blocks, with the blocks no city
+/// house owns that touch them (a building's road ring keeps bare rock's owner, none), centred on its own
+/// buildings: a neighbour's road or city never joins them or moves their centre. A block in several
+/// houses' cities takes the nearest centre; developed blocks no house's city reaches form cities of
+/// their own.
+inline std::vector<int> cityCentreDistances(int blocksW, int blocksH, int bs, const std::vector<uint8_t>& developed,
+                                            const std::vector<uint32_t>& owners,
+                                            const std::vector<CityZoneCentre>& zones) {
+    const int blocks = blocksW * blocksH;
+    std::vector<int> distance(blocks, -1), city(blocks, -1), members, stack;
+    std::vector<long long> sumX, sumY, count, zoneX, zoneY, zoneCount;
+    uint32_t houses = 0;
+    for (int i = 0; i < blocks && !owners.empty(); ++i)
+        if (developed[i]) houses |= owners[i];
+    // Passes 0-31: house h's cities, grown from its own blocks. Pass 32: the developed blocks left.
+    for (int pass = 0; pass <= 32; ++pass) {
+        const bool rest = pass == 32;
+        if (!rest && ((houses >> pass) & 1u) == 0) continue;
+        const auto own = [&](int i) { return !rest && ((owners[i] >> pass) & 1u) != 0; };
+        const auto member = [&](int i) {
+            if (!developed[i]) return false;
+            if (owners.empty()) return true;
+            if (owners[i] == 0) return !rest || distance[i] < 0;
+            return own(i);
+        };
+        members.clear(); sumX.clear(); sumY.clear(); count.clear();
+        for (int start = 0; start < blocks; ++start) {
+            if (city[start] >= 0 || !member(start) || (!rest && !own(start))) continue;
+            const int id = static_cast<int>(count.size());
+            sumX.push_back(0); sumY.push_back(0); count.push_back(0);
+            city[start] = id;
+            stack.assign(1, start);
+            while (!stack.empty()) {
+                const int i = stack.back();
+                stack.pop_back();
+                members.push_back(i);
+                const int bx = i % blocksW, by = i / blocksW;
+                sumX[id] += bx * bs; sumY[id] += by * bs; ++count[id];
+                const int next[4] = {bx + 1 < blocksW ? i + 1 : -1, bx > 0 ? i - 1 : -1,
+                                     by + 1 < blocksH ? i + blocksW : -1, by > 0 ? i - blocksW : -1};
+                for (const int j : next)
+                    if (j >= 0 && city[j] < 0 && member(j)) { city[j] = id; stack.push_back(j); }
+            }
+        }
+        zoneX.assign(count.size(), 0); zoneY.assign(count.size(), 0); zoneCount.assign(count.size(), 0);
+        for (const CityZoneCentre& zone : zones) {
+            if (!owners.empty() && zone.house != (rest ? -1 : pass)) continue;
+            const int id = city[(zone.y / bs) * blocksW + zone.x / bs];
+            if (id < 0) continue;
+            zoneX[id] += zone.x; zoneY[id] += zone.y; ++zoneCount[id];
+        }
+        for (const int i : members) {
+            const int id = city[i];
+            const long long cx = zoneCount[id] ? zoneX[id] / zoneCount[id] : sumX[id] / count[id];
+            const long long cy = zoneCount[id] ? zoneY[id] / zoneCount[id] : sumY[id] / count[id];
+            const int d = static_cast<int>(std::llabs(i % blocksW * bs - cx) + std::llabs(i / blocksW * bs - cy));
+            if (distance[i] < 0 || d < distance[i]) distance[i] = d;
+            city[i] = -1;
+        }
+    }
+    return distance;
 }
 
 // --- Crime formula -----------------------------------------------------------
