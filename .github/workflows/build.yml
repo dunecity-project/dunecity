@@ -1372,6 +1372,7 @@ jobs:
     # Missing desktop assets, GUI gates or signature identities block Latest.
     if: success() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.select-inputs.outputs.stable == 'true'
     runs-on: ubuntu-latest
+    environment: stable-publication
     permissions:
       contents: write
       actions: read

@@ -640,6 +640,12 @@ environment and every untested surface in the report.
    `.github/workflows/build.yml` gates publication on tests and Windows, Linux
    and macOS success. Verify the EXE, portable ZIP, DMG, Mac update ZIP, AppImage, DEB, RPM,
    tar.gz and all signed update feeds.
+   The `stable-publication` environment holds the release job after all package
+   and signing jobs finish. Its required reviewer approves only after the exact
+   official artifacts have passed the remaining native observation and public
+   gameplay checks. Download those immutable producing artifacts while approval
+   is pending; never bypass the hold or substitute a developer build for an
+   official-package gate.
 4. The release job updates version/download links in the separate website repo's
    `website/index.html` and `website/dune-city.html`, using `WEBSITE_DEPLOY_KEY`.
    It also rebuilds the release history page `website/changelog.html` ("What's new")
