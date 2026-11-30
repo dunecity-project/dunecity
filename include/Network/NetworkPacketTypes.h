@@ -739,7 +739,9 @@
 //      zones (CityEffects.h cityCentreDistances): a neighbour's road or city touching yours no longer joins
 //      them or moves your centre; a block in two houses' cities takes the nearer centre. Rule off: unchanged.
 //      No save change.
-#define NETWORK_PROTOCOL_VERSION            258
+// 259: Every AI refinery touches a safe sand edge without a road ring on that frontage. Planned
+//      inland refineries are replanned and road maintenance preserves the sand access. No save change.
+#define NETWORK_PROTOCOL_VERSION            259
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
