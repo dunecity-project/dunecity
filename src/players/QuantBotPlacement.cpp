@@ -612,16 +612,16 @@ Coord QuantBot::findPalaceDistrictSite(Uint32 item, int minLots, bool lowValueLo
                 grid[size_t(y) * (w + 1) + x] += grid[size_t(y) * (w + 1) + x - 1] + grid[size_t(y - 1) * (w + 1) + x]
                     - grid[size_t(y - 1) * (w + 1) + x - 1];
         };
-        std::vector<int> owned(size_t(w + 1) * (h + 1), 0);
-        for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x)
-            if (DuneCity::isConstructionAnchor(getMap().getTile(x, y)->getOwner(), getHouse()->getHouseID()))
-                owned[size_t(y + 1) * (w + 1) + x + 1] = 1;
-        prefix(owned);
+        // Reuse the ownerRevision-keyed field with the same construction-anchor
+        // predicate instead of rebuilding an ownership prefix for every search.
+        const auto& anchors = anchorField();
         room.assign(size_t(w + 1) * (h + 1), 0);
         for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+            // This is the former owned-prefix window; reject unreachable desert
+            // before reading its tiles or checking every landmark.
+            if (!anchors.anyWithin(x, y, BUILDRANGE)) continue;
             const auto* tile = getMap().getTile(x, y);
-            if (tile->hasAStructure() || tile->isRoad() || !DuneCity::isCityZoneTerrain(tile->getType())
-                || window(owned, x, y, BUILDRANGE) == 0) continue;
+            if (tile->hasAStructure() || tile->isRoad() || !DuneCity::isCityZoneTerrain(tile->getType())) continue;
             bool reached = false;
             for (const Coord c : palaces) reached = reached || std::max(std::abs(c.x - x), std::abs(c.y - y)) <= reach;
             if (!reached) room[size_t(y + 1) * (w + 1) + x + 1] = 1;
