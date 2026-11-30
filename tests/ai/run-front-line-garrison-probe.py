@@ -21,6 +21,8 @@ EXPECTED = (
     'geometry_policy', 'off', 'east_option', 'west_configured', 'diagonal', 'concave',
     'separate_clusters', 'front_movement', 'unknown_enemy', 'blocked', 'hospital', 'no_idle',
     'capacity', 'repair_exemption', 'shortage_squads', 'capture_reserve', 'capture_reserve_hold',
+    'capture_observation_clear', 'capture_observation_unit_guard',
+    'capture_observation_turret_guard', 'capture_observation_far',
     'attacking_exemption', 'defending_exemption', 'human_shared', 'houses_front',
 )
 FRONTAGE = ('east_option', 'west_configured', 'diagonal', 'concave', 'separate_clusters')
@@ -77,7 +79,7 @@ def inspect_log(text, returncode, out):
             case['events'][event] += 1
             if event == 'entered':
                 case['entries'].append(record)
-            elif event in ('order', 'front_train', 'capture_reserved'):
+            elif event in ('order', 'front_train', 'capture_reserved', 'capture_dispatched'):
                 case['orders'].append(record)
         elif 'INFANTRY_ORDER:' in line:
             case['supply_orders'].append(record)
@@ -248,13 +250,51 @@ def inspect_log(text, returncode, out):
                                      for row in reserve), name + ': no real reserved Trooper order and matching entry')
         require(any(row.get('event') == 'front_train' and row.get('capture_need', 0) > 0
                     for row in case['orders']), name + ': a full front never funded its field capture reserve')
+    for name in ('capture_observation_clear', 'capture_observation_unit_guard',
+                 'capture_observation_turret_guard', 'capture_observation_far'):
+        if name not in cases:
+            continue
+        case = cases[name]
+        proof = [row for row in case['measures'] if 'eligible' in row and 'unit' in row and 'zone' in row]
+        require(len(proof) == 1, name + ': missing unique native capture observation')
+        if len(proof) != 1:
+            continue
+        row = proof[0]
+        requests = [order for order in case['orders'] if order.get('event') == 'order'
+                    and order.get('unit') == row['unit'] and order.get('zone') == row['zone']]
+        dispatched = [order for order in case['orders'] if order.get('event') == 'capture_dispatched'
+                      and order.get('unit') == row['unit'] and order.get('zone') == row['zone']]
+        require(len(requests) == 1 and len(dispatched) == 1 and requests[0].get('why') == 'chain'
+                and dispatched[0].get('why') == 'chain', name + ': named Chain dispatch was relabelled or not confirmed')
+        if len(dispatched) != 1:
+            continue
+        actual = dispatched[0]
+        require(actual.get('raid_eligible') == row['eligible']
+                and actual.get('raid_distance10') == row['distance10'],
+                name + ': original Raid eligibility or physical distance observation is wrong')
+        if name == 'capture_observation_clear':
+            require(actual.get('raid_in_range') == 1 and actual.get('raid_unit_guarded') == 0
+                    and actual.get('raid_turret_guarded') == 0 and row.get('entered') == 1 and row.get('owned') == 1
+                    and any(entry.get('unit') == row['unit'] and entry.get('zone') == row['zone']
+                            and entry.get('taken') == 1 for entry in case['entries']),
+                    name + ': eligible Chain did not physically enter and capture its undefended target')
+        elif name == 'capture_observation_unit_guard':
+            require(actual.get('raid_in_range') == 1 and actual.get('raid_unit_guarded') == 1,
+                    name + ': nearby live hostile infantry was not counted as a guard')
+        elif name == 'capture_observation_turret_guard':
+            require(actual.get('raid_in_range') == 1 and actual.get('raid_unit_guarded') == 0
+                    and actual.get('raid_turret_guarded') == 1,
+                    name + ': observed enemy Rocket Turret was not counted as a guard')
+        else:
+            require(actual.get('raid_in_range') == 0 and actual.get('raid_distance10') == 250,
+                    name + ': a real 25-tile Chain order qualified for the original 24-tile Raid radius')
 
     report = {'cases': cases, 'errors': errors, 'returncode': returncode,
               'map': '2P - 51x31 - 1v1 - Habbanya-Autumn.ini'}
     (out / 'assertions.json').write_text(json.dumps(report, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     if errors:
         raise RuntimeError('\n'.join(errors) + '\nEvidence: ' + str(out / 'run.log'))
-    print('Front-line garrison: all 21 real-engine assertion cases passed. Evidence: ' + str(out), flush=True)
+    print('Front-line garrison: all 25 real-engine assertion cases passed. Evidence: ' + str(out), flush=True)
 
 
 processes.install_signal_handlers()

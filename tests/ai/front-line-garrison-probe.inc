@@ -806,6 +806,37 @@ void captureReserve(bool hold) {
 }
 
 
+void captureObservation(const std::string& name) {
+    Fixture f(name, true, false);
+    f.fronts.push_back(f.addZone(f.own, {24, 15}));
+    f.place(f.enemy, Structure_WindTrap, {44, 15});
+    for (int i = 0; i < densityCapacity(lotDensity); ++i) f.spawn(f.own, Unit_Trooper, {22, 15});
+    f.run(120);
+    require(f.men(f.fronts) == f.places(f.fronts), name + ": original front was not full");
+    const bool far = name == "capture_observation_far";
+    const Uint32 target = f.addZone(f.enemy, far ? Coord(42, 15) : Coord(38, 15));
+    auto* man = f.spawn(f.own, Unit_Soldier, far ? Coord(17, 15) : Coord(30, 15));
+    const Uint32 unit = man->getObjectID();
+    if (name == "capture_observation_unit_guard") f.spawn(f.enemy, Unit_Soldier, {41, 15});
+    if (name == "capture_observation_turret_guard") f.place(f.enemy, Structure_RocketTurret, {43, 15});
+    const FixPoint distance = blockDistance(man->getLocation(), f.zone(target)->getClosestPoint(man->getLocation()));
+    require(distance == (far ? 25 : 8) && f.bot->spareForZoneGarrison(man)
+            && f.zone(target)->isVisible(f.own->getTeamID()) && f.zone(target)->mayEnterGarrison(man),
+            name + ": actual free/visible/permitted distance premise failed");
+    require(f.until(5, [&] {
+        return f.unit(unit)->getAttackMode() == CAPTURE && f.unit(unit)->getTarget() == f.zone(target);
+    }), name + ": normal controller never dispatched the real Capture command");
+    const bool eligible = name == "capture_observation_clear";
+    if (eligible)
+        require(f.until(90, [&] {
+            return f.inside(unit, target) && f.zone(target)->getOwner() == f.own;
+        }), name + ": the confirmed undefended capture never reached its real entry and ownership change");
+    SDL_Log("FRONT_LINE_GARRISON_CAPTURE_OBSERVATION: unit=%u zone=%u eligible=%d distance10=%d"
+            " entered=%d owned=%d pass=1",
+        unit, target, int(eligible), (distance * 10).lround(), int(f.inside(unit, target)),
+        int(f.zone(target)->getOwner() == f.own));
+}
+
 void combatExemption(bool defence) {
     // The bot creates the claims itself: an ordinary initial wave or a real enemy hitting its base.
     // A small configured army ceiling exercises the same real wave path without generating a
@@ -967,6 +998,9 @@ int runFrontLineGarrisonProbe() {
     check("shortage_squads", shortage);
     check("capture_reserve", [] { captureReserve(false); });
     check("capture_reserve_hold", [] { captureReserve(true); });
+    for (const std::string name : {"capture_observation_clear", "capture_observation_unit_guard",
+                                  "capture_observation_turret_guard", "capture_observation_far"})
+        check(name.c_str(), [&] { captureObservation(name); });
     check("attacking_exemption", [] { combatExemption(false); });
     check("defending_exemption", [] { combatExemption(true); });
     check("human_shared", humanShared);

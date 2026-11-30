@@ -164,9 +164,22 @@ accept('A6 a surviving captured zone returns only after its last occupant leaves
        f'zones handed back per game {returned}; explicit return activation is covered by the native low-health case')
 
 raid = count('order', 'raid')
+# Main approved correcting the tactic-label proxy: Chain and Raid use the identical native Capture
+# command. Count only confirmed dispatches satisfying the original Raid conditions, not arbitrary
+# chain orders or request logs whose command never took effect. Keep the named tactic totals honest.
+request_keys = {(r['seed'], r['unit'], r['zone'], r['cycle'], r['why'])
+                for r in rows if r['event'] == 'order'}
+undefended = [r for r in rows if r['event'] == 'capture_dispatched' and r.get('raid_eligible') == '1'
+              and r.get('raid_in_range') == '1' and r.get('raid_unit_guarded') == '0'
+              and r.get('raid_turret_guarded') == '0'
+              and (r['seed'], r['unit'], r['zone'], r['cycle'], r['why']) in request_keys]
+undefended_per_game = [Counter(r['seed'] for r in undefended)[s] for s in seeds]
 raid_taken = sum(1 for r in taken)
 accept('A7 the AI sends soldiers to take undefended enemy zones, every game',
-       min(raid) >= 1 and raid_taken >= 1, f'raid orders per game {raid}, zones taken {raid_taken}')
+       min(undefended_per_game) >= 1 and raid_taken >= 1,
+       f'confirmed undefended capture orders per game {undefended_per_game}, '
+       f'named raid orders per game {raid}, zones taken {raid_taken}; '
+       f'confirmed tactics {dict(Counter(r["why"] for r in undefended))}')
 
 accept('A8 the AI trains a levy of cheap Soldiers and walks them into enemy zones, every game',
        min(Counter(r['seed'] for r in levy)[s] for s in seeds) >= 10 and min(count('order', 'levy')) >= 10,

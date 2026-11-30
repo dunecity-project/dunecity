@@ -304,6 +304,7 @@ void QuantBot::updateZoneGarrisons() {
     // closer for kNoProgressSeconds; then it goes back to the army.
     std::vector<const UnitBase*> soldiers;
     std::vector<const UnitBase*> enemies;
+    std::vector<Coord> enemyTurrets;
     // GarrisonGrowRelease contact and GarrisonHold nearness: every visible live hostile unit.
     const bool hostilesNeeded = growActive || force.garrisonHold;
     std::vector<const UnitBase*> hostileUnits;
@@ -366,8 +367,42 @@ void QuantBot::updateZoneGarrisons() {
     int orders = 0;
     std::vector<Uint32> used;
     auto order = [&](const UnitBase* soldier, const ZoneStructure* zone, const char* why) {
+        // Every caller already selected free infantry with permission and an open, visible lot.
+        // Observe the original Raid conditions before the shared Capture command changes ownership.
+        const int targetHouse = zone->getOwner()->getHouseID();
+        const bool hostile = zone->getOwner()->getTeamID() != team;
+        const FixPoint distance = hostile
+            ? blockDistance(soldier->getLocation(), zone->getClosestPoint(soldier->getLocation())) : FixPoint(0);
+        const bool inRaidRange = hostile && distance <= kRaidRadius;
+        const auto incoming = pending.find(zone->getObjectID());
+        int unitGuarded = -1, turretGuarded = -1;
+        if (inRaidRange && (incoming == pending.end() || incoming->second == 0)) {
+            unitGuarded = int(std::any_of(enemies.begin(), enemies.end(), [&](const UnitBase* enemy) {
+                return withinZoneRadius(zone, enemy->getLocation(), kRaidGuardRadius);
+            }));
+            if (!unitGuarded)
+                turretGuarded = int(std::any_of(enemyTurrets.begin(), enemyTurrets.end(), [&](Coord turret) {
+                    return withinZoneRadius(zone, turret, kRaidTurretRadius);
+                }));
+        }
+        const bool raidEligible = inRaidRange && unitGuarded == 0 && turretGuarded == 0;
         logLine("order", soldier, zone, why);
         doCaptureStructure(static_cast<const InfantryBase*>(soldier), zone);
+        if (hostile) {
+            bool dispatched = soldier->getAttackMode() == CAPTURE && soldier->getTarget() == zone;
+            if (!dispatched && zone->getOwner() == house) {
+                const auto& occupants = zone->getGarrison();
+                dispatched = std::find(occupants.begin(), occupants.end(), soldier->getObjectID()) != occupants.end()
+                    || (zone->getGarrisonCapacity() == 0 && soldier->isActive()
+                        && distance <= DuneCity::ZoneGarrison::kEntryDistance);
+            }
+            if (dispatched)
+                SDL_Log("ZONE_GARRISON: event=capture_dispatched house=%d why=%s unit=%u item=%d zone=%u"
+                        " zone_house=%d raid_eligible=%d raid_in_range=%d raid_distance10=%d"
+                        " raid_unit_guarded=%d raid_turret_guarded=%d cycle=%u",
+                    houseID, why, soldier->getObjectID(), soldier->getItemID(), zone->getObjectID(), targetHouse,
+                    int(raidEligible), int(inRaidRange), tenths(distance), unitGuarded, turretGuarded, now);
+        }
         used.push_back(soldier->getObjectID());
         if (zone->getGarrisonSize() + pending[zone->getObjectID()] == 0
             && std::any_of(front.begin(), front.end(), [&](const auto& item) { return item.second == zone; }))
@@ -457,7 +492,6 @@ void QuantBot::updateZoneGarrisons() {
     // Enemy buildings we can see: the front, the turrets a raid keeps clear of, and the empty enemy
     // zones a soldier could take now.
     std::vector<Coord> enemyBuildings;
-    std::vector<Coord> enemyTurrets;
     std::vector<const ZoneStructure*> targets;
     std::vector<const StructureBase*> hostileBuildings; // GarrisonGrowRelease contact, GarrisonHold nearness
     for (const StructureBase* structure : getStructureList()) {

@@ -167,6 +167,7 @@ GARRISON_FIELDS = ('house', 'why', 'unit', 'item', 'zone', 'zone_house', 'occupa
                    'holder', 'deployed', 'remaining', 'destroyed', 'low_health', 'hurt', 'health', 'max_health',
                    'target_item', 'order', 'by', 'price', 'soldiers', 'shots', 'air_shots', 'men', 'cycle')
 GARRISON_FIELDS += ('killed', 'living', 'source', 'destination', 'holder_house', 'health_raw', 'moving', 'stayed')
+GARRISON_FIELDS += ('raid_eligible', 'raid_in_range', 'raid_distance10', 'raid_unit_guarded', 'raid_turret_guarded')
 GARRISON_ROW_FIELDS = KEY + ('event',) + GARRISON_FIELDS
 # One row per infantry-squads line (docs/infantry-squads.md): foot-soldier orders (INFANTRY_ORDER), squads
 # delivered (INFANTRY_SQUAD), the measured infantry share (INFANTRY_MIX), Barracks/WOR lanes (INFANTRY_LANE),
