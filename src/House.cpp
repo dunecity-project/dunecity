@@ -1811,13 +1811,13 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
                         const bool onFootprint = (dx >= 0 && dx < sx && dy >= 0 && dy < sy);
                         if (onFootprint) continue;
                         if (RefineryPlacement::onSandSide(sandSides, dx, dy, sx, sy)) continue;
-                        if (protectedSandEdge(xPos + dx, yPos + dy)) continue;
                         const int tx = xPos + dx;
                         const int ty = yPos + dy;
                         if (!currentGameMap->tileExists(tx, ty)) continue;
                         Tile* t = currentGameMap->getTile(tx, ty);
                         if (t->hasAGroundObject()) continue;
                         if (!DuneCity::isCityBuildableTerrain(t->getType())) continue;
+                        if (protectedSandEdge(xPos + dx, yPos + dy)) continue;
                         // Road overlay preserves the underlying tile/concrete owner.
                         t->setRoad(true);
                     }
