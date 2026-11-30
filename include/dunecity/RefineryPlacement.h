@@ -2,6 +2,7 @@
 #define DUNECITY_REFINERY_PLACEMENT_H
 
 #include <data.h>
+#include <structures/StructureBase.h>
 
 namespace RefineryPlacement {
 inline bool refinery(int item) {
@@ -59,6 +60,21 @@ inline bool overlapsSandSide(unsigned sides, int rx, int ry, int rw, int rh,
         || ((sides & 2) && overlaps(rx - 1, ry + rh, rw + 2, 1))
         || ((sides & 4) && overlaps(rx - 1, ry - 1, 1, rh + 2))
         || ((sides & 8) && overlaps(rx + rw, ry - 1, 1, rh + 2));
+}
+
+// Constant-size point query for explicit road repair/placement, not only auto-paving.
+template<class Map>
+bool sandFrontageAt(const Map& map, int x, int y) {
+    for (int ny = y - 1; ny <= y + 1; ++ny) for (int nx = x - 1; nx <= x + 1; ++nx) {
+        if (!map.tileExists(nx, ny)) continue;
+        const auto* object = map.getTile(nx, ny)->getNonInfantryGroundObject();
+        if (!object || !object->isAStructure() || !refinery(object->getItemID())) continue;
+        const auto* ref = static_cast<const StructureBase*>(object);
+        const Coord at = ref->getLocation(), size = ref->getStructureSize();
+        const unsigned sides = sandSides(map, at.x, at.y, size.x, size.y);
+        if (overlapsSandSide(sides, at.x, at.y, size.x, size.y, x, y, 1, 1)) return true;
+    }
+    return false;
 }
 } // namespace RefineryPlacement
 #endif

@@ -22,6 +22,7 @@
 #include <OrdinaryDamagePolicy.h>
 #include <InfantryBalance.h>
 #include <dunecity/CityConstants.h>
+#include <dunecity/RefineryPlacement.h>
 
 #include <globals.h>
 
@@ -633,6 +634,8 @@ bool Map::okayToPlaceStructure(int x, int y, int buildingSizeX, int buildingSize
 }
 
 bool Map::okayToPlaceStructure(int x, int y, int buildingSizeX, int buildingSizeY, bool tilesRequired, const House* pHouse, bool bIgnoreUnits, int itemID) const {
+    if (itemID == Structure_Road && pHouse && pHouse->isAI()
+        && RefineryPlacement::sandFrontageAt(*this, x, y)) return false;
     if(!DuneCity::isCityOnlyStructure(itemID)) {
         return okayToPlaceStructure(x, y, buildingSizeX, buildingSizeY, tilesRequired, pHouse, bIgnoreUnits);
     }

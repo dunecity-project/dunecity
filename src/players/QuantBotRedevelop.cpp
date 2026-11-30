@@ -40,6 +40,7 @@
 #include <players/ParkDistrictPolicy.h>
 #include <players/CityPlacementPolicy.h>
 #include <players/RedevelopmentPolicy.h>
+#include <dunecity/RefineryPlacement.h>
 #include <chrono>
 
 using QuantBotInternal::cityRoadImpact;
@@ -145,7 +146,7 @@ void QuantBot::keepParkPassages() {
         park->demolish();
         if (auto* tile = currentGameMap->getTile(p.x, p.y)) {
             tile->setDestroyedStructureTile(DestroyedStructure_None);
-            tile->setRoad(true);
+            if (!RefineryPlacement::sandFrontageAt(getMap(), p.x, p.y)) tile->setRoad(true);
         }
     }
 }

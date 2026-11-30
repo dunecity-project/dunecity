@@ -1636,6 +1636,23 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
         } break;
 
         case (Structure_Road): {
+            if (!byScenario && isAI()) {
+                if (RefineryPlacement::sandFrontageAt(*currentGameMap, xPos, yPos)) return nullptr;
+                int yardsLeft = getNumItems(Structure_ConstructionYard);
+                for (const auto* structure : structureList) {
+                    if (!yardsLeft) break;
+                    if (structure->getOwner() != this || structure->getItemID() != Structure_ConstructionYard) continue;
+                    --yardsLeft;
+                    for (const auto& entry : static_cast<const ConstructionYard*>(structure)->getProductionQueue()) {
+                        if (!entry.reservationID || entry.reservationFailed || !RefineryPlacement::refinery(entry.itemID)) continue;
+                        const Coord size = getStructureSize(entry.itemID);
+                        const unsigned sides = RefineryPlacement::sandSides(*currentGameMap,
+                            entry.plotX, entry.plotY, size.x, size.y);
+                        if (RefineryPlacement::overlapsSandSide(sides, entry.plotX, entry.plotY,
+                                size.x, size.y, xPos, yPos, 1, 1)) return nullptr;
+                    }
+                }
+            }
             // Road is a tile-state structure (like Slab1) — not selectable,
             // no StructureBase object, just a flag on the underlying rock.
             // Power flows globally in DuneCity, so roads don't conduct
@@ -1785,19 +1802,7 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
                     for (const auto& edge : plannedSandEdges)
                         if (RefineryPlacement::overlapsSandSide(edge.sides, edge.at.x, edge.at.y,
                                 edge.size.x, edge.size.y, tx, ty, 1, 1)) return true;
-                    // A road beside a standing refinery is at most one tile from
-                    // its footprint: inspect that neighbourhood, never every building.
-                    for (int ny = ty - 1; ny <= ty + 1; ++ny)
-                        for (int nx = tx - 1; nx <= tx + 1; ++nx) {
-                            if (!currentGameMap->tileExists(nx, ny)) continue;
-                            const auto* ref = dynamic_cast<const StructureBase*>(
-                                currentGameMap->getTile(nx, ny)->getNonInfantryGroundObject());
-                            if (!ref || ref == newStructure || !RefineryPlacement::refinery(ref->getItemID())) continue;
-                            const Coord at = ref->getLocation(), size = ref->getStructureSize();
-                            const unsigned sides = RefineryPlacement::sandSides(*currentGameMap, at.x, at.y, size.x, size.y);
-                            if (RefineryPlacement::overlapsSandSide(sides, at.x, at.y, size.x, size.y, tx, ty, 1, 1)) return true;
-                        }
-                    return false;
+                    return RefineryPlacement::sandFrontageAt(*currentGameMap, tx, ty);
                 };
                 for (int dy = 0; dy < sy; ++dy) {
                     for (int dx = 0; dx < sx; ++dx) {

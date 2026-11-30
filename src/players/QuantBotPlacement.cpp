@@ -1213,6 +1213,19 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID) {
                 const unsigned sandSides = refineryPlacement
                     ? RefineryPlacement::roadFreeSandSides(getMap(), placeLocationX, placeLocationY, newSizeX, newSizeY) : 0;
                 if (refineryPlacement && !sandSides) { ++sandRejected; continue; }
+                if (refineryPlacement) {
+                    bool edgeReserved = false;
+                    for (const auto& entry : plannedStructures()) {
+                        if (entry.first == planningBuilder) continue;
+                        const auto& plan = entry.second;
+                        const Coord size = getStructureSize(plan.item);
+                        if (RefineryPlacement::overlapsSandSide(sandSides, placeLocationX, placeLocationY,
+                                newSizeX, newSizeY, plan.location.x, plan.location.y, size.x, size.y)) {
+                            edgeReserved = true; break;
+                        }
+                    }
+                    if (edgeReserved) { ++reservedRejected; continue; }
+                }
                 ++candidates;
                 if (overlapsReservedStructure(placeLocationX, placeLocationY, newSizeX, newSizeY)) { ++reservedRejected; continue; }
                 // In DuneCity every structure keeps off the reserved factory/repair plots (a

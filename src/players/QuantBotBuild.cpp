@@ -26,6 +26,7 @@
 #include <structures/Airport.h>
 #include <units/AmbientAirplane.h>
 #include <dunecity/CityAircraftPolicy.h>
+#include <dunecity/RefineryPlacement.h>
 #include <players/QuantBotArmyCounterPolicy.h>
 #include <cstdlib>
 #include <map>
@@ -6442,6 +6443,7 @@ std::vector<std::pair<int,int>> QuantBot::cityRoadRepairSites() {
         return !tile->isRoadConnection() && !tile->hasCityZone() && !tile->hasAGroundObject()
             && tile->isRock() && !tile->isMountain()
             && !overlapsReservedStructure(x,y,1,1)
+            && (getHouse()->isAI() || !RefineryPlacement::sandFrontageAt(getMap(), x, y))
             && getMap().okayToPlaceStructure(x,y,1,1,false,getHouse(),false,Structure_Road);
     },[&](int x,int y) {
         return getMap().tileExists(x,y) && getMap().getTile(x,y)->isRoadConnection();
