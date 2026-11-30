@@ -519,10 +519,275 @@ bool QuantBot::colonyMissionDue(const MCV* pMCV, bool* byZoneRoom) const {
     return mission;
 }
 
+bool QuantBot::openingRefineryAvailable(Uint32 item, int technology) const {
+    if (!currentGame || !campaignPermitsStructure(item)
+        || (item != Structure_Refinery && !ModManager::instance().isTornieFamilyContentActive())) return false;
+    const auto& spec = currentGame->objectData.data[item][technology];
+    // These are scenario/technology gates, not today's missing Wind Trap,
+    // yard upgrade or other prerequisite: the opening has yet to build those.
+    // Produced Refineries/Doublefineries include a worker even below its
+    // manufacturing tech. A Worfinery includes none, but its enabled direct
+    // Harvester offer bypasses technology and prerequisite gates.
+    return spec.enabled && spec.builder == Structure_ConstructionYard
+        && spec.techLevel <= getHouse()->getTechLevel()
+        && (item != Structure_Worfinery || getAIHarvesterCount() > 0
+            || currentGame->objectData.data[Unit_Harvester][technology].enabled);
+}
+
+bool QuantBot::openingNeedsRefineryShore() {
+    if (!currentGame || getHouse()->getNumItems(Structure_ConstructionYard) > 0
+        || getAIRefineryBays() > 0) return false;
+    if (currentGame->isCitySimEnabled() && getHouse()->getCapacity() > 0) {
+        if (const auto* sim = currentGame->getCitySimulation()) {
+            const auto& state = sim->getHouseState(getHouse()->getHouseID());
+            const int land = state.avgLandValue > 0 ? state.avgLandValue : 128;
+            const int tax = DuneCity::annualPerMinute(DuneCity::computeAnnualTaxRevenue(
+                state.taxBaseEighths, sim->getCityTax(getHouse()->getHouseID()), land));
+            const int upkeep = DuneCity::annualPerMinute(state.lastPoliceExpense)
+                + (getHouse()->isPowerRequired() ? getHouse()->getPowerRequirement() / 8 : 0);
+            if (tax > upkeep) return false;
+        }
+    }
+
+    const bool workers = getAIHarvesterCount() > 0;
+    if (!workers && (getHouse()->isHarvesterLimitReached() || !campaignCanAddHarvester())) return false;
+    auto& regions = openingShoreGeometry.spiceRegions;
+    regions.clear();
+    for (const auto* unit : getUnitList()) {
+        if (unit->getOwner() != getHouse() || unit->getItemID() != Unit_MCV
+            || unit->getHealth() <= 0 || !getMap().tileExists(unit->getLocation())) continue;
+        const int technology = unit->getProductionHouseID();
+        bool refinery = false;
+        for (const Uint32 item : {Structure_Refinery, Structure_Doublefinery, Structure_Worfinery})
+            refinery = refinery || openingRefineryAvailable(item, technology);
+        if (!refinery) continue;
+        const int region = getMap().vehicleTerrainRegion(unit->getLocation());
+        if (region && std::none_of(regions.begin(), regions.end(),
+                [&](const auto& entry) { return entry.first == region; }))
+            regions.emplace_back(region, 0);
+    }
+    if (regions.empty()) return false;
+
+    int competitors = 0;
+    for (int h = 0; h < NUM_HOUSES; ++h) {
+        const auto* house = getHouse(h);
+        if (house && !house->isNatives()
+            && (house->getNumStructures() > 0 || house->getNumItems(Unit_MCV) > 0)) ++competitors;
+    }
+    // Use the economy's existing worker-viability rule with live harvestable
+    // spice. The opening can precede the first lastCalculatedSpice refresh.
+    const int limit = std::max(harvesterLimit, workers ? 1 : 0);
+    if (limit <= 0) return false;
+    const int w = getMap().getSizeX(), h = getMap().getSizeY();
+    const size_t count = static_cast<size_t>(w) * h;
+    const Uint64* bits = &getMap() == currentGameMap ? currentGameMap->spiceTileBits() : nullptr;
+    for (size_t first = 0; first < count; first += 64) {
+        const Uint64 word = bits ? bits[first >> 6] : ~Uint64{0};
+        if (!word) continue;
+        for (unsigned bit = 0; bit < 64 && first + bit < count; ++bit) {
+            if (!(word & (Uint64{1} << bit))) continue;
+            const size_t index = first + bit;
+            const Coord at(static_cast<int>(index / h), static_cast<int>(index % h));
+            const auto* tile = getMap().getTile(at);
+            if (!tile->hasSpice() || tile->hasAStructure() || tile->hasCityZone() || tile->isMountain()) continue;
+            const int region = getMap().vehicleTerrainRegion(at);
+            const auto available = std::find_if(regions.begin(), regions.end(),
+                [&](const auto& entry) { return entry.first == region; });
+            if (available == regions.end()) continue;
+            available->second += tile->getSpice().lround();
+            if (QuantBotBuildPolicy::desiredSpiceHarvesters(static_cast<int>(std::min<int64_t>(
+                    available->second, std::numeric_limits<int>::max())), competitors, limit) > 0) return true;
+        }
+    }
+    return false;
+}
+
+bool QuantBot::openingRefineryReachable(Coord yardOrigin) {
+    const MCV* source = nullptr;
+    for (const auto* unit : getUnitList()) {
+        if (unit->getOwner() != getHouse() || unit->getItemID() != Unit_MCV || unit->getHealth() <= 0) continue;
+        const auto* mcv = static_cast<const MCV*>(unit);
+        if (!source || mcv->getLocation() == yardOrigin) source = mcv;
+        if (mcv->getLocation() == yardOrigin) break;
+    }
+    if (!source || !currentGame) return false;
+    const auto danger = buildingSiteDanger();
+    return openingRefineryReachable(yardOrigin, source->getProductionHouseID(), danger.get());
+}
+
+bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const SiteDanger* danger) {
+    const auto& map = getMap();
+    const Coord yardSize = getStructureSize(Structure_ConstructionYard);
+    const bool city = currentGame->isCitySimEnabled();
+    auto inside = [](int x, int y, Coord at, Coord size) {
+        return x >= at.x && x < at.x + size.x && y >= at.y && y < at.y + size.y;
+    };
+    auto footprint = [&](Uint32 item, Coord at, Coord size) {
+        // Ignore the absent build anchor, not occupancy. Only our own movable
+        // traffic may stand on a prospective footprint, exactly as placement.
+        // A CY item can have city placement rules; MCV::canDeploy cannot.
+        // Its entire actual footprint must satisfy the raw all-rock rule.
+        const bool legal = item == Structure_ConstructionYard
+            ? map.okayToPlaceStructure(at.x, at.y, size.x, size.y, false, nullptr, true)
+            : map.okayToPlaceStructure(at.x, at.y, size.x, size.y, false, nullptr, true, item);
+        if (!legal) return false;
+        for (int y = at.y; y < at.y + size.y; ++y)
+            for (int x = at.x; x < at.x + size.x; ++x) {
+                const auto* tile = map.getTile(x, y);
+                if (tileBlocksOwnPlacement(tile) || (item == Structure_ConstructionYard && !tile->isRock())) return false;
+            }
+        return !overlapsReservedStructure(at.x, at.y, size.x, size.y)
+            && !nearRecentStructureLoss(at.x, at.y, size.x, size.y)
+            && !rocketTurretRangeBans(at, size, item, danger)
+            && siteDangerAt(at, size, item, danger) == 0
+            && reactorClearance(item, at) && preservesGroundAccess(item, at)
+            && (!city || (QuantBotInternal::cityRoadImpact(map, at.x, at.y, size.x, size.y, item).preservesConnections
+                && !QuantBotInternal::wouldLandlockNeighbouringZone(map, getHouse()->getHouseID(),
+                    at.x, at.y, size.x, size.y)));
+    };
+    if (!footprint(Structure_ConstructionYard, yardOrigin, yardSize)) return false;
+    const int range = BUILDRANGE + (getHouse()->hasRadarResearch(radar::BaseExpansion) ? 2 : 0);
+    for (const Uint32 item : {Structure_Refinery, Structure_Doublefinery, Structure_Worfinery}) {
+        if (!openingRefineryAvailable(item, technology)) continue;
+        const Coord size = getStructureSize(item);
+        // Exact Map::isWithinBuildRange box dilation of the future yard tiles,
+        // not a guessed radius around a centred MCV.
+        const int x0 = std::max(0, yardOrigin.x - range - size.x + 1);
+        const int y0 = std::max(0, yardOrigin.y - range - size.y + 1);
+        const int x1 = std::min(map.getSizeX() - size.x, yardOrigin.x + yardSize.x - 1 + range);
+        const int y1 = std::min(map.getSizeY() - size.y, yardOrigin.y + yardSize.y - 1 + range);
+        for (int x = x0; x <= x1; ++x) for (int y = y0; y <= y1; ++y) {
+            const Coord at(x, y);
+            if (CityPlacementPolicy::overlaps(x, y, size.x, size.y,
+                    yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y)) continue;
+            const unsigned sides = RefineryPlacement::roadFreeSandSides(map, x, y, size.x, size.y);
+            if (!sides || RefineryPlacement::overlapsSandSide(sides, x, y, size.x, size.y,
+                    yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y)) continue;
+            bool edgeTaken = false;
+            for (int ey = y - 1; ey <= y + size.y && !edgeTaken; ++ey)
+                for (int ex = x - 1; ex <= x + size.x; ++ex)
+                    if (RefineryPlacement::onSandSide(sides, ex - x, ey - y, size.x, size.y)
+                        && overlapsReservedStructure(ex, ey, 1, 1)) { edgeTaken = true; break; }
+            if (edgeTaken) continue;
+            if (city) {
+                // House::placeStructure paves the CY ring before any refinery
+                // is planned. A future road on ANY sand-facing strip invalidates
+                // this pair; do not rely on later bulldozing somebody's road.
+                for (int dy = -1; dy <= yardSize.y && !edgeTaken; ++dy)
+                    for (int dx = -1; dx <= yardSize.x; ++dx) {
+                        const int tx = yardOrigin.x + dx, ty = yardOrigin.y + dy;
+                        if (inside(tx, ty, yardOrigin, yardSize) || !map.tileExists(tx, ty)
+                            || !RefineryPlacement::overlapsSandSide(sides, x, y, size.x, size.y, tx, ty, 1, 1)) continue;
+                        const auto* tile = map.getTile(tx, ty);
+                        // Passing units may leave before the deploy command:
+                        // never use their temporary presence to suppress a road.
+                        if (tile->hasAStructure() || !DuneCity::isCityBuildableTerrain(tile->getType())
+                            || RefineryPlacement::sandFrontageAt(map, tx, ty)) continue;
+                        edgeTaken = true;
+                        break;
+                    }
+                if (edgeTaken || !RefineryPlacement::cityFrontage(map, x, y, size.x, size.y, sides,
+                        [&](int tx, int ty) {
+                            return !inside(tx, ty, yardOrigin, yardSize)
+                                && !overlapsReservedStructure(tx, ty, 1, 1);
+                        })) continue;
+            }
+            if (!footprint(item, at, size)) continue;
+            if (!openingPairPreservesAccess(yardOrigin, item, at)) continue;
+            return true;
+        }
+    }
+    return false;
+}
+
+Coord QuantBot::findOpeningShoreLocation(const MCV* mcv) {
+    const auto& map = getMap();
+    const Coord from = mcv->getLocation(), yardSize = getStructureSize(Structure_ConstructionYard);
+    if (!map.tileExists(from)) return Coord::Invalid();
+    const int w = map.getSizeX(), h = map.getSizeY(), technology = mcv->getProductionHouseID();
+    int extent = 0;
+    for (const Uint32 item : {Structure_Refinery, Structure_Doublefinery, Structure_Worfinery})
+        if (openingRefineryAvailable(item, technology)) {
+            const Coord size = getStructureSize(item);
+            extent = std::max({extent, size.x, size.y});
+        }
+    if (!extent) return Coord::Invalid();
+    const int radius = BUILDRANGE + (getHouse()->hasRadarResearch(radar::BaseExpansion) ? 2 : 0) + extent;
+    const size_t count = static_cast<size_t>(w) * h, start = static_cast<size_t>(from.y) * w + from.x;
+    auto& geometry = openingShoreGeometry;
+    if (geometry.map != &map || geometry.revision != map.getPathingRevision() || geometry.radius != radius
+        || geometry.reachable.size() != count || !geometry.reachable[start]) {
+        geometry.map = &map; geometry.revision = map.getPathingRevision(); geometry.radius = radius;
+        geometry.reachable.assign(count, 0);
+        geometry.flood.clear(); geometry.flood.reserve(count);
+        geometry.sites.clear();
+        geometry.sortedFrom = Coord::Invalid();
+        geometry.reachable[start] = 1;
+        geometry.flood.push_back(static_cast<int>(start));
+        // One reachable component per geometry revision, NOT a map flood for
+        // each yard or refinery candidate. Passing traffic is not topology.
+        for (size_t i = 0; i < geometry.flood.size(); ++i) {
+            const int p = geometry.flood[i], x = p % w, y = p / w;
+            for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+                if ((!dx && !dy) || !map.tileExists(x + dx, y + dy)) continue;
+                const int n = (y + dy) * w + x + dx;
+                if (geometry.reachable[n]) continue;
+                const auto* tile = map.getTile(x + dx, y + dy);
+                if (tile->isMountain() || tile->hasAStructure() || tile->hasCityZone()) continue;
+                geometry.reachable[n] = 1;
+                geometry.flood.push_back(n);
+            }
+        }
+        geometry.sand.build(w, h, [&](int x, int y) {
+            const auto* tile = map.getTile(x, y);
+            return tile->isSand() || tile->isDunes() || tile->hasSpice();
+        });
+        for (int x = 0; x + yardSize.x <= w; ++x) for (int y = 0; y + yardSize.y <= h; ++y) {
+            if (!geometry.reachable[static_cast<size_t>(y) * w + x]
+                || !geometry.sand.anyNearFootprint(x, y, yardSize.x, yardSize.y, radius)
+                || !map.okayToPlaceStructure(x, y, yardSize.x, yardSize.y, false, nullptr, true)) continue;
+            bool clear = true;
+            for (int dy = 0; dy < yardSize.y && clear; ++dy) for (int dx = 0; dx < yardSize.x; ++dx)
+                if (map.getTile(x + dx, y + dy)->hasAStructure()
+                    || map.getTile(x + dx, y + dy)->isMountain()) { clear = false; break; }
+            if (clear) geometry.sites.emplace_back(x, y);
+        }
+    }
+    // The radius-25 window is exhausted before any distant shore is offered.
+    // Stable geometry reuses ONLY coastal origins, including after failure:
+    // there is no repeated full-map/inner-room scan on the five-second retry.
+    auto distance = [&](Coord at) { return std::max(std::abs(at.x - from.x), std::abs(at.y - from.y)); };
+    if (geometry.sortedFrom != from) {
+        std::sort(geometry.sites.begin(), geometry.sites.end(), [&](Coord a, Coord b) {
+            const int da = distance(a), db = distance(b);
+            return da != db ? da < db : a.x != b.x ? a.x < b.x : a.y < b.y;
+        });
+        geometry.sortedFrom = from;
+    }
+    const auto danger = buildingSiteDanger();
+    for (const Coord at : geometry.sites)
+        if (openingRefineryReachable(at, technology, danger.get())) {
+            if (AITelemetry::log().enabled())
+                traceDecision("mcv_opening_shore", AITelemetry::Record().set("mcv", mcv->getObjectID())
+                    .set("result", "shore_found").set("x", from.x).set("y", from.y)
+                    .set("target_x", at.x).set("target_y", at.y).set("local", distance(at) <= 25));
+            return at;
+        }
+    if (AITelemetry::log().enabled())
+        traceDecision("mcv_opening_shore", AITelemetry::Record().set("mcv", mcv->getObjectID())
+            .set("result", "no_legal_shore").set("x", from.x).set("y", from.y)
+            .set("reachable_tiles", static_cast<int>(geometry.flood.size()))
+            .set("coastal_origins", static_cast<int>(geometry.sites.size())));
+    return Coord::Invalid();
+}
+
 // The opening search, for an MCV that is not growing an existing city base:
 // city growth and colonisation are chosen by manageMcv instead.
 Coord QuantBot::findMcvPlaceLocation(const MCV* pMCV) {
     AITelemetry::PerformanceScope perfScope("ai.findMcvPlaceLocation", getGameCycleCount(), getHouse()->getHouseID());
+    if (openingNeedsRefineryShore()) return findOpeningShoreLocation(pMCV);
+    const bool firstYard = getHouse()->getNumItems(Structure_ConstructionYard) == 0;
+    const auto openingDanger = firstYard ? buildingSiteDanger() : nullptr;
 	// Always search for best location near the MCV's current position
 	// This works for both first MCV and expansion MCVs.
 	//
@@ -553,7 +818,11 @@ Coord QuantBot::findMcvPlaceLocation(const MCV* pMCV) {
 
 			if (getMap().okayToPlaceStructure(placeLocationX, placeLocationY, 2, 2, false, nullptr)
                 && !overlapsReservedStructure(placeLocationX,placeLocationY,2,2)
-                && preservesGroundAccess(Structure_ConstructionYard,placeLocation)) {
+                && preservesGroundAccess(Structure_ConstructionYard,placeLocation)
+                && (!firstYard || (!rocketTurretRangeBans(placeLocation, getStructureSize(Structure_ConstructionYard),
+                        Structure_ConstructionYard, openingDanger.get())
+                    && siteDangerAt(placeLocation, getStructureSize(Structure_ConstructionYard),
+                        Structure_ConstructionYard, openingDanger.get()) == 0))) {
 				int locationScore = 0;
 
 				// Calculate distance penalty (closer is better)
@@ -794,8 +1063,11 @@ bool QuantBot::mcvSiteRulesAllow(const MCV* pMCV, bool expansion) {
         || !preservesGroundAccess(Structure_ConstructionYard,at)
         // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h): a yard is a building.
         || rocketTurretRangeBans(at,getStructureSize(Structure_ConstructionYard),Structure_ConstructionYard)) return false;
-    // An opening yard keeps the original rule: a legal footprint is enough.
-    if(!expansion) return true;
+    // Tax/no-spice/authored exemptions skip shore, never the first yard's
+    // no-fire rule. Later yards retain their existing expansion checklist.
+    if(!expansion) return (getHouse()->getNumItems(Structure_ConstructionYard) > 0
+            || siteDangerAt(at, getStructureSize(Structure_ConstructionYard), Structure_ConstructionYard) == 0)
+        && (!openingNeedsRefineryShore() || openingRefineryReachable(at));
     if(dangerAt(at,Coord(2,2))>0
         || lostYardsNear(at.x,at.y,kRepeatedYardLossRadius)>=kRepeatedYardLossLimit) return false;
     // Growth on the rock the base already holds is ordinary building work. It

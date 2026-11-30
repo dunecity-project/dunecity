@@ -745,7 +745,9 @@
 //      range of visible residual aircraft after observed ground targets are gone. No save change.
 // 261: Required city tax-seed lots may use unfunded virtual production space after ordinary sites,
 //      while preserving actual paid blueprints and every physical and safety guard. No save change.
-#define NETWORK_PROTOCOL_VERSION            261
+// 262: A spice-dependent first MCV chooses a reachable legal safe yard/refinery pair;
+//      tax-only and unavailable-refinery starts retain shore-free deployment. No save change.
+#define NETWORK_PROTOCOL_VERSION            262
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

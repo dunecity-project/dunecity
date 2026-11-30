@@ -560,6 +560,29 @@ private:
 
 
     Coord findMcvPlaceLocation(const MCV* pMCV);
+    /// A first yard needs shore only for an available, sustainable spice startup;
+    /// existing processing or bankable tax income does not need another refinery.
+    bool openingNeedsRefineryShore();
+    /// \a yardOrigin is the MCV's actual deployment tile, not a centred footprint.
+    bool openingRefineryReachable(Coord yardOrigin);
+    bool openingRefineryAvailable(Uint32 item, int technology) const;
+    struct SiteDanger;
+    bool openingRefineryReachable(Coord yardOrigin, int technology, const SiteDanger* danger);
+    bool openingPairPreservesAccess(Coord yardOrigin, Uint32 refineryItem, Coord refineryOrigin);
+    Coord findOpeningShoreLocation(const MCV* mcv);
+    /// Derived geometry only: no orders, safety verdicts or retry state are cached.
+    struct OpeningShoreGeometry {
+        const Map* map = nullptr;
+        Uint32 revision = std::numeric_limits<Uint32>::max();
+        int radius = -1;
+        Coord sortedFrom = Coord::Invalid();
+        std::vector<uint8_t> reachable;
+        std::vector<int> flood;
+        std::vector<std::pair<int, int64_t>> spiceRegions;
+        std::vector<Coord> sites;
+        std::vector<const StructureBase*> neighbours;
+        DuneCity::BoxAnyField sand;
+    } openingShoreGeometry;
     /// \a needsLocalSpace states that this MCV has already failed to find a
     /// site on the rock the base stands on. The core prerequisite below then
     /// cannot be satisfied where it stands, so it is waived for this query.

@@ -529,6 +529,165 @@ bool QuantBot::preservesGroundAccess(Uint32 item, Coord pos, const std::vector<U
     return true;
 }
 
+bool QuantBot::openingPairPreservesAccess(Coord yardOrigin, Uint32 refineryItem, Coord refineryOrigin) {
+    if (!currentGame || yardOrigin.isInvalid() || refineryOrigin.isInvalid()
+        || !RefineryPlacement::refinery(refineryItem)) return false;
+    const auto& map = getMap();
+    const auto& plans = plannedStructures();
+    const Coord yardSize = getStructureSize(Structure_ConstructionYard), refinerySize = getStructureSize(refineryItem);
+    const bool city = currentGame->isCitySimEnabled();
+    auto inside = [](int x, int y, Coord at, Coord size) {
+        return x >= at.x && x < at.x + size.x && y >= at.y && y < at.y + size.y;
+    };
+    auto yardCovers = [&](int x, int y) { return inside(x, y, yardOrigin, yardSize); };
+    auto refineryCovers = [&](int x, int y) { return inside(x, y, refineryOrigin, refinerySize); };
+    auto covered = [&](int x, int y) { return yardCovers(x, y) || refineryCovers(x, y); };
+    const unsigned sandSides = RefineryPlacement::roadFreeSandSides(map,
+        refineryOrigin.x, refineryOrigin.y, refinerySize.x, refinerySize.y);
+    if (!sandSides || RefineryPlacement::overlapsSandSide(sandSides, refineryOrigin.x, refineryOrigin.y,
+            refinerySize.x, refinerySize.y, yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y)) return false;
+    auto newSandEdge = [&](int x, int y) {
+        return RefineryPlacement::overlapsSandSide(sandSides, refineryOrigin.x, refineryOrigin.y,
+            refinerySize.x, refinerySize.y, x, y, 1, 1);
+    };
+    auto plannedBlock = [&](int x, int y) {
+        for (const auto& entry : plans) {
+            if (entry.first == planningBuilder || !blocksGroundAccess(entry.second.item)) continue;
+            if (inside(x, y, entry.second.location, getStructureSize(entry.second.item))) return true;
+        }
+        return false;
+    };
+    auto passable = [&](int x, int y) {
+        if (!map.tileExists(x, y) || plannedBlock(x, y)) return false;
+        const auto* tile = map.getTile(x, y);
+        return !tile->isMountain() && !tile->hasAStructure();
+    };
+    // The real transition is map -> CY -> CY+refinery. Apply the same local
+    // passage policy to its second step with the first footprint already shut.
+    if (!GroundAccessPolicy::allows({yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y},
+            needsGroundExit(Structure_ConstructionYard), passable)
+        || !GroundAccessPolicy::allows({refineryOrigin.x, refineryOrigin.y, refinerySize.x, refinerySize.y},
+            needsGroundExit(refineryItem), [&](int x, int y) { return !yardCovers(x, y) && passable(x, y); }))
+        return false;
+    auto keepsExit = [&](Coord at, Coord size) {
+        for (int y = at.y - 1; y <= at.y + size.y; ++y)
+            for (int x = at.x - 1; x <= at.x + size.x; ++x)
+                if (!inside(x, y, at, size) && !covered(x, y) && passable(x, y)) return true;
+        return false;
+    };
+    auto protectedSand = [&](int x, int y) {
+        if (RefineryPlacement::sandFrontageAt(map, x, y)) return true;
+        for (const auto& entry : plans) {
+            if (!RefineryPlacement::refinery(entry.second.item)) continue;
+            const Coord at = entry.second.location, size = getStructureSize(entry.second.item);
+            const unsigned sides = RefineryPlacement::sandSides(map, at.x, at.y, size.x, size.y);
+            if (RefineryPlacement::overlapsSandSide(sides, at.x, at.y, size.x, size.y, x, y, 1, 1)) return true;
+        }
+        return false;
+    };
+    auto frontageAvailable = [&](int x, int y) {
+        return map.tileExists(x, y) && !covered(x, y) && !newSandEdge(x, y)
+            && !plannedBlock(x, y) && !protectedSand(x, y);
+    };
+    auto ringChanged = [&](Coord at, Coord size, bool cardinal) {
+        for (int y = at.y - 1; y <= at.y + size.y; ++y)
+            for (int x = at.x - 1; x <= at.x + size.x; ++x) {
+                if (inside(x, y, at, size)
+                    || (cardinal && (x < at.x || x >= at.x + size.x) && (y < at.y || y >= at.y + size.y))) continue;
+                if (covered(x, y) || newSandEdge(x, y)) return true;
+            }
+        return false;
+    };
+    auto keepsZoneFrontage = [&](Coord at, Coord size) {
+        auto usable = [&](int x, int y) {
+            return frontageAvailable(x, y)
+                && tileKeepsFrontage(map, x, y, yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y);
+        };
+        for (int x = at.x; x < at.x + size.x; ++x)
+            if (usable(x, at.y - 1) || usable(x, at.y + size.y)) return true;
+        for (int y = at.y; y < at.y + size.y; ++y)
+            if (usable(at.x - 1, y) || usable(at.x + size.x, y)) return true;
+        return false;
+    };
+    auto keepsNeighbour = [&](Uint32 item, Coord at, Coord size, bool own) {
+        const bool touched = CityPlacementPolicy::overlaps(yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y,
+                at.x - 1, at.y - 1, size.x + 2, size.y + 2)
+            || CityPlacementPolicy::overlaps(refineryOrigin.x, refineryOrigin.y, refinerySize.x, refinerySize.y,
+                at.x - 1, at.y - 1, size.x + 2, size.y + 2);
+        // Reuse the producer whitelist, but check its exits after BOTH cuts.
+        if (touched && needsGroundExit(item) && !keepsExit(at, size)) return false;
+        if (RefineryPlacement::refinery(item)) {
+            const unsigned sides = RefineryPlacement::sandSides(map, at.x, at.y, size.x, size.y);
+            if (RefineryPlacement::overlapsSandSide(sides, at.x, at.y, size.x, size.y,
+                    yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y)
+                || RefineryPlacement::overlapsSandSide(sides, at.x, at.y, size.x, size.y,
+                    refineryOrigin.x, refineryOrigin.y, refinerySize.x, refinerySize.y)) return false;
+            if (city && ringChanged(at, size, false)
+                && !RefineryPlacement::cityFrontage(map, at.x, at.y, size.x, size.y, sides, frontageAvailable)) return false;
+        }
+        return !city || !own || !DuneCity::isCityZoneStructure(item) || !ringChanged(at, size, true)
+            || keepsZoneFrontage(at, size);
+    };
+    // Only buildings whose frontage can meet either footprint or the new sand
+    // strip matter. The reusable list avoids allocating a set per candidate.
+    auto& neighbours = openingShoreGeometry.neighbours;
+    neighbours.clear();
+    const int x0 = std::max(0, std::min(yardOrigin.x, refineryOrigin.x) - 2);
+    const int y0 = std::max(0, std::min(yardOrigin.y, refineryOrigin.y) - 2);
+    const int x1 = std::min(map.getSizeX() - 1,
+        std::max(yardOrigin.x + yardSize.x, refineryOrigin.x + refinerySize.x) + 1);
+    const int y1 = std::min(map.getSizeY() - 1,
+        std::max(yardOrigin.y + yardSize.y, refineryOrigin.y + refinerySize.y) + 1);
+    for (int x = x0; x <= x1; ++x) for (int y = y0; y <= y1; ++y) {
+        const auto* object = map.getTile(x, y)->getNonInfantryGroundObject();
+        if (!object || !object->isAStructure()) continue;
+        const auto* structure = static_cast<const StructureBase*>(object);
+        if (std::find(neighbours.begin(), neighbours.end(), structure) == neighbours.end()) neighbours.push_back(structure);
+    }
+    for (const auto* neighbour : neighbours)
+        if (!keepsNeighbour(neighbour->getItemID(), neighbour->getLocation(), neighbour->getStructureSize(),
+                neighbour->getOwner() == getHouse())) return false;
+    for (const auto& entry : plans) {
+        if (entry.first == planningBuilder) continue;
+        if (!keepsNeighbour(entry.second.item, entry.second.location, getStructureSize(entry.second.item), true)) return false;
+    }
+    if (!city) return true;
+    if (!RefineryPlacement::cityFrontage(map, refineryOrigin.x, refineryOrigin.y,
+            refinerySize.x, refinerySize.y, sandSides, frontageAvailable)) return false;
+    auto inRing = [&](int x, int y, Coord at, Coord size) {
+        return x >= at.x - 1 && x <= at.x + size.x && y >= at.y - 1 && y <= at.y + size.y
+            && !inside(x, y, at, size);
+    };
+    auto canPave = [&](int x, int y) {
+        if (!map.tileExists(x, y) || protectedSand(x, y)) return false;
+        const auto* tile = map.getTile(x, y);
+        return !tile->hasAGroundObject() && DuneCity::isCityBuildableTerrain(tile->getType());
+    };
+    // The caller ruled out CY auto-roads on the future sand strip. Simulate
+    // the real first transition: that refinery is not yet standing/reserved.
+    const auto& paveYard = canPave;
+    auto road = [&](int x, int y) { return map.tileExists(x, y) && map.getTile(x, y)->isRoadConnection(); };
+    auto coversRoad = [&](Coord at, Coord size, const auto& existingRoad) {
+        for (int y = at.y; y < at.y + size.y; ++y)
+            for (int x = at.x; x < at.x + size.x; ++x)
+                if (existingRoad(x, y)) return true;
+        return false;
+    };
+    if (coversRoad(yardOrigin, yardSize, road)
+        && !CityPlacementPolicy::assessRoadsOnMap(map.getSizeX(), map.getSizeY(),
+            yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y, false, road, paveYard).preservesConnections) return false;
+    auto roadAfterYard = [&](int x, int y) {
+        return !yardCovers(x, y) && (road(x, y) || (inRing(x, y, yardOrigin, yardSize) && paveYard(x, y)));
+    };
+    auto paveRefinery = [&](int x, int y) { return !yardCovers(x, y) && !newSandEdge(x, y) && canPave(x, y); };
+    // A loop that survives either individual cut can fail at the second one.
+    // Judge refinery paving against the actual CY footprint AND its road ring.
+    return !coversRoad(refineryOrigin, refinerySize, roadAfterYard)
+        || CityPlacementPolicy::assessRoadsOnMap(map.getSizeX(), map.getSizeY(),
+        refineryOrigin.x, refineryOrigin.y, refinerySize.x, refinerySize.y,
+        false, roadAfterYard, paveRefinery).preservesConnections;
+}
+
 bool QuantBot::redevelopmentZones(Uint32 item, Coord pos, std::vector<Uint32>& zones) const {
     zones.clear();
     auto* sim = currentGame->isCitySimEnabled() ? currentGame->getCitySimulation() : nullptr;

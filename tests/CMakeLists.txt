@@ -1133,6 +1133,11 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --build-dir ${CMAKE_BINARY_DIR}
             --output-dir ${CMAKE_BINARY_DIR}/city-bootstrap-placement)
         set_tests_properties(quantbot_city_bootstrap_placement PROPERTIES TIMEOUT 600 PROCESSORS 3)
+        dunecity_add_test(headless nightly NAME quantbot_mcv_opening_shore COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/mcv-opening-shore.py
+            --build-dir ${CMAKE_BINARY_DIR}
+            --output-dir ${CMAKE_BINARY_DIR}/mcv-opening-shore)
+        set_tests_properties(quantbot_mcv_opening_shore PROPERTIES TIMEOUT 600 PROCESSORS 2)
         foreach(starport_mod IN ITEMS vanilla dunecity)
             dunecity_add_test(headless nightly NAME quantbot_starport_${starport_mod} COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --starport-probe --level 9 --repeatable
