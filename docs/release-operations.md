@@ -640,12 +640,13 @@ environment and every untested surface in the report.
    `.github/workflows/build.yml` gates publication on tests and Windows, Linux
    and macOS success. Verify the EXE, portable ZIP, DMG, Mac update ZIP, AppImage, DEB, RPM,
    tar.gz and all signed update feeds.
-   The `stable-publication` environment holds the release job after all package
-   and signing jobs finish. Its required reviewer approves only after the exact
-   official artifacts have passed the remaining native observation and public
-   gameplay checks. Download those immutable producing artifacts while approval
-   is pending; never bypass the hold or substitute a developer build for an
-   official-package gate.
+   The `stable-publication` environment has no required reviewer, wait timer or
+   other human protection rule: production releases never require Stefan's or
+   anyone's manual action (Stefan, 2026-12-01). The release job runs as soon as
+   every package and signing job succeeds. Its gates are automated: green CI, the
+   exact-SHA qualification receipt, signed-package verification, the producer-context
+   native pointer fixture and automated browser/network gameplay. Never substitute
+   a developer build for an official-package gate.
 4. The release job updates version/download links in the separate website repo's
    `website/index.html` and `website/dune-city.html`, using `WEBSITE_DEPLOY_KEY`.
    It also rebuilds the release history page `website/changelog.html` ("What's new")
@@ -907,7 +908,9 @@ or SDL-boundary-only run is **not** a passing full release gate.
 
 The fixture is **not the actual packaged executable**. Its own-window NSEvents
 execute inside its process; they are not external actual-app input evidence.
-Observe the actual candidate separately. No new Accessibility/global event-posting
+With automated browser/network gameplay, this producer-context fixture is the
+native production gate; no human launch or observation of the packaged app is a
+gate (Stefan, 2026-12-01). No new Accessibility/global event-posting
 permission, physical-pointer automation or external event framework is required
 or authorized. Never run graphical checks on the Air or change the user's app.
 
