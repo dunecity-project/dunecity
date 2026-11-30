@@ -5548,6 +5548,7 @@ void QuantBot::retreatAllUnits() {
     }
     // The pass's bundle orders, farthest first: the same units whatever the list order.
     if (bundling) orderBundleWalkers(bundleWalkers,bundleTiles);
+    huntResidualAircraft();
     AITelemetry::log().performance(getGameCycleCount(),getHouse()->getHouseID(),
         "ai.spice_list.builds",static_cast<int64_t>(spiceCache.builds),-1,false);
     AITelemetry::log().performance(getGameCycleCount(),getHouse()->getHouseID(),

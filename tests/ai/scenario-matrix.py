@@ -886,6 +886,8 @@ def play(args, scratch, binary, game):
                 shutil.copyfile(events, diagnostic.with_name('events.jsonl'))
     elif args.tier == 'smoke' and row['outcome'] == 'time_limit':
         (results / f'timeout-{out.name}.log').write_text('\n'.join(lines) + '\n')
+    elif args.tier == 'smoke' and expectation(row) is False:
+        (results / f'unexpected-{out.name}.log').write_text('\n'.join(lines) + '\n')
     # Placement scores (match_score): teams are entrants; in a campaign only the partner's side counts.
     ids = [int(h['house']) for h in houses]
     eliminated = {int(h['house']): float(h['eliminated_s']) for h in houses if h['alive'] == '0'}

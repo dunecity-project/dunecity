@@ -461,6 +461,9 @@ private:
     /// Runs on the ordinary checkAllUnits cadence, records its responders in
     /// the saved defenceAssignments map and adds no state of its own.
     void defendStructuresFromAircraft();
+    /// Finish visible hostile aircraft after the last observed ground/building target is gone.
+    /// Uses ordinary reachable ground movement and real anti-air weapons, never other roles.
+    void huntResidualAircraft();
     /// May this unit be committed to shooting an aircraft down? Human orders,
     /// helper mode, workers, saboteurs and units needed at the repair yard are
     /// never taken; an ordinary ground skirmish or rally order is.
@@ -469,7 +472,7 @@ private:
     /// Search from this unit, respecting terrain and structures. Invalid when there
     /// is none: the tile the aircraft is flying over may be a mountain or a
     /// building, and is never an order for a ground unit.
-    Coord findAntiAirFiringPosition(const UnitBase* unit, const StructureBase* victim) const;
+    Coord findAntiAirFiringPosition(const UnitBase* unit, const ObjectBase* victim) const;
     /// Is this rescue still live — the aircraft still attacking something of
     /// ours, or still inside this defender's weapon range?
     bool airAttackContinues(const UnitBase* defender, const ObjectBase* aircraft) const;

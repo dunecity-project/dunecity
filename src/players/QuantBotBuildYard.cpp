@@ -2474,7 +2474,8 @@ void QuantBot::chooseYardServicesAndRefineries(BuildPass& pass, BuilderTurn& tur
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && !yardTurn.isCitySim
         && pass.itemCount[Structure_Refinery] == 0
-        && campaignAvailableToBuild(turn.pBuilder,Structure_Refinery)) {
+        && campaignAvailableToBuild(turn.pBuilder,Structure_Refinery)
+        && findPlaceLocation(Structure_Refinery).isValid()) {
         yardTurn.itemID = Structure_Refinery; yardTurn.structureRule = "refinery_economy";
     }
 
@@ -2522,7 +2523,8 @@ void QuantBot::chooseYardServicesAndRefineries(BuildPass& pass, BuilderTurn& tur
                 + style().extraRefineries
             : pass.itemCount[Unit_Harvester] / 3)
         && campaignAvailableToBuild(turn.pBuilder,Structure_Refinery)
-        && !(gameMode == GameMode::Campaign && (difficulty!=Difficulty::Medium || initialItemCount[Structure_RepairYard]>0) && pass.itemCount[Structure_Refinery] >= 2 && pass.itemCount[Structure_RepairYard] == 0 && currentGame && getHouse()->getTechLevel() >= 5)) {
+        && !(gameMode == GameMode::Campaign && (difficulty!=Difficulty::Medium || initialItemCount[Structure_RepairYard]>0) && pass.itemCount[Structure_Refinery] >= 2 && pass.itemCount[Structure_RepairYard] == 0 && currentGame && getHouse()->getTechLevel() >= 5)
+        && findPlaceLocation(Structure_Refinery).isValid()) {
         yardTurn.itemID = Structure_Refinery; yardTurn.structureRule = "refinery_economy";
     }
     // 4. Refinery (< 4, money < 2000) — non-city-sim only.
@@ -2532,7 +2534,8 @@ void QuantBot::chooseYardServicesAndRefineries(BuildPass& pass, BuilderTurn& tur
         && gameMode != GameMode::Campaign
         && pass.itemCount[Structure_Refinery] < 4
         && campaignAvailableToBuild(turn.pBuilder,Structure_Refinery)
-        && pass.money < 2000) {
+        && pass.money < 2000
+        && findPlaceLocation(Structure_Refinery).isValid()) {
         yardTurn.itemID = Structure_Refinery; yardTurn.structureRule = "refinery_economy";
     }
 }

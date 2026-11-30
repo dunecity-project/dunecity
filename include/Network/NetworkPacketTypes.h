@@ -741,7 +741,9 @@
 //      No save change.
 // 259: Every AI refinery touches a safe sand edge without a road ring on that frontage. Planned
 //      inland refineries are replanned and road maintenance preserves the sand access. No save change.
-#define NETWORK_PROTOCOL_VERSION            259
+// 260: Custom AI skips refinery projects without a legal site and moves free anti-air responders into
+//      range of visible residual aircraft after observed ground targets are gone. No save change.
+#define NETWORK_PROTOCOL_VERSION            260
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin
