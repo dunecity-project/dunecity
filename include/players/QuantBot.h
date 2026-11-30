@@ -2827,7 +2827,7 @@ private:
     /// within kGuardRadius of it then, and why and when it left the way (fate null while it is on it).
     struct BeachheadCrewWatch {
         Coord last = Coord::Invalid();
-        int left10 = -1, health = 0, near = 0;
+        int left10 = -1, health = 0, nearEnemies = 0;  // not "near": a Windows header macro
         const char* fate = nullptr;
         Uint32 left = 0;
     };

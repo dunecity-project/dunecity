@@ -308,7 +308,7 @@ void QuantBot::updateInfantryBeachhead() {
                             watch.last = unit->getLocation();
                             watch.left10 = tenths(blockDistance(watch.last, zone->getClosestPoint(watch.last)));
                             watch.health = (unit->getHealth() * 100 / unit->getMaxHealth()).lround();
-                            watch.near = int(std::count_if(enemies.begin(), enemies.end(), [&](Coord at) {
+                            watch.nearEnemies = int(std::count_if(enemies.begin(), enemies.end(), [&](Coord at) {
                                 return gapTo(at, watch.last, Coord(1, 1)) <= kGuardRadius;
                             }));
                         }
@@ -355,7 +355,7 @@ void QuantBot::updateInfantryBeachhead() {
             SDL_Log("INFANTRY_BEACHHEAD: event=abandoned house=%d zone=%u formation=%d why=%s fate0=%s fate1=%s"
                     " x=%d y=%d left10=%d health=%d near=%d sand=%d zone_now=%d delay=%u cycle=%u",
                     houseID, mission.zone, mission.formationKey, end, fateName(0), fateName(1),
-                    watch.last.x, watch.last.y, watch.left10, watch.health, watch.near, int(sand),
+                    watch.last.x, watch.last.y, watch.left10, watch.health, watch.nearEnemies, int(sand),
                     zone != nullptr ? zone->getOwner()->getHouseID() : -1, now - mission.cycle, now);
         }
         if (!captured && end == nullptr) return;
