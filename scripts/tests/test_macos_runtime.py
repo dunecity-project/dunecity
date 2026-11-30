@@ -1,23 +1,94 @@
 import importlib.util
 import io
 from contextlib import redirect_stdout
-from pathlib import Path
-import plistlib
-import subprocess
-import tempfile
-import unittest
-from unittest.mock import patch
 import hashlib
 import json
 import os
+from pathlib import Path
+import plistlib
 import re
 import shlex
+import subprocess
 import sys
+import tempfile
+import unittest
+from unittest.mock import patch
 import zipfile
 
 spec = importlib.util.spec_from_file_location("macos_runtime", Path(__file__).parents[1] / "verify-macos-runtime.py")
 runtime = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runtime)
+
+staging_spec = importlib.util.spec_from_file_location(
+    "package_staging_macos", Path(__file__).parents[1] / "package-staging-macos.py")
+staging = importlib.util.module_from_spec(staging_spec)
+staging_spec.loader.exec_module(staging)
+
+
+# Portable stand-ins for macOS-only tools. These exercise the real helper and
+# failure/promotion boundary, not actual hdiutil, signatures or runtime coverage.
+MAC_PACKAGE_TOOL = r'''
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import sys
+import zipfile
+
+name = Path(sys.argv[0]).name
+args = sys.argv[1:]
+if args and args[0] == "verify":
+    name = args.pop(0)
+with open(os.environ["MAC_PACKAGE_COMMANDS"], "a") as stream:
+    stream.write(json.dumps(dict(tool=name, args=args, cwd=os.getcwd())) + "\n")
+if name == "ditto":
+    assert args[:2] == ["-x", "-k"], args
+    with zipfile.ZipFile(args[2]) as archive:
+        archive.extractall(args[3])
+elif name == "cpack":
+    config = Path(args[args.index("--config") + 1]).read_text()
+    values = {match[0]: match[2] for match in
+              re.findall(r"set\((\w+) \[(=*)\[(.*?)\]\2\]\)", config, re.S)}
+    assert args[args.index("-G") + 1] == "DragNDrop"
+    assert args[args.index("-C") + 1] == "Release"
+    assert values["CPACK_INSTALL_CMAKE_PROJECTS"] == ""
+    assert values["CPACK_STRIP_FILES"] == "OFF"
+    assert values["CPACK_INSTALLED_DIRECTORIES"].endswith(";/")
+    assert Path(values["CPACK_RESOURCE_FILE_LICENSE"]).is_file()
+    assert Path(values["CPACK_RESOURCE_FILE_README"]).is_file()
+    output = Path(args[args.index("-B") + 1])
+    target = output / (values["CPACK_PACKAGE_FILE_NAME"] + ".dmg")
+    if os.environ.get("MAC_PACKAGE_OUTPUT") == "missing":
+        sys.exit(0)
+    if os.environ.get("MAC_PACKAGE_OUTPUT") == "empty":
+        target.touch()
+        sys.exit(0)
+    volume = Path(values["CPACK_INSTALLED_DIRECTORIES"][:-2])
+    with zipfile.ZipFile(target, "w") as archive:
+        for path in volume.rglob("*"):
+            if path.is_file():
+                archive.write(path, path.relative_to(volume))
+        archive.writestr("Applications", "/Applications")
+        archive.writestr("_fixture_recipe.cmake", config)
+    if os.environ.get("MAC_PACKAGE_FAIL_CPACK"):
+        sys.exit(23)
+elif name == "verify":
+    with zipfile.ZipFile(args[0]) as archive:
+        assert archive.read("Applications") == b"/Applications"
+        assert archive.read("README") == b"Repository readme\n"
+        assert archive.read("dunecity.app/Contents/MacOS/dunecity") == b"compiled fixture game"
+        assert archive.read("dunecity.app/Contents/_CodeSignature/CodeResources") == b"unchanged app signature"
+        info = plistlib.loads(archive.read("dunecity.app/Contents/Info.plist"))
+        assert info["CFBundleShortVersionString"] == "1.2.3"
+    if os.environ.get("MAC_PACKAGE_MUTATE_ZIP"):
+        with open(os.environ["MAC_PACKAGE_MUTATE_ZIP"], "ab") as stream:
+            stream.write(b"changed during packaging")
+    if os.environ.get("MAC_PACKAGE_FAIL_VERIFY"):
+        sys.exit(24)
+else:
+    raise AssertionError("Unexpected build/signing command: " + name)
+'''
 
 
 staging_spec = importlib.util.spec_from_file_location(

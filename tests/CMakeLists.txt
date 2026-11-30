@@ -681,7 +681,7 @@ endif()
 # it falls back to the working directory and so to the test target's POST_BUILD
 # copy of data/, which carries no dependency on the maps themselves.
 set_tests_properties(dunelegacy_tests save_compat_tests lobby_authorization_tests workshop_store_tests map_chooser_tests dune2r_presentation_tests rts_controls_tests ${SKIRMISH_INTEGRATION_TESTS} ${SKIRMISH_SWEEP_TESTS} ${SKIRMISH_MATRIX_TESTS} civilization_wars_tests sidebar_grid_tests classic_desert_ui_tests PROPERTIES
-    ENVIRONMENT "DUNE_CITY_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
+    ENVIRONMENT "DUNECITY_DATADIR=${CMAKE_SOURCE_DIR}/data;DUNE_CITY_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
 )
 
 # Copy test data to build directory
