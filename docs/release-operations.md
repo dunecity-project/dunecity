@@ -347,8 +347,8 @@ must remain explicit; do not invent a new tag merely to prove automation.
   another publication channel failed.
 - Report GitHub, SourceForge, browser, website, TestFlight and Android separately.
   A channel is complete only after verifying its live destination/source/digest;
-  resume from those facts rather than restarting the entire release. Missing
-  Android signer/phone approval holds Android alone, not every other channel.
+  resume from those facts rather than restarting the entire release. A missing
+  Android upgrade signer holds Android alone, not every other channel.
 
 ### Select a qualified candidate, then release it
 
@@ -589,7 +589,7 @@ held or untested. Never claim one channel from another channel's evidence.
 | 5 | Browser (`/play`) | Automatic: **Publish browser build** commits to the website repo, then **Deploy to Droplet** | Live `play/build.json` has the version and the tag commit; every listed artifact hash matches; a real browser reaches the main menu |
 | 6 | Website pages | The release job updates links, labels and `changelog.html`. The "New in X.Y.Z" prose on `website/index.html` and `website/dune-city.html` is manual | Live pages show the new prose; Android and TestFlight labels match what is actually published |
 | 7 | iPhone/iPad (TestFlight) | `scripts/build-ios.sh --testflight` on the mini, then App Store Connect steps (below) | Build `VALID`, in the Public group, Beta App Review submitted |
-| 8 | Android | Independent version line; signed with the existing upgrade key; needs Stefan's phone (below) | Published only after a phone test and Stefan's explicit "publish" |
+| 8 | Android | Independent version line; signed with the existing upgrade key (below) | `android-vX.Y.Z` release has the APK and `SHA256SUMS.txt`; downloaded hash and upgrade certificate match |
 | 9 | Records | `docs/handover/YYYY-MM-DD-release-X.Y.Z.md` (docs-only, `[skip ci]`); Hindsight memory | Machines per check and untested platforms are listed |
 
 Order: 1 → 2 → merge + tag (3) → 4 and 5 start automatically. Do 6 after the release job's
@@ -614,8 +614,8 @@ a host, and queue acceptance is not completion.
 Hosted Windows/Mac jobs provide their actual platform coverage; Linux does not
 stand in for Windows or Cocoa. Mini owns required signing and packaged native
 GUI/iOS phases, serialized. Browser compilation uses pinned Emscripten in hosted
-CI rather than consuming Mini by default. Android still requires the correct
-signer, phone validation and explicit publication approval. Name the execution
+CI rather than consuming Mini by default. Android requires only the correct
+upgrade signer; no phone test or publish approval. Name the execution
 environment and every untested surface in the report.
 
 ## An authorized desktop release
@@ -855,15 +855,16 @@ Android has its own version line (`android-version.json`, `net.dunecity.dune2r`,
    **2026-11-07 update:** PRED's existing
    `%USERPROFILE%\.android\debug.keystore` was inspected read-only and its
    public certificate exactly matches the required upgrade SHA-256 above.
-   The key was not exported, replaced or uploaded. Use that existing key
-   locally; the phone-test and explicit publication gate below still apply.
-3. Install with `adb install -r` on Stefan's phone, keeping app data. He tests it, and the APK
-   is published only after he says "publish".
+   The key was not exported, replaced or uploaded. Use that existing key locally.
+3. Verify automatically: `apksigner verify --print-certs` shows exactly the upgrade
+   certificate SHA-256 above, `versionCode` is higher than the last public `android-v*`
+   release, and the payload check passed in the candidate run. There is no phone test and
+   no publish approval (Stefan, 2026-12-01: no manual gates).
 4. `gh release create android-vX.Y.Z DuneLegacy.apk SHA256SUMS.txt --target SOURCE_SHA --latest=false`,
    download it again and compare the hash. Then update the Android links and labels in both
    website pages.
 
-When any of these gates is missing, Android stays on its previous version. Say so in the
+Without the upgrade signer, Android stays on its previous version. Say so in the
 notes, on the website labels and in the report: an older Android build cannot play online
 with a newer protocol.
 
