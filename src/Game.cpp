@@ -2630,8 +2630,8 @@ void Game::drawScreen()
     // Default movement rule (continuous ground steps off): chained Dynasty steps are drawn where
     // the step puts them, not where checkPos holds them. A no-op with the rule on.
     UnitBase::DrawnStepScope drawnSteps;
-    const int presentationScale = ModManager::instance().usesDune2RRemasterPresentation()
-        && pGFXManager->isDune2RVisualsEnabled() ? 3 : 1;
+    const int presentationScale = dune2rPresentationScale(
+        ModManager::instance().usesDune2RRemasterPresentation());
     screenborder->setPresentationScale(presentationScale);
     Dune2RWorldDrawingScope worldDrawing(presentationScale);
     // Zoom steps between the sprite levels draw the map onto an offscreen board,
@@ -5171,8 +5171,6 @@ void Game::toggleDune2RVisuals() {
         return;
     }
     pGFXManager->toggleDune2RVisuals();
-    screenborder->setPresentationScale(ModManager::instance().usesDune2RRemasterPresentation()
-        && pGFXManager->isDune2RVisualsEnabled() ? 3 : 1);
     addToNewsTicker(pGFXManager->isDune2RVisualsEnabled()
         ? "Dune2R visuals enabled"
         : "Classic visuals enabled");

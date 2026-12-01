@@ -67,20 +67,20 @@ std::string legacyCorpseBytes(const DEADUNITTYPE& corpse) {
 }
 
 TEST_CASE("World presentation belongs only to Dune2R and verified Dune2R snapshots", "[dune2r][presentation]") {
-    CHECK(dune2rPresentationScale("Dune2R", true) == 3);
-    CHECK(dune2rPresentationScale("Dune2R", false) == 1);
+    const auto scaleFor = [](const std::string& mod, const std::string& base = {}, bool verified = false) {
+        return dune2rPresentationScale(dune2rUsesRemasterPresentation(mod, base, verified));
+    };
+    CHECK(scaleFor("Dune2R") == 3);
     for(const std::string mod : {"", "DuneLegacy", "dunecity", "DuneCity", "Tornie", "Dune2R-derived"}) {
-        CHECK(dune2rPresentationScale(mod, true) == 1);
-        CHECK(dune2rPresentationScale(mod, false) == 1);
-        CHECK(dune2rPresentationScale(mod, true, "Dune2R") == 1);
+        CHECK(scaleFor(mod) == 1);
+        CHECK(scaleFor(mod, "Dune2R") == 1);
     }
     const std::string snapshot = "ws-" + std::string(64, 'a');
-    CHECK(dune2rPresentationScale(snapshot, true, "Dune2R", true) == 3);
-    CHECK(dune2rPresentationScale(snapshot, false, "Dune2R", true) == 1);
-    CHECK(dune2rPresentationScale(snapshot, true, "Dune2R", false) == 1);
-    CHECK(dune2rPresentationScale(snapshot, true) == 1);
+    CHECK(scaleFor(snapshot, "Dune2R", true) == 3);
+    CHECK(scaleFor(snapshot, "Dune2R") == 1);
+    CHECK(scaleFor(snapshot) == 1);
     for(const std::string base : {"DuneLegacy", "dunecity", "Tornie", "Dune2R-derived"}) {
-        CHECK(dune2rPresentationScale(snapshot, true, base, true) == 1);
+        CHECK(scaleFor(snapshot, base, true) == 1);
     }
     for(const std::string invalid : {"ws-" + std::string(63, 'a'),
                                     "ws-" + std::string(65, 'a'),
@@ -91,6 +91,24 @@ TEST_CASE("World presentation belongs only to Dune2R and verified Dune2R snapsho
     }
     CHECK(TILESIZE == 64);
     CHECK(D2_TILESIZE == 16);
+}
+
+TEST_CASE("Dune2R art switch leaves zoom and camera framing independent", "[dune2r][presentation][zoom]") {
+    const auto game = readSource("src/Game.cpp");
+    const auto artSwitch = body(game, "void Game::toggleDune2RVisuals()");
+    CHECK(artSwitch.find("pGFXManager->toggleDune2RVisuals()") != std::string::npos);
+    CHECK(artSwitch.find("screenborder") == std::string::npos);
+    CHECK(artSwitch.find("setZoomStep") == std::string::npos);
+    const auto draw = withoutWhitespace(body(game, "void Game::drawScreen()"));
+    CHECK(draw.find("constintpresentationScale=dune2rPresentationScale(ModManager::instance().usesDune2RRemasterPresentation());")
+          != std::string::npos);
+    CHECK(draw.find("screenborder->setPresentationScale(presentationScale);") != std::string::npos);
+    const auto hud = readSource("src/GameInterface.cpp");
+    CHECK(hud.find("dune2rVisualButton.setOnClick(std::bind(&Game::toggleDune2RVisuals, currentGame))")
+          != std::string::npos);
+    CHECK(hud.find("dune2rZoomButton.setOnClick(std::bind(&Game::cycleDune2RZoom, currentGame))")
+          != std::string::npos);
+    CHECK(body(game, "void Game::cycleDune2RZoom()").find("setZoomStep") != std::string::npos);
 }
 
 TEST_CASE("Verified Workshop metadata distinguishes canonical Dune2R from descendants", "[dune2r][presentation][workshop]") {
