@@ -179,24 +179,39 @@ class AssetCatalogTests(unittest.TestCase):
         shipped = configparser.ConfigParser(interpolation=None)
         shipped.read(repo / "mods/Dune2R/asset-catalog.ini", encoding="ascii")
         packs = [shipped[f"Pack.{index}"] for index in range(shipped.getint("Catalog", "PackCount"))]
-        artwork = {path.parent.relative_to(root).parts[0] for path in root.rglob("*.png")}
+        revision = shipped["Catalog"]["Revision"]
+        self.assertNotIn("ordostank", {pack["ID"] for pack in packs})
+        self.assertFalse(any((root / "ordostank").rglob("*.png")))
+        self.assertTrue((root / "ordostank/unit.ini").is_file())
+        try:
+            catalog.git_revision(repo, revision + "^{commit}")
+        except subprocess.CalledProcessError:
+            self.skipTest("fetch the pinned optional artwork commit to verify its bytes")
+        prefix = root.relative_to(repo).as_posix()
+        paths = subprocess.check_output(
+            ["git", "ls-tree", "-rz", "--name-only", revision, "--", prefix + "/"],
+            cwd=repo,
+        ).decode().strip("\0").split("\0")
+        files_by_pack = {}
+        for path in paths:
+            if path and not path.endswith("/.gitkeep"):
+                unit, relative = path[len(prefix) + 1:].split("/", 1)
+                files_by_pack.setdefault(unit, set()).add(relative)
+        artwork = {unit for unit, files in files_by_pack.items()
+                   if any(Path(file).suffix.lower() == ".png" for file in files)}
         self.assertEqual({pack["ID"] for pack in packs}, artwork)
         self.assertNotIn("ordostank", artwork)
-        self.assertTrue((root / "ordostank/unit.ini").is_file())
         for pack in packs:
             with self.subTest(pack=pack["ID"]):
                 directory = root / pack["ID"]
                 files = {}
                 for index in range(pack.getint("FileCount")):
                     relative, size, digest = pack[f"File.{index}"].split("|")
-                    data = (directory / relative).read_bytes()
+                    data = catalog.git_blob(repo, revision, directory / relative)
                     self.assertEqual(len(data), int(size))
                     self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
                     files[relative] = data
-                self.assertEqual(set(files), {
-                    path.relative_to(directory).as_posix()
-                    for path in directory.rglob("*") if path.is_file()
-                })
+                self.assertEqual(set(files), files_by_pack[pack["ID"]])
                 manifest = configparser.ConfigParser(interpolation=None)
                 for name in ("unit.ini", "building.ini", "tile.ini"):
                     if name in files:
