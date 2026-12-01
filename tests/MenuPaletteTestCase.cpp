@@ -326,10 +326,9 @@ TEST_CASE("UI skin never changes interface resolution or Dune2R world presentati
         CHECK(automatic.y == 540);
         for(int height : {480, 600, 768})
             CHECK(interfaceLogicalSize(height, 1920, 1080).y == height);
-        CHECK(dune2rPresentationScale("Dune2R", true) == 3);
-        CHECK(dune2rPresentationScale("Dune2R", false) == 1);
+        CHECK(dune2rPresentationScale(dune2rUsesRemasterPresentation("Dune2R")) == 3);
         for(const std::string mod : {"vanilla", "DuneLegacy", "dunecity", "DuneCity", "Tornie"})
-            CHECK(dune2rPresentationScale(mod, true) == 1);
+            CHECK(dune2rPresentationScale(dune2rUsesRemasterPresentation(mod)) == 1);
         CHECK(dune2rWorldDrawingScale == 1);
         {
             Dune2RWorldDrawingScope world(3);
