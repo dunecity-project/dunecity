@@ -806,8 +806,8 @@ TEST_CASE("Dune2R release art seed preserves the desktop installer catalog", "[d
     const auto bundled = Dune2RAssetManager(fixture.root.string());
     REQUIRE(bundled.getCatalogVersion() == 1795918201);
     const auto updated = Dune2RAssetManager(root.string());
-    REQUIRE(updated.getCatalogVersion() == 1795918202);
-    CHECK(updated.getRevision() == "b80b26d236c3235dd59087578b9c7cd56ee0fafd");
+    REQUIRE(updated.getCatalogVersion() == 1795918203);
+    CHECK(updated.getRevision() == "ae8c269b3bb5ae33f7c93c7ad28a74d6c59862a3");
     CHECK(updated.getRequiredPackIDs() == bundled.getRequiredPackIDs());
     const auto& packs = updated.getPacks();
     const auto dev = std::find_if(packs.begin(), packs.end(), [](const Dune2RAssetPack& pack) {
@@ -825,10 +825,10 @@ TEST_CASE("Dune2R release art seed preserves the desktop installer catalog", "[d
     CHECK(std::string(std::istreambuf_iterator<char>(stillBaseline), {}) == fixture.contents);
 
     const auto online = root / "asset-catalog-online.ini";
-    { std::ofstream output(online); output << withCatalogVersion(fixture.contents, 1795918202); }
-    CHECK(Dune2RAssetManager(root.string()).getRevision() == updated.getRevision());
     { std::ofstream output(online); output << withCatalogVersion(fixture.contents, 1795918203); }
-    CHECK(Dune2RAssetManager(root.string()).getCatalogVersion() == 1795918203);
+    CHECK(Dune2RAssetManager(root.string()).getRevision() == updated.getRevision());
+    { std::ofstream output(online); output << withCatalogVersion(fixture.contents, 1795918204); }
+    CHECK(Dune2RAssetManager(root.string()).getCatalogVersion() == 1795918204);
 
     const auto snapshot = fixture.root / ("ws-" + std::string(64, '7'));
     std::filesystem::create_directory(snapshot);
