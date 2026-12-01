@@ -1,3 +1,4 @@
+#include <map>
 #include <dunecity/CityStructurePopulation.h>
 #include <units/UnitBase.h>
 #include <dunecity/PoliceCoveragePolicy.h>
@@ -234,15 +235,6 @@ int32_t CitySimulation::getTotalFunds() const {
     return pLocalHouse ? static_cast<int32_t>(pLocalHouse->getCredits()) : totalFunds_;
 }
 
-bool CitySimulation::spendCityFunds(int32_t amount) {
-    if (!pLocalHouse) return false;
-    if (pLocalHouse->getCredits() >= amount) {
-        pLocalHouse->takeCredits(FixPoint(amount));
-        return true;
-    }
-    return false;
-}
-
 void CitySimulation::runEffectsScans() {
     if (!currentGameMap) return;
     AITelemetry::PerformanceScope phase("city.effects.pollution",currentGame->getGameCycleCount());
@@ -347,6 +339,7 @@ void CitySimulation::runEffectsScans() {
     std::vector<int> buildingOwnerAt(micropolisLandValue ? static_cast<size_t>(mapWidth_) * mapHeight_ : 0, kNoBuilding);
     if (micropolisLandValue)
         placedBuildings([&](int x, int y, const StructureBase* building) {
+            if (!developsLandValueBlock(building->getItemID())) return;
             const Coord size = building->getStructureSize();
             const int owner = building->getOwner() ? building->getOwner()->getHouseID() : -1;
             for (int ty = y; ty < std::min(mapHeight_, y + size.y); ++ty)
@@ -359,7 +352,8 @@ void CitySimulation::runEffectsScans() {
     // Per-block "developed" flag (see micropolisLandValue above).
     std::vector<uint8_t> developed(blocksW * blocksH, 0);
     // Micropolis land value: the city houses owning a developed tile of each block (a building's
-    // owner, or a road tile's owner). Each such block counts once in its owners' average.
+    // owner, or a road tile's owner). Each such block belongs to its owners' cities and counts
+    // once in their averages.
     std::vector<uint32_t> blockOwners(micropolisLandValue ? blocksW * blocksH : 0, 0);
 
     // Sub-phase timings inside terrain_value. Diagnostic only: they measure the
@@ -425,79 +419,24 @@ void CitySimulation::runEffectsScans() {
     smoothBlocks(terrainRaw);
     smoothBlocks(terrainRaw);
 
-    // Per-CITY centres, not a single global centroid.
-    //
-    // SC's formula assumes one contiguous city: the centroid of all
-    // developed tiles IS the city's heart. On a two-player map with
-    // cities in opposite corners, a global centroid lands in the empty
-    // desert between them — making `dis = 34 - dist/2` clamp to 0 for
-    // every block in both cities, killing the within-city gradient and
-    // breaking the dist contribution entirely.
-    //
-    // Fix: flood-fill developed blocks into clusters and give each
-    // cluster its own centroid. Every developed block measures distance
-    // to ITS cluster's centroid, recovering SC's "centre is best, edges
-    // less so" gradient inside each city independently.
-    std::vector<int> clusterId(blocksW * blocksH, -1);
-    std::vector<long long> sumX, sumY;
-    std::vector<long long> count;
-    {
-        std::vector<std::pair<int,int>> queue;
-        queue.reserve(blocksW * blocksH);
-        for (int by = 0; by < blocksH; ++by) {
-            for (int bx = 0; bx < blocksW; ++bx) {
-                if (!developed[by * blocksW + bx]) continue;
-                if (clusterId[by * blocksW + bx] != -1) continue;
-                const int cid = static_cast<int>(sumX.size());
-                sumX.push_back(0); sumY.push_back(0); count.push_back(0);
-                queue.clear();
-                queue.push_back({bx, by});
-                clusterId[by * blocksW + bx] = cid;
-                while (!queue.empty()) {
-                    auto [qx, qy] = queue.back();
-                    queue.pop_back();
-                    sumX[cid] += qx * bs;
-                    sumY[cid] += qy * bs;
-                    count[cid] += 1;
-                    static const int DX[4] = {1, -1, 0, 0};
-                    static const int DY[4] = {0, 0, 1, -1};
-                    for (int d = 0; d < 4; ++d) {
-                        const int nx = qx + DX[d];
-                        const int ny = qy + DY[d];
-                        if (nx < 0 || ny < 0 || nx >= blocksW || ny >= blocksH) continue;
-                        const int nidx = ny * blocksW + nx;
-                        if (!developed[nidx] || clusterId[nidx] != -1) continue;
-                        clusterId[nidx] = cid;
-                        queue.push_back({nx, ny});
-                    }
-                }
-            }
-        }
-    }
-    std::vector<int> clusterCenterWx(sumX.size()), clusterCenterWy(sumX.size());
-    for (size_t c = 0; c < sumX.size(); ++c) {
-        clusterCenterWx[c] = static_cast<int>(sumX[c] / count[c]);
-        clusterCenterWy[c] = static_cast<int>(sumY[c] / count[c]);
-    }
+    // City centres, one per city (cityCentreDistances, CityEffects.h): with the Micropolis rule a
+    // house's own developed blocks and the ownerless ones touching them, centred on its own
+    // buildings, so a neighbour's city never sets its centre; with it off, any developed blocks
+    // that touch, centred on their centroid.
+    std::vector<CityZoneCentre> zones;
     if (micropolisLandValue) {
         // Micropolis's city centre is the centre of mass of its zones, every building counted
-        // once at its centre; roads, walls and units do not move it. A cluster without such a
+        // once at its centre; roads, walls and units do not move it. A city without such a
         // building (roads only) keeps the centroid of its developed blocks.
-        std::vector<long long> zoneX(sumX.size(), 0), zoneY(sumX.size(), 0), zones(sumX.size(), 0);
         placedBuildings([&](int x, int y, const StructureBase* building) {
-            if (building->getItemID() == Structure_Wall) return;
+            if (building->getItemID() == Structure_Wall || building->getItemID() == Structure_Park) return;
             const Coord size = building->getStructureSize();
-            const int cx = std::min(mapWidth_ - 1, x + size.x / 2), cy = std::min(mapHeight_ - 1, y + size.y / 2);
-            const int cid = clusterId[(cy / bs) * blocksW + cx / bs];
-            if (cid < 0) return;
-            zoneX[cid] += cx; zoneY[cid] += cy; ++zones[cid];
+            const int owner = building->getOwner() ? building->getOwner()->getHouseID() : -1;
+            zones.push_back({std::min(mapWidth_ - 1, x + size.x / 2), std::min(mapHeight_ - 1, y + size.y / 2),
+                             owner >= 0 && owner < kMaxCityHouses ? owner : -1});
         });
-        for (size_t c = 0; c < sumX.size(); ++c)
-            if (zones[c] > 0) {
-                clusterCenterWx[c] = static_cast<int>(zoneX[c] / zones[c]);
-                clusterCenterWy[c] = static_cast<int>(zoneY[c] / zones[c]);
-            }
     }
+    const std::vector<int> centreDistance = cityCentreDistances(blocksW, blocksH, bs, developed, blockOwners, zones);
 
     // Mountains and park-like structure origins share Micropolis's natural-terrain
     // source grid and one-pass kernel, before pollution and clamping.
@@ -507,7 +446,7 @@ void CitySimulation::runEffectsScans() {
     });
 
     // SC formula (scan.cpp::pollutionTerrainLandValueScan), evaluated per
-    // block. Distance is measured to THIS block's cluster centre.
+    // block. Distance is measured to THIS block's city centre.
     //     dis = 34 - getCityCenterDistance(worldX, worldY) / 2;
     //     dis = dis * 4;
     //     dis += terrainDensity;
@@ -519,23 +458,23 @@ void CitySimulation::runEffectsScans() {
             const int idx = by * blocksW + bx;
             if (!developed[idx]) {
                 landValueMap_.set(bx, by, 0);
+                landValueBaseMap_.set(bx, by, 0);
                 continue;
             }
             const int worldX = bx * bs;
             const int worldY = by * bs;
-            const int cid = clusterId[idx];
-            const int dist = std::abs(worldX - clusterCenterWx[cid])
-                           + std::abs(worldY - clusterCenterWy[cid]);
+            const int dist = centreDistance[idx];
             // Crime is read from the PREVIOUS scan tick — crimeRateMap_
             // is reset and recomputed below. This matches SC's one-tick
             // feedback delay; on the very first scan crime is zero and
             // no -20 penalty fires.
-            const int v = computeBaseLandValue(
+            const int raw = computeRawLandValue(
                 dist,
                 terrainRaw[idx] + parkTerrain_.landValueContribution(worldX,worldY,bs),
                 pollutionDensityMap_.get(bx, by),
                 crimeRateMap_.get(bx, by));
-            landValueMap_.set(bx, by, static_cast<uint8_t>(v));
+            landValueBaseMap_.set(bx, by, static_cast<int16_t>(raw));
+            landValueMap_.set(bx, by, static_cast<uint8_t>(clampLandValue(raw)));
         }
     }
 
@@ -841,7 +780,7 @@ void CitySimulation::runEffectsScans() {
         int sampleCount[kMaxCityHouses] = {};
         forEachStructureOrigin(map, [&](int x, int y, const StructureBase* pStruct) {
             const House* owner = pStruct->getOwner();
-            if (!owner) return;
+            if (!owner || !developsLandValueBlock(pStruct->getItemID())) return; // parks are not property
             const int hID = owner->getHouseID();
             if (hID < 0 || hID >= kMaxCityHouses) return;
             const int lv = landValueMap_.get(x / bsLv, y / bsLv);
@@ -976,8 +915,34 @@ void CitySimulation::reconcileLoadedMapState(uint32_t gameCycleCount) {
         hs.indValve = indValve;
     }
 
+    // Restore saved building types before rebuilding derived city state. Loading
+    // is not a city day: it must not redevelop lots or advance civic overlay pacing.
+    if(hospitalOverlaysPending_) {
+        HospitalCare::applyLoadedOverlays();
+        hospitalOverlaysPending_ = false;
+    }
     runEffectsScans();
-    runZoneGrowth();
+    rebuildCityCensus();
+    // The blocked-demand indicator is derived, not saved. Recompute it without
+    // applying a demand-valve step or replacing the saved population history.
+    for(auto& hs : houseState_) {
+        ValveInputs vi;
+        vi.resPop = hs.resPop;
+        vi.comPop = hs.comPop;
+        vi.indPop = hs.indPop;
+        vi.prevResPop = hs.prevResPop;
+        vi.prevComPop = hs.prevComPop;
+        vi.prevIndPop = hs.prevIndPop;
+        vi.resValve = hs.resValve;
+        vi.comValve = hs.comValve;
+        vi.indValve = hs.indValve;
+        vi.taxRate = hs.taxRate;
+        vi.hasStadium = hs.hasStadium;
+        vi.hasPalace = hs.hasPalace;
+        vi.hasAirport = hs.hasAirport;
+        vi.hasStarport = hs.hasStarport;
+        hs.civicDemandBlocked = computeDemandValves(vi).civicDemandBlocked;
+    }
 
     SDL_Log("[CitySim] load-reconcile cityRoleStructures=%d zones=%d "
             "recoveredValves=%d pop R/C/I %d/%d/%d -> %d/%d/%d "
@@ -987,6 +952,56 @@ void CitySimulation::reconcileLoadedMapState(uint32_t gameCycleCount) {
             beforeRes, beforeCom, beforeInd,
             getResPop(), getComPop(), getIndPop(),
             getResValve(), getComValve(), getIndValve());
+}
+
+void CitySimulation::rebuildCityCensus() {
+    if(!currentGameMap) return;
+    struct Census { int residential, commercial, industrial, taxBaseEighths; };
+    std::array<Census, kMaxCityHouses> census{};
+    const Map& map = *currentGameMap;
+    // Integer totals do not depend on visitation order. Use the same origin-tile
+    // inclusion as the growth scan, without allocating or sorting another roster.
+    for(const StructureBase* structure : structureList) {
+        const House* owner = structure->getOwner();
+        if(!owner) continue;
+        const int house = owner->getHouseID();
+        if(house < 0 || house >= kMaxCityHouses) continue;
+        const Coord at = structure->getLocation();
+        if(!map.tileExists(at)) continue;
+        const Tile* tile = map.getTile(at);
+        if(!tile->hasANonInfantryGroundObject() || tile->getNonInfantryGroundObject() != structure) continue;
+        const int itemID = structure->getItemID();
+        const CityRole role = getStructureCityRole(itemID);
+        if(role == CityRole::None) continue;
+        const int level = cityLevelOf(tile, structure);
+        const int population = getStructurePopulation(structure, level);
+        auto& total = census[house];
+        total.taxBaseEighths += getStructureTaxBaseEighths(structure, level);
+        switch(role) {
+            case CityRole::Residential: total.residential += population; break;
+            case CityRole::Commercial: total.commercial += population; break;
+            case CityRole::Industrial: total.industrial += population; break;
+            default: break;
+        }
+        if(itemID == Structure_Palace)
+            total.commercial += getPalaceCommercialPopulation(level);
+    }
+    for(int h = 0; h < kMaxCityHouses; ++h) {
+        auto& hs = houseState_[h];
+        const auto& total = census[h];
+        if(total.residential != hs.resPop || total.commercial != hs.comPop || total.industrial != hs.indPop) {
+            SDL_Log("[CitySim] house=%d population R:%d->%d C:%d->%d I:%d->%d total=%d",
+                    h, hs.resPop, total.residential, hs.comPop, total.commercial, hs.indPop, total.industrial,
+                    total.residential + total.commercial + total.industrial);
+        }
+        hs.resPop = total.residential;
+        hs.comPop = total.commercial;
+        hs.indPop = total.industrial;
+        hs.taxBaseEighths = total.taxBaseEighths;
+        hs.unemploymentRate = computeUnemploymentRate(hs.resPop, hs.comPop, hs.indPop);
+        hs.hospitalCount = computeHospitalCount(hs.resPop);
+        hs.churchCount = computeChurchCount(hs.resPop);
+    }
 }
 
 void CitySimulation::runZoneGrowth() {
@@ -1307,8 +1322,12 @@ void CitySimulation::runZoneGrowth() {
         const bool growthRolled = (n.level == 0)
             || (roll == 0 && (!pollutionSlowed || (lastProcessedDay_ % 2u == 0)));
 
+        // A held lot is a fighting position, not a redevelopment candidate. Keep
+        // its population, density and power draw together at their current values;
+        // census supply, demand and traffic still include it while it is held.
+        const bool redevelopmentAllowed = !n.pZone || !n.pZone->isGarrisoned();
         // --- Growth attempt: requires zscore above threshold ---
-        if (zscore > kZscoreGrowthGate && (residentialLot ? nextResidentialPopulation > initialPopulation : n.level < n.maxLevel)
+        if (redevelopmentAllowed && zscore > kZscoreGrowthGate && (residentialLot ? nextResidentialPopulation > initialPopulation : n.level < n.maxLevel)
             && growthRolled && !pollutionBlocked && withinCityLimit) {
             const int lvFloor = getDemandLandValueFloor(std::max(1,targetLevel));
             if (landValue >= lvFloor) {
@@ -1385,7 +1404,7 @@ void CitySimulation::runZoneGrowth() {
         // --- Demand-based decline ---
         // Non-zone Dune structures (Refinery, Silo, etc.) decline in
         // occupancy but are never destroyed. Zones can go to L0 (vacant).
-        if (!grew && initialPopulation > 0) {
+        if (redevelopmentAllowed && !grew && initialPopulation > 0) {
             const uint32_t declineRoll = (static_cast<uint32_t>(pos.x) * 97u
                                         + static_cast<uint32_t>(pos.y) * 173u
                                         + lastProcessedDay_) % 16u;
@@ -1438,7 +1457,7 @@ void CitySimulation::runZoneGrowth() {
         // final apartment and individual houses. Dune buildings retain L1.
         const bool vacate = n.pZone
             && currentGame->getGameInitSettings().getGameOptions().unpoweredZonesVacate;
-        if (!grew && !declined && !powered && (vacate ? initialPopulation > 0 : n.level > 1)) {
+        if (redevelopmentAllowed && !grew && !declined && !powered && (vacate ? initialPopulation > 0 : n.level > 1)) {
             const int floorLevel = vacate ? 0 : 1;
             const int nextPopulation = residentialLot ? ResidentialPopulation::decline(initialPopulation) : 0;
             const int newLevel = residentialLot ? ResidentialPopulation::density(nextPopulation)
@@ -1475,6 +1494,12 @@ void CitySimulation::runZoneGrowth() {
         cityPopulation[ownerHouse] += finalPopulation - initialPopulation
             + (n.pStruct->getItemID()==Structure_Palace ? getPalaceCommercialPopulation(n.level) : 0) - palaceBefore;
         const bool populationChanged = finalPopulation != initialPopulation;
+        if (n.pZone && ownerHouse >= 0 && ownerHouse < kMaxCityHouses) {
+            auto& churn = zoneChurn_[ownerHouse];
+            if (n.level > initialLevel) ++churn.grew;
+            else if (n.level < initialLevel) ++churn.declined;
+            if (populationChanged) ++churn.popChanges;
+        }
         // Observe the decision without changing its rolls, score or ordering.
         if (AITelemetry::log().enabled() && (populationChanged || lastProcessedDay_ % 96u == 0)) {
             const bool supplySatisfied = initialLevel == 0 || (n.role == CityRole::Residential
@@ -1582,89 +1607,219 @@ void CitySimulation::runZoneGrowth() {
                 .set("terrain_rows_csv",terrain).set("road_rows_bits",roads));
     }
 
-    // Recompute population totals per house.
-    for (int h = 0; h < kMaxCityHouses; ++h) {
-        auto& hs = houseState_[h];
-        int newRes = 0, newCom = 0, newInd = 0;
-        hs.taxBaseEighths = 0;
-        for (const auto& n : nodes) {
-            if (!n.pStruct->getOwner() || n.pStruct->getOwner()->getHouseID() != h)
-                continue;
-            const int itemID = n.pStruct->getItemID();
-            const int pop = getStructurePopulation(n.pStruct, n.level);
-            hs.taxBaseEighths += getStructureTaxBaseEighths(n.pStruct, n.level);
-            switch (n.role) {
-                case CityRole::Residential: newRes += pop; break;
-                case CityRole::Commercial:  newCom += pop; break;
-                case CityRole::Industrial:  newInd += pop; break;
-                default: break;
-            }
-            if (itemID == Structure_Palace) {
-                newCom += getPalaceCommercialPopulation(n.level);
-            }
-        }
-        if (newRes != hs.resPop || newCom != hs.comPop || newInd != hs.indPop) {
-            SDL_Log("[CitySim] house=%d population R:%d->%d C:%d->%d I:%d->%d total=%d",
-                    h, hs.resPop, newRes, hs.comPop, newCom, hs.indPop, newInd,
-                    newRes + newCom + newInd);
-        }
-        hs.resPop = newRes;
-        hs.comPop = newCom;
-        hs.indPop = newInd;
-        hs.unemploymentRate = computeUnemploymentRate(newRes, newCom, newInd);
-        hs.hospitalCount = computeHospitalCount(newRes);
-        hs.churchCount   = computeChurchCount(newRes);
-    }
+    rebuildCityCensus();
 
-    // Designate residential zones as hospitals/churches for rendering.
-    // Cap overlays: at most 1 hospital per 8 populated res zones and
-    // 1 church per 8 zones, so they appear as sparse civic landmarks
-    // rather than covering every zone. Spread evenly across zones.
+    // Civic overlays: which Residential zones are Hospitals and Churches. The quota is as before
+    // (one per kResPopPerHospital residents, at most one per 8 populated zones, at least one), but
+    // an overlay now stays on its zone. It used to be re-picked every census as every Nth populated
+    // zone, so any zone growing, emptying or being built moved every Hospital (Stefan, 2026-11-27:
+    // "the building type keeps changing from hospital to something else"). Now a house gains or
+    // loses at most one Hospital and one Church per spacing, and only a Hospital or Church older
+    // than its minimum lifetime is taken away (HospitalCare.h, "Civic overlay pacing"; Micropolis
+    // zone.cpp removes a surplus one with a 1-in-20 chance a city day).
+    //
+    // Each house's own counts place its own overlays, the same on every peer. A Hospital a soldier
+    // is healing at, waiting at, walking or flying to stays a Hospital (HospitalCare::keepsHospital).
     {
-        int populatedResZones = 0;
+        const uint32_t today = lastProcessedDay_ + 1;   // +1: 0 is "never" in the pacing record
+        int populatedResZones[kMaxCityHouses] = {};
+        auto ownerSlot = [](const StructureBase* s) {
+            const House* owner = s->getOwner();
+            const int h = owner ? owner->getHouseID() : -1;
+            return (h >= 0 && h < kMaxCityHouses) ? h : -1;
+        };
         for (const auto& n : nodes) {
-            auto* zone = dynamic_cast<ZoneStructure*>(n.pStruct);
+            if (!n.pZone) continue;
+            const int h = ownerSlot(n.pStruct);
+            if (h >= 0 && n.role == CityRole::Residential && n.level > 0)
+                populatedResZones[h]++;
+        }
+        const auto& days = hospitalCare_.overlayDays();   // replaced only after the last read below
+        const auto sinceOf = [&](const ZoneStructure* zone) {
+            const auto it = days.find(zone->getObjectID());
+            return it != days.end() && it->second != 0 ? it->second : today;
+        };
+        struct Civic { ZoneStructure* zone; uint32_t since; bool locked; };
+        std::vector<Civic> hospitals[kMaxCityHouses], churches[kMaxCityHouses];
+        std::vector<ZoneStructure*> candidates[kMaxCityHouses];
+        std::vector<ZoneStructure::CivicOverlay> before(nodes.size(), ZoneStructure::CivicOverlay::None);
+        for (size_t i = 0; i < nodes.size(); ++i) {
+            const auto& n = nodes[i];
+            auto* zone = n.pZone;
             if (!zone) continue;
-            if (n.role == CityRole::Residential && n.level > 0)
-                populatedResZones++;
+            const int h = ownerSlot(n.pStruct);
+            before[i] = zone->getCivicOverlay();
+            if (zone->isGarrisoned()) {
+                // Preserve both civic and ordinary buildings. Existing civics
+                // count toward the quota but cannot be removed; ordinary held
+                // lots cannot become a Hospital or Church until evacuated.
+                if (h >= 0 && zone->getCivicOverlay() == ZoneStructure::CivicOverlay::Hospital)
+                    hospitals[h].push_back({zone, sinceOf(zone), true});
+                else if (h >= 0 && zone->getCivicOverlay() == ZoneStructure::CivicOverlay::Church)
+                    churches[h].push_back({zone, sinceOf(zone), true});
+            } else if (n.role == CityRole::Residential && h >= 0 && HospitalCare::keepsHospital(zone)) {
+                zone->setCivicOverlay(ZoneStructure::CivicOverlay::Hospital);
+                hospitals[h].push_back({zone, sinceOf(zone), true});
+            } else if (h < 0 || n.role != CityRole::Residential || n.level <= 0) {
+                // Lost, retyped or emptied: an overlay is drawn only on a populated zone.
+                zone->setCivicOverlay(ZoneStructure::CivicOverlay::None);
+            } else if (zone->getCivicOverlay() == ZoneStructure::CivicOverlay::Hospital) {
+                hospitals[h].push_back({zone, sinceOf(zone), false});
+            } else if (zone->getCivicOverlay() == ZoneStructure::CivicOverlay::Church) {
+                churches[h].push_back({zone, sinceOf(zone), false});
+            } else {
+                candidates[h].push_back(zone);
+            }
+        }
+        const auto due = [&](uint32_t last, uint32_t spacing) { return last == 0 || today - last >= spacing; };
+        // The candidate farthest from the house's Hospitals and Churches, so they spread over the
+        // city as the stride did; ties go to the first in map order.
+        const auto pickCandidate = [&](int h) -> ZoneStructure* {
+            ZoneStructure* best = nullptr;
+            long bestScore = -1;
+            for (auto* zone : candidates[h]) {
+                long nearest = std::numeric_limits<long>::max();
+                for (const auto* list : {&hospitals[h], &churches[h]})
+                    for (const auto& c : *list) {
+                        const long dx = zone->getLocation().x - c.zone->getLocation().x;
+                        const long dy = zone->getLocation().y - c.zone->getLocation().y;
+                        nearest = std::min(nearest, dx * dx + dy * dy);
+                    }
+                if (nearest > bestScore) { best = zone; bestScore = nearest; }
+            }
+            if (best) candidates[h].erase(std::find(candidates[h].begin(), candidates[h].end(), best));
+            return best;
+        };
+        // The youngest unlocked one past its minimum lifetime (ties: the later zone in map order).
+        const auto pickSurplus = [&](std::vector<Civic>& list, uint32_t minLife) -> ZoneStructure* {
+            auto chosen = list.end();
+            for (auto it = list.begin(); it != list.end(); ++it) {
+                if (it->locked || today - it->since < minLife) continue;
+                if (chosen == list.end() || it->since >= chosen->since) chosen = it;
+            }
+            if (chosen == list.end()) return nullptr;
+            ZoneStructure* zone = chosen->zone;
+            list.erase(chosen);
+            return zone;
+        };
+        for (int h = 0; h < kMaxCityHouses; ++h) {
+            const int quota = std::max(1, populatedResZones[h] / 8);
+            const int hospitalTarget = std::min(houseState_[h].hospitalCount, quota);
+            const int churchTarget = std::min(houseState_[h].churchCount, quota);
+            auto& changes = hospitalCare_.houseChanges(static_cast<size_t>(h));
+            const int hospitalCount = static_cast<int>(hospitals[h].size());
+            if (hospitalCount < hospitalTarget && due(changes.hospital, kHospitalAddSpacingDays)) {
+                if (ZoneStructure* zone = pickCandidate(h)) {
+                    zone->setCivicOverlay(ZoneStructure::CivicOverlay::Hospital);
+                    hospitals[h].push_back({zone, today, false});
+                    changes.hospital = today;
+                }
+            } else if (hospitalCount > hospitalTarget && due(changes.hospital, kHospitalRemoveSpacingDays)) {
+                if (ZoneStructure* zone = pickSurplus(hospitals[h], kHospitalMinLifeDays)) {
+                    zone->setCivicOverlay(ZoneStructure::CivicOverlay::None);
+                    changes.hospital = today;
+                }
+            }
+            const int churchCount = static_cast<int>(churches[h].size());
+            if (churchCount < churchTarget && due(changes.church, kChurchAddSpacingDays)) {
+                if (ZoneStructure* zone = pickCandidate(h)) {
+                    zone->setCivicOverlay(ZoneStructure::CivicOverlay::Church);
+                    churches[h].push_back({zone, today, false});
+                    changes.church = today;
+                }
+            } else if (churchCount > churchTarget && due(changes.church, kChurchRemoveSpacingDays)) {
+                if (ZoneStructure* zone = pickSurplus(churches[h], kChurchMinLifeDays)) {
+                    zone->setCivicOverlay(ZoneStructure::CivicOverlay::None);
+                    changes.church = today;
+                }
+            }
         }
 
-        int maxHosp = std::max(1, populatedResZones / 8);
-        int maxChur = std::max(1, populatedResZones / 8);
-        const int lhID = localHouseID();
-        int hospRemain = std::min(houseState_[lhID].hospitalCount, maxHosp);
-        int churRemain = std::min(houseState_[lhID].churchCount, maxChur);
-
-        // Spacing: place a hospital every N zones, a church offset halfway between
-        int stride = (hospRemain + churRemain > 0)
-            ? std::max(2, populatedResZones / (hospRemain + churRemain))
-            : 0;
-        int resIndex = 0;
-
-        for (const auto& n : nodes) {
-            auto* zone = dynamic_cast<ZoneStructure*>(n.pStruct);
+        HospitalCareState::Overlays overlays;
+        HospitalCareState::OverlayDays overlayDays;
+        for (size_t i = 0; i < nodes.size(); ++i) {
+            const auto& n = nodes[i];
+            auto* zone = n.pZone;
             if (!zone) continue;
-            if (n.role != CityRole::Residential) {
-                zone->setCivicOverlay(ZoneStructure::CivicOverlay::None);
-                continue;
+            const int h = ownerSlot(n.pStruct);
+            const auto overlayBefore = before[i];
+            const auto overlayAfter = zone->getCivicOverlay();
+            if (overlayAfter != overlayBefore && h >= 0) {
+                auto& churn = zoneChurn_[h];
+                if (overlayBefore == ZoneStructure::CivicOverlay::Hospital) ++churn.hospitalOff;
+                if (overlayBefore == ZoneStructure::CivicOverlay::Church) ++churn.churchOff;
+                if (overlayAfter == ZoneStructure::CivicOverlay::Hospital) ++churn.hospitalOn;
+                if (overlayAfter == ZoneStructure::CivicOverlay::Church) ++churn.churchOn;
             }
-            if (n.level <= 0) {
-                zone->setCivicOverlay(ZoneStructure::CivicOverlay::None);
-                continue;
+            if (overlayAfter != ZoneStructure::CivicOverlay::None) {
+                overlays.emplace_back(zone->getObjectID(), static_cast<uint8_t>(overlayAfter));
+                overlayDays[zone->getObjectID()] = overlayAfter == overlayBefore ? sinceOf(zone) : today;
             }
+        }
+        hospitalCare_.setOverlays(std::move(overlays));
+        hospitalCare_.setOverlayDays(std::move(overlayDays));
+    }
 
-            if (stride > 0 && hospRemain > 0 && (resIndex % stride == 0)) {
-                zone->setCivicOverlay(ZoneStructure::CivicOverlay::Hospital);
-                --hospRemain;
-            } else if (stride > 0 && churRemain > 0 && (resIndex % stride == stride / 2)) {
-                zone->setCivicOverlay(ZoneStructure::CivicOverlay::Church);
-                --churRemain;
-            } else {
-                zone->setCivicOverlay(ZoneStructure::CivicOverlay::None);
+    // CITY_ZONE_CHURN, once a city year per house with zones: how often its zones changed
+    // density, population and civic overlay. Logging only.
+    {
+        int zones[kMaxCityHouses][3] = {};
+        int hospitals[kMaxCityHouses] = {}, churches[kMaxCityHouses] = {};
+        for (const auto& n : nodes) {
+            if (!n.pZone || !n.pStruct->getOwner()) continue;
+            const int h = n.pStruct->getOwner()->getHouseID();
+            if (h < 0 || h >= kMaxCityHouses) continue;
+            const int r = n.role == CityRole::Residential ? 0 : n.role == CityRole::Commercial ? 1 : 2;
+            ++zones[h][r];
+            if (n.pZone->getCivicOverlay() == ZoneStructure::CivicOverlay::Hospital) ++hospitals[h];
+            if (n.pZone->getCivicOverlay() == ZoneStructure::CivicOverlay::Church) ++churches[h];
+        }
+        const bool yearEnd = lastProcessedDay_ % kCityDaysPerYear == 0;
+        for (int h = 0; h < kMaxCityHouses; ++h) {
+            auto& churn = zoneChurn_[h];
+            churn.hospitalDays += hospitals[h];
+            ++churn.censuses;
+            if (!yearEnd) continue;
+            if (zones[h][0] + zones[h][1] + zones[h][2] > 0) {
+                SDL_Log("CITY_ZONE_CHURN: house=%d year=%u cycle=%u days=%d r=%d c=%d i=%d hospitals=%d churches=%d "
+                        "hospital_days=%d hosp_on=%d hosp_off=%d church_on=%d church_off=%d grew=%d declined=%d pop_changes=%d",
+                        h, lastProcessedDay_ / kCityDaysPerYear, currentGame->getGameCycleCount(), churn.censuses,
+                        zones[h][0], zones[h][1], zones[h][2], hospitals[h], churches[h], churn.hospitalDays,
+                        churn.hospitalOn, churn.hospitalOff, churn.churchOn, churn.churchOff,
+                        churn.grew, churn.declined, churn.popChanges);
             }
-            resIndex++;
+            churn = ZoneChurn{};
+        }
+        // CITY_INFANTRY_HOUSING, the same city year: Barracks and WOR (docs/infantry-squads.md) and the
+        // population and tax base they add. Logging only.
+        if (yearEnd) {
+            int buildings[kMaxCityHouses] = {}, housed[kMaxCityHouses] = {};
+            int population[kMaxCityHouses] = {}, tax[kMaxCityHouses] = {};
+            for (const auto& n : nodes) {
+                if (!n.pStruct->getOwner() || !isInfantryHousing(n.pStruct->getItemID())) continue;
+                const int h = n.pStruct->getOwner()->getHouseID();
+                if (h < 0 || h >= kMaxCityHouses) continue;
+                ++buildings[h];
+                if (n.level > 0) ++housed[h];
+                population[h] += getStructurePopulation(n.pStruct, n.level);
+                tax[h] += getStructureTaxBaseEighths(n.pStruct, n.level);
+            }
+            for (int h = 0; h < kMaxCityHouses; ++h) {
+                if (buildings[h] == 0) continue;
+                SDL_Log("CITY_INFANTRY_HOUSING: house=%d year=%u buildings=%d housed=%d population=%d tax_eighths=%d cycle=%u",
+                        h, lastProcessedDay_ / kCityDaysPerYear, buildings[h], housed[h], population[h], tax[h],
+                        currentGame->getGameCycleCount());
+            }
         }
     }
+}
+
+void CitySimulation::runHospitalCare() {
+    if (hospitalOverlaysPending_) {
+        hospitalOverlaysPending_ = false;
+        HospitalCare::applyLoadedOverlays();
+    }
+    HospitalCare::update();
 }
 
 void CitySimulation::decayGrowthRateMap() {

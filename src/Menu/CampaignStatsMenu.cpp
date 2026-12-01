@@ -52,7 +52,7 @@ bool isDuneCityTaxStatisticEnabled() {
     if(!modManager.isInitialized() || currentGame == nullptr || !currentGame->isCitySimEnabled()) {
         return false;
     }
-    return modManager.getContentBase(currentGame->getGameInitSettings().getModName()) == "dunecity";
+    return modManager.isDuneCityFamily(currentGame->getGameInitSettings().getModName());
 }
 
 } // anonymous namespace

@@ -266,6 +266,21 @@ QuantBot::QuantBot(InputStream& stream, House* associatedHouse) : Player(stream,
         repairPressureYard = stream.readUint32();
         repairPressureSince = stream.readUint32();
     }
+    // SAVEGAMEVERSION_AIRLIFT: the Carryall manoeuvres. An older save has none under way.
+    if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_AIRLIFT) loadAirlift(stream);
+    else { airliftJobs.clear(); airliftDrop = AirliftDrop{}; airliftLocalDefeat = airliftRetreating = false; }
+    if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_ECONOMY_FIRST_STATE) loadEconomyFirstState(stream);
+    // SAVEGAMEVERSION_GARRISON_GROW_RELEASE: an older save has no quiet clocks and no resting lots.
+    if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_GARRISON_GROW_RELEASE) loadGarrisonGrowState(stream);
+    // SAVEGAMEVERSION_PLANE_SPAM_WINDOW: an older save starts the window at cycle 0, nothing counted.
+    if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_PLANE_SPAM_WINDOW) loadPlaneSpamWindow(stream);
+    // SAVEGAMEVERSION_STORAGE_OVERFLOW_RECOVERY: an older save starts unlatched and has no byte here.
+    if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_STORAGE_OVERFLOW_RECOVERY)
+        storageOverflowRecovery = stream.readBool();
+    // SAVEGAMEVERSION_STRIKE_STAGING: an older save starts StrikeStaging at the readiness size, with
+    // no streak and no strike out.
+    if (currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_STRIKE_STAGING) loadStrikeState(stream);
+    else strike = Strike{};
     resolveStrategyProfile();
     // An older save has no posture, so the defaults above stand: offensive, an
     // empty ledger and no tracked wave. The first update() rebuilds the baseline
@@ -415,6 +430,125 @@ void QuantBot::save(OutputStream& stream) const {
     // on reload, nor may an observer expand earlier than its host.
     stream.writeUint32(repairPressureYard);
     stream.writeUint32(repairPressureSince);
+    saveTailsAfter(stream, 0);
+}
+
+// SAVEGAMEVERSION_AIRLIFT onwards: variable-length tails in version order. A block saved by version
+// V is the current block without saveTailsAfter(V); the older-save probes cut streams that way, so
+// every new save-version tail is appended here, never after the call in save().
+void QuantBot::saveTailsAfter(OutputStream& stream, Uint32 version) const {
+    // SAVEGAMEVERSION_AIRLIFT: who is under a lift order and the planned drop decide the next
+    // orders and cannot be recomputed from the world.
+    if (version < SAVEGAMEVERSION_AIRLIFT) saveAirlift(stream);
+    if (version < SAVEGAMEVERSION_ECONOMY_FIRST_STATE) saveEconomyFirstState(stream);
+    if (version < SAVEGAMEVERSION_GARRISON_GROW_RELEASE) saveGarrisonGrowState(stream);
+    if (version < SAVEGAMEVERSION_PLANE_SPAM_WINDOW) savePlaneSpamWindow(stream);
+    if (version < SAVEGAMEVERSION_STORAGE_OVERFLOW_RECOVERY) stream.writeBool(storageOverflowRecovery);
+    // SAVEGAMEVERSION_STRIKE_STAGING: the strike size and the strike that is out decide when the
+    // pool leaves next and cannot be recomputed from the world.
+    if (version < SAVEGAMEVERSION_STRIKE_STAGING) saveStrikeState(stream);
+}
+
+// PlaneSpam: a reload must neither refill the window's plane budget nor restart its income.
+void QuantBot::savePlaneSpamWindow(OutputStream& stream) const {
+    stream.writeUint32(planeSpamWindow_.start);
+    stream.writeSint64(planeSpamWindow_.incomeAtStart);
+    stream.writeSint64(planeSpamWindow_.previousIncome);
+    stream.writeSint64(planeSpamWindow_.spent);
+}
+
+void QuantBot::loadPlaneSpamWindow(InputStream& stream) {
+    planeSpamWindow_.start = stream.readUint32();
+    planeSpamWindow_.incomeAtStart = stream.readSint64();
+    planeSpamWindow_.previousIncome = stream.readSint64();
+    planeSpamWindow_.spent = stream.readSint64();
+    if (planeSpamWindow_.incomeAtStart < 0 || planeSpamWindow_.previousIncome < 0 || planeSpamWindow_.spent < 0)
+        throw std::runtime_error("Invalid PlaneSpam window");
+}
+
+// These counters decide the next paid order and cannot be reset on disk reload or a checkpoint.
+void QuantBot::saveEconomyFirstState(OutputStream& stream) const {
+    const auto& state=cityLessons;
+    stream.writeBool(state.economyFirstStoodDown);
+    stream.writeBool(state.economyFirstFootprintLogged);
+    stream.writeBool(state.economyFirstRichLogged);
+    stream.writeBool(state.economyFirstThreatNow);
+    stream.writeBool(state.economyFirstActiveNow);
+    stream.writeSint32(state.economyFirstHoldPasses);
+    stream.writeSint32(state.economyFirstThreatPasses);
+    stream.writeSint32(state.economyFirstYardOrders);
+    stream.writeSint32(state.economyFirstMcvs);
+    stream.writeSint32(state.economyFirstUnitSpend);
+    stream.writeSint32(state.economyFirstPortSpend);
+    stream.writeSint32(state.economyFirstTurretOrders);
+    stream.writeSint32(state.economyFirstZonesPlaced);
+    stream.writeUint32(state.lastEconomyLog);
+    stream.writeUint32(state.economyFirstPaceLoggedMinute);
+    stream.writeUint32(state.economyFirstRefusedMinute);
+    for (int count:state.economyFirstZoneOrders) stream.writeSint32(count);
+    stream.writeSint32(state.economyFirstStartZones);
+    stream.writeUint32(static_cast<Uint32>(state.economyFirstTurretBuilders.size()));
+    for (Uint32 builder:state.economyFirstTurretBuilders) stream.writeUint32(builder);
+}
+
+void QuantBot::loadEconomyFirstState(InputStream& stream) {
+    auto& state=cityLessons;
+    const auto counter=[&]() {
+        const int value=stream.readSint32();
+        if (value<0) throw std::runtime_error("Invalid EconomyFirst opening counter");
+        return value;
+    };
+    state.economyFirstStoodDown=stream.readBool();
+    state.economyFirstFootprintLogged=stream.readBool();
+    state.economyFirstRichLogged=stream.readBool();
+    state.economyFirstThreatNow=stream.readBool();
+    state.economyFirstActiveNow=stream.readBool();
+    state.economyFirstHoldPasses=counter();
+    state.economyFirstThreatPasses=counter();
+    state.economyFirstYardOrders=counter();
+    state.economyFirstMcvs=counter();
+    state.economyFirstUnitSpend=counter();
+    state.economyFirstPortSpend=counter();
+    state.economyFirstTurretOrders=counter();
+    state.economyFirstZonesPlaced=counter();
+    state.lastEconomyLog=stream.readUint32();
+    state.economyFirstPaceLoggedMinute=stream.readUint32();
+    state.economyFirstRefusedMinute=stream.readUint32();
+    for (int& count:state.economyFirstZoneOrders) count=counter();
+    state.economyFirstStartZones=stream.readSint32();
+    if (state.economyFirstStartZones < -1) throw std::runtime_error("Invalid EconomyFirst initial zones");
+    const Uint32 builders=stream.readUint32();
+    if (builders>65536) throw std::runtime_error("Invalid EconomyFirst material count");
+    state.economyFirstTurretBuilders.clear();
+    for (Uint32 i=0;i<builders;++i)
+        if (!state.economyFirstTurretBuilders.insert(stream.readUint32()).second)
+            throw std::runtime_error("Duplicate EconomyFirst material owner");
+}
+
+// GarrisonGrowRelease: a reload must neither restart a quiet window nor refill a resting lot.
+void QuantBot::saveGarrisonGrowState(OutputStream& stream) const {
+    for (const auto* state : {&zoneGrowQuietSince_, &zoneGrowResting_}) {
+        stream.writeUint32(static_cast<Uint32>(state->size()));
+        for (const auto& [zone, value] : *state) {
+            stream.writeUint32(zone);
+            stream.writeUint32(value);
+        }
+    }
+}
+
+void QuantBot::loadGarrisonGrowState(InputStream& stream) {
+    for (auto* state : {&zoneGrowQuietSince_, &zoneGrowResting_}) {
+        const Uint32 count = stream.readUint32();
+        if (count > 65536) throw std::runtime_error("Invalid GarrisonGrowRelease zone count");
+        state->clear();
+        for (Uint32 i = 0; i < count; ++i) {
+            const Uint32 zone = stream.readUint32();
+            const Uint32 value = stream.readUint32();
+            if (state == &zoneGrowResting_ && (value == 0 || value > 255))
+                throw std::runtime_error("Invalid GarrisonGrowRelease resting crew");
+            if (!state->emplace(zone, value).second) throw std::runtime_error("Duplicate GarrisonGrowRelease zone");
+        }
+    }
 }
 
 // Supplemental network checkpoint state: normal disk saves intentionally rebuild these plans.
@@ -475,6 +609,29 @@ void QuantBot::saveObserverRuntime(OutputStream& s) const {
     }
     s.writeUint32(repairPressureYard);
     s.writeUint32(repairPressureSince);
+    // Protocol 135: how long each yard has held a finished building with no safe site.
+    s.writeUint32(heldWithoutSiteSince.size());
+    for(const auto& e : heldWithoutSiteSince) { s.writeUint32(e.first); s.writeUint32(e.second); }
+    // Protocol 213 (AiCancelStuckBuild): each yard's finished building waiting to be placed, and since when.
+    s.writeUint32(stuckBuilds.size());
+    for(const auto& e : stuckBuilds) {
+        s.writeUint32(e.first); s.writeUint32(e.second.item); s.writeUint32(e.second.since); s.writeBool(e.second.reported);
+    }
+    // Protocol 219: AiRockExpansion's zone-room trigger (planCityExpansion).
+    s.writeBool(cityExpansion.zoneRoomExhausted);
+    s.writeBool(cityExpansion.noZoneSite);
+    s.writeSint32(cityExpansion.zoneCount);
+    s.writeUint32(cityExpansion.zoneGrowthCycle);
+    s.writeUint32(cityExpansion.zoneSurveyCycle);
+    // Protocol 234 (AiPlanBuilding): the house's own plans by plot, and when each yard ordered the
+    // ordinary building it is producing (AI_PLACED order_s).
+    s.writeUint32(plans.size());
+    for(const auto& [plot, plan] : plans) {
+        s.writeSint32(plot.first); s.writeSint32(plot.second);
+        s.writeUint32(plan.item); s.writeUint32(plan.yard); s.writeUint32(plan.planned); s.writeUint32(plan.staleSince);
+    }
+    s.writeUint32(orderedBuildings.size());
+    for(const auto& e : orderedBuildings) { s.writeUint32(e.first); s.writeUint32(e.second.item); s.writeUint32(e.second.cycle); }
 }
 
 void QuantBot::loadObserverRuntime(InputStream& s) {
@@ -532,4 +689,31 @@ void QuantBot::loadObserverRuntime(InputStream& s) {
     }
     repairPressureYard = s.readUint32();
     repairPressureSince = s.readUint32();
+    heldWithoutSiteSince.clear();
+    for(Uint32 n=count(); n; --n) { const auto id=s.readUint32(); heldWithoutSiteSince[id]=s.readUint32(); }
+    stuckBuilds.clear();
+    for(Uint32 n=count(); n; --n) {
+        const auto id=s.readUint32();
+        auto& stuck=stuckBuilds[id];
+        stuck.item=s.readUint32(); stuck.since=s.readUint32(); stuck.reported=s.readBool();
+    }
+    cityExpansion.zoneRoomExhausted=s.readBool();
+    cityExpansion.noZoneSite=s.readBool();
+    cityExpansion.zoneCount=s.readSint32();
+    cityExpansion.zoneGrowthCycle=s.readUint32();
+    cityExpansion.zoneSurveyCycle=s.readUint32();
+    plans.clear();
+    for(Uint32 n=count(); n; --n) {
+        const int x=s.readSint32(), y=s.readSint32();
+        auto& plan=plans[{x, y}];
+        plan.item=s.readUint32(); plan.yard=s.readUint32(); plan.planned=s.readUint32(); plan.staleSince=s.readUint32();
+    }
+    orderedBuildings.clear();
+    for(Uint32 n=count(); n; --n) {
+        const auto id=s.readUint32();
+        auto& order=orderedBuildings[id];
+        order.item=s.readUint32(); order.cycle=s.readUint32();
+    }
+    // The plot cache is rebuilt from the restored yards on first use.
+    housePlansCycle=std::numeric_limits<Uint32>::max();
 }

@@ -116,6 +116,18 @@ public:
             content->handleMouseMovement(x, y + scrollbar.getCurrentValue(), insideOverlay);
         }
     }
+    bool handleMouseMovementOverlay(Sint32 x, Sint32 y) override {
+        return content != nullptr
+            && content->handleMouseMovementOverlay(x, y + scrollbar.getCurrentValue());
+    }
+
+    bool handleMouseLeftOverlay(Sint32 x, Sint32 y, bool pressed) override {
+        // Popups draw outside the viewport, so their input must use the same
+        // un-clipped content origin as drawOverlay(), not the viewport bounds.
+        return content != nullptr
+            && content->handleMouseLeftOverlay(x, y + scrollbar.getCurrentValue(), pressed);
+    }
+
 
     bool handleMouseLeft(Sint32 x, Sint32 y, bool pressed) override {
         if(isScrollbarVisible() && x >= getScrollbarX()) {

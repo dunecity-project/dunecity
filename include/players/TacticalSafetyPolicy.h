@@ -107,6 +107,63 @@ inline auto reactorSiteRank(int threat, int loss, int enemyClearance, bool blast
 inline bool reactorPlacementAllowed(int item, bool clearance) {
     return item == Structure_NuclearPlant || clearance;
 }
+// Building up to the enemy (protocol 141; Stefan, 2026-11-27: "also allow ai to build buildings
+// right up to enemy buildings"). The engine lets a player put a building against an enemy one;
+// QuantBot now may too.
+//  - An enemy building on a site's border no longer costs the site anything (it was -10 a tile,
+//    the mirror of the +10 an own building gives), so a base can grow right up to the enemy's.
+//  - Tactical danger counts 100 for each observed enemy weapon whose reach (range + 2) covers the
+//    footprint. Light fire, one weapon, no longer refuses a site: such a site is taken after every
+//    safe site, least threatened first. Heavy fire, two weapons or more, is still refused until a
+//    finished building has been held QuantBot::kHeldThreatGrace (placementToleratesThreat).
+// oldSpacing (QuantBot Config.ini BuildUpToEnemy=false, play style @old-enemy-spacing; experiment
+// arms only) restores the rules before 141.
+constexpr int kLightFire = 100;
+constexpr int kOldEnemyBorderTileScore = -10;
+inline int enemyBorderTileScore(bool oldSpacing) {
+    return oldSpacing ? kOldEnemyBorderTileScore : 0;
+}
+// Whether an ordinary (not held) search may take a site under this much tactical danger.
+// Reactors keep their own fire rule (reactorSiteRank) and never take a threatened site here.
+inline bool ordinarySiteUnderFireAllowed(int danger, int item, bool oldSpacing) {
+    if (danger <= 0) return true;
+    return !oldSpacing && item != Structure_NuclearPlant && danger <= kLightFire;
+}
+// Stefan, 2026-11-29: "penalise a little like pollution for building near enemy buildings. but you can build
+// next to enemy buildings see the save noman. they dont build near each other but turrets cant target buildings
+// anyway so they should be fine to".
+// Rocket Turret range, every AI, game rule with no switch (Stefan, 2026-11-29, replacing the 245 rule that no
+// enemy turret made a site dangerous: "ok so don't build buildings in range of enemy rocket turrets. apart from
+// rocket turrets. you can build rocket turrets offensively - our creeping maginot line"):
+//  - No AI building (zones included; roads and concrete are not buildings) is placed with any footprint tile
+//    within an observed enemy Rocket Turret's weapon range (QuantBot::rocketTurretRangeBans), even when a held
+//    building accepts threatened ground. A Rocket Turret may be placed there, but only where at most one enemy
+//    Rocket Turret reaches it (Stefan: "but place rocket turrets only where you can only be hit by one enemy
+//    rocket turret, not more than one"), front and drill turrets included.
+//  - Outside that range a Rocket Turret leaves the site threat of every building but turrets, walls and
+//    Nuclear Plants (QuantBot::siteDangerAt): its range is the rule. Enemy Gun Turrets, units and every other
+//    attacker keep their danger as before 245.
+//  - EnemyProximitySoftPenalty (QuantBot switch, default off): the site pays enemyProximityPenalty for its
+//    distance to the nearest enemy building: about the pollution penalty of a lot beside industry
+//    (residentialCommercialEnvironmentScore, 3 a point of pollution), falling to nothing beyond
+//    kEnemyProximityTiles.
+constexpr int kEnemyProximityTiles = 5;
+constexpr int kEnemyProximityStep = 20;
+// gap: Chebyshev tiles from the footprint to the nearest enemy building (walls excluded), 1 = touching it.
+inline int enemyProximityPenalty(int gap) {
+    return gap <= kEnemyProximityTiles ? kEnemyProximityStep * (kEnemyProximityTiles + 1 - std::max(1, gap)) : 0;
+}
+inline bool siteIgnoresAttacker(int item) {
+    return item == Structure_RocketTurret;
+}
+// cover: how many observed enemy Rocket Turrets have the footprint in range.
+inline bool rocketTurretRangeBans(int item, int cover) {
+    if (item == Structure_Road || item == Structure_Slab1 || item == Structure_Slab4) return false;
+    return cover >= (item == Structure_RocketTurret ? 2 : 1);
+}
+inline bool enemyProximityScored(int item) {
+    return item != Structure_GunTurret && item != Structure_RocketTurret && item != Structure_Wall;
+}
 inline int lossStrength(unsigned age, unsigned lifetime) {
     if (!lifetime || age >= lifetime) return 0;
     return 1 + 100 * (lifetime-age) / lifetime;

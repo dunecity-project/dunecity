@@ -102,8 +102,9 @@ public:
     // Simulation hook, independent of telemetry and legacy kill statistics.
     // Called once for a confirmed hostile unit death, using shot provenance.
     virtual void onHostileUnitKilled(Uint32 itemID, Uint32 originalHouseID) { }
-    // Called once for a hostile structure this player's house destroyed, using shot provenance.
-    virtual void onHostileStructureDestroyed(Uint32 itemID, Uint32 originalHouseID) { }
+    // Called once for a hostile structure this player's house destroyed, using shot provenance;
+    // \a attackerID is the object that dealt the destroying hit (the shooter of a bullet).
+    virtual void onHostileStructureDestroyed(Uint32 itemID, Uint32 originalHouseID, Uint32 attackerID) { }
     /**
         An object was hit by something or damaged somehow else.
         \param  pObject     the object that was damaged
@@ -163,7 +164,7 @@ protected:
         Start repairing the structure pObject or sending the unit pObject to the rapair yard.
         \param  pObject  the structure or unit to repair
     */
-    void doRepair(const ObjectBase* pObject) const;
+    void doRepair(const ObjectBase* pObject, const char* caller = __builtin_FUNCTION()) const;
 
     /**
         Set the deploy position of pStructure. Units produced in this structure will move directly to
@@ -259,10 +260,34 @@ protected:
     void doMoveOwnUnitsOffPlot(const ConstructionYard* pConstYard, Uint32 itemID, int x, int y) const;
 
     /**
+        Plans a building as a human does with the planning cursor (CMD_BUILDER_RESERVE_PLACEMENT): the
+        order is queued and its plot reserved in one step; the yard places it there when it is finished.
+        Refused, as on every peer, while the match rule Plan Building Sites is off.
+        \param  pConstYard  the construction yard to order from
+        \param  itemID      the structure to plan
+        \param  x           the x coordinate of the plot (in tile coordinates)
+        \param  y           the y coordinate of the plot (in tile coordinates)
+        \return true if the plan was queued
+    */
+    bool doReservePlacement(const ConstructionYard* pConstYard, Uint32 itemID, int x, int y) const;
+
+    /**
+        Cancels one planned order (CMD_BUILDER_CANCEL_RESERVATION, a right-click on its ghost); the
+        order under construction refunds its progress as an ordinary cancel does.
+        \param  pConstYard      the construction yard holding the plan
+        \param  reservationID   the plan's reservation id in that yard
+        \return true if the plan was found and cancelled
+    */
+    bool doCancelReservation(const ConstructionYard* pConstYard, Uint32 reservationID) const;
+
+    /**
         Activate the special palace weapon Fremen or Saboteur. For the Deathhand see doLaunchDeathhand.
         \param  pPalace the palace to activate the special weapon of
     */
     void doSpecialWeapon(const Palace* pPalace) const;
+    /// City Plane Purchase: has an own Airport launch a city airplane for its price. False when
+    /// the Airport cannot sell one now (Airport::canBuyAirplane).
+    bool doBuyCityAirplane(const class Airport* airport) const;
 
     /**
         Launch the deathhand missile an target position x,y.
@@ -272,6 +297,8 @@ protected:
     */
     Coord findNuclearMissileTarget() const;
     void doLaunchDeathhand(const Palace* pPalace, int x, int y) const;
+    /// Spice Bloom order for the house's Fremen Palace worm (Sandworm::doSpiceBloom).
+    bool doSpiceBloom(const class Sandworm* worm, int x, int y) const;
 
     /**
         Attacks with turret pTurret the object pObject.
@@ -287,14 +314,18 @@ protected:
         \param  x    the x position on the map
         \param  y    the y position on the map
         \param  bForced true, if the unit should ignore everything else
+        \param  caller  the function giving the order (filled in by the compiler). It is here and
+                        on the other unit orders for one reason: a Saboteur keeps its own hunt, so
+                        an order to one is refused and logged with the army code that gave it
+                        (Saboteur::armyOrder, docs: HANDOVER 2026-11-22).
     */
-    void doMove2Pos(const UnitBase* pUnit, int x, int y, bool bForced) const;
+    void doMove2Pos(const UnitBase* pUnit, int x, int y, bool bForced, const char* caller = __builtin_FUNCTION()) const;
 
     /**
         Sends pUnit towards x,y in Hunt mode: it attacks any enemy it meets on
         the way and hunts normally once there (UnitBase::doHuntToward).
     */
-    void doHuntToward(const UnitBase* pUnit, int x, int y) const;
+    void doHuntToward(const UnitBase* pUnit, int x, int y, const char* caller = __builtin_FUNCTION()) const;
 
     /**
         The formation shape the AI players use (docs/formations.md): QuantBot Config.ini
@@ -313,7 +344,7 @@ protected:
         list always do.
     */
     void doFormationMove(const std::vector<const UnitBase*>& units, int x, int y, bool bForced,
-                         int shape = aiFormationShape()) const;
+                         int shape = aiFormationShape(), const char* caller = __builtin_FUNCTION()) const;
 
     /**
         Hunting in formation: each unit hunts its way (doHuntToward) to its own slot in
@@ -322,21 +353,21 @@ protected:
         doFormationMove(), with doHuntToward to x,y.
     */
     void doFormationHuntToward(const std::vector<const UnitBase*>& units, int x, int y,
-                               int shape = aiFormationShape()) const;
+                               int shape = aiFormationShape(), const char* caller = __builtin_FUNCTION()) const;
 
     /**
         Units that already have their orders (a Hunt wave, a forced attack on one objective)
         travel at the slowest one's pace without being given destinations. Does nothing for
         fewer than FormationOrders::kMinAIGroup eligible ground units.
     */
-    void doFormUp(const std::vector<const UnitBase*>& units) const;
+    void doFormUp(const std::vector<const UnitBase*>& units, const char* caller = __builtin_FUNCTION()) const;
 
     /**
         Moves the unit pUnit to x,y.
         \param  pUnit           the unit to move
         \param  pTargetObject   the object to move to
     */
-    void doMove2Object(const UnitBase* pUnit, const ObjectBase* pTargetObject) const;
+    void doMove2Object(const UnitBase* pUnit, const ObjectBase* pTargetObject, const char* caller = __builtin_FUNCTION()) const;
 
     /**
         Orders the unit pUnit to attack position x,y.
@@ -345,7 +376,7 @@ protected:
         \param  y       the y position on the map
         \param  bForced true, if the unit should ignore everything else
     */
-    void doAttackPos(const UnitBase* pUnit, int x, int y, bool bForced) const;
+    void doAttackPos(const UnitBase* pUnit, int x, int y, bool bForced, const char* caller = __builtin_FUNCTION()) const;
 
     /**
         Attacks with unit pUnit the object pObject.
@@ -353,14 +384,14 @@ protected:
         \param  pTargetObject   the object to attack
         \param  bForced         true, if the unit should ignore everything else
     */
-    void doAttackObject(const UnitBase* pUnit, const ObjectBase* pTargetObject, bool bForced) const;
+    void doAttackObject(const UnitBase* pUnit, const ObjectBase* pTargetObject, bool bForced, const char* caller = __builtin_FUNCTION()) const;
 
     /**
         Change the attack mode of pUnit to attackMode.
         \param  pUnit           the unit to change attack mode of
         \param  attackMode      the new attack mode
     */
-    void doSetAttackMode(const UnitBase* pUnit, ATTACKMODE attackMode) const;
+    void doSetAttackMode(const UnitBase* pUnit, ATTACKMODE attackMode, const char* caller = __builtin_FUNCTION()) const;
 
     /**
         Start the devastation sequence of a devastator
@@ -394,7 +425,7 @@ protected:
         This isn't in the original game but will make it fun
     */
 
-    bool doRequestCarryallDrop(const GroundUnit* pGroundUnit) const;
+    bool doRequestCarryallDrop(const GroundUnit* pGroundUnit, const char* caller = __builtin_FUNCTION()) const;
 
     /// A fresh formation group id for this controller (FormationPlanner::makeGroupID).
     Uint32 allocateFormationGroup() const;

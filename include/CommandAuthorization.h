@@ -45,7 +45,9 @@
         explicitly grants control. Two humans sharing a house keep control, and a deviated
         unit follows its temporary owner because deviation reassigns ObjectBase::owner;
       - target parameters are deliberately not constrained: attacking, capturing or moving to
-        an enemy object is the point of the game.
+        an enemy object is the point of the game;
+      - removing a structure (Destroy, Sell, zone demolition, the Bulldoze tool) additionally
+        needs the house that built it: mayRemoveStructure().
 */
 namespace CommandAuthorization {
 
@@ -92,6 +94,22 @@ inline Decision authorizeActor(const ActorContext& context) {
         return Decision::NotOwner;
     }
     return Decision::Allow;
+}
+
+/**
+    Stefan, 2026-11-29: "you can't bulldoze buildings not originally owned by you". Removing a
+    structure - the panels' Destroy and Sell, CMD_ZONE_DEMOLISH and the Bulldoze tool - is for the
+    house that holds it AND built it. A captured structure (StructureBase::isCaptured) is therefore
+    removed by nobody: not by its captor, who did not build it, and not by its builder, who no
+    longer holds it, until the builder takes it back. An ally holding control (Tornie allied
+    control) did not build it either. Repairing, upgrading and evacuating it are not removal.
+    \param  issuerHouseID   house of the player issuing the removal
+    \param  ownerHouseID    house holding the structure now
+    \param  originalHouseID house that built it (ObjectBase::getOriginalHouseID)
+    \return true if the issuer may remove the structure
+*/
+inline bool mayRemoveStructure(int issuerHouseID, int ownerHouseID, int originalHouseID) {
+    return issuerHouseID == ownerHouseID && ownerHouseID == originalHouseID;
 }
 
 /**
@@ -143,6 +161,9 @@ inline bool actsOnOwnedObject(CMDTYPE commandID) {
         case CMD_SCOUTPOST_SLOWPOST_UPGRADE:
         case CMD_RADAR_RESEARCH:
         case CMD_RESEARCH_TECH_LEVEL:
+        case CMD_AIRPORT_BUY_AIRPLANE:
+        case CMD_ZONE_EVACUATE:
+        case CMD_SANDWORM_SPICEBLOOM:
             return true;
 
         // No acting object: pause/resume and the sync probe carry only the issuer, the city
@@ -157,6 +178,7 @@ inline bool actsOnOwnedObject(CMDTYPE commandID) {
         case CMD_CITY_SET_BUDGET:
         case CMD_CITY_TOOL:
         case CMD_HOUSE_AUTO_REPAIR:
+        case CMD_HOUSE_REPAIR_RETURN:
         case CMD_AI_SUPPORT_ROLE:
         case CMD_CAMPAIGN_SKIP:
         case CMD_MATCH_PAUSE:

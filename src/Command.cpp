@@ -1,3 +1,4 @@
+#include <dunecity/HospitalCare.h>
 #include <structures/ZoneStructure.h>
 /*
  *  This file is part of Dune Legacy.
@@ -34,6 +35,7 @@
 
 #include <units/UnitBase.h>
 #include <units/GroundUnit.h>
+#include <units/SandWorm.h>
 #include <units/Carryall.h>
 #include <units/Devastator.h>
 #include <units/MCV.h>
@@ -43,6 +45,7 @@
 #include <structures/BuilderBase.h>
 #include <structures/TurretBase.h>
 #include <structures/Palace.h>
+#include <structures/Airport.h>
 #include <structures/TechCenter.h>
 #include <structures/ResearchLab.h>
 #include <structures/Scoutpost.h>
@@ -125,6 +128,13 @@ bool mayActOnObject(Uint8 playerID, CMDTYPE commandID, Uint32 objectID, const Ob
     return false;
 }
 
+/// Removal (Destroy, Sell, zone demolition) needs the issuer's house to hold the structure and to
+/// have built it (CommandAuthorization::mayRemoveStructure); a captured structure is nobody's to remove.
+bool mayRemoveStructure(Uint8 playerID, const StructureBase* structure) {
+    const Player* issuer = currentGame->getPlayerByID(playerID);
+    return issuer != nullptr && structure != nullptr && structure->mayBeRemovedBy(issuer->getHouse());
+}
+
 } // namespace
 
 void Command::executeCommand() const {
@@ -203,6 +213,12 @@ void Command::executeCommand() const {
             // An unshifted order replaces the queue and becomes its front, so a later Shift
             // order runs after it.
             if(validIntent) unit->recordPlayerOrder(UnitOrder::at(UnitOrderType::Move, Coord((int) parameter[1], (int) parameter[2])));
+            // A wounded soldier moved onto or beside an own Hospital heals there (HospitalCare.h).
+            if(validIntent) {
+                if(auto* hospital = DuneCity::HospitalCare::walkInHospital(unit, nullptr,
+                        Coord((int) parameter[1], (int) parameter[2]), DuneCity::kHospitalWalkInTiles))
+                    DuneCity::HospitalCare::walkIn(unit, hospital);
+            }
         } break;
 
         case CMD_UNIT_MOVE2OBJECT: {
@@ -219,6 +235,12 @@ void Command::executeCommand() const {
                 unit->doMove2Object((int) parameter[1]);
             });
             if(validIntent) unit->recordPlayerOrder(UnitOrder::on(UnitOrderType::MoveToObject, parameter[1]));
+            // Right-clicking an own Hospital with a wounded soldier walks it in to heal.
+            if(validIntent) {
+                if(auto* hospital = DuneCity::HospitalCare::walkInHospital(unit,
+                        dynamic_cast<const StructureBase*>(target), Coord::Invalid(), 0))
+                    DuneCity::HospitalCare::walkIn(unit, hospital);
+            }
         } break;
 
         case CMD_UNIT_ATTACKPOS: {
@@ -253,8 +275,12 @@ void Command::executeCommand() const {
                 && (pUnit->canAttack() || isHarvesterLikeUnit(pUnit->getItemID()));
             applyMovementOrder(pUnit, validIntent, [&] {
                 pUnit->doAttackObject((int) parameter[1], true);
+                // The issuer, not the house's last-added controller, owns this decision.
+                if(validIntent && !human) pUnit->tryCaptureZoneTarget();
             });
-            if(validIntent) pUnit->recordPlayerOrder(UnitOrder::on(UnitOrderType::AttackObject, parameter[1]));
+            if(validIntent) pUnit->recordPlayerOrder(UnitOrder::on(
+                pUnit->getAttackMode() == CAPTURE ? UnitOrderType::Capture : UnitOrderType::AttackObject,
+                parameter[1]));
         } break;
 
                 case CMD_UNIT_HEAL: {
@@ -285,8 +311,24 @@ case CMD_INFANTRY_CAPTURE: {
                 return;
             }
             const auto* pStructure = dynamic_cast<const StructureBase*>(currentGame->getObjectManager().getObject(parameter[1]));
-            const bool validIntent = pStructure != nullptr && pStructure->canBeCaptured()
-                && pStructure->getOwner()->getTeamID() != pInfantry->getOwner()->getTeamID();
+            const auto* pZone = dynamic_cast<const ZoneStructure*>(pStructure);
+            if(pZone != nullptr && pZone->heldAgainst(pInfantry)) return;
+            // The Capture cursor on an own Hospital with a wounded soldier: it heals there instead
+            // of entering the zone (a healthy one still enters it as a garrison).
+            if(auto* hospital = DuneCity::HospitalCare::walkInHospital(pInfantry, pStructure, Coord::Invalid(), 0)) {
+                pInfantry->leaveHoldForOrder();
+                pInfantry->leaveFormation();
+                pInfantry->clearOrderQueue();
+                DuneCity::HospitalCare::walkIn(pInfantry, hospital);
+                break;
+            }
+            if(pZone != nullptr && currentGame->isCitySimEnabled() && !ZoneStructure::garrisonsEnabled()) return;
+            const bool validIntent = pZone != nullptr && ZoneStructure::garrisonsEnabled()
+                ? pInfantry->canCaptureStructures()
+                    && (pZone->getOwner()->getTeamID() != pInfantry->getOwner()->getTeamID()
+                        || pZone->mayEnterGarrison(pInfantry))
+                : pStructure != nullptr && pStructure->canBeCaptured()
+                    && pStructure->getOwner()->getTeamID() != pInfantry->getOwner()->getTeamID();
             if(validIntent) pInfantry->leaveHoldForOrder();
             pInfantry->leaveFormation();
             pInfantry->doCaptureStructure((int) parameter[1]);
@@ -407,7 +449,8 @@ case CMD_INFANTRY_CAPTURE: {
             }
             if(!ModManager::instance().isTornieFamilyContentActive()) return;
             auto* structure = dynamic_cast<StructureBase*>(currentGame->getObjectManager().getObject(parameter[0]));
-            if(!mayActOnObject(playerID, commandID, parameter[0], structure)) return;
+            if(!mayActOnObject(playerID, commandID, parameter[0], structure)
+               || !mayRemoveStructure(playerID, structure)) return;
             structure->doSell();
         } break;
 
@@ -444,6 +487,27 @@ case CMD_INFANTRY_CAPTURE: {
             auto* lab = dynamic_cast<ResearchLab*>(currentGame->getObjectManager().getObject(parameter[0]));
             if(!mayActOnObject(playerID, commandID, parameter[0], lab)) return;
             lab->getOwner()->startTechResearch(lab->getObjectID());
+        } break;
+
+        case CMD_ZONE_EVACUATE: {
+            if(parameter.size() != 1) return;
+            auto* zone = dynamic_cast<ZoneStructure*>(currentGame->getObjectManager().getObject(parameter[0]));
+            if(!mayActOnObject(playerID, commandID, parameter[0], zone)) return;
+            zone->evacuateGarrison();
+        } break;
+
+        case CMD_SANDWORM_SPICEBLOOM: {
+            if(parameter.size() != 3) return;
+            auto* worm = dynamic_cast<Sandworm*>(currentGame->getObjectManager().getObject(parameter[0]));
+            if(!mayActOnObject(playerID, commandID, parameter[0], worm)) return;
+            worm->doSpiceBloom((int) parameter[1], (int) parameter[2]);
+        } break;
+
+        case CMD_AIRPORT_BUY_AIRPLANE: {
+            if(parameter.size() != 1) return;
+            auto* airport = dynamic_cast<Airport*>(currentGame->getObjectManager().getObject(parameter[0]));
+            if(!mayActOnObject(playerID, commandID, parameter[0], airport)) return;
+            airport->buyAirplane();
         } break;
 
         case CMD_BUILDER_UPGRADE: {
@@ -636,9 +700,13 @@ case CMD_INFANTRY_CAPTURE: {
                     order = UnitOrder::at(UnitOrderType::Move, Coord((int) parameter[2], (int) parameter[3]));
                 } break;
                 case UnitOrderType::MoveToObject:
-                case UnitOrderType::AttackObject:
-                case UnitOrderType::Capture: {
+                case UnitOrderType::AttackObject: {
                     order = UnitOrder::on(static_cast<UnitOrderType>(parameter[1]), parameter[2]);
+                } break;
+                case UnitOrderType::Capture: {
+                    const auto* zone = dynamic_cast<const ZoneStructure*>(currentGame->getObjectManager().getObject(parameter[2]));
+                    if(zone != nullptr && zone->heldAgainst(unit)) return;
+                    order = UnitOrder::on(UnitOrderType::Capture, parameter[2]);
                 } break;
                 case UnitOrderType::HarvesterReturn: {
                     if(!isHarvesterLikeUnit(unit->getItemID())) return;
@@ -729,6 +797,13 @@ case CMD_INFANTRY_CAPTURE: {
             });
             // Like a plain move, it replaces the order queue and becomes its front.
             unit->recordPlayerOrder(UnitOrder::at(UnitOrderType::Move, destination));
+            // A group moved beside an own Hospital: its wounded soldiers heal there (the slots
+            // spread round the clicked tile, so a slot counts within two tiles).
+            if(kind == static_cast<Uint32>(FormationOrders::OrderKind::Move)) {
+                if(auto* hospital = DuneCity::HospitalCare::walkInHospital(unit, nullptr, destination,
+                        DuneCity::kHospitalWalkInFormationTiles))
+                    DuneCity::HospitalCare::walkIn(unit, hospital);
+            }
         } break;
 
         case CMD_UNIT_FORMATION_HUNT: {
@@ -847,16 +922,14 @@ case CMD_INFANTRY_CAPTURE: {
 
         case CMD_STRUCTURE_DEMOLISH: {
             if (parameter.size() != 1) return;
-            const auto* issuer = currentGame->getPlayerByID(playerID);
             auto* structure = dynamic_cast<StructureBase*>(currentGame->getObjectManager().getObject(parameter[0]));
-            if (issuer && structure && issuer->getHouse() == structure->getOwner()) structure->demolish();
+            if (mayRemoveStructure(playerID, structure)) structure->demolish();
         } break;
 
         case CMD_ZONE_DEMOLISH: {
             if (parameter.size() != 1 || !currentGame->isCitySimEnabled()) return;
-            const auto* issuer = currentGame->getPlayerByID(playerID);
             auto* zone = dynamic_cast<ZoneStructure*>(currentGame->getObjectManager().getObject(parameter[0]));
-            if (issuer && zone && issuer->getHouse() == zone->getOwner()) zone->demolish();
+            if (mayRemoveStructure(playerID, zone)) zone->demolish();
         } break;
 
         case CMD_POLICE_REINFORCEMENTS: {
@@ -872,6 +945,16 @@ case CMD_INFANTRY_CAPTURE: {
             if (!issuer || !issuer->getHouse()) return;
             auto* house = currentGame->getHouse(issuer->getHouse()->getHouseID());
             if (house) house->setAutoRepairEnabled(parameter[0] != 0);
+        } break;
+
+        case CMD_HOUSE_REPAIR_RETURN: {
+            // The issuer's own house, like auto repair: no object is named, so no player can
+            // switch another house's yards.
+            if (parameter.size() != 1 || parameter[0] > 1) return;
+            const auto* issuer = currentGame->getPlayerByID(playerID);
+            if (!issuer || !issuer->getHouse()) return;
+            auto* house = currentGame->getHouse(issuer->getHouse()->getHouseID());
+            if (house) house->setRepairReturnEnabled(parameter[0] != 0);
         } break;
 
         case CMD_AI_SUPPORT_ROLE: {

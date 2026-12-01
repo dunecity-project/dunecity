@@ -27,12 +27,15 @@
 #include <players/GroundAccessPolicy.h>
 #include <players/UnitMixPolicy.h>
 #include <players/QuantBotColonisationPolicy.h>
+#include <players/RockExpansionPolicy.h>
 #include <players/QuantBotFoundationPolicy.h>
 #include <units/MCV.h>
 class Harvester;
+class ZoneStructure;
 #include <players/QuantBotConfig.h>
 #include <players/QuantBotCityCampaignPolicy.h>
 #include <players/CampaignDifficultyPolicy.h>
+#include <players/EasiestPolicy.h>
 #include <players/ArmyPosturePolicy.h>
 #include <players/BlobWavePolicy.h>
 #include <players/ForceConcentrationPolicy.h>
@@ -40,12 +43,17 @@ class Harvester;
 #include <players/FrontBatteryPolicy.h>
 #include <players/QuantBotVanillaPolicy.h>
 #include <players/QuantBotCoreDefencePolicy.h>
+#include <players/QuantBotAirDefencePolicy.h>
 #include <players/UnitMixPolicy.h>
 #include <players/AIDecisionLog.h>
 #include <dunecity/SpatialFields.h>
+#include <dunecity/CityAircraftPolicy.h>
+#include <dunecity/ParkTerrainPolicy.h>
+#include <players/RedevelopmentPolicy.h>
 
 #include <DataTypes.h>
 #include <algorithm>
+#include <iterator>
 #include <limits>
 #include <set>
 #include <map>
@@ -55,6 +63,7 @@ class Harvester;
 #include <optional>
 #include <vector>
 #include <list>
+#include <structures/PlacementReservationPolicy.h>
 
 #include <players/QuantBotBuildPolicy.h>
 
@@ -75,6 +84,10 @@ public:
     };
 
     QuantBot(House* associatedHouse, const std::string& playername, Difficulty difficulty, AIRole role = AIRole::Both);
+    /// The Easiest class is Difficulty::Easy plus this mark (EasiestPolicy.h). PlayerFactory sets
+    /// it for qBotEasiest when the player is created or loaded; the save keeps the class string.
+    void setEasiest() { easiest = true; }
+    bool isEasiest() const { return easiest; }
     QuantBot(InputStream& stream, House* associatedHouse);
     /// Tag: the stream holds a player saved by the retired Mentat AI (PlayerFactory's legacy table).
     struct RetiredMentatSave {};
@@ -82,10 +95,14 @@ public:
     void init();
     ~QuantBot();
     void save(OutputStream& stream) const override;
+    /// save()'s variable-length tails newer than `version`, in stream order (0 writes them all).
+    /// A block saved by that version is the current block without exactly these bytes.
+    void saveTailsAfter(OutputStream& stream, Uint32 version) const;
     void saveObserverRuntime(OutputStream& stream) const;
     void loadObserverRuntime(InputStream& stream);
     /// Read-only receipt from the last normal build pass; inspecting it never runs AI planning.
     const QuantBotVanillaPolicy::Observation& vanillaBoomObservation() const { return vanillaBoomReceipt; }
+    bool isStorageOverflowRecovering() const { return storageOverflowRecovery; }
 
     void update() override;
     void onHumanUnitOrder(Uint32 id);
@@ -114,14 +131,25 @@ public:
     /// only by the in-range aircraft candidate filter, which both need for the same
     /// out-of-range release, not by launcher spacing or wave tracking.
     bool managesAutonomousRocketHunt(const UnitBase* unit) const;
+    /// AirliftReserve: is \a carrier one of the army's own Carryalls, and \a passenger not a
+    /// manoeuvre's unit? Asked by the engine before a harvester, repair or stall lift books it.
+    bool airliftReserves(const UnitBase* carrier, const GroundUnit* passenger) const;
     /// Shared by automatic repair and the AI reservation: an exhausted economy
     /// cannot finish this AI-owned repair. Explicit human and defence claims win.
     bool declinesUnfundedRepair(const UnitBase* unit) const;
+    /// Called at actual repair-bay departure; replaces an unsafe return with the protected base rally.
+    bool reconsiderRepairReturn(UnitBase* unit, Coord yard, bool carried);
+    /// Observes the real cargo landing, not the chosen order.
+    void noteRepairReturnLanding(const UnitBase* unit);
     void onScriptedReinforcement(const UnitBase* unit);
     /// Palace experiments are confined to original spice-bearing Custom maps.
     bool palaceExperimentScope() const;
     bool palaceWeaponDue() const;
     const ObjectBase* palaceValueTarget() const;
+    /// The Fremen Palace worm's orders each pass (src/players/QuantBotPalaceWorm.cpp).
+    void managePalaceWorm(const class Sandworm* worm);
+    /// Where the worm bursts for spice: near a refinery, most plain sand, away from enemies.
+    Coord palaceWormBloomSite(const class Sandworm* worm) const;
     void finishTelemetry() override;
     void onCombatReward(Uint32 attacker, Uint32 target, const CombatReward::Totals& reward) override;
     /**
@@ -165,6 +193,9 @@ public:
         int infantryQuotaBps = 0;
     };
     const AllocationSnapshot& getAllocationSnapshot() const { return allocationSnapshot; }
+    /// The score a city airplane must reach to be bought, from the last build pass (0: no pass
+    /// yet). Not saved: the next pass sets it again. The Stats window shows it.
+    int64_t getCityPlaneBuyScore() const { return cityPlaneBuyScore; }
     std::string getDifficultyName() const;
     bool permitsPoliceReinforcement(int unitValue) const;
     /// True when the lobby selected an explicit "Maximum Number of Units Override"
@@ -180,6 +211,13 @@ public:
     /// Effective planning budget for this build pass. Equals militaryValueLimit unless
     /// overridesMilitaryValueCap(), which never mutates the serialized field.
     int planningMilitaryBudget(int committedValue, int productionCash, int largestUnitValue) const;
+    /// QuantBot Easiest (EasiestPolicy.h): this house plays a custom game / is a campaign
+    /// opponent as the Easiest class. Always false for every other class.
+    bool easiestCustom() const;
+    bool easiestCampaign() const;
+    /// The army value an Easiest house builds up to; 0 for every other class. Never changes the
+    /// serialized militaryValueLimit.
+    int easiestArmyCeiling() const;
     bool isAlliedWithHuman() const;
     int harvesterCountCeiling() const;
     /// The difficulty's configured harvester limit for this map's size class (HarvesterLimit*Map)
@@ -210,6 +248,9 @@ public:
     /// Off (docs/ai-roles.md): its human partner switched it off in game. It issues no orders,
     /// builds nothing and imposes none of its difficulty's house rules until switched back on.
     bool switchedOff() const { return role == AIRole::Off; }
+    /// HospitalInfantry on, the bot not switched off, and Hospital Care in a city game: its wounded
+    /// infantry go to Hospitals (dunecity/HospitalCare.h).
+    bool sendsInfantryToHospital() const;
     /// The in-game role switch (CMD_AI_SUPPORT_ROLE), run on every peer at the same cycle.
     /// Builder and Off stop the attack timer; a switch back to Both or Fighter restarts it the
     /// way a human-allied controller's timer starts. Queued production and given orders stay.
@@ -223,15 +264,24 @@ public:
     bool campaignCanAddHarvester() const;
     /// Full campaign policy, plus Single mission/co-op when its hashed switch is on.
     bool campaignPolicyApplies() const;
+    /// This bot serves the house whose [OBJECTIVES] goals decide the mission (cityObjectivePlanning).
+    bool objectivePlanningActive() const;
+    /// The goal's target when objectivePlanningActive() and the map sets it, else 0.
+    int objectiveTarget(int goal) const;
+    /// This house is hostile to the objective house and the map's FirstEnemyAttack has not passed.
+    bool objectiveGracePeriod() const;
+    /// A Custom Game (single or multiplayer), or the DuneCity campaign, whose missions are Custom
+    /// city maps: QuantBot's Custom-only policy scopes apply to both.
+    bool customRulesGame() const;
     int campaignHarvesterCeiling() const; // -1 outside policy; zero forbids new workers
-    void doProduceItem(const BuilderBase* builder, Uint32 itemID) const;
+    void doProduceItem(const BuilderBase* builder, Uint32 itemID, bool allowEmergencySingle = false) const;
 
     void onObjectWasBuilt(const ObjectBase* pObject) override;
     void onDecrementStructures(int itemID, const Coord& location) override;
     void onDecrementUnits(int itemID) override;
     void onIncrementUnitKills(int itemID) override;
     void onHostileUnitKilled(Uint32 itemID, Uint32 originalHouseID) override;
-    void onHostileStructureDestroyed(Uint32 itemID, Uint32 originalHouseID) override;
+    void onHostileStructureDestroyed(Uint32 itemID, Uint32 originalHouseID, Uint32 attackerID) override;
     void onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID) override;
 
 private:
@@ -261,6 +311,7 @@ private:
     };
 
     Difficulty difficulty;  ///< difficulty level
+    bool easiest = false;   ///< the Easiest class: Difficulty::Easy plus EasiestPolicy.h (not serialized)
     GameMode  gameMode;     ///< game mode (custom or campaign)
     Sint32  buildTimer;     ///< When to build the next structure/unit
     Sint32  attackTimer;    ///< When to build the next structure/unit
@@ -362,6 +413,8 @@ private:
     Coord squadRallyLocation = Coord::Invalid();
     Uint32 rallySelectedCycle = std::numeric_limits<Uint32>::max();
     Uint32 nonServiceConstructionOrders = 3; // Respond immediately to a new crime emergency.
+    /// Required earned-income storage: trigger at 80%, continue until below 60% (save 9916).
+    bool storageOverflowRecovery = false;
     Uint32 powerDemandSampleCycle = 0;
     Sint32 powerDemandSample = 0;
     Sint32 projectedPowerDemandGrowth = 0;
@@ -379,6 +432,7 @@ private:
     /// Written once per production pass beside lastUnitMixBps, read only by the
     /// observational Stats UI and the supplemental observer runtime.
     AllocationSnapshot allocationSnapshot{};
+    int64_t cityPlaneBuyScore = 0;
     // Diagnostic de-duplication only. These must never affect a game decision,
     // save, or lockstep state.
     std::map<Uint32, uint64_t> lastKiteTrace;
@@ -407,6 +461,9 @@ private:
     /// Runs on the ordinary checkAllUnits cadence, records its responders in
     /// the saved defenceAssignments map and adds no state of its own.
     void defendStructuresFromAircraft();
+    /// Finish visible hostile aircraft after the last observed ground/building target is gone.
+    /// Uses ordinary reachable ground movement and real anti-air weapons, never other roles.
+    void huntResidualAircraft();
     /// May this unit be committed to shooting an aircraft down? Human orders,
     /// helper mode, workers, saboteurs and units needed at the repair yard are
     /// never taken; an ordinary ground skirmish or rally order is.
@@ -415,7 +472,7 @@ private:
     /// Search from this unit, respecting terrain and structures. Invalid when there
     /// is none: the tile the aircraft is flying over may be a mountain or a
     /// building, and is never an order for a ground unit.
-    Coord findAntiAirFiringPosition(const UnitBase* unit, const StructureBase* victim) const;
+    Coord findAntiAirFiringPosition(const UnitBase* unit, const ObjectBase* victim) const;
     /// Is this rescue still live — the aircraft still attacking something of
     /// ours, or still inside this defender's weapon range?
     bool airAttackContinues(const UnitBase* defender, const ObjectBase* aircraft) const;
@@ -503,6 +560,29 @@ private:
 
 
     Coord findMcvPlaceLocation(const MCV* pMCV);
+    /// A first yard needs shore only for an available, sustainable spice startup;
+    /// existing processing or bankable tax income does not need another refinery.
+    bool openingNeedsRefineryShore();
+    /// \a yardOrigin is the MCV's actual deployment tile, not a centred footprint.
+    bool openingRefineryReachable(Coord yardOrigin);
+    bool openingRefineryAvailable(Uint32 item, int technology) const;
+    struct SiteDanger;
+    bool openingRefineryReachable(Coord yardOrigin, int technology, const SiteDanger* danger);
+    bool openingPairPreservesAccess(Coord yardOrigin, Uint32 refineryItem, Coord refineryOrigin);
+    Coord findOpeningShoreLocation(const MCV* mcv);
+    /// Derived geometry only: no orders, safety verdicts or retry state are cached.
+    struct OpeningShoreGeometry {
+        const Map* map = nullptr;
+        Uint32 revision = std::numeric_limits<Uint32>::max();
+        int radius = -1;
+        Coord sortedFrom = Coord::Invalid();
+        std::vector<uint8_t> reachable;
+        std::vector<int> flood;
+        std::vector<std::pair<int, int64_t>> spiceRegions;
+        std::vector<Coord> sites;
+        std::vector<const StructureBase*> neighbours;
+        DuneCity::BoxAnyField sand;
+    } openingShoreGeometry;
     /// \a needsLocalSpace states that this MCV has already failed to find a
     /// site on the rock the base stands on. The core prerequisite below then
     /// cannot be satisfied where it stands, so it is waived for this query.
@@ -535,6 +615,9 @@ private:
     bool clearMcvFootprint(const MCV* pMCV);
     /// Does this footprint share a rock formation with one of our structures?
     bool onOwnRockFormation(Coord site) const;
+    /// AiRockExpansion: a 2x2 yard footprint at \a site lies at least CityExpansionPolicy::kOwnFormationGap tiles
+    /// (chessboard) from every rock tile now in build range, as RockExpansionPolicy::choose() measures it.
+    bool farFromBuildRange(Coord site) const;
     /// Sites remembered by our other, still undeployed MCVs.
     std::vector<Coord> otherMcvSites(const MCV* mcv) const;
     /// Has the base built out its own rock, so that further growth needs a new
@@ -555,18 +638,51 @@ private:
     /// Is this MCV's job settling another formation rather than growing the
     /// base? A built-out base, or a formation already running its share of
     /// yards, sends it to a surveyed destination when one exists.
-    bool colonyMissionDue(const MCV* pMCV) const;
+    /// \a byZoneRoom receives whether AiRockExpansion's reason alone sent it.
+    bool colonyMissionDue(const MCV* pMCV, bool* byZoneRoom = nullptr) const;
     /// Our construction yards on the rock formation containing \a at.
     int yardsOnFormation(Coord at) const;
     /// Distinct rock formations holding at least one of our yards.
     int yardFormations() const;
+    /// AiParallelYards and AiRockExpansion (default off; QuantBotColonisation.cpp, CityExpansionPolicy.h).
+    bool parallelYardsEnabled() const;
+    bool rockExpansionEnabled() const;
+    /// Custom city game, no campaign or helper, a yard standing: where either switch may act.
+    bool cityExpansionScope() const;
+    /// Every yard busy, the soonest of them done more than CityExpansionPolicy::kBacklogSeconds away.
+    bool yardBuildBacklog() const;
+    /// MCV_DEPLOYED's counterpart for both switches: PARALLEL_YARDS and ROCK_EXPANSION deployed lines.
+    void noteCityExpansionDeploy(Uint32 mcv, Coord site, bool homeFormation);
+    /// ROCK_EXPANSION placed: a zone or Rocket Turret whose nearest yard is one AiRockExpansion founded.
+    void noteColonyPlacement(Uint32 item, Coord location);
+    struct CityExpansionState {
+        /// AiRockExpansion's trigger, part of the observer checkpoint (protocol 219): the last zone-site
+        /// survey found no legal site for any zone type the city wants, the zones counted at the last
+        /// pass, when they last grew, and when the sites were last surveyed. A disk load restarts them.
+        bool zoneRoomExhausted = false, noZoneSite = false;
+        int zoneCount = -1;
+        Uint32 zoneGrowthCycle = 0, zoneSurveyCycle = std::numeric_limits<Uint32>::max();
+        /// Evidence for the logs only (not saved): the last pass's yard target before AiParallelYards,
+        /// the MCVs AiRockExpansion sent (whether its reason alone sent them), and the yards they founded.
+        int parallelBase = 0;
+        Uint32 refusedMinute = 0;   ///< 1 + the minute of the last refused MCV logged
+        std::map<Uint32, bool> colonists;
+        struct Colony { Coord yard; bool own = false; };
+        std::vector<Colony> colonies;
+    } cityExpansion;
     Uint32 rockSurveyCycle = std::numeric_limits<Uint32>::max();
     Coord rockExpansionSite = Coord::Invalid();
+    /// Diagnostics only (ROCK_EXPANSION gate line, not saved): the last base survey's free 2x2 rock sites by
+    /// the rules that refused them, and whether its chosen site then failed the reserved-structure or
+    /// ground-access check.
+    RockExpansionPolicy::Rejects rockSurveyRejects;
+    bool rockSurveyRefused = false;
     int availableBaseRock = 0;
     /// Building slots left on the base's own rock, and whether the placement
     /// search can still find room for another production building. Both are
     /// refreshed by the rock survey and are part of the observer checkpoint.
     int availableBaseFootprints = 0;
+    int availableBaseFootprintsWide = -1;   ///< diagnostic: free 2x2 footprints in build range, up to 400 (ECONOMY_STATE)
     bool baseProductionRoomBlocked = false;
     Uint32 refineryQueueSince = std::numeric_limits<Uint32>::max();
     std::unordered_map<Uint32,Coord> mcvExpansionSites;
@@ -576,7 +692,13 @@ private:
     static constexpr int kMcvDeployRoom = 12;
     /// How far past the footprint clearMcvFootprint() looks for free ground.
     static constexpr int kMcvClearanceReach = 6;
-    Coord findPlaceLocation(Uint32 itemID);
+    enum class PlacementPurpose : Uint32 { Ordinary = 0, CityBootstrap = Uint32{1} << 31 };
+    static_assert(ItemID_LastID < (Uint32{1} << 31), "Placement-purpose bit must not overlap item IDs");
+    static Uint32 placementCacheKey(Uint32 item, PlacementPurpose purpose = PlacementPurpose::Ordinary) {
+        return item | static_cast<Uint32>(purpose);
+    }
+    Coord findPlaceLocation(Uint32 itemID, PlacementPurpose purpose = PlacementPurpose::Ordinary);
+    void invalidatePlacementCache(Uint32 itemID);
     /// `clearedZones` are object ids this placement is about to demolish; their
     /// tiles count as passable, because by the time the building stands they
     /// are. Pass nothing for an ordinary placement.
@@ -692,8 +814,8 @@ private:
     };
     HarvesterRaidPlan planHarvesterRaid() const;
     /// SpiceBloomHarvest (docs/ai-scenario-matrix.md, "Spice bloom harvest"; default OFF): an
-    /// autonomous Custom Medium/Hard/Brutal house outside Civilization Wars and human alliances,
-    /// in Vanilla and DuneCity alike.
+    /// autonomous Custom Medium/Hard/Brutal house outside human alliances, in Vanilla, DuneCity and
+    /// its submods (Civilization Wars) alike.
     bool spiceBloomHarvestScope() const;
     /// The unit pass hook: on every fourth pass, at most one cheap idle ranged unit is sent to
     /// fire at a useful, unwasteful bloom on our side (players/QuantBotSpiceBloomPolicy.h).
@@ -758,6 +880,45 @@ private:
     static constexpr Uint32 kOpeningDispersalLimit = 4096;
     Coord findSquadRetreatLocation();
     void moveToOptimalSquadPosition(const UnitBase* pUnit, FixPoint squadRadius, int* orderBudget = nullptr);
+    /// CampaignHelperRockHold: the least reach, in tiles around the base centre, searched for rock.
+    static constexpr int kRockHoldReach = 6;
+    /// True while CampaignHelperRockHold governs this idle support troop: \a recall asks about
+    /// the sandworm call-back (levels 2 and 3), otherwise about the base-rock regroup (1 and 2).
+    bool campaignRockHoldApplies(const UnitBase* unit, bool recall) const;
+    /// Orders \a unit to a free rock tile around \a anchor unless it already holds one or is
+    /// walking to one. \a forced also drops its current target. Returns whether it ordered a move.
+    bool holdOnCampaignRock(const UnitBase* unit, Coord anchor, int radius, int* orderBudget, bool forced);
+    /// Campaign helper tactics switches (CampaignHelperDefenceLeash, FrontPost, FocusFire,
+    /// CounterAttack, SingleTarget; QuantBotConfig.h). Every caller tests its switch and
+    /// campaignEconomySupport() first, so none of these runs while the switch is off.
+    /// Tiles from \a at to the nearest live building this house owns (INT_MAX with none).
+    int campaignHelperStructureDistance(Coord at) const;
+    /// DefenceLeash: where a leashed troop walks back to - the front post when set, else the
+    /// assembly anchor when that is inside the leash, else the base centre.
+    Coord campaignHelperLeashAnchor() const;
+    /// DefenceLeash: drops a chase beyond the leash and sends \a unit home. Returns whether it
+    /// gave an order (one from \a orderBudget).
+    bool campaignHelperLeash(const UnitBase* unit, int radius, int& orderBudget);
+    /// FrontPost: rock or concrete beside the Repair Yard facing the enemy, or invalid.
+    /// Computed once per game cycle; the cache is not game state and is never saved.
+    Coord campaignHelperFrontPost() const;
+    mutable Uint32 helperFrontPostCycle = std::numeric_limits<Uint32>::max();
+    mutable Coord helperFrontPost = Coord::Invalid();
+    /// FocusFire: 3 Deviator, 2 Sonic Tank, 1 Launcher, 0 anything else.
+    static int campaignHelperPriorityRank(Uint32 itemID);
+    /// FocusFire: the visible hostile priority unit ranked above \a aboveRank that \a unit can
+    /// attack within its weapon range + 4 tiles: highest rank, lowest health, lowest object ID.
+    const UnitBase* campaignHelperPriorityTarget(const UnitBase* unit, int aboveRank) const;
+    /// True on the one AI pass per \a periodMs (rounded up to whole passes) on which \a unit
+    /// may be re-ordered; derived from the game cycle and the object ID only.
+    bool campaignHelperOrderSlot(const UnitBase* unit, int periodMs) const;
+    /// CounterAttack: whether a beaten wave lets the helper launch below readiness now.
+    bool campaignHelperCounterAttackReady(int militaryValue, int requiredMilitary) const;
+    /// SingleTarget: the hostile house whose visible buildings (one at least reachable by
+    /// \a unit when given) have the lowest health-weighted price total; -1 when none.
+    int campaignHelperTargetHouse(const UnitBase* unit) const;
+    /// SingleTarget: the nearest visible live building of \a house that \a unit can reach.
+    const StructureBase* campaignHelperTargetStructure(const UnitBase* unit, int house) const;
     void kiteAwayFromThreat(const UnitBase* pUnit, const ObjectBase* pThreat, int desiredRange);
 
     // `emergencyOnBase` reports whether the reported attacker was hitting one of
@@ -773,6 +934,47 @@ private:
     std::map<Uint32, std::list<Coord>> builderPlaceLocations;
     struct PlannedStructure { Uint32 item; Coord location; };
     std::map<Uint32, PlannedStructure> reservedStructures;
+    /// Every building the house has ordered on a site and not yet got standing: reservedStructures (an
+    /// ordinary order's site, keyed by the yard that keeps it) and, while AiPlanBuilding plans, every plan
+    /// the house's yards hold (keyed kPlannedPlot, never a yard: a yard planning again counts its own
+    /// plans). Every coverage and need count reads this, never reservedStructures alone, so a planned,
+    /// queued or building service counts as standing in every yard's decision (Stefan, 2026-11-29: "it
+    /// seems to plan but not think about what is already being planned to be built so it builds 5 police
+    /// in same spot").
+    static constexpr Uint32 kPlannedPlot = NONE_ID - 1;
+    using PlannedEntry = std::pair<const Uint32, PlannedStructure>;
+    class PlannedStructures {
+    public:
+        class iterator {
+        public:
+            using iterator_category = std::forward_iterator_tag;
+            using value_type = PlannedEntry;
+            using difference_type = std::ptrdiff_t;
+            using pointer = const PlannedEntry*;
+            using reference = const PlannedEntry&;
+            iterator(std::map<Uint32, PlannedStructure>::const_iterator site,
+                     std::map<Uint32, PlannedStructure>::const_iterator sitesEnd, const PlannedEntry* plan)
+                : site(site), sitesEnd(sitesEnd), plan(plan) {}
+            reference operator*() const { return site != sitesEnd ? *site : *plan; }
+            pointer operator->() const { return &**this; }
+            iterator& operator++() { if (site != sitesEnd) ++site; else ++plan; return *this; }
+            iterator operator++(int) { iterator old = *this; ++*this; return old; }
+            bool operator==(const iterator& other) const { return site == other.site && plan == other.plan; }
+            bool operator!=(const iterator& other) const { return !(*this == other); }
+        private:
+            std::map<Uint32, PlannedStructure>::const_iterator site, sitesEnd;
+            const PlannedEntry* plan;
+        };
+        PlannedStructures(const std::map<Uint32, PlannedStructure>& sites, const std::vector<PlannedEntry>& planned)
+            : sites(sites), planned(planned) {}
+        iterator begin() const { return {sites.begin(), sites.end(), planned.data()}; }
+        iterator end() const { return {sites.end(), sites.end(), planned.data() + planned.size()}; }
+        size_t size() const { return sites.size() + planned.size(); }
+    private:
+        const std::map<Uint32, PlannedStructure>& sites;
+        const std::vector<PlannedEntry>& planned;
+    };
+    PlannedStructures plannedStructures() const;
     // Recomputed every planning pass; zoning leaves two usable production plots.
     std::vector<PlannedStructure> cityProductionPlots;
     bool planningCityProductionPlots = false;
@@ -792,6 +994,54 @@ private:
     // Transient scratch, not an inter-pass cache or supplemental save field.
     std::vector<GroundTurretContact> visibleGroundTurretThreats;
     Uint32 dangerUpdated = std::numeric_limits<Uint32>::max();
+    /// A finished building no safe site could take: the yard (builder ID) and the cycle it was
+    /// first held for want of one. After kHeldThreatGrace the yard searches with
+    /// placementToleratesThreat, so a base inside enemy turret range (Stefan's acantplace.dls:
+    /// a Stadium held for 26 minutes, the yard building nothing else) is not stalled for good.
+    /// Network checkpoint state (saveObserverRuntime); a disk load starts the wait again.
+    std::map<Uint32, Uint32> heldWithoutSiteSince;
+    static constexpr Uint32 kHeldThreatGrace = MILLI2CYCLES(60000);
+    /// AiCancelStuckBuild (default off; Stefan, 2026-11-29: "if a building is stuck on waiting for too
+    /// long, cancel it"): each yard (builder ID) whose finished building waits to be placed, with that
+    /// item and the build pass that first saw it finished. Kept with the switch off as well, where it
+    /// only dates the AI_STUCK_BUILD held line (`reported`); on, the building is cancelled and refunded
+    /// once it has waited stuckBuildTimeout(). Network checkpoint state (saveObserverRuntime, protocol
+    /// 213); a disk load starts every wait again, as it does heldWithoutSiteSince.
+    struct StuckBuild { Uint32 item = 0; Uint32 since = 0; bool reported = false; };
+    std::map<Uint32, StuckBuild> stuckBuilds;
+    /// AiCancelStuckBuildSeconds in game cycles.
+    Uint32 stuckBuildTimeout() const;
+    /// Starts, keeps or ends the yard's wait in stuckBuilds for this pass (and drops yards we lost).
+    void trackStuckBuild(const BuilderBase* yard);
+    /// AiPlanBuilding (default off; Stefan, 2026-11-29: "AI should use the plan building feature for
+    /// planning building placement like humans do" / "the AI should use planning mode for constructing
+    /// buildings"): the house's own plans (engine reservations it made), by plot: the building, the yard
+    /// holding it (Shared Yard Queue moves plans), the cycle it was planned, and since when it has been
+    /// stale (0: it is not). Network checkpoint state (saveObserverRuntime, protocol 234); a disk load
+    /// adopts an AI-only house's plans again, dated from the load, on every peer alike.
+    struct PlanRecord { Uint32 item = 0; Uint32 yard = 0; Uint32 planned = 0; Uint32 staleSince = 0; };
+    std::map<std::pair<int,int>, PlanRecord> plans;
+    bool planBuildingActive() const;
+    /// Every plot the house's yards hold planned (ConstructionYard::reservedFootprints), cached for
+    /// the cycle; planBuilding() and managePlans() refresh it when they change a plan.
+    const std::vector<PlacementReservation::Footprint>& housePlans() const;
+    mutable std::vector<PlacementReservation::Footprint> housePlansCache;
+    /// The same plans as buildings on their plots, for plannedStructures(). A plan whose plot failed
+    /// (Retry Planned Placement off) is an ordinary finished building with no site, and is left out.
+    mutable std::vector<PlannedEntry> housePlannedCache;
+    mutable Uint32 housePlansCycle = std::numeric_limits<Uint32>::max();
+    void refreshHousePlans() const;
+    /// When each yard ordered the building it is producing (an ordinary order, not a plan): the
+    /// order-to-placement time AI_PLACED reports (order_s). Log only; checkpointed with the plans.
+    struct OrderedBuilding { Uint32 item = 0; Uint32 cycle = 0; };
+    std::map<Uint32, OrderedBuilding> orderedBuildings;
+    bool overlapsHousePlan(int x, int y, int width, int height) const;
+    /// Set only around a held building's site search: threatened sites are accepted, least
+    /// threatened first, and the search bypasses placementCache.
+    bool placementToleratesThreat = false;
+    /// Probe-only: the enemy spacing before protocol 141, as BuildUpToEnemy=false gives it.
+    bool oldEnemySpacing = false;
+    bool usesOldEnemySpacing() const { return oldEnemySpacing || !botConfig().force.buildUpToEnemy; }
     Uint32 lastSafetyTrace = std::numeric_limits<Uint32>::max();
     struct HarvesterSafety { Uint32 nextCheck = 0, retreatUntil = 0; Coord lastLocation = Coord::Invalid(), plannedDestination = Coord::Invalid(); bool controlled = false; };
     std::map<Uint32, HarvesterSafety> harvesterSafety;
@@ -799,6 +1049,55 @@ private:
     std::vector<UnsafeField> unsafeFields;
     void refreshTacticalDanger();
     int dangerAt(Coord pos, Coord size = Coord(1, 1), bool losses = false) const;
+    /// A building site's view of enemy fire (game rule, every AI; TacticalSafetyPolicy.h, "Rocket Turret
+    /// range"). `danger` is tacticalDanger without observed enemy Rocket Turrets: tacticalDanger, except on
+    /// the tiles a Rocket Turret's stamp covers now, where it is today's other attackers plus whatever
+    /// tacticalDanger holds beyond today's stamps (a turret missing from a stale cache never cancels another
+    /// attacker's fire). `rocketRange` counts, per tile, the observed enemy Rocket Turrets whose weapon range
+    /// reaches it, measured as the turret measures a target; empty when none is observed.
+    struct SiteDanger {
+        std::vector<int> danger;
+        std::vector<uint8_t> rocketRange;
+        int w = 0;
+        /// The most enemy Rocket Turrets reaching any tile of the footprint.
+        int rocketCover(Coord pos, Coord size) const;
+    };
+    /// Null without a game. The last grids are reused while their exact inputs (every attacker's stamp,
+    /// tacticalDanger, map size) are unchanged.
+    std::shared_ptr<const SiteDanger> buildingSiteDanger() const;
+    /// Derived state for buildingSiteDanger; never serialised.
+    struct SiteDangerCache {
+        struct Stamp {
+            int x = 0, y = 0, radius = 0, range = 0;
+            bool reachesRock = false, spared = false;
+            bool operator==(const Stamp& o) const {
+                return x == o.x && y == o.y && radius == o.radius && range == o.range
+                    && reachesRock == o.reachesRock && spared == o.spared;
+            }
+        };
+        std::vector<Stamp> stamps, scratch;
+        std::vector<int> tactical;
+        int w = 0, h = 0;
+        std::shared_ptr<const SiteDanger> grid;
+    };
+    mutable SiteDangerCache siteDangerCache;
+    /// Only the Rocket Turret range part of a SiteDanger (`danger` left empty): what the range rule reads,
+    /// without the attacker-wide danger grid. Null without a game; reused while the observed enemy Rocket
+    /// Turrets (tile and range) and the map size are unchanged.
+    std::shared_ptr<const SiteDanger> rocketTurretCover() const;
+    struct RocketCoverCache {
+        std::vector<std::array<int, 3>> turrets, scratch;  ///< x, y, weapon range
+        int w = 0, h = 0;
+        std::shared_ptr<const SiteDanger> grid;
+    };
+    mutable RocketCoverCache rocketCoverCache;
+    /// A building site's tactical danger: dangerAt for turrets, walls and Nuclear Plants, otherwise the most
+    /// of @a siteDanger's danger (buildingSiteDanger(), or null to compute it) over the footprint.
+    int siteDangerAt(Coord pos, Coord size, Uint32 item, const SiteDanger* siteDanger = nullptr) const;
+    /// Stefan's Rocket Turret range rule (TacticalSafetyPolicy::rocketTurretRangeBans): true when @a item may
+    /// not stand on this footprint: any building but a Rocket Turret within one enemy Rocket Turret's range,
+    /// a Rocket Turret within two.
+    bool rocketTurretRangeBans(Coord pos, Coord size, Uint32 item, const SiteDanger* siteDanger = nullptr) const;
     bool reactorClearance(Uint32 item, Coord pos) const;
     /// The footprints (x, y, w, h) a placement of @a item must keep reactor blast clearance from:
     /// for a reactor every own protected building, for a protected building every own reactor
@@ -820,6 +1119,21 @@ private:
     /// Total price of this house's military units: every unit type except
     /// carryalls, harvesters, MCVs and sandworms. Computed live at each use.
     int militaryUnitValue() const;
+    /// InfantryCap (Stefan, 2026-11-29: "cap troopers at 25% of army"): the value of infantry orders
+    /// the house may still place, so that all its infantry - garrisoned, fielded and in production -
+    /// stays at most kInfantryCapPercent of its whole army military value (militaryUnitValue() plus
+    /// military in production). INT_MAX with the switch off. Live, never cached or saved.
+    int infantryCapRoom() const;
+    /// The house's infantry value and whole army value under the InfantryCap measure.
+    void infantryCapState(int64_t& infantry, int64_t& army) const;
+    /// May BUILDER's order of ITEM be placed under InfantryCap? Always true for non-infantry or OFF.
+    bool infantryCapAdmits(const BuilderBase* builder, Uint32 item) const;
+    /// A Soldier, Infantry squad, Trooper, Troopers squad or Tornie infantry type.
+    static bool infantryCapItem(Uint32 item);
+    static constexpr int kInfantryCapPercent = 25;
+    /// Infantry orders InfantryCap refused (match log only; not saved, no effect on play).
+    mutable Uint64 infantryCapBlocks_ = 0;
+    mutable Uint32 infantryCapLogCycle_ = std::numeric_limits<Uint32>::max();
     int initialRefineryBays() const;
     /// This house's owned-tile indicator, so Map::isWithinBuildRange() can be
     /// answered in O(1) instead of a 5x5 probe per tile.
@@ -1000,6 +1314,9 @@ private:
     std::shared_ptr<const QuantBotConfig> configOverride;
     /// The config this player plays by: configOverride if set, else getQuantBotConfig().
     const QuantBotConfig& botConfig() const { return configOverride ? *configOverride : getQuantBotConfig(); }
+    /// Configured preference OR the city's default zone tactics; the global permission is
+    /// independently enforced by ZoneStructure::garrisonsEnabled before any orders execute.
+    bool wantsGarrisonTactic(bool configured) const;
     /// Test-only play-style behaviours a config key cannot express (tests/ai play styles,
     /// `[Play Style]` in a tests/ai/play-styles/*.ini file; docs/ai-play-styles.md). The
     /// defaults are inert: every real game plays with them. Custom Hard/Brutal only. Never set by
@@ -1247,9 +1564,28 @@ private:
     bool openingOpenMapNative() const;
     /// FocusFireLevel in effect: native (0) where FocusFireMapScope applies (map or roster).
     int effectiveFocusFireLevel() const;
+    /// TargetPriorityLevel in effect.
+    int effectiveTargetPriorityLevel() const;
+    /// A QuantBot with the EarlyAttack skill in the DuneCity campaign (Brutal by default) attacks at
+    /// CityCampaignBrutalAttackPercent of its army ceiling (docs/city-campaign.md, "The tiers
+    /// in the campaign: the skill ladder"); 0 when it does not.
+    int cityCampaignBrutalAttackPercent() const;
+    /// Whether this house plays a skill of the DuneCity campaign skill ladder
+    /// (QuantBotCityCampaignSkills.h): its tier's skills in campaign missions, native behaviour elsewhere.
+    bool cityCampaignSkill(QuantBotCityCampaignSkills::Skill skill) const;
+    /// AI passes per decision on the campaign ladder (thinking speed); 1 everywhere else.
+    int cityCampaignThinkPasses() const;
+    /// The game is a DuneCity campaign mission; cached, the init settings never change in a game.
+    bool duneCityCampaignGame() const;
+    mutable std::optional<bool> duneCityCampaignGameCache;
     /// VanillaArmyCounterMapScope: VanillaArmyCounters stays inert on this original map or roster.
     bool armyCountersMapExcluded() const;
     bool forceVariant(int bit) const { return (forceBits() & bit) != 0 && autonomousCustomArmy(); }
+    /// StrikeStaging (docs/formations.md "Strike staging"): this house pools its free ground army at
+    /// home and launches it as one strike of the adaptive strike size. Never in a campaign game (the
+    /// vanilla, co-op and Dune City campaigns and single campaign missions), and only with the army
+    /// posture (recoveryActive), whose tracked wave is how a strike is followed.
+    bool strikeStaging() const;
     /// Vanilla Custom games whose original roster has at least two hostile teams.
     /// The tuning switches never activate in campaigns, duels or two-team matches.
     bool vanillaMultiEnemyGame() const;
@@ -1265,10 +1601,9 @@ private:
     /// Economic experiments use original occupied controllers and saved grid
     /// metadata, never surviving Houses or map/mission identifiers.
     bool citySpiceFfaScope(unsigned minimumControllers) const;
-    /// Any-roster DuneCity Custom skirmish whose original map starts with spice.
+    /// Any-roster Dune City family (isDuneCityContentActive: Dune City, Civilization Wars, copies)
+    /// Custom skirmish whose original map starts with spice; also the Batch3 City economy scope.
     bool citySpiceScope() const;
-    /// Batch3 City economy experiments: citySpiceScope() outside Civilization Wars.
-    bool cityEconomyExperimentScope() const;
     /// Stefan's spice rule (full knowledge, true simulation state, never fog):
     /// spice on tiles whose vehicle terrain region one of our anchors opens onto
     /// is credited to the house whose nearest anchor (Chebyshev to the footprint)
@@ -1447,7 +1782,8 @@ private:
     void startMuster(const ObjectBase* building, const std::vector<Uint32>& ids);
     void updateMusters();
     /// Bundling (kForceBundle; QuantBotConfig::force.bundle, on by default): where the idle
-    /// reserve gathers, chosen at most every 30 s (bundleCycle) or when it becomes unsafe.
+    /// reserve gathers, chosen at most every 30 s (bundleCycle) or when it becomes unsafe; while a
+    /// strike stages (StrikeStaging, bundleGateSince set) it stays where it is.
     /// Saved with bundleCentre and bundleGateSince (SAVEGAMEVERSION 9863): the throttle and
     /// the gate's wait decide orders, so a reload must not re-run them early.
     Coord bundlePoint = Coord::Invalid();
@@ -1455,12 +1791,62 @@ private:
     /// gathering point; the launch gate reads it between passes).
     Coord bundleCentre = Coord::Invalid();
     Uint32 bundleCycle = std::numeric_limits<Uint32>::max();
-    /// First cycle a ready wave waited for the bundle (kForceBundleGate); 0 = not waiting.
+    /// First cycle a ready wave waited for the bundle (kForceBundleGate), or for its strike
+    /// (StrikeStaging, which then replaces that gate and only a launch ends); 0 = not waiting.
     Uint32 bundleGateSince = 0;
     /// The bundle point, out of our own base by \a clearance tiles where the line towards the
     /// enemy allows it (ForceConcentrationPolicy::bundleClearance; docs/formations.md
-    /// "Free-for-all: the army deploys").
+    /// "Free-for-all: the army deploys"). With StrikeStaging, the home staging point instead.
     Coord forwardBundlePoint(int clearance);
+    /// StrikeStaging's pool point: the army's home assembly point (armyAssemblyAnchor) when it is
+    /// open ground at least \a clearance tiles from our buildings and roads, else the nearest such
+    /// tile within kStrikeHomeSearchTiles of it (rings outward; on a ring, the one farthest towards
+    /// the enemy front, then scan order), else the anchor itself.
+    Coord strikeHomePoint(int clearance);
+    static constexpr int kStrikeHomeSearchTiles = 48;
+    /// StrikeStaging's adaptive size and the strike that is out. Saved as the last QuantBot tail
+    /// (SAVEGAMEVERSION_STRIKE_STAGING); an older save starts with Strike{}: size 0 (the
+    /// readiness), no streak, no strike out.
+    struct Strike {
+        /// The next strike's size (credits of military value; 0: none scored yet, the readiness)
+        /// and the successes in a row before it.
+        Sint32 size = 0;
+        Sint32 successes = 0;
+        /// The strike that is out: the cycle it left (0: none out), the value it left with, the
+        /// size it gathered for and the readiness that size started from (the next size's floor),
+        /// its members, its objective and where that stood when it left, whether a member has come
+        /// within kStrikeReachTiles of that, and the enemy structure value its members have
+        /// destroyed since it left.
+        Uint32 launched = 0;
+        Sint32 value = 0;
+        Sint32 gatheredFor = 0;
+        Sint32 start = 0;
+        std::set<Uint32> members;
+        Uint32 target = NONE_ID;
+        Coord targetAt = Coord::Invalid();
+        bool reached = false;
+        Sint32 destroyed = 0;
+        bool out() const { return launched != 0; }
+    };
+    Strike strike;
+    /// StrikeStagingGrowth in percent (1.5: 150).
+    int strikeGrowthPercent() const;
+    /// The size the pool gathers for now (ForceConcentrationPolicy::strikeSize) from the
+    /// readiness \a start; \a cap receives the largest strike.
+    int64_t strikeSizeNow(int64_t start, int64_t& cap) const;
+    /// Records the staged launch of \a ids, worth \a value and gathered for \a size from the
+    /// readiness \a start, at \a objective (may be null).
+    void startStrike(const std::vector<Uint32>& ids, int64_t value, int64_t size, int64_t start,
+                     const ObjectBase* objective);
+    /// A crowded house's pool (ForceConcentrationPolicy::kStrikeJoin): \a ids, worth \a value, join
+    /// the strike that is out, so it is scored with them.
+    void joinStrike(const std::vector<Uint32>& ids, int64_t value);
+    /// Follows the strike that is out and scores it once it retreated, died or went idle, or
+    /// kStrikeMaxMs after it left (ForceConcentrationPolicy::strikeEnd), sizing the next one with
+    /// nextStrikeSize. Called by updateCustomWave every AI pass.
+    void updateStrike();
+    void saveStrikeState(OutputStream& stream) const;
+    void loadStrikeState(InputStream& stream);
     /// Tiles (Chebyshev, at most \a limit) from \a p to the nearest tile of one of our buildings
     /// or a road: how far a point is from the built-up base. Rings outward, bounded box.
     int builtUpDistance(Coord p, int limit) const;
@@ -1499,6 +1885,9 @@ private:
     /// Orders at most kBundleOrdersPerPass of \a walkers to the bundle, farthest first (object
     /// id on ties), whatever the order of the unit list.
     void orderBundleWalkers(std::vector<BundleWalker>& walkers, int radius);
+    /// The value of \a ids standing within \a radius of the bundle (\a total: all of them), each
+    /// unit at its price as launchGroundHunt counts it.
+    int64_t bundledValue(const std::vector<Uint32>& ids, int radius, int64_t& total);
     /// Share of \a ids (value, basis points) standing within \a radius of the bundle.
     int bundledShareBps(const std::vector<Uint32>& ids, int radius);
     void saveForceState(OutputStream& stream) const;
@@ -1522,8 +1911,83 @@ private:
     void updateSplits();
     /// Held by a force controller (a split group, a muster or O's siege hold): no rally or regroup orders.
     bool forceHeld(Uint32 id) const {
-        return (!musters.empty() && musterOf(id)) || (!splits.empty() && splitOf(id)) || (!siegeHeld.empty() && siegeHeld.count(id));
+        return (!musters.empty() && musterOf(id)) || (!splits.empty() && splitOf(id)) || (!siegeHeld.empty() && siegeHeld.count(id))
+            || (!airliftJobs.empty() && airliftHolds(id));
     }
+    // ---- Mass Carryall manoeuvres (QuantBotAirlift.cpp; docs/formations.md) ----
+    enum class AirliftKind : Uint8 { Rear, Flank, Retreat, Rescue, Ferry, Defence, HarvesterRaid, PerimeterRaid,
+        Colonist, ColonistGround, ColonyTurret, ColonistPreparing };
+    /// One unit under a lift order, from the order until it is set down (a rear or flank
+    /// unit until its group strikes). Held like a split group: no rally or regroup orders.
+    struct AirliftJob {
+        AirliftKind kind = AirliftKind::Rear;
+        Coord drop = Coord::Invalid();
+        Uint32 ordered = 0;
+        bool lifted = false, landed = false;
+        Uint32 objective = NONE_ID;         ///< what a defender or raider attacks once it is down
+    };
+    std::map<Uint32, AirliftJob> airliftJobs;
+    /// The rear or flank drop of the current wave; point is invalid while there is none.
+    struct AirliftDrop {
+        AirliftKind kind = AirliftKind::Rear;
+        Coord point = Coord::Invalid();     ///< where the group is set down
+        Coord target = Coord::Invalid();    ///< the enemy base centre it then hunts towards
+        Uint32 wave = 0;                    ///< customWave.launched of the wave it was planned for
+        Uint32 planned = 0, firstLanding = 0;
+        std::vector<Uint32> pending;        ///< not yet ordered, dearest first
+        Uint32 objective = NONE_ID;         ///< a raid's harvester or building
+    };
+    AirliftDrop airliftDrop;
+    AirliftDrop airliftRaid;                ///< the harvester or perimeter raid being flown out
+    Uint32 airliftRaidNext = 0;             ///< no new raid is planned before this cycle
+    mutable Uint32 airliftBooking = NONE_ID; ///< the unit a manoeuvre is booking right now (airliftReserves)
+    bool airliftLocalDefeat = false;        ///< the wave is outmatched where it stands (updateArmyPosture)
+    bool airliftRetreating = false;         ///< a retreat lift of this defeat has been counted
+    /// For the match reports; rearDrops and flankDrops also decide whose turn it is and are saved.
+    struct AirliftStats {
+        int rearDrops = 0, flankDrops = 0, retreatLifts = 0, retreatUnits = 0, rescues = 0, strikes = 0,
+            ordered = 0, lifted = 0, landed = 0, lostInLift = 0, lostWaiting = 0, cancelled = 0, carryallsLost = 0;
+        /// Why a wave got no drop (every refused attempt, one a pass) and why a defeat got no lift.
+        int declinedFront = 0, declinedTrip = 0, declinedCarryalls = 0, declinedGroup = 0, declinedPoint = 0,
+            defeatPasses = 0, retreatNoCarryall = 0, retreatNoFighter = 0, rescuesDamaged = 0, rescuesAlone = 0,
+            ferried = 0, squadRetreats = 0, harvesterRaids = 0, perimeterRaids = 0, raidUnits = 0, raidRetargets = 0,
+            raidNoTarget = 0, raidNoGroup = 0, raidNoCarryall = 0, baseDefenceLifts = 0, harvesterDefenceLifts = 0;
+    };
+    enum class AirliftDecline : Uint8 { None, Front, Trip, Carryalls, Group, Point };
+    AirliftStats airliftStats;
+    bool airliftActive() const;
+    bool airliftHolds(Uint32 id) const;
+    Coord colonistTurretSite(Coord yard, Uint32 supplier = NONE_ID) const;
+    bool prepareColonistTrip(const MCV* mcv, Coord site);
+    void colonistDeployed(Uint32 id, Coord site);
+    void releaseColonistTurret(const AirliftJob& job);
+    int airliftFreeCarryalls() const;
+    Coord airliftHome();
+    bool orderAirlift(const UnitBase* unit, Coord drop, AirliftKind kind, Uint32 objective = NONE_ID);
+    /// A live, standing vehicle of ours that no Carryall or Repair Yard has a claim on.
+    bool airliftable(const UnitBase* unit) const;
+    bool squadRetreatActive() const;
+    /// AirliftHarvesterDrop in the scope it is a default in (or everywhere, test-only).
+    bool airliftHarvesterDropActive() const;
+    /// SquadRetreatAirlift: a withdrawal to \a destination by Carryall instead of on the ground.
+    bool airliftRetreatByAir(const UnitBase* unit, Coord destination);
+    /// AirliftBaseDefence / AirliftHarvesterDefence: fly \a unit to the attacker \a aim.
+    bool airliftDefender(const UnitBase* unit, const ObjectBase* aim, bool worker);
+    const ObjectBase* airliftRaidTarget(AirliftKind kind, Coord near, int maxTiles) const;
+    bool planAirliftRaid();
+    void updateAirliftRaid();
+    /// A landed raider's next step; false when it is done and the job ends.
+    bool continueAirliftRaid(const UnitBase* unit, AirliftJob& job);
+    void releaseAirliftJob(const UnitBase* unit, const AirliftJob& job);
+    void trackAirliftJobs();
+    AirliftDecline planAirliftDrop();
+    void updateAirliftDrop();
+    void updateAirliftRetreat();
+    void updateAirliftRescue();
+    void updateAirliftFerry();
+    void updateAirlift();
+    void saveAirlift(OutputStream& stream) const;
+    void loadAirlift(InputStream& stream);
     /// Telemetry for the duel reports only: never read by a decision, not saved.
     struct ForceStats {
         int focusSwitches = 0, converges = 0, pooled = 0, recalled = 0, musters = 0, musterReleases = 0,
@@ -1532,7 +1996,17 @@ private:
             reserveKept = 0, sizedResponses = 0, declinedResponses = 0, fallBacks = 0, perimeterTurretOrders = 0,
             turretsBuilt = 0, turretsLost = 0, raidOrders = 0, turretTargets = 0, pressOnOrders = 0,
             finishWaves = 0, fortifiedHolds = 0, sonicRetargets = 0, surplusPeak = 0, siegeOrders = 0,
-            siegeHolds = 0, assaultHolds = 0, assaultWaves = 0;
+            siegeHolds = 0, assaultHolds = 0, assaultWaves = 0, massHolds = 0, clusterTurretOrders = 0;
+        /// Whole-army waves launched (any setting): how many, their summed value in basis points of
+        /// the military value limit, and the last one's value, members and StrikeStaging release
+        /// (ForceConcentrationPolicy::StrikeRelease; 0: not staged).
+        int wavesLaunched = 0, waveLimitBps = 0, lastWaveValue = 0, lastWaveMembers = 0, lastWaveRelease = 0;
+        /// StrikeStaging: attack checks it held, strikes released by rule, crowded pools that joined
+        /// the strike out, and whether the current staging has logged its STRIKE_STAGING hold line;
+        /// strikes scored, the successes among them, and the strike size after the last one.
+        int strikeHolds = 0, strikeThreshold = 0, strikeCaps = 0, strikeTimeouts = 0, strikeJoins = 0,
+            strikeHoldLogged = 0;
+        int strikesScored = 0, strikeSuccesses = 0, strikeSize = 0;
     };
     ForceStats forceStats;
     /// Staged (+e): is the party strong enough against the visible enemy fighters and turrets
@@ -1592,6 +2066,9 @@ private:
     /// observed enemy rather than for screening workers.
     Coord protectedRally = Coord::Invalid();
     Uint32 protectedRallyCycle = std::numeric_limits<Uint32>::max();
+    /// Observational counters only: not decision state and deliberately not saved.
+    unsigned repairReturnChecks = 0, repairReturnRedirects = 0, repairReturnLandings = 0;
+    std::map<Uint32, std::pair<Coord, Coord>> repairReturnFlights;
     /// Corruption bound only. It is NOT a wave size cap: an unlimited or a
     /// ten-thousand unit override can legitimately field far more than a few
     /// thousand attackers, so this is sized to the engine's own object space
@@ -1947,6 +2424,7 @@ private:
     UnitMixPolicy::Mix vanillaArmyCounterMix(const BuildPass& pass, const UnitMixPolicy::Mix& native) const;
     /// Income forecast, producer lanes and the shared-spending decision.
     void planCapitalForecast(BuildPass& pass);
+    void planStorageRecovery(BuildPass& pass);
     /// City yards, civic reserve, storage and the no-spice bootstrap.
     void planCityBootstrap(BuildPass& pass);
     /// First heavy factory funding and transport targets.
@@ -1955,9 +2433,517 @@ private:
     void planDefenceCoverage(BuildPass& pass);
     /// VanillaCoreDefence: this pass's transient core-threat survey (inactive when off/out of scope).
     void planVanillaCoreDefence(BuildPass& pass);
+    /// TurretClusters (default off, docs/formations.md "Turret clusters and the held mass"):
+    /// while outnumbered and short of the cluster goal, a Rocket Turret's price is protected
+    /// from every non-yard producer this pass (pass.turretClusterReserve).
+    void planTurretClusters(BuildPass& pass);
+    /// NuclearConsolidation / PalaceDistricts (default off; docs/formations.md "Economy: nuclear
+    /// consolidation and palace districts"): retire surplus Wind Traps now, and choose this pass's
+    /// economy project (a Nuclear Plant, else a Palace with its district site).
+    void planCityEconomyProjects(BuildPass& pass);
+    void chooseYardEconomyProject(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// PalaceDistricts: the site for \a item (Palace or Stadium) with the most R+C lots within
+    /// kPalaceReachTiles that no Palace or Stadium reaches yet (at least kPalaceDistrictMinLots), its
+    /// footprint free or only own lots of low density, fewest such lots first; invalid when none.
+    /// With lowValueLots (LowValuePalaces) the lots counted are those of land value at most
+    /// CityLessonsPolicy::kLowLandValue, whether or not a landmark reaches them, and no room is counted.
+    /// With allowedCentres (FrontPalaces) every own R/C lot in reach counts and only sites whose
+    /// stamp centre is set in that w*h mask are taken.
+    Coord findPalaceDistrictSite(Uint32 item, int minLots, bool lowValueLots = false,
+                                 const std::vector<uint8_t>* allowedCentres = nullptr);
+    /// Lessons from Stefan's Metropolis save seewhatidid (default off; QuantBotCityLessons.cpp,
+    /// CityLessonsPolicy.h). Each logs what it did: LAUNCHER_ARMY and LOW_VALUE_PALACE lines.
+    bool cityLauncherArmyEnabled() const;
+    bool lowValuePalacesEnabled() const;
+    bool frontPalacesEnabled() const;
+    /// EconomyFirst: space-based yard capacity and purpose-sized savings in low/no-spice cities.
+    /// Opening variants pace military orders and/or add Stefan's defensive turret schedule.
+    bool economyFirstEnabled() const;
+    void planEconomyFirst(BuildPass& pass);
+    int economyFirstUnitPacing() const;
+    bool economyFirstTurretsEnabled() const;
+    /// An idle Heavy Factory buys a missing MCV from the hold, preserving production runway.
+    /// Only an accepted MCV/upgrade consumes this factory turn; Starports retain ordinary buying.
+    bool economyFirstMcv(BuildPass& pass, BuilderTurn& turn);
+    /// AiRockExpansion's zone-room trigger and AiParallelYards' yard target and hold, after EconomyFirst's
+    /// (QuantBotColonisation.cpp, CityExpansionPolicy.h).
+    void planCityExpansion(BuildPass& pass);
+    /// AiParallelYards: an idle Heavy Factory buys an MCV the raised yard target lacks, from the hold, with
+    /// EconomyFirst's working runway; below the base target EconomyFirst orders its own.
+    bool parallelYardsMcv(BuildPass& pass, BuilderTurn& turn);
+    /// EconomyFirst: the zone an idle yard orders now (his R/I/C mix), NONE_ID while zones already have his
+    /// share of the yard's orders, power is short or none is affordable or placeable.
+    Uint32 economyFirstZone(BuildPass& pass);
+    /// ECONOMY_STATE every game minute (switch on, or DUNECITY_TEST_ECONOMY_LOG=1 for every QuantBot
+    /// house): the control arm logs the same numbers.
+    void logEconomyState(const BuildPass& pass);
+    bool economyLogEnabled() const;
+    /// CityLauncherArmy: this pass's vehicle mix without Ornithopters and Launchers floored.
+    void applyCityLauncherArmy(BuildPass& pass);
+    /// LowValuePalaces: plan (or keep planning) a Palace on the site with most low-value lots in
+    /// reach as this pass's economy project; true when it set the project.
+    bool planLowValuePalace(BuildPass& pass);
+    /// FrontPalaces: plan (or keep planning) a Palace on the enemy side behind our turrets.
+    bool planFrontPalace(BuildPass& pass);
+    /// Both Palace switches: the planned Palace placed, expired, or its effect read.
+    void trackLowValuePalaces();
+    void trackFrontPalaces();
+    /// Mean land value of those of \a lots still standing as our zones (standing receives how many).
+    int lowValueLotsMean(const std::vector<Coord>& lots, int* standing) const;
+    /// Not saved: a loaded game plans again on its first pass.
+    struct CityLessonsState {
+        int launcherArmyPasses = 0;
+        int palacesPlanned = 0, palacesPlaced = 0;
+        int frontPlanned = 0, frontPlaced = 0;
+        struct PalaceWatch {
+            bool active = false, placed = false;
+            Coord site = Coord::Invalid();
+            std::vector<Coord> lots;
+            Uint32 plannedCycle = 0, placedCycle = 0;
+            int lvBefore = 0;
+            int enemyTiles = 0, turretsAhead = 0;   // FrontPalaces only
+            // Why a plan did not stand, logged when it expires: build passes it was the economy project,
+            // passes another Palace was pending, the yard held it saving, a civic or urgent protection came
+            // first, the yard ordered it, and its finished Palace was held off a blocked site.
+            int projectPasses = 0, pendingPasses = 0, savingPasses = 0, preemptedPasses = 0, orderedPasses = 0,
+                heldPasses = 0;
+            /// Which placement checks failed while held (OR over the held passes; CityLessonsPolicy::kBlock*).
+            int blockedChecks = 0;
+        } palace, front;
+        /// Placed Palaces whose effect is not read yet: the next plan does not wait for it (Stefan placed 19
+        /// in 43 minutes; one plan at a time until the effect was read reached 8.5 by minute 72 at 86dcb77ea).
+        std::vector<PalaceWatch> palaceEffects, frontEffects;
+        /// Sites whose plan expired and when: neither switch plans within 2 tiles of one for 10 minutes.
+        std::vector<std::pair<Coord, Uint32>> expiredSites;
+        Uint32 lastFrontPlan = 0, lastLotsLog = 0;
+        Uint32 lastEconomyLog = 0;
+        bool economyFirstStoodDown = false, economyFirstFootprintLogged = false, economyFirstRichLogged = false;
+        int economyFirstHoldPasses = 0, economyFirstThreatPasses = 0;
+        int economyFirstYardOrders = 0, economyFirstMcvs = 0;
+        int economyFirstUnitSpend = 0, economyFirstPortSpend = 0, economyFirstTurretOrders = 0;
+        int economyFirstZonesPlaced = 0;
+        std::set<Uint32> economyFirstTurretBuilders;   ///< accepted scheduled material, cleared by replacement or placement
+        bool economyFirstThreatNow = false;
+        Uint32 economyFirstPaceLoggedMinute = 0;
+        bool economyFirstActiveNow = false;   ///< the last build pass had EconomyFirst acting
+        /// MCV_LOST evidence: each MCV seen by manageMcv (logged when it disappears without deploying).
+        struct McvTrack { Coord start = Coord::Invalid(), last = Coord::Invalid(), target = Coord::Invalid();
+                          Uint32 born = 0, hitCycle = 0; int hitBy = -1, escorts = 0; };
+        std::map<Uint32, McvTrack> mcvTracks;
+        std::array<int, 3> economyFirstZoneOrders{};   ///< R, C, I ordered by the yard while the switch acted
+        Uint32 economyFirstRefusedMinute = 0;   ///< 1 + the minute of the last refused MCV logged
+        int economyFirstStartZones = -1;   ///< zones at the first pass (the map's prebuilt city)
+    } cityLessons;
+    void saveEconomyFirstState(OutputStream& stream) const;
+    void loadEconomyFirstState(InputStream& stream);
+    bool ownPalaceAt(Coord site) const;
+    /// A lesson Palace site whose plan expired lately lies within 2 tiles of \a pos.
+    bool nearExpiredLessonSite(Coord pos) const;
+    /// CITY_LOTS: every few game minutes, our R/C lots, how many are low value and their mean land
+    /// value (every QuantBot house in a city game, switch on or off, so arms compare with the control).
+    void logCityLots();
+    /// The watch whose plan is this site (LowValuePalaces or FrontPalaces), nullptr when none.
+    CityLessonsState::PalaceWatch* lessonWatchAt(Coord site);
+    void trackPalaceWatch(CityLessonsState::PalaceWatch& watch, std::vector<CityLessonsState::PalaceWatch>& effects,
+                          const char* tag, Uint32 effectDelayMs, bool riseCounts, int& placedCount);
+    /// ParkDistricts (default off; docs/formations.md "Parks in the districts", QuantBotParks.cpp):
+    /// a Park when one is due (ParkDistrictPolicy) and a site raises our R/C land value enough.
+    void chooseYardParkDistrict(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// The legal Park tile in the 3x3 park-terrain block that adds the most land value to the
+    /// blocks of our R/C lots (at least ParkDistrictPolicy::kMinGain; open ground before roads that
+    /// can be spared); invalid when none.  gain receives that land value.
+    Coord findParkDistrictSite(int* gain = nullptr);
+    /// Zone Garrisons (QuantBotGarrison.cpp): cover threatened/front zones and capture empty enemy lots.
+    void updateZoneGarrisons();
+    bool spareForZoneGarrison(const UnitBase* unit) const;
+    const UnitBase* rushZoneGarrison(const ZoneStructure* zone);
+    void recordZoneGarrisonHoldBlocked(const ZoneStructure* zone, bool replacement);
+    /// Recent confirmed hits keep a rear shelter defended even after the attacker leaves sight.
+    /// As with progress clocks, all peers restart this short-lived memory together after a load.
+    std::map<Uint32, Uint32> zoneGarrisonAttacks_;
+    /// Zone Garrisons: per soldier on its way into a zone, the cycle it last got closer and its
+    /// distance then (tenths of a tile). An order with no progress for kNoProgressSeconds ends. Not
+    /// saved: after a load every peer restarts the clocks the same way.
+    std::map<Uint32, std::pair<Uint32, int>> zoneGarrisonProgress_;
+    bool zoneGarrisonRulesLogged_ = false; ///< Diagnostic only; restart after loading a save.
+    Uint32 zoneFrontLastLogCycle_ = std::numeric_limits<Uint32>::max();
+    int zoneFrontTrooperDemand_ = 0; ///< Derived on the unit pass; also funds a missing infantry producer.
+    /// Diagnostic only, not saved or consulted for orders: GarrisonHold kept a density-3 crew from a
+    /// quiet release (0) or a Soldier replacement (1).
+    std::array<Uint64, 2> zoneGarrisonHoldBlocked_{};
+    std::array<Uint32, 2> zoneGarrisonHoldLastLog_ = {
+        std::numeric_limits<Uint32>::max(), std::numeric_limits<Uint32>::max()};
+    /// GarrisonGrowRelease (QuantBotGarrison.cpp), saved from SAVEGAMEVERSION_GARRISON_GROW_RELEASE
+    /// because both decide later orders: the cycle each tracked lot of ours became quiet (no visible
+    /// hostile within 12 tiles, no confirmed attack), and each lot the policy emptied so it can grow,
+    /// with the crew that left. Contact returns up to that crew; density 3 or loss ends the rest.
+    std::map<Uint32, Uint32> zoneGrowQuietSince_;
+    std::map<Uint32, Uint32> zoneGrowResting_;
+    void saveGarrisonGrowState(OutputStream& stream) const;
+    void loadGarrisonGrowState(InputStream& stream);
+    /// Diagnostic only, not saved or consulted for orders: density-3 holds (0), suppressed front
+    /// refills (1) and suppressed front Trooper demand (2), with their last log cycles.
+    struct ZoneGrowStats {
+        Uint64 releases = 0, releasedMen = 0, ingressEnded = 0, returnOrders = 0, complete = 0;
+        std::array<Uint64, 3> kept{};
+        std::array<Uint32, 3> lastLog = {std::numeric_limits<Uint32>::max(), std::numeric_limits<Uint32>::max(),
+                                         std::numeric_limits<Uint32>::max()};
+    } zoneGrowStats_;
+    /// Strict SquadOrders: reject an ordinary single whenever its squad is available; count only genuine
+    /// observed-aircraft exceptions whose three-second income forecast cannot fund a squad.
+    const char* squadOrderRefusal(const BuildPass& pass, const BuilderBase* builder, Uint32 item) const;
+    Uint32 infantryOrderFor(const BuilderBase* builder, Uint32 single) const;
+    bool infantrySingleEmergency(const BuildPass& pass, const BuilderBase* builder, Uint32 single) const;
+    void planInfantrySquadSavings(BuildPass& pass);
+    /// INFANTRY_MIX, once a game minute: the measured infantry share and its score (planUnitMix).
+    void logInfantryMix(const BuildPass& pass, int bps, bool learning, int64_t reward, int64_t loss, int64_t score,
+                        bool troopers);
+    /// InfantryLanes: the producer infantry production needs (WOR once Troopers are fielded, else Barracks).
+    Uint32 infantryLaneProducer() const;
+    /// InfantryLanes: whether \a producer (set here) needs another lane, by the factory lane rule.
+    bool infantryLaneBacklog(BuildPass& pass, Uint32& producer);
+    void noteInfantryLaneOrdered(Uint32 producer);
+    /// InfantryInMix is on and this is not Tornie content (its own infantry rules).
+    bool cityInfantryShare() const;
+    /// Preserve the original single's demand/admission when replacing it with a squad. Cash/accounting
+    /// still charge the entire actual squad; this never permits falling back to an ordinary single.
+    int infantryDemandValue(Uint32 item, int value) const;
+    /// InfantryInMix: the first Barracks or WOR \a yard should build for a city house with a measured infantry
+    /// share of 2% or more and neither; NONE_ID otherwise.
+    Uint32 infantryFirstProducer(BuildPass& pass, const BuilderBase* yard) const;
+    /// INFANTRY_LANE standing: a lane ordered by the rule now stands.
+    void updateInfantryLanes();
+    /// Logging state of the lines above only (no decision reads it); not saved.
+    int infantryMixOpeningBps_ = -1;
+    bool infantryMixLogged_ = false;
+    Uint32 infantryMixLogCycle_ = 0;
+    std::array<Uint32, 2> infantryLaneLogCycle_{};
+    std::array<Uint32, 2> infantryLaneStateLogCycle_{}; ///< Sampled demand diagnostics only; not saved.
+    /// InfantryLanes: the cycle each producer's lane rule has held since (0: not holding). Transient, like the
+    /// factory lanes' busy counts it reads: after a load the clock restarts the same way on every peer.
+    std::array<Uint32, 2> infantryLaneRuleSince_{};
+    /// Lanes ordered by InfantryLanes not yet standing, and the producers counted last pass (Barracks, WOR).
+    /// Read only for the INFANTRY_LANE standing line; not saved.
+    std::array<int, 2> infantryLaneOrdered_{};
+    std::array<int, 2> infantryLaneSeen_{};
+    /// City redevelopment for land value (default off; QuantBotRedevelop.cpp, RedevelopmentPolicy.h):
+    /// RoadLaneParks, LotParks and PollutionRelocation, each its own [Force Concentration] switch.
+    void chooseYardRedevelopment(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// A redevelopment order followed from choice to placement to its effect on the lots it is for.
+    struct RedevelopmentOrder {
+        int kind = 0;
+        Uint32 item = NONE_ID;
+        Coord site = Coord::Invalid();
+        Uint32 oldZone = NONE_ID;                    ///< PollutionRelocation: the zone to demolish once placed.
+        Uint32 orderCycle = 0, placedCycle = 0;
+        int harm = 0, newHarm = 0;                   ///< PollutionRelocation: harm to our lots at the old and new site.
+        std::vector<std::pair<Coord, int>> lots;     ///< Affected own R/C lots and their land value at the order.
+        std::vector<int> pollution;                  ///< Their pollution at the order.
+    };
+    std::vector<RedevelopmentOrder> redevelopmentOrders;  ///< Not saved (see QuantBotRedevelop.cpp).
+    RedevelopmentPolicy::Activity redevelopmentActivity;
+    Uint32 nextRelocationSearch = 0, nextParkSearch = 0;
+    /// Set around PollutionRelocation's site search: Industrial siting then keeps clear of our homes.
+    bool industrySeparationSearch = false;
+    /// Sites Industrial zones were relocated away from, with the cycle (no new Industrial zone near them
+    /// for RedevelopmentPolicy::kRelocatedFromMs). Not saved.
+    std::vector<std::pair<Coord, Uint32>> relocatedFrom;
+    bool nearRelocatedFrom(int x, int y) const;
+    /// RoadLaneParks / LotParks: once a game second, an own Park whose open side neighbours no longer
+    /// meet without it (later building closed the way round) is demolished and its tile made road.
+    void keepParkPassages();
+    bool parkKeepsUnitPassage(int x, int y) const;
+    void noteRedevelopmentOrder(int kind, Uint32 item, Coord site, Uint32 oldZone, Coord effectCentre);
+    void updateRedevelopmentOrders();
+    void noteIndustryPlaced(Coord site);
+    /// Footprint distance (Chebyshev, 1 = touching) from an Industrial zone at \a site to the
+    /// nearest own R/C lot standing now; 1000000 when there is none.
+    int industryHomeDistance(Coord site) const;
+    void noteHomePlaced(Coord site);
+    /// Whether a pending redevelopment order of \a item is waiting for \a site (the yard holds it).
+    bool redevelopmentSiteHeld(Uint32 item, Coord site) const;
+    std::vector<std::pair<Coord, int>> redevelopmentLots(Coord centre, int reach, Coord skip) const;
+public:
+    /// What the redevelopment switches did this game (SCENARIO_SWITCH_ACTIVITY, the probe).
+    const RedevelopmentPolicy::Activity& getRedevelopmentActivity() const { return redevelopmentActivity; }
+private:
+    Coord findLaneParkSite(int* gain = nullptr);
+    Coord findLotParkSite(int* gain = nullptr, bool* lotCleared = nullptr);
+    bool findPollutionRelocation(Uint32& zoneID, Coord& site, int& harm, int& newHarm);
+    int parkSourceLotGain(const DuneCity::ParkTerrainPolicy& terrain, int cx, int cy, int strength,
+                          Coord skip = Coord::Invalid()) const;
+    DuneCity::ParkTerrainPolicy plannedParkTerrain() const;
+    bool parkKeepsPassage(int x, int y) const;
+    bool turretClustersActive() const;
+    int clusterTurretGoal() const;
+    /// Our live or reserved turrets within kClusterReachTiles of one of our core buildings.
+    int clusterTurrets() const;
+    /// A legal Rocket Turret site beside the first core (yard, factories, refinery, port,
+    /// repair yard, in that order) with fewer than kClusterPerCore turrets: packed next to
+    /// the cluster's turrets, facing the observed front. One bounded window per core.
+    /// With \a palaces, the cores are our Palaces and each takes kPalaceGuardTurrets Rocket Turrets (PalaceTurrets).
+    Coord findClusterTurretLocation(bool palaces = false);
+    void chooseYardTurretCluster(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// PalaceTurrets (default off): plan one Palace guard turret from spare cash into the
+    /// TurretClusters pass fields when no cluster turret is planned.
+    void planPalaceTurrets(BuildPass& pass);
+    /// AirRaidTurrets (on by default; QuantBotAirDefencePolicy.h). Stefan, 2026-11-23: "also make
+    /// the ai respond when being bombed by planes by having more turrets dispersed". This build
+    /// pass's plan. It is scratch refilled by planAirRaidDefence every pass, like
+    /// visibleGroundTurretThreats; what a save must keep is the house's own record
+    /// (House::getAirRaid), which House saves.
+    struct AirRaidPlan {
+        bool active = false;     ///< bombed lately (or under threat) and the pace and caps allow an order this pass
+        bool threat = false;     ///< not bombed lately: the order answers the threat alone (AirThreatTurrets)
+        bool searched = false;   ///< the site search has run this pass
+        bool ordered = false;    ///< a yard took the turret (or its Wind Trap) this pass
+        int reserve = 0;         ///< cash that must remain after paying (QuantBotAirDefencePolicy::cashReserve)
+        int uncovered = 0;       ///< own buildings with no own Rocket Turret within kCoverTiles, at the search
+        bool nearHit = false;    ///< the chosen site serves a building in a recent hit's neighbourhood
+        Coord site = Coord::Invalid();
+    } airRaidPlan;
+    /// Opens this pass's plan when the house was bombed lately and may order: the cheap checks
+    /// only (switch, record, pace, caps) and the cash that has to remain.
+    void planAirRaidDefence(BuildPass& pass);
+    /// AirThreatTurrets: another team can bomb this house (it has an Airport or has flown a city
+    /// airplane, and City Plane Bombing is on).
+    bool cityPlaneThreat() const;
+    /// One Rocket Turret per pass across all yards at the plan's dispersed site, or the Wind Trap
+    /// that powers it; from spare cash only, the yard never saves for it.
+    void chooseYardAirRaidDefence(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// A legal Rocket Turret tile within kSiteReachTiles of an own building that has no own
+    /// Rocket Turret (standing or planned) within kCoverTiles: buildings near a recent bomb hit
+    /// first, then the one farthest from the turrets; beside it the tile farthest from them.
+    /// Invalid when every building is covered or no tile is legal. \a uncovered receives the
+    /// number of uncovered buildings, \a nearHit whether the site serves a hit's neighbourhood.
+    Coord findAirRaidTurretSite(int* uncovered = nullptr, bool* nearHit = nullptr);
+    /// The order was accepted: the house's record, the decision trace and the match log line.
+    void noteAirRaidTurretOrdered(BuildPass& pass, const BuilderTurn& turn, Coord site);
+    /// AirportTurrets (default off; QuantBotAirDefencePolicy.h). This build pass's plan, scratch
+    /// refilled by planAirportTurrets every pass: the ring counts come from the map and the
+    /// reservations, so nothing here needs saving.
+    struct AirportGuardPlan {
+        bool active = false;     ///< switch on, city game with bombing, an Airport short of its ring
+        bool searched = false;   ///< the site search has run this pass
+        bool ordered = false;    ///< a yard took the turret (or its Wind Trap) this pass
+        int reserve = 0;         ///< cash that must remain after paying (threatReserve)
+        int airports = 0;        ///< own Airports
+        int unguarded = 0;       ///< own Airports with fewer than kAirportGuardTurrets in their ring
+        int ring = 0;            ///< ring turrets of the Airport the site serves, at the search
+        int cost = 0;            ///< the chosen turret with its foundation
+        Uint32 airport = NONE_ID;   ///< the Airport the site serves
+        Coord site = Coord::Invalid();
+    } airportGuardPlan;
+    /// AirportTurrets switch, with the experiment-only DUNECITY_TEST_AIRPORT_TURRETS override.
+    bool airportTurretsEnabled() const;
+    void planAirportTurrets(BuildPass& pass);
+    /// One Rocket Turret per pass across all yards at the ring site, or the Wind Trap that powers
+    /// it; from cash beyond the economy's reserve only, the yard never saves for it.
+    void chooseYardAirportTurrets(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// A legal Rocket Turret tile in the ring (QuantBotAirDefencePolicy::kAirportGuardReachTiles)
+    /// of the first own Airport, by object id, short of its ring; invalid when every Airport has
+    /// its ring or no tile is legal. \a airport and \a ring receive that Airport and its count.
+    Coord findAirportGuardSite(Uint32* airport = nullptr, int* ring = nullptr, int* unguarded = nullptr);
+    /// Rocket Turrets at the front: FrontTurrets, AdvancingTurrets, TurretCreep, RearTurretRetire
+    /// and TurretDrill (all default off; TurretFrontPolicy.h, QuantBotTurretFront.cpp). The site
+    /// comes from a scan every TurretFrontPolicy::kScanPeriodCycles and waits here for a yard;
+    /// nothing is saved, a loaded game scans on its first pass.
+    enum class TurretFrontMode { None, Reinforce, Creep, Advance, Drill };
+    struct TurretFrontPlan {
+        bool active = false;     ///< a site waits and this pass may order it
+        bool ordered = false;    ///< a yard took the turret (or its Wind Trap) this pass
+        int reserve = 0;         ///< cash that must remain after paying (threatReserve)
+        TurretFrontMode mode = TurretFrontMode::None;
+        Coord site = Coord::Invalid();
+        Coord anchor = Coord::Invalid();  ///< attacked building (a) or the base's enemy-facing edge (b)
+        int cover = 0;           ///< own turrets near the anchor at the scan
+        int goal = 0;            ///< cover wanted there
+        int attackValue = 0;     ///< (a) value of the attack served
+        int forward = 0;         ///< (c) own turrets already in range of enemy buildings
+        int edge = 0;            ///< the edge's distance to the nearest enemy building
+        int armyLead = -1;       ///< (b) the army lead's distance to it (-1: not computed)
+        int armyUnits = 0;       ///< (b) own ground combat units counted for the lead
+        int drillBase = -1;      ///< (e) the enemy house whose base the drill builds into (-1: none)
+    } turretFrontPlan;
+    Uint32 turretFrontScanCycle = std::numeric_limits<Uint32>::max();
+    Uint32 turretRetireBucket = std::numeric_limits<Uint32>::max();
+    Uint32 turretLedgerBucket = std::numeric_limits<Uint32>::max();
+    Uint32 turretStateBucket = std::numeric_limits<Uint32>::max();
+    /// Every front order, followed until its turret stands at the site (placed) and has a unit as
+    /// its target (engaged), or it is missed (TurretFrontPolicy::kPlaceTimeoutCycles): the
+    /// activation counts of the match logs (TURRET_FRONT_PLACED/ENGAGED/MISSED, TURRET_FRONT_STATE)
+    /// and of turret_front_probe. Logging only, not saved.
+    struct TurretFrontOrder {
+        Coord site = Coord::Invalid();
+        TurretFrontMode mode = TurretFrontMode::None;
+        Uint32 cycle = 0;
+        Uint32 turret = NONE_ID;
+    };
+    std::vector<TurretFrontOrder> turretFrontOrders;
+    struct TurretFrontCounts { int ordered = 0, placed = 0, engaged = 0, missed = 0; };
+    std::array<TurretFrontCounts, 5> turretFrontCounts{};   ///< by TurretFrontMode
+    bool turretDrilling = false;                              ///< (e) the last scan found a drill site
+    int turretRetired = 0;                                    ///< (d) turrets sold or demolished
+    /// Why a waiting front site was not ordered on a pass (no silent override; TURRET_FRONT_STATE):
+    /// the yard never reached the front step, it already had an item, turrets were not buildable,
+    /// the site went, power, or funds.
+    enum TurretFrontBlock { BlockNotReached, BlockYardBusy, BlockUnavailable, BlockSiteGone, BlockPower, BlockFunds, BlockCount };
+    std::array<int, BlockCount> turretFrontBlocked{};
+    bool turretFrontYardSeen = false;                         ///< chooseYardTurretFront ran this pass
+    void trackTurretFrontOrders(Uint32 now);
+    /// The TURRET_FRONT rule name of an order's mode (front_reinforce, turret_creep, ...).
+    static const char* turretFrontRule(TurretFrontMode mode);
+    void logTurretFrontState(Uint32 now);
+    /// The four switches, each with an experiment-only DUNECITY_TEST_* override (0 or 1).
+    bool frontTurretsEnabled() const;
+    bool advancingTurretsEnabled() const;
+    bool turretCreepEnabled() const;
+    bool rearTurretRetireEnabled() const;
+    bool turretDrillEnabled() const;
+    void planTurretFront(BuildPass& pass);
+    void scanTurretFront(BuildPass& pass, bool reinforce, bool advance, bool creep, bool drill, bool retireDue);
+    /// One Rocket Turret per pass across all yards at the waiting site, or the Wind Trap that
+    /// powers it; from cash beyond the economy's reserve only.
+    void chooseYardTurretFront(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// TurretDrill: a drill order whose turret is not up yet stands at \a site, and the drill's last
+    /// scan found a site (it is still drilling).
+    bool drillOrderWaiting(Coord site) const;
+    /// TurretDrill: for the finished turret of the drill order at \a blocked, whose site the yard refused
+    /// at placement, the drill's waiting site, checked as a stored site is; the order moves with it.
+    /// Invalid while none waits: the turret waits for the next scan (kDrillScanPeriodCycles) instead of
+    /// the city turret search, which put 22-37 drill turrets a game 15 tiles or more from the mass.
+    Coord takeDrillSite(Coord blocked);
+    /// TURRET_LEDGER: every city house's turret count and upkeep, every two game minutes.
+    void logTurretLedger(Uint32 now);
+    /// InfantryBeachhead (default off; QuantBotBeachhead.cpp). Stefan, 2026-11-29: "you can use infantry
+    /// to capture enemy buildings on different rock formations and use them as a beachhead to grow a
+    /// base of rocket turrets and other buildings to capture the terrain". A rock formation is a
+    /// 4-connected area of rock and slab (as onOwnRockFormation). The unit pass sends two free
+    /// Troopers/Soldiers, fit to go and with a straight way clear of observed enemy fire, to a lightly
+    /// defended enemy zone on a formation where the house has no building; a formation without our
+    /// Construction Yard where we hold a captured zone is a beachhead, and the yards build Rocket
+    /// Turrets there first, then zones. Nothing here is saved:
+    /// a loaded game relabels the terrain and starts a new mission the same way on every peer.
+    /// A custom city game outside every campaign: where the switch acts and the state line is logged.
+    bool beachheadCityGame() const;
+    bool infantryBeachheadEnabled() const;
+    void updateInfantryBeachhead();
+    void planInfantryBeachhead(BuildPass& pass);
+    /// One beachhead order per scan across all yards: the waiting Rocket Turret (or the Wind Trap that
+    /// powers it) or zone, at its site.
+    void chooseYardInfantryBeachhead(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// What the house holds on one formation, with the turrets and zones its yards hold sites for there.
+    struct BeachheadHold {
+        int structures = 0, yards = 0, zones = 0, captured = 0, turrets = 0, rockTiles = 0;
+        int pendingTurrets = 0, pendingZones = 0;
+        Coord low = Coord::Invalid(), high = Coord::Invalid();   ///< bounds of our buildings there
+        std::vector<std::pair<Coord, Coord>> zoneRects;          ///< our zones there (origin, size)
+    };
+    void refreshBeachheadFormations(Uint32 now);
+    int beachheadFormationAt(int x, int y) const;
+    int beachheadFormationOf(Coord origin, Coord size) const;
+    std::map<int, BeachheadHold> surveyBeachheadFormations() const;
+    bool isBeachhead(int formation, const BeachheadHold& hold) const;
+    /// The best legal site for the next Rocket Turret (zone) there; @a rtRefused is set when Stefan's Rocket
+    /// Turret range rule refused a site every other test passed.
+    Coord findBeachheadTurretSite(int formation, const BeachheadHold& hold, bool* rtRefused = nullptr);
+    Coord findBeachheadZoneSite(int formation, const BeachheadHold& hold, bool* rtRefused = nullptr);
+    void trackBeachheadOrders(Uint32 now);
+    void logBeachheadState(Uint32 now, const std::map<int, BeachheadHold>& held) const;
+    std::vector<Uint32> beachheadLabels_;          ///< formation label of every tile, 0 off rock
+    std::vector<int> beachheadFormationTiles_;     ///< tiles of each label
+    std::vector<int> beachheadFormationKey_;       ///< each label's first tile index: its name in the logs
+    Uint32 beachheadLabelsCycle_ = std::numeric_limits<Uint32>::max();
+    /// One crew member's way to the zone, for the abandoned line: where it was last seen on its way, its
+    /// distance to the zone then (tenths of a tile), its health (percent) and the visible enemy fighters
+    /// within kGuardRadius of it then, and why and when it left the way (fate null while it is on it).
+    struct BeachheadCrewWatch {
+        Coord last = Coord::Invalid();
+        int left10 = -1, health = 0, nearEnemies = 0;  // not "near": a Windows header macro
+        const char* fate = nullptr;
+        Uint32 left = 0;
+    };
+    struct BeachheadMission {
+        bool active = false;
+        Uint32 zone = NONE_ID, cycle = 0;
+        int formationKey = -1, zoneHouse = -1;
+        std::array<Uint32, 2> crew{{NONE_ID, NONE_ID}};
+        std::array<BeachheadCrewWatch, 2> watch{};
+    } beachheadMission_;
+    /// The Zone Garrisons pass ended @a unit's Capture order (@a why, a literal): a crew member keeps it.
+    void noteBeachheadCrewEnded(Uint32 unit, const char* why);
+    /// Formations our missions captured on: a beachhead made there was made by an order (log only).
+    std::set<int> beachheadCapturedKeys_;
+    /// Where the scans without a mission stopped (cumulative, on the state line): scans, free soldiers
+    /// refused as hurt or under enemy fire, scans without a fit soldier, the enemy zones they saw, each
+    /// zone's first refusal, and lightly defended zones no fit soldier had a clear way to.
+    struct BeachheadFunnel {
+        int scans = 0, crewUnfit = 0, noCrew = 0, zones = 0, offRock = 0, ownRock = 0, smallRock = 0, held = 0,
+            retry = 0, unreachable = 0, noSide = 0, turret = 0, guarded = 0, wayUnsafe = 0;
+    } beachheadFunnel_;
+    /// Build-out needs that found no legal site, and those of them where the Rocket Turret range rule
+    /// (protocol 252) refused a site every earlier test had passed (cumulative, on the state line).
+    int beachheadNoSite_ = 0, beachheadRtRefused_ = 0;
+    std::map<Uint32, Uint32> beachheadRetryAfter_;  ///< zone -> cycle it may be tried again
+    Uint32 beachheadNextMission_ = 0;
+    std::set<int> beachheadKnown_;                  ///< formation keys that are beachheads
+    struct BeachheadPlan {
+        bool active = false, ordered = false, turret = false;
+        int formationKey = -1, reserve = 0, turrets = 0, zones = 0;
+        Coord site = Coord::Invalid();
+    } beachheadPlan_;
+    Uint32 beachheadScanCycle_ = std::numeric_limits<Uint32>::max();
+    struct BeachheadOrder { Coord site; Uint32 item; int formationKey; Uint32 cycle; };
+    std::vector<BeachheadOrder> beachheadOrders_;   ///< logging only: placed or missed
+    struct BeachheadCounts {
+        int orders = 0, captured = 0, abandoned = 0, made = 0, lost = 0;
+        int turretsOrdered = 0, turretsPlaced = 0, zonesOrdered = 0, zonesPlaced = 0, missed = 0;
+    } beachheadCounts_;
+    Uint32 beachheadStateBucket_ = std::numeric_limits<Uint32>::max();
+    /// ExtraAirports (default off; CityAircraft::extraAirportPays). This build pass's plan, scratch
+    /// refilled by planExtraAirport every pass from the house's own plane record; nothing is saved.
+    struct ExtraAirportPlan {
+        bool active = false;          ///< switch on and another Airport would repay its price
+        bool ordered = false;         ///< a yard took the Airport this pass
+        int airports = 0;             ///< own Airports, standing and queued
+        int flightsEnded = 0;         ///< own plane flights that have ended
+        int64_t valuePerFlight = 0;   ///< combat record of the plane over its ended flights, credits
+        int reserve = 0;              ///< cash that must remain after paying
+    } extraAirportPlan;
+    /// ExtraAirports switch, with the experiment-only DUNECITY_TEST_EXTRA_AIRPORTS override.
+    bool extraAirportsEnabled() const;
+    void planExtraAirport(BuildPass& pass);
+    /// One more Airport per pass across all yards while extraAirportPlan is active: from spare cash
+    /// only, never saved for, with power to run it and a site for it.
+    void chooseYardExtraAirport(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// MassHold: health-weighted value of our live (Rocket Turrets: powered) turrets within
+    /// kMassTurretSupportTiles of \a building.
+    int64_t turretSupportNear(const ObjectBase* building) const;
+    /// MassHold: free troops (\a ids) not yet at the home rally walk there in Area Guard;
+    /// returns how many were ordered.
+    int gatherHeldMass(const std::vector<Uint32>& ids);
+    /// MassHold applies: the switch is on and this is a city skirmish game (city simulation on,
+    /// custom game), the economy package's scope (docs/formations.md, "Default-change checks").
+    bool massHoldActive() const;
+    /// Directed waves (CounterPunch / LeaderRaid / GangUpLeader, default off; docs/formations.md
+    /// "Counter-punch, leader raids and ganging up"). Derived from live state and the saved wave,
+    /// defence and sighting state at each attack check; nothing new is saved.
+    struct DirectedWave {
+        int team = -1;              ///< Target team, -1 for the ordinary wave objective.
+        bool bypass = false;        ///< Skip the army threshold, wave readiness, bundle and outnumbered gates.
+        bool watch = false;         ///< A window may open soon: recheck the attack in 15 s.
+        const char* kind = "";
+        int64_t own = 0, leader = 0, others = 0, guard = 0, away = 0;
+    };
+    bool directedWaveSwitches() const;
+    DirectedWave directedWave() const;
+    DirectedWave pendingDirected;               ///< attack()'s verdict for its own launchGroundHunt()
+    Uint32 pendingDirectedCycle = std::numeric_limits<Uint32>::max();
     /// Net-income buckets, a legal next technology and its bounded savings plan.
     bool simpleTechPolicyActive() const;
     void planTechSavings(BuildPass& pass);
+    /// DuneCity campaign goals: keep a treasury goal's bank (docs/city-campaign.md).
+    void planMissionObjectives(BuildPass& pass);
     bool spendingEmergency(BuildPass& pass, Uint32 item);
     bool incomeTechAdmits(BuildPass& pass, Uint32 item, int cost, bool upgrade = false);
     bool spendingAdmits(BuildPass& pass, Uint32 item, int cost, bool upgrade = false);
@@ -1976,6 +2962,22 @@ private:
     void traceCapitalOutcome(BuildPass& pass);
     /// Match option and hashed policy switch; never consumes RNG or adds saved AI state.
     bool researchLabPolicyActive() const;
+    /// Stefan, 2026-11-29: Civ Wars "is really just dune city mod with a different map seeding to
+    /// start and research at beginning" ... "plus research on". Its research is its own (generated
+    /// match or CivWars mod): never Dune City's deferral (CityResearchOrder) or income pacing of its
+    /// Lab and studies (CityCapitalPacing), and a tax-covered city funds them from cash in hand
+    /// without the working reserve (canFundTechInvestment). Every other Dune City AI rule applies.
+    bool civWarsResearch() const;
+    /// AiSteadyResearch (Stefan, 2026-11-30: "i started at level 6 and no house is researching"): a Custom,
+    /// non-campaign house under the Research Lab rule researches to tech 9 as required technology, through
+    /// fighting at its base, never deferred (CityResearchOrder) or income-paced (CityCapitalPacing).
+    bool steadyResearch() const;
+    /// AiSteadyResearch with Technology Installments: a study takes nothing up front, so it needs no price
+    /// test and no savings, only a ready economy and an active Lab.
+    bool steadyResearchInstallments() const;
+    /// AiSteadyResearch economy (Main, 2026-11-30): cash in hand covers the Lab still to be built, the next
+    /// study and the research reserve, with or without spice or tax income.
+    bool steadyResearchFunded(BuildPass& pass);
     /// Break ordinary fleet/crime research vetoes; Civ Wars always retains progression.
     bool researchRequired(const BuildPass& pass) const;
     void planCityResearchOrder(BuildPass& pass);
@@ -1995,6 +2997,22 @@ private:
     bool openingWorkersNeeded(BuildPass& pass);
     int harvesterInvestmentReserve(BuildPass& pass);
     bool campaignEconomySupport() const;
+    bool campaignHelperPowerPaybackActive() const;
+    bool vanillaCustomEconomy() const;
+    int powerPaybackMinutes() const;
+    /// CampaignHelperNoConcrete (default on) applies: the switch is read first, so with it off
+    /// nothing else is evaluated. This house then orders no slab and plans no foundation.
+    bool campaignHelperNoConcrete() const;
+    /// The same for one building: false for a production building while
+    /// CampaignHelperFactoryConcrete keeps its foundation.
+    bool campaignHelperNoConcrete(Uint32 item) const;
+    /// CampaignHelperBeeline: whether the unfinished opening ladder admits this purchase (its goal,
+    /// a missing prerequisite at any depth, the first windtrap, or a harvester while fewer than two
+    /// exist). Callers test pass.campaignHelperBeeline first.
+    bool campaignHelperBeelineAdmits(const BuildPass& pass, Uint32 item) const;
+    /// CampaignHelperBeeline: a builder upgrade is admitted only when the goal or one of its missing
+    /// prerequisites needs that builder's next level. Callers test pass.campaignHelperBeeline first.
+    bool campaignHelperBeelineAdmitsUpgrade(const BuildPass& pass, const BuilderBase* builder) const;
     int campaignRefineryReplacementCost(BuildPass& pass);
     bool needsFirstTransport(BuildPass& pass);
     static int initialCityPopulation(Uint32 item);
@@ -2035,6 +3053,7 @@ private:
     int buildingCapitalCost(BuildPass& pass, Uint32 item);
     int cityBuildTicks(BuildPass& pass, Uint32 item);
     bool cityBootstrapNeeded(BuildPass& pass);
+    PlacementPurpose cityPlacementPurpose(BuildPass& pass, Uint32 item);
     int cityBootstrapReserve(BuildPass& pass);
     int coreCoverageShortfall(BuildPass& pass);
     Uint32 storageExpansionItem(BuildPass& pass, const BuilderBase* builder);
@@ -2046,6 +3065,8 @@ private:
     /// Repairs a damaged structure under the repair policy.
     void buildRepair(BuildPass& pass, const StructureBase* pStructure);
     /// One producer's turn: shared rules, then its type's handler.
+    bool buildColonistTurret(BuildPass& pass, BuilderTurn& turn);
+    bool buildColonistTransport(BuildPass& pass, BuilderTurn& turn);
     void buildProducer(BuildPass& pass, const StructureBase* pStructure);
     bool buildTechSavings(BuildPass& pass, BuilderTurn& turn);
     /// Per-builder bookkeeping and status telemetry.
@@ -2054,6 +3075,8 @@ private:
     bool recoverBuilderConstruction(BuildPass& pass, BuilderTurn& turn);
     /// Bulk-slab yard upgrade; true ends the turn.
     bool upgradeYardForConcrete(BuildPass& pass, BuilderTurn& turn);
+    bool campaignHelperTimedYardUpgrade(BuildPass& pass, BuilderTurn& turn);
+    bool enemyAirCapable() const;
     /// Campaign repair capacity; true ends the turn.
     bool buildCampaignRepairYard(BuildPass& pass, BuilderTurn& turn);
     /// Withholds the cash this builder must not spend.
@@ -2073,6 +3096,7 @@ private:
     /// Starport purchases.
     void buildStarPort(BuildPass& pass, BuilderTurn& turn);
     bool produceItemWithLogging(BuildPass& pass, BuilderTurn& turn, Uint32 itemID, int sourceLine, const char* rule = "unit_mix_or_prerequisite");
+    bool campaignYardUpgradeReady(BuildPass& pass, const BuilderBase* builder);
     bool upgradeWithLogging(BuildPass& pass, BuilderTurn& turn, int sourceLine);
     bool queueFoundedStructure(BuildPass& pass, BuilderTurn& turn, Uint32 item, int sourceLine, const char* rule="campaign_rebuild");
     bool queueCampaignWindtrap(BuildPass& pass, BuilderTurn& turn, int nextDemand);
@@ -2100,6 +3124,8 @@ private:
     void chooseYardCityFoundations(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
     /// Core protection, power reserve, reactor and production recovery.
     void chooseYardCoreEconomy(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// CampaignHelperBeeline: the opening ladder's next step owns the yard, saving for it if short.
+    void chooseYardHelperBeeline(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
     /// City opening refineries, zones, vehicle factory and first transport.
     void chooseYardCityOpening(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
     /// Crime services, refineries and repair support.
@@ -2122,12 +3148,51 @@ private:
     void useSpareYardCapacity(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
     /// Places a finished structure; true ends the turn.
     bool placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// AiCancelStuckBuild: the yard's finished building is cancelled through the ordinary cancel/refund
+    /// path (Player::doCancelItem) and its site plans dropped, so the yard goes on with its queue.
+    void cancelStuckBuild(BuildPass& pass, YardTurn& yardTurn, const char* reason);
+    /// AiPlanBuilding: how many orders the yard may hold before its planner runs again. 1, or
+    /// AiPlanBuildingAhead while every order in it is a plan of ours still to be finished.
+    int yardOrderSlots(const BuilderBase* yard) const;
+    /// AiPlanBuilding: plans the yard's building on site as a human plans one (Player::doReservePlacement).
+    /// False: the plan was refused and the building is ordered as before.
+    bool planBuilding(BuildPass& pass, BuilderTurn& turn, Uint32 item, Coord site, const char* rule);
+    /// AiPlanBuilding: reports plans the yards finished, dates stale plans and cancels those stale for
+    /// AiPlanBuildingStaleSeconds (Player::doCancelReservation). Once a build pass.
+    void managePlans(BuildPass& pass);
+    /// Bookkeeping and the AI_PLACED line for a building of ours just placed, by the yard's
+    /// placement (placeYardStructure) or by the engine on its plan (managePlans).
+    void notePlaced(BuildPass& pass, Uint32 yardID, Uint32 item, Coord location, bool threatTolerant,
+                    int orderSeconds, bool plan);
     bool onInstallments(BuilderTurn& turn, Uint32 item);
     bool hasPowerBufferForTurret(BuildPass& pass);
     void selectCrimeService(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn, const char* rule);
     bool starportUnlocks(BuildPass& pass, BuilderTurn& turn, Uint32 goal);
     /// Fires a ready palace weapon: summon/saboteur, or the Death Hand at the largest enemy base.
     void firePalaceWeapon(const Palace* pPalace);
+    /// Cash a house keeps, beyond this pass's reserves, after paying for a city airplane.
+    static constexpr int kCityAirplaneCashFloor = 3000;
+    /// City Plane Purchase: buys a city airplane at each own Airport that can sell one, from
+    /// what this pass left over (QuantBotBuild.cpp).
+    void buyCityAirplanes(BuildPass& pass);
+    /// PlaneSpam: the army cannot take this pass's money. `capped`: the queue-inclusive army is at
+    /// its military budget; `stalled`: every own military producer is busy, or the house has none.
+    bool planeSpamArmyHeld(const BuildPass& pass, bool& capped, bool& stalled) const;
+    /// Planes PlaneSpam bought (match log and probes only; not saved, no effect on play).
+    Uint64 planeSpamBuys_ = 0;
+    /// Minute of the last CITY_PLANE_SPAM_HELD line (log only; not saved, no effect on play).
+    Uint32 planeSpamHeldLogMinute_ = std::numeric_limits<Uint32>::max();
+    /// The reserve the last buyCityAirplanes pass kept after a plane (probes only; not saved, no effect on play).
+    int cityPlaneReserve_ = 0;
+    /// PlaneSpam's economy gate: no zone kind the city's growth target still admits
+    /// (cityAdmitsStructure) has a legal site (findPlaceLocation). True outside Dune City.
+    bool cityBuiltOutForPlanes(BuildPass& pass);
+    /// The house's cumulative income: spice harvested plus city tax received (whole credits).
+    int64_t planeSpamIncome() const;
+    /// This house's plane spend in the current ten-minute window (SAVEGAMEVERSION 9918).
+    DuneCity::CityAircraft::PlaneSpamWindow planeSpamWindow_{};
+    void savePlaneSpamWindow(OutputStream& stream) const;
+    void loadPlaneSpamWindow(InputStream& stream);
     /// The Fighter role's build-phase work instead of build(): retreat point and palace weapons.
     void fighterPass();
     void attack(int militaryValue);

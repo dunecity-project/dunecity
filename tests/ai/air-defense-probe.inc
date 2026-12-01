@@ -1,4 +1,5 @@
 // Real target selection with a tempting raid and simultaneous home/worker threat.
+#include <SpatialGrid.h>
 #include <players/AirStrikePolicy.h>
 #include <units/Ornithopter.h>
 
@@ -503,6 +504,12 @@ void runAirDefenseProbe(Game& game) {
             bot->defenceAssignments.clear();bot->defenceResponseCycles.clear();
             for(auto* bird:fleet) {bird->setVisible(VIS_ALL,false);bot->doSetAttackMode(bird,STOP);}
             for(auto* ground:{prey,foot,escortA,escortB,deviator}) ground->setVisible(VIS_ALL,false);
+            // Retired, they also give their ground back: nothing processes them any more, so each
+            // would keep the tile it stopped on. Since harvesters keep a route still being requested
+            // or searched (protocol 228), the workers drive off to spice instead of dropping the job
+            // where they spawned; worker1 stopped on the launcher rescue's mountain ring below.
+            for(auto* ground:{prey,foot,escortA,escortB,deviator,worker1,worker2})
+                if(ground) currentGameMap->removeObjectFromMap(ground->getObjectID());
             turret->setVisible(VIS_ALL,false);
             // Hand the fixture back exactly as the human-order check left it.
             bot->onHumanUnitOrder(air->getObjectID());bot->doAttackObject(air,raid,true);
@@ -1086,8 +1093,17 @@ void runAirDefenseProbe(Game& game) {
             };
             // Fixture sizing only: the smallest army value whose infantry share has
             // room for one Trooper and no room for a second of either offer. The
-            // assertions below count actual orders, not this arithmetic.
-            const int cityInfantryPercent=10;     // Brutal
+            // assertions below count actual orders, not this arithmetic. The share
+            // is measured like a unit-mix slot (no fixed difficulty quota since
+            // protocol 138), so the fixture reads the share this house's pass
+            // actually uses; with no combat yet it does not depend on the army value.
+            setCityCredits(200000);
+            clearCityQueues();cityPass(100000);
+            const int cityInfantryPercent=bot->getAllocationSnapshot().infantryQuotaBps/100;
+            clearCityQueues();
+            SDL_Log("AIR_DEFENSE_DIAG: city_infantry_share_percent=%d",cityInfantryPercent);
+            require(cityInfantryPercent>0 && cityInfantryPercent<100,
+                "The city fixture house has no measurable infantry share to size the quota from");
             auto admits=[&](int64_t owned,int64_t army,int64_t value) {
                 return (owned+value)*100 <= (army+value)*cityInfantryPercent;
             };
@@ -1103,6 +1119,20 @@ void runAirDefenseProbe(Game& game) {
                 && !admits(firstValue,oneTrooperArmy+1+firstValue,cheapestValue))
                 ++oneTrooperArmy;
             const int roomyArmy=oneTrooperArmy*4;
+            // The share follows the fixture's producers (vehicle slots lower it), so a
+            // section that changes them sizes its roomy army again: four times the
+            // smallest army with room for one Trooper at the share its pass uses.
+            auto roomyArmyNow=[&] {
+                clearCityQueues();cityPass(roomyArmy);
+                const int percent=bot->getAllocationSnapshot().infantryQuotaBps/100;
+                clearCityQueues();
+                require(percent>0 && percent<100,
+                    "The city fixture has no measurable infantry share to size its army from");
+                int army=0;
+                while(army<2000000 && int64_t(firstValue)*100>int64_t(army+firstValue)*percent) ++army;
+                SDL_Log("AIR_DEFENSE_DIAG: city_roomy_army share=%d army=%d",percent,army*4);
+                return army*4;
+            };
             setCityCredits(200000);
 
             // No air at all, then an aircraft the house cannot see: neither is a
@@ -1191,12 +1221,20 @@ void runAirDefenseProbe(Game& game) {
                 require(cityFactory->isAvailableToBuild(Unit_Launcher),
                     "The city fixture factory cannot build launchers, so the floor proves nothing");
                 structureList.push_back(cityFactory);
-                clearCityQueues();
-                while(cityFactory->getProductionQueueSize()>0)
-                    cityFactory->doCancelItem(cityFactory->getCurrentProducedItem());
-                cityPass(roomyArmy);
-                SDL_Log("AIR_DEFENSE_DIAG: city_launcher_floor_bps=%d troop_orders=%d",
-                    bot->lastUnitMixBps[2],troopOrders());
+                auto clearFactory=[&] {
+                    while(cityFactory->getProductionQueueSize()>0)
+                        cityFactory->doCancelItem(cityFactory->getCurrentProducedItem());
+                };
+                // Vehicle slots are now available, so the measured infantry share is
+                // smaller than in the WOR-only fixture above. Size this army from the
+                // share the pass uses here: roomy, four times the smallest army with
+                // room for one Trooper.
+                clearFactory();
+                const int launcherArmy=roomyArmyNow();
+                clearFactory();
+                cityPass(launcherArmy);
+                SDL_Log("AIR_DEFENSE_DIAG: city_launcher_floor_bps=%d troop_orders=%d army=%d",
+                    bot->lastUnitMixBps[2],troopOrders(),launcherArmy);
                 require(bot->lastUnitMixBps[2]>=UnitMixPolicy::kMobileAntiAirFloorBps,
                     "City rocket infantry weakened the mobile anti-air launcher floor");
                 require(troopOrders()>0,
@@ -1243,12 +1281,13 @@ void runAirDefenseProbe(Game& game) {
                 auto& squadSpec=game.objectData.data[Unit_Troopers][owner->getHouseID()];
                 const bool savedTrooperEnabled=trooperSpec.enabled;
                 const bool savedSquadEnabled=squadSpec.enabled;
+                const int worArmy=roomyArmyNow();
                 cityRaider->setVisible(owner->getTeamID(),false);
-                clearCityQueues();cityPass(roomyArmy);
+                clearCityQueues();cityPass(worArmy);
                 require(!yardOrdersWor(),"A city founded a WOR for an aircraft it cannot see");
                 cityRaider->setVisible(owner->getTeamID(),true);
                 trooperSpec.enabled=false;squadSpec.enabled=false;
-                clearCityQueues();cityPass(roomyArmy);
+                clearCityQueues();cityPass(worArmy);
                 require(!yardOrdersWor(),
                     "A city founded a WOR with no enabled troop content to make in it");
                 trooperSpec.enabled=savedTrooperEnabled;squadSpec.enabled=savedSquadEnabled;
@@ -1263,7 +1302,7 @@ void runAirDefenseProbe(Game& game) {
                     "The WOR fixture needs an absent troop prerequisite");
                 trooperSpec.prerequisiteStructuresSet.set(missingTroopPrerequisite);
                 squadSpec.prerequisiteStructuresSet.set(missingTroopPrerequisite);
-                clearCityQueues();cityPass(roomyArmy);
+                clearCityQueues();cityPass(worArmy);
                 require(!yardOrdersWor(),
                     "A city founded a WOR whose troops lack another required building");
                 trooperSpec.prerequisiteStructuresSet=savedTroopPrerequisites;
@@ -1272,7 +1311,7 @@ void runAirDefenseProbe(Game& game) {
                 clearCityQueues();
                 bool founded=false;
                 for(int pass=0;pass<6 && !founded;++pass) {
-                    cityPass(roomyArmy);
+                    cityPass(worArmy);
                     founded=yardOrdersWor();
                     if(!founded) clearCityQueues();
                 }
@@ -1584,6 +1623,184 @@ void runAirDefenseProbe(Game& game) {
             unitList=policyUnits;structureList=policyStructures;
             bot->difficulty=QuantBot::Difficulty::Brutal;
             SDL_Log("AIR_DEFENSE_DIAG: difficulty_air_policy_checked=1");
+        }
+        {
+            // FFA90866 ended with one base-less Ornithopter and an idle army:
+            // attack-at-air drops out of range, ordinary rocket Hunt skips it.
+            const auto priorUnits=unitList;
+            const auto priorStructures=structureList;
+            const auto priorBullets=bulletList;
+            const auto priorExplosions=game.getExplosionList();
+            const auto priorDifficulty=bot->difficulty;
+            auto priorManualOrders=bot->manualUnitOrders;
+            auto priorDefenceAssignments=bot->defenceAssignments;
+            const Coord previousOrigin=origin;
+            const Uint32 priorCycle=game.gameCycleCount;
+            const auto priorBudget=game.negotiatedBudget,priorTokens=game.carryOverTokens;
+            struct Occupancy {
+                Tile* tile;
+                std::forward_list<Uint32> air,infantry,underground,ground;
+            };
+            std::vector<Occupancy> occupied;
+            for(int y=0;y<currentGameMap->getSizeY();++y)
+                for(int x=0;x<currentGameMap->getSizeX();++x) {
+                    auto* tile=currentGameMap->getTile(x,y);
+                    if(tile->hasAnObject()) occupied.push_back({tile,{},{},{},{}});
+                }
+            require(game.getSpatialGrid(),"Residual-air fixture needs a real target index");
+            auto arenaGrid=std::make_unique<SpatialGrid>(currentGameMap->getSizeX(),
+                currentGameMap->getSizeY(),game.getSpatialGrid()->getCellSize());
+            std::unique_ptr<SpatialGrid> priorGrid;
+            const auto restoreArena=[&] {
+                // No saved actor is processed in the isolated lists. Look up no
+                // dead aircraft pointer: retire only actors still in the arena.
+                const auto retire=[&](ObjectBase* object) {
+                    currentGameMap->removeObjectFromMap(object->getObjectID());
+                    game.getSpatialGrid()->unregister(object->gridHandle);
+                    object->setHealth(0);object->setActive(false);
+                };
+                for(auto* unit:unitList) retire(unit);
+                for(auto* structure:structureList) retire(structure);
+                for(auto* bullet:bulletList) delete bullet;
+                for(auto* explosion:game.getExplosionList()) delete explosion;
+                bulletList=priorBullets;game.getExplosionList()=priorExplosions;
+                game.spatialGrid=std::move(priorGrid);
+                for(auto& cell:occupied) {
+                    cell.tile->assignedAirUnitList.swap(cell.air);
+                    cell.tile->assignedInfantryList.swap(cell.infantry);
+                    cell.tile->assignedUndergroundUnitList.swap(cell.underground);
+                    cell.tile->assignedNonInfantryGroundObjectList.swap(cell.ground);
+                }
+                currentGameMap->rebuildObjectTiles();
+                unitList=priorUnits;structureList=priorStructures;
+                bot->difficulty=priorDifficulty;bot->manualUnitOrders=std::move(priorManualOrders);
+                bot->defenceAssignments=std::move(priorDefenceAssignments);
+                game.gameCycleCount=priorCycle;game.negotiatedBudget=priorBudget;game.carryOverTokens=priorTokens;
+                origin=previousOrigin;
+            };
+            struct RestoreArena {
+                const decltype(restoreArena)& restore;
+                ~RestoreArena() {restore();}
+            } restore{restoreArena};
+            priorGrid=std::move(game.spatialGrid);game.spatialGrid=std::move(arenaGrid);
+            for(auto& cell:occupied) {
+                cell.tile->assignedAirUnitList.swap(cell.air);
+                cell.tile->assignedInfantryList.swap(cell.infantry);
+                cell.tile->assignedUndergroundUnitList.swap(cell.underground);
+                cell.tile->assignedNonInfantryGroundObjectList.swap(cell.ground);
+            }
+            currentGameMap->rebuildObjectTiles();
+            unitList.clear();structureList.clear();bulletList.clear();game.getExplosionList().clear();
+            origin=Coord::Invalid();
+            for(int y=2;y+12<currentGameMap->getSizeY() && origin.isInvalid();++y)
+                for(int x=2;x+26<currentGameMap->getSizeX() && origin.isInvalid();++x) {
+                    bool clear=true;
+                    for(int dy=0;dy<12 && clear;++dy)for(int dx=0;dx<26;++dx) {
+                        const auto* tile=currentGameMap->getTile(x+dx,y+dy);
+                        if(tile->hasAGroundObject() || tile->isMountain()) {clear=false;break;}
+                    }
+                    if(clear) origin=Coord(x,y);
+                }
+            require(origin.isValid(),"Residual-air fixture needs a real walkable corridor");
+            auto* interceptor=spawn(owner,Unit_Launcher,Coord(2,5));
+            auto* nonAA=spawn(owner,Unit_Tank,Coord(2,8));
+            auto* survivor=spawn(enemy,Unit_Ornithopter,Coord(24,5));
+            unitList.clear();structureList.clear();
+            unitList.push_back(interceptor);unitList.push_back(nonAA);unitList.push_back(survivor);
+            bot->difficulty=QuantBot::Difficulty::Easy;
+            bot->manualUnitOrders.clear();bot->defenceAssignments.clear();
+            bot->doSetAttackMode(interceptor,AREAGUARD);
+            bot->doSetAttackMode(nonAA,AREAGUARD);
+            survivor->doSetAttackMode(STOP);
+            require(interceptor->canAttack(survivor) && !nonAA->canAttack(survivor),
+                "Residual-air fixture does not distinguish real anti-air weapons");
+            require(!interceptor->isInWeaponRange(survivor),
+                "Residual-air fixture started in firing range");
+            const Coord start=interceptor->getLocation();
+            survivor->setVisible(VIS_ALL,false);
+            bot->huntResidualAircraft();
+            require(interceptor->getLocation()==start && !interceptor->wasForced(),
+                "Residual-air hunt inferred a hidden aircraft");
+            survivor->setVisible(owner->getTeamID(),true);
+            bot->onHumanUnitOrder(interceptor->getObjectID());
+            bot->checkAllUnits();
+            require(interceptor->getLocation()==start && !interceptor->wasForced(),
+                "Residual-air hunt stole a human-ordered launcher");
+            bot->manualUnitOrders.clear();
+            bot->doSetAttackMode(interceptor,RETREAT);
+            bot->huntResidualAircraft();
+            require(interceptor->getAttackMode()==RETREAT,
+                "Residual-air hunt cancelled an explicit retreat");
+            bot->doSetAttackMode(interceptor,AREAGUARD);
+            interceptor->setHealth(interceptor->getMaxHealth()/8);
+            bot->huntResidualAircraft();
+            require(!interceptor->wasForced(),
+                "Residual-air hunt stole a launcher needed for repair");
+            interceptor->setHealth(interceptor->getMaxHealth());
+            auto* ground=spawn(enemy,Unit_Tank,Coord(22,9));
+            bot->doAttackObject(interceptor,ground,true);
+            for(int step=0;step<30;++step) {
+                const Coord groundDestination=interceptor->getDestination();
+                bot->huntResidualAircraft();
+                require(interceptor->getTarget()==ground && interceptor->getDestination()==groundDestination,
+                    "Residual-air hunt stole a legitimate higher-priority ground target");
+                game.negotiatedBudget=15000;game.carryOverTokens=0;
+                game.processObjects();++game.gameCycleCount;
+            }
+            unitList.remove(ground);ground->setHealth(0);
+            currentGameMap->removeObjectFromMap(ground->getObjectID());
+            game.getSpatialGrid()->unregister(ground->gridHandle);
+            bot->doMove2Pos(interceptor,interceptor->getLocation().x,interceptor->getLocation().y,false);
+            require(!interceptor->getTarget() && !interceptor->wasForced(),
+                "Residual-air fixture retained its competing ground order");
+            // The retained Easy army had six idle launchers, five at full HP.
+            // Exercise the controller's bounded three-responder team, not a
+            // single launcher's lethality with classic fixed-impact rockets.
+            const std::array<UnitBase*,3> responders{interceptor,
+                spawn(owner,Unit_Launcher,Coord(2,2)),spawn(owner,Unit_Launcher,Coord(2,10))};
+            std::array<Coord,3> starts;
+            std::array<Uint32,3> responderIDs;
+            for(size_t i=0;i<responders.size();++i) {
+                bot->doSetAttackMode(responders[i],AREAGUARD);
+                require(responders[i]->canAttack(survivor) && !responders[i]->isInWeaponRange(survivor),
+                    "Residual-air team member did not start outside its real firing range");
+                starts[i]=responders[i]->getLocation();responderIDs[i]=responders[i]->getObjectID();
+            }
+            const Coord nonAADestination=nonAA->getDestination();
+            bot->huntResidualAircraft();
+            require(nonAA->getDestination()==nonAADestination && !nonAA->wasForced(),
+                "Residual-air hunt recruited a weapon that cannot hit aircraft");
+            for(size_t i=0;i<responders.size();++i)
+                require(responders[i]->wasForced() && responders[i]->getDestination()!=starts[i],
+                    "Residual-air team member did not receive a real AI approach order");
+            const Uint32 survivorID=survivor->getObjectID();
+            const int shotsBefore=game.combatStats.launcherFiresOnOrni;
+            std::array<bool,3> approached{};
+            bool damaged=false,killed=false;
+            int steps=0;
+            for(;steps<9000 && !killed;++steps) {
+                if(steps%100==0) bot->checkAllUnits();
+                game.negotiatedBudget=15000;game.carryOverTokens=0;
+                game.processObjects();++game.gameCycleCount;
+                for(size_t i=0;i<responderIDs.size();++i) {
+                    const auto* responder=game.getObjectManager().getObject(responderIDs[i]);
+                    require(responder && responder->isActive() && responder->getHealth()>0,
+                        "Residual-air fixture lost a responder before its approach was checked");
+                    approached[i]|=blockDistance(starts[i],responder->getLocation())>3;
+                }
+                const auto* live=game.getObjectManager().getObject(survivorID);
+                damaged|=!live || live->getHealth()<live->getMaxHealth();
+                killed=!live || live->getHealth()<=0;
+            }
+            const auto* remaining=game.getObjectManager().getObject(survivorID);
+            int approaches=0;
+            for(bool moved:approached) approaches+=int(moved);
+            SDL_Log("AIR_DEFENSE_DIAG: residual_air_hunt approach=%d/3 damage=%d kill=%d cycles=%d shots=%d "
+                "remaining_hp=%d visible=%d",
+                approaches,int(damaged),int(killed),steps,game.combatStats.launcherFiresOnOrni-shotsBefore,
+                remaining?remaining->getHealth().lround():0,remaining?int(remaining->isVisible(owner->getTeamID())):0);
+            require(approaches==int(responders.size()) && damaged && killed && game.combatStats.launcherFiresOnOrni>shotsBefore,
+                "Residual-air AI approach did not actually damage and kill the survivor");
         }
     } catch(...) {unitList=savedUnits;structureList=savedStructures;throw;}
     unitList=savedUnits;structureList=savedStructures;

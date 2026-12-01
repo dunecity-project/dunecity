@@ -16,6 +16,7 @@
  */
 
 #include "QuantBotInternal.h"
+#include <dunecity/HospitalCare.h>
 
 using QuantBotInternal::mobileCombatItem;
 
@@ -113,7 +114,9 @@ QuantBot::QuantBot(House* associatedHouse, const std::string& playername, Diffic
 
     // Single missions already use campaign mode, including the legacy OFF arm.
     // Policy scope is separate from campaign progression and saved AI mode.
-    if (isScenarioGameType(currentGame->gameType) || currentGame->gameType == GameType::LoadSavegame) {
+    // The DuneCity campaign's maps are Custom-Game city maps: every QuantBot keeps Custom rules there.
+    if ((isScenarioGameType(currentGame->gameType) || currentGame->gameType == GameType::LoadSavegame)
+        && !currentGame->getGameInitSettings().isDuneCityCampaign()) {
 		gameMode = GameMode::Campaign;
 	}
 	else {
@@ -151,7 +154,7 @@ QuantBot::QuantBot(House* associatedHouse, const std::string& playername, Diffic
 
 std::string QuantBot::getDifficultyName() const {
     switch (difficulty) {
-        case Difficulty::Easy: return "easy";
+        case Difficulty::Easy: return easiest ? "easiest" : "easy";
         case Difficulty::Medium: return "medium";
         case Difficulty::Hard: return "hard";
         case Difficulty::Brutal: return "brutal";
@@ -169,12 +172,18 @@ void QuantBot::init() {
 	// Clear idle harvester counters (important for loading saved games)
     idleHarvesterCounters.clear();
     harvesterMovingCounters.clear();
+    storageOverflowRecovery = false;
 
 	SDL_Log("QuantBot initialized with external configuration");
 }
 
 
 QuantBot::~QuantBot() = default;
+
+bool QuantBot::wantsGarrisonTactic(bool configured) const {
+    return configured || (currentGame != nullptr && currentGame->isCitySimEnabled()
+        && currentGame->getGameInitSettings().getGameOptions().garrisoningAndCapturing);
+}
 
 
 bool QuantBot::hasExplicitUnitCountOverride() const {
@@ -224,8 +233,24 @@ int QuantBot::configuredCustomHarvesterLimit() const {
     const int mapsize = currentGameMap->getSizeX() * currentGameMap->getSizeY();
     if (mapsize <= 4096) return 0;
     const auto& settings = botConfig().getSettings(static_cast<int>(difficulty));
-    const int configured = mapsize <= 16384 ? settings.harvesterLimitCustomLargeMap : settings.harvesterLimitCustomHugeMap;
+    int configured = mapsize <= 16384 ? settings.harvesterLimitCustomLargeMap : settings.harvesterLimitCustomHugeMap;
+    if (easiestCustom()) configured = EasiestPolicy::harvesterCeiling(configured);
     return openingCombatBudgetActive() ? std::min(configured, 4) : configured;
+}
+
+bool QuantBot::easiestCustom() const {
+    return easiest && currentGame && gameMode == GameMode::Custom && !builderOnly() && !campaignPolicyApplies();
+}
+
+bool QuantBot::easiestCampaign() const {
+    return easiest && currentGame && isCampaignEnemy();
+}
+
+int QuantBot::easiestArmyCeiling() const {
+    if (!easiest || militaryValueLimit <= 0) return 0;
+    if (easiestCampaign())
+        return initialMilitaryValue < 0 ? 0 : EasiestPolicy::campaignArmyCeiling(initialMilitaryValue, militaryValueLimit);
+    return easiestCustom() ? EasiestPolicy::customArmyCeiling(militaryValueLimit) : 0;
 }
 
 bool QuantBot::openingCombatBudgetActive() const {
@@ -262,6 +287,8 @@ int QuantBot::planningMilitaryBudget(int committedValue, int productionCash, int
     if (forceVariant(kForceSpendAtCap))
         return QuantBotBuildPolicy::surplusMilitaryBudget(militaryValueLimit, productionCash,
                                                           ForceConcentrationPolicy::kSurplusMaxPercent);
+    // QuantBot Easiest stops buying army at its lower ceiling.
+    if (const int ceiling = easiestArmyCeiling(); ceiling > 0) return std::min(militaryValueLimit, ceiling);
     return militaryValueLimit;
 }
 
@@ -285,6 +312,32 @@ void QuantBot::update() {
 	if (getHouse() == nullptr) {
 		return;
 	}
+
+    // Once the house and its match rules exist, report the actual per-player config, not the
+    // menu's active mod or the on-disk defaults (a custom-game mod can differ from both).
+    if (!zoneGarrisonRulesLogged_) {
+        zoneGarrisonRulesLogged_ = true;
+        const auto& config = botConfig();
+        const auto& force = config.force;
+        const auto& rules = currentGame->getGameInitSettings().getGameOptions();
+        const bool allowed = currentGame->isCitySimEnabled() && rules.garrisoningAndCapturing;
+        SDL_Log("ZONE_GARRISON_RULES: house=%d city=%d rule=%d role=%d"
+                " configured_garrison=%d configured_front=%d configured_reinforce=%d"
+                " configured_raid=%d configured_levy=%d configured_chain=%d"
+                " garrison=%d front=%d reinforce=%d raid=%d levy=%d chain=%d"
+                " hold=%d grow=%d squads=%d infantry_mix=%d infantry_lanes=%d config_hash=%s cycle=%u",
+            getHouse()->getHouseID(), int(currentGame->isCitySimEnabled()), int(rules.garrisoningAndCapturing),
+            int(role), int(force.zoneGarrison), int(force.zoneFrontGarrison),
+            int(force.zoneGarrisonReinforce), int(force.zoneCaptureRaid), int(force.zoneCaptureLevy),
+            int(force.zoneCaptureChain), int(allowed && wantsGarrisonTactic(force.zoneGarrison)),
+            int(allowed && wantsGarrisonTactic(force.zoneFrontGarrison)),
+            int(allowed && wantsGarrisonTactic(force.zoneGarrisonReinforce)),
+            int(allowed && wantsGarrisonTactic(force.zoneCaptureRaid)),
+            int(allowed && wantsGarrisonTactic(force.zoneCaptureLevy)),
+            int(allowed && wantsGarrisonTactic(force.zoneCaptureChain)),
+            int(force.garrisonHold), int(force.garrisonGrowRelease), int(force.squadOrders),
+            int(force.infantryInMix), int(force.infantryLanes), config.getConfigHash().c_str(), getGameCycleCount());
+    }
 
 	// Switched off by its human partner: no orders, no building, no planning.
 	if (switchedOff()) return;
@@ -325,6 +378,16 @@ void QuantBot::update() {
 
         if (campaignCityEconomy()) noteCampaignOriginalState();
 
+        if (botConfig().force.campaignRepairRoleFix) {
+            // Helpers of every tier and Medium+ enemies may establish repairs.
+            // Easy enemies retain their authored setup without adding a yard.
+            if (campaignPolicyApplies() && getHouse()->getTechLevel() > 4
+                && !(isCampaignEnemy() && difficulty == Difficulty::Easy)) {
+                initialItemCount[Structure_RepairYard] = std::max(1, initialItemCount[Structure_RepairYard]);
+                initialItemCount[Structure_Radar] = std::max(1, initialItemCount[Structure_Radar]);
+                initialItemCount[Structure_LightFactory] = std::max(1, initialItemCount[Structure_LightFactory]);
+            }
+        } else {
 		// Allow campaign controllers one repair yard. A Medium opponent gets exactly one,
         // whatever the mission starts it with; Medium support keeps its starting count.
 		// Note: supportMode sets gameMode to Custom, so check currentGame->gameType instead
@@ -345,6 +408,8 @@ void QuantBot::update() {
 
 			logDebug("Allow Campaign AI one Repair Yard (support: %s)", builderOnly() ? "yes" : "no");
 		}
+
+        }
 
 		// Calculate the total military value of the player
 		initialMilitaryValue = 0;
@@ -377,6 +442,11 @@ void QuantBot::update() {
 		// Use config values for campaign mode
         harvesterLimit = diffSettings.harvesterLimitPerRefineryMultiplier * initialRefineryBays();
 		militaryValueLimit = lround(initialMilitaryValue * diffSettings.militaryValueMultiplier);
+		// An Easy campaign opponent rebuilds to 1.5 times its starting army (CampaignEasyArmyPercent),
+		// whatever multiplier a saved configuration still holds.
+		if (difficulty == Difficulty::Easy)
+			militaryValueLimit = CampaignDifficultyPolicy::easyArmyCeiling(initialMilitaryValue,
+				config.force.campaignEasyArmyPercent, militaryValueLimit);
 
 		logDebug("  Difficulty: %s", 
 			difficulty == Difficulty::Defend ? "Defend" :
@@ -698,6 +768,10 @@ void QuantBot::update() {
 		// we are not updating this AI player this cycle
 		return;
 	}
+    // Thinking speed on the DuneCity campaign ladder: a slower tier skips whole passes (units, army
+    // posture and building), deterministically from the cycle counter and staggered by house.
+    if (const int passes = cityCampaignThinkPasses(); passes > 1
+        && (scheduleCycle / AIUPDATEINTERVAL + Uint32(scheduleHouse)) % Uint32(passes) != 0) return;
 
     // The remembered enemy army (docs/formations.md "Round 5"; the defence candidates E, G, A,
     // R and U and the late-game target choices H and Z read it), before anything this pass consults it.
@@ -775,7 +849,18 @@ void QuantBot::update() {
 	}
 
     updateCampaignWave();
-	checkAllUnits();
+    // InfantryBeachhead (default off): a capture crew claims its men before the garrison tactics.
+    updateInfantryBeachhead();
+    // Threatened shelters claim free infantry before an idle/rally task can spend it elsewhere.
+    const bool rushGarrisons = ZoneStructure::garrisonsEnabled()
+        && (wantsGarrisonTactic(botConfig().force.zoneGarrison)
+            || wantsGarrisonTactic(botConfig().force.zoneGarrisonReinforce));
+    if (rushGarrisons) updateZoneGarrisons();
+    checkAllUnits();
+    if (!rushGarrisons) updateZoneGarrisons();
+    // Redevelopment orders: placed at their site or lost, then their effect on the lots read.
+    updateRedevelopmentOrders();
+    keepParkPassages();
     // After this pass's unit orders: whoever ended up idle on a planned site is asked off it.
     if (!fighterOnly()) keepPlannedSitesClear();
 
@@ -795,7 +880,10 @@ void QuantBot::update() {
 	}
 
 	if (!builderOnly()) {
-		if (attackTimer <= 0) {
+		if (attackTimer <= 0 && objectiveGracePeriod()) {
+			// A campaign mission's opening grace period ([EVENTS] FirstEnemyAttack): no wave yet.
+			attackTimer = MILLI2CYCLES(15000);
+		} else if (attackTimer <= 0) {
 			attack(militaryValue);
 		} else {
 			attackTimer -= AIUPDATEINTERVAL;
@@ -848,7 +936,8 @@ void QuantBot::onObjectWasBuilt(const ObjectBase* pObject) {
 
 void QuantBot::onDecrementStructures(int itemID, const Coord& location) {
     if (currentGame
-            && itemID != Structure_RocketTurret && itemID != Structure_GunTurret && itemID != Structure_Wall)
+            && itemID != Structure_RocketTurret && itemID != Structure_GunTurret && itemID != Structure_Wall
+            && itemID != Structure_Park)
         recentStructureLosses.push_back({location, getStructureSize(itemID), getGameCycleCount(), static_cast<Uint32>(itemID)});
     if (itemID == Structure_RocketTurret) ++forceStats.turretsLost;
     dangerUpdated = std::numeric_limits<Uint32>::max();
@@ -859,6 +948,7 @@ void QuantBot::onDecrementStructures(int itemID, const Coord& location) {
 /// When we take losses we should hold off from attacking for longer...
 void QuantBot::onDecrementUnits(int itemID) {
     traceDecision("unit_lost", AITelemetry::Record().set("item", itemID));
+    if (isCarryallUnit(itemID)) ++airliftStats.carryallsLost;
     // Material mobile-combat attrition for the posture machine. Only our own
     // mobile combat units count: transports, workers, MCVs, saboteurs, worms and
     // ambient traffic are economic or incidental losses and must never be able
@@ -905,9 +995,13 @@ void QuantBot::onHostileUnitKilled(Uint32 itemID, Uint32 originalHouseID) {
 /// posture machine's trade, at its purchase price. Counting only mobile kills made every
 /// attack on a turret-defended base read as a bad trade: the army withdrew from bases with
 /// no army left and grinding them out took forty minutes (quantbot_all_against_atreides).
-void QuantBot::onHostileStructureDestroyed(Uint32 itemID, Uint32 originalHouseID) {
+/// A member of the strike that is out (StrikeStaging) also credits the building to that strike.
+void QuantBot::onHostileStructureDestroyed(Uint32 itemID, Uint32 originalHouseID, Uint32 attackerID) {
     if (!currentGame || originalHouseID >= NUM_HOUSES || !isStructure(itemID)) return;
-    attrition.killCost += std::max(0, currentGame->objectData.data[itemID][originalHouseID].price);
+    const int price = std::max(0, currentGame->objectData.data[itemID][originalHouseID].price);
+    attrition.killCost += price;
+    if (strike.out() && strike.members.count(attackerID))
+        strike.destroyed = Sint32(std::min<int64_t>(int64_t(strike.destroyed) + price, std::numeric_limits<Sint32>::max()));
 }
 
 void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID) {
@@ -927,23 +1021,37 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
         && !campaignAIAttackFlag && !bPossiblyOwnFremen && (pObject->getItemID() != Unit_Saboteur)) {
         campaignAIAttackFlag = true;
     }
+    const ObjectBase* retaliationTarget = pDamager;
+    if(const auto* shooter = dynamic_cast<const UnitBase*>(pDamager))
+        if(const auto* host = shooter->getGarrisonHost()) retaliationTarget = host;
     // A confirmed hit on a building or worker we own makes the attacker a legal
     // air defence contact for a short grace, so the reload between volleys does
     // not read as the attack having stopped. Bounded: pruned on every air pass.
+    // A captured zone is no such building (QuantBotInternal::capturedZone).
     if (!builderOnly() && !autonomousAircraftRaids() && damage>0
         && pObject->getOwner()==getHouse() && pObject->getHealth()>0
         && (pObject->isAStructure() || QuantBotInternal::harvesterItem(pObject->getItemID())
             || pObject->getItemID()==Unit_RebelHarvester)
+        && !QuantBotInternal::capturedZone(pObject)
         && pDamager->getOwner()!=nullptr
         && pDamager->getOwner()->getTeamID()!=getHouse()->getTeamID()) {
-        assetAttackerContacts[damagerID]={getGameCycleCount(),pObject->isAStructure()};
+        assetAttackerContacts[retaliationTarget->getObjectID()]={getGameCycleCount(),pObject->isAStructure()};
     }
     if (pObject->isAStructure()) {
         // Repair is the builder's spending; a Fighter only defends the building.
         if (!fighterOnly()) doRepair(pObject);
+        if (damage > 0 && pDamager->getOwner()->getTeamID() != getHouse()->getTeamID()
+            && ZoneStructure::garrisonsEnabled() && !builderOnly()
+            && (wantsGarrisonTactic(botConfig().force.zoneGarrison)
+                || wantsGarrisonTactic(botConfig().force.zoneGarrisonReinforce))) {
+            if (const auto* zone = dynamic_cast<const ZoneStructure*>(pObject)) {
+                zoneGarrisonAttacks_[zone->getObjectID()] = getGameCycleCount();
+                rushZoneGarrison(zone);
+            }
+        }
         // no point scrambling to defend a missile
         if(pDamager->getItemID() != Structure_Palace) {
-            scrambleUnitsAndDefend(pDamager,false,pObject);
+            scrambleUnitsAndDefend(retaliationTarget,false,pObject);
         }
 
 	}
@@ -962,13 +1070,15 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
         // A hit on a hunt party's member is contact (Blob waves): a gathering, marching or
         // reforming party unblobs into the fight before the per-unit reactions below.
         if (damage>0 && pDamager->getOwner()->getTeamID()!=getHouse()->getTeamID())
-            huntPartyMemberHit(pGroundUnit, pDamager);
+            huntPartyMemberHit(pGroundUnit, retaliationTarget);
 
         const bool autonomousAttack = engineHuntAttack(pGroundUnit);
 		// Stop him dead in his tracks if he's going to rally point. An MCV keeps
 		// driving: a colonist halted under fire is the one that does not arrive.
+		// A soldier on its way to a Hospital keeps walking (HospitalInfantry).
 		if (!autonomousAttack && unitRole(pGroundUnit, {UnitRole::Human}) == UnitRole::Free && pGroundUnit->wasForced()
-			&& !QuantBotInternal::harvesterItem(pGroundUnit->getItemID()) && pGroundUnit->getItemID() != Unit_MCV) {
+			&& !QuantBotInternal::harvesterItem(pGroundUnit->getItemID()) && pGroundUnit->getItemID() != Unit_MCV
+			&& !DuneCity::HospitalCare::tripOf(pGroundUnit)) {
 			doMove2Pos(pGroundUnit,
 				pGroundUnit->getLocation().x,
 				pGroundUnit->getLocation().y,
@@ -976,7 +1086,7 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
 		}
 
         if (isCampaignEnemy() && damage>0 && campaignCombatUnit(pGroundUnit)
-            && pGroundUnit->canAttack(pDamager) && unitRole(pGroundUnit, {UnitRole::Repair}) == UnitRole::Free
+            && pGroundUnit->canAttack(retaliationTarget) && unitRole(pGroundUnit, {UnitRole::Repair}) == UnitRole::Free
             && pGroundUnit->getAttackMode()!=RETREAT) {
             // GUARD only searches its own weapon range, so a tank otherwise
             // remains idle while an outranging launcher kills it. Retaliation
@@ -984,12 +1094,12 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
             if (!pGroundUnit->hasATarget() || !pGroundUnit->isInWeaponRange(pGroundUnit->getTarget())) {
                 const_cast<GroundUnit*>(pGroundUnit)->setGuardPoint(pGroundUnit->getLocation());
                 doSetAttackMode(pGroundUnit,AREAGUARD);
-                doAttackObject(pGroundUnit,pDamager,!pGroundUnit->isInAttackRange(pDamager));
-                defenceAssignments[pGroundUnit->getObjectID()]=pDamager->getObjectID();
+                doAttackObject(pGroundUnit,retaliationTarget,!pGroundUnit->isInAttackRange(retaliationTarget));
+                defenceAssignments[pGroundUnit->getObjectID()]=retaliationTarget->getObjectID();
                 traceDecision("campaign_retaliation",AITelemetry::Record()
-                    .set("unit",pGroundUnit->getObjectID()).set("target",damagerID));
+                    .set("unit",pGroundUnit->getObjectID()).set("target",retaliationTarget->getObjectID()));
             }
-            scrambleUnitsAndDefend(pDamager);
+            scrambleUnitsAndDefend(retaliationTarget);
         }
 
 		if (QuantBotInternal::harvesterItem(pGroundUnit->getItemID())) {
@@ -999,7 +1109,7 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
 			if (pHarvester->isActive()) {
 				// A Palace is a missile's launcher, not a contact: never scramble to it (vanilla
 				// m22: a Death Hand on a harvester sent the army into the Sardaukar base).
-				if (pDamager->getItemID() != Structure_Palace) scrambleUnitsAndDefend(pDamager,false,pObject);
+                if (pDamager->getItemID() != Structure_Palace) scrambleUnitsAndDefend(retaliationTarget,false,pObject);
                 auto& safety = harvesterSafety[pHarvester->getObjectID()];
                 safety.nextCheck = 0;
                 safety.retreatUntil = getGameCycleCount() + MILLI2CYCLES(30000);
@@ -1015,13 +1125,17 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
 			}
 		}
 		else if (pGroundUnit->getItemID() == Unit_MCV) {
+			if (const auto it = cityLessons.mcvTracks.find(pGroundUnit->getObjectID()); it != cityLessons.mcvTracks.end()) {
+				it->second.hitBy = pDamager->getItemID();
+				it->second.hitCycle = getGameCycleCount();
+			}
 			// A colonist under fire: its escort turns on the attacker.
 			for (const auto& entry : colonistEscorts()) {
 				if (entry.second != pGroundUnit->getObjectID()) continue;
 				const auto* escort = dynamic_cast<const UnitBase*>(getObject(entry.first));
-				if (escort && unitRole(escort, {UnitRole::Human}) == UnitRole::Free && escort->canAttack(pDamager)
-					&& escort->getTarget() != pDamager)
-					doAttackObject(escort, pDamager, false);
+                if (escort && unitRole(escort, {UnitRole::Human}) == UnitRole::Free && escort->canAttack(retaliationTarget)
+                    && escort->getTarget() != retaliationTarget)
+                    doAttackObject(escort, retaliationTarget, false);
 			}
 		}
 		else if (autonomousAttack && (pGroundUnit->getItemID() == Unit_Launcher
@@ -1200,6 +1314,133 @@ int QuantBot::dangerAt(Coord pos, Coord size, bool losses) const {
     return danger;
 }
 
+std::shared_ptr<const QuantBot::SiteDanger> QuantBot::buildingSiteDanger() const {
+    if (!currentGame) return nullptr;
+    const int w = getMap().getSizeX(), h = getMap().getSizeY();
+    const size_t tiles = static_cast<size_t>(w) * h;
+    const bool civWars = civWarsRules();
+    // Every observed attacker's stamp, from the world as it stands now, in visit order.
+    auto& stamps = siteDangerCache.scratch;
+    stamps.clear();
+    auto observe = [&](const ObjectBase* object, bool active) {
+        if (!TacticalSafetyPolicy::observedThreat(object, getHouse()->getTeamID(), active)
+            || !object->canAttack() || object->getItemID() == Structure_Palace) return;
+        Coord p = object->getLocation();
+        if (const auto* structure = dynamic_cast<const StructureBase*>(object))
+            p += Coord(structure->getStructureSizeX()/2, structure->getStructureSizeY()/2);
+        if (p.isInvalid()) return;
+        const Uint32 item = object->getItemID();
+        const bool rocket = object->isAStructure() && TacticalSafetyPolicy::siteIgnoresAttacker(item);
+        stamps.push_back({p.x, p.y, TacticalSafetyPolicy::tacticalThreatRadius(item, object->getWeaponRange(), civWars),
+            rocket ? object->getWeaponRange() : 0, TacticalSafetyPolicy::threatReachesRock(item, civWars), rocket});
+    };
+    for (const auto* unit : getUnitList()) observe(unit, unit->isActive());
+    for (const auto* structure : getStructureList()) observe(structure, true);
+    // The grids are a pure function of these stamps, tacticalDanger and the map's (fixed) rock, so an
+    // unchanged key reuses the last grids exactly.
+    auto& cache = siteDangerCache;
+    if (cache.grid && cache.w == w && cache.h == h && cache.stamps == stamps && cache.tactical == tacticalDanger)
+        return cache.grid;
+    // Only tiles an observed enemy Rocket Turret's stamp covers now differ from tacticalDanger, the threat
+    // every other site reads (dangerAt). There both grids are stamped exactly like refreshTacticalDanger:
+    // `others` without the Rocket Turrets, `all` with them.
+    const bool haveTactical = tacticalDanger.size() == tiles;
+    auto grid = std::make_shared<SiteDanger>();
+    grid->w = w;
+    grid->danger = haveTactical ? tacticalDanger : std::vector<int>(tiles, 0);
+    auto& out = grid->danger;
+    if (std::any_of(stamps.begin(), stamps.end(), [](const auto& stamp) { return stamp.spared; })) {
+        if (const auto cover = rocketTurretCover()) grid->rocketRange = cover->rocketRange;
+        std::vector<int> all(tiles, 0), others(tiles, 0);
+        std::vector<uint8_t> covered(tiles, 0);
+        for (const auto& stamp : stamps)
+            for (int y = std::max(0, stamp.y-stamp.radius); y <= std::min(h-1, stamp.y+stamp.radius); ++y)
+                for (int x = std::max(0, stamp.x-stamp.radius); x <= std::min(w-1, stamp.x+stamp.radius); ++x)
+                    if (stamp.reachesRock || !getMap().getTile(x,y)->isRock()) {
+                        all[y*w+x] = std::min(10000, all[y*w+x] + 100);
+                        if (stamp.spared) covered[y*w+x] = 1;
+                        else others[y*w+x] = std::min(10000, others[y*w+x] + 100);
+                    }
+        // Under a turret: today's other attackers, plus whatever the cached tacticalDanger (up to a
+        // refresh old) holds beyond today's stamps (attackers since moved or lost from sight), so a
+        // turret missing from the cache never cancels another attacker's fire.
+        for (size_t i = 0; i < tiles; ++i)
+            if (covered[i])
+                out[i] = std::min(10000, others[i] + std::max(0, (haveTactical ? tacticalDanger[i] : 0) - all[i]));
+    }
+    cache.w = w; cache.h = h;
+    cache.stamps.swap(stamps);
+    cache.tactical = tacticalDanger;
+    cache.grid = std::move(grid);
+    return cache.grid;
+}
+
+std::shared_ptr<const QuantBot::SiteDanger> QuantBot::rocketTurretCover() const {
+    if (!currentGame) return nullptr;
+    const int w = getMap().getSizeX(), h = getMap().getSizeY();
+    // The observed enemy Rocket Turrets buildingSiteDanger spares, at the same stamp tile.
+    auto& turrets = rocketCoverCache.scratch;
+    turrets.clear();
+    for (const auto* structure : getStructureList()) {
+        if (!TacticalSafetyPolicy::siteIgnoresAttacker(structure->getItemID())
+            || !TacticalSafetyPolicy::observedThreat(structure, getHouse()->getTeamID(), true)
+            || !structure->canAttack()) continue;
+        const Coord p = structure->getLocation()
+            + Coord(structure->getStructureSizeX()/2, structure->getStructureSizeY()/2);
+        if (!p.isInvalid()) turrets.push_back({p.x, p.y, structure->getWeaponRange()});
+    }
+    auto& cache = rocketCoverCache;
+    if (cache.grid && cache.w == w && cache.h == h && cache.turrets == turrets) return cache.grid;
+    auto grid = std::make_shared<SiteDanger>();
+    grid->w = w;
+    if (!turrets.empty()) {
+        grid->rocketRange.assign(static_cast<size_t>(w) * h, 0);
+        // The turret's own reach, measured as it measures a target (ObjectBase::targetInWeaponRange:
+        // blockDistance from the turret to the footprint's closest tile).
+        for (const auto& [tx, ty, range] : turrets)
+            for (int y = std::max(0, ty-range); y <= std::min(h-1, ty+range); ++y)
+                for (int x = std::max(0, tx-range); x <= std::min(w-1, tx+range); ++x)
+                    if (blockDistance(Coord(tx, ty), Coord(x, y)) <= range)
+                        grid->rocketRange[y*w+x] = uint8_t(std::min(255, grid->rocketRange[y*w+x] + 1));
+    }
+    cache.w = w; cache.h = h;
+    cache.turrets.swap(turrets);
+    cache.grid = std::move(grid);
+    return cache.grid;
+}
+
+int QuantBot::SiteDanger::rocketCover(Coord pos, Coord size) const {
+    if (rocketRange.empty() || pos.isInvalid()) return 0;
+    const int h = int(rocketRange.size()) / w;
+    int cover = 0;
+    for (int y = std::max(0,pos.y); y < std::min(h,pos.y+size.y); ++y)
+        for (int x = std::max(0,pos.x); x < std::min(w,pos.x+size.x); ++x)
+            cover = std::max(cover, int(rocketRange[y*w+x]));
+    return cover;
+}
+
+bool QuantBot::rocketTurretRangeBans(Coord pos, Coord size, Uint32 item, const SiteDanger* siteDanger) const {
+    if (!TacticalSafetyPolicy::rocketTurretRangeBans(item, 255)) return false;
+    std::shared_ptr<const SiteDanger> own;
+    if (!siteDanger) { own = rocketTurretCover(); siteDanger = own.get(); }
+    return siteDanger && TacticalSafetyPolicy::rocketTurretRangeBans(item, siteDanger->rocketCover(pos, size));
+}
+
+int QuantBot::siteDangerAt(Coord pos, Coord size, Uint32 item, const SiteDanger* siteDanger) const {
+    // Reactors keep their own fire rule (TacticalSafetyPolicy::reactorSiteRank).
+    if (!TacticalSafetyPolicy::enemyProximityScored(item) || item == Structure_NuclearPlant) return dangerAt(pos, size);
+    std::shared_ptr<const SiteDanger> own;
+    if (!siteDanger) { own = buildingSiteDanger(); siteDanger = own.get(); }
+    const int w = getMap().getSizeX(), h = getMap().getSizeY();
+    if (!siteDanger || siteDanger->danger.size() != static_cast<size_t>(w) * h) return dangerAt(pos, size);
+    if (pos.isInvalid()) return 0;
+    int danger = 0;
+    for (int y = std::max(0,pos.y); y < std::min(h,pos.y+size.y); ++y)
+        for (int x = std::max(0,pos.x); x < std::min(w,pos.x+size.x); ++x)
+            danger = std::max(danger, siteDanger->danger[y*w+x]);
+    return danger;
+}
+
 int QuantBot::initialRefineryBays() const {
     return initialItemCount[Structure_Refinery] + (ModManager::instance().isTornieFamilyContentActive()
         ? 2 * initialItemCount[Structure_Doublefinery] + initialItemCount[Structure_Worfinery] : 0);
@@ -1238,6 +1479,57 @@ int QuantBot::militaryUnitValue() const {
     return std::max(0, militaryValue);
 }
 
+bool QuantBot::infantryCapItem(Uint32 item) {
+    return item == Unit_Soldier || item == Unit_Infantry || item == Unit_Trooper || item == Unit_Troopers
+        || item == Unit_Troopers5 || item == Unit_Infantry5 || item == Unit_GasInfantry || item == Unit_FlameTrooper;
+}
+
+void QuantBot::infantryCapState(int64_t& infantry, int64_t& army) const {
+    infantry = 0;
+    army = militaryUnitValue();
+    if (!currentGame) return;
+    const bool tornie = ModManager::instance().isTornieFamilyContentActive();
+    const int houseID = getHouse()->getHouseID();
+    const auto& data = currentGame->objectData.data;
+    // The same pricing as militaryUnitValue(); garrisoned and carried men are counted too.
+    if (tornie) {
+        for (const auto* unit : getUnitList())
+            if (unit->getOwner() == getHouse() && infantryCapItem(unit->getItemID()))
+                infantry += data[unit->getItemID()][unit->getProductionHouseID()].price;
+    } else {
+        for (const Uint32 item : {Unit_Soldier, Unit_Infantry, Unit_Trooper, Unit_Troopers})
+            infantry += int64_t(getHouse()->getNumItems(item)) * data[item][houseID].price;
+    }
+    // Orders already in production count as if fielded.
+    for (const auto* structure : getStructureList()) {
+        if (structure->getOwner() != getHouse()) continue;
+        const auto* builder = dynamic_cast<const BuilderBase*>(structure);
+        if (!builder) continue;
+        for (const auto& entry : builder->getProductionQueue()) {
+            if (!QuantBotBuildPolicy::militaryItem(entry.itemID) || isAmbientUnit(entry.itemID)) continue;
+            const int64_t value = data[entry.itemID][tornie ? builder->getTechnologyHouseID() : houseID].price;
+            army += value;
+            if (infantryCapItem(entry.itemID)) infantry += value;
+        }
+    }
+}
+
+int QuantBot::infantryCapRoom() const {
+    if (!botConfig().force.infantryCap) return std::numeric_limits<int>::max();
+    int64_t infantry = 0, army = 0;
+    infantryCapState(infantry, army);
+    // (infantry + v) * 100 <= cap * (army + v)  <=>  v <= (cap * army - 100 * infantry) / (100 - cap)
+    const int64_t room = (kInfantryCapPercent * army - 100 * infantry) / (100 - kInfantryCapPercent);
+    return int(std::clamp<int64_t>(room, 0, std::numeric_limits<int>::max()));
+}
+
+bool QuantBot::infantryCapAdmits(const BuilderBase* builder, Uint32 item) const {
+    if (!infantryCapItem(item) || !botConfig().force.infantryCap || !currentGame) return true;
+    const int value = currentGame->objectData.data[item][ModManager::instance().isTornieFamilyContentActive()
+        ? builder->getTechnologyHouseID() : getHouse()->getHouseID()].price;
+    return value <= infantryCapRoom();
+}
+
 void QuantBot::onHumanUnitOrder(Uint32 id) {
     manualUnitOrders[id] = getGameCycleCount();
     groundSquad.erase(id);
@@ -1250,6 +1542,10 @@ bool QuantBot::humanControls(const UnitBase* unit) const {
     const auto it = manualUnitOrders.find(unit->getObjectID());
     return it != manualUnitOrders.end() && (getGameCycleCount()-it->second < MILLI2CYCLES(120000)
         || unit->wasForced() || unit->isMoving() || unit->hasATarget());
+}
+
+bool QuantBot::sendsInfantryToHospital() const {
+    return botConfig().force.hospitalInfantry && !switchedOff() && DuneCity::HospitalCare::enabled();
 }
 
 QuantBot::UnitRole QuantBot::unitRole(const UnitBase* unit, UnitRoles among) const {

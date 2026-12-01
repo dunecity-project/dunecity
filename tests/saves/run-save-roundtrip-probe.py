@@ -16,6 +16,12 @@ an earlier release: the probe main.cpp comes from that tree, the probe include f
                        brought from another machine or a cleared cache); --profile-template DIR starts
                        from a copy of DIR instead (the same machine after an update). A revision the
                        profile lacks is reported instead of opening the Workshop download dialog.
+  --coop-load          (this release) a vanilla campaign game is saved, then hosted as co-op through
+                       the real lobby (the settings "Load Campaign Save" builds, CustomGamePlayers'
+                       seats, Start gate and the roster it sends) and loaded: alone with Player 2 left
+                       on "Open: human co-op", with a QuantBot partner, with a second human, and alone
+                       from a save that held a partner. Not driven: the two button clicks, the start
+                       countdown and a real second peer (late_join_probe covers the join handshake).
 
 The committed fixtures retain their exact shipped mod manifests and historical configuration
 bytes under data/workshop/revisions. Unchanged Dune City graphics are reconstructed from this
@@ -33,12 +39,15 @@ import tempfile
 
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / 'tests/performance'))
+from probe_profile import NATIVE_TARGET, native_build_commands, native_probe_binary, native_probe_includes  # noqa: E402
+NATIVE_INCLUDES = ''.join('#include "' + p.as_posix() + '"\n' for p in native_probe_includes(root))
 from probe_profile import restore_fixture_revisions  # noqa: E402
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('saves', nargs='*', type=Path, help='Savegames to round-trip')
 parser.add_argument('--build-dir', type=Path, default=root / 'build')
 parser.add_argument('--output-dir', type=Path, required=True)
 parser.add_argument('--make-saves', metavar='LABEL', help='Write LABEL-vanilla.dls and LABEL-dunecity.dls instead')
+parser.add_argument('--coop-load', action='store_true', help='Host a saved campaign as co-op and load it instead')
 parser.add_argument('--minutes', type=int, default=3, help='Game minutes before --make-saves saves (default 3)')
 parser.add_argument('--profile-template', type=Path, help='Load in a copy of this profile instead of a fresh one')
 parser.add_argument('--allow-end', action='store_true', help='A game may end within the 600 cycles')
@@ -47,7 +56,9 @@ parser.add_argument('--keep', action='store_true', help='Keep the profiles and t
 args = parser.parse_args()
 if args.make_saves and args.saves:
     parser.error('Give either --make-saves LABEL or savegames to load.')
-if not args.make_saves and not args.saves:
+if args.coop_load and (args.make_saves or args.saves):
+    parser.error('--coop-load makes its own saves.')
+if not args.make_saves and not args.saves and not args.coop_load:
     args.saves = sorted((root / 'tests/saves/data').glob('*.dls.gz'))
 build, out = args.build_dir.resolve(), args.output_dir.resolve()
 out.mkdir(parents=True, exist_ok=True)
@@ -56,8 +67,8 @@ subprocess.run(['python3', str(root / 'scripts/check-build-deps.py'), str(build)
 # The tree the build was configured from (an earlier release's main.cpp, not necessarily this one's).
 source_root = Path(next(line.split('=', 1)[1] for line in (build / 'CMakeCache.txt').read_text().splitlines()
                         if line.startswith('CMAKE_HOME_DIRECTORY:')))
-target = 'bin/dunecity.app/Contents/MacOS/dunecity'
-commands = subprocess.check_output(['ninja', '-C', str(build), '-t', 'commands', target], text=True).splitlines()
+target = NATIVE_TARGET
+commands = native_build_commands(build)
 main = (source_root / 'src/main.cpp').read_text()
 for needle, replacement in (('int menuResult = MainMenu().showMenu();', 'int menuResult = runSaveRoundtripProbe();'),
                             ('clampWindowedSizeToDisplay(displayIndex, windowWidth, windowHeight);', '(void)displayIndex;')):
@@ -66,7 +77,7 @@ for needle, replacement in (('int menuResult = MainMenu().showMenu();', 'int men
     main = main.replace(needle, replacement)
 main = main.replace('if(shouldPlayIntro && (bFirstInit==true))', 'if(false && shouldPlayIntro && (bFirstInit==true))')
 position = main.index('int main(')
-main = main[:position] + '#include "' + str(root / 'tests/saves/save-roundtrip-probe.inc') + '"\n' + main[position:]
+main = main[:position] + NATIVE_INCLUDES + '#include "' + str(root / 'tests/saves/save-roundtrip-probe.inc') + '"\n' + main[position:]
 work = Path(tempfile.mkdtemp(prefix='save-probe-build-', dir=out))
 source, obj = work / 'save-probe-main.cpp', work / 'save-probe-main.o'
 source.write_text(main)
@@ -83,10 +94,7 @@ compile_command[compile_command.index('-c') + 1] = str(source)
 compile_command.append('-fno-access-control')
 if args.make_saves:
     compile_command.append('-DSAVE_PROBE_MAKER')
-app = work / 'save-probe.app/Contents'
-(app / 'MacOS').mkdir(parents=True)
-(app / 'Resources').symlink_to(build / 'bin/dunecity.app/Contents/Resources')
-binary = app / 'MacOS/save-probe'
+binary = native_probe_binary(build, work, 'save-probe')
 link = shlex.split(next(line for line in commands if ' -o ' + target + ' ' in line))
 link = link[link.index('&&') + 1:]
 link = link[:link.index('&&')]
@@ -125,6 +133,10 @@ if args.make_saves:
     lines, ok = run(args.make_saves, out / ('profile-' + args.make_saves), 'make-save', {})
     summary += lines
     failed += [] if ok else [args.make_saves]
+elif args.coop_load:
+    lines, ok = run('coop-load', work / 'profile-coop-load', 'coop-load', {})
+    summary += lines
+    failed += [] if ok else ['coop-load']
 else:
     for save in args.saves:
         label = save.name.removesuffix('.gz').removesuffix('.dls')

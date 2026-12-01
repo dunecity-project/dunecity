@@ -47,7 +47,7 @@ CustomGameStatsMenu::CustomGameStatsMenu() : MenuBase()
 
     const Uint32 localHouseColor = getHouseColorRGB(getHouseVisualHouse(currentGame->getInterfaceHouseID()), 3);
     showTaxStatistics = currentGame->isCitySimEnabled()
-        && ModManager::instance().getContentBase(currentGame->getGameInitSettings().getModName()) == "dunecity";
+        && ModManager::instance().isDuneCityFamily(currentGame->getGameInitSettings().getModName());
     const int columns = showTaxStatistics ? 4 : 3;
     const int contentWidth = size.x - 48;
     const int nameWidth = size.x < 800 ? 132 : 150;

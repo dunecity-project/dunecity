@@ -56,6 +56,9 @@ public:
     /// The item is in this yard's list and may be ordered now (one-palace rule included).
     bool mayReserveItem(Uint32 itemID) const;
 
+    /// The plot passes the terrain rules a plan is checked with, units and build range ignored.
+    static bool plotTilesUsable(Uint32 itemID, int x, int y);
+
     /**
         Whether itemID may be reserved at x,y: the normal placement rules with units ignored,
         where earlier reservations of the same house count toward build range but may not be
@@ -115,6 +118,12 @@ private:
 
     /// Once a second, own idle units are moved off every planned plot of this yard.
     void keepPlannedPlotsClear();
+
+    /// A human-only house's finished building that has waited StuckBuild::kHumanTimeoutCycles to be
+    /// placed, by hand or on its planned plot, is cancelled and refunded as the AI's AiCancelStuckBuild
+    /// cancels its own (Stefan, 2026-11-29: "after a while yes"; always on). Counts the wait in
+    /// stuckPlacementWaitCycles.
+    void updateStuckPlacement();
 
     /// Shared Yard Queue: an idle yard takes the next waiting planned order of another yard.
     void takeSharedQueueWork();

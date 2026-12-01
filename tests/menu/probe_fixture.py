@@ -11,6 +11,8 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ai'))
 from source_provenance import source_fingerprint
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'performance'))
+from probe_profile import NATIVE_TARGET  # noqa: E402
 
 
 def _snapshot(path):
@@ -86,6 +88,15 @@ def fixture_inputs(build, target, commands, production_link, runtime_app=None):
         for arg in command[:command.index('-c')]:
             if Path(arg).is_absolute() and Path(arg).is_file() and os.access(arg, os.X_OK):
                 inputs.add(Path(arg))
+    if sys.platform != 'darwin':
+        # Linux runs the probe beside the build's bin/ data (probe_profile.native_probe_binary):
+        # seal the same runtime directories the macOS bundle's Resources holds.
+        runtime = (build / target).parent
+        for name in ('config', 'data', 'imported_sprites', 'mods'):
+            directory = runtime / name
+            if directory.exists():
+                inputs.update(_runtime_files(directory))
+        return sorted(inputs)
     runtimes = {(build / target).parents[2].resolve()}
     if runtime_app is not None:
         runtimes.add(Path(runtime_app).resolve())
@@ -102,7 +113,7 @@ def fixture_inputs(build, target, commands, production_link, runtime_app=None):
 
 
 def prepare_fixture(root, build, output, directory, executable, commands, production_link, compile_fixture,
-                    *, target='bin/dunecity.app/Contents/MacOS/dunecity', variant=None,
+                    *, target=NATIVE_TARGET, variant=None,
                     runtime_app=None, require_prepared=False):
     """Publish once, or fail closed on a missing/stale runtime-only fixture.
 
@@ -138,8 +149,29 @@ def prepare_fixture(root, build, output, directory, executable, commands, produc
             inputs = {str(path): file_hash(path, cache['files']) for path in paths}
             source = source_fingerprint(root, build, output, cache=cache['source'])
             after_paths = fixture_inputs(build, target, commands, production_link, runtime_app)
-            if before != {str(path): _snapshot(path) for path in after_paths}:
-                raise RuntimeError('Fixture input membership/content changed during identity validation')
+            after = {str(path): _snapshot(path) for path in after_paths}
+            if before != after:
+                changed = sorted(path for path in before.keys() | after.keys()
+                                 if before.get(path) != after.get(path))
+                failure = 'Fixture input membership/content changed during identity validation: '
+                for path in changed:
+                    first, last = before.get(path), after.get(path)
+                    # Never reconcile membership, link target, file identity, mode or size.
+                    if (first is None or last is None or first[0] != last[0]
+                            or any(old[:4] != new[:4] for old, new in zip(first[1:], last[1:]))):
+                        raise RuntimeError(failure + 'membership/identity changed: ' + path)
+                    # Timestamp drift invalidates the hash cache, not the content seal.
+                    # One fresh full read must match the original digest, without retries.
+                    cache['files'].pop(path, None)
+                    if file_hash(Path(path), cache['files']) != inputs[path]:
+                        raise RuntimeError(failure + 'content changed: ' + path)
+                verified_paths = fixture_inputs(build, target, commands, production_link, runtime_app)
+                verified = {str(path): _snapshot(path) for path in verified_paths}
+                if verified != after:
+                    unstable = sorted(path for path in after.keys() | verified.keys()
+                                      if after.get(path) != verified.get(path))
+                    raise RuntimeError(failure + 'changed during content revalidation: ' + ', '.join(unstable))
+                print('PROBE_FIXTURE_REVALIDATED: timestamp-only %d inputs' % len(changed), flush=True)
             return {'version': 1, 'source_root': str(root), 'build_root': str(build),
                     'source': source, 'commands': commands, 'variant': variant, 'inputs': inputs}
 

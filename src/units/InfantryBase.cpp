@@ -35,6 +35,8 @@
 #include <structures/Refinery.h>
 #include <structures/RepairYard.h>
 #include <structures/WindTrap.h>
+#include <structures/ZoneStructure.h>
+#include <dunecity/ZoneGarrisonPolicy.h>
 #include <units/Harvester.h>
 #include <units/HarvesterHelpers.h>
 #include <units/TrackedUnit.h>
@@ -42,6 +44,16 @@
 
 // the position on the tile
 Coord tilePositionOffset[5] = { Coord(0,0), Coord(-TILESIZE/4,-TILESIZE/4), Coord(TILESIZE/4,-TILESIZE/4), Coord(-TILESIZE/4,TILESIZE/4), Coord(TILESIZE/4,TILESIZE/4)};
+
+namespace {
+/// An infantry sub-position's offset from its tile centre. INVALID_POS (not placed) is the centre, and
+/// so is a value past the table, which only a save written before Tile::assignInfantry kept positions
+/// on the tile can hold: reading past the table took a pointer stored after it, a different
+/// realX/realY in every process (ASLR), so the same seed played differently on each host.
+Coord subTileOffset(int position) {
+    return (position >= 0 && position < NUM_INFANTRY_PER_TILE) ? tilePositionOffset[position] : Coord(0, 0);
+}
+}
 
 
 InfantryBase::InfantryBase(House* newOwner) : GroundUnit(newOwner) {
@@ -89,6 +101,36 @@ const ObjectBase* InfantryBase::findTarget() const {
 }
 
 void InfantryBase::targeting() {
+    if(garrisonRelocationTarget_ != NONE_ID) {
+        const auto* zone = dynamic_cast<const ZoneStructure*>(target.getObjPointer());
+        if(!ZoneStructure::garrisonsEnabled() || zone == nullptr
+           || zone->getObjectID() != garrisonRelocationTarget_ || attackMode != CAPTURE
+           || !zone->mayEnterGarrison(this)) {
+            // A lost/hostile shelter cancels an automatic transfer, never turns it into assault.
+            setTarget(nullptr);
+            setForced(false);
+            doSetAttackMode(GUARD);
+            return;
+        }
+    }
+    if(bFollow && ZoneStructure::garrisonsEnabled()) {
+        const auto* zone = dynamic_cast<const ZoneStructure*>(target.getObjPointer());
+        if(zone && zone->getOwner()->getTeamID() != owner->getTeamID()) {
+            if(attackMode == CAPTURE) {
+                // Own-zone capture orders use Follow too. Preserve their explicit intent
+                // when the target changes hands; live occupancy still decides whether it can be taken.
+                bFollow = false;
+                targetFriendly = false;
+                setForced(true);
+                clearPath();
+            } else {
+                setTarget(nullptr);
+                setForced(false);
+                doSetAttackMode(GUARD);
+                return;
+            }
+        }
+    }
     if(!ModManager::instance().isTornieFamilyContentActive()
        || attackMode != SABOTAGE || !canCaptureStructures()) {
         GroundUnit::targeting();
@@ -115,7 +157,8 @@ void InfantryBase::save(OutputStream& stream) const {
 }
 
 void InfantryBase::handleCaptureClick(int xPos, int yPos) {
-    if(respondable && canCaptureStructures()) {
+    if(respondable && canCaptureStructures()
+       && (!currentGame->isCitySimEnabled() || ZoneStructure::garrisonsEnabled())) {
         if (currentGameMap->tileExists(xPos, yPos)) {
             if (currentGameMap->getTile(xPos,yPos)->hasAnObject()) {
                 // capture structure
@@ -134,6 +177,35 @@ void InfantryBase::doCaptureStructure(Uint32 targetStructureID) {
 }
 
 void InfantryBase::doCaptureStructure(const StructureBase* pStructure) {
+    garrisonRelocationTarget_ = NONE_ID;
+    // Capture never assaults an occupied zone, even if damage or a different entry point
+    // would otherwise permit the order. The player must clear it with an actual Attack.
+    const auto* zone = dynamic_cast<const ZoneStructure*>(pStructure);
+    if(zone != nullptr && zone->heldAgainst(this)) {
+        SDL_Log("ZONE_GARRISON: event=refused_at_order house=%d unit=%u item=%d zone=%u occupants=%d health=%d max_health=%d why=held_by_other cycle=%u",
+                owner->getHouseID(), objectID, itemID, zone->getObjectID(), zone->getGarrisonSize(),
+                zone->getHealth().lround(), zone->getMaxHealth(), currentGame->getGameCycleCount());
+        return;
+    }
+    if(zone != nullptr && currentGame->isCitySimEnabled()) {
+        if(!ZoneStructure::garrisonsEnabled() || !canCaptureStructures()) return;
+        const bool own = zone->getOwner()->getTeamID() == getOwner()->getTeamID();
+        if(own && !zone->mayEnterGarrison(this)) {
+            SDL_Log("ZONE_GARRISON: event=refused_at_order house=%d unit=%u item=%d zone=%u occupants=%d health=%d max_health=%d cycle=%u",
+                    owner->getHouseID(), objectID, itemID, zone->getObjectID(), zone->getGarrisonSize(),
+                    zone->getHealth().lround(), zone->getMaxHealth(), currentGame->getGameCycleCount());
+            return;
+        }
+        // A soldier already beside the zone walks straight in.
+        if(!moving && location.isValid()
+           && blockDistance(location, zone->getClosestPoint(location)) <= DuneCity::ZoneGarrison::kEntryDistance
+           && (const_cast<ZoneStructure*>(zone)->captureWithoutGarrison(this)
+               || const_cast<ZoneStructure*>(zone)->enterGarrison(this))) return;
+        if(own) doMove2Object(zone);
+        else doAttackObject(zone, true);
+        doSetAttackMode(CAPTURE);
+        return;
+    }
 
     if((ModManager::instance().isTornieFamilyContentActive() && !canCaptureStructures())
        || (pStructure == nullptr) || (pStructure->canBeCaptured() == false)
@@ -213,7 +285,9 @@ bool InfantryBase::canPass(int xPos, int yPos) const {
             if((object != nullptr) && (object->getObjectID() == target.getObjectID())
                 && object->isAStructure()
                 && (object->getOwner()->getTeamID() != owner->getTeamID())
-                && object->isVisible(getOwner()->getTeamID())) {
+                && object->isVisible(getOwner()->getTeamID())
+                && !(canCaptureStructures() && ZoneStructure::garrisonsEnabled()
+                     && dynamic_cast<const ZoneStructure*>(object))) {
                 passable = true;
             } else {
                 passable = (!pTile->hasANonInfantryGroundObject()
@@ -226,6 +300,40 @@ bool InfantryBase::canPass(int xPos, int yPos) const {
 }
 
 void InfantryBase::checkPos() {
+    if(garrisonRelocationTarget_ != NONE_ID) {
+        const auto* zone = dynamic_cast<const ZoneStructure*>(target.getObjPointer());
+        if(zone == nullptr || zone->getObjectID() != garrisonRelocationTarget_
+           || !zone->mayEnterGarrison(this)) {
+            setTarget(nullptr);
+            setForced(false);
+            doSetAttackMode(GUARD);
+            return;
+        }
+    }
+    // Read occupancy again on arrival: another house may have garrisoned the zone after
+    // this Capture started. A stale Capture ends; it never becomes an Attack.
+    if(attackMode == CAPTURE) {
+        if(auto* zone = dynamic_cast<ZoneStructure*>(target.getObjPointer())) {
+            if(zone->heldAgainst(this) && garrisonRelocationTarget_ != zone->getObjectID()) {
+                noteZoneCaptureEnded(zone, "held_by_other");
+                doSetAttackMode(GUARD);
+                return;
+            }
+            if(!moving && ZoneStructure::garrisonsEnabled() && location.isValid()
+               && blockDistance(location, zone->getClosestPoint(location)) <= DuneCity::ZoneGarrison::kEntryDistance) {
+                if(zone->captureWithoutGarrison(this) || zone->enterGarrison(this)) return;
+                // Full, too damaged, or no longer ours to enter: the order ends here.
+                SDL_Log("ZONE_GARRISON: event=refused_at_zone house=%d unit=%u item=%d zone=%u occupants=%d health=%d max_health=%d zone_house=%d cycle=%u",
+                        owner->getHouseID(), objectID, itemID, zone->getObjectID(), zone->getGarrisonSize(),
+                        zone->getHealth().lround(), zone->getMaxHealth(), zone->getOwner()->getHouseID(),
+                        currentGame->getGameCycleCount());
+                setTarget(nullptr);
+                doSetAttackMode(GUARD);
+                return;
+            }
+        }
+    }
+
     if(moving && !justStoppedMoving) {
         if(++walkFrame > 39) {
             walkFrame = 0;
@@ -251,6 +359,13 @@ void InfantryBase::checkPos() {
         } else if(currentGameMap->getTile(location)->isSpecialBloom()){
             currentGameMap->getTile(location)->triggerSpecialBloom(getOwner());
         }
+
+        // Zone entry is handled above, from beside the lot; Saboteurs have
+        // their own damage/attribution path. A stale step must not reach
+        // legacy delete-and-recreate capture or friendly-structure suicide.
+        // This also closes legacy capture when the city rule is off or a garrison just left.
+        if(const auto* zone = dynamic_cast<const ZoneStructure*>(target.getObjPointer());
+           zone != nullptr && (currentGame->isCitySimEnabled() || zone->heldAgainst(this))) return;
 
         //check to see if close enough to blow up target
         if(target.getObjPointer() != nullptr
@@ -483,6 +598,13 @@ void InfantryBase::checkPos() {
 }
 
 void InfantryBase::destroy() {
+    // Zone Garrisons: a soldier killed on its way into a zone (the match log accounts for every order).
+    if(attackMode == CAPTURE && ZoneStructure::garrisonsEnabled()) {
+        if(const auto* zone = dynamic_cast<const ZoneStructure*>(target.getObjPointer())) {
+            SDL_Log("ZONE_GARRISON: event=died_on_way house=%d unit=%u item=%d zone=%u cycle=%u",
+                    owner->getHouseID(), objectID, itemID, zone->getObjectID(), currentGame->getGameCycleCount());
+        }
+    }
     if(currentGameMap->tileExists(location) && isVisible()) {
         Tile* pTile = currentGameMap->getTile(location);
 
@@ -500,7 +622,7 @@ void InfantryBase::destroy() {
                 // this unit has captured a building
             }
 
-        } else if(getItemID() != Unit_Saboteur) {
+        } else if(fallsWhenDestroyed()) {
             // "normal" dead
             pTile->assignDeadUnit( DeadUnit_Infantry,
                                         owner->getHouseID(),
@@ -520,7 +642,7 @@ void InfantryBase::destroy() {
 
 Coord InfantryBase::movementEndpoint() const {
     Coord end = GroundUnit::movementEndpoint();
-    if(tilePosition != INVALID_POS) end += tilePositionOffset[tilePosition];
+    end += subTileOffset(tilePosition);
     return end;
 }
 
@@ -547,10 +669,10 @@ void InfantryBase::move() {
             FixPoint abstractDistanceX = FixPoint::abs(location.x*TILESIZE + TILESIZE/2 - (realX-bumpyOffsetX));
             FixPoint abstractDistanceY = FixPoint::abs(location.y*TILESIZE + TILESIZE/2 - (realY-bumpyOffsetY));
 
-            fromDistanceX = FixPoint::abs(location.x*TILESIZE + TILESIZE/2 + tilePositionOffset[oldTilePosition].x - (realX-bumpyOffsetX));
-            fromDistanceY = FixPoint::abs(location.y*TILESIZE + TILESIZE/2 + tilePositionOffset[oldTilePosition].y - (realY-bumpyOffsetY));
-            toDistanceX = FixPoint::abs(nextSpot.x*TILESIZE + TILESIZE/2 + tilePositionOffset[tilePosition].x - (realX-bumpyOffsetX));
-            toDistanceY = FixPoint::abs(nextSpot.y*TILESIZE + TILESIZE/2 + tilePositionOffset[tilePosition].y - (realY-bumpyOffsetY));
+            fromDistanceX = FixPoint::abs(location.x*TILESIZE + TILESIZE/2 + subTileOffset(oldTilePosition).x - (realX-bumpyOffsetX));
+            fromDistanceY = FixPoint::abs(location.y*TILESIZE + TILESIZE/2 + subTileOffset(oldTilePosition).y - (realY-bumpyOffsetY));
+            toDistanceX = FixPoint::abs(nextSpot.x*TILESIZE + TILESIZE/2 + subTileOffset(tilePosition).x - (realX-bumpyOffsetX));
+            toDistanceY = FixPoint::abs(nextSpot.y*TILESIZE + TILESIZE/2 + subTileOffset(tilePosition).y - (realY-bumpyOffsetY));
 
             // check if unit is half way out of old tile
             if((abstractDistanceX >= TILESIZE/2 + epsilon) || (abstractDistanceY >= TILESIZE/2 + epsilon)) {
@@ -566,14 +688,14 @@ void InfantryBase::move() {
             }
 
         } else {
-            fromDistanceX = FixPoint::abs(oldLocation.x*TILESIZE + TILESIZE/2 + tilePositionOffset[oldTilePosition].x - (realX-bumpyOffsetX));
-            fromDistanceY = FixPoint::abs(oldLocation.y*TILESIZE + TILESIZE/2 + tilePositionOffset[oldTilePosition].y - (realY-bumpyOffsetY));
-            toDistanceX = FixPoint::abs(location.x*TILESIZE + TILESIZE/2 + tilePositionOffset[tilePosition].x - (realX-bumpyOffsetX));
-            toDistanceY = FixPoint::abs(location.y*TILESIZE + TILESIZE/2 + tilePositionOffset[tilePosition].y - (realY-bumpyOffsetY));
+            fromDistanceX = FixPoint::abs(oldLocation.x*TILESIZE + TILESIZE/2 + subTileOffset(oldTilePosition).x - (realX-bumpyOffsetX));
+            fromDistanceY = FixPoint::abs(oldLocation.y*TILESIZE + TILESIZE/2 + subTileOffset(oldTilePosition).y - (realY-bumpyOffsetY));
+            toDistanceX = FixPoint::abs(location.x*TILESIZE + TILESIZE/2 + subTileOffset(tilePosition).x - (realX-bumpyOffsetX));
+            toDistanceY = FixPoint::abs(location.y*TILESIZE + TILESIZE/2 + subTileOffset(tilePosition).y - (realY-bumpyOffsetY));
 
             Coord   wantedReal;
-            wantedReal.x = nextSpot.x*TILESIZE + TILESIZE/2 + tilePositionOffset[tilePosition].x;
-            wantedReal.y = nextSpot.y*TILESIZE + TILESIZE/2 + tilePositionOffset[tilePosition].y;
+            wantedReal.x = nextSpot.x*TILESIZE + TILESIZE/2 + subTileOffset(tilePosition).x;
+            wantedReal.y = nextSpot.y*TILESIZE + TILESIZE/2 + subTileOffset(tilePosition).y;
 
             if( (FixPoint::abs(wantedReal.x - (realX-bumpyOffsetX)) <= FixPoint::abs(xSpeed)/2 + epsilon)
                 && (FixPoint::abs(wantedReal.y - (realY-bumpyOffsetY)) <= FixPoint::abs(ySpeed)/2 + epsilon) ) {
@@ -608,10 +730,8 @@ void InfantryBase::setLocation(int xPos, int yPos) {
         oldTilePosition = tilePosition = INVALID_POS;
         GroundUnit::setLocation(xPos, yPos);
 
-        if(tilePosition != INVALID_POS) {
-            realX += tilePositionOffset[tilePosition].x;
-            realY += tilePositionOffset[tilePosition].y;
-        }
+        realX += subTileOffset(tilePosition).x;
+        realY += subTileOffset(tilePosition).y;
     }
 }
 
@@ -623,8 +743,8 @@ void InfantryBase::setSpeeds() {
         GroundUnit::setSpeeds();
     } else {
 
-        int sx = tilePositionOffset[oldTilePosition].x;
-        int sy = tilePositionOffset[oldTilePosition].y;
+        int sx = subTileOffset(oldTilePosition).x;
+        int sy = subTileOffset(oldTilePosition).y;
 
         int dx = 0;
         int dy = 0;
@@ -639,10 +759,8 @@ void InfantryBase::setSpeeds() {
             case RIGHTDOWN: dx += TILESIZE; dy += TILESIZE; break;
         }
 
-        if(tilePosition != INVALID_POS) {
-            dx += tilePositionOffset[tilePosition].x;
-            dy += tilePositionOffset[tilePosition].y;
-        }
+        dx += subTileOffset(tilePosition).x;
+        dy += subTileOffset(tilePosition).y;
 
         dx -= sx;
         dy -= sy;

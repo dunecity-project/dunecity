@@ -79,8 +79,8 @@ void DamageRulesCheckbox::drawOverlay(Point) {
 GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGameOptions)
  : Window(50, 50, 626, ModManager::instance().isTornieFamilyContentActive() ? 430 : 410), gameOptions(initialGameOptions) {
 
-    // Family rules need the intrinsic checkbox padding, but no extra row gaps,
-    // to keep every control inside the same crest-safe 430px frame at 640x480.
+    // Keep the existing crest-safe frame and row sizes. Extra rules scroll
+    // inside it rather than pushing the confirmation controls off 640x480.
     const int ruleGap = ModManager::instance().isTornieFamilyContentActive() ? 0 : 2;
 
     setWindowWidget(&vbox);
@@ -91,7 +91,9 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
     captionlabel.setTextFontSize(22);
     vbox.addWidget(&captionlabel,32);
     vbox.addWidget(VSpacer::create(3));
-    vbox.addWidget(&hbox);
+    rulesScroll.setPreserveContentWidth(true);
+    rulesScroll.setContent(&hbox);
+    vbox.addWidget(&rulesScroll);
     vbox.addWidget(VSpacer::create(6));
     vbox.addWidget(&okHBox, 30);
     vbox.addWidget(VSpacer::create(6));
@@ -186,6 +188,16 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
     vboxLeft.addWidget(&technologyInstallmentsCheckbox);
     vboxLeft.addWidget(VSpacer::create(ruleGap));
 
+    garrisoningAndCapturingCheckbox.setVisible(ModManager::instance().isCityModeActive());
+    if(garrisoningAndCapturingCheckbox.isVisible()) {
+        garrisoningAndCapturingCheckbox.setText(_("Garrisoning and Capturing"));
+        garrisoningAndCapturingCheckbox.setChecked(gameOptions.garrisoningAndCapturing);
+        garrisoningAndCapturingCheckbox.setExplanation(_("Garrisoning and Capturing"),
+            _("Human and AI infantry may garrison friendly city zones and capture enemy zones. The AI defends and reinforces zones, sends capture raids and levies, and chains captures. Unchecked: no player may garrison or capture city zones, even damaged ones. Infantry squad purchases and production settings are separate."));
+        vboxLeft.addWidget(&garrisoningAndCapturingCheckbox);
+        vboxLeft.addWidget(VSpacer::create(ruleGap));
+    }
+
     researchPaceLabel.setText(_("Research Pace"));
     researchPaceHBox.addWidget(&researchPaceLabel, 110);
     researchPaceDropDownBox.addEntry(_("Fast"), static_cast<int>(TechResearch::Pace::Fast));
@@ -199,15 +211,23 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
     vboxLeft.addWidget(VSpacer::create(ruleGap));
 
     if(ModManager::instance().isTornieFamilyContentActive()) {
+        // The two allied rules share a row and Building sales sits in this column, so both columns
+        // keep 14 rows inside the crest-safe 430px frame with Turrets Can Fire On Buildings added.
         alliedControlCheckbox.setText(_("Allied control"));
         alliedControlCheckbox.setTooltipText(_("Allies may command each other's units and buildings. Ownership and credits remain separate."));
         alliedControlCheckbox.setChecked(gameOptions.alliedControl);
-        vboxLeft.addWidget(&alliedControlCheckbox);
-        vboxLeft.addWidget(VSpacer::create(ruleGap));
+        alliedHBox.addWidget(&alliedControlCheckbox);
+        alliedHBox.addWidget(HSpacer::create(6));
         alliedBuildingCheckbox.setText(_("Allied construction"));
         alliedBuildingCheckbox.setTooltipText(_("Extend construction range from allied land without sharing ownership or credits."));
         alliedBuildingCheckbox.setChecked(gameOptions.alliedBuilding);
-        vboxLeft.addWidget(&alliedBuildingCheckbox);
+        alliedHBox.addWidget(&alliedBuildingCheckbox);
+        vboxLeft.addWidget(&alliedHBox);
+        vboxLeft.addWidget(VSpacer::create(ruleGap));
+        sellingBuildingsCheckbox.setText(_("Building sales"));
+        sellingBuildingsCheckbox.setTooltipText(_("Sell buildings for 50% of their purchase and upgrade costs; Easy campaign allies receive 75%."));
+        sellingBuildingsCheckbox.setChecked(gameOptions.sellingBuildings);
+        vboxLeft.addWidget(&sellingBuildingsCheckbox);
         vboxLeft.addWidget(VSpacer::create(ruleGap));
     }
 
@@ -234,6 +254,12 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
     rocketTurretsNeedPowerCheckbox.setTooltipText(_("If checked rocket turrets are dysfunctional on power shortage."));
     rocketTurretsNeedPowerCheckbox.setChecked(gameOptions.rocketTurretsNeedPower);
     vboxRight.addWidget(&rocketTurretsNeedPowerCheckbox);
+    vboxRight.addWidget(VSpacer::create(ruleGap));
+
+    turretsFireOnBuildingsCheckbox.setText(_("Turrets Can Fire On Buildings"));
+    turretsFireOnBuildingsCheckbox.setTooltipText(_("If checked Rocket and Gun Turrets also fire on enemy buildings and city zones; garrisons do too when no enemy unit is in range. Unchecked they target units only. On by default in Dune City."));
+    turretsFireOnBuildingsCheckbox.setChecked(gameOptions.turretsFireOnBuildings);
+    vboxRight.addWidget(&turretsFireOnBuildingsCheckbox);
     vboxRight.addWidget(VSpacer::create(ruleGap));
 
     onlyOnePalaceCheckbox.setText(_("Only One Palace per House"));
@@ -273,12 +299,28 @@ GameOptionsWindow::GameOptionsWindow(SettingsClass::GameOptionsClass& initialGam
     vboxRight.addWidget(&trooperAntiAirCheckbox);
     vboxRight.addWidget(VSpacer::create(ruleGap));
 
-    if(ModManager::instance().isTornieFamilyContentActive()) {
-        sellingBuildingsCheckbox.setText(_("Building sales"));
-        sellingBuildingsCheckbox.setTooltipText(_("Sell buildings for 50% of their purchase and upgrade costs; Easy campaign allies receive 75%."));
-        sellingBuildingsCheckbox.setChecked(gameOptions.sellingBuildings);
-        vboxRight.addWidget(&sellingBuildingsCheckbox);
+    allUnitsForAllHousesCheckbox.setVisible(ModManager::instance().isCityModeActive());
+    if(allUnitsForAllHousesCheckbox.isVisible()) {
+        allUnitsForAllHousesCheckbox.setText(_("All Units for All Houses"));
+        allUnitsForAllHousesCheckbox.setChecked(gameOptions.allUnitsForAllHouses);
+        allUnitsForAllHousesCheckbox.setExplanation(_("All Units for All Houses"),
+            _("Every playable city house can build or import every normal factory, barracks and starport unit. Normal technology levels, factory upgrades and building prerequisites still apply. Palace specials (Fremen, Saboteur and Death Hand) remain house-specific. Unchecked: each house keeps its normal unit roster."));
+        // Keep the city-only option in the right column; the shared viewport scrolls at small sizes.
+        vboxRight.addWidget(&allUnitsForAllHousesCheckbox);
         vboxRight.addWidget(VSpacer::create(ruleGap));
+    }
+
+    woundedInfantrySeekHospitalCheckbox.setVisible(ModManager::instance().isCityModeActive());
+    if(woundedInfantrySeekHospitalCheckbox.isVisible()) {
+        woundedInfantrySeekHospitalCheckbox.setText(_("Wounded infantry seek hospital"));
+        woundedInfantrySeekHospitalCheckbox.setChecked(gameOptions.woundedInfantrySeekHospital);
+        woundedInfantrySeekHospitalCheckbox.setExplanation(_("Wounded infantry seek hospital"),
+            _("Every house's infantry below half health (a yellow or red health bar; Saboteurs excepted) go by themselves to their own nearest Hospital with a free bed, once no enemy has had them in reach for about 8 seconds and they have no explicit move or attack order. Six or more tiles away they ask for a Carryall; otherwise they walk. Healed, they stay beside the Hospital. No Hospital or every bed taken: they stay where they are. Unchecked: only a human house with a Carryall sends its infantry below half health by itself."));
+        vboxRight.addWidget(&woundedInfantrySeekHospitalCheckbox);
+        vboxRight.addWidget(VSpacer::create(ruleGap));
+    }
+
+    if(ModManager::instance().isTornieFamilyContentActive()) {
         easyModeCheckbox.setText(_("Easy campaign"));
         easyModeCheckbox.setTooltipText(_("Start at mission 2, reduce purchase prices by 25 credits and grant 500 extra starting credits in the first mission. Co-op allies share these benefits."));
         easyModeCheckbox.setChecked(gameOptions.easyMode);
@@ -345,9 +387,13 @@ void GameOptionsWindow::onOK() {
     gameOptions.planBuildingSites = planBuildingSitesCheckbox.isChecked();
     gameOptions.researchLab = researchLabCheckbox.isChecked();
     gameOptions.technologyInstallments = technologyInstallmentsCheckbox.isChecked();
+    if(garrisoningAndCapturingCheckbox.isVisible()) gameOptions.garrisoningAndCapturing = garrisoningAndCapturingCheckbox.isChecked();
+    if(allUnitsForAllHousesCheckbox.isVisible()) gameOptions.allUnitsForAllHouses = allUnitsForAllHousesCheckbox.isChecked();
+    if(woundedInfantrySeekHospitalCheckbox.isVisible()) gameOptions.woundedInfantrySeekHospital = woundedInfantrySeekHospitalCheckbox.isChecked();
     gameOptions.researchPace = static_cast<TechResearch::Pace>(researchPaceDropDownBox.getSelectedEntryIntData());
     gameOptions.trooperAntiAir = trooperAntiAirCheckbox.isChecked();
     gameOptions.rocketTurretsNeedPower = rocketTurretsNeedPowerCheckbox.isChecked();
+    gameOptions.turretsFireOnBuildings = turretsFireOnBuildingsCheckbox.isChecked();
     gameOptions.sandwormsRespawn = sandwormsRespawnCheckbox.isChecked();
     gameOptions.killedSandwormsDropSpice = killedSandwormsDropSpiceCheckbox.isChecked();
     gameOptions.manualCarryallDrops = manualCarryallDropsCheckbox.isChecked();

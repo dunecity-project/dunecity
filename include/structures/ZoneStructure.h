@@ -20,11 +20,15 @@
 
 #include <structures/StructureBase.h>
 #include <dunecity/CityConstants.h>
+#include <dunecity/ZoneGarrisonPolicy.h>
 #include <FileClasses/GFXManager.h>
+
+#include <vector>
 
 // Forward declarations
 class House;
 class Game;
+class UnitBase;
 
 /// A base class for city zone structures (Residential, Commercial, Industrial)
 class ZoneStructure : public StructureBase {
@@ -76,7 +80,70 @@ public:
     /// sprite tracks growth and changes in neighbourhood quality.
     void updateStructureSpecificStuff() override;
 
+    // --- Zone Garrisons (docs/zone-garrisons.md; ZoneStructureGarrison.cpp) ---
+    /// The match rule is on for this game.
+    static bool garrisonsEnabled();
+    /// The Garrison command applies to UNIT: the rule is on in a city game and UNIT can capture.
+    static bool garrisonOrderAvailable(const ObjectBase* unit);
+    bool isGarrisoned() const { return !garrison_.empty(); }
+    int getGarrisonSize() const { return static_cast<int>(garrison_.size()); }
+    /// Capacity follows native density, except Hospitals always have zero places.
+    int getGarrisonCapacity() const;
+    /// Once per structure phase: release one newest surplus occupant from the oldest safe lot.
+    static void reconcileGarrisonOverflow();
+    /// Occupants in entry order; sheltered from damage while inside.
+    const std::vector<Uint32>& getGarrison() const { return garrison_; }
+    /// The house whose soldiers are inside, or nullptr when empty.
+    const House* getGarrisonHouse() const;
+    /// May UNIT walk in now (own zone with room, or an enemy zone nobody holds)?
+    bool mayEnterGarrison(const UnitBase* unit) const;
+    /// UnitBase::doGarrisonRelocation: UNIT's relocation target is now this zone.
+    void noteIncomingRelocation(const UnitBase* unit) const;
+    /// Empty enemy houses can change owner without accepting a garrison.
+    bool mayCaptureWithoutGarrison(const UnitBase* unit) const;
+    /// Capture from beside a capacity-zero lot; the capturer stays visible outside.
+    bool captureWithoutGarrison(UnitBase* unit);
+    /// A foreign garrison blocks Capture; the owner may still reinforce its friendly allied crew.
+    bool heldAgainst(const UnitBase* unit) const;
+    /// Puts UNIT inside; an enemy zone becomes UNIT's house's. False when refused.
+    bool enterGarrison(UnitBase* unit);
+    /// Deploys occupants beside the zone; KEEP prefers live Soldiers, then original entry order.
+    /// DESTROYING ignores KEEP and applies collapse damage after putting every occupant on the map.
+    /// Blocked occupants otherwise stay inside; keeping one preserves a captured zone's ownership.
+    int evacuateGarrison(bool destroying = false, int keep = 0);
+    /// Hands the zone, its tiles, power draw and counts to NEWOWNER; city state stays. CAPTURE
+    /// false is a captured zone going back to its original owner (no capture achievement).
+    void transferOwnership(House* newOwner, bool capture = true);
+    /// The house that owned this zone before its present garrison took it, or -1 when it is the
+    /// holder's own: once that garrison is gone by order, overflow or death, it goes back.
+    int getGarrisonOriginalOwner() const { return garrisonOriginalOwner_; }
+
 private:
+    void drawZoneImage();
+    void updateGarrison();
+    void dropDeadOccupants();
+    /// A captured zone whose garrison is gone returns to its original owner, if that house lives.
+    void returnCapturedZone();
+    bool hasGarrisonSpaceFor(const UnitBase* unit) const;
+    bool mayReceiveGarrisonRelocation(const UnitBase* unit) const;
+    void relocateGarrison();
+    const ObjectBase* findGarrisonTarget(int range, bool includeBuildings) const;
+    void drawGarrisonSandbags() const;
+
+    std::vector<Uint32> garrison_;          ///< saved from SAVEGAMEVERSION_ZONE_GARRISON
+    Uint32 garrisonTargetID_ = NONE_ID;     ///< saved
+    Sint32 garrisonSearchTimer_ = 0;        ///< saved
+    Sint32 garrisonOriginalOwner_ = -1;     ///< saved from SAVEGAMEVERSION_ZONE_GARRISON_RETURN
+    /// Shots the present garrison fired, and at aircraft: reported in the exit line of the match log
+    /// only (not saved, no effect on play).
+    int garrisonShots_ = 0;
+    int garrisonAirShots_ = 0;
+    /// The units whose garrison relocation target is this zone, so hasGarrisonSpaceFor() need not
+    /// walk every unit. Derived and unsaved: read from unitList on first use, then kept by
+    /// noteIncomingRelocation(); a unit that is gone or relocates elsewhere is dropped when read.
+    mutable std::vector<Uint32> incomingRelocations_;
+    mutable bool incomingRelocationsIndexed_ = false;
+
     DuneCity::ZoneType zoneType_;  // The type of zone this structure represents
     uint8_t residentialPopulation_ = 0;
     int registeredZonePower_ = 0;  // Power last reported into the House pool.

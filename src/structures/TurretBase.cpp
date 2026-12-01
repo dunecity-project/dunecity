@@ -76,7 +76,9 @@ void TurretBase::save(OutputStream& stream) const {
 
 void TurretBase::updateStructureSpecificStuff() {
     if(target && (target.getObjPointer() != nullptr)) {
-        if(!canAttack(target.getObjPointer()) || !targetInWeaponRange()) {
+        // A building our side starts capturing is dropped unless a player ordered the attack.
+        if(!canAttack(target.getObjPointer()) || !targetInWeaponRange()
+           || (!wasForced() && owner->spareForCapture(target.getObjPointer()))) {
             // MULTIPLAYER-SAFE: Track when turret loses ornithopter target
             if(getItemID() == Structure_RocketTurret && isOrnithopterUnit(target.getObjPointer()->getItemID())) {
                 currentGame->combatStats.rocketTurretLosesOrniTarget++;
@@ -159,6 +161,7 @@ void TurretBase::updateStructureSpecificStuff() {
         }
         
         setTarget(newTarget);
+        setForced(false); // chosen by the turret, not ordered
         const Uint64 scanEnd = SDL_GetPerformanceCounter();
         
         // Record timing to Game's performance tracking system
@@ -202,6 +205,17 @@ void TurretBase::doAttackObject(const ObjectBase* pObject) {
     setDestination(INVALID_POS,INVALID_POS);
     setTarget(pObject);
     setForced(true);
+}
+
+bool TurretBase::targetAllowed(const ObjectBase* object) {
+    return object == nullptr || !object->isAStructure()
+        || currentGame->getGameInitSettings().getGameOptions().turretsFireOnBuildings;
+}
+
+bool TurretBase::canAttack(const ObjectBase* object) const {
+    // Rocket and Gun Turrets only: Tornie-family posts keep their own targeting.
+    const bool turret = itemID == Structure_GunTurret || itemID == Structure_RocketTurret;
+    return (!turret || targetAllowed(object)) && ObjectBase::canAttack(object);
 }
 
 void TurretBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,

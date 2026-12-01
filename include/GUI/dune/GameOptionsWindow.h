@@ -21,6 +21,7 @@
 #include <GUI/Window.h>
 #include <GUI/HBox.h>
 #include <GUI/VBox.h>
+#include <GUI/ScrollView.h>
 #include <GUI/TextButton.h>
 #include <GUI/Label.h>
 #include <GUI/Spacer.h>
@@ -80,6 +81,7 @@ private:
 
     VBox vbox;                                      ///< vertical box
     HBox hbox;                                      ///< horizontal box
+    ScrollView rulesScroll;                         ///< Rule columns scroll; title and confirmation stay fixed.
     HBox okHBox;
     VBox vboxLeft;                                  ///< inner vertical box on the left side
     VBox vboxRight;                                 ///< inner vertical box on the right side
@@ -94,6 +96,7 @@ private:
     Checkbox mountainSceneryCheckbox;
     Checkbox unpoweredZonesVacateCheckbox;
     Checkbox rocketTurretsNeedPowerCheckbox;        ///< If checked rocket turrets are dysfunctional on power shortage
+    Checkbox turretsFireOnBuildingsCheckbox;        ///< Turrets and city garrisons may fire on buildings; city default on, vanilla off.
     Checkbox sandwormsRespawnCheckbox;              ///< If checked killed sandworms respawn after some time
     Checkbox killedSandwormsDropSpiceCheckbox;      ///< If checked killed sandworms drop some spice
     Checkbox manualCarryallDropsCheckbox;           ///< If checked player can request carryall to transport units
@@ -115,10 +118,14 @@ private:
     Checkbox rememberDefaults;
     Checkbox researchLabCheckbox;
     Checkbox technologyInstallmentsCheckbox;
+    DamageRulesCheckbox garrisoningAndCapturingCheckbox;
+    DamageRulesCheckbox allUnitsForAllHousesCheckbox;
+    DamageRulesCheckbox woundedInfantrySeekHospitalCheckbox;  ///< City games: Wounded infantry seek hospital
     HBox researchPaceHBox;
     Label researchPaceLabel;
     DropDownBox researchPaceDropDownBox;
     Checkbox trooperAntiAirCheckbox;
+    HBox alliedHBox;                                ///< Tornie family: Allied control and Allied construction on one row
     Checkbox alliedControlCheckbox;
     Checkbox alliedBuildingCheckbox;
     Checkbox easyModeCheckbox;

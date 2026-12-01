@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <array>
 #include <ctype.h>
+#include <filesystem>
+#include <fstream>
 
 #include <SDL_filesystem.h>
 
@@ -371,6 +373,99 @@ bool writeCompleteFile(const std::string& filename, const std::string& content) 
     }
 
     return true;
+}
+
+bool rotateLogFileAtLaunch(const std::string& filename, uint64_t maxArchiveBytes) {
+    namespace fs = std::filesystem;
+    if(maxArchiveBytes == 0) {
+        SDL_SetError("Log archive byte limit must be positive");
+        return false;
+    }
+    const fs::path current = fs::u8path(filename);
+    const fs::path recent = fs::u8path(filename + ".1");
+    const fs::path older = fs::u8path(filename + ".2");
+    const fs::path temporary = fs::u8path(filename + ".rotate.tmp");
+    std::error_code error;
+    const auto fail = [&](const char* operation, const fs::path& path) {
+        SDL_SetError("Cannot %s log '%s': %s", operation, path.u8string().c_str(), error.message().c_str());
+        return false;
+    };
+    // Only these owned regular files may be replaced; never follow an archive
+    // or leftover temporary symlink into an unrelated user file.
+    for(const auto* path : {&current, &recent, &older, &temporary}) {
+        const auto status = fs::symlink_status(*path, error);
+        if(error == std::errc::no_such_file_or_directory) {
+            error.clear();
+            continue;
+        }
+        if(error) return fail("inspect", *path);
+        if(fs::exists(status) && !fs::is_regular_file(status)) {
+            SDL_SetError("Log rotation refuses non-regular path '%s'", path->u8string().c_str());
+            return false;
+        }
+    }
+    const auto retain = [&](const fs::path& source, const fs::path& destination) {
+        const auto size = fs::file_size(source, error);
+        if(error) return fail("size", source);
+        if(size <= maxArchiveBytes) {
+            if(source == destination) return true;
+            fs::remove(destination, error);
+            if(error) return fail("replace", destination);
+            fs::rename(source, destination, error);
+            return !error || fail("rotate", source);
+        }
+        // Seek directly to the bounded tail: neither a multi-GB allocation nor
+        // a scan/copy of the discarded prefix belongs on the launch path.
+        {
+            std::ifstream input(source, std::ios::binary);
+            input.seekg(static_cast<std::streamoff>(size - maxArchiveBytes));
+            if(!input) {
+                SDL_SetError("Cannot seek to log tail '%s'", source.u8string().c_str());
+                return false;
+            }
+            std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+            std::array<char, 16 * 1024> buffer;
+            uint64_t remaining = maxArchiveBytes;
+            while(remaining > 0) {
+                const auto amount = static_cast<std::streamsize>(std::min<uint64_t>(remaining, buffer.size()));
+                input.read(buffer.data(), amount);
+                if(input.gcount() != amount || !output.write(buffer.data(), amount)) {
+                    SDL_SetError("Cannot copy log tail '%s'", source.u8string().c_str());
+                    return false;
+                }
+                remaining -= static_cast<uint64_t>(amount);
+            }
+            output.close();
+            if(!output) {
+                SDL_SetError("Cannot finish log tail '%s'", temporary.u8string().c_str());
+                return false;
+            }
+        }
+        fs::remove(destination, error);
+        if(error) return fail("replace", destination);
+        fs::rename(temporary, destination, error);
+        return !error || fail("publish", destination);
+    };
+    const bool hasCurrent = fs::exists(current, error);
+    if(error) return fail("inspect", current);
+    const auto currentSize = hasCurrent ? fs::file_size(current, error) : 0;
+    if(error) return fail("size", current);
+    const bool hasRecent = fs::exists(recent, error);
+    if(error) return fail("inspect", recent);
+    if(hasCurrent && currentSize > 0) {
+        if(hasRecent) {
+            if(!retain(recent, older)) return false;
+        } else if(fs::exists(older, error)) {
+            if(!retain(older, older)) return false;
+        }
+        if(error) return fail("inspect", older);
+        return retain(current, recent);
+    }
+    // An empty/failed session must not displace useful history. Still enforce
+    // the cap if a caller reduced it since those archives were created.
+    if(hasRecent && !retain(recent, recent)) return false;
+    if(fs::exists(older, error) && !retain(older, older)) return false;
+    return !error || fail("inspect", older);
 }
 
 std::string getBasename(const std::string& filepath, bool bStripExtension) {

@@ -25,6 +25,7 @@
 #include <misc/MenuPalette.h>
 #include <GUI/TextButton.h>
 #include <mod/ModManager.h>
+#include <GUI/ObjectInterfaces/UnitCommandTooltips.h>
 
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/TextManager.h>
@@ -47,7 +48,7 @@ protected:
         repairButton.setTextures(pUIRepair, pUIRepairPressed);
         repairButton.setToggleButton(true);
         repairButton.setVisible(false);
-        repairButton.setTooltipText(_("Repair this structure (Hotkey: R)"));
+        repairButton.setTooltipText(_("Repair this structure") + UnitCommandTooltips::hotkeySuffix(Hotkeys::Action::Repair));
         repairButton.setOnClick(std::bind(&DefaultStructureInterface::OnRepair, this));
 
         topBox.addWidget(&repairButton, Point(2,2), getTextureSize(pUIRepair));
@@ -90,8 +91,9 @@ protected:
     void updateSellButton(StructureBase* structure) {
         const bool enabled = ModManager::instance().isTornieFamilyContentActive()
             && currentGame->getGameInitSettings().getGameOptions().sellingBuildings;
+        // As Destroy: only for the house that holds the building and built it (mayBeRemovedBy).
         sellButton.setVisible(enabled && !currentGame->isObserving() && pLocalPlayer
-                              && currentGame->canControlHouse(structure->getOwner()));
+                              && structure->mayBeRemovedBy(pLocalPlayer->getHouse()));
         sellButton.setEnabled(structure->canSell());
         if(enabled) {
             destroyButton.setVisible(false);
@@ -120,10 +122,12 @@ protected:
             // whichever house the view is anchored to - so without this the Destroy button
             // would appear on that house's buildings. Repair is hidden for the same reason:
             // neither is an observer's to press. Both are also refused downstream, but an
-            // observer should not be shown controls at all.
+            // observer should not be shown controls at all. Destroy is also only for the house
+            // that built the building (StructureBase::mayBeRemovedBy): a captured one names
+            // the house it was captured from instead (updateCapturedLabel).
             const bool observing = currentGame->isObserving();
             destroyButton.setVisible(!observing && pLocalPlayer
-                                     && pLocalPlayer->getHouse() == pStructure->getOwner());
+                                     && pStructure->mayBeRemovedBy(pLocalPlayer->getHouse()));
             if(observing || pStructure->getHealth() >= pStructure->getMaxHealth()) {
                 repairButton.setVisible(false);
             } else {
@@ -131,6 +135,7 @@ protected:
                 repairButton.setToggleState(pStructure->isRepairing());
             }
             updateSellButton(pStructure);
+            updateCapturedLabel(pStructure);
         }
 
         return true;

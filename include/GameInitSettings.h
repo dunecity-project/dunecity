@@ -242,6 +242,19 @@ public:
     inline Uint32 getAlreadyPlayedRegions() const { return alreadyPlayedRegions; };
     inline Uint32 getAlreadyShownTutorialHints() const { return alreadyShownTutorialHints; };
     inline const std::string& getFilename() const { return filename; };
+    /// Plays the reworked RWRK_ missions (misc/ReworkedCampaign.h); kept by the next mission and saves.
+    bool isReworkedCampaign() const;
+    /// Switches a campaign or single mission to its reworked map. Call before the game starts.
+    void useReworkedMaps();
+    /// Plays the DuneCity campaign's DCITY_M?? missions (misc/DuneCityCampaign.h).
+    bool isDuneCityCampaign() const;
+    /// Switches a campaign to DuneCity campaign mission `mission` (1..10) as Atreides.
+    void useDuneCityCampaign(int mission);
+    /// The DuneCity campaign from `mission` (1..10) as the DuneCity Campaign screen starts it: the whole
+    /// campaign, or that mission alone. Never maps the mission through an original campaign level, which
+    /// has no counterpart for Mission 10.
+    static GameInitSettings duneCityCampaign(int mission, bool singleMission,
+                                             const SettingsClass::GameOptionsClass& gameOptions);
     inline const std::string& getFiledata() const { return filedata; };
     inline const std::string& getServername() const { return servername; };
     GameInitSettings networkSnapshot(const std::string& data) const {
@@ -272,6 +285,11 @@ public:
         gameOptions = options;
         chaosCampaignEligible = chaosCampaignEligible && options.chaosMode;
     }
+    /// Read side only: the stream's city rules byte left bit 2 clear, which before protocol 202 meant
+    /// the retired City Plane Build Time rule was on. Only a save from 9899 up to 9912 consults it, to
+    /// launch the planes its Airports were still building (Game::loadSaveGame). Never written,
+    /// compared or hashed.
+    inline bool legacyCityPlaneBuildTime() const { return legacyPlaneBuildTime; }
     inline GraphicsSkin getCampaignGraphicsSkin() const { return campaignGraphicsSkin; };
     inline void setCampaignGraphicsSkin(GraphicsSkin skin) { campaignGraphicsSkin = skin; };
 
@@ -359,6 +377,7 @@ private:
     bool            localSpectator = false;
 
     SettingsClass::GameOptionsClass gameOptions;
+    bool            legacyPlaneBuildTime = false;   ///< See legacyCityPlaneBuildTime(); read side only
     GraphicsSkin    campaignGraphicsSkin = GraphicsSkin::SimCity;
 
     // Mod info for save/replay compatibility

@@ -38,6 +38,8 @@
 #include <units/UnitBase.h>
 #include <units/Trooper.h>
 #include <units/Saboteur.h>
+#include <units/SandWorm.h>
+#include <units/PalaceWormRules.h>
 
 #include <GUI/ObjectInterfaces/PalaceInterface.h>
 
@@ -211,6 +213,37 @@ bool Palace::usesKleshmershNapalm() const {
             || getTornieMainRebelsSpecialWeapon() == TornieRebelsSpecialWeapon::Napalm);
 }
 
+bool Palace::usesPalaceWorm() const {
+    if(currentGame == nullptr || !currentGame->getGameInitSettings().getGameOptions().fremenPalaceWorm) return false;
+    // The Tornie family keeps its own Palace rules (and has its own tame worm).
+    if(ModManager::instance().isTornieFamilyContentActive()) return false;
+    return getHouseFallbackHouse(static_cast<HOUSETYPE>(getTechnologyHouseID())) == HOUSE_FREMEN;
+}
+
+Sandworm* Palace::findPalaceWorm(const House* house) {
+    for(auto* unit : unitList) {
+        if(unit->getItemID() != Unit_Sandworm || unit->getOwner() != house) continue;
+        auto* worm = static_cast<Sandworm*>(unit);
+        if(worm->isPalaceWorm() && worm->isActive()) return worm;
+    }
+    return nullptr;
+}
+
+int Palace::countPalaceWorms(const House* house) {
+    int out = 0;
+    for(const auto* unit : unitList) {
+        if(unit->getItemID() != Unit_Sandworm || unit->getOwner() != house) continue;
+        const auto* worm = static_cast<const Sandworm*>(unit);
+        if(worm->isPalaceWorm() && worm->isActive()) ++out;
+    }
+    return out;
+}
+
+bool Palace::palaceWormsAllOut(const House* house) {
+    if(house == nullptr) return true;
+    return countPalaceWorms(house) >= house->getNumItems(Structure_Palace) * PalaceWorm::kWormsPerPalace;
+}
+
 bool Palace::usesLightVehicleCall() const {
     const HOUSETYPE originalHouse = static_cast<HOUSETYPE>(getTechnologyHouseID());
 
@@ -298,7 +331,7 @@ void Palace::doSpecialWeapon() {
 
         case HOUSE_ATREIDES:
         case HOUSE_FREMEN: {
-            if(callFremen()) {
+            if(usesPalaceWorm() ? summonPalaceWorm() : callFremen()) {
                 specialWeaponTimer = getMaxSpecialWeaponTimer();
                 AchievementEvents::palace(getOwner());
             }
@@ -485,6 +518,54 @@ bool Palace::callFremen() {
     }
 }
 
+/**
+    The Fremen Palace worm (include/units/PalaceWormRules.h): it surfaces on a free sand tile chosen
+    at random over the whole map (no rock, no worm underneath, no ground object; the match's random
+    generator, so every player picks the same tile) and waits in Guard for a human owner's orders. An
+    AI owner's worm hunts, and a QuantBot owner takes it over in QuantBot::managePalaceWorm. With a
+    worm out for every Palace the house owns, or no free sand on the map, nothing happens and the
+    Palace keeps its charge.
+*/
+bool Palace::summonPalaceWorm() {
+    if(palaceWormsAllOut(getOwner())) {
+        if(getOwner() == pLocalHouse) currentGame->addToNewsTicker(_("The worm is still out"));
+        return false;
+    }
+    // A free sand tile at random over the whole map: count them row by row, draw one ordinal from
+    // the match's random generator, then rescan to that tile. Two map passes once a charge, no heap.
+    const auto freeSand = [](const Tile* tile) {
+        return !tile->isRock() && !tile->hasAnUndergroundUnit() && !tile->hasAGroundObject();
+    };
+    int candidates = 0;
+    for(int y = 0; y < currentGameMap->getSizeY(); ++y)
+        for(int x = 0; x < currentGameMap->getSizeX(); ++x)
+            if(freeSand(currentGameMap->getTile(x, y))) ++candidates;
+    if(candidates == 0) {
+        if(getOwner() == pLocalHouse) currentGame->addToNewsTicker(_("No sand for the worm"));
+        return false;
+    }
+    int ordinal = currentGame->randomGen.rand(0, candidates - 1);
+    Coord spot = Coord::Invalid();
+    for(int y = 0; y < currentGameMap->getSizeY() && spot.isInvalid(); ++y)
+        for(int x = 0; x < currentGameMap->getSizeX(); ++x)
+            if(freeSand(currentGameMap->getTile(x, y)) && ordinal-- == 0) { spot = Coord(x, y); break; }
+    Sandworm* worm = Sandworm::createPalaceWorm(getOwner());
+    worm->deploy(spot);
+    // An AI house's worm hunts from the start: an AI Player has no orders for it, and QuantBot
+    // sets its own on its next pass (QuantBot::managePalaceWorm).
+    if(getOwner()->isAI()) worm->doSetAttackMode(HUNT);
+    SDL_Log("PALACE_WORM: event=summoned house=%d object=%u x=%d y=%d palace=%u cycle=%u", getOwner()->getHouseID(),
+            worm->getObjectID(), spot.x, spot.y, objectID, currentGame->getGameCycleCount());
+    if(getOwner() == pLocalHouse) {
+        currentGame->addToNewsTicker(_("The worm has come"));
+    } else {
+        // Every other player hears the worm sign, as a wild worm's prey does.
+        soundPlayer->playVoice(WarningWormSign, currentGame->getInterfaceHouseID());
+    }
+    recordPalaceSpawn(this, worm, nullptr);
+    return true;
+}
+
 bool Palace::spawnSaboteur() {
     if(getOwner()->isUnitLimitReached(Unit_Saboteur)) {
         if(getOwner() == pLocalHouse) {
@@ -509,10 +590,16 @@ bool Palace::spawnSaboteur() {
 
     saboteur->deploy(spot);
 
+    // A released Saboteur goes for the nearest enemy building or vehicle on its own, whoever
+    // owns the Palace (Saboteur::findTarget()). A human owner can still order it somewhere else. With
+    // the match rule off (the rule up to 1.0.876) only an AI house's Saboteur hunts.
+    const bool hunts = getOwner()->isAI()
+        || currentGame->getGameInitSettings().getGameOptions().saboteurHunt;
+    if(hunts) saboteur->doSetAttackMode(HUNT);
+    saboteur->markReleased();
+    SDL_Log("SABOTEUR_RELEASED: house=%d object=%u ai=%d cycle=%u", getOwner()->getHouseID(),
+            saboteur->getObjectID(), getOwner()->isAI() ? 1 : 0, currentGame->getGameCycleCount());
     if(getOwner()->isAI()) {
-        SDL_Log("PALACE: Spawning AI saboteur at (%d,%d), setting to HUNT mode", spot.x, spot.y);
-        saboteur->doSetAttackMode(HUNT);
-        SDL_Log("PALACE: Saboteur attack mode after setting: %d", saboteur->getAttackMode());
         currentGame->addToNewsTicker(_("@DUNE.ENG|79#Saboteur is approaching"));
         soundPlayer->playVoice(SaboteurApproaching, currentGame->getInterfaceHouseID());
     }

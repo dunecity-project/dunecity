@@ -343,21 +343,85 @@ int runStalledCarryallProbe() {
     }
 
     // -----------------------------------------------------------------------------------------
-    // 5. Authorization: a human house that has not opted in is never rescued automatically.
+    // 5. Stefan's carryall rule (2026-11-30): "if units get stuck trying to move to a location,
+    //    they can call in a carryall". Every house that owns a free Carryall, whether or not the
+    //    player ticked Manual Carryall Drops: a player's unit boxed in by buildings and a unit is
+    //    collected and put down at its goal, and one whose searches all fail calls a carrier
+    //    instead of giving up. With no free Carryall nothing changes.
     // -----------------------------------------------------------------------------------------
     {
         game->gameInitSettings.gameOptions.manualCarryallDrops = false;
+        stallRequire(!owner->isAI(), "The rule phase needs a player's house");
         auto* tank = makeTank(boxCentre);
         sealBox(boxCentre);
-        auto* carry = makeCarryall(owner, pocket + Coord(1, 10));
-        tank->doMove2Pos(pocket + Coord(14, 1), true);
-        step({tank}, kStallCycles + 68);
+        // The eighth side is a unit instead of a wall.
+        walls.back()->destroy();
+        walls.pop_back();
+        auto* blocker = makeTank(boxCentre + Coord(1, 1));
+        tank->doMove2Pos(dropSite, true);
+
+        // No free Carryall: the clock runs out and the unit is left exactly as it was.
+        step({tank, blocker}, kStallCycles + 68);
         stallRequire(tank->isLongStalled(), "The clock stopped when the option was off");
-        stallRequire(!tank->hasBookedCarrier() && tank->getAttackMode() == GUARD,
-                     "A human house that did not opt in was rescued anyway");
-        game->gameInitSettings.gameOptions.manualCarryallDrops = true;
+        stallRequire(tank->getLocation() == boxCentre, "The boxed-in unit moved");
+        stallRequire(!tank->hasBookedCarrier() && !tank->isAwaitingPickup()
+                         && tank->getAttackMode() == GUARD && tank->getDestination() == dropSite,
+                     "With no free Carryall the rule changed the stuck unit");
+
+        // A free Carryall: the stuck unit calls it in and is put down at its goal.
+        auto* carry = makeCarryall(owner, pocket + Coord(1, 10));
+        tank->carryallRequestCooldown = 0;
+        step({tank, blocker}, UnitBase::carryallRescueJitterCycles + 4);
+        stallRequire(tank->hasBookedCarrier() && tank->getCarrier() == carry,
+                     "A player's stuck unit was not rescued without Manual Carryall Drops");
+        stallRequire(tank->getDestination() == dropSite, "The rule booking changed the destination");
+        int ticks = 0;
+        while(!carry->hasCargo() && ticks < 6000) {
+            stallRequire(carry->update(), "The carryall vanished before the rule pickup");
+            tank->update();
+            ++game->gameCycleCount;
+            ++ticks;
+        }
+        stallRequire(carry->hasCargo(), "The carryall never collected the player's stuck unit");
         openBox();
-        tank->cancelDeployment(); carry->cancelDeployment();
+        while(carry->hasCargo() && ticks < 12000) {
+            stallRequire(carry->update(), "The carryall vanished during the rule delivery");
+            ++game->gameCycleCount;
+            ++ticks;
+        }
+        stallRequire(!carry->hasCargo() && tank->isActive() && !tank->pickedUp,
+                     "The player's stuck unit was never put down");
+        const int missed = blockDistance(tank->getLocation(), dropSite).lround();
+        stallRequire(missed <= 4, "The player's stuck unit was dropped nowhere near its goal");
+        stallRequire(blocker->getLocation() == boxCentre + Coord(1, 1), "The blocking unit was moved");
+
+        // No path: three failed searches. With no free Carryall the unit gives up as before; with
+        // one it keeps its order and the carrier takes it.
+        UnitBase::PathRequestStats failed;
+        failed.pathFound = false;
+        const Coord farGoal = pocket + Coord(1, 1);
+        auto failSearches = [&] {
+            tank->doMove2Pos(farGoal, true);
+            tank->carryallRequestCooldown = 0;
+            for(int i = 0; i < 3; ++i) tank->finishPathRequest(failed);
+        };
+        stallRequire(blockDistance(tank->getLocation(), farGoal) >= MIN_CARRYALL_LIFT_DISTANCE,
+                     "The no-path goal is inside the lift floor");
+        carry->cancelDeployment();
+        failSearches();
+        stallRequire(!tank->hasBookedCarrier() && tank->getAttackMode() == GUARD
+                         && tank->getDestination() == tank->getLocation(),
+                     "With no free Carryall a unit with no path did not give up as before");
+        auto* second = makeCarryall(owner, pocket + Coord(1, 10));
+        failSearches();
+        stallRequire(tank->hasBookedCarrier() && tank->getCarrier() == second,
+                     "A player's unit with no path did not call a free Carryall");
+        stallRequire(tank->getDestination() == farGoal, "The no-path rescue dropped the order");
+        SDL_Log("STALLED_CARRYALL_PROBE_RULE: option=0 player=1 ticks=%d missed_tiles=%d no_path=1",
+                ticks, missed);
+        tank->cancelCarryallPickup();
+        game->gameInitSettings.gameOptions.manualCarryallDrops = true;
+        tank->cancelDeployment(); blocker->cancelDeployment(); second->cancelDeployment();
     }
 
     // -----------------------------------------------------------------------------------------
@@ -575,6 +639,10 @@ int runStalledCarryallProbe() {
         stallRequire(tank->getLocation() != boxCentre, "The unit was put back where it was stuck");
         stallRequire(!currentGameMap->getTile(boxCentre)->hasAGroundObject(),
                      "Ghost occupancy left behind at the stall site");
+        // A player's unit guards where it was put, like one that drove there. Area Guard chased
+        // sandworms off a factory's destination (player report on 1.0.873).
+        stallRequire(tank->getAttackMode() == GUARD,
+                     "A player's delivered unit did not come down in Guard");
         SDL_Log("STALLED_CARRYALL_PROBE_DELIVERY: ticks=%d missed_tiles=%d", ticks, missed);
         tank->cancelDeployment(); carry->cancelDeployment();
     }

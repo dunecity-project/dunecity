@@ -27,6 +27,7 @@
 #include <DataTypes.h>
 
 #include <bitset>
+#include <array>
 
 class INIFile;
 
@@ -74,6 +75,11 @@ public:
     */
     void loadFromINIFile(const std::string& filename, bool preferUserConfig = true, bool applyContentPolicy = true);
 
+    /// New city matches only: unlock ordinary production for every house without
+    /// changing prices, combat data, technology, upgrades or prerequisites.
+    /// The resulting table is saved normally; legacy saves are not rewritten.
+    void applyAllUnitsForAllHouses();
+
     /**
         Saves all stored data out into a binary stream.
         For SAVEGAMEVERSION >= 9811, writes an item count before the table
@@ -95,6 +101,10 @@ public:
     */
     void load(InputStream& stream, int savedItemCount = 0, int savedHouseCount = NUM_HOUSES);
 
+    /// Item rows the last load() read from its stream (Num_ItemID when nothing was loaded).
+    /// Rows from there up to Num_ItemID were appended after that save was written.
+    int getLoadedItemCount() const { return loadedItemCount; }
+
     /**
         Logs all loaded object data to SDL log for debugging.
     */
@@ -106,6 +116,12 @@ public:
         \return 16-character hex string (FNV-1a hash)
     */
     std::string getEffectiveHash() const;
+
+    /// Apply once to fresh standard-content blueprints, before units spawn.
+    /// 0 preserves data; 7 restores only Soldier price60; 1 adds sight, 2 speed,
+    /// 3 Soldier range, and 6 combines sight+speed+range. Selectors 4/5 are unsupported.
+    void applyInfantryBalanceVariant(int house, int variant);
+    int getInfantryBalanceVariant(int house) const { return infantryBalanceVariants[house]; }
 
     struct ObjectDataStruct {
         bool     enabled;                                             ///< is this unit/structure available?
@@ -141,8 +157,11 @@ public:
     int unitLimitMediumMap;          ///< Max units per house for medium maps (64x64 or smaller)
     int unitLimitLargeMap;           ///< Max units per house for large maps (between 64x64 and 128x128)
     int unitLimitHugeMap;            ///< Max units per house for huge maps (128x128 or larger)
+    int garrisonCollapseDamagePercent = 50; ///< Maximum HP lost on collapse after ejection; Map Settings/GarrisonCollapseDamagePercent.
 
 private:
+    int loadedItemCount = Num_ItemID; ///< runtime only, never saved
+    std::array<Uint8, NUM_HOUSES> infantryBalanceVariants{};
 
     int loadIntValue(const INIFile& objectDataFile, const std::string& section, const std::string& key, char houseChar, int defaultValue = 0);
     bool loadBoolValue(const INIFile& objectDataFile, const std::string& section, const std::string& key, char houseChar, bool defaultValue = false);

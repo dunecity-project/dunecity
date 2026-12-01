@@ -20,13 +20,45 @@
 // in QuantBotBuildYard.cpp), repair-yard and factory-loss gates, production multipliers
 // and city building management.
 
+#include <dunecity/InfantrySquadPolicy.h>
 #include "QuantBotInternal.h"
 #include <players/QuantBotBuildPass.h>
+#include <structures/Airport.h>
+#include <units/AmbientAirplane.h>
+#include <dunecity/CityAircraftPolicy.h>
+#include <dunecity/RefineryPlacement.h>
 #include <players/QuantBotArmyCounterPolicy.h>
 #include <cstdlib>
+#include <map>
 #include <string_view>
 
 using QuantBotInternal::rocketCoverageTier;
+
+namespace {
+// CampaignHelperBeeline: visit the goal and every structure it still lacks, at any depth,
+// each once; true at the first visit that returns true.
+template <typename Visit>
+bool anyBeelineStep(const House* house, Uint32 goal, Visit visit) {
+    if (goal == NONE_ID || goal > Uint32(Structure_LastID)) return false;
+    const auto& data = currentGame->objectData.data;
+    const int houseID = house->getHouseID();
+    std::array<bool, Structure_LastID + 1> seen{};
+    std::array<Uint32, Structure_LastID + 1> open{};
+    size_t count = 0;
+    seen[goal] = true;
+    open[count++] = goal;
+    while (count > 0) {
+        const Uint32 step = open[--count];
+        if (visit(step)) return true;
+        for (int i = Structure_FirstID; i <= Structure_LastID; ++i)
+            if (!seen[i] && data[step][houseID].prerequisiteStructuresSet[i] && house->getNumItems(i) == 0) {
+                seen[i] = true;
+                open[count++] = Uint32(i);
+            }
+    }
+    return false;
+}
+}
 
 int QuantBot::recentFactoryLossCount() const {
     return std::count_if(recentStructureLosses.begin(), recentStructureLosses.end(), [&](const auto& loss) {
@@ -37,6 +69,75 @@ int QuantBot::recentFactoryLossCount() const {
 bool QuantBot::campaignEconomySupport() const {
     return currentGame && !currentGame->isCitySimEnabled() && !builderOnly()
         && campaignPolicyApplies() && isAlliedWithHuman();
+}
+
+bool QuantBot::campaignHelperNoConcrete() const {
+    return botConfig().force.campaignHelperNoConcrete && campaignEconomySupport();
+}
+
+// Custom/skirmish play with vanilla rules: no campaign, no city, no power requirement.
+bool QuantBot::vanillaCustomEconomy() const {
+    return currentGame && !currentGame->isCitySimEnabled() && !getHouse()->isPowerRequired()
+        && !builderOnly() && !campaignPolicyApplies();
+}
+
+// CampaignHelperPowerPayback for the support house, VanillaPowerPayback for custom play.
+int QuantBot::powerPaybackMinutes() const {
+    if (campaignEconomySupport()) return botConfig().force.campaignHelperPowerPayback;
+    return vanillaCustomEconomy() ? botConfig().force.vanillaPowerPayback : 0;
+}
+
+bool QuantBot::campaignHelperPowerPaybackActive() const {
+    return powerPaybackMinutes() > 0;
+}
+
+bool QuantBot::campaignHelperNoConcrete(Uint32 item) const {
+    // CampaignHelperPowerPayback (default off): its windtraps keep their foundation, so they
+    // start at full output and never need the bare-rock repair.
+    if (item == Structure_WindTrap && campaignHelperPowerPaybackActive()) return false;
+    // VanillaOpeningBare (default off): custom play founds only factories and turrets until
+    // its first Heavy Factory stands; past the opening a foundation costs less than the repair.
+    if (botConfig().force.vanillaOpeningBare && vanillaCustomEconomy()
+        && getHouse()->getNumItems(Structure_HeavyFactory) == 0
+        && item != Structure_LightFactory && item != Structure_HeavyFactory && item != Structure_HighTechFactory
+        && item != Structure_WOR && item != Structure_Barracks && item != Structure_ConstructionYard
+        && item != Structure_GunTurret && item != Structure_RocketTurret) return true;
+    // CampaignHelperTurretConcrete (default off): a turret's one slab is cheaper than fighting
+    // at half health or repairing it.
+    if ((item == Structure_GunTurret || item == Structure_RocketTurret)
+        && botConfig().force.campaignHelperTurretConcrete && campaignEconomySupport()) return false;
+    // CampaignHelperLateConcrete (default off): past the opening a foundation costs less than
+    // repairing the half-health start of any building the house maintains.
+    if (const int late = botConfig().force.campaignHelperLateConcrete; late > 0 && campaignEconomySupport()) {
+        if (late == 1 && getHouse()->getNumItems(Structure_HeavyFactory) > 0) return false;
+        if (late == 2)
+            for (const auto* structure : getStructureList())
+                if (structure->getOwner() == getHouse() && structure->getItemID() == Structure_ConstructionYard
+                    && static_cast<const BuilderBase*>(structure)->getCurrentUpgradeLevel() >= 1) return false;
+    }
+    // CampaignHelperFactoryConcrete (default on): production buildings keep their foundation.
+    // On bare rock a building starts at half health and BuilderBase builds at its health
+    // fraction, so a factory without concrete produces at half speed until it is repaired.
+    return campaignHelperNoConcrete() && !(botConfig().force.campaignHelperFactoryConcrete
+        && (item == Structure_LightFactory || item == Structure_HeavyFactory
+            || item == Structure_HighTechFactory || item == Structure_WOR || item == Structure_Barracks));
+}
+
+bool QuantBot::campaignHelperBeelineAdmits(const BuildPass& pass, Uint32 item) const {
+    // The switch's exceptions: a harvester while fewer than two exist, alive or committed,
+    // and the one windtrap needed to place anything.
+    if (item == Unit_Harvester) return pass.actualHarvesters < 2 && pass.itemCount[Unit_Harvester] < 2;
+    if (item == Structure_WindTrap && pass.itemCount[Structure_WindTrap] == 0) return true;
+    return anyBeelineStep(getHouse(), pass.campaignHelperBeelineGoal, [&](Uint32 step) { return step == item; });
+}
+
+bool QuantBot::campaignHelperBeelineAdmitsUpgrade(const BuildPass& pass, const BuilderBase* builder) const {
+    const int houseID = getHouse()->getHouseID();
+    const auto& data = currentGame->objectData.data;
+    return anyBeelineStep(getHouse(), pass.campaignHelperBeelineGoal, [&](Uint32 step) {
+        return data[step][houseID].builder == int(builder->getItemID())
+            && data[step][houseID].upgradeLevel > builder->getCurrentUpgradeLevel();
+    });
 }
 
 int QuantBot::campaignRefineryReplacementCost(BuildPass& pass) {
@@ -61,13 +162,11 @@ bool QuantBot::simpleTechPolicyActive() const {
 
 bool QuantBot::economicFleetRatioActive() const {
     const auto& force = botConfig().force;
-    return (force.economicFleetRatios || (force.cityFleetRatios > 0 && cityEconomyExperimentScope()))
+    return (force.economicFleetRatios || (force.cityFleetRatios > 0 && citySpiceScope()))
         && currentGame && currentGameMap
         && lastCalculatedSpice > 0 && (difficulty == Difficulty::Hard || difficulty == Difficulty::Brutal)
         && !builderOnly()
         && !ModManager::instance().isTornieFamilyContentActive()
-        && !currentGame->getGameInitSettings().isCivilizationWars()
-        && currentGame->getGameInitSettings().getModName() != "CivWars"
         && (!campaignPolicyApplies() || isAlliedWithHuman());
 }
 
@@ -280,6 +379,12 @@ Coord QuantBot::repairCapacitySite(const BuildPass& pass) {
 }
 
 bool QuantBot::canAddRepairYard(int includingQueued) const {
+    if (botConfig().force.campaignRepairRoleFix) {
+        // Difficulty handicaps belong to the enemy controller, never its
+        // human partner. Custom games have no campaign repair restriction.
+        if (isCampaignEnemy() && difficulty == Difficulty::Easy) return false;
+        return !economicFleetRatioActive() || includingQueued < fleetRatioTreatment().repairYards;
+    }
     if (economicFleetRatioActive())
         return includingQueued < fleetRatioTreatment().repairYards;
     return (currentGame && currentGame->isCitySimEnabled())
@@ -311,8 +416,7 @@ bool QuantBot::isCivWarsMatch() const {
 bool QuantBot::palaceExperimentScope() const {
     return currentGame && gameMode == GameMode::Custom && difficulty >= Difficulty::Hard
         && !builderOnly() && !campaignPolicyApplies()
-        && (currentGame->getGameInitSettings().getGameType() == GameType::CustomGame
-            || currentGame->getGameInitSettings().getGameType() == GameType::CustomMultiplayer)
+        && customRulesGame()
         && currentGame->getGameInitSettings().getInitialSpiceTilePermille() > 0;
 }
 
@@ -406,6 +510,169 @@ void QuantBot::firePalaceWeapon(const Palace* pPalace) {
     }
 }
 
+/**
+    Stefan, 2026-11-23: "allow the ai to spawn planes for 1500 credits".
+
+    Runs at the end of build(), after repairs, production and placement have taken what they
+    wanted from pass.money (the house's credits less what its queues are already committed
+    to). A plane is bought only from what is left: after paying, the house must still hold its
+    largest reserve of this pass (economy, strategic, civic, city working capital) plus
+    kCityAirplaneCashFloor.
+
+    Stefan, 2026-11-23: "AI buys freely too", then "ai should figure out when it makes sense to
+    buy". There is no wait between purchases; what decides is the record of the house's own
+    planes (CityAircraft::purchasePays): the credit value their bombs have destroyed against
+    1500 for every flight that has ended. The free plane gives the first evidence. One purchase
+    per Airport and build pass, up to the ten-plane limit (Airport::canBuyAirplane). A plane is
+    only worth buying while another team has a building to bomb, and bombing must be on.
+
+    PlaneSpam (default off; Stefan, 2026-11-29: "the ai cant break the gridlock. the mass assaults
+    will help but also mass airplanes will too"): with excess money (CityAircraft::planeSpamBuys,
+    cash beyond twice `reserve`) and the army capped or stalled (planeSpamArmyHeld), an Airport
+    sells plane after plane in this pass, whatever the record, up to the ten in the air. Each
+    plane takes off as it is paid for, and City Plane Bombing Runs aim every leg of its flight at
+    an enemy building. Not before the economy is built out (Main, 2026-11-29, after every AI spent
+    its starting cash on planes in Stefan's Alkozeltser game): ten minutes into the game, with the
+    city built out (cityBuiltOutForPlanes), and only while this ten-minute window's plane spend
+    stays within 30% of the house's income (CityAircraft::PlaneSpamWindow). Heaps of money
+    (CityAircraft::richBuys) wait for the same ten minutes and built-out city (protocol 224; Main,
+    2026-11-29: "so starting cash never goes to planes").
+*/
+bool QuantBot::planeSpamArmyHeld(const BuildPass& pass, bool& capped, bool& stalled) const {
+    capped = pass.militaryValue >= pass.militaryBudget;
+    int producers = 0, busy = 0;
+    for (const StructureBase* structure : getStructureList()) {
+        if (structure->getOwner() != getHouse() || structure->getHealth() <= 0 || !structure->isABuilder()) continue;
+        const Uint32 item = structure->getItemID();
+        if (item != Structure_Barracks && item != Structure_WOR && item != Structure_LightFactory
+            && item != Structure_HeavyFactory && item != Structure_HighTechFactory) continue;
+        const auto* builder = static_cast<const BuilderBase*>(structure);
+        ++producers;
+        if (builder->getProductionQueueSize() > 0 || builder->isUpgrading()) ++busy;
+    }
+    stalled = busy == producers;
+    return capped || stalled;
+}
+
+bool QuantBot::cityBuiltOutForPlanes(BuildPass& pass) {
+    if (!pass.citySimEnabled) return true;
+    for (const Uint32 zone : {Structure_ZoneResidential, Structure_ZoneCommercial, Structure_ZoneIndustrial}) {
+        if (cityAdmitsStructure(pass, zone) && findPlaceLocation(zone, cityPlacementPurpose(pass, zone)).isValid()) return false;
+    }
+    return true;
+}
+
+int64_t QuantBot::planeSpamIncome() const {
+    return int64_t(getHouse()->getHarvestedSpice().lround()) + getHouse()->getCityTaxReceipts().lround();
+}
+
+void QuantBot::buyCityAirplanes(BuildPass& pass) {
+    const auto& options = currentGame->getGameInitSettings().getGameOptions();
+    if (!options.cityPlanePurchase || !options.cityPlaneBombing || builderOnly()) return;
+    if (getHouse()->getNumItems(Structure_Airport) == 0) return;
+    namespace CA = DuneCity::CityAircraft;
+    const Uint32 cycle = getGameCycleCount();
+    const int64_t income = planeSpamIncome();
+    planeSpamWindow_.roll(cycle, income);
+    const int reserve = std::max({pass.economyReserve, pass.strategicReserveCost, pass.civicReserveCost,
+                                  pass.cityWorkingReserve, 0}) + kCityAirplaneCashFloor;
+    cityPlaneReserve_ = reserve;
+    // Do this house's planes pay? Every removal of a plane counts as a loss with the house,
+    // shot down or flown off the map alike, so the losses are the flights that have ended.
+    const int flightsEnded = getHouse()->getNumLostItems(Unit_AmbientAirplane);
+    const int64_t rewardMilli = getHouse()->getCombatReward(Unit_AmbientAirplane).total();
+    const int64_t destroyedCredits = rewardMilli / 1000;
+    // The plane is scored as the army's unit types are and bought while it does at least what a
+    // credit does in the army (CityAircraft::planeWorthBuying).
+    cityPlaneBuyScore = CA::planeBuyScore(pass.armyPerformanceScore);
+    const int price = CA::planePrice();
+    const bool pays = CA::planeWorthBuying(rewardMilli, flightsEnded, pass.armyPerformanceScore, price);
+    bool capped = false, stalled = false;
+    // The city built out is a placement search: run at most once a pass, and only when asked.
+    int builtOut = -1;
+    const auto cityBuiltOut = [&]() {
+        if (builtOut < 0) builtOut = cityBuiltOutForPlanes(pass) ? 1 : 0;
+        return builtOut == 1;
+    };
+    // Money far above any spend need (CityAircraft::planeMoneyAbundant: five times the reserve) after
+    // the ten minutes: neither the built-out city nor the window's 30% budget holds planes back (Main,
+    // 2026-11-29, after Stefan's Metropolis AIs sat on 600,000+ held by them: "an AI with credits >= 5x
+    // its reserve after the 10-minute mark must not wait more than about 1 minute for planes").
+    const auto abundant = [&]() { return CA::planeMoneyAbundant(pass.money, reserve); };
+    // The PlaneSpam rule as first landed, then the economy gates in order of cost: ten minutes of
+    // game time, this window's plane budget, the city built out.
+    const bool excessHeld = botConfig().force.planeSpam && CA::planeSpamBuys(pass.money, reserve, price)
+        && planeSpamArmyHeld(pass, capped, stalled);
+    const char* held = !excessHeld ? nullptr
+        : !CA::planeOpeningOver(cycle) ? "opening"
+        : abundant() ? nullptr
+        : !planeSpamWindow_.allows(income, price) ? "budget"
+        : !cityBuiltOut() ? "city" : nullptr;
+    const bool spam = excessHeld && held == nullptr;
+    if (held && cycle / MILLI2CYCLES(60 * 1000) != planeSpamHeldLogMinute_) {
+        // At most one line a minute per house (tests/ai/plane-spam-save.py counts them).
+        planeSpamHeldLogMinute_ = cycle / MILLI2CYCLES(60 * 1000);
+        SDL_Log("CITY_PLANE_SPAM_HELD: house=%d reason=%s money=%d reserve=%d spent=%lld allowance=%lld cycle=%u",
+                getHouse()->getHouseID(), held, pass.money, reserve, static_cast<long long>(planeSpamWindow_.spent),
+                static_cast<long long>(planeSpamWindow_.allowance(income)), cycle);
+    }
+    // Or heaps of money: it buys although single planes do not pay, to break up a massively
+    // built city (CityAircraft::richBuys). Checked again before each plane as the money goes.
+    // Like PlaneSpam, not before ten minutes nor while the city can still zone (Main, 2026-11-29,
+    // after the AIs of Stefan's Alkozeltser game put their starting cash into planes: "gate the
+    // 'heaps of money' rule ... so starting cash never goes to planes"; a game rule, no switch),
+    // unless the money is abundant.
+    const auto rich = [&](int64_t surplus) {
+        return CA::richBuys(surplus) && CA::planeOpeningOver(cycle) && (abundant() || cityBuiltOut());
+    };
+    if (!pays && !spam && !rich(int64_t(pass.money) - reserve)) return;
+    const int moneyBefore = pass.money;
+    int spamBought = 0;
+    bool enemyBuilding = false, checked = false;
+    for (const StructureBase* structure : getStructureList()) {
+        if (structure->getOwner() != getHouse() || structure->getItemID() != Structure_Airport) continue;
+        const auto* airport = static_cast<const Airport*>(structure);
+        if (!airport->canBuyAirplane() || pass.money < price + reserve) continue;
+        if (!checked) {
+            checked = true;
+            for (const StructureBase* other : getStructureList()) {
+                if (other->getHealth() > 0 && other->getOwner()->getTeamID() != getHouse()->getTeamID()) {
+                    enemyBuilding = true;
+                    break;
+                }
+            }
+        }
+        if (!enemyBuilding) return;
+        // One plane per Airport and pass on the record or heaps of money; PlaneSpam buys on while
+        // the money stays excess and the window's budget lasts.
+        for (bool more = true; more && airport->canBuyAirplane() && pass.money >= price + reserve;) {
+            const bool spamming = spam && CA::planeSpamBuys(pass.money, reserve, price)
+                && (abundant() || (planeSpamWindow_.allows(income, price) && cityBuiltOut()));
+            if (!spamming && !pays && !rich(int64_t(pass.money) - reserve)) break;
+            if (!doBuyCityAirplane(airport)) break;
+            pass.money -= price;
+            planeSpamWindow_.spent += price;
+            more = spamming;
+            if (spamming) ++spamBought;
+            traceDecision("city_airplane_bought", AITelemetry::Record().set("airport", airport->getObjectID())
+                .set("price", price).set("spendable_after", pass.money).set("reserve", reserve)
+                .set("flights_ended", flightsEnded).set("destroyed_credits", destroyedCredits)
+                .set("pays", pays ? 1 : 0).set("plane_score", CA::planePerformanceScore(rewardMilli, flightsEnded, price))
+                .set("buy_score", cityPlaneBuyScore).set("plane_spam", spamming ? 1 : 0)
+                .set("planes", getHouse()->getNumItems(Unit_AmbientAirplane)));
+        }
+    }
+    if (spamBought == 0) return;
+    planeSpamBuys_ += spamBought;
+    // One line per spending pass for the match tables (tests/ai/plane-spam-save.py).
+    SDL_Log("CITY_PLANE_SPAM: house=%d bought=%d planes=%d money=%d->%d reserve=%d capped=%d stalled=%d "
+            "military=%d budget=%d spent=%lld allowance=%lld abundant=%d cycle=%u", getHouse()->getHouseID(),
+            spamBought, getHouse()->getNumItems(Unit_AmbientAirplane), moneyBefore, pass.money, reserve,
+            capped ? 1 : 0, stalled ? 1 : 0, pass.militaryValue, pass.militaryBudget,
+            static_cast<long long>(planeSpamWindow_.spent), static_cast<long long>(planeSpamWindow_.allowance(income)),
+            CA::planeMoneyAbundant(moneyBefore, reserve) ? 1 : 0, cycle);
+}
+
 void QuantBot::fighterPass() {
     // The Fighter's share of build(): the retreat point and the palace weapons. It never
     // produces, places, repairs or cancels anything (docs/ai-roles.md).
@@ -432,12 +699,25 @@ void QuantBot::build(int militaryValue) {
     traceBuildState(pass);
     planUnitMix(pass);
     planCapitalForecast(pass);
+    planStorageRecovery(pass);
+    planInfantrySquadSavings(pass);
     planCityBootstrap(pass);
     planOpeningProduction(pass);
     planDefenceCoverage(pass);
     planVanillaCoreDefence(pass);
+    planTurretClusters(pass);
+    planCityEconomyProjects(pass);
+    planPalaceTurrets(pass);
+    planAirRaidDefence(pass);
+    planAirportTurrets(pass);
+    planTurretFront(pass);
+    planInfantryBeachhead(pass);
+    planEconomyFirst(pass);
+    planCityExpansion(pass);
+    planExtraAirport(pass);
     planCityResearchOrder(pass);
     planTechSavings(pass);
+    planMissionObjectives(pass);
     planCapitalCandidates(pass);
     planVanillaBoldCapital(pass);
     chooseCapitalPlan(pass);
@@ -445,6 +725,8 @@ void QuantBot::build(int militaryValue) {
     if (pass.techSavingActive && pass.techResearch) startTechResearch(pass);
 
     phaseScope.next("ai.build.orders");
+    // AiPlanBuilding: plans the yards finished or lost are reported and stale ones dropped first.
+    managePlans(pass);
     planBuildOrder(pass);
     for (const auto& entry : pass.planningOrder) {
         const auto* pStructure = dynamic_cast<const StructureBase*>(getObject(entry.second));
@@ -460,6 +742,7 @@ void QuantBot::build(int militaryValue) {
         }
     }
     if (!civWarsRules() && !researchRequired(pass)) startTechResearch(pass);
+    buyCityAirplanes(pass);
 
     traceCapitalOutcome(pass);
     // MULTIPLAYER FIX: Use deterministic timer instead of random
@@ -471,12 +754,12 @@ void QuantBot::planCityResearchOrder(BuildPass& pass) {
     if (level == 0 || !pass.citySimEnabled || gameMode != GameMode::Custom
         || campaignPolicyApplies() || !researchLabPolicyActive()
         || !ModManager::instance().isDuneCityContentActive()
-        || (currentGame->getGameInitSettings().getGameType() != GameType::CustomGame
-            && currentGame->getGameInitSettings().getGameType() != GameType::CustomMultiplayer)
+        || !customRulesGame()
         || currentGame->getGameInitSettings().getInitialSpiceTilePermille() <= 0
         // Civilization Wars keeps its required research: the order was never measured there.
-        || currentGame->getGameInitSettings().isCivilizationWars()
-        || currentGame->getGameInitSettings().getModName() == "CivWars") return;
+        || civWarsResearch()
+        // AiSteadyResearch researches to tech 9 whatever the intended army needs.
+        || steadyResearch()) return;
 
     // Use the future strategic mix, not the tech-filtered current mix, which
     // would deadlock a tech-1 opening before its first combat supplier.
@@ -528,13 +811,37 @@ bool QuantBot::researchLabPolicyActive() const {
         && botConfig().force.researchLab && !switchedOff() && !fighterOnly();
 }
 
+bool QuantBot::civWarsResearch() const {
+    const auto& init = currentGame->getGameInitSettings();
+    return init.isCivilizationWars() || init.getModName() == "CivWars";
+}
+
+bool QuantBot::steadyResearch() const {
+    return botConfig().force.aiSteadyResearch && gameMode == GameMode::Custom && !campaignPolicyApplies()
+        && researchLabPolicyActive();
+}
+
+bool QuantBot::steadyResearchInstallments() const {
+    return steadyResearch() && currentGame->getGameInitSettings().getGameOptions().technologyInstallments;
+}
+
 bool QuantBot::researchRequired(const BuildPass& pass) const {
     return pass.cityResearchAllowed && researchLabPolicyActive() && (currentGame->getGameInitSettings().isCivilizationWars()
         || (botConfig().force.researchLabProgression && getHouse()->getTechLevel() < 9
             && (openingFleetIncomplete(pass) || pass.dangerousCrimeProperties > 0))
         || (botConfig().force.cityContinuousResearch && pass.citySimEnabled
             && gameMode == GameMode::Custom && !campaignPolicyApplies()
-            && lastCalculatedSpice > 0 && getHouse()->getTechLevel() < 9));
+            && lastCalculatedSpice > 0 && getHouse()->getTechLevel() < 9)
+        || (steadyResearch() && getHouse()->getTechLevel() < 9));
+}
+
+bool QuantBot::steadyResearchFunded(BuildPass& pass) {
+    // Cash in hand covers the Lab still to be built, the next study and the research reserve
+    // (canFundTechInvestment's required-technology reserve); queued purchases are already out of pass.money.
+    const int64_t lab = getHouse()->getNumItems(Structure_ResearchLab) > 0 ? 0
+        : buildingCapitalCost(pass,Structure_ResearchLab);
+    return std::min(pass.money,getHouse()->getCredits())
+        >= lab + getHouse()->getTechResearchCost() + std::max(300,pass.cityWorkingReserve);
 }
 
 bool QuantBot::economyReadyForCapital(BuildPass& pass) {
@@ -542,12 +849,18 @@ bool QuantBot::economyReadyForCapital(BuildPass& pass) {
         && pass.actualHarvesters >= std::max(1,std::min(2,pass.mapSpiceHarvesterTarget));
     const bool taxIncome = pass.citySimEnabled && getHouse()->getCapacity() > 0
         && pass.forecastTax > pass.forecastUpkeep;
-    return (spiceIncome || taxIncome) && pass.forecastNetIncome > 0
+    // AiSteadyResearch (Main, 2026-11-30): cash covering the Lab, the next study and its reserve is a
+    // ready economy without spice or tax income. Fighting at the base (an enemy shooting a building or
+    // harvester, an air fight; in a city war nearly every pass) no longer vetoes the Lab or a study, and
+    // power counts only for the Lab's own need, which buildResearchLab covers with a generator first; a
+    // study draws none.
+    const bool steady = steadyResearch() && getHouse()->getTechLevel() < 9;
+    return (((spiceIncome || taxIncome) && pass.forecastNetIncome > 0) || (steady && steadyResearchFunded(pass)))
         && !cityBootstrapNeeded(pass) && (researchRequired(pass) || !openingFleetIncomplete(pass))
-        && getHouse()->hasPower()
-        && (!(pass.citySimEnabled || pass.powerRules)
-            || getHouse()->getProducedPower() >= getHouse()->getPowerRequirement())
-        && !pass.defendingEconomy && !pass.airEngaged
+        && (steady || (getHouse()->hasPower()
+            && (!(pass.citySimEnabled || pass.powerRules)
+                || getHouse()->getProducedPower() >= getHouse()->getPowerRequirement())))
+        && (steady || (!pass.defendingEconomy && !pass.airEngaged))
         && (civWarsRules() || researchRequired(pass) || pass.dangerousCrimeProperties <= 0);
 }
 
@@ -597,6 +910,11 @@ bool QuantBot::canFundTechInvestment(BuildPass& pass, int cost) {
     investment.projectedCash = investment.cash;
     investment.cost = cost;
     investment.reserve = std::max(300,pass.cityWorkingReserve);
+    // Civ Wars' Lab and studies are its mode (research at beginning): a city whose
+    // tax covers its upkeep pays them from cash in hand, never behind the working
+    // reserve for a replacement tank/harvester that a tax-only start cannot save.
+    if (civWarsResearch() && pass.citySimEnabled && pass.forecastTax > pass.forecastUpkeep)
+        investment.reserve = 0;
     return QuantBotBuildPolicy::canFundTechInvestment(investment);
 }
 
@@ -662,7 +980,8 @@ void QuantBot::planTechResearch(BuildPass& pass) {
         if (!QuantBotBuildPolicy::civWarsResearchPacing(tech,firstWave,groundValue,minWaveValue())) return;
     }
     startTechResearch(pass);
-    if (!getHouse()->isTechResearchActive())
+    // An AiSteadyResearch installment study takes nothing up front: there is no price to save.
+    if (!getHouse()->isTechResearchActive() && !steadyResearchInstallments())
         pass.civWarsResearchReserve = QuantBotBuildPolicy::civWarsResearchSaving(
             getHouse()->getTechResearchCost(),pass.cityWorkingReserve,pass.forecastFunding);
 }
@@ -670,8 +989,11 @@ void QuantBot::planTechResearch(BuildPass& pass) {
 void QuantBot::startTechResearch(BuildPass& pass) {
     if (!pass.cityResearchAllowed || !researchLabPolicyActive() || getHouse()->isTechResearchActive() || getHouse()->getTechLevel() >= 9) return;
     const int cost = getHouse()->getTechResearchCost();
-    if (!spendingAdmits(pass, Structure_ResearchLab, cost, true)) return;
-    if (!canFundTechInvestment(pass,cost)) return;
+    // AiSteadyResearch with Technology Installments: the engine collects the price per cycle and pauses a
+    // study without credits, so a study needs only a ready economy (no price, reserve or projected-cash test).
+    const bool payAsYouGo = steadyResearchInstallments();
+    if (!spendingAdmits(pass, Structure_ResearchLab, payAsYouGo ? 0 : cost, true)) return;
+    if (payAsYouGo ? !techInvestmentReady(pass) : !canFundTechInvestment(pass,cost)) return;
     const StructureBase* lab = nullptr;
     for (const auto* structure : getStructureList())
         if (structure->getOwner() == getHouse() && structure->getItemID() == Structure_ResearchLab
@@ -958,7 +1280,7 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
                         [item](const auto& plot) { return plot.item==item; })) continue;
             }
             clearPlacementCache(false);
-            const Coord site=findPlaceLocation(item);
+            const Coord site=findPlaceLocation(item, cityPlacementPurpose(pass, item));
             if (site.isValid()) cityProductionPlots.push_back({item,site});
         }
         planningCityProductionPlots=false;clearPlacementCache(false);
@@ -1032,7 +1354,8 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
             const auto* unit = repairDemandActive ? contained : yard->getRepairUnit();
             if (unit && unit->getHealth()<unit->getMaxHealth()) {
                 ++pass.busyRepairBays;repairQueue.insert(unit->getObjectID());
-            } else returnUnit=dynamic_cast<const GroundUnit*>(unit);
+            } else if (getHouse()->isRepairReturnEnabled()) returnUnit=dynamic_cast<const GroundUnit*>(unit);
+            // A shared house whose human switched "Return units" off has no flight to wait for.
         } else if (structure->getItemID()==Structure_Refinery) {
             const auto* unit=dynamic_cast<const Harvester*>(static_cast<const Refinery*>(structure)->getContainedHarvester());
             if (unit && unit->getAmountOfSpice()<=0) returnUnit=unit;
@@ -1251,9 +1574,11 @@ void QuantBot::planCityBoom(BuildPass& pass) {
 void QuantBot::planCityState(BuildPass& pass) {
     int houseID = getHouse()->getHouseID();
     pass.cityLandValueServices = cityLandValueServiceScope();
+    // CityGrowthStageTax in its land-value scope, or the GrowthTax campaign skill.
+    const bool growthStageTax = (pass.cityLandValueServices && botConfig().force.cityGrowthStageTax)
+        || (pass.citySimEnabled && cityCampaignSkill(QuantBotCityCampaignSkills::GrowthTax));
     // Per-house city stats — CitySimulation now tracks these per player.
-    if (pass.cityBoom == CityBoomKind::ShortTax
-        && !(pass.cityLandValueServices && botConfig().force.cityGrowthStageTax)) {
+    if (pass.cityBoom == CityBoomKind::ShortTax && !growthStageTax) {
         auto* sim = currentGame->getCitySimulation();
         const int tax = pass.cityBoomFunding ? 3 : DuneCity::kDefaultCityTaxRate;
         if (sim->getCityTax(houseID) != tax) {
@@ -1284,7 +1609,7 @@ void QuantBot::planCityState(BuildPass& pass) {
         }
     }
 
-    if (pass.cityLandValueServices && botConfig().force.cityGrowthStageTax) {
+    if (growthStageTax) {
         auto* sim = currentGame->getCitySimulation();
         const int population = QuantBotCityPolicy::displayPopulation(pass.ownTotalPop);
         const int threshold = botConfig().force.cityGrowthTaxPopulation;
@@ -1321,6 +1646,8 @@ void QuantBot::planCityState(BuildPass& pass) {
             serviceBudget=cityLandValueBudget(pass.money,committedPoliceCost);
             affordable=serviceBudget.funding;
         }
+        // A crime goal is the mission: fund every station fully while there is working cash.
+        if (objectiveTarget(MissionObjectivePolicy::Crime) > 0 && pass.money >= 1000) affordable = 100;
         // Cuts enforce the recurring limit immediately. Recovered headroom
         // waits for review; the optional longer small-increase review prevents
         // the deadband from leaving a solvent city's funding permanently low.
@@ -1372,6 +1699,12 @@ void QuantBot::planCityState(BuildPass& pass) {
 }
 
 bool QuantBot::cityLandValueServiceScope() const {
+    // A crime or land value goal needs the police services from the first developed block.
+    // CityServices is a campaign skill (Medium and up): an Easy house builds police only for dangerous crime.
+    if (currentGame && currentGame->isCitySimEnabled()
+        && (objectiveTarget(MissionObjectivePolicy::Crime) > 0 || objectiveTarget(MissionObjectivePolicy::LandValue) > 0)
+        && cityCampaignSkill(QuantBotCityCampaignSkills::CityServices))
+        return true;
     const auto& force=botConfig().force;
     return (force.cityLandValueServices || force.cityGrowthStageTax) && citySpiceFfaScope(4);
 }
@@ -1411,8 +1744,8 @@ QuantBot::CityLandValueBudget QuantBot::cityLandValueBudget(int spendable, int f
 }
 
 bool QuantBot::cityFirstPoliceAllocationReady() const {
-    // Bound the allocation by live/queued service, not the unsaved built-item
-    // statistics. Losing the station makes a fresh solvent rebuild eligible.
+    // Bound the allocation by live, queued and planned service (every yard's site and plan),
+    // not the unsaved built-item statistics. Losing the station makes a fresh solvent rebuild eligible.
     if (!cityLandValueServiceScope() || getHouse()->getNumItems(Structure_PoliceStation)>0
         || getHouse()->getNumItems(Structure_HeavyFactory)==0
         || getAIHarvesterCount()==0 || getAIRefineryBays()==0
@@ -1421,7 +1754,8 @@ bool QuantBot::cityFirstPoliceAllocationReady() const {
     const int zones=getHouse()->getNumItems(Structure_ZoneResidential)
         +getHouse()->getNumItems(Structure_ZoneCommercial)+getHouse()->getNumItems(Structure_ZoneIndustrial);
     if (state.getTotalPop()<=0 || zones<CityEconomyInvestmentPolicy::kBootstrapZoneSeed) return false;
-    return std::none_of(reservedStructures.begin(),reservedStructures.end(),[](const auto& plan) {
+    const auto planned=plannedStructures();
+    return std::none_of(planned.begin(),planned.end(),[](const auto& plan) {
         return plan.second.item==Structure_PoliceStation;
     });
 }
@@ -1509,7 +1843,7 @@ void QuantBot::planStrategicReserve(BuildPass& pass) {
     }
     // Reserve only the cost of a feasible order. An unplaceable structure must
     // not freeze production indefinitely, and excess funds remain spendable.
-    if (pass.strategicReserveItem != NONE_ID && !findPlaceLocation(pass.strategicReserveItem).isValid()) {
+    if (pass.strategicReserveItem != NONE_ID && !findPlaceLocation(pass.strategicReserveItem, cityPlacementPurpose(pass, pass.strategicReserveItem)).isValid()) {
         pass.strategicReserveItem = NONE_ID;
     }
     pass.strategicReserveCost = pass.strategicReserveItem == NONE_ID ? 0
@@ -1648,6 +1982,15 @@ void QuantBot::planSpiceEconomy(BuildPass& pass) {
         pass.fleetRefineryTarget = targets.refineries;
         pass.repairBaseline = pass.repairTarget = targets.repairYards;
     }
+    // CampaignHelperRefineryGoal (default 8): once its Repair Yard stands (or it cannot have one)
+    // the support house plans 1.75 harvesters per built refinery bay (rounded up) where the
+    // throughput rule plans 1.5, still within harvesterLimit (map spice / 2,000, the allied Brutal
+    // 20, any lobby ceiling). Fleet ratios keep their own targets.
+    if (botConfig().force.campaignHelperRefineryGoal > 0 && campaignEconomySupport() && !pass.fleetRatios
+        && (getHouse()->getNumItems(Structure_RepairYard) > 0 || !data[Structure_RepairYard][houseID].enabled
+            || data[Structure_RepairYard][houseID].techLevel > getHouse()->getTechLevel()))
+        pass.spiceHarvesterTarget = std::max(pass.spiceHarvesterTarget,
+            std::min(harvesterLimit, (getAIRefineryBays() * 7 + 3) / 4));
     pass.citySpiceCapacityRunway = botConfig().force.citySpiceCapacityRunway && pass.citySimEnabled
         && gameMode == GameMode::Custom && !campaignPolicyApplies()
         && lastCalculatedSpice > 0
@@ -1736,6 +2079,18 @@ void QuantBot::planSpiceEconomy(BuildPass& pass) {
     // Atreides) the economy-first opening lost 6 of 6.
     pass.brutalCityEconomy = pass.citySimEnabled && gameMode == GameMode::Custom
         && difficulty == Difficulty::Brutal;
+    // BrutalCityEconomyOutnumbered: the same rule in DuneCity, counted per enemy alliance so a
+    // free-for-all (every house its own team) keeps the step.
+    if (pass.brutalCityEconomy && botConfig().force.brutalCityEconomyOutnumbered) {
+        int ownTeam = 0, largestEnemyTeam = 0;
+        std::map<int, int> enemyTeams;
+        for (int i = 0; i < NUM_HOUSES; ++i)
+            if (const House* other = currentGame->getHouse(i); other && !other->isNatives() && other->isAlive()) {
+                if (other->getTeamID() == getHouse()->getTeamID()) ++ownTeam;
+                else largestEnemyTeam = std::max(largestEnemyTeam, ++enemyTeams[other->getTeamID()]);
+            }
+        if (largestEnemyTeam > ownTeam || outnumberedByEstimate()) pass.brutalCityEconomy = false;
+    }
     int ownTeamHouses = 0, enemyHouses = 0;
     if (!pass.brutalCityEconomy && difficulty == Difficulty::Brutal)
         for (int i = 0; i < NUM_HOUSES; ++i)
@@ -1995,7 +2350,8 @@ bool QuantBot::cityAdmitsStructure(BuildPass& pass, Uint32 item) {
     // A Silo/refinery also houses industrial workers, but refusing the vault
     // at the population ceiling destroys the existing city's income. Zoning
     // keeps its cap; physical storage remains available to bank that income.
-    if (botConfig().force.storageCapacity && !DuneCity::isCityZoneStructure(item)
+    if ((botConfig().force.storageCapacity || (storageOverflowRecovery && item == Structure_Silo))
+        && !DuneCity::isCityZoneStructure(item)
         && currentGame->objectData.data[item][getHouse()->getHouseID()].capacity>0) return true;
     if(DuneCity::isCityZoneStructure(item)
         && !QuantBotCityPolicy::allowsZone(pass.cityZonesIncludingQueued,pass.cityGrowthLimits.sharedZoneCap)) return false;
@@ -2163,7 +2519,8 @@ bool QuantBot::powerGenerationPending(BuildPass& pass) {
 }
 
 Uint32 QuantBot::chooseCityZone(BuildPass& pass, const BuilderBase* builder, bool bootstrap, bool missingOnly) {
-    if (!campaignAllowsZone(pass.itemCount[Structure_ZoneResidential]+pass.itemCount[Structure_ZoneCommercial]+pass.itemCount[Structure_ZoneIndustrial])) return Uint32(NONE_ID);
+    const int zones = pass.itemCount[Structure_ZoneResidential]+pass.itemCount[Structure_ZoneCommercial]+pass.itemCount[Structure_ZoneIndustrial];
+    if (!campaignAllowsZone(zones)) return Uint32(NONE_ID);
 
     auto ranked = QuantBotBuildPolicy::rankZones(
         pass.itemCount[Structure_ZoneResidential], pass.itemCount[Structure_ZoneCommercial],
@@ -2190,7 +2547,7 @@ Uint32 QuantBot::chooseCityZone(BuildPass& pass, const BuilderBase* builder, boo
         if (selected == NONE_ID) {
             if (!cityAdmitsStructure(pass, candidate)) reason = "city_limit";
             else if (!campaignAvailableToBuild(builder,candidate)) reason = "unavailable";
-            else if (!findPlaceLocation(candidate).isValid()) reason = "no_site";
+            else if (!findPlaceLocation(candidate, cityPlacementPurpose(pass, candidate)).isValid()) reason = "no_site";
             else { selected = candidate; reason = "selected"; }
         }
         evaluated.set(std::to_string(candidate), reason);
@@ -2253,7 +2610,7 @@ QuantBot::CivicPlan QuantBot::planCivicForYard(BuildPass& pass, const BuilderBas
             return plan;
         }
         if (campaignAvailableToBuild(yard, step)) {
-            if (!findPlaceLocation(step).isValid()) {
+            if (!findPlaceLocation(step, cityPlacementPurpose(pass, step)).isValid()) {
                 plan.reason = step == plan.civic ? "civic_no_site" : "prerequisite_no_site";
                 return plan;
             }
@@ -2336,7 +2693,7 @@ int QuantBot::cityHarvesterReplacementFloor(BuildPass& pass) {
     // Batch3 CityWorkerReplacement applies the City FFA floor to every City
     // economy roster with its own payback horizon; the FFA switch keeps precedence.
     const bool ffa = force.cityHarvesterReplacement && citySpiceFfaScope(4);
-    if (!ffa && (force.cityWorkerReplacement == 0 || !cityEconomyExperimentScope())) return -1;
+    if (!ffa && (force.cityWorkerReplacement == 0 || !citySpiceScope())) return -1;
     int lost = getHouse()->getNumLostItems(Unit_Harvester);
     if (ModManager::instance().isTornieFamilyContentActive())
         lost += getHouse()->getNumLostItems(Unit_CapacityHarvester)
@@ -2445,7 +2802,7 @@ Uint32 QuantBot::chooseCityEconomy(BuildPass& pass, const BuilderBase* builder, 
         return result;
     };
     if (zone != NONE_ID) {
-        const Coord site = findPlaceLocation(zone);
+        const Coord site = findPlaceLocation(zone, cityPlacementPurpose(pass, zone));
         const bool industry = zone == Structure_ZoneIndustrial;
         const int pollution = sim->getPollutionDensityMap().worldGet(site.x,site.y);
         const int crime = sim->getCrimeRateMap().worldGet(site.x,site.y);
@@ -2765,23 +3122,9 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     auto& data = currentGame->objectData.data;
     pass.trooperSupport = gameMode == GameMode::Custom && botConfig().force.trooperSupport
         && ModManager::instance().isDuneCityContentActive();
-    // Infantry retains its separate difficulty quota. Vehicle openings use
-    // the current technology and actual production availability below.
-    pass.infantryPercent = 10;
-    switch (difficulty) {
-        case Difficulty::Defend:
-        case Difficulty::Easy:
-            pass.infantryPercent = 18;
-            break;
-        case Difficulty::Medium:
-            pass.infantryPercent = 15;
-            break;
-        case Difficulty::Hard:
-            pass.infantryPercent = 12;
-            break;
-        case Difficulty::Brutal:
-            break;
-    }
+    // The infantry share is set with the mix below (measured, like a slot); vehicle openings use
+    // the current technology and actual production availability.
+    pass.infantryPercent = 0;
     // An Infantry mix strategy fields its own share on foot (docs/ai-play-styles.md, "Strategies").
     pass.strategyMixProfile = strategyMix();
     if (pass.strategyMixProfile && pass.strategyMixProfile->infantryPercent > 0) pass.infantryPercent = pass.strategyMixProfile->infantryPercent;
@@ -2864,6 +3207,7 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     }
     const auto allocationWeights = UnitMixPolicy::sharpenScores(scores);
     const auto rawMix = UnitMixPolicy::normalize(allocationWeights);
+    pass.armyPerformanceScore = UnitMixPolicy::performanceScore(totalRewardMilli, totalLostValue * 1000, 1);
     const int performanceConfidenceBps = UnitMixPolicy::evidenceConfidenceBps(totalLostValue, pass.militaryValue);
     // The strategy's hold scales the fielded army the evidence is weighed against (100 = as is).
     const int64_t priorArmyValue = pass.strategyMixProfile
@@ -2881,6 +3225,10 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     if (botConfig().force.vanillaArmyCounters && QuantBotArmyCounterPolicy::active(vanillaFfaTuningGame(),
             currentGame->getGameInitSettings().getInitialSpiceTilePermille()) && !armyCountersMapExcluded())
         pass.unitMix = vanillaArmyCounterMix(pass, pass.unitMix);
+    // CityLauncherArmy (default off; Stefan's Metropolis save seewhatidid, CityLessonsPolicy.h): in a
+    // city game, while a factory can build Launchers, no Ornithopter share and Launchers floored.
+    if (pass.citySimEnabled && available[2] && launcherProductionAvailable && cityLauncherArmyEnabled())
+        applyCityLauncherArmy(pass);
     // Damage-based learning does not value air deterrence, so protect a minimum
     // mobile anti-air share while a visible hostile wing is active.
     // The floor only exists while hostile aircraft are genuinely visible and
@@ -2919,6 +3267,42 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     allocationSnapshot.learning = pass.learningUnitMix;
     allocationSnapshot.militaryValue = pass.militaryValue;
     allocationSnapshot.antiAirFloorBps = launcherFloorAuthorised ? launcherFloorBps : 0;
+    // The infantry share of the army's value (Stefan, 2026-11-26: "i want it on - i never wanted a 10%
+    // rule for troopers"; the fixed 18/15/12/10% difficulty quota is gone). Infantry is one more slot
+    // of the mix (UnitMixPolicy::measuredInfantryBps): once the mix is learning, its measured score
+    // (the infantry the house buys) against the slots' scores; before that, an
+    // untested type's share of the starting mix (the mean of its weights, as exploredScores gives an
+    // untested slot). An Infantry strategy keeps its own share.
+    int mixBps = -1;
+    int64_t mixReward = 0, mixLoss = 0, mixScore = 0;
+    bool mixTroopers = false;
+    if (!(pass.strategyMixProfile && pass.strategyMixProfile->infantryPercent > 0)) {
+        const auto& trooper = data[Unit_Trooper][houseID];
+        const bool trooperFielded = trooper.enabled && trooper.price > 0 && trooper.techLevel <= getHouse()->getTechLevel();
+        const int infantryPrice = std::max(1, trooperFielded ? trooper.price : data[Unit_Soldier][houseID].price);
+        int bps = 0;
+        int64_t reward = 0, loss = 0, infantryScore = 0;
+        if (pass.learningUnitMix) {
+            // The types the house buys: Troopers and their squads once it can field them, the
+            // Barracks' foot soldiers before that. A Soldier that walks out of a destroyed building
+            // was never bought, so its losses do not count against the Trooper.
+            static constexpr std::array<Uint32, 3> troopers{Unit_Trooper, Unit_Troopers, Unit_Troopers5};
+            static constexpr std::array<Uint32, 5> soldiers{Unit_Soldier, Unit_Infantry, Unit_Infantry5,
+                                                            Unit_GasInfantry, Unit_FlameTrooper};
+            const auto add = [&](Uint32 item) {
+                reward += std::max<int64_t>(0, getHouse()->getCombatReward(item).total());
+                loss += int64_t(getHouse()->getNumLostItems(item)) * std::max(0, data[item][houseID].price) * 1000;
+            };
+            if (trooperFielded) for (const Uint32 item : troopers) add(item);
+            else for (const Uint32 item : soldiers) add(item);
+            infantryScore = UnitMixPolicy::performanceScore(reward, loss, int64_t(infantryPrice) * 1000);
+            bps = UnitMixPolicy::measuredInfantryBps(scores, available, infantryScore, reward + loss, int64_t(infantryPrice) * 1000);
+        } else {
+            bps = UnitMixPolicy::measuredInfantryBps(defaults, available, 0, 0, int64_t(infantryPrice) * 1000);
+        }
+        pass.infantryPercent = UnitMixPolicy::measuredInfantryPercent(bps);
+        mixBps = bps; mixReward = reward; mixLoss = loss; mixScore = infantryScore; mixTroopers = trooperFielded;
+    }
     allocationSnapshot.infantryQuotaBps = pass.infantryPercent * 100;
     const int rawOrnithopterBps = rawMix[kOrnithopterSlot];
     pass.tankPercent = FixPoint(pass.unitMix[0])/10000;
@@ -2961,6 +3345,8 @@ void QuantBot::planUnitMix(BuildPass& pass) {
             pass.compositionArmyValue += int(pass.compositionValue[i]);
         }
     }
+    if (mixBps >= 0) logInfantryMix(pass, mixBps, pass.learningUnitMix, mixReward, mixLoss, mixScore, mixTroopers);
+    updateInfantryLanes();
     pass.trooperCount = pass.itemCount[Unit_Trooper] + 3 * pass.itemCount[Unit_Troopers]
         + (ModManager::instance().isTornieFamilyContentActive() ? 5 * pass.itemCount[Unit_Troopers5] : 0);
     int hostileArmourValue = 0;
@@ -2980,6 +3366,11 @@ void QuantBot::planUnitMix(BuildPass& pass) {
             pass.trooperTarget = std::max(pass.trooperTarget,
                 (pass.techSavings ? pass.militaryValue : pass.lightBudget)
                     / std::max(1, data[Unit_Trooper][houseID].price));
+        // InfantryInMix: a city's Troopers are wanted up to the measured infantry share too.
+        if (cityInfantryShare() && pass.citySimEnabled)
+            pass.trooperTarget = std::max(pass.trooperTarget, pass.trooperCount + int(std::max<int64_t>(0,
+                (int64_t(pass.militaryValue) * pass.infantryPercent / 100 - pass.infantryValue
+                 + data[Unit_Trooper][houseID].price - 1) / std::max(1, data[Unit_Trooper][houseID].price))));
     }
 
 
@@ -3011,6 +3402,8 @@ void QuantBot::planUnitMix(BuildPass& pass) {
                     / std::max(1, 100 - pass.infantryPercent) - pass.infantryValue));
             pass.trooperReserveValue = std::min(pass.trooperReserveValue, quotaRoom);
         }
+        // InfantryCap: no reserve beyond the infantry the cap still admits.
+        pass.trooperReserveValue = std::min(pass.trooperReserveValue, infantryCapRoom());
         // Unbuilt troops claim only genuinely funded headroom in this mix.
         // Their full cap reservation and next-order cash are protected below
         // by the common producer admission path, not charged as an existing army.
@@ -3062,6 +3455,13 @@ void QuantBot::planUnitMix(BuildPass& pass) {
 
     if (pass.emitStatsLog) {
         logDebug("Adaptive unit mix: damage=%lld light=%d bps", static_cast<long long>(totalDamage), pass.lightVehicleBps);
+        // Infantry is one more slot of the same performance score (UnitMixPolicy::measuredInfantryBps).
+        logDebug("  Infantry: %lld/%d %f",
+            static_cast<long long>(getHouse()->getCombatReward(Unit_Trooper).total() + getHouse()->getCombatReward(Unit_Troopers).total()
+                + getHouse()->getCombatReward(Unit_Soldier).total() + getHouse()->getCombatReward(Unit_Infantry).total()) / 1000,
+            getHouse()->getNumLostItems(Unit_Trooper) * data[Unit_Trooper][houseID].price
+                + getHouse()->getNumLostItems(Unit_Soldier) * data[Unit_Soldier][houseID].price,
+            pass.infantryPercent / 100.0);
 
         logDebug("  Tank: %d/%d %f Siege: %d/%d %f Special: %d/%d %f Launch: %d/%d %f Orni: %d/%d %f",
             getHouse()->getNumItemDamageInflicted(Unit_Tank), getHouse()->getNumLostItems(Unit_Tank) * 300, pass.tankPercent.toDouble(),
@@ -3133,7 +3533,7 @@ UnitMixPolicy::Mix QuantBot::vanillaArmyCounterMix(const BuildPass& pass, const 
         if (structure->getOwner() != getHouse() || structure->getHealth() <= 0) return false;
         switch (structure->getItemID()) {
             case Structure_Wall: case Structure_Slab1: case Structure_Slab4:
-            case Structure_Road: case Structure_PowerLine: return false;
+            case Structure_Road: case Structure_PowerLine: case Structure_Park: return false;
             default: return true;
         }
     };
@@ -3197,9 +3597,10 @@ bool QuantBot::infantryQuotaAdmits(BuildPass& pass, int value) {
     // actual army share; the distant cap never creates a standing entitlement.
     if (pass.techSavings && pass.militaryValue < std::max(3000, minWaveValue())
         && std::none_of(pass.compositionAvailable.begin(), pass.compositionAvailable.end(),
-            [](bool available) { return available; })) return value > 0;
+            [](bool available) { return available; })) return value > 0 && value <= infantryCapRoom();
     return value > 0 && (int64_t(pass.infantryValue) + value) * 100
-        <= (int64_t(pass.militaryValue) + value) * pass.infantryPercent;
+        <= (int64_t(pass.militaryValue) + value) * pass.infantryPercent
+        && value <= infantryCapRoom();
 }
 
 // Without TrooperSupport, a city raises infantry only for the observed wing.
@@ -3232,10 +3633,15 @@ bool QuantBot::troopContentExists(BuildPass& pass, const BuilderBase* builder) {
 }
 
 bool QuantBot::trooperOrderAdmitted(BuildPass& pass, Uint32 item, int value) {
-    const int troops = QuantBotBuildPolicy::rocketInfantrySize(item);
-    const bool supportFloor = pass.trooperCount + troops
-        <= QuantBotBuildPolicy::trooperSupportFloor(pass.hostileAircraft);
-    return troops > 0 && pass.trooperCount + troops <= pass.trooperTarget
+    const bool squad = botConfig().force.squadOrders
+        && DuneCity::InfantrySquad::threeManSquad(item);
+    const int people = QuantBotBuildPolicy::rocketInfantrySize(item);
+    const bool wanted = squad ? pass.trooperCount < pass.trooperTarget
+        : pass.trooperCount + people <= pass.trooperTarget;
+    const bool supportFloor = squad ? pass.trooperCount < QuantBotBuildPolicy::trooperSupportFloor(pass.hostileAircraft)
+        : pass.trooperCount + people <= QuantBotBuildPolicy::trooperSupportFloor(pass.hostileAircraft);
+    value = infantryDemandValue(item, value);
+    return people > 0 && wanted
         && ((supportFloor && (!pass.techSavings || pass.hostileAircraft > 0)) || infantryQuotaAdmits(pass, value))
         && int64_t(pass.militaryValue) + value <= pass.lightBudget;
 }
@@ -3283,7 +3689,7 @@ Uint32 QuantBot::trooperInfrastructureItem(BuildPass& pass, const BuilderBase* y
     // Positive income qualifies the first WOR for protected savings even when
     // this short forecast cannot yet fund it. Actual queueing keeps every cash
     // and city working-capital check; repeat growth must not prevent saving.
-    if ((requireCash && pass.money < fundedCost) || !findPlaceLocation(candidate).isValid()) return NONE_ID;
+    if ((requireCash && pass.money < fundedCost) || !findPlaceLocation(candidate, cityPlacementPurpose(pass, candidate)).isValid()) return NONE_ID;
     return candidate;
 }
 
@@ -3345,6 +3751,154 @@ void QuantBot::planCapitalForecast(BuildPass& pass) {
     pass.campaignThreatProduction = ((helperForce.campaignThreatProduction && pass.defendingEconomy) || belowArmyFloor)
         && !pass.citySimEnabled && !builderOnly()
         && campaignPolicyApplies() && isAlliedWithHuman();
+    // CampaignHelperFactoryFirst (default off): that support house walks to its first Heavy
+    // Factory before more economy. Inert once one is built or queued, or without its tech.
+    pass.campaignHelperFactoryFirst = helperForce.campaignHelperFactoryFirst && belowArmyFloor
+        && campaignEconomySupport() && pass.itemCount[Structure_HeavyFactory] == 0
+        && data[Structure_HeavyFactory][houseID].enabled
+        && data[Structure_HeavyFactory][houseID].techLevel <= getHouse()->getTechLevel();
+    // CampaignHelperStarportArmy / ImportCap (default off) and FactoryLast (default on,
+    // docs/campaign-support-research.md, "Starport army"): the support house raises its early
+    // army through the Starport. Each switch is the first operand; when all three are off
+    // nothing below calls anything.
+    const int starportArmy = helperForce.campaignHelperStarportArmy;
+    const bool helperImportScope = (starportArmy > 0 || helperForce.campaignHelperImportCap)
+        && campaignEconomySupport();
+    const int64_t helperArmy = helperImportScope ? ownGroundArmyValue() : 0;
+    pass.campaignHelperStarportDeficit = starportArmy > 0 && helperImportScope
+        ? std::max<int64_t>(0, starportArmy - helperArmy) : 0;
+    pass.campaignHelperImportCap = helperForce.campaignHelperImportCap && helperImportScope
+        && (starportArmy > 0 ? helperArmy < starportArmy : armyFloor > 0 && helperArmy < armyFloor);
+    if (helperForce.campaignHelperFactoryLast && campaignEconomySupport()
+        && getHouse()->getNumItems(Structure_StarPort) > 0
+        && pass.itemCount[Structure_HeavyFactory] == 0
+        && getHouse()->getNumLostItems(Structure_HeavyFactory) == 0) {
+        // A Repair Yard the house cannot add does not hold the factory forever.
+        const bool repairMissing = pass.itemCount[Structure_RepairYard] == 0 && repairYardAdmitted(pass)
+            && data[Structure_RepairYard][houseID].enabled
+            && data[Structure_RepairYard][houseID].techLevel <= getHouse()->getTechLevel();
+        // A heavy combat unit in stock at or below its list price, cash permitting or not.
+        auto heavyOffer = [&]() {
+            const Choam& choam = getHouse()->getChoam();
+            for (const auto* structure : getStructureList()) {
+                if (structure->getOwner() != getHouse() || structure->getItemID() != Structure_StarPort
+                    || structure->getHealth() <= 0) continue;
+                for (const auto& offer : static_cast<const BuilderBase*>(structure)->getBuildList())
+                    if (QuantBotBuildPolicy::campaignHelperHeavyImport(offer.itemID) && offer.price > 0
+                        && int(offer.price) <= data[offer.itemID][houseID].price
+                        && choam.getNumAvailable(offer.itemID) > 0) return true;
+            }
+            return false;
+        };
+        pass.campaignHelperFactoryLast = repairMissing
+            || (getHouse()->getCredits() <= 2500 && heavyOffer());
+    }
+    // CampaignHelperEarlyStarport (default off): the support house's Starport after this many
+    // refineries (chooseYardCoreEconomy); the switch is tested before anything is called.
+    pass.campaignHelperEarlyStarport = helperForce.campaignHelperEarlyStarport > 0 && campaignEconomySupport()
+        ? helperForce.campaignHelperEarlyStarport : 0;
+    // CampaignHelperOpeningRefineries (default 6): the support house's opening refinery goal
+    // before its Starport (chooseYardCoreEconomy), bounded as the default four are, by the map's
+    // spice and fleet ratios; zero where the Starport ladder cannot run. Switch first.
+    if (helperForce.campaignHelperOpeningRefineries > 0 && campaignEconomySupport()
+        && pass.starportMarketAvailable
+        && data[Structure_StarPort][houseID].enabled
+        && data[Structure_StarPort][houseID].techLevel <= getHouse()->getTechLevel())
+        pass.campaignHelperOpeningRefineries = QuantBotBuildPolicy::supplierRefineryGoal(
+            std::min(helperForce.campaignHelperOpeningRefineries, pass.mapSpiceHarvesterTarget),
+            pass.fleetRatios, pass.fleetRefineryTarget);
+    // CampaignHelperRefineryGoal (default 8): the support house's refinery total once its Repair
+    // Yard stands or it cannot build one, with the same bounds. Switch first.
+    if (helperForce.campaignHelperRefineryGoal > 0 && campaignEconomySupport()
+        && getHouse()->getNumItems(Structure_ConstructionYard) > 0
+        && (getHouse()->getNumItems(Structure_RepairYard) > 0 || !repairYardAdmitted(pass)
+            || !data[Structure_RepairYard][houseID].enabled
+            || data[Structure_RepairYard][houseID].techLevel > getHouse()->getTechLevel()))
+        pass.campaignHelperRefineryGoal = QuantBotBuildPolicy::supplierRefineryGoal(
+            std::min(helperForce.campaignHelperRefineryGoal, pass.mapSpiceHarvesterTarget),
+            pass.fleetRatios, pass.fleetRefineryTarget);
+    // CampaignHelperCarryallRatio (default 2): one harvesting carryall per that many harvesters,
+    // owned or queued, rounded up (buildStarPort, buildHighTechFactory). Switch first.
+    if (helperForce.campaignHelperCarryallRatio > 0 && campaignEconomySupport()) {
+        const int ratio = helperForce.campaignHelperCarryallRatio;
+        pass.campaignHelperCarryallTarget = (std::max(0, pass.itemCount[Unit_Harvester]) + ratio - 1) / ratio;
+    }
+    // CampaignHelperSecondYard (default off): one Starport MCV for a support house with exactly one
+    // Construction Yard, none ever received, its Repair Yard standing (or none it can build) and its
+    // refinery goal built, when a yard footprint lies within 10 tiles of one of its buildings.
+    // manageMcv deploys it (where it lands, else findMcvPlaceLocation). Switch first.
+    if (helperForce.campaignHelperSecondYard && campaignEconomySupport()
+        && getHouse()->getNumItems(Structure_ConstructionYard) == 1
+        && pass.itemCount[Structure_ConstructionYard] == 1 && pass.itemCount[Unit_MCV] == 0
+        && getHouse()->getNumBuiltItems(Unit_MCV) == 0
+        && getHouse()->getNumItems(Structure_StarPort) > 0
+        && data[Unit_MCV][houseID].enabled
+        && (pass.yardLimit <= 0 || pass.yardLimit > 1)
+        && (getHouse()->getNumItems(Structure_RepairYard) > 0 || !repairYardAdmitted(pass)
+            || !data[Structure_RepairYard][houseID].enabled
+            || data[Structure_RepairYard][houseID].techLevel > getHouse()->getTechLevel())
+        && getHouse()->getNumItems(Structure_Refinery) >= (pass.campaignHelperRefineryGoal > 0
+            ? pass.campaignHelperRefineryGoal : pass.campaignHelperOpeningRefineries > 0
+            ? pass.campaignHelperOpeningRefineries : QuantBotBuildPolicy::supplierRefineryGoal(
+                std::min(QuantBotBuildPolicy::kOpeningSupplierRefineries, pass.mapSpiceHarvesterTarget),
+                pass.fleetRatios, pass.fleetRefineryTarget))) {
+        const Coord site = findPlaceLocation(Structure_ConstructionYard);
+        if (site.isValid())
+            for (const auto* structure : getStructureList())
+                if (structure->getOwner() == getHouse() && structure->getHealth() > 0
+                    && blockDistance(site, structure->getClosestPoint(site)) <= 10) {
+                    pass.campaignHelperSecondYard = true;
+                    break;
+                }
+    }
+    // CampaignHelperBeeline (default off): until the support house's opening ladder is done it
+    // buys only the ladder's next step (chooseYardCoreEconomy): the opening refineries, then the
+    // Starport, then the Repair Yard, each with its missing prerequisites. Only houses whose yard
+    // runs that ladder (buildCustomYard) are in scope. A Repair Yard built, lost, or finished and
+    // waiting to be placed ends it, as does one the house cannot build. The switch is the first
+    // operand; with it off nothing below is called.
+    if (helperForce.campaignHelperBeeline && campaignEconomySupport()
+        && (gameMode != GameMode::Campaign || difficulty == Difficulty::Brutal)
+        && getHouse()->getNumItems(Structure_ConstructionYard) > 0
+        && getHouse()->getNumItems(Structure_RepairYard) == 0
+        && getHouse()->getNumLostItems(Structure_RepairYard) == 0
+        && pass.starportMarketAvailable
+        && data[Structure_StarPort][houseID].enabled
+        && data[Structure_StarPort][houseID].techLevel <= getHouse()->getTechLevel()) {
+        // CampaignHelperOpeningRefineries (default 6): the same goal the ladder walks.
+        const int refineryGoal = pass.campaignHelperOpeningRefineries > 0 ? pass.campaignHelperOpeningRefineries
+            : QuantBotBuildPolicy::supplierRefineryGoal(
+                std::min(QuantBotBuildPolicy::kOpeningSupplierRefineries, pass.mapSpiceHarvesterTarget),
+                pass.fleetRatios, pass.fleetRefineryTarget);
+        const int portRefineries = pass.campaignHelperEarlyStarport > 0
+            ? std::min(pass.campaignHelperEarlyStarport, refineryGoal) : refineryGoal;
+        Uint32 goal = NONE_ID;
+        if (getHouse()->getNumItems(Structure_StarPort) == 0) {
+            const bool campaignFactory = helperForce.campaignFactoryBeforeStarport && lastCalculatedSpice > 0
+                && pass.itemCount[Structure_LightFactory] == 0 && pass.itemCount[Structure_HeavyFactory] == 0
+                && data[Structure_LightFactory][houseID].enabled
+                && data[Structure_LightFactory][houseID].techLevel <= getHouse()->getTechLevel();
+            goal = pass.itemCount[Structure_Refinery] < portRefineries ? Structure_Refinery
+                : campaignFactory ? Structure_LightFactory : Structure_StarPort;
+        } else if (pass.campaignHelperEarlyStarport > 0 && pass.itemCount[Structure_Refinery] < refineryGoal) {
+            goal = Structure_Refinery;
+        } else if ((pass.itemCount[Structure_RepairYard] > 0 || repairYardAdmitted(pass))
+            && data[Structure_RepairYard][houseID].enabled
+            && data[Structure_RepairYard][houseID].techLevel <= getHouse()->getTechLevel()) {
+            // A queued Repair Yard (counted by repairYardAdmitted) stays the goal until it is paid.
+            bool repairPaid = false;
+            for (const auto* structure : getStructureList())
+                if (structure->getOwner() == getHouse() && structure->getItemID() == Structure_ConstructionYard
+                    && static_cast<const ConstructionYard*>(structure)->isWaitingToPlace()
+                    && static_cast<const ConstructionYard*>(structure)->getCurrentProducedItem() == Structure_RepairYard) {
+                    repairPaid = true;
+                    break;
+                }
+            if (!repairPaid) goal = Structure_RepairYard;
+        }
+        pass.campaignHelperBeelineGoal = goal;
+        pass.campaignHelperBeeline = goal != NONE_ID;
+    }
     pass.vanillaFfaThreatProduction = vanillaFfaThreatPolicy && vanillaFfaGrowth
         && groundEconomyThreat && ownGroundArmyValue()
             < ForceConcentrationPolicy::scaledReadiness(houseAttackThreshold(), openingReadinessPercent());
@@ -3364,7 +3918,7 @@ void QuantBot::planCapitalForecast(BuildPass& pass) {
     pass.forecastFunding = std::max(0,pass.money+pass.forecastNetIncome);
     // Batch3 refinery gates (docs/ai-scenario-matrix.md, "Batch3 City economy
     // experiments") size from this pass's spice plan.
-    const bool cityEconomy = lastCalculatedSpice > 0 && cityEconomyExperimentScope();
+    const bool cityEconomy = lastCalculatedSpice > 0 && citySpiceScope();
     if (cityEconomy) {
         pass.cityTechRefineries = QuantBotBuildPolicy::cityRefineryGateBays(
             force.cityTechRefineries, pass.spiceHarvesterTarget);
@@ -3550,7 +4104,9 @@ int QuantBot::purchasePrice(const BuilderBase* builder, Uint32 item) {
 // An incomplete plan defers the building; it never places it bare.
 QuantBotFoundationPolicy::Plan QuantBot::foundationPlan(const BuilderBase* builder, Uint32 item, Coord site, const std::vector<Uint32>& clearedZones) {
     QuantBotFoundationPolicy::Plan plan;
-    if (!getGameInitSettings().getGameOptions().concreteRequired
+    // CampaignHelperNoConcrete (default on): that support house plans no foundation at all,
+    // so every building is ordered and placed directly on bare rock.
+    if (!getGameInitSettings().getGameOptions().concreteRequired || campaignHelperNoConcrete(item)
         || !QuantBotBuildPolicy::foundationRequiredForItem(item) || !site.isValid()) {
         plan.complete=true;
         return plan;
@@ -3695,7 +4251,7 @@ void QuantBot::planCityBootstrap(BuildPass& pass) {
                 if (!campaignAvailableToBuild(builder,item)) continue;
                 const int cost = buildingCapitalCost(pass, item);
                 if (pass.cityStorageItem != NONE_ID && cost >= pass.cityStorageCost) continue;
-                if (!findPlaceLocation(item).isValid()) continue;
+                if (!findPlaceLocation(item, cityPlacementPurpose(pass, item)).isValid()) continue;
                 pass.cityStorageItem = item; pass.cityStorageCost = cost;
             }
         }
@@ -3714,7 +4270,7 @@ Uint32 QuantBot::affordableCityZone(BuildPass& pass, const BuilderBase* builder,
     const Uint32 zone=chooseCityZone(pass, builder,false);
     if (zone==NONE_ID || purchasePrice(builder,zone)>budget) return NONE_ID;
     if (pass.techSavings) {
-        const Coord site=findPlaceLocation(zone);
+        const Coord site=findPlaceLocation(zone, cityPlacementPurpose(pass, zone));
         if (site.isInvalid()) return NONE_ID;
         const auto foundation=foundationPlan(builder,zone,site);
         if (!foundation.complete) return NONE_ID;
@@ -3731,7 +4287,8 @@ int QuantBot::buildingCapitalCost(BuildPass& pass, Uint32 item) {
     const Coord size=getStructureSize(item);
     const int power=pass.citySimEnabled || pass.powerRules ? std::max(0,data[item][houseID].power) : 0;
     // Without concrete there is no foundation to budget for.
-    const int foundation=getGameInitSettings().getGameOptions().concreteRequired
+    // CampaignHelperNoConcrete (default on): nor for a support house that never lays any.
+    const int foundation=getGameInitSettings().getGameOptions().concreteRequired && !campaignHelperNoConcrete(item)
         ? size.x*size.y*data[Structure_Slab1][houseID].price : 0;
     return data[item][houseID].price + foundation
         + (power*pass.generationCostPerThousand+999)/1000;
@@ -3766,6 +4323,11 @@ bool QuantBot::cityBootstrapNeeded(BuildPass& pass) {
         && (pass.cityZonesIncludingQueued == 0
             || CityEconomyInvestmentPolicy::cityStorageMissing(pass.cityStorageCapacityIncludingQueued)
             || pass.ownResValve > 0 || pass.ownComValve > 0 || pass.ownIndValve > 0);
+}
+
+QuantBot::PlacementPurpose QuantBot::cityPlacementPurpose(BuildPass& pass, Uint32 item) {
+    return DuneCity::isCityZoneStructure(item) && cityBootstrapNeeded(pass)
+        ? PlacementPurpose::CityBootstrap : PlacementPurpose::Ordinary;
 }
 
 int QuantBot::cityBootstrapReserve(BuildPass& pass) {
@@ -3833,6 +4395,10 @@ void QuantBot::planOpeningProduction(BuildPass& pass) {
     if (pass.fleetRatios)
         pass.transportBaseline = pass.transportTarget = (std::min(pass.mapSpiceHarvesterTarget,
             pass.itemCount[Unit_Harvester]) * fleetRatioTreatment().carryallQuarters + 3) / 4;
+    // AirliftCarryalls is NOT added here. The transport target is a capacity requirement that
+    // outranks army and economy spending; raising it by 3, 6 and 10 cost -0.54, -1.33 and -1.75
+    // of placement score in vanilla 1v1 Construction Yard starts (2026-11-23). The extra
+    // aircraft are a leftover purchase at the High-Tech Factory (QuantBotBuildProducers.cpp).
 }
 
 void QuantBot::planDefenceCoverage(BuildPass& pass) {
@@ -3911,7 +4477,7 @@ void QuantBot::planDefenceCoverage(BuildPass& pass) {
                 if (turret->getOwner()==getHouse() && turret->getHealth()>0
                     && turret->getItemID()==Structure_RocketTurret
                     && blockDistance(turret->getLocation(),at)<=range) ++cover;
-            for (const auto& entry:reservedStructures)
+            for (const auto& entry:plannedStructures())
                 if (entry.second.item==Structure_RocketTurret
                     && blockDistance(entry.second.location,at)<=range) ++cover;
             const int goal=RocketTurretPolicy::groundThreatGoal(value,botConfig().force.moreRocketTurrets);
@@ -4003,7 +4569,7 @@ int QuantBot::coreCoverageShortfall(BuildPass& pass) {
     for (const auto* structure:getStructureList())
         if (structure->getOwner()==getHouse() && structure->getHealth()>0
             && structure->getItemID()==Structure_RocketTurret) turrets.push_back(structure->getLocation());
-    for (const auto& entry:reservedStructures)
+    for (const auto& entry:plannedStructures())
         if (entry.second.item==Structure_RocketTurret) turrets.push_back(entry.second.location);
     int shortfall=0;
     pass.uncoveredCoreAssets=0;
@@ -4022,9 +4588,31 @@ int QuantBot::coreCoverageShortfall(BuildPass& pass) {
         if (structure->getOwner()==getHouse() && structure->getHealth()>0)
             account(structure->getItemID(),structure->getLocation(),structure->getStructureSize(),
                 structure->getObjectID());
-    for (const auto& entry:reservedStructures)
+    for (const auto& entry:plannedStructures())
         account(entry.second.item,entry.second.location,getStructureSize(entry.second.item),NONE_ID);
     return shortfall;
+}
+
+// Earned spice and city tax occupy the same physical vault; starting grants do not.
+// A full bank is required recovery, not an optional investment justified by future surplus
+// (Stefan, 2026-11-29: "the ai needs to build silos when it is at capacity"). It latches at
+// 80% while income flows and holds until the bank is below 60%. Campaign opponents get it too
+// (Stefan, 2026-11-29, asked "Should campaign enemies get the silo rule?": "yes"); their
+// authored difficulty storage (CampaignDifficultyPolicy::siloFillPercent) applies otherwise.
+void QuantBot::planStorageRecovery(BuildPass& pass) {
+    const int capacity = getHouse()->getCapacity();
+    const int ceiling = House::MAX_GAME_CREDITS - getHouse()->getStartingCredits().lround();
+    const FixPoint earned = getHouse()->getEarnedCredits();
+    const bool previous = storageOverflowRecovery;
+    if (capacity <= 0 || capacity >= ceiling || earned * 5 < FixPoint(capacity) * 3)
+        storageOverflowRecovery = false;
+    else if ((pass.forecastSpice > 0 || pass.forecastTax > 0)
+        && earned * 5 >= FixPoint(capacity) * 4)
+        storageOverflowRecovery = true;
+    if (previous != storageOverflowRecovery)
+        SDL_Log("STORAGE_RECOVERY: house=%d active=%d stored=%d capacity=%d spice_income=%d tax_income=%d cycle=%u",
+            getHouse()->getHouseID(), storageOverflowRecovery, earned.lround(), capacity,
+            pass.forecastSpice, pass.forecastTax, getGameCycleCount());
 }
 
 // Earned spice and taxes share storage; grants do not occupy it. Predict the
@@ -4034,6 +4622,50 @@ Uint32 QuantBot::storageExpansionItem(BuildPass& pass, const BuilderBase* builde
     const int houseID = getHouse()->getHouseID();
     const auto& data = currentGame->objectData.data;
     const int capacity = getHouse()->getCapacity();
+    if (storageOverflowRecovery) {
+        if (builder->isUpgrading() || builder->getProductionQueueSize() != 0 || !getHouse()->hasPower()
+            || rawPlannedItemCount(pass, Structure_Silo) > getHouse()->getNumItems(Structure_Silo))
+            return NONE_ID;
+        int64_t projected = capacity;
+        const Uint32 last = ModManager::instance().isTornieFamilyContentActive() ? ItemID_LastID : Structure_LastID;
+        for (Uint32 item = Structure_FirstID; item <= last; ++item)
+            if (isStructure(item) && data[item][houseID].capacity > 0)
+                projected += int64_t(std::max(0, rawPlannedItemCount(pass, item)
+                    - getHouse()->getNumItems(item))) * data[item][houseID].capacity;
+        const int ceiling = House::MAX_GAME_CREDITS - getHouse()->getStartingCredits().lround();
+        // Wait for an accepted vault only when it actually provides the requested headroom.
+        if (getHouse()->getEarnedCredits() * 5 < FixPoint(int(std::min<int64_t>(projected, ceiling))) * 3)
+            return NONE_ID;
+        if (data[Structure_Silo][houseID].capacity > 0 && campaignAvailableToBuild(builder, Structure_Silo)
+            && pass.money >= buildingCapitalCost(pass, Structure_Silo)) {
+            const Coord site = findPlaceLocation(Structure_Silo);
+            if (site.isValid() && dangerAt(site, getStructureSize(Structure_Silo)) == 0) return Structure_Silo;
+        }
+        // No buildable, affordable, safe Silo: the ordinary rules below keep their other vaults
+        // (a tech-1 refinery) and objective storage.
+    }
+    // A treasury goal needs the storage to hold it: earned credits never exceed capacity.
+    if (const int goal = objectiveTarget(MissionObjectivePolicy::Credits); goal > 0) {
+        int64_t projected = int64_t(capacity) + getHouse()->getStartingCredits().lround();
+        bool pending = false;
+        for (Uint32 item=Structure_FirstID; item<=Structure_LastID; ++item) {
+            if (!isStructure(item) || data[item][houseID].capacity<=0 || item==Structure_ConstructionYard) continue;
+            const int queued = std::max(0,rawPlannedItemCount(pass,item)-getHouse()->getNumItems(item));
+            pending |= queued>0;
+            projected += int64_t(queued)*data[item][houseID].capacity;
+        }
+        if (!pending && projected < int64_t(goal) + 1000 && !builder->isUpgrading()
+            && builder->getProductionQueueSize()==0 && getHouse()->hasPower()
+            && campaignAvailableToBuild(builder,Structure_Silo)
+            && pass.money>=buildingCapitalCost(pass,Structure_Silo)) {
+            const Coord site=findPlaceLocation(Structure_Silo);
+            if (site.isValid() && dangerAt(site,getStructureSize(Structure_Silo))==0) {
+                traceDecision("objective_storage",AITelemetry::Record().set("goal",goal)
+                    .set("projected_capacity",projected).set("credits",getHouse()->getCredits()));
+                return Structure_Silo;
+            }
+        }
+    }
     if (!botConfig().force.storageCapacity && !pass.techSavings) {
         const int pendingCapacity = std::max(0,pass.itemCount[Structure_Refinery]
             -getAIRefineryBays())*data[Structure_Refinery][houseID].capacity;
@@ -4045,9 +4677,11 @@ Uint32 QuantBot::storageExpansionItem(BuildPass& pass, const BuilderBase* builde
             && pass.itemCount[Structure_Silo]==getHouse()->getNumItems(Structure_Silo)
             && campaignAvailableToBuild(builder,Structure_Silo) ? Uint32(Structure_Silo) : Uint32(NONE_ID);
     }
-    // A Medium campaign opponent adds a Silo once its storage is 90% full, as SiloFillPercent does.
+    // A Medium, Hard or Brutal campaign opponent adds a Silo once its storage is 90% full, as
+    // SiloFillPercent does (Hard and Brutal: CampaignHardSilos).
     const int fill = botConfig().force.siloFillPercent>0 ? botConfig().force.siloFillPercent
-        : isCampaignEnemy() && difficulty==Difficulty::Medium ? 90 : 0;
+        : CampaignDifficultyPolicy::siloFillPercent(static_cast<int>(difficulty), isCampaignEnemy(),
+                                                    botConfig().force.campaignHardSilos);
     if (builder->isUpgrading() || builder->getProductionQueueSize()!=0
         || !getHouse()->hasPower()
         || (pass.forecastNetIncome<=0 && fill==0)) return NONE_ID;
@@ -4094,7 +4728,7 @@ Uint32 QuantBot::storageExpansionItem(BuildPass& pass, const BuilderBase* builde
         const int spending = int(int64_t(pass.activeProductionBurn)*lead/DuneCity::kCyclesPerMinute);
         if (!QuantBotBuildPolicy::storageCapacityNeeded(getHouse()->getEarnedCredits().lround(),
                 int(projectedCapacity),receipts,spending,pass.capitalOrderedCost)) continue;
-        const Coord site = findPlaceLocation(item);
+        const Coord site = findPlaceLocation(item, cityPlacementPurpose(pass, item));
         if (site.isInvalid() || dangerAt(site,size)>0) continue;
         choice=item;choiceCost=cost;choiceCapacity=added;
     }
@@ -4147,7 +4781,7 @@ bool QuantBot::compositionAdmits(BuildPass& pass, Uint32 item) {
             || QuantBotBuildPolicy::rocketInfantry(item)))) return false;
     if (isInfantryUnit(item))
         return (pass.trooperSupport && QuantBotBuildPolicy::rocketInfantry(item) && pass.hostileAircraft > 0)
-            || infantryQuotaAdmits(pass, currentGame->objectData.data[item][getHouse()->getHouseID()].price);
+            || infantryQuotaAdmits(pass, infantryDemandValue(item, currentGame->objectData.data[item][getHouse()->getHouseID()].price));
     const size_t slot = compositionSlot(item);
     return slot == UnitMixPolicy::kSlots
         || slot == UnitMixPolicy::nextExistingSlot(pass.unitMix, pass.compositionValue,
@@ -4162,6 +4796,7 @@ bool QuantBot::spendingEmergency(BuildPass& pass, Uint32 item) {
             || pass.readyGroundUnits < 6 || pass.readyGroundValue < pass.defenceMinimumValue
             || (pass.airEngaged && (CombatPowerPolicy::airCapableItem(int(item))
                 || QuantBotBuildPolicy::rocketInfantry(item)));
+    if (item == Structure_Silo && storageOverflowRecovery) return true;
     if (item == Structure_StarPort && getHouse()->getNumItems(item) == 0) return true;
     if ((item == Structure_WindTrap || item == Structure_NuclearPlant)
         && (!getHouse()->hasPower() || getHouse()->getProducedPower()
@@ -4179,6 +4814,9 @@ bool QuantBot::spendingEmergency(BuildPass& pass, Uint32 item) {
 bool QuantBot::incomeTechAdmits(BuildPass& pass, Uint32 item, int cost, bool upgrade) {
     if ((pass.techIncomeLevel == 0 && pass.cityTechRefineries == 0)
         || !QuantBotBuildPolicy::incomeTechnologyProject(item, upgrade, getHouse()->getNumItems(item))) return true;
+    // Civilization Wars and AiSteadyResearch own their research: Dune City's income pacing never holds
+    // their Lab or studies.
+    if (item == Structure_ResearchLab && (civWarsResearch() || steadyResearch())) return true;
     // Opening harvest/transport unlocks pay for the income being measured, and
     // must not be held behind that income. Construction/civics upgrades are not
     // optional military technology and are outside this gate altogether.
@@ -4203,6 +4841,18 @@ bool QuantBot::spendingAdmits(BuildPass& pass, Uint32 item, int cost, bool upgra
         if (item == Unit_Harvester && pass.itemCount[Unit_Harvester] >= pass.cityBoomWorkerCap) return false;
         if (item == Structure_Refinery && (pass.itemCount[Structure_Refinery] >= pass.cityBoomBayCap
             || pass.itemCount[Unit_Harvester] >= pass.cityBoomWorkerCap)) return false;
+    }
+    // Save a complete wanted squad, not enough for a single. Existing essential/emergency spending
+    // remains authoritative; optional purchases cannot consume the last credits on the way there.
+    if (cost > 0 && pass.infantrySquadCashReserve > 0 && item != pass.infantrySquadSavingsItem
+        && int64_t(pass.money) < int64_t(cost) + pass.infantrySquadCashReserve
+            + (pass.citySimEnabled ? pass.cityWorkingReserve : 0)) {
+        // Ready-army counters can be unset outside TechSavings. A wanted squad itself provides
+        // defence; optional vehicles are not emergencies merely because those counters are zero.
+        const bool essential = !upgrade && spendingEmergency(pass, item)
+            && (!QuantBotBuildPolicy::militaryItem(item) || pass.militaryEmergency || pass.airEngaged
+                || pass.defendingEconomy || pass.groundThreatAsset.isValid());
+        if (!essential) return false;
     }
     if (!incomeTechAdmits(pass, item, cost, upgrade)) {
         if (pass.emitStatsLog && AITelemetry::log().enabled())
@@ -4424,7 +5074,7 @@ void QuantBot::planTechSavings(BuildPass& pass) {
                 < getHouse()->getPowerRequirement() + pass.committedPowerDemand + std::max(0, data[item][house].power))
                 continue;
             planningBuilder = builder->getObjectID(); clearPlacementCache(false, true);
-            candidate.site = findPlaceLocation(item);
+            candidate.site = findPlaceLocation(item, cityPlacementPurpose(pass, item));
             if (!candidate.site.isValid()) continue;
             const auto foundation = foundationPlan(builder, item, candidate.site);
             if (!foundation.complete) continue;
@@ -4671,7 +5321,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
                     Coord site=Coord::Invalid();
                     for (Uint32 item:{Structure_WindTrap,Structure_NuclearPlant}) {
                         if (!campaignAvailableToBuild(builder,item)) continue;
-                        const Coord at=findPlaceLocation(item);
+                        const Coord at=findPlaceLocation(item, cityPlacementPurpose(pass, item));
                         if (!at.isValid()) continue;
                         if (generator!=NONE_ID) {
                             if (pass.money<buildingCapitalCost(pass,item)) continue;
@@ -5156,16 +5806,23 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
         for (const auto& offer:builder->getBuildList()) {
             const Uint32 item=offer.itemID;
             if (!QuantBotBuildPolicy::militaryItem(item)) continue;
+            const Uint32 orderItem = infantrySingleEmergency(pass, builder, item)
+                ? item : infantryOrderFor(builder, item);
             const int value=data[item][houseID].price;
             const int price=int(offer.price);
             int bps=0;
             // Every special has its own mix slot (and so its own share) since 9868.
             for (size_t i=0;i<mixItems.size();++i) if (mixItems[i]==item) bps=pass.unitMix[i];
             if (item==Unit_Soldier || item==Unit_Infantry || item==Unit_Trooper || item==Unit_Troopers) bps=pass.infantryPercent*100;
-            const int64_t deficit=int64_t(pass.vehiclePlanValue)*bps-int64_t(pass.itemCount[item])*value*10000;
+            // A squad's men are fielded as singles: count them, at the single's value, as the squad's commitment.
+            const Uint32 squadSingle = item==Unit_Infantry ? Unit_Soldier : item==Unit_Troopers ? Unit_Trooper : item;
+            const int64_t committed = squadSingle==item || !botConfig().force.squadOrders ? int64_t(pass.itemCount[item])*value
+                : (int64_t(pass.itemCount[squadSingle]) + 3*int64_t(pass.itemCount[item]))*data[squadSingle][houseID].price;
+            const int64_t deficit=int64_t(pass.vehiclePlanValue)*bps-committed*10000;
             int score=QuantBotSpendingPolicy::militaryScore(price,value,pass.militaryValue,pass.militaryBudget,pass.defendingEconomy);
             const char* reason="eligible";
             if (!campaignAvailableToBuild(builder,item)) reason="unavailable";
+            else if (const char* squad = squadOrderRefusal(pass, builder, orderItem)) reason=squad;
             else if (getHouse()->isUnitLimitReached(item)) reason="unit_limit";
             else if (port && getHouse()->getChoam().getNumAvailable(item)<=0) reason="sold_out";
             else if (port && price >= value) reason="not_discounted";
@@ -5176,9 +5833,10 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
             // on reserving cash for troops nobody is going to order.
             else if (pass.trooperSupport && QuantBotBuildPolicy::rocketInfantry(item)
                 && !trooperOrderAdmitted(pass, item, value)) reason="trooper_support_satisfied";
-            else if (cityInfantryItem(pass, item) && !pass.cityAntiAirInfantryDemand
+            else if (cityInfantryItem(pass, item) && !pass.cityAntiAirInfantryDemand && !botConfig().force.infantryInMix
                 && !(pass.trooperSupport && QuantBotBuildPolicy::rocketInfantry(item))) reason="no_observed_air";
-            else if (cityInfantryItem(pass, item) && !infantryQuotaAdmits(pass, value)) reason="infantry_quota_satisfied";
+            else if (cityInfantryItem(pass, item) && !infantryQuotaAdmits(pass, infantryDemandValue(item, value))) reason="infantry_quota_satisfied";
+            else if (item==Unit_Ornithopter && pass.citySimEnabled && cityLauncherArmyEnabled()) reason="city_launcher_army";
             else if (item==Unit_Ornithopter && int64_t(pass.itemCount[item]+1)*value*10000
                 > int64_t(pass.militaryValue+value)*2000) reason="air_composition_cap";
             else if (score<=0) reason="military_limit";
@@ -5187,8 +5845,9 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
                 .set("price",price).set("military_value",value).set("committed",pass.itemCount[item])
                 .set("target_bps",bps).set("deficit_scaled",deficit).set("score",score).set("reason",reason));
             if (score>soldier.score || (score>0 && score==soldier.score && deficit>bestDeficit)) {
-                soldier.item=item;soldier.price=price;soldier.cost=price;soldier.score=score;
-                soldier.proceeds=value;soldier.delay=port ? MILLI2CYCLES(30000) : data[item][houseID].buildtime*15;
+                soldier.item=orderItem;soldier.price=purchasePrice(builder, orderItem);soldier.cost=soldier.price;soldier.score=score;
+                soldier.proceeds=data[orderItem][houseID].price;
+                soldier.delay=port ? MILLI2CYCLES(30000) : data[orderItem][houseID].buildtime*15;
                 soldier.reason=pass.defendingEconomy ? "active_defence" : "military_shortfall";bestDeficit=deficit;
             }
         }
@@ -5201,7 +5860,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
         const auto* builder=dynamic_cast<const BuilderBase*>(getObject(candidate.builder));
         if (!builder) continue;
         planningBuilder=candidate.builder;clearPlacementCache(false,true);
-        const Coord site=candidate.site.isValid() ? candidate.site : findPlaceLocation(candidate.item);
+        const Coord site=candidate.site.isValid() ? candidate.site : findPlaceLocation(candidate.item, cityPlacementPurpose(pass, candidate.item));
         std::vector<Uint32> removed;
         if (site.isValid()) {
             redevelopmentZones(candidate.item,site,removed);
@@ -5322,7 +5981,7 @@ void QuantBot::planVanillaBoldCapital(BuildPass& pass) {
                 candidate.price = candidate.cost = purchasePrice(builder, goal);
                 if (isStructure(goal)) {
                     planningBuilder = builder->getObjectID(); clearPlacementCache(false, true);
-                    candidate.site = findPlaceLocation(goal);
+                    candidate.site = findPlaceLocation(goal, cityPlacementPurpose(pass, goal));
                     if (candidate.site.isInvalid()) continue;
                     const auto foundation = foundationPlan(builder, goal, candidate.site);
                     if (!foundation.complete) continue;
@@ -5590,6 +6249,13 @@ void QuantBot::chooseCapitalPlan(BuildPass& pass) {
             pass.cityGrowthProtected = DuneCity::isCityZoneStructure(pass.capitalCandidates[choice].item);
         }
     }
+    // CampaignHelperBeeline (default off): a capital choice off the opening ladder neither owns
+    // a producer nor withholds the yard's cash while the ladder is unfinished.
+    if (pass.campaignHelperBeeline && pass.capitalChoice >= 0
+        && !campaignHelperBeelineAdmits(pass, pass.capitalCandidates[pass.capitalChoice].item)) {
+        pass.capitalChoice = -1;
+        pass.protectionCapital = pass.cityGrowthProtected = false;
+    }
     pass.capitalConsumed = false;
     pass.capitalOrderedCost = 0;
     pass.capitalInitialCount = pass.capitalChoice>=0 ? pass.itemCount[pass.capitalCandidates[pass.capitalChoice].item] : 0;
@@ -5782,6 +6448,7 @@ std::vector<std::pair<int,int>> QuantBot::cityRoadRepairSites() {
         return !tile->isRoadConnection() && !tile->hasCityZone() && !tile->hasAGroundObject()
             && tile->isRock() && !tile->isMountain()
             && !overlapsReservedStructure(x,y,1,1)
+            && (getHouse()->isAI() || !RefineryPlacement::sandFrontageAt(getMap(), x, y))
             && getMap().okayToPlaceStructure(x,y,1,1,false,getHouse(),false,Structure_Road);
     },[&](int x,int y) {
         return getMap().tileExists(x,y) && getMap().getTile(x,y)->isRoadConnection();
@@ -5918,7 +6585,9 @@ void QuantBot::manageCityBuilding() {
             if (!currentGameMap->tileExists(road.x, road.y)) break;
             Tile* tile = currentGameMap->getTile(road.x, road.y);
             if (tile->isRoadConnection()) continue;
-            if (tile->hasCityZone() || tile->hasAStructure() || !tile->isRock() || tile->isMountain()) break;
+            // AiPlanBuilding: a planned plot keeps its ground for its building, as a structure does.
+            if (tile->hasCityZone() || tile->hasAStructure() || !tile->isRock() || tile->isMountain()
+                || overlapsHousePlan(road.x, road.y, 1, 1)) break;
             if (tile->hasAGroundObject() && tile->getDestroyedStructureTile() == DestroyedStructure_None) break;
             if (!scheduledRoads.emplace(road.x, road.y).second) continue;
             currentGame->getCommandManager().addCommand(Command(getPlayerID(), CMD_CITY_TOOL,
@@ -5961,6 +6630,8 @@ void QuantBot::manageCityBuilding() {
             if (!tile->isRock() || tile->isMountain()) continue;
             // Allow rubble tiles (destroyed structures) — road clears the rubble
             if (tile->hasAGroundObject() && tile->getDestroyedStructureTile() == DestroyedStructure_None) continue;
+            // AiPlanBuilding: no road on a planned plot; its building is coming.
+            if (overlapsHousePlan(tx, ty, 1, 1)) continue;
 
             bool nearStructure = false;
             bool nearRoadOrStructure = false;
@@ -6068,4 +6739,44 @@ bool QuantBot::balanceRefineryReturn(const Harvester* harvester) {
         .set("object", harvester->getObjectID()).set("from", current->getObjectID())
         .set("to", best->getObjectID()).set("saved_cycles", currentCycles - bestCycles));
     return true;
+}
+
+
+void QuantBot::planMissionObjectives(BuildPass& pass) {
+    // A treasury goal is won by what the house holds. The bot keeps a floor of half of all the
+    // income it has earned since the start (refined spice and taxes), so its starting cash stays
+    // free for the build-up but the bank rises with the economy; once it has added half of what
+    // the goal asks beyond the starting treasury it spends only the surplus above the goal. A
+    // military emergency releases the bank: losing the base loses the mission anyway. (Tuono, v5:
+    // the "spend freely until halfway" rule left Brutal and Hard helpers on 1,000-5,000 credits
+    // against a 35,000 goal for 45 minutes.)
+    const int goal = objectiveTarget(MissionObjectivePolicy::Credits);
+    if (goal <= 0) return;
+    // Under attack, or with a ground army below half of the strongest enemy's, the house spends:
+    // losing the base loses the mission anyway. militaryEmergency alone is only computed while a
+    // house saves for technology, so on low-spice Tuono the helper banked 13,000-19,800 credits
+    // while its army fell to nothing and its base was destroyed.
+    // TreasuryRelease is a campaign skill (Medium and up): an Easy house keeps saving under attack.
+    if (cityCampaignSkill(QuantBotCityCampaignSkills::TreasuryRelease)
+        && (pass.militaryEmergency || pass.defendingEconomy || pass.groundThreatAsset.isValid()
+            || ownGroundArmyValue() * 2 < enemyThreatEstimate())) {
+        if (pass.emitStatsLog && AITelemetry::log().enabled())
+            traceDecision("objective_treasury_release",AITelemetry::Record().set("goal",goal)
+                .set("banked",getHouse()->getCredits()).set("defending",pass.defendingEconomy)
+                .set("threat",pass.groundThreatAsset.isValid()).set("own_army",int64_t(ownGroundArmyValue()))
+                .set("enemy_army",int64_t(enemyThreatEstimate())));
+        return;
+    }
+    const int banked = getHouse()->getCredits();
+    const int start = std::max(0, int(currentGame->getMissionObjectives().startCredits));
+    const int64_t income = (getHouse()->getHarvestedSpice() + getHouse()->getCityTaxReceipts()).lround();
+    int64_t floor = std::min<int64_t>(goal, income / 2);
+    if (goal > start && int64_t(banked - start) * 2 >= int64_t(goal - start)) floor = goal;
+    const int spendable = int(std::max<int64_t>(0, banked - floor));
+    if (pass.money > spendable) {
+        if (pass.emitStatsLog && AITelemetry::log().enabled())
+            traceDecision("objective_treasury_hold",AITelemetry::Record().set("goal",goal).set("banked",banked)
+                .set("floor",floor).set("income",income).set("spendable",pass.money));
+        pass.money = spendable;
+    }
 }

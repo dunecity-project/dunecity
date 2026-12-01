@@ -8,6 +8,8 @@
 #include <misc/IMemoryStream.h>
 #include <misc/OMemoryStream.h>
 #include <mod/ModManager.h>
+#include <mod/BundledGameOptions.h>
+#include <misc/DuneCityCampaign.h>
 #include <Network/GameInitSettingsPolicy.h>
 
 #include <vector>
@@ -23,7 +25,9 @@ constexpr std::size_t Mod14Bytes = 1;
 constexpr std::size_t Mod15Bytes = 2;
 constexpr std::size_t Mod16Bytes = 1;
 constexpr std::size_t Mod18ResearchBytes = 6; // pace4 + damage1 + city-rule bits1
-constexpr std::size_t CurrentResearchBytes = Mod18ResearchBytes + 1; // MOD19: technology-installment rule
+constexpr std::size_t Mod19Bytes = 1; // installments bit 0, all-house units bit 2; bit 1 retired
+constexpr std::size_t Mod20Bytes = 1; // Custom Game starting tech level
+constexpr std::size_t CurrentResearchBytes = Mod18ResearchBytes + Mod19Bytes + Mod20Bytes;
 constexpr std::size_t PostMod11Bytes = Mod12Bytes + Mod13Bytes + Mod14Bytes + Mod15Bytes + Mod16Bytes + CurrentResearchBytes;
 struct ActiveTestMod {
     explicit ActiveTestMod(const std::string& name) { ModManager::instance().setActiveMod(name); }
@@ -359,7 +363,7 @@ TEST_CASE("Original damage is a shared rule preserved by setup, saves and campai
 
     SECTION("MOD5 defaults the new rule off without consuming following save bytes") {
         std::string bytes(out.getData(), out.getDataLength());
-        const auto marker = bytes.rfind("JDOM");
+        const auto marker = bytes.rfind("KDOM");
         REQUIRE(marker != std::string::npos);
         bytes[marker] = '5';
         // Everything MOD5 does not know about: the MOD6 rule byte, MOD7's count plus one
@@ -395,7 +399,7 @@ TEST_CASE("Plan building sites participates in match identity and save compatibi
     SECTION("MOD7 and older default the rule on without consuming following bytes") {
         const char older = GENERATE('4', '5', '6', '7');
         std::string bytes(out.getData(), out.getDataLength());
-        const auto marker = bytes.rfind("JDOM");
+        const auto marker = bytes.rfind("KDOM");
         REQUIRE(marker != std::string::npos);
         bytes[marker] = older;
         std::size_t trailing = PostMod11Bytes + 1 + 2 + 1 + 1;                // MOD14 through MOD8
@@ -437,7 +441,7 @@ TEST_CASE("Continuous ground steps participates in match identity and save compa
 
     SECTION("MOD8 streams keep the rule off without consuming following bytes") {
         std::string bytes(out.getData(), out.getDataLength());
-        const auto marker = bytes.rfind("JDOM");
+        const auto marker = bytes.rfind("KDOM");
         REQUIRE(marker != std::string::npos);
         bytes[marker] = '8';
         bytes.resize(bytes.size() - PostMod11Bytes - 4);   // MOD14 through MOD9, which MOD8 does not own
@@ -489,7 +493,7 @@ TEST_CASE("The planned-construction rules participate in match identity and save
         // A save or replay recorded before the rules existed must replay with the legacy behaviour.
         const char older = GENERATE('8', '9');
         std::string bytes(out.getData(), out.getDataLength());
-        const auto marker = bytes.rfind("JDOM");
+        const auto marker = bytes.rfind("KDOM");
         REQUIRE(marker != std::string::npos);
         bytes[marker] = older;
         bytes.resize(bytes.size() - PostMod11Bytes - (older == '8' ? 4 : 3));
@@ -503,7 +507,7 @@ TEST_CASE("The planned-construction rules participate in match identity and save
 
     SECTION("an announced MOD10 rule byte that is not there is a truncated stream") {
         std::string bytes(out.getData(), out.getDataLength());
-        const auto marker = bytes.rfind("JDOM");
+        const auto marker = bytes.rfind("KDOM");
         REQUIRE(marker != std::string::npos);
         bytes[marker] = 'A';
         bytes.resize(bytes.size() - PostMod11Bytes - 2);   // MOD14..MOD11 and the missing last MOD10 byte
@@ -539,7 +543,7 @@ TEST_CASE("Slow City Year participates in match identity and save compatibility"
         mod10.setGameOptions(planned);
         OMemoryStream mod10Out; mod10Out.open(); mod10.save(mod10Out);
         std::string bytes(mod10Out.getData(), mod10Out.getDataLength());
-        const auto marker = bytes.rfind("JDOM");
+        const auto marker = bytes.rfind("KDOM");
         REQUIRE(marker != std::string::npos);
         bytes[marker] = 'A';
         bytes.resize(bytes.size() - PostMod11Bytes);
@@ -554,7 +558,7 @@ TEST_CASE("Slow City Year participates in match identity and save compatibility"
 
     SECTION("an announced MOD11 byte that is not there is a truncated stream") {
         std::string bytes(out.getData(), out.getDataLength());
-        const auto marker = bytes.rfind("JDOM");
+        const auto marker = bytes.rfind("KDOM");
         REQUIRE(marker != std::string::npos);
         bytes[marker] = 'B';
         bytes.resize(bytes.size() - PostMod11Bytes - 1);
@@ -613,7 +617,7 @@ TEST_CASE("Spice income factors survive the wire and default to 1x in every olde
     SECTION("every marker before MOD7 means 1x and leaves the following bytes alone") {
         const char older = GENERATE('!', '2', '3', '4', '5', '6');
         std::string bytes(out.getData(), out.getDataLength());
-        const auto marker = bytes.rfind("JDOM");
+        const auto marker = bytes.rfind("KDOM");
         REQUIRE(marker != std::string::npos);
         bytes[marker] = older;
         // Strip what that older marker cannot account for, so the tail is unambiguous.
@@ -921,6 +925,23 @@ TEST_CASE("Invalid campaign start levels fail before loading a scenario", "[camp
     REQUIRE_THROWS_AS(GameInitSettings(HOUSE_ATREIDES, SettingsClass::GameOptionsClass{}, level), std::invalid_argument);
 }
 
+// Stefan, 2026-11-26: the DuneCity Campaign started at Mission 10 as a full campaign crashed the game
+// ("Campaign level must be between 1 and 9"): the menu mapped the mission through an original level.
+TEST_CASE("Every DuneCity campaign mission starts as a campaign and as a single mission", "[campaign][dunecity]") {
+    const int mission = GENERATE(range(1, DuneCityCampaign::kMissions + 1));
+    for(const bool single : {false, true}) {
+        CAPTURE(mission, single);
+        const GameInitSettings init = GameInitSettings::duneCityCampaign(mission, single, SettingsClass::GameOptionsClass{});
+        REQUIRE(init.isDuneCityCampaign());
+        REQUIRE(init.getGameType() == (single ? GameType::Skirmish : GameType::Campaign));
+        REQUIRE(init.getHouseID() == DuneCityCampaign::kHouse);
+        REQUIRE(init.getMission() == mission);
+        REQUIRE(init.getFilename() == DuneCityCampaign::scenarioFilename(mission));
+    }
+    REQUIRE_THROWS_AS(GameInitSettings::duneCityCampaign(DuneCityCampaign::kMissions + 1, false,
+                                                         SettingsClass::GameOptionsClass{}), std::invalid_argument);
+}
+
 TEST_CASE("Workshop revisions survive game settings and checkpoint copies", "[workshop][network][save]") {
     auto original = makeCoop(true, false);
     original.setModRevision(std::string(64, 'a'), 7);
@@ -944,7 +965,7 @@ TEST_CASE("Legacy MOD3 remains readable and truncated MOD14 fails closed", "[wor
     auto original = makeCoop(false, true);
     OMemoryStream out; out.open(); original.save(out);
     std::string bytes(reinterpret_cast<const char*>(out.getData()), out.getDataLength());
-    const auto marker = bytes.find("JDOM");
+    const auto marker = bytes.find("KDOM");
     REQUIRE(marker != std::string::npos);
     SECTION("old graphics marker") {
         bytes[marker] = '3';
@@ -1068,7 +1089,7 @@ TEST_CASE("MOD12 is append-only and every announced rule byte is required",
     const auto original = makeSeparateFactionCoop(false);
     OMemoryStream out; out.open(); original.save(out);
     std::string encoded(out.getData(), out.getDataLength());
-    const auto marker = encoded.rfind("JDOM");
+    const auto marker = encoded.rfind("KDOM");
     REQUIRE(marker != std::string::npos);
     encoded[marker] = 'C';
     encoded.resize(encoded.size() - Mod13Bytes - Mod14Bytes - Mod15Bytes - Mod16Bytes - CurrentResearchBytes); // Released MOD12 layout.
@@ -1108,7 +1129,7 @@ TEST_CASE("MOD13 shared factory queue is hashed, append-only and required when a
     auto original = makeSeparateFactionCoop(false);
     OMemoryStream out; out.open(); original.save(out);
     std::string encoded(out.getData(), out.getDataLength());
-    const auto marker = encoded.rfind("JDOM");
+    const auto marker = encoded.rfind("KDOM");
     REQUIRE(marker != std::string::npos);
     encoded[marker] = 'D';
     encoded.resize(encoded.size() - Mod14Bytes - Mod15Bytes - Mod16Bytes - CurrentResearchBytes); // Released MOD13 layout.
@@ -1140,6 +1161,7 @@ TEST_CASE("MOD13 shared factory queue is hashed, append-only and required when a
         expected.mountainScenery = false;
         expected.unpoweredZonesVacate = false;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE_FALSE(restored.getGameOptions().sharedFactoryQueue);
         REQUIRE(restored.isChaosCampaignEligible() == original.isChaosCampaignEligible());
@@ -1165,7 +1187,7 @@ TEST_CASE("MOD14 Micropolis land value is hashed, append-only and required when 
     auto original = makeSeparateFactionCoop(false);
     OMemoryStream out; out.open(); original.save(out);
     const std::string encoded(out.getData(), out.getDataLength());
-    const auto marker = encoded.rfind("JDOM");
+    const auto marker = encoded.rfind("KDOM");
     REQUIRE(marker != std::string::npos);
 
     SECTION("both switch states round-trip without consuming following bytes") {
@@ -1194,6 +1216,7 @@ TEST_CASE("MOD14 Micropolis land value is hashed, append-only and required when 
         expected.mountainScenery = false;
         expected.unpoweredZonesVacate = false;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE(restored.getGameOptions().getHash() == expected.getHash());
         REQUIRE_FALSE(restored.getGameOptions().micropolisLandValue);
@@ -1228,7 +1251,7 @@ TEST_CASE("MOD15 Research Lab and Trooper Anti-Air are independent shared saved 
     original.setGameOptions(options);
     OMemoryStream saved; saved.open(); original.save(saved);
     const std::string encoded(saved.getData(), saved.getDataLength());
-    const auto marker = encoded.rfind("JDOM");
+    const auto marker = encoded.rfind("KDOM");
     REQUIRE(marker != std::string::npos);
     SECTION("all combinations round-trip without consuming the next record") {
         saved.writeUint32(0xabcdef01u);
@@ -1251,6 +1274,7 @@ TEST_CASE("MOD15 Research Lab and Trooper Anti-Air are independent shared saved 
         expected.mountainScenery = false;
         expected.unpoweredZonesVacate = false;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
     }
@@ -1262,6 +1286,131 @@ TEST_CASE("MOD15 Research Lab and Trooper Anti-Air are independent shared saved 
         IMemoryStream input(bytes.data(), bytes.size());
         REQUIRE_THROWS(GameInitSettings(input));
     }
+}
+
+TEST_CASE("The Trooper Ornithopter reach defaults on and its off state is hashed and carried in the MOD15 Trooper byte",
+          "[combat][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE(defaults.trooperOrnithopterReach);
+    auto off = defaults;
+    off.trooperOrnithopterReach = false;
+    REQUIRE(off != defaults);
+    REQUIRE(off.getHash() != defaults.getHash());
+
+    auto original = makeSeparateFactionCoop(false);
+    auto options = original.getGameOptions();
+    options.trooperAntiAir = GENERATE(false, true);
+    options.trooperOrnithopterReach = GENERATE(true, false);
+    original.setGameOptions(options);
+    OMemoryStream saved; saved.open(); original.save(saved);
+    const std::string encoded(saved.getData(), saved.getDataLength());
+    // The same setup playing the default rule: the stream every build since MOD15 has written.
+    auto plainOptions = options;
+    plainOptions.trooperOrnithopterReach = true;
+    auto plainSetup = original;
+    plainSetup.setGameOptions(plainOptions);
+    OMemoryStream plainSaved; plainSaved.open(); plainSetup.save(plainSaved);
+    const std::string plain(plainSaved.getData(), plainSaved.getDataLength());
+    REQUIRE(plain.size() == encoded.size());
+    std::vector<std::size_t> changed;
+    for(std::size_t i = 0; i < plain.size(); ++i) if(plain[i] != encoded[i]) changed.push_back(i);
+
+    SECTION("only the off state changes the stream, and only bit 1 of the Trooper byte") {
+        if(options.trooperOrnithopterReach) {
+            REQUIRE(changed.empty());
+        } else {
+            REQUIRE(changed.size() == 1);
+            REQUIRE(static_cast<Uint8>(plain[changed.front()]) == static_cast<Uint8>(options.trooperAntiAir ? 1 : 0));
+            REQUIRE(static_cast<Uint8>(encoded[changed.front()]) == static_cast<Uint8>(plain[changed.front()] | 2));
+        }
+    }
+    SECTION("all four states round-trip without consuming the next record") {
+        saved.writeUint32(0xabcdef01u);
+        IMemoryStream input(saved.getData(), saved.getDataLength());
+        GameInitSettings restored(input);
+        REQUIRE(restored.getGameOptions() == options);
+        REQUIRE(restored.getGameOptions().getHash() == options.getHash());
+        REQUIRE(input.readUint32() == 0xabcdef01u);
+    }
+    SECTION("a stream older than MOD15 plays the current rule") {
+        auto bytes = encoded;
+        bytes[encoded.rfind("KDOM")] = 'E';
+        bytes.resize(bytes.size() - Mod15Bytes - Mod16Bytes - CurrentResearchBytes);
+        IMemoryStream input(bytes.data(), bytes.size());
+        GameInitSettings restored(input);
+        REQUIRE(restored.getGameOptions().trooperOrnithopterReach);
+    }
+    SECTION("every bit of the byte is a rule: bit 5 turns City Plane Carpet Bombing off") {
+        if(!options.trooperOrnithopterReach) {
+            auto bytes = encoded;
+            bytes[changed.front()] = static_cast<char>(0x20 | 1);
+            IMemoryStream input(bytes.data(), bytes.size());
+            GameInitSettings restored(input);
+            REQUIRE(restored.getGameOptions().trooperAntiAir);
+            REQUIRE(restored.getGameOptions().trooperOrnithopterReach);
+            REQUIRE_FALSE(restored.getGameOptions().cityPlaneCarpetBombing);
+            REQUIRE(restored.getGameOptions().cityPlaneBombingRuns);
+            REQUIRE(restored.getGameOptions().cityPlanePurchase);
+        }
+    }
+}
+
+TEST_CASE("The city plane rules keep their defaults out of the stream and round-trip in the MOD15 Trooper byte",
+          "[combat][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE(defaults.cityPlaneDefence);
+    REQUIRE(defaults.cityPlaneBombing);
+    REQUIRE_FALSE(defaults.airportOrnithopterPatrol);
+    REQUIRE(defaults.cityPlaneCarpetBombing);
+    REQUIRE(defaults.cityPlaneBombingRuns);
+    REQUIRE(defaults.cityPlanePurchase);
+
+    auto original = makeSeparateFactionCoop(false);
+    const auto plainOptions = original.getGameOptions();
+    REQUIRE(plainOptions.cityPlaneDefence);
+    REQUIRE(plainOptions.cityPlaneBombing);
+    REQUIRE_FALSE(plainOptions.airportOrnithopterPatrol);
+    REQUIRE(plainOptions.cityPlaneCarpetBombing);
+    REQUIRE(plainOptions.cityPlaneBombingRuns);
+    REQUIRE(plainOptions.cityPlanePurchase);
+    OMemoryStream plainSaved; plainSaved.open(); original.save(plainSaved);
+    const std::string plain(plainSaved.getData(), plainSaved.getDataLength());
+
+    auto options = plainOptions;
+    options.cityPlaneDefence = GENERATE(true, false);
+    options.cityPlaneBombing = GENERATE(true, false);
+    options.airportOrnithopterPatrol = GENERATE(false, true);
+    options.cityPlaneCarpetBombing = GENERATE(true, false);
+    options.cityPlaneBombingRuns = GENERATE(true, false);
+    options.cityPlanePurchase = GENERATE(true, false);
+    const Uint8 bits = static_cast<Uint8>((options.cityPlaneDefence ? 0 : 4) | (options.cityPlaneBombing ? 0 : 8)
+                                          | (options.airportOrnithopterPatrol ? 16 : 0)
+                                          | (options.cityPlaneCarpetBombing ? 0 : 32)
+                                          | (options.cityPlaneBombingRuns ? 0 : 64)
+                                          | (options.cityPlanePurchase ? 0 : 128));
+    REQUIRE((options == plainOptions) == (bits == 0));
+    REQUIRE((options.getHash() == plainOptions.getHash()) == (bits == 0));
+
+    auto setup = original;
+    setup.setGameOptions(options);
+    OMemoryStream saved; saved.open(); setup.save(saved);
+    const std::string encoded(saved.getData(), saved.getDataLength());
+    REQUIRE(plain.size() == encoded.size());
+    std::vector<std::size_t> changed;
+    for(std::size_t i = 0; i < plain.size(); ++i) if(plain[i] != encoded[i]) changed.push_back(i);
+    if(bits == 0) {
+        REQUIRE(changed.empty());
+    } else {
+        REQUIRE(changed.size() == 1);
+        REQUIRE(static_cast<Uint8>(encoded[changed.front()]) == static_cast<Uint8>(plain[changed.front()] | bits));
+    }
+
+    saved.writeUint32(0xabcdef01u);
+    IMemoryStream input(saved.getData(), saved.getDataLength());
+    GameInitSettings restored(input);
+    REQUIRE(restored.getGameOptions() == options);
+    REQUIRE(restored.getGameOptions().getHash() == options.getHash());
+    REQUIRE(input.readUint32() == 0xabcdef01u);
 }
 
 TEST_CASE("MOD16 Starport Population is a hashed saved rule that older streams read off",
@@ -1278,7 +1427,7 @@ TEST_CASE("MOD16 Starport Population is a hashed saved rule that older streams r
     original.setGameOptions(options);
     OMemoryStream saved; saved.open(); original.save(saved);
     const std::string encoded(saved.getData(), saved.getDataLength());
-    const auto marker = encoded.rfind("JDOM");
+    const auto marker = encoded.rfind("KDOM");
     REQUIRE(marker != std::string::npos);
     SECTION("both states round-trip without consuming the next record") {
         saved.writeUint32(0xabcdef01u);
@@ -1299,6 +1448,7 @@ TEST_CASE("MOD16 Starport Population is a hashed saved rule that older streams r
         expected.mountainScenery = false;
         expected.unpoweredZonesVacate = false;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
     }
@@ -1379,11 +1529,11 @@ TEST_CASE("MOD18 pace and land value rules preserve frozen MOD17 streams",
     original.setGameOptions(options);
     OMemoryStream saved; saved.open(); original.save(saved);
     std::string encoded(saved.getData(),saved.getDataLength());
-    const auto marker = encoded.rfind("JDOM");
+    const auto marker = encoded.rfind("KDOM");
     REQUIRE(marker != std::string::npos);
     // All frozen-layout sections below start from the released MOD18 bytes.
     encoded[marker] = 'I';
-    encoded.pop_back();
+    encoded.resize(encoded.size() - Mod19Bytes - Mod20Bytes);
     SECTION("released MOD18 preserves every old rule and reads installments off") {
         auto bytes = encoded;
         bytes.append("tail");
@@ -1391,6 +1541,7 @@ TEST_CASE("MOD18 pace and land value rules preserve frozen MOD17 streams",
         GameInitSettings restored(input);
         auto expected = options;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE(restored.getGameOptions().getHash() == expected.getHash());
         REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
@@ -1419,6 +1570,7 @@ TEST_CASE("MOD18 pace and land value rules preserve frozen MOD17 streams",
         expected.mountainScenery = false;
         expected.unpoweredZonesVacate = false;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
     }
@@ -1435,6 +1587,7 @@ TEST_CASE("MOD18 pace and land value rules preserve frozen MOD17 streams",
         expected.mountainScenery = false;
         expected.unpoweredZonesVacate = false;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
     }
@@ -1465,14 +1618,18 @@ TEST_CASE("MOD18 pace and land value rules preserve frozen MOD17 streams",
         auto expected = options;
         expected.unpoweredZonesVacate = false;
         expected.technologyInstallments = false;
+        expected.woundedInfantrySeekHospital = false;
         REQUIRE(restored.getGameOptions() == expected);
         REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
     }
-    SECTION("unknown MOD18 city-rule bits are refused") {
+    SECTION("every MOD18 city-rule bit is a rule: bit 7 turns Fremen Palace Worm off") {
+        // Bits 2-3 are the protocol 137 city plane rules, bit 4 City Plane Crash Bombs (139), bit 5
+        // Garrisoning and Capturing (original permission bit, 144), bit 6 Parks Count As Roads (143), bit 7 Fremen Palace Worm (145).
         auto bytes = encoded;
-        bytes.back() = static_cast<char>(4);
+        bytes.back() = static_cast<char>(static_cast<Uint8>(bytes.back()) | 128);
         IMemoryStream input(bytes.data(),bytes.size());
-        REQUIRE_THROWS(GameInitSettings(input));
+        GameInitSettings restored(input);
+        REQUIRE_FALSE(restored.getGameOptions().fremenPalaceWorm);
     }
     SECTION("unknown wire pace is refused instead of normalized") {
         auto bytes = encoded;
@@ -1503,9 +1660,10 @@ TEST_CASE("MOD19 technology installments default off and are hashed, saved and r
     original.setGameOptions(options);
     OMemoryStream saved; saved.open(); original.save(saved);
     const std::string encoded(saved.getData(), saved.getDataLength());
-    const auto marker = encoded.rfind("JDOM");
+    const auto marker = encoded.rfind("KDOM");
     REQUIRE(marker != std::string::npos);
-    REQUIRE(encoded.back() == static_cast<char>(options.technologyInstallments));
+    REQUIRE(encoded[encoded.size() - Mod20Bytes - 1]
+            == static_cast<char>((options.technologyInstallments ? 1 : 0) | (options.woundedInfantrySeekHospital ? 8 : 0)));
 
     SECTION("both payment modes round-trip without consuming the next record") {
         saved.writeUint32(0xabcdef01u);
@@ -1520,10 +1678,504 @@ TEST_CASE("MOD19 technology installments default off and are hashed, saved and r
     }
     SECTION("an announced MOD19 stream requires its payment-mode byte") {
         auto bytes = encoded;
+        bytes[marker] = 'J';
+        bytes.resize(bytes.size() - Mod20Bytes - Mod19Bytes);
+        IMemoryStream input(bytes.data(), bytes.size());
+        REQUIRE_THROWS(GameInitSettings(input));
+    }
+}
+
+TEST_CASE("All Units for All Houses is a city default only and changes match identity only when on",
+          "[all-units][city][settings]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE_FALSE(defaults.allUnitsForAllHouses);
+    REQUIRE(BundledGameOptions::vanilla().find("All Units for All Houses = false\n") != std::string::npos);
+    REQUIRE(BundledGameOptions::city().find("All Units for All Houses = true\n") != std::string::npos);
+    auto on = defaults;
+    on.allUnitsForAllHouses = true;
+    REQUIRE(on != defaults);
+    REQUIRE(on.getHash() != defaults.getHash());
+    auto off = on;
+    off.allUnitsForAllHouses = false;
+    REQUIRE(off == defaults);
+    REQUIRE(off.getHash() == defaults.getHash());
+}
+
+TEST_CASE("All Units for All Houses round-trips independently of installments and adjacent rule bytes",
+          "[all-units][network][save]") {
+    auto original = makeCoop(false, true);
+    auto options = original.getGameOptions();
+    options.allUnitsForAllHouses = GENERATE(false, true);
+    options.technologyInstallments = GENERATE(false, true);
+    options.garrisoningAndCapturing = GENERATE(false, true);
+    options.researchLab = GENERATE(false, true);
+    options.researchPace = TechResearch::Pace::Slow;
+    options.startTechLevel = GENERATE(0, 9);
+    options.originalUnitDamage = true;
+    options.maximumNumberOfUnitsOverride = 321;
+    options.saboteurHunt = false;
+    options.saboteurSkipsCityZones = false;
+    options.hospitalCare = false;
+    options.turretsFireOnBuildings = true;
+    original.setGameOptions(options);
+    const auto encoded = initialSettingsBytes(original);
+    const auto rulesOffset = encoded.size() - Mod20Bytes - Mod19Bytes;
+    REQUIRE(static_cast<Uint8>(encoded[rulesOffset])
+            == static_cast<Uint8>((options.technologyInstallments ? 1 : 0)
+                | (options.allUnitsForAllHouses ? 4 : 0)
+                | (options.woundedInfantrySeekHospital ? 8 : 0)));
+    REQUIRE((static_cast<Uint8>(encoded[rulesOffset - 1]) & 32)
+            == (options.garrisoningAndCapturing ? 0 : 32));
+    REQUIRE(static_cast<Uint8>(encoded.back()) == static_cast<Uint8>(options.startTechLevel | 0xf0));
+
+    // The retired bit is ignored even when both neighbouring live bits are set.
+    const Uint8 retiredBit = GENERATE(0, 2);
+    auto bytes = encoded;
+    bytes[rulesOffset] = static_cast<char>(static_cast<Uint8>(bytes[rulesOffset]) | retiredBit);
+    bytes.append("tail");
+    IMemoryStream input(bytes.data(), bytes.size());
+    GameInitSettings restored(input);
+    REQUIRE(restored.getGameOptions() == options);
+    REQUIRE(restored.getGameOptions().getHash() == options.getHash());
+    REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
+    REQUIRE(input.readUint8() == static_cast<Uint8>('a'));
+    REQUIRE(input.readUint8() == static_cast<Uint8>('i'));
+    REQUIRE(input.readUint8() == static_cast<Uint8>('l'));
+    REQUIRE(input.getRemainingLength() == 0);
+    REQUIRE(initialSettingsBytes(restored) == encoded);
+}
+
+TEST_CASE("Older MOD18 MOD19 and MOD20 streams keep house rosters and ignore retired bit 1",
+          "[all-units][network][save][compatibility]") {
+    auto original = makeCoop(false, true);
+    auto options = original.getGameOptions();
+    options.allUnitsForAllHouses = true;
+    options.technologyInstallments = true;
+    options.garrisoningAndCapturing = GENERATE(false, true);
+    options.researchLab = true;
+    options.researchPace = TechResearch::Pace::Slow;
+    options.startTechLevel = 9;
+    options.saboteurHunt = false;
+    options.saboteurSkipsCityZones = false;
+    options.hospitalCare = false;
+    options.turretsFireOnBuildings = true;
+    original.setGameOptions(options);
+    auto bytes = initialSettingsBytes(original);
+    const auto marker = bytes.rfind("KDOM");
+    REQUIRE(marker != std::string::npos);
+    const char legacyMarker = GENERATE('I', 'J', 'K');
+    const Uint8 legacyRules = GENERATE(0, 1, 2, 3);
+    bytes[marker] = legacyMarker;
+    bytes[bytes.size() - Mod20Bytes - Mod19Bytes] = static_cast<char>(legacyRules);
+    auto expected = options;
+    expected.allUnitsForAllHouses = false;
+    expected.technologyInstallments = (legacyRules & 1) != 0;
+    // Released MOD19 bytes (0-3) and streams without one never carry Wounded Infantry Seek Hospital.
+    expected.woundedInfantrySeekHospital = false;
+    if(legacyMarker != 'K') {
+        bytes.resize(bytes.size() - Mod20Bytes);
+        expected.startTechLevel = 0;
+        expected.saboteurHunt = true;
+        expected.saboteurSkipsCityZones = true;
+        expected.hospitalCare = true;
+        expected.turretsFireOnBuildings = false;
+    }
+    if(legacyMarker == 'I') {
+        bytes.resize(bytes.size() - Mod19Bytes);
+        expected.technologyInstallments = false;
+    }
+    bytes.append("tail");
+    IMemoryStream input(bytes.data(), bytes.size());
+    GameInitSettings restored(input);
+    REQUIRE_FALSE(restored.getGameOptions().allUnitsForAllHouses);
+    REQUIRE(restored.getGameOptions() == expected);
+    REQUIRE(restored.getGameOptions().getHash() == expected.getHash());
+    REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
+    REQUIRE(input.readUint8() == static_cast<Uint8>('a'));
+    REQUIRE(input.readUint8() == static_cast<Uint8>('i'));
+    REQUIRE(input.readUint8() == static_cast<Uint8>('l'));
+    REQUIRE(input.getRemainingLength() == 0);
+}
+
+TEST_CASE("MOD20 Custom Game tech level defaults to the map's, and is hashed, saved and required on the wire",
+          "[techlevel][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE(defaults.startTechLevel == 0);
+    auto chosen = defaults;
+    chosen.startTechLevel = 5;
+    REQUIRE(chosen != defaults);
+    REQUIRE(chosen.getHash() != defaults.getHash());
+
+    auto original = makeCoop(false, true);
+    auto options = original.getGameOptions();
+    options.technologyInstallments = GENERATE(false, true);
+    options.startTechLevel = GENERATE(0, 1, 5, 9);
+    original.setGameOptions(options);
+    OMemoryStream saved; saved.open(); original.save(saved);
+    const std::string encoded(saved.getData(), saved.getDataLength());
+    const auto marker = encoded.rfind("KDOM");
+    REQUIRE(marker != std::string::npos);
+    REQUIRE(encoded.back() == static_cast<char>(options.startTechLevel));
+
+    SECTION("every level round-trips without consuming the next record") {
+        saved.writeUint32(0xabcdef01u);
+        IMemoryStream input(saved.getData(), saved.getDataLength());
+        GameInitSettings restored(input);
+        REQUIRE(restored.getGameOptions() == options);
+        REQUIRE(restored.getGameOptions().getHash() == options.getHash());
+        REQUIRE(input.readUint32() == 0xabcdef01u);
+        REQUIRE(input.getRemainingLength() == 0);
+        OMemoryStream resaved; resaved.open(); restored.save(resaved);
+        REQUIRE(std::string(resaved.getData(), resaved.getDataLength()) == encoded);
+    }
+    SECTION("released MOD19 keeps every old rule and plays the map's level") {
+        auto bytes = encoded;
+        bytes[marker] = 'J';
+        bytes.resize(bytes.size() - Mod20Bytes);
+        bytes.append("tail");
+        IMemoryStream input(bytes.data(), bytes.size());
+        GameInitSettings restored(input);
+        auto expected = options;
+        expected.startTechLevel = 0;
+        REQUIRE(restored.getGameOptions() == expected);
+        REQUIRE(restored.getGameOptions().getHash() == expected.getHash());
+        REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
+    }
+    SECTION("an announced MOD20 stream requires its level byte") {
+        auto bytes = encoded;
         bytes.pop_back();
         IMemoryStream input(bytes.data(), bytes.size());
         REQUIRE_THROWS(GameInitSettings(input));
     }
+    SECTION("a level above 9 is refused, not clamped") {
+        auto bytes = encoded;
+        bytes.back() = static_cast<char>(10);
+        IMemoryStream input(bytes.data(), bytes.size());
+        REQUIRE_THROWS(GameInitSettings(input));
+    }
+}
+
+TEST_CASE("The Saboteur hunt defaults on and its off state is hashed and carried in the MOD20 byte",
+          "[saboteur][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE(defaults.saboteurHunt);
+    auto off = defaults;
+    off.saboteurHunt = false;
+    REQUIRE(off != defaults);
+    REQUIRE(off.getHash() != defaults.getHash());
+
+    auto original = makeCoop(false, true);
+    auto options = original.getGameOptions();
+    options.startTechLevel = GENERATE(0, 5, 9);
+    options.saboteurHunt = GENERATE(true, false);
+    original.setGameOptions(options);
+    OMemoryStream saved; saved.open(); original.save(saved);
+    const std::string encoded(saved.getData(), saved.getDataLength());
+    // Bit 7 is the off state; a setup that plays the default rule writes the byte MOD20 always wrote.
+    REQUIRE(static_cast<Uint8>(encoded.back())
+            == static_cast<Uint8>(options.startTechLevel | (options.saboteurHunt ? 0 : 0x80)));
+
+    SECTION("both states round-trip with every tech level") {
+        saved.writeUint32(0xabcdef01u);
+        IMemoryStream input(saved.getData(), saved.getDataLength());
+        GameInitSettings restored(input);
+        REQUIRE(restored.getGameOptions() == options);
+        REQUIRE(restored.getGameOptions().getHash() == options.getHash());
+        REQUIRE(input.readUint32() == 0xabcdef01u);
+        REQUIRE(input.getRemainingLength() == 0);
+    }
+    SECTION("a stream older than MOD20 plays the current rule") {
+        auto bytes = encoded;
+        bytes[encoded.rfind("KDOM")] = 'J';
+        bytes.resize(bytes.size() - Mod20Bytes);
+        IMemoryStream input(bytes.data(), bytes.size());
+        GameInitSettings restored(input);
+        REQUIRE(restored.getGameOptions().saboteurHunt);
+    }
+    SECTION("the off bit does not admit a tech level above 9") {
+        auto bytes = encoded;
+        bytes.back() = static_cast<char>(0x80 | 10);
+        IMemoryStream input(bytes.data(), bytes.size());
+        REQUIRE_THROWS(GameInitSettings(input));
+    }
+}
+
+TEST_CASE("Hospital Care defaults on and its off state is hashed and carried in bit 6 of the MOD20 byte",
+          "[city][hospital][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE(defaults.hospitalCare);
+    auto off = defaults;
+    off.hospitalCare = false;
+    REQUIRE(off != defaults);
+    REQUIRE(off.getHash() != defaults.getHash());
+
+    auto original = makeCoop(false, true);
+    auto options = original.getGameOptions();
+    options.startTechLevel = GENERATE(0, 9);
+    options.saboteurHunt = GENERATE(true, false);
+    options.hospitalCare = GENERATE(true, false);
+    original.setGameOptions(options);
+    OMemoryStream saved; saved.open(); original.save(saved);
+    const std::string encoded(saved.getData(), saved.getDataLength());
+    // The default rule leaves the byte as protocol 145 wrote it.
+    REQUIRE(static_cast<Uint8>(encoded.back())
+            == static_cast<Uint8>(options.startTechLevel | (options.saboteurHunt ? 0 : 0x80)
+                                  | (options.hospitalCare ? 0 : 0x40)));
+
+    SECTION("every state round-trips") {
+        saved.writeUint32(0xabcdef01u);
+        IMemoryStream input(saved.getData(), saved.getDataLength());
+        GameInitSettings restored(input);
+        REQUIRE(restored.getGameOptions() == options);
+        REQUIRE(restored.getGameOptions().getHash() == options.getHash());
+        REQUIRE(input.readUint32() == 0xabcdef01u);
+    }
+    SECTION("a stream older than MOD20 plays Hospital Care") {
+        auto bytes = encoded;
+        bytes[encoded.rfind("KDOM")] = 'J';
+        bytes.resize(bytes.size() - Mod20Bytes);
+        IMemoryStream input(bytes.data(), bytes.size());
+        GameInitSettings restored(input);
+        REQUIRE(restored.getGameOptions().hospitalCare);
+    }
+    SECTION("the off bit does not admit a tech level above 9") {
+        auto bytes = encoded;
+        bytes.back() = static_cast<char>(0x40 | 10);
+        IMemoryStream input(bytes.data(), bytes.size());
+        REQUIRE_THROWS(GameInitSettings(input));
+    }
+}
+
+TEST_CASE("Wounded Infantry Seek Hospital defaults on for new setups, is hashed, carried in bit 3 of the MOD19 byte "
+          "and plays off in older streams", "[city][hospital][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE(defaults.woundedInfantrySeekHospital);
+    auto off = defaults;
+    off.woundedInfantrySeekHospital = false;
+    REQUIRE(off != defaults);
+    REQUIRE(off.getHash() != defaults.getHash());
+
+    auto original = makeCoop(false, true);
+    auto options = original.getGameOptions();
+    options.technologyInstallments = GENERATE(false, true);
+    options.allUnitsForAllHouses = GENERATE(false, true);
+    options.woundedInfantrySeekHospital = GENERATE(true, false);
+    original.setGameOptions(options);
+    const auto encoded = initialSettingsBytes(original);
+    const auto rulesOffset = encoded.size() - Mod20Bytes - Mod19Bytes;
+    REQUIRE(static_cast<Uint8>(encoded[rulesOffset])
+            == static_cast<Uint8>((options.technologyInstallments ? 1 : 0) | (options.allUnitsForAllHouses ? 4 : 0)
+                                  | (options.woundedInfantrySeekHospital ? 8 : 0)));
+
+    SECTION("every state round-trips without consuming the next record") {
+        auto bytes = encoded;
+        bytes.append("tail");
+        IMemoryStream input(bytes.data(), bytes.size());
+        GameInitSettings restored(input);
+        REQUIRE(restored.getGameOptions() == options);
+        REQUIRE(restored.getGameOptions().getHash() == options.getHash());
+        REQUIRE(input.readUint8() == static_cast<Uint8>('t'));
+        REQUIRE(initialSettingsBytes(restored) == encoded);
+    }
+    SECTION("a released MOD19 byte (bit 3 clear) and a stream older than MOD19 play it off") {
+        auto bytes = encoded;
+        bytes[rulesOffset] = static_cast<char>(static_cast<Uint8>(bytes[rulesOffset]) & ~8);
+        IMemoryStream released(bytes.data(), bytes.size());
+        GameInitSettings fromReleased(released);
+        REQUIRE_FALSE(fromReleased.getGameOptions().woundedInfantrySeekHospital);
+        REQUIRE(fromReleased.getGameOptions().technologyInstallments == options.technologyInstallments);
+        REQUIRE(fromReleased.getGameOptions().allUnitsForAllHouses == options.allUnitsForAllHouses);
+
+        auto older = encoded;
+        older[older.rfind("KDOM")] = 'I';
+        older.resize(older.size() - Mod20Bytes - Mod19Bytes);
+        IMemoryStream input(older.data(), older.size());
+        GameInitSettings restored(input);
+        REQUIRE_FALSE(restored.getGameOptions().woundedInfantrySeekHospital);
+    }
+}
+
+TEST_CASE("Turrets Can Fire On Buildings defaults off in vanilla and its on state is hashed and carried in bit 5 of the MOD20 byte",
+          "[turret][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE_FALSE(defaults.turretsFireOnBuildings);
+    auto on = defaults;
+    on.turretsFireOnBuildings = true;
+    REQUIRE(on != defaults);
+    REQUIRE(on.getHash() != defaults.getHash());
+
+    auto original = makeCoop(false, true);
+    auto options = original.getGameOptions();
+    options.startTechLevel = GENERATE(0, 9);
+    options.hospitalCare = GENERATE(true, false);
+    options.turretsFireOnBuildings = GENERATE(false, true);
+    original.setGameOptions(options);
+    OMemoryStream saved; saved.open(); original.save(saved);
+    const std::string encoded(saved.getData(), saved.getDataLength());
+    // The default rule leaves the byte as protocol 146 wrote it; on is the bit the earlier
+    // "Turrets Target Units Only" off state set, so the wire format is unchanged by the rename.
+    REQUIRE(static_cast<Uint8>(encoded.back())
+            == static_cast<Uint8>(options.startTechLevel | (options.hospitalCare ? 0 : 0x40)
+                                  | (options.turretsFireOnBuildings ? 0x20 : 0)));
+
+    SECTION("every state round-trips") {
+        saved.writeUint32(0xabcdef01u);
+        IMemoryStream input(saved.getData(), saved.getDataLength());
+        GameInitSettings restored(input);
+        REQUIRE(restored.getGameOptions() == options);
+        REQUIRE(restored.getGameOptions().getHash() == options.getHash());
+        REQUIRE(input.readUint32() == 0xabcdef01u);
+    }
+    SECTION("a stream older than MOD20 plays turrets on units only") {
+        auto bytes = encoded;
+        bytes[encoded.rfind("KDOM")] = 'J';
+        bytes.resize(bytes.size() - Mod20Bytes);
+        IMemoryStream input(bytes.data(), bytes.size());
+        GameInitSettings restored(input);
+        REQUIRE_FALSE(restored.getGameOptions().turretsFireOnBuildings);
+    }
+    SECTION("the on bit does not admit a tech level above 9") {
+        auto bytes = encoded;
+        bytes.back() = static_cast<char>(0x20 | 10);
+        IMemoryStream input(bytes.data(), bytes.size());
+        REQUIRE_THROWS(GameInitSettings(input));
+    }
+}
+
+TEST_CASE("Saboteurs Skip City Zones defaults on and its off state is hashed and carried in bit 4 of the MOD20 byte",
+          "[saboteur][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE(defaults.saboteurSkipsCityZones);
+    auto off = defaults;
+    off.saboteurSkipsCityZones = false;
+    REQUIRE(off != defaults);
+    REQUIRE(off.getHash() != defaults.getHash());
+
+    auto original = makeCoop(false, true);
+    auto options = original.getGameOptions();
+    options.startTechLevel = GENERATE(0, 5, 9);
+    options.saboteurHunt = GENERATE(true, false);
+    options.saboteurSkipsCityZones = GENERATE(true, false);
+    original.setGameOptions(options);
+    OMemoryStream saved; saved.open(); original.save(saved);
+    const std::string encoded(saved.getData(), saved.getDataLength());
+    // The default rule leaves the byte as protocol 149 wrote it.
+    REQUIRE(static_cast<Uint8>(encoded.back())
+            == static_cast<Uint8>(options.startTechLevel | (options.saboteurHunt ? 0 : 0x80)
+                                  | (options.saboteurSkipsCityZones ? 0 : 0x10)));
+
+    SECTION("every state round-trips with every tech level") {
+        saved.writeUint32(0xabcdef01u);
+        IMemoryStream input(saved.getData(), saved.getDataLength());
+        GameInitSettings restored(input);
+        REQUIRE(restored.getGameOptions() == options);
+        REQUIRE(restored.getGameOptions().getHash() == options.getHash());
+        REQUIRE(input.readUint32() == 0xabcdef01u);
+    }
+    SECTION("a stream older than MOD20 plays the current rule") {
+        auto bytes = encoded;
+        bytes[encoded.rfind("KDOM")] = 'J';
+        bytes.resize(bytes.size() - Mod20Bytes);
+        IMemoryStream input(bytes.data(), bytes.size());
+        GameInitSettings restored(input);
+        REQUIRE(restored.getGameOptions().saboteurSkipsCityZones);
+    }
+    SECTION("the off bit does not admit a tech level above 9") {
+        auto bytes = encoded;
+        bytes.back() = static_cast<char>(0x10 | 10);
+        IMemoryStream input(bytes.data(), bytes.size());
+        REQUIRE_THROWS(GameInitSettings(input));
+    }
+}
+
+TEST_CASE("Garrisoning and Capturing defaults on and round-trips independently of installments",
+          "[garrison-capture][city][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE(defaults.garrisoningAndCapturing);
+    REQUIRE_FALSE(defaults.turretsFireOnBuildings);
+    REQUIRE(BundledGameOptions::city().find("Turrets Can Fire On Buildings = true\n") != std::string::npos);
+    REQUIRE(BundledGameOptions::vanilla().find("Turrets Can Fire On Buildings = true\n") == std::string::npos);
+    auto off = defaults;
+    off.garrisoningAndCapturing = false;
+    REQUIRE(off != defaults);
+    REQUIRE(off.getHash() != defaults.getHash());
+    defaults.cityEffects = off.cityEffects = true;
+    REQUIRE(off.getHash() != defaults.getHash());
+
+    auto original = makeCoop(false, true);
+    auto options = original.getGameOptions();
+    options.cityEffects = GENERATE(false, true);
+    options.garrisoningAndCapturing = GENERATE(false, true);
+    options.technologyInstallments = GENERATE(false, true);
+    options.startTechLevel = GENERATE(0, 5, 9);
+    options.saboteurSkipsCityZones = GENERATE(false, true);
+    options.turretsFireOnBuildings = GENERATE(false, true);
+    original.setGameOptions(options);
+    OMemoryStream saved;
+    saved.open();
+    original.save(saved);
+    const std::string encoded(saved.getData(), saved.getDataLength());
+    REQUIRE((static_cast<Uint8>(encoded[encoded.size() - Mod20Bytes - Mod19Bytes - 1]) & 32)
+            == (options.garrisoningAndCapturing ? 0 : 32));
+    REQUIRE(static_cast<Uint8>(encoded[encoded.size() - Mod20Bytes - 1])
+            == static_cast<Uint8>((options.technologyInstallments ? 1 : 0) | (options.woundedInfantrySeekHospital ? 8 : 0)));
+    saved.writeUint32(0xabcdef01u);
+    IMemoryStream input(saved.getData(), saved.getDataLength());
+    GameInitSettings restored(input);
+    auto serializedOptions = options;
+    // City Effects is mod-derived, not serialized (same contract as degradation-probe.inc).
+    serializedOptions.cityEffects = SettingsClass::GameOptionsClass{}.cityEffects;
+    REQUIRE(restored.getGameOptions() == serializedOptions);
+    REQUIRE(restored.getGameOptions().garrisoningAndCapturing == options.garrisoningAndCapturing);
+    REQUIRE(restored.getGameOptions().getHash() == serializedOptions.getHash());
+    REQUIRE(input.readUint32() == 0xabcdef01u);
+    REQUIRE(input.getRemainingLength() == 0);
+
+    SECTION("released MOD19 and MOD20 bytes ignore retired bit 1 without changing the city permission") {
+        const int legacyByte = GENERATE(0, 1, 2, 3);
+        const bool hasStartTechLevel = GENERATE(false, true);
+        auto bytes = encoded;
+        bytes[bytes.size() - Mod20Bytes - 1] = static_cast<char>(legacyByte);
+        auto expected = serializedOptions;
+        expected.technologyInstallments = (legacyByte & 1) != 0;
+        expected.woundedInfantrySeekHospital = false;
+        if(!hasStartTechLevel) {
+            const auto marker = bytes.rfind("KDOM");
+            REQUIRE(marker != std::string::npos);
+            bytes[marker] = 'J';
+            bytes.resize(bytes.size() - Mod20Bytes);
+            expected.startTechLevel = 0;
+            expected.saboteurSkipsCityZones = true;
+            expected.turretsFireOnBuildings = false; // No MOD20 bit: never adopt the new city default.
+        }
+        bytes.append("tail");
+        IMemoryStream legacy(bytes.data(), bytes.size());
+        GameInitSettings previous(legacy);
+        REQUIRE(previous.getGameOptions() == expected);
+        REQUIRE(previous.getGameOptions().getHash() == expected.getHash());
+        REQUIRE(previous.getGameOptions().garrisoningAndCapturing == options.garrisoningAndCapturing);
+        REQUIRE(previous.getGameOptions().technologyInstallments == ((legacyByte & 1) != 0));
+        REQUIRE(legacy.readUint8() == static_cast<Uint8>('t'));
+        REQUIRE(legacy.readUint8() == static_cast<Uint8>('a'));
+        REQUIRE(legacy.readUint8() == static_cast<Uint8>('i'));
+        REQUIRE(legacy.readUint8() == static_cast<Uint8>('l'));
+        REQUIRE(legacy.getRemainingLength() == 0);
+    }
+}
+
+TEST_CASE("Turrets Can Fire On Buildings: the options hash names the rule only when it is on",
+          "[turret][settings]") {
+    // getHash() spells out only the non-default state, so the default hash (and every saved or
+    // networked setup that plays it) is the same as before the rule existed. The INI round trip
+    // and the earlier key's fallback are checked in turret_target_probe (globals.cpp is not linked
+    // into this binary).
+    SettingsClass::GameOptionsClass defaults;
+    auto on = defaults;
+    on.turretsFireOnBuildings = true;
+    auto back = on;
+    back.turretsFireOnBuildings = false;
+    REQUIRE(on.getHash() != defaults.getHash());
+    REQUIRE(back.getHash() == defaults.getHash());
 }
 
 TEST_CASE("Tornie-only player limits apply to writers and received direct lobby settings",
@@ -1611,4 +2263,185 @@ TEST_CASE("Choosing an authored support faction never replaces a family campaign
     REQUIRE(context->slots[1].faction == HOUSE_HARKONNEN);
     REQUIRE(context->slots[2].faction == HOUSE_HARKONNEN);
     REQUIRE(context->slots[1].house != context->slots[2].house);
+}
+
+// Stefan, 2026-11-29: "revert planes so that they take no build time so you can spam them when you have
+// excess money". City Plane Build Time (bit 2, protocols 137-201) is retired: written clear, read only
+// so a 9899-9912 save can launch the planes its Airports were building. Bit 3 is still City Plane Free
+// Per Airport, set only when off.
+TEST_CASE("Protocol 202 retires City Plane Build Time from bit 2 of the MOD18 city rules byte; bit 3 stays",
+          "[combat][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE(defaults.cityPlaneFreePerAirport);
+    auto original = makeCoop(false, true);
+    const auto plainOptions = original.getGameOptions();
+    REQUIRE(plainOptions.cityPlaneFreePerAirport);
+    OMemoryStream plainSaved; plainSaved.open(); original.save(plainSaved);
+    const std::string plain(plainSaved.getData(), plainSaved.getDataLength());
+
+    auto options = plainOptions;
+    options.cityPlaneFreePerAirport = false;
+    original.setGameOptions(options);
+    OMemoryStream saved; saved.open(); original.save(saved);
+    const std::string encoded(saved.getData(), saved.getDataLength());
+    REQUIRE(encoded.size() == plain.size());
+    REQUIRE(options != plainOptions);
+    REQUIRE(options.getHash() != plainOptions.getHash());
+    // City Plane Free Per Airport off changes only the city rules byte, by bit 3; bit 2 is clear.
+    size_t rules = std::string::npos;
+    for(size_t i = 0; i < plain.size(); ++i) {
+        if(plain[i] == encoded[i]) continue;
+        REQUIRE(rules == std::string::npos);
+        rules = i;
+    }
+    REQUIRE(rules != std::string::npos);
+    REQUIRE((Uint8(plain[rules]) ^ Uint8(encoded[rules])) == 8);
+    REQUIRE((Uint8(plain[rules]) & 4) == 0);
+    saved.writeUint32(0xabcdef01u);
+    IMemoryStream input(saved.getData(), saved.getDataLength());
+    GameInitSettings restored(input);
+    REQUIRE(restored.getGameOptions() == options);
+    REQUIRE(restored.getGameOptions().getHash() == options.getHash());
+    REQUIRE(input.readUint32() == 0xabcdef01u);
+    // Bit 2 clear is what protocols 137-201 wrote with City Plane Build Time on.
+    REQUIRE(restored.legacyCityPlaneBuildTime());
+
+    // A 137-201 stream with City Plane Build Time off set bit 2: the same options and hash today.
+    std::string legacy = plain;
+    legacy[rules] = char(Uint8(legacy[rules]) | 4);
+    IMemoryStream legacyInput(legacy.data(), legacy.size());
+    GameInitSettings legacyRestored(legacyInput);
+    REQUIRE(legacyRestored.getGameOptions() == plainOptions);
+    REQUIRE(legacyRestored.getGameOptions().getHash() == plainOptions.getHash());
+    REQUIRE_FALSE(legacyRestored.legacyCityPlaneBuildTime());
+    OMemoryStream rewritten; rewritten.open(); legacyRestored.save(rewritten);
+    REQUIRE(std::string(rewritten.getData(), rewritten.getDataLength()) == plain);
+}
+
+TEST_CASE("Protocol 139 City Plane Crash Bombs rides bit 4 of the MOD18 city rules byte, set only when off",
+          "[combat][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE(defaults.cityPlaneCrashBombs);
+    auto original = makeCoop(false, true);
+    const auto plainOptions = original.getGameOptions();
+    REQUIRE(plainOptions.cityPlaneCrashBombs);
+    OMemoryStream plainSaved; plainSaved.open(); original.save(plainSaved);
+    const std::string plain(plainSaved.getData(), plainSaved.getDataLength());
+
+    auto options = plainOptions;
+    options.cityPlaneCrashBombs = GENERATE(true, false);
+    options.cityPlaneFreePerAirport = GENERATE(true, false);
+    original.setGameOptions(options);
+    OMemoryStream saved; saved.open(); original.save(saved);
+    const std::string encoded(saved.getData(), saved.getDataLength());
+    if(options.cityPlaneCrashBombs && options.cityPlaneFreePerAirport) {
+        // The default rule leaves the stream and the options hash as protocol 138 wrote them.
+        REQUIRE(encoded == plain);
+        REQUIRE(options.getHash() == plainOptions.getHash());
+    } else {
+        REQUIRE(encoded.size() == plain.size());
+        REQUIRE(encoded != plain);
+        REQUIRE(options.getHash() != plainOptions.getHash());
+    }
+    saved.writeUint32(0xabcdef01u);
+    IMemoryStream input(saved.getData(), saved.getDataLength());
+    GameInitSettings restored(input);
+    REQUIRE(restored.getGameOptions() == options);
+    REQUIRE(input.readUint32() == 0xabcdef01u);
+}
+
+TEST_CASE("Protocol 143 Parks Count As Roads rides bit 6 of the MOD18 city rules byte, set only when off",
+          "[city][park][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE(defaults.parksCountAsRoads);
+    auto original = makeCoop(false, true);
+    const auto plainOptions = original.getGameOptions();
+    REQUIRE(plainOptions.parksCountAsRoads);
+    OMemoryStream plainSaved; plainSaved.open(); original.save(plainSaved);
+    const std::string plain(plainSaved.getData(), plainSaved.getDataLength());
+
+    auto options = plainOptions;
+    options.parksCountAsRoads = GENERATE(true, false);
+    options.cityPlaneCrashBombs = GENERATE(true, false);
+    original.setGameOptions(options);
+    OMemoryStream saved; saved.open(); original.save(saved);
+    const std::string encoded(saved.getData(), saved.getDataLength());
+    if(options.parksCountAsRoads && options.cityPlaneCrashBombs) {
+        // The default rule leaves the stream and the options hash as protocol 142 wrote them.
+        REQUIRE(encoded == plain);
+        REQUIRE(options.getHash() == plainOptions.getHash());
+    } else {
+        REQUIRE(encoded.size() == plain.size());
+        REQUIRE(encoded != plain);
+        REQUIRE(options.getHash() != plainOptions.getHash());
+    }
+    saved.writeUint32(0xabcdef01u);
+    IMemoryStream input(saved.getData(), saved.getDataLength());
+    GameInitSettings restored(input);
+    REQUIRE(restored.getGameOptions() == options);
+    REQUIRE(input.readUint32() == 0xabcdef01u);
+}
+
+TEST_CASE("Protocol 145 Fremen Palace Worm rides bit 7 of the MOD18 city rules byte, set only when off",
+          "[palace][worm][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE(defaults.fremenPalaceWorm);
+    auto original = makeCoop(false, true);
+    const auto plainOptions = original.getGameOptions();
+    REQUIRE(plainOptions.fremenPalaceWorm);
+    OMemoryStream plainSaved; plainSaved.open(); original.save(plainSaved);
+    const std::string plain(plainSaved.getData(), plainSaved.getDataLength());
+
+    auto options = plainOptions;
+    options.fremenPalaceWorm = GENERATE(true, false);
+    options.garrisoningAndCapturing = GENERATE(true, false);
+    original.setGameOptions(options);
+    OMemoryStream saved; saved.open(); original.save(saved);
+    const std::string encoded(saved.getData(), saved.getDataLength());
+    if(options.fremenPalaceWorm && options.garrisoningAndCapturing) {
+        // The default rule leaves the stream and the options hash as protocol 144 wrote them.
+        REQUIRE(encoded == plain);
+        REQUIRE(options.getHash() == plainOptions.getHash());
+    } else {
+        REQUIRE(encoded.size() == plain.size());
+        REQUIRE(encoded != plain);
+        REQUIRE(options.getHash() != plainOptions.getHash());
+    }
+    saved.writeUint32(0xabcdef01u);
+    IMemoryStream input(saved.getData(), saved.getDataLength());
+    GameInitSettings restored(input);
+    REQUIRE(restored.getGameOptions() == options);
+    REQUIRE(input.readUint32() == 0xabcdef01u);
+}
+
+TEST_CASE("Garrisoning and Capturing reuses bit 5 of the MOD18 city rules byte, set only when off",
+          "[garrison-capture][city][garrison][network][save]") {
+    SettingsClass::GameOptionsClass defaults;
+    REQUIRE(defaults.garrisoningAndCapturing);
+    auto original = makeCoop(false, true);
+    const auto plainOptions = original.getGameOptions();
+    REQUIRE(plainOptions.garrisoningAndCapturing);
+    OMemoryStream plainSaved; plainSaved.open(); original.save(plainSaved);
+    const std::string plain(plainSaved.getData(), plainSaved.getDataLength());
+
+    auto options = plainOptions;
+    options.garrisoningAndCapturing = GENERATE(true, false);
+    options.parksCountAsRoads = GENERATE(true, false);
+    original.setGameOptions(options);
+    OMemoryStream saved; saved.open(); original.save(saved);
+    const std::string encoded(saved.getData(), saved.getDataLength());
+    if(options.garrisoningAndCapturing && options.parksCountAsRoads) {
+        // The default rule leaves the stream and the options hash as protocol 143 wrote them.
+        REQUIRE(encoded == plain);
+        REQUIRE(options.getHash() == plainOptions.getHash());
+    } else {
+        REQUIRE(encoded.size() == plain.size());
+        REQUIRE(encoded != plain);
+        REQUIRE(options.getHash() != plainOptions.getHash());
+    }
+    saved.writeUint32(0xabcdef01u);
+    IMemoryStream input(saved.getData(), saved.getDataLength());
+    GameInitSettings restored(input);
+    REQUIRE(restored.getGameOptions() == options);
+    REQUIRE(input.readUint32() == 0xabcdef01u);
 }

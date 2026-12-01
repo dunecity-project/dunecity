@@ -1,3 +1,6 @@
+#include <players/QuantBotBuildPass.h>
+#include <units/Carryall.h>
+#include <players/QuantBotBuildPass.h>
 // Real-engine MCV deployment fixture. Every decision here comes from
 // QuantBot::manageMcv and every yard from the production MCV::doDeploy path;
 // nothing reimplements the rules. The fixture isolates its own region: the
@@ -17,6 +20,8 @@
 #include <Choam.h>
 #include <misc/IMemoryStream.h>
 #include <misc/OMemoryStream.h>
+#include <misc/IMemoryStream.h>
+#include <cstring>
 
 void runMcvDeploymentProbe(Game& game) {
     auto require=[](bool ok,const char* why){if(!ok){SDL_Log("MCV_DEPLOYMENT_FAIL: %s",why);throw std::runtime_error(why);}};
@@ -494,7 +499,16 @@ void runMcvDeploymentProbe(Game& game) {
                 "The fixture formation must hold exactly its share of yards");
             require(bot->findLocalDeploySite(spare).isValid(),
                 "The home rock must still offer a yard footprint, or staying home is not the alternative");
+            // A house without EconomyFirst acting keeps the share rule.
+            bot->cityLessons.economyFirstActiveNow=false;
             require(bot->colonyMissionDue(spare),"A formation holding its share of yards kept another MCV at home");
+            // 7a3. EconomyFirst (Stefan, 2026-11-28: "if there is a lot of rock connected to main base there is no need
+            //      to expand. expansion is for when you lack space"): the same formation with its share of yards but
+            //      room left at home keeps the MCV at home.
+            bot->cityLessons.economyFirstActiveNow=true;
+            require(!bot->colonyMissionDue(spare),
+                "EconomyFirst: an MCV was sent away from a home rock with room to build (two yards, not built out)");
+            bot->cityLessons.economyFirstActiveNow=false;
             bot->manageMcv(spare);
             require(game.getObjectManager().getObject(spareID)!=nullptr,"The spare MCV deployed on the full formation");
             const auto sent=bot->mcvExpansionSites.find(spareID);
@@ -598,6 +612,11 @@ void runMcvDeploymentProbe(Game& game) {
         require(bot->colonisationMcvDue(0,0),
             "A built-out city with safe reachable rock still refused to colonise it");
         require(bot->colonyMissionDue(nullptr),"A built-out city did not treat its MCVs as colonists");
+        // 7e1. EconomyFirst: with no room at home the MCV goes to new rock however few yards the formation holds
+        //      (no MCV given, so no yard share counts).
+        bot->cityLessons.economyFirstActiveNow=true;
+        require(bot->colonyMissionDue(nullptr),"EconomyFirst: a built-out base kept its MCV at home");
+        bot->cityLessons.economyFirstActiveNow=false;
         require(bot->availableBaseRock>=48 && house->getNumItems(Structure_ConstructionYard)
                 >= QuantBotBuildPolicy::cityConstructionYardTarget(house->getCredits(),0,0,0),
             "The order below must be attributable to colonisation alone: free rock and the"
@@ -1383,10 +1402,345 @@ void runMcvDeploymentProbe(Game& game) {
             standing.x,standing.y,game.getGameCycleCount()-start,army.size());
     }
 
+    // An explicitly OFF arm must stay OFF; the unforced/default probe exercises the positive curve.
+    const char* requestedTurretCurve=std::getenv("DUNECITY_TEST_ECONOMY_TURRETS");
+    // Literal turret curve: use the real producer boundary, paid completion and legal placement.
+    if (!requestedTurretCurve || requestedTurretCurve[0]!='0') {
+        struct RestoreCurve {
+            QuantBot* bot; decltype(bot->configOverride) config; QuantBot::CityLessonsState state;
+            ~RestoreCurve() {bot->configOverride=config;bot->cityLessons=std::move(state);}
+        } restoreCurve{bot,bot->configOverride,std::move(bot->cityLessons)};
+        bot->cityLessons={};
+        auto curveConfig=std::make_shared<QuantBotConfig>(bot->botConfig());
+        curveConfig->force.economyFirst=true;curveConfig->force.economyFirstUnitPacing=0;
+        curveConfig->force.economyFirstTurrets=true;bot->configOverride=curveConfig;
+        Coord corner=Coord::Invalid();
+        for (int y=1;y+10<currentGameMap->getSizeY() && corner.isInvalid();++y)
+            for (int x=1;x+10<currentGameMap->getSizeX() && corner.isInvalid();++x) {
+                bool clear=true;
+                for (int dy=0;dy<10 && clear;++dy) for (int dx=0;dx<10 && clear;++dx) {
+                    const auto* tile=currentGameMap->getTile(x+dx,y+dy);
+                    if (tile->hasAGroundObject() || tile->hasCityZone()) clear=false;
+                }
+                if(clear) corner=Coord(x,y);
+            }
+        require(corner.isValid(),"Turret curve fixture needs an empty real-map region");
+        for(int y=0;y<10;++y) for(int x=0;x<10;++x) currentGameMap->getTile(corner+Coord(x,y))->setType(Terrain_Rock);
+        auto* curveYard=dynamic_cast<ConstructionYard*>(house->placeStructure(NONE_ID,Structure_ConstructionYard,
+            corner.x+1,corner.y+1,true,true));
+        require(curveYard!=nullptr,"Turret curve fixture yard placement failed");
+        house->placeStructure(NONE_ID,Structure_WindTrap,corner.x+1,corner.y+5,true,true);
+        house->placeStructure(NONE_ID,Structure_Radar,corner.x+5,corner.y+1,true,true);
+        curveYard->curUpgradeLev=curveYard->getMaxUpgradeLevel();curveYard->updateBuildList();
+        require(curveYard->isAvailableToBuild(Structure_RocketTurret),"Turret curve fixture must unlock real Rocket Turrets");
+        house->storedCredits=0;house->cityCredits=0;house->startingCredits=100000;house->producedPower=10000;
+        auto order=[&]() {
+            QuantBot::BuildPass pass(0);pass.capitalChoice=-1;pass.money=house->getCredits();pass.citySimEnabled=true;
+            pass.economyFirstActive=true;pass.emitStatsLog=true;
+            for(int item=0;item<Num_ItemID;++item) pass.itemCount[item]=house->getNumItems(item);
+            QuantBot::BuilderTurn turn(pass.money);turn.pStructure=curveYard;turn.pBuilder=curveYard;
+            bot->beginBuilderTurn(pass,turn);
+            return bot->produceItemWithLogging(pass,turn,Structure_RocketTurret,__LINE__,"economy_first_turret");
+        };
+        const Uint32 minute=MILLI2CYCLES(60000);int accepted=0,rejected=0;
+        game.gameCycleCount=3*minute-1;
+        require(!order() && curveYard->getProductionQueueSize()==0,"A turret order escaped before minute three");++rejected;
+        game.gameCycleCount=3*minute;
+        require(!order(),"The turret curve spent at minute three before its first allowance");++rejected;
+        game.gameCycleCount=3*minute+1;
+        require(order(),"The first funded turret was refused by the literal curve");++accepted;
+        require(!order(),"Two turrets consumed the first one-order allowance");++rejected;
+        const Uint32 finishBy=game.gameCycleCount+MILLI2CYCLES(120000);
+        while(!curveYard->isWaitingToPlace() && game.gameCycleCount<finishBy) tick(10);
+        require(curveYard->isWaitingToPlace(),"The literal curve never finished its paid turret");
+        const Coord turretAt=corner+Coord(3,1);
+        require(bot->doPlaceStructure(curveYard,turretAt.x,turretAt.y),"The curve's paid turret could not be legally placed");
+        bool stands=false;
+        for(const auto* structure:structureList)
+            if(structure->getOwner()==house && structure->getItemID()==Structure_RocketTurret
+                && structure->getLocation()==turretAt) stands=true;
+        require(stands,"The curve reported a placement without a physical Rocket Turret");
+        for(const auto milestone:std::array<std::pair<int,int>,3>{{{10,29},{20,50},{31,77}}}) {
+            game.gameCycleCount=milestone.first*minute-1;
+            while(accepted<milestone.second) {
+                require(order(),"The literal curve refused a funded milestone order");++accepted;
+                bot->doCancelItem(curveYard,Structure_RocketTurret);
+                require(curveYard->getProductionQueueSize()==0,"The bounded curve fixture failed to clear its paid order");
+            }
+            require(!order(),"The literal curve admitted an order above its milestone");++rejected;
+        }
+        require(accepted==77 && rejected==6,"The turret curve did not exercise every allowance boundary");
+        SDL_Log("ECONOMY_FIRST_TURRET_ASSERT: accepted=77 placed=1 rejected=6 met=1");
+    }
+
+    // Save 9906: resource reservations and pacing survive disk saves and checkpoints.
+    {
+        struct RestoreOpeningState {
+            QuantBot* bot; QuantBot::CityLessonsState saved;
+            ~RestoreOpeningState() {bot->cityLessons=std::move(saved);}
+        } restoreOpeningState{bot,std::move(bot->cityLessons)};
+        bot->cityLessons={};
+        auto& state=bot->cityLessons;
+        state.economyFirstStoodDown=true;state.economyFirstFootprintLogged=true;state.economyFirstRichLogged=true;
+        state.economyFirstThreatNow=true;state.economyFirstActiveNow=true;
+        state.economyFirstHoldPasses=7;state.economyFirstThreatPasses=3;
+        state.economyFirstYardOrders=27;state.economyFirstMcvs=4;
+        state.economyFirstUnitSpend=3850;state.economyFirstPortSpend=1750;state.economyFirstTurretOrders=11;
+        state.economyFirstZonesPlaced=17;state.economyFirstZoneOrders={7,6,6};state.economyFirstStartZones=89;
+        state.lastEconomyLog=101;state.economyFirstPaceLoggedMinute=3;state.economyFirstRefusedMinute=2;
+        for (const auto* structure:structureList)
+            if (structure->getOwner()==house && structure->getItemID()==Structure_ConstructionYard)
+                state.economyFirstTurretBuilders.insert(structure->getObjectID());
+        require(!state.economyFirstTurretBuilders.empty(),"Opening save fixture needs real yard material identities");
+        const auto previousVersion=game.loadedSavegameVersion;
+        game.loadedSavegameVersion=SAVEGAMEVERSION;
+        OMemoryStream full;full.open();bot->save(full);
+        OMemoryStream policy;policy.open();bot->saveEconomyFirstState(policy);
+        IMemoryStream input(full.getData(),full.getDataLength());
+        {
+            QuantBot restored(input,const_cast<House*>(bot->getHouse()));
+            OMemoryStream restoredPolicy;restoredPolicy.open();restored.saveEconomyFirstState(restoredPolicy);
+            require(input.getRemainingLength()==0,"Opening save left unread QuantBot fields");
+            require(restoredPolicy.getDataLength()==policy.getDataLength()
+                && std::memcmp(restoredPolicy.getData(),policy.getData(),policy.getDataLength())==0,
+                "An opening reload changed accepted spending, reservation counts or policy latches");
+        }
+        // A real 9905 QuantBot stream is exactly the current block without its newer tails.
+        OMemoryStream newerTails;newerTails.open();bot->saveTailsAfter(newerTails,SAVEGAMEVERSION_ECONOMY_FIRST_STATE-1);
+        game.loadedSavegameVersion=SAVEGAMEVERSION_ECONOMY_FIRST_STATE-1;
+        IMemoryStream legacyInput(full.getData(),full.getDataLength()-newerTails.getDataLength());
+        {
+            QuantBot legacy(legacyInput,const_cast<House*>(bot->getHouse()));
+            require(legacyInput.getRemainingLength()==0,"The 9905 reader consumed a nonexistent opening tail");
+            require(legacy.cityLessons.economyFirstUnitSpend==0 && legacy.cityLessons.economyFirstPortSpend==0
+                && legacy.cityLessons.economyFirstTurretOrders==0
+                && legacy.cityLessons.economyFirstZoneOrders==std::array<int,3>{}
+                && legacy.cityLessons.economyFirstTurretBuilders.empty(),
+                "A 9905 save invented opening counters");
+        }
+        game.loadedSavegameVersion=previousVersion;
+        SDL_Log("ECONOMY_FIRST_SAVE_ASSERT: version=9906 counters_preserved=1 legacy=9905 legacy_empty=1");
+    }
+
+    // AirliftColonists: the AI's real MCV manager and producer boundary, real paid construction,
+    // Carryall pickup/drop and MCV::doDeploy. No teleporting a passenger or manufacturing a finished turret.
+    {
+        const auto savedConfig=bot->configOverride;
+        const auto savedOptions=game.gameInitSettings.gameOptions;
+        struct RestoreColonists {
+            QuantBot* bot; decltype(savedConfig) config; Game& game; decltype(savedOptions) options;
+            ~RestoreColonists() {bot->configOverride=config;game.gameInitSettings.gameOptions=options;}
+        } restoreColonists{bot,savedConfig,game,savedOptions};
+        auto config=std::make_shared<QuantBotConfig>(bot->botConfig());
+        bot->configOverride=config;
+        game.gameInitSettings.gameOptions.maximumNumberOfConstructionYardsOverride=-1;
+        game.gameInitSettings.gameOptions.rocketTurretsNeedPower=true;
+        int flown=0,driven=0,covered=0;
+        for (int arm=0;arm<4;++arm) {
+            const bool enabled=arm!=0,drops=arm!=1,economy=arm==3;
+            ++game.gameCycleCount;
+            unitList.clear();structureList.clear();
+            bot->airliftJobs.clear();bot->mcvExpansionSites.clear();bot->mcvSurveyCycles.clear();
+            bot->reservedStructures.clear();bot->builderPlaceLocations.clear();bot->recentStructureLosses.clear();
+            bot->planningBuilder=NONE_ID;bot->cityLessons.economyFirstActiveNow=economy;
+            bot->colonistEscortCycle=std::numeric_limits<Uint32>::max();
+            config->force.airliftColonists=enabled;
+            config->force.economyFirst=economy;
+            config->force.economyFirstUnitPacing=economy?1:0;
+            game.gameInitSettings.gameOptions.manualCarryallDrops=drops;
+            Coord corner=Coord::Invalid();
+            for (int y=1;y+30<currentGameMap->getSizeY() && corner.isInvalid();++y)
+                for (int x=1;x+44<currentGameMap->getSizeX() && corner.isInvalid();++x) {
+                    bool clear=true;
+                    for (int dy=0;dy<30 && clear;++dy) for (int dx=0;dx<44 && clear;++dx)
+                        if (currentGameMap->getTile(x+dx,y+dy)->hasAGroundObject()
+                            || currentGameMap->getTile(x+dx,y+dy)->hasCityZone()) clear=false;
+                    if (clear) corner=Coord(x,y);
+                }
+            require(corner.isValid(),"Colonist logistics fixture needs an empty real-map region");
+            auto at=[&](int x,int y){return corner+Coord(x,y);};
+            for (int y=0;y<30;++y) for (int x=0;x<44;++x) {
+                auto* tile=currentGameMap->getTile(at(x,y));
+                // A sand moat isolates both formations from the original map. The home rock is
+                // occupied core pads linked by one-tile spines: no spare 2x2 can stall a real away trip.
+                const bool home=(x==10 && y>=4 && y<=19) || (y==4 && x>=3 && x<=10)
+                    || (y==19 && x>=3 && x<=10) || (x>=3 && x<=4 && (y==3 || y==18))
+                    || (x>=7 && x<=8 && y==18) || (x==5 && y==3) || (x==9 && y==12);
+                const bool away=x>=25 && x<=42 && y>=1 && y<=28;
+                tile->setType((home || away) ? Terrain_Rock : Terrain_Sand);
+                tile->setRoad(false);tile->setOwner(INVALID);
+            }
+            auto* supplier=dynamic_cast<ConstructionYard*>(house->placeStructure(NONE_ID,Structure_ConstructionYard,
+                at(3,3).x,at(3,3).y,true,true));
+            require(supplier!=nullptr,"Colonist fixture needs its real existing Construction Yard");
+            house->placeStructure(NONE_ID,Structure_WindTrap,at(3,18).x,at(3,18).y,true,true);
+            house->placeStructure(NONE_ID,Structure_Radar,at(7,18).x,at(7,18).y,true,true);
+            supplier->curUpgradeLev=supplier->getMaxUpgradeLevel();supplier->updateBuildList();
+            require(supplier->isAvailableToBuild(Structure_RocketTurret),"Colonist fixture must unlock Rocket Turrets");
+            auto make=[&](Uint32 item,Coord spot) {
+                auto* unit=house->createUnit(item,true);require(unit!=nullptr,"Colonist fixture unit creation failed");
+                unit->deploy(spot);bot->doSetAttackMode(unit,AREAGUARD);unit->setForced(false);return unit;
+            };
+            auto* passenger=static_cast<MCV*>(make(Unit_MCV,at(10,11)));
+            make(Unit_Carryall,at(8,9));
+            make(Unit_Tank,at(9,12)); // The unchanged driven-trip escort admission is exercised, not bypassed.
+            const Uint32 passengerID=passenger->getObjectID();
+            Coord destination=at(29,11);
+            bot->mcvExpansionSites[passengerID]=destination;
+            bot->mcvSurveyCycles[passengerID]=game.getGameCycleCount();
+            house->storedCredits=0;house->cityCredits=0;house->startingCredits=100000;
+            house->producedPower=10000;
+            bot->rockSurveyCycle=std::numeric_limits<Uint32>::max();
+            bot->dangerUpdated=std::numeric_limits<Uint32>::max();bot->refreshTacticalDanger();
+            require(!bot->onOwnRockFormation(destination),"Colonist fixture target must be on separate rock");
+            Coord homeTurret=at(5,3);
+            if (arm==2) {
+                const int homeQueue=supplier->getProductionQueueSize();
+                bot->doProduceItem(supplier,Structure_RocketTurret);
+                require(supplier->getProductionQueueSize()==homeQueue+1,"Busy supplier fixture must queue real home material");
+                bot->reservedStructures[supplier->getObjectID()]={Structure_RocketTurret,homeTurret};
+                bot->builderPlaceLocations[supplier->getObjectID()].push_back(homeTurret);
+            }
+            bot->manageMcv(passenger);
+            if (!enabled) {
+                require(bot->airliftJobs.count(passengerID)==0 && !passenger->hasBookedCarrier(),
+                    "AirliftColonists OFF booked a colonist flight");
+                bool carried=false,arrived=false;
+                const Uint32 until=game.getGameCycleCount()+MILLI2CYCLES(180000);
+                while(game.getGameCycleCount()<until) {
+                    const auto* current=dynamic_cast<const MCV*>(game.getObjectManager().getObject(passengerID));
+                    if(!current) {arrived=yardNear(destination,1);break;}
+                    carried=carried || current->isPickedUp();bot->manageMcv(current);bot->updateAirlift();tick(10);
+                }
+                require(arrived && !carried && bot->airliftJobs.count(passengerID)==0,
+                    "AirliftColonists OFF did not complete a driven trip with zero actual flights");
+                SDL_Log("AIRLIFT_COLONISTS_ASSERT: enabled=0 flights=0 driven=1 deployed=1");continue;
+            }
+            bool readyBeforeArrival=false,everCarried=false,deployed=false,restoredMaterial=false,homeMaterialPlaced=arm!=2;
+            bool retargeted=false,cornerExercised=false,supplierReplaced=false,landedSupplierGap=false;
+            Uint32 deployedAt=0;
+            const Uint32 deadline=game.getGameCycleCount()+MILLI2CYCLES(180000);
+            while (game.getGameCycleCount()<deadline) {
+                QuantBot::BuildPass pass(0);pass.capitalChoice=-1;
+                pass.money=house->getCredits();pass.citySimEnabled=true;pass.turretPowerRequired=true;pass.rocketPowerBuffer=25;
+                pass.economyFirstActive=economy;
+                for (int item=0;item<Num_ItemID;++item) pass.itemCount[item]=house->getNumItems(item);
+                bot->buildProducer(pass,supplier);
+                const auto mission=bot->airliftJobs.find(passengerID);
+                const auto material=bot->reservedStructures.find(supplier->getObjectID());
+                const bool ready=supplier->isWaitingToPlace() && supplier->getCurrentProducedItem()==Structure_RocketTurret
+                    && mission!=bot->airliftJobs.end() && mission->second.kind!=QuantBot::AirliftKind::ColonistPreparing
+                    && material!=bot->reservedStructures.end() && maximumDistance(material->second.location,destination)<=3;
+                if (arm==2 && ready && !retargeted) {
+                    const Coord diagonal=destination+Coord(3,3);
+                    require(blockDistance(diagonal,destination)>4 && maximumDistance(diagonal,destination)==3,
+                        "The ownership boundary must exercise the real diagonal selector corner");
+                    bot->reservedStructures[supplier->getObjectID()].location=diagonal;
+                    bot->buildProducer(pass,supplier);
+                    require(bot->airliftJobs.at(passengerID).objective==supplier->getObjectID(),
+                        "A legal diagonal colony reservation lost ownership of its paid material");
+                    cornerExercised=true;
+                    destination=at(35,16);bot->mcvExpansionSites[passengerID]=destination;
+                    bot->manageMcv(static_cast<const MCV*>(game.getObjectManager().getObject(passengerID)));
+                    require(bot->airliftJobs.at(passengerID).kind==QuantBot::AirliftKind::ColonistPreparing
+                        && supplier->getProductionQueueSize()==0,"Retargeting did not relinquish its old material ownership");
+                    homeTurret=at(5,4);bot->doProduceItem(supplier,Structure_RocketTurret);
+                    require(supplier->getProductionQueueSize()==1,"Retarget fixture must queue real unrelated home work");
+                    bot->reservedStructures[supplier->getObjectID()]={Structure_RocketTurret,homeTurret};
+                    bot->builderPlaceLocations[supplier->getObjectID()]={homeTurret};
+                    homeMaterialPlaced=false;retargeted=true;continue;
+                }
+                if (ready && !deployed && !restoredMaterial) {
+                    const auto previousVersion=game.loadedSavegameVersion;
+                    game.loadedSavegameVersion=SAVEGAMEVERSION;
+                    OMemoryStream out;out.open();bot->saveAirlift(out);
+                    IMemoryStream input(out.getData(),out.getDataLength());
+                    bot->airliftJobs.clear();bot->reservedStructures.erase(supplier->getObjectID());
+                    bot->mcvExpansionSites.erase(passengerID);bot->loadAirlift(input);
+                    game.loadedSavegameVersion=previousVersion;restoredMaterial=true;
+                    require(input.getRemainingLength()==0 && bot->airliftJobs.count(passengerID)==1
+                        && bot->airliftJobs.at(passengerID).objective==supplier->getObjectID(),
+                        "A colonist save lost its exact supplier assignment or stream alignment");
+                }
+                const auto* current=dynamic_cast<const MCV*>(game.getObjectManager().getObject(passengerID));
+                if (current) {
+                    everCarried=everCarried || current->isPickedUp();
+                    if (arm==2 && everCarried && current->isActive() && !current->isPickedUp() && !landedSupplierGap) {
+                        auto arrival=bot->airliftJobs.find(passengerID);
+                        if (arrival!=bot->airliftJobs.end() && arrival->second.kind==QuantBot::AirliftKind::Colonist
+                            && arrival->second.lifted && !arrival->second.landed) {
+                            // After a REAL pickup and landing, a stale supplier lookup must not run the pre-pickup cancellation.
+                            // Inject only the missing-reference failure; the paid turret, aircraft and passenger are untouched.
+                            const Uint32 paidSupplier=arrival->second.objective;
+                            arrival->second.objective=NONE_ID;
+                            bot->updateAirlift();
+                            require(bot->airliftJobs.count(passengerID)
+                                && bot->airliftJobs.at(passengerID).kind==QuantBot::AirliftKind::ColonistGround
+                                && bot->airliftJobs.at(passengerID).landed && bot->airliftJobs.at(passengerID).lifted,
+                                "An actually landed MCV re-entered pre-pickup cancellation when its supplier lookup was stale");
+                            bot->airliftJobs.at(passengerID).objective=paidSupplier;
+                            landedSupplierGap=true;
+                        }
+                    }
+                    if (ready && current->getLocation().isValid() && bot->onOwnRockFormation(current->getLocation())) readyBeforeArrival=true;
+                    bot->manageMcv(current);
+                    if (arm==3 && !supplierReplaced && bot->airliftJobs.count(passengerID)
+                        && bot->airliftJobs.at(passengerID).kind==QuantBot::AirliftKind::Colonist && !current->isPickedUp()) {
+                        // Actual supplier destruction while a real Carryall is booked; a real spare owns unrelated work.
+                        for(int y=3;y<5;++y) for(int x=6;x<8;++x) currentGameMap->getTile(at(x,y))->setType(Terrain_Rock);
+                        currentGameMap->getTile(at(8,3))->setType(Terrain_Rock);
+                        auto* spare=dynamic_cast<ConstructionYard*>(house->placeStructure(NONE_ID,Structure_ConstructionYard,
+                            at(6,3).x,at(6,3).y,true,true));
+                        require(spare!=nullptr,"Supplier loss fixture needs its real backup yard");
+                        spare->curUpgradeLev=spare->getMaxUpgradeLevel();spare->updateBuildList();
+                        homeTurret=at(8,3);bot->doProduceItem(spare,Structure_RocketTurret);
+                        require(spare->getProductionQueueSize()==1,"Backup supplier must own real unrelated home work");
+                        bot->reservedStructures[spare->getObjectID()]={Structure_RocketTurret,homeTurret};
+                        bot->builderPlaceLocations[spare->getObjectID()]={homeTurret};
+                        supplier->destroy();bot->updateAirlift();
+                        require(bot->airliftJobs.count(passengerID)
+                            && bot->airliftJobs.at(passengerID).kind==QuantBot::AirliftKind::ColonistPreparing
+                            && bot->airliftJobs.at(passengerID).objective==NONE_ID && !current->hasBookedCarrier(),
+                            "A lost supplier kept a flight booking or transferred material ownership");
+                        supplier=spare;supplierReplaced=true;homeMaterialPlaced=false;
+                    }
+                } else if (!deployed) {
+                    deployed=true;deployedAt=game.getGameCycleCount();
+                    require(yardNear(destination,1),"The colonist disappeared without deploying at its actual away site");
+                }
+                bot->updateAirlift();
+                bool turret=false;
+                for (const auto* structure:structureList) {
+                    if (structure->getOwner()!=house || structure->getItemID()!=Structure_RocketTurret) continue;
+                    if (maximumDistance(structure->getLocation(),destination)<=3) turret=true;
+                    if (structure->getLocation()==homeTurret) homeMaterialPlaced=true;
+                }
+                if (deployed && turret) {
+                    require(game.getGameCycleCount()-deployedAt<=MILLI2CYCLES(10000),
+                        "A new colony waited more than ten seconds for its held turret");
+                    ++covered;break;
+                }
+                tick(10);
+            }
+            require(arm!=2 || (retargeted && cornerExercised && landedSupplierGap),"Retarget/diagonal/actual-landing ownership boundary was not exercised");
+            require(arm!=3 || supplierReplaced,"Supplier-loss ownership boundary was not exercised");
+            require(deployed,"An away MCV never deployed through the actual logistics path");
+            require(readyBeforeArrival,"The existing yard had no finished Rocket Turret before the colonist arrived");
+            require(homeMaterialPlaced,"A colonist stole the supplier's pre-existing home Rocket Turret");
+            require(covered==arm,"A deployed colony got no nearby held Rocket Turret");
+            require(everCarried==drops,"The actual MCV transport did not match Manual Carryall Drops");
+            if (drops) ++flown;else ++driven;
+            require(bot->airliftJobs.count(passengerID)==0,"Finished colony logistics kept a stale booking");
+            SDL_Log("AIRLIFT_COLONISTS_ASSERT: enabled=1 drops=%d economy=%d flown=%d ready=1 turret_under_10s=1",
+                int(drops),int(economy),int(everCarried));
+        }
+        require(flown==2 && driven==1 && covered==3,"Colonist logistics arms did not exercise every accepted rule state");
+    }
+
     SDL_Log("MCV_DEPLOYMENT_PASS: prompt same-rock deployment at every difficulty, one driven arrival,"
         " distinct reservations, blocked-site handling, the colony gate,"
         " space-driven colonisation of safe reclaimed rock, the market colonist of a city"
         " with no factory, cramped factory placement that compromises roading only,"
         " and an opening MCV boxed in by its own army");
-    SDL_Log("CAMPAIGN_BALANCE_RESULT: probe=mcv_deployment outcome=passed");
+    SDL_Log("CAMPAIGN_BALANCE_RESULT: probe=mcv_deployment outcome=passed colonist_flight_arms=2 colonist_ground_arms=1 colonies_covered=3 actual_landed_guard=1");
 }

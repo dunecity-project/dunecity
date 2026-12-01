@@ -62,6 +62,12 @@ struct Demand {
     bool siteAvailable = false;         ///< A colonist may set out for safe, reachable, roomy rock right now.
     bool productionRoomBlocked = false; ///< The placement search finds no site for another factory.
     bool strategicSiteWanted = false;  ///< A ready base wants the surveyed formation even with room at home.
+    /// AiRockExpansion (default off): the city wants zones but has no legal zone site left in build range,
+    /// or its zone count stood still for CityExpansionPolicy::kZoneStallMinutes.
+    bool zoneRoomExhausted = false;
+    /// AiParallelYards (default off): MCVs stay home as production yards; a formation's yard share alone
+    /// sends none away.
+    bool homeYards = false;
     int freeFootprints = 0;             ///< Building slots left on the base's own rock.
     int yards = 0;                      ///< Construction yards standing.
     int mcvsIncludingQueued = 0;        ///< MCVs alive, paid for or queued.
@@ -95,17 +101,19 @@ inline bool due(const Demand& demand) {
     // Availability is re-surveyed, never remembered: rock that was unsafe
     // while an enemy held it becomes eligible again once that enemy is gone.
     if(!demand.siteAvailable) return false;
-    return builtOut(demand) || demand.strategicSiteWanted;
+    return builtOut(demand) || demand.strategicSiteWanted || demand.zoneRoomExhausted;
 }
 
 // An MCV in hand settles new rock when its base is built out, its formation
-// already runs its share of yards, or a ready base wants a strategic formation.
-// Without a confirmed destination it stays a local yard: placing on the current
-// rock is the fallback, never a reason to leave an MCV idle.
+// already runs its share of yards (unless AiParallelYards keeps yards at home),
+// the city has nowhere left to zone (AiRockExpansion), or a ready base wants a
+// strategic formation. Without a confirmed destination it stays a local yard:
+// placing on the current rock is the fallback, never a reason to leave an MCV idle.
 inline bool missionDue(const Demand& demand) {
     if(!colonisationAllowed(demand) || !demand.siteAvailable) return false;
     if(demand.yardLimit > 0 && demand.yards >= demand.yardLimit) return false;
-    return builtOut(demand) || demand.strategicSiteWanted || demand.yardsOnFormation >= kYardsPerFormation;
+    return builtOut(demand) || demand.strategicSiteWanted || demand.zoneRoomExhausted
+        || (!demand.homeYards && demand.yardsOnFormation >= kYardsPerFormation);
 }
 
 // Production yards the capacity target may ask for: the home formation's

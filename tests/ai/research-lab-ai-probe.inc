@@ -37,10 +37,11 @@ inline void require(bool value, const char* why) {
     }
 }
 
-// City is Crime's physical tax-only city without the injected crime.
-enum class Control { Solvent, RuleOff, MissingYard, NoCash, ExistingLab, Crime, City };
+// City is Crime's physical tax-only city without the injected crime. NoIncome is a city of empty lots with
+// plenty of cash, no spice field and no windtrap: nothing pays tax, as on Stefan's tech-6 Metropolis.
+enum class Control { Solvent, RuleOff, MissingYard, NoCash, ExistingLab, Crime, City, NoIncome };
 
-inline std::string mapText(Control control) {
+inline std::string mapText(Control control, int startTech) {
     std::ostringstream map;
     map << "[BASIC]\nVersion=2\nWinFlags=3\nLoseFlags=1\nTechLevel=1\n"
         << "[MAP]\nSizeX=64\nSizeY=64\n";
@@ -49,9 +50,11 @@ inline std::string mapText(Control control) {
         std::snprintf(row, sizeof(row), "%03d=", y);
         map << row << std::string(64, '%') << '\n';
     }
-    // Named houses keep the same assets and locations in both switch arms.
-    map << "[Harkonnen]\nCredits=" << (control == Control::NoCash ? 0 : 30000)
-        << "\nBrain=Team1\n[Atreides]\nCredits=1000\nBrain=Team2\n[STRUCTURES]\n"
+    // Named houses keep the same assets and locations in both switch arms. A later-tech
+    // human opponent can pay for its own studies.
+    map << "[Harkonnen]\nCredits="
+        << (control == Control::NoCash ? 0 : control == Control::NoIncome ? 500000 : 30000)
+        << "\nBrain=Team1\n[Atreides]\nCredits=" << (startTech > 1 ? 30000 : 1000) << "\nBrain=Team2\n[STRUCTURES]\n"
         << "ID000=Harkonnen," << (control == Control::MissingYard ? "Windtrap" : "Const Yard")
         << ",256," << 8 + 8 * 64 << '\n'
         << "ID001=Atreides,Const Yard,256," << 56 + 54 * 64 << '\n';
@@ -66,13 +69,14 @@ struct World {
     std::string hash;
 
     World(const char* mod, const char* playerClass, bool enabled, Control control = Control::Solvent,
-          bool installments = false) {
+          bool installments = false, int startTech = 1, bool steadyResearch = false) {
         require(currentGame == nullptr, "Lab fixtures share live engine globals");
         require(ModManager::instance().setActiveMod(mod), "Cannot activate lab fixture mod");
         getQuantBotConfig().strategy.random = false;
         getQuantBotConfig().strategy.fixedMix = QuantBotStrategy::Mix::Learned;
         getQuantBotConfig().strategy.fixedTempo = QuantBotStrategy::Tempo::Base;
         auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+        options.garrisoningAndCapturing = false;
         options.fogOfWar = false;
         options.startWithExploredMap = true;
         options.immortalHumanPlayer = true;
@@ -82,7 +86,8 @@ struct World {
         options.researchPace = TechResearch::Pace::Normal;
         options.technologyInstallments = installments;
         options.maximumNumberOfHarvestersOverride = 8;
-        GameInitSettings init("research-lab-ai.ini", mapText(control), true, options);
+        if (startTech > 1) options.startTechLevel = startTech;
+        GameInitSettings init("research-lab-ai.ini", mapText(control, startTech), true, options);
         init.randomSeed = static_cast<Uint32>(std::stoul(std::getenv("BALANCE_SEED")));
         GameInitSettings::HouseInfo defender(HOUSE_HARKONNEN, 1);
         defender.addPlayerInfo({"Research progression QuantBot", playerClass});
@@ -99,8 +104,8 @@ struct World {
         game->bPause = false;
         game->frameTiming.unitPhases = false;
         owner = game->getHouse(HOUSE_HARKONNEN);
-        require(owner && game->gameType == GameType::CustomGame && owner->getTechLevel() == 1,
-                "Lab fixture is not a real tech-1 Custom match");
+        require(owner && game->gameType == GameType::CustomGame && owner->getTechLevel() == startTech,
+                "Lab fixture is not a real Custom match at its start technology");
         for (const auto& player : owner->getPlayerList())
             if (auto* candidate = dynamic_cast<QuantBot*>(player.get())) bot = candidate;
         for (auto* structure : structureList)
@@ -113,12 +118,13 @@ struct World {
         config->force.researchLab = true;
         config->force.researchLabProgression = enabled;
         config->force.simpleTechSavings = false;
+        config->force.aiSteadyResearch = steadyResearch;
         bot->configOverride = config;
         hash = config->getConfigHash();
 
         // These assets are all available at match tech 1. In particular there
         // is no free Starport, factory, Silo, Radar or higher-tech worker supplier.
-        for (int x : {4, 8, 12, 16, 20, 24}) place(Structure_WindTrap, Coord(x, 3));
+        if (control != Control::NoIncome) for (int x : {4, 8, 12, 16, 20, 24}) place(Structure_WindTrap, Coord(x, 3));
         place(Structure_Refinery, Coord(5, 13));
         place(Structure_Refinery, Coord(12, 13));
         if (game->isCitySimEnabled()) {
@@ -133,7 +139,7 @@ struct World {
                     require(currentGameMap->getTile(x, y)->isRoad(), "Initial city road placement failed");
                 }
         }
-        if (control != Control::Crime && control != Control::City)
+        if (control != Control::Crime && control != Control::City && control != Control::NoIncome)
         for (int y = 6; y < 35; ++y) for (int x = 39; x < 62; ++x) {
             auto* tile = currentGameMap->getTile(x, y);
             tile->setType(Terrain_Spice);
@@ -149,10 +155,11 @@ struct World {
         if (control == Control::ExistingLab) place(Structure_ResearchLab, legalLabSite());
         game->gameCycleCount = MILLI2CYCLES(300000);
         if (game->isCitySimEnabled()) {
-            if (control == Control::Crime || control == Control::City)
+            if (control == Control::Crime || control == Control::City || control == Control::NoIncome)
                 for (auto* structure : structureList)
                     if (structure->getOwner() == owner)
-                        if (auto* lot = dynamic_cast<ZoneStructure*>(structure)) lot->setStartingLevel(3);
+                        if (auto* lot = dynamic_cast<ZoneStructure*>(structure))
+                            lot->setStartingLevel(control == Control::NoIncome ? 0 : 3);
             initializePhysicalCity();
             if (control == Control::Crime || control == Control::City) {
                 // Crime injects dangerous crime; City pins the same lots crime-free.
@@ -530,6 +537,210 @@ inline void researchOrderLabCapital() {
     }
 }
 
+// Stefan's techbroke-20261130 (2026-11-30): "tech research is broken. i started at level 6 and no house is
+// researching". Tech-6 Custom matches with Technology Installments, his rules, AiSteadyResearch OFF/ON.
+
+// QuantBot::planCapitalForecast's defendingEconomy census, read from the live units.
+inline bool underFire(const World& world) {
+    for (const auto* unit : unitList) {
+        if (!unit->isActive() || !unit->isVisible(world.owner->getTeamID())
+            || unit->getOwner()->getTeamID() == world.owner->getTeamID()) continue;
+        const auto* victim = unit->getTarget();
+        if (victim && victim->getOwner() == world.owner && victim->isAStructure() && unit->isInWeaponRange(victim))
+            return true;
+    }
+    return false;
+}
+
+// One human soldier keeps shooting the house's first windtrap all match: a fallen soldier is replaced
+// at once and the windtrap never falls, so every build pass is a pass under fire.
+struct Attacker {
+    World& world;
+    House* enemy;
+    Uint32 windtrap = NONE_ID;
+    Uint32 soldier = NONE_ID;
+    int soldiers = 0;
+
+    explicit Attacker(World& owner) : world(owner), enemy(owner.game->getHouse(HOUSE_ATREIDES)) {
+        for (const auto* structure : structureList)
+            if (structure->getOwner() == world.owner && structure->getItemID() == Structure_WindTrap
+                && structure->getLocation() == Coord(4, 3)) windtrap = structure->getObjectID();
+        require(windtrap != NONE_ID, "Fire fixture lacks the house's windtrap");
+        keep();
+    }
+
+    void keep() {
+        auto* target = dynamic_cast<StructureBase*>(world.game->getObjectManager().getObject(windtrap));
+        require(target && target->getOwner() == world.owner, "The fired-on windtrap fell or changed hands");
+        if (target->getHealth() < FixPoint(target->getMaxHealth()) / 2) target->setHealth(FixPoint(target->getMaxHealth()));
+        auto* unit = dynamic_cast<UnitBase*>(world.game->getObjectManager().getObject(soldier));
+        if (!unit || unit->getOwner() != enemy || unit->getHealth() <= 0) {
+            unit = enemy->createUnit(Unit_Soldier, true);
+            require(unit, "Could not create the attacking soldier");
+            unit->deploy(Coord(4, 1));
+            soldier = unit->getObjectID();
+            ++soldiers;
+        }
+        unit->setHealth(FixPoint(unit->getMaxHealth()));
+        if (unit->getTarget() != target) unit->doAttackObject(target, true);
+    }
+};
+
+// The tax-only city under fire. OFF: fighting at the base vetoes the Lab and every study (the bug).
+// ON: the house builds its Lab and starts a study under fire with nothing up front, and reaches tech 7.
+// In the same match the human presses Research on its own Lab and also reaches tech 7.
+inline std::string tech6UnderFire(const char* mod, const char* playerClass, bool steady) {
+    World world(mod, playerClass, true, Control::City, true, 6, steady);
+    House* human = world.game->getHouse(HOUSE_ATREIDES);
+    auto* humanLab = dynamic_cast<ResearchLab*>(
+        human->placeStructure(NONE_ID, Structure_ResearchLab, 50, 50, true, true));
+    require(humanLab && human->placeStructure(NONE_ID, Structure_WindTrap, 46, 50, true, true),
+            "Human Lab fixture placement failed");
+    require(human->getTechLevel() == 6 && !world.lab() && world.queuedLabs() == 0
+            && world.game->getGameInitSettings().getGameOptions().technologyInstallments,
+            "Tech-6 fixture lost its start technology, its Lab-less house or Technology Installments");
+    auto calm = world.observePlan();
+    const bool calmReady = world.bot->techInvestmentReady(calm);
+    SDL_Log("RESEARCH_LAB_TECH6_FIXTURE: case=fire switch=%s city=%d net=%d tax=%d upkeep=%d bootstrap=%d "
+            "fleet_gap=%d produced=%d need=%d credits=%d calm_ready=%d",
+            steady ? "on" : "off", int(calm.citySimEnabled), calm.forecastNetIncome, calm.forecastTax,
+            calm.forecastUpkeep, int(world.bot->cityBootstrapNeeded(calm)), int(world.bot->openingFleetIncomplete(calm)),
+            world.owner->getProducedPower(), world.owner->getPowerRequirement(), world.owner->getCredits(),
+            int(calmReady));
+    require(calm.citySimEnabled && calm.forecastNetIncome > 0 && calm.forecastTax > calm.forecastUpkeep && calmReady,
+            "Tax-only tech-6 city is not ready for research before the fire starts");
+    Attacker attacker(world);
+    for (int i = 0; i < 100 && !underFire(world); ++i) {
+        world.tick();
+        attacker.keep();
+    }
+    require(underFire(world), "The soldier is not shooting the house's windtrap");
+    auto fire = world.observePlan();
+    require(fire.defendingEconomy, "QuantBot does not see its windtrap under fire");
+    require(world.bot->techInvestmentReady(fire) == steady,
+            "AiSteadyResearch did not decide whether fighting at the base vetoes research");
+    humanLab->handleResearchClick();
+
+    const Uint32 start = world.game->getGameCycleCount();
+    const Uint32 end = start + MILLI2CYCLES(steady ? 900000 : 480000);
+    int passes = 0, studyCycle = -1, labCycle = -1, humanStudyCycle = -1;
+    while (world.game->getGameCycleCount() < end
+           && (human->getTechLevel() < 7 || (steady && world.owner->getTechLevel() < 7))) {
+        world.tick();
+        attacker.keep();
+        if (humanStudyCycle < 0 && human->isTechResearchActive()) {
+            require(human->getTechResearchLabID() == humanLab->getObjectID() && human->getTechResearchTarget() == 7
+                    && human->isTechResearchInstallment(), "The human's Research press did not start its study");
+            humanStudyCycle = world.game->getGameCycleCount();
+        }
+        if (labCycle < 0 && world.lab()) labCycle = world.game->getGameCycleCount();
+        if (world.game->getGameCycleCount() % 25 != 0 || world.owner->getTechLevel() >= 7) continue;
+        require(underFire(world), "The fire fixture let a build pass run without fire");
+        const bool active = world.owner->isTechResearchActive();
+        world.build();
+        ++passes;
+        if (!steady)
+            require(world.queuedLabs() == 0 && !world.lab() && !world.owner->isTechResearchActive(),
+                    "Switch off: the house ordered a Lab or a study under fire");
+        if (!active && world.owner->isTechResearchActive()) {
+            require(world.owner->getTechResearchTarget() == 7 && world.owner->isTechResearchInstallment()
+                    && world.owner->getTechResearchPaid() == FixPoint(0),
+                    "Switch on: the study under fire did not start with nothing up front");
+            studyCycle = world.game->getGameCycleCount();
+        }
+    }
+    require(human->getTechLevel() == 7, "The human's own study did not reach tech 7");
+    if (steady)
+        require(labCycle >= 0 && world.owner->getNumBuiltItems(Structure_ResearchLab) == 1 && studyCycle >= 0
+                && world.owner->getTechLevel() == 7,
+                "Switch on: the house did not build its Lab, start a study under fire and reach tech 7");
+    else
+        require(world.owner->getTechLevel() == 6 && labCycle < 0 && studyCycle < 0,
+                "Switch off: the house researched under fire");
+    SDL_Log("RESEARCH_LAB_TECH6_CASE: case=fire mod=%s class=%s switch=%s hash=%s passes_all_under_fire=%d "
+            "soldiers=%d lab_cycle=%d study_cycle=%d final_tech=%d human_study_cycle=%d human_tech=%d start=%u",
+            mod, playerClass, steady ? "on" : "off", world.hash.c_str(), passes, attacker.soldiers,
+            labCycle, studyCycle, world.owner->getTechLevel(), humanStudyCycle, human->getTechLevel(), start);
+    return world.hash;
+}
+
+// A fresh tech-6 start with 500000 credits and no income: no spice field, and in a Dune City match empty
+// lots without power that pay no tax. ON: cash covering Lab + study + reserve is a ready economy; the house
+// builds its power first when the Lab would be short, and its study starts within 5 minutes. OFF: never
+// ready without income; a Dune City house may research only once its growing city pays tax.
+inline std::string tech6NoIncome(const char* mod, const char* playerClass, bool steady) {
+    World world(mod, playerClass, true, Control::NoIncome, true, 6, steady);
+    const auto& data = world.game->objectData.data;
+    const int labPower = std::max(0, data[Structure_ResearchLab][world.owner->getHouseID()].power);
+    auto plan = world.observePlan();
+    const bool spiceIncome = plan.spiceEconomyViable && world.bot->getAIRefineryBays() > 0;
+    const bool taxIncome = plan.citySimEnabled && world.owner->getCapacity() > 0 && plan.forecastTax > plan.forecastUpkeep;
+    const bool powerRules = plan.citySimEnabled || plan.powerRules;
+    const bool powerShort = powerRules
+        && world.owner->getProducedPower() < world.owner->getPowerRequirement() + labPower;
+    const bool ready = world.bot->techInvestmentReady(plan);
+    SDL_Log("RESEARCH_LAB_TECH6_FIXTURE: case=no_income switch=%s city=%d spice_viable=%d tax=%d upkeep=%d net=%d "
+            "bootstrap=%d fleet_gap=%d produced=%d need=%d lab_power=%d credits=%d ready=%d",
+            steady ? "on" : "off", int(plan.citySimEnabled), int(plan.spiceEconomyViable), plan.forecastTax,
+            plan.forecastUpkeep, plan.forecastNetIncome, int(world.bot->cityBootstrapNeeded(plan)),
+            int(world.bot->openingFleetIncomplete(plan)), world.owner->getProducedPower(),
+            world.owner->getPowerRequirement(), labPower, world.owner->getCredits(), int(ready));
+    require(!spiceIncome && !taxIncome && world.owner->getCredits() >= 500000 && !world.lab(),
+            "No-income fixture has spice or tax income, too little cash or a Lab");
+    require(ready == steady, "AiSteadyResearch did not decide whether cash without income is a ready economy");
+    auto generators = [&]() {
+        return world.owner->getNumItems(Structure_WindTrap) + world.owner->getNumItems(Structure_NuclearPlant);
+    };
+    const int initialGenerators = generators();
+    const Uint32 start = world.game->getGameCycleCount();
+    const Uint32 end = start + MILLI2CYCLES(300000);
+    int labCycle = -1, studyCycle = -1, generatorsAtLab = -1;
+    while (world.game->getGameCycleCount() < end && studyCycle < 0) {
+        world.tick();
+        if (labCycle < 0 && world.lab()) {
+            labCycle = world.game->getGameCycleCount();
+            generatorsAtLab = generators();
+        }
+        if (world.game->getGameCycleCount() % 25 != 0) continue;
+        const bool active = world.owner->isTechResearchActive();
+        world.build();
+        if (labCycle < 0 && world.lab()) {
+            labCycle = world.game->getGameCycleCount();
+            generatorsAtLab = generators();
+        }
+        if (!active && world.owner->isTechResearchActive()) {
+            require(world.owner->getTechResearchTarget() == 7 && world.owner->isTechResearchInstallment()
+                    && world.owner->getTechResearchPaid() == FixPoint(0),
+                    "No-income study did not start as an installment study");
+            studyCycle = world.game->getGameCycleCount();
+        }
+    }
+    auto after = world.observePlan();
+    const bool incomeAfter = (after.spiceEconomyViable && world.bot->getAIRefineryBays() > 0)
+        || (after.citySimEnabled && world.owner->getCapacity() > 0 && after.forecastTax > after.forecastUpkeep);
+    SDL_Log("RESEARCH_LAB_TECH6_AFTER: case=no_income switch=%s spice_viable=%d bays=%d harvesters=%d tax=%d "
+            "upkeep=%d net=%d capacity=%d produced=%d need=%d labs=%d study_cycle=%d income=%d",
+            steady ? "on" : "off", int(after.spiceEconomyViable), world.bot->getAIRefineryBays(),
+            after.actualHarvesters, after.forecastTax, after.forecastUpkeep, after.forecastNetIncome,
+            world.owner->getCapacity(), world.owner->getProducedPower(), world.owner->getPowerRequirement(),
+            world.owner->getNumItems(Structure_ResearchLab), studyCycle, int(incomeAfter));
+    if (steady) {
+        require(labCycle >= 0 && world.owner->getNumBuiltItems(Structure_ResearchLab) == 1 && studyCycle >= 0
+                && studyCycle - int(start) <= MILLI2CYCLES(300000),
+                "Switch on: a cash-rich house without income did not start research within 5 minutes");
+        if (powerShort)
+            require(generatorsAtLab > initialGenerators, "Switch on: the Lab was built before the power it needs");
+    } else {
+        require(studyCycle < 0 || incomeAfter, "Switch off: a house without income researched");
+    }
+    SDL_Log("RESEARCH_LAB_TECH6_CASE: case=no_income mod=%s class=%s switch=%s hash=%s power_short=%d "
+            "generators=%d generators_at_lab=%d lab_cycle=%d study_cycle=%d start=%u study_seconds=%d",
+            mod, playerClass, steady ? "on" : "off", world.hash.c_str(), int(powerShort), initialGenerators,
+            generatorsAtLab, labCycle, studyCycle, start,
+            studyCycle < 0 ? -1 : (studyCycle - int(start)) / MILLI2CYCLES(1000));
+    return world.hash;
+}
+
 } // namespace ResearchLabAIProbe
 
 void runResearchLabAIProbe(const char* mod, const char* playerClass) {
@@ -546,6 +757,17 @@ void runResearchLabAIProbe(const char* mod, const char* playerClass) {
     if (std::getenv("BALANCE_RESEARCH_ORDER_LAB_ONLY")) {
         researchOrderLabCapital();
         SDL_Log("CAMPAIGN_BALANCE_RESULT: probe=research_order_lab_capital outcome=passed synthetic=1");
+        return;
+    }
+    if (const char* tech6 = std::getenv("BALANCE_RESEARCH_LAB_TECH6")) {
+        const std::string which = tech6;
+        require(which == "fire" || which == "no_income", "BALANCE_RESEARCH_LAB_TECH6 is fire or no_income");
+        auto run = which == "fire" ? tech6UnderFire : tech6NoIncome;
+        const auto on = run(mod, playerClass, true);
+        const auto off = run(mod, playerClass, false);
+        require(off != on, "AiSteadyResearch is absent from the effective config hash");
+        SDL_Log("CAMPAIGN_BALANCE_RESULT: probe=research_lab_tech6 case=%s outcome=passed mod=%s difficulty=%s",
+                which.c_str(), mod, playerClass);
         return;
     }
     auto pair = [&](const std::string& controller) {

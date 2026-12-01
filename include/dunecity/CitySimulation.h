@@ -11,6 +11,7 @@
 #include <dunecity/CrimeUnrestPolicy.h>
 #include <dunecity/CityDemandNoticePolicy.h>
 #include <dunecity/ParkTerrainPolicy.h>
+#include <dunecity/HospitalCare.h>
 
 class InputStream;
 class OutputStream;
@@ -111,7 +112,6 @@ public:
     int16_t getIndValve() const;
 
     int32_t getTotalFunds() const;
-    void setTotalFunds(int32_t v) { totalFunds_ = v; }
     /// A house's tax rate (percentage of population paid annually), 0-20.
     int16_t getCityTax(int houseID) const {
         return houseID >= 0 && houseID < kMaxCityHouses ? houseState_[houseID].taxRate : kDefaultCityTaxRate;
@@ -180,6 +180,7 @@ public:
     const CityMapLayer<uint8_t>& getTrafficDensityMap() const { return trafficDensityMap_; }
     const CityMapLayer<uint8_t>& getPollutionDensityMap() const { return pollutionDensityMap_; }
     const CityMapLayer<uint8_t>& getLandValueMap() const { return landValueMap_; }
+    const CityMapLayer<int16_t>& getLandValueBaseMap() const { return landValueBaseMap_; }
     const ParkTerrainPolicy& getParkTerrain() const { return parkTerrain_; }
     const CityMapLayer<int32_t>& getPoliceCoverageMap() const { return policeCoverageMap_; }
     const CityMapLayer<uint16_t>& getCrimeBeforePoliceMap() const { return crimeBeforePoliceMap_; }
@@ -213,10 +214,6 @@ public:
     // Phase/milestone methods used by Game.cpp
     int getPhaseCycle() const { return 9; } // Always return 9 so milestone check runs
     void checkAndTriggerMilestones(int32_t totalPop, int32_t totalFunds, int32_t resPop, int32_t comPop, int32_t indPop, bool hasRoads);
-    /// Deduct from the player's credit pool. Returns false (no deduction)
-    /// if insufficient funds. Implemented in CityEffectsRuntime.cpp so it
-    /// can access pLocalHouse directly.
-    bool spendCityFunds(int32_t amount);
 
     /// Troopers a crime outbreak raised: all owned by the Natives house (nullptr when none rose
     /// because the origin's owner has no opposing house with a base).
@@ -231,7 +228,12 @@ public:
     */
     CrimeTroops raiseCrimeTroopers(const StructureBase* origin, int requested);
 
+    /// Hospitals heal infantry: trips and census overlays (dunecity/HospitalCare.h); saved.
+    HospitalCareState& hospitalCare() { return hospitalCare_; }
+    const HospitalCareState& hospitalCare() const { return hospitalCare_; }
+
 private:
+    HospitalCareState hospitalCare_;
     bool initialized_ = false;
     bool milestones_[NUM_MILESTONES] = {};
     bool milestoneFirstZoneAchieved_ = false;
@@ -251,6 +253,9 @@ private:
     CityMapLayer<uint8_t> trafficDensityMap_;
     CityMapLayer<uint8_t> pollutionDensityMap_;
     CityMapLayer<uint8_t> landValueMap_;
+    /// Per block, the Micropolis formula before its 1..250 clamp and the stamps added after it
+    /// (computeRawLandValue): what a park or less pollution moves. Derived, rebuilt by every effects scan.
+    CityMapLayer<int16_t> landValueBaseMap_;
     ParkTerrainPolicy parkTerrain_; // derived from scenery/structures; rebuilt, not serialized
     CityMapLayer<uint8_t> hostileLandValuePenaltyMap_;
     CityMapLayer<uint16_t> crimeRateMap_;
@@ -275,6 +280,8 @@ private:
     /// state, deterministic — safe in multiplayer.
     void runEffectsScans();
     void runZoneGrowth();
+    /// Rebuild population, tax base and civic counts without advancing a city day.
+    void rebuildCityCensus();
 
     /// Year-tick budget pass: walks all structures on the map, aggregates
     /// population and police cost per house, then applies (tax revenue -
@@ -286,6 +293,21 @@ private:
 
     /// Decay growth rate map toward zero each scan tick.
     void decayGrowthRateMap();
+
+    /// Every cycle: Hospital trips, admissions and healing (HospitalCare::update); the first call
+    /// after a load puts the saved census overlays back on their zones. CityEffectsRuntime.cpp.
+    void runHospitalCare();
+    bool hospitalOverlaysPending_ = false; ///< Set by load(); not serialized.
+
+    /// Zone type changes a house's city made this city year, logged once a year as
+    /// CITY_ZONE_CHURN (vanilla-match.py zones.csv). Logging only: never read by the simulation,
+    /// not serialized (a loaded game starts its year's counts at zero).
+    struct ZoneChurn {
+        int grew = 0, declined = 0, popChanges = 0;
+        int hospitalOn = 0, hospitalOff = 0, churchOn = 0, churchOff = 0;
+        int hospitalDays = 0, censuses = 0;
+    };
+    ZoneChurn zoneChurn_[kMaxCityHouses] = {};
 };
 
 } // namespace DuneCity

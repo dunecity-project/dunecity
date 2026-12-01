@@ -19,9 +19,11 @@
 #include <FileClasses/GFXManager.h>
 #include <globals.h>
 #include <Game.h>
+#include <structures/ZoneStructure.h>
 #include <ScreenBorder.h>
 #include <ObjectManager.h>
 #include <units/UnitBase.h>
+#include <units/SandWorm.h>
 #include <structures/StructureBase.h>
 #include <structures/Palace.h>
 #include <misc/CursorAppearance.h>
@@ -83,8 +85,13 @@ void presentWithCursor(int mode, bool contextual) {
             case Game::CursorMode_Attack: action = Action::Attack; break;
             case Game::CursorMode_Patrol: action = Action::Patrol; break;
             case Game::CursorMode_Heal: action = Action::Heal; break;
-            case Game::CursorMode_Capture: action = Action::Capture; break;
+            // Zone Garrisons: the order symbol over a target the click would take, a pointer elsewhere.
+            case Game::CursorMode_Capture:
+                action = currentGame ? currentGame->getOrderCursorAction() : Action::Capture;
+                break;
             case Game::CursorMode_CarryallDrop: action = Action::Drop; break;
+            case Game::CursorMode_SpiceBloom: action = Action::Drop; break;
+            case Game::CursorMode_Bulldoze: action = Action::Bulldoze; break;
             default: break;
         }
         const float scale = getEffectiveCursorScale();
@@ -162,7 +169,9 @@ void CursorManager::setCursorMode(int /*mode*/) { applyCursorVisibilitySetting()
 
 bool CursorManager::canSetCursorMode(int mode, const std::vector<Uint32>& selectedObjects) {
     if (selectedObjects.empty()) {
-        return mode == Game::CursorMode_Normal || mode == Game::CursorMode_Placing;
+        // The sidebar Bulldoze tool works on an empty selection (Game::toggleBulldozeTool).
+        return mode == Game::CursorMode_Normal || mode == Game::CursorMode_Placing
+            || mode == Game::CursorMode_Bulldoze;
     }
 
     for (Uint32 objectID : selectedObjects) {
@@ -196,12 +205,20 @@ case Game::CursorMode_Attack:
                 }
                 break;
             case Game::CursorMode_Capture:
-                if (pObject->isAUnit() && (pObject->getOwner() == pLocalHouse) && pObject->isRespondable() && pObject->canAttack() && pObject->isInfantry()) {
+                if ((!currentGame->isCitySimEnabled() || ZoneStructure::garrisonsEnabled())
+                        && pObject->isAUnit() && (pObject->getOwner() == pLocalHouse)
+                        && pObject->isRespondable() && pObject->canAttack() && pObject->isInfantry()) {
                     return true;
                 }
                 break;
             case Game::CursorMode_CarryallDrop:
                 if (pObject->isAUnit() && (pObject->getOwner() == pLocalHouse) && pObject->isRespondable()) {
+                    return true;
+                }
+                break;
+            case Game::CursorMode_SpiceBloom:
+                if (pObject->getItemID() == Unit_Sandworm && (pObject->getOwner() == pLocalHouse)
+                        && static_cast<const Sandworm*>(pObject)->isPalaceWorm()) {
                     return true;
                 }
                 break;

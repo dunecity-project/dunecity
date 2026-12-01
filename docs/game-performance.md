@@ -406,3 +406,54 @@ perf_regression: 8-house `cpu_p99` budget 3.0 -> 1.6 and `frame_cpu_p99` 9.0 -> 
 20261024T111917-ctest-718d52; main loop 4.04, p50/p95/p99 20/31/36 ms), so the cpu_p99 budget
 fails 1.0.852 on both; this branch measured 1.1-1.5 / 3.3-4.7 on the mini. The main-loop budget
 (8.0) is unchanged.
+
+### Garrison scan cost (2026-11-28)
+
+The retained Mini gate at `5b94707c8` measured eight-house CPU p99 **1.611** against the unchanged
+**1.600** budget. The AWS bisect of `21ef5e7b0`, `29b4e741d` and `5b94707c8` used the identical
+7,500-cycle save continuation, one path worker and three repeats. Every arm ended with 794 units
+(797 peak); the strict-squad change preserved every checkpoint digest relative to `29b4e741d`.
+It did not increase this save's unit count. Median normalized AWS p99 was 2.330 / 2.244 / 2.273;
+these relative measurements are not the Mac gate.
+
+A temporary phase profile (`20261128T181831-perf-garrison-phases-acf7df`) attributed 1,155 of
+2,253 ms in 1,200 garrison passes to 225-tile threat sweeps around each visible enemy, and another
+550 ms to raid guard scans. Threat counting now walks mapped own zones and the same enemy list
+once per zone, preserving integer totals and ID ranking. Conservative rectangular rejection skips
+distant raid/threat candidates before the unchanged exact block-distance test. Front selection,
+capture dispatch ordering, levy production and human-shared release protection are unchanged.
+
+`eight_house_perf` is the headless, cross-platform relative-comparison workload; `--print-results`
+retains its full timing scopes, unit counts and checkpoint digests in the CTest log. It does not
+replace or relax `perf_regression`: the latter remains the authoritative Mini gate.
+
+### Repeatable 8-house gate (2026-11-29)
+
+One stepped run's `eight_cpu_p99` varied 1.43-1.63 on unchanged SHAs (f718: 1.433/1.502/1.544/1.622;
+c7ab: 1.470/1.491/1.606/1.629) against the 1.600 budget. No other queue unit overlapped any of the
+28 Mini perf runs since 2026-11-27 and calibration stayed within 6.4-6.6 ms, but identical runs of
+one SHA in one job measured 1.16-1.42 ms mean CPU per cycle. That fits the 4-performance-core M4
+being shared with other work (load average 7-8, 3 GB free memory), not the gate's own
+concurrency. The p99 (the ~75th slowest of 7,500 cycles) carried each run's slowdown.
+
+`--eight-house-repeats 5` (perf_regression) continues the save five times; the digests must be
+identical, and the budgets (unchanged: 1.6 and 5.5 x calibration) apply to the p99 of each cycle's
+median thread CPU over the five runs, divided by their median calibration. The measured thread
+asks for user-interactive QoS (`GAME_PERF_QOS`; `--check` requires class 0x21). The headless
+main-loop phase is wall time: a run whose calibration is >10% slower than the stepped runs' median
+is reported as `PERF_DISTURBED` and measured again (at most three times; the last is judged).
+
+| job (Mini) | source | single-run p99 (5) | gated median p99 |
+|---|---|---|---|
+| 20261129T160646-perfgate-a | e9f2a1523 + gate | 1.481-1.805 | 1.574 |
+| 20261129T160649-perfgate-b | e9f2a1523 + gate | 1.545-1.625 | 1.557 |
+| 20261129T162423-qos-a | 09e92e4dc + gate + QoS | 1.532-1.694 | 1.575 |
+| 20261129T162426-qos-b | 09e92e4dc + gate + QoS | 1.500-1.605 | 1.560 |
+| 20261129T160652-perfgate-ctl10 | + synthetic +10% CPU per cycle | 1.715-1.869 | **1.746 FAIL** |
+| 20261129T162429-qos-ctl10 | + synthetic +10% CPU per cycle | 1.681-1.811 | **1.720 FAIL** |
+
+The gated value moved by at most 0.018 (1.2%) across four unchanged runs and the +10% control
+failed both times. The current source sits at 1.557-1.575, 1.6-2.7% under the budget: a change
+adding more than about 2% to the p99 cycle fails, and an unchanged source passes. `qos-b` failed
+only its main-loop phase (calibration 7.57 ms, 184 instead of ~486 cycles/s), which the
+disturbance re-measurement now handles.

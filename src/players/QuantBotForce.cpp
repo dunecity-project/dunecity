@@ -57,7 +57,7 @@ Force::TargetKey targetKeyOf(const ObjectBase* object) {
     key.id = object->getObjectID();
     key.health = object->getHealth().lround();
     if (object->isAStructure()) {
-        key.cls = object->getItemID() == Structure_Wall ? Force::Wall
+        key.cls = object->getItemID() == Structure_Wall || object->getItemID() == Structure_Park ? Force::Wall
             : object->canAttack() ? Force::ArmedBuilding : Force::Building;
     } else {
         key.cls = object->canAttack() && mobileCombatItem(object->getItemID()) ? Force::ArmedUnit : Force::Unarmed;
@@ -186,14 +186,8 @@ QuantBotVanillaPolicy::Plan QuantBot::vanillaBoldPlan(QuantBotVanillaPolicy::Obs
 
 bool QuantBot::citySpiceScope() const {
     if (!autonomousCustomArmy() || fighterOnly() || !currentGame->isCitySimEnabled()
-        || getGameInitSettings().getModName() != "dunecity") return false;
-    const auto type = getGameInitSettings().getGameType();
-    return (type == GameType::CustomGame || type == GameType::CustomMultiplayer)
-        && getGameInitSettings().getInitialSpiceTilePermille() > 0;
-}
-
-bool QuantBot::cityEconomyExperimentScope() const {
-    return citySpiceScope() && !getGameInitSettings().isCivilizationWars();
+        || !ModManager::instance().isDuneCityContentActive()) return false;
+    return customRulesGame() && getGameInitSettings().getInitialSpiceTilePermille() > 0;
 }
 
 bool QuantBot::citySpiceFfaScope(unsigned minimumControllers) const {
@@ -364,6 +358,7 @@ const QuantBot::CityBoomSurvey& QuantBot::cityBoomSurvey() const {
         if (structure->getOwner() != getHouse() || structure->getHealth() <= 0 || !structure->isActive()) continue;
         switch (structure->getItemID()) {
             case Structure_Wall: case Structure_Slab1: case Structure_Slab4: case Structure_Road: case Structure_PowerLine:
+            case Structure_Park:
                 continue;
             default: break;
         }
@@ -417,6 +412,7 @@ const QuantBot::CityBoomSurvey& QuantBot::cityBoomSurvey() const {
             || !enemy[structure->getOwner()->getHouseID()] || structure->getHealth() <= 0 || !structure->isActive()) continue;
         switch (structure->getItemID()) {
             case Structure_Wall: case Structure_Slab1: case Structure_Slab4: case Structure_Road: case Structure_PowerLine:
+            case Structure_Park:
                 continue;
             default: break;
         }
@@ -546,7 +542,7 @@ void QuantBot::vanillaReactiveSurvey(QuantBotVanillaPolicy::Observation& receipt
         if (!structure->getOwner() || structure->getHealth() <= 0) return false;
         switch (structure->getItemID()) {
             case Structure_Wall: case Structure_Slab1: case Structure_Slab4:
-            case Structure_Road: case Structure_PowerLine: return false;
+            case Structure_Road: case Structure_PowerLine: case Structure_Park: return false;
             default: return true;
         }
     };
@@ -706,9 +702,8 @@ int QuantBot::vultureOpportunity(const std::vector<Uint32>& strikeUnits) {
     const int level = botConfig().force.ffaVultureLevel;
     if (level == 0 || !autonomousCustomArmy()) return -1;
     const auto& init = currentGame->getGameInitSettings();
-    const auto type = init.getGameType();
-    if (type != GameType::CustomGame && type != GameType::CustomMultiplayer) return -1;
-    if (init.getModName() != "vanilla" && init.getModName() != "dunecity") return -1;
+    if (!customRulesGame()) return -1;
+    if (init.getModName() != "vanilla" && !ModManager::instance().isDuneCityContentActive()) return -1;
     // Scope is the original occupied controller roster, not surviving runtime houses.
     std::array<int, NUM_HOUSES> teams;
     teams.fill(-1);
@@ -779,7 +774,7 @@ const ObjectBase* QuantBot::vultureObjective(const UnitBase* lead, int team) con
             || structure->getHealth() <= 0) continue;
         switch (structure->getItemID()) {
             case Structure_Wall: case Structure_Slab1: case Structure_Slab4:
-            case Structure_Road: case Structure_PowerLine: continue;
+            case Structure_Road: case Structure_PowerLine: case Structure_Park: continue;
             default: break;
         }
         int score = tiles(lead->getLocation(), structure->getLocation());
@@ -824,7 +819,7 @@ const ObjectBase* QuantBot::allyWaveObjective() const {
 bool QuantBot::teamCoordinationGame() const {
     if (!autonomousCustomArmy()) return false;
     const auto& init = currentGame->getGameInitSettings();
-    if (init.getModName() != "vanilla" && init.getModName() != "dunecity") return false;
+    if (init.getModName() != "vanilla" && !ModManager::instance().isDuneCityContentActive()) return false;
     int friends = 0, enemies = 0;
     for (const auto& house : init.getHouseInfoList()) {
         if (house.playerInfoList.empty()) continue;
@@ -1121,8 +1116,7 @@ int QuantBot::perimeterTurrets() const {
 }
 
 bool QuantBot::combatTargetTuningActive() const {
-    const auto& settings = botConfig().force;
-    if (builderOnly() || (!effectiveFocusFireLevel() && !settings.targetPriorityLevel) || !currentGame) return false;
+    if (builderOnly() || (!effectiveFocusFireLevel() && !effectiveTargetPriorityLevel()) || !currentGame) return false;
     return currentGame->getGameInitSettings().getInitialSpiceTilePermille() > 0;
 }
 
@@ -1152,6 +1146,35 @@ bool QuantBot::openingOpenMapNative() const {
     for (const auto& house : init.getHouseInfoList())
         if (!house.playerInfoList.empty()) ++controllers;
     return QuantBotMapScopePolicy::openFlatCrowd(init.getInitialTerrain(), controllers);
+}
+
+int QuantBot::cityCampaignBrutalAttackPercent() const {
+    return duneCityCampaignGame() && cityCampaignSkill(QuantBotCityCampaignSkills::EarlyAttack)
+        ? botConfig().force.cityCampaignBrutalAttackPercent : 0;
+}
+
+bool QuantBot::duneCityCampaignGame() const {
+    if (!currentGame) return false;
+    if (!duneCityCampaignGameCache) duneCityCampaignGameCache = currentGame->getGameInitSettings().isDuneCityCampaign();
+    return *duneCityCampaignGameCache;
+}
+
+bool QuantBot::cityCampaignSkill(QuantBotCityCampaignSkills::Skill skill) const {
+    const auto& force = botConfig().force;
+    return QuantBotCityCampaignSkills::hasSkill(skill, static_cast<int>(difficulty), force.cityCampaignSkillTier[skill],
+        force.cityCampaignSkillLadder && duneCityCampaignGame());
+}
+
+int QuantBot::cityCampaignThinkPasses() const {
+    const auto& force = botConfig().force;
+    return QuantBotCityCampaignSkills::thinkPasses(static_cast<int>(difficulty), force.cityCampaignThinkPasses,
+        force.cityCampaignSkillLadder && duneCityCampaignGame());
+}
+
+int QuantBot::effectiveTargetPriorityLevel() const {
+    // HarvesterTargets: the campaign skill shoots harvesters first, then artillery; an explicit level wins.
+    const int level = botConfig().force.targetPriorityLevel;
+    return level || !cityCampaignSkill(QuantBotCityCampaignSkills::HarvesterTargets) ? level : 2;
 }
 
 int QuantBot::effectiveFocusFireLevel() const {
@@ -1195,10 +1218,9 @@ bool QuantBot::focusFire(const UnitBase* unit, const std::vector<const ObjectBas
     const int reach = unit->getWeaponRange() + 3;
     const ObjectBase* best = nullptr;
     Force::TargetKey bestKey;
-    const auto& settings = botConfig().force;
     const bool tuning = combatTargetTuningActive();
     const int focusLevel = tuning ? effectiveFocusFireLevel() : 0;
-    const int priorityLevel = tuning ? settings.targetPriorityLevel : 0;
+    const int priorityLevel = tuning ? effectiveTargetPriorityLevel() : 0;
     const auto keyOf = [&](const ObjectBase* object) {
         auto key = targetKeyOf(object);
         if (!tuning) return key;
@@ -1522,6 +1544,7 @@ bool QuantBot::knownEnemyStructure(const StructureBase* structure) const {
         || structure->getHealth() <= 0) return false;
     switch (structure->getItemID()) {
         case Structure_Wall: case Structure_Slab1: case Structure_Slab4: case Structure_Road: case Structure_PowerLine:
+        case Structure_Park:
             return false;
         default: break;
     }
@@ -1733,11 +1756,16 @@ void QuantBot::updateMusters() {
 // any other. The point, its clock and the launch gate's wait are saved (9863).
 
 Coord QuantBot::forwardBundlePoint(int clearance) {
+    // StrikeStaging: a staging strike keeps its point until it leaves; a new point would send the
+    // units already gathered on another walk (docs/formations.md "Strike staging").
+    if (strikeStaging() && bundleGateSince != 0 && bundlePoint.isValid()) return bundlePoint;
     const Uint32 now = getGameCycleCount();
     const bool unsafe = bundlePoint.isValid() && (!getMap().tileExists(bundlePoint) || dangerAt(bundlePoint) != 0);
     if (!unsafe && bundleCycle != std::numeric_limits<Uint32>::max() && now >= bundleCycle
         && now - bundleCycle < Uint32(MILLI2CYCLES(30000))) return bundlePoint;
     bundleCycle = now;
+    // StrikeStaging pools the army at home, not on the way to the enemy.
+    if (strikeStaging()) { bundlePoint = strikeHomePoint(clearance); return bundlePoint; }
     const Coord home = armyAssemblyAnchor();
     if (home.isInvalid()) { bundlePoint = Coord::Invalid(); return bundlePoint; }
     const Coord towards = observedFrontDirection(home);
@@ -1776,6 +1804,162 @@ Coord QuantBot::forwardBundlePoint(int clearance) {
         .set("forward_percent", forwardPercent).set("clearance", clearance)
         .set("built_up_tiles", builtUpDistance(bundlePoint, clearance)));
     return bundlePoint;
+}
+
+// ---- Strike staging (StrikeStaging): the pool, the strike size and the strike that is out --------
+//
+// Stefan, 2026-11-29: "the ai needs to monitor the success of its assaults. if it is unsuccessful
+// at a certain assault size it needs to use a larger assault force next time, up until it gets to a
+// large percentage of total mlimit. it needs to pool existing units as well as newly built units
+// into this attack squad." docs/formations.md "Strike staging".
+
+Coord QuantBot::strikeHomePoint(int clearance) {
+    const Coord home = armyAssemblyAnchor();
+    if (home.isInvalid()) return home;
+    // Open ground with room for the army: no mountain, building, bloom, danger or planned site, and
+    // at least clearance tiles from our buildings and roads (outside the city's streets).
+    auto open = [&](Coord p) {
+        if (!getMap().tileExists(p)) return false;
+        const auto* tile = getMap().getTile(p);
+        return !tile->isMountain() && !tile->hasAStructure() && !tile->isSpiceBloom() && dangerAt(p) == 0
+            && !onPlannedSite(p) && builtUpDistance(p, clearance) >= clearance;
+    };
+    Coord point = home;
+    int found = 0;   // ring of the point; -1: none within kStrikeHomeSearchTiles, the anchor itself
+    if (!open(home)) {
+        point = Coord::Invalid();
+        const Coord towards = observedFrontDirection(home);
+        int64_t best = 0;
+        for (int ring = 1; ring <= kStrikeHomeSearchTiles && point.isInvalid(); ++ring) {
+            for (int dy = -ring; dy <= ring; ++dy)
+                for (int dx = -ring; dx <= ring; dx += std::abs(dy) == ring ? 1 : 2 * ring) {
+                    const Coord p = home + Coord(dx, dy);
+                    if (!open(p)) continue;
+                    const int64_t facing = int64_t(dx) * towards.x + int64_t(dy) * towards.y;
+                    if (point.isInvalid() || facing > best) { point = p; best = facing; }
+                }
+            if (point.isValid()) found = ring;
+        }
+        if (point.isInvalid()) { point = home; found = -1; }
+    }
+    traceDecision("strike_home_point", AITelemetry::Record().set("x", point.x).set("y", point.y)
+        .set("home_x", home.x).set("home_y", home.y).set("ring", found).set("clearance", clearance)
+        .set("built_up_tiles", builtUpDistance(point, clearance)));
+    return point;
+}
+
+int QuantBot::strikeGrowthPercent() const {
+    return int(std::lround(botConfig().force.strikeStagingGrowth * 100.0f));
+}
+
+int64_t QuantBot::strikeSizeNow(int64_t start, int64_t& cap) const {
+    cap = Force::strikeCap(start, militaryValueLimit, botConfig().force.strikeStagingMaxPercent);
+    return Force::strikeSize(strike.size, start, cap);
+}
+
+void QuantBot::startStrike(const std::vector<Uint32>& ids, int64_t value, int64_t size, int64_t start,
+                           const ObjectBase* objective) {
+    constexpr int64_t kMax = std::numeric_limits<Sint32>::max();
+    strike.launched = std::max<Uint32>(1, getGameCycleCount());
+    strike.value = Sint32(std::clamp<int64_t>(value, 0, kMax));
+    strike.gatheredFor = Sint32(std::clamp<int64_t>(size, 0, kMax));
+    strike.start = Sint32(std::clamp<int64_t>(start, 0, kMax));
+    strike.members.clear();
+    for (const Uint32 id : ids)
+        if (const auto* unit = dynamic_cast<const UnitBase*>(getObject(id)); unit && unit->isAGroundUnit())
+            strike.members.insert(id);
+    strike.target = objective ? objective->getObjectID() : NONE_ID;
+    strike.targetAt = objective ? objective->getLocation() : Coord::Invalid();
+    strike.reached = false;
+    strike.destroyed = 0;
+}
+
+void QuantBot::joinStrike(const std::vector<Uint32>& ids, int64_t value) {
+    constexpr int64_t kMax = std::numeric_limits<Sint32>::max();
+    strike.value = Sint32(std::clamp<int64_t>(int64_t(strike.value) + value, 0, kMax));
+    for (const Uint32 id : ids)
+        if (const auto* unit = dynamic_cast<const UnitBase*>(getObject(id)); unit && unit->isAGroundUnit())
+            strike.members.insert(id);
+}
+
+void QuantBot::updateStrike() {
+    if (!strike.out()) return;
+    const Uint32 now = getGameCycleCount();
+    int64_t alive = 0, attacking = 0;
+    for (const Uint32 id : strike.members) {
+        const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+        if (!unit || unit->getOwner() != getHouse() || unit->getHealth() <= 0) continue;
+        const int64_t price = std::max(100, currentGame->objectData.data[unit->getItemID()][unit->getProductionHouseID()].price);
+        alive += price;
+        if (!customWave.members.count(id)) continue;
+        attacking += price;
+        if (!strike.reached && strike.targetAt.isValid() && tiles(unit->getLocation(), strike.targetAt) <= Force::kStrikeReachTiles)
+            strike.reached = true;
+    }
+    const auto end = Force::strikeEnd(ArmyPosturePolicy::holdsReinforcementsAtHome(armyPosture), attacking, strike.value,
+        ArmyPosturePolicy::elapsed(now, strike.launched), Uint32(MILLI2CYCLES(Force::kStrikeMaxMs)));
+    if (end == Force::kStrikeGoing) return;
+    const int64_t losses = std::max<int64_t>(0, int64_t(strike.value) - alive);
+    const bool success = Force::strikeSucceeded(strike.destroyed, losses, strike.reached);
+    const int64_t cap = Force::strikeCap(strike.start, militaryValueLimit, botConfig().force.strikeStagingMaxPercent);
+    const int growth = strikeGrowthPercent();
+    const auto next = Force::nextStrikeSize(strike.gatheredFor, strike.successes, success, strike.start, cap, growth);
+    ++forceStats.strikesScored;
+    if (success) ++forceStats.strikeSuccesses;
+    forceStats.strikeSize = int(std::min<int64_t>(next.size, std::numeric_limits<int>::max()));
+    SDL_Log("STRIKE_STAGING: house=%d event=scored end=%s success=%d destroyed=%d losses=%lld reached=%d value=%d "
+            "alive=%lld size=%d start=%d next=%lld streak=%d cap=%lld growth=%d members=%zu out_cycles=%u cycle=%u",
+            getHouse()->getHouseID(), Force::strikeEndName(end), int(success), strike.destroyed,
+            static_cast<long long>(losses), int(strike.reached), strike.value, static_cast<long long>(alive),
+            strike.gatheredFor, strike.start, static_cast<long long>(next.size), next.successes,
+            static_cast<long long>(cap), growth, strike.members.size(), ArmyPosturePolicy::elapsed(now, strike.launched), now);
+    traceDecision("strike_scored", AITelemetry::Record().set("end", Force::strikeEndName(end)).set("success", success)
+        .set("destroyed", strike.destroyed).set("losses", losses).set("reached", strike.reached)
+        .set("value", strike.value).set("size", strike.gatheredFor).set("next_size", next.size)
+        .set("streak", next.successes).set("cap", cap));
+    const Sint32 size = Sint32(std::min<int64_t>(next.size, std::numeric_limits<Sint32>::max()));
+    strike = Strike{};
+    strike.size = size;
+    strike.successes = next.successes;
+}
+
+void QuantBot::saveStrikeState(OutputStream& stream) const {
+    stream.writeSint32(strike.size);
+    stream.writeSint32(strike.successes);
+    stream.writeUint32(strike.launched);
+    stream.writeSint32(strike.value);
+    stream.writeSint32(strike.gatheredFor);
+    stream.writeSint32(strike.start);
+    stream.writeUint32(Uint32(strike.members.size()));
+    for (const Uint32 id : strike.members) stream.writeUint32(id);
+    stream.writeUint32(strike.target);
+    stream.writeSint32(strike.targetAt.x);
+    stream.writeSint32(strike.targetAt.y);
+    stream.writeBool(strike.reached);
+    stream.writeSint32(strike.destroyed);
+}
+
+void QuantBot::loadStrikeState(InputStream& stream) {
+    constexpr Uint32 kMaxMembers = 65536;
+    strike = Strike{};
+    strike.size = stream.readSint32();
+    strike.successes = stream.readSint32();
+    strike.launched = stream.readUint32();
+    strike.value = stream.readSint32();
+    strike.gatheredFor = stream.readSint32();
+    strike.start = stream.readSint32();
+    const Uint32 members = stream.readUint32();
+    if (members > kMaxMembers) throw std::runtime_error("Invalid strike members");
+    for (Uint32 i = 0; i < members; ++i) strike.members.insert(stream.readUint32());
+    strike.target = stream.readUint32();
+    strike.targetAt.x = stream.readSint32();
+    strike.targetAt.y = stream.readSint32();
+    strike.reached = stream.readBool();
+    strike.destroyed = stream.readSint32();
+    if (strike.size < 0 || strike.successes < 0 || strike.value < 0 || strike.gatheredFor < 0 || strike.start < 0
+        || strike.destroyed < 0 || (strike.targetAt.isValid() && !getMap().tileExists(strike.targetAt))
+        || strike.members.size() != members)
+        throw std::runtime_error("Invalid strike state");
 }
 
 bool QuantBot::bundleUnit(const UnitBase* unit, int radius, std::vector<BundleWalker>& walkers) {
@@ -1885,8 +2069,9 @@ void QuantBot::loadDefenceMemory(InputStream& stream) {
     estimateCycle = perimeterCycle = std::numeric_limits<Uint32>::max();
 }
 
-int QuantBot::bundledShareBps(const std::vector<Uint32>& ids, int radius) {
-    int64_t total = 0, bundledValue = 0;
+int64_t QuantBot::bundledValue(const std::vector<Uint32>& ids, int radius, int64_t& total) {
+    int64_t bundled = 0;
+    total = 0;
     for (const Uint32 id : ids) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
         if (!unit || unit->getHealth() <= 0) continue;
@@ -1894,9 +2079,15 @@ int QuantBot::bundledShareBps(const std::vector<Uint32>& ids, int radius) {
         total += price;
         const Coord at = unit->getLocation();
         if ((bundlePoint.isValid() && tiles(at, bundlePoint) <= radius)
-            || (bundleCentre.isValid() && tiles(at, bundleCentre) <= radius)) bundledValue += price;
+            || (bundleCentre.isValid() && tiles(at, bundleCentre) <= radius)) bundled += price;
     }
-    return total > 0 ? int(bundledValue * 10000 / total) : 10000;
+    return bundled;
+}
+
+int QuantBot::bundledShareBps(const std::vector<Uint32>& ids, int radius) {
+    int64_t total = 0;
+    const int64_t bundled = bundledValue(ids, radius, total);
+    return total > 0 ? int(bundled * 10000 / total) : 10000;
 }
 
 // ---- Two-angle attack (kForceSplit / kForceFlank) --------------------------------------------
@@ -2051,4 +2242,222 @@ void QuantBot::updateSplits() {
         }
         ++it;
     }
+}
+
+// ---- Turret clusters and the held mass (TurretClusters / MassHold, default off) ---------------
+//
+// docs/formations.md, "Turret clusters and the held mass". Stefan, 2026-11-21 (save nobuildup):
+// a house that is losing defends with rocket turret clusters and builds its army up, instead of
+// sending each new unit into a defence it cannot win.
+
+bool QuantBot::turretClustersActive() const {
+    return botConfig().force.turretClusters && gameMode == GameMode::Custom && outnumberedByEstimate();
+}
+
+int QuantBot::clusterTurretGoal() const {
+    if (!turretClustersActive()) return 0;
+    return Force::clusterTurretGoal(teamGroundArmyValue(), enemyThreatEstimate());
+}
+
+int QuantBot::clusterTurrets() const {
+    using QuantBotInternal::clusterCoreRank;
+    using QuantBotInternal::footprintDistance;
+    std::vector<std::pair<Coord, Coord>> cores;
+    for (const auto* structure : getStructureList())
+        if (structure->getOwner() == getHouse() && structure->getHealth() > 0 && clusterCoreRank(structure->getItemID()) >= 0)
+            cores.emplace_back(structure->getLocation(), structure->getStructureSize());
+    auto nearCore = [&](Coord p) {
+        for (const auto& [origin, size] : cores)
+            if (footprintDistance(p, origin, size) <= Force::kClusterReachTiles) return true;
+        return false;
+    };
+    int count = 0;
+    for (const auto* structure : getStructureList())
+        if (structure->getOwner() == getHouse() && structure->getHealth() > 0
+            && (structure->getItemID() == Structure_RocketTurret || structure->getItemID() == Structure_GunTurret)
+            && nearCore(structure->getLocation())) ++count;
+    for (const auto& entry : plannedStructures())
+        if ((entry.second.item == Structure_RocketTurret || entry.second.item == Structure_GunTurret)
+            && nearCore(entry.second.location)) ++count;
+    return count;
+}
+
+int64_t QuantBot::turretSupportNear(const ObjectBase* building) const {
+    if (!building) return 0;
+    const bool rocketsDark = currentGame->getGameInitSettings().getGameOptions().rocketTurretsNeedPower
+        && getHouse()->getProducedPower() < getHouse()->getPowerRequirement();
+    int64_t support = 0;
+    for (const auto* structure : getStructureList()) {
+        if (structure->getOwner() != getHouse() || structure->getHealth() <= 0) continue;
+        const Uint32 item = structure->getItemID();
+        if (item != Structure_GunTurret && (item != Structure_RocketTurret || rocketsDark)) continue;
+        if (tiles(structure->getLocation(), building->getClosestPoint(structure->getLocation()))
+            > Force::kMassTurretSupportTiles) continue;
+        const int price = currentGame->objectData.data[item][structure->getOriginalHouseID()].price;
+        support += (FixPoint(price) * structure->getHealth() / structure->getMaxHealth()).lround();
+    }
+    return support;
+}
+
+bool QuantBot::massHoldActive() const {
+    // Vanilla and campaign games are left alone: there MassHold measured level with a negative
+    // point estimate and alone lost the vanilla smoke game Hard v Easy 29505 (2026-11-22).
+    return botConfig().force.massHold && gameMode == GameMode::Custom
+        && currentGame && currentGame->isCitySimEnabled();
+}
+
+int QuantBot::gatherHeldMass(const std::vector<Uint32>& ids) {
+    Coord point = armyAssemblyAnchor();
+    if (point.isInvalid()) point = findBaseCentre(getHouse()->getHouseID());
+    if (point.isInvalid()) return 0;
+    const int radius = BlobWavePolicy::blobRadius(int(ids.size())) + 2;
+    std::set<int64_t> reserved;
+    int ordered = 0;
+    for (const Uint32 id : ids) {
+        const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+        // A hunter is on an offensive; holding a defence never recalls it.
+        if (!unit || !unit->isActive() || !unit->isRespondable() || unit->getOwner() != getHouse()
+            || unit->getAttackMode() == HUNT) continue;
+        // Already at home: it stands in Area Guard and fights what comes into reach.
+        if (tiles(unit->getLocation(), point) <= radius) continue;
+        const Coord destination = unit->getDestination();
+        if (unit->isMoving() && destination.isValid() && tiles(destination, point) <= radius) continue;
+        Coord slot = huntPartySlot(unit, point, radius, reserved);
+        if (slot.isInvalid()) slot = point;
+        doSetAttackMode(unit, AREAGUARD);
+        doMove2Pos(unit, slot.x, slot.y, false);
+        groundSquad.erase(id);
+        ++ordered;
+    }
+    return ordered;
+}
+
+// ---- Directed waves (CounterPunch / LeaderRaid / GangUpLeader, default off) --------------------
+//
+// docs/formations.md, "Counter-punch, leader raids and ganging up". A weak house cannot beat the
+// leader's army head-on; these choose the moment (a broken attack, the leader's army away) or the
+// target (a runaway leader). Read from live state and the saved wave/defence state only.
+
+bool QuantBot::directedWaveSwitches() const {
+    const auto& force = botConfig().force;
+    return (force.counterPunch || force.leaderRaid || force.gangUpLeader)
+        && autonomousCustomArmy() && !campaignPolicyApplies();
+}
+
+QuantBot::DirectedWave QuantBot::directedWave() const {
+    DirectedWave out;
+    if (!directedWaveSwitches()) return out;
+    const auto& force = botConfig().force;
+    const int myTeam = getHouse()->getTeamID();
+    const Uint32 now = getGameCycleCount();
+    struct Enemy { const UnitBase* unit; int64_t value; int house; };
+    std::vector<Enemy> enemies;
+    std::array<int64_t, NUM_HOUSES> army{};
+    for (const auto* unit : getUnitList()) {
+        if (!unit->getOwner() || unit->getHealth() <= 0 || !unit->isActive() || !unit->isAGroundUnit()
+            || !unit->canAttack() || !mobileCombatItem(unit->getItemID())) continue;
+        const House* owner = unit->getOwner();
+        if (owner->getTeamID() == myTeam || owner->isNatives() || !unit->isVisible(myTeam)) continue;
+        const int house = owner->getHouseID();
+        if (house < 0 || house >= NUM_HOUSES) continue;
+        const int64_t value = healthValue(unit);
+        army[house] += value;
+        enemies.push_back({unit, value, house});
+    }
+    out.own = ownGroundArmyValue();
+    int leader = -1;
+    for (int h = 0; h < NUM_HOUSES; ++h)
+        if (army[h] > 0 && (leader < 0 || army[h] > army[leader])) leader = h;
+    int otherHouses = 0;
+    for (int h = 0; h < NUM_HOUSES; ++h)
+        if (h != leader && army[h] > 0) { out.others += army[h]; ++otherHouses; }
+    if (leader >= 0) out.leader = army[leader];
+    auto teamOf = [](int house) {
+        const House* h = currentGame ? currentGame->getHouse(house) : nullptr;
+        return h ? h->getTeamID() : -1;
+    };
+    // A tracked wave still hunting, or one that left less than kDirectedRepeatMs ago, blocks a
+    // directed launch (the wave itself decides what happens next).
+    bool waveOut = false;
+    for (const Uint32 id : customWave.members)
+        if (const auto* member = dynamic_cast<const UnitBase*>(getObject(id));
+            member && member->getOwner() == getHouse() && member->getHealth() > 0 && member->getAttackMode() == HUNT) {
+            waveOut = true;
+            break;
+        }
+    const bool rested = customWave.launched == 0
+        || ArmyPosturePolicy::elapsed(now, customWave.launched) >= Uint32(MILLI2CYCLES(Force::kDirectedRepeatMs));
+    const bool free = !waveOut && rested;
+    if (force.counterPunch) {
+        bool recent = false;
+        for (const auto& [key, cycle] : defenceResponseCycles)
+            if (key % 2 == 0 && ArmyPosturePolicy::elapsed(now, cycle) <= Uint32(MILLI2CYCLES(Force::kCounterWindowMs))) {
+                recent = true;
+                break;
+            }
+        if (recent) {
+            out.watch = true;
+            bool clear = true;
+            for (const auto& enemy : enemies) {
+                for (const auto* structure : getStructureList())
+                    if (structure->getOwner() == getHouse() && structure->getHealth() > 0
+                        && tiles(enemy.unit->getLocation(), structure->getClosestPoint(enemy.unit->getLocation()))
+                            <= Force::kCounterClearTiles) {
+                        clear = false;
+                        break;
+                    }
+                if (!clear) break;
+            }
+            if (clear && free) {
+                out.kind = "counter_punch";
+                out.bypass = true;
+                const Coord home = findBaseCentre(getHouse()->getHouseID());
+                std::array<int64_t, NUM_HOUSES> near{};
+                if (home.isValid())
+                    for (const auto& enemy : enemies)
+                        if (tiles(enemy.unit->getLocation(), home) <= Force::kCounterAttackerTiles) near[enemy.house] += enemy.value;
+                int attacker = -1;
+                for (int h = 0; h < NUM_HOUSES; ++h)
+                    if (near[h] > 0 && (attacker < 0 || near[h] > near[attacker])) attacker = h;
+                out.team = attacker >= 0 ? teamOf(attacker) : -1;
+                return out;
+            }
+        }
+    }
+    if (force.leaderRaid && leader >= 0) {
+        const Coord base = findBaseCentre(leader);
+        if (base.isValid()) {
+            int64_t away = 0, guard = 0;
+            for (const auto& enemy : enemies) {
+                if (enemy.house != leader) continue;
+                const int distance = tiles(enemy.unit->getLocation(), base);
+                if (distance > Force::kRaidAwayTiles) away += enemy.value;
+                if (distance <= Force::kRaidHomeTiles) guard += enemy.value;
+            }
+            for (const auto* structure : getStructureList()) {
+                if (!structure->getOwner() || structure->getOwner()->getHouseID() != leader || structure->getHealth() <= 0
+                    || !structure->canAttack() || !knownEnemyStructure(structure)
+                    || tiles(structure->getLocation(), base) > Force::kRaidHomeTiles) continue;
+                const int price = currentGame->objectData.data[structure->getItemID()][structure->getOriginalHouseID()].price;
+                guard += (FixPoint(price) * structure->getHealth() / structure->getMaxHealth()).lround();
+            }
+            out.away = away;
+            out.guard = guard;
+            if (away * 10000 >= army[leader] * Force::kRaidAwayBps) {
+                out.watch = true;
+                if (free && out.own * 10000 >= guard * Force::kRaidStrengthBps) {
+                    out.kind = "leader_raid";
+                    out.bypass = true;
+                    out.team = teamOf(leader);
+                    return out;
+                }
+            }
+        }
+    }
+    if (force.gangUpLeader && leader >= 0 && otherHouses >= 1 && army[leader] >= out.others
+        && army[leader] * 10000 >= out.own * Force::kGangUpOwnBps) {
+        out.kind = "gang_up";
+        out.team = teamOf(leader);
+    }
+    return out;
 }

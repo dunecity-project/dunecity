@@ -190,7 +190,16 @@ sdl2::surface_ptr renderReadSurface(SDL_Renderer* renderer) {
         : SDL_GetRendererOutputSize(renderer,&rendererSize.w,&rendererSize.h);
     if(result != 0 || rendererSize.w <= 0 || rendererSize.h <= 0) return nullptr;
     sdl2::surface_ptr pScreen{ SDL_CreateRGBSurface(0, rendererSize.w, rendererSize.h, SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
-    if((pScreen == nullptr) || (SDL_RenderReadPixels(renderer, nullptr, SCREEN_FORMAT, pScreen->pixels, pScreen->pitch) != 0)) {
+    // A logical size smaller than the physical target makes sdl2-compat (SDL3) scale the
+    // already physical full-target rect again, so a 2x/3x read falls outside the
+    // target. Read with logical scaling off, then restore the caller's logical size.
+    int logicalWidth = 0, logicalHeight = 0;
+    SDL_RenderGetLogicalSize(renderer, &logicalWidth, &logicalHeight);
+    if(logicalWidth > 0 && logicalHeight > 0) SDL_RenderSetLogicalSize(renderer, 0, 0);
+    const int readResult = pScreen == nullptr ? -1
+        : SDL_RenderReadPixels(renderer, nullptr, SCREEN_FORMAT, pScreen->pixels, pScreen->pitch);
+    if(logicalWidth > 0 && logicalHeight > 0) SDL_RenderSetLogicalSize(renderer, logicalWidth, logicalHeight);
+    if(readResult != 0) {
         SDL_Log("Warning: renderReadSurface() failed: %s", SDL_GetError());
         return nullptr;
     }

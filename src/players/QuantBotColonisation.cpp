@@ -25,6 +25,10 @@
 #include <array>
 #include <iterator>
 #include <players/QuantBotFieldExpansionPolicy.h>
+#include <players/CityExpansionPolicy.h>
+#include <players/CityLessonsPolicy.h>
+#include <dunecity/RefineryPlacement.h>
+#include <players/QuantBotBuildPass.h>
 #include <sand.h>
 #include <MapSeed.h>
 #include <FileClasses/INIFile.h>
@@ -135,6 +139,8 @@ QuantBot::FieldExpansionPlan QuantBot::surveyFieldExpansion(const MCV* mcv) {
     auto legal = [&](Uint32 item, Coord at, bool inRange) {
         const auto size = getStructureSize(item);
         return getMap().okayToPlaceStructure(at.x,at.y,size.x,size.y,false,inRange ? getHouse() : nullptr,true)
+            && (!RefineryPlacement::refinery(item)
+                || RefineryPlacement::roadFreeSandSides(getMap(), at.x, at.y, size.x, size.y))
             && !overlapsReservedStructure(at.x,at.y,size.x,size.y)
             && !nearRecentStructureLoss(at.x,at.y,size.x,size.y)
             && preservesGroundAccess(item,at) && dangerAt(at,size) == 0;
@@ -153,7 +159,7 @@ QuantBot::FieldExpansionPlan QuantBot::surveyFieldExpansion(const MCV* mcv) {
             if (s->getOwner() == getHouse() && s->getHealth() > 0
                 && (s->getItemID() == Structure_GunTurret || s->getItemID() == Structure_RocketTurret)
                 && blockDistance(at,s->getLocation()) <= 6) { covered = true; break; }
-        if (!covered) for (const auto& reservation : reservedStructures)
+        if (!covered) for (const auto& reservation : plannedStructures())
             if ((reservation.second.item == Structure_GunTurret || reservation.second.item == Structure_RocketTurret)
                 && blockDistance(at,reservation.second.location) <= 6) { covered = true; break; }
         if (covered) continue;
@@ -316,6 +322,7 @@ Coord QuantBot::findRockExpansionSite(const MCV* mcv, bool needsLocalSpace) {
         out.unsafe=(dangerKnown&&tacticalDanger[y*w+x]>0)||blocked[y*w+x]
             ||yardLosses[y*w+x]>=kRepeatedYardLossLimit;
         const bool inBuildRange=out.rock&&anchors.anyWithin(x,y,BUILDRANGE);
+        out.home=inBuildRange;
         freeInRange[y*w+x]=inBuildRange&&out.free;
         // Room for a future building, which is not the same as a free tile:
         // zoned and reserved ground is spoken for, and a unit parked on rock
@@ -333,6 +340,10 @@ Coord QuantBot::findRockExpansionSite(const MCV* mcv, bool needsLocalSpace) {
         availableBaseRock=freeBase;
         availableBaseFootprints=QuantBotColonisationPolicy::freeFootprints(w,h,buildable,2,2,
             QuantBotColonisationPolicy::kCrampedFootprints);
+        // Diagnostic only (ECONOMY_STATE free_footprints): how much room the home rock has, uncapped.
+        // Free room counted up to 400 footprints: EconomyFirst's yard target, and ECONOMY_STATE free_footprints.
+        availableBaseFootprintsWide=currentGame->isCitySimEnabled() && (economyFirstEnabled() || economyLogEnabled())
+            ? QuantBotColonisationPolicy::freeFootprints(w,h,buildable,2,2,400) : -1;
     }
     if(mcv && mcv->getLocation().isValid()) starts.push_back(mcv->getY()*w+mcv->getX());
     if(!mcv && starts.empty()) {
@@ -386,7 +397,14 @@ Coord QuantBot::findRockExpansionSite(const MCV* mcv, bool needsLocalSpace) {
             && (!mainYard || structure->getObjectID()<mainYard->getObjectID())) mainYard=structure;
     const int mainBase=mainYard ? mainYard->getY()*w+mainYard->getX() : -1;
     survey.next("ai.rock_survey.choose");
-    const auto result=RockExpansionPolicy::choose(w,h,tiles,starts,enemies,reserved,mainBase,civWars?24:48);
+    RockExpansionPolicy::Rejects rejects;
+    // AiRockExpansion: while its city has nowhere left to zone, far ground on a formation it already holds counts
+    // as other rock too (CityExpansionPolicy::kOwnFormationGap). Civ Wars team ends keep their own rule.
+    const int ownFormationGap=rockExpansionEnabled()&&cityExpansion.zoneRoomExhausted&&!civWars
+        ? CityExpansionPolicy::kOwnFormationGap : 0;
+    const auto result=RockExpansionPolicy::choose(w,h,tiles,starts,enemies,reserved,mainBase,civWars?24:48,
+        ownFormationGap,mcv ? nullptr : &rejects);
+    if(!mcv) {rockSurveyRejects=rejects;rockSurveyRefused=false;}
     if(!result.valid())return Coord::Invalid();
     const Coord site(result.x,result.y);
     if(!overlapsReservedStructure(site.x,site.y,2,2)&&preservesGroundAccess(Structure_ConstructionYard,site)) {
@@ -399,6 +417,7 @@ Coord QuantBot::findRockExpansionSite(const MCV* mcv, bool needsLocalSpace) {
             .set("base_production_room_blocked",baseProductionRoomBlocked));
         return site;
     }
+    if(!mcv) rockSurveyRefused=true;
     return Coord::Invalid();
 }
 
@@ -430,6 +449,10 @@ QuantBotColonisationPolicy::Demand QuantBot::colonisationDemand(int mcvsIncludin
     demand.yards=getHouse()->getNumItems(Structure_ConstructionYard);
     demand.mcvsIncludingQueued=mcvsIncludingQueued;
     demand.yardLimit=yardLimit;
+    // AiRockExpansion: the city has nowhere left to zone or its zones stopped growing (planCityExpansion).
+    // AiParallelYards: further yards stay home as production capacity.
+    demand.zoneRoomExhausted=rockExpansionEnabled()&&cityExpansion.zoneRoomExhausted;
+    demand.homeYards=parallelYardsEnabled();
     // Strategic islands become a separate reason to buy/send one colonist
     // only after the first ground wave. colonySiteOpen() keeps the core,
     // danger, reachability and lost-colonist gates; a roomy home means its
@@ -462,7 +485,7 @@ bool QuantBot::colonisationMcvDue(int mcvsIncludingQueued, int yardLimit) const 
     return QuantBotColonisationPolicy::due(colonisationDemand(mcvsIncludingQueued,yardLimit));
 }
 
-bool QuantBot::colonyMissionDue(const MCV* pMCV) const {
+bool QuantBot::colonyMissionDue(const MCV* pMCV, bool* byZoneRoom) const {
     // The MCV in hand may have been bought for anything; what decides its job
     // is the base it stands in. A built-out base sends it away, and so does a
     // formation that already runs its share of yards or a ready generated
@@ -470,17 +493,301 @@ bool QuantBot::colonyMissionDue(const MCV* pMCV) const {
     // destination ever sends one across the map, under exactly the rules that
     // would have bought a colonist, so campaigns, helpers and capped games
     // keep the behaviour they had.
+    if(byZoneRoom) *byZoneRoom=false;
     auto demand=colonisationDemand(0,getGameInitSettings().getGameOptions().maximumNumberOfConstructionYardsOverride);
     // The formation flood only runs for an MCV that could actually leave.
     if(!QuantBotColonisationPolicy::colonisationAllowed(demand)||!demand.siteAvailable) return false;
     if(pMCV&&pMCV->getLocation().isValid()) demand.yardsOnFormation=yardsOnFormation(pMCV->getLocation());
-    return QuantBotColonisationPolicy::missionDue(demand);
+    auto due=[&](const QuantBotColonisationPolicy::Demand& d) {
+        // EconomyFirst (Stefan, 2026-11-28: "the mcvs can expand whenever ... but sometimes if there is a lot of
+        // rock connected to main base there is no need to expand. expansion is for when you lack space"): a house
+        // the switch acts for leaves only when its home rock is built out (fewer than kCrampedFootprints free 2x2
+        // footprints in build range), it has nowhere left to zone (AiRockExpansion) or a strategic formation is
+        // wanted; a formation's yard share alone is not a reason.
+        if(cityLessons.economyFirstActiveNow) {
+            if(d.yardLimit > 0 && d.yards >= d.yardLimit) return false;
+            return QuantBotColonisationPolicy::builtOut(d) || d.strategicSiteWanted || d.zoneRoomExhausted;
+        }
+        return QuantBotColonisationPolicy::missionDue(d);
+    };
+    const bool mission=due(demand);
+    if(byZoneRoom&&mission&&demand.zoneRoomExhausted) {
+        auto without=demand;
+        without.zoneRoomExhausted=false;
+        *byZoneRoom=!due(without);
+    }
+    return mission;
+}
+
+bool QuantBot::openingRefineryAvailable(Uint32 item, int technology) const {
+    if (!currentGame || !campaignPermitsStructure(item)
+        || (item != Structure_Refinery && !ModManager::instance().isTornieFamilyContentActive())) return false;
+    const auto& spec = currentGame->objectData.data[item][technology];
+    // These are scenario/technology gates, not today's missing Wind Trap,
+    // yard upgrade or other prerequisite: the opening has yet to build those.
+    // Produced Refineries/Doublefineries include a worker even below its
+    // manufacturing tech. A Worfinery includes none, but its enabled direct
+    // Harvester offer bypasses technology and prerequisite gates.
+    return spec.enabled && spec.builder == Structure_ConstructionYard
+        && spec.techLevel <= getHouse()->getTechLevel()
+        && (item != Structure_Worfinery || getAIHarvesterCount() > 0
+            || currentGame->objectData.data[Unit_Harvester][technology].enabled);
+}
+
+bool QuantBot::openingNeedsRefineryShore() {
+    if (!currentGame || getHouse()->getNumItems(Structure_ConstructionYard) > 0
+        || getAIRefineryBays() > 0) return false;
+    if (currentGame->isCitySimEnabled() && getHouse()->getCapacity() > 0) {
+        if (const auto* sim = currentGame->getCitySimulation()) {
+            const auto& state = sim->getHouseState(getHouse()->getHouseID());
+            const int land = state.avgLandValue > 0 ? state.avgLandValue : 128;
+            const int tax = DuneCity::annualPerMinute(DuneCity::computeAnnualTaxRevenue(
+                state.taxBaseEighths, sim->getCityTax(getHouse()->getHouseID()), land));
+            const int upkeep = DuneCity::annualPerMinute(state.lastPoliceExpense)
+                + (getHouse()->isPowerRequired() ? getHouse()->getPowerRequirement() / 8 : 0);
+            if (tax > upkeep) return false;
+        }
+    }
+
+    const bool workers = getAIHarvesterCount() > 0;
+    if (!workers && (getHouse()->isHarvesterLimitReached() || !campaignCanAddHarvester())) return false;
+    auto& regions = openingShoreGeometry.spiceRegions;
+    regions.clear();
+    for (const auto* unit : getUnitList()) {
+        if (unit->getOwner() != getHouse() || unit->getItemID() != Unit_MCV
+            || unit->getHealth() <= 0 || !getMap().tileExists(unit->getLocation())) continue;
+        const int technology = unit->getProductionHouseID();
+        bool refinery = false;
+        for (const Uint32 item : {Structure_Refinery, Structure_Doublefinery, Structure_Worfinery})
+            refinery = refinery || openingRefineryAvailable(item, technology);
+        if (!refinery) continue;
+        const int region = getMap().vehicleTerrainRegion(unit->getLocation());
+        if (region && std::none_of(regions.begin(), regions.end(),
+                [&](const auto& entry) { return entry.first == region; }))
+            regions.emplace_back(region, 0);
+    }
+    if (regions.empty()) return false;
+
+    int competitors = 0;
+    for (int h = 0; h < NUM_HOUSES; ++h) {
+        const auto* house = getHouse(h);
+        if (house && !house->isNatives()
+            && (house->getNumStructures() > 0 || house->getNumItems(Unit_MCV) > 0)) ++competitors;
+    }
+    // Use the economy's existing worker-viability rule with live harvestable
+    // spice. The opening can precede the first lastCalculatedSpice refresh.
+    const int limit = std::max(harvesterLimit, workers ? 1 : 0);
+    if (limit <= 0) return false;
+    const int w = getMap().getSizeX(), h = getMap().getSizeY();
+    const size_t count = static_cast<size_t>(w) * h;
+    const Uint64* bits = &getMap() == currentGameMap ? currentGameMap->spiceTileBits() : nullptr;
+    for (size_t first = 0; first < count; first += 64) {
+        const Uint64 word = bits ? bits[first >> 6] : ~Uint64{0};
+        if (!word) continue;
+        for (unsigned bit = 0; bit < 64 && first + bit < count; ++bit) {
+            if (!(word & (Uint64{1} << bit))) continue;
+            const size_t index = first + bit;
+            const Coord at(static_cast<int>(index / h), static_cast<int>(index % h));
+            const auto* tile = getMap().getTile(at);
+            if (!tile->hasSpice() || tile->hasAStructure() || tile->hasCityZone() || tile->isMountain()) continue;
+            const int region = getMap().vehicleTerrainRegion(at);
+            const auto available = std::find_if(regions.begin(), regions.end(),
+                [&](const auto& entry) { return entry.first == region; });
+            if (available == regions.end()) continue;
+            available->second += tile->getSpice().lround();
+            if (QuantBotBuildPolicy::desiredSpiceHarvesters(static_cast<int>(std::min<int64_t>(
+                    available->second, std::numeric_limits<int>::max())), competitors, limit) > 0) return true;
+        }
+    }
+    return false;
+}
+
+bool QuantBot::openingRefineryReachable(Coord yardOrigin) {
+    const MCV* source = nullptr;
+    for (const auto* unit : getUnitList()) {
+        if (unit->getOwner() != getHouse() || unit->getItemID() != Unit_MCV || unit->getHealth() <= 0) continue;
+        const auto* mcv = static_cast<const MCV*>(unit);
+        if (!source || mcv->getLocation() == yardOrigin) source = mcv;
+        if (mcv->getLocation() == yardOrigin) break;
+    }
+    if (!source || !currentGame) return false;
+    const auto danger = buildingSiteDanger();
+    return openingRefineryReachable(yardOrigin, source->getProductionHouseID(), danger.get());
+}
+
+bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const SiteDanger* danger) {
+    const auto& map = getMap();
+    const Coord yardSize = getStructureSize(Structure_ConstructionYard);
+    const bool city = currentGame->isCitySimEnabled();
+    auto inside = [](int x, int y, Coord at, Coord size) {
+        return x >= at.x && x < at.x + size.x && y >= at.y && y < at.y + size.y;
+    };
+    auto footprint = [&](Uint32 item, Coord at, Coord size) {
+        // Ignore the absent build anchor, not occupancy. Only our own movable
+        // traffic may stand on a prospective footprint, exactly as placement.
+        // A CY item can have city placement rules; MCV::canDeploy cannot.
+        // Its entire actual footprint must satisfy the raw all-rock rule.
+        const bool legal = item == Structure_ConstructionYard
+            ? map.okayToPlaceStructure(at.x, at.y, size.x, size.y, false, nullptr, true)
+            : map.okayToPlaceStructure(at.x, at.y, size.x, size.y, false, nullptr, true, item);
+        if (!legal) return false;
+        for (int y = at.y; y < at.y + size.y; ++y)
+            for (int x = at.x; x < at.x + size.x; ++x) {
+                const auto* tile = map.getTile(x, y);
+                if (tileBlocksOwnPlacement(tile) || (item == Structure_ConstructionYard && !tile->isRock())) return false;
+            }
+        return !overlapsReservedStructure(at.x, at.y, size.x, size.y)
+            && !nearRecentStructureLoss(at.x, at.y, size.x, size.y)
+            && !rocketTurretRangeBans(at, size, item, danger)
+            && siteDangerAt(at, size, item, danger) == 0
+            && reactorClearance(item, at) && preservesGroundAccess(item, at)
+            && (!city || (QuantBotInternal::cityRoadImpact(map, at.x, at.y, size.x, size.y, item).preservesConnections
+                && !QuantBotInternal::wouldLandlockNeighbouringZone(map, getHouse()->getHouseID(),
+                    at.x, at.y, size.x, size.y)));
+    };
+    if (!footprint(Structure_ConstructionYard, yardOrigin, yardSize)) return false;
+    const int range = BUILDRANGE + (getHouse()->hasRadarResearch(radar::BaseExpansion) ? 2 : 0);
+    for (const Uint32 item : {Structure_Refinery, Structure_Doublefinery, Structure_Worfinery}) {
+        if (!openingRefineryAvailable(item, technology)) continue;
+        const Coord size = getStructureSize(item);
+        // Exact Map::isWithinBuildRange box dilation of the future yard tiles,
+        // not a guessed radius around a centred MCV.
+        const int x0 = std::max(0, yardOrigin.x - range - size.x + 1);
+        const int y0 = std::max(0, yardOrigin.y - range - size.y + 1);
+        const int x1 = std::min(map.getSizeX() - size.x, yardOrigin.x + yardSize.x - 1 + range);
+        const int y1 = std::min(map.getSizeY() - size.y, yardOrigin.y + yardSize.y - 1 + range);
+        for (int x = x0; x <= x1; ++x) for (int y = y0; y <= y1; ++y) {
+            const Coord at(x, y);
+            if (CityPlacementPolicy::overlaps(x, y, size.x, size.y,
+                    yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y)) continue;
+            const unsigned sides = RefineryPlacement::roadFreeSandSides(map, x, y, size.x, size.y);
+            if (!sides || RefineryPlacement::overlapsSandSide(sides, x, y, size.x, size.y,
+                    yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y)) continue;
+            bool edgeTaken = false;
+            for (int ey = y - 1; ey <= y + size.y && !edgeTaken; ++ey)
+                for (int ex = x - 1; ex <= x + size.x; ++ex)
+                    if (RefineryPlacement::onSandSide(sides, ex - x, ey - y, size.x, size.y)
+                        && overlapsReservedStructure(ex, ey, 1, 1)) { edgeTaken = true; break; }
+            if (edgeTaken) continue;
+            if (city) {
+                // House::placeStructure paves the CY ring before any refinery
+                // is planned. A future road on ANY sand-facing strip invalidates
+                // this pair; do not rely on later bulldozing somebody's road.
+                for (int dy = -1; dy <= yardSize.y && !edgeTaken; ++dy)
+                    for (int dx = -1; dx <= yardSize.x; ++dx) {
+                        const int tx = yardOrigin.x + dx, ty = yardOrigin.y + dy;
+                        if (inside(tx, ty, yardOrigin, yardSize) || !map.tileExists(tx, ty)
+                            || !RefineryPlacement::overlapsSandSide(sides, x, y, size.x, size.y, tx, ty, 1, 1)) continue;
+                        const auto* tile = map.getTile(tx, ty);
+                        // Passing units may leave before the deploy command:
+                        // never use their temporary presence to suppress a road.
+                        if (tile->hasAStructure() || !DuneCity::isCityBuildableTerrain(tile->getType())
+                            || RefineryPlacement::sandFrontageAt(map, tx, ty)) continue;
+                        edgeTaken = true;
+                        break;
+                    }
+                if (edgeTaken || !RefineryPlacement::cityFrontage(map, x, y, size.x, size.y, sides,
+                        [&](int tx, int ty) {
+                            return !inside(tx, ty, yardOrigin, yardSize)
+                                && !overlapsReservedStructure(tx, ty, 1, 1);
+                        })) continue;
+            }
+            if (!footprint(item, at, size)) continue;
+            if (!openingPairPreservesAccess(yardOrigin, item, at)) continue;
+            return true;
+        }
+    }
+    return false;
+}
+
+Coord QuantBot::findOpeningShoreLocation(const MCV* mcv) {
+    const auto& map = getMap();
+    const Coord from = mcv->getLocation(), yardSize = getStructureSize(Structure_ConstructionYard);
+    if (!map.tileExists(from)) return Coord::Invalid();
+    const int w = map.getSizeX(), h = map.getSizeY(), technology = mcv->getProductionHouseID();
+    int extent = 0;
+    for (const Uint32 item : {Structure_Refinery, Structure_Doublefinery, Structure_Worfinery})
+        if (openingRefineryAvailable(item, technology)) {
+            const Coord size = getStructureSize(item);
+            extent = std::max({extent, size.x, size.y});
+        }
+    if (!extent) return Coord::Invalid();
+    const int radius = BUILDRANGE + (getHouse()->hasRadarResearch(radar::BaseExpansion) ? 2 : 0) + extent;
+    const size_t count = static_cast<size_t>(w) * h, start = static_cast<size_t>(from.y) * w + from.x;
+    auto& geometry = openingShoreGeometry;
+    if (geometry.map != &map || geometry.revision != map.getPathingRevision() || geometry.radius != radius
+        || geometry.reachable.size() != count || !geometry.reachable[start]) {
+        geometry.map = &map; geometry.revision = map.getPathingRevision(); geometry.radius = radius;
+        geometry.reachable.assign(count, 0);
+        geometry.flood.clear(); geometry.flood.reserve(count);
+        geometry.sites.clear();
+        geometry.sortedFrom = Coord::Invalid();
+        geometry.reachable[start] = 1;
+        geometry.flood.push_back(static_cast<int>(start));
+        // One reachable component per geometry revision, NOT a map flood for
+        // each yard or refinery candidate. Passing traffic is not topology.
+        for (size_t i = 0; i < geometry.flood.size(); ++i) {
+            const int p = geometry.flood[i], x = p % w, y = p / w;
+            for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+                if ((!dx && !dy) || !map.tileExists(x + dx, y + dy)) continue;
+                const int n = (y + dy) * w + x + dx;
+                if (geometry.reachable[n]) continue;
+                const auto* tile = map.getTile(x + dx, y + dy);
+                if (tile->isMountain() || tile->hasAStructure() || tile->hasCityZone()) continue;
+                geometry.reachable[n] = 1;
+                geometry.flood.push_back(n);
+            }
+        }
+        geometry.sand.build(w, h, [&](int x, int y) {
+            const auto* tile = map.getTile(x, y);
+            return tile->isSand() || tile->isDunes() || tile->hasSpice();
+        });
+        for (int x = 0; x + yardSize.x <= w; ++x) for (int y = 0; y + yardSize.y <= h; ++y) {
+            if (!geometry.reachable[static_cast<size_t>(y) * w + x]
+                || !geometry.sand.anyNearFootprint(x, y, yardSize.x, yardSize.y, radius)
+                || !map.okayToPlaceStructure(x, y, yardSize.x, yardSize.y, false, nullptr, true)) continue;
+            bool clear = true;
+            for (int dy = 0; dy < yardSize.y && clear; ++dy) for (int dx = 0; dx < yardSize.x; ++dx)
+                if (map.getTile(x + dx, y + dy)->hasAStructure()
+                    || map.getTile(x + dx, y + dy)->isMountain()) { clear = false; break; }
+            if (clear) geometry.sites.emplace_back(x, y);
+        }
+    }
+    // The radius-25 window is exhausted before any distant shore is offered.
+    // Stable geometry reuses ONLY coastal origins, including after failure:
+    // there is no repeated full-map/inner-room scan on the five-second retry.
+    auto distance = [&](Coord at) { return std::max(std::abs(at.x - from.x), std::abs(at.y - from.y)); };
+    if (geometry.sortedFrom != from) {
+        std::sort(geometry.sites.begin(), geometry.sites.end(), [&](Coord a, Coord b) {
+            const int da = distance(a), db = distance(b);
+            return da != db ? da < db : a.x != b.x ? a.x < b.x : a.y < b.y;
+        });
+        geometry.sortedFrom = from;
+    }
+    const auto danger = buildingSiteDanger();
+    for (const Coord at : geometry.sites)
+        if (openingRefineryReachable(at, technology, danger.get())) {
+            if (AITelemetry::log().enabled())
+                traceDecision("mcv_opening_shore", AITelemetry::Record().set("mcv", mcv->getObjectID())
+                    .set("result", "shore_found").set("x", from.x).set("y", from.y)
+                    .set("target_x", at.x).set("target_y", at.y).set("local", distance(at) <= 25));
+            return at;
+        }
+    if (AITelemetry::log().enabled())
+        traceDecision("mcv_opening_shore", AITelemetry::Record().set("mcv", mcv->getObjectID())
+            .set("result", "no_legal_shore").set("x", from.x).set("y", from.y)
+            .set("reachable_tiles", static_cast<int>(geometry.flood.size()))
+            .set("coastal_origins", static_cast<int>(geometry.sites.size())));
+    return Coord::Invalid();
 }
 
 // The opening search, for an MCV that is not growing an existing city base:
 // city growth and colonisation are chosen by manageMcv instead.
 Coord QuantBot::findMcvPlaceLocation(const MCV* pMCV) {
     AITelemetry::PerformanceScope perfScope("ai.findMcvPlaceLocation", getGameCycleCount(), getHouse()->getHouseID());
+    if (openingNeedsRefineryShore()) return findOpeningShoreLocation(pMCV);
+    const bool firstYard = getHouse()->getNumItems(Structure_ConstructionYard) == 0;
+    const auto openingDanger = firstYard ? buildingSiteDanger() : nullptr;
 	// Always search for best location near the MCV's current position
 	// This works for both first MCV and expansion MCVs.
 	//
@@ -511,7 +818,11 @@ Coord QuantBot::findMcvPlaceLocation(const MCV* pMCV) {
 
 			if (getMap().okayToPlaceStructure(placeLocationX, placeLocationY, 2, 2, false, nullptr)
                 && !overlapsReservedStructure(placeLocationX,placeLocationY,2,2)
-                && preservesGroundAccess(Structure_ConstructionYard,placeLocation)) {
+                && preservesGroundAccess(Structure_ConstructionYard,placeLocation)
+                && (!firstYard || (!rocketTurretRangeBans(placeLocation, getStructureSize(Structure_ConstructionYard),
+                        Structure_ConstructionYard, openingDanger.get())
+                    && siteDangerAt(placeLocation, getStructureSize(Structure_ConstructionYard),
+                        Structure_ConstructionYard, openingDanger.get()) == 0))) {
 				int locationScore = 0;
 
 				// Calculate distance penalty (closer is better)
@@ -613,6 +924,17 @@ bool QuantBot::onOwnRockFormation(Coord site) const {
         }
     }
     return false;
+}
+
+bool QuantBot::farFromBuildRange(Coord site) const {
+    const auto& map=getMap();
+    const int gap=CityExpansionPolicy::kOwnFormationGap;
+    for(int y=site.y-gap+1;y<=site.y+gap;++y) for(int x=site.x-gap+1;x<=site.x+gap;++x) {
+        if(!map.tileExists(x,y)) continue;
+        const auto* tile=map.getTile(x,y);
+        if(tile->isRock()&&!tile->isMountain()&&map.isWithinBuildRange(x,y,getHouse())) return false;
+    }
+    return true;
 }
 
 namespace {
@@ -738,9 +1060,14 @@ bool QuantBot::mcvMayDeployHere(const MCV* pMCV, bool expansion) {
 bool QuantBot::mcvSiteRulesAllow(const MCV* pMCV, bool expansion) {
     const Coord at=pMCV->getLocation();
     if(overlapsReservedStructure(at.x,at.y,2,2)
-        || !preservesGroundAccess(Structure_ConstructionYard,at)) return false;
-    // An opening yard keeps the original rule: a legal footprint is enough.
-    if(!expansion) return true;
+        || !preservesGroundAccess(Structure_ConstructionYard,at)
+        // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h): a yard is a building.
+        || rocketTurretRangeBans(at,getStructureSize(Structure_ConstructionYard),Structure_ConstructionYard)) return false;
+    // Tax/no-spice/authored exemptions skip shore, never the first yard's
+    // no-fire rule. Later yards retain their existing expansion checklist.
+    if(!expansion) return (getHouse()->getNumItems(Structure_ConstructionYard) > 0
+            || siteDangerAt(at, getStructureSize(Structure_ConstructionYard), Structure_ConstructionYard) == 0)
+        && (!openingNeedsRefineryShore() || openingRefineryReachable(at));
     if(dangerAt(at,Coord(2,2))>0
         || lostYardsNear(at.x,at.y,kRepeatedYardLossRadius)>=kRepeatedYardLossLimit) return false;
     // Growth on the rock the base already holds is ordinary building work. It
@@ -841,6 +1168,25 @@ void QuantBot::manageMcv(const MCV* pMCV) {
         clearPlacementCache();
     }
     const Uint32 id=pMCV->getObjectID();
+    if (const auto lift=airliftJobs.find(id); lift!=airliftJobs.end()) {
+        if (lift->second.kind==AirliftKind::Colonist) return;
+        // A ground mission's drop is persisted by the existing airlift save format too.
+        // Reconstitute the ordinary MCV assignment if this was a reload during preparation/transit.
+        if (lift->second.kind==AirliftKind::ColonistGround && !mcvExpansionSites.count(id)) {
+            mcvExpansionSites[id]=lift->second.drop;mcvSurveyCycles[id]=getGameCycleCount();
+        }
+    }
+    // MCV_LOST evidence (EconomyFirst, Stefan 2026-11-28: "the mcvs can expand whenever"): where each MCV goes,
+    // so a loss before deploying can be told apart by site, distance, escort and attacker.
+    if (currentGame->isCitySimEnabled() && economyLogEnabled()) {
+        auto& track=cityLessons.mcvTracks[id];
+        if (track.born==0) { track.born=getGameCycleCount()+1; track.start=pMCV->getLocation(); }
+        track.last=pMCV->getLocation();
+        if (const auto it=mcvExpansionSites.find(id); it!=mcvExpansionSites.end()) track.target=it->second;
+        int escorts=0;
+        for (const auto& entry : colonistEscorts()) escorts+=entry.second==id;
+        track.escorts=escorts;
+    }
     // Progress refreshes the retry timer; traffic gets a grace period after arrival.
     if(pMCV->isMoving()) {
         mcvSurveyCycles[id]=getGameCycleCount();
@@ -884,8 +1230,10 @@ void QuantBot::manageMcv(const MCV* pMCV) {
         // formation, so without this it could be sent between two equally good
         // formations, or back home, for ever.
         const bool onTrip=target.isValid()&&mcvSiteUsable(pMCV,target)&&!onOwnRockFormation(target);
-        const bool colonise=onTrip||colonyMissionDue(pMCV);
+        bool byZoneRoom=false;
+        const bool colonise=onTrip||colonyMissionDue(pMCV,&byZoneRoom);
         Coord site=onTrip ? target : colonise ? findRockExpansionSite(pMCV) : Coord::Invalid();
+        const bool colonyChosen=!onTrip&&site.isValid();
         choice=site.isValid() ? "colony" : "local";
         if(!site.isValid()) {
             site=findLocalDeploySite(pMCV,(deployableHere||stale) ? Coord::Invalid() : target);
@@ -910,6 +1258,13 @@ void QuantBot::manageMcv(const MCV* pMCV) {
         if(site.isValid()) {
             target=site;
             mcvExpansionSites[id]=site;
+            // AiRockExpansion: a colonist committed to new rock (own=1: no other rule would have sent it).
+            if(colonyChosen&&rockExpansionEnabled()&&cityExpansion.colonists.emplace(id,byZoneRoom).second)
+                SDL_Log("ROCK_EXPANSION: house=%d event=sent own=%d mcv=%u x=%d y=%d target_x=%d target_y=%d "
+                        "no_zone_site=%d zones=%d free_footprints=%d yards=%d cycle=%u", getHouse()->getHouseID(),
+                        int(byZoneRoom), id, location.x, location.y, site.x, site.y, int(cityExpansion.noZoneSite),
+                        cityExpansion.zoneCount, availableBaseFootprints,
+                        getHouse()->getNumItems(Structure_ConstructionYard), cycle);
         } else if(!mcvSiteUsable(pMCV,target)) {
             target=Coord::Invalid();
             mcvExpansionSites.erase(id);
@@ -917,6 +1272,7 @@ void QuantBot::manageMcv(const MCV* pMCV) {
         }
     }
 
+    if (target.isValid() && prepareColonistTrip(pMCV,target)) return;
     const bool atTarget=target.isValid()&&target==location;
     const bool ready=(!expansion||atTarget)&&deployableHere;
     // Read what the trace needs while the MCV still exists: a successful
@@ -928,12 +1284,31 @@ void QuantBot::manageMcv(const MCV* pMCV) {
         ^static_cast<uint64_t>(expansion?1:0);
     const bool report=ready||lastMcvTrace[id]!=signature;
     const bool couldDeploy=pMCV->canDeploy();
-    const bool ownFormation=report&&expansion&&onOwnRockFormation(location);
+    const bool ownFormation=report&&onOwnRockFormation(location);
+    // AiRockExpansion: far ground on a formation the city already holds is a colony too (kOwnFormationGap).
+    const bool farGround=ownFormation&&rockExpansionEnabled()&&farFromBuildRange(location);
     const int formationYards=report&&expansion ? yardsOnFormation(location) : 0;
     const bool colonyMission=report&&colonyMissionDue(pMCV);
     const bool deployed=ready&&doDeploy(pMCV);
     bool clearing=false;
+    if(deployed && currentGame->isCitySimEnabled() && economyLogEnabled()) {
+        // MCV_DEPLOYED (EconomyFirst evidence): where a yard went up and how far the nearest enemy building is.
+        int enemyGap=-1;
+        for (const auto* structure : getStructureList()) {
+            if (!structure->getOwner() || structure->getHealth() <= 0
+                || structure->getOwner()->getTeamID() == getHouse()->getTeamID()) continue;
+            const int gap=blockDistance(location, structure->getClosestPoint(location)).lround();
+            if (enemyGap < 0 || gap < enemyGap) enemyGap=gap;
+        }
+        SDL_Log("MCV_DEPLOYED: house=%d mcv=%u x=%d y=%d enemy_tiles=%d yards=%d choice=%s home=%d cycle=%u",
+                getHouse()->getHouseID(), id, location.x, location.y, enemyGap,
+                getHouse()->getNumItems(Structure_ConstructionYard), choice, int(ownFormation),
+                getGameCycleCount());
+    }
     if(deployed) {
+        noteCityExpansionDeploy(id,location,ownFormation&&!farGround);
+        colonistDeployed(id,location);
+        cityLessons.mcvTracks.erase(id);
         mcvExpansionSites.erase(id);
         mcvSurveyCycles.erase(id);
         rockSurveyCycle=std::numeric_limits<Uint32>::max();
@@ -1030,7 +1405,7 @@ int QuantBot::expansionTurretsMissing(const StructureBase* yard, bool planned,
     int coverage=0;
     for (const auto& turret : facts.turrets)
         if (RocketTurretPolicy::coversBuilding(turret,yard->getLocation(),yard->getStructureSize(),radius)) ++coverage;
-    if (planned) for (const auto& entry:reservedStructures)
+    if (planned) for (const auto& entry:plannedStructures())
         if (entry.second.item==Structure_RocketTurret
             && RocketTurretPolicy::coversBuilding(entry.second.location,yard->getLocation(),yard->getStructureSize(),radius)) ++coverage;
     return std::max(0,3-coverage);
@@ -1325,4 +1700,232 @@ Coord QuantBot::colonistEscortPlace(const UnitBase* escort, const ObjectBase* co
             [&](const FormationPlanner::Member&, const Coord& tile) { return sameSide(tile) && passable(tile); });
     }
     return Coord::Invalid();
+}
+
+// === AiParallelYards and AiRockExpansion (default off; CityExpansionPolicy.h) ===
+// Stefan's winning city, 2026-11-29: 18 Construction Yards by minute 20 from MCVs deployed at home, then about
+// 2,300 placements on other rock formations, while the AIs kept 4-6 yards and never left their home rock.
+
+bool QuantBot::parallelYardsEnabled() const { return botConfig().force.aiParallelYards; }
+
+bool QuantBot::rockExpansionEnabled() const { return botConfig().force.aiRockExpansion; }
+
+bool QuantBot::cityExpansionScope() const {
+    return currentGame->isCitySimEnabled() && gameMode == GameMode::Custom && !campaignPolicyApplies()
+        && !builderOnly() && getHouse()->getNumItems(Structure_ConstructionYard) > 0;
+}
+
+bool QuantBot::yardBuildBacklog() const {
+    namespace P = CityExpansionPolicy;
+    const auto& data = currentGame->objectData.data;
+    const int houseID = getHouse()->getHouseID();
+    const bool city = currentGame->isCitySimEnabled();
+    const auto buildCycles = [&](Uint32 item) -> int64_t {
+        if (!isStructure(item) && !isUnit(item)) return 0;
+        const int configured = data[item][houseID].buildtime;
+        return int64_t(std::max(1, city ? DuneCity::getCityBuildTime(int(item), configured) : configured)) * 15;
+    };
+    std::vector<int64_t> remaining;
+    for (const auto* structure : getStructureList()) {
+        if (structure->getOwner() != getHouse() || structure->getItemID() != Structure_ConstructionYard
+            || structure->getHealth() <= 0) continue;
+        const auto* yard = static_cast<const BuilderBase*>(structure);
+        if (yard->isUpgrading()) {
+            // BuilderBase pays an upgrade in equal shares over 600 ticks.
+            const int64_t cost = std::max(1, yard->getUpgradeCost());
+            remaining.push_back(std::clamp<int64_t>(cost - yard->getUpgradeProgress().lround(), 0, cost) * 600 / cost);
+            continue;
+        }
+        const auto& queue = yard->getProductionQueue();
+        const Uint32 item = yard->getCurrentProducedItem();
+        // Nothing to do, held, or a finished building about to be placed: this yard takes the next order now.
+        if (queue.empty() || yard->isOnHold() || yard->isWaitingToPlace() || (!isStructure(item) && !isUnit(item))) {
+            remaining.push_back(P::kIdle);
+            continue;
+        }
+        int64_t queued = 0;
+        for (auto it = std::next(queue.begin()); it != queue.end(); ++it) queued += buildCycles(it->itemID);
+        remaining.push_back(P::remainingBuildCycles(yard->getCurrentProductionPrice(),
+            yard->getProductionProgress().lround(), buildCycles(item), queued));
+    }
+    return P::backlogged(remaining, MILLI2CYCLES(P::kBacklogSeconds * 1000));
+}
+
+void QuantBot::planCityExpansion(BuildPass& pass) {
+    namespace P = CityExpansionPolicy;
+    auto& state = cityExpansion;
+    const Uint32 now = getGameCycleCount();
+    const auto* house = getHouse();
+    const int houseID = house->getHouseID();
+    const bool scope = pass.citySimEnabled && cityExpansionScope();
+
+    // AiRockExpansion: is there a legal site left for a zone the city wants, and are its zones still growing?
+    if (rockExpansionEnabled() && scope) {
+        const int zones = house->getNumItems(Structure_ZoneResidential) + house->getNumItems(Structure_ZoneCommercial)
+            + house->getNumItems(Structure_ZoneIndustrial);
+        if (state.zoneCount < 0 || zones > state.zoneCount) state.zoneGrowthCycle = now;
+        state.zoneCount = zones;
+        // The zone-site search runs with the rock survey (every 15 s, and again after a yard deploys).
+        const bool survey = state.zoneSurveyCycle == std::numeric_limits<Uint32>::max()
+            || now - state.zoneSurveyCycle >= Uint32(MILLI2CYCLES(15000)) || rockSurveyCycle == now;
+        const auto& data = currentGame->objectData.data;
+        bool wanted = false, site = false;
+        for (const Uint32 zone : {Structure_ZoneResidential, Structure_ZoneCommercial, Structure_ZoneIndustrial}) {
+            const int valve = zone == Structure_ZoneResidential ? pass.ownResValve
+                : zone == Structure_ZoneCommercial ? pass.ownComValve : pass.ownIndValve;
+            // Wanted: demand, the mod and tech have it, and the city's size limit still admits it (a city at
+            // its limit has no reason to move).
+            if (valve <= 0 || !data[zone][houseID].enabled || data[zone][houseID].techLevel > house->getTechLevel()
+                || !cityAdmitsStructure(pass, zone)) continue;
+            wanted = true;
+            if (survey && !site) site = findPlaceLocation(zone).isValid();
+        }
+        if (survey) {
+            state.noZoneSite = wanted && !site;
+            state.zoneSurveyCycle = now;
+            // Colonists that died on the way are forgotten.
+            for (auto it = state.colonists.begin(); it != state.colonists.end();)
+                it = getObject(it->first) ? std::next(it) : state.colonists.erase(it);
+        }
+        // Growth is owed only while the city wants zones: without demand the stall clock starts again.
+        if (!wanted) state.zoneGrowthCycle = now;
+        const bool stalled = P::zoneStalled(now, state.zoneGrowthCycle, MILLI2CYCLES(60000));
+        const bool exhausted = P::zoneRoomExhausted(wanted, state.noZoneSite, stalled);
+        if (exhausted && !state.zoneRoomExhausted)
+            SDL_Log("ROCK_EXPANSION: house=%d event=due reason=%s zones=%d stall_s=%u free_footprints=%d site_open=%d "
+                    "yards=%d cycle=%u", houseID, state.noZoneSite ? "no_zone_site" : "zone_stall", zones,
+                    (now - state.zoneGrowthCycle) / Uint32(MILLI2CYCLES(1000)), availableBaseFootprints,
+                    int(colonySiteOpen()), house->getNumItems(Structure_ConstructionYard), now);
+        state.zoneRoomExhausted = exhausted;
+        // Diagnostics (no decision reads it): each survey while the trigger holds, why a colonist may or may not go.
+        if (exhausted && survey) {
+            const int limit = getGameInitSettings().getGameOptions().maximumNumberOfConstructionYardsOverride;
+            const auto demand = colonisationDemand(house->getNumItems(Unit_MCV), limit);
+            const auto& r = rockSurveyRejects;
+            SDL_Log("ROCK_EXPANSION: house=%d event=gate site=%d lost=%d defence=%d allowed=%d mcvs=%d yards=%d limit=%d "
+                    "mcv_due=%d owned=%d small=%d unreachable=%d reserved=%d room=%d enemy=%d eligible=%d refused=%d "
+                    "only_owned=%d only_small=%d only_unreachable=%d only_reserved=%d only_room=%d only_enemy=%d "
+                    "danger_route=%d starts=%d near0=%d near1=%d near3=%d own_far=%d own_far_eligible=%d "
+                    "own_far_small=%d own_far_unreachable=%d own_far_reserved=%d own_far_room=%d own_far_enemy=%d "
+                    "cycle=%u", houseID, int(rockExpansionSite.isValid()), colonistsLost(),
+                    int(expansionDefenceReady()), int(QuantBotColonisationPolicy::colonisationAllowed(demand)),
+                    house->getNumItems(Unit_MCV), house->getNumItems(Structure_ConstructionYard), limit,
+                    int(QuantBotColonisationPolicy::due(demand)), r.owned, r.small, r.unreachable, r.reserved, r.room,
+                    r.enemy, r.eligible, int(rockSurveyRefused), r.onlyOwned, r.onlySmall, r.onlyUnreachable,
+                    r.onlyReserved, r.onlyRoom, r.onlyEnemy, r.dangerRoute, r.starts, r.onlyOwnedNear[0],
+                    r.onlyOwnedNear[1], r.onlyOwnedNear[2], r.ownFar, r.ownFarEligible, r.ownFarFirst[0],
+                    r.ownFarFirst[1], r.ownFarFirst[2], r.ownFarFirst[3], r.ownFarFirst[4], now);
+        }
+    } else {
+        state.zoneRoomExhausted = state.noZoneSite = false;
+        state.zoneCount = -1;
+        state.zoneSurveyCycle = std::numeric_limits<Uint32>::max();
+    }
+
+    // AiParallelYards: the yard target follows income and build backlog; the base rules' target stays the floor.
+    state.parallelBase = pass.cityYardTarget;
+    if (!parallelYardsEnabled() || !scope || pass.postponeCapacityMcv || baseBuiltOut()) return;
+    const int yards = house->getNumItems(Structure_ConstructionYard);
+    const int income = pass.forecastNetIncome / QuantBotSpendingPolicy::horizonMinutes;
+    const bool backlog = yardBuildBacklog();
+    int target = P::yardTarget(income, yards, backlog, botConfig().force.aiParallelYardsCap);
+    if (pass.yardLimit > 0) target = std::min(target, pass.yardLimit);
+    const int base = pass.cityYardTarget;
+    pass.cityYardTarget = std::max(base, target);
+    pass.parallelYardsActive = true;
+    pass.parallelYardsBase = base;
+    // Save for the MCVs this switch orders: EconomyFirst holds for those below its own target. Half the cash
+    // above 2,000 at most (CityLessonsPolicy::economyFirstHold): a poor house keeps its ordinary spending.
+    const int from = pass.economyFirstActive ? std::max(base, pass.cityConstructionCapacity) : pass.cityConstructionCapacity;
+    const int missing = std::max(0, pass.cityYardTarget - from);
+    const int price = currentGame->objectData.data[Unit_MCV][houseID].price;
+    pass.parallelYardsHold = std::min(missing * price, CityLessonsPolicy::economyFirstHold(house->getCredits()));
+    if (pass.emitStatsLog)
+        SDL_Log("PARALLEL_YARDS: house=%d event=target income=%d backlog=%d target=%d base=%d yards=%d capacity=%d "
+                "hold=%d cap=%d credits=%d cycle=%u", houseID, income, int(backlog), pass.cityYardTarget, base, yards,
+                pass.cityConstructionCapacity, pass.parallelYardsHold, botConfig().force.aiParallelYardsCap,
+                house->getCredits(), now);
+}
+
+bool QuantBot::parallelYardsMcv(BuildPass& pass, BuilderTurn& turn) {
+    if (!pass.parallelYardsActive || turn.pBuilder->getItemID() != Structure_HeavyFactory) return false;
+    const int capacity = pass.cityConstructionCapacity + pass.economyFirstMcvsOrdered + pass.parallelYardsMcvsOrdered;
+    if (capacity >= pass.cityYardTarget) return false;
+    // EconomyFirst orders the MCVs its own target still lacks.
+    if (pass.economyFirstActive && capacity < pass.parallelYardsBase) return false;
+    const auto* builder = turn.pBuilder;
+    // A busy or held factory, or one that cannot add a unit, does its ordinary work.
+    if (builder->isUpgrading() || builder->isOnHold() || builder->getProductionQueueSize() > 0
+        || getHouse()->isGroundUnitLimitReached()) return false;
+    // The held cash is the MCV's: give it back for this order only.
+    const int held = turn.reserve.reserved;
+    pass.money += held;
+    bool ordered = false, mcv = false;
+    const char* what = "ordered";
+    // EconomyFirst's working runway: production keeps max(1000, the city working reserve) after paying.
+    const int price = currentGame->objectData.data[Unit_MCV][getHouse()->getHouseID()].price;
+    if (pass.money - price < std::max(1000, pass.cityWorkingReserve)) what = "runway";
+    else if (campaignAvailableToBuild(builder, Unit_MCV)) {
+        ordered = mcv = produceItemWithLogging(pass, turn, Unit_MCV, __LINE__, "parallel_yards_mcv");
+        if (ordered) ++pass.parallelYardsMcvsOrdered;
+        else what = "refused";
+    } else if (builder->getCurrentUpgradeLevel() < builder->getMaxUpgradeLevel()
+               && getHouse()->getCredits() >= builder->getUpgradeCost()) {
+        what = "upgrade";
+        ordered = upgradeWithLogging(pass, turn, __LINE__);
+    } else what = "unavailable";
+    pass.money -= held;
+    // Every order, and the first refusal of each minute.
+    const Uint32 minute = getGameCycleCount() / MILLI2CYCLES(60000);
+    if (ordered || cityExpansion.refusedMinute != minute + 1) {
+        if (!ordered) cityExpansion.refusedMinute = minute + 1;
+        SDL_Log("PARALLEL_YARDS: house=%d event=%s mcv=%d capacity=%d target=%d base=%d credits=%d cycle=%u",
+                getHouse()->getHouseID(), what, int(mcv), capacity, pass.cityYardTarget, pass.parallelYardsBase,
+                getHouse()->getCredits(), getGameCycleCount());
+    }
+    // Only an MCV or upgrade actually ordered takes this factory's turn.
+    return ordered;
+}
+
+void QuantBot::noteCityExpansionDeploy(Uint32 mcv, Coord site, bool homeFormation) {
+    const Uint32 now = getGameCycleCount();
+    const int houseID = getHouse()->getHouseID();
+    const int yards = getHouse()->getNumItems(Structure_ConstructionYard);
+    // AiParallelYards: a yard on the home rock, beyond=1 when it takes the yards past the base rules' target.
+    if (parallelYardsEnabled() && cityExpansionScope() && homeFormation)
+        SDL_Log("PARALLEL_YARDS: house=%d event=deployed mcv=%u x=%d y=%d home=1 beyond=%d yards=%d base=%d cycle=%u",
+                houseID, mcv, site.x, site.y, int(yards > cityExpansion.parallelBase), yards, cityExpansion.parallelBase,
+                now);
+    const auto sent = cityExpansion.colonists.find(mcv);
+    if (sent == cityExpansion.colonists.end()) return;
+    const bool own = sent->second;
+    cityExpansion.colonists.erase(sent);
+    if (homeFormation) return;   // it fell back to a site at home: no colony
+    cityExpansion.colonies.push_back({site, own});
+    // The new formation's room ends the trigger at the next zone survey, and its growth clock starts now.
+    cityExpansion.zoneGrowthCycle = now;
+    cityExpansion.zoneSurveyCycle = std::numeric_limits<Uint32>::max();
+    SDL_Log("ROCK_EXPANSION: house=%d event=deployed own=%d mcv=%u x=%d y=%d colonies=%d yards=%d cycle=%u", houseID,
+            int(own), mcv, site.x, site.y, int(cityExpansion.colonies.size()), yards, now);
+}
+
+void QuantBot::noteColonyPlacement(Uint32 item, Coord location) {
+    if (cityExpansion.colonies.empty() || location.isInvalid()) return;
+    // The nearest of our yards says whose ground a placement grows.
+    const StructureBase* nearest = nullptr;
+    int best = std::numeric_limits<int>::max();
+    for (const auto* structure : getStructureList()) {
+        if (structure->getOwner() != getHouse() || structure->getItemID() != Structure_ConstructionYard
+            || structure->getHealth() <= 0) continue;
+        const int distance = blockDistance(location, structure->getLocation()).lround();
+        if (distance < best) { best = distance; nearest = structure; }
+    }
+    if (!nearest) return;
+    const Coord yard = nearest->getLocation();
+    const auto colony = std::find_if(cityExpansion.colonies.begin(), cityExpansion.colonies.end(),
+                                     [&](const auto& founded) { return founded.yard == yard; });
+    if (colony == cityExpansion.colonies.end()) return;
+    SDL_Log("ROCK_EXPANSION: house=%d event=placed item=%u zone=%d own=%d x=%d y=%d colony_x=%d colony_y=%d distance=%d "
+            "cycle=%u", getHouse()->getHouseID(), item, int(DuneCity::isCityZoneStructure(item)), int(colony->own),
+            location.x, location.y, yard.x, yard.y, best, getGameCycleCount());
 }

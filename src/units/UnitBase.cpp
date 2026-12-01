@@ -17,7 +17,10 @@
  */
 
 #include <units/UnitBase.h>
+#include <dunecity/HospitalCare.h>
 #include <units/Trooper.h>
+#include <structures/ZoneStructure.h>
+#include <dunecity/ZoneGarrisonPolicy.h>
 #include <Achievements/AchievementEvents.h>
 #include <mod/ModManager.h>
 #include <mod/RadarResearch.h>
@@ -38,6 +41,8 @@
 #include <audio/sounds.h>
 
 #include <players/HumanPlayer.h>
+#include <players/CampaignAIPlayer.h>
+#include <players/OriginalCampaignPolicy.h>
 
 #include <misc/draw_util.h>
 
@@ -201,6 +206,8 @@ UnitBase::UnitBase(InputStream& stream) : ObjectBase(stream) {
         slowTimer = std::max(0, stream.readSint32());
         dynastyStepTimeOffset = stream.readFixPoint();
     }
+    if(currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_ZONE_GARRISON_SHELTER)
+        garrisonRelocationTarget_ = stream.readUint32();
 
     // A spectator restores the pending work queues as well as the saved
     // units. Keep their negative queued-work sentinels until that work runs.
@@ -210,6 +217,7 @@ UnitBase::UnitBase(InputStream& stream) : ObjectBase(stream) {
     if(recalculatePathTimer < 0 && !currentGame->isSpectating()) {
         recalculatePathTimer = 0;
     }
+    syncCaptureClaim();
 }
 
 void UnitBase::registerUnit() {
@@ -255,6 +263,7 @@ bool UnitBase::canCaptureStructures() const {
 }
 
 UnitBase::~UnitBase() {
+    if(captureClaimHouse_ != nullptr) captureClaimHouse_->releaseCaptureClaim(captureClaim_);
     pathList.clear();
     removeFromSelectionLists();
 
@@ -337,6 +346,7 @@ void UnitBase::save(OutputStream& stream) const {
     stream.writeUint32(productionHouseID);
     stream.writeSint32(slowTimer);
     stream.writeFixPoint(dynastyStepTimeOffset);
+    stream.writeUint32(garrisonRelocationTarget_);
 }
 
 // Network-only continuation state. Ordinary saved games deliberately reset this.
@@ -395,7 +405,12 @@ bool UnitBase::attack() {
 
             ObjectBase* pObject = target.getObjPointer();
             if(pObject != nullptr) {
-                targetCenterPoint = pObject->getClosestCenterPoint(location);
+                // Launcher and Deviator rockets aim at a building's centre and scatter from there, as Dune
+                // Dynasty and OpenDUNE aim (Tools_Index_GetTile); every other weapon keeps Dune Legacy's
+                // nearest footprint tile (docs/handover/2026-11-30-launcher-accuracy.md).
+                const bool rocketAtBuilding = pObject->isAStructure()
+                    && (bulletType == Bullet_Rocket || bulletType == Bullet_DRocket);
+                targetCenterPoint = rocketAtBuilding ? pObject->getCenterPoint() : pObject->getClosestCenterPoint(location);
                 bAirBullet = pObject->isAFlyingUnit();
             } else {
                 targetCenterPoint = currentGameMap->getTile(attackPos)->getCenterPoint();
@@ -655,7 +670,11 @@ void UnitBase::deploy(const Coord& newLocation) {
             }
         }
 
-        if(isAGroundUnit() && !isSandwormUnit(getItemID())) {
+        // A unit the map starts with did not drive onto its tile, so the bloom under it waits
+        // for a unit that does. Setting it off here killed the unit, and the health from its
+        // [UNITS] line then revived it without its visibility: a unit nobody could see or
+        // target, whose house could never be defeated (reworked Atreides mission 13).
+        if(isAGroundUnit() && !isSandwormUnit(getItemID()) && !deployingAtMapStart) {
             if(currentGameMap->getTile(location)->isSpiceBloom()) {
                 currentGameMap->getTile(location)->triggerSpiceBloom(getOwner());
                 
@@ -688,6 +707,12 @@ void UnitBase::deploy(const Coord& newLocation) {
     }
 }
 
+void UnitBase::deployAtMapStart(const Coord& newLocation) {
+    deployingAtMapStart = true;
+    deploy(newLocation);
+    deployingAtMapStart = false;
+}
+
 void UnitBase::cancelDeployment() {
     if(currentGame) AITelemetry::log().repairReturnAborted(currentGame->getGameCycleCount(), getObjectID(), "deployment_cancelled");
     setTarget(nullptr);
@@ -714,7 +739,7 @@ void UnitBase::destroy() {
     currentGameMap->removeObjectFromMap(getObjectID()); //no map point will reference now
     currentGame->getObjectManager().removeObject(objectID);
 
-    currentGame->getHouse(originalHouseID)->decrementUnits(itemID);
+    currentGame->getHouse(originalHouseID)->decrementUnits(itemID, lostWhenDestroyed());
 
     unitList.remove(this);
     currentGame->invalidateCarryallCandidateIds();
@@ -760,6 +785,8 @@ void UnitBase::deviate(House* newOwner, Uint32 deviatorObjectID) {
         return;
     } else {
         removeFromSelectionLists();
+        if(attackMode == CAPTURE)
+            noteZoneCaptureEnded(dynamic_cast<const ZoneStructure*>(target.getObjPointer()), "owner_changed");
         clearOrderQueue();      // orders from the old owner do not carry over
         setTarget(nullptr);
         setGuardPoint(location);
@@ -814,6 +841,7 @@ void UnitBase::transferOwnership(House* newOwner) {
     originalHouseID = newOwner->getHouseID();
     newOwner->incrementUnits(itemID, false);
     graphic = pGFXManager->getObjPic(graphicID, newOwner->getHouseID());
+    syncCaptureClaim();
 }
 
 void UnitBase::drawSelectionBox() {
@@ -863,7 +891,43 @@ void UnitBase::releaseTarget() {
     setTarget(nullptr);
 }
 
+void UnitBase::noteZoneCaptureEnded(const ZoneStructure* zone, const char* reason) const {
+    if(zone == nullptr) return;
+    SDL_Log("ZONE_GARRISON: event=order_ended house=%d why=%s unit=%u item=%d zone=%u zone_house=%d occupants=%d cycle=%u",
+            owner->getHouseID(), reason, objectID, itemID, zone->getObjectID(),
+            zone->getOwner()->getHouseID(), zone->getGarrisonSize(), currentGame->getGameCycleCount());
+}
+
+void UnitBase::syncCaptureClaim() {
+    const Uint32 claim = attackMode == CAPTURE ? target.getObjectID() : NONE_ID;
+    House* house = claim != NONE_ID ? owner : nullptr;
+    if(claim == captureClaim_ && house == captureClaimHouse_) return;
+    if(captureClaimHouse_ != nullptr) captureClaimHouse_->releaseCaptureClaim(captureClaim_);
+    captureClaim_ = claim;
+    captureClaimHouse_ = house;
+    if(house != nullptr) house->addCaptureClaim(claim);
+}
+
 void UnitBase::engageTarget() {
+    // Permission and occupancy are live: saved/dispatched Capture cannot outlive either.
+    // Resolve the zone once; rejected Capture is cancelled, never converted into Attack.
+    const auto* captureZone = attackMode == CAPTURE
+        ? dynamic_cast<const ZoneStructure*>(target.getObjPointer()) : nullptr;
+    if(captureZone != nullptr) {
+        const bool enabled = ZoneStructure::garrisonsEnabled();
+        // Reserved friendly shelter relocation never transfers ownership.
+        const bool held = captureZone->heldAgainst(this)
+            && (garrisonRelocationTarget_ != captureZone->getObjectID()
+                || captureZone->getOwner()->getTeamID() != owner->getTeamID());
+        if(held || (currentGame->isCitySimEnabled() && !enabled)) {
+            noteZoneCaptureEnded(captureZone, held ? "held_by_other" : "permission_disabled");
+            doSetAttackMode(GUARD);
+            return;
+        }
+        // A comrade can take an empty zone while this soldier is on its way to reinforce it.
+        if(enabled) targetFriendly = captureZone->getOwner()->getTeamID() == owner->getTeamID();
+        else captureZone = nullptr;
+    }
 
     if(target && (target.getObjPointer() == nullptr)) {
         // the target does not exist anymore
@@ -955,6 +1019,10 @@ void UnitBase::engageTarget() {
         const bool airMissile = (itemID == Unit_Launcher || itemID == Unit_Deviator)
             && target.getObjPointer()->isAFlyingUnit();
         const bool bodyTurnComplete = targetAngle == INVALID || angle == FixPoint(targetAngle);
+        // An Ornithopter is in a Trooper's range for a fraction of a second per pass, less than
+        // the turn takes: the Trooper keeps turning towards it but fires without waiting.
+        const bool unfacedShot = !airMissile && target.getObjPointer()->isAFlyingUnit()
+            && firesAtAircraftUnfaced(*target.getObjPointer());
 
         if(targetFriendly && !forced) {
             // the target is friendly and we only attack these if were forced to do so
@@ -971,6 +1039,9 @@ void UnitBase::engageTarget() {
             setDestination(targetLocation);
             targetAngle = INVALID;
             if(attackMode == SABOTAGE) return;
+            // A soldier walks into an empty zone or reinforces its own house's garrison;
+            // it never shoots as part of Capture. Ordinary Attack uses the firing path.
+            if(captureZone != nullptr) return;
         } else if(isTracked() && target.getObjPointer()->isInfantry() && !targetFriendly && currentGameMap->tileExists(targetLocation) && !currentGameMap->getTile(targetLocation)->isMountain() && forced) {
             // we squash the infantry unit because we are forced to
             setDestination(targetLocation);
@@ -982,7 +1053,8 @@ void UnitBase::engageTarget() {
             else if(bodyTurnComplete) targetAngle = INVALID;
         }
 
-        if(airMissile ? !moving && bodyTurnComplete : getCurrentAttackAngle() == newTargetAngle) {
+        if(airMissile ? !moving && bodyTurnComplete
+                      : (getCurrentAttackAngle() == newTargetAngle || (unfacedShot && !moving))) {
             attack();
         }
 
@@ -1580,6 +1652,7 @@ void UnitBase::leaveHoldForOrder() {
 }
 
 void UnitBase::clearOrderQueue() {
+    garrisonRelocationTarget_ = NONE_ID;
     orderQueue.clear();
     orderDispatched = false;
     orderWalkRetries = 0;
@@ -1587,6 +1660,7 @@ void UnitBase::clearOrderQueue() {
 }
 
 void UnitBase::recordPlayerOrder(const UnitOrder& order) {
+    garrisonRelocationTarget_ = NONE_ID;
     orderQueue.replace(order);
     orderDispatched = true;
     orderWalkRetries = 0;
@@ -1596,6 +1670,11 @@ void UnitBase::recordPlayerOrder(const UnitOrder& order) {
 void UnitBase::doIssueOrder(const UnitOrder& order, bool queued) {
     if(order.type == UnitOrderType::Patrol || order.type >= UnitOrderType::Count) {
         return;
+    }
+    if(order.type == UnitOrderType::Capture) {
+        if(const auto* zone = dynamic_cast<const ZoneStructure*>(currentGame->getObjectManager().getObject(order.targetID));
+           zone != nullptr && (zone->heldAgainst(this)
+               || (currentGame->isCitySimEnabled() && !ZoneStructure::garrisonsEnabled()))) return;
     }
     if(!queued || orderQueue.empty()) {
         orderQueue.replace(order);
@@ -1637,6 +1716,13 @@ bool UnitBase::isOrderExecutable(const UnitOrder& order) const {
 
         case UnitOrderType::Capture: {
             const auto* pStructure = dynamic_cast<const StructureBase*>(currentGame->getObjectManager().getObject(order.targetID));
+            const auto* zone = dynamic_cast<const ZoneStructure*>(pStructure);
+            if(zone != nullptr && zone->heldAgainst(this)) return false;
+            if(zone != nullptr && currentGame->isCitySimEnabled()) {
+                return ZoneStructure::garrisonsEnabled()
+                    && dynamic_cast<const InfantryBase*>(this) != nullptr && canCaptureStructures()
+                    && (zone->getOwner()->getTeamID() != owner->getTeamID() || zone->mayEnterGarrison(this));
+            }
             return dynamic_cast<const InfantryBase*>(this) != nullptr
                 && (!ModManager::instance().isTornieFamilyContentActive() || canCaptureStructures())
                 && pStructure != nullptr
@@ -1900,7 +1986,58 @@ void UnitBase::doAttackObject(Uint32 TargetObjectID, bool bForced) {
     doAttackObject(pObject, bForced);
 }
 
+void UnitBase::doAutoAttackObject(const ObjectBase* object, bool bForced) {
+    doAttackObject(object, bForced);
+    if(!canCaptureStructures()) return;
+    if(attackMode != HUNT) {
+        // A co-op house may contain both controllers; House::isAI() depends on roster order.
+        // Human Guard/attack-move keeps ordinary combat, while human Hunt opts into capture.
+        for(const auto& player : owner->getPlayerList())
+            if(dynamic_cast<const HumanPlayer*>(player.get()) != nullptr) return;
+    }
+    tryCaptureZoneTarget();
+}
+
+bool UnitBase::tryCaptureZoneTarget() {
+    if(!ZoneStructure::garrisonsEnabled() || !canCaptureStructures()
+       || attackMode == CAPTURE || attackMode == CARRYALLREQUESTED || bFollow
+       || location.isInvalid()) return false;
+    const auto* infantry = dynamic_cast<const InfantryBase*>(this);
+    if(infantry == nullptr || infantry->hasBookedCarrier()) return false;
+    if(attackMode == HUNT && getHealth() * 2 < FixPoint(getMaxHealth())) return false;
+    const auto* zone = dynamic_cast<const ZoneStructure*>(target.getObjPointer());
+    if(zone == nullptr || !zone->isActive()
+       || zone->getOwner()->getTeamID() == owner->getTeamID()
+       || (!zone->mayEnterGarrison(this) && !zone->mayCaptureWithoutGarrison(this))) return false;
+
+    const Coord entryGoal = zone->getClosestPoint(location);
+    std::list<Coord> entryPath;
+    if(blockDistance(location, entryGoal) > DuneCity::ZoneGarrison::kEntryDistance) {
+        // Use native passability, not weapon-range terrain connectivity. A* may return a
+        // partial approach: only an endpoint from which the soldier can enter counts.
+        // This runs at acquisition/order time, never on every combat update.
+        AStarSearch pathfinder(currentGameMap, this, location, entryGoal);
+        entryPath = pathfinder.getFoundPath();
+        if(entryPath.empty()
+           || blockDistance(entryPath.back(), zone->getClosestPoint(entryPath.back()))
+                > DuneCity::ZoneGarrison::kEntryDistance) return false;
+    }
+
+    // No doCaptureStructure/doAttackObject recursion. The attack already supplied the target;
+    // accept the capture now and retain its successful route rather than searching it twice.
+    doSetAttackMode(CAPTURE);
+    setForced(true);
+    targetFriendly = false;
+    setDestination(entryGoal);
+    if(!entryPath.empty()) {
+        pathList = std::move(entryPath);
+        updateCachedPathMetadata(entryGoal);
+    }
+    return true;
+}
+
 void UnitBase::doSetAttackMode(ATTACKMODE newAttackMode) {
+    garrisonRelocationTarget_ = NONE_ID;
     if(ModManager::instance().isTornieFamilyContentActive()) {
         if(newAttackMode == SABOTAGE && !canCaptureStructures()) return;
         if(newAttackMode == SABOTAGE || (attackMode == SABOTAGE && newAttackMode != SABOTAGE)) {
@@ -1938,6 +2075,7 @@ void UnitBase::doSetAttackMode(ATTACKMODE newAttackMode) {
        && !target && pendingTargetRequest == TargetRequestKind::None) {
         enqueueTargetRequest(TargetRequestKind::Acquire);
     }
+    syncCaptureClaim();
 }
 
 void UnitBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
@@ -1949,7 +2087,7 @@ void UnitBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
 
     ObjectBase::handleDamage(damage, damagerID, damagerOwner, provenance);
 
-    ObjectBase* pDamager = currentGame->getObjectManager().getObject(damagerID);
+    const ObjectBase* pDamager = currentGame->getObjectManager().getObject(damagerID);
 
     if(pDamager != nullptr){
 
@@ -1960,12 +2098,14 @@ void UnitBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
             FormationOrders::breakHunt(formationGroup, pDamager);
         }
 
+        // Keep damage/kill credit on the occupant; retaliation targets its physical cover.
+        if(const auto* shooter = dynamic_cast<const UnitBase*>(pDamager))
+            if(const auto* host = shooter->getGarrisonHost()) pDamager = host;
         if(attackMode == HUNT && !forced) {
-            ObjectBase* pDamager = currentGame->getObjectManager().getObject(damagerID);
             if(canAttack(pDamager)) {
                 if(!target || target.getObjPointer() == nullptr || !isInWeaponRange(target.getObjPointer())) {
                     // no target or target not on weapon range => switch target
-                    doAttackObject(pDamager, false);
+                    doAutoAttackObject(pDamager, false);
                 }
 
             }
@@ -2035,7 +2175,7 @@ bool UnitBase::isInGuardRange(const ObjectBase* pObject) const  {
         checkRange = getViewRange();
     }
 
-    return (blockDistance(checkFrom, pObject->getCenterPoint()) <= checkRange*TILESIZE);
+    return blockDistance(checkFrom, pObject->getClosestCenterPoint(checkFrom / TILESIZE)) <= checkRange*TILESIZE;
 }
 
 bool UnitBase::isInAttackRange(const ObjectBase* pObject) const {
@@ -2085,7 +2225,7 @@ bool UnitBase::isInAttackRange(const ObjectBase* pObject) const {
         checkRange = getViewRange() + 1;
     }
 
-    return (blockDistance(checkFrom, pObject->getCenterPoint()) <= checkRange*TILESIZE);
+    return blockDistance(checkFrom, pObject->getClosestCenterPoint(checkFrom / TILESIZE)) <= checkRange*TILESIZE;
 }
 
 bool UnitBase::isInWeaponRange(const ObjectBase* object) const {
@@ -2180,6 +2320,7 @@ void UnitBase::setLocation(int xPos, int yPos) {
 }
 
 void UnitBase::setPickedUp(UnitBase* newCarrier) {
+    garrisonRelocationTarget_ = NONE_ID;
     if(selected) {
         removeFromSelectionLists();
     }
@@ -2203,6 +2344,7 @@ void UnitBase::setPickedUp(UnitBase* newCarrier) {
     }
 
     target.pointTo(newCarrier);
+    syncCaptureClaim();
 
     goingToRepairYard = false;
     forced = false;
@@ -2216,6 +2358,84 @@ void UnitBase::setPickedUp(UnitBase* newCarrier) {
     setVisible(VIS_ALL, false);
 
     clearPath();
+}
+
+void UnitBase::enterGarrison() {
+    clearOrderQueue();
+    cancelCarryallPickup();
+    // The same hiding a Carryall's lift does; no carrier, so no target is kept.
+    setPickedUp(nullptr);
+    setTarget(nullptr);
+    attackPos.invalidate();
+    attackMode = GUARD;
+    destination.invalidate();
+}
+
+const ZoneStructure* UnitBase::getGarrisonHost() const {
+    if(active || !pickedUp || currentGameMap == nullptr || location.isInvalid()) return nullptr;
+    // enterGarrison keeps the last on-map ingress tile. A host touches that tile within the
+    // entry distance; check only that bounded neighbourhood, not every city's structure list.
+    const int radius = DuneCity::ZoneGarrison::kEntryDistance.lround();
+    for(int y = std::max(0, location.y - radius);
+        y <= std::min(currentGameMap->getSizeY() - 1, location.y + radius); ++y) {
+        for(int x = std::max(0, location.x - radius);
+            x <= std::min(currentGameMap->getSizeX() - 1, location.x + radius); ++x) {
+            const auto* zone = dynamic_cast<const ZoneStructure*>(currentGameMap->getTile(x, y)->getGroundObject());
+            if(zone != nullptr && std::find(zone->getGarrison().begin(), zone->getGarrison().end(), objectID)
+                                    != zone->getGarrison().end()) return zone;
+        }
+    }
+    return nullptr;
+}
+
+void UnitBase::doGarrisonRelocation(const ZoneStructure* zone) {
+    if(zone == nullptr || !ZoneStructure::garrisonsEnabled() || !isActive() || getHealth() <= 0
+       || !canCaptureStructures() || zone->getOwner()->getTeamID() != owner->getTeamID()) return;
+    clearOrderQueue();
+    cancelCarryallPickup();
+    doMove2Object(zone);
+    doSetAttackMode(CAPTURE);
+    // Set last: the ordinary order primitives deliberately revoke old relocation permission.
+    garrisonRelocationTarget_ = zone->getObjectID();
+    zone->noteIncomingRelocation(this);
+    if(!zone->mayEnterGarrison(this)) doSetAttackMode(GUARD);
+}
+
+bool UnitBase::fireFromGarrison(const ObjectBase* pObject, const Coord& muzzle, const Coord& fromTile) {
+    if(pObject == nullptr || !garrisonWeaponReady()) return false;
+    Coord centerPoint = muzzle;
+    Coord targetCenterPoint = pObject->getClosestCenterPoint(fromTile);
+    const bool bAirBullet = pObject->isAFlyingUnit();
+    int currentBulletType = bulletType;
+    Sint32 currentWeaponDamage = currentGame->objectData.data[itemID][getProductionHouseID()].weapondamage;
+    if(ModManager::instance().isTornieFamilyContentActive()) {
+        currentWeaponDamage = owner->radarAttackDamage(itemID, currentWeaponDamage);
+    }
+    // As attack(): a Trooper uses its gun up close and loses a quarter of its rocket's damage further out.
+    if(getItemID() == Unit_Trooper && !bAirBullet
+       && (!ModManager::instance().isTornieFamilyContentActive() || currentBulletType != Bullet_Flame)) {
+        if(distanceFrom(centerPoint, targetCenterPoint) <= 2*TILESIZE) {
+            currentBulletType = Bullet_ShellSmall;
+        } else {
+            currentWeaponDamage -= currentWeaponDamage/4;
+        }
+    }
+    if(ModManager::instance().isTornieFamilyContentActive()
+       && (getItemID() == Unit_Trooper || getItemID() == Unit_FlameTrooper)
+       && currentBulletType == Bullet_Flame) {
+        currentWeaponDamage = static_cast<Trooper*>(this)->flameWeaponDamage(currentWeaponDamage);
+    }
+    bulletList.push_back(new Bullet(objectID, &centerPoint, &targetCenterPoint, currentBulletType,
+                                    currentWeaponDamage, bAirBullet, pObject));
+    currentGameMap->viewMap(pObject->getOwner()->getHouseID(), fromTile, 2);
+    lastFiredBulletType = currentBulletType;
+    if(currentGameMap->tileExists(fromTile)) {
+        // playAttackSound() plays at the unit's own (hidden) location.
+        soundPlayer->playSoundAt(lastFiredBulletType == Bullet_ShellSmall || getItemID() == Unit_Soldier
+                                     ? Sound_Gun : Sound_RocketSmall, fromTile);
+    }
+    primaryWeaponTimer = getWeaponReloadTime();
+    return true;
 }
 
 FixPoint UnitBase::getMovementSpeedFactor() const {
@@ -2357,13 +2577,15 @@ void UnitBase::engageFormationContact(const ObjectBase* enemy, bool hunter) {
         // marched in. The form-up walk and a plain close-in move both leave Hunt, and a wave
         // member left in Guard stops attacking once this fight is over.
         if(!fightsOnAttackMove()) return;
+        // Contact may already have converted this member's acquired target to a capture.
+        if(target && attackMode == CAPTURE) return;
         if(target || enemy == nullptr || !canAttack(enemy)) {
             if(attackMode != HUNT) { attackMode = HUNT; findTargetTimer = 0; }
             return;
         }
         if(isInAttackRange(enemy)) {
-            doAttackObject(enemy, false);
             attackMode = HUNT;
+            doAutoAttackObject(enemy, false);
             return;
         }
         const Coord at = enemy->getClosestPoint(location);
@@ -2372,7 +2594,7 @@ void UnitBase::engageFormationContact(const ObjectBase* enemy, bool hunter) {
     }
     if(enemy == nullptr || target || !fightsOnAttackMove() || !canAttack(enemy)) return;
     if(isInAttackRange(enemy)) {
-        doAttackObject(enemy, false);
+        doAutoAttackObject(enemy, false);
         return;
     }
     doMove2Pos(enemy->getClosestPoint(location), false);
@@ -2414,6 +2636,7 @@ void UnitBase::setSpeeds() {
 }
 
 void UnitBase::setTarget(const ObjectBase* newTarget) {
+    garrisonRelocationTarget_ = NONE_ID;
     attackPos.invalidate();
     bFollow = false;
     targetAngle = INVALID;
@@ -2436,10 +2659,13 @@ void UnitBase::setTarget(const ObjectBase* newTarget) {
         && (pNewTarget->getItemID() == Structure_RepairYard)
         // An explicit move onto the captor's repair yard must not turn into a repair trip
         // for a deviated unit: without the booking it never reaches setGettingRepaired().
-        && isEligibleForRepair()) {
+        && isEligibleForRepair()
+        // Infantry under Hospital Care are healed at Hospitals; a yard never repairs them.
+        && !DuneCity::HospitalCare::replacesRepairYard(this)) {
         static_cast<RepairYard*>(pNewTarget)->book();
         goingToRepairYard = true;
     }
+    syncCaptureClaim();
 }
 
 void UnitBase::enqueueTargetRequest(TargetRequestKind kind) {
@@ -2500,7 +2726,7 @@ void UnitBase::targeting() {
                     if(pNewTarget != nullptr
                        && blockDistance(location, pNewTarget->getClosestPoint(location)) <= huntTowardRange()) {
                         // Saboteurs need forced=true to pathfind onto occupied tiles
-                        doAttackObject(pNewTarget, getItemID() == Unit_Saboteur);
+                        doAutoAttackObject(pNewTarget, getItemID() == Unit_Saboteur);
                     }
                     findTargetTimer = MILLI2CYCLES(1*1000);
                     engageTarget();
@@ -2519,7 +2745,7 @@ void UnitBase::targeting() {
                         blockDistance(location, pNewTarget->getClosestPoint(location)).lround(),
                         getWeaponRange(), getViewRange())) {
                     attackMoveBreakOff = location;
-                    doAttackObject(pNewTarget, false);
+                    doAutoAttackObject(pNewTarget, false);
                 }
                 findTargetTimer = MILLI2CYCLES(500);
                 engageTarget();
@@ -2529,13 +2755,20 @@ void UnitBase::targeting() {
             // Refresh target if current one is out of weapon range
             if(target && !attackPos && !forced && 
                (attackMode == GUARD || attackMode == AREAGUARD || attackMode == AMBUSH || attackMode == HUNT)) {
-                if(!isInWeaponRange(target.getObjPointer())) {
+                bool scriptedTeamTarget = false;
+                if(isByScenario() && attackMode == HUNT) {
+                    for(const auto& player : owner->getPlayerList())
+                        if(const auto* campaign = dynamic_cast<const CampaignAIPlayer*>(player.get()))
+                            scriptedTeamTarget |= campaign->keepsScenarioTeamTarget(this);
+                }
+                if(scriptedTeamTarget) findTargetTimer = MILLI2CYCLES(1*1000);
+                else if(!isInWeaponRange(target.getObjPointer())) {
                     const ObjectBase* pNewTarget = findTarget();
 
                     if(pNewTarget != nullptr) {
                         // Saboteurs need forced=true to pathfind onto occupied tiles
                         bool forceAttack = (getItemID() == Unit_Saboteur);
-                        doAttackObject(pNewTarget, forceAttack);
+                        doAutoAttackObject(pNewTarget, forceAttack);
                         findTargetTimer = 500;
                     } else {
                         // A unit closing on a distant target it keeps - no closer
@@ -2573,7 +2806,7 @@ void UnitBase::targeting() {
                         // Saboteurs need forced=true to pathfind onto occupied tiles; a holding
                         // Saboteur waits for a target to come to it instead.
                         bool forceAttack = (getItemID() == Unit_Saboteur) && attackMode != HOLD;
-                        doAttackObject(pNewTarget, forceAttack);
+                        doAutoAttackObject(pNewTarget, forceAttack);
                         
                         // Sandworms switch to HUNT after acquiring target
                         if(isSandwormUnit(getItemID())) {
@@ -2647,7 +2880,7 @@ void UnitBase::resolvePendingTargetRequest() {
             if(pNewTarget != nullptr) {
                 // Saboteurs need forced=true to pathfind onto occupied tiles (structures/vehicles)
                 bool forceAttack = (getItemID() == Unit_Saboteur);
-                doAttackObject(pNewTarget, forceAttack);
+                doAutoAttackObject(pNewTarget, forceAttack);
                 findTargetTimer = 500;
                 return;
             }
@@ -2695,7 +2928,7 @@ void UnitBase::resolvePendingTargetRequest() {
                     }
                     // Saboteurs need forced=true to pathfind onto occupied tiles (structures/vehicles)
                     bool forceAttack = (getItemID() == Unit_Saboteur);
-                    doAttackObject(pNewTarget, forceAttack);
+                    doAutoAttackObject(pNewTarget, forceAttack);
                 }
             }
 
@@ -2802,6 +3035,15 @@ UnitBase::PathRequestStats UnitBase::resolvePendingPathRequest() {
     return stats;
 }
 
+// Stefan's carryall rule (2026-11-30): "if units get stuck trying to move to a location, they can
+// call in a carryall". It holds for every house that owns a free Carryall, player or bot, whatever
+// the Manual Carryall Drops game rule says. A bot, or a player who ticked that rule, waits for a busy
+// fleet in CARRYALLREQUESTED as before; anyone else only takes a carrier that is free now and
+// otherwise carries on exactly as before, so a house with no free Carryall sees no change.
+static bool waitsForCarryall(const House* owner) {
+    return currentGame->getGameInitSettings().getGameOptions().manualCarryallDrops || owner->isAI();
+}
+
 void UnitBase::finishPathRequest(PathRequestStats& stats) {
     const bool pathFound = stats.pathFound;
 
@@ -2825,10 +3067,13 @@ void UnitBase::finishPathRequest(PathRequestStats& stats) {
                 if(getOwner()->hasCarryalls()
                    && this->isAGroundUnit()
                    && !static_cast<GroundUnit*>(this)->hasBookedCarrier()
-                   && (currentGame->getGameInitSettings().getGameOptions().manualCarryallDrops || getOwner()->isAI())
                    && currentDistance >= MIN_CARRYALL_LIFT_DISTANCE) {
-                    
-                    static_cast<GroundUnit*>(this)->requestCarryall();
+                    auto* ground = static_cast<GroundUnit*>(this);
+                    if(waitsForCarryall(getOwner())) {
+                        ground->requestCarryall();
+                    } else {
+                        ground->requestCarryallRescue();
+                    }
                     noProgressCount = 0;
                     carryallRequestCooldown = MILLI2CYCLES(2000); // 2 second cooldown (reduced from 5s)
                 }
@@ -2848,12 +3093,15 @@ void UnitBase::finishPathRequest(PathRequestStats& stats) {
                 setTarget(nullptr);
             }
 
-            if(getOwner()->hasCarryalls()
-               && this->isAGroundUnit()
-               && !static_cast<GroundUnit*>(this)->hasBookedCarrier()
-               && (currentGame->getGameInitSettings().getGameOptions().manualCarryallDrops || getOwner()->isAI())
-               && blockDistance(location, destination) >= MIN_CARRYALL_LIFT_DISTANCE) {
-                static_cast<GroundUnit*>(this)->requestCarryall();
+            auto* ground = this->isAGroundUnit() ? static_cast<GroundUnit*>(this) : nullptr;
+            const bool liftable = ground != nullptr && getOwner()->hasCarryalls()
+                && !ground->hasBookedCarrier()
+                && blockDistance(location, destination) >= MIN_CARRYALL_LIFT_DISTANCE;
+            if(liftable && waitsForCarryall(getOwner())) {
+                ground->requestCarryall();
+            } else if(liftable && ground->requestCarryallRescue()) {
+                // A free carrier is on its way: the order stands, and the carrier puts the unit down
+                // at its destination or the nearest free spot to it (Carryall::deployUnit).
             } else if(getOwner()->isAI()
                       && isHarvesterLikeUnit(getItemID())
                       && !harvesterIsReturning(this)
@@ -2890,6 +3138,7 @@ void UnitBase::stampStallProgress() {
 }
 
 void UnitBase::noteExplicitPlayerOrder() {
+    garrisonRelocationTarget_ = NONE_ID;
     stampStallProgress();
 }
 
@@ -2968,12 +3217,8 @@ void UnitBase::tryLongStallCarryallRescue() {
     if(getOwner() == nullptr || !getOwner()->hasCarryalls()) {
         return;
     }
-    // The same authorization the existing automatic requests use: a human player opts in through
-    // the game option, a bot always manages its own transport.
-    if(!(currentGame->getGameInitSettings().getGameOptions().manualCarryallDrops
-         || getOwner()->isAI())) {
-        return;
-    }
+    // No Manual Carryall Drops check: Stefan's carryall rule (waitsForCarryall above) holds for every
+    // house, and this request is the polite one that only ever takes a carrier that is free.
 
     // Spread simultaneous stalls over at most one second of simulation time, including
     // the first attempt. The phase uses synchronized state, so worker timing cannot affect it.
@@ -3070,6 +3315,8 @@ void UnitBase::quitDeviation() {
         const FixPoint healthRatio = family ? getHealth() / getMaxHealth() : 0;
         // revert back to real owner
         removeFromSelectionLists();
+        if(attackMode == CAPTURE)
+            noteZoneCaptureEnded(dynamic_cast<const ZoneStructure*>(target.getObjPointer()), "owner_changed");
         clearOrderQueue();      // the borrowing house's orders end with its control
         leaveFormation();
         setTarget(nullptr);
@@ -3092,6 +3339,9 @@ void UnitBase::quitDeviation() {
 }
 
 bool UnitBase::update() {
+    // Direct attack-mode and owner assignments (deviation, carryall drop, order queue) skip
+    // setTarget/doSetAttackMode; catch them here once a cycle. Unchanged, this is one compare.
+    syncCaptureClaim();
     if(active) {
         // Player orders first, so a finished order hands over to the next one before this
         // cycle's targeting decides what the unit does.
@@ -3175,6 +3425,29 @@ bool UnitBase::update() {
     return true;
 }
 
+namespace {
+
+bool hasOriginalCampaignAI(const House* house) {
+    for(const auto& player : house->getPlayerList())
+        if(const auto* campaign = dynamic_cast<const CampaignAIPlayer*>(player.get()))
+            if(campaign->usesOriginalRules()) return true;
+    return false;
+}
+
+// Dune II "unveiled to the player": a house of this team has had the tile in sight. "Start
+// with Explored Map" marks every tile explored for everyone, so there only recorded sight counts.
+bool tileSeenByTeam(const Tile& tile, int teamID) {
+    const bool preExplored = currentGame->getGameInitSettings().getGameOptions().startWithExploredMap;
+    for(int h = 0; h < NUM_HOUSES; ++h) {
+        const auto* house = currentGame->getHouse(h);
+        if(house != nullptr && house->getTeamID() == teamID && tile.isExploredByHouse(h)
+           && (!preExplored || tile.getLastAccess(h) != 0)) return true;
+    }
+    return false;
+}
+
+} // namespace
+
 void UnitBase::updateVisibleUnits() {
     if(isAFlyingUnit()) {
         return;
@@ -3213,9 +3486,20 @@ void UnitBase::updateVisibleUnits() {
             
             // ORIGINAL AI: Ground-only contact triggers mutual activation (unit.c:3111-3116)
             // Only ground units (not wingers/carryalls/ornithopters) activate AI
-            if(isAGroundUnit() && !isAFlyingUnit()) {
-                pHouse->activateAI();        // Observing house activates
-                getOwner()->activateAI();    // Unit's house also activates (mutual)
+            if(isAGroundUnit() && !isAFlyingUnit() && (!pHouse->isAIActivated() || !getOwner()->isAIActivated())) {
+                const bool ownerOriginal = hasOriginalCampaignAI(getOwner());
+                const bool observerOriginal = hasOriginalCampaignAI(pHouse);
+                // The object visibility flag tested above is set for every deployed unit, so
+                // the pre-9886 controller (and every other one) is activated at the first
+                // update. An original-rules Campaign AI house wakes as in Dune II: only once
+                // the other side's own sight has uncovered this ground unit. Two such houses
+                // at war with nobody else present wake each other by sight (no Dune II case).
+                if((!ownerOriginal && !observerOriginal)
+                   || OriginalCampaignPolicy::sightActivates(observerOriginal && !ownerOriginal, false, false,
+                                                             tileSeenByTeam(*pTile, pHouse->getTeamID()))) {
+                    pHouse->activateAI();        // Observing house activates
+                    getOwner()->activateAI();    // Unit's house also activates (mutual)
+                }
             }
         }
 

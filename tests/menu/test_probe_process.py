@@ -1,4 +1,5 @@
 """Real child-tree cancellation and sealed fixture cache boundary regressions."""
+import ast
 import concurrent.futures
 import copy
 import hashlib
@@ -16,6 +17,9 @@ import time
 import unittest
 from unittest.mock import patch
 import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'performance'))
+from probe_profile import native_performance_lease
 
 from probe_fixture import file_hash, prepare_fixture
 from probe_process import ProbeProcesses
@@ -299,6 +303,95 @@ finally:
 
 
 class FixtureIdentityTests(unittest.TestCase):
+    def _prepare_with_identity_mutation(self, mutate, after_rehash=None):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory).resolve()
+            subprocess.run(['git', 'init', '-q', str(source)], check=True)
+            (source / 'main.cpp').write_text('source input\n')
+            build = source / 'build'
+            if sys.platform == 'darwin':
+                app = build / 'bin/dunecity.app/Contents'
+                binary, assets = app / 'MacOS/dunecity', app / 'Resources'
+            else:
+                binary, assets = build / 'bin/dunecity', build / 'bin/data'
+            binary.parent.mkdir(parents=True)
+            shutil.copy2(sys.executable, binary)
+            assets.mkdir()
+            asset = assets / 'asset'
+            asset.write_bytes(b'first')
+            (build / 'CMakeCache.txt').write_text('configured toolchain\n')
+            (build / 'build.ninja').write_text('configured commands\n')
+            original_source = sys.modules[prepare_fixture.__module__].source_fingerprint
+            injected, hash_reads = False, 0
+
+            def fingerprint(*args, **kwargs):
+                nonlocal injected
+                result = original_source(*args, **kwargs)
+                if not injected:
+                    injected = True
+                    mutate(asset)
+                return result
+
+            def hashes(path, *args, **kwargs):
+                nonlocal hash_reads
+                if Path(path) == asset and hash_reads == 1 and args:
+                    self.assertNotIn(str(asset), args[0], 'Revalidation must read the full file, not its cache')
+                result = file_hash(path, *args, **kwargs)
+                if Path(path) == asset:
+                    hash_reads += 1
+                    if hash_reads == 2 and after_rehash is not None:
+                        after_rehash(asset)
+                return result
+
+            def publish(work):
+                shutil.copy2(sys.executable, work / 'probe')
+
+            with patch('probe_fixture.source_fingerprint', side_effect=fingerprint), \
+                    patch('probe_fixture.file_hash', side_effect=hashes):
+                probe = prepare_fixture(source, build, build / 'results', build / 'fixtures',
+                                        'probe', [], [], publish)
+            self.assertTrue(probe.is_file())
+            identity = json.loads((probe.parent / 'manifest.json').read_text())['identity']
+            self.assertEqual(identity['inputs'][str(asset)], hashlib.sha256(b'first').hexdigest())
+            self.assertGreaterEqual(hash_reads, 2)
+
+    def test_timestamp_drift_requires_fresh_identical_content(self):
+        def touch(asset):
+            info = asset.stat()
+            os.utime(asset, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
+        self._prepare_with_identity_mutation(touch)
+
+    def test_identity_rejects_same_size_preserved_mtime_content_change(self):
+        def corrupt(asset):
+            info = asset.stat()
+            asset.write_bytes(b'other')
+            os.utime(asset, ns=(info.st_atime_ns, info.st_mtime_ns))
+        with self.assertRaisesRegex(RuntimeError, 'identity validation: content changed: .*asset'):
+            self._prepare_with_identity_mutation(corrupt)
+
+    def test_identity_rejects_new_membership_during_validation(self):
+        def add(asset):
+            asset.with_name('new-asset').write_bytes(b'new member')
+        with self.assertRaisesRegex(RuntimeError, 'identity validation: membership/identity changed: .*new-asset'):
+            self._prepare_with_identity_mutation(add)
+
+    @unittest.skipIf(os.name == 'nt', 'Unprivileged symlink creation requires POSIX')
+    def test_identity_rejects_same_content_symlink_retarget(self):
+        def retarget(asset):
+            target = asset.parents[1] / 'same-content'
+            target.write_bytes(asset.read_bytes())
+            asset.unlink()
+            asset.symlink_to(target)
+        with self.assertRaisesRegex(RuntimeError, 'identity validation: membership/identity changed: .*asset'):
+            self._prepare_with_identity_mutation(retarget)
+
+    def test_identity_rejects_mutation_after_timestamp_rehash(self):
+        def touch(asset):
+            info = asset.stat()
+            os.utime(asset, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
+        with self.assertRaisesRegex(RuntimeError, 'identity validation: changed during content revalidation: .*asset'):
+            self._prepare_with_identity_mutation(touch, lambda asset: asset.write_bytes(b'other'))
+
     def test_preserved_mtime_write_and_symlink_retarget_invalidate_content_cache(self):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
@@ -325,11 +418,19 @@ class FixtureIdentityTests(unittest.TestCase):
             subprocess.run(['git', 'init', '-q', str(source)], check=True)
             (source / 'main.cpp').write_text('source input\n')
             build = source / 'build'
-            app = build / 'bin/dunecity.app/Contents'
-            (app / 'MacOS').mkdir(parents=True)
-            shutil.copy2(sys.executable, app / 'MacOS/dunecity')
-            (app / 'Resources').mkdir()
-            (app / 'Resources/asset').write_bytes(b'first')
+            # The native fixture seals the bundle's Resources on macOS and the data beside
+            # bin/dunecity on Linux (probe_fixture.NATIVE_TARGET).
+            if sys.platform == 'darwin':
+                app = build / 'bin/dunecity.app/Contents'
+                (app / 'MacOS').mkdir(parents=True)
+                shutil.copy2(sys.executable, app / 'MacOS/dunecity')
+                assets = app / 'Resources'
+            else:
+                (build / 'bin').mkdir(parents=True)
+                shutil.copy2(sys.executable, build / 'bin/dunecity')
+                assets = build / 'bin/data'
+            assets.mkdir()
+            (assets / 'asset').write_bytes(b'first')
             (build / 'CMakeCache.txt').write_text('configured toolchain\n')
             (build / 'build.ninja').write_text('configured commands\n')
             commands = [str(sys.executable) + ' -c main.cpp']
@@ -347,7 +448,7 @@ class FixtureIdentityTests(unittest.TestCase):
             binary = prepare()
             self.assertEqual(prepare(True), binary)
             self.assertEqual(len(publications), 1)
-            asset = app / 'Resources/asset'
+            asset = assets / 'asset'
             info = asset.stat()
             asset.write_bytes(b'other')
             os.utime(asset, ns=(info.st_atime_ns, info.st_mtime_ns))
@@ -356,7 +457,7 @@ class FixtureIdentityTests(unittest.TestCase):
             changed = prepare()
             self.assertNotEqual(changed, binary)
             self.assertEqual(len(publications), 2)
-            (app / 'Resources/new-asset').write_bytes(b'new membership')
+            (assets / 'new-asset').write_bytes(b'new membership')
             with self.assertRaisesRegex(RuntimeError, 'Missing current fixture'):
                 prepare(True)
             current = prepare()
@@ -364,6 +465,145 @@ class FixtureIdentityTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'seal differs'):
                 prepare(True)
             self.assertTrue(current.with_name('build.log').is_file())
+
+
+class LinuxProbeReproducibilityTests(unittest.TestCase):
+    """Exercise the production compiler mapping without running a game."""
+    @classmethod
+    def setUpClass(cls):
+        source = Path(__file__).resolve().parents[1] / 'ai/run-campaign-balance.py'
+        tree = ast.parse(source.read_text())
+        cls.mapping = next(node for node in ast.walk(tree)
+                           if isinstance(node, ast.If)
+                           and isinstance(node.test, ast.UnaryOp)
+                           and isinstance(node.test.op, ast.Not)
+                           and isinstance(node.test.operand, ast.Name)
+                           and node.test.operand.id == 'MACOS'
+                           and any(isinstance(value, ast.Constant)
+                                   and value.value == '-ffile-prefix-map'
+                                   for value in ast.walk(node)))
+        cls.names = next(node for node in ast.walk(tree)
+                         if isinstance(node, ast.Assign)
+                         and any(isinstance(target, ast.Name) and target.id == 'names'
+                                 for target in node.targets)
+                         and any(isinstance(value, ast.Constant)
+                                 and value.value == '@RELATIVE_STAGING@'
+                                 for value in ast.walk(node)))
+        cls.fill = next(node for node in ast.walk(tree)
+                        if isinstance(node, ast.FunctionDef) and node.name == 'fill')
+
+    def mapped_command(self, build, staging, command, *, macos=False):
+        namespace = dict(MACOS=macos, compile_command=list(command), os=os,
+                         build=build, staging=staging, executable='balance-probe',
+                         object_suffix='.o')
+        for node in (self.mapping, self.names, self.fill):
+            exec(compile(ast.Module(body=[node], type_ignores=[]), '<probe-mapping>', 'exec'),
+                 namespace)
+        return [namespace['fill'](argument) for argument in namespace['compile_command']]
+
+    def test_linux_maps_absolute_and_ccache_relative_paths(self):
+        build = Path('/worker/w6/build')
+        staging = build / 'balance-probe-cache/staging-random'
+        command = self.mapped_command(build, staging, ['clang++', '-O3'])
+        self.assertEqual(command[:2], ['clang++', '-O3'])
+        self.assertEqual(command[2:], [
+            f'{flag}={prefix}=tests/ai/generated'
+            for flag in ('-ffile-prefix-map', '-fmacro-prefix-map')
+            for prefix in (str(staging), 'balance-probe-cache/staging-random')])
+        self.assertFalse(any('@' in argument for argument in command))
+
+    def test_macos_command_is_unchanged(self):
+        build = Path('/worker/build')
+        staging = build / 'balance-probe-cache/staging-random'
+        self.assertEqual(self.mapped_command(build, staging, ['clang++', '-O3'], macos=True),
+                         ['clang++', '-O3'])
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux native probe compiler')
+    def test_independent_roots_and_staging_names_produce_identical_native_bytes(self):
+        compiler = shutil.which('clang++') or shutil.which('c++')
+        self.assertIsNotNone(compiler, 'Native probe contract requires a C++ compiler')
+        hashes = []
+        with tempfile.TemporaryDirectory() as directory:
+            for worker in ('w0', 'w4', 'w6'):
+                build = Path(directory) / worker / 'build'
+                staging = build / 'balance-probe-cache' / ('staging-random-' + worker)
+                staging.mkdir(parents=True)
+                main = staging / 'balance-main.cpp'
+                game = staging / 'balance-game.cpp'
+                main.write_text('#include <cstdio>\nconst char* game_file();\n'
+                                'int main() { std::puts(__FILE__); std::puts(game_file()); }\n')
+                game.write_text('const char* game_file() { return __FILE__; }\n')
+                # Cover both the original absolute spelling and ccache's relative spelling.
+                for relative in (False, True):
+                    objects = []
+                    for source in (main, game):
+                        target = source.with_suffix('.o')
+                        argument = os.path.relpath(source, build) if relative else str(source)
+                        command = self.mapped_command(build, staging,
+                                                      [compiler, '-O2', '-c', argument, '-o', str(target)])
+                        subprocess.run(command, cwd=build, check=True, capture_output=True)
+                        objects.append(str(target))
+                    binary = staging / 'balance-probe'
+                    subprocess.run([compiler, *objects, '-o', str(binary)], cwd=build,
+                                   check=True, capture_output=True)
+                    observed = subprocess.check_output([str(binary)], text=True)
+                    self.assertEqual(observed, 'tests/ai/generated/balance-main.cpp\n'
+                                               'tests/ai/generated/balance-game.cpp\n')
+                    hashes.append(hashlib.sha256(binary.read_bytes()).hexdigest())
+        self.assertEqual(len(set(hashes)), 1, hashes)
+
+
+class VanillaArtifactMetadataTests(unittest.TestCase):
+    """CSV provenance contract only; these fixtures never execute a game."""
+    @classmethod
+    def setUpClass(cls):
+        source = Path(__file__).resolve().parents[1] / 'ai/vanilla-match.py'
+        tree = ast.parse(source.read_text())
+        cutoff = next(node.lineno for node in ast.walk(tree)
+                      if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                      and isinstance(node.func.value, ast.Name)
+                      and node.func.value.id == 'argparse' and node.func.attr == 'ArgumentParser')
+        module = ast.Module(body=[node for node in tree.body if node.lineno < cutoff],
+                            type_ignores=[])
+        cls.vanilla = dict(__file__=str(source), __name__='vanilla_metadata_contract')
+        exec(compile(module, str(source), 'exec'), cls.vanilla)
+
+    def test_play_records_actual_binary_bytes_even_on_native_failure(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            results = scratch / 'results'
+            results.mkdir()
+            binary = scratch / 'probe'
+            args = SimpleNamespace(env=[], build_dir='build', game_options=None,
+                                   map_mod=None, ai_telemetry=False, minutes=1,
+                                   wall_timeout=1, results=str(results))
+            key = ('fixture', 'hard', 'x-factor', '1', 'harkonnen:none|atreides:none')
+            failed = subprocess.CompletedProcess([], 1, stdout='', stderr='native failure fixture')
+            with patch.object(self.vanilla['subprocess'], 'run', return_value=failed), \
+                    patch.dict(self.vanilla, finish_game=lambda *args: None):
+                observed = []
+                for data in (b'first binary bytes', b'other binary bytes'):
+                    binary.write_bytes(data)
+                    row = self.vanilla['play'](args, scratch, binary, key)
+                    self.assertEqual(row['error'], 'rc=1')
+                    self.assertEqual(row['probe_hash'], hashlib.sha256(data).hexdigest())
+                    observed.append(row['probe_hash'])
+                self.assertNotEqual(*observed)
+            self.assertFalse((results / 'games.csv').exists(), 'failed fixtures cannot become scored games')
+
+    def test_csv_schema_keeps_legacy_hash_unknown_and_records_new_hash(self):
+        fields = self.vanilla['GAME_FIELDS']
+        self.assertIn('probe_hash', fields)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'games.csv'
+            old = dict(tag='legacy')
+            self.vanilla['append'](path, fields[:-1], [old])
+            digest = hashlib.sha256(b'actual executable bytes').hexdigest()
+            self.vanilla['append'](path, fields, [dict(tag='new', probe_hash=digest)])
+            rows = self.vanilla['read'](path)
+            self.assertEqual(rows[0]['probe_hash'], '', 'never backfill legacy rows with a current binary')
+            self.assertEqual(rows[1]['probe_hash'], digest)
 
 
 class PointerArtifactTests(unittest.TestCase):
@@ -666,6 +906,55 @@ class PointerArtifactTests(unittest.TestCase):
             self.assertEqual(diagnostic['reasonCode'], 'source-head-mismatch')
             self.assertEqual(diagnostic['sourceCommit'], expected['commit'])
             self.assertEqual(diagnostic['expectedSourceCommit'], '0'*40)
+
+
+class MiniPerformanceLeaseTests(unittest.TestCase):
+    def test_unconfigured_platform_needs_no_descriptor(self):
+        with patch.dict(os.environ):
+            os.environ.pop('DUNECITY_MINI_PERF_LOCK', None)
+            with native_performance_lease() as descriptors:
+                self.assertEqual(descriptors, ())
+
+    def test_resource_path_must_be_absolute(self):
+        with patch.dict(os.environ, DUNECITY_MINI_PERF_LOCK='relative.lock'):
+            with self.assertRaisesRegex(ValueError, 'absolute'):
+                with native_performance_lease():
+                    self.fail('relative path admitted')
+
+    @unittest.skipUnless(os.name == 'posix', 'Mini resource admission is POSIX')
+    def test_native_measurement_excludes_a_local_shared_copy(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'resource.lock'
+            with patch.dict(os.environ, DUNECITY_MINI_PERF_LOCK=str(path)):
+                with native_performance_lease() as descriptors, path.open('a+b') as other:
+                    self.assertEqual(len(descriptors), 1)
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                with path.open('a+b') as other:
+                    fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
+
+    @unittest.skipUnless(os.name == 'posix', 'Mini resource admission is POSIX')
+    def test_native_child_retains_admission_after_controller_context_closes(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'resource.lock'
+            with patch.dict(os.environ, DUNECITY_MINI_PERF_LOCK=str(path)):
+                with native_performance_lease() as descriptors:
+                    child = subprocess.Popen(
+                        [sys.executable, '-c', 'import sys; print("ready",flush=True); sys.stdin.readline()'],
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, pass_fds=descriptors)
+                    self.addCleanup(child.kill)
+                    self.assertEqual(child.stdout.readline(), 'ready\n')
+                try:
+                    with path.open('a+b') as other:
+                        with self.assertRaises(BlockingIOError):
+                            fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                finally:
+                    child.communicate('\n', timeout=3)
+                self.assertEqual(child.returncode, 0)
+                with path.open('a+b') as other:
+                    fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
 
 
 if __name__ == '__main__':

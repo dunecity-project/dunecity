@@ -23,6 +23,7 @@
 
 
 ScreenBorder::~ScreenBorder() {
+    endRightDragPan();
     if(mousePanning) {
         mousePanning = false;
         SDL_CaptureMouse(SDL_FALSE);
@@ -44,6 +45,7 @@ bool ScreenBorder::handleMiddlePan(const SDL_Event& event, bool enabled) {
     if(event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_MIDDLE
        && event.button.which != SDL_TOUCH_MOUSEID
        && isScreenCoordInsideMap(event.button.x, event.button.y)) {
+        endRightDragPan();
         mousePanning = true;
         panAnchor = Coord(screen2worldX(event.button.x), screen2worldY(event.button.y));
         SDL_CaptureMouse(SDL_TRUE);
@@ -61,6 +63,51 @@ bool ScreenBorder::handleMiddlePan(const SDL_Event& event, bool enabled) {
         return true;
     }
     return false;
+}
+
+void ScreenBorder::armRightDragPan(const SDL_MouseButtonEvent& press) {
+    if(mousePanning || rightDrag != RightDrag::Idle || press.which == SDL_TOUCH_MOUSEID
+       || !isScreenCoordInsideMap(press.x, press.y)) return;
+    rightDrag = RightDrag::Pending;
+    rightDragPointer = Coord(press.x, press.y);
+    rightDragCenter = viewCenter();
+}
+
+void ScreenBorder::endRightDragPan() {
+    if(rightDrag == RightDrag::Panning) SDL_CaptureMouse(SDL_FALSE);
+    rightDrag = RightDrag::Idle;
+}
+
+bool ScreenBorder::handleRightDragPan(const SDL_Event& event, bool enabled, bool invert) {
+    if(rightDrag == RightDrag::Idle) return false;
+    const bool release = event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_RIGHT;
+    const bool lostFocus = event.type == SDL_WINDOWEVENT
+        && (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST || event.window.event == SDL_WINDOWEVENT_LEAVE);
+    if(!enabled || release || lostFocus) {
+        const bool consumed = release && rightDrag == RightDrag::Panning;
+        endRightDragPan();
+        return consumed;
+    }
+    if(event.type != SDL_MOUSEMOTION || event.motion.which == SDL_TOUCH_MOUSEID) return false;
+    const Coord pointer(event.motion.x, event.motion.y);
+    if(rightDrag == RightDrag::Pending) {
+        if(std::abs(pointer.x - rightDragPointer.x) <= kRightDragThreshold
+           && std::abs(pointer.y - rightDragPointer.y) <= kRightDragThreshold) return false;
+        rightDrag = RightDrag::Panning;
+        SDL_CaptureMouse(SDL_TRUE);
+    }
+    // Measure from the anchor, not the previous motion: sub-world-pixel movements
+    // accumulate at every zoom instead of being rounded away on each event.
+    const Coord delta(screen2worldX(pointer.x) - screen2worldX(rightDragPointer.x),
+                      screen2worldY(pointer.y) - screen2worldY(rightDragPointer.y));
+    const Coord requested = invert ? rightDragCenter + delta : rightDragCenter - delta;
+    setNewScreenCenter(requested);
+    if(viewCenter() != requested) {
+        // At a bound, reversing the mouse should move immediately.
+        rightDragPointer = pointer;
+        rightDragCenter = viewCenter();
+    }
+    return true;
 }
 
 int ScreenBorder::mouseWheelZoom(const SDL_MouseWheelEvent& wheel) {

@@ -91,6 +91,78 @@ else:
 '''
 
 
+staging_spec = importlib.util.spec_from_file_location(
+    "package_staging_macos", Path(__file__).parents[1] / "package-staging-macos.py")
+staging = importlib.util.module_from_spec(staging_spec)
+staging_spec.loader.exec_module(staging)
+
+
+# Portable stand-ins for macOS-only tools. These exercise the real helper and
+# failure/promotion boundary, not actual hdiutil, signatures or runtime coverage.
+MAC_PACKAGE_TOOL = r'''
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import sys
+import zipfile
+
+name = Path(sys.argv[0]).name
+args = sys.argv[1:]
+if args and args[0] == "verify":
+    name = args.pop(0)
+with open(os.environ["MAC_PACKAGE_COMMANDS"], "a") as stream:
+    stream.write(json.dumps(dict(tool=name, args=args, cwd=os.getcwd())) + "\n")
+if name == "ditto":
+    assert args[:2] == ["-x", "-k"], args
+    with zipfile.ZipFile(args[2]) as archive:
+        archive.extractall(args[3])
+elif name == "cpack":
+    config = Path(args[args.index("--config") + 1]).read_text()
+    values = {match[0]: match[2] for match in
+              re.findall(r"set\((\w+) \[(=*)\[(.*?)\]\2\]\)", config, re.S)}
+    assert args[args.index("-G") + 1] == "DragNDrop"
+    assert args[args.index("-C") + 1] == "Release"
+    assert values["CPACK_INSTALL_CMAKE_PROJECTS"] == ""
+    assert values["CPACK_STRIP_FILES"] == "OFF"
+    assert values["CPACK_INSTALLED_DIRECTORIES"].endswith(";/")
+    assert Path(values["CPACK_RESOURCE_FILE_LICENSE"]).is_file()
+    assert Path(values["CPACK_RESOURCE_FILE_README"]).is_file()
+    output = Path(args[args.index("-B") + 1])
+    target = output / (values["CPACK_PACKAGE_FILE_NAME"] + ".dmg")
+    if os.environ.get("MAC_PACKAGE_OUTPUT") == "missing":
+        sys.exit(0)
+    if os.environ.get("MAC_PACKAGE_OUTPUT") == "empty":
+        target.touch()
+        sys.exit(0)
+    volume = Path(values["CPACK_INSTALLED_DIRECTORIES"][:-2])
+    with zipfile.ZipFile(target, "w") as archive:
+        for path in volume.rglob("*"):
+            if path.is_file():
+                archive.write(path, path.relative_to(volume))
+        archive.writestr("Applications", "/Applications")
+        archive.writestr("_fixture_recipe.cmake", config)
+    if os.environ.get("MAC_PACKAGE_FAIL_CPACK"):
+        sys.exit(23)
+elif name == "verify":
+    with zipfile.ZipFile(args[0]) as archive:
+        assert archive.read("Applications") == b"/Applications"
+        assert archive.read("README") == b"Repository readme\n"
+        assert archive.read("dunecity.app/Contents/MacOS/dunecity") == b"compiled fixture game"
+        assert archive.read("dunecity.app/Contents/_CodeSignature/CodeResources") == b"unchanged app signature"
+        info = plistlib.loads(archive.read("dunecity.app/Contents/Info.plist"))
+        assert info["CFBundleShortVersionString"] == "1.2.3"
+    if os.environ.get("MAC_PACKAGE_MUTATE_ZIP"):
+        with open(os.environ["MAC_PACKAGE_MUTATE_ZIP"], "ab") as stream:
+            stream.write(b"changed during packaging")
+    if os.environ.get("MAC_PACKAGE_FAIL_VERIFY"):
+        sys.exit(24)
+else:
+    raise AssertionError("Unexpected build/signing command: " + name)
+'''
+
+
 class MacRuntimePackagingTests(unittest.TestCase):
     def test_successful_static_sdl_needs_no_dylibs(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -116,6 +188,63 @@ class MacRuntimePackagingTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "missing its runtime dependency"):
                     runtime.verify(app)
                 launch.assert_not_called()
+
+
+class MacPackagingOrderTests(unittest.TestCase):
+    """The signed bundle is launched only after its ticket is stapled, and never written afterwards."""
+
+    def package(self, folder, failing=None):
+        spec = importlib.util.spec_from_file_location("package_signed_macos", Path(__file__).parents[1] / "package-signed-macos.py")
+        packaging = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(packaging)
+        commands = []
+
+        def record(command, **_):
+            commands.append(command)
+            if failing and failing in " ".join(command): raise subprocess.CalledProcessError(1, command)
+            if command[0] == "hdiutil": Path(command[-1]).write_bytes(b"")
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        installed = Path(folder) / "install/dunecity.app"
+        (installed / "Contents").mkdir(parents=True)
+        with (installed / "Contents/Info.plist").open("wb") as f: plistlib.dump({"CFBundleShortVersionString": "9.9.9"}, f)
+        argv = ["package-signed-macos.py", "--app", str(installed), "--output", str(Path(folder) / "signed"), "--identity", "ID",
+                "--signing-keychain", "K", "--notary-profile", "P", "--notary-keychain", "K"]
+        with patch.object(packaging.subprocess, "run", side_effect=record), \
+             patch.object(packaging, "notarize", side_effect=lambda path, *_: commands.append(["notarize", str(path)])), \
+             patch.object(packaging.sys, "argv", argv), redirect_stdout(io.StringIO()):
+            try:
+                packaging.main()
+            except subprocess.CalledProcessError as error:
+                return commands, error
+        return commands, None
+
+    def test_first_launch_follows_staple_and_nothing_writes_the_bundle_after_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            commands, error = self.package(folder)
+        self.assertIsNone(error)
+
+        def position(*words):
+            return next(i for i, command in enumerate(commands) if all(word in " ".join(command) for word in words))
+
+        launch = position("verify-macos-runtime.py", "volume/dunecity.app")
+        self.assertLess(position("notarize", "submission.zip"), position("stapler staple", "volume/dunecity.app"))
+        self.assertLess(position("stapler validate", "volume/dunecity.app"), launch)
+        self.assertLess(launch, position("ditto -c", "DuneCity-9.9.9-macOS.zip"))
+        for command in commands[launch + 1:]:
+            if command[-1].endswith("dunecity.app"):
+                self.assertEqual(command[:2], ["spctl", "--assess"], command)
+
+    def test_failed_runtime_check_after_staple_makes_no_final_package(self):
+        with tempfile.TemporaryDirectory() as folder:
+            commands, error = self.package(folder, failing="verify-macos-runtime.py")
+            packages = list((Path(folder) / "signed").glob("*-macOS.*"))
+        self.assertIsNotNone(error)
+        self.assertIn("verify-macos-runtime.py", " ".join(commands[-1]))
+        self.assertTrue(any(command[:3] == ["xcrun", "stapler", "staple"] for command in commands))
+        self.assertFalse(any(command[0] == "hdiutil" or "-macOS.zip" in " ".join(command) for command in commands))
+        self.assertEqual(packages, [])
+
 
 
 class RealCpackRecipeTests(unittest.TestCase):

@@ -30,6 +30,7 @@
 
 // forward declarations
 class Tile;
+class ZoneStructure;
 
 class UnitBase : public ObjectBase
 {
@@ -68,9 +69,21 @@ public:
 
     virtual void checkPos() = 0;
     virtual void deploy(const Coord& newLocation);
+    /**
+        Deploys a unit the map starts with ([UNITS] in the scenario, co-op extra forces).
+        It was already standing on its tile when the mission began instead of arriving there,
+        so a spice or special bloom under it stays intact, as in Dune II, which loads its blooms
+        after the units. A unit that arrives on a bloom later (carryall drop, reinforcement,
+        factory exit, driving onto it) still sets it off.
+    */
+    void deployAtMapStart(const Coord& newLocation);
     void cancelDeployment();
 
     void destroy() override;
+
+    /// Whether destroying this unit counts as a loss in its house's statistics
+    /// (House::decrementUnits). A Saboteur that blew up its target was spent, not lost.
+    virtual bool lostWhenDestroyed() const { return true; }
     /**
         Hands control of this unit to newOwner until the deviation timer runs out.
         \param  newOwner            the house taking control; the original house ends the deviation
@@ -302,6 +315,10 @@ public:
     */
     virtual void doAttackObject(Uint32 TargetObjectID, bool bForced);
 
+    /// After an AI attack order, take its enemy zone instead when legal and reachable.
+    /// A failed attempt leaves the attack and its route unchanged; Hunt needs at least half HP.
+    bool tryCaptureZoneTarget();
+
     /**
         This method is called when an unit should change it's current attack mode
         \param  newAttackMode   the new attack mode
@@ -363,6 +380,22 @@ public:
     /// which container holds the unit; Game's containment reconciliation answers that from the
     /// actual carrier cargo lists and structure occupant pointers.
     inline bool isPickedUp() const { return pickedUp; }
+
+    /// Zone Garrisons (docs/zone-garrisons.md): hides this soldier inside a zone as a Carryall's
+    /// cargo is hidden (off the map, inactive, unselectable, no orders). Its health, house and
+    /// weapon reload stay its own; ZoneStructure keeps the list and deploys it again.
+    void enterGarrison();
+    /// The actual zone containing this hidden unit, or null. No container ownership is inferred.
+    const ZoneStructure* getGarrisonHost() const;
+    /// A reserved automatic walk into this friendly shelter; cleared by arrival or a new order.
+    Uint32 getGarrisonRelocationTarget() const { return garrisonRelocationTarget_; }
+    void doGarrisonRelocation(const ZoneStructure* zone);
+    /// Fires this garrisoned soldier's weapon at TARGET from MUZZLE (world pixels, the zone's
+    /// centre), with the damage and Trooper short-range rules of attack(). FROMTILE is the zone
+    /// tile nearest the target. Returns false while reloading.
+    bool fireFromGarrison(const ObjectBase* target, const Coord& muzzle, const Coord& fromTile);
+    /// Readiness uses the ordinary unit reload clock, including while contained.
+    bool garrisonWeaponReady() const { return numWeapons > 0 && primaryWeaponTimer == 0; }
 
     /**
         Updates this unit.
@@ -499,6 +532,15 @@ public:
     bool hasPendingPathRequest() const { return pathRequestQueued; }
     void markPathRequestActive() { pathRequestQueued = true; }
     void markPathRequestFinished() { pathRequestQueued = false; }
+    /// Navigation has nothing left to try toward a destination it has not reached: no step under
+    /// way or staged, no route left, no search in flight, and the last search has finished (its
+    /// re-search cooldown runs). A new destination before navigate() has had its tick to request a
+    /// route is not exhausted. Harvesters treated those navigating moments as blocked routes and
+    /// dropped their job; a nearly full one then shuttled between spice tiles without delivering.
+    bool routeExhausted() const {
+        return !moving && !nextSpotFound && pathList.empty() && !pathRequestQueued
+            && recalculatePathTimer > 0 && destination.isValid() && location != destination;
+    }
 
     inline void clearPath() {
         pathList.clear();
@@ -638,6 +680,8 @@ protected:
     // Counts belong to the original house even while a unit is deviated.
     void registerUnit();
     bool restoredFromSave = false;
+    /// True only inside deployAtMapStart()'s deploy() call; never saved.
+    bool deployingAtMapStart = false;
 
 
     void updateVisibleUnits();
@@ -646,6 +690,11 @@ protected:
 
     virtual void releaseTarget();
     virtual void engageTarget();
+    /// Record a genuine Capture cancellation before its target or owner changes.
+    void noteZoneCaptureEnded(const ZoneStructure* zone, const char* reason) const;
+    /// Registers this unit's Capture target with its house (House::spareForCapture), releasing the
+    /// previous one. Runs when the target or attack mode changes and once a cycle in update().
+    void syncCaptureClaim();
     virtual void move();
 
     virtual void bumpyMovementOnRock(FixPoint fromDistanceX, FixPoint fromDistanceY, FixPoint toDistanceX, FixPoint toDistanceY);
@@ -680,7 +729,13 @@ protected:
     FixPoint getTerrainAdjustedSpeed(int cargoPercent = 0) const;
 
     virtual void targeting();
+    /// May this unit fire at this aircraft before it has turned to face it? Only a Trooper under
+    /// the Ornithopter reach rule. (Dynasty Launchers and Deviators never face aircraft at all;
+    /// engageTarget() handles them itself.)
+    virtual bool firesAtAircraftUnfaced(const ObjectBase& aircraft) const { return false; }
     void enqueueTargetRequest(TargetRequestKind kind);
+    /// Native target acquisition, distinct from an explicit player's attack order.
+    void doAutoAttackObject(const ObjectBase* object, bool bForced);
     void enqueuePathRequest();
 
     virtual void turn();
@@ -707,7 +762,8 @@ protected:
     /// Restamps the stall clock at the current cycle and tile.
     void stampStallProgress();
 
-    /// Asks for a carryall once the long-stall threshold is reached, subject to the throttle.
+    /// Asks for a carryall once the long-stall threshold is reached, subject to the throttle. Every
+    /// house with a free Carryall, player or bot (Stefan's carryall rule, 2026-11-30).
     void tryLongStallCarryallRescue();
 
     bool SearchPathWithAStar(size_t& nodesExpanded, bool& invalidDestination);
@@ -736,6 +792,9 @@ protected:
     bool     goingToRepairYard;      ///< Are we currently going to a repair yard?
     bool     pickedUp;               ///< Were we picked up by a carryall?
     bool     bFollow;                ///< Do we currently follow some other unit (specified by target)?
+    Uint32   garrisonRelocationTarget_ = NONE_ID; ///< saved from SAVEGAMEVERSION_ZONE_GARRISON_SHELTER
+    Uint32   captureClaim_ = NONE_ID;       ///< Capture target registered with captureClaimHouse_; derived, not saved
+    House*   captureClaimHouse_ = nullptr;  ///< house holding captureClaim_, or null when none is registered
     Coord    huntTowardGoal;         ///< Where a doHuntToward() walk goes; invalid when none (SAVEGAMEVERSION 9854)
     Uint8    huntTowardRetries;      ///< Times that walk was resumed after the engine dropped it
 

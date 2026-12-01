@@ -28,8 +28,21 @@ void runOpeningEconomyProbe(Game& game) {
     }
     game.gameCycleCount=123;bot->update();
     require(house->getNumItems(Structure_HeavyFactory)==0,"Opening must start without heavy production");
-    for(int y=0;y<currentGameMap->getSizeY();++y)for(int x=0;x<currentGameMap->getSizeX();++x)
-        if(!currentGameMap->getTile(x,y)->hasAStructure())currentGameMap->getTile(x,y)->setType(Terrain_Slab);
+    // Stefan: "refineries don't need road between them and the sand - save space place
+    // BY THE FUCKING SAND". The economic fixture cannot pave the whole desert away
+    // and then ask the real refinery chooser to find a sand edge. Keep a desert row
+    // within the yard's reach; all funding, priority and foundation assertions stay.
+    auto pavePlain=[&] {
+        const int sandY = yard->getY() >= 3 ? yard->getY() - 3
+            : yard->getY() + yard->getStructureSizeY() + 2;
+        for(int y=0;y<currentGameMap->getSizeY();++y)for(int x=0;x<currentGameMap->getSizeX();++x) {
+            auto* tile=currentGameMap->getTile(x,y);
+            if(tile->hasAStructure())continue;
+            tile->setType(y==sandY ? Terrain_Sand : Terrain_Slab);
+            if(y==sandY)tile->setRoad(false);
+        }
+    };
+    pavePlain();
     auto clearOrders=[&] {
         for(auto* structure:structureList)if(structure->getOwner()==house && structure->isABuilder()) {
             auto* builder=static_cast<BuilderBase*>(structure);
@@ -130,10 +143,6 @@ void runOpeningEconomyProbe(Game& game) {
             auto* tile=currentGameMap->getTile(x,y);
             if(!tile->hasAStructure() && tile->isConcrete())tile->setType(Terrain_Rock);
         }
-    };
-    auto pavePlain=[&] {
-        for(int y=0;y<currentGameMap->getSizeY();++y)for(int x=0;x<currentGameMap->getSizeX();++x)
-            if(!currentGameMap->getTile(x,y)->hasAStructure())currentGameMap->getTile(x,y)->setType(Terrain_Slab);
     };
 
     place(Structure_WindTrap);place(Structure_Refinery);
@@ -306,8 +315,7 @@ void runOpeningEconomyProbe(Game& game) {
         game.gameInitSettings.gameOptions.concreteRequired=savedConcrete;
         game.objectData.data[Structure_Slab4][HOUSE_ATREIDES]=slab4;
         yard->updateBuildList();
-        for(int y=0;y<currentGameMap->getSizeY();++y)for(int x=0;x<currentGameMap->getSizeX();++x)
-            if(!currentGameMap->getTile(x,y)->hasAStructure())currentGameMap->getTile(x,y)->setType(Terrain_Slab);
+        pavePlain();
         SDL_Log("FOUNDATION_POLICY_PASS: all difficulties, early yard upgrade, singles, bulk and concrete disabled");
     }
     require(build(100000)==Structure_LightFactory,"Rich empty-market opening failed to unlock factory before extra refineries");
@@ -550,6 +558,12 @@ void runOpeningEconomyProbe(Game& game) {
     // established base invests in a reserve. Other mods keep their functional
     // power rules and are skipped.
     if(!game.isCitySimEnabled() && !house->isPowerRequired()) {
+        // The checks below are the classic generation gate, which still decides
+        // with VanillaPowerPayback off. The payback rule (default on) is checked after them.
+        const auto savedPowerConfig=bot->configOverride;
+        auto classicPower=std::make_shared<QuantBotConfig>(bot->botConfig());
+        classicPower->force.vanillaPowerPayback=0;
+        bot->configOverride=classicPower;
         const int windOutput=-game.objectData.data[Structure_WindTrap][HOUSE_ATREIDES].power;
         require(windOutput>0,"Fixture needs a windtrap that produces power");
         StructureBase* generator=nullptr;
@@ -662,9 +676,51 @@ void runOpeningEconomyProbe(Game& game) {
         house->numItem[Unit_Harvester]=savedPowerWorkers;
         bot->difficulty=probeDifficulty;
         clearOrders();
+        bot->configOverride=savedPowerConfig;
         SDL_Log("POWER_INVESTMENT_PASS: funded deficit and buffer bought, adequate reserve left alone; "
             "no income, no cash, no core, restoring repair and pending generator all decline; "
             "custom and campaign, all difficulties");
+
+        // VanillaPowerPayback (default 25): generation is not mission critical. A funded,
+        // earning base short of power builds its other projects first and buys the
+        // windtraps once its yard has nothing else to build. Each pass, whatever else
+        // the yard ordered is placed as if finished, until the generator is ordered.
+        require(bot->botConfig().force.vanillaPowerPayback>0,"VanillaPowerPayback is not the default");
+        house->numItem[Unit_Harvester]=16;
+        std::vector<StructureBase*> finished;
+        const auto savedYardLevel=yard->curUpgradeLev;
+        int otherProjects=0;bool bought=false;
+        for(int pass=0;pass<24 && !bought;++pass) {
+            const int demand=house->getPowerRequirement();
+            if(powerBuild(100000,demand-windOutput,1300000)>0) {bought=true;break;}
+            if(yard->isUpgrading()) {
+                // The yard's own upgrade is another project ahead of generation: finish it.
+                SDL_Log("POWER_PAYBACK_STEP: pass=%d yard upgrade to level %d",pass,yard->curUpgradeLev+1);
+                ++yard->curUpgradeLev;yard->upgrading=false;yard->upgradeProgress=0;
+                yard->updateBuildList();++otherProjects;continue;
+            }
+            Uint32 other=NONE_ID;
+            for(const auto& order:yard->currentProductionQueue)
+                if(order.itemID!=Structure_Slab1 && order.itemID!=Structure_Slab4 && order.itemID!=Structure_Road)
+                    {other=order.itemID;break;}
+            require(other!=NONE_ID,"A funded deficit with an idle yard did not buy generation");
+            SDL_Log("POWER_PAYBACK_STEP: pass=%d other project %u",pass,other);
+            clearOrders();
+            const auto site=bot->findPlaceLocation(other);
+            require(site.isValid(),"No fixture site for the yard's other project");
+            const auto before=structureList.size();
+            require(house->placeStructure(NONE_ID,other,site.x,site.y,true,true),"Fixture placement failed");
+            yard->updateBuildList();
+            if(structureList.size()>before)finished.push_back(structureList.back());
+            ++otherProjects;
+        }
+        require(bought,"A funded deficit never bought generation once the yard was free");
+        clearOrders();
+        for(auto* structure:finished)structure->destroy();
+        yard->curUpgradeLev=savedYardLevel;yard->upgrading=false;yard->updateBuildList();
+        house->numItem[Unit_Harvester]=savedPowerWorkers;
+        bot->difficulty=probeDifficulty;
+        SDL_Log("POWER_PAYBACK_PASS: funded deficit bought generation after %d other project(s)",otherProjects);
     }
 
     // Default must ignore the old engine cap in saved houses; explicit options win. In a custom game
@@ -750,8 +806,9 @@ void runOpeningEconomyProbe(Game& game) {
     require(silos==1,"Parallel yards duplicated or omitted the storage order");
     clearOrders();
     // A safe bank leaves missing core infrastructure ahead of optional storage.
-    // StorageCapacity deliberately overrides the former core gate only when
-    // earned receipts would overflow; retain both hashed policy arms.
+    // An overflowing bank does not wait for it in either StorageCapacity arm: the
+    // StorageCapacity=false control used to keep the core gate here, but Stefan
+    // (2026-11-29): "the ai needs to build silos when it is at capacity".
     auto destroyCore=[&](Uint32 item) {
         StructureBase* victim=nullptr;
         for(auto* structure:structureList)
@@ -768,18 +825,20 @@ void runOpeningEconomyProbe(Game& game) {
                 if(item==Structure_HighTechFactory && !game.isCitySimEnabled())continue;
                 destroyCore(item);
                 config->force.storageCapacity=false;
-                require(storageBuild(35025,35023,0)!=Structure_Silo,
-                    "Storage-off control displaced missing production core");
+                require(storageBuild(999999,35023,0)!=Structure_Silo,
+                    "Storage-off spare storage displaced missing production core");
+                require(storageBuild(35025,35023,0)==Structure_Silo && bot->storageOverflowRecovery,
+                    "Storage-off earned-income overflow waited for missing production core");
                 config->force.storageCapacity=true;
                 require(storageBuild(999999,35023,0)!=Structure_Silo,
                     "Spare storage displaced missing production core");
-                require(storageBuild(35025,35023,0)==Structure_Silo,
+                require(storageBuild(35025,35023,0)==Structure_Silo && bot->storageOverflowRecovery,
                     "Earned-income overflow waited for missing production core");
             }
         } catch(...) {bot->configOverride=savedConfig;throw;}
         bot->configOverride=savedConfig;
     }
-    SDL_Log("STORAGE_PRIORITY_PASS: spare banks retain core priority, overflow bypasses core only with StorageCapacity, "
+    SDL_Log("STORAGE_PRIORITY_PASS: spare banks retain core priority, overflow bypasses core in both StorageCapacity arms, "
         "all difficulties, spice/tax capacity, pending orders and absolute ceiling");
 
     // Vanilla and Dune2R progression. An enemy wing elsewhere on the map buys
@@ -870,9 +929,11 @@ void runOpeningEconomyProbe(Game& game) {
         house->numItem[Unit_Harvester]=3;
         require(build(4000)!=Structure_Refinery,"Empty bays kept expanding without workers to fill them");
 
-        // A pending bay delivers its vault before another storage project starts.
-        // Keep the former proportional-capacity rule as an explicit off control,
-        // then verify default-on deduplication and a genuinely full unserved bank.
+        // A pending bay delivers its vault before another storage project starts
+        // only when it actually relieves the bank. Keep the former proportional
+        // rule as an explicit off control; a bank latched at 80% keeps ordering
+        // Silos until it is below 60% of the capacity already on order (Stefan,
+        // 2026-11-29: "the ai needs to build silos when it is at capacity").
         const int bayCapacity=game.objectData.data[Structure_Refinery][HOUSE_ATREIDES].capacity;
         require(bayCapacity>0,"Fixture needs refinery storage capacity");
         auto storageWithBay=[&](int capacity,int stored,bool pending) {
@@ -901,9 +962,15 @@ void runOpeningEconomyProbe(Game& game) {
                 config->force.storageCapacity=true;
                 require(storageWithBay(20000,19999,false)==1,
                     "A genuinely overflowing bank without pending capacity failed to order storage");
-                require(storageWithBay(20000,19999,true)==0,
-                    "A pending refinery vault was duplicated by another storage order");
-                require(storageWithBay(20000,(20000+bayCapacity)*79/100,true)==0,
+                require(storageWithBay(20000,19999,true)==1 && bot->storageOverflowRecovery,
+                    "A queued refinery too small to relieve a full bank held back the required Silo");
+                require(storageWithBay(20000,(20000+bayCapacity)*79/100,true)==1 && bot->storageOverflowRecovery,
+                    "A bank still above 60% with its pending refinery counted waited for that bay");
+                require(storageWithBay(2*bayCapacity,2*bayCapacity*85/100,true)==0 && bot->storageOverflowRecovery,
+                    "A pending refinery vault that restores the headroom was duplicated by a Silo");
+                require(storageWithBay(20000,1000,false)==0 && !bot->storageOverflowRecovery,
+                    "A nearly empty bank kept storage recovery latched");
+                require(storageWithBay(20000,15000,true)==0 && !bot->storageOverflowRecovery,
                     "Pending refinery capacity was not counted before ordering another silo");
             } catch(...) {bot->configOverride=savedConfig;throw;}
             bot->configOverride=savedConfig;
@@ -914,6 +981,12 @@ void runOpeningEconomyProbe(Game& game) {
         // missing and never buys the same buffer twice. A single pending
         // generator that cannot reach the target does not stop the rest.
         if(!house->isPowerRequired()) {
+            // Classic generation gate (VanillaPowerPayback off): the payback rule
+            // defers generation to an otherwise idle yard and is checked above.
+            const auto savedParallelConfig=bot->configOverride;
+            auto classicParallel=std::make_shared<QuantBotConfig>(bot->botConfig());
+            classicParallel->force.vanillaPowerPayback=0;
+            bot->configOverride=classicParallel;
             const int windOutput=-game.objectData.data[Structure_WindTrap][HOUSE_ATREIDES].power;
             require(windOutput>0,"Fixture needs a windtrap that produces power");
             const int savedRequirement=house->powerRequirement;
@@ -957,6 +1030,7 @@ void runOpeningEconomyProbe(Game& game) {
             house->powerRequirement=savedRequirement;
             house->numItem[Unit_Harvester]=savedWorkers;
             clearOrders();
+            bot->configOverride=savedParallelConfig;
             SDL_Log("POWER_BUFFER_PARALLEL_PASS: pending generation counted once across yards, "
                 "insufficient pending still completed");
         }

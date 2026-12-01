@@ -8,6 +8,7 @@
 
 #include <globals.h>
 #include <Game.h>
+#include <structures/ZoneStructure.h>
 #include <House.h>
 #include <players/Player.h>
 #include <Map.h>
@@ -51,6 +52,7 @@ void CitySimulation::init(int width, int height) {
     trafficDensityMap_.init(width, height, 2);
     pollutionDensityMap_.init(width, height, 2);
     landValueMap_.init(width, height, 2);
+    landValueBaseMap_.init(width, height, 2);
     parkTerrain_.init(width, height);
     crimeRateMap_.init(width, height, 2);
     crimeUnrestProgress_.assign(kMaxCityHouses * ((width+15)/16) * ((height+15)/16), {});
@@ -148,6 +150,15 @@ void CitySimulation::load(InputStream& stream) {
         milestones_[i] = stream.readBool();
     }
     if (loadedVersion >= 9825) loadCrimeUnrest(stream,crimeUnrestProgress_,loadedVersion);
+    // Hospitals heal infantry: trips and census overlays. An older save has none; its first
+    // census designates the Hospitals again.
+    hospitalCare_.clear();
+    if (loadedVersion >= SAVEGAMEVERSION_HOSPITAL_CARE) hospitalCare_.load(stream);
+    // Civic overlay pacing; an older save's overlays count their age from the day it loads.
+    if (loadedVersion >= SAVEGAMEVERSION_CIVIC_PACING) hospitalCare_.loadPacing(stream);
+    // Each Hospital's healed-infantry count; an older save starts every Hospital at 0.
+    if (loadedVersion >= SAVEGAMEVERSION_HOSPITAL_HEALED_COUNT) hospitalCare_.loadHealed(stream);
+    hospitalOverlaysPending_ = true;
 }
 
 void CitySimulation::save(OutputStream& stream) const {
@@ -170,6 +181,9 @@ void CitySimulation::save(OutputStream& stream) const {
         stream.writeBool(milestones_[i]);
     }
     saveCrimeUnrest(stream,crimeUnrestProgress_);
+    hospitalCare_.save(stream);
+    hospitalCare_.savePacing(stream);
+    hospitalCare_.saveHealed(stream);
 }
 
 void CitySimulation::saveObserverRuntime(OutputStream& stream) const {
@@ -192,7 +206,7 @@ void CitySimulation::saveObserverRuntime(OutputStream& stream) const {
     layer(powerGridMap_); layer(trafficDensityMap_); layer(pollutionDensityMap_);
     layer(landValueMap_); layer(hostileLandValuePenaltyMap_); layer(crimeRateMap_);
     layer(policeCoverageMap_); layer(crimeBeforePoliceMap_); layer(populationDensityMap_);
-    layer(growthRateMap_); layer(parkTerrain_.sources_);
+    layer(growthRateMap_); layer(parkTerrain_.sources_); layer(landValueBaseMap_);
 }
 
 void CitySimulation::loadObserverRuntime(InputStream& stream) {
@@ -225,7 +239,7 @@ void CitySimulation::loadObserverRuntime(InputStream& stream) {
     layer(powerGridMap_); layer(trafficDensityMap_); layer(pollutionDensityMap_);
     layer(landValueMap_); layer(hostileLandValuePenaltyMap_); layer(crimeRateMap_);
     layer(policeCoverageMap_); layer(crimeBeforePoliceMap_); layer(populationDensityMap_);
-    layer(growthRateMap_); layer(parkTerrain_.sources_);
+    layer(growthRateMap_); layer(parkTerrain_.sources_); layer(landValueBaseMap_);
 }
 
 // --- HouseCityState self-serializing impls ---
@@ -301,6 +315,8 @@ void HouseCityState::load(InputStream& stream) {
 
 void CitySimulation::advancePhase(uint32_t gameCycleCount) {
     if (!effectsEnabled_ || !initialized_) return;
+
+    runHospitalCare();
 
     // City clock — SimCity Classic-style. A year is 48 day-ticks; each
     // day ticks at gameCycleCount / cyclesPerCityDay(). Day ticks drive
@@ -429,7 +445,34 @@ void CitySimulation::executeCityCommand(int playerID, int commandID,
                     SDL_Log("CityTool: Road placed at (%d, %d)", x, y);
                 } break;
 
-                case CityTool_Bulldoze:
+                case CityTool_Bulldoze: {
+                    // The sidebar Bulldoze tool (BulldozeTool.h) removes only what the issuer's house
+                    // owns on this tile: its zone while nobody is inside (a crew that could not get out
+                    // keeps the zone standing, unharmed) and only if it also built it (a captured zone is
+                    // nobody's to remove, CommandAuthorization::mayRemoveStructure), or a road it laid.
+                    // Never another house's, an ally's, or a road nobody owns.
+                    const House* house = issuer->getHouse();
+                    for (const Uint32 objectID : tile->getNonInfantryGroundObjectList()) {
+                        // The item ID names the class (data.h isZoneStructure), so no RTTI: this file is
+                        // also linked into dunelegacy_tests without the object and structure code.
+                        ObjectBase* object = currentGame->getObjectManager().getObject(objectID);
+                        if (object == nullptr || !isZoneStructure(object->getItemID())) continue;
+                        auto* zone = static_cast<ZoneStructure*>(object);
+                        if (zone->getOwner() == house && !zone->isGarrisoned()
+                            && CommandAuthorization::mayRemoveStructure(house->getHouseID(),
+                                   zone->getOwner()->getHouseID(), zone->getOriginalHouseID())) {
+                            zone->demolish();
+                            SDL_Log("CityTool: Zone bulldozed at (%d, %d) by house %d", x, y, house->getHouseID());
+                        }
+                        return;
+                    }
+                    if (!tile->isRoad() || tile->getOwner() != house->getHouseID()) {
+                        return;
+                    }
+                    tile->setRoad(false);
+                    SDL_Log("CityTool: Road bulldozed at (%d, %d) by house %d", x, y, tile->getOwner());
+                } break;
+
                 case CityTool_PowerLine:
                 default:
                     break;
@@ -483,10 +526,6 @@ void CitySimulation::executeCityCommand(int playerID, int commandID,
             break;
     }
 }
-
-// spendCityFunds is implemented in CityEffectsRuntime.cpp so it can
-// access pLocalHouse directly. The test build provides its own stub
-// in CityEffectsRuntime_test_stub.cpp that operates on totalFunds_.
 
 void DuneCity::CitySimulation::checkAndTriggerMilestones(int32_t totalPop, int32_t totalFunds,
                                                          int32_t resPop, int32_t comPop, int32_t indPop,

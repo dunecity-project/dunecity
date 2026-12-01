@@ -25,6 +25,7 @@
 #include <GUI/TextButton.h>
 #include <GUI/AircraftCountButton.h>
 #include <GUI/PictureButton.h>
+#include <GUI/SymbolButton.h>
 #include <GUI/PictureLabel.h>
 #include <GUI/Label.h>
 #include <GUI/dune/ChatManager.h>
@@ -132,6 +133,13 @@ private:
     void updateJoinRequestButton();
     /// Shows a shortcut for each builder type the local house owns below the stacked controls.
     void updateBuilderButtons(bool nothingSelected);
+    /// The repair row's main button performs the chosen option: "Repair all" switches the
+    /// house's automatic repair; "Repair & upgrade all" switches it on and starts upgrades.
+    void onRepairButton();
+    /// Repair & upgrade all: automatic repair on, then CMD_BUILDER_UPGRADE for every own
+    /// builder that can be upgraded now, cheapest first, while the credits cover the total.
+    void repairAndUpgradeAll();
+    void refreshRepairRow();
 
 
     ObjectInterface*    pObjectContainer;       ///< The container holding information about the currently selected unit/structure
@@ -160,7 +168,17 @@ private:
     TextButton          feedbackButton;
     TextButton          joinRequestButton;
     bool                joinRequestFlash = false;
+    /// The tool row at the top of the empty-selection stack: small icon buttons for map tools,
+    /// with room for three more beside Bulldoze. Only a playing human gets it (Game::mayUseBulldozeTool).
+    SymbolButton        bulldozeButton;         ///< Opens and closes the Bulldoze cursor (BulldozeTool.h)
+    bool                toolRowShown = false;   ///< the stack below starts under the tool row
+    /// The repair row, a split button (Stefan, 2026-11-29: "the repair button should have repair
+    /// all and repair & upgrade all as options"): the main button performs the option, the
+    /// narrow button beside it switches the option, like the AI behaviour row cycles its roles.
     TextButton          autoRepairButton;
+    SymbolButton        repairOptionButton;
+    bool                repairUpgradeOption = false; ///< false: Repair all (the default)
+    std::string         repairUpgradeStatus;    ///< The last Repair & upgrade all result, also in the news ticker
     TextButton          aiRoleButton;           ///< "AI behaviour": the house's AI partner's role
     bool                aiRoleInSidebar = false;///< sidebar row, or beside the zoom controls when the sidebar is full
     TextButton movementPathsButton;
@@ -174,9 +192,13 @@ private:
     bool                tornieFamilyPresentation = false;
     Uint32              aircraftCountCycle = static_cast<Uint32>(-1);
     const House*        aircraftCountHouse = nullptr;
-    /// Builder types with a shortcut on the empty-selection sidebar, in build order.
-    static constexpr std::array<int, 9> kBuilderShortcutTypes{
-        Structure_ConstructionYard, Structure_Barracks, Structure_WOR, Structure_Worfinery,
+    /// Builder types with a shortcut on the empty-selection sidebar, in build order. The
+    /// Airport is no builder but sells city airplanes from its panel, and one Airport among
+    /// thousands of city buildings is hard to find on the map (Stefan, 2026-11-23: "make airport
+    /// available on the side menu so you can find it"); it comes second so it is not the row
+    /// a short sidebar leaves out.
+    static constexpr std::array<int, 10> kBuilderShortcutTypes{
+        Structure_ConstructionYard, Structure_Airport, Structure_Barracks, Structure_WOR, Structure_Worfinery,
         Structure_LightFactory, Structure_HeavyFactory, Structure_HighTechFactory,
         Structure_StarPort, Structure_ChaosFactory};
     std::array<TextButton, kBuilderShortcutTypes.size()> builderButtons; ///< Opens a builder's build menu

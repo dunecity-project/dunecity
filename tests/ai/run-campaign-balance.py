@@ -35,6 +35,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -47,7 +48,7 @@ if not WINDOWS:
 
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / 'tests/performance'))
-from probe_profile import copy_revisions, discard_profile_assets, headless_mod_reader, prune_runs, remove_tree, shared_headless_mods  # noqa: E402
+from probe_profile import copy_revisions, discard_profile_assets, headless_mod_reader, native_performance_lease, prune_runs, remove_tree, shared_headless_mods  # noqa: E402
 
 
 def run_strategy_processes(command, runs, workers, timeout, *, pass_fds=()):
@@ -312,6 +313,14 @@ parser.add_argument('--ffa-screenshot', type=Path,
                     help='With --elimination-match or --match-sides: save a rendered PNG of --house\'s army (centred '
                          'between its assembly point and its forward bundle) at the first sample, at --viewport')
 parser.add_argument('--ffa-screenshot-minute', type=int, help='--ffa-screenshot: at the first sample from this game minute')
+parser.add_argument('--scenario-screenshot', type=Path,
+                    help='--scenario: save the rendered game screen, centred on --house\'s Construction Yard, '
+                         'at --scenario-screenshot-minute (default 1), at --viewport (default 1440x900)')
+parser.add_argument('--scenario-screenshot-minute', type=int, help='--scenario-screenshot: the game minute')
+parser.add_argument('--scenario-watch-object', type=int,
+                    help='--scenario: log each change of this object\'s active/alive/visible state')
+parser.add_argument('--scenario-screenshot-focus', choices=house_names,
+                    help='--scenario-screenshot: centre on this house\'s first living unit and log all its units')
 parser.add_argument('--load-save', type=Path, help='Continue this savegame instead of starting a new match')
 parser.add_argument('--save-profile', type=Path,
                     help='With --load-save: a player profile whose workshop/ holds the revisions the save pins')
@@ -319,7 +328,7 @@ parser.add_argument('--partner-difficulty', choices=('easy','medium','hard','bru
 parser.add_argument('--enemy-ai', choices=('quantbot','ai-player','campaign'), default='quantbot',
                     help='Enemy controller family; AI Player has Easy/Medium/Hard; campaign = CampaignAIPlayer '
                          '(the campaign menu\'s "scenario settings" enemy, any --enemy-difficulty)')
-parser.add_argument('--enemy-difficulty', choices=('easy','medium','hard','brutal'), default='easy')
+parser.add_argument('--enemy-difficulty', choices=('easiest','easy','medium','hard','brutal'), default='easy')
 parser.add_argument('--civ-wars', type=int, choices=range(1, 4), metavar='TEAMSIZE',
                     help='Real generated Civilization Wars 1v1/2v2/3v3; needs --mod CivWars --local-spectator')
 parser.add_argument('--civ-size', type=int, choices=range(4), default=0, metavar='INDEX',
@@ -365,6 +374,8 @@ parser.add_argument('--spice-income-probe', action='store_true',
                     help='Verify the per-house spice delivery income factor against real refinery unloading')
 parser.add_argument('--credit-storage-probe', action='store_true',
                     help='Verify the shared spice/tax storage limit, exempt starting cash and refunds')
+parser.add_argument('--silo-recovery-probe', action='store_true',
+                    help='Verify the shared-house AI builds a Silo at 80%% storage until it is below 60%%')
 parser.add_argument('--stats-probe', action='store_true', help='Verify campaign results with a shared human/AI house')
 parser.add_argument('--growth-installment-probe', action='store_true',
                     help='Verify that a demanded Stadium/Airport and a planned reactor enter production '
@@ -373,6 +384,34 @@ parser.add_argument('--civic-priority-probe', action='store_true',
                     help='Isolate required civic priority against active optional investment rules')
 parser.add_argument('--nuclear-probe', action='store_true')
 parser.add_argument('--reactor-safety-probe', action='store_true')
+parser.add_argument('--held-site-threat-probe', action='store_true',
+                    help='Verify that a finished building held a minute with no safe site goes to the '
+                         'least threatened legal site instead of blocking its yard')
+parser.add_argument('--stuck-build-probe', action='store_true',
+                    help='AiCancelStuckBuild: a finished building with no legal site is held for good with the '
+                         'switch off, cancelled and refunded after its timeout with it on (the yard goes on)')
+parser.add_argument('--human-stuck-build-probe', action='store_true',
+                    help='Stuck builds for people: a human-only house\'s finished building is cancelled and refunded '
+                         'only after three times the AI timeout; ones placed in time never are; AI yards untouched')
+parser.add_argument('--parallel-yards-probe', action='store_true',
+                    help='AiParallelYards: the yard target follows net income and build backlog with the switch '
+                         'on (MCVs deployed at home, none beyond the target); off, the same city buys none')
+parser.add_argument('--rock-expansion-probe', action='store_true',
+                    help='AiRockExpansion: a city with zone demand and no zone site (or five minutes without a '
+                         'new zone) sends an escorted MCV to free rock and zones the colony; off or without '
+                         'demand, nothing moves')
+parser.add_argument('--plan-building-probe', action='store_true',
+                    help='AiPlanBuilding: the AI plans its building on the site it chose (off: an ordinary order), '
+                         'zones and roads keep off the plot, a load adopts the plan and the yard builds it')
+parser.add_argument('--plan-services-probe', action='store_true',
+                    help='AiPlanBuilding: a planned police station or turret counts as standing for every yard '
+                         '(one station per district) and gives the same coverage answers as an ordered one')
+parser.add_argument('--enemy-border-site-probe', action='store_true',
+                    help='Verify that QuantBot may build right up to enemy buildings (protocol 141): an '
+                         'enemy building on the border costs nothing, light fire is a fallback site')
+parser.add_argument('--enemy-proximity-probe', action='store_true',
+                    help='Verify EnemyProximitySoftPenalty: ON a zone may touch an enemy building inside enemy '
+                         'turrets that cannot fire on buildings, at a small penalty; OFF refuses that site')
 parser.add_argument('--degradation-probe', action='store_true',
                     help='Verify Dynasty-aligned power damage, foundation decay and their save state')
 parser.add_argument('--radar-probe', action='store_true')
@@ -423,6 +462,10 @@ parser.add_argument('--blob-wave-probe', action='store_true',
                     help='Verify QuantBot hunt parties (WaveFormation Blob) gather, march, release, reform and fall back')
 parser.add_argument('--force-probe', action='store_true',
                     help='Verify the QuantBot force-concentration defaults: focus fire, converging on a fight, 60%% waves')
+parser.add_argument('--city-lessons-probe', action='store_true',
+                    help='Verify CityLauncherArmy and LowValuePalaces act when on, not when off, and reach their effect')
+parser.add_argument('--wind-trap-probe', action='store_true',
+                    help='Verify QuantBot retires Wind Traps for a reactor only when its base is low on building room')
 parser.add_argument('--spice-bloom-probe', action='store_true',
                     help='Verify SpiceBloomHarvest: the cheapest idle ranged unit bursts an open bloom, a wasteful one is skipped')
 parser.add_argument('--strategy-probe', action='store_true',
@@ -472,14 +515,33 @@ parser.add_argument('--strategic-site-probe', action='store_true',
 parser.add_argument('--pressure-probe', action='store_true', help='Verify campaign wave readiness, survivor independence and save state')
 parser.add_argument('--defence-probe', action='store_true', help='Verify retaliation and base/harvester reinforcements')
 parser.add_argument('--repair-probe', action='store_true', help='Verify experienced campaign bots replace missing repair yards')
+parser.add_argument('--original-campaign-probe', action='store_true', help='Verify original Campaign AI rules and saved state')
+parser.add_argument('--original-campaign-rules', choices=('on', 'off'),
+                    help='Capture original or legacy rules for newly created Campaign AI controllers')
 parser.add_argument('--repair-capacity-probe', action='store_true',
                     help='Verify demand-driven repair capacity, shared pending orders and saved pressure')
+parser.add_argument('--infantry-lanes-probe', action='store_true',
+                    help='Verify real infantry backlog, added Barracks/WOR and higher delivered output in ON/OFF controls')
+parser.add_argument('--strict-squads-probe', action='store_true',
+                    help='Assert zero ordinary singles, counted air exceptions, full-quote savings and squad throughput')
+parser.add_argument('--garrison-military-cap-probe', action='store_true',
+                    help='Assert garrisoned Troopers do not count toward the AI military value production limit')
+parser.add_argument('--plane-spam-probe', action='store_true',
+                    help='Assert PlaneSpam buys city airplanes up to ten in the air from excess money with a capped army')
 parser.add_argument('--pacing-probe', action='store_true', help='Verify enemy worker caps and small-wave readiness')
 parser.add_argument('--scenario', action='store_true',
                     help='AI scenario matrix game (tests/ai/scenario-matrix.py, scenario-match.inc): a campaign mission '
                          'to its own end, or with --scenario-sides a match on --custom-map/--skirmish until one team is left')
 parser.add_argument('--campaign-mode', choices=('full', 'single'), default='full',
                     help='Authored campaign --scenario: Full campaign (default) or Single mission initialization')
+parser.add_argument('--reworked', action='store_true',
+                    help='Authored campaign --scenario: play the reworked RWRK_ map of the mission '
+                         '(the campaign menu\'s Maps: Reworked; docs/reworked-campaign.md)')
+parser.add_argument('--city-campaign', action='store_true',
+                    help='Authored campaign --scenario: play DuneCity campaign mission --mission (DCITY_M??, '
+                         'Atreides; the campaign menu\'s Maps: DuneCity; docs/city-campaign.md)')
+parser.add_argument('--city-campaign-map', type=Path,
+                    help='--city-campaign: play this generated variant of the mission map (scenario-matrix --city-strength)')
 parser.add_argument('--campaign-ai-only', action='store_true',
                     help='Authored campaign scenario: sole QuantBot on the player house, selected enemy controllers, '
                          'no registered human; retain native mission victory including quotas')
@@ -494,12 +556,19 @@ parser.add_argument('--scenario-style',
                     help='Scenario game, strategic-site probe, --load-save or --custom-map run: a play style '
                          '(tests/ai/play-styles/<style>.ini) every QuantBot plays by, '
                          'e.g. a candidate config switch (test-only: not saved or hashed)')
+parser.add_argument('--helper-style', help='Authored campaign only: apply this style to player-side QuantBot support only')
 parser.add_argument('--mission', type=int, choices=range(1, 23),
                     help='Campaign mission number instead of the --level\'s first (all real IDs 1–22)')
 parser.add_argument('--seed', type=int, default=486409243)
-parser.add_argument('--minutes', type=int, default=20)
+parser.add_argument('--minutes', type=int, default=20,
+                    help='Game minute the run ends at (absolute; a --load-save continues from its own minute)')
+parser.add_argument('--minutes-after-load', action='store_true',
+                    help='With --load-save, --minutes counts from the save\'s own game minute')
 parser.add_argument('--attack-percent', type=int, choices=range(101), default=25)
 args = parser.parse_args()
+if args.helper_style and (not args.scenario or args.scenario_sides or args.skirmish or args.custom_map
+                         or args.load_save or args.campaign_ai_only or args.scenario_style):
+    parser.error('--helper-style requires authored campaign human/support, without global style or alternate setup')
 if args.repair_capacity_probe and args.no_ai_telemetry:
     parser.error('--repair-capacity-probe requires structured production/placement receipts.')
 if args.army_deploys_regression_observer and args.scenario:
@@ -525,8 +594,10 @@ if args.civ_air_probe:
 if args.civ_ordinary_gate and (args.civ_wars or args.mod != 'dunecity' or not args.scenario
                               or not args.local_spectator or args.civ_strategy not in ('off', 'on')):
     parser.error('--civ-ordinary-gate needs an ordinary --mod dunecity --scenario observer and --civ-strategy off/on.')
-if not 1 <= args.minutes <= 120 or not 0 <= args.seed <= 0xffffffff:
-    parser.error('Use 1–120 minutes and a 32-bit unsigned seed.')
+# A long city game is still undecided at minute 120 (Stefan's no-spice lobby: minute 319 with three
+# houses alive), and a continued save ends at an absolute game minute beyond its own.
+if not 1 <= args.minutes <= (1440 if args.load_save else 480) or not 0 <= args.seed <= 0xffffffff:
+    parser.error('Use 1–480 minutes (1–1440 with --load-save) and a 32-bit unsigned seed.')
 if not 256 <= args.capture_mib <= 4096 or args.wall_timeout < 1:
     parser.error('Use 256–4096 MiB of capture space and a positive wall timeout.')
 if args.free_for_all and not args.custom_map:
@@ -595,6 +666,11 @@ authored_campaign = args.scenario and not (
     args.custom_map or args.skirmish or args.scenario_sides or args.load_save or args.civ_wars)
 if args.campaign_mode == 'single' and not authored_campaign:
     parser.error('--campaign-mode single needs an authored campaign --scenario, not custom maps, skirmishes, sides or loads.')
+if args.reworked and not authored_campaign:
+    parser.error('--reworked needs an authored campaign --scenario.')
+if args.city_campaign and (not authored_campaign or args.reworked or not args.mission or args.mission > 10
+                          or args.house != 'atreides'):
+    parser.error('--city-campaign needs an authored Atreides campaign --scenario with --mission 1-10, without --reworked.')
 if args.campaign_ai_only and (not authored_campaign or args.local_spectator):
     parser.error('--campaign-ai-only needs an authored campaign --scenario, without --local-spectator.')
 
@@ -755,6 +831,14 @@ else:
         compile_command[compile_command.index('-o')+1] = '@OBJECT@'
         compile_command[compile_command.index('-c')+1] = '@SOURCE@'
         compile_command.append('-fno-access-control')
+        if not MACOS:
+            # ccache can rewrite the generated source to a build-relative path.
+            # Map both spellings: random publication directories must not enter
+            # __FILE__/debug strings or change an otherwise identical probe hash.
+            compile_command.extend(
+                f'{flag}={prefix}=tests/ai/generated'
+                for flag in ('-ffile-prefix-map', '-fmacro-prefix-map')
+                for prefix in ('@STAGING@', '@RELATIVE_STAGING@'))
         if native_trackpad_probe:
             compile_command.append('-DMAC_TRACKPAD_PROBE=1')
             # Keep Cocoa's global Point/FileInfo types out of the game's C++ TU.
@@ -775,6 +859,22 @@ else:
         object_suffix, link_inputs = '.o', ('.o', '.a', '.so', '.dylib', '.tbd')
         if native_compile_command:
             link.insert(link.index('@OBJECT@') + 1, '@NATIVE_OBJECT@')
+    # Every runtime arm uses this same probe-only Game object. Apply after fresh data load,
+    # before INIMapLoader creates objects; the shipped Game object is never modified.
+    game_source = (root/'src/Game.cpp').read_text(encoding='utf-8')
+    infantry_load = 'objectData.loadFromINIFile(ModManager::instance().getActiveObjectDataPath(), false);'
+    if game_source.count(infantry_load) != 1:
+        raise RuntimeError('Pre-spawn infantry balance injection point changed.')
+    game_source = ('class ObjectData;\nnamespace VanillaMatch { void applyInfantryVariants(ObjectData&); }\n'
+                   + game_source.replace(infantry_load, infantry_load
+                                         + '\n            VanillaMatch::applyInfantryVariants(objectData);'))
+    # Derive AFTER the shared Linux absolute/ccache-relative maps so both TUs inherit them.
+    game_compile_command = [arg.replace('@SOURCE@', '@GAME_SOURCE@').replace('@OBJECT@', '@GAME_OBJECT@')
+                            for arg in compile_command]
+    game_objects = [arg for arg in link if arg.replace('\\', '/').endswith('/Game.cpp' + object_suffix)]
+    if len(game_objects) != 1:
+        raise RuntimeError('Expected exactly one Game.cpp object in the diagnostic link.')
+    link = ['@GAME_OBJECT@' if arg == game_objects[0] else arg for arg in link]
     if args.quantbot_object:
         # QuantBot.cpp and its subsystem files implement one class. The preserved
         # object(s), from a build before or after that split, replace all of them.
@@ -806,7 +906,8 @@ else:
             return False
     cache = build/'balance-probe-cache'
     cache.mkdir(exist_ok=True)
-    entry = cache/hashlib.sha256(json.dumps([main, compile_command, link, native_compile_command]).encode()).hexdigest()[:24]
+    entry = cache/hashlib.sha256(json.dumps(
+        [main, game_source, compile_command, game_compile_command, link, native_compile_command]).encode()).hexdigest()[:24]
     executable = 'balance-probe.exe' if WINDOWS else 'balance-probe'
     with open(cache/'.lock', 'w') as lock:
         lock_exclusive(lock)   # concurrent probes build one binary, once
@@ -815,14 +916,18 @@ else:
             remove_tree(entry)
             staging = Path(tempfile.mkdtemp(prefix='staging-', dir=cache))
             names = {'@SOURCE@': str(staging/'balance-main.cpp'), '@OBJECT@': str(staging/('balance-main'+object_suffix)),
+                     '@RELATIVE_STAGING@': os.path.relpath(staging, build),
                      '@BINARY@': str(staging/executable), '@STAGING@': str(staging),
-                     '@NATIVE_OBJECT@': str(staging/'mac-trackpad-events.o')}
+                     '@NATIVE_OBJECT@': str(staging/'mac-trackpad-events.o'),
+                     '@GAME_SOURCE@': str(staging/'balance-game.cpp'),
+                     '@GAME_OBJECT@': str(staging/('balance-game'+object_suffix))}
             def fill(arg):
                 for placeholder, value in names.items():
                     arg = arg.replace(placeholder, value)
                 return arg
             try:
                 (staging/'balance-main.cpp').write_text(main, encoding='utf-8')
+                (staging/'balance-game.cpp').write_text(game_source, encoding='utf-8')
                 with (out/'build.log').open('w') as log:
                     if WINDOWS:
                         # clang-cl reports the headers it read like cl.exe: "Note: including file: <path>".
@@ -832,12 +937,22 @@ else:
                         log.flush()
                         if done.returncode:
                             raise subprocess.CalledProcessError(done.returncode, compile_command)
+                        game_done = subprocess.run([fill(arg) for arg in game_compile_command] + ['/showIncludes'],
+                                                   cwd=build, capture_output=True, text=True, errors='replace')
+                        log.write(game_done.stdout + game_done.stderr)
+                        log.flush()
+                        if game_done.returncode:
+                            raise subprocess.CalledProcessError(game_done.returncode, game_compile_command)
                         prefix = 'Note: including file:'
-                        headers = [line[len(prefix):].strip() for line in (done.stdout + done.stderr).splitlines()
+                        headers = [line[len(prefix):].strip()
+                                   for line in (done.stdout + done.stderr + game_done.stdout + game_done.stderr).splitlines()
                                    if line.startswith(prefix)]
                     else:
                         subprocess.run([fill(arg) for arg in compile_command] + ['-MD', '-MF', str(staging/'deps.d')],
                                        cwd=build,stdout=log,stderr=subprocess.STDOUT,check=True)
+                        subprocess.run([fill(arg) for arg in game_compile_command]
+                                       + ['-MD', '-MF', str(staging/'game-deps.d')],
+                                       cwd=build, stdout=log, stderr=subprocess.STDOUT, check=True)
                         if native_compile_command:
                             subprocess.run([fill(arg) for arg in native_compile_command]
                                            + ['-MD', '-MF', str(staging/'native-deps.d')],
@@ -846,7 +961,9 @@ else:
                                    cwd=build,stdout=log,stderr=subprocess.STDOUT,check=True)
                 if not WINDOWS:
                     depfile = (staging/'deps.d').read_text().replace('\\\n', ' ').split(':', 1)[1]
-                    headers = [path for path in shlex.split(depfile) if Path(path).name != 'balance-main.cpp']
+                    game_depfile = (staging/'game-deps.d').read_text().replace('\\\n', ' ').split(':', 1)[1]
+                    headers = [path for path in shlex.split(depfile + ' ' + game_depfile)
+                               if Path(path).name not in ('balance-main.cpp', 'balance-game.cpp')]
                     if native_compile_command:
                         native_deps = (staging/'native-deps.d').read_text().replace('\\\n', ' ').split(':', 1)[1]
                         headers += shlex.split(native_deps)
@@ -884,12 +1001,13 @@ else:
         shutil.copy2(entry/'balance-probe', binary)
     (out/'balance-main.cpp').write_text(main, encoding='utf-8')
 # A batch's inherited asset mode must never turn a renderer/UI assertion into
-# a null-texture test. The repair-capacity fixture checks simulation service,
-# not rendering; its headless CTest explicitly opts in to the existing mode.
+# a null-texture test. The repair-capacity and city-lessons fixtures check
+# simulation, not rendering; their headless CTests explicitly opt in to this mode.
 headless_assets = args.headless_assets and not (
-    args.real_video or args.ffa_screenshot
+    args.real_video or args.ffa_screenshot or args.scenario_screenshot
     or any(value is True for name, value in vars(args).items()
-           if name.endswith('_probe') and name != 'repair_capacity_probe'))
+           if name.endswith('_probe') and name not in (
+               'repair_capacity_probe', 'original_campaign_probe', 'city_lessons_probe')))
 if args.build_only and not headless_assets:
     print(binary)
     sys.exit(0)
@@ -970,10 +1088,22 @@ if args.ffa_screenshot:
         env['BALANCE_FFA_SCREENSHOT_MINUTE'] = str(args.ffa_screenshot_minute)
     env['BALANCE_FFA_SCREENSHOT_HOUSE'] = str(house_names.index(args.house))
     args.viewport = args.viewport or '1440x900'
+if args.scenario_watch_object is not None:
+    env['BALANCE_SCENARIO_WATCH_OBJECT'] = str(args.scenario_watch_object)
+if args.scenario_screenshot:
+    if not args.scenario:
+        parser.error('--scenario-screenshot needs --scenario.')
+    env['BALANCE_SCENARIO_SCREENSHOT'] = str(args.scenario_screenshot.resolve())
+    if args.scenario_screenshot_minute is not None:
+        env['BALANCE_SCENARIO_SCREENSHOT_MINUTE'] = str(args.scenario_screenshot_minute)
+    if args.scenario_screenshot_focus is not None:
+        env['BALANCE_SCENARIO_SCREENSHOT_FOCUS'] = str(house_names.index(args.scenario_screenshot_focus))
+    args.viewport = args.viewport or '1440x900'
 if args.real_video and not args.viewport:
     args.viewport = '1440x900'
 if (args.controls_probe or args.sourceforge_probe or args.stats_ui_probe or args.preplace_probe or args.sidebar_grid_probe
-        or args.achievements_probe or args.zone_power_probe or args.real_video or args.ffa_screenshot):
+        or args.achievements_probe or args.zone_power_probe or args.real_video or args.ffa_screenshot
+        or args.scenario_screenshot):
     if args.controls_probe: env['BALANCE_CONTROLS_PROBE'] = '1'
     if args.stats_ui_probe: env['BALANCE_STATS_UI_PROBE'] = '1'
     width, height = 640, 480
@@ -995,6 +1125,15 @@ if args.growth_installment_probe or args.civic_priority_probe:
 if args.civic_priority_probe: env['BALANCE_CIVIC_PRIORITY_ONLY'] = '1'
 if args.nuclear_probe or args.reactor_safety_probe: env['BALANCE_NUCLEAR_PROBE'] = '1'
 if args.reactor_safety_probe: env['BALANCE_REACTOR_SAFETY_PROBE'] = '1'
+if args.held_site_threat_probe: env['BALANCE_HELD_SITE_THREAT_PROBE'] = '1'
+if args.stuck_build_probe: env['BALANCE_STUCK_BUILD_PROBE'] = '1'
+if args.human_stuck_build_probe: env['BALANCE_HUMAN_STUCK_BUILD_PROBE'] = '1'
+if args.parallel_yards_probe: env['BALANCE_PARALLEL_YARDS_PROBE'] = '1'
+if args.rock_expansion_probe: env['BALANCE_ROCK_EXPANSION_PROBE'] = '1'
+if args.plan_building_probe: env['BALANCE_PLAN_BUILDING_PROBE'] = '1'
+if args.plan_services_probe: env['BALANCE_PLAN_SERVICES_PROBE'] = '1'
+if args.enemy_border_site_probe: env['BALANCE_ENEMY_BORDER_SITE_PROBE'] = '1'
+if args.enemy_proximity_probe: env['BALANCE_ENEMY_PROXIMITY_PROBE'] = '1'
 if args.degradation_probe: env['BALANCE_DEGRADATION_PROBE'] = '1'
 if args.radar_probe: env['BALANCE_RADAR_PROBE'] = '1'
 if args.army_probe: env['BALANCE_ARMY_PROBE'] = '1'
@@ -1020,6 +1159,8 @@ if args.wave_formation: env['BALANCE_WAVE_FORMATION'] = args.wave_formation
 if args.wave_formation_probe: env['BALANCE_WAVE_FORMATION_PROBE'] = '1'
 if args.blob_wave_probe: env['BALANCE_BLOB_WAVE_PROBE'] = '1'
 if args.force_probe: env['BALANCE_FORCE_PROBE'] = '1'
+if args.wind_trap_probe: env['BALANCE_WIND_TRAP_PROBE'] = '1'
+if args.city_lessons_probe: env['BALANCE_CITY_LESSONS_PROBE'] = '1'
 if args.spice_bloom_probe: env['BALANCE_SPICE_BLOOM_PROBE'] = '1'
 # Play styles (label suffix @style, docs/ai-play-styles.md) are read from here by the probe.
 env['BALANCE_STYLE_DIR'] = str(root / 'tests/ai/play-styles')
@@ -1047,12 +1188,21 @@ if args.city_campaign_probe: env['BALANCE_CITY_CAMPAIGN_PROBE'] = '1'
 if args.no_population_victory_probe: env['BALANCE_NO_POPULATION_VICTORY_PROBE'] = '1'
 if args.spice_income_probe: env['BALANCE_SPICE_INCOME_PROBE'] = '1'
 if args.credit_storage_probe: env['BALANCE_CREDIT_STORAGE_PROBE'] = '1'
+if args.silo_recovery_probe: env['BALANCE_SILO_RECOVERY_PROBE'] = '1'
 if args.stats_probe: env['BALANCE_STATS_PROBE'] = '1'
 if args.pressure_probe: env['BALANCE_PRESSURE_PROBE'] = '1'
 if args.defence_probe: env['BALANCE_DEFENCE_PROBE'] = '1'
 if args.pacing_probe: env['BALANCE_PACING_PROBE'] = '1'
 if args.repair_probe: env['BALANCE_REPAIR_PROBE'] = '1'
+if args.original_campaign_probe: env['BALANCE_ORIGINAL_CAMPAIGN_PROBE'] = '1'
+env.pop('BALANCE_ORIGINAL_CAMPAIGN_RULES', None)
+if args.original_campaign_rules is not None: env['BALANCE_ORIGINAL_CAMPAIGN_RULES'] = args.original_campaign_rules
 if args.repair_capacity_probe: env['BALANCE_REPAIR_CAPACITY_PROBE'] = '1'
+if args.infantry_lanes_probe: env['BALANCE_INFANTRY_LANES_PROBE'] = '1'
+if args.strict_squads_probe: env['BALANCE_STRICT_SQUADS_PROBE'] = '1'
+if args.garrison_military_cap_probe: env['BALANCE_GARRISON_MILITARY_CAP_PROBE'] = '1'
+if args.plane_spam_probe: env['BALANCE_PLANE_SPAM_PROBE'] = '1'
+if args.minutes_after_load: env['BALANCE_MINUTES_AFTER_LOAD'] = '1'
 if args.scenario:
     env['BALANCE_SCENARIO'] = '1'
     if scenario_sides:
@@ -1061,7 +1211,13 @@ if args.scenario:
     if args.skirmish: env['BALANCE_SKIRMISH'] = args.skirmish
     if args.mission: env['BALANCE_MISSION'] = str(args.mission)
     if args.campaign_ai_only: env['BALANCE_CAMPAIGN_AI_ONLY'] = '1'
+    if args.reworked: env['BALANCE_REWORKED'] = '1'
+    if args.city_campaign: env['BALANCE_CITY_CAMPAIGN'] = '1'
+    if args.city_campaign_map:
+        if not args.city_campaign: parser.error('--city-campaign-map needs --city-campaign.')
+        env['BALANCE_CITY_CAMPAIGN_MAP'] = str(args.city_campaign_map.resolve())
 if args.scenario_style: env['BALANCE_SCENARIO_STYLE'] = args.scenario_style
+if args.helper_style: env['BALANCE_HELPER_STYLE'] = args.helper_style
 # Explicit either way: the game's own default ([General] AI Decision Log) is off.
 env['DUNECITY_AI_TELEMETRY'] = '0' if args.no_ai_telemetry else '1'
 cache_reader = None
@@ -1109,14 +1265,203 @@ elif env.get('DUNECITY_SIM_MEASURE'):
                     output=Path(env['DUNECITY_SIM_MEASURE']),
                     sample_seconds=float(env.get('DUNECITY_SIM_SAMPLE_SECONDS', '0')), pass_fds=cache_fds)
 else:
-    with (out/'run.log').open('w') as log:
-        subprocess.run([str(binary),'--window','--showlog','--non-interactive'],cwd=out,env=env,
-                       stdout=log,stderr=subprocess.STDOUT,check=True,timeout=args.wall_timeout,pass_fds=cache_fds)
+    try:
+        # DUNECITY_MINI_PERF_LOCK guards native execution, never probe compilation.
+        with native_performance_lease() as performance_fds, (out/'run.log').open('w') as log:
+            subprocess.run([str(binary),'--window','--showlog','--non-interactive'],cwd=out,env=env,
+                           stdout=log,stderr=subprocess.STDOUT,check=True,timeout=args.wall_timeout,
+                           pass_fds=(*cache_fds, *performance_fds))
+    except subprocess.CalledProcessError:
+        # Put the probe's own reason where CTest captures it: the run directory stays on the worker.
+        failed = [line for line in (out/'run.log').read_text(errors='replace').splitlines()
+                  if '_FAIL' in line or 'FAIL:' in line or 'Assertion' in line]
+        if not failed:
+            failed = (out/'run.log').read_text(errors='replace').splitlines()[-15:]
+        print('PROBE FAILURE (from run.log):', *failed[-20:], sep='\n', file=sys.stderr)
+        raise
 if cache_reader is not None:
     cache_reader.close()
 run_lines = (out/'run.log').read_text(errors='replace').splitlines()
+if args.city_lessons_probe:
+    for line in run_lines:
+        marker = line.find('CITY_LESSONS_PROBE:')
+        if marker >= 0:
+            print(line[marker:])
 results = [line for line in run_lines if 'CAMPAIGN_BALANCE_RESULT:' in line]
 if len(results) != 1: raise RuntimeError('Missing campaign result.')
+if args.stuck_build_probe:
+    # The probe house's AI_STUCK_BUILD lines: the off arm counted the hold, the on arm cancelled it once.
+    passed = [line for line in run_lines if 'STUCK_BUILD_PASS:' in line]
+    house = passed[0].split('house=', 1)[1].split()[0] if len(passed) == 1 else None
+    stuck = [line[line.find('AI_STUCK_BUILD:'):] for line in run_lines
+             if 'AI_STUCK_BUILD:' in line and f' house={house} ' in line]
+    print(*stuck, sep='\n')
+    held_off = [line for line in stuck if 'event=held' in line and 'switch=0' in line]
+    cancelled = [line for line in stuck if 'event=cancelled' in line and 'freed=1' in line]
+    if house is None or len(held_off) != 1 or len(cancelled) != 1:
+        raise RuntimeError(f'Expected one counted off-arm hold and one cancel, got {stuck}')
+if args.human_stuck_build_probe:
+    # One cancel, of the probe house's Silo, after the human timeout, refunded in full.
+    print(*[line[line.find('HUMAN_STUCK_BUILD'):] for line in run_lines if 'HUMAN_STUCK_BUILD' in line], sep='\n')
+    passed = [line for line in run_lines if 'HUMAN_STUCK_BUILD_PASS:' in line]
+    stuck = [line for line in run_lines if 'HUMAN_STUCK_BUILD_STUCK:' in line]
+    cancelled = [dict(part.split('=', 1) for part in line.split('HUMAN_STUCK_BUILD:', 1)[1].split() if '=' in part)
+                 for line in run_lines if 'HUMAN_STUCK_BUILD:' in line]
+    if len(passed) != 1 or len(stuck) != 1 or len(cancelled) != 1:
+        raise RuntimeError(f'Expected one pass and exactly one human cancel, got {len(passed)} and {cancelled}')
+    pass_fields = dict(part.split('=', 1) for part in passed[0].split('HUMAN_STUCK_BUILD_PASS:', 1)[1].split())
+    stuck_fields = dict(part.split('=', 1) for part in stuck[0].split('HUMAN_STUCK_BUILD_STUCK:', 1)[1].split()
+                        if '=' in part and not part.startswith('message'))
+    cancel = cancelled[0]
+    refund = int(cancel['refund'])
+    if (cancel['event'] != 'cancelled' or cancel['house'] != pass_fields['house'] or cancel['item'] != stuck_fields['cancelled']
+            or cancel['wait_s'] != pass_fields['timeout_s'] or int(pass_fields['timeout_s']) != 3 * int(pass_fields['ai_timeout_s'])
+            or refund <= 0 or refund != int(stuck_fields['price'])
+            # Credits are whole-credit roundings of fixed-point pools.
+            or abs(int(cancel['credits_after']) - int(cancel['credits_before']) - refund) > 1
+            or cancel['next_item'] != stuck_fields['next']):
+        raise RuntimeError(f'The human cancel is wrong: {cancel} (pass {pass_fields}, stuck {stuck_fields})')
+def probe_house_lines(marker, pass_marker):
+    """The probe house's `marker` lines, the house read from its single `pass_marker` line."""
+    passed = [line for line in run_lines if pass_marker in line]
+    house = passed[0].split('house=', 1)[1].split()[0] if len(passed) == 1 else None
+    lines = [line[line.find(marker):] for line in run_lines if marker in line and f' house={house} ' in line]
+    print(*[line for line in run_lines if pass_marker in line or marker.rstrip(':') + '_CASE:' in line], sep='\n')
+    print(*lines, sep='\n')
+    return house, lines
+if args.parallel_yards_probe:
+    # Three yards ordered for income and one for the backlog; the three income yards deployed at home, all
+    # beyond the base rules' target.
+    house, lines = probe_house_lines('PARALLEL_YARDS:', 'PARALLEL_YARDS_PASS:')
+    ordered = [line for line in lines if 'event=ordered' in line]
+    deployed = [line for line in lines if 'event=deployed' in line]
+    if (house is None or len(ordered) != 4 or len(deployed) != 3
+            or any(' home=1 ' not in line or ' beyond=1 ' not in line for line in deployed)):
+        raise RuntimeError(f'Expected four ordered and three home, beyond-target deployments, got {lines}')
+if args.rock_expansion_probe:
+    # Each trigger fired once. Two colonists went for zone room alone, each founding a colony of its own: one on
+    # the far end of the city's own formation (case own_formation), then one to the free formation (case D),
+    # whose colony took the city's zones.
+    house, lines = probe_house_lines('ROCK_EXPANSION:', 'ROCK_EXPANSION_PASS:')
+    events = {name: [line for line in lines if f'event={name} ' in line]
+              for name in ('due', 'sent', 'deployed', 'placed')}
+    reasons = sorted(line.split('reason=', 1)[1].split()[0] for line in events['due'])
+    def field(line, name):
+        found = re.search(rf'(?:^|\s){name}=(\S+)', line)
+        return found.group(1) if found else None
+    own_site = [field(line, 'site') for line in run_lines if 'ROCK_EXPANSION_CASE: case=own_formation ' in line]
+    colony = [field(line, 'colony') for line in run_lines if 'ROCK_EXPANSION_PASS:' in line]
+    deployed_at = [f"{field(line, 'x')},{field(line, 'y')}" for line in events['deployed']]
+    if (house is None or reasons != ['no_zone_site', 'zone_stall']
+            or len(events['sent']) != 2 or any(' own=1 ' not in line for line in events['sent'])
+            or len(events['deployed']) != 2 or any(' own=1 ' not in line for line in events['deployed'])
+            or len(own_site) != 1 or len(colony) != 1 or deployed_at != [own_site[0], colony[0]]
+            or not any(' zone=1 ' in line and ' own=1 ' in line
+                       and f"{field(line, 'colony_x')},{field(line, 'colony_y')}" == colony[0]
+                       for line in events['placed'])):
+        raise RuntimeError(f'Expected both triggers, two own colonists (own formation, then the free formation) '
+                           f'and a zoned colony, got {lines}')
+if args.plan_building_probe:
+    # The probe house's AI_PLAN lines: none in the off arm; the plan made on the plot, adopted after the
+    # disk load and built there (AI_PLACED plan=1); a look-ahead plan, if the AI made one, made behind it.
+    passed = [line[line.find('PLAN_BUILDING_PASS:'):] for line in run_lines if 'PLAN_BUILDING_PASS:' in line]
+    off = [index for index, line in enumerate(run_lines) if 'PLAN_BUILDING_OFF:' in line]
+    if len(passed) != 1 or len(off) != 1: raise RuntimeError('Expected one PLAN_BUILDING_OFF and one PLAN_BUILDING_PASS line')
+    fields = dict(part.split('=', 1) for part in passed[0].split()[1:] if '=' in part)
+    house, plot, ahead = fields['house'], f" x={fields['x']} y={fields['y']} ", f" x={fields['ahead_x']} y={fields['ahead_y']} "
+    plans = [(index, line[line.find('AI_PLAN:'):]) for index, line in enumerate(run_lines)
+             if 'AI_PLAN:' in line and f' house={house} ' in line]
+    print(run_lines[off[0]][run_lines[off[0]].find('PLAN_BUILDING_OFF:'):], passed[0], *[line for _, line in plans], sep='\n')
+    def events(event, where): return [line for _, line in plans if f' event={event} ' in line and where in line]
+    placed = [line for line in run_lines if 'AI_PLACED:' in line and f' house={house} ' in line and plot in line
+              and ' plan=1 ' in line]
+    if any(index < off[0] for index, _ in plans):
+        raise RuntimeError('The off arm planned')
+    if not events('planned', plot) or not events('adopted', plot) or not events('built', plot) or not placed \
+            or (fields['ahead_item'] != '0' and not events('planned', ahead + 'queue=1 ')):
+        raise RuntimeError(f'Expected the plan made, adopted and built (and any look-ahead plan), got {plans} {placed}')
+if args.infantry_lanes_probe:
+    print(*[line for line in run_lines if any(marker in line for marker in
+           ('INFANTRY_LANES_FIXTURE:', 'INFANTRY_LANES_ARM:', 'INFANTRY_LANES_CASE:'))], sep='\n')
+if args.garrison_military_cap_probe:
+    print(*[line for line in run_lines if any(marker in line for marker in
+           ('GARRISON_MILITARY_CAP_ARM:', 'GARRISON_MILITARY_CAP_CASE:'))], sep='\n')
+if args.plan_services_probe:
+    print(*[line[line.find('PLAN_SERVICES'):] for line in run_lines if 'PLAN_SERVICES' in line], sep='\n')
+    if sum('PLAN_SERVICES_PASS:' in line for line in run_lines) != 1 or any('PLAN_SERVICES_FAIL:' in line for line in run_lines):
+        raise RuntimeError('Expected one PLAN_SERVICES_PASS line and no failure')
+if args.silo_recovery_probe:
+    print(*[line for line in run_lines if 'SILO_RECOVERY_' in line or 'STORAGE_RECOVERY:' in line], sep='\n')
+if args.plane_spam_probe:
+    print(*[line for line in run_lines if any(marker in line for marker in
+           ('PLANE_SPAM_PROBE_', 'CITY_PLANE_SPAM:', 'CITY_PLANE_SPAM_HELD:'))], sep='\n')
+if args.strict_squads_probe:
+    def squad_fields(line, marker):
+        return dict(part.split('=', 1) for part in line.split(marker, 1)[1].split() if '=' in part)
+    active = None
+    cases = {}
+    singles = []
+    exceptions = []
+    squad_orders = 0
+    deliveries = {}
+    rate_cycles = {}
+    for line in run_lines:
+        if 'STRICT_SQUADS_BEGIN:' in line:
+            active = squad_fields(line, 'STRICT_SQUADS_BEGIN:')
+            if active['case'] in cases:
+                raise RuntimeError('Repeated strict-squad case')
+            cases[active['case']] = active
+        elif 'STRICT_SQUADS_END:' in line:
+            active = None
+        elif 'INFANTRY_DELIVERY:' in line and active is not None:
+            fields = squad_fields(line, 'INFANTRY_DELIVERY:')
+            if fields.get('house') == active['house']:
+                if int(fields['men']) <= 0 or fields['men'] != fields['expected']:
+                    raise RuntimeError('Strict squad output contains a short actual factory delivery')
+                name = active['case']
+                deliveries[name] = deliveries.get(name, 0) + int(fields['men'])
+        elif 'STRICT_SQUADS_RATE:' in line:
+            fields = squad_fields(line, 'STRICT_SQUADS_RATE:')
+            rate_cycles[fields['case']] = int(fields['cycles'])
+        elif 'INFANTRY_ORDER:' in line and active is not None and active['strict'] == '1':
+            fields = squad_fields(line, 'INFANTRY_ORDER:')
+            if fields.get('ai') == '1' and fields.get('squad_offered') == '1':
+                key = (active['case'], *(fields[k] for k in ('house', 'builder', 'item', 'cycle')))
+                if fields['item'] in ('32', '44'):
+                    singles.append(key)
+                elif fields['item'] in ('46', '47'):
+                    squad_orders += 1
+        elif 'INFANTRY_SQUAD_POLICY:' in line:
+            fields = squad_fields(line, 'INFANTRY_SQUAD_POLICY:')
+            if fields.get('event') != 'emergency_single':
+                continue
+            if active is None or active['case'] != 'real_air_emergency' or fields.get('item') != '44':
+                raise RuntimeError('A non-emergency strict-squad case used a single exception')
+            if (int(fields['hostile_aircraft']) <= 0 or fields.get('air_engaged') != '1' or fields['wait_seconds'] != '3'
+                    or int(fields['credits']) < int(fields['price'])
+                    or int(fields['credits']) + int(fields['forecast_credits']) >= int(fields['squad_price'])):
+                raise RuntimeError('Single exception has no genuine air/cash/three-second forecast evidence')
+            exceptions.append((active['case'], *(fields[k] for k in ('house', 'builder', 'item', 'cycle'))))
+    violations = [key for key in singles if key not in exceptions]
+    if len(cases) != 9 or not squad_orders or violations or len(exceptions) != 1 or any(key not in singles for key in exceptions):
+        raise RuntimeError(f'Strict squad assertions failed: cases={len(cases)}, squads={squad_orders}, '
+                           f'ordinary singles={violations}, exceptions={exceptions}')
+    for family in ('soldier', 'trooper'):
+        off, on = family + '_rate_off', family + '_rate_on'
+        if (rate_cycles.get(off, 0) <= 0 or rate_cycles.get(on) != rate_cycles[off]
+                or deliveries.get(off, 0) <= 0 or deliveries.get(on, 0) < deliveries[off]):
+            raise RuntimeError(f'{family} actual delivered men/minute fell: OFF={deliveries.get(off)}, ON={deliveries.get(on)}')
+        minutes = rate_cycles[off] * 0.016 / 60
+        print(f'STRICT_SQUADS_DELIVERED_RATE: family={family} off_men={deliveries[off]} on_men={deliveries[on]} '
+              f'minutes={minutes:.3f} off_per_min={deliveries[off]/minutes:.3f} on_per_min={deliveries[on]/minutes:.3f}')
+    if (deliveries.get('soldier_save_and_premium') != 6 or deliveries.get('trooper_save_and_premium') != 6
+            or deliveries.get('real_air_emergency') != 1 or deliveries.get('permitted_capture_squads', 0) < 3
+            or deliveries.get('producer_tech_boundary') != 4):
+        raise RuntimeError(f'Strict squad boundary cases did not deliver their real purchased men: {deliveries}')
+    print(*[line for line in run_lines if any(marker in line for marker in
+           ('STRICT_SQUADS_RATE:', 'STRICT_SQUADS_CASE:'))], sep='\n')
+    print(f'STRICT_SQUADS_ASSERT: cases={len(cases)} squad_orders={squad_orders} ordinary_singles=0 '
+          f'counted_emergency_singles={len(exceptions)} passed=1')
 if args.repair_capacity_probe:
     placements = [dict(part.split('=', 1) for part in line.split('REPAIR_CAPACITY_PLACEMENT:', 1)[1].split()
                        if '=' in part)
@@ -1176,13 +1521,17 @@ for line in events.open() if events else ():
                 or (value_cap >= 0 and max(d['value'], d['alliance_value']) > value_cap)
                 or (budget >= 0 and d['alliance_value'] > budget)):
             raise RuntimeError('Automatic campaign force exceeded its wave budget')
+with binary.open('rb') as probe_stream:
+    probe_hash = hashlib.sha256()
+    for block in iter(lambda: probe_stream.read(1024 * 1024), b''):
+        probe_hash.update(block)
 summary = {'result':results[0],'sourceCommit':source_commit,
-           'workingTreeModified':source_modified,
+           'workingTreeModified':source_modified, 'probeBinaryHash':probe_hash.hexdigest(),
            'sourceFingerprint':source_fingerprint_value,
            'sourceFingerprintError':source_fingerprint_error,
            'metadata':metadata,'attacks':attacks,'final':final,'resolved_roster':roster,
            'enemy_controller':args.enemy_ai,'enemy_difficulty':args.enemy_difficulty,
-           'campaign_mode':args.campaign_mode,'harvester_limit':args.harvester_limit}
+           'campaign_mode':args.campaign_mode,'reworked':args.reworked,'city_campaign':args.city_campaign,'harvester_limit':args.harvester_limit}
 (out/'summary.json').write_text(json.dumps(summary,indent=2)+'\n')
 print(results[0])
 print('Telemetry:',events or 'off (--no-ai-telemetry)')

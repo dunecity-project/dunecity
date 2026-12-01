@@ -10,6 +10,7 @@
 #include <players/HumanPlayer.h>
 #include <units/HarvesterHelpers.h>
 #include <memory>
+#include <optional>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -17,6 +18,10 @@
 
 #include "starport-economy-probe.inc"
 #include "city-placement-probe.inc"
+#include "land-value-audit.inc"
+#include "save-house-audit.inc"
+#include "hospital-save-audit.inc"
+#include "city-lessons-probe.inc"
 #include "controls-probe.inc"
 #include "stats-ui-probe.inc"
 #include "sourceforge-regressions-probe.inc"
@@ -44,12 +49,22 @@
 #include "campaign-stats-probe.inc"
 #include "campaign-pressure-probe.inc"
 #include "campaign-nuclear-probe.inc"
+#include "held-site-threat-probe.inc"
+#include "stuck-build-probe.inc"
+#include "city-expansion-probe.inc"
+#include "plan-building-probe.inc"
+#include "plan-services-probe.inc"
+#include "enemy-border-site-probe.inc"
+#include "enemy-proximity-probe.inc"
+#include "enemy-gap-audit.inc"
 #include "campaign-defence-probe.inc"
 #include "campaign-pacing-probe.inc"
 #include "campaign-repair-probe.inc"
+#include "original-campaign-probe.inc"
 #include "campaign-helper-economy-probe.inc"
 #include "city-income-probe.inc"
 #include "credit-storage-probe.inc"
+#include "silo-recovery-probe.inc"
 #include "credit-capture-probe.inc"
 #include "refund-provenance-probe.inc"
 #include "campaign-city-economy-probe.inc"
@@ -57,11 +72,13 @@
 #include "degradation-probe.inc"
 #include "spice-income-probe.inc"
 #include "preplace-queue-probe.inc"
+#include "human-stuck-build-probe.inc"
 #include "sidebar-grid-probe.inc"
 #include "formation-wave-measure.inc"
 #include "wave-formation-probe.inc"
 #include "blob-wave-probe.inc"
 #include "force-concentration-probe.inc"
+#include "wind-trap-retirement-probe.inc"
 #include "spice-bloom-probe.inc"
 #include "formation-duel.inc"
 #include "probe-digest.inc"
@@ -77,10 +94,20 @@
 #include "zone-power-probe.inc"
 #include "tech-production-probe.inc"
 #include "repair-capacity-probe.inc"
+#include "infantry-lanes-probe.inc"
+#include "strict-squads-probe.inc"
+#include "garrison-military-cap-probe.inc"
+#include "plane-spam-probe.inc"
 #include "research-lab-continuation-probe.inc"
 #include "research-lab-ai-probe.inc"
 #include "factory-continuation-probe.inc"
 #include "power-continuation-probe.inc"
+#include "infantry-cap-save-probe.inc"
+#include "police-cluster-save-probe.inc"
+#include "strike-staging-save-probe.inc"
+#include "refinery-sand-save-probe.inc"
+#include "city-bootstrap-placement-probe.inc"
+#include "mcv-opening-shore-probe.inc"
 
 int runCampaignBalanceProbe() {
     // These retained historical fixtures require policies deliberately absent
@@ -99,7 +126,7 @@ int runCampaignBalanceProbe() {
         : partner == "brutal" ? "qBotBrutal" : "qBotEasy";
     const std::string enemy = std::getenv("BALANCE_ENEMY") ? std::getenv("BALANCE_ENEMY") : "easy";
     std::string enemyClass = enemy == "hard" ? "qBotHard" : enemy == "medium" ? "qBotMedium"
-        : enemy == "brutal" ? "qBotBrutal" : "qBotEasy";
+        : enemy == "brutal" ? "qBotBrutal" : enemy == "easiest" ? "qBotEasiest" : "qBotEasy";
     if(std::getenv("BALANCE_ENEMY_AI") && std::string(std::getenv("BALANCE_ENEMY_AI")) == "ai-player")
         enemyClass = enemy == "hard" ? "AIPlayerHard" : enemy == "medium" ? "AIPlayerMedium" : "AIPlayerEasy";
     // The campaign menu's "scenario settings" enemy (HouseChoiceMenu kEnemyAIClasses).
@@ -118,6 +145,7 @@ int runCampaignBalanceProbe() {
         throw std::runtime_error("Generated Civilization Wars needs the exact CivWars mod");
     if(std::getenv("BALANCE_DEGRADATION_PROBE") || scenario || civWars || std::getenv("BALANCE_GENOME_PHASE_DIR"))
         settings.gameOptions=ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+    settings.gameOptions.garrisoningAndCapturing = false; // Keep the default/control AI, independent of new-game defaults.
     getQuantBotConfig().easy.attackForceMilitaryValueRatio = percent / 100.0f;
     if (const char* shape = std::getenv("BALANCE_WAVE_FORMATION")) {
         const int parsed = QuantBotConfig::parseWaveFormation(shape, INT_MIN);
@@ -142,11 +170,20 @@ int runCampaignBalanceProbe() {
         settings.gameOptions.maximumNumberOfHarvestersOverride=std::atoi(std::getenv("BALANCE_HARVESTER_LIMIT"));
     if (std::getenv("BALANCE_PACING_PROBE")) settings.gameOptions.maximumNumberOfHarvestersOverride=100;
     // A whole [Game Options] section, as a player's Dune City.ini stores it (the
-    // all-against-Atreides fixture is Stefan's own). Applied last, so it wins.
+    // all-against-Atreides fixture is Stefan's own). Explicit keys win, including
+    // over the continued save's rules after its setup has been restored.
+    std::optional<INIFile> frozenGameOptions;
     if (const char* options = std::getenv("BALANCE_GAME_OPTIONS")) {
-        const INIFile optionsFile(options);
-        if (!optionsFile.hasSection("Game Options")) throw std::runtime_error("No [Game Options] in BALANCE_GAME_OPTIONS");
-        applyGameOptionsFromConfig(optionsFile, "Game Options", settings.gameOptions);
+        frozenGameOptions.emplace(options);
+        if (!frozenGameOptions->hasSection("Game Options")) throw std::runtime_error("No [Game Options] in BALANCE_GAME_OPTIONS");
+        applyGameOptionsFromConfig(*frozenGameOptions, "Game Options", settings.gameOptions);
+    }
+    if (std::getenv("BALANCE_PLAN_BUILDING_PROBE") || std::getenv("BALANCE_PLAN_SERVICES_PROBE")) {
+        // AiPlanBuilding plays Stefan's plan rules without concrete (tests/ai/maps/air-1v3-game-options.ini).
+        settings.gameOptions.planBuildingSites=true;
+        settings.gameOptions.retryPlannedPlacement=true;
+        settings.gameOptions.sharedYardQueue=true;
+        settings.gameOptions.concreteRequired=false;
     }
     if(std::getenv("BALANCE_ACHIEVEMENTS_PROBE")) {
         runAchievementRuntimeProbe();
@@ -154,6 +191,22 @@ int runCampaignBalanceProbe() {
     }
     if(std::getenv("BALANCE_RESEARCH_LAB_AI_PROBE")) {
         runResearchLabAIProbe(requestedMod.c_str(), partnerClass.c_str());
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_INFANTRY_LANES_PROBE")) {
+        runInfantryLanesProbe();
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_GARRISON_MILITARY_CAP_PROBE")) {
+        runGarrisonMilitaryCapProbe();
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_PLANE_SPAM_PROBE")) {
+        runPlaneSpamProbe();
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_STRICT_SQUADS_PROBE")) {
+        runStrictSquadsProbe();
         return MENU_QUIT_DEFAULT;
     }
     if (std::getenv("BALANCE_REPAIR_CAPACITY_PROBE")) {
@@ -179,6 +232,19 @@ int runCampaignBalanceProbe() {
     if(requestedMission && campaignMode=="full") {
         init.mission=std::atoi(requestedMission); // Test-only access, provided by -fno-access-control.
         init.filename=GameInitSettings::getScenarioFilename(humanHouse, init.mission);
+    }
+    // The campaign menu's Maps: Reworked (docs/reworked-campaign.md), in either campaign mode.
+    if(std::getenv("BALANCE_REWORKED")) init.useReworkedMaps();
+    // The DuneCity Campaign screen (docs/city-campaign.md): DCITY_M?? as Atreides, built the way the
+    // menu builds it, so a mission the original levels cannot express (10) is covered too.
+    if(std::getenv("BALANCE_CITY_CAMPAIGN"))
+        init = GameInitSettings::duneCityCampaign(requestedMission ? std::atoi(requestedMission) : 1,
+                                                  campaignMode=="single", settings.gameOptions);
+    // A balance variant of that mission's map (scenario-matrix --city-strength).
+    if(const char* variant = std::getenv("BALANCE_CITY_CAMPAIGN_MAP")) {
+        std::ifstream file(variant);
+        if(!file) throw std::runtime_error("Cannot read the city campaign map variant");
+        init.setScenarioData(std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>()));
     }
     const char* customMap=std::getenv("BALANCE_CUSTOM_MAP");
     if(customMap) {
@@ -258,9 +324,10 @@ int runCampaignBalanceProbe() {
     for (const auto& [h,team] : roster) {
         GameInitSettings::HouseInfo info(static_cast<HOUSETYPE>(h), team);
         if (h==humanHouse && !localSpectator) info.addPlayerInfo({settings.general.playerName,"HumanPlayer"});
-        // The pre-placement and sidebar grid probes drive the human house alone: a partner
-        // AI would order and place from the same yards.
-        if (!((std::getenv("BALANCE_PREPLACE_PROBE") || std::getenv("BALANCE_SIDEBAR_GRID_PROBE")) && h==humanHouse)) {
+        // The pre-placement, sidebar grid and human stuck-build probes drive the human house
+        // alone: a partner AI would order and place from the same yards.
+        if (!((std::getenv("BALANCE_PREPLACE_PROBE") || std::getenv("BALANCE_SIDEBAR_GRID_PROBE")
+               || std::getenv("BALANCE_HUMAN_STUCK_BUILD_PROBE")) && h==humanHouse)) {
             std::string playerClass = h==humanHouse ? partnerClass : enemyClass;
             if (!matchSides.empty()) {
                 const auto side = std::find_if(matchSides.begin(), matchSides.end(), [h=h](const auto& s) { return s.house == h; });
@@ -281,6 +348,8 @@ int runCampaignBalanceProbe() {
         ++rosterRow;
         init.addHouseInfo(info);
     }
+    if(const char* original = std::getenv("BALANCE_ORIGINAL_CAMPAIGN_RULES"))
+        getQuantBotConfig().originalCampaignAI = std::string(original) == "on";
     auto game = std::make_unique<Game>();
     currentGame = game.get();
     // Suppress the interactive briefing and public match analytics at setup.
@@ -292,11 +361,23 @@ int runCampaignBalanceProbe() {
         GamePerf::MeasuredQuantBots measuredQuantBots(!civWars && std::getenv("BALANCE_PERF") != nullptr);
         game->initGame(init);
     }
+    if (loadSave && frozenGameOptions)
+        applyGameOptionsFromConfig(*frozenGameOptions, "Game Options", game->gameInitSettings.gameOptions);
+    if(std::getenv("BALANCE_REQUIRE_ALL_UNITS_OFF")) {
+        if(game->getGameInitSettings().getGameOptions().allUnitsForAllHouses)
+            throw std::runtime_error("The legacy city digest requires All Units for All Houses OFF");
+        SDL_Log("ALL_UNITS_LEGACY_DIGEST: option=0 cycle=%u", game->getGameCycleCount());
+    }
+    for(int h = 0; h < NUM_HOUSES; ++h) if(const auto* house = game->getHouse(h))
+        for(const auto& player : house->getPlayerList())
+            if(const auto* campaign = dynamic_cast<const CampaignAIPlayer*>(player.get()))
+                SDL_Log("ORIGINAL_CAMPAIGN_ROSTER: house=%d original=%d", h, int(campaign->usesOriginalRules()));
     if(localSpectator && (!game->isObserving() || !game->getGameInitSettings().isLocalSpectator()))
         throw std::runtime_error("Custom diagnostic did not create the real local observer");
     if(scenario && scenarioSides.empty())
-        SDL_Log("PROBE_CONFIG: campaign_mode=%s mission=%d enemy=%s enemy_difficulty=%s",
-            campaignMode.c_str(),game->getGameInitSettings().getMission(),enemyClass.c_str(),enemy.c_str());
+        SDL_Log("PROBE_CONFIG: campaign_mode=%s mission=%d enemy=%s enemy_difficulty=%s scenario=%s reworked=%d",
+            campaignMode.c_str(),game->getGameInitSettings().getMission(),enemyClass.c_str(),enemy.c_str(),
+            game->getGameInitSettings().getFilename().c_str(),int(game->getGameInitSettings().isReworkedCampaign()));
     if(campaignAiOnly) {
         const House* candidateHouse=game->getHouse(humanHouse);
         if(!candidateHouse || candidateHouse->getPlayerList().size()!=1
@@ -372,6 +453,10 @@ int runCampaignBalanceProbe() {
         runSidebarGridProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
     }
+    if (std::getenv("BALANCE_SILO_RECOVERY_PROBE")) {
+        runSiloRecoveryProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
     if (std::getenv("BALANCE_CREDIT_STORAGE_PROBE")) {
         runCreditStorageProbe(*game);runCreditCaptureProbe(*game);runRefundProvenanceProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
@@ -390,6 +475,10 @@ int runCampaignBalanceProbe() {
     }
     if (std::getenv("BALANCE_POLICE_PLACEMENT_PROBE")) {
         runPolicePlacementProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_PLAN_SERVICES_PROBE")) {
+        runPlanServicesProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
     }
     if (std::getenv("BALANCE_POLICE_BUDGET_PROBE")) {
@@ -459,6 +548,14 @@ int runCampaignBalanceProbe() {
         runForceConcentrationProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
     }
+    if (std::getenv("BALANCE_CITY_LESSONS_PROBE")) {
+        runCityLessonsProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_WIND_TRAP_PROBE")) {
+        runWindTrapRetirementProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
     if (std::getenv("BALANCE_SPICE_BLOOM_PROBE")) {
         runSpiceBloomProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
@@ -475,12 +572,52 @@ int runCampaignBalanceProbe() {
         runRadarPowerProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
     }
+    if (std::getenv("BALANCE_HELD_SITE_THREAT_PROBE")) {
+        runHeldSiteThreatProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_STUCK_BUILD_PROBE")) {
+        runStuckBuildProbe(game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_HUMAN_STUCK_BUILD_PROBE")) {
+        // Takes the owning pointer: it saves and reloads the match.
+        runHumanStuckBuildProbe(game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_PARALLEL_YARDS_PROBE")) {
+        runParallelYardsProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_ROCK_EXPANSION_PROBE")) {
+        runRockExpansionProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_PLAN_BUILDING_PROBE")) {
+        runPlanBuildingProbe(game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_ENEMY_BORDER_SITE_PROBE")) {
+        runEnemyBorderSiteProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_ENEMY_PROXIMITY_PROBE")) {
+        runEnemyProximityProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
     if (std::getenv("BALANCE_NUCLEAR_PROBE")) {
         runCampaignNuclearProbe(*game);game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
     }
     if (std::getenv("BALANCE_REPAIR_PROBE")) {
         runCampaignRepairProbe(*game);
+        game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_ORIGINAL_CAMPAIGN_PROBE")) {
+        runOriginalCampaignProbe(*game);
+        runOriginalCampaignContinuation(game);
+        SDL_Log("CAMPAIGN_BALANCE_RESULT: probe=original-campaign outcome=passed");
         game.reset();currentGame=nullptr;pLocalPlayer=nullptr;
         return MENU_QUIT_DEFAULT;
     }
@@ -524,13 +661,98 @@ int runCampaignBalanceProbe() {
                 if (House* house = game->getHouse(h))
                     for (const auto& player : house->getPlayerList())
                         if (auto* bot = dynamic_cast<QuantBot*>(player.get())) FormationDuel::applyStyle(*bot, style);
+    // Per-house play styles, "house=style,house=style" (save-house-audit.py --arm; e.g. Stefan's house 0
+    // continuing his save with turret-drill while the others keep the shipped defaults).
+    if (const char* styles = std::getenv("BALANCE_HOUSE_STYLES"); styles && *styles) {
+        std::istringstream input(styles);
+        std::string entry;
+        while (std::getline(input, entry, ',')) {
+            const auto eq = entry.find('=');
+            if (eq == std::string::npos) throw std::runtime_error("BALANCE_HOUSE_STYLES needs house=style entries");
+            House* house = game->getHouse(std::stoi(entry.substr(0, eq)));
+            if (!house) throw std::runtime_error("BALANCE_HOUSE_STYLES names a house that is not in the game");
+            int bots = 0;
+            for (const auto& player : house->getPlayerList())
+                if (auto* bot = dynamic_cast<QuantBot*>(player.get())) { FormationDuel::applyStyle(*bot, entry.substr(eq + 1).c_str()); ++bots; }
+            if (bots == 0) throw std::runtime_error("BALANCE_HOUSE_STYLES names a house without a QuantBot");
+            SDL_Log("HOUSE_STYLE: house=%s style=%s bots=%d", entry.substr(0, eq).c_str(), entry.substr(eq + 1).c_str(), bots);
+        }
+    }
+    // Match rule Turrets Can Fire On Buildings for a continuation (a 1.0.880 save let turrets hit buildings).
+    if (const char* rule = std::getenv("BALANCE_TURRETS_FIRE_ON_BUILDINGS"); rule && *rule) {
+        const_cast<SettingsClass::GameOptionsClass&>(game->getGameInitSettings().getGameOptions()).turretsFireOnBuildings
+            = std::atoi(rule) != 0;
+        SDL_Log("TURRET_RULE: turrets_fire_on_buildings=%d", int(game->getGameInitSettings().getGameOptions().turretsFireOnBuildings));
+    }
+    if (const char* style = std::getenv("BALANCE_HELPER_STYLE"); style && *style) {
+        if (!scenario || !scenarioSides.empty() || loadSave || customMap || std::getenv("BALANCE_SCENARIO_STYLE"))
+            throw std::runtime_error("Helper style requires an authored campaign without a global treatment");
+        House* house = game->getHouse(humanHouse);
+        int helpers = 0;
+        if (house) for (const auto& player : house->getPlayerList())
+            if (auto* bot = dynamic_cast<QuantBot*>(player.get())) {
+                FormationDuel::applyStyle(*bot, style);
+                ++helpers;
+            }
+        if (helpers != 1) throw std::runtime_error("Helper treatment requires exactly one player-side QuantBot");
+    }
     if (std::getenv("BALANCE_POWER_CONTINUATION")) {
         runPowerContinuation(*game, minutes);
         game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
         return MENU_QUIT_DEFAULT;
     }
+    if (std::getenv("BALANCE_INFANTRY_CAP_SAVE")) {
+        runInfantryCapSave(*game, minutes);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_POLICE_CLUSTER_SAVE")) {
+        runPoliceClusterSave(*game, minutes);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_CITY_BOOTSTRAP_SITE_PROBE")) {
+        CityBootstrapPlacementProbe::run(*game);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_OPENING_SHORE_PROBE")) {
+        McvOpeningShoreProbe::run(*game, minutes);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_REFINERY_SAND_SAVE")) {
+        RefinerySandSave::run(*game, minutes);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_STRIKE_STAGING_SAVE")) {
+        runStrikeStagingSave(*game, minutes);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
     if (std::getenv("BALANCE_FACTORY_CONTINUATION")) {
         runFactoryContinuation(*game, minutes);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_ENEMY_GAP_AUDIT")) {
+        EnemyGapAudit::run(*game);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_SAVE_HOUSE_AUDIT")) {
+        SaveHouseAudit::run(*game);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_HOSPITAL_SAVE_AUDIT")) {
+        HospitalSaveAudit::run(*game);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_LAND_VALUE_AUDIT")) {
+        LandValueAudit::run(*game, MILLI2CYCLES(minutes * 60000));
         game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
         return MENU_QUIT_DEFAULT;
     }
@@ -555,7 +777,9 @@ int runCampaignBalanceProbe() {
         return MENU_QUIT_DEFAULT;
     }
     const TornieCampaignAudit tornieAudit(*game);
-    const Uint32 end = MILLI2CYCLES(minutes * 60000);
+    // --minutes-after-load: a save continues for --minutes beyond its own game minute.
+    const Uint32 end = (loadSave && std::getenv("BALANCE_MINUTES_AFTER_LOAD") ? game->getGameCycleCount() : 0)
+                       + MILLI2CYCLES(minutes * 60000);
     std::string outcome;
     SimHeap::releaseUnusedPages();
     const long long setupMs = ProbeDigest::millisecondsSince(probeStart);
@@ -563,6 +787,8 @@ int runCampaignBalanceProbe() {
         SDL_Log("ASSET_STARTUP: phase=probe_setup ms=%lld", setupMs);
     const auto loopStart = ProbeDigest::Clock::now();
     const Uint32 firstCycle = game->getGameCycleCount();
+    // A save's unit economy as loaded, to subtract from its end (tests/ai/unit-economy-report.py).
+    if (loadSave) for (int h = 0; h < NUM_HOUSES; ++h) if (const House* house = game->getHouse(h)) house->logUnitEconomy("loaded");
     if (civWars) {
         outcome = CivWarsMatch::run(*game, end);
     } else if (duel) {
@@ -675,6 +901,7 @@ int runCampaignBalanceProbe() {
             DuneCityAudit::sample(*game);
     }
     if (outcome.empty()) outcome = game->finished ? (game->won ? "won" : "lost") : "time_limit";
+    for (int h = 0; h < NUM_HOUSES; ++h) if (const House* house = game->getHouse(h)) house->logUnitEconomy("probe_end");
     {
         const long long loopMs = ProbeDigest::millisecondsSince(loopStart);
         const Uint32 cycles = game->getGameCycleCount() - firstCycle;

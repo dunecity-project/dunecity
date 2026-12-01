@@ -47,6 +47,7 @@
 
 #include <misc/fnkdat.h>
 #include <misc/FileSystem.h>
+#include <misc/DisplayVersion.h>
 #include <misc/Scaler.h>
 #include <misc/MenuLayout.h>
 #include <misc/string_util.h>
@@ -55,6 +56,7 @@
 #include <misc/SDL2pp.h>
 #include <misc/RendererInitialization.h>
 #include <misc/md5.h>
+#include <misc/AnalyticsInstallID.h>
 #include <misc/WebRuntime.h>
 #include <misc/MacTrackpad.h>
 
@@ -272,7 +274,7 @@ void setVideoMode(int displayIndex)
         clampWindowedSizeToDisplay(displayIndex, windowWidth, windowHeight);
     }
 #endif
-    window = SDL_CreateWindow("DuneCity " DUNECITY_DISPLAY_VERSION,
+    window = SDL_CreateWindow(("DuneCity " + getDisplayVersion()).c_str(),
                               SDL_WINDOWPOS_CENTERED_DISPLAY(displayIndex), SDL_WINDOWPOS_CENTERED_DISPLAY(displayIndex),
                               windowWidth, windowHeight,
                               videoFlags);
@@ -281,9 +283,19 @@ void setVideoMode(int displayIndex)
         exit(EXIT_FAILURE);
     }
     // Create renderer (VSync set separately for macOS compatibility)
+    // createStartupRenderer walks every compiled driver and logs each failure
+    // (issue #120); only when none works do we stop, and then say so on screen.
     renderer = createStartupRenderer(window);
     if (!renderer) {
-        fprintf(stderr, "SDL_CreateRenderer failed: %s\n", SDL_GetError());
+        const std::string error = SDL_GetError();
+        fprintf(stderr, "SDL_CreateRenderer failed: %s\n", error.c_str());
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_CreateRenderer failed: %s", error.c_str());
+        const std::string message = "DuneCity could not start its graphics renderer.\n\n" + error
+#if defined(__linux__) && !defined(__ANDROID__)
+            + "\n\nTry starting it with SDL_RENDER_DRIVER=software, and please report this with your log."
+#endif
+            ;
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DuneCity", message.c_str(), window);
         exit(EXIT_FAILURE);
     }
 
@@ -1026,10 +1038,10 @@ int main(int argc, char *argv[]) {
     SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2");
 #endif
 
-    // v1.0.512: build-stamp log so Stefan can verify the binary on disk
-    // actually contains the v1.0.5xx fixes. If this line is missing from
-    // the run log, the .exe is stale.
-    SDL_Log("DuneCity v%s — build stamp active", DUNECITY_DISPLAY_VERSION);
+    // Initialize the display cache before installing any signal callbacks.
+    // Those callbacks only read this process-lifetime pointer.
+    static const char* const crashDisplayVersion = getDisplayVersion().c_str();
+    SDL_Log("DuneCity v%s — build stamp active", crashDisplayVersion);
 
     // v1.0.514: install SIGSEGV/SIGABRT/SIGFPE handler so a fatal native
     // crash (nullptr deref, divide by zero, etc.) writes a diagnostic to
@@ -1066,7 +1078,7 @@ int main(int argc, char *argv[]) {
                 "  Check Dune City.log for the last SDL_Log lines before the\n"
                 "  crash — that is where the actionable diagnostic lives.\n"
                 "=============================\n",
-                sig, sigName, info->si_code, info->si_addr, DUNECITY_DISPLAY_VERSION);
+                sig, sigName, info->si_code, info->si_addr, crashDisplayVersion);
             if(n > 0) {
                 // stderr
                 (void)!write(2, buf, n);
@@ -1147,6 +1159,12 @@ int main(int argc, char *argv[]) {
         if(bShowDebugLog == false) {
             // get utf8-encoded log file path
             std::string logfilePath = getLogFilepath();
+            // A failed archive step must not stop the game from launching: the
+            // session then truncates the old log as before and records why.
+            std::string logRotationError;
+            if(!rotateLogFileAtLaunch(logfilePath)) {
+                logRotationError = SDL_GetError();
+            }
             char* pLogfilePath = (char*) logfilePath.c_str();
 
             #ifdef _WIN32
@@ -1197,6 +1215,10 @@ int main(int argc, char *argv[]) {
             }
 
             #endif
+            if(!logRotationError.empty()) {
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Log archives were not rotated for '%s': %s",
+                            logfilePath.c_str(), logRotationError.c_str());
+            }
         }
 
         #endif
@@ -1207,7 +1229,7 @@ int main(int argc, char *argv[]) {
         installCrashHandlers(crashLogPath.c_str());
 #endif
 
-        SDL_Log("Starting DuneCity %s on %s", DUNECITY_DISPLAY_VERSION, SDL_GetPlatform());
+        SDL_Log("Starting DuneCity %s on %s", getDisplayVersion().c_str(), SDL_GetPlatform());
 
         // First check for missing files
         std::vector<std::string> missingFiles = FileManager::getMissingFiles();
@@ -1258,9 +1280,38 @@ int main(int argc, char *argv[]) {
 
             settings.general.playIntro = myINIFile.getBoolValue("General","Play Intro",false);
             settings.general.playerName = myINIFile.getStringValue("General","Player Name","Player");
+            {
+                // Created once per installation and kept with the settings, so resetting them
+                // resets it. Never derived from the device, account, name or network, and never
+                // logged; only the match analytics report sends it (misc/AnalyticsInstallID.h).
+                bool created = false;
+                settings.general.analyticsInstallID = AnalyticsInstallID::loadOrCreate(myINIFile, created);
+                if(created) {
+                    if(myINIFile.saveChangesTo(configfilepath)) {
+                        // The browser keeps the settings file in IDBFS; write it through so a reload keeps the id.
+                        WebRuntime::syncPersistentFiles();
+                    } else {
+                        SDL_Log("Warning: could not save the analytics installation id to the configuration file");
+                    }
+                }
+            }
             settings.general.language = myINIFile.getStringValue("General","Language","en");
             settings.general.scrollSpeed = myINIFile.getIntValue("General","Scroll Speed",50);
             settings.general.wasdCamera = myINIFile.getBoolValue("General","WASD Camera",false);
+            {
+                // Personal shortcuts: missing keys keep defaults, bad values recover (misc/Hotkeys.h).
+                std::map<std::string, std::string> hotkeyEntries;
+                for(const Hotkeys::ActionInfo& action : Hotkeys::actions()) {
+                    if(myINIFile.hasKey("Hotkeys", action.iniKey))
+                        hotkeyEntries[action.iniKey] = myINIFile.getStringValue("Hotkeys", action.iniKey);
+                }
+                Hotkeys::LoadResult hotkeys = Hotkeys::load(hotkeyEntries);
+                if(hotkeys.replacedRetiredDefaults)
+                    SDL_Log("Saved hotkeys were an earlier version's defaults; using the current defaults");
+                for(const std::string& warning : hotkeys.warnings)
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", warning.c_str());
+                settings.hotkeys = hotkeys.bindings;
+            }
 #ifdef DUNECITY_MOBILE
             // Without a right mouse button, a tap on an enemy attacks and a tap on the ground moves.
             constexpr bool defaultLeftClickOrders = true;
@@ -1268,6 +1319,7 @@ int main(int argc, char *argv[]) {
             constexpr bool defaultLeftClickOrders = false;
 #endif
             settings.general.leftClickOrders = myINIFile.getBoolValue("General","Left Click Orders",defaultLeftClickOrders);
+            settings.general.invertRightDragPan = myINIFile.getBoolValue("General","Invert Right-Drag Pan",false);
             settings.general.showMovementPaths = myINIFile.getBoolValue("General","Movement Paths",true);
             settings.general.formationMoves = myINIFile.getBoolValue("General","Formation Moves",true);
             settings.general.formationShape = static_cast<int>(FormationPlanner::shapeFromId(
@@ -1381,6 +1433,25 @@ int main(int argc, char *argv[]) {
 
             settings.ai.campaignAI = myINIFile.getStringValue("AI","Campaign AI",DEFAULTAIPLAYERCLASS);
 
+            // Migrate the saved zone permission once. The retired AI-only choice never restricted
+            // players, so it must not turn the new global permission off in an existing profile.
+            bool gameOptionsMigrated = false;
+            for(const auto& section : myINIFile) {
+                const std::string sectionName = section.getSectionName();
+                if(SDL_strcasecmp(sectionName.c_str(), "Game Options") != 0
+                   && SDL_strncasecmp(sectionName.c_str(), "Game Options ", sizeof("Game Options ") - 1) != 0) {
+                    continue;
+                }
+                if(!myINIFile.hasKey(sectionName, "Garrisoning and Capturing")
+                   && myINIFile.hasKey(sectionName, "Zone Garrisons")) {
+                    myINIFile.setBoolValue(sectionName, "Garrisoning and Capturing",
+                                          myINIFile.getBoolValue(sectionName, "Zone Garrisons", true));
+                    gameOptionsMigrated = true;
+                }
+                gameOptionsMigrated = myINIFile.removeKey(sectionName, "Zone Garrisons") || gameOptionsMigrated;
+                gameOptionsMigrated = myINIFile.removeKey(sectionName, "AI Infantry Tactics") || gameOptionsMigrated;
+            }
+
             settings.gameOptions.gameSpeed = myINIFile.getIntValue("Game Options","Game Speed",GAMESPEED_DEFAULT);
             settings.gameOptions.concreteRequired = myINIFile.getBoolValue("Game Options","Concrete Required",true);
             settings.gameOptions.fogOfWar = myINIFile.getBoolValue("Game Options","Fog of War",false);
@@ -1409,6 +1480,27 @@ int main(int argc, char *argv[]) {
             settings.gameOptions.researchPace = TechResearch::sanitize(myINIFile.getIntValue("Game Options", "Research Pace", 1));
             settings.gameOptions.technologyInstallments = myINIFile.getBoolValue("Game Options", "Technology Installments", false);
             settings.gameOptions.trooperAntiAir = myINIFile.getBoolValue("Game Options", "Trooper Anti-Air", true);
+            settings.gameOptions.trooperOrnithopterReach = myINIFile.getBoolValue("Game Options", "Trooper Ornithopter Reach", true);
+            settings.gameOptions.cityPlaneDefence = myINIFile.getBoolValue("Game Options", "City Plane Defence", true);
+            settings.gameOptions.cityPlaneBombing = myINIFile.getBoolValue("Game Options", "City Plane Bombing", true);
+            settings.gameOptions.airportOrnithopterPatrol = myINIFile.getBoolValue("Game Options", "Airport Ornithopter Patrol", false);
+            settings.gameOptions.cityPlaneCarpetBombing = myINIFile.getBoolValue("Game Options", "City Plane Carpet Bombing", true);
+            settings.gameOptions.cityPlaneBombingRuns = myINIFile.getBoolValue("Game Options", "City Plane Bombing Runs", true);
+            settings.gameOptions.cityPlanePurchase = myINIFile.getBoolValue("Game Options", "City Plane Purchase", true);
+            settings.gameOptions.cityPlaneFreePerAirport = myINIFile.getBoolValue("Game Options", "City Plane Free Per Airport", true);
+            settings.gameOptions.cityPlaneCrashBombs = myINIFile.getBoolValue("Game Options", "City Plane Crash Bombs", true);
+            settings.gameOptions.garrisoningAndCapturing = myINIFile.getBoolValue("Game Options", "Garrisoning and Capturing", true);
+            settings.gameOptions.allUnitsForAllHouses = myINIFile.getBoolValue("Game Options", "All Units for All Houses", false);
+            settings.gameOptions.fremenPalaceWorm = myINIFile.getBoolValue("Game Options", "Fremen Palace Worm", true);
+            settings.gameOptions.parksCountAsRoads = myINIFile.getBoolValue("Game Options", "Parks Count As Roads", true);
+            settings.gameOptions.saboteurHunt = myINIFile.getBoolValue("Game Options", "Saboteur Hunt", true);
+            settings.gameOptions.saboteurSkipsCityZones = myINIFile.getBoolValue("Game Options", "Saboteurs Skip City Zones", true);
+            settings.gameOptions.hospitalCare = myINIFile.getBoolValue("Game Options", "Hospital Care", true);
+            settings.gameOptions.woundedInfantrySeekHospital = myINIFile.getBoolValue("Game Options", "Wounded Infantry Seek Hospital", true);
+            // "Turrets Target Units Only" (the rule's first key, its inverse) counts when the current key is absent.
+            settings.gameOptions.turretsFireOnBuildings = myINIFile.hasKey("Game Options", "Turrets Can Fire On Buildings")
+                ? myINIFile.getBoolValue("Game Options", "Turrets Can Fire On Buildings", false)
+                : !myINIFile.getBoolValue("Game Options", "Turrets Target Units Only", true);
             settings.gameOptions.starportPopulation = myINIFile.getBoolValue("Game Options", "Starport Population", true);
             settings.gameOptions.alliedControl = myINIFile.getBoolValue("Game Options", "Allied Control", false);
             settings.gameOptions.alliedBuilding = myINIFile.getBoolValue("Game Options", "Allied Building", false);
@@ -1416,6 +1508,16 @@ int main(int argc, char *argv[]) {
             settings.gameOptions.chaosMode = myINIFile.getBoolValue("Game Options", "Chaos Mode", false);
             settings.gameOptions.sellingBuildings = myINIFile.getBoolValue("Game Options", "Selling Buildings", true);
             settings.gameOptions.immortalHumanPlayer = myINIFile.getBoolValue("Game Options","Immortal Human Player",false);
+
+            // Dune City plays with Manual Carryall Drops on. A profile that stored "off" in its
+            // Dune City section before that became the default gets the default once.
+            if(adoptCarryallDropDefault(myINIFile)) {
+                SDL_Log("Dune City options: Manual Carryall Drops follows the mod default (on) from now on");
+                gameOptionsMigrated = true;
+            }
+            if(gameOptionsMigrated) {
+                myINIFile.saveChangesTo(getConfigFilepath());
+            }
 
             pTextManager = std::make_unique<TextManager>();
 

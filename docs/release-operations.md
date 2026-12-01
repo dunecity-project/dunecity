@@ -172,6 +172,44 @@ Queue wrapper exit 0 and a job ID mean **accepted**, not completed or passed.
   running operations and the single critical-path blocker. Preparation is not
   execution; CI success is not publication. No ETA without measured throughput.
 
+### Qualification versus balance research (2026-11-29)
+
+Main approved separating the 720-case infantry balance study from release
+qualification. Those unchanged arm/terrain/pair/seed cases use the explicit
+`research` tier, which never inherits `nightly`, `integration` or `release-smoke`;
+configuration rejects mixed research/qualification labels. Other tiers retain
+their complete nightly coverage. Do not alter or cancel an already admitted plan
+to apply this scope change: its original source and every selected case remain
+authoritative until terminal.
+
+Default-OFF behaviour and compact selector/current-and-legacy-save checks remain
+mandatory through `infantry_balance_fixture` and `infantry_balance_activation`.
+They and `front_line_garrison_probe` are nightly-only general native probes, not
+duplicated Mac integration work. Their commands, assertions and budgets stay.
+This does not select an experimental variant for the Air or public builds.
+Two compact nightly paid-squad sentinels also preserve the real 14-case
+compatibility selection: variant 7, open Soldier-versus-Trike and city
+Trooper-versus-Tank, seed offset 0/count 2, both starting sides and the unchanged
+1800-credit budget. Their commands/assertions/resource limits match the study
+shards, but their names and output directories are qualification-specific.
+All 720 study shards remain available under `research`; only those two compact
+sentinels join the release plan (the first cut is 946 to 228 AWS cases).
+
+Both the registration helper and final global CTest audit enforce the disjoint
+tiers, including raw `add_test` calls. Metadata regressions consume both actual
+enforcers. Every CMake/test-metadata change must also pass a full real project
+`cmake` configure of `build-int` before handoff; a small metadata fixture alone
+does not establish that the project configures.
+
+
+Run the study explicitly at research priority 10, never as release qualification:
+
+```sh
+agent-workspace run --project dunecity --owner OWNER --tests --wait -- \
+  dunecity-queue ctest --rev FULL_SHA --purpose research --priority 10 \
+  --machines aws aws-mel2 aws-mel4 -L research -R '^infantry_balance_matrix_'
+```
+
 ### Deployment latency lessons (2026-11-14)
 
 The objective is shorter approval-to-live time, not fewer correctness checks.
@@ -213,6 +251,18 @@ must remain explicit; do not invent a new tag merely to prove automation.
 
 ### Test tiers and frequent staging
 
+- Pre-push gate for public staging pushes (Main, 2026-11-29, after the bounded
+  `integration` set missed nightly reds twice, on 414779718 and 723c6c02c): run
+  the full AWS qualification selection (the same nightly/headless selection the
+  qualifier uses) on the exact candidate SHA through the queue, plus Mini
+  `perf_regression` and the Mini quick (non-game) part of that selection. Push
+  only when all of it is green. A bounded `integration` pass alone is not enough
+  for a public push.
+- The same gate also builds the exact candidate on the `pc` cluster host (MSVC,
+  `--machines pc`, one cheap test so the queue prepares the full tree) and needs
+  it green (Main, 2026-11-30, after 257's struct member `near`, an empty macro in
+  the Windows headers, compiled on the Mac and Linux but failed MSVC). GitHub CI's
+  Windows build would catch it only after the push.
 - `integration` is the bounded ordinary change gate; `nightly` retains broad
   regression coverage and collects every result without stop-on-first-failure;
   `release-smoke` checks the actual packaged candidate. Capability labels
@@ -224,6 +274,11 @@ must remain explicit; do not invent a new tag merely to prove automation.
 - Reuse one sealed fixture per source/toolchain/runtime identity, not per test
   case. Cancellation/timeout terminates and reaps the complete owned process
   group. Preserve the failed case's concise evidence, not endless raw traces.
+  The seal binds exact source and runtime/toolchain content, not incidental file
+  timestamps. Timestamp-only drift gets one fresh full hash plus a stable final
+  membership/stat snapshot; the digest must equal the original. Changed members,
+  canonical targets, file identity/mode/size or bytes still fail closed with path
+  diagnostics. There is no retry loop or resealing of a changed input.
 - Green integration batches immediately produce immutable staging packages, with
   a daily safety-net and full-SHA manual dispatch. There is no fixed cooldown
   between different source SHAs; unchanged inputs and existing drafts are reused,
@@ -269,14 +324,31 @@ must remain explicit; do not invent a new tag merely to prove automation.
   snapshots remain immutable; they are not restamped as qualified under this rule.
   Report platform CI-ready and qualified-publication times separately. Air dev
   delivery is independent of public package qualification.
+  The always-on service selects LAN first through mDNS, keeping the same
+  `HostKeyAlias` and strict key verification, and falls back to the configured
+  Tailscale route only during read-only readiness. The selected route stays
+  fixed through copy/swap and is exported to the copy child; a failed mutating
+  stream never retries on another route. Manual installer transport is unchanged.
+  Hosted Linux sanitizer checks keep a separate 2 GB compiled-object cache with
+  workspace-relative paths and content-checked compilers. Both source CI and
+  package jobs still build Debug/ASAN/UBSAN and execute the complete existing test
+  set; no cached test result substitutes for execution. Each compile logs cache
+  hits/misses so its actual cold/warm cost is measurable without another run.
+  Initialize these paths in a runner shell step, never a job-level `runner`
+  context. Workflow handoffs require semantic `actionlint`, not just YAML parsing.
+  The compact skirmish selector runs as four declaration-order Catch shards on
+  the public Linux runner's four cores. CTest logs/detects actual CPU concurrency;
+  compilation stays at two memory-bounded slots. The configured-registry/Catch
+  enumeration contract requires disjoint, complete coverage of the original
+  case names; no seeds, assertions, exclusions or sanitizer flags change.
 - Freeze one candidate artifact set and required gates before production.
   Record scoped accepted known failures separately from genuinely blocking
   defects. Do not silently waive a gate or rebuild a successful artifact because
   another publication channel failed.
 - Report GitHub, SourceForge, browser, website, TestFlight and Android separately.
   A channel is complete only after verifying its live destination/source/digest;
-  resume from those facts rather than restarting the entire release. Missing
-  Android signer/phone approval holds Android alone, not every other channel.
+  resume from those facts rather than restarting the entire release. A missing
+  Android upgrade signer holds Android alone, not every other channel.
 
 ### Select a qualified candidate, then release it
 
@@ -293,6 +365,10 @@ Its source must be the latest trusted integration push with the identical contro
 recipe. Publication still requires every green platform/test CI job **and** the
 complete exact-SHA AWS/native qualification receipt; neither substitutes for the
 other. A completed notification does not launch another broad run.
+The `dunelegacy_tests` build target also builds `display_version_release_tests`.
+Both registered version cases must exist before bounded CTest runs; explicit
+CI target lists must not leave the official-version test executable unbuilt.
+
 General gameplay already in the AWS plan is nightly-only, not repeated in bounded
 Mac integration. Commands and assertions remain mandatory in that exact-source
 qualification, submitted once to `aws`, `aws-mel2` and `aws-mel4`. Mac-specific
@@ -301,19 +377,6 @@ labelled `infrastructure` admission/lifecycle contracts. The Mac
 `qualification_registry_contract` checks the actual configured CTest registry
 using the qualifier's gameplay predicate and rejects new duplicated gameplay
 in the integration tier. Other bounded checks run in parallel.
-
-Hosted Linux sanitizer checks keep a separate 2 GB compiled-object cache with
-workspace-relative paths and content-checked compilers. Both source CI and
-package jobs still build Debug/ASAN/UBSAN and execute the complete existing test
-set; no cached test result substitutes for execution. Each compile logs cache
-hits/misses so its actual cold/warm cost is measurable without another run.
-Initialize these paths in a runner shell step, never a job-level `runner`
-context. Workflow handoffs require semantic `actionlint`, not just YAML parsing.
-The compact skirmish selector runs as four declaration-order Catch shards on
-the public Linux runner's four cores. CTest logs/detects actual CPU concurrency;
-compilation stays at two memory-bounded slots. The configured-registry/Catch
-enumeration contract requires disjoint, complete coverage of the original
-case names; no seeds, assertions, exclusions or sanitizer flags change.
 
 For an explicit older green integration candidate, first check whether its
 qualification is already running, then:
@@ -526,7 +589,7 @@ held or untested. Never claim one channel from another channel's evidence.
 | 5 | Browser (`/play`) | Automatic: **Publish browser build** commits to the website repo, then **Deploy to Droplet** | Live `play/build.json` has the version and the tag commit; every listed artifact hash matches; a real browser reaches the main menu |
 | 6 | Website pages | The release job updates links, labels and `changelog.html`. The "New in X.Y.Z" prose on `website/index.html` and `website/dune-city.html` is manual | Live pages show the new prose; Android and TestFlight labels match what is actually published |
 | 7 | iPhone/iPad (TestFlight) | `scripts/build-ios.sh --testflight` on the mini, then App Store Connect steps (below) | Build `VALID`, in the Public group, Beta App Review submitted |
-| 8 | Android | Independent version line; signed with the existing upgrade key; needs Stefan's phone (below) | Published only after a phone test and Stefan's explicit "publish" |
+| 8 | Android | Independent version line; signed with the existing upgrade key (below) | `android-vX.Y.Z` release has the APK and `SHA256SUMS.txt`; downloaded hash and upgrade certificate match |
 | 9 | Records | `docs/handover/YYYY-MM-DD-release-X.Y.Z.md` (docs-only, `[skip ci]`); Hindsight memory | Machines per check and untested platforms are listed |
 
 Order: 1 → 2 → merge + tag (3) → 4 and 5 start automatically. Do 6 after the release job's
@@ -551,8 +614,8 @@ a host, and queue acceptance is not completion.
 Hosted Windows/Mac jobs provide their actual platform coverage; Linux does not
 stand in for Windows or Cocoa. Mini owns required signing and packaged native
 GUI/iOS phases, serialized. Browser compilation uses pinned Emscripten in hosted
-CI rather than consuming Mini by default. Android still requires the correct
-signer, phone validation and explicit publication approval. Name the execution
+CI rather than consuming Mini by default. Android requires only the correct
+upgrade signer; no phone test or publish approval. Name the execution
 environment and every untested surface in the report.
 
 ## An authorized desktop release
@@ -577,6 +640,13 @@ environment and every untested surface in the report.
    `.github/workflows/build.yml` gates publication on tests and Windows, Linux
    and macOS success. Verify the EXE, portable ZIP, DMG, Mac update ZIP, AppImage, DEB, RPM,
    tar.gz and all signed update feeds.
+   The `stable-publication` environment has no required reviewer, wait timer or
+   other human protection rule: production releases never require Stefan's or
+   anyone's manual action (Stefan, 2026-12-01). The release job runs as soon as
+   every package and signing job succeeds. Its gates are automated: green CI, the
+   exact-SHA qualification receipt, signed-package verification, the producer-context
+   native pointer fixture and automated browser/network gameplay. Never substitute
+   a developer build for an official-package gate.
 4. The release job updates version/download links in the separate website repo's
    `website/index.html` and `website/dune-city.html`, using `WEBSITE_DEPLOY_KEY`.
    It also rebuilds the release history page `website/changelog.html` ("What's new")
@@ -785,15 +855,16 @@ Android has its own version line (`android-version.json`, `net.dunecity.dune2r`,
    **2026-11-07 update:** PRED's existing
    `%USERPROFILE%\.android\debug.keystore` was inspected read-only and its
    public certificate exactly matches the required upgrade SHA-256 above.
-   The key was not exported, replaced or uploaded. Use that existing key
-   locally; the phone-test and explicit publication gate below still apply.
-3. Install with `adb install -r` on Stefan's phone, keeping app data. He tests it, and the APK
-   is published only after he says "publish".
+   The key was not exported, replaced or uploaded. Use that existing key locally.
+3. Verify automatically: `apksigner verify --print-certs` shows exactly the upgrade
+   certificate SHA-256 above, `versionCode` is higher than the last public `android-v*`
+   release, and the payload check passed in the candidate run. There is no phone test and
+   no publish approval (Stefan, 2026-12-01: no manual gates).
 4. `gh release create android-vX.Y.Z DuneLegacy.apk SHA256SUMS.txt --target SOURCE_SHA --latest=false`,
    download it again and compare the hash. Then update the Android links and labels in both
    website pages.
 
-When any of these gates is missing, Android stays on its previous version. Say so in the
+Without the upgrade signer, Android stays on its previous version. Say so in the
 notes, on the website labels and in the report: an older Android build cannot play online
 with a newer protocol.
 
@@ -838,7 +909,9 @@ or SDL-boundary-only run is **not** a passing full release gate.
 
 The fixture is **not the actual packaged executable**. Its own-window NSEvents
 execute inside its process; they are not external actual-app input evidence.
-Observe the actual candidate separately. No new Accessibility/global event-posting
+With automated browser/network gameplay, this producer-context fixture is the
+native production gate; no human launch or observation of the packaged app is a
+gate (Stefan, 2026-12-01). No new Accessibility/global event-posting
 permission, physical-pointer automation or external event framework is required
 or authorized. Never run graphical checks on the Air or change the user's app.
 

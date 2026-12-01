@@ -455,3 +455,132 @@ TEST_CASE("Aircraft art provenance records the original XPM sources", "[city][ai
     CHECK(manifest.find("scripts/import-micropolis-aircraft.py") != std::string::npos);
     CHECK(manifest.find("GPL-3.0-or-later") != std::string::npos);
 }
+
+TEST_CASE("A computer player buys planes only when its own planes have paid", "[city][aircraft]") {
+    using namespace DuneCity::CityAircraft;
+    // No evidence yet: the free plane flies first.
+    CHECK_FALSE(purchasePays(1000000, 0));
+    CHECK_FALSE(purchasePays(1000000, kPurchaseEvidenceFlights - 1));
+    CHECK(purchasePays(kPlanePrice, 1));
+    CHECK_FALSE(purchasePays(kPlanePrice - 1, 1));
+    // Three flights ended: they must have destroyed 4500 credits between them.
+    CHECK_FALSE(purchasePays(3 * kPlanePrice - 1, 3));
+    CHECK(purchasePays(3 * kPlanePrice, 3));
+    // A defended city (391 credits a flight in the first AI matches) does not pay; an open one does.
+    CHECK_FALSE(purchasePays(391 * 100, 100));
+    CHECK(purchasePays(5600 * 100, 100));
+}
+
+TEST_CASE("A computer player with heaps of money buys planes that do not pay", "[city][aircraft]") {
+    using namespace DuneCity::CityAircraft;
+    // Twice a full ten planes' price beyond its reserves, and for as long as that lasts.
+    CHECK(kRichSurplus == 30000);
+    // Stefan, 2026-11-24: "maybe you get one free plane every 5 mins".
+    CHECK(kFreePlaneMs == 300000);
+    CHECK_FALSE(richBuys(kRichSurplus - 1));
+    CHECK(richBuys(kRichSurplus));
+    CHECK(richBuys(1000000));
+}
+
+TEST_CASE("Another Airport is built only when its free planes repay its price in 20 minutes", "[city][aircraft]") {
+    using namespace DuneCity::CityAircraft;
+    // 5,000 over 20 minutes with a free plane every five minutes: 1,250 a flight.
+    CHECK_FALSE(extraAirportPays(1000000, kAirportEvidenceFlights - 1, 5000));
+    CHECK(extraAirportPays(1250, kAirportEvidenceFlights, 5000));
+    CHECK_FALSE(extraAirportPays(1249, kAirportEvidenceFlights, 5000));
+    // A two-minute clock (an experiment) halves the bar's flights: 500 a flight.
+    CHECK(extraAirportPays(500, 10, 5000, 120000));
+    CHECK_FALSE(extraAirportPays(499, 10, 5000, 120000));
+    CHECK_FALSE(extraAirportPays(1000000, 10, 5000, 0));
+    // (The production-line arms of protocols 137-201 went with City Plane Build Time; Stefan, 2026-11-29:
+    // "revert planes so that they take no build time so you can spam them when you have excess money".)
+}
+
+TEST_CASE("PlaneSpam buys only from cash beyond twice the spending reserve", "[city][aircraft]") {
+    using namespace DuneCity::CityAircraft;
+    // Stefan, 2026-11-29: "the ai cant break the gridlock ... mass airplanes will too". After paying,
+    // the house still holds its reserve twice over.
+    CHECK(planeSpamBuys(2 * 8000 + kPlanePrice, 8000));
+    CHECK_FALSE(planeSpamBuys(2 * 8000 + kPlanePrice - 1, 8000));
+    CHECK(planeSpamBuys(kPlanePrice, 0));
+    CHECK_FALSE(planeSpamBuys(kPlanePrice - 1, 0));
+    CHECK_FALSE(planeSpamBuys(1000000, -1));
+    // Ten planes from 3,000 of reserve need 21,000 for the last one: 6,000 kept plus 15,000 spent.
+    int64_t money = 21000;
+    int planes = 0;
+    while (planes < kMaxPlanesPerHouse && planeSpamBuys(money, 3000)) { money -= kPlanePrice; ++planes; }
+    CHECK(planes == 10);
+    CHECK(money == 6000);
+}
+
+TEST_CASE("PlaneSpam waits ten minutes and spends at most 30% of a window's income", "[city][aircraft]") {
+    using namespace DuneCity::CityAircraft;
+    // Main, 2026-11-29, from Stefan's Alkozeltser game: "Starting cash isn't 'excess'".
+    CHECK(kPlaneOpeningCycles == 37500);   // ten minutes at 16 ms a cycle
+    CHECK_FALSE(planeOpeningOver(0));
+    CHECK_FALSE(planeOpeningOver(kPlaneOpeningCycles - 1));
+    CHECK(planeOpeningOver(kPlaneOpeningCycles));
+
+    // A fresh game: no income, no budget, whatever the starting cash.
+    PlaneSpamWindow window;
+    window.roll(100, 0);
+    CHECK(window == PlaneSpamWindow{});
+    CHECK(window.allowance(0) == 0);
+    CHECK_FALSE(window.allows(0));
+    // Within the first window the budget is 30% of what has come in so far.
+    CHECK(window.allowance(10000) == 3000);
+    CHECK(window.allows(10000));
+    CHECK_FALSE(window.allows(4999));
+    // At ten minutes the window rolls: 20,000 earned is the last window's income; nothing spent yet.
+    window.spent = 3000;
+    window.roll(kPlaneSpamWindowCycles, 20000);
+    CHECK(window.start == kPlaneSpamWindowCycles);
+    CHECK(window.incomeAtStart == 20000);
+    CHECK(window.previousIncome == 20000);
+    CHECK(window.spent == 0);
+    // 30% of 20,000 is four planes; the fifth would be 7,500.
+    int planes = 0;
+    while (window.allows(20000)) { window.spent += kPlanePrice; ++planes; }
+    CHECK(planes == 4);
+    // A better current window raises the budget: 30,000 earned so far allows 9,000.
+    CHECK(window.allowance(20000 + 30000) == 9000);
+    CHECK(window.allows(20000 + 30000));
+    // A late roll scales to ten minutes: 60,000 over twenty minutes is 30,000 a window.
+    window.roll(3 * kPlaneSpamWindowCycles, 80000);
+    CHECK(window.previousIncome == 30000);
+    CHECK(window.spent == 0);
+    // A save from before the window starts at cycle 0: its first roll averages the whole game.
+    PlaneSpamWindow legacy;
+    legacy.roll(10 * kPlaneSpamWindowCycles, 500000);
+    CHECK(legacy.previousIncome == 50000);
+    CHECK(legacy.allowance(500000) == 15000);
+}
+
+TEST_CASE("Money at five times the reserve is abundant", "[city][aircraft]") {
+    using namespace DuneCity::CityAircraft;
+    // Main, 2026-11-29: "an AI with credits >= 5x its reserve after the 10-minute mark must not wait more
+    // than about 1 minute for planes (the built-out or 30% cap must not hold it)".
+    CHECK(kPlaneAbundantReserves == 5);
+    CHECK(planeMoneyAbundant(16500, 3300));
+    CHECK_FALSE(planeMoneyAbundant(16499, 3300));
+    CHECK(planeMoneyAbundant(800000, 3300));
+    CHECK_FALSE(planeMoneyAbundant(1000000, 0));
+    CHECK_FALSE(planeMoneyAbundant(1000000, -1));
+}
+
+TEST_CASE("The city airplane is scored like a unit and bought against the army's score", "[city][aircraft]") {
+    using namespace DuneCity::CityAircraft;
+    // Value destroyed (milli credits) per price of the flights that ended, plus one price of prior.
+    CHECK(planePerformanceScore(0, 0) == 0);
+    CHECK(planePerformanceScore(int64_t(kPlanePrice) * 1000 * 2, 1) == 1000000);      // 3000 destroyed, one flight: x1.0
+    CHECK(planePerformanceScore(int64_t(606) * 1000 * 10, 10) == 367272);            // an ordinary AI city: x0.37
+    // Bought at the army's own score, between x0.5 and x1.0.
+    CHECK(planeBuyScore(0) == kPlaneBuyScoreCeiling);
+    CHECK(planeBuyScore(300000) == kPlaneBuyScoreFloor);
+    CHECK(planeBuyScore(700000) == 700000);
+    CHECK(planeBuyScore(2500000) == kPlaneBuyScoreCeiling);
+    CHECK_FALSE(planeWorthBuying(int64_t(100000) * 1000, 0, 700000));                // no flight has ended
+    CHECK_FALSE(planeWorthBuying(int64_t(606) * 1000 * 10, 10, 700000));             // x0.37 against x0.7
+    CHECK(planeWorthBuying(int64_t(5746) * 1000 * 10, 10, 700000));                  // a thin city: x3.5
+}
+

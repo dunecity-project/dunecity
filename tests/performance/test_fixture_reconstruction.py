@@ -42,5 +42,46 @@ class SavedBenchmarkTests(unittest.TestCase):
                 self.assertGreater(count, 0)
 
 
+class RepeatedEightHouseGateTests(unittest.TestCase):
+    """perf_regression --eight-house-repeats: one run's slow cycles must not move the gated p99."""
+
+    def runs(self, directory, count=5, cycles=1000, digests=None):
+        clean = [5.0 + i / 100.0 if i % 50 == 0 else 1.0 for i in range(cycles)]
+        results, paths = [], []
+        for run in range(count):
+            # Every cycle is slowed (x1.3) in exactly one of the runs: timing noise, not work.
+            cpu = [value * 1.3 if (i // 50 + i + run) % count == 0 else value for i, value in enumerate(clean)]
+            path = Path(directory) / ('run-%d.csv' % run)
+            path.write_text('cycle,sim,cpu,ai_cpu\n' + ''.join(
+                '%d,0,%g,0\n' % (100 + i, value) for i, value in enumerate(cpu)))
+            paths.append(str(path))
+            results.append(dict(mode='stepped', scenario='eight-house', label='gate', cycles=cycles,
+                                frame_cycles=10, calibration_ms=6.4 + run / 100.0,
+                                digests=(digests or {}).get(run, ['cycle=750 digest=ab']),
+                                cpu={'p99': benchmark.percentile(cpu, 0.99)}))
+        return clean, results, paths
+
+    def test_per_cycle_median_removes_single_run_noise(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            clean, results, paths = self.runs(temporary)
+            merged = benchmark.median_of_repeats(results, paths)
+            self.assertEqual(merged['cpu']['p99'], benchmark.percentile(clean, 0.99))
+            self.assertGreater(max(r['cpu']['p99'] for r in results), merged['cpu']['p99'])
+            frames = [sum(clean[i:i + 10]) for i in range(0, len(clean), 10)]
+            self.assertAlmostEqual(merged['frame_cpu']['p99'], benchmark.percentile(frames, 0.99))
+            self.assertEqual(merged['calibration_ms'], 6.42)
+            self.assertEqual(merged['cycles'], 1000)
+
+    def test_diverged_or_foreign_runs_are_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            _, results, paths = self.runs(temporary, digests={3: ['cycle=750 digest=cd']})
+            with self.assertRaisesRegex(RuntimeError, 'diverged'):
+                benchmark.median_of_repeats(results, paths)
+            _, results, paths = self.runs(temporary)
+            results[1]['cpu']['p99'] += 1.0
+            with self.assertRaisesRegex(RuntimeError, 'does not match its run'):
+                benchmark.median_of_repeats(results, paths)
+
+
 if __name__ == '__main__':
     unittest.main()

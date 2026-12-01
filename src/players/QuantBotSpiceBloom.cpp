@@ -29,10 +29,7 @@
 #include <algorithm>
 
 bool QuantBot::spiceBloomHarvestScope() const {
-    if (botConfig().force.spiceBloomHarvest <= 0 || !autonomousCustomArmy() || fighterOnly() || isAlliedWithHuman())
-        return false;
-    const auto& init = getGameInitSettings();
-    return !init.isCivilizationWars() && init.getModName() != "CivWars";
+    return botConfig().force.spiceBloomHarvest > 0 && autonomousCustomArmy() && !fighterOnly() && !isAlliedWithHuman();
 }
 
 void QuantBot::updateSpiceBloomHarvest(const HarvesterRaidPlan& raid) {

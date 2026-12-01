@@ -17,6 +17,7 @@
 
 #include <structures/ConstructionYard.h>
 #include <structures/PlacementResult.h>
+#include <structures/StuckBuildPolicy.h>
 
 #include <globals.h>
 
@@ -33,7 +34,17 @@
 #include <players/HumanPlayer.h>
 #include <units/InfantryBase.h>
 
+#include <algorithm>
+
 namespace {
+
+/// A house only people play. An AI that shares the house (a co-op partner) places its finished
+/// buildings itself, under its own AiCancelStuckBuild rule.
+bool humanOnlyHouse(const House* house) {
+    const auto& players = house->getPlayerList();
+    return !house->isAI() && !players.empty() && std::all_of(players.begin(), players.end(),
+        [](const auto& player) { return dynamic_cast<const HumanPlayer*>(player.get()) != nullptr; });
+}
 
 bool footprintInsideMap(int x, int y, const Coord& size) {
     // Written without x + size so a hostile coordinate near INT_MAX cannot overflow.
@@ -188,7 +199,35 @@ bool ConstructionYard::update() {
     takeSharedQueueWork();
     keepPlannedPlotsClear();
     updateReservedPlacement();
+    updateStuckPlacement();
     return true;
+}
+
+void ConstructionYard::updateStuckPlacement() {
+    // A finished building not yet placed: by hand, or on its planned plot (a reservation the
+    // simulation has not managed to place yet). Anything else ends the wait.
+    if(!(isWaitingToPlace() || isAwaitingReservedPlacement()) || !humanOnlyHouse(owner)) {
+        stuckPlacementWaitCycles = 0;
+        return;
+    }
+    if(++stuckPlacementWaitCycles < StuckBuild::kHumanTimeoutCycles) {
+        return;
+    }
+    const Uint32 item = currentProducedItem;
+    const Uint32 waited = stuckPlacementWaitCycles * GAMESPEED_DEFAULT / 1000;
+    const int refund = productionProgress.lround(), creditsBefore = owner->getCredits();
+    // The refund of the player's own cancel, which the AI's AiCancelStuckBuild uses too
+    // (BuilderBase::doCancelItem): the finished order's progress goes back to the pools that paid
+    // for it. The order removed is the finished front one itself, never a later order of the same
+    // building; the yard goes on with its queue.
+    refundProductionProgress();
+    removeBuiltItemFromProductionQueue();
+    SDL_Log("HUMAN_STUCK_BUILD: event=cancelled house=%d builder=%u item=%u wait_s=%u refund=%d credits_before=%d "
+        "credits_after=%d next_item=%d cycle=%u", owner->getHouseID(), getObjectID(), item, waited, refund,
+        creditsBefore, owner->getCredits(), int(currentProducedItem), currentGame->getGameCycleCount());
+    if(owner == pLocalHouse) {
+        currentGame->addToNewsTicker(fmt::sprintf(_("%s cancelled: stuck waiting to be placed"), resolveItemName(item)));
+    }
 }
 
 bool ConstructionYard::isReservedPlacementBlocked() const {
@@ -213,6 +252,10 @@ bool ConstructionYard::mayReserveItem(Uint32 itemID) const {
     return !(currentGame->getGameInitSettings().getGameOptions().onlyOnePalace
              && itemID == Structure_Palace
              && (buildItem->num > 0 || owner->getNumItems(Structure_Palace) > 0));
+}
+
+bool ConstructionYard::plotTilesUsable(Uint32 itemID, int x, int y) {
+    return plotTilesOk(itemID, x, y);
 }
 
 std::vector<PlacementReservation::Footprint> ConstructionYard::reservedFootprints(const House* house) {

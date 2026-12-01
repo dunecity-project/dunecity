@@ -36,6 +36,7 @@
 #include <main.h>
 #include <FileClasses/INIFile.h>
 #include <config.h>
+#include <players/QuantBotConfig.h>
 
 #include <SDL.h>
 
@@ -316,6 +317,114 @@ bool isDune2RDownloadManagedPath(const std::string& relative) {
         || relative == ".asset-catalog.pending";
 }
 
+// The mod.ini "Parent Mod" of the mod whose own files are in @a directory, or empty.
+std::string declaredParentMod(const std::filesystem::path& directory) {
+    const auto path = directory / MOD_INI_FILE;
+    std::error_code error;
+    if(!std::filesystem::is_regular_file(path, error)) return {};
+    try {
+        return INIFile(path.string()).getStringValue("Mod", "Parent Mod", "");
+    } catch(const std::exception&) {
+        return {};
+    }
+}
+
+// The "Key = Value" lines of a GameOptions.ini in file order, without comments or section headers.
+std::vector<std::pair<std::string, std::string>> readGameOptionsEntries(const std::string& path) {
+    std::vector<std::pair<std::string, std::string>> entries;
+    std::ifstream file(path);
+    const auto trim = [](std::string& s) {
+        while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.erase(0, 1);
+        while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) s.pop_back();
+    };
+    std::string line;
+    while (std::getline(file, line)) {
+        if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[') continue;
+        const size_t eqPos = line.find('=');
+        if (eqPos == std::string::npos) continue;
+        std::string key = line.substr(0, eqPos);
+        std::string value = line.substr(eqPos + 1);
+        trim(key);
+        trim(value);
+        entries.emplace_back(std::move(key), std::move(value));
+    }
+    return entries;
+}
+
+// One GameOptions.ini over @a result. A malformed number stops at that line, as it always has.
+void applyGameOptionsFile(const std::string& path, SettingsClass::GameOptionsClass& result) {
+    try {
+        // "Turrets Target Units Only" (the rule's first key, its inverse) counts only without the current key.
+        bool turretsFireOnBuildingsKey = false;
+        const auto parseBool = [](const std::string& v) {
+            return v == "true" || v == "1" || v == "yes";
+        };
+        for (const auto& [key, value] : readGameOptionsEntries(path)) {
+            if (key == "Game Speed") result.gameSpeed = std::stoi(value);
+            else if (key == "Concrete Required") result.concreteRequired = parseBool(value);
+            else if (key == "Fog of War") result.fogOfWar = parseBool(value);
+            else if (key == "Start with Explored Map") result.startWithExploredMap = parseBool(value);
+            else if (key == "Instant Build") result.instantBuild = parseBool(value);
+            else if (key == "Only One Palace") result.onlyOnePalace = parseBool(value);
+            else if (key == "Rocket-Turrets Need Power") result.rocketTurretsNeedPower = parseBool(value);
+            else if (key == "Sandworms Respawn") result.sandwormsRespawn = parseBool(value);
+            else if (key == "Killed Sandworms Drop Spice") result.killedSandwormsDropSpice = parseBool(value);
+            else if (key == "Manual Carryall Drops") result.manualCarryallDrops = parseBool(value);
+            else if (key == "Maximum Number of Units Override") result.maximumNumberOfUnitsOverride = std::stoi(value);
+            else if (key == "Maximum Number of Harvesters Override") result.maximumNumberOfHarvestersOverride = std::stoi(value);
+            else if (key == "Maximum Number of Construction Yards Override") result.maximumNumberOfConstructionYardsOverride = std::stoi(value);
+            else if (key == "Original Unit Damage") result.originalUnitDamage = parseBool(value);
+            else if (key == "Plan Building Sites") result.planBuildingSites = parseBool(value);
+            else if (key == "Continuous Ground Steps") result.continuousGroundSteps = parseBool(value);
+            else if (key == "Retry Planned Placement") result.retryPlannedPlacement = parseBool(value);
+            else if (key == "Shared Yard Queue") result.sharedYardQueue = parseBool(value);
+            else if (key == "Shared Factory Queue") result.sharedFactoryQueue = parseBool(value);
+            else if (key == "Slow City Year") result.slowCityYear = parseBool(value);
+            else if (key == "Micropolis Land Value") result.micropolisLandValue = parseBool(value);
+            else if (key == "Damage Lowers Land Value") result.damageLowersLandValue = parseBool(value);
+            else if (key == "Mountain Scenery") result.mountainScenery = parseBool(value);
+            else if (key == "Unpowered Zones Vacate") result.unpoweredZonesVacate = parseBool(value);
+            else if (key == "Research Lab") result.researchLab = parseBool(value);
+            else if (key == "Research Pace") result.researchPace = TechResearch::sanitize(std::stoi(value));
+            else if (key == "Technology Installments") result.technologyInstallments = parseBool(value);
+            else if (key == "Trooper Anti-Air") result.trooperAntiAir = parseBool(value);
+            else if (key == "Trooper Ornithopter Reach") result.trooperOrnithopterReach = parseBool(value);
+            else if (key == "City Plane Defence") result.cityPlaneDefence = parseBool(value);
+            else if (key == "City Plane Bombing") result.cityPlaneBombing = parseBool(value);
+            else if (key == "Airport Ornithopter Patrol") result.airportOrnithopterPatrol = parseBool(value);
+            else if (key == "City Plane Carpet Bombing") result.cityPlaneCarpetBombing = parseBool(value);
+            else if (key == "City Plane Bombing Runs") result.cityPlaneBombingRuns = parseBool(value);
+            else if (key == "City Plane Purchase") result.cityPlanePurchase = parseBool(value);
+            else if (key == "City Plane Free Per Airport") result.cityPlaneFreePerAirport = parseBool(value);
+            else if (key == "City Plane Crash Bombs") result.cityPlaneCrashBombs = parseBool(value);
+            else if (key == "Garrisoning and Capturing") result.garrisoningAndCapturing = parseBool(value);
+            else if (key == "All Units for All Houses") result.allUnitsForAllHouses = parseBool(value);
+            else if (key == "Fremen Palace Worm") result.fremenPalaceWorm = parseBool(value);
+            else if (key == "Parks Count As Roads") result.parksCountAsRoads = parseBool(value);
+            else if (key == "Saboteur Hunt") result.saboteurHunt = parseBool(value);
+            else if (key == "Saboteurs Skip City Zones") result.saboteurSkipsCityZones = parseBool(value);
+            else if (key == "Hospital Care") result.hospitalCare = parseBool(value);
+            else if (key == "Wounded Infantry Seek Hospital") result.woundedInfantrySeekHospital = parseBool(value);
+            else if (key == "Turrets Can Fire On Buildings") {
+                result.turretsFireOnBuildings = parseBool(value);
+                turretsFireOnBuildingsKey = true;
+            }
+            else if (key == "Turrets Target Units Only" && !turretsFireOnBuildingsKey) result.turretsFireOnBuildings = !parseBool(value);
+            else if (key == "Starport Population") result.starportPopulation = parseBool(value);
+            else if (key == "Immortal Human Player") result.immortalHumanPlayer = parseBool(value);
+            else if (key == "City Effects") result.cityEffects = parseBool(value);
+            else if (key == "Selling Buildings") result.sellingBuildings = parseBool(value);
+            else if (key == "Allied Control") result.alliedControl = parseBool(value);
+            else if (key == "Allied Building") result.alliedBuilding = parseBool(value);
+            else if (key == "Easy Mode") result.easyMode = parseBool(value);
+            else if (key == "Chaos Mode") result.chaosMode = parseBool(value);
+        }
+        SDL_Log("ModManager: Loaded game options from %s", path.c_str());
+    } catch (const std::exception& e) {
+        SDL_Log("ModManager: Warning - failed to load game options from mod: %s", e.what());
+    }
+}
+
 } // namespace
 
 ModManager& ModManager::instance() {
@@ -392,6 +501,12 @@ std::string ModManager::installerContentHash(const std::string& name) const {
             return files;
         };
         const fs::path installed = getModPath(name);
+        // A submod's payload is only its own files. The rules it inherits are its parent's, and
+        // that parent must itself be exactly its shipped mod.
+        const auto chain = getRuleChain(name);
+        const bool submod = chain.size() > 1;
+        const std::string parentHash = submod ? installerContentHash(chain[1]) : std::string();
+        if(submod && parentHash.empty()) return {};
         std::map<std::string, std::string> expected;
         INIFile expectedMetadata(false, std::string("Installer mod"));
         std::map<std::string, std::string> expectedValues;
@@ -414,19 +529,22 @@ std::string ModManager::installerContentHash(const std::string& name) const {
         }
         if(expectedValues.empty()) expectedValues = metadata(expectedMetadata);
         const fs::path defaults = getInstallConfigPath();
-        if(!expected.count(OBJECT_DATA_FILE)) expected[OBJECT_DATA_FILE] = digest(defaults / OBJECT_DATA_DEFAULT);
-        if(!expected.count(QUANTBOT_CONFIG_FILE)) expected[QUANTBOT_CONFIG_FILE] = digest(defaults / QUANTBOT_CONFIG_DEFAULT);
-        if(!expected.count(GAME_OPTIONS_FILE)) expected[GAME_OPTIONS_FILE] = Workshop::hashBytes(BundledGameOptions::vanilla());
+        if(!submod) {
+            if(!expected.count(OBJECT_DATA_FILE)) expected[OBJECT_DATA_FILE] = digest(defaults / OBJECT_DATA_DEFAULT);
+            if(!expected.count(QUANTBOT_CONFIG_FILE)) expected[QUANTBOT_CONFIG_FILE] = digest(defaults / QUANTBOT_CONFIG_DEFAULT);
+            if(!expected.count(GAME_OPTIONS_FILE)) expected[GAME_OPTIONS_FILE] = Workshop::hashBytes(BundledGameOptions::vanilla());
+        }
         if(!fs::is_regular_file(installed / MOD_INI_FILE)
            || metadata(INIFile((installed / MOD_INI_FILE).string())) != expectedValues) return {};
         auto actual = collect(installed);
         // Managed graphics mods can legitimately inherit the default rules.
-        for(const auto* file : {OBJECT_DATA_FILE, QUANTBOT_CONFIG_FILE, GAME_OPTIONS_FILE})
+        if(!submod) for(const auto* file : {OBJECT_DATA_FILE, QUANTBOT_CONFIG_FILE, GAME_OPTIONS_FILE})
             if(!actual.count(file)) actual[file] = digest(fs::path(getModPath(VANILLA_MOD_NAME)) / file);
         if(actual != expected) return {};
         std::string manifest;
         for(const auto& file : expected) manifest += file.first + "\n" + file.second + "\n";
         for(const auto& value : expectedValues) manifest += value.first + "=" + value.second + "\n";
+        if(submod) manifest += "parent=" + parentHash + "\n";
         return Workshop::hashBytes(manifest);
     } catch(const std::exception&) {
         return {}; // Custom/missing/changed content remains usable through a lobby.
@@ -517,6 +635,23 @@ void ModManager::initialize() {
     // Load active mod from file
     loadActiveMod();
 
+    // A new game on a shipped mod that was not this build's bytes (seededRulesDrift) was moved
+    // onto an automatic snapshot of that copy, and the snapshot stayed the stored selection:
+    // every picker shows it under the shipped mod's name, so nothing tells the player that new
+    // games still run the old rules. The shipped mod was refreshed above; return to it. A save
+    // or replay names its revision and activates it itself (WorkshopGameContent::resolveMod).
+    if(isWorkshopSnapshotMod(activeMod) && modExists(activeMod)) {
+        try {
+            const std::string shipped = shippedModOfSnapshot(Workshop::store().get(activeMod.substr(3)), true);
+            if(!shipped.empty()) {
+                SDL_Log("ModManager: Active mod '%s' is an automatic snapshot of the shipped '%s' mod; "
+                        "new games use the shipped mod", activeMod.c_str(), shipped.c_str());
+                activeMod = shipped;
+                saveActiveMod();
+            }
+        } catch(const std::exception&) { /* Not a stored revision: verified below like any other mod. */ }
+    }
+
     // A failed refresh must never leave startup pointing at a stale bundled
     // payload. Preserve user data, but disable the managed mod until a later
     // launch can refresh it successfully.
@@ -560,6 +695,7 @@ void ModManager::initialize() {
         saveActiveMod();
     }
     initialized = true;
+    invalidateQuantBotConfig();
     SDL_Log("ModManager: Initialized with active mod '%s'", activeMod.c_str());
 }
 
@@ -782,6 +918,7 @@ bool ModManager::setActiveMod(const std::string& name) {
         return false;
     }
     
+    invalidateQuantBotConfig();
     SDL_Log("ModManager: Activated mod '%s'", name.c_str());
     return true;
 }
@@ -823,32 +960,39 @@ std::vector<ModInfo> ModManager::listMods() const {
     return mods;
 }
 
+std::string ModManager::shippedModOfSnapshot(const Workshop::Revision& revision, bool sameNameOnly) const {
+    if(revision.kind != "mod") return {};
+    auto manifest = revision.manifest;
+    const auto field = manifest.find("\nid=" + revision.id + "\n");
+    if(field == std::string::npos) return {};
+    manifest.replace(field + 4, revision.id.size(), std::string(32, '0'));
+    if(Workshop::hashBytes(manifest).substr(0,32) != revision.id) return {};   // an authored mod
+    std::string byBase;
+    for(const char* shipped : {VANILLA_MOD_NAME, DUNECITY_MOD_NAME, CIVWARS_MOD_NAME, TORNIE_MOD_NAME, DUNE2R_MOD_NAME}) {
+        if(!modExists(shipped) || resolveContentBase(shipped) != revision.base) continue;
+        const std::string displayName = readModIni(getModPath(shipped)).displayName;
+        if(revision.name == (displayName.empty() ? std::string(shipped) : displayName)) return shipped;
+        if(byBase.empty() && revision.base == shipped) byBase = shipped;
+    }
+    return sameNameOnly ? std::string() : byBase;
+}
+
 std::vector<ModInfo> ModManager::listModChoices() const {
     auto mods = listMods();
     const auto revisions = Workshop::store().list("mod"); // Metadata only; activation verifies file bytes.
     std::map<std::string, const Workshop::Revision*> byHash;
     for(const auto& revision : revisions) byHash.emplace(revision.hash, &revision);
-    // Old clients cached the shipped mods as automatic Workshop snapshots. Their
-    // content-derived ID identifies them independently of the current build; an
-    // authored mod has its own ID and must remain a separate choice.
-    for(auto& owner : mods) {
-        if(owner.name != "vanilla" && owner.name != DUNECITY_MOD_NAME && owner.name != CIVWARS_MOD_NAME
-           && owner.name != "Tornie" && owner.name != "Dune2R") continue;
-        for(const auto& cached : mods) {
-            if(!isWorkshopSnapshotMod(cached.name) || cached.revisionHash.empty()) continue;
-            try {
-                const auto found = byHash.find(cached.revisionHash);
-                if(found == byHash.end()) continue;
-                const auto& revision = *found->second;
-                if(revision.base != owner.name) continue;
-                auto manifest = revision.manifest;
-                const auto field = manifest.find("\nid=" + revision.id + "\n");
-                if(field == std::string::npos) continue;
-                manifest.replace(field + 4, revision.id.size(), std::string(32, '0'));
-                if(Workshop::hashBytes(manifest).substr(0,32) == revision.id)
-                    owner.selectionAliases.push_back(cached.name);
-            } catch(const std::exception&) { /* Unverified copies remain visible. */ }
-        }
+    // A shipped mod that is not the installer's bytes is captured as an automatic Workshop
+    // snapshot when a game starts on it. Its content-derived ID identifies it independently of
+    // the current build; an authored mod has its own ID and must remain a separate choice.
+    for(const auto& cached : mods) {
+        if(!isWorkshopSnapshotMod(cached.name) || cached.revisionHash.empty()) continue;
+        try {
+            const auto found = byHash.find(cached.revisionHash);
+            if(found == byHash.end()) continue;
+            const std::string shipped = shippedModOfSnapshot(*found->second, false);
+            for(auto& owner : mods) if(owner.name == shipped) owner.selectionAliases.push_back(cached.name);
+        } catch(const std::exception&) { /* Unverified copies remain visible. */ }
     }
     std::vector<ModInfo> choices;
     for(const auto& mod : mods) {
@@ -914,58 +1058,98 @@ ModInfo ModManager::getModInfo(const std::string& name) const {
     return info;
 }
 
-std::string ModManager::getActiveObjectDataPath() const {
-    std::string modPath = getModPath(activeMod);
-    std::string filePath = modPath + "/" + OBJECT_DATA_FILE;
-    
-    // Fall back to vanilla if mod doesn't have this file
-    if (!existsFile(filePath) && activeMod != VANILLA_MOD_NAME) {
-        filePath = getModPath(VANILLA_MOD_NAME) + "/" + OBJECT_DATA_FILE;
+std::vector<std::string> ModManager::getRuleChain(const std::string& name) const {
+    return ruleChainFrom(name, getModPath(name));
+}
+
+std::vector<std::string> ModManager::ruleChainFrom(const std::string& name,
+                                                   const std::filesystem::path& directory) const {
+    // A submod and its parent; the bound only stops a misconfigured chain.
+    constexpr size_t maximumDepth = 4;
+    std::vector<std::string> chain{name};
+    if(isWorkshopSnapshotMod(name)) return chain;
+    for(std::filesystem::path own = directory; chain.size() < maximumDepth; own = getModPath(chain.back())) {
+        const std::string parent = declaredParentMod(own);
+        if(parent.empty() || parent == VANILLA_MOD_NAME || isWorkshopSnapshotMod(parent) || !modExists(parent)
+           || std::find(chain.begin(), chain.end(), parent) != chain.end()) break;
+        chain.push_back(parent);
     }
-    
-    // Final fallback to install template if vanilla also missing
-    if (!existsFile(filePath)) {
-        std::string templatePath = getInstallConfigPath() + "/" + OBJECT_DATA_DEFAULT;
-        if (existsFile(templatePath)) {
-            SDL_Log("ModManager: ObjectData.ini missing, using template: %s", templatePath.c_str());
+    return chain;
+}
+
+std::string ModManager::getRulesOwner(const std::string& name) const {
+    return getRuleChain(name).back();
+}
+
+std::vector<std::filesystem::path> ModManager::ruleDirectories(const std::vector<std::string>& chain,
+                                                               const std::filesystem::path& own) const {
+    std::vector<std::filesystem::path> directories{own};
+    for(size_t i = 1; i < chain.size(); ++i) directories.emplace_back(getModPath(chain[i]));
+    return directories;
+}
+
+std::string ModManager::resolveRuleFile(const std::vector<std::filesystem::path>& directories, bool vanillaItself,
+                                        const char* file, const char* templateName) const {
+    for(const auto& directory : directories) {
+        const std::string path = directory.string() + "/" + file;
+        if(existsFile(path)) return path;
+    }
+    // Fall back to vanilla, then to the install template if vanilla is missing it too.
+    const std::string filePath = vanillaItself ? directories.front().string() + "/" + file
+                                               : getModPath(VANILLA_MOD_NAME) + "/" + file;
+    if(!existsFile(filePath) && templateName) {
+        const std::string templatePath = getInstallConfigPath() + "/" + templateName;
+        if(existsFile(templatePath)) {
+            SDL_Log("ModManager: %s missing, using template: %s", file, templatePath.c_str());
             return templatePath;
         }
     }
-    
     return filePath;
+}
+
+std::vector<std::string> ModManager::gameOptionsLayers(const std::vector<std::filesystem::path>& directories,
+                                                       bool vanillaItself) const {
+    // The rules owner's file, vanilla's when it has none; then each submod's own, if it has one.
+    const std::string owner = directories.back().string() + "/" + GAME_OPTIONS_FILE;
+    std::vector<std::string> layers{existsFile(owner) || vanillaItself
+        ? owner : getModPath(VANILLA_MOD_NAME) + "/" + GAME_OPTIONS_FILE};
+    for(auto directory = std::next(directories.rbegin()); directory != directories.rend(); ++directory) {
+        const std::string path = directory->string() + "/" + GAME_OPTIONS_FILE;
+        if(existsFile(path)) layers.push_back(path);
+    }
+    return layers;
+}
+
+std::vector<std::string> ModManager::getGameOptionsLayers(const std::string& name) const {
+    return gameOptionsLayers(ruleDirectories(getRuleChain(name), getModPath(name)), name == VANILLA_MOD_NAME);
+}
+
+std::vector<std::string> ModManager::getActiveSubmodGameOptionKeys() const {
+    std::vector<std::string> keys;
+    if(!initialized) return keys;
+    const auto layers = getGameOptionsLayers(activeMod);
+    for(size_t layer = 1; layer < layers.size(); ++layer)
+        for(const auto& entry : readGameOptionsEntries(layers[layer]))
+            if(std::find(keys.begin(), keys.end(), entry.first) == keys.end()) keys.push_back(entry.first);
+    return keys;
+}
+
+std::string ModManager::getObjectDataPath(const std::string& name) const {
+    return resolveRuleFile(ruleDirectories(getRuleChain(name), getModPath(name)),
+                           name == VANILLA_MOD_NAME, OBJECT_DATA_FILE, OBJECT_DATA_DEFAULT);
+}
+
+std::string ModManager::getQuantBotConfigPath(const std::string& name) const {
+    return resolveRuleFile(ruleDirectories(getRuleChain(name), getModPath(name)),
+                           name == VANILLA_MOD_NAME, QUANTBOT_CONFIG_FILE, QUANTBOT_CONFIG_DEFAULT);
+}
+
+std::string ModManager::getActiveObjectDataPath() const {
+    return getObjectDataPath(activeMod);
 }
 
 std::string ModManager::getActiveQuantBotConfigPath() const {
-    std::string modPath = getModPath(activeMod);
-    std::string filePath = modPath + "/" + QUANTBOT_CONFIG_FILE;
-    
-    // Fall back to vanilla if mod doesn't have this file
-    if (!existsFile(filePath) && activeMod != VANILLA_MOD_NAME) {
-        filePath = getModPath(VANILLA_MOD_NAME) + "/" + QUANTBOT_CONFIG_FILE;
-    }
-    
-    // Final fallback to install template if vanilla also missing
-    if (!existsFile(filePath)) {
-        std::string templatePath = getInstallConfigPath() + "/" + QUANTBOT_CONFIG_DEFAULT;
-        if (existsFile(templatePath)) {
-            SDL_Log("ModManager: QuantBot Config.ini missing, using template: %s", templatePath.c_str());
-            return templatePath;
-        }
-    }
-    
-    return filePath;
-}
-
-std::string ModManager::getActiveGameOptionsPath() const {
-    std::string modPath = getModPath(activeMod);
-    std::string filePath = modPath + "/" + GAME_OPTIONS_FILE;
-    
-    // Fall back to vanilla if mod doesn't have this file
-    if (!existsFile(filePath) && activeMod != VANILLA_MOD_NAME) {
-        filePath = getModPath(VANILLA_MOD_NAME) + "/" + GAME_OPTIONS_FILE;
-    }
-    
-    return filePath;
+    return getQuantBotConfigPath(activeMod);
 }
 
 SettingsClass::GameOptionsClass ModManager::loadEffectiveGameOptions(
@@ -978,102 +1162,21 @@ SettingsClass::GameOptionsClass ModManager::loadEffectiveGameOptions(
     if (!initialized || activeMod == VANILLA_MOD_NAME) {
         return result;
     }
-    
-    // The player's own choices for this mod (saved from the Options screen or
-    // a game lobby) sit on top of whatever the mod file says.
-    auto applyPlayerChoices = [&]() {
+
+    // The rules owner's GameOptions.ini, then the player's own choices for that mod (saved from
+    // the Options screen or a game lobby), then each submod's own GameOptions.ini. A submod's
+    // rules win over its parent's and over the choices made for it: Civilization Wars keeps its
+    // Research Lab whatever Dune City's Game Rules say, and plays every other Dune City choice.
+    const auto layers = getGameOptionsLayers(activeMod);
+    for(size_t layer = 0; layer < layers.size(); ++layer) {
+        if(existsFile(layers[layer])) applyGameOptionsFile(layers[layer], result);
+        if(layer > 0) continue;
         try {
             applyGameOptionsFromConfig(INIFile(getConfigFilepath()), userGameOptionsSection(), result);
         } catch (const std::exception& e) {
             SDL_Log("ModManager: Warning - could not read the player's game option overrides: %s", e.what());
         }
-    };
-
-    // Try to load mod's GameOptions.ini
-    std::string gameOptionsPath = getActiveGameOptionsPath();
-    if (!existsFile(gameOptionsPath)) {
-        applyPlayerChoices();
-        return result;
     }
-    
-    try {
-        std::ifstream file(gameOptionsPath);
-        if (!file.is_open()) {
-            return result;
-        }
-        
-        std::string line;
-        while (std::getline(file, line)) {
-            // Skip comments and empty lines
-            if (line.empty() || line[0] == '#' || line[0] == ';') continue;
-            if (line[0] == '[') continue; // Skip section headers
-            
-            // Parse key = value
-            size_t eqPos = line.find('=');
-            if (eqPos == std::string::npos) continue;
-            
-            std::string key = line.substr(0, eqPos);
-            std::string value = line.substr(eqPos + 1);
-            
-            // Trim whitespace
-            auto trim = [](std::string& s) {
-                while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.erase(0, 1);
-                while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) s.pop_back();
-            };
-            trim(key);
-            trim(value);
-            
-            // Apply overrides
-            auto parseBool = [](const std::string& v) {
-                return v == "true" || v == "1" || v == "yes";
-            };
-            
-            if (key == "Game Speed") result.gameSpeed = std::stoi(value);
-            else if (key == "Concrete Required") result.concreteRequired = parseBool(value);
-            else if (key == "Fog of War") result.fogOfWar = parseBool(value);
-            else if (key == "Start with Explored Map") result.startWithExploredMap = parseBool(value);
-            else if (key == "Instant Build") result.instantBuild = parseBool(value);
-            else if (key == "Only One Palace") result.onlyOnePalace = parseBool(value);
-            else if (key == "Rocket-Turrets Need Power") result.rocketTurretsNeedPower = parseBool(value);
-            else if (key == "Sandworms Respawn") result.sandwormsRespawn = parseBool(value);
-            else if (key == "Killed Sandworms Drop Spice") result.killedSandwormsDropSpice = parseBool(value);
-            else if (key == "Manual Carryall Drops") result.manualCarryallDrops = parseBool(value);
-            else if (key == "Maximum Number of Units Override") result.maximumNumberOfUnitsOverride = std::stoi(value);
-            else if (key == "Maximum Number of Harvesters Override") result.maximumNumberOfHarvestersOverride = std::stoi(value);
-            else if (key == "Maximum Number of Construction Yards Override") result.maximumNumberOfConstructionYardsOverride = std::stoi(value);
-            else if (key == "Original Unit Damage") result.originalUnitDamage = parseBool(value);
-            else if (key == "Plan Building Sites") result.planBuildingSites = parseBool(value);
-            else if (key == "Continuous Ground Steps") result.continuousGroundSteps = parseBool(value);
-            else if (key == "Retry Planned Placement") result.retryPlannedPlacement = parseBool(value);
-            else if (key == "Shared Yard Queue") result.sharedYardQueue = parseBool(value);
-            else if (key == "Shared Factory Queue") result.sharedFactoryQueue = parseBool(value);
-            else if (key == "Slow City Year") result.slowCityYear = parseBool(value);
-            else if (key == "Micropolis Land Value") result.micropolisLandValue = parseBool(value);
-            else if (key == "Damage Lowers Land Value") result.damageLowersLandValue = parseBool(value);
-            else if (key == "Mountain Scenery") result.mountainScenery = parseBool(value);
-            else if (key == "Unpowered Zones Vacate") result.unpoweredZonesVacate = parseBool(value);
-            else if (key == "Research Lab") result.researchLab = parseBool(value);
-            else if (key == "Research Pace") result.researchPace = TechResearch::sanitize(std::stoi(value));
-            else if (key == "Technology Installments") result.technologyInstallments = parseBool(value);
-            else if (key == "Trooper Anti-Air") result.trooperAntiAir = parseBool(value);
-            else if (key == "Starport Population") result.starportPopulation = parseBool(value);
-            else if (key == "Immortal Human Player") result.immortalHumanPlayer = parseBool(value);
-            else if (key == "City Effects") result.cityEffects = parseBool(value);
-            else if (key == "Selling Buildings") result.sellingBuildings = parseBool(value);
-            else if (key == "Allied Control") result.alliedControl = parseBool(value);
-            else if (key == "Allied Building") result.alliedBuilding = parseBool(value);
-            else if (key == "Easy Mode") result.easyMode = parseBool(value);
-            else if (key == "Chaos Mode") result.chaosMode = parseBool(value);
-        }
-        
-        file.close();
-        SDL_Log("ModManager: Loaded game options from mod '%s'", activeMod.c_str());
-        
-    } catch (const std::exception& e) {
-        SDL_Log("ModManager: Warning - failed to load game options from mod: %s", e.what());
-    }
-
-    applyPlayerChoices();
     return result;
 }
 
@@ -1140,6 +1243,20 @@ std::string ModManager::hashFileCanonical(const std::string& path) {
     return std::string(hashStr);
 }
 
+std::string ModManager::hashGameOptionsLayers(const std::vector<std::string>& layers) {
+    // No GameOptions.ini file: a constant hash to indicate "no game options file".
+    const auto hash = [](const std::string& path) {
+        return existsFile(path) ? hashFileCanonical(path) : std::string("0000000000000000");
+    };
+    if(layers.size() == 1) return hash(layers.front());
+    // A submod's rules: its parent's file, then its own, in order.
+    uint64_t combined = 14695981039346656037ULL;
+    for(const auto& layer : layers) appendFingerprintBytes(combined, hash(layer) + "\n");
+    char value[17];
+    std::snprintf(value, sizeof(value), "%016llx", static_cast<unsigned long long>(combined));
+    return value;
+}
+
 bool ModManager::installedObjectDataDiffersFromDefaults(const std::string& modName) const {
     const std::string installed = getModPath(modName) + "/" + OBJECT_DATA_FILE;
     std::string defaults = getInstallConfigPath() + "/" + OBJECT_DATA_DEFAULT;
@@ -1154,6 +1271,21 @@ bool ModManager::installedObjectDataDiffersFromDefaults(const std::string& modNa
     }
 
     return hashFileCanonical(installed) != hashFileCanonical(defaults);
+}
+
+const char* ModManager::seededRulesDrift(const std::string& modName) const {
+    const std::string installed = getModPath(modName) + "/";
+    const std::string defaults = getInstallConfigPath() + "/";
+    // The two files seeding copies. Without the shipped file there is nothing to reseed from.
+    const std::pair<const char*, const char*> copied[] = {
+        {OBJECT_DATA_FILE, OBJECT_DATA_DEFAULT}, {QUANTBOT_CONFIG_FILE, QUANTBOT_CONFIG_DEFAULT}};
+    for(const auto& [file, shipped] : copied) {
+        if(existsFile(defaults + shipped) && readCompleteFile(installed + file) != readCompleteFile(defaults + shipped))
+            return file;
+    }
+    const std::string options = modName == DUNECITY_MOD_NAME ? BundledGameOptions::city() : BundledGameOptions::vanilla();
+    if(readCompleteFile(installed + GAME_OPTIONS_FILE) != options) return GAME_OPTIONS_FILE;
+    return nullptr;
 }
 
 std::string ModManager::combineChecksumParts(const std::string& objectDataHash,
@@ -1180,34 +1312,15 @@ std::string ModManager::computeCombinedChecksumForDirectory(const std::string& m
                                                             const std::filesystem::path& directory) const {
     // Mirrors updateChecksums(), but resolves the mod's own files inside 'directory' instead
     // of inside the installed mod, so a staged payload can be checked before it is installed.
+    const auto directories = ruleDirectories(ruleChainFrom(modName, directory), directory);
+    const bool vanillaItself = modName == VANILLA_MOD_NAME;
     const std::string root = directory.string();
 
-    auto resolveWithFallback = [&](const char* fileName, const char* defaultName) -> std::string {
-        std::string filePath = root + "/" + fileName;
-        if (!existsFile(filePath) && modName != VANILLA_MOD_NAME) {
-            filePath = getModPath(VANILLA_MOD_NAME) + "/" + fileName;
-        }
-        if (!existsFile(filePath) && defaultName != nullptr) {
-            const std::string templatePath = getInstallConfigPath() + "/" + defaultName;
-            if (existsFile(templatePath)) {
-                return templatePath;
-            }
-        }
-        return filePath;
-    };
-
     const std::string objectDataHash =
-        hashFileCanonical(resolveWithFallback(OBJECT_DATA_FILE, OBJECT_DATA_DEFAULT));
+        hashFileCanonical(resolveRuleFile(directories, vanillaItself, OBJECT_DATA_FILE, OBJECT_DATA_DEFAULT));
     const std::string quantBotHash =
-        hashFileCanonical(resolveWithFallback(QUANTBOT_CONFIG_FILE, QUANTBOT_CONFIG_DEFAULT));
-
-    std::string gameOptionsPath = root + "/" + GAME_OPTIONS_FILE;
-    if (!existsFile(gameOptionsPath) && modName != VANILLA_MOD_NAME) {
-        gameOptionsPath = getModPath(VANILLA_MOD_NAME) + "/" + GAME_OPTIONS_FILE;
-    }
-    const std::string gameOptionsHash = existsFile(gameOptionsPath)
-        ? hashFileCanonical(gameOptionsPath)
-        : std::string("0000000000000000");
+        hashFileCanonical(resolveRuleFile(directories, vanillaItself, QUANTBOT_CONFIG_FILE, QUANTBOT_CONFIG_DEFAULT));
+    const std::string gameOptionsHash = hashGameOptionsLayers(gameOptionsLayers(directories, vanillaItself));
 
     const std::string customHousePath = root + "/" + CUSTOM_HOUSE_CONFIG;
     const std::string customHouseHash = existsFile(customHousePath)
@@ -1238,16 +1351,10 @@ void ModManager::updateChecksums() {
     cachedChecksums.objectData = hashFileCanonical(getActiveObjectDataPath());
     cachedChecksums.quantBotConfig = hashFileCanonical(getActiveQuantBotConfigPath());
 
-    // Game options: always hash the mod's GameOptions.ini file (for all mods including vanilla).
+    // Game options: always hash the mod's GameOptions.ini files (for all mods including vanilla).
     // This ensures all players with the same mod version get the same checksum.
     // Runtime game settings (from Dune Legacy.ini) are synced separately via the game lobby.
-    const std::string gameOptionsPath = getActiveGameOptionsPath();
-    if (existsFile(gameOptionsPath)) {
-        cachedChecksums.gameOptions = hashFileCanonical(gameOptionsPath);
-    } else {
-        // No GameOptions.ini file - use a constant hash to indicate "no game options file"
-        cachedChecksums.gameOptions = "0000000000000000";
-    }
+    cachedChecksums.gameOptions = hashGameOptionsLayers(getGameOptionsLayers(activeMod));
     
     const std::string customHousePath = getModPath(activeMod) + "/" + CUSTOM_HOUSE_CONFIG;
     cachedChecksums.customHouse = existsFile(customHousePath)
@@ -1947,6 +2054,17 @@ bool ModManager::dunecityNeedsReseed() const {
         return true;
     }
 
+    if (info.version != DUNECITY_MOD_VERSION) {
+        SDL_Log("ModManager: Dunecity mod version mismatch (%s vs %s), needs reseed",
+                info.version.c_str(), DUNECITY_MOD_VERSION);
+        return true;
+    }
+
+    if (const char* file = seededRulesDrift(DUNECITY_MOD_NAME)) {
+        SDL_Log("ModManager: Dunecity %s is not this build's shipped file, needs reseed", file);
+        return true;
+    }
+
     return false;
 }
 
@@ -2013,6 +2131,11 @@ bool ModManager::vanillaNeedsReseed() const {
 
     if (installedObjectDataDiffersFromDefaults(VANILLA_MOD_NAME)) {
         SDL_Log("ModManager: Vanilla %s drifted from defaults, needs reseed", OBJECT_DATA_FILE);
+        return true;
+    }
+
+    if (const char* file = seededRulesDrift(VANILLA_MOD_NAME)) {
+        SDL_Log("ModManager: Vanilla %s is not this build's shipped file, needs reseed", file);
         return true;
     }
 
@@ -2321,6 +2444,10 @@ bool ModManager::writeModInfo(const std::string& modPath, const ModInfo& info) c
 std::string ModManager::getContentBase(const std::string& name) const {
     if(name == activeMod && !activeContentBase.empty()) return activeContentBase;
     return resolveContentBase(name);
+}
+
+bool ModManager::isDuneCityFamily(const std::string& name) const {
+    return getContentBase(name) == DUNECITY_MOD_NAME;
 }
 
 std::string ModManager::resolveContentBase(const std::string& name,

@@ -18,6 +18,7 @@
 
 #include <structures/StructureBase.h>
 
+#include <CommandAuthorization.h>
 #include <globals.h>
 
 #include <House.h>
@@ -135,6 +136,10 @@ StructureBase::StructureBase(InputStream& stream): ObjectBase(stream) {
         }
         productionHouseID_ = productionHouse;
     }
+    if(currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_STRUCTURE_LAST_HIT
+            && currentGame->getLoadedSavegameVersion() < SAVEGAMEVERSION_STRUCTURE_NO_LAST_HIT) {
+        stream.readUint32(); // Retired last-hit cycle of the removed AI repair hold; never restore it.
+    }
 }
 
 int StructureBase::getProductionHouseID() const {
@@ -238,7 +243,7 @@ void StructureBase::assignToMap(const Coord& pos) {
                 if(!preparedFoundation && currentGame->getGameInitSettings().getGameOptions().concreteRequired && (currentGame->gameState != GameState::Start)) {
                     bFoundNonConcreteTile = true;
 
-                    if((itemID != Structure_Wall) && (itemID != Structure_ConstructionYard)) {
+                    if((itemID != Structure_Wall) && (itemID != Structure_ConstructionYard) && (itemID != Structure_Park)) {
                         setHealth(getHealth() - FixPoint(getMaxHealth())/(2*structureSize.x*structureSize.y));
                     }
                 }
@@ -290,6 +295,15 @@ void StructureBase::blitToScreen() {
                                             screenborder->world2screenY(lround(realY)),
                                             numImagesX, numImagesY);
     SDL_Rect source = calcSpriteSourceRect(structureTexture,indexX,numImagesX,indexY,numImagesY);
+
+    // A compact Airport (Airport::isCompact(): an older save, or a map with no room for 4x4)
+    // has a 3x3 footprint but the 4x4 Airport's 64 px sprite cell. Draw the cell into the
+    // structure's own tiles at every zoom level; for a 4x4 Airport that is the cell's own size.
+    // The DuneCity Dune2 skin below draws into the same rectangle.
+    if(itemID == Structure_Airport) {
+        dest.w = dune2rWorldExtent(world2zoomedWorld(TILESIZE * structureSize.x));
+        dest.h = dune2rWorldExtent(world2zoomedWorld(TILESIZE * structureSize.y));
+    }
 
     if(isTornieStructureForDiagnostics(itemID)) {
         static std::set<std::tuple<int, int, int, int, int>> loggedDrawStates;
@@ -576,8 +590,18 @@ void StructureBase::handleActionClick(int xPos, int yPos) {
     }
 }
 
+bool StructureBase::isCaptured() const {
+    return owner != nullptr && owner->getHouseID() != originalHouseID;
+}
+
+bool StructureBase::mayBeRemovedBy(const House* house) const {
+    return house != nullptr && owner != nullptr
+        && CommandAuthorization::mayRemoveStructure(house->getHouseID(), owner->getHouseID(), originalHouseID);
+}
+
 bool StructureBase::canSell() const {
-    if(!currentGame || !owner || getHealth() <= 0
+    // Nobody sells a captured structure (CommandAuthorization::mayRemoveStructure).
+    if(!currentGame || !owner || getHealth() <= 0 || isCaptured()
        || !ModManager::instance().isTornieFamilyContentActive()
        || !currentGame->getGameInitSettings().getGameOptions().sellingBuildings
        || itemID == Structure_Slab1 || itemID == Structure_Slab4) {
@@ -606,7 +630,7 @@ int StructureBase::getSaleRefund() const {
 
 void StructureBase::handleSellClick() {
     if(canSell() && pLocalPlayer && !currentGame->isObserving()
-       && currentGame->canControlHouse(owner)) {
+       && mayBeRemovedBy(pLocalPlayer->getHouse())) {
         currentGame->getCommandManager().addCommand(
             Command(pLocalPlayer->getPlayerID(), CMD_STRUCTURE_SELL, objectID));
     }
@@ -685,8 +709,8 @@ void StructureBase::setJustPlaced() {
 void StructureBase::updateDegradation() {
     namespace Decay = DuneCity::Degradation;
 
-    // Dynasty excludes walls (and slabs, which are tiles here) from both loops.
-    if(itemID == Structure_Wall) return;
+    // Dynasty excludes walls (and slabs, which are tiles here) from both loops; parks follow walls.
+    if(itemID == Structure_Wall || itemID == Structure_Park) return;
 
     // Foundation decay is independent of power. Dynasty checks the half-health
     // threshold before applying the full house amount, so the final hit can
@@ -832,6 +856,15 @@ void StructureBase::destroy() {
     static int DestroyedStructureTiles3x3[] = { Destroyed3x3Structure_TopLeft, Destroyed3x3Structure_TopCenter, Destroyed3x3Structure_TopRight,
                                                 Destroyed3x3Structure_CenterLeft, Destroyed3x3Structure_CenterCenter, Destroyed3x3Structure_CenterRight,
                                                 Destroyed3x3Structure_BottomLeft, Destroyed3x3Structure_BottomCenter, Destroyed3x3Structure_BottomRight};
+    // The 4x4 Airport: the 3x3 pieces with the edge and centre pieces repeated once, as the 5x2 table does.
+    static int DestroyedStructureTiles4x4[] = { Destroyed3x3Structure_TopLeft, Destroyed3x3Structure_TopCenter,
+                                                Destroyed3x3Structure_TopCenter, Destroyed3x3Structure_TopRight,
+                                                Destroyed3x3Structure_CenterLeft, Destroyed3x3Structure_CenterCenter,
+                                                Destroyed3x3Structure_CenterCenter, Destroyed3x3Structure_CenterRight,
+                                                Destroyed3x3Structure_CenterLeft, Destroyed3x3Structure_CenterCenter,
+                                                Destroyed3x3Structure_CenterCenter, Destroyed3x3Structure_CenterRight,
+                                                Destroyed3x3Structure_BottomLeft, Destroyed3x3Structure_BottomCenter,
+                                                Destroyed3x3Structure_BottomCenter, Destroyed3x3Structure_BottomRight };
 
 
     if(itemID == Structure_Wall) {
@@ -871,6 +904,15 @@ void StructureBase::destroy() {
                 }
             } break;
 
+            case 4: {
+                if(structureSize.x == 4) {
+                    pDestroyedStructureTiles = DestroyedStructureTiles4x4;
+                    DestroyedStructureTilesSizeY = 4;
+                } else {
+                    THROW(std::runtime_error, "StructureBase::destroy(): Invalid structure size");
+                }
+            } break;
+
             default: {
                 THROW(std::runtime_error, "StructureBase::destroy(): Invalid structure size");
             } break;
@@ -887,7 +929,9 @@ void StructureBase::destroy() {
                 Uint32 explosionID = currentGame->randomGen.getRandOf({Explosion_Large1,Explosion_Large2});
                 currentGame->getExplosionList().push_back(new Explosion(explosionID, position, owner->getHouseID()) );
 
-                if(currentGame->randomGen.rand(1,100) <= getInfSpawnProp()) {
+                // Occupied zones eject their real units; generic Soldiers would look like
+                // converted occupants. Keep the existing per-cell survivor RNG draw.
+                if(currentGame->randomGen.rand(1,100) <= getInfSpawnProp() && !suppressDestructionSurvivors_) {
                     UnitBase* pNewUnit = owner->createUnit(Unit_Soldier);
                     pNewUnit->setHealth(pNewUnit->getMaxHealth()/2);
                     pNewUnit->deploy(location + Coord(i,j));

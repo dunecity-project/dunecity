@@ -40,6 +40,26 @@ _failed_lock = threading.Lock()
 HASH = re.compile(rb'[0-9a-f]{64}')
 
 
+@contextmanager
+def native_performance_lease():
+    """Mini-only measurement admission; acquire before the native runtime timeout."""
+    path = os.environ.get('DUNECITY_MINI_PERF_LOCK')
+    if not path:
+        yield ()
+        return
+    if not Path(path).is_absolute():
+        raise ValueError('DUNECITY_MINI_PERF_LOCK must name the installed absolute resource path')
+    import fcntl
+    descriptor = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield (descriptor,)
+    finally:
+        # No explicit LOCK_UN: an inherited native fd keeps the lease after a
+        # parent dies, until that owned child has actually exited.
+        os.close(descriptor)
+
+
 def remove_tree(path):
     """Remove a private probe tree, including read-only Windows snapshots."""
     def retry_readonly(function, filename, error):
@@ -241,6 +261,62 @@ def probe_binary(out):
     if sys.platform != 'darwin':
         return Path((out / 'balance-probe-path.txt').read_text().strip())
     return out / 'balance-probe.app/Contents/MacOS/balance-probe'
+
+
+# The standalone diagnostic probes (tests/units/run-*-probe.py and friends) compile src/main.cpp
+# with a probe include and link it like the game target. These helpers keep that macOS/Linux
+# difference in one place: the target, its build commands, the extra libstdc++ include, and
+# where the linked binary must sit to find the game data.
+NATIVE_TARGET = 'bin/dunecity.app/Contents/MacOS/dunecity' if sys.platform == 'darwin' else 'bin/dunecity'
+
+
+def native_build_commands(build):
+    """The command lines that compile and link NATIVE_TARGET, as `ninja -t commands` prints them.
+    Linux links through a response file the build deletes, so there the compilation database's
+    expanded (-x) commands are used instead, as run-campaign-balance.py does."""
+    build = str(build)
+    if sys.platform == 'darwin':
+        return subprocess.check_output(['ninja', '-C', build, '-t', 'commands', NATIVE_TARGET],
+                                       text=True).splitlines()
+    return [entry['command'] for entry in json.loads(subprocess.check_output(
+        ['ninja', '-C', build, '-t', 'compdb', '-x'], text=True))]
+
+
+def native_probe_includes(root):
+    """Includes a probe main needs before its own .inc: libstdc++ (Linux) needs RobustList's
+    iterator traits declared first."""
+    return [] if sys.platform == 'darwin' else [Path(root) / 'tests/ai/robustlist-iterator-traits.inc']
+
+
+def native_probe_relative(name):
+    """Where a probe NAME's executable sits below its own directory (a fixture or OUT)."""
+    return Path(f'{name}.app/Contents/MacOS/{name}') if sys.platform == 'darwin' else Path(f'{name}/bin/{name}')
+
+
+def native_probe_data_dir(out, name):
+    """The data directory the probe at OUT/native_probe_relative(NAME) reads: the bundle's
+    Resources on macOS, the executable-relative ../share/DuneCity on Linux (src/misc/FileSystem.cpp)."""
+    return Path(out) / (f'{name}.app/Contents/Resources' if sys.platform == 'darwin' else f'{name}/share/DuneCity')
+
+
+def native_build_data_dir(build):
+    """The build tree's own game data directory: the app's Resources, or bin/ beside bin/dunecity."""
+    return Path(build).resolve() / ('bin/dunecity.app/Contents/Resources' if sys.platform == 'darwin' else 'bin')
+
+
+def native_probe_binary(build, out, name):
+    """Path to link a probe NAME to, private to OUT, from which the game finds the build's data.
+
+    macOS: an app bundle whose Resources is the build app's. Linux: OUT/NAME/bin/NAME, with
+    OUT/NAME/share/DuneCity the build's bin/ (the game's executable-relative data directory,
+    src/misc/FileSystem.cpp), so concurrent probes never write into the shared build tree."""
+    binary = Path(out) / native_probe_relative(name)
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    data = native_probe_data_dir(out, name)
+    data.parent.mkdir(parents=True, exist_ok=True)
+    if not data.exists() and not data.is_symlink():
+        data.symlink_to(native_build_data_dir(build), target_is_directory=True)
+    return binary
 
 
 def _installed(name):
