@@ -42,6 +42,10 @@ def probe_hook_sources(root):
     if core.count(damage_hook) != 1:
         raise RuntimeError('Agent seat damage hook changed')
     core = core.replace(damage_hook, damage_hook + '\n    AgentSeat::damage(this, pObject, damage);')
+    decision_hook = 'uint64_t QuantBot::traceDecision(const std::string& event, AITelemetry::Record details) const {'
+    if core.count(decision_hook) != 1:
+        raise RuntimeError('Agent seat commander observation hook changed')
+    core = core.replace(decision_hook, decision_hook + '\n    AgentSeat::commanderDecision(this, event, details);')
     player = (root / 'src/players/Player.cpp').read_text()
     import re
     gates = {
@@ -64,7 +68,14 @@ def probe_hook_sources(root):
     builder = builder.replace(paid_hook,
                               '            AgentSeat::productionPaid(this, (productionProgress - oldProgress).toDouble());\n'
                               + paid_hook)
-    return {'QuantBot': header + core, 'Player': header + player, 'BuilderBase': header + builder}
+    object_base = (root / 'src/ObjectBase.cpp').read_text()
+    reward_hook = '            beneficiary->addCombatReward(credit.rewardItemID, reward);'
+    if object_base.count(reward_hook) != 1:
+        raise RuntimeError('Agent seat visible combat reward hook changed')
+    object_base = object_base.replace(reward_hook, reward_hook +
+                                     '\n            AgentSeat::combatReward(beneficiary, credit.rewardItemID, reward, this);')
+    return {'QuantBot': header + core, 'Player': header + player, 'BuilderBase': header + builder,
+            'ObjectBase': header + object_base}
 
 class Game:
     def __init__(self, build_dir, results, *, preset='builder', seed=42, minutes=5,
@@ -205,12 +216,14 @@ def arguments(parser):
     parser.add_argument('--fog', action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument('--credit-floor', type=int, default=500)
     parser.add_argument('--timeout', type=int, default=180)
+    parser.add_argument('--prebuilt-probe', type=Path, help='Reuse an explicitly pinned native seat probe')
 
 
 def game_from_args(args):
     return Game(args.build_dir, args.results, preset=args.preset, seed=args.seed,
                 minutes=args.minutes, mod=args.mod, level=args.level, fog=args.fog,
-                credit_floor=args.credit_floor, timeout=args.timeout)
+                credit_floor=args.credit_floor, timeout=args.timeout,
+                extra_args=['--prebuilt-probe', str(args.prebuilt_probe)] if args.prebuilt_probe else ())
 
 
 def main():

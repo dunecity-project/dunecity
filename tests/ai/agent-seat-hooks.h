@@ -1,12 +1,18 @@
-// Test executable only. The probe recompiles QuantBot.cpp and Player.cpp with these gates;
+// Test executable only. The probe recompiles private gated and observed replacements;
 // no hook, protocol, player layout or save-format change enters the shipped application.
 #pragma once
+#include <string>
 class Player;
 class ObjectBase;
 class BuilderBase;
+class House;
+namespace AITelemetry { class Record; }
+namespace CombatReward { struct Totals; }
 namespace AgentSeat {
 bool ownsBuild(const Player* player);
 bool blockBuild(const Player* player);
 void damage(const Player* player, const ObjectBase* object, int amount);
 void productionPaid(const BuilderBase* builder, double credits);
+void commanderDecision(const Player* player, const std::string& event, const AITelemetry::Record& record);
+void combatReward(const House* beneficiary, unsigned item, const CombatReward::Totals& reward, const ObjectBase* target);
 }
