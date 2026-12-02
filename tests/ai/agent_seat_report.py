@@ -95,6 +95,8 @@ def compact_state(state):
                     'sale_received', 'storage_lost', 'harvester_seconds', 'spice_per_harvester_minute')
     view['economy'] = {key: value for key, value in state['economy'].items() if key in economy_keys}
     view['partner'] = {key: value for key, value in state['partner'].items() if key in ('ownership', 'rally')}
+    view['army'] = {key: {field: value for field, value in row.items() if field != 'lost'}
+                    for key, row in state['army'].items()}
     view['builders'] = [{key: value for key, value in builder.items() if key not in (
         'idle', 'current_item', 'progress_credits', 'hold', 'upgrade_progress_credits', 'build_speed')}
         for builder in state['builders']]
@@ -232,11 +234,11 @@ class ManagementReport:
                             and e['event'] in ('repair_completed', 'repair_stopped')]
                 completed = any(e['event'] == 'repair_completed' for e in receipts)
                 stopped = building is not None and not building['repairing']
-                done = completed or building is None or building['hp'] >= building['max_hp'] or stopped
+                done = completed or building is None or stopped
                 gain = building['hp'] - row['repair_start'] if building else 0
                 dt = state['seconds'] - row['repair_seconds']
                 eta = (building['max_hp'] - building['hp']) * dt / gain if building and gain > 0 and dt > 0 else None
-                if completed or (building and building['hp'] >= building['max_hp']):
+                if completed:
                     status = 'completed'
                 elif building is None:
                     status = 'interrupted: building lost'

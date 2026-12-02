@@ -209,6 +209,29 @@ class ReportDeltas(unittest.TestCase):
         text = report.render(after)
         self.assertIn('repair: completed', text)
 
+    def test_rounded_full_hp_is_not_a_native_repair_completion(self):
+        before = state()
+        before['buildings'][0]['hp'] = 50
+        report = ManagementReport(before)
+        report.ordered(before, [dict(op='repair', builder=9)], [dict(ok=True)])
+        after = deepcopy(before)
+        after['buildings'][0].update(hp=100, repairing=True)
+        self.assertIn('repair: in progress 100%', report.render(after))
+        after = deepcopy(after)
+        after['buildings'][0]['repairing'] = False
+        receipt = event('repair_stopped', 'Light Factory', 7)
+        receipt.update(id=9, reason='credits fell below native repair minimum (5)')
+        after['management']['events'] = [receipt]
+        self.assertIn('repair: stopped:', report.render(after))
+
+    def test_house_carryall_departure_counter_does_not_leak_back_into_model_army_losses(self):
+        current = state()
+        current['army']['27'] = dict(name='Carryall', count=1, value=800, lost=9)
+        projected = compact_state(current)
+        self.assertEqual(projected['army']['27']['count'], 1)
+        self.assertEqual(projected['army']['27']['value'], 800)
+        self.assertNotIn('lost', projected['army']['27'])
+
     def test_compaction_keeps_nonredundant_funding_and_fleet_observations(self):
         current = state()
         current['economy'].update(harvester_seconds=120, spice_per_harvester_minute=150, storage_lost=30, sale_received=50)

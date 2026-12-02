@@ -892,7 +892,8 @@ else:
                                             .replace('@OBJECT@', marker + '_OBJECT@')
                                             for arg in compile_command]
             # Generated replacements no longer have the original .cpp's local include directory.
-            source_directory = {'BuilderBase': 'structures', 'ObjectBase': ''}.get(name, 'players')
+            source_directory = {'BuilderBase': 'structures', 'StructureBase': 'structures',
+                                'StarPort': 'structures', 'ObjectBase': ''}.get(name, 'players')
             agent_compile_commands[name] += ['-I', str(root / 'src' / source_directory)]
             matches = [arg for arg in link if arg.replace('\\', '/').endswith('/' + name + '.cpp' + object_suffix)]
             if len(matches) != 1:

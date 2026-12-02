@@ -165,6 +165,7 @@ static std::set<Uint32> deliveryCarriers;
 static std::map<int,int> removedLossCounters;
 static std::map<Uint32,double> visibleKilledValue;
 static std::map<Uint32,int> visibleBuildingKills;
+static std::map<Uint32,bool> requestedRepairs;
 static Json reportObject(const ObjectBase* object, const char* event) {
     Json row=Json::object(); const int item=object->getItemID();
     row["event"]=event; row["id"]=object->getObjectID(); row["item"]=item;
@@ -175,8 +176,21 @@ static Json reportObject(const ObjectBase* object, const char* event) {
     row["harvester"]=isHarvesterLikeUnit(item);
     return row;
 }
+void repairReceipt(const ObjectBase* object, bool completed) {
+    if(!seatHouse || object->getOwner()!=seatHouse) return;
+    auto goal=requestedRepairs.find(object->getObjectID());
+    if(goal==requestedRepairs.end() || (!completed && goal->second)) return;
+    Json event=reportObject(object,completed ? "repair_completed" : "repair_stopped");
+    if(completed) requestedRepairs.erase(goal);
+    else {
+        event["reason"]="credits fell below native repair minimum (5)";
+        goal->second=true;
+    }
+    reportEvents.push(std::move(event));
+}
 void objectRemoved(const ObjectBase* object) {
     if(!seatHouse || object->getOwner()!=seatHouse) return;
+    requestedRepairs.erase(object->getObjectID());
     const int item=object->getItemID(), count=seatHouse->getNumLostItems(item);
     const bool departure=deliveryCarriers.erase(object->getObjectID()) && object->getHealth()>0;
     Json row=reportObject(object,departure ? "delivery_departed" : count>removedLossCounters[item] ? "lost" : "removed");
@@ -258,7 +272,7 @@ class Session {
     Json alerts=Json::array();
     std::map<unsigned,std::pair<std::string,Json>> submitted;
     std::map<unsigned,std::pair<std::string,Json>> advanced;
-    struct Seen { int item; Uint32 cycle; bool repairing=false; };
+    struct Seen { int item; Uint32 cycle; };
     std::map<Uint32,Seen> seen;
     std::map<Uint32,bool> idle;
     std::map<Uint32,bool> waiting;
@@ -288,12 +302,10 @@ class Session {
         observation.cycle=cycle; observation.live=true; observation.wasIdle=idleNow;
     }
     void syncProducerTimes() {
-        for(const auto* structure:structureList) if(structure->getOwner()==&house) {
-            seen[structure->getObjectID()].repairing=structure->isRepairing();
+        for(const auto* structure:structureList) if(structure->getOwner()==&house)
             if(const auto* builder=dynamic_cast<const BuilderBase*>(structure))
                 producerTime(builder->getObjectID(),builder->getProductionQueueSize()==0 && !builder->isUpgrading(),
                              game.getGameCycleCount());
-        }
     }
     Json producerTimeState() const {
         Json result=Json::object();
@@ -507,12 +519,7 @@ class Session {
                 ++placed; alert("build_finished",id,s->getItemID());
                 reportEvents.push(reportObject(s,"added"));
             }
-            if(!initial && old!=seen.end() && old->second.repairing && !s->isRepairing()) {
-                Json event=reportObject(s,s->getHealth()>=s->getMaxHealth() ? "repair_completed" : "repair_stopped");
-                if(s->getHealth()<s->getMaxHealth()) event["reason"]="credits fell below native repair minimum (5)";
-                reportEvents.push(std::move(event));
-            }
-            seen[id]={s->getItemID(),cycle,s->isRepairing()};
+            seen[id]={s->getItemID(),cycle};
             if(const auto* b=dynamic_cast<const BuilderBase*>(s)) {
                 bool now=b->getProductionQueueSize()==0 && !b->isUpgrading();
                 if(!initial && idle.count(id) && !idle[id] && now) alert("builder_idle",id,b->getItemID());
@@ -847,6 +854,7 @@ class Session {
             } else if(op=="repair") {
                 if(b->getHealth()>=b->getMaxHealth() || b->isRepairing() || house.getCredits()<=0) throw std::runtime_error("repair needs a damaged, non-repairing building and credits");
                 command(CMD_STRUCTURE_REPAIR,b->getObjectID());
+                requestedRepairs[b->getObjectID()]=false;
             } else if(op=="sell") {
                 if(!b->canSell()) throw std::runtime_error("selling is unavailable for this building/ruleset");
                 command(CMD_STRUCTURE_SELL,b->getObjectID());
@@ -933,6 +941,7 @@ public:
         militaryPaid=0; damageAlerts=Json::array(); commanderReceipt=CommanderReceipt{}; visibleRewards.clear(); beginMetrics();
         buildingPayments=0; reportEvents=Json::array(); deliveryCarriers.clear(); removedLossCounters.clear();
         visibleKilledValue.clear(); visibleBuildingKills.clear();
+        requestedRepairs.clear();
         for(int i=ItemID_FirstID;i<Num_ItemID;++i) {
             lossBaseline[i]=initialLosses[i]=house.getNumLostItems(i);
             builtBaseline[i]=house.getNumBuiltItems(i);

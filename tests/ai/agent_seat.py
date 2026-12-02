@@ -103,8 +103,20 @@ def probe_hook_sources(root):
         if starport.count(old) != 1:
             raise RuntimeError('Agent seat shipment report hook changed: ' + old)
         starport = starport.replace(old, new)
+    structure = (root / 'src/structures/StructureBase.cpp').read_text()
+    for old, new in {
+        '                setHealth(getMaxHealth());\n                repairing = false;':
+            '                setHealth(getMaxHealth());\n                repairing = false;\n'
+            '                AgentSeat::repairReceipt(this, true);',
+        '        } else {\n            repairing = false;\n        }\n    } else if(owner->isAI()':
+            '        } else {\n            repairing = false;\n'
+            '            AgentSeat::repairReceipt(this, false);\n        }\n    } else if(owner->isAI()',
+    }.items():
+        if structure.count(old) != 1:
+            raise RuntimeError('Agent seat repair receipt hook changed: ' + old)
+        structure = structure.replace(old, new)
     return {'QuantBot': header + core, 'Player': header + player, 'BuilderBase': header + builder,
-            'ObjectBase': header + object_base, 'StarPort': header + starport}
+            'ObjectBase': header + object_base, 'StarPort': header + starport, 'StructureBase': header + structure}
 
 class Game:
     def __init__(self, build_dir, results, *, preset='builder', seed=42, minutes=5,
