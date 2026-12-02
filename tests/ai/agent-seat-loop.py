@@ -95,8 +95,13 @@ Deep military queues must not starve the refinery/power investments needed to fu
 STANDING_GUIDANCE = """
 In addition to orders, return "standing_plan":[{"builder":ID,"orders":[
 {"op":"queue","item":ITEM},{"op":"plan","item":ITEM,"at":[x,y]}]}].
-Write the next ten desired items per known producer at the first decision and each
-plan_revision_due reminder. You may revise any producer's plan at every decision.
+For each known unit producer without a pending plan, and on plan_revision_due reminders,
+write EXACTLY TEN explicit next queue items, choosing their mix yourself. These are future
+intentions, not ten immediate payments or escrow; do not shorten them just because cash is low.
+For construction yards, plan up to ten genuinely desired buildings at known legal,
+non-overlapping coordinates; never invent sites or add filler buildings to reach ten.
+You may revise any producer's plan at every decision. In this standing-plan arm, do not
+enable native repeat: your explicit finite future plan supplies replacement production.
 Included producers replace their pending plan; omitted producers keep it; [] clears it.
 These are YOUR explicit future item/site decisions. The loop immediately executes the
 next item when that producer becomes idle, without waiting for another model call.
@@ -358,15 +363,24 @@ def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing
     start = state['seconds']
     alerts = []
     segments = 0
+    model_wake_pending = False
     while True:
         elapsed = state['seconds'] - start
-        duration = seconds if wake_policy == 'idle' else max(1, math.ceil(seconds - elapsed))
+        duration = 1 if model_wake_pending else (
+            seconds if wake_policy == 'idle' else max(1, math.ceil(seconds - elapsed)))
         state = game.advance(duration)
         segments += 1
         alerts.extend(state['alerts'])
         if state['done']:
             state['alerts'] = alerts
             return state, segments
+        if model_wake_pending:
+            state['alerts'] = alerts
+            return state, segments
+        builders = {b['id'] for b in state['builders']}
+        idle_builders = {a['id'] for a in state['alerts']
+                         if a['event'] in ('builder_idle', 'placement_blocked') or
+                         (a['event'] == 'build_finished' and a['id'] in builders)}
         if standing is not None:
             orders = standing.ready(state)
             if orders:
@@ -374,14 +388,16 @@ def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing
                 standing.accept(orders, receipt['results'])
                 automatic.append(dict(turn_id=state['turn_id'], seconds=state['seconds'],
                                       orders=orders, results=receipt['results']))
+                idle_builders.difference_update(order['builder'] for order in orders)
+                model_wake_pending = bool(idle_builders) or any(
+                    not result['ok'] for result in receipt['results'])
                 state = game.get_state()
                 # This native turn already has its order batch. Advance it before asking
                 # the agent for another batch, preserving the one-batch-per-turn contract.
+                # A rejected head or another producer's wake must survive this batch,
+                # including in idle-only mode; return on the next fresh native turn.
                 continue
-        builders = {b['id'] for b in state['builders']}
-        idle_wake = any(a['event'] == 'builder_idle' or
-                        (a['event'] == 'build_finished' and a['id'] in builders)
-                        for a in state['alerts'])
+        idle_wake = bool(idle_builders)
         urgent = any(a['event'] not in ('build_finished', 'builder_idle', 'ready', 'base_attacked')
                      for a in state['alerts'])
         if idle_wake or (wake_policy == 'all' and

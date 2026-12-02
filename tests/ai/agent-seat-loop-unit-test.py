@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Consumer-visible CLI-envelope and provider accounting regressions from real trials."""
+"""Consumer-visible CLI-envelope, accounting and standing-plan progress regressions."""
 import importlib.util
 import json
 from pathlib import Path
@@ -11,6 +11,43 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location('seat_loop', Path(__file__).with_name('agent-seat-loop.py'))
 loop = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(loop)
+
+
+class WindowGame:
+    """An idle boundary followed by silence, including zero-funded native work."""
+    def __init__(self, *, rejected=False, new_producer=False, blocked=False):
+        self.rejected = rejected
+        self.new_producer = new_producer
+        self.blocked = blocked
+        self.first = True
+        self.sent = []
+        self.state = dict(game_id='g', turn_id=0, seconds=0, done=False, alerts=[],
+                          builders=[dict(id=9, idle=False, options=[dict(item=18, at_unit_cap=False)])])
+
+    def advance(self, seconds):
+        self.state = dict(self.state, turn_id=self.state['turn_id'] + 1, alerts=[])
+        if self.first:
+            self.first = False
+            self.state['seconds'] = 10
+            self.state['builders'][0]['idle'] = not self.blocked
+            self.state['alerts'] = [dict(event='placement_blocked' if self.blocked else 'builder_idle', id=9)]
+            if self.new_producer:
+                self.state['builders'].append(dict(id=10, idle=True, options=[dict(item=41, at_unit_cap=False)]))
+                self.state['alerts'].append(dict(event='build_finished', id=10, item=7))
+        else:
+            self.state['seconds'] = min(1200, self.state['seconds'] + seconds)
+        self.state['done'] = self.state['seconds'] == 1200
+        return self.state
+
+    def send_orders(self, orders):
+        self.sent.append((self.state['turn_id'], orders))
+        if self.rejected:
+            return dict(results=[dict(ok=False, reason='invalid site')])
+        self.state['builders'][0]['idle'] = False
+        return dict(results=[dict(ok=True)])
+
+    def get_state(self):
+        return self.state
 
 
 class HarnessReceipts(unittest.TestCase):
@@ -72,6 +109,40 @@ class HarnessReceipts(unittest.TestCase):
         self.assertEqual(plan.context()[0]['orders'][0]['item'], 41)
         self.assertEqual(plan.ready(dict(builders=[])), [])
         self.assertEqual(plan.context(), [])
+
+    def test_automatic_rejection_wakes_model_before_silent_deadline(self):
+        game = WindowGame(rejected=True)
+        plan = loop.StandingPlan()
+        plan.update([dict(builder=9, orders=[dict(op='plan', item=18, at=[2, 2])])], game.state)
+        automatic = []
+        state, _ = loop.advance_window(game, game.state, 30, 30, wake_policy='idle',
+                                       standing=plan, automatic=automatic)
+        self.assertFalse(state['done'])
+        self.assertLessEqual(state['seconds'], 11)
+        self.assertGreater(state['turn_id'], automatic[0]['turn_id'])
+        self.assertEqual(plan.context()[0]['blocked_reason'], 'invalid site')
+        self.assertEqual(plan.context()[0]['orders'][0]['at'], [2, 2])
+        self.assertEqual(len(game.sent), 1)  # Neither a silent retry nor a substituted site.
+
+    def test_automatic_batch_does_not_swallow_an_unplanned_new_producer(self):
+        game = WindowGame(new_producer=True)
+        plan = loop.StandingPlan()
+        plan.update([dict(builder=9, orders=[dict(op='plan', item=18, at=[2, 2])])], game.state)
+        automatic = []
+        state, _ = loop.advance_window(game, game.state, 30, 30, wake_policy='idle',
+                                       standing=plan, automatic=automatic)
+        self.assertFalse(state['done'])
+        self.assertLessEqual(state['seconds'], 11)
+        self.assertGreater(state['turn_id'], automatic[0]['turn_id'])
+        self.assertTrue(next(b for b in state['builders'] if b['id'] == 10)['idle'])
+        self.assertEqual(len(game.sent), 1)  # The loop did not choose production for builder 10.
+
+    def test_blocked_native_placement_is_an_idle_equivalent_wake(self):
+        game = WindowGame(blocked=True)
+        state, _ = loop.advance_window(game, game.state, 30, 30, wake_policy='idle')
+        self.assertFalse(state['done'])
+        self.assertEqual(state['seconds'], 10)
+        self.assertEqual(game.sent, [])
 
     def test_format_correction_uses_same_state_and_keeps_both_receipts(self):
         state = dict(game_id='g', turn_id=47, seconds=754, economy={}, partner={}, builders=[], refineries=[])
