@@ -527,6 +527,13 @@ class Session {
             lost+=(house.getNumLostItems(item)-initialLosses.at(item))*price;
         }
         e["sale_received"]=house.getSaleCredits(); e["army_value_built"]=built; e["army_value_lost"]=lost;
+        const auto& observedFleet=DuneCityAudit::fleet.houses[house.getHouseID()];
+        const double harvesterSeconds=observedFleet.harvesterCycles*GAMESPEED_DEFAULT/1000.0;
+        const double gameSeconds=game.getGameCycleCount()*GAMESPEED_DEFAULT/1000.0;
+        e["harvester_seconds"]=harvesterSeconds;
+        e["spice_per_harvester_minute"]=harvesterSeconds>0 ? Json(house.getHarvestedSpice().toDouble()*60/harvesterSeconds) : Json();
+        e["mean_income_per_minute"]=gameSeconds>0
+            ? Json((house.getHarvestedSpice().toDouble()+house.getCityTaxReceipts().toDouble())*60/gameSeconds) : Json();
         double elapsed=(game.getGameCycleCount()-metricCycle)*GAMESPEED_DEFAULT/60000.0;
         double spice=house.getHarvestedSpice().toDouble()-metricSpice;
         double tax=house.getCityTaxReceipts().toDouble()-metricTax;
@@ -553,6 +560,10 @@ class Session {
         s["cycle"]=game.getGameCycleCount(); s["seconds"]=game.getGameCycleCount()*GAMESPEED_DEFAULT/1000.0;
         s["done"]=ended || game.finished || game.getGameCycleCount()>=endCycle;
         s["outcome"]=game.finished ? (game.won ? "won" : "lost") : (game.getGameCycleCount()>=endCycle ? "time_limit" : ended ? "ended" : "running");
+        Json match=Json::object(); match["deadline_seconds"]=endCycle*GAMESPEED_DEFAULT/1000.0;
+        match["remaining_seconds"]=std::max(0,int(endCycle)-int(game.getGameCycleCount()))*GAMESPEED_DEFAULT/1000.0;
+        match["objective"]="Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.";
+        s["match"]=std::move(match);
         s["digest"]=std::to_string(ProbeDigest::deep(game)); s["house"]=int(house.getHouseID());
         s["map"]=Json::Array{currentGameMap->getSizeX(),currentGameMap->getSizeY()};
         s["fog"]=game.getGameInitSettings().getGameOptions().fogOfWar;

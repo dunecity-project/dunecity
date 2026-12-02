@@ -2,6 +2,7 @@
 """Outside-the-LLM turn loop. One bounded harness CLI invocation per real game turn."""
 import argparse
 from collections import Counter
+import hashlib
 import json
 import math
 import os
@@ -33,6 +34,7 @@ State: power=[produced,required]; unit_cap=[used,limit]; city zones=[R,C,I].
 progress_credits is paid credits, NOT percent. base_seconds assumes full-health production.
 Queues and plans PERSIST: do not repeat an existing order. Unfunded plans wait for income.
 committed_credits is remaining quoted work, NOT escrow or a second balance to spend.
+State values override recalled static prices, prerequisites and times from other builds/mods.
 Offered sites belong to THAT item at THIS turn; two individually legal sites may overlap.
 Choose non-overlapping footprints; don't copy a Windtrap site for a Refinery. Read previous
 order receipts and fix rejected fields/sites rather than repeating them. A blocked plan may
@@ -53,6 +55,42 @@ At most 64 orders; [] is valid. turn_id may jump after coalesced wakes: copy it,
 Optional notes (ideally under 400 characters, maximum 4000) replace your per-game notes file,
 which returns next turn. Record intended next investment and what a rejection taught you.
 """
+
+PLANNING_GUIDANCE = """
+Win the scenario before match.deadline_seconds. A time limit is NOT a win. Use remaining
+game time to choose investments that can repay and field an army before that deadline.
+Do not confuse spare refinery bays with adequate income: empty unload capacity earns nothing.
+Compare delivered income and income per harvester-minute, not just cargo or bank balance.
+Short interval income is lumpy; use cumulative income and observed trip/exposure data too.
+The reference is one measured control game, NOT an engine requirement or an optimal target.
+In vanilla, a completed refinery supplies a harvester subject to the harvester cap: expanding
+refineries can buy both income fleet and unloading/storage. Verify the current mod and state.
+Early positive cash flow can fund further legal refineries and power before sustained military
+spending. A long military queue can consume all future income and starve an economic plan.
+Use finite queues and revise priorities explicitly; do not wait for every bay to be occupied.
+Avoid upgrading idle factories or buying surplus power while income is the binding constraint.
+Record your next income investment and its trigger in notes, not only a distant army target.
+"""
+
+
+def planning_view(state, args):
+    view = observation_view(state, getattr(args, 'observation_detail', 6))
+    if getattr(args, 'planning_guidance', 'tuned') == 'baseline':
+        view = dict(view)
+        view.pop('match', None)
+        view['economy'] = {key: value for key, value in view['economy'].items()
+                           if key not in ('mean_income_per_minute', 'harvester_seconds', 'spice_per_harvester_minute')}
+        return view
+    view = dict(view)
+    deadline = args.minutes * 60
+    view['match'] = dict(deadline_seconds=deadline, remaining_seconds=max(0, deadline - state['seconds']),
+                         objective='Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.')
+    if args.mod == 'vanilla' and args.level == 4:
+        view['economy_reference'] = dict(source='single plain QuantBot control, seed 42, fog OFF, 20-minute limit',
+                                         won_at_seconds=1091.088, mean_income_per_minute=972.59,
+                                         final_refineries=8, final_harvesters=8, advisory=True)
+    return view
+
 
 
 def run_command(command, payload, stdout_path, stderr_path, timeout):
@@ -83,6 +121,20 @@ def run_command(command, payload, stdout_path, stderr_path, timeout):
     return stdout_path.read_text(), time.monotonic() - start
 
 
+class DecisionFormatError(ValueError):
+    def __init__(self, error, usage, model):
+        super().__init__(str(error))
+        self.usage, self.model = usage, model
+        self.attempts = []
+
+
+def parse_decision(text, usage, model):
+    try:
+        return decision_json(text)
+    except ValueError as error:
+        raise DecisionFormatError(error, usage, model) from error
+
+
 def decision_json(text):
     """Unwrap one Markdown JSON fence, not prose or a guessed JSON substring."""
     text = text.strip()
@@ -105,13 +157,14 @@ def decode_reply(raw, engine):
         if result.get('is_error'):
             raise RuntimeError('Claude Code reported an error: ' + str(result.get('result')))
         model = result.get('model') or next(iter(result.get('modelUsage', {})), None)
-        return decision_json(result['result']), result.get('usage'), model
+        usage = result.get('usage')
+        return parse_decision(result['result'], usage, model), usage, model
     response, usage, model, last_error = None, None, None, None
     for line in raw.splitlines():
         event = json.loads(line)
         if engine == 'codex':
             if event.get('type') == 'item.completed' and event.get('item', {}).get('type') == 'agent_message':
-                response = decision_json(event['item']['text'])
+                response = parse_decision(event['item']['text'], usage, model)
             if event.get('type') == 'turn.completed':
                 usage = event.get('usage')
             if event.get('type') in ('turn.failed', 'error'):
@@ -124,8 +177,8 @@ def decode_reply(raw, engine):
                     last_error = message.get('errorMessage') or message.get('stopReason')
                     continue  # OMP can emit a transient error before its own successful retry.
                 text = ''.join(part['text'] for part in message.get('content', []) if part.get('type') == 'text')
-                response = decision_json(text)
                 usage, model = message.get('usage'), message.get('model')
+                response = parse_decision(text, usage, model)
     if response is None:
         if last_error:
             raise RuntimeError('OMP did not recover its provider error: ' + str(last_error))
@@ -160,18 +213,21 @@ def observation_view(state, detail):
 
 
 def invoke(args, state, directory, knowledge, notes='', previous=None):
-    visible_state = observation_view(state, getattr(args, 'observation_detail', 6))
+    visible_state = planning_view(state, args)
     payload = json.dumps(visible_state, separators=(',', ':'))
     context = dict(notes=notes, previous=previous, play_knowledge=knowledge)
     prompt = '\nPER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':')) + '\nSTATE:\n' + payload
+    instructions = INSTRUCTIONS
+    if getattr(args, 'planning_guidance', 'tuned') == 'tuned':
+        instructions += PLANNING_GUIDANCE
     if args.command:
         command = [part.replace('{model}', args.model or '') for part in shlex.split(args.command)]
-        stdin = json.dumps(dict(visible_state, decision_context=dict(context, instructions=INSTRUCTIONS)), separators=(',', ':'))
+        stdin = json.dumps(dict(visible_state, decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
         engine = 'command'
     elif args.engine == 'claude':
         command = ['claude', '-p', '--safe-mode', '--tools', '', '--strict-mcp-config',
                    '--mcp-config', '{"mcpServers":{}}', '--no-session-persistence', '--output-format', 'json']
-        command += ['--system-prompt', INSTRUCTIONS]
+        command += ['--system-prompt', instructions]
         stdin, engine = None, args.engine
     elif args.engine == 'codex':
         command = ['codex', 'exec', '--ignore-user-config', '--ignore-rules', '--ephemeral',
@@ -180,7 +236,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
     else:
         command = ['omp', '-p', '--mode', 'json', '--no-tools', '--tools', '', '--no-session',
                    '--no-context-files', '--no-rules', '--no-skills', '--cwd', str(directory)]
-        command += ['--system-prompt', INSTRUCTIONS]
+        command += ['--system-prompt', instructions]
         stdin, engine = None, args.engine
     effort = getattr(args, 'effort', 'low')
     if not args.command and effort != 'auto':
@@ -193,11 +249,30 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
     if not args.command:
         if args.model:
             command += ['--model', args.model]
-        command.append(INSTRUCTIONS + prompt if engine == 'codex' else prompt)
+        command.append(instructions + prompt if engine == 'codex' else prompt)
     turn = state['turn_id']
-    raw, latency = run_command(command, stdin, directory / f'turn-{turn}.agent.json',
-                               directory / f'turn-{turn}.agent.stderr', args.agent_timeout)
-    response, usage, actual_model = decode_reply(raw, engine)
+    attempts = []
+    for attempt in range(2):
+        suffix = '' if attempt == 0 else '.format-retry'
+        raw, latency = run_command(command, stdin, directory / f'turn-{turn}{suffix}.agent.json',
+                                   directory / f'turn-{turn}{suffix}.agent.stderr', args.agent_timeout)
+        try:
+            response, usage, actual_model = decode_reply(raw, engine)
+        except DecisionFormatError as error:
+            attempts.append(dict(latency_seconds=latency, tokens=error.usage, reported_model=error.model,
+                                 error=str(error)))
+            if attempt:
+                error.attempts = attempts
+                raise
+            correction = '\nFORMAT CORRECTION: Your previous reply was not a JSON-only decision. Return only the required JSON object for this unchanged state, with no explanation or Markdown.'
+            if stdin is None:
+                command[-1] += correction
+            else:
+                context['format_correction'] = correction.strip()
+                stdin = json.dumps(dict(visible_state, decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
+            continue
+        attempts.append(dict(latency_seconds=latency, tokens=usage, reported_model=actual_model))
+        break
     if response.get('game_id') != state['game_id'] or response.get('turn_id') != turn:
         raise ValueError('Agent response has wrong game_id or turn_id')
     if not isinstance(response.get('orders'), list):
@@ -206,8 +281,9 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
     if not isinstance(notes, str) or len(notes) > 4000:
         raise ValueError('Optional notes must be a string of at most 4000 characters')
     return response['orders'], dict(engine=engine, model=args.model, reported_model=actual_model,
-                                    tokens=usage, usage_reported=usage is not None, latency_seconds=latency,
-                                    state_bytes=len(payload.encode()), prompt_bytes=len(INSTRUCTIONS.encode()) + len(prompt.encode()), notes=notes)
+                                    tokens=usage, attempts=attempts, usage_reported=any(a['tokens'] is not None for a in attempts),
+                                    latency_seconds=sum(a['latency_seconds'] for a in attempts),
+                                    state_bytes=len(payload.encode()), prompt_bytes=len(instructions.encode()) + len(prompt.encode()), notes=notes)
 
 
 def memory_hook(command, payload, directory, name, timeout):
@@ -274,6 +350,8 @@ def main():
                         help='Decision reasoning effort; low avoids coding-agent deliberation overhead')
     parser.add_argument('--observation-detail', type=int, choices=range(7), default=6,
                         help='Cumulative advisory groups 0..6, for matched ablation trials; native audit stays complete')
+    parser.add_argument('--planning-guidance', choices=('baseline', 'tuned'), default='tuned',
+                        help='Baseline preserves the original prompt/state for matched tuning; tuned includes the deadline and income reference')
     args = parser.parse_args()
     if args.agent_timeout <= 0 or args.max_turns <= 0 or not 1 <= args.seconds <= 300 or not 0 <= args.min_decision_seconds <= args.seconds:
         parser.error('positive timeouts/turn bound, seconds in 1..300 and minimum interval in 0..seconds required')
@@ -285,6 +363,9 @@ def main():
                  partner_difficulty='hard', opponent='authored campaign-balance opponents')
     setup['effort'] = args.effort
     setup['observation_detail'] = args.observation_detail
+    setup['planning_guidance'] = args.planning_guidance
+    setup['recall_enabled'] = bool(args.recall_command)
+    setup['loop_sha256'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     with game_from_args(args) as game, (game.results / 'model-turns.jsonl').open('w') as log:
         initial = state = game.state
         setup.update(game_id=initial['game_id'], house=initial['house'])
@@ -292,6 +373,7 @@ def main():
         notes_file = args.notes_file or game.results / 'notes.json'
         notes, previous = '', None
         rejected = turns = native_turns = 0
+        failure = None
         reasons = Counter()
         latencies, token_usage = [], Counter()
         usage_turns = 0
@@ -303,7 +385,14 @@ def main():
                 orders, metadata = [], dict(engine='control', model=None, reported_model=None, tokens=None,
                                             usage_reported=False, latency_seconds=0.0, notes='')
             else:
-                orders, metadata = invoke(args, state, game.results, knowledge, notes, previous)
+                try:
+                    orders, metadata = invoke(args, state, game.results, knowledge, notes, previous)
+                except (ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+                    failure = dict(type=type(error).__name__, message=str(error),
+                                   turn_id=state['turn_id'], seconds=state['seconds'],
+                                   attempts=getattr(error, 'attempts', []))
+                    (game.results / 'failure.json').write_text(json.dumps(failure, indent=2) + '\n')
+                    break
             receipts = game.send_orders(orders)
             rejected_turn = sum(not r['ok'] for r in receipts['results'])
             rejected += rejected_turn
@@ -322,10 +411,13 @@ def main():
             log.flush()
             turns += 1
             latencies.append(metadata['latency_seconds'])
-            counts = token_counts(metadata['tokens'])
-            if counts is not None:
-                token_usage.update(counts)
-                usage_turns += 1
+            reported = False
+            for attempt in metadata.get('attempts', [metadata]):
+                counts = token_counts(attempt['tokens'])
+                if counts is not None:
+                    token_usage.update(counts)
+                    reported = True
+            usage_turns += reported
             if metadata['reported_model']:
                 setup['reported_model'] = metadata['reported_model']
             print(json.dumps(entry, separators=(',', ':')), flush=True)
@@ -334,6 +426,13 @@ def main():
         start, end = initial['economy'], final['economy']
         elapsed = final['seconds'] - initial['seconds']
         final['run'], final['agent_notes'] = setup, notes
+        final['execution_status'] = 'failed' if failure else 'completed'
+        if failure:
+            final['failure'] = failure
+            for attempt in failure['attempts']:
+                counts = token_counts(attempt['tokens'])
+                if counts is not None:
+                    token_usage.update(counts)
         income = end['spice_delivered'] - start['spice_delivered'] + end['tax_received'] - start['tax_received']
         idle = final['production_time']
         idle_seconds = sum(row['idle_seconds'] for row in idle.values())
@@ -343,7 +442,7 @@ def main():
                                  rejected_orders=rejected, rejection_reasons=dict(reasons),
                                  producer_idle_measurement='native_cycle_observer_left_endpoint',
                                  latency_mean_seconds=sum(latencies) / turns if turns else None,
-                                 latency_p50_seconds=ordered_latencies[turns // 2] if turns else None,
+                                 latency_p50_seconds=(ordered_latencies[(turns - 1) // 2] + ordered_latencies[turns // 2]) / 2 if turns else None,
                                  latency_p95_seconds=ordered_latencies[math.ceil(turns * .95) - 1] if turns else None,
                                  tokens=dict(token_usage) if usage_turns else None, usage_reported_turns=usage_turns,
                                  producer_idle_seconds=idle_seconds, producer_available_seconds=available_seconds,
@@ -363,7 +462,9 @@ def main():
         (game.results / 'score.json').write_text(json.dumps(final, indent=2) + '\n')
     if args.lesson_command:
         memory_hook(args.lesson_command, final, args.results, 'lesson', args.agent_timeout)
-    return 0
+    if failure:
+        print(json.dumps(dict(failed=failure)), file=sys.stderr)
+    return 1 if failure else 0
 
 
 if __name__ == '__main__':

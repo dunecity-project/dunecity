@@ -60,6 +60,8 @@ def check(value, message):
 def builder_case(build, results):
     with Game(build, results / 'builder', minutes=2, seed=42, level=4) as game:
         initial = game.get_state()
+        check(initial['match']['deadline_seconds'] == 120 and initial['match']['remaining_seconds'] == 120,
+              'agent cannot see the actual simulation deadline before choosing an opening')
         idle = {b['id'] for b in initial['builders'] if b['idle']}
         check(idle, 'bundled map did not supply an idle producer')
         yard = next(b for b in initial['builders'] if any('sites' in o for o in b['options']))
@@ -76,6 +78,8 @@ def builder_case(build, results):
         check(game.advance(3, turn_id=turn) == after_idle, 'advance retry ticked twice')
         check(game.send_orders(rejected, turn_id=turn) == receipts, 'old-turn order retry was not idempotent')
         check(after_idle['cycle'] > initial['cycle'], 'simulation did not advance')
+        check(after_idle['match']['remaining_seconds'] == 120 - after_idle['seconds'],
+              'remaining deadline did not track actual simulation time')
         check(all(b['idle'] and not b['queue'] for b in after_idle['builders'] if b['id'] in idle),
               'QuantBot queued an item into an idle agent-owned producer')
         check(after_idle['activation']['placed_buildings'] == 0, 'QuantBot placed a building while agent issued nothing')
@@ -136,6 +140,11 @@ def builder_case(build, results):
         check(final['economy']['military_spent'] > 0 and final['economy']['army_value_built'] > 0,
               'military production never paid for and completed a real unit')
         check(edit_done, 'plan edit path was not exercised')
+        check(final['economy']['harvester_seconds'] > 0, 'harvester exposure observer did not activate')
+        throughput = final['economy']['spice_per_harvester_minute']
+        check(throughput is not None and abs(throughput * final['economy']['harvester_seconds'] / 60
+                                           - final['economy']['spice_delivered']) < 0.001,
+              'per-harvester throughput does not reconcile to actual delivered spice')
         log = [json.loads(line) for line in (game.results / 'turns.jsonl').read_text().splitlines()]
         check(any(r['kind'] == 'state' and r['data']['cycle'] > initial['cycle'] for r in log), 'turn log lacks observed game states')
         check(any(r['kind'] == 'orders' for r in log), 'turn log lacks orders')

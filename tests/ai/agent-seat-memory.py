@@ -51,26 +51,51 @@ def main():
     parser.add_argument('mode', choices=('recall', 'lesson'))
     parser.add_argument('--timeout', type=int, default=90)
     parser.add_argument('--hypothesis', default='This observed build order is a candidate for another matched game, not proof of superiority.')
+    parser.add_argument('--snapshot-file', help='Freeze recall for matched arms; the file is created once and validated against the setup')
     args = parser.parse_args()
     payload = json.load(sys.stdin)
     setup = payload if args.mode == 'recall' else payload['run']
     build = setup.get('build_sha', '')
     if not re.fullmatch('[0-9a-f]{40}', build):
         parser.error('A full --build-sha is required for play-memory provenance')
-    memory = PlayMemory(args.timeout)
     if args.mode == 'recall':
-        result = memory.call('recall', dict(query=f"Stefan standing placement rules and economy build-order hypotheses: mod={setup['mod']} level={setup['level']} seed={setup['seed']}",
-                                          max_tokens=1800, budget='low'))
-        print(json.dumps(dict(bank='dunecity-play', advisory=True,
-                              memories=[dict(text=row['text'], document_id=row.get('document_id'),
-                                             metadata=row.get('metadata', {})) for row in result.get('results', [])])))
+        identity = {key: setup.get(key) for key in ('build_sha', 'seed', 'level', 'mod', 'fog')}
+        cached = None
+        if args.snapshot_file:
+            try:
+                with open(args.snapshot_file) as saved:
+                    cached = json.load(saved)
+            except FileNotFoundError:
+                pass  # The first matched arm creates this explicitly requested snapshot.
+        if cached is not None:
+            if cached['setup'] != identity:
+                raise ValueError('Recall snapshot belongs to a different game setup')
+            reply = cached['reply']
+        else:
+            memory = PlayMemory(args.timeout)
+            result = memory.call('recall', dict(query=f"Stefan standing placement rules; measured reference opening build timeline by minute; early refinery and harvester expansion, delivered income versus empty refinery bays; economy build-order hypotheses: mod={setup['mod']} level={setup['level']} seed={setup['seed']}",
+                                              tags=['kind:standing-rule', 'kind:play-hypothesis', 'kind:reference-opening'], tags_match='any',
+                                              max_tokens=1200, budget='low'))
+            reply = dict(bank='dunecity-play', advisory=True,
+                         memories=[dict(text=row['text'], document_id=row.get('document_id')) for row in result.get('results', [])])
+            if args.snapshot_file:
+                with open(args.snapshot_file, 'x') as saved:
+                    json.dump(dict(setup=identity, reply=reply), saved, indent=2)
+                    saved.write('\n')
+        print(json.dumps(reply))
     else:
+        if args.snapshot_file:
+            parser.error('--snapshot-file is only for recall')
+        memory = PlayMemory(args.timeout)
         game = payload['game_id']
         model = setup.get('reported_model') or setup.get('model') or setup.get('engine')
-        metadata = {key: str(setup.get(key)) for key in ('seed', 'level', 'mod', 'fog', 'preset', 'engine', 'build_sha')}
-        metadata.update(game_id=game, model=str(model), outcome=payload['outcome'], verification='single-game-hypothesis')
+        metadata = {key: str(setup.get(key)) for key in ('seed', 'level', 'mod', 'fog', 'preset', 'engine', 'build_sha', 'map', 'opponent', 'house', 'observation_detail', 'planning_guidance', 'recall_enabled', 'loop_sha256')}
+        metadata.update(game_id=game, model=str(model), outcome=payload['outcome'],
+                        execution_status=payload.get('execution_status', 'completed'), verification='single-game-hypothesis')
         evidence = dict(game_id=game, setup=setup, seconds=payload['seconds'], outcome=payload['outcome'],
-                        scorecard=payload['scorecard'], notes=payload.get('agent_notes', ''))
+                        scorecard=payload['scorecard'], notes=payload.get('agent_notes', ''),
+                        unit_stats=payload['unit_stats'], fleet=payload['fleet'],
+                        execution_status=payload.get('execution_status', 'completed'), failure=payload.get('failure'))
         content = ('Observed game evidence, not a strategic conclusion:\n' + json.dumps(evidence, separators=(',', ':'))
                    + '\nHypothesis (unconfirmed; requires more distinct matched games): ' + args.hypothesis)
         result = memory.call('sync_retain', dict(content=content, context='DuneCity external builder/economy player trial',
