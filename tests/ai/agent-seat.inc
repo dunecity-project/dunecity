@@ -8,6 +8,7 @@
 #include <structures/ResearchLab.h>
 #include <structures/StarPort.h>
 #include <units/HarvesterHelpers.h>
+#include <units/Carryall.h>
 #include <players/CombatReward.h>
 #include <players/QuantBotBuildPolicy.h>
 #include <cmath>
@@ -158,6 +159,39 @@ static bool militaryItem(int item) {
 }
 static Json damageAlerts=Json::array();
 static double militaryPaid=0;
+static double buildingPayments=0;
+static Json reportEvents=Json::array();
+static std::set<Uint32> deliveryCarriers;
+static std::map<int,int> removedLossCounters;
+static std::map<Uint32,double> visibleKilledValue;
+static std::map<Uint32,int> visibleBuildingKills;
+static Json reportObject(const ObjectBase* object, const char* event) {
+    Json row=Json::object(); const int item=object->getItemID();
+    row["event"]=event; row["id"]=object->getObjectID(); row["item"]=item;
+    row["name"]=getItemNameByID(item); row["cycle"]=currentGame->getGameCycleCount();
+    row["at"]=Json::Array{object->getLocation().x,object->getLocation().y};
+    row["price"]=currentGame->objectData.data[item][object->originalHouseID].price;
+    row["military"]=militaryItem(item); row["structure"]=isStructure(item);
+    row["harvester"]=isHarvesterLikeUnit(item);
+    return row;
+}
+void objectRemoved(const ObjectBase* object) {
+    if(!seatHouse || object->getOwner()!=seatHouse) return;
+    const int item=object->getItemID(), count=seatHouse->getNumLostItems(item);
+    const bool departure=deliveryCarriers.erase(object->getObjectID()) && object->getHealth()>0;
+    Json row=reportObject(object,departure ? "delivery_departed" : count>removedLossCounters[item] ? "lost" : "removed");
+    removedLossCounters[item]=count;
+    reportEvents.push(std::move(row));
+}
+void produced(const BuilderBase* builder, const ObjectBase* object, unsigned orderedItem) {
+    if(!seatHouse || builder->getOwner()!=seatHouse) return;
+    Json row=reportObject(object,"produced");
+    row["builder"]=builder->getObjectID(); row["ordered_item"]=orderedItem;
+    reportEvents.push(std::move(row));
+}
+void buildingPaid(const BuilderBase* builder, double credits) {
+    if(seatHouse && builder->getOwner()==seatHouse) buildingPayments+=credits;
+}
 struct CommanderReceipt {
     std::string reason;
     int required=-1;
@@ -178,10 +212,15 @@ void commanderDecision(const Player* player, const std::string& event, const AIT
     }
 }
 void combatReward(const House* beneficiary, unsigned item, const CombatReward::Totals& reward, const ObjectBase* target) {
-    if(!seatHouse || beneficiary!=seatHouse || !target || !isUnit(item)) return;
+    if(!seatHouse || beneficiary!=seatHouse || !target) return;
     if(currentGame->getGameInitSettings().getGameOptions().fogOfWar && !target->isVisible(seatHouse->getTeamID())) return;
     auto& total=visibleRewards[item];
     total.damageMilli+=reward.damageMilli; total.hits+=reward.hits; total.kills+=reward.kills;
+    total.hpRemovedMilli+=reward.hpRemovedMilli;
+    if(reward.hits && target->getHealth()<=0) {
+        visibleKilledValue[item]+=currentGame->objectData.data[target->getItemID()][target->originalHouseID].price;
+        if(isStructure(target->getItemID())) ++visibleBuildingKills[item];
+    }
 }
 void damage(const Player* player, const ObjectBase* object, int amount) {
     if(!seatHouse || !player || player->getHouse()!=seatHouse || !object || !object->isAStructure() || amount<=0) return;
@@ -189,8 +228,9 @@ void damage(const Player* player, const ObjectBase* object, int amount) {
     a["item"]=object->getItemID(); a["cycle"]=currentGame->getGameCycleCount(); damageAlerts.push(std::move(a));
 }
 void productionPaid(const BuilderBase* builder, double credits) {
-    if(seatHouse && builder->getOwner()==seatHouse && militaryItem(builder->getCurrentProducedItem()))
-        militaryPaid+=credits;
+    if(!seatHouse || builder->getOwner()!=seatHouse) return;
+    if(militaryItem(builder->getCurrentProducedItem())) militaryPaid+=credits;
+    else if(isStructure(builder->getCurrentProducedItem())) buildingPayments+=credits;
 }
 bool ownsBuild(const Player* player) {
     return agentBuild && player && player->getHouse()==seatHouse && dynamic_cast<const QuantBot*>(player);
@@ -456,7 +496,10 @@ class Session {
         for(const auto* s:structureList) if(s->getOwner()==&house) {
             Uint32 id=s->getObjectID();
             auto old=seen.find(id);
-            if(!initial && old==seen.end()) { ++placed; alert("build_finished",id,s->getItemID()); }
+            if(!initial && old==seen.end()) {
+                ++placed; alert("build_finished",id,s->getItemID());
+                reportEvents.push(reportObject(s,"added"));
+            }
             seen[id]={s->getItemID(),cycle};
             if(const auto* b=dynamic_cast<const BuilderBase*>(s)) {
                 bool now=b->getProductionQueueSize()==0 && !b->isUpgrading();
@@ -480,6 +523,10 @@ class Session {
         }
         for(const auto* u:unitList) if(u->getOwner()==&house) {
             Uint32 id=u->getObjectID();
+            if(const auto* carrier=dynamic_cast<const Carryall*>(u); carrier && carrier->isDropOfferer())
+                deliveryCarriers.insert(id);
+            if(!initial && !seen.count(id) && isHarvesterLikeObject(u))
+                reportEvents.push(reportObject(u,"added"));
             seen[id]={u->getItemID(),cycle};
             if(isHarvesterLikeObject(u)) {
                 double cargo=harvesterGetAmountOfSpice(u).toDouble();
@@ -620,6 +667,9 @@ class Session {
             r["idle"]=builder->getProductionQueueSize()==0 && !builder->isUpgrading(); r["current_item"]=builder->getCurrentProducedItem();
             r["progress_credits"]=builder->getProductionProgress().toDouble(); r["hold"]=builder->isOnHold();
             r["upgrade"]=builder->getCurrentUpgradeLevel(); r["upgrade_cost"]=builder->getUpgradeCost(); r["can_upgrade"]=builder->canStartUpgrade();
+            r["upgrading"]=builder->isUpgrading(); r["upgrade_progress_credits"]=builder->getUpgradeProgress().toDouble();
+            r["build_speed"]=std::min(builder->getHealth().toDouble()/builder->getMaxHealth(),builder->getBuildSpeedLimit().toDouble());
+            r["repairing"]=builder->isRepairing();
             int position=0;
             for(const auto& q:builder->getProductionQueue()) {
                 Json p=Json::object(); p["item"]=q.itemID; p["cost"]=q.price; p["plan_id"]=q.reservationID;
@@ -673,6 +723,18 @@ class Session {
         s["harvesters"]=harvesters; s["refineries"]=refineries; s["army"]=ownArmy; s["enemy_army"]=enemyArmy;
         s["production_lanes"]=productionLanes(); s["unit_stats"]=unitStats(); s["fleet"]=fleetState();
         s["production_time"]=producerTimeState();
+        Json management=Json::object(), combat=Json::object();
+        management["events"]=reportEvents; management["building_spent"]=buildingPayments;
+        management["army_value"]=partner ? partner->militaryUnitValue() : 0;
+        for(const auto& [item,total]:visibleRewards) {
+            Json type=Json::object(); type["name"]=getItemNameByID(item);
+            type["damage_value"]=total.damageMilli/1000.0; type["damage_hp"]=total.hpRemovedMilli/1000.0;
+            type["kills"]=double(total.kills);
+            auto value=visibleKilledValue.find(item); type["killed_value"]=value==visibleKilledValue.end() ? 0.0 : value->second;
+            auto kills=visibleBuildingKills.find(item); type["buildings_killed"]=kills==visibleBuildingKills.end() ? 0 : kills->second;
+            combat[std::to_string(item)]=std::move(type);
+        }
+        management["combat_types"]=std::move(combat); s["management"]=std::move(management);
         s["unit_cap"]=Json::Array{house.getNumUnits(),house.getMaxUnits()}; s["losses"]=losses; s["committed_credits"]=committed;
         // Coarse known spice patches, grouped into 8x8 cells. No hidden tile is disclosed.
         struct Patch { double amount=0; int x=0,y=0; };
@@ -849,9 +911,12 @@ public:
         log.open(std::getenv("AGENT_SEAT_LOG") ? std::getenv("AGENT_SEAT_LOG") : "agent-turns.jsonl",std::ios::trunc);
         if(!log) throw std::runtime_error("cannot create agent turn log");
         militaryPaid=0; damageAlerts=Json::array(); commanderReceipt=CommanderReceipt{}; visibleRewards.clear(); beginMetrics();
+        buildingPayments=0; reportEvents=Json::array(); deliveryCarriers.clear(); removedLossCounters.clear();
+        visibleKilledValue.clear(); visibleBuildingKills.clear();
         for(int i=ItemID_FirstID;i<Num_ItemID;++i) {
             lossBaseline[i]=initialLosses[i]=house.getNumLostItems(i);
             builtBaseline[i]=house.getNumBuiltItems(i);
+            removedLossCounters[i]=house.getNumLostItems(i);
         }
         observe(true); alert("ready");
     }

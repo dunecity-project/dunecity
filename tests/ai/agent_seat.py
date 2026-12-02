@@ -68,12 +68,29 @@ def probe_hook_sources(root):
     builder = builder.replace(paid_hook,
                               '            AgentSeat::productionPaid(this, (productionProgress - oldProgress).toDouble());\n'
                               + paid_hook)
+    for old, new in {
+        '        FixPoint totalUpgradePrice = getUpgradeCost();':
+            '        const auto seatUpgradeBefore = upgradeProgress;\n        FixPoint totalUpgradePrice = getUpgradeCost();',
+        '        if(upgradeProgress >= totalUpgradePrice) {':
+            '        AgentSeat::buildingPaid(this, (upgradeProgress - seatUpgradeBefore).toDouble());\n'
+            '        if(upgradeProgress >= totalUpgradePrice) {',
+        '                    newUnit->getOwner()->informWasBuilt(newUnit);':
+            '                    newUnit->getOwner()->informWasBuilt(newUnit);\n'
+            '                    AgentSeat::produced(this, newUnit, builtItemID);',
+    }.items():
+        if builder.count(old) != 1:
+            raise RuntimeError('Agent seat production report hook changed: ' + old)
+        builder = builder.replace(old, new)
     object_base = (root / 'src/ObjectBase.cpp').read_text()
     reward_hook = '            beneficiary->addCombatReward(credit.rewardItemID, reward);'
     if object_base.count(reward_hook) != 1:
         raise RuntimeError('Agent seat visible combat reward hook changed')
     object_base = object_base.replace(reward_hook, reward_hook +
                                      '\n            AgentSeat::combatReward(beneficiary, credit.rewardItemID, reward, this);')
+    removal_hook = 'ObjectBase::~ObjectBase() {'
+    if object_base.count(removal_hook) != 1:
+        raise RuntimeError('Agent seat removal observation hook changed')
+    object_base = object_base.replace(removal_hook, removal_hook + '\n    AgentSeat::objectRemoved(this);')
     return {'QuantBot': header + core, 'Player': header + player, 'BuilderBase': header + builder,
             'ObjectBase': header + object_base}
 

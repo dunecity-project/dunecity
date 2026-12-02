@@ -299,6 +299,7 @@ def main():
         return 0
     if not args.build_dir or not args.results:
         parser.error('--build-dir and --results required')
+    subprocess.run([sys.executable, str(ROOT / 'tests/ai/agent-seat-report-test.py')], check=True)
     args.results.mkdir(parents=True, exist_ok=True)
     results = Path(tempfile.mkdtemp(prefix='run-', dir=args.results))
     summary = dict(builder=builder_case(args.build_dir, results), control=control_case(args.build_dir, results),
@@ -328,6 +329,10 @@ def main():
           'standing orders did not automatically fund and build multiple real units')
     check(any(batch['orders'] for row in rows for batch in row['automatic_batches']),
           'no standing order executed between model decisions')
+    report = (results / 'standing/report.md').read_text()
+    check('## Turn ' in report and '## End-of-game summary' in report and 'completed' in report,
+          'readable management report omitted real turn progress or final summary')
+    check(all('management_report' in row for row in rows), 'model turn receipts omitted the exact management report')
     (results / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     print('AGENT_SEAT_PASS ' + json.dumps(summary, sort_keys=True))
     return 0

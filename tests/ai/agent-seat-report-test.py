@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Decision-period accounting, logistics exclusions, order outcomes and fog withholding."""
+from copy import deepcopy
+import unittest
+from agent_seat_report import ManagementReport, compact_state, fighting
+
+
+def state():
+    return dict(turn_id=0, cycle=0, seconds=0, done=False, outcome='running', fog=False,
+        match=dict(remaining_seconds=1200), tech_level=4, research=dict(target=0, remaining_cycles=0),
+        economy=dict(credits=500, spice_delivered=0, tax_received=0, spent_total=0, military_spent=0,
+                     refineries=1, harvesters=1, army_value_built=0, power=[100, 60], capacity=1000),
+        management=dict(events=[], building_spent=0, combat_types={}, army_value=200),
+        fleet=dict(completed_trips=0, trip_mean_seconds=None),
+        production_time={'9': dict(idle_seconds=0, available_seconds=0)},
+        partner=dict(posture=0, ownership={'army.control': 'quantbot'}, readiness=dict(
+            last_hold_reason='not_checked', last_check_age_seconds=None, next_check_seconds=30)),
+        army={'36': dict(name='Quad', count=1, value=200)},
+        unit_stats=dict(types={'36': dict(name='Quad', built=0, lost=0)}),
+        buildings=[dict(id=9, item=7, name='Light Factory', hp=100, max_hp=100, at=[1, 1])],
+        builders=[dict(id=9, name='Light Factory', idle=True, hp=100, max_hp=100, hold=False,
+            upgrade=0, upgrade_cost=200, queue=[], options=[dict(item=36, name='Quad', cost=200,
+            base_seconds=20, at_unit_cap=False)], build_speed=1)],
+        refineries=[], harvesters=[], enemy_army={}, enemy_buildings=[])
+
+
+def event(kind, name='Quad', item=36, **extra):
+    return dict(event=kind, id=100, cycle=100, name=name, item=item, price=200, at=[12, 7],
+                structure=False, military=True, harvester=False, **extra)
+
+
+class ReportDeltas(unittest.TestCase):
+    def test_period_is_since_decision_not_last_native_advance_and_trend_has_prior_periods(self):
+        first = state()
+        report = ManagementReport(first)
+        report.render(first)
+        second = deepcopy(first)
+        second.update(turn_id=17, seconds=60, cycle=3750)
+        second['economy'].update(spice_delivered=300, spent_total=180, military_spent=70, credits=620)
+        second['management']['building_spent'] = 80
+        second['production_time']['9'].update(idle_seconds=8, available_seconds=60)
+        text = report.render(second, 'Reach two refineries', goals=[dict(metric='refineries', target=2)])
+        self.assertIn('period 60.0s', text)
+        self.assertIn('income 300 (300/min; previous none; game 300/min; total 300)', text)
+        self.assertIn('Spent economy/military/buildings 30/70/80', text)
+        self.assertIn('idle 8.0s (total 8.0s)', text)
+        self.assertIn('Goal refineries >= 2: 1 (not yet met)', text)
+        third = deepcopy(second)
+        third.update(turn_id=31, seconds=120, cycle=7500)
+        third['economy']['spice_delivered'] = 900
+        third['fleet'].update(completed_trips=2, trip_mean_seconds=47)
+        text = report.render(third)
+        self.assertIn('income 600 (600/min; previous 300; game 450/min; total 900)', text)
+        self.assertIn('Harvester trips 2, mean 47s', text)
+
+    def test_delivery_departures_and_free_harvesters_are_not_battle_losses_or_paid_builds(self):
+        before = state()
+        after = deepcopy(before)
+        after['management']['events'] = [
+            event('delivery_departed', 'Carryall', 27),
+            event('added', 'Harvester', 28, **{}),
+            event('produced', builder=9, ordered_item=36),
+            event('lost'),
+            event('lost', 'Carryall', 27)]  # An actually lost owned carrier must still count.
+        after['management']['events'][1]['harvester'] = True
+        text, metrics = fighting(after, before)
+        self.assertEqual(metrics['units_by_type']['Quad'], dict(built=1, lost=1))
+        self.assertEqual(metrics['units_by_type']['Carryall'], dict(lost=1))
+        self.assertNotIn('Harvester', metrics['units_by_type'])
+        self.assertEqual(metrics['lost_value'], 400)
+        self.assertIn('Quad at 12,7', text)
+        report = ManagementReport(before).render(after)
+        self.assertIn('Harvesters 1: +1/-0 (total +1/-0)', report)
+
+    def test_visible_combat_only_and_fog_never_reveals_commander_enemy_gate(self):
+        before = state()
+        after = deepcopy(before)
+        after['fog'] = True
+        after['partner']['readiness'].update(last_hold_reason='outnumbered_hidden_army', required_military_value=99999)
+        after['management']['combat_types'] = {'36': dict(name='Quad', damage_value=150, damage_hp=80,
+            kills=1, buildings_killed=0, killed_value=300)}
+        after['enemy_hidden_total'] = 99999  # Not an input to combat accounting.
+        text, metrics = fighting(after, before)
+        self.assertIn('visible targets at the hit only', text)
+        self.assertIn('enemy-derived reason withheld by fog', text)
+        self.assertNotIn('99999', text)
+        self.assertNotIn('outnumbered_hidden_army', text)
+        self.assertEqual(metrics['kills'], 1)
+        self.assertEqual(metrics['killed_value'], 300)
+        self.assertEqual(metrics['exchange_ratio'], None)
+        projected = compact_state(after)
+        self.assertNotIn('readiness', projected['partner'])
+
+    def test_orders_distinguish_actual_completion_progress_and_rejection(self):
+        before = state()
+        report = ManagementReport(before)
+        report.ordered(before, [dict(op='queue', builder=9, item=36), dict(op='queue', builder=9, item=36),
+                              dict(op='plan', builder=9, item=10, at=[2, 2])],
+                       [dict(ok=True), dict(ok=True), dict(ok=False, reason='reserved overlap')])
+        after = deepcopy(before)
+        after['builders'][0]['queue'] = [dict(item=36, cost=200, funded_credits=100, sequence=1)]
+        after['management']['events'] = [event('produced', builder=9, ordered_item=36)]
+        text = report.render(after)
+        self.assertIn('queue Quad: completed', text)
+        self.assertIn('queue Quad: in progress 50%, ETA 10s', text)
+        self.assertIn('rejected: reserved overlap', text)
+        blocked = deepcopy(after)
+        blocked['economy']['credits'] = 0
+        text = report.render(blocked)
+        self.assertIn('in progress 50%, ETA n/as, blocked: cash', text)
+        self.assertNotIn('rejected: reserved overlap', text)  # A rejection is not retried or repeated forever.
+
+    def test_squad_completion_counts_one_order_and_starting_queue_is_ahead(self):
+        before = state()
+        before['builders'][0]['queue'] = [dict(item=36, cost=200, funded_credits=0, sequence=1)]
+        report = ManagementReport(before)
+        report.ordered(before, [dict(op='queue', builder=9, item=36)], [dict(ok=True)])
+        after = deepcopy(before)
+        after['management']['events'] = [event('produced', builder=9, ordered_item=36) for _ in range(3)]
+        text = report.render(after)
+        self.assertNotIn('queue Quad: completed', text)
+        for e in after['management']['events']:
+            e['cycle'] = 200
+        # Two separate delivery cycles establish two completed queue items, not three soldiers.
+        after['management']['events'].append(event('produced', builder=9, ordered_item=36))
+        text = report.render(after)
+        self.assertIn('queue Quad: completed', text)
+
+    def test_lifetime_combat_delta_and_building_loss_reconcile(self):
+        before = state()
+        before['management']['combat_types'] = {'36': dict(name='Quad', damage_value=50, damage_hp=20,
+            kills=1, buildings_killed=0, killed_value=200)}
+        after = deepcopy(before)
+        after['management']['combat_types']['36'].update(damage_value=150, damage_hp=80, kills=2, killed_value=500)
+        lost = event('lost', 'Refinery', 10)
+        lost.update(structure=True, military=False, price=400)
+        after['management']['events'] = [lost]
+        text, metrics = fighting(after, before)
+        self.assertIn('kills 1 (total 2)', text)
+        self.assertIn('damage 60 HP/100 credits', text)
+        self.assertIn('Value killed/lost 300/400 (total 500/400); exchange 0.75 (total 1.25)', text)
+        self.assertEqual(metrics['buildings_lost'], 1)
+
+    def test_army_controller_does_not_change_fighting_accounting(self):
+        before, after = state(), state()
+        text, metrics = fighting(after, before)
+        after['partner']['ownership']['army.control'] = 'agent'
+        self.assertEqual(fighting(after, before), (text, metrics))
+
+
+if __name__ == '__main__':
+    unittest.main()

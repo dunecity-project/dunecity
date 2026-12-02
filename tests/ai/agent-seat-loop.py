@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 from agent_seat import arguments, game_from_args
+from agent_seat_report import ManagementReport, compact_state
 
 INSTRUCTIONS = """You are DuneCity's economy and production planner. QuantBot moves the army,
 defends and drives harvesters. You choose EVERY building, unit, upgrade and research item.
@@ -56,6 +57,10 @@ Reply ONLY a JSON object, no markdown or prose:
 At most 64 orders; [] is valid. turn_id may jump after coalesced wakes: copy it, never guess.
 Optional notes (ideally under 400 characters, maximum 4000) replace your per-game notes file,
 which returns next turn. Record intended next investment and what a rejection taught you.
+State measurable goals in notes. Optionally also return "goals":[{"metric":"refineries",
+"target":8}] for native progress checks next turn. Metrics: refineries, harvesters,
+income_per_minute (game mean), army_value (surviving), army_value_built. These are your
+own targets, not engine requirements; omit goals to keep them or use [] to clear them.
 """
 
 PLANNING_GUIDANCE = """
@@ -95,14 +100,15 @@ Deep military queues must not starve the refinery/power investments needed to fu
 STANDING_GUIDANCE = """
 In addition to orders, return "standing_plan":[{"builder":ID,"orders":[
 {"op":"queue","item":ITEM,"count":N},{"op":"plan","item":ITEM,"at":[x,y]}]}].
-For each known unit producer without a pending plan, and on plan_revision_due reminders,
-write EXACTLY TEN explicit next queue items, choosing their mix yourself. These are future
-intentions, not ten immediate payments or escrow; do not shorten them just because cash is low.
-Coalesce identical adjacent unit items using count, e.g. one {"op":"queue","item":36,"count":10},
-not ten repeated objects. The sum of counts is ten. Count is private standing-plan shorthand,
-not a field on native orders; the loop emits one of your chosen items at each idle boundary.
-For construction yards, plan up to ten genuinely desired buildings at known legal,
-non-overlapping coordinates; never invent sites or add filler buildings to reach ten.
+Keep EVERY producer's finite plan filled with work you can FUND, choosing the mix yourself.
+Use up to ten next unit items, coalescing adjacent identical choices with count, e.g.
+{"op":"queue","item":36,"count":10}, not ten repeated objects. Count is private shorthand,
+not a native order field; the loop emits one chosen item at each idle boundary.
+Plans are future intentions, not paid escrow. A deep UNFUNDED queue only looks busy.
+Budget all producers together against credits and measured delivered income; reserve the
+next economic investment first. Refill/revise plans as funding, remaining time or goals
+change. A shorter funded plan beats ten unaffordable items. For yards, plan up to ten
+desired buildings at known legal non-overlapping sites; never invent sites or filler.
 You may revise any producer's plan at every decision. In this standing-plan arm, do not
 enable native repeat: your explicit finite future plan supplies replacement production.
 Included producers replace their pending plan; omitted producers keep it; [] clears it.
@@ -254,12 +260,20 @@ def observation_view(state, detail):
 
 
 def invoke(args, state, directory, knowledge, notes='', previous=None):
-    visible_state = planning_view(state, args)
-    payload = json.dumps(visible_state, separators=(',', ':'))
+    raw_state = dict(planning_view(state, args))
+    raw_state.pop('management', None)  # Native audit events are never an unbounded model history.
+    raw_payload = json.dumps(raw_state, separators=(',', ':'))
     context = dict(notes=notes, previous=previous, play_knowledge=knowledge,
                    standing_plans=getattr(args, 'standing_context', None),
                    plan_revision_due=getattr(args, 'plan_revision_due', False))
-    prompt = '\nPER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':')) + '\nSTATE:\n' + payload
+    raw_prompt = '\nPER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':')) + '\nSTATE:\n' + raw_payload
+    report = getattr(args, 'current_report', '') if getattr(args, 'management_report', True) else ''
+    visible_state = compact_state(raw_state) if report and not args.command else raw_state
+    payload = json.dumps(visible_state, separators=(',', ':'))
+    if report:
+        context = {key: value for key, value in context.items() if key not in ('notes', 'previous')}
+    prompt = (('MANAGEMENT REPORT (native observations):\n' + report + '\n') if report else '') + (
+        'PER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':')) + '\nSTATE:\n' + payload)
     instructions = INSTRUCTIONS
     if getattr(args, 'planning_guidance', 'tuned') == 'tuned':
         instructions += PLANNING_GUIDANCE
@@ -269,7 +283,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
         instructions += STANDING_GUIDANCE
     if args.command:
         command = [part.replace('{model}', args.model or '') for part in shlex.split(args.command)]
-        stdin = json.dumps(dict(visible_state, decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
+        stdin = json.dumps(dict(management_report=report, **visible_state,
+                                decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
         engine = 'command'
     elif args.engine == 'claude':
         command = ['claude', '-p', '--safe-mode', '--tools', '', '--strict-mcp-config',
@@ -316,7 +331,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
                 command[-1] += correction
             else:
                 context['format_correction'] = correction.strip()
-                stdin = json.dumps(dict(visible_state, decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
+                stdin = json.dumps(dict(management_report=report, **visible_state,
+                                        decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
             continue
         attempts.append(dict(latency_seconds=latency, tokens=usage, reported_model=actual_model))
         break
@@ -327,11 +343,20 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
     notes = response.get('notes', notes)
     if not isinstance(notes, str) or len(notes) > 4000:
         raise ValueError('Optional notes must be a string of at most 4000 characters')
+    goals = response.get('goals')
+    if goals is not None and (not isinstance(goals, list) or len(goals) > 10 or any(
+            not isinstance(g, dict) or g.get('metric') not in (
+                'refineries', 'harvesters', 'income_per_minute', 'army_value', 'army_value_built') or
+            type(g.get('target')) not in (int, float) or not math.isfinite(g['target']) or g['target'] < 0 for g in goals)):
+        raise ValueError('goals must be at most ten supported metrics with finite nonnegative numeric targets')
     return response['orders'], dict(engine=engine, model=args.model, reported_model=actual_model,
                                     tokens=usage, attempts=attempts, standing_plan=response.get('standing_plan'),
                                     usage_reported=any(a['tokens'] is not None for a in attempts),
                                     latency_seconds=sum(a['latency_seconds'] for a in attempts),
-                                    state_bytes=len(payload.encode()), prompt_bytes=len(instructions.encode()) + len(prompt.encode()), notes=notes)
+                                    state_bytes_before=len(raw_payload.encode()), state_bytes=len(payload.encode()),
+                                    prompt_bytes_before=len(instructions.encode()) + len(raw_prompt.encode()),
+                                    prompt_bytes=len(instructions.encode()) + len(prompt.encode()),
+                                    report_bytes=len(report.encode()), goals=goals, notes=notes)
 
 
 def memory_hook(command, payload, directory, name, timeout):
@@ -361,7 +386,7 @@ def token_counts(usage):
     return None
 
 
-def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing=None, automatic=None):
+def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing=None, automatic=None, reporter=None):
     """Fill explicit standing plans at idle boundaries; model cadence is simulation time."""
     start = state['seconds']
     alerts = []
@@ -393,6 +418,8 @@ def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing
             if orders:
                 receipt = game.send_orders(orders)
                 standing.accept(orders, receipt['results'])
+                if reporter is not None:
+                    reporter.ordered(state, orders, receipt['results'])
                 automatic.append(dict(turn_id=state['turn_id'], seconds=state['seconds'],
                                       orders=orders, results=receipt['results']))
                 idle_builders.difference_update(order['builder'] for order in orders)
@@ -417,14 +444,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     arguments(parser)
     parser.add_argument('--engine', choices=('omp', 'claude', 'codex'), default='omp')
-    parser.add_argument('--model', help='Explicit CLI model, e.g. anthropic/claude-sonnet or openai/gpt; omitted means that CLI default')
+    parser.add_argument('--model', help='Explicit CLI model; OMP defaults to openai-codex/gpt-6.1-sol, other engines keep their CLI default')
     parser.add_argument('--command', help='Alternative command: state plus decision_context on stdin; returns a decision, optionally wrapped with decision/model/usage')
     parser.add_argument('--recall-command', help='Optional play-memory hook: reads game setup JSON, emits advisory text; OFF by default')
     parser.add_argument('--lesson-command', help='Optional post-game hook: reads real scorecard JSON and writes play lessons; OFF by default')
     parser.add_argument('--agent-timeout', type=int, default=120)
-    parser.add_argument('--seconds', type=int, default=30)
+    parser.add_argument('--seconds', type=int, default=60)
     parser.add_argument('--max-turns', type=int, default=1000)
-    parser.add_argument('--min-decision-seconds', type=int, default=0,
+    parser.add_argument('--min-decision-seconds', type=int, default=None,
                         help='Coalesce routine completion/idle wakes up to this interval; urgent alerts still wake immediately')
     parser.add_argument('--build-sha', help='Full native build source SHA; required by the explicit play-memory hooks')
     parser.add_argument('--notes-file', type=Path, help='Per-game notes receipt file (default: RESULTS/notes.json)')
@@ -434,11 +461,18 @@ def main():
                         help='Cumulative advisory groups 0..6, for matched ablation trials; native audit stays complete')
     parser.add_argument('--planning-guidance', choices=('baseline', 'tuned'), default='tuned',
                         help='Baseline preserves the original prompt/state for matched tuning; tuned includes the deadline and income reference')
-    parser.add_argument('--strategy', choices=('direct', 'deep', 'standing', 'deep-standing'), default='direct')
+    parser.add_argument('--strategy', choices=('direct', 'deep', 'standing', 'deep-standing'), default='standing')
     parser.add_argument('--wake-policy', choices=('all', 'idle'), default='all',
                         help='Periodic model turns plus idle wakes, or model turns only on idle/new-producer wakes')
     parser.add_argument('--plan-refresh-turns', type=int, default=5)
+    parser.add_argument('--management-report', action=argparse.BooleanOptionalAction, default=True,
+                        help='Lead model turns with a compact management report; readable report.md is always saved')
+    parser.set_defaults(minutes=20)
     args = parser.parse_args()
+    if args.min_decision_seconds is None:
+        args.min_decision_seconds = min(60, args.seconds)
+    if args.engine == 'omp' and not args.model and not args.command:
+        args.model = 'openai-codex/gpt-6.1-sol'
     if args.agent_timeout <= 0 or args.max_turns <= 0 or not 1 <= args.seconds <= 300 or not 0 <= args.min_decision_seconds <= args.seconds:
         parser.error('positive timeouts/turn bound, seconds in 1..300 and minimum interval in 0..seconds required')
     if args.plan_refresh_turns <= 0:
@@ -452,6 +486,7 @@ def main():
     setup['effort'] = args.effort
     setup['observation_detail'] = args.observation_detail
     setup['planning_guidance'] = args.planning_guidance
+    setup['management_report'] = args.management_report
     setup['recall_enabled'] = bool(args.recall_command)
     setup['loop_sha256'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     setup.update(strategy=args.strategy, wake_policy=args.wake_policy, plan_refresh_turns=args.plan_refresh_turns,
@@ -462,6 +497,10 @@ def main():
         knowledge = memory_hook(args.recall_command, setup, args.results, 'recall', args.agent_timeout) if args.recall_command else ''
         notes_file = args.notes_file or game.results / 'notes.json'
         notes, previous = '', None
+        goals = []
+        reporter = ManagementReport(initial)
+        report_file = game.results / 'report.md'
+        report_file.write_text('# Game management report\n\n')
         standing = StandingPlan() if 'standing' in args.strategy else None
         automatic_count = 0
         rejected = turns = native_turns = 0
@@ -473,6 +512,10 @@ def main():
         for _ in range(args.max_turns):
             if state['done']:
                 break
+            args.standing_context = standing.context() if standing is not None else []
+            args.current_report = reporter.render(state, notes, args.standing_context, goals)
+            with report_file.open('a') as report_log:
+                report_log.write(args.current_report + '\n')
             if args.preset == 'none':
                 orders, metadata = [], dict(engine='control', model=None, reported_model=None, tokens=None,
                                             usage_reported=False, latency_seconds=0.0, notes='')
@@ -493,6 +536,7 @@ def main():
             automatic_orders = standing.ready(state, {o.get('builder') for o in orders}, 64 - direct_count) if standing is not None and direct_count < 64 else []
             orders = orders + automatic_orders
             receipts = game.send_orders(orders)
+            reporter.ordered(state, orders, receipts['results'])
             if standing is not None:
                 standing.accept(automatic_orders, receipts['results'][direct_count:])
                 automatic_count += len(automatic_orders)
@@ -501,13 +545,17 @@ def main():
             reasons.update(r['reason'] for r in receipts['results'] if not r['ok'])
             automatic_batches = []
             next_state, segments = advance_window(game, state, args.seconds, args.min_decision_seconds,
-                                                   wake_policy=args.wake_policy, standing=standing, automatic=automatic_batches)
+                                                   wake_policy=args.wake_policy, standing=standing, automatic=automatic_batches,
+                                                   reporter=reporter)
             for batch in automatic_batches:
                 automatic_count += len(batch['orders'])
                 rejected += sum(not r['ok'] for r in batch['results'])
                 reasons.update(r['reason'] for r in batch['results'] if not r['ok'])
             native_turns += segments
             notes = metadata.pop('notes')
+            new_goals = metadata.pop('goals', None)
+            if new_goals is not None:
+                goals = new_goals
             previous = dict(turn_id=state['turn_id'], orders=orders, results=receipts['results'])
             previous['automatic_batches'] = automatic_batches
             notes_file.write_text(json.dumps(dict(game_id=state['game_id'], notes=notes, previous=previous), indent=2) + '\n')
@@ -517,6 +565,8 @@ def main():
                          automatic_batches=automatic_batches,
                          alerts=next_state['alerts'], notes=notes,
                          economy=next_state['economy'], army=next_state['army'], **metadata)
+            entry['management_report'] = args.current_report
+            entry['goals'] = goals
             log.write(json.dumps(entry, separators=(',', ':')) + '\n')
             log.flush()
             turns += 1
@@ -533,6 +583,9 @@ def main():
             print(json.dumps(entry, separators=(',', ':')), flush=True)
             state = next_state
         final = game.end_game()
+        end_report = reporter.render(final, notes, standing.context() if standing is not None else [], goals, final=True)
+        with report_file.open('a') as report_log:
+            report_log.write(end_report + '\n')
         start, end = initial['economy'], final['economy']
         elapsed = final['seconds'] - initial['seconds']
         final['run'], final['agent_notes'] = setup, notes
@@ -570,6 +623,7 @@ def main():
                                  zones_end=end.get('city', {}).get('zones'),
                                  buildings_placed=final['activation']['placed_buildings'],
                                  storage_lost=end['storage_lost'] - start['storage_lost'])
+        final['scorecard']['fighting'] = reporter.metrics
         (game.results / 'score.json').write_text(json.dumps(final, indent=2) + '\n')
     if args.lesson_command:
         memory_hook(args.lesson_command, final, args.results, 'lesson', args.agent_timeout)
