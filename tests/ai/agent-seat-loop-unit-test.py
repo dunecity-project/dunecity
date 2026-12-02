@@ -15,10 +15,11 @@ spec.loader.exec_module(loop)
 
 class WindowGame:
     """An idle boundary followed by silence, including zero-funded native work."""
-    def __init__(self, *, rejected=False, new_producer=False, blocked=False):
+    def __init__(self, *, rejected=False, new_producer=False, blocked=False, urgent=False):
         self.rejected = rejected
         self.new_producer = new_producer
         self.blocked = blocked
+        self.urgent = urgent
         self.first = True
         self.sent = []
         self.state = dict(game_id='g', turn_id=0, seconds=0, done=False, alerts=[],
@@ -31,6 +32,8 @@ class WindowGame:
             self.state['seconds'] = 10
             self.state['builders'][0]['idle'] = not self.blocked
             self.state['alerts'] = [dict(event='placement_blocked' if self.blocked else 'builder_idle', id=9)]
+            if self.urgent:
+                self.state['alerts'].append(dict(event='harvester_lost', id=20))
             if self.new_producer:
                 self.state['builders'].append(dict(id=10, idle=True, options=[dict(item=41, at_unit_cap=False)]))
                 self.state['alerts'].append(dict(event='build_finished', id=10, item=7))
@@ -143,6 +146,47 @@ class HarnessReceipts(unittest.TestCase):
         self.assertFalse(state['done'])
         self.assertEqual(state['seconds'], 10)
         self.assertEqual(game.sent, [])
+
+    def test_automatic_batch_preserves_an_urgent_all_mode_wake(self):
+        game = WindowGame(urgent=True)
+        plan = loop.StandingPlan()
+        plan.update([dict(builder=9, orders=[dict(op='plan', item=18, at=[2, 2])])], game.state)
+        automatic = []
+        state, _ = loop.advance_window(game, game.state, 120, 120, standing=plan, automatic=automatic)
+        self.assertLessEqual(state['seconds'], 11)
+        self.assertGreater(state['turn_id'], automatic[0]['turn_id'])
+        self.assertEqual(len(game.sent), 1)
+
+    def test_compact_counts_execute_the_chosen_sequence_exactly_then_stop(self):
+        state = dict(builders=[dict(id=9, idle=True, options=[dict(item=41, at_unit_cap=False),
+                                                            dict(item=36, at_unit_cap=False)])])
+        plan = loop.StandingPlan()
+        plan.update([dict(builder=9, orders=[dict(op='queue', item=41, count=6),
+                                           dict(op='queue', item=36, count=4)])], state)
+        emitted = []
+        for remaining in range(9, -1, -1):
+            orders = plan.ready(state)
+            self.assertEqual(len(orders), 1)
+            self.assertNotIn('count', orders[0])  # Native queue means exactly one unit.
+            emitted.append(orders[0]['item'])
+            plan.accept(orders, [dict(ok=True)])
+            self.assertEqual(sum(o.get('count', 1) for row in plan.context() for o in row['orders']), remaining)
+        self.assertEqual(emitted, [41] * 6 + [36] * 4)
+        self.assertEqual(plan.ready(state), [])
+
+    def test_invalid_counts_do_not_partially_replace_existing_future_intent(self):
+        state = dict(builders=[dict(id=i, idle=True, options=[]) for i in (9, 10)])
+        plan = loop.StandingPlan()
+        plan.update([dict(builder=9, orders=[dict(op='queue', item=41, count=3)])], state)
+        before = plan.context()
+        bad_orders = [[dict(op='queue', item=41, count=count)] for count in (True, 0, 11)]
+        bad_orders += [[dict(op='queue', item=41, count=6), dict(op='queue', item=36, count=5)],
+                       [dict(op='plan', item=18, at=[2, 2], count=2)]]
+        for orders in bad_orders:
+            with self.subTest(orders=orders), self.assertRaises(ValueError):
+                plan.update([dict(builder=9, orders=[dict(op='queue', item=41, count=2)]),
+                             dict(builder=10, orders=orders)], state)
+            self.assertEqual(plan.context(), before)
 
     def test_format_correction_uses_same_state_and_keeps_both_receipts(self):
         state = dict(game_id='g', turn_id=47, seconds=754, economy={}, partner={}, builders=[], refineries=[])

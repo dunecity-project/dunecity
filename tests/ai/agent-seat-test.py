@@ -278,7 +278,7 @@ def standing_decision(state):
     for producer in producers:
         if producer['id'] not in existing:
             choice = min((o for o in producer['options'] if o.get('supports_repeat') and not o['at_unit_cap']), key=lambda o: o['cost'])
-            plans.append(dict(builder=producer['id'], orders=[dict(op='queue', item=choice['item']) for _ in range(10)]))
+            plans.append(dict(builder=producer['id'], orders=[dict(op='queue', item=choice['item'], count=10)]))
     orders = [] if producers else [o for o in scripted_orders(state) if o['op'] == 'plan']
     return dict(game_id=state['game_id'], turn_id=state['turn_id'], orders=orders, standing_plan=plans)
 

@@ -23,17 +23,25 @@ class StandingPlan:
             if not isinstance(orders, list) or len(orders) > 10:
                 raise ValueError('standing plan permits at most ten next items per producer')
             commands = []
+            item_count = 0
             for order in orders:
                 if not isinstance(order, dict) or order.get('op') not in ('queue', 'plan'):
                     raise ValueError('standing items must be explicit queue or plan orders')
                 if type(order.get('item')) is not int or order.get('builder', builder) != builder:
                     raise ValueError('standing item needs a numeric item and its own producer')
+                count = order.get('count', 1)
+                if type(count) is not int or count < 1 or (order['op'] == 'plan' and count != 1):
+                    raise ValueError('standing count must be positive; construction needs distinct explicit sites')
+                item_count += count
+                if item_count > 10:
+                    raise ValueError('standing plan permits at most ten next items per producer')
                 command = dict(order, builder=builder)
+                command.pop('count', None)
                 if order['op'] == 'plan':
                     at = order.get('at')
                     if not isinstance(at, list) or len(at) != 2 or any(type(x) is not int for x in at):
                         raise ValueError('standing construction requires the agent\'s explicit coordinates')
-                commands.append(command)
+                commands.append([command, count])
             updates[builder] = deque(commands)
         for builder, commands in updates.items():
             self.pending[builder] = commands
@@ -52,7 +60,7 @@ class StandingPlan:
             producer = owned[builder]
             if not producer['idle']:
                 continue
-            command = commands[0]
+            command = commands[0][0]
             option = next((o for o in producer['options'] if o['item'] == command['item']), None)
             if option is None or option['at_unit_cap']:
                 continue  # A future prerequisite/cap may change; no substitute is selected.
@@ -65,11 +73,18 @@ class StandingPlan:
         for order, result in zip(orders, results):
             builder = order['builder']
             if result['ok']:
-                self.pending[builder].popleft()
+                entry = self.pending[builder][0]
+                if entry[1] > 1:
+                    entry[1] -= 1
+                else:
+                    self.pending[builder].popleft()
                 self.executed += 1
             else:
                 self.blocked[builder] = result['reason']  # Explicit agent revision is required.
 
     def context(self):
-        return [dict(builder=builder, orders=list(orders), blocked_reason=self.blocked.get(builder))
-                for builder, orders in self.pending.items() if orders or builder in self.blocked]
+        return [dict(builder=builder,
+                     orders=[dict(command, count=count) if command['op'] == 'queue' else command
+                             for command, count in entries],
+                     blocked_reason=self.blocked.get(builder))
+                for builder, entries in self.pending.items() if entries or builder in self.blocked]
