@@ -209,6 +209,21 @@ class ReportDeltas(unittest.TestCase):
         text = report.render(after)
         self.assertIn('repair: completed', text)
 
+    def test_compaction_keeps_nonredundant_funding_and_fleet_observations(self):
+        current = state()
+        current['economy'].update(harvester_seconds=120, spice_per_harvester_minute=150, storage_lost=30, sale_received=50)
+        current['fleet'].update(open_trips=2, trip_min_seconds=40, occupied_bay_seconds=60)
+        current['production_lanes'] = {'heavy': dict(policy_factory_target=2, target_basis='advisory policy', busy=1)}
+        projected = compact_state(current)
+        self.assertEqual(projected['economy']['spice_per_harvester_minute'], 150)
+        self.assertEqual(projected['economy']['storage_lost'], 30)
+        self.assertEqual(projected['economy']['sale_received'], 50)
+        self.assertEqual(projected['fleet']['open_trips'], 2)
+        self.assertEqual(projected['fleet']['trip_min_seconds'], 40)
+        self.assertEqual(projected['production_lanes']['heavy']['policy_factory_target'], 2)
+        self.assertNotIn('completed_trips', projected['fleet'])
+        self.assertNotIn('unit_stats', projected)
+
     def test_army_controller_does_not_change_fighting_accounting(self):
         before, after = state(), state()
         text, metrics = fighting(after, before)

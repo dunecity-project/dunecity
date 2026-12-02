@@ -91,12 +91,19 @@ def compact_state(state):
     """Keep actionable queues/options, sites, own positions/HP and visible enemies."""
     view = {key: value for key, value in state.items() if key not in (
         'management', 'unit_stats', 'production_time', 'production_lanes', 'fleet', 'losses', 'partner')}
-    economy_keys = ('starting', 'stored', 'capacity', 'storage_full', 'overflow_headroom', 'power', 'city')
+    economy_keys = ('starting', 'stored', 'capacity', 'storage_full', 'overflow_headroom', 'power', 'city',
+                    'sale_received', 'storage_lost', 'harvester_seconds', 'spice_per_harvester_minute')
     view['economy'] = {key: value for key, value in state['economy'].items() if key in economy_keys}
     view['partner'] = {key: value for key, value in state['partner'].items() if key in ('ownership', 'rally')}
     view['builders'] = [{key: value for key, value in builder.items() if key not in (
         'idle', 'current_item', 'progress_credits', 'hold', 'upgrade_progress_credits', 'build_speed')}
         for builder in state['builders']]
+    view['fleet'] = {key: value for key, value in state.get('fleet', {}).items() if key not in (
+        'completed_trips', 'trip_mean_seconds', 'recent_trips', 'recent_trip_mean_seconds')}
+    view['production_lanes'] = {lane: {key: value for key, value in row.items()
+                                      if key in ('policy_factory_target', 'target_basis')}
+                                for lane, row in state.get('production_lanes', {}).items()
+                                if 'policy_factory_target' in row}
     return view
 
 
