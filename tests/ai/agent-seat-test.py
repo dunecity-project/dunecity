@@ -90,6 +90,7 @@ def builder_case(build, results):
         first_plan = None
         original_sites = []
         edit_done = False
+        planned_footprints = set()
         max_bytes = 0
         while not game.state['done'] and turns < 120:
             state = game.get_state()
@@ -111,6 +112,7 @@ def builder_case(build, results):
                 check(receipt['ok'], f'scripted legal order rejected: {order}: {receipt}')
                 if order['op'] == 'plan':
                     accepted_plans += 1
+                    planned_footprints.add((order['item'], *order['at']))
                     if first_plan is None:
                         first_plan = order
                         producer = next(b for b in state['builders'] if b['id'] == order['builder'])
@@ -119,14 +121,20 @@ def builder_case(build, results):
                     accepted_units += 1
                 if order['op'] == 'move_plan':
                     check(receipt.get('replacement_plans'), 'move did not create real native replacement plans')
+                    item = next(p['item'] for b in state['builders'] if b['id'] == order['builder']
+                                for p in b['queue'] if p['plan_id'] == order['plan_id'])
+                    planned_footprints.add((item, *order['at']))
             game.advance(1 if first_plan and not edit_done else 30)
             turns += 1
             check(game.state['partner']['build_orders'] == 0, 'QuantBot issued agent-owned build/production order')
         final = game.end_game()
         check(turns >= 2, 'agent did not receive multiple turns')
         check(accepted_plans > 0 and final['activation']['placed_buildings'] > 0, 'agent plans never became actual buildings')
+        matched = sum((b['item'], *b['at']) in planned_footprints for b in final['buildings'])
+        check(matched > 0, 'no agent-chosen item was actually placed at its planned coordinates')
         check(accepted_units > 0, 'scripted agent never chose a factory/barracks unit')
-        check(final['economy']['military_spent'] > 0, 'military production never consumed real credits')
+        check(final['economy']['military_spent'] > 0 and final['economy']['army_value_built'] > 0,
+              'military production never paid for and completed a real unit')
         check(edit_done, 'plan edit path was not exercised')
         log = [json.loads(line) for line in (game.results / 'turns.jsonl').read_text().splitlines()]
         check(any(r['kind'] == 'state' and r['data']['cycle'] > initial['cycle'] for r in log), 'turn log lacks observed game states')
@@ -225,6 +233,10 @@ def main():
         subprocess.run(loop, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
     score = json.loads((results / 'loop/score.json').read_text())
     check(score['turn_id'] == 4 and score['cycle'] > 0, 'outside CLI loop did not take four real turns')
+    model_turns = [json.loads(line) for line in (results / 'loop/model-turns.jsonl').read_text().splitlines()]
+    check(len(model_turns) == 4 and all(t['latency_seconds'] >= 0 for t in model_turns), 'loop omitted decision latency receipts')
+    check(all(not t['usage_reported'] and t['tokens'] is None for t in model_turns), 'scripted turns fabricated provider token usage')
+    check(score['scorecard']['turns'] == 4, 'scorecard did not cover the real played turns')
     (results / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     print('AGENT_SEAT_PASS ' + json.dumps(summary, sort_keys=True))
     return 0

@@ -2,6 +2,9 @@
 #include "agent-seat-hooks.h"
 #include <Command.h>
 #include <dunecity/RefineryPlacement.h>
+#include <structures/BuilderBase.h>
+#include <structures/ConstructionYard.h>
+#include <structures/Refinery.h>
 #include <structures/ResearchLab.h>
 #include <structures/StarPort.h>
 #include <units/HarvesterHelpers.h>
@@ -148,6 +151,9 @@ static House* seatHouse=nullptr;
 static bool agentBuild=false;
 static unsigned blockedBuildOrders=0;
 static unsigned quantbotBuildOrders=0;
+static bool militaryItem(int item) {
+    return isUnit(item) && !isHarvesterLikeUnit(item) && item!=Unit_Carryall && item!=Unit_MCV && item!=Unit_Sandworm;
+}
 static Json damageAlerts=Json::array();
 static double militaryPaid=0;
 void damage(const Player* player, const ObjectBase* object, int amount) {
@@ -156,9 +162,7 @@ void damage(const Player* player, const ObjectBase* object, int amount) {
     a["item"]=object->getItemID(); a["cycle"]=currentGame->getGameCycleCount(); damageAlerts.push(std::move(a));
 }
 void productionPaid(const BuilderBase* builder, double credits) {
-    if(seatHouse && builder->getOwner()==seatHouse && isUnit(builder->getCurrentProducedItem())
-       && !isHarvesterLikeUnit(builder->getCurrentProducedItem())
-       && builder->getCurrentProducedItem()!=Unit_Carryall && builder->getCurrentProducedItem()!=Unit_MCV)
+    if(seatHouse && builder->getOwner()==seatHouse && militaryItem(builder->getCurrentProducedItem()))
         militaryPaid+=credits;
 }
 bool ownsBuild(const Player* player) {
@@ -193,13 +197,13 @@ class Session {
     int creditFloor=500;
     Uint32 metricCycle=0;
     double metricSpice=0, metricTax=0, metricSales=0;
-    double militaryBuilt=0, militaryLost=0;
     double metricMilitaryPaid=0;
     std::map<std::string,double> metricLedger;
     std::map<Uint32,double> refineryDeliveries;
     std::map<Uint32,double> harvesterCargo;
     std::map<Uint32,Uint32> harvesterRefinery;
     std::set<std::pair<Uint32,Uint32>> agentPlans;
+    std::map<Uint32,int> builtBaseline, initialLosses;
     std::map<Uint32,int> lossBaseline;
     static Json point(Coord p) { return Json::Array{p.x,p.y}; }
     bool visible(const ObjectBase* object) const {
@@ -272,7 +276,6 @@ class Session {
         }
         for(const auto* u:unitList) if(u->getOwner()==&house) {
             Uint32 id=u->getObjectID();
-            if(!initial && !seen.count(id) && !isHarvesterLikeObject(u)) militaryBuilt+=game.objectData.data[u->getItemID()][u->getProductionHouseID()].price;
             seen[id]={u->getItemID(),cycle};
             if(isHarvesterLikeObject(u)) {
                 double cargo=harvesterGetAmountOfSpice(u).toDouble();
@@ -289,7 +292,6 @@ class Session {
                 if(isHarvesterLikeUnit(it->second.item)) alert("harvester_lost",it->first,it->second.item);
                 else if(RefineryPlacement::refinery(it->second.item)) alert("refinery_lost",it->first,it->second.item);
                 else alert("object_lost",it->first,it->second.item);
-                if(isUnit(it->second.item) && !isHarvesterLikeUnit(it->second.item)) militaryLost+=game.objectData.data[it->second.item][house.getHouseID()].price;
             }
             idle.erase(it->first); waiting.erase(it->first); harvesterCargo.erase(it->first); harvesterRefinery.erase(it->first); it=seen.erase(it);
         }
@@ -307,7 +309,13 @@ class Session {
         e["power"]=Json::Array{house.getProducedPower(),house.getPowerRequirement()};
         e["harvesters"]=house.getNumHarvesters(); e["refineries"]=house.getNumItems(Structure_Refinery)+house.getNumItems(Structure_Doublefinery)+house.getNumItems(Structure_Worfinery);
         e["spice_delivered"]=house.getHarvestedSpice().toDouble(); e["tax_received"]=house.getCityTaxReceipts().toDouble();
-        e["sale_received"]=house.getSaleCredits(); e["army_value_built"]=militaryBuilt; e["army_value_lost"]=militaryLost;
+        double built=0, lost=0;
+        for(int item=Unit_FirstID;item<=Unit_LastID;++item) if(militaryItem(item)) {
+            const int price=game.objectData.data[item][house.getHouseID()].price;
+            built+=(house.getNumBuiltItems(item)-builtBaseline.at(item))*price;
+            lost+=(house.getNumLostItems(item)-initialLosses.at(item))*price;
+        }
+        e["sale_received"]=house.getSaleCredits(); e["army_value_built"]=built; e["army_value_lost"]=lost;
         double elapsed=(game.getGameCycleCount()-metricCycle)*GAMESPEED_DEFAULT/60000.0;
         double spice=house.getHarvestedSpice().toDouble()-metricSpice;
         double tax=house.getCityTaxReceipts().toDouble()-metricTax;
@@ -547,6 +555,8 @@ class Session {
                     if(!port || !port->okToOrder() || !port->getProductionQueueSize()) throw std::runtime_error("no dispatchable Starport order");
                     command(CMD_STARPORT_PLACEORDER,b->getObjectID());
                 } else if(op=="cancel") {
+                    if(const auto* port=dynamic_cast<const StarPort*>(builder); port && !port->okToOrder())
+                        throw std::runtime_error("shipment already dispatched; its items cannot be cancelled");
                     if(o.has("plan_id")) {
                         if(!yard) throw std::runtime_error("not a Construction Yard");
                         Uint32 id=o.at("plan_id").integer(); bool found=false;
@@ -589,7 +599,10 @@ public:
         log.open(std::getenv("AGENT_SEAT_LOG") ? std::getenv("AGENT_SEAT_LOG") : "agent-turns.jsonl",std::ios::trunc);
         if(!log) throw std::runtime_error("cannot create agent turn log");
         militaryPaid=0; damageAlerts=Json::array(); beginMetrics();
-        for(int i=ItemID_FirstID;i<Num_ItemID;++i) lossBaseline[i]=house.getNumLostItems(i);
+        for(int i=ItemID_FirstID;i<Num_ItemID;++i) {
+            lossBaseline[i]=initialLosses[i]=house.getNumLostItems(i);
+            builtBaseline[i]=house.getNumBuiltItems(i);
+        }
         observe(true); alert("ready");
     }
     ~Session() { seatHouse=nullptr; agentBuild=false; }
