@@ -357,7 +357,6 @@ class Session {
         }
         Json result=Json::object();
         constexpr const char* names[]={"heavy","light","air"};
-        const bool power=house.getProducedPower()<house.getPowerRequirement();
         const double seconds=game.getGameCycleCount()*GAMESPEED_DEFAULT/1000.0;
         const int taxPerSecond=seconds>0 ? int(house.getCityTaxReceipts().toDouble()/seconds) : 0;
         for(size_t i=0;i<lanes.size();++i) {
@@ -366,8 +365,7 @@ class Session {
             row["queued_outstanding_credits"]=lane.outstanding;
             row["fundable_backlog_credits"]=std::min(lane.outstanding,double(house.getCredits()));
             row["unit_cap_blocked"]=lane.capped;
-            row["bottleneck"]=lane.capped ? "unit_cap" : power && lane.busy ? "power"
-                : lane.outstanding>0 && house.getCredits()<=0 ? "cash"
+            row["bottleneck"]=lane.capped ? "unit_cap" : lane.outstanding>0 && house.getCredits()<=0 ? "cash"
                 : lane.count==0 ? "no_producer" : lane.idle>0 ? "empty_queue" : "busy_capacity";
             if(i==0) {
                 row["policy_factory_target"]=QuantBotBuildPolicy::desiredHeavyFactories(game.isCitySimEnabled(),taxPerSecond,
@@ -381,6 +379,7 @@ class Session {
     Json unitStats() const {
         Json result=Json::object(); result["since_cycle"]=metricCycle;
         result["combat_scope"]="own credited hits on targets visible at the hit; unit kills only";
+        result["loss_counter_scope"]="own House lost counters; includes departing delivery Carryalls, not combat-only deaths or paid losses";
         Json types=Json::object();
         for(int item=Unit_FirstID;item<=Unit_LastID;++item) {
             const int built=house.getNumBuiltItems(item)-builtBaseline.at(item);
@@ -392,6 +391,7 @@ class Session {
             const auto& before=previous==metricRewards.end() ? empty : previous->second;
             Json row=Json::object(), recent=Json::object();
             row["built"]=built; row["lost"]=lost; row["price"]=game.objectData.data[item][house.getHouseID()].price;
+            row["name"]=getItemNameByID(item);
             row["damage_value"]=total.damageMilli/1000.0; row["kills"]=double(total.kills); row["hits"]=double(total.hits);
             recent["built"]=house.getNumBuiltItems(item)-metricBuilt.at(item);
             recent["lost"]=house.getNumLostItems(item)-metricLost.at(item);

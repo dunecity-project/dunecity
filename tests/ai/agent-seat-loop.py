@@ -71,6 +71,11 @@ Early positive cash flow can fund further legal refineries and power before sust
 spending. A long military queue can consume all future income and starve an economic plan.
 Use finite queues and revise priorities explicitly; do not wait for every bay to be occupied.
 Avoid upgrading idle factories or buying surplus power while income is the binding constraint.
+Production speed does NOT depend on power balance in this engine. Do not wait for enough
+power before queuing units or treat a power shortage as a factory-production bottleneck.
+Producer health DOES scale build speed. Repairing a damaged factory can restore throughput;
+repairing a damaged Windtrap restores output without spending a yard slot on another one.
+Power may matter to other systems; it is not a reason to starve income or military queues.
 unit_cap limit 0 means UNLIMITED, not zero permitted units. Each option's at_unit_cap
 is the authoritative current cap check; do not wait for a positive global limit.
 Offered Refinery sites ALREADY pass the native sand-frontage/no-road rules; do not
@@ -268,7 +273,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
                    '--sandbox', 'read-only', '--skip-git-repo-check', '--cd', str(directory), '--json']
         stdin, engine = None, args.engine
     else:
-        command = ['omp', '-p', '--mode', 'json', '--no-tools', '--tools', '', '--no-session',
+        command = ['omp', '-p', '--mode', 'json', '--no-extensions', '--no-tools', '--tools', '', '--no-session',
                    '--no-context-files', '--no-rules', '--no-skills', '--cwd', str(directory)]
         command += ['--system-prompt', instructions]
         stdin, engine = None, args.engine

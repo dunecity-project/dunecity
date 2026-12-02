@@ -230,6 +230,15 @@ def repeat_case(build, results):
         check(producer is not None, 'repeat fixture never built an eligible producer')
         option = min((o for o in producer['options'] if o['supports_repeat'] and not o['at_unit_cap']), key=lambda o: o['cost'])
         item, builder = option['item'], producer['id']
+        yard = next(b for b in game.state['builders'] if any(o.get('sites') for o in b['options']))
+        refinery = next(o for o in yard['options'] if o['item'] == 10)
+        plan = [dict(op='plan', builder=yard['id'], item=10, at=refinery['sites'][-1])]
+        check(game.send_orders(plan)['results'][0]['ok'], 'power-deficit fixture refinery was refused')
+        while not game.state['done'] and game.state['economy']['refineries'] < 2:
+            game.advance(15)
+        check(game.state['economy']['refineries'] == 2 and
+              game.state['economy']['power'][0] < game.state['economy']['power'][1],
+              'repeat fixture did not activate a real power deficit')
         wrong = game.send_orders([dict(op='repeat', builder=builder, item=item, enabled=1)])
         check(not wrong['results'][0]['ok'], 'nonboolean repeat setting was accepted')
         game.advance(1)
@@ -237,10 +246,16 @@ def repeat_case(build, results):
         receipt = game.send_orders(orders)
         check(receipt['results'][0]['ok'] and receipt['results'][0]['repeating'], 'native repeat was not enabled')
         check(game.send_orders(orders) == receipt, 'repeat retry changed its original receipt')
+        built_under_power_deficit = False
         while not game.state['done'] and game.state['economy']['army_value_built'] < 2 * option['cost']:
             game.advance(15)
+            economy = game.state['economy']
+            built_under_power_deficit |= economy['army_value_built'] > 0 and economy['power'][0] < economy['power'][1]
         check(game.state['economy']['army_value_built'] >= 2 * option['cost'],
               'one repeat order did not produce at least two real units')
+        check(built_under_power_deficit, 'real unit production did not continue through the power deficit')
+        check(all(lane['bottleneck'] != 'power' for lane in game.state['production_lanes'].values()),
+              'observer falsely labelled power as a production block while units were actually being built')
         game.advance(1)
         current = next(b for b in game.state['builders'] if b['id'] == builder)
         stop = [dict(op='repeat', builder=builder, item=item, enabled=False)]
@@ -252,7 +267,8 @@ def repeat_case(build, results):
             game.advance(60)
         check(game.state['economy']['army_value_built'] == before, 'disabled repeat manufactured another unit')
         final = game.end_game()
-        return dict(item=item, army_value_built=final['economy']['army_value_built'])
+        return dict(item=item, army_value_built=final['economy']['army_value_built'],
+                    built_under_power_deficit=built_under_power_deficit)
 
 
 def standing_decision(state):
