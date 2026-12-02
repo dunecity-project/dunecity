@@ -176,7 +176,7 @@ Both recall payloads contained8 real records,roughly5 distinct facts because con
 | 43 | OFF | 977.6 | 12/10 | 12800/2360 | 12730 | 31.8 | 89 | won 18.78m |
 | 43 | ON | 915.2 | 10/9 | 10600/3190 | 9700 | 31.1 | 71 | won 17.19m |
 
-Seed42: ON reduced income912.9→868.5 (-4.9%),R/H9/9→8/8,and changed a1139.824s win to timeout,despite11200→11900 built. Seed43: ON won95.44s sooner (1126.96→1031.52),while income977.6→915.2,R/H12/10→10/9,built12800→10600 and surviving value12700→9670 fell. OFF won2/2,ON1/2; two pairs are not a statistical reliability estimate. Recalled quantity8 is not proof it is sufficient at a different timing.
+Seed42: ON reduced income912.9→868.5 (-4.9%),R/H9/9→8/8,and changed a1139.824s win to timeout,despite11200→11900 built. Seed43: ON won95.44s sooner (1126.96→1031.52),while income977.6→915.2,R/H12/10→10/9,built12800→10600 and surviving value12730→9700 fell. OFF won2/2,ON1/2; two pairs are not a statistical reliability estimate. Recalled quantity8 is not proof it is sufficient at a different timing.
 
 This is external episodic recall,not model-weight training. All four games completed synchronous lesson writes. `clean-study/results.json`,`recall-seed42.json`,`recall-seed43.json` and per-game manifests/lesson receipts preserve the frozen treatment. `learning-pairs-memory-receipt.json` records the final positive/negative synthesis in `dunecity-play`. Learning on the later standing winner was not tested.
 
