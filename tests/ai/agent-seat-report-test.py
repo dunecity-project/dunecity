@@ -151,7 +151,7 @@ class ReportDeltas(unittest.TestCase):
         self.assertIn('paid 100%', text)
         self.assertIn('blocked: awaiting dispatch', text)
         producer['shipment_awaits_dispatch'] = False
-        self.assertIn('delivery ETA 32s', ManagementReport.progress(producer, queue, current))
+        self.assertIn('delivery ETA at least 32s (plus carrier transit)', ManagementReport.progress(producer, queue, current))
 
     def test_repair_uses_observed_rate_and_research_uses_native_cycle_progress(self):
         before = state()

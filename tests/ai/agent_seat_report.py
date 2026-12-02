@@ -161,7 +161,8 @@ class ManagementReport:
             reason = ('awaiting dispatch' if producer['shipment_awaits_dispatch'] else
                       'unit cap' if option.get('at_unit_cap') else None)
             eta = None if reason else producer['shipment_seconds'] + 2 * queue.get('sequence', 1)
-            return f"paid {fraction * 100:.0f}%, delivery ETA {number(eta)}s" + (f", blocked: {reason}" if reason else '')
+            return (f"paid {fraction * 100:.0f}%, delivery ETA unknown, blocked: {reason}" if reason else
+                    f"paid {fraction * 100:.0f}%, delivery ETA at least {number(eta)}s (plus carrier transit)")
         if not reason:
             reason = ('on hold' if producer['hold'] else 'unit cap' if option.get('at_unit_cap') else
                       'cash' if state['economy']['credits'] <= 0 and fraction < 1 else

@@ -207,6 +207,31 @@ class HarnessReceipts(unittest.TestCase):
         self.assertEqual(sum(a['tokens']['totalTokens'] for a in metadata['attempts']), 60)
         self.assertEqual(state['turn_id'], 47)
 
+    def test_wrong_game_identity_gets_one_correction_without_rewriting_or_accepting_it(self):
+        state = dict(game_id='b729bca622b847a2a76d426faebed6d7', turn_id=43, seconds=539,
+                     economy={}, partner={}, builders=[], refineries=[])
+        valid = dict(game_id=state['game_id'], turn_id=43, orders=[])
+        wrong = dict(valid, game_id='b729bca622847a2a76d426faebed6d7')
+        def raw(decision):
+            return json.dumps(dict(type='message_end', message=dict(role='assistant', stopReason='stop',
+                model='gpt-6.1-sol', content=[dict(type='text', text=json.dumps(decision))],
+                usage=dict(input=10, output=20, totalTokens=30))))
+        args = SimpleNamespace(command=None, engine='omp', model='openai-codex/gpt-6.1-sol',
+                               effort='low', agent_timeout=5, planning_guidance='baseline', observation_detail=6)
+        with TemporaryDirectory() as directory, patch.object(loop, 'run_command',
+                side_effect=[(raw(wrong), 1.0), (raw(valid), 2.0)]) as run:
+            orders, metadata = loop.invoke(args, state, Path(directory), '')
+        self.assertEqual(orders, [])
+        self.assertEqual(len(metadata['attempts']), 2)
+        self.assertEqual(sum(a['tokens']['totalTokens'] for a in metadata['attempts']), 60)
+        self.assertIn(state['game_id'], run.call_args.args[0][-1])
+        self.assertEqual(state['turn_id'], 43)
+        with TemporaryDirectory() as directory, patch.object(loop, 'run_command',
+                side_effect=[(raw(wrong), 1.0), (raw(wrong), 2.0)]):
+            with self.assertRaises(loop.DecisionFormatError) as caught:
+                loop.invoke(args, state, Path(directory), '')
+        self.assertEqual(len(caught.exception.attempts), 2)
+
     def test_cache_tokens_are_not_omitted_or_double_counted(self):
         claude = loop.token_counts(dict(input_tokens=2, output_tokens=30, cache_creation_input_tokens=3362,
                                         cache_read_input_tokens=649))

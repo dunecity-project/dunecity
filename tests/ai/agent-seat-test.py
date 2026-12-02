@@ -328,9 +328,15 @@ def main():
     parser.add_argument('--results', type=Path)
     parser.add_argument('--decide', action='store_true')
     parser.add_argument('--decide-standing', action='store_true')
+    parser.add_argument('--decide-correction', action='store_true')
     args = parser.parse_args()
     if args.decide_standing:
         print(json.dumps(standing_decision(json.load(sys.stdin))))
+        return 0
+    if args.decide_correction:
+        state = json.load(sys.stdin)
+        game_id = state['game_id'] if 'format_correction' in state['decision_context'] else state['game_id'][:-1]
+        print(json.dumps(dict(game_id=game_id, turn_id=state['turn_id'], orders=scripted_orders(state))))
         return 0
     if args.decide:
         state = json.load(sys.stdin)
@@ -356,6 +362,14 @@ def main():
     check(len(model_turns) == 4 and all(t['latency_seconds'] >= 0 for t in model_turns), 'loop omitted decision latency receipts')
     check(all(not t['usage_reported'] and t['tokens'] is None for t in model_turns), 'scripted turns fabricated provider token usage')
     check(score['scorecard']['turns'] == 4, 'scorecard did not cover the real played turns')
+    corrected = list(loop)
+    corrected[corrected.index(str(results / 'loop'))] = str(results / 'corrected')
+    corrected[-1] = shlex.join([sys.executable, str(Path(__file__).resolve()), '--decide-correction'])
+    with (results / 'corrected.log').open('w') as log:
+        subprocess.run(corrected, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
+    score = json.loads((results / 'corrected/score.json').read_text())
+    check(score['turn_id'] == 4 and score['scorecard']['agent_calls'] == 8,
+          'identity correction advanced/submitted twice or hid corrected CLI calls')
     standing = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'), '--build-dir', str(args.build_dir),
                 '--results', str(results / 'standing'), '--minutes', '3', '--seconds', '120',
                 '--min-decision-seconds', '120', '--max-turns', '16', '--strategy', 'standing',

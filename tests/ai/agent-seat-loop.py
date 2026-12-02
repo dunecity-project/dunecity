@@ -316,17 +316,34 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
     attempts = []
     for attempt in range(2):
         suffix = '' if attempt == 0 else '.format-retry'
-        raw, latency = run_command(command, stdin, directory / f'turn-{turn}{suffix}.agent.json',
-                                   directory / f'turn-{turn}{suffix}.agent.stderr', args.agent_timeout)
+        started, latency = time.monotonic(), None
         try:
+            raw, latency = run_command(command, stdin, directory / f'turn-{turn}{suffix}.agent.json',
+                                       directory / f'turn-{turn}{suffix}.agent.stderr', args.agent_timeout)
             response, usage, actual_model = decode_reply(raw, engine)
+            if response.get('game_id') != state['game_id'] or response.get('turn_id') != turn:
+                raise DecisionFormatError('game_id or turn_id does not match this paused state', usage, actual_model)
+            if not isinstance(response.get('orders'), list):
+                raise DecisionFormatError('orders must be an array', usage, actual_model)
+            next_notes = response.get('notes', notes)
+            if not isinstance(next_notes, str) or len(next_notes) > 4000:
+                raise DecisionFormatError('notes must be a string of at most 4000 characters', usage, actual_model)
+            goals = response.get('goals')
+            if goals is not None and (not isinstance(goals, list) or len(goals) > 10 or any(
+                    not isinstance(g, dict) or g.get('metric') not in (
+                        'refineries', 'harvesters', 'income_per_minute', 'army_value', 'army_value_built') or
+                    type(g.get('target')) not in (int, float) or not math.isfinite(g['target']) or g['target'] < 0 for g in goals)):
+                raise DecisionFormatError('goals need supported metrics and finite nonnegative targets', usage, actual_model)
         except DecisionFormatError as error:
             attempts.append(dict(latency_seconds=latency, tokens=error.usage, reported_model=error.model,
                                  error=str(error)))
             if attempt:
                 error.attempts = attempts
                 raise
-            correction = '\nFORMAT CORRECTION: Your previous reply was not a JSON-only decision. Return only the required JSON object for this unchanged state, with no explanation or Markdown.'
+            correction = ('\nFORMAT CORRECTION: The previous decision was invalid: ' + str(error) +
+                          '. Return only the required JSON object for this unchanged paused state, with ' +
+                          json.dumps(dict(game_id=state['game_id'], turn_id=turn), separators=(',', ':')) +
+                          '. No explanation or Markdown.')
             if stdin is None:
                 command[-1] += correction
             else:
@@ -334,21 +351,13 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
                 stdin = json.dumps(dict(management_report=report, **visible_state,
                                         decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
             continue
+        except (ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+            attempts.append(dict(latency_seconds=latency if latency is not None else time.monotonic() - started,
+                                 tokens=None, reported_model=None, error=str(error)))
+            error.attempts = attempts
+            raise  # Infrastructure errors are not retried and never trigger a paid fallback.
         attempts.append(dict(latency_seconds=latency, tokens=usage, reported_model=actual_model))
         break
-    if response.get('game_id') != state['game_id'] or response.get('turn_id') != turn:
-        raise ValueError('Agent response has wrong game_id or turn_id')
-    if not isinstance(response.get('orders'), list):
-        raise ValueError('Agent must return an orders array')
-    notes = response.get('notes', notes)
-    if not isinstance(notes, str) or len(notes) > 4000:
-        raise ValueError('Optional notes must be a string of at most 4000 characters')
-    goals = response.get('goals')
-    if goals is not None and (not isinstance(goals, list) or len(goals) > 10 or any(
-            not isinstance(g, dict) or g.get('metric') not in (
-                'refineries', 'harvesters', 'income_per_minute', 'army_value', 'army_value_built') or
-            type(g.get('target')) not in (int, float) or not math.isfinite(g['target']) or g['target'] < 0 for g in goals)):
-        raise ValueError('goals must be at most ten supported metrics with finite nonnegative numeric targets')
     return response['orders'], dict(engine=engine, model=args.model, reported_model=actual_model,
                                     tokens=usage, attempts=attempts, standing_plan=response.get('standing_plan'),
                                     usage_reported=any(a['tokens'] is not None for a in attempts),
@@ -356,7 +365,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
                                     state_bytes_before=len(raw_payload.encode()), state_bytes=len(payload.encode()),
                                     prompt_bytes_before=len(instructions.encode()) + len(raw_prompt.encode()),
                                     prompt_bytes=len(instructions.encode()) + len(prompt.encode()),
-                                    report_bytes=len(report.encode()), goals=goals, notes=notes)
+                                    report_bytes=len(report.encode()), goals=goals, notes=next_notes)
 
 
 def memory_hook(command, payload, directory, name, timeout):
@@ -503,7 +512,7 @@ def main():
         report_file.write_text('# Game management report\n\n')
         standing = StandingPlan() if 'standing' in args.strategy else None
         automatic_count = 0
-        rejected = turns = native_turns = 0
+        rejected = turns = native_turns = agent_calls = 0
         failure = None
         reasons = Counter()
         latencies, token_usage = [], Counter()
@@ -521,12 +530,13 @@ def main():
                                             usage_reported=False, latency_seconds=0.0, notes='')
             else:
                 try:
-                    args.standing_context = standing.context() if standing is not None else None
                     args.plan_revision_due = turns % args.plan_refresh_turns == 0
                     orders, metadata = invoke(args, state, game.results, knowledge, notes, previous)
+                    agent_calls += len(metadata['attempts'])
                     if standing is not None:
                         standing.update(metadata.pop('standing_plan'), state)
                 except (ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+                    agent_calls += len(getattr(error, 'attempts', []))
                     failure = dict(type=type(error).__name__, message=str(error),
                                    turn_id=state['turn_id'], seconds=state['seconds'],
                                    attempts=getattr(error, 'attempts', []))
@@ -601,14 +611,14 @@ def main():
         idle_seconds = sum(row['idle_seconds'] for row in idle.values())
         available_seconds = sum(row['available_seconds'] for row in idle.values())
         ordered_latencies = sorted(latencies)
-        final['scorecard'] = dict(turns=turns, native_turns=native_turns, game_seconds=elapsed,
+        final['scorecard'] = dict(turns=turns, native_turns=native_turns, agent_calls=agent_calls, game_seconds=elapsed,
                                  automatic_orders=automatic_count,
                                  rejected_orders=rejected, rejection_reasons=dict(reasons),
                                  producer_idle_measurement='native_cycle_observer_left_endpoint',
                                  latency_mean_seconds=sum(latencies) / turns if turns else None,
                                  latency_p50_seconds=(ordered_latencies[(turns - 1) // 2] + ordered_latencies[turns // 2]) / 2 if turns else None,
                                  latency_p95_seconds=ordered_latencies[math.ceil(turns * .95) - 1] if turns else None,
-                                 tokens=dict(token_usage) if usage_turns else None, usage_reported_turns=usage_turns,
+                                 tokens=dict(token_usage) if token_usage else None, usage_reported_turns=usage_turns,
                                  producer_idle_seconds=idle_seconds, producer_available_seconds=available_seconds,
                                  producer_idle_fraction=idle_seconds / available_seconds if available_seconds else None,
                                  producers=dict(idle), income_per_game_minute=income * 60 / elapsed if elapsed else None,
@@ -625,7 +635,7 @@ def main():
                                  storage_lost=end['storage_lost'] - start['storage_lost'])
         final['scorecard']['fighting'] = reporter.metrics
         with report_file.open('a') as report_log:
-            report_log.write(f"Execution: {final['execution_status']}; calls {turns if args.preset != 'none' else 0}; "
+            report_log.write(f"Execution: {final['execution_status']}; agent CLI calls {agent_calls}; decisions {turns}; "
                              f"tokens {token_usage.get('total', 'unreported')}; producer idle "
                              f"{idle_seconds:.1f}/{available_seconds:.1f}s.\n")
         (game.results / 'score.json').write_text(json.dumps(final, indent=2) + '\n')
