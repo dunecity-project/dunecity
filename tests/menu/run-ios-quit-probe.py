@@ -14,7 +14,6 @@ import plistlib
 import re
 import shlex
 import shutil
-import socket
 import subprocess
 import time
 
@@ -22,8 +21,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def run(command, **kwargs):
-    return subprocess.run(command, check=True, text=True, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, **kwargs).stdout
+    try:
+        return subprocess.run(command, check=True, text=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, **kwargs).stdout
+    except subprocess.CalledProcessError as error:
+        print(error.stdout, flush=True)
+        raise
 
 
 def wait_for(predicate, description, seconds=30):
@@ -40,7 +43,8 @@ def main():
     parser.add_argument('--build-dir', type=Path, default=ROOT / 'build-ios-sim')
     parser.add_argument('--output-dir', type=Path, required=True)
     args = parser.parse_args()
-    if socket.gethostname().lower().find('mini') < 0:
+    hardware = json.loads(run(['system_profiler', 'SPHardwareDataType', '-json']))
+    if hardware['SPHardwareDataType'][0]['machine_name'] != 'Mac mini':
         parser.error('This graphical simulator regression must run on the Mini')
     os.environ.setdefault('DEVELOPER_DIR', '/Applications/Xcode.app/Contents/Developer')
     build, out = args.build_dir.resolve(), args.output_dir.resolve()
@@ -127,6 +131,7 @@ def main():
                 pass
             else:
                 raise RuntimeError('Simulator app process remains alive after ' + mode)
+            time.sleep(1)  # Let SpringBoard finish its app-close animation.
             run(['xcrun', 'simctl', 'io', udid, 'screenshot', str(out / (mode + '-home.png'))])
             results.append(dict(mode=mode, pid=pid, exited=True, menu=str(out / (mode + '-menu.png')),
                                 home=str(out / (mode + '-home.png'))))
