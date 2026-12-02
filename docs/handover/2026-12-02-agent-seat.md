@@ -31,6 +31,8 @@ python3 tests/ai/agent_seat.py --build-dir build-int --results /path/to/results/
 # Default engine is `omp -p`; Claude Code is an explicit alternative.
 python3 tests/ai/agent-seat-loop.py --build-dir build-int --results /path/to/results/omp
 python3 tests/ai/agent-seat-loop.py --build-dir build-int --results /path/to/results/claude --engine claude
+python3 tests/ai/agent-seat-loop.py --build-dir build-int --results /path/to/results/openai --engine omp --model openai/gpt-5.2
+python3 tests/ai/agent-seat-loop.py --build-dir build-int --results /path/to/results/codex --engine codex --model gpt-5.2
 
 # Deterministic outside-process agent, zero model calls.
 python3 tests/ai/agent-seat-loop.py --build-dir build-int --results /path/to/results/scripted \
@@ -43,6 +45,10 @@ python3 tests/ai/agent-seat-mcp.py --build-dir /absolute/build-int --results /ab
 The Python `Game` class in `tests/ai/agent_seat.py` exposes `get_state()`, `send_orders(orders)`, `advance(seconds=30)`, `end_game()` and deterministic process cleanup. `Game(...)` starts a real game. MCP exposes `new_game`, `get_state`, `send_orders`, `advance`, `end_game`. `new_game` requires a caller-generated `request_id`; retrying it with identical options returns the original game rather than creating another one.
 
 `--fog`/`--no-fog`, `--seed`, `--minutes`, `--mod`, `--level`, `--credit-floor` and `--preset` configure a game. The default interval is 30 game seconds (1,875 ticks); `advance` accepts 1–300 seconds. The simulator never ticks while awaiting an agent request. `--agent-timeout` bounds each LLM CLI invocation; an error stops/reaps that game, never silently substitutes orders. `--max-turns` bounds the outside loop. `--command` reads a raw state object on stdin and returns a decision object; no shell is invoked.
+
+The loop accepts `--model` for OMP, Claude Code and Codex; OMP can select Anthropic or OpenAI models with its ordinary provider/model identifier. `--command` supports a literal `{model}` argument substitution for other harnesses. Every game is one command with a fixed seed, campaign level, mod and time horizon. `model-turns.jsonl` records requested/reported model, provider-reported token usage (null with an explicit `usage_reported:false` when unavailable), measured CLI latency, exact orders/rejection reasons and economy/army state per turn. `score.json` adds a comparable economy/military scorecard; no invented composite strength score is used.
+
+`--recall-command` and `--lesson-command` are optional bounded subprocess hooks, **off by default**, for the separate `dunecity-play` memory integration. The recall command reads setup JSON and emits advisory play knowledge; the lesson command reads the actual final scorecard JSON and performs its configured post-game write. Neither hook silently substitutes data after failure. These hooks run real supplied commands but this slice does not install/configure the Hindsight bank or assert that a memory write occurred when no hook was supplied.
 
 ## Schema 1 and turn contract
 
@@ -97,6 +103,6 @@ Stefan explicitly narrowed the first delivery to this working builder/economy MV
 
 ## Evidence and limits
 
-The CTest emits `AGENT_SEAT_PASS` and writes `summary.json`; each game's `turns.jsonl` retains states, exact submitted orders, outcomes/reasons and economy metrics. `score.json` is the outside loop's final state. Native `game/run.log`, `game/build.log` and `launcher.log` preserve failures. The client owns/reaps its child process group on disconnect or timeout. MCP owns at most four live games and reaps them on EOF.
+The CTest emits `AGENT_SEAT_PASS` and writes `summary.json`; each game's `turns.jsonl` retains states, exact submitted orders, outcomes/reasons and economy metrics. `model-turns.jsonl` is the outside loop's model/latency/usage/decision record; `score.json` is its final state plus economy/military scorecard. Native `game/run.log`, `game/build.log` and `launcher.log` preserve failures. The client owns/reaps its child process group on disconnect or timeout. MCP owns at most four live games and reaps them on EOF.
 
 Not established by this slice: strategic strength or economic superiority, a live OMP/Claude gameplay match, durable game recovery, accepted research/repair/sale in every ruleset, comprehensive plan-reorder edge cases, fair competitive fog-of-war, or recorded replays. Fog is configurable and enemy observations are visibility-filtered, but the existing partner AI's knowledge and native planning visibility have not been qualified for fair public benchmarking. The headless runner still does not record replay files. Windows transport is not implemented; this MVP is POSIX (Mini/Linux).

@@ -889,6 +889,9 @@ else:
             agent_compile_commands[name] = [arg.replace('@SOURCE@', marker + '_SOURCE@')
                                             .replace('@OBJECT@', marker + '_OBJECT@')
                                             for arg in compile_command]
+            # Generated replacements no longer have the original .cpp's local include directory.
+            source_directory = 'structures' if name == 'BuilderBase' else 'players'
+            agent_compile_commands[name] += ['-I', str(root / 'src' / source_directory)]
             matches = [arg for arg in link if arg.replace('\\', '/').endswith('/' + name + '.cpp' + object_suffix)]
             if len(matches) != 1:
                 raise RuntimeError('Expected one agent-hook object: ' + name)

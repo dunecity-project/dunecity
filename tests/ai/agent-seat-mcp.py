@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import sys
+import uuid
 from agent_seat import Game
 
 
@@ -69,7 +70,7 @@ def main():
                                 raise ValueError('unsupported game option')
                             if not 1 <= values.get('minutes', 5) <= 120 or not 1 <= values.get('level', 4) <= 9:
                                 raise ValueError('minutes or level out of range')
-                            game = Game(args.build_dir, args.results / ('game-' + str(len(creations))), **values)
+                            game = Game(args.build_dir, args.results / ('game-' + uuid.uuid4().hex), **values)
                             games[game.game_id] = game
                             value = game.state
                             creations[key] = (encoded, value)
@@ -77,14 +78,16 @@ def main():
                         game_id = values.pop('game_id')
                         turn_id = values.pop('turn_id')
                         if name == 'end_game' and game_id in ended:
-                            value = ended[game_id]
+                            ended_turn, value = ended[game_id]
+                            if turn_id != ended_turn:
+                                raise ValueError('end_game retry has different turn_id')
                         else:
                             game = games[game_id]
                             if name == 'end_game':
                                 if turn_id != game.turn_id:
                                     raise ValueError('stale or future turn_id')
                                 value = game.end_game()
-                                ended[game_id] = value
+                                ended[game_id] = (turn_id, value)
                                 del games[game_id]
                             else:
                                 value = game.request(name, turn_id=turn_id, **values)

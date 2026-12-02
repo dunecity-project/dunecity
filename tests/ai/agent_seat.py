@@ -168,7 +168,7 @@ class Game:
         if self.closed:
             return
         self.closed = True
-        if hasattr(self, 'process'):
+        if hasattr(self, 'process') and self.process.poll() is None:
             try:
                 os.killpg(self.process.pid, signal.SIGTERM)
             except ProcessLookupError:
