@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Thin synchronous client for the real, test-only DuneCity builder seat (schema 1).
+
+No model SDK or MCP dependency. The native game owns the simulation, authority checks,
+plans, queues, turn IDs and retry receipts. This module owns its child and transport.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import selectors
+import signal
+import subprocess
+import sys
+import time
+import uuid
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def probe_hook_sources(root):
+    """Generate private replacements, never edit or recompile the shipped game's sources.
+
+    The normal Both role retains its *full* harvester/army/defence controller. Only its
+    build pass and city construction are skipped; the common executor gates also stop
+    replacement/placement/upgrade orders from callbacks outside that pass.
+    """
+    header = '#include "' + (root / 'tests/ai/agent-seat-hooks.h').as_posix() + '"\n'
+    core = (root / 'src/players/QuantBot.cpp').read_text()
+    changes = {
+        'build(militaryValue);': 'if (AgentSeat::ownsBuild(this)) fighterPass(); else build(militaryValue);',
+        'manageCityBuilding();': 'if (!AgentSeat::ownsBuild(this)) manageCityBuilding();',
+        'updateRedevelopmentOrders();': 'if (!AgentSeat::ownsBuild(this)) updateRedevelopmentOrders();',
+        'keepParkPassages();': 'if (!AgentSeat::ownsBuild(this)) keepParkPassages();',
+    }
+    for old, new in changes.items():
+        expected = 2 if old == 'build(militaryValue);' else 1
+        if core.count(old) != expected:
+            raise RuntimeError('Agent seat QuantBot hook changed: ' + old)
+        core = core.replace(old, new)
+    damage_hook = 'void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID) {'
+    if core.count(damage_hook) != 1:
+        raise RuntimeError('Agent seat damage hook changed')
+    core = core.replace(damage_hook, damage_hook + '\n    AgentSeat::damage(this, pObject, damage);')
+    player = (root / 'src/players/Player.cpp').read_text()
+    import re
+    gates = {
+        'doProduceItem': False, 'doCancelItem': False, 'doSetOnHold': False,
+        'doSetBuildSpeedLimit': False, 'doBuildRandom': False, 'doPlaceOrder': False,
+        'doUpgrade': True, 'doUpgradeScoutpost': True, 'doPlaceStructure': True,
+        'doReservePlacement': True, 'doCancelReservation': True, 'doBuyCityAirplane': True,
+        'doDeploy': True,
+    }
+    for name, returns_bool in gates.items():
+        pattern = r'((?:void|bool) Player::' + name + r'\([^{}]*\)(?: const)? \{)'
+        suffix = '\n    if (AgentSeat::blockBuild(this)) return' + (' false;' if returns_bool else ';')
+        player, count = re.subn(pattern, lambda match: match[1] + suffix, player)
+        if count != 1:
+            raise RuntimeError('Agent seat Player hook changed: ' + name)
+    builder = (root / 'src/structures/BuilderBase.cpp').read_text()
+    paid_hook = '            if(currentProducedItem == Structure_RepairYard && AITelemetry::log().repairActive())'
+    if builder.count(paid_hook) != 1:
+        raise RuntimeError('Agent seat production payment hook changed')
+    builder = builder.replace(paid_hook,
+                              '            AgentSeat::productionPaid(this, (productionProgress - oldProgress).toDouble());\n'
+                              + paid_hook)
+    return {'QuantBot': header + core, 'Player': header + player, 'BuilderBase': header + builder}
+
+class Game:
+    def __init__(self, build_dir, results, *, preset='builder', seed=42, minutes=5,
+                 mod='vanilla', level=4, fog=False, credit_floor=500, timeout=180,
+                 extra_args=()):
+        if preset not in ('builder', 'none'):
+            raise ValueError('MVP presets: builder or none')
+        self.game_id = uuid.uuid4().hex
+        self.turn_id = 0
+        self.timeout = timeout
+        self.closed = False
+        self.results = Path(results).resolve()
+        self.results.mkdir(parents=True, exist_ok=True)
+        self.log = (self.results / 'launcher.log').open('wb')
+        self.command = [sys.executable, str(ROOT / 'tests/ai/run-campaign-balance.py'),
+                        '--build-dir', str(Path(build_dir).resolve()), '--output-dir', str(self.results / 'game'),
+                        '--agent-seat', preset, '--headless-assets',
+                        '--seed', str(seed), '--minutes', str(minutes), '--mod', mod, '--level', str(level),
+                        '--partner-difficulty', 'hard', '--wall-timeout', str(max(600, timeout)), *extra_args]
+        native_read, self.write_fd = os.pipe()
+        self.read_fd, native_write = os.pipe()
+        self.buffer = b''
+        self.selector = selectors.DefaultSelector()
+        self.selector.register(self.read_fd, selectors.EVENT_READ)
+        self.env = dict(os.environ, AGENT_SEAT_GAME_ID=self.game_id,
+                        AGENT_SEAT_READ_FD=str(native_read), AGENT_SEAT_WRITE_FD=str(native_write),
+                        AGENT_SEAT_FOG=str(int(fog)), AGENT_SEAT_CREDIT_FLOOR=str(credit_floor),
+                        AGENT_SEAT_LOG=str(self.results / 'turns.jsonl'))
+        try:
+            self.process = subprocess.Popen(self.command, env=self.env, stdout=self.log, stderr=self.log,
+                                            pass_fds=(native_read, native_write), start_new_session=True)
+        finally:
+            os.close(native_read)
+            os.close(native_write)
+        try:
+            self.state = self._read()
+            if self.state.get('game_id') != self.game_id:
+                raise RuntimeError('Native game did not acknowledge the requested seat')
+        except BaseException:
+            self.close()
+            raise
+
+    def _read(self):
+        deadline = time.monotonic() + self.timeout
+        while b'\n' not in self.buffer:
+            left = deadline - time.monotonic()
+            if left <= 0 or not self.selector.select(left):
+                raise TimeoutError(f'Game transport timed out; diagnostics: {self.results / "launcher.log"}')
+            chunk = os.read(self.read_fd, 65536)
+            if not chunk:
+                raise RuntimeError(f'Game transport closed; diagnostics: {self.results / "launcher.log"}')
+            self.buffer += chunk
+            if len(self.buffer) > 4 * 1024 * 1024:
+                raise RuntimeError('Game reply exceeds 4 MiB')
+        line, self.buffer = self.buffer.split(b'\n', 1)
+        return json.loads(line)
+
+    def request(self, method, *, turn_id=None, **parameters):
+        if self.closed:
+            raise RuntimeError('Game is closed')
+        request = dict(schema=1, method=method, game_id=self.game_id,
+                       turn_id=self.turn_id if turn_id is None else turn_id, **parameters)
+        payload = (json.dumps(request, separators=(',', ':')) + '\n').encode()
+        if len(payload) > 65536:
+            raise ValueError('Request exceeds 64 KiB')
+        # A single request/response stream, deliberately not safe for concurrent callers.
+        view = memoryview(payload)
+        while view:
+            written = os.write(self.write_fd, view)
+            view = view[written:]
+        response = self._read()
+        if 'error' in response:
+            raise ValueError(response['error'])
+        if 'cycle' in response and response.get('turn_id', -1) >= self.turn_id:
+            self.state = response
+            self.turn_id = response['turn_id']
+        return response
+
+    def get_state(self, **kwargs):
+        return self.request('get_state', **kwargs)
+
+    def send_orders(self, orders, **kwargs):
+        return self.request('send_orders', orders=orders, **kwargs)
+
+    def advance(self, seconds=30, **kwargs):
+        return self.request('advance', seconds=seconds, **kwargs)
+
+    def end_game(self):
+        if self.closed:
+            return self.state
+        try:
+            self.state = self.request('end_game')
+            self.process.wait(timeout=10)
+            if self.process.returncode:
+                raise RuntimeError(f'Game exited {self.process.returncode}; see {self.results / "launcher.log"}')
+            return self.state
+        finally:
+            self.close()
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        if hasattr(self, 'process') and self.process.poll() is None:
+            os.killpg(self.process.pid, signal.SIGTERM)
+            try:
+                self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(self.process.pid, signal.SIGKILL)
+                self.process.wait()
+        self.selector.close()
+        os.close(self.read_fd)
+        os.close(self.write_fd)
+        self.log.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
+def arguments(parser):
+    parser.add_argument('--build-dir', type=Path, default=ROOT / 'build-int')
+    parser.add_argument('--results', type=Path, required=True)
+    parser.add_argument('--preset', choices=('builder', 'none'), default='builder')
+    parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--minutes', type=int, default=5)
+    parser.add_argument('--mod', default='vanilla')
+    parser.add_argument('--level', type=int, choices=range(1, 10), default=4)
+    parser.add_argument('--fog', action=argparse.BooleanOptionalAction, default=False)
+    parser.add_argument('--credit-floor', type=int, default=500)
+    parser.add_argument('--timeout', type=int, default=180)
+
+
+def game_from_args(args):
+    return Game(args.build_dir, args.results, preset=args.preset, seed=args.seed,
+                minutes=args.minutes, mod=args.mod, level=args.level, fog=args.fog,
+                credit_floor=args.credit_floor, timeout=args.timeout)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    arguments(parser)
+    args = parser.parse_args()
+    game = game_from_args(args)
+    try:
+        print(json.dumps(game.state, separators=(',', ':')), flush=True)
+        for line in sys.stdin:
+            try:
+                request = json.loads(line)
+                if request.get('game_id') != game.game_id:
+                    raise ValueError('wrong game_id')
+                method = request.pop('method')
+                request.pop('game_id')
+                if request.pop('schema', 1) != 1:
+                    raise ValueError('unsupported schema')
+                response = game.request(method, **request)
+                print(json.dumps(response, separators=(',', ':')), flush=True)
+                if method == 'end_game':
+                    game.process.wait(timeout=10)
+                    return game.process.returncode
+            except (ValueError, KeyError, TypeError) as error:
+                print(json.dumps({'error': str(error)}), flush=True)
+    finally:
+        game.close()
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
