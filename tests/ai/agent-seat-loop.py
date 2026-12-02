@@ -23,6 +23,8 @@ EVERY order, including move_plan, cancel, repair and research, requires "builder
 Orders (numeric IDs, coordinates [x,y]):
 plan: {"op":"plan","builder":ID,"item":ITEM,"at":[x,y]}
 queue: {"op":"queue","builder":ID,"item":ITEM}
+repeat: {"op":"repeat","builder":ID,"item":ITEM,"enabled":true} (or false to stop).
+Only supports_repeat options accept it; disabling repeat does not cancel an already queued item.
 move_plan: {"op":"move_plan","builder":ID,"plan_id":PLAN,"at":[x,y]}
 cancel: {"op":"cancel","builder":ID,"plan_id":PLAN} or {"op":"cancel","builder":ID,"item":ITEM}
 reorder_plans: {"op":"reorder_plans","builder":ID,"plan_ids":[ALL_PLAN_IDS_IN_ORDER]}
@@ -74,6 +76,28 @@ is the authoritative current cap check; do not wait for a positive global limit.
 Offered Refinery sites ALREADY pass the native sand-frontage/no-road rules; do not
 defer a legal offered site because you cannot separately inspect its terrain.
 Record your next income investment and its trigger in notes, not only a distant army target.
+"""
+
+DEEP_QUEUE_GUIDANCE = """
+Target: no producer idle through lack of agent orders. Plan several legal non-overlapping
+buildings ahead and queue up to ten desired units per producer in one turn, even if unfunded.
+The batch limit is 64 orders, not one per producer. Native queues persist. Prefer
+{"op":"repeat","builder":ID,"item":ITEM,"enabled":true} for sustainable continuous unit
+production where supports_repeat is true; disable it explicitly when priorities change.
+Deep military queues must not starve the refinery/power investments needed to fund them.
+"""
+
+STANDING_GUIDANCE = """
+In addition to orders, return "standing_plan":[{"builder":ID,"orders":[
+{"op":"queue","item":ITEM},{"op":"plan","item":ITEM,"at":[x,y]}]}].
+Write the next ten desired items per known producer at the first decision and each
+plan_revision_due reminder. You may revise any producer's plan at every decision.
+Included producers replace their pending plan; omitted producers keep it; [] clears it.
+These are YOUR explicit future item/site decisions. The loop immediately executes the
+next item when that producer becomes idle, without waiting for another model call.
+It never selects items/sites, skips a rejected head, or silently changes your plan.
+Read standing_plans and blocked reasons; revise stale sites or unmet-prerequisite heads.
+Already accepted native queues/plans are separate and persist until explicitly cancelled.
 """
 
 
@@ -219,11 +243,17 @@ def observation_view(state, detail):
 def invoke(args, state, directory, knowledge, notes='', previous=None):
     visible_state = planning_view(state, args)
     payload = json.dumps(visible_state, separators=(',', ':'))
-    context = dict(notes=notes, previous=previous, play_knowledge=knowledge)
+    context = dict(notes=notes, previous=previous, play_knowledge=knowledge,
+                   standing_plans=getattr(args, 'standing_context', None),
+                   plan_revision_due=getattr(args, 'plan_revision_due', False))
     prompt = '\nPER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':')) + '\nSTATE:\n' + payload
     instructions = INSTRUCTIONS
     if getattr(args, 'planning_guidance', 'tuned') == 'tuned':
         instructions += PLANNING_GUIDANCE
+    if getattr(args, 'strategy', 'direct') in ('deep', 'deep-standing'):
+        instructions += DEEP_QUEUE_GUIDANCE
+    if getattr(args, 'strategy', 'direct') in ('standing', 'deep-standing'):
+        instructions += STANDING_GUIDANCE
     if args.command:
         command = [part.replace('{model}', args.model or '') for part in shlex.split(args.command)]
         stdin = json.dumps(dict(visible_state, decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
@@ -285,7 +315,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
     if not isinstance(notes, str) or len(notes) > 4000:
         raise ValueError('Optional notes must be a string of at most 4000 characters')
     return response['orders'], dict(engine=engine, model=args.model, reported_model=actual_model,
-                                    tokens=usage, attempts=attempts, usage_reported=any(a['tokens'] is not None for a in attempts),
+                                    tokens=usage, attempts=attempts, standing_plan=response.get('standing_plan'),
+                                    usage_reported=any(a['tokens'] is not None for a in attempts),
                                     latency_seconds=sum(a['latency_seconds'] for a in attempts),
                                     state_bytes=len(payload.encode()), prompt_bytes=len(instructions.encode()) + len(prompt.encode()), notes=notes)
 
@@ -317,22 +348,45 @@ def token_counts(usage):
     return None
 
 
-def advance_window(game, state, seconds, minimum):
-    """Coalesce only non-urgent wakes; preserve every alert and native turn ID."""
+def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing=None, automatic=None):
+    """Fill explicit standing plans at idle boundaries; model cadence is simulation time."""
     start = state['seconds']
     alerts = []
     segments = 0
     while True:
         elapsed = state['seconds'] - start
-        next_state = game.advance(max(1, math.ceil(seconds - elapsed)))
+        duration = seconds if wake_policy == 'idle' else max(1, math.ceil(seconds - elapsed))
+        state = game.advance(duration)
         segments += 1
-        alerts.extend(next_state['alerts'])
-        state = next_state
-        urgent = any(alert['event'] not in ('build_finished', 'builder_idle', 'ready', 'base_attacked') for alert in state['alerts'])
-        if state['done'] or urgent or state['seconds'] - start >= minimum or state['seconds'] - start >= seconds:
+        alerts.extend(state['alerts'])
+        if state['done']:
+            state['alerts'] = alerts
+            return state, segments
+        if standing is not None:
+            orders = standing.ready(state)
+            if orders:
+                receipt = game.send_orders(orders)
+                standing.accept(orders, receipt['results'])
+                automatic.append(dict(turn_id=state['turn_id'], seconds=state['seconds'],
+                                      orders=orders, results=receipt['results']))
+                state = game.get_state()
+                # This native turn already has its order batch. Advance it before asking
+                # the agent for another batch, preserving the one-batch-per-turn contract.
+                continue
+        builders = {b['id'] for b in state['builders']}
+        idle_wake = any(a['event'] == 'builder_idle' or
+                        (a['event'] == 'build_finished' and a['id'] in builders)
+                        for a in state['alerts'])
+        urgent = any(a['event'] not in ('build_finished', 'builder_idle', 'ready', 'base_attacked')
+                     for a in state['alerts'])
+        if idle_wake or (wake_policy == 'all' and
+                         (urgent or state['seconds'] - start >= minimum or state['seconds'] - start >= seconds)):
             state['alerts'] = alerts
             return state, segments
 
+
+
+from agent_seat_plans import StandingPlan
 
 
 def main():
@@ -356,9 +410,15 @@ def main():
                         help='Cumulative advisory groups 0..6, for matched ablation trials; native audit stays complete')
     parser.add_argument('--planning-guidance', choices=('baseline', 'tuned'), default='tuned',
                         help='Baseline preserves the original prompt/state for matched tuning; tuned includes the deadline and income reference')
+    parser.add_argument('--strategy', choices=('direct', 'deep', 'standing', 'deep-standing'), default='direct')
+    parser.add_argument('--wake-policy', choices=('all', 'idle'), default='all',
+                        help='Periodic model turns plus idle wakes, or model turns only on idle/new-producer wakes')
+    parser.add_argument('--plan-refresh-turns', type=int, default=5)
     args = parser.parse_args()
     if args.agent_timeout <= 0 or args.max_turns <= 0 or not 1 <= args.seconds <= 300 or not 0 <= args.min_decision_seconds <= args.seconds:
         parser.error('positive timeouts/turn bound, seconds in 1..300 and minimum interval in 0..seconds required')
+    if args.plan_refresh_turns <= 0:
+        parser.error('plan refresh turns must be positive')
     args.results.mkdir(parents=True, exist_ok=True)
     setup = dict(engine='control' if args.preset == 'none' else 'command' if args.command else args.engine,
                  model=args.model, seed=args.seed, level=args.level, mod=args.mod, fog=args.fog,
@@ -370,12 +430,16 @@ def main():
     setup['planning_guidance'] = args.planning_guidance
     setup['recall_enabled'] = bool(args.recall_command)
     setup['loop_sha256'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    setup.update(strategy=args.strategy, wake_policy=args.wake_policy, plan_refresh_turns=args.plan_refresh_turns,
+                 concurrency_limit=int(os.environ.get('AGENT_SEAT_CONCURRENCY_LIMIT', '1')))
     with game_from_args(args) as game, (game.results / 'model-turns.jsonl').open('w') as log:
         initial = state = game.state
         setup.update(game_id=initial['game_id'], house=initial['house'])
         knowledge = memory_hook(args.recall_command, setup, args.results, 'recall', args.agent_timeout) if args.recall_command else ''
         notes_file = args.notes_file or game.results / 'notes.json'
         notes, previous = '', None
+        standing = StandingPlan() if 'standing' in args.strategy else None
+        automatic_count = 0
         rejected = turns = native_turns = 0
         failure = None
         reasons = Counter()
@@ -390,25 +454,43 @@ def main():
                                             usage_reported=False, latency_seconds=0.0, notes='')
             else:
                 try:
+                    args.standing_context = standing.context() if standing is not None else None
+                    args.plan_revision_due = turns % args.plan_refresh_turns == 0
                     orders, metadata = invoke(args, state, game.results, knowledge, notes, previous)
+                    if standing is not None:
+                        standing.update(metadata.pop('standing_plan'), state)
                 except (ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
                     failure = dict(type=type(error).__name__, message=str(error),
                                    turn_id=state['turn_id'], seconds=state['seconds'],
                                    attempts=getattr(error, 'attempts', []))
                     (game.results / 'failure.json').write_text(json.dumps(failure, indent=2) + '\n')
                     break
+            direct_count = len(orders)
+            automatic_orders = standing.ready(state, {o.get('builder') for o in orders}, 64 - direct_count) if standing is not None and direct_count < 64 else []
+            orders = orders + automatic_orders
             receipts = game.send_orders(orders)
+            if standing is not None:
+                standing.accept(automatic_orders, receipts['results'][direct_count:])
+                automatic_count += len(automatic_orders)
             rejected_turn = sum(not r['ok'] for r in receipts['results'])
             rejected += rejected_turn
             reasons.update(r['reason'] for r in receipts['results'] if not r['ok'])
-            next_state, segments = advance_window(game, state, args.seconds, args.min_decision_seconds)
+            automatic_batches = []
+            next_state, segments = advance_window(game, state, args.seconds, args.min_decision_seconds,
+                                                   wake_policy=args.wake_policy, standing=standing, automatic=automatic_batches)
+            for batch in automatic_batches:
+                automatic_count += len(batch['orders'])
+                rejected += sum(not r['ok'] for r in batch['results'])
+                reasons.update(r['reason'] for r in batch['results'] if not r['ok'])
             native_turns += segments
             notes = metadata.pop('notes')
             previous = dict(turn_id=state['turn_id'], orders=orders, results=receipts['results'])
+            previous['automatic_batches'] = automatic_batches
             notes_file.write_text(json.dumps(dict(game_id=state['game_id'], notes=notes, previous=previous), indent=2) + '\n')
             entry = dict(game_id=state['game_id'], turn_id=state['turn_id'], cycle=state['cycle'],
                          seconds=state['seconds'], next_seconds=next_state['seconds'], native_advances=segments,
                          orders=orders, results=receipts['results'], rejected_orders=rejected_turn,
+                         automatic_batches=automatic_batches,
                          alerts=next_state['alerts'], notes=notes,
                          economy=next_state['economy'], army=next_state['army'], **metadata)
             log.write(json.dumps(entry, separators=(',', ':')) + '\n')
@@ -443,6 +525,7 @@ def main():
         available_seconds = sum(row['available_seconds'] for row in idle.values())
         ordered_latencies = sorted(latencies)
         final['scorecard'] = dict(turns=turns, native_turns=native_turns, game_seconds=elapsed,
+                                 automatic_orders=automatic_count,
                                  rejected_orders=rejected, rejection_reasons=dict(reasons),
                                  producer_idle_measurement='native_cycle_observer_left_endpoint',
                                  latency_mean_seconds=sum(latencies) / turns if turns else None,

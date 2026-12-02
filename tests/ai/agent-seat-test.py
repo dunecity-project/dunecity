@@ -218,12 +218,65 @@ def mcp_case(build, results):
         check(process.returncode == 0, 'MCP server did not close cleanly')
 
 
+def repeat_case(build, results):
+    with Game(build, results / 'repeat', minutes=5, seed=42, level=4) as game:
+        producer = None
+        while not game.state['done']:
+            producer = next((b for b in game.state['builders'] if any(o.get('supports_repeat') for o in b['options'])), None)
+            if producer:
+                break
+            game.send_orders([o for o in scripted_orders(game.state) if o['op'] == 'plan'])
+            game.advance(30)
+        check(producer is not None, 'repeat fixture never built an eligible producer')
+        option = min((o for o in producer['options'] if o['supports_repeat'] and not o['at_unit_cap']), key=lambda o: o['cost'])
+        item, builder = option['item'], producer['id']
+        wrong = game.send_orders([dict(op='repeat', builder=builder, item=item, enabled=1)])
+        check(not wrong['results'][0]['ok'], 'nonboolean repeat setting was accepted')
+        game.advance(1)
+        orders = [dict(op='repeat', builder=builder, item=item, enabled=True)]
+        receipt = game.send_orders(orders)
+        check(receipt['results'][0]['ok'] and receipt['results'][0]['repeating'], 'native repeat was not enabled')
+        check(game.send_orders(orders) == receipt, 'repeat retry changed its original receipt')
+        while not game.state['done'] and game.state['economy']['army_value_built'] < 2 * option['cost']:
+            game.advance(15)
+        check(game.state['economy']['army_value_built'] >= 2 * option['cost'],
+              'one repeat order did not produce at least two real units')
+        game.advance(1)
+        current = next(b for b in game.state['builders'] if b['id'] == builder)
+        stop = [dict(op='repeat', builder=builder, item=item, enabled=False)]
+        if current['queue']:
+            stop.append(dict(op='cancel', builder=builder, item=item))
+        check(all(r['ok'] for r in game.send_orders(stop)['results']), 'repeat stop/cancel failed')
+        before = game.state['economy']['army_value_built']
+        if not game.state['done']:
+            game.advance(60)
+        check(game.state['economy']['army_value_built'] == before, 'disabled repeat manufactured another unit')
+        final = game.end_game()
+        return dict(item=item, army_value_built=final['economy']['army_value_built'])
+
+
+def standing_decision(state):
+    producers = [b for b in state['builders'] if any(o.get('supports_repeat') for o in b['options'])]
+    plans = []
+    existing = {p['builder'] for p in state.get('decision_context', {}).get('standing_plans') or []}
+    for producer in producers:
+        if producer['id'] not in existing:
+            choice = min((o for o in producer['options'] if o.get('supports_repeat') and not o['at_unit_cap']), key=lambda o: o['cost'])
+            plans.append(dict(builder=producer['id'], orders=[dict(op='queue', item=choice['item']) for _ in range(10)]))
+    orders = [] if producers else [o for o in scripted_orders(state) if o['op'] == 'plan']
+    return dict(game_id=state['game_id'], turn_id=state['turn_id'], orders=orders, standing_plan=plans)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build-dir', type=Path)
     parser.add_argument('--results', type=Path)
     parser.add_argument('--decide', action='store_true')
+    parser.add_argument('--decide-standing', action='store_true')
     args = parser.parse_args()
+    if args.decide_standing:
+        print(json.dumps(standing_decision(json.load(sys.stdin))))
+        return 0
     if args.decide:
         state = json.load(sys.stdin)
         print(json.dumps(dict(game_id=state['game_id'], turn_id=state['turn_id'], orders=scripted_orders(state))))
@@ -232,7 +285,8 @@ def main():
         parser.error('--build-dir and --results required')
     args.results.mkdir(parents=True, exist_ok=True)
     results = Path(tempfile.mkdtemp(prefix='run-', dir=args.results))
-    summary = dict(builder=builder_case(args.build_dir, results), control=control_case(args.build_dir, results))
+    summary = dict(builder=builder_case(args.build_dir, results), control=control_case(args.build_dir, results),
+                   repeat=repeat_case(args.build_dir, results))
     mcp_case(args.build_dir, results)
     # Exercise the outside process loop, not just the client: one deterministic child per turn.
     loop = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'), '--build-dir', str(args.build_dir),
@@ -246,6 +300,18 @@ def main():
     check(len(model_turns) == 4 and all(t['latency_seconds'] >= 0 for t in model_turns), 'loop omitted decision latency receipts')
     check(all(not t['usage_reported'] and t['tokens'] is None for t in model_turns), 'scripted turns fabricated provider token usage')
     check(score['scorecard']['turns'] == 4, 'scorecard did not cover the real played turns')
+    standing = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'), '--build-dir', str(args.build_dir),
+                '--results', str(results / 'standing'), '--minutes', '3', '--seconds', '120',
+                '--min-decision-seconds', '120', '--max-turns', '16', '--strategy', 'standing',
+                '--command', shlex.join([sys.executable, str(Path(__file__).resolve()), '--decide-standing'])]
+    with (results / 'standing.log').open('w') as log:
+        subprocess.run(standing, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
+    score = json.loads((results / 'standing/score.json').read_text())
+    rows = [json.loads(line) for line in (results / 'standing/model-turns.jsonl').read_text().splitlines()]
+    check(score['scorecard']['automatic_orders'] >= 2 and score['economy']['army_value_built'] >= 400,
+          'standing orders did not automatically fund and build multiple real units')
+    check(any(batch['orders'] for row in rows for batch in row['automatic_batches']),
+          'no standing order executed between model decisions')
     (results / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     print('AGENT_SEAT_PASS ' + json.dumps(summary, sort_keys=True))
     return 0

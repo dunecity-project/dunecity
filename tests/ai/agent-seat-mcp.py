@@ -20,7 +20,7 @@ TOOLS = [
                              'mod': {'enum': ['vanilla', 'dunecity', 'Dune2R']}, 'fog': {'type': 'boolean'},
                              'level': {'type': 'integer', 'minimum': 1, 'maximum': 9}}, ['request_id'])),
     dict(name='get_state', description='Observe the paused builder/economy state; this never advances time.', inputSchema=schema(SEAT, SEAT)),
-    dict(name='send_orders', description='Submit ONE batch per turn. Exact retries return the same receipts. Orders use builder IDs: plan/build/place (item, at), queue (item), cancel (item or plan_id), move_plan (plan_id, at), reorder_plans (plan_ids), upgrade, dispatch, research, repair, sell. All yard items use native plan mode, never manual instant placement.',
+    dict(name='send_orders', description='Submit ONE batch per turn. Exact retries return the same receipts. Orders use builder IDs: plan/build/place (item, at), queue (item), repeat (item, boolean enabled), cancel (item or plan_id), move_plan (plan_id, at), reorder_plans (plan_ids), upgrade, dispatch, research, repair, sell. Up to 64 orders, including several per producer. All yard items use native plan mode, never manual instant placement. Repeat is native sustained production; disabling it does not cancel already queued work.',
          inputSchema=schema(dict(SEAT, orders={'type': 'array', 'maxItems': 64, 'items': {'type': 'object'}}), [*SEAT, 'orders'])),
     dict(name='advance', description='Advance up to seconds (default 30), stopping early on construction, idle, combat or economy alerts. Exact old-turn retries do not tick twice.',
          inputSchema=schema(dict(SEAT, seconds={'type': 'integer', 'minimum': 1, 'maximum': 300}), SEAT)),

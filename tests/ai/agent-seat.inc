@@ -645,6 +645,7 @@ class Session {
                 const auto& data=game.objectData.data[item.itemID][builder->getTechnologyHouseID()];
                 int time=data.buildtime; if(game.getCitySimulation()) time=DuneCity::getCityBuildTime(item.itemID,time);
                 o["base_seconds"]=time*15*GAMESPEED_DEFAULT/1000.0; o["at_unit_cap"]=builder->isUnitLimitReached(item.itemID);
+                o["supports_repeat"]=builder->supportsRepeat(item.itemID); o["repeating"]=builder->isRepeating(item.itemID);
                 Json requires=Json::array(); for(size_t i=0;i<data.prerequisiteStructuresSet.size();++i) if(data.prerequisiteStructuresSet[i]) requires.push(int(i));
                 o["prerequisites"]=requires;
                 if(yard) o["sites"]=sites(yard,item.itemID); options.push(std::move(o));
@@ -791,6 +792,14 @@ class Session {
                     if(builder->getProductionQueue().size()!=before+1) throw std::runtime_error("engine refused queue: funds, capacity or shipment state");
                     if(dynamic_cast<StarPort*>(builder) && !isHarvesterLikeUnit(item) && item!=Unit_Carryall && item!=Unit_MCV)
                         militaryPaid+=builder->getProductionQueue().back().price;
+                } else if(op=="repeat") {
+                    const int item=o.at("item").integer();
+                    const auto* enabled=std::get_if<bool>(&o.at("enabled").value);
+                    if(!enabled || item<Unit_FirstID || item>Unit_LastID) throw std::runtime_error("repeat needs a unit item and boolean enabled");
+                    if(*enabled && !builder->supportsRepeat(Uint32(item))) throw std::runtime_error("repeat unavailable for this producer/item");
+                    Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_SETREPEAT,b->getObjectID(),Uint32(item),Uint32(*enabled)).executeCommand();
+                    if(builder->isRepeating(Uint32(item))!=*enabled) throw std::runtime_error("engine refused repeat setting");
+                    r["repeating"]=*enabled;
                 } else if(op=="dispatch") {
                     auto* port=dynamic_cast<StarPort*>(b);
                     if(!port || !port->okToOrder() || !port->getProductionQueueSize()) throw std::runtime_error("no dispatchable Starport order");

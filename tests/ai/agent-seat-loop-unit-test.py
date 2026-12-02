@@ -47,6 +47,32 @@ class HarnessReceipts(unittest.TestCase):
         self.assertEqual(caught.exception.usage['totalTokens'], 10206)
         self.assertEqual(caught.exception.model, 'claude-opus-5-5')
 
+    def test_standing_rejection_waits_for_revision_without_skipping_agent_choice(self):
+        state = dict(builders=[dict(id=9, idle=True, options=[dict(item=41, at_unit_cap=False),
+                                                            dict(item=36, at_unit_cap=False)])])
+        plan = loop.StandingPlan()
+        plan.update([dict(builder=9, orders=[dict(op='queue', item=41), dict(op='queue', item=36)])], state)
+        orders = plan.ready(state)
+        plan.accept(orders, [dict(ok=False, reason='site or production state changed')])
+        self.assertEqual(plan.ready(state), [])
+        self.assertEqual(plan.context()[0]['orders'][0]['item'], 41)
+        plan.update([dict(builder=9, orders=[dict(op='queue', item=36)])], state)
+        orders = plan.ready(state)
+        self.assertEqual(orders[0]['item'], 36)
+        plan.accept(orders, [dict(ok=True)])
+        self.assertEqual(plan.ready(state), [])
+
+    def test_standing_unavailable_head_is_not_substituted_and_dead_producer_is_retired(self):
+        state = dict(builders=[dict(id=9, idle=True, options=[dict(item=36, at_unit_cap=False)])])
+        plan = loop.StandingPlan()
+        plan.update([dict(builder=9, orders=[dict(op='queue', item=41), dict(op='queue', item=36)])], state)
+        self.assertEqual(plan.ready(state), [])
+        with self.assertRaisesRegex(ValueError, 'owned producer'):
+            plan.update([dict(builder=10, orders=[dict(op='queue', item=36)])], state)
+        self.assertEqual(plan.context()[0]['orders'][0]['item'], 41)
+        self.assertEqual(plan.ready(dict(builders=[])), [])
+        self.assertEqual(plan.context(), [])
+
     def test_format_correction_uses_same_state_and_keeps_both_receipts(self):
         state = dict(game_id='g', turn_id=47, seconds=754, economy={}, partner={}, builders=[], refineries=[])
         decision = dict(game_id='g', turn_id=47, orders=[dict(op='queue', builder=94, item=41)])
