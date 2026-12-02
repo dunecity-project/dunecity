@@ -168,13 +168,20 @@ class Game:
         if self.closed:
             return
         self.closed = True
-        if hasattr(self, 'process') and self.process.poll() is None:
-            os.killpg(self.process.pid, signal.SIGTERM)
+        if hasattr(self, 'process'):
+            try:
+                os.killpg(self.process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
             try:
                 self.process.wait(timeout=5)
             except subprocess.TimeoutExpired:
+                pass
+            try:
                 os.killpg(self.process.pid, signal.SIGKILL)
-                self.process.wait()
+            except ProcessLookupError:
+                pass
+            self.process.wait()
         self.selector.close()
         os.close(self.read_fd)
         os.close(self.write_fd)

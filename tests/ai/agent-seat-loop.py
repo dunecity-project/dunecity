@@ -30,7 +30,8 @@ def invoke(args, state, directory):
         command, stdin = shlex.split(args.command), payload
     else:
         command = (['claude', '-p', prompt, '--output-format', 'text'] if args.engine == 'claude'
-                   else ['omp', '-p', prompt])
+                   else ['omp', '-p', '--no-tools', '--tools', '', '--no-session',
+                         '--no-context-files', '--no-rules', '--no-skills', prompt])
         stdin = None
     turn = state['turn_id']
     stdout_path, stderr_path = directory / f'turn-{turn}.agent.json', directory / f'turn-{turn}.agent.stderr'
@@ -52,6 +53,10 @@ def invoke(args, state, directory):
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait()
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
     if stdout_path.stat().st_size > 65536:
         raise ValueError('Agent response exceeds 64 KiB')
     response = json.loads(stdout_path.read_text())

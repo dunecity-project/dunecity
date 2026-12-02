@@ -184,7 +184,7 @@ class Session {
     Json alerts=Json::array();
     std::map<unsigned,std::pair<std::string,Json>> submitted;
     std::map<unsigned,std::pair<std::string,Json>> advanced;
-    struct Seen { int item; int hp; Coord pos; };
+    struct Seen { int item; Uint32 cycle; };
     std::map<Uint32,Seen> seen;
     std::map<Uint32,bool> idle;
     std::map<Uint32,bool> waiting;
@@ -192,7 +192,7 @@ class Session {
     bool previousFull=false, previousShort=false;
     int creditFloor=500;
     Uint32 metricCycle=0;
-    double metricCredits=0, metricSpice=0, metricTax=0, metricSales=0;
+    double metricSpice=0, metricTax=0, metricSales=0;
     double militaryBuilt=0, militaryLost=0;
     double metricMilitaryPaid=0;
     std::map<std::string,double> metricLedger;
@@ -208,7 +208,7 @@ class Session {
     Json row(const ObjectBase* object) const {
         Json r=Json::object(); r["id"]=object->getObjectID(); r["item"]=object->getItemID();
         r["name"]=getItemNameByID(object->getItemID()); r["at"]=point(object->getLocation());
-        r["hp"]=object->getHealth().lround(); r["max_hp"]=object->getMaxHealth().lround(); return r;
+        r["hp"]=object->getHealth().lround(); r["max_hp"]=object->getMaxHealth(); return r;
     }
     void alert(const char* event, Uint32 id=0, int item=0) {
         Json a=Json::object(); a["event"]=event; a["id"]=id; a["item"]=item;
@@ -228,7 +228,7 @@ class Session {
         return v==h->second.end() ? 0 : double(v->second)/4294967296.0;
     }
     void beginMetrics() {
-        metricCycle=game.getGameCycleCount(); metricCredits=house.getCredits(); metricSpice=house.getHarvestedSpice().toDouble();
+        metricCycle=game.getGameCycleCount(); metricSpice=house.getHarvestedSpice().toDouble();
         metricTax=house.getCityTaxReceipts().toDouble(); metricSales=house.getSaleCredits(); metricMilitaryPaid=militaryPaid;
         for(const char* key:{"spent_total","storage_lost","city_net_applied","refunded"}) metricLedger[key]=ledger(key);
     }
@@ -254,12 +254,12 @@ class Session {
     void observe(bool initial=false) {
         for(const auto& a:damageAlerts.items()) alerts.push(a);
         damageAlerts=Json::array();
-        std::set<Uint32> live;
+        const Uint32 cycle=game.getGameCycleCount();
         for(const auto* s:structureList) if(s->getOwner()==&house) {
-            Uint32 id=s->getObjectID(); live.insert(id);
+            Uint32 id=s->getObjectID();
             auto old=seen.find(id);
             if(!initial && old==seen.end()) { ++placed; alert("build_finished",id,s->getItemID()); }
-            seen[id]={s->getItemID(),s->getHealth().lround(),s->getLocation()};
+            seen[id]={s->getItemID(),cycle};
             if(const auto* b=dynamic_cast<const BuilderBase*>(s)) {
                 bool now=b->getProductionQueueSize()==0 && !b->isUpgrading();
                 if(!initial && idle.count(id) && !idle[id] && now) alert("builder_idle",id,b->getItemID());
@@ -271,9 +271,9 @@ class Session {
             }
         }
         for(const auto* u:unitList) if(u->getOwner()==&house) {
-            Uint32 id=u->getObjectID(); live.insert(id);
+            Uint32 id=u->getObjectID();
             if(!initial && !seen.count(id) && !isHarvesterLikeObject(u)) militaryBuilt+=game.objectData.data[u->getItemID()][u->getProductionHouseID()].price;
-            seen[id]={u->getItemID(),u->getHealth().lround(),u->getLocation()};
+            seen[id]={u->getItemID(),cycle};
             if(isHarvesterLikeObject(u)) {
                 double cargo=harvesterGetAmountOfSpice(u).toDouble();
                 if(harvesterCargo.count(id) && cargo<harvesterCargo[id]) refineryDeliveries[harvesterRefinery[id]]+=harvesterCargo[id]-cargo;
@@ -284,7 +284,7 @@ class Session {
             }
         }
         for(auto it=seen.begin();it!=seen.end();) {
-            if(live.count(it->first)) { ++it; continue; }
+            if(it->second.cycle==cycle) { ++it; continue; }
             if(!initial) {
                 if(isHarvesterLikeUnit(it->second.item)) alert("harvester_lost",it->first,it->second.item);
                 else if(RefineryPlacement::refinery(it->second.item)) alert("refinery_lost",it->first,it->second.item);
@@ -351,13 +351,31 @@ class Session {
         Json buildings=Json::array(), builders=Json::array(), enemies=Json::array(), harvesters=Json::array(), refineries=Json::array();
         Json ownArmy=Json::object(), enemyArmy=Json::object(), losses=Json::object();
         double committed=0;
+        auto addArmy=[&](Json& summary,const UnitBase* u,bool own) {
+            const std::string key=std::to_string(u->getItemID());
+            Json& type=summary[key];
+            if(!type.has("count")) {
+                type=Json::object(); type["count"]=0; type["value"]=0; type["name"]=getItemNameByID(u->getItemID());
+                if(own) {
+                    int before=lossBaseline.count(u->getItemID()) ? lossBaseline.at(u->getItemID()) : 0;
+                    type["lost"]=house.getNumLostItems(u->getItemID())-before;
+                }
+            }
+            type["count"]=type.at("count").integer()+1;
+            type["value"]=type.at("value").integer()+game.objectData.data[u->getItemID()][u->getProductionHouseID()].price;
+        };
         for(const auto* b:structureList) {
             if(b->getOwner()!=&house) { if(b->getOwner() && b->getOwner()->getTeamID()!=house.getTeamID() && visible(b)) enemies.push(row(b)); continue; }
             buildings.push(row(b));
             if(RefineryPlacement::refinery(b->getItemID())) {
                 Json r=row(b); int assigned=0; for(const auto& kv:harvesterRefinery) assigned+=kv.second==b->getObjectID();
                 r["nearby_harvesters"]=assigned; auto d=refineryDeliveries.find(b->getObjectID());
-                r["delivered_observed"]=d==refineryDeliveries.end() ? 0.0 : d->second; refineries.push(std::move(r));
+                double delivered=d==refineryDeliveries.end() ? 0.0 : d->second;
+                r["delivered_observed"]=delivered;
+                double minutes=game.getGameCycleCount()*GAMESPEED_DEFAULT/60000.0;
+                r["delivery_per_minute"]=minutes>0 ? delivered/minutes : 0;
+                if(const auto* refinery=dynamic_cast<const Refinery*>(b)) r["booked_harvesters"]=refinery->getNumBookings();
+                refineries.push(std::move(r));
             }
             auto* builder=dynamic_cast<const BuilderBase*>(b); if(!builder) continue;
             Json r=row(b), queue=Json::array(), options=Json::array();
@@ -393,10 +411,10 @@ class Session {
                     r["state"]=harvesterIsReturning(u) ? "returning" : harvesterIsHarvesting(u) ? "harvesting" : u->isMoving() ? "moving" : "idle";
                     r["nearest_refinery"]=nearestRefinery(u->getLocation()); harvesters.push(std::move(r));
                 } else {
-                    std::string item=std::to_string(u->getItemID()); int count=ownArmy.has(item) ? ownArmy.at(item).integer() : 0; ownArmy[item]=count+1;
+                    addArmy(ownArmy,u,true);
                 }
             } else if(u->getOwner() && u->getOwner()->getTeamID()!=house.getTeamID() && visible(u)) {
-                std::string item=std::to_string(u->getItemID()); int count=enemyArmy.has(item) ? enemyArmy.at(item).integer() : 0; enemyArmy[item]=count+1;
+                addArmy(enemyArmy,u,false);
             }
         }
         for(int item=ItemID_FirstID;item<Num_ItemID;++item) {
@@ -411,7 +429,7 @@ class Session {
         std::map<std::pair<int,int>,Patch> patches;
         for(int y=0;y<currentGameMap->getSizeY();++y) for(int x=0;x<currentGameMap->getSizeX();++x) {
             const Tile* tile=currentGameMap->getTile(x,y);
-            if((s.at("fog").dump()=="true" && !tile->isExploredByHouse(house.getHouseID())) || tile->getSpiceRemaining()<=0) continue;
+            if((game.getGameInitSettings().getGameOptions().fogOfWar && !tile->isExploredByHouse(house.getHouseID())) || tile->getSpiceRemaining()<=0) continue;
             auto& p=patches[{x/8,y/8}]; p.amount+=tile->getSpiceRemaining().toDouble(); p.x=x; p.y=y;
         }
         Json spice=Json::array(); int n=0;
@@ -595,6 +613,7 @@ public:
         if(method=="get_state") { Json response=state(); record("state",response); return response; }
         if(method=="send_orders") {
             const auto& orders=request.at("orders").items(); if(orders.size()>64) throw std::runtime_error("maximum 64 orders per turn");
+            beginMetrics();
             Json results=Json::array(); for(const auto& o:orders) results.push(order(o));
             Json response=Json::object(); response["results"]=results; response["game_id"]=gameID; response["turn_id"]=turn;
             submitted[turn]={request.dump(),response}; record("orders",request); record("results",response); return response;
@@ -604,7 +623,7 @@ public:
             int seconds=request.has("seconds") ? request.at("seconds").integer() : 30;
             if(seconds<1 || seconds>300) throw std::runtime_error("seconds must be 1..300");
             record("observed",state()); alerts=Json::array();
-            beginMetrics();
+            if(!submitted.count(turn)) beginMetrics();
             for(int i=ItemID_FirstID;i<Num_ItemID;++i) lossBaseline[i]=house.getNumLostItems(i);
             Uint32 until=std::min(endCycle,game.getGameCycleCount()+MILLI2CYCLES(seconds*1000));
             while(!game.finished && game.getGameCycleCount()<until) {
