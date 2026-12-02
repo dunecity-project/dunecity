@@ -258,7 +258,7 @@ class Session {
     Json alerts=Json::array();
     std::map<unsigned,std::pair<std::string,Json>> submitted;
     std::map<unsigned,std::pair<std::string,Json>> advanced;
-    struct Seen { int item; Uint32 cycle; };
+    struct Seen { int item; Uint32 cycle; bool repairing=false; };
     std::map<Uint32,Seen> seen;
     std::map<Uint32,bool> idle;
     std::map<Uint32,bool> waiting;
@@ -288,10 +288,12 @@ class Session {
         observation.cycle=cycle; observation.live=true; observation.wasIdle=idleNow;
     }
     void syncProducerTimes() {
-        for(const auto* structure:structureList) if(structure->getOwner()==&house)
+        for(const auto* structure:structureList) if(structure->getOwner()==&house) {
+            seen[structure->getObjectID()].repairing=structure->isRepairing();
             if(const auto* builder=dynamic_cast<const BuilderBase*>(structure))
                 producerTime(builder->getObjectID(),builder->getProductionQueueSize()==0 && !builder->isUpgrading(),
                              game.getGameCycleCount());
+        }
     }
     Json producerTimeState() const {
         Json result=Json::object();
@@ -312,7 +314,9 @@ class Session {
     Json row(const ObjectBase* object) const {
         Json r=Json::object(); r["id"]=object->getObjectID(); r["item"]=object->getItemID();
         r["name"]=getItemNameByID(object->getItemID()); r["at"]=point(object->getLocation());
-        r["hp"]=object->getHealth().lround(); r["max_hp"]=object->getMaxHealth(); return r;
+        r["hp"]=object->getHealth().lround(); r["max_hp"]=object->getMaxHealth();
+        if(const auto* structure=dynamic_cast<const StructureBase*>(object)) r["repairing"]=structure->isRepairing();
+        return r;
     }
     void alert(const char* event, Uint32 id=0, int item=0) {
         Json a=Json::object(); a["event"]=event; a["id"]=id; a["item"]=item;
@@ -503,7 +507,12 @@ class Session {
                 ++placed; alert("build_finished",id,s->getItemID());
                 reportEvents.push(reportObject(s,"added"));
             }
-            seen[id]={s->getItemID(),cycle};
+            if(!initial && old!=seen.end() && old->second.repairing && !s->isRepairing()) {
+                Json event=reportObject(s,s->getHealth()>=s->getMaxHealth() ? "repair_completed" : "repair_stopped");
+                if(s->getHealth()<s->getMaxHealth()) event["reason"]="credits fell below native repair minimum (5)";
+                reportEvents.push(std::move(event));
+            }
+            seen[id]={s->getItemID(),cycle,s->isRepairing()};
             if(const auto* b=dynamic_cast<const BuilderBase*>(s)) {
                 bool now=b->getProductionQueueSize()==0 && !b->isUpgrading();
                 if(!initial && idle.count(id) && !idle[id] && now) alert("builder_idle",id,b->getItemID());

@@ -161,6 +161,38 @@ def builder_case(build, results):
                     economy=final['economy'], digest=final['digest'])
 
 
+def repair_case(build, results):
+    from agent_seat_report import ManagementReport
+    with Game(build, results / 'repair', minutes=3, seed=42, credit_floor=5) as game:
+        windtrap = None
+        while not game.state['done']:
+            state = game.state
+            windtrap = next((b for b in state['buildings'] if b['item'] == 18), None)
+            if windtrap and 0 < state['economy']['credits'] < 5:
+                break
+            yard = next(b for b in state['builders'] if any('sites' in o for o in b['options']))
+            item = 10 if windtrap else 18
+            option = next(o for o in yard['options'] if o['item'] == item)
+            orders = [dict(op='plan', builder=yard['id'], item=item, at=option['sites'][0])] if yard['idle'] and option['sites'] else []
+            check(all(r['ok'] for r in game.send_orders(orders)['results']), 'repair fixture build was refused')
+            game.advance(30)
+        check(windtrap and 0 < game.state['economy']['credits'] < 5, 'repair fixture never reached the native 5-credit boundary')
+        before = game.state
+        report = ManagementReport(before)
+        orders = [dict(op='repair', builder=windtrap['id'])]
+        receipt = game.send_orders(orders)
+        check(receipt['results'][0]['ok'], 'native repair request was refused')
+        report.ordered(before, orders, receipt['results'])
+        after = game.advance(1)
+        text = report.render(after)
+        check(any(e['event'] == 'repair_stopped' for e in after['management']['events']),
+              'native low-cash repair stop was not observed')
+        check('stopped: credits fell below native repair minimum (5)' in text and 'repair: in progress' not in text,
+              'stopped native repair was falsely reported as productive')
+        game.end_game()
+        return dict(seconds=after['seconds'], report=text)
+
+
 def control_case(build, results):
     with Game(build, results / 'none', preset='none', minutes=1, seed=43) as game:
         while not game.state['done']:
@@ -309,7 +341,7 @@ def main():
     subprocess.run([sys.executable, str(ROOT / 'tests/ai/agent-seat-report-test.py')], check=True)
     args.results.mkdir(parents=True, exist_ok=True)
     results = Path(tempfile.mkdtemp(prefix='run-', dir=args.results))
-    summary = dict(builder=builder_case(args.build_dir, results), control=control_case(args.build_dir, results),
+    summary = dict(builder=builder_case(args.build_dir, results), control=control_case(args.build_dir, results), repair=repair_case(args.build_dir, results),
                    repeat=repeat_case(args.build_dir, results))
     mcp_case(args.build_dir, results)
     # Exercise the outside process loop, not just the client: one deterministic child per turn.

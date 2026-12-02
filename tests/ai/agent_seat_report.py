@@ -104,22 +104,37 @@ class ManagementReport:
     def __init__(self, initial):
         self.initial = self.before = initial
         self.pending = []
-        self.targets = {}
         self.rates = []
         self.metrics = {}
 
     def ordered(self, state, orders, results):
         counts = completion_counts(state)
         producers = {b['id']: b for b in state['builders']}
+        queued = Counter((b['id'], q['item']) for b in state['builders'] for q in b['queue'])
         for order, result in zip(orders, results):
             row = dict(order=order, result=result, cycle=state['cycle'])
             producer = producers.get(order.get('builder'), {})
             op = order['op']
             if result['ok'] and op == 'queue':
                 key = order['builder'], order['item']
-                ahead = sum(q['item'] == order['item'] for q in producer.get('queue', []))
-                target = max(self.targets.get(key, 0), counts[key] + ahead) + 1
-                self.targets[key] = row['target'] = target
+                row['target'] = counts[key] + queued[key] + 1
+                queued[key] += 1
+            if result['ok'] and op == 'cancel':
+                for pending in reversed(self.pending):
+                    old = pending['order']
+                    if not pending['result']['ok'] or pending.get('retired') or old['builder'] != order['builder']:
+                        continue
+                    if 'plan_id' in order:
+                        matches = pending['result'].get('plan_id') == order['plan_id']
+                    else:
+                        matches = old.get('item') == order.get('item') and old['op'] in ('queue', 'plan', 'build', 'place')
+                        if old['op'] == 'queue':
+                            matches = matches and pending['target'] > counts[old['builder'], old['item']]
+                    if matches:
+                        pending['retired'] = 'cancelled by agent'
+                        break
+                if 'item' in order:
+                    queued[order['builder'], order['item']] -= 1
             if result['ok'] and op == 'upgrade':
                 row['upgrade_target'] = producer['upgrade'] + 1
             if result['ok'] and op == 'research':
@@ -166,6 +181,8 @@ class ManagementReport:
             done = True
             if not result['ok']:
                 status = 'rejected: ' + result['reason']
+            elif row.get('retired'):
+                status = row['retired']
             elif op in ('queue', 'plan', 'build', 'place'):
                 completed = counts[builder, item] >= row.get('target', float('inf')) if op == 'queue' else any(
                     e['event'] == 'added' and e['item'] == item and e['at'] == order['at'] and e['cycle'] >= row['cycle']
@@ -203,13 +220,23 @@ class ManagementReport:
                     'interrupted' if done else f"in progress {progress:.0f}%, ETA {research['remaining_cycles'] * .016:.0f}s (if funded)")
             elif op == 'repair':
                 building = next((b for b in state['buildings'] if b['id'] == builder), None)
-                done = building is None or building['hp'] >= building['max_hp']
+                receipts = [e for e in events(state) if e['id'] == builder and e['cycle'] >= row['cycle']
+                            and e['event'] in ('repair_completed', 'repair_stopped')]
+                completed = any(e['event'] == 'repair_completed' for e in receipts)
+                stopped = building is not None and not building['repairing']
+                done = completed or building is None or building['hp'] >= building['max_hp'] or stopped
                 gain = building['hp'] - row['repair_start'] if building else 0
                 dt = state['seconds'] - row['repair_seconds']
                 eta = (building['max_hp'] - building['hp']) * dt / gain if building and gain > 0 and dt > 0 else None
-                status = 'interrupted: building lost' if building is None else 'completed' if done else (
-                    f"in progress {100 * building['hp'] / building['max_hp']:.0f}% HP, ETA {number(eta)}s " +
-                    ('blocked: cash' if state['economy']['credits'] <= 0 else '(observed net repair rate; damage may change it)'))
+                if completed or (building and building['hp'] >= building['max_hp']):
+                    status = 'completed'
+                elif building is None:
+                    status = 'interrupted: building lost'
+                elif stopped:
+                    reason = receipts[-1].get('reason') if receipts else 'native repair no longer active'
+                    status = 'stopped: ' + reason + '; reissue repair to resume'
+                else:
+                    status = f"in progress {100 * building['hp'] / building['max_hp']:.0f}% HP, ETA {number(eta)}s (observed net repair rate)"
             else:
                 status = 'completed (native command applied)'
             lines.append(label + ': ' + status)

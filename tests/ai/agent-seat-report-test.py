@@ -17,7 +17,7 @@ def state():
             last_hold_reason='not_checked', last_check_age_seconds=None, next_check_seconds=30)),
         army={'36': dict(name='Quad', count=1, value=200)},
         unit_stats=dict(types={'36': dict(name='Quad', built=0, lost=0)}),
-        buildings=[dict(id=9, item=7, name='Light Factory', hp=100, max_hp=100, at=[1, 1])],
+        buildings=[dict(id=9, item=7, name='Light Factory', hp=100, max_hp=100, at=[1, 1], repairing=False)],
         builders=[dict(id=9, name='Light Factory', idle=True, hp=100, max_hp=100, hold=False,
             upgrade=0, upgrade_cost=200, queue=[], options=[dict(item=36, name='Quad', cost=200,
             base_seconds=20, at_unit_cap=False)], build_speed=1)],
@@ -162,10 +162,52 @@ class ReportDeltas(unittest.TestCase):
         after = deepcopy(before)
         after['seconds'] = 10
         after['buildings'][0]['hp'] = 75
+        after['buildings'][0]['repairing'] = True
         after['research'].update(target=5, remaining_cycles=300, total_cycles=600)
         text = report.render(after)
         self.assertIn('repair: in progress 75% HP, ETA 10s', text)
         self.assertIn('research: in progress 50%, ETA 5s', text)
+
+    def test_cancel_and_requeue_does_not_credit_the_cancelled_order_with_the_replacement(self):
+        before = state()
+        report = ManagementReport(before)
+        order = dict(op='queue', builder=9, item=36)
+        report.ordered(before, [order], [dict(ok=True)])
+        queued = deepcopy(before)
+        queued['builders'][0]['queue'] = [dict(item=36, cost=200, funded_credits=20, sequence=1)]
+        report.render(queued)
+        report.ordered(queued, [dict(op='cancel', builder=9, item=36), order], [dict(ok=True), dict(ok=True)])
+        after = deepcopy(before)
+        after['management']['events'] = [event('produced', builder=9, ordered_item=36)]
+        text = report.render(after)
+        self.assertIn('queue Quad: cancelled by agent', text)
+        self.assertIn('queue Quad: completed', text)
+        self.assertNotIn('completion not observed', text)
+
+    def test_repair_stop_is_not_reported_as_productive_work_even_after_cash_returns(self):
+        before = state()
+        before['buildings'][0]['hp'] = 50
+        report = ManagementReport(before)
+        report.ordered(before, [dict(op='repair', builder=9)], [dict(ok=True)])
+        after = deepcopy(before)
+        receipt = event('repair_stopped', 'Light Factory', 7)
+        receipt.update(id=9, reason='credits fell below native repair minimum (5)')
+        after['management']['events'] = [receipt]
+        text = report.render(after)
+        self.assertIn('stopped: credits fell below native repair minimum (5); reissue repair to resume', text)
+        self.assertNotIn('repair: in progress', text)
+
+    def test_completed_repair_remains_complete_if_the_building_is_damaged_again(self):
+        before = state()
+        before['buildings'][0]['hp'] = 50
+        report = ManagementReport(before)
+        report.ordered(before, [dict(op='repair', builder=9)], [dict(ok=True)])
+        after = deepcopy(before)
+        receipt = event('repair_completed', 'Light Factory', 7)
+        receipt['id'] = 9
+        after['management']['events'] = [receipt]
+        text = report.render(after)
+        self.assertIn('repair: completed', text)
 
     def test_army_controller_does_not_change_fighting_accounting(self):
         before, after = state(), state()
