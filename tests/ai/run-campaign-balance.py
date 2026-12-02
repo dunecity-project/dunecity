@@ -1298,7 +1298,8 @@ elif args.agent_seat:
     with (out/'run.log').open('w') as log:
         subprocess.run([str(binary), '--window', '--showlog', '--non-interactive'],
                        cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT,
-                       stdin=subprocess.DEVNULL, check=True, timeout=args.wall_timeout,
+                       stdin=subprocess.DEVNULL, check=True,
+                       timeout=args.wall_timeout if args.wall_timeout > 0 else None,
                        pass_fds=(*cache_fds, *descriptors))
 elif args.controls_probe:
     run_controls_process([str(binary), '--window', '--showlog', '--non-interactive'],

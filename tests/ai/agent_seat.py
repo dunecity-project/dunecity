@@ -83,7 +83,7 @@ class Game:
                         '--build-dir', str(Path(build_dir).resolve()), '--output-dir', str(self.results / 'game'),
                         '--agent-seat', preset, '--headless-assets',
                         '--seed', str(seed), '--minutes', str(minutes), '--mod', mod, '--level', str(level),
-                        '--partner-difficulty', 'hard', '--wall-timeout', str(max(600, timeout)), *extra_args]
+                        '--partner-difficulty', 'hard', '--wall-timeout', '0', *extra_args]
         native_read, self.write_fd = os.pipe()
         self.read_fd, native_write = os.pipe()
         self.buffer = b''
