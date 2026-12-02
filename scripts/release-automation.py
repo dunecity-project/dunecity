@@ -484,6 +484,13 @@ def plan(args):
     values = dict(sha=sha, run=True, package=stable or probes, stable=stable,
                   staging=False, ios=False, ios_dispatch=False, tier='integration', macos_run='', windows_run='',
                   tag=ref[10:] if stable else '', reason='integration CI')
+    if str(inputs.get('d2r_desktop_preview', '')).lower() == 'true':
+        if (name != 'workflow_dispatch' or ref != 'refs/heads/d2r-desktop-hotfix-20261202'
+                or probes or inputs.get('staging_sha')
+                or str(inputs.get('nightly_probe', '')).lower() == 'true'
+                or str(inputs.get('ios_staging', '')).lower() == 'true'):
+            raise ValueError('Dune2R desktop preview must run alone on its dedicated branch')
+        values.update(package=True, reason='Windows and Linux preview packages only')
     if str(inputs.get('ios_staging', '')).lower() == 'true' or (name == 'schedule' and event.get('schedule') == IOS_CRON):
         if probes:
             raise ValueError('Internal iOS staging cannot be combined with another validation probe')

@@ -31,6 +31,10 @@ on:
         description: 'Validate Windows compiler-cache reuse only; publish nothing.'
         type: boolean
         default: false
+      d2r_desktop_preview:
+        description: 'Build Windows and Linux test downloads without publishing a stable release.'
+        type: boolean
+        default: false
       linux_audio_probe:
         description: 'Validate Linux audio/packages only; publish nothing.'
         type: boolean
@@ -262,7 +266,7 @@ jobs:
       contents: read
     needs: [select-inputs, verify-version]
     if: |
-      !cancelled() && needs.select-inputs.outputs.run == 'true' && inputs.windows_cache_probe != true && inputs.linux_audio_probe != true && inputs.android_package_probe != true && inputs.macos_skin_probe != true &&
+      !cancelled() && needs.select-inputs.outputs.run == 'true' && inputs.d2r_desktop_preview != true && inputs.windows_cache_probe != true && inputs.linux_audio_probe != true && inputs.android_package_probe != true && inputs.macos_skin_probe != true &&
       (needs.select-inputs.outputs.tier != 'nightly' || needs.select-inputs.outputs.package == 'true') &&
       (needs.verify-version.result == 'success' || needs.verify-version.result == 'skipped')
     steps:
@@ -690,7 +694,7 @@ jobs:
     runs-on: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && fromJSON('["self-hosted","macOS","ARM64","dunecity-builder"]') || 'macos-15' }}
     needs: [select-inputs, verify-version, release-headless-qualification]
     if: |
-      !cancelled() && needs.select-inputs.outputs.run == 'true' &&
+      !cancelled() && needs.select-inputs.outputs.run == 'true' && inputs.d2r_desktop_preview != true &&
       inputs.windows_cache_probe != true && inputs.linux_audio_probe != true &&
       inputs.android_package_probe != true &&
       (needs.verify-version.result == 'success' || needs.verify-version.result == 'skipped') &&
