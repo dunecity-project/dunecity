@@ -600,8 +600,10 @@ if args.civ_ordinary_gate and (args.civ_wars or args.mod != 'dunecity' or not ar
 # houses alive), and a continued save ends at an absolute game minute beyond its own.
 if not 1 <= args.minutes <= (1440 if args.load_save else 480) or not 0 <= args.seed <= 0xffffffff:
     parser.error('Use 1–480 minutes (1–1440 with --load-save) and a 32-bit unsigned seed.')
-if not 256 <= args.capture_mib <= 4096 or args.wall_timeout < 1:
-    parser.error('Use 256–4096 MiB of capture space and a positive wall timeout.')
+if not 256 <= args.capture_mib <= 4096:
+    parser.error('Use 256–4096 MiB of capture space.')
+if args.wall_timeout < 0 or (args.wall_timeout == 0 and not args.agent_seat):
+    parser.error('Use a positive wall timeout; 0 is allowed only for an external agent seat.')
 if args.free_for_all and not args.custom_map:
     parser.error('--free-for-all requires --custom-map.')
 if args.local_spectator and not (args.custom_map or args.duel_map_size or args.skirmish_ffa_size or args.skirmish or args.civ_wars):
