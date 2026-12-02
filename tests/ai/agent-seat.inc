@@ -232,6 +232,9 @@ void productionPaid(const BuilderBase* builder, double credits) {
     if(militaryItem(builder->getCurrentProducedItem())) militaryPaid+=credits;
     else if(isStructure(builder->getCurrentProducedItem())) buildingPayments+=credits;
 }
+void importPaid(const BuilderBase* builder, unsigned item, double credits) {
+    if(seatHouse && builder->getOwner()==seatHouse && militaryItem(item)) militaryPaid+=credits;
+}
 bool ownsBuild(const Player* player) {
     return agentBuild && player && player->getHouse()==seatHouse && dynamic_cast<const QuantBot*>(player);
 }
@@ -615,7 +618,9 @@ class Session {
         s["map"]=Json::Array{currentGameMap->getSizeX(),currentGameMap->getSizeY()};
         s["fog"]=game.getGameInitSettings().getGameOptions().fogOfWar;
         s["tech_level"]=house.getTechLevel(); s["economy"]=economy(); s["alerts"]=alerts;
-        Json research=Json::object(); research["target"]=house.getTechResearchTarget(); research["remaining_cycles"]=house.getTechResearchRemaining(); research["next_cost"]=house.getTechResearchCost(); s["research"]=research;
+        Json research=Json::object(); research["target"]=house.getTechResearchTarget(); research["remaining_cycles"]=house.getTechResearchRemaining();
+        research["total_cycles"]=house.getTechResearchTotalCycles(); research["paid"]=house.getTechResearchPaid().toDouble();
+        research["total_cost"]=house.getTechResearchTotalCost(); research["next_cost"]=house.getTechResearchCost(); s["research"]=research;
         Json commander=Json::object(); commander["preset"]=preset;
         Json ownership=Json::object();
         for(const char* group:{"construction.items","construction.placement","production.queues","research"}) ownership[group]=agentBuild ? "agent" : "quantbot";
@@ -670,11 +675,16 @@ class Session {
             r["upgrading"]=builder->isUpgrading(); r["upgrade_progress_credits"]=builder->getUpgradeProgress().toDouble();
             r["build_speed"]=std::min(builder->getHealth().toDouble()/builder->getMaxHealth(),builder->getBuildSpeedLimit().toDouble());
             r["repairing"]=builder->isRepairing();
+            if(const auto* port=dynamic_cast<const StarPort*>(builder)) {
+                r["shipment_awaits_dispatch"]=port->okToOrder();
+                r["shipment_seconds"]=std::max(0,port->getArrivalTimer())*GAMESPEED_DEFAULT/1000.0;
+            }
             int position=0;
             for(const auto& q:builder->getProductionQueue()) {
                 Json p=Json::object(); p["item"]=q.itemID; p["cost"]=q.price; p["plan_id"]=q.reservationID;
                 p["sequence"]=++position; p["shared_sequence"]=q.planOrder;
-                p["funded_credits"]=position==1 ? builder->getProductionProgress().toDouble() : 0.0;
+                p["funded_credits"]=dynamic_cast<const StarPort*>(builder) ? double(q.price)
+                    : position==1 ? builder->getProductionProgress().toDouble() : 0.0;
                 p["blocked"]=q.reservationFailed || (position==1 && builder->mayPlaceByHand());
                 if((q.reservationFailed || (position==1 && builder->mayPlaceByHand())) && q.reservationID) {
                     const auto* yard=static_cast<const ConstructionYard*>(builder);
@@ -726,6 +736,9 @@ class Session {
         Json management=Json::object(), combat=Json::object();
         management["events"]=reportEvents; management["building_spent"]=buildingPayments;
         management["army_value"]=partner ? partner->militaryUnitValue() : 0;
+        int hunting=0;
+        for(const auto* unit:unitList) if(unit->getOwner()==&house && militaryItem(unit->getItemID()) && unit->getAttackMode()==HUNT) ++hunting;
+        management["hunting_units"]=hunting;
         for(const auto& [item,total]:visibleRewards) {
             Json type=Json::object(); type["name"]=getItemNameByID(item);
             type["damage_value"]=total.damageMilli/1000.0; type["damage_hp"]=total.hpRemovedMilli/1000.0;
@@ -852,8 +865,6 @@ class Session {
                     size_t before=builder->getProductionQueue().size();
                     Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_PRODUCEITEM,b->getObjectID(),Uint32(item),0u).executeCommand();
                     if(builder->getProductionQueue().size()!=before+1) throw std::runtime_error("engine refused queue: funds, capacity or shipment state");
-                    if(dynamic_cast<StarPort*>(builder) && !isHarvesterLikeUnit(item) && item!=Unit_Carryall && item!=Unit_MCV)
-                        militaryPaid+=builder->getProductionQueue().back().price;
                 } else if(op=="repeat") {
                     const int item=o.at("item").integer();
                     const auto* enabled=std::get_if<bool>(&o.at("enabled").value);

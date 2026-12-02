@@ -141,6 +141,32 @@ class ReportDeltas(unittest.TestCase):
         self.assertIn('Value killed/lost 300/400 (total 500/400); exchange 0.75 (total 1.25)', text)
         self.assertEqual(metrics['buildings_lost'], 1)
 
+    def test_prepaid_import_does_not_become_cash_blocked_and_waits_for_delivery(self):
+        current = state()
+        producer = current['builders'][0]
+        producer.update(shipment_awaits_dispatch=True, shipment_seconds=30)
+        current['economy']['credits'] = 0
+        queue = dict(item=36, cost=200, funded_credits=200, sequence=1)
+        text = ManagementReport.progress(producer, queue, current)
+        self.assertIn('paid 100%', text)
+        self.assertIn('blocked: awaiting dispatch', text)
+        producer['shipment_awaits_dispatch'] = False
+        self.assertIn('delivery ETA 32s', ManagementReport.progress(producer, queue, current))
+
+    def test_repair_uses_observed_rate_and_research_uses_native_cycle_progress(self):
+        before = state()
+        before['buildings'][0]['hp'] = 50
+        report = ManagementReport(before)
+        report.ordered(before, [dict(op='repair', builder=9), dict(op='research', builder=9)],
+                       [dict(ok=True), dict(ok=True)])
+        after = deepcopy(before)
+        after['seconds'] = 10
+        after['buildings'][0]['hp'] = 75
+        after['research'].update(target=5, remaining_cycles=300, total_cycles=600)
+        text = report.render(after)
+        self.assertIn('repair: in progress 75% HP, ETA 10s', text)
+        self.assertIn('research: in progress 50%, ETA 5s', text)
+
     def test_army_controller_does_not_change_fighting_accounting(self):
         before, after = state(), state()
         text, metrics = fighting(after, before)

@@ -74,7 +74,8 @@ def fighting(state, before):
     if state['fog'] and reason not in ('repair_prerequisite', 'launched', 'not_checked'):
         reason = 'enemy-derived reason withheld by fog'
     posture = {0: 'offensive', 1: 'withdrawing', 2: 'recovering'}.get(partner.get('posture'), 'unobserved')
-    action = 'attacking (last launch)' if reason == 'launched' else 'holding (last check)'
+    hunting = state['management'].get('hunting_units', 0)
+    action = f'attacking ({hunting} units on hunt)' if hunting else 'holding (no units on hunt)'
     lines.append(f"QuantBot {action}, posture {posture}: {reason}; check age "
                  f"{number(readiness.get('last_check_age_seconds'))}s, next check "
                  f"{number(readiness.get('next_check_seconds'))}s.")
@@ -89,7 +90,7 @@ def fighting(state, before):
 def compact_state(state):
     """Keep actionable queues/options, sites, own positions/HP and visible enemies."""
     view = {key: value for key, value in state.items() if key not in (
-        'management', 'unit_stats', 'production_time', 'production_lanes', 'fleet', 'army', 'losses', 'partner')}
+        'management', 'unit_stats', 'production_time', 'production_lanes', 'fleet', 'losses', 'partner')}
     economy_keys = ('starting', 'stored', 'capacity', 'storage_full', 'overflow_headroom', 'power', 'city')
     view['economy'] = {key: value for key, value in state['economy'].items() if key in economy_keys}
     view['partner'] = {key: value for key, value in state['partner'].items() if key in ('ownership', 'rally')}
@@ -123,6 +124,9 @@ class ManagementReport:
                 row['upgrade_target'] = producer['upgrade'] + 1
             if result['ok'] and op == 'research':
                 row['tech_target'] = state['tech_level'] + 1
+            if result['ok'] and op == 'repair':
+                row['repair_start'] = next(b['hp'] for b in state['buildings'] if b['id'] == order['builder'])
+                row['repair_seconds'] = state['seconds']
             self.pending.append(row)
 
     @staticmethod
@@ -131,6 +135,11 @@ class ManagementReport:
         fraction = min(1, queue.get('funded_credits', 0) / cost) if cost else 1
         option = next((o for o in producer['options'] if o['item'] == queue['item']), {})
         reason = queue.get('blocked_reason')
+        if 'shipment_awaits_dispatch' in producer:
+            reason = ('awaiting dispatch' if producer['shipment_awaits_dispatch'] else
+                      'unit cap' if option.get('at_unit_cap') else None)
+            eta = None if reason else producer['shipment_seconds'] + 2 * queue.get('sequence', 1)
+            return f"paid {fraction * 100:.0f}%, delivery ETA {number(eta)}s" + (f", blocked: {reason}" if reason else '')
         if not reason:
             reason = ('on hold' if producer['hold'] else 'unit cap' if option.get('at_unit_cap') else
                       'cash' if state['economy']['credits'] <= 0 and fraction < 1 else
@@ -188,13 +197,19 @@ class ManagementReport:
                         'n/a, blocked: cash' if state['economy']['credits'] <= 0 else f'{9.6 * (1 - fraction):.0f}s')
             elif op == 'research':
                 done = state['tech_level'] >= row['tech_target'] or not state['research']['target']
+                research = state['research']
+                progress = 100 * (1 - research['remaining_cycles'] / research['total_cycles']) if research.get('total_cycles') else 0
                 status = 'completed' if state['tech_level'] >= row['tech_target'] else (
-                    'interrupted' if done else f"in progress, ETA {state['research']['remaining_cycles'] * .016:.0f}s (if funded)")
+                    'interrupted' if done else f"in progress {progress:.0f}%, ETA {research['remaining_cycles'] * .016:.0f}s (if funded)")
             elif op == 'repair':
                 building = next((b for b in state['buildings'] if b['id'] == builder), None)
                 done = building is None or building['hp'] >= building['max_hp']
+                gain = building['hp'] - row['repair_start'] if building else 0
+                dt = state['seconds'] - row['repair_seconds']
+                eta = (building['max_hp'] - building['hp']) * dt / gain if building and gain > 0 and dt > 0 else None
                 status = 'interrupted: building lost' if building is None else 'completed' if done else (
-                    f"in progress {100 * building['hp'] / building['max_hp']:.0f}% HP, ETA n/a (repair rate not observed)")
+                    f"in progress {100 * building['hp'] / building['max_hp']:.0f}% HP, ETA {number(eta)}s " +
+                    ('blocked: cash' if state['economy']['credits'] <= 0 else '(observed net repair rate; damage may change it)'))
             else:
                 status = 'completed (native command applied)'
             lines.append(label + ': ' + status)

@@ -624,6 +624,10 @@ def main():
                                  buildings_placed=final['activation']['placed_buildings'],
                                  storage_lost=end['storage_lost'] - start['storage_lost'])
         final['scorecard']['fighting'] = reporter.metrics
+        with report_file.open('a') as report_log:
+            report_log.write(f"Execution: {final['execution_status']}; calls {turns if args.preset != 'none' else 0}; "
+                             f"tokens {token_usage.get('total', 'unreported')}; producer idle "
+                             f"{idle_seconds:.1f}/{available_seconds:.1f}s.\n")
         (game.results / 'score.json').write_text(json.dumps(final, indent=2) + '\n')
     if args.lesson_command:
         memory_hook(args.lesson_command, final, args.results, 'lesson', args.agent_timeout)

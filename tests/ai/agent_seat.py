@@ -91,8 +91,20 @@ def probe_hook_sources(root):
     if object_base.count(removal_hook) != 1:
         raise RuntimeError('Agent seat removal observation hook changed')
     object_base = object_base.replace(removal_hook, removal_hook + '\n    AgentSeat::objectRemoved(this);')
+    starport = (root / 'src/structures/StarPort.cpp').read_text()
+    for old, new in {
+        '                    currentProductionQueue.emplace_back(itemID,buildItem.price,payment.fromStarting);':
+            '                    currentProductionQueue.emplace_back(itemID,buildItem.price,payment.fromStarting);\n'
+            '                    AgentSeat::importPaid(this, itemID, payment.total.toDouble());',
+        '    newUnit->getOwner()->informWasBuilt(newUnit, false);':
+            '    newUnit->getOwner()->informWasBuilt(newUnit, false);\n'
+            '    AgentSeat::produced(this, newUnit, currentProductionQueue.front().itemID);',
+    }.items():
+        if starport.count(old) != 1:
+            raise RuntimeError('Agent seat shipment report hook changed: ' + old)
+        starport = starport.replace(old, new)
     return {'QuantBot': header + core, 'Player': header + player, 'BuilderBase': header + builder,
-            'ObjectBase': header + object_base}
+            'ObjectBase': header + object_base, 'StarPort': header + starport}
 
 class Game:
     def __init__(self, build_dir, results, *, preset='builder', seed=42, minutes=5,

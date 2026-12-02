@@ -14,6 +14,7 @@ bool blockBuild(const Player* player);
 void damage(const Player* player, const ObjectBase* object, int amount);
 void productionPaid(const BuilderBase* builder, double credits);
 void buildingPaid(const BuilderBase* builder, double credits);
+void importPaid(const BuilderBase* builder, unsigned item, double credits);
 void produced(const BuilderBase* builder, const ObjectBase* object, unsigned orderedItem);
 void objectRemoved(const ObjectBase* object);
 void commanderDecision(const Player* player, const std::string& event, const AITelemetry::Record& record);

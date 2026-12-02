@@ -145,6 +145,13 @@ def builder_case(build, results):
         check(throughput is not None and abs(throughput * final['economy']['harvester_seconds'] / 60
                                            - final['economy']['spice_delivered']) < 0.001,
               'per-harvester throughput does not reconcile to actual delivered spice')
+        from agent_seat_report import ManagementReport
+        report = ManagementReport(initial).render(final)
+        events = final['management']['events']
+        check(any(e['event'] == 'delivery_departed' for e in events), 'real delivery departure exclusion never activated')
+        check(any(e['event'] == 'added' and e['harvester'] for e in events), 'free refinery harvester was never observed')
+        check('Carryall built/lost' not in report and 'Harvester built/lost' not in report,
+              'delivery Carryall departure or free harvester was misreported as a paid build/combat loss')
         log = [json.loads(line) for line in (game.results / 'turns.jsonl').read_text().splitlines()]
         check(any(r['kind'] == 'state' and r['data']['cycle'] > initial['cycle'] for r in log), 'turn log lacks observed game states')
         check(any(r['kind'] == 'orders' for r in log), 'turn log lacks orders')
