@@ -69,6 +69,10 @@ Early positive cash flow can fund further legal refineries and power before sust
 spending. A long military queue can consume all future income and starve an economic plan.
 Use finite queues and revise priorities explicitly; do not wait for every bay to be occupied.
 Avoid upgrading idle factories or buying surplus power while income is the binding constraint.
+unit_cap limit 0 means UNLIMITED, not zero permitted units. Each option's at_unit_cap
+is the authoritative current cap check; do not wait for a positive global limit.
+Offered Refinery sites ALREADY pass the native sand-frontage/no-road rules; do not
+defer a legal offered site because you cannot separately inspect its terrain.
 Record your next income investment and its trigger in notes, not only a distant army target.
 """
 
