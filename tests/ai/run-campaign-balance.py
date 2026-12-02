@@ -292,6 +292,8 @@ parser.add_argument('--free-for-all', action='store_true', help='Give each custo
 parser.add_argument('--capture-mib', type=int, default=1024, help='Diagnostic capture allowance; shipped default is unchanged')
 parser.add_argument('--wall-timeout', type=int, default=1800, help='Maximum wall seconds for the simulation')
 parser.add_argument('--level', type=int, choices=range(1,10), default=4)
+parser.add_argument('--agent-seat', choices=('builder', 'none'),
+                    help='Private external-agent builder seat (JSONL pipes, tests/ai/agent_seat.py)')
 parser.add_argument('--mod', default='vanilla', help='Installed mod folder (validated by the real ModManager)')
 parser.add_argument('--house', choices=house_names, default='harkonnen')
 parser.add_argument('--roster', help='Explicit custom-map house:team slots in lobby order, comma-separated')
@@ -598,8 +600,10 @@ if args.civ_ordinary_gate and (args.civ_wars or args.mod != 'dunecity' or not ar
 # houses alive), and a continued save ends at an absolute game minute beyond its own.
 if not 1 <= args.minutes <= (1440 if args.load_save else 480) or not 0 <= args.seed <= 0xffffffff:
     parser.error('Use 1–480 minutes (1–1440 with --load-save) and a 32-bit unsigned seed.')
-if not 256 <= args.capture_mib <= 4096 or args.wall_timeout < 1:
-    parser.error('Use 256–4096 MiB of capture space and a positive wall timeout.')
+if not 256 <= args.capture_mib <= 4096:
+    parser.error('Use 256–4096 MiB of capture space.')
+if args.wall_timeout < 0 or (args.wall_timeout == 0 and not args.agent_seat):
+    parser.error('Use a positive wall timeout; 0 is allowed only for an external agent seat.')
 if args.free_for_all and not args.custom_map:
     parser.error('--free-for-all requires --custom-map.')
 if args.local_spectator and not (args.custom_map or args.duel_map_size or args.skirmish_ffa_size or args.skirmish or args.civ_wars):
@@ -875,6 +879,25 @@ else:
     if len(game_objects) != 1:
         raise RuntimeError('Expected exactly one Game.cpp object in the diagnostic link.')
     link = ['@GAME_OBJECT@' if arg == game_objects[0] else arg for arg in link]
+    agent_sources = {}
+    agent_compile_commands = {}
+    if args.agent_seat:
+        if WINDOWS:
+            parser.error('The external-agent pipe transport currently requires POSIX.')
+        from agent_seat import probe_hook_sources
+        agent_sources = probe_hook_sources(root)
+        for name in agent_sources:
+            marker = '@AGENT_' + name.upper()
+            agent_compile_commands[name] = [arg.replace('@SOURCE@', marker + '_SOURCE@')
+                                            .replace('@OBJECT@', marker + '_OBJECT@')
+                                            for arg in compile_command]
+            # Generated replacements no longer have the original .cpp's local include directory.
+            source_directory = 'structures' if name == 'BuilderBase' else 'players'
+            agent_compile_commands[name] += ['-I', str(root / 'src' / source_directory)]
+            matches = [arg for arg in link if arg.replace('\\', '/').endswith('/' + name + '.cpp' + object_suffix)]
+            if len(matches) != 1:
+                raise RuntimeError('Expected one agent-hook object: ' + name)
+            link = [marker + '_OBJECT@' if arg == matches[0] else arg for arg in link]
     if args.quantbot_object:
         # QuantBot.cpp and its subsystem files implement one class. The preserved
         # object(s), from a build before or after that split, replace all of them.
@@ -907,7 +930,8 @@ else:
     cache = build/'balance-probe-cache'
     cache.mkdir(exist_ok=True)
     entry = cache/hashlib.sha256(json.dumps(
-        [main, game_source, compile_command, game_compile_command, link, native_compile_command]).encode()).hexdigest()[:24]
+        [main, game_source, compile_command, game_compile_command, link, native_compile_command,
+         agent_sources, agent_compile_commands]).encode()).hexdigest()[:24]
     executable = 'balance-probe.exe' if WINDOWS else 'balance-probe'
     with open(cache/'.lock', 'w') as lock:
         lock_exclusive(lock)   # concurrent probes build one binary, once
@@ -921,6 +945,10 @@ else:
                      '@NATIVE_OBJECT@': str(staging/'mac-trackpad-events.o'),
                      '@GAME_SOURCE@': str(staging/'balance-game.cpp'),
                      '@GAME_OBJECT@': str(staging/('balance-game'+object_suffix))}
+            for name in agent_sources:
+                marker = '@AGENT_' + name.upper()
+                names[marker + '_SOURCE@'] = str(staging / ('agent-' + name + '.cpp'))
+                names[marker + '_OBJECT@'] = str(staging / ('agent-' + name + object_suffix))
             def fill(arg):
                 for placeholder, value in names.items():
                     arg = arg.replace(placeholder, value)
@@ -928,6 +956,8 @@ else:
             try:
                 (staging/'balance-main.cpp').write_text(main, encoding='utf-8')
                 (staging/'balance-game.cpp').write_text(game_source, encoding='utf-8')
+                for name, source in agent_sources.items():
+                    (staging / ('agent-' + name + '.cpp')).write_text(source, encoding='utf-8')
                 with (out/'build.log').open('w') as log:
                     if WINDOWS:
                         # clang-cl reports the headers it read like cl.exe: "Note: including file: <path>".
@@ -957,6 +987,10 @@ else:
                             subprocess.run([fill(arg) for arg in native_compile_command]
                                            + ['-MD', '-MF', str(staging/'native-deps.d')],
                                            cwd=build,stdout=log,stderr=subprocess.STDOUT,check=True)
+                        for name, command in agent_compile_commands.items():
+                            subprocess.run([fill(arg) for arg in command]
+                                           + ['-MD', '-MF', str(staging / ('agent-' + name + '-deps.d'))],
+                                           cwd=build, stdout=log, stderr=subprocess.STDOUT, check=True)
                     subprocess.run([fill(arg) for arg in link],
                                    cwd=build,stdout=log,stderr=subprocess.STDOUT,check=True)
                 if not WINDOWS:
@@ -967,6 +1001,10 @@ else:
                     if native_compile_command:
                         native_deps = (staging/'native-deps.d').read_text().replace('\\\n', ' ').split(':', 1)[1]
                         headers += shlex.split(native_deps)
+                    for name in agent_sources:
+                        extra_deps = (staging / ('agent-' + name + '-deps.d')).read_text().replace('\\\n', ' ').split(':', 1)[1]
+                        headers += [path for path in shlex.split(extra_deps)
+                                    if Path(path).name != 'agent-' + name + '.cpp']
                 inputs = [Path(build, path).resolve() for path in headers]
                 inputs += [Path(build, arg).resolve() for arg in link
                            if arg.lower().endswith(link_inputs) and Path(build, arg).is_file()]
@@ -1240,6 +1278,8 @@ if (headless_assets and args.mod in ('vanilla', 'dunecity')
 if args.build_only:
     print(binary)
     sys.exit(0)
+if args.agent_seat:
+    env['AGENT_SEAT_PRESET'] = args.agent_seat
 if args.strategy_probe:
     extra_seeds = [int(seed) for seed in args.strategy_margin_seeds.split(',') if seed.strip()]
     trike_seeds = [int(seed) for seed in args.strategy_trike_margin_seeds.split(',') if seed.strip()]
@@ -1255,6 +1295,14 @@ if args.strategy_probe:
                      BALANCE_STRATEGY_MARGIN_ONLY='1', BALANCE_STRATEGY_TRIKES_ONLY=str(int(trikes_only)))))
     run_strategy_processes([str(binary), '--window', '--showlog', '--non-interactive'], strategy_runs,
                            args.strategy_workers, args.wall_timeout, pass_fds=cache_fds)
+elif args.agent_seat:
+    descriptors = tuple(int(env[key]) for key in ('AGENT_SEAT_READ_FD', 'AGENT_SEAT_WRITE_FD') if key in env)
+    with (out/'run.log').open('w') as log:
+        subprocess.run([str(binary), '--window', '--showlog', '--non-interactive'],
+                       cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT,
+                       stdin=subprocess.DEVNULL, check=True,
+                       timeout=args.wall_timeout if args.wall_timeout > 0 else None,
+                       pass_fds=(*cache_fds, *descriptors))
 elif args.controls_probe:
     run_controls_process([str(binary), '--window', '--showlog', '--non-interactive'],
                          out, env, out/'run.log', args.wall_timeout, pass_fds=cache_fds)

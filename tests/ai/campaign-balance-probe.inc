@@ -82,6 +82,7 @@
 #include "spice-bloom-probe.inc"
 #include "formation-duel.inc"
 #include "probe-digest.inc"
+#include "agent-seat.inc"
 #include "elimination-match.inc"
 #include "vanilla-match.inc"
 #include "../performance/game-perf.inc"
@@ -160,7 +161,9 @@ int runCampaignBalanceProbe() {
     SDL_Log("CAMPAIGN_BALANCE_WAVE_FORMATION: %s", QuantBotConfig::waveFormationName(getQuantBotConfig().waveFormation));
     settings.general.playerName = "Campaign balance observer";
     settings.network.metaServer = "http://127.0.0.1:1/";
-    settings.gameOptions.fogOfWar = false;
+    settings.gameOptions.fogOfWar = std::getenv("AGENT_SEAT_PRESET") && std::getenv("AGENT_SEAT_FOG")
+        ? std::atoi(std::getenv("AGENT_SEAT_FOG")) != 0 : false;
+    if(std::getenv("AGENT_SEAT_PRESET")) settings.gameOptions.planBuildingSites = true;
     if (std::getenv("BALANCE_ROCKET_TURRETS_NEED_POWER"))
         settings.gameOptions.rocketTurretsNeedPower=std::atoi(std::getenv("BALANCE_ROCKET_TURRETS_NEED_POWER"))!=0;
     settings.gameOptions.immortalHumanPlayer = false;
@@ -791,6 +794,8 @@ int runCampaignBalanceProbe() {
     if (loadSave) for (int h = 0; h < NUM_HOUSES; ++h) if (const House* house = game->getHouse(h)) house->logUnitEconomy("loaded");
     if (civWars) {
         outcome = CivWarsMatch::run(*game, end);
+    } else if (std::getenv("AGENT_SEAT_PRESET") && !std::getenv("AGENT_SEAT_PLAIN_CONTROL")) {
+        AgentSeat::run(*game,humanHouse,end);
     } else if (duel) {
         FormationDuel::applyShapes(*game, duelSides);
         FormationWaveMeasure::run(*game, end, [&]() {

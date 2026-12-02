@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Deterministic real-engine builder agent and bounded consumer-visible acceptance tests."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import selectors
+import shlex
+import subprocess
+import sys
+import tempfile
+from agent_seat import Game, ROOT
+
+
+def scripted_orders(state):
+    """Item-level decisions for every idle producer, never a hidden game-side build policy."""
+    orders = []
+    credits = state['economy']['credits']
+    counts = {}
+    for building in state['buildings']:
+        counts[building['item']] = counts.get(building['item'], 0) + 1
+    for builder in state['builders']:
+        if not builder['idle']:
+            continue
+        options = [o for o in builder['options'] if not o['at_unit_cap'] and o['cost'] <= credits]
+        if not options:
+            continue
+        yard = any('sites' in o for o in options)
+        if yard:
+            # Windtrap, refinery, light factory, barracks, then additional power. Refineries
+            # only use the native valid-site suggestions, including real sand frontage.
+            priorities = [18, 10, 7, 0, 18]
+            desired = next((item for item in priorities if counts.get(item, 0) == 0), 18)
+            options.sort(key=lambda o: (o['item'] != desired, o['cost'], o['item']))
+            choice = next((o for o in options if o.get('sites')), None)
+            if choice:
+                orders.append(dict(op='plan', builder=builder['id'], item=choice['item'], at=choice['sites'][0]))
+                credits -= choice['cost']
+                counts[choice['item']] = counts.get(choice['item'], 0) + 1
+        else:
+            options.sort(key=lambda o: (o['cost'], o['item']))
+            choice = options[0]
+            orders.append(dict(op='queue', builder=builder['id'], item=choice['item']))
+            if 'Star' in builder['name']:
+                orders.append(dict(op='dispatch', builder=builder['id']))
+            credits -= choice['cost']
+    for building in state['buildings']:
+        if 'Research' in building['name'] and not state['research']['target'] and credits >= state['research']['next_cost']:
+            orders.append(dict(op='research', builder=building['id']))
+            break
+    return orders
+
+
+def check(value, message):
+    if not value:
+        raise AssertionError(message)
+
+
+def builder_case(build, results):
+    with Game(build, results / 'builder', minutes=2, seed=42, level=4) as game:
+        initial = game.get_state()
+        idle = {b['id'] for b in initial['builders'] if b['idle']}
+        check(idle, 'bundled map did not supply an idle producer')
+        yard = next(b for b in initial['builders'] if any('sites' in o for o in b['options']))
+        rejected = [dict(op='queue', builder=2147483647, item=42),
+                    dict(op='plan', builder=yard['id'], item=18, at=[-1, -1]),
+                    dict(op='queue', builder=yard['id'], item=18)]
+        if initial['enemy_buildings']:
+            rejected.append(dict(op='sell', builder=initial['enemy_buildings'][0]['id']))
+        receipts = game.send_orders(rejected)
+        check(all(not r['ok'] and r.get('reason') for r in receipts['results']), 'illegal orders lacked reasons')
+        check(game.send_orders(rejected) == receipts, 'identical order retry changed receipts')
+        turn = game.turn_id
+        after_idle = game.advance(3)
+        check(game.advance(3, turn_id=turn) == after_idle, 'advance retry ticked twice')
+        check(game.send_orders(rejected, turn_id=turn) == receipts, 'old-turn order retry was not idempotent')
+        check(after_idle['cycle'] > initial['cycle'], 'simulation did not advance')
+        check(all(b['idle'] and not b['queue'] for b in after_idle['builders'] if b['id'] in idle),
+              'QuantBot queued an item into an idle agent-owned producer')
+        check(after_idle['activation']['placed_buildings'] == 0, 'QuantBot placed a building while agent issued nothing')
+        check(after_idle['partner']['build_orders'] == 0, 'QuantBot issued a build/production order')
+        try:
+            game.request('get_state', turn_id=game.turn_id + 1)
+        except ValueError as error:
+            check('turn_id' in str(error), 'future-turn rejection lost its reason')
+        else:
+            raise AssertionError('future turn accepted')
+        accepted_plans = accepted_units = turns = 0
+        first_plan = None
+        original_sites = []
+        edit_done = False
+        planned_footprints = set()
+        max_bytes = 0
+        while not game.state['done'] and turns < 120:
+            state = game.get_state()
+            max_bytes = max(max_bytes, len(json.dumps(state, separators=(',', ':'))))
+            if first_plan and not edit_done:
+                current_yard = next(b for b in state['builders'] if b['id'] == first_plan['builder'])
+                plans = current_yard['queue']
+                if plans:
+                    alternate = next((p for p in original_sites if p != plans[0]['at']), None)
+                    orders = [dict(op='move_plan', builder=current_yard['id'], plan_id=plans[0]['plan_id'], at=alternate)] if alternate else []
+                    edit_done = True
+                else:
+                    orders = scripted_orders(state)
+            else:
+                orders = scripted_orders(state)
+            receipts = game.send_orders(orders)
+            check(game.send_orders(orders) == receipts, 'retry duplicated a queued item')
+            for order, receipt in zip(orders, receipts['results']):
+                check(receipt['ok'], f'scripted legal order rejected: {order}: {receipt}')
+                if order['op'] == 'plan':
+                    accepted_plans += 1
+                    planned_footprints.add((order['item'], *order['at']))
+                    if first_plan is None:
+                        first_plan = order
+                        producer = next(b for b in state['builders'] if b['id'] == order['builder'])
+                        original_sites = next(o['sites'] for o in producer['options'] if o['item'] == order['item'])
+                if order['op'] == 'queue':
+                    accepted_units += 1
+                if order['op'] == 'move_plan':
+                    check(receipt.get('replacement_plans'), 'move did not create real native replacement plans')
+                    item = next(p['item'] for b in state['builders'] if b['id'] == order['builder']
+                                for p in b['queue'] if p['plan_id'] == order['plan_id'])
+                    planned_footprints.add((item, *order['at']))
+            game.advance(1 if first_plan and not edit_done else 30)
+            turns += 1
+            check(game.state['partner']['build_orders'] == 0, 'QuantBot issued agent-owned build/production order')
+        final = game.end_game()
+        check(turns >= 2, 'agent did not receive multiple turns')
+        check(accepted_plans > 0 and final['activation']['placed_buildings'] > 0, 'agent plans never became actual buildings')
+        matched = sum((b['item'], *b['at']) in planned_footprints for b in final['buildings'])
+        check(matched > 0, 'no agent-chosen item was actually placed at its planned coordinates')
+        check(accepted_units > 0, 'scripted agent never chose a factory/barracks unit')
+        check(final['economy']['military_spent'] > 0 and final['economy']['army_value_built'] > 0,
+              'military production never paid for and completed a real unit')
+        check(edit_done, 'plan edit path was not exercised')
+        log = [json.loads(line) for line in (game.results / 'turns.jsonl').read_text().splitlines()]
+        check(any(r['kind'] == 'state' and r['data']['cycle'] > initial['cycle'] for r in log), 'turn log lacks observed game states')
+        check(any(r['kind'] == 'orders' for r in log), 'turn log lacks orders')
+        return dict(turns=turns, accepted_plans=accepted_plans, accepted_units=accepted_units,
+                    placed_buildings=final['activation']['placed_buildings'],
+                    quantbot_build_orders=final['partner']['build_orders'], max_state_bytes=max_bytes,
+                    economy=final['economy'], digest=final['digest'])
+
+
+def control_case(build, results):
+    with Game(build, results / 'none', preset='none', minutes=1, seed=43) as game:
+        while not game.state['done']:
+            game.advance(30)
+        final = game.end_game()
+        command = list(game.command)
+        command[command.index('--output-dir') + 1] = str(results / 'plain')
+        env = dict(game.env, AGENT_SEAT_PLAIN_CONTROL='1')
+        env.pop('AGENT_SEAT_READ_FD', None)
+        env.pop('AGENT_SEAT_WRITE_FD', None)
+        with (results / 'plain-launcher.log').open('w') as log:
+            subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
+        text = (results / 'plain/run.log').read_text()
+        matches = re.findall(r'PROBE_DIGEST: cycle=(\d+) digest=([0-9a-f]+) final=1', text)
+        check(len(matches) == 1, 'plain QuantBot lacks final digest')
+        cycle, digest = matches[0]
+        check(int(cycle) == final['cycle'] and int(digest, 16) == int(final['digest']),
+              f'none changed plain QuantBot digest: none={final["digest"]} plain={digest}')
+        return dict(cycle=final['cycle'], digest=final['digest'], plain_digest=digest)
+
+
+def mcp_case(build, results):
+    command = [sys.executable, str(ROOT / 'tests/ai/agent-seat-mcp.py'), '--build-dir', str(build), '--results', str(results / 'mcp')]
+    with (results / 'mcp.stderr').open('w') as stderr:
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True)
+        selector = selectors.DefaultSelector()
+        selector.register(process.stdout, selectors.EVENT_READ)
+        sequence = 0
+        def rpc(method, params=None):
+            nonlocal sequence
+            sequence += 1
+            process.stdin.write(json.dumps(dict(jsonrpc='2.0', id=sequence, method=method, params=params or {})) + '\n')
+            process.stdin.flush()
+            check(selector.select(120), 'MCP response timed out')
+            response = json.loads(process.stdout.readline())
+            check('result' in response, f'MCP error: {response}')
+            return response['result']
+        def call(name, args):
+            result = rpc('tools/call', dict(name=name, arguments=args))
+            return json.loads(result['content'][0]['text'])
+        try:
+            rpc('initialize', dict(protocolVersion='2024-11-05', capabilities={}, clientInfo={'name': 'acceptance', 'version': '1'}))
+            check({t['name'] for t in rpc('tools/list')['tools']} == {'new_game', 'get_state', 'send_orders', 'advance', 'end_game'}, 'MCP tools missing')
+            options = dict(request_id='control', preset='builder', minutes=1)
+            state = call('new_game', options)
+            check(call('new_game', options) == state, 'MCP new_game retry created a second game')
+            ids = dict(game_id=state['game_id'], turn_id=state['turn_id'])
+            check(call('get_state', ids)['cycle'] == state['cycle'], 'MCP state advanced time')
+            receipts = call('send_orders', dict(ids, orders=[dict(op='queue', builder=2147483647, item=42)]))
+            check(receipts['results'][0].get('reason'), 'MCP omitted engine rejection reason')
+            next_state = call('advance', dict(ids, seconds=1))
+            check(next_state['cycle'] > state['cycle'], 'MCP did not drive real simulation')
+            call('end_game', dict(game_id=state['game_id'], turn_id=next_state['turn_id']))
+        finally:
+            process.stdin.close()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            selector.close()
+        check(process.returncode == 0, 'MCP server did not close cleanly')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--build-dir', type=Path)
+    parser.add_argument('--results', type=Path)
+    parser.add_argument('--decide', action='store_true')
+    args = parser.parse_args()
+    if args.decide:
+        state = json.load(sys.stdin)
+        print(json.dumps(dict(game_id=state['game_id'], turn_id=state['turn_id'], orders=scripted_orders(state))))
+        return 0
+    if not args.build_dir or not args.results:
+        parser.error('--build-dir and --results required')
+    args.results.mkdir(parents=True, exist_ok=True)
+    results = Path(tempfile.mkdtemp(prefix='run-', dir=args.results))
+    summary = dict(builder=builder_case(args.build_dir, results), control=control_case(args.build_dir, results))
+    mcp_case(args.build_dir, results)
+    # Exercise the outside process loop, not just the client: one deterministic child per turn.
+    loop = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'), '--build-dir', str(args.build_dir),
+            '--results', str(results / 'loop'), '--minutes', '1', '--max-turns', '4', '--seconds', '2',
+            '--command', shlex.join([sys.executable, str(Path(__file__).resolve()), '--decide'])]
+    with (results / 'loop.log').open('w') as log:
+        subprocess.run(loop, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
+    score = json.loads((results / 'loop/score.json').read_text())
+    check(score['turn_id'] == 4 and score['cycle'] > 0, 'outside CLI loop did not take four real turns')
+    model_turns = [json.loads(line) for line in (results / 'loop/model-turns.jsonl').read_text().splitlines()]
+    check(len(model_turns) == 4 and all(t['latency_seconds'] >= 0 for t in model_turns), 'loop omitted decision latency receipts')
+    check(all(not t['usage_reported'] and t['tokens'] is None for t in model_turns), 'scripted turns fabricated provider token usage')
+    check(score['scorecard']['turns'] == 4, 'scorecard did not cover the real played turns')
+    (results / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
+    print('AGENT_SEAT_PASS ' + json.dumps(summary, sort_keys=True))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

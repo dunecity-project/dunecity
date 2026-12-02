@@ -869,6 +869,10 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --mod dunecity --level 9 --partner-difficulty hard --minutes 1
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/plane-spam-probe)
         set_tests_properties(plane_spam_probe PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        dunecity_add_test(headless integration NAME agent_builder_seat COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-test.py
+            --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/agent-builder-seat)
+        set_tests_properties(agent_builder_seat PROPERTIES TIMEOUT 300 PROCESSORS 2)
         # Headless AI probes in every skirmish engine; the stats-panel probe is GUI and stays macOS-only.
         foreach(ai_mod IN ITEMS vanilla dunecity Dune2R)
             foreach(ai_probe IN ITEMS air-defense shared-spending harvester-safety)

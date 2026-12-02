@@ -1,0 +1,663 @@
+// Private headless simulation adapter; included only in the campaign probe main.
+#include "agent-seat-hooks.h"
+#include <Command.h>
+#include <dunecity/RefineryPlacement.h>
+#include <structures/BuilderBase.h>
+#include <structures/ConstructionYard.h>
+#include <structures/Refinery.h>
+#include <structures/ResearchLab.h>
+#include <structures/StarPort.h>
+#include <units/HarvesterHelpers.h>
+#include <cmath>
+#include <cctype>
+#include <cstdio>
+#include <iostream>
+#include <map>
+#include <set>
+#include <stdexcept>
+#include <variant>
+
+namespace AgentSeat {
+// A deliberately small, bounded JSON value/parser for this test transport. JSON numbers are
+// finite; integer arguments are checked before conversion. Duplicate keys are rejected.
+struct Json {
+    using Array = std::vector<Json>;
+    using Object = std::map<std::string, Json>;
+    std::variant<std::nullptr_t, bool, double, std::string, Array, Object> value = nullptr;
+    Json() = default;
+    Json(bool v):value(v) {}
+    Json(int v):value(double(v)) {}
+    Json(unsigned v):value(double(v)) {}
+    Json(double v):value(v) {}
+    Json(const char* v):value(std::string(v)) {}
+    Json(std::string v):value(std::move(v)) {}
+    Json(Array v):value(std::move(v)) {}
+    Json(Object v):value(std::move(v)) {}
+    static Json object() { return Object{}; }
+    static Json array() { return Array{}; }
+    Json& operator[](const std::string& key) { return std::get<Object>(value)[key]; }
+    const Json& at(const std::string& key) const {
+        if(!std::holds_alternative<Object>(value)) throw std::runtime_error("expected object");
+        auto it=std::get<Object>(value).find(key);
+        if(it==std::get<Object>(value).end()) throw std::runtime_error("missing field: "+key);
+        return it->second;
+    }
+    bool has(const std::string& key) const {
+        return std::holds_alternative<Object>(value) && std::get<Object>(value).count(key);
+    }
+    std::string text() const {
+        if(!std::holds_alternative<std::string>(value)) throw std::runtime_error("expected string");
+        return std::get<std::string>(value);
+    }
+    int integer() const {
+        if(!std::holds_alternative<double>(value)) throw std::runtime_error("expected integer");
+        double d=std::get<double>(value);
+        if(d<INT_MIN || d>INT_MAX || std::floor(d)!=d) throw std::runtime_error("integer out of range");
+        return int(d);
+    }
+    const Array& items() const {
+        if(!std::holds_alternative<Array>(value)) throw std::runtime_error("expected array");
+        return std::get<Array>(value);
+    }
+    void push(Json v) { std::get<Array>(value).push_back(std::move(v)); }
+    std::string dump() const {
+        if(std::holds_alternative<std::nullptr_t>(value)) return "null";
+        if(auto p=std::get_if<bool>(&value)) return *p ? "true" : "false";
+        if(auto p=std::get_if<double>(&value)) { std::ostringstream s; s.precision(12); s<<*p; return s.str(); }
+        if(auto p=std::get_if<std::string>(&value)) {
+            std::string s="\"";
+            for(unsigned char c:*p) {
+                if(c=='"' || c=='\\') { s+='\\'; s+=char(c); }
+                else if(c<32) { char b[7]; std::snprintf(b,sizeof(b),"\\u%04x",c); s+=b; }
+                else s+=char(c);
+            }
+            return s+'"';
+        }
+        std::string s;
+        if(auto p=std::get_if<Array>(&value)) {
+            s="["; for(const auto& v:*p) { if(s.size()>1) s+=','; s+=v.dump(); } return s+']';
+        }
+        s="{"; for(const auto& kv:std::get<Object>(value)) {
+            if(s.size()>1) s+=','; s+=Json(kv.first).dump()+':'+kv.second.dump();
+        }
+        return s+'}';
+    }
+    struct Parser {
+        const std::string& s; size_t pos=0;
+        [[noreturn]] void fail() const { throw std::runtime_error("invalid JSON at byte "+std::to_string(pos)); }
+        void space() { while(pos<s.size() && (s[pos]==' ' || s[pos]=='\t' || s[pos]=='\r' || s[pos]=='\n')) ++pos; }
+        bool take(char c) { space(); if(pos<s.size() && s[pos]==c) { ++pos; return true; } return false; }
+        unsigned hex() {
+            unsigned v=0; for(int i=0;i<4;++i) {
+                if(pos>=s.size() || !std::isxdigit(static_cast<unsigned char>(s[pos]))) fail();
+                char c=s[pos++]; v=v*16+(c<='9' ? c-'0' : std::tolower(c)-'a'+10);
+            } return v;
+        }
+        std::string string() {
+            if(!take('"')) fail(); std::string out;
+            while(pos<s.size()) {
+                unsigned char c=s[pos++]; if(c=='"') return out; if(c<32) fail();
+                if(c!='\\') { out+=char(c); continue; }
+                if(pos==s.size()) fail(); c=s[pos++];
+                switch(c) {
+                    case '"': case '\\': case '/':out+=char(c);break;
+                    case 'b':out+='\b';break; case 'f':out+='\f';break; case 'n':out+='\n';break;
+                    case 'r':out+='\r';break; case 't':out+='\t';break;
+                    case 'u': {
+                        unsigned v=hex();
+                        if(v>=0xd800 && v<=0xdbff) {
+                            if(pos+2>s.size() || s[pos++]!='\\' || s[pos++]!='u') fail();
+                            unsigned low=hex(); if(low<0xdc00 || low>0xdfff) fail();
+                            v=0x10000+((v-0xd800)<<10)+(low-0xdc00);
+                        } else if(v>=0xdc00 && v<=0xdfff) fail();
+                        if(v<128) out+=char(v);
+                        else if(v<2048) { out+=char(0xc0|(v>>6)); out+=char(0x80|(v&63)); }
+                        else if(v<65536) { out+=char(0xe0|(v>>12)); out+=char(0x80|((v>>6)&63)); out+=char(0x80|(v&63)); }
+                        else { out+=char(0xf0|(v>>18)); out+=char(0x80|((v>>12)&63)); out+=char(0x80|((v>>6)&63)); out+=char(0x80|(v&63)); }
+                        break;
+                    }
+                    default:fail();
+                }
+            } fail();
+        }
+        Json parse(int depth=0) {
+            space(); if(depth>12 || pos==s.size()) fail();
+            if(s[pos]=='"') return string();
+            if(take('{')) {
+                Json out=Json::object(); if(take('}')) return out;
+                do { auto k=string(); if(!take(':') || out.has(k)) fail(); out[k]=parse(depth+1); } while(take(','));
+                if(!take('}')) fail(); return out;
+            }
+            if(take('[')) {
+                Json out=Json::array(); if(take(']')) return out;
+                do { out.push(parse(depth+1)); } while(take(',')); if(!take(']')) fail(); return out;
+            }
+            for(const auto& kv:std::vector<std::pair<std::string,Json>>{{"true",true},{"false",false},{"null",Json()}})
+                if(s.compare(pos,kv.first.size(),kv.first)==0) { pos+=kv.first.size(); return kv.second; }
+            size_t begin=pos; if(s[pos]=='-') ++pos; if(pos==s.size()) fail();
+            if(s[pos]=='0') ++pos;
+            else { if(s[pos]<'1' || s[pos]>'9') fail(); while(pos<s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) ++pos; }
+            if(pos<s.size() && s[pos]=='.') { ++pos; size_t b=pos; while(pos<s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) ++pos; if(b==pos) fail(); }
+            if(pos<s.size() && (s[pos]=='e' || s[pos]=='E')) { ++pos; if(pos<s.size() && (s[pos]=='+' || s[pos]=='-')) ++pos; size_t b=pos; while(pos<s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) ++pos; if(b==pos) fail(); }
+            double number=std::stod(s.substr(begin,pos-begin)); if(!std::isfinite(number)) fail(); return number;
+        }
+    };
+    static Json parse(const std::string& line) {
+        Parser p{line}; auto result=p.parse(); p.space(); if(p.pos!=line.size()) p.fail(); return result;
+    }
+};
+
+static House* seatHouse=nullptr;
+static bool agentBuild=false;
+static unsigned blockedBuildOrders=0;
+static unsigned quantbotBuildOrders=0;
+static bool militaryItem(int item) {
+    return isUnit(item) && !isHarvesterLikeUnit(item) && item!=Unit_Carryall && item!=Unit_MCV && item!=Unit_Sandworm;
+}
+static Json damageAlerts=Json::array();
+static double militaryPaid=0;
+void damage(const Player* player, const ObjectBase* object, int amount) {
+    if(!seatHouse || !player || player->getHouse()!=seatHouse || !object || !object->isAStructure() || amount<=0) return;
+    Json a=Json::object(); a["event"]="base_attacked"; a["id"]=object->getObjectID();
+    a["item"]=object->getItemID(); a["cycle"]=currentGame->getGameCycleCount(); damageAlerts.push(std::move(a));
+}
+void productionPaid(const BuilderBase* builder, double credits) {
+    if(seatHouse && builder->getOwner()==seatHouse && militaryItem(builder->getCurrentProducedItem()))
+        militaryPaid+=credits;
+}
+bool ownsBuild(const Player* player) {
+    return agentBuild && player && player->getHouse()==seatHouse && dynamic_cast<const QuantBot*>(player);
+}
+bool blockBuild(const Player* player) {
+    if(ownsBuild(player)) { ++blockedBuildOrders; return true; }
+    if(seatHouse && player && player->getHouse()==seatHouse && dynamic_cast<const QuantBot*>(player)) ++quantbotBuildOrders;
+    return false;
+}
+
+class Session {
+    Game& game;
+    House& house;
+    QuantBot* partner=nullptr;
+    Uint32 endCycle;
+    std::string gameID, preset;
+    unsigned turn=0, placed=0;
+    bool ended=false;
+    FILE* input=nullptr;
+    FILE* output=nullptr;
+    std::ofstream log;
+    Json alerts=Json::array();
+    std::map<unsigned,std::pair<std::string,Json>> submitted;
+    std::map<unsigned,std::pair<std::string,Json>> advanced;
+    struct Seen { int item; Uint32 cycle; };
+    std::map<Uint32,Seen> seen;
+    std::map<Uint32,bool> idle;
+    std::map<Uint32,bool> waiting;
+    int previousCredits=0;
+    bool previousFull=false, previousShort=false;
+    int creditFloor=500;
+    Uint32 metricCycle=0;
+    double metricSpice=0, metricTax=0, metricSales=0;
+    double metricMilitaryPaid=0;
+    std::map<std::string,double> metricLedger;
+    std::map<Uint32,double> refineryDeliveries;
+    std::map<Uint32,double> harvesterCargo;
+    std::map<Uint32,Uint32> harvesterRefinery;
+    std::set<std::pair<Uint32,Uint32>> agentPlans;
+    std::map<Uint32,int> builtBaseline, initialLosses;
+    std::map<Uint32,int> lossBaseline;
+    static Json point(Coord p) { return Json::Array{p.x,p.y}; }
+    bool visible(const ObjectBase* object) const {
+        return !game.getGameInitSettings().getGameOptions().fogOfWar || object->isVisible(house.getTeamID());
+    }
+    Json row(const ObjectBase* object) const {
+        Json r=Json::object(); r["id"]=object->getObjectID(); r["item"]=object->getItemID();
+        r["name"]=getItemNameByID(object->getItemID()); r["at"]=point(object->getLocation());
+        r["hp"]=object->getHealth().lround(); r["max_hp"]=object->getMaxHealth(); return r;
+    }
+    void alert(const char* event, Uint32 id=0, int item=0) {
+        Json a=Json::object(); a["event"]=event; a["id"]=id; a["item"]=item;
+        a["cycle"]=game.getGameCycleCount(); alerts.push(std::move(a));
+    }
+    Uint32 nearestRefinery(Coord p, int* distance=nullptr) const {
+        Uint32 id=NONE_ID; int best=INT_MAX;
+        for(const auto* s:structureList) if(s->getOwner()==&house && RefineryPlacement::refinery(s->getItemID())) {
+            int d=blockDistance(p,s->getLocation()).lround(); if(d<best) { best=d; id=s->getObjectID(); }
+        }
+        if(distance) *distance=best==INT_MAX ? -1 : best; return id;
+    }
+    double ledger(const std::string& key) const {
+        const auto h=AITelemetry::log().economy.find(house.getHouseID());
+        if(h==AITelemetry::log().economy.end()) return 0;
+        const auto v=h->second.find(key);
+        return v==h->second.end() ? 0 : double(v->second)/4294967296.0;
+    }
+    void beginMetrics() {
+        metricCycle=game.getGameCycleCount(); metricSpice=house.getHarvestedSpice().toDouble();
+        metricTax=house.getCityTaxReceipts().toDouble(); metricSales=house.getSaleCredits(); metricMilitaryPaid=militaryPaid;
+        for(const char* key:{"spent_total","storage_lost","city_net_applied","refunded"}) metricLedger[key]=ledger(key);
+    }
+    bool site(const ConstructionYard* yard, Uint32 item, Coord p) const {
+        if(!yard || !yard->mayReserveItem(item) || yard->checkReservationPlot(item,p.x,p.y)!=PlacementReservation::Verdict::Valid) return false;
+        return !partner || !partner->rocketTurretRangeBans(p,getStructureSize(item),item);
+    }
+    // A bounded set of real legal sites, not a fabricated rectangular build area. More sites
+    // can be requested by origin; a proposed order is always revalidated at execution time.
+    Json sites(const ConstructionYard* yard, Uint32 item) const {
+        Json out=Json::array(); const Coord size=getStructureSize(item);
+        const Coord base=yard->getLocation();
+        for(int radius=0;radius<std::max(currentGameMap->getSizeX(),currentGameMap->getSizeY());++radius) {
+            for(int dy=-radius;dy<=radius;++dy) for(int edge=0;edge<(std::abs(dy)==radius ? 2*radius+1 : 2);++edge) {
+                int dx=std::abs(dy)==radius ? edge-radius : edge==0 ? -radius : radius;
+                Coord p(base.x+dx,base.y+dy);
+                if(p.x<0 || p.y<0 || p.x>currentGameMap->getSizeX()-size.x || p.y>currentGameMap->getSizeY()-size.y) continue;
+                if(site(yard,item,p)) { out.push(point(p)); if(out.items().size()==6) return out; }
+            }
+        }
+        return out;
+    }
+    void observe(bool initial=false) {
+        for(const auto& a:damageAlerts.items()) alerts.push(a);
+        damageAlerts=Json::array();
+        const Uint32 cycle=game.getGameCycleCount();
+        for(const auto* s:structureList) if(s->getOwner()==&house) {
+            Uint32 id=s->getObjectID();
+            auto old=seen.find(id);
+            if(!initial && old==seen.end()) { ++placed; alert("build_finished",id,s->getItemID()); }
+            seen[id]={s->getItemID(),cycle};
+            if(const auto* b=dynamic_cast<const BuilderBase*>(s)) {
+                bool now=b->getProductionQueueSize()==0 && !b->isUpgrading();
+                if(!initial && idle.count(id) && !idle[id] && now) alert("builder_idle",id,b->getItemID());
+                idle[id]=now;
+                bool stuck=b->mayPlaceByHand();
+                for(const auto& q:b->getProductionQueue()) stuck|=q.reservationFailed;
+                if(!initial && !waiting[id] && stuck) alert("placement_blocked",id,b->getCurrentProducedItem());
+                waiting[id]=stuck;
+            }
+        }
+        for(const auto* u:unitList) if(u->getOwner()==&house) {
+            Uint32 id=u->getObjectID();
+            seen[id]={u->getItemID(),cycle};
+            if(isHarvesterLikeObject(u)) {
+                double cargo=harvesterGetAmountOfSpice(u).toDouble();
+                if(harvesterCargo.count(id) && cargo<harvesterCargo[id]) refineryDeliveries[harvesterRefinery[id]]+=harvesterCargo[id]-cargo;
+                Uint32 dropoff=nearestRefinery(u->getLocation());
+                const auto* target=game.getObjectManager().getObject(u->target.getObjectID());
+                if(target && target->getOwner()==&house && RefineryPlacement::refinery(target->getItemID())) dropoff=target->getObjectID();
+                harvesterCargo[id]=cargo; harvesterRefinery[id]=dropoff;
+            }
+        }
+        for(auto it=seen.begin();it!=seen.end();) {
+            if(it->second.cycle==cycle) { ++it; continue; }
+            if(!initial) {
+                if(isHarvesterLikeUnit(it->second.item)) alert("harvester_lost",it->first,it->second.item);
+                else if(RefineryPlacement::refinery(it->second.item)) alert("refinery_lost",it->first,it->second.item);
+                else alert("object_lost",it->first,it->second.item);
+            }
+            idle.erase(it->first); waiting.erase(it->first); harvesterCargo.erase(it->first); harvesterRefinery.erase(it->first); it=seen.erase(it);
+        }
+        bool full=house.getCapacity()>0 && house.getEarnedCredits()>=house.getCapacity();
+        bool shortPower=house.getProducedPower()<house.getPowerRequirement();
+        if(!initial && full && !previousFull) alert("storage_full");
+        if(!initial && shortPower && !previousShort) alert("power_short");
+        if(!initial && previousCredits>=creditFloor && house.getCredits()<creditFloor) alert("credits_low");
+        previousFull=full; previousShort=shortPower; previousCredits=house.getCredits();
+    }
+    Json economy() const {
+        Json e=Json::object(); e["credits"]=house.getCredits(); e["starting"]=house.getStartingCredits().lround();
+        e["stored"]=house.getEarnedCredits().lround(); e["capacity"]=house.getCapacity(); e["storage_full"]=previousFull;
+        e["overflow_headroom"]=std::max(0,house.getCapacity()-house.getEarnedCredits().lround());
+        e["power"]=Json::Array{house.getProducedPower(),house.getPowerRequirement()};
+        e["harvesters"]=house.getNumHarvesters(); e["refineries"]=house.getNumItems(Structure_Refinery)+house.getNumItems(Structure_Doublefinery)+house.getNumItems(Structure_Worfinery);
+        e["spice_delivered"]=house.getHarvestedSpice().toDouble(); e["tax_received"]=house.getCityTaxReceipts().toDouble();
+        double built=0, lost=0;
+        for(int item=Unit_FirstID;item<=Unit_LastID;++item) if(militaryItem(item)) {
+            const int price=game.objectData.data[item][house.getHouseID()].price;
+            built+=(house.getNumBuiltItems(item)-builtBaseline.at(item))*price;
+            lost+=(house.getNumLostItems(item)-initialLosses.at(item))*price;
+        }
+        e["sale_received"]=house.getSaleCredits(); e["army_value_built"]=built; e["army_value_lost"]=lost;
+        double elapsed=(game.getGameCycleCount()-metricCycle)*GAMESPEED_DEFAULT/60000.0;
+        double spice=house.getHarvestedSpice().toDouble()-metricSpice;
+        double tax=house.getCityTaxReceipts().toDouble()-metricTax;
+        double other=house.getSaleCredits()-metricSales;
+        Json rates=Json::object(); rates["spice"]=elapsed>0 ? spice/elapsed : 0;
+        rates["city_tax"]=elapsed>0 ? tax/elapsed : 0; rates["other_sales"]=elapsed>0 ? other/elapsed : 0;
+        rates["spend"]=elapsed>0 ? (ledger("spent_total")-metricLedger.at("spent_total"))/elapsed : 0;
+        rates["military_spend"]=elapsed>0 ? (militaryPaid-metricMilitaryPaid)/elapsed : 0;
+        e["per_minute"]=rates;
+        e["spent_total"]=ledger("spent_total"); e["military_spent"]=militaryPaid;
+        e["storage_lost"]=ledger("storage_lost"); e["city_net_applied"]=ledger("city_net_applied");
+        if(const auto* sim=game.getCitySimulation(); sim && sim->isInitialized()) {
+            const auto& c=sim->getHouseState(house.getHouseID());
+            Json city=Json::object(); city["population"]=c.getTotalPop()*20; city["tax"]=int(c.taxRate);
+            city["land_value"]=c.avgLandValue; city["zones"]=Json::Array{house.getNumItems(Structure_ZoneResidential),house.getNumItems(Structure_ZoneCommercial),house.getNumItems(Structure_ZoneIndustrial)};
+            e["city"]=city;
+        }
+        return e;
+    }
+    Json state() const {
+        Json s=Json::object(); s["schema"]=1; s["game_id"]=gameID; s["turn_id"]=turn;
+        s["cycle"]=game.getGameCycleCount(); s["seconds"]=game.getGameCycleCount()*GAMESPEED_DEFAULT/1000.0;
+        s["done"]=ended || game.finished || game.getGameCycleCount()>=endCycle;
+        s["outcome"]=game.finished ? (game.won ? "won" : "lost") : (game.getGameCycleCount()>=endCycle ? "time_limit" : ended ? "ended" : "running");
+        s["digest"]=std::to_string(ProbeDigest::deep(game)); s["house"]=int(house.getHouseID());
+        s["map"]=Json::Array{currentGameMap->getSizeX(),currentGameMap->getSizeY()};
+        s["fog"]=game.getGameInitSettings().getGameOptions().fogOfWar;
+        s["tech_level"]=house.getTechLevel(); s["economy"]=economy(); s["alerts"]=alerts;
+        Json research=Json::object(); research["target"]=house.getTechResearchTarget(); research["remaining_cycles"]=house.getTechResearchRemaining(); research["next_cost"]=house.getTechResearchCost(); s["research"]=research;
+        Json commander=Json::object(); commander["preset"]=preset;
+        Json ownership=Json::object();
+        for(const char* group:{"construction.items","construction.placement","production.queues","research"}) ownership[group]=agentBuild ? "agent" : "quantbot";
+        for(const char* group:{"economy.harvester_movement","army.control","defence"}) ownership[group]="quantbot";
+        commander["ownership"]=ownership; commander["build_orders"]=quantbotBuildOrders; commander["blocked_build_orders"]=blockedBuildOrders;
+        if(partner) {
+            commander["posture"]=int(partner->armyPosture); commander["attack_timer_cycles"]=partner->attackTimer;
+            commander["rally"]=point(partner->squadRallyLocation); commander["military_value"]=partner->militaryUnitValue();
+            commander["military_budget"]=partner->militaryValueLimit;
+        }
+        s["partner"]=commander;
+        Json buildings=Json::array(), builders=Json::array(), enemies=Json::array(), harvesters=Json::array(), refineries=Json::array();
+        Json ownArmy=Json::object(), enemyArmy=Json::object(), losses=Json::object();
+        double committed=0;
+        auto addArmy=[&](Json& summary,const UnitBase* u,bool own) {
+            const std::string key=std::to_string(u->getItemID());
+            Json& type=summary[key];
+            if(!type.has("count")) {
+                type=Json::object(); type["count"]=0; type["value"]=0; type["name"]=getItemNameByID(u->getItemID());
+                if(own) {
+                    int before=lossBaseline.count(u->getItemID()) ? lossBaseline.at(u->getItemID()) : 0;
+                    type["lost"]=house.getNumLostItems(u->getItemID())-before;
+                }
+            }
+            type["count"]=type.at("count").integer()+1;
+            type["value"]=type.at("value").integer()+game.objectData.data[u->getItemID()][u->getProductionHouseID()].price;
+        };
+        for(const auto* b:structureList) {
+            if(b->getOwner()!=&house) { if(b->getOwner() && b->getOwner()->getTeamID()!=house.getTeamID() && visible(b)) enemies.push(row(b)); continue; }
+            buildings.push(row(b));
+            if(RefineryPlacement::refinery(b->getItemID())) {
+                Json r=row(b); int assigned=0; for(const auto& kv:harvesterRefinery) assigned+=kv.second==b->getObjectID();
+                r["nearby_harvesters"]=assigned; auto d=refineryDeliveries.find(b->getObjectID());
+                double delivered=d==refineryDeliveries.end() ? 0.0 : d->second;
+                r["delivered_observed"]=delivered;
+                double minutes=game.getGameCycleCount()*GAMESPEED_DEFAULT/60000.0;
+                r["delivery_per_minute"]=minutes>0 ? delivered/minutes : 0;
+                if(const auto* refinery=dynamic_cast<const Refinery*>(b)) r["booked_harvesters"]=refinery->getNumBookings();
+                refineries.push(std::move(r));
+            }
+            auto* builder=dynamic_cast<const BuilderBase*>(b); if(!builder) continue;
+            Json r=row(b), queue=Json::array(), options=Json::array();
+            r["idle"]=builder->getProductionQueueSize()==0 && !builder->isUpgrading(); r["current_item"]=builder->getCurrentProducedItem();
+            r["progress_credits"]=builder->getProductionProgress().toDouble(); r["hold"]=builder->isOnHold();
+            r["upgrade"]=builder->getCurrentUpgradeLevel(); r["upgrade_cost"]=builder->getUpgradeCost(); r["can_upgrade"]=builder->canStartUpgrade();
+            int position=0;
+            for(const auto& q:builder->getProductionQueue()) {
+                Json p=Json::object(); p["item"]=q.itemID; p["cost"]=q.price; p["plan_id"]=q.reservationID;
+                p["sequence"]=++position; p["shared_sequence"]=q.planOrder;
+                p["funded_credits"]=position==1 ? builder->getProductionProgress().toDouble() : 0.0;
+                p["blocked"]=q.reservationFailed || (position==1 && builder->mayPlaceByHand());
+                if(q.reservationID) p["at"]=Json::Array{q.plotX,q.plotY}; queue.push(std::move(p));
+                committed+=q.price-(position==1 ? builder->getProductionProgress().toDouble() : 0.0);
+            }
+            r["queue"]=queue;
+            const auto* yard=dynamic_cast<const ConstructionYard*>(builder);
+            for(const auto& item:builder->getBuildList()) {
+                Json o=Json::object(); o["item"]=item.itemID; o["name"]=getItemNameByID(item.itemID); o["cost"]=item.price;
+                const auto& data=game.objectData.data[item.itemID][builder->getTechnologyHouseID()];
+                int time=data.buildtime; if(game.getCitySimulation()) time=DuneCity::getCityBuildTime(item.itemID,time);
+                o["base_seconds"]=time*15*GAMESPEED_DEFAULT/1000.0; o["at_unit_cap"]=builder->isUnitLimitReached(item.itemID);
+                Json requires=Json::array(); for(size_t i=0;i<data.prerequisiteStructuresSet.size();++i) if(data.prerequisiteStructuresSet[i]) requires.push(int(i));
+                o["prerequisites"]=requires;
+                if(yard) o["sites"]=sites(yard,item.itemID); options.push(std::move(o));
+            }
+            r["options"]=options; builders.push(std::move(r));
+        }
+        for(const auto* u:unitList) {
+            if(u->getOwner()==&house) {
+                if(isHarvesterLikeObject(u)) {
+                    Json r=row(u); r["cargo"]=harvesterGetAmountOfSpice(u).toDouble();
+                    r["state"]=harvesterIsReturning(u) ? "returning" : harvesterIsHarvesting(u) ? "harvesting" : u->isMoving() ? "moving" : "idle";
+                    r["nearest_refinery"]=nearestRefinery(u->getLocation()); harvesters.push(std::move(r));
+                } else {
+                    addArmy(ownArmy,u,true);
+                }
+            } else if(u->getOwner() && u->getOwner()->getTeamID()!=house.getTeamID() && visible(u)) {
+                addArmy(enemyArmy,u,false);
+            }
+        }
+        for(int item=ItemID_FirstID;item<Num_ItemID;++item) {
+            int before=lossBaseline.count(item) ? lossBaseline.at(item) : 0;
+            if(house.getNumLostItems(item)>before) losses[std::to_string(item)]=house.getNumLostItems(item)-before;
+        }
+        s["buildings"]=buildings; s["builders"]=builders; s["enemy_buildings"]=enemies;
+        s["harvesters"]=harvesters; s["refineries"]=refineries; s["army"]=ownArmy; s["enemy_army"]=enemyArmy;
+        s["unit_cap"]=Json::Array{house.getNumUnits(),house.getMaxUnits()}; s["losses"]=losses; s["committed_credits"]=committed;
+        // Coarse known spice patches, grouped into 8x8 cells. No hidden tile is disclosed.
+        struct Patch { double amount=0; int x=0,y=0; };
+        std::map<std::pair<int,int>,Patch> patches;
+        for(int y=0;y<currentGameMap->getSizeY();++y) for(int x=0;x<currentGameMap->getSizeX();++x) {
+            const Tile* tile=currentGameMap->getTile(x,y);
+            if((game.getGameInitSettings().getGameOptions().fogOfWar && !tile->isExploredByHouse(house.getHouseID())) || tile->getSpiceRemaining()<=0) continue;
+            auto& p=patches[{x/8,y/8}]; p.amount+=tile->getSpiceRemaining().toDouble(); p.x=x; p.y=y;
+        }
+        Json spice=Json::array(); int n=0;
+        for(const auto& kv:patches) {
+            if(++n>12) break; Json p=Json::object(); Coord at(kv.second.x,kv.second.y); int distance;
+            p["at"]=point(at); p["remaining"]=kv.second.amount; p["nearest_refinery"]=nearestRefinery(at,&distance); p["distance"]=distance; spice.push(std::move(p));
+        }
+        s["spice_patches"]=spice; s["spice_patches_total"]=int(patches.size());
+        Json activation=Json::object(); activation["placed_buildings"]=placed; activation["agent_plans"]=int(agentPlans.size()); s["activation"]=activation;
+        return s;
+    }
+    void command(CMDTYPE type, Uint32 id) { Command(pLocalPlayer->getPlayerID(),type,id).executeCommand(); }
+    Json editPlans(ConstructionYard* yard,const Json& o) {
+        if(!yard) throw std::runtime_error("plan edits require a Construction Yard");
+        std::vector<ProductionQueueItem> plans(yard->getProductionQueue().begin(),yard->getProductionQueue().end());
+        if(plans.empty()) throw std::runtime_error("no plans to edit");
+        for(const auto& p:plans) if(!p.reservationID) throw std::runtime_error("cannot edit a queue containing unplanned items");
+        const auto op=o.at("op").text();
+        if(op=="move_plan") {
+            int id=o.at("plan_id").integer(); bool found=false;
+            for(auto& p:plans) if(p.reservationID==Uint32(id)) {
+                const auto& at=o.at("at").items(); if(at.size()!=2) throw std::runtime_error("at needs x,y");
+                p.plotX=at[0].integer(); p.plotY=at[1].integer(); found=true;
+            }
+            if(!found) throw std::runtime_error("unknown plan id");
+        } else {
+            const auto& ids=o.at("plan_ids").items();
+            if(ids.size()!=plans.size()) throw std::runtime_error("reorder must name every plan exactly once");
+            std::vector<ProductionQueueItem> reordered; std::set<Uint32> used;
+            for(const auto& id:ids) {
+                auto it=std::find_if(plans.begin(),plans.end(),[&](const auto& p){return p.reservationID==Uint32(id.integer());});
+                if(it==plans.end() || !used.insert(it->reservationID).second) throw std::runtime_error("unknown or duplicate plan id");
+                reordered.push_back(*it);
+            }
+            plans=std::move(reordered);
+        }
+        std::vector<PlacementReservation::Footprint> reserved;
+        for(const auto* s:structureList) if(s->getOwner()==&house && s!=yard) {
+            if(const auto* other=dynamic_cast<const ConstructionYard*>(s))
+                for(const auto& p:other->getProductionQueue()) if(p.reservationID) {
+                    Coord size=getStructureSize(p.itemID); reserved.push_back({p.plotX,p.plotY,size.x,size.y});
+                }
+        }
+        for(const auto& p:plans) {
+            Coord at(p.plotX,p.plotY), size=getStructureSize(p.itemID);
+            if(!yard->isAvailableToBuild(p.itemID) || !ConstructionYard::plotTilesUsable(p.itemID,at.x,at.y)
+               || (partner && partner->rocketTurretRangeBans(at,size,p.itemID))
+               || PlacementReservation::validate({at.x,at.y,size.x,size.y},true,
+                   [&](int x,int y){return currentGameMap->isWithinBuildRange(x,y,&house);},reserved,BUILDRANGE)!=PlacementReservation::Verdict::Valid)
+                throw std::runtime_error("edited plan has invalid terrain, range, overlap or Rocket Turret coverage");
+            reserved.push_back({at.x,at.y,size.x,size.y});
+        }
+        // There is no engine move/reorder wire command. Explicitly cancel/replan through the
+        // same native commands, including refund and restart of any work already funded.
+        std::vector<Uint32> oldIDs;
+        for(const auto& p:yard->getProductionQueue()) oldIDs.push_back(p.reservationID);
+        for(Uint32 id:oldIDs) Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_CANCEL_RESERVATION,yard->getObjectID(),id).executeCommand();
+        Json result=Json::array();
+        for(const auto& p:plans) {
+            size_t before=yard->getProductionQueue().size();
+            Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_RESERVE_PLACEMENT,yard->getObjectID(),p.itemID,Uint32(p.plotX),Uint32(p.plotY)).executeCommand();
+            if(yard->getProductionQueue().size()!=before+1) throw std::runtime_error("engine refused replan after refund");
+            Json replacement=Json::object(); replacement["old_plan_id"]=p.reservationID;
+            replacement["plan_id"]=yard->getProductionQueue().back().reservationID;
+            agentPlans.insert({yard->getObjectID(),yard->getProductionQueue().back().reservationID}); result.push(std::move(replacement));
+        }
+        return result;
+    }
+    Json order(const Json& o) {
+        Json r=Json::object(); r["ok"]=false;
+        try {
+            if(ended || game.finished || game.getGameCycleCount()>=endCycle) throw std::runtime_error("game has ended");
+            if(!agentBuild) throw std::runtime_error("build capabilities belong to QuantBot in none mode");
+            auto op=o.at("op").text(); int objectID=o.at("builder").integer();
+            if(objectID<0) throw std::runtime_error("invalid builder id");
+            auto* b=dynamic_cast<StructureBase*>(game.getObjectManager().getObject(Uint32(objectID)));
+            if(!b || b->getOwner()!=&house || !b->isActive()) throw std::runtime_error("not an active owned building");
+            auto* builder=dynamic_cast<BuilderBase*>(b); auto* yard=dynamic_cast<ConstructionYard*>(b);
+            if(op=="move_plan" || op=="reorder_plans") {
+                r["replacement_plans"]=editPlans(yard,o);
+            } else if(op=="repair") {
+                if(b->getHealth()>=b->getMaxHealth() || b->isRepairing() || house.getCredits()<=0) throw std::runtime_error("repair needs a damaged, non-repairing building and credits");
+                command(CMD_STRUCTURE_REPAIR,b->getObjectID());
+            } else if(op=="sell") {
+                if(!b->canSell()) throw std::runtime_error("selling is unavailable for this building/ruleset");
+                command(CMD_STRUCTURE_SELL,b->getObjectID());
+            } else if(op=="research") {
+                if(!dynamic_cast<ResearchLab*>(b) || !house.canStartTechResearch(b->getObjectID())) throw std::runtime_error("research prerequisites, funds or next tech level unavailable");
+                command(CMD_RESEARCH_TECH_LEVEL,b->getObjectID());
+                if(!house.isTechResearchActive()) throw std::runtime_error("engine refused research");
+            } else {
+                if(!builder) throw std::runtime_error("building is not a producer");
+                if(op=="plan" || op=="build" || op=="place") {
+                    if(!yard) throw std::runtime_error("plans require a Construction Yard");
+                    int item=o.at("item").integer();
+                    const auto& xy=o.at("at").items(); if(xy.size()!=2) throw std::runtime_error("at needs x,y");
+                    Coord at(xy[0].integer(),xy[1].integer());
+                    if(item<ItemID_FirstID || item>=Num_ItemID || !site(yard,item,at)) throw std::runtime_error("invalid site: terrain, range, refinery sand frontage, reserved overlap or enemy Rocket Turret coverage");
+                    size_t before=yard->getProductionQueue().size();
+                    Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_RESERVE_PLACEMENT,b->getObjectID(),Uint32(item),Uint32(at.x),Uint32(at.y)).executeCommand();
+                    if(yard->getProductionQueue().size()!=before+1) throw std::runtime_error("engine refused planned build");
+                    Uint32 id=yard->getProductionQueue().back().reservationID; agentPlans.insert({b->getObjectID(),id}); r["plan_id"]=id;
+                } else if(op=="queue") {
+                    if(yard) throw std::runtime_error("Construction Yard items require plan with a site");
+                    int item=o.at("item").integer();
+                    if(item<ItemID_FirstID || item>=Num_ItemID || !builder->isAvailableToBuild(item)) throw std::runtime_error("item unavailable: wrong producer, tech, upgrade or prerequisites");
+                    if(builder->isUnitLimitReached(item)) throw std::runtime_error("unit limit reached");
+                    size_t before=builder->getProductionQueue().size();
+                    Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_PRODUCEITEM,b->getObjectID(),Uint32(item),0u).executeCommand();
+                    if(builder->getProductionQueue().size()!=before+1) throw std::runtime_error("engine refused queue: funds, capacity or shipment state");
+                    if(dynamic_cast<StarPort*>(builder) && !isHarvesterLikeUnit(item) && item!=Unit_Carryall && item!=Unit_MCV)
+                        militaryPaid+=builder->getProductionQueue().back().price;
+                } else if(op=="dispatch") {
+                    auto* port=dynamic_cast<StarPort*>(b);
+                    if(!port || !port->okToOrder() || !port->getProductionQueueSize()) throw std::runtime_error("no dispatchable Starport order");
+                    command(CMD_STARPORT_PLACEORDER,b->getObjectID());
+                } else if(op=="cancel") {
+                    if(const auto* port=dynamic_cast<const StarPort*>(builder); port && !port->okToOrder())
+                        throw std::runtime_error("shipment already dispatched; its items cannot be cancelled");
+                    if(o.has("plan_id")) {
+                        if(!yard) throw std::runtime_error("not a Construction Yard");
+                        Uint32 id=o.at("plan_id").integer(); bool found=false;
+                        for(const auto& q:yard->getProductionQueue()) found|=q.reservationID==id && id!=0;
+                        if(!found) throw std::runtime_error("unknown plan id");
+                        Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_CANCEL_RESERVATION,b->getObjectID(),id).executeCommand();
+                    } else {
+                        int item=o.at("item").integer(); bool found=false;
+                        for(const auto& q:builder->getProductionQueue()) found|=q.itemID==Uint32(item);
+                        if(!found) throw std::runtime_error("item is not queued");
+                        Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_CANCELITEM,b->getObjectID(),Uint32(item),0u).executeCommand();
+                    }
+                } else if(op=="upgrade") {
+                    if(!builder->canStartUpgrade()) throw std::runtime_error("producer upgrade unavailable or unfunded");
+                    command(CMD_BUILDER_UPGRADE,b->getObjectID());
+                } else throw std::runtime_error("unknown order op");
+            }
+            r["ok"]=true;
+        } catch(const std::exception& error) { r["reason"]=error.what(); }
+        return r;
+    }
+    void record(const char* kind,const Json& value) {
+        Json r=Json::object(); r["kind"]=kind; r["game_id"]=gameID; r["turn_id"]=turn; r["data"]=value;
+        log<<r.dump()<<'\n'; log.flush(); if(!log) throw std::runtime_error("turn log write failed");
+    }
+public:
+    Session(Game& g, HOUSETYPE id, Uint32 end):game(g),house(*g.getHouse(id)),endCycle(end) {
+        gameID=std::getenv("AGENT_SEAT_GAME_ID") ? std::getenv("AGENT_SEAT_GAME_ID") : std::to_string(g.getGameInitSettings().getRandomSeed());
+        preset=std::getenv("AGENT_SEAT_PRESET");
+        if(preset!="builder" && preset!="none") throw std::runtime_error("agent preset must be builder or none");
+        if(!pLocalPlayer || pLocalPlayer->getHouse()!=&house) throw std::runtime_error("agent seat needs the local human house");
+        for(const auto& p:house.getPlayerList()) if(auto* bot=dynamic_cast<QuantBot*>(p.get())) partner=bot;
+        if(!partner) throw std::runtime_error("agent seat needs its QuantBot partner");
+        seatHouse=&house; agentBuild=preset=="builder"; blockedBuildOrders=quantbotBuildOrders=0;
+        if(const char* floor=std::getenv("AGENT_SEAT_CREDIT_FLOOR")) creditFloor=std::max(0,std::stoi(floor));
+        int in=std::getenv("AGENT_SEAT_READ_FD") ? std::stoi(std::getenv("AGENT_SEAT_READ_FD")) : 0;
+        int out=std::getenv("AGENT_SEAT_WRITE_FD") ? std::stoi(std::getenv("AGENT_SEAT_WRITE_FD")) : 1;
+        input=fdopen(in,"r"); output=fdopen(out,"w");
+        if(!input || !output) throw std::runtime_error("cannot open agent transport");
+        log.open(std::getenv("AGENT_SEAT_LOG") ? std::getenv("AGENT_SEAT_LOG") : "agent-turns.jsonl",std::ios::trunc);
+        if(!log) throw std::runtime_error("cannot create agent turn log");
+        militaryPaid=0; damageAlerts=Json::array(); beginMetrics();
+        for(int i=ItemID_FirstID;i<Num_ItemID;++i) {
+            lossBaseline[i]=initialLosses[i]=house.getNumLostItems(i);
+            builtBaseline[i]=house.getNumBuiltItems(i);
+        }
+        observe(true); alert("ready");
+    }
+    ~Session() { seatHouse=nullptr; agentBuild=false; }
+    Json request(const Json& request) {
+        if(request.at("schema").integer()!=1) throw std::runtime_error("unsupported schema");
+        const std::string method=request.at("method").text();
+        if(request.at("game_id").text()!=gameID) throw std::runtime_error("wrong game_id");
+        int requested=request.at("turn_id").integer();
+        if(requested<0) throw std::runtime_error("invalid turn_id");
+        if(method=="advance" && advanced.count(unsigned(requested))) {
+            const auto& receipt=advanced.at(unsigned(requested));
+            if(receipt.first!=request.dump()) throw std::runtime_error("turn already advanced with different arguments");
+            return receipt.second;
+        }
+        if(method=="send_orders" && submitted.count(unsigned(requested))) {
+            const auto& receipt=submitted.at(unsigned(requested));
+            if(receipt.first!=request.dump()) throw std::runtime_error("orders already submitted for this turn");
+            return receipt.second;
+        }
+        if(unsigned(requested)!=turn) throw std::runtime_error("stale or future turn_id");
+        if(method=="get_state") { Json response=state(); record("state",response); return response; }
+        if(method=="send_orders") {
+            const auto& orders=request.at("orders").items(); if(orders.size()>64) throw std::runtime_error("maximum 64 orders per turn");
+            beginMetrics();
+            Json results=Json::array(); for(const auto& o:orders) results.push(order(o));
+            Json response=Json::object(); response["results"]=results; response["game_id"]=gameID; response["turn_id"]=turn;
+            submitted[turn]={request.dump(),response}; record("orders",request); record("results",response); return response;
+        }
+        if(method=="advance") {
+            if(ended || game.finished || game.getGameCycleCount()>=endCycle) throw std::runtime_error("game has ended");
+            int seconds=request.has("seconds") ? request.at("seconds").integer() : 30;
+            if(seconds<1 || seconds>300) throw std::runtime_error("seconds must be 1..300");
+            record("observed",state()); alerts=Json::array();
+            if(!submitted.count(turn)) beginMetrics();
+            for(int i=ItemID_FirstID;i<Num_ItemID;++i) lossBaseline[i]=house.getNumLostItems(i);
+            Uint32 until=std::min(endCycle,game.getGameCycleCount()+MILLI2CYCLES(seconds*1000));
+            while(!game.finished && game.getGameCycleCount()<until) {
+                game.updateGameState(); observe(); if(!alerts.items().empty()) break;
+            }
+            ++turn; Json response=state(); advanced[unsigned(requested)]={request.dump(),response}; record("state",response); return response;
+        }
+        if(method=="end_game") { ended=true; Json response=state(); record("end",response); return response; }
+        throw std::runtime_error("unknown method");
+    }
+    void run() {
+        auto emit=[&](const Json& value) { auto text=value.dump(); std::fwrite(text.data(),1,text.size(),output); std::fputc('\n',output); if(std::fflush(output)!=0) throw std::runtime_error("agent transport closed"); };
+        Json initial=state(); record("state",initial); emit(initial);
+        while(!ended) {
+            std::string line; int c;
+            while((c=std::fgetc(input))!=EOF && c!='\n') { if(line.size()>=65536) throw std::runtime_error("agent request exceeds 64 KiB"); line+=char(c); }
+            if(c==EOF && line.empty()) { ended=true; record("disconnect",state()); break; }
+            try { emit(request(Json::parse(line))); }
+            catch(const std::exception& error) { Json r=Json::object(); r["error"]=error.what(); r["game_id"]=gameID; r["turn_id"]=turn; record("rejected_request",r); emit(r); }
+        }
+    }
+};
+inline void run(Game& game,HOUSETYPE house,Uint32 end) { Session session(game,house,end); session.run(); }
+} // namespace AgentSeat
