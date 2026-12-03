@@ -121,9 +121,24 @@ def probe_hook_sources(root):
 class Game:
     def __init__(self, build_dir, results, *, preset='builder', seed=42, minutes=5,
                  mod='vanilla', level=4, fog=False, credit_floor=500, timeout=180,
-                 extra_args=()):
+                 extra_args=(), skirmish=None, custom_map=None, house='harkonnen',
+                 partner_difficulty='hard', enemy_difficulty='easy', swap_starts=False):
         if preset not in ('builder', 'none'):
             raise ValueError('MVP presets: builder or none')
+        if skirmish and custom_map:
+            raise ValueError('Choose one skirmish specification or custom map')
+        match_args = []
+        if skirmish or custom_map:
+            if house not in ('harkonnen', 'atreides'):
+                raise ValueError('Two-sided seat matches use Harkonnen and Atreides')
+            other = 'atreides' if house == 'harkonnen' else 'harkonnen'
+            sides = [f'{house}:1:qBot{partner_difficulty.title()}',
+                     f'{other}:2:qBot{enemy_difficulty.title()}']
+            if swap_starts:
+                sides.reverse()
+            match_args = ['--scenario', '--house', house, '--scenario-sides', ','.join(sides),
+                          '--skirmish' if skirmish else '--custom-map',
+                          str(skirmish or Path(custom_map).resolve())]
         self.game_id = uuid.uuid4().hex
         self.turn_id = 0
         self.timeout = timeout
@@ -135,7 +150,8 @@ class Game:
                         '--build-dir', str(Path(build_dir).resolve()), '--output-dir', str(self.results / 'game'),
                         '--agent-seat', preset, '--headless-assets',
                         '--seed', str(seed), '--minutes', str(minutes), '--mod', mod, '--level', str(level),
-                        '--partner-difficulty', 'hard', '--wall-timeout', '0', *extra_args]
+                        '--partner-difficulty', partner_difficulty, '--enemy-difficulty', enemy_difficulty,
+                        '--wall-timeout', '0', *match_args, *extra_args]
         native_read, self.write_fd = os.pipe()
         self.read_fd, native_write = os.pipe()
         self.buffer = b''
@@ -258,13 +274,23 @@ def arguments(parser):
     parser.add_argument('--credit-floor', type=int, default=500)
     parser.add_argument('--timeout', type=int, default=180)
     parser.add_argument('--prebuilt-probe', type=Path, help='Reuse an explicitly pinned native seat probe')
+    maps = parser.add_mutually_exclusive_group()
+    maps.add_argument('--skirmish', help='Ordinary Random Skirmish key=value specification; see run-campaign-balance.py')
+    maps.add_argument('--custom-map', type=Path, help='A two-slot ordinary skirmish map')
+    parser.add_argument('--house', choices=('harkonnen', 'atreides'), default='harkonnen')
+    parser.add_argument('--partner-difficulty', choices=('easy', 'medium', 'hard', 'brutal'), default='hard')
+    parser.add_argument('--enemy-difficulty', choices=('easy', 'medium', 'hard', 'brutal'), default='easy')
+    parser.add_argument('--swap-starts', action='store_true', help='Reverse the two map-slot assignments')
 
 
 def game_from_args(args):
     return Game(args.build_dir, args.results, preset=args.preset, seed=args.seed,
                 minutes=args.minutes, mod=args.mod, level=args.level, fog=args.fog,
                 credit_floor=args.credit_floor, timeout=args.timeout,
-                extra_args=['--prebuilt-probe', str(args.prebuilt_probe)] if args.prebuilt_probe else ())
+                extra_args=['--prebuilt-probe', str(args.prebuilt_probe)] if args.prebuilt_probe else (),
+                skirmish=args.skirmish, custom_map=args.custom_map, house=args.house,
+                partner_difficulty=args.partner_difficulty, enemy_difficulty=args.enemy_difficulty,
+                swap_starts=args.swap_starts)
 
 
 def main():

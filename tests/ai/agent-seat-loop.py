@@ -130,9 +130,14 @@ def planning_view(state, args):
         return view
     view = dict(view)
     deadline = args.minutes * 60
+    skirmish = bool(getattr(args, 'skirmish', None) or getattr(args, 'custom_map', None))
+    objective = ('Eliminate the opposing house: destroy its base until the native game declares victory. '
+                 'Income, surviving army and a time_limit are NOT wins. QuantBot commands both armies at '
+                 "the same selected difficulty; you alone choose this house's builds." if skirmish else
+                 'Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.')
     view['match'] = dict(deadline_seconds=deadline, remaining_seconds=max(0, deadline - state['seconds']),
-                         objective='Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.')
-    if args.mod == 'vanilla' and args.level == 4:
+                         objective=objective)
+    if not skirmish and args.mod == 'vanilla' and args.level == 4:
         view['economy_reference'] = dict(source='single plain QuantBot control, seed 42, fog OFF, 20-minute limit',
                                          won_at_seconds=1091.088, mean_income_per_minute=972.59,
                                          final_refineries=8, final_harvesters=8, advisory=True)
@@ -476,6 +481,10 @@ def main():
     parser.add_argument('--plan-refresh-turns', type=int, default=5)
     parser.add_argument('--management-report', action=argparse.BooleanOptionalAction, default=True,
                         help='Lead model turns with a compact management report; readable report.md is always saved')
+    parser.add_argument('--playbook-dir', type=Path, help='Curated playbooks mirrored to dunecity-play; never raw recall')
+    parser.add_argument('--learning', choices=('on', 'off'), default='off',
+                        help='ON injects the bounded curated playbook; both arms get automatic post-game review')
+    parser.add_argument('--review-model', default='openai-codex/gpt-6.1-sol')
     parser.set_defaults(minutes=20)
     args = parser.parse_args()
     if args.min_decision_seconds is None:
@@ -486,12 +495,19 @@ def main():
         parser.error('positive timeouts/turn bound, seconds in 1..300 and minimum interval in 0..seconds required')
     if args.plan_refresh_turns <= 0:
         parser.error('plan refresh turns must be positive')
+    if args.learning == 'on' and not args.playbook_dir:
+        parser.error('--learning on requires --playbook-dir')
+    if args.playbook_dir and (args.recall_command or args.lesson_command):
+        parser.error('Curated playbooks replace raw recall/lesson hooks; choose one mechanism')
     args.results.mkdir(parents=True, exist_ok=True)
     setup = dict(engine='control' if args.preset == 'none' else 'command' if args.command else args.engine,
                  model=args.model, seed=args.seed, level=args.level, mod=args.mod, fog=args.fog,
                  preset=args.preset, minutes=args.minutes, seconds=args.seconds, build_sha=args.build_sha,
-                 min_decision_seconds=args.min_decision_seconds, map=f'campaign-balance/level-{args.level}',
-                 partner_difficulty='hard', opponent='authored campaign-balance opponents')
+                 min_decision_seconds=args.min_decision_seconds,
+                 map=(args.skirmish or (args.custom_map.name if args.custom_map else f'campaign-balance/level-{args.level}')),
+                 partner_difficulty=args.partner_difficulty, enemy_difficulty=args.enemy_difficulty,
+                 opponent=(f'QuantBot {args.enemy_difficulty}' if args.skirmish or args.custom_map else 'authored campaign-balance opponents'),
+                 swap_starts=args.swap_starts, learning=args.learning)
     setup['effort'] = args.effort
     setup['observation_detail'] = args.observation_detail
     setup['planning_guidance'] = args.planning_guidance
@@ -504,6 +520,10 @@ def main():
         initial = state = game.state
         setup.update(game_id=initial['game_id'], house=initial['house'])
         knowledge = memory_hook(args.recall_command, setup, args.results, 'recall', args.agent_timeout) if args.recall_command else ''
+        if args.playbook_dir and args.learning == 'on':
+            from agent_seat_playbook import load_prompt
+            knowledge = load_prompt(args.playbook_dir, setup)
+            (args.results / 'playbook-input.txt').write_text(knowledge)
         notes_file = args.notes_file or game.results / 'notes.json'
         notes, previous = '', None
         goals = []
@@ -641,6 +661,9 @@ def main():
         (game.results / 'score.json').write_text(json.dumps(final, indent=2) + '\n')
     if args.lesson_command:
         memory_hook(args.lesson_command, final, args.results, 'lesson', args.agent_timeout)
+    if args.playbook_dir:
+        from agent_seat_playbook import review_game
+        review_game(args.results, args.playbook_dir, model=args.review_model, timeout=args.agent_timeout)
     if failure:
         print(json.dumps(dict(failed=failure)), file=sys.stderr)
     return 1 if failure else 0
