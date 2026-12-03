@@ -482,6 +482,7 @@ def main():
     parser.add_argument('--management-report', action=argparse.BooleanOptionalAction, default=True,
                         help='Lead model turns with a compact management report; readable report.md is always saved')
     parser.add_argument('--playbook-dir', type=Path, help='Curated playbooks mirrored to dunecity-play; never raw recall')
+    parser.add_argument('--playbook-input', type=Path, help='Frozen curated text for a matched pair or held-out evaluation')
     parser.add_argument('--learning', choices=('on', 'off'), default='off',
                         help='ON injects the bounded curated playbook; both arms get automatic post-game review')
     parser.add_argument('--review-model', default='openai-codex/gpt-6.1-sol')
@@ -497,6 +498,8 @@ def main():
         parser.error('plan refresh turns must be positive')
     if args.learning == 'on' and not args.playbook_dir:
         parser.error('--learning on requires --playbook-dir')
+    if args.playbook_input and args.learning != 'on':
+        parser.error('--playbook-input is only meaningful with learning ON')
     if args.playbook_dir and (args.recall_command or args.lesson_command):
         parser.error('Curated playbooks replace raw recall/lesson hooks; choose one mechanism')
     args.results.mkdir(parents=True, exist_ok=True)
@@ -521,8 +524,8 @@ def main():
         setup.update(game_id=initial['game_id'], house=initial['house'])
         knowledge = memory_hook(args.recall_command, setup, args.results, 'recall', args.agent_timeout) if args.recall_command else ''
         if args.playbook_dir and args.learning == 'on':
-            from agent_seat_playbook import load_prompt
-            knowledge = load_prompt(args.playbook_dir, setup)
+            from agent_seat_playbook import frozen_prompt, load_prompt
+            knowledge = frozen_prompt(args.playbook_input) if args.playbook_input else load_prompt(args.playbook_dir, setup)
             (args.results / 'playbook-input.txt').write_text(knowledge)
         notes_file = args.notes_file or game.results / 'notes.json'
         notes, previous = '', None

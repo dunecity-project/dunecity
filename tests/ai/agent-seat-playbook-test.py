@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from agent_seat_playbook import MAX_LESSONS, MAX_PROMPT_BYTES, load_prompt, render_book, scope_for, status, update_book
+from agent_seat_playbook import MAX_LESSONS, MAX_PROMPT_BYTES, frozen_prompt, load_prompt, render_book, scope_for, status, update_book
 
 
 def proposal(key='fund-income', text='Reserve a funded refinery expansion before committing all future income to military.', stance='support'):
@@ -72,6 +72,20 @@ class PlaybookTests(unittest.TestCase):
             book = update_book(book, [proposal()], f'game-{i}', '2026-12-04')
         self.assertLessEqual(len(book['lessons'][0]['supports']), 12)
         self.assertEqual(status(book['lessons'][0]), 'supported')
+
+    def test_frozen_advice_does_not_change_with_future_reviews(self):
+        setup = dict(mod='vanilla', map='map-a', enemy_difficulty='hard')
+        with TemporaryDirectory() as directory:
+            snapshot = Path(directory, 'input.txt')
+            original = load_prompt(directory, setup)
+            snapshot.write_text(original)
+            book = update_book({}, [proposal()], 'future-game', '2026-12-04')
+            Path(directory, 'playbooks.json').write_text(json.dumps({'general': book}))
+            self.assertEqual(frozen_prompt(snapshot), original)
+            self.assertNotIn('future-game', frozen_prompt(snapshot))
+            snapshot.write_text('漢' * MAX_PROMPT_BYTES)
+            with self.assertRaises(ValueError):
+                frozen_prompt(snapshot)
 
 
 if __name__ == '__main__':

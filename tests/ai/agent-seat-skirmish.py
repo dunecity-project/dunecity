@@ -2,7 +2,6 @@
 """Small matched subscription-only seat experiments, sharing one immutable native runtime."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -39,6 +38,7 @@ def main():
     parser.add_argument('--runtime', type=Path, required=True, help='Immutable build/, probe.app/ and mod-cache/ directory')
     parser.add_argument('--results', type=Path, required=True)
     parser.add_argument('--playbook-dir', type=Path, required=True)
+    parser.add_argument('--frozen-playbook-dir', type=Path, help='Read held-out advice here; reviews still update --playbook-dir')
     parser.add_argument('--phase', choices=('ladder', 'learning', 'transfer'), required=True)
     parser.add_argument('--difficulties', default='easy,medium,hard,brutal')
     parser.add_argument('--seeds', default='42,43')
@@ -62,7 +62,7 @@ def main():
     monitor.start()
     rows = []
 
-    def play(difficulty, seed, arm):
+    def play(difficulty, seed, arm, snapshot=None):
         if available_memory() < 2 * 1024 ** 3:
             raise RuntimeError('Do not admit a new game below the 2 GiB interactive reserve')
         name = f'{args.phase}-{difficulty}-{seed}-{arm}' + ('-swapped' if args.swap_starts else '')
@@ -76,6 +76,8 @@ def main():
                    '--build-sha', args.build_sha, '--playbook-dir', str(args.playbook_dir),
                    '--learning', 'on' if arm == 'on' else 'off', '--preset', 'none' if arm == 'control' else 'builder']
         command += ['--custom-map', str(args.custom_map.resolve())] if args.custom_map else ['--skirmish', args.skirmish]
+        if snapshot is not None and arm == 'on':
+            command += ['--playbook-input', str(snapshot)]
         if args.swap_starts:
             command.append('--swap-starts')
         with (args.results / (name + '.log')).open('w') as log:
@@ -94,13 +96,23 @@ def main():
 
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
-            for difficulty in args.difficulties.split(','):
-                for seed in map(int, args.seeds.split(',')):
-                    arms = ('agent', 'control') if args.phase == 'ladder' else ('on', 'off')
-                    # Both inputs freeze before either same-seed review; the next pair sees prior pairs only.
-                    futures = [pool.submit(play, difficulty, seed, arm) for arm in arms]
-                    rows.extend(future.result() for future in futures)
-                    (args.results / f'{args.phase}-rows.json').write_text(json.dumps(rows, indent=2) + '\n')
+            if args.phase == 'ladder':
+                jobs = [(difficulty, seed, arm) for arm in ('agent', 'control')
+                        for difficulty in args.difficulties.split(',') for seed in map(int, args.seeds.split(','))]
+                futures = [pool.submit(play, *job) for job in jobs]
+                rows = [future.result() for future in futures]
+                (args.results / 'ladder-rows.json').write_text(json.dumps(rows, indent=2) + '\n')
+            else:
+                from agent_seat_playbook import load_prompt
+                for difficulty in args.difficulties.split(','):
+                    for seed in map(int, args.seeds.split(',')):
+                        setup = dict(mod='vanilla', map=args.custom_map.name if args.custom_map else args.skirmish,
+                                     enemy_difficulty=difficulty)
+                        snapshot = args.results / f'{args.phase}-{difficulty}-{seed}.playbook.txt'
+                        snapshot.write_text(load_prompt(args.frozen_playbook_dir or args.playbook_dir, setup))
+                        futures = [pool.submit(play, difficulty, seed, arm, snapshot) for arm in ('on', 'off')]
+                        rows.extend(future.result() for future in futures)
+                        (args.results / f'{args.phase}-rows.json').write_text(json.dumps(rows, indent=2) + '\n')
     finally:
         stop.set()
         monitor.join()

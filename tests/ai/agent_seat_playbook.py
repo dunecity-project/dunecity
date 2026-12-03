@@ -95,6 +95,13 @@ def load_prompt(directory, setup):
     return text
 
 
+def frozen_prompt(path):
+    text = Path(path).read_text()
+    if len(text.encode()) > MAX_PROMPT_BYTES:
+        raise ValueError('Frozen playbook prompt bound exceeded')
+    return text
+
+
 def game_evidence(directory, score):
     """Read native observations, not accepted intent: first births/sightings and income curve."""
     own_seen, enemy_seen, times = set(), set(), []
