@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Small matched subscription-only seat experiments, sharing one immutable native runtime."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import threading
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def available_memory():
+    raw = subprocess.check_output(['vm_stat'], text=True)
+    size = int(re.search(r'page size of (\d+)', raw)[1])
+    counts = dict((key, int(value)) for key, value in re.findall(r'^(Pages [\w ]+):\s+(\d+)\.', raw, re.M))
+    return size * sum(counts.get(key, 0) for key in ('Pages free', 'Pages inactive', 'Pages speculative'))
+
+
+def result_row(directory):
+    score = json.loads((directory / 'score.json').read_text())
+    card, fight = score['scorecard'], score['scorecard']['fighting']
+    return dict(game=directory.name, game_id=score['game_id'], outcome=score['outcome'],
+                status=score['execution_status'], minutes=card['game_seconds'] / 60,
+                income=card['income_per_game_minute'], army_built=card['army_value_built'],
+                army_lost=card['army_value_lost'], fighting=fight, calls=card['agent_calls'],
+                difficulty=score['run']['enemy_difficulty'], seed=score['run']['seed'],
+                learning=score['run']['learning'], preset=score['run']['preset'],
+                map=score['run']['map'], swap_starts=score['run']['swap_starts'])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--runtime', type=Path, required=True, help='Immutable build/, probe.app/ and mod-cache/ directory')
+    parser.add_argument('--results', type=Path, required=True)
+    parser.add_argument('--playbook-dir', type=Path, required=True)
+    parser.add_argument('--phase', choices=('ladder', 'learning', 'transfer'), required=True)
+    parser.add_argument('--difficulties', default='easy,medium,hard,brutal')
+    parser.add_argument('--seeds', default='42,43')
+    parser.add_argument('--skirmish', default='size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1')
+    parser.add_argument('--custom-map', type=Path)
+    parser.add_argument('--swap-starts', action='store_true')
+    parser.add_argument('--minutes', type=int, default=30)
+    parser.add_argument('--build-sha', required=True)
+    args = parser.parse_args()
+    args.results.mkdir(parents=True, exist_ok=True)
+    runtime = args.runtime.resolve()
+    env = dict(os.environ, DUNECITY_HEADLESS_MOD_CACHE=str(runtime / 'mod-cache'), AGENT_SEAT_CONCURRENCY_LIMIT='2')
+    samples, stop = [], threading.Event()
+
+    def sample():
+        while not stop.is_set():
+            samples.append(dict(time=time.time(), available_bytes=available_memory()))
+            stop.wait(5)
+
+    monitor = threading.Thread(target=sample, daemon=True)
+    monitor.start()
+    rows = []
+
+    def play(difficulty, seed, arm):
+        if available_memory() < 2 * 1024 ** 3:
+            raise RuntimeError('Do not admit a new game below the 2 GiB interactive reserve')
+        name = f'{args.phase}-{difficulty}-{seed}-{arm}' + ('-swapped' if args.swap_starts else '')
+        directory = args.results / name
+        if directory.exists():
+            raise ValueError('Refusing to overwrite existing game evidence: ' + str(directory))
+        command = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'),
+                   '--build-dir', str(runtime / 'build'), '--prebuilt-probe', str(runtime / 'probe.app/Contents/MacOS/balance-probe'),
+                   '--results', str(directory), '--minutes', str(args.minutes), '--seed', str(seed),
+                   '--partner-difficulty', difficulty, '--enemy-difficulty', difficulty,
+                   '--build-sha', args.build_sha, '--playbook-dir', str(args.playbook_dir),
+                   '--learning', 'on' if arm == 'on' else 'off', '--preset', 'none' if arm == 'control' else 'builder']
+        command += ['--custom-map', str(args.custom_map.resolve())] if args.custom_map else ['--skirmish', args.skirmish]
+        if args.swap_starts:
+            command.append('--swap-starts')
+        with (args.results / (name + '.log')).open('w') as log:
+            done = subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT)
+        # The game score remains evidence even if its separate post-game review failed.
+        if (directory / 'score.json').exists():
+            row = result_row(directory)
+            row['command_returncode'] = done.returncode
+            (directory / 'command.json').write_text(json.dumps(command, indent=2) + '\n')
+            print(json.dumps(row), flush=True)
+        else:
+            raise RuntimeError('Game produced no score: ' + name)
+        if done.returncode:
+            raise RuntimeError('Game or automatic review failed: ' + name)
+        return row
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for difficulty in args.difficulties.split(','):
+                for seed in map(int, args.seeds.split(',')):
+                    arms = ('agent', 'control') if args.phase == 'ladder' else ('on', 'off')
+                    # Both inputs freeze before either same-seed review; the next pair sees prior pairs only.
+                    futures = [pool.submit(play, difficulty, seed, arm) for arm in arms]
+                    rows.extend(future.result() for future in futures)
+                    (args.results / f'{args.phase}-rows.json').write_text(json.dumps(rows, indent=2) + '\n')
+    finally:
+        stop.set()
+        monitor.join()
+        (args.results / f'{args.phase}-memory.json').write_text(json.dumps(samples, indent=2) + '\n')
+    print(json.dumps(dict(phase=args.phase, games=len(rows), minimum_available_bytes=min(s['available_bytes'] for s in samples))), flush=True)
+
+
+if __name__ == '__main__':
+    main()
