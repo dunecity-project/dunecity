@@ -242,7 +242,7 @@ def main():
                     assert not observed, 'Healthy opening activated a bridge or first-MCV recovery'
                     assert off['digests'] == both['digests'], 'Healthy opening changed within ten game minutes'
                     record['verdict'] = 'inactive-identical'
-                elif any(row['new_start'] for row in observed):
+                elif observed:
                     long_off = play(number, case, 'off', 10)
                     games.append(long_off)
                     long_both = play(number, case, 'both', 10)
@@ -254,8 +254,6 @@ def main():
                     a, b = mcv.metrics(long_off), mcv.metrics(long_both)
                     comparison = []
                     for activation in long_active:
-                        if not activation['new_start']:
-                            continue
                         h = activation['house']
                         before, after = a['houses'][h], b['houses'][h]
                         later_refinery = before['refinery_seconds'] is not None and (
@@ -269,7 +267,7 @@ def main():
                             outcome_limit='ten game minutes or native game end'))
                     record['ten_minute'] = dict(off=a, both=b, comparisons=comparison,
                                                activations=long_active)
-                    assert not any(row['later_refinery'] or row['lost_previous_win'] for row in comparison), 'New activation worsened refinery timing or reversed a win'
+                    assert not any(row['later_refinery'] or row['lost_previous_win'] for row in comparison), 'Opening activation worsened refinery timing or reversed a win'
                 failed = False
             except Exception as error:
                 message = f'{type(error).__name__}: {error}'
