@@ -95,10 +95,10 @@ def main():
                     config.read(ROOT / 'config/QuantBot Config.ini.default')
                     config.set('Force Concentration', 'FirstRefineryBridge', '1' if arm == 'bridge' else '0')
                     config.set('Force Concentration', 'FirstMcvSiteRecovery', '1' if arm == 'mcv' else '0')
-                    config_dir = directory / 'profile/config'
-                    config_dir.mkdir(parents=True)
-                    with (config_dir / 'QuantBot Config.ini').open('w') as stream:
+                    config_path = scratch / f'replay-config-{number:04d}.ini'
+                    with config_path.open('w') as stream:
                         config.write(stream)
+                    command += ['--vanilla-quantbot-config', str(config_path)]
                     env['BALANCE_FIRST_OPENING_REPLAY'] = str(replay_house)
             failed = True
             try:

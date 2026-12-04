@@ -287,6 +287,8 @@ parser.add_argument('--keep-runs', type=int, default=3,
                     help='With --repeatable: how many earlier run-* directories to keep (oldest removed first)')
 parser.add_argument('--keep-profile-assets', action='store_true',
                     help="Keep the profile's bundled mods and workshop revisions after a successful run")
+parser.add_argument('--vanilla-quantbot-config', type=Path,
+                    help='Seed vanilla profile QuantBot rules before native startup and immutable save capture')
 parser.add_argument('--custom-map', type=Path, help='Run all occupied slots of a custom map instead of the campaign')
 parser.add_argument('--free-for-all', action='store_true', help='Give each custom-map house its own team')
 parser.add_argument('--capture-mib', type=int, default=1024, help='Diagnostic capture allowance; shipped default is unchanged')
@@ -776,6 +778,12 @@ if args.repeatable:
     out = Path(tempfile.mkdtemp(prefix='run-', dir=out))
 else:
     out.mkdir(parents=True, exist_ok=False)
+if args.vanilla_quantbot_config:
+    if args.mod != 'vanilla':
+        parser.error('--vanilla-quantbot-config requires --mod vanilla.')
+    profile_config = out / 'profile/config'
+    profile_config.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(args.vanilla_quantbot_config, profile_config / 'QuantBot Config.ini')
 if not args.keep_profile_assets:
     # Success or failure, the profile's regenerated bulk is never evidence; logs, saves,
     # replays and the AI decision log stay.
