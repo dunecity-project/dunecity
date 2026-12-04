@@ -136,17 +136,18 @@ def main():
                        '--minutes', str(minutes), '--wall-timeout', '120', '--mod', case['mod'], *case['args']]
             env = {key: value for key, value in os.environ.items() if not key.startswith('AGENT_SEAT_')}
             for key in ('BALANCE_HOUSE_STYLES', 'BALANCE_SCENARIO_STYLE', 'BALANCE_GENOME_PHASE_DIR',
-                        'BALANCE_GAME_OPTIONS', 'BALANCE_FIRST_OPENING_REPLAY'):
+                        'BALANCE_GAME_OPTIONS', 'BALANCE_FIRST_OPENING_REPLAY', 'BALANCE_HELPER_STYLE',
+                        'DUNECITY_QUANTBOT_OVERLAY'):
                 env.pop(key, None)
             env['BALANCE_FIRST_REFINERY_OBSERVER'] = '1'
-            if arm == 'both':
-                env['BALANCE_SCENARIO_STYLE'] = 'first-opening-both'
+            env['BALANCE_SCENARIO_STYLE'] = 'first-opening-both' if arm == 'both' else 'first-opening-off'
             try:
                 with driver_log.open('w') as log:
                     subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=150)
                 # Scenario summaries contain initially living houses only; the
                 # existing opening observer also records registered empty starts.
                 game = mcv.read_game(directory, expected_houses=None)
+                refinery.assert_switches(game, int(arm == 'both'), int(arm == 'both'))
                 game['registered'] = {h: samples[0] for h, samples in game['opening'].items()}
                 if case['expected_houses'] is not None:
                     assert len(game['registered']) == case['expected_houses'], 'Declared start did not receive a controller'
@@ -159,7 +160,8 @@ def main():
                     assert quantbots == set(game['houses']), 'An occupied map start was not filled by QuantBot'
                     expected_ids = {census.HOUSES.index(name) for name in case['houses']}
                     assert set(game['registered']) == expected_ids, 'Registered map roster changed'
-                    assert all(row['bridge'] == int(arm == 'both') for row in game['registered'].values()), 'Registered start did not receive the QuantBot switch'
+                    assert all(row['bridge'] == row['mcv'] == int(arm == 'both')
+                               for row in game['registered'].values()), 'Registered start did not receive both QuantBot switches'
                 if case.get('controllers'):
                     expected = {census.HOUSES.index(name): player for name, player in case['controllers'].items()}
                     assert set(game['houses']) <= set(expected), 'Unexpected occupied template house'
@@ -183,7 +185,7 @@ def main():
                 games.append(off)
                 both = play(number, case, 'both', minutes)
                 games.append(both)
-                assert not off['activations'] and not off['site_recovery'], 'Shipped OFF rules activated an opening switch'
+                assert not off['activations'] and not off['site_recovery'], 'Explicit OFF rules activated an opening switch'
                 assert off['configs'].keys() == both['configs'].keys()
                 assert all(off['configs'][h] != both['configs'][h] for h in off['configs']), 'Both switches not loaded on a house'
                 assert off['registered'].keys() == both['registered'].keys()

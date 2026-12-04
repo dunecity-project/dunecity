@@ -122,9 +122,12 @@ def main():
             else:
                 command += ['--custom-map', str(ROOT / map_row['path'])]
             env = {key: value for key, value in os.environ.items() if not key.startswith('AGENT_SEAT_')}
-            for key in ('BALANCE_HOUSE_STYLES', 'BALANCE_SCENARIO_STYLE', 'BALANCE_GENOME_PHASE_DIR'):
+            for key in ('BALANCE_HOUSE_STYLES', 'BALANCE_SCENARIO_STYLE', 'BALANCE_GENOME_PHASE_DIR',
+                        'BALANCE_GAME_OPTIONS', 'BALANCE_FIRST_OPENING_REPLAY', 'BALANCE_HELPER_STYLE',
+                        'DUNECITY_QUANTBOT_OVERLAY'):
                 env.pop(key, None)
             env['BALANCE_FIRST_REFINERY_OBSERVER'] = '1'
+            env['BALANCE_SCENARIO_STYLE'] = 'first-opening-off'
             if targets:
                 env['BALANCE_HOUSE_STYLES'] = ','.join(f'{house}=first-mcv-site-recovery' for house in targets)
             failed = True
@@ -132,6 +135,8 @@ def main():
                 with driver_log.open('w') as log:
                     subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=150)
                 game = read_game(directory)
+                refinery.assert_switches(game, 0, 1, targets)
+                assert not game['activations'], 'MCV-only arm activated the refinery bridge'
                 assert all(row['players'] == 'qBot' + difficulty.title() for row in game['houses'].values())
                 failed = False
                 return game
@@ -156,6 +161,10 @@ def main():
                     targets = tuple(off['houses'])
                 on = play(number, case, 'on', targets)
                 games.append(on)
+                assert off['configs'].keys() == on['configs'].keys(), 'Occupied QuantBot houses changed'
+                assert all(off['configs'][h] == on['configs'][h] for h in off['configs'] if h not in targets), 'Untargeted house configuration changed'
+                assert not off['site_recovery'], 'Explicit OFF recovery unexpectedly activated'
+                assert set(on['site_recovery']) <= set(targets), 'Untargeted house recovered its MCV site'
                 record = dict(number=number, map=map_row['path'], difficulty=difficulty, reverse=reverse,
                               targets=targets, checkpoints=len(off['digests']), off=metrics(off), on=metrics(on),
                               site_recovery=on['site_recovery'], deployments=on['deployments'])

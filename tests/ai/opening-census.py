@@ -4,6 +4,8 @@
 Four ordinary game minutes, Hard and Brutal, both house assignments where the map
 has generic slots. No agent seat, injected orders, modified maps or winner assertions.
 A completed audit may find bad openings; its PASS means every native case was observed.
+With --accept-defaults, require founded refineries and income by minute four,
+except Ferryman Player1 while first-MCV recovery remains shipped OFF.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +32,7 @@ CITY_BUILDINGS = {'residential zone', 'zone residential', 'commercial zone', 'zo
                   'industrial zone', 'zone industrial', 'road', 'power line', 'powerline',
                   'nuclear', 'nuclear plant', 'police station', 'police', 'stadium', 'airport'}
 MINUTE_FOUR = 4 * refinery.CYCLES_PER_MINUTE
+MCV_DEFAULT_OFF_EXCEPTION = ('data/maps/multiplayer/2P - 128x128 - 1v1 - Sihaya-Ferryman.ini', 'player1')
 
 
 def ini_file(path):
@@ -100,6 +103,26 @@ def opening_states(directory):
     return states, mcvs, blockers
 
 
+def default_failures(map_path, houses):
+    failures = []
+    for house in houses:
+        if (map_path, house['slot']) == MCV_DEFAULT_OFF_EXCEPTION:
+            continue
+        first, reasons = house['first'], []
+        if first is None:
+            reasons.append('no_first_refinery_by4')
+        else:
+            if first['cycle'] > MINUTE_FOUR:
+                reasons.append('first_refinery_after_minute_four')
+            if first['foundation_degrades']:
+                reasons.append('refinery_foundation_degrades')
+        if house['income4'] is None or house['income4'] <= 0:
+            reasons.append('no_income_by4')
+        if reasons:
+            failures.append(dict(house=house['house'], slot=house['slot'], reasons=reasons))
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build-dir', type=Path, required=True)
@@ -107,7 +130,14 @@ def main():
     parser.add_argument('--prebuilt-probe', type=Path)
     parser.add_argument('--maps', nargs='+', help='Optional case-insensitive filename fragments for a focused diagnosis')
     parser.add_argument('--seeds', nargs='+', type=int, default=[42])
+    parser.add_argument('--accept-defaults', action='store_true',
+                        help='Require shipped Bridge=1/MCV=0 openings on every actual two-player map')
     args = parser.parse_args()
+    if args.accept_defaults and args.maps:
+        parser.error('--accept-defaults requires the complete shipped map census, without --maps.')
+    defaults = ini_file(ROOT / 'config/QuantBot Config.ini.default')['force concentration']
+    switches = (1, 0) if args.accept_defaults else (
+        int(defaults['firstrefinerybridge']), int(defaults['firstmcvsiterecovery']))
     require_free_space()
     args.results.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix='run-', dir=args.results))
@@ -149,7 +179,9 @@ def main():
             if not ferryman:
                 command.append('--no-ai-telemetry')
             env = {key: value for key, value in os.environ.items() if not key.startswith('AGENT_SEAT_')}
-            for key in ('BALANCE_HOUSE_STYLES', 'BALANCE_SCENARIO_STYLE', 'BALANCE_GENOME_PHASE_DIR'):
+            for key in ('BALANCE_HOUSE_STYLES', 'BALANCE_SCENARIO_STYLE', 'BALANCE_GENOME_PHASE_DIR',
+                        'BALANCE_GAME_OPTIONS', 'BALANCE_FIRST_OPENING_REPLAY', 'BALANCE_HELPER_STYLE',
+                        'DUNECITY_QUANTBOT_OVERLAY'):
                 env.pop(key, None)
             env['BALANCE_FIRST_REFINERY_OBSERVER'] = '1'
             if ferryman:
@@ -160,12 +192,12 @@ def main():
                 with driver_log.open('w') as log:
                     subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
                 game = refinery.read_result(directory)
+                refinery.assert_switches(game, *switches)
                 states, mcvs, blockers = opening_states(directory)
                 houses = []
                 for house, summary in game['houses'].items():
                     assert summary['players'] == 'qBot' + difficulty.title(), 'Not an ordinary all-AI game'
                     initial = states[house][0]
-                    assert initial['bridge'] == 0 and not game['activations'], 'Census must measure the shipped OFF behaviour'
                     anchor = [initial['yard_x'], initial['yard_y']] if initial['yards'] else [initial['mcv_x'], initial['mcv_y']]
                     slot = next(slot for slot, anchors in map_row['anchors'].items() if anchor in anchors)
                     first = game['first'].get(house)
@@ -178,6 +210,8 @@ def main():
                 record = dict(number=number, map=map_row['path'], map_sha256=map_row['sha256'], mod=map_row['mod'],
                               difficulty=difficulty, reverse=reverse, seed=seed, houses=houses,
                               digest_chain_sha256=hashlib.sha256(json.dumps(game['digests'], separators=(',', ':')).encode()).hexdigest())
+                if args.accept_defaults:
+                    record['acceptance_failures'] = default_failures(map_row['path'], houses)
                 if ferryman:
                     events = []
                     for path in (directory / 'profile/ai-decisions').glob('*/events.jsonl'):
@@ -191,7 +225,7 @@ def main():
                     record.update(mcv_samples=mcvs, blocker_samples=blockers, decision_events=events)
                 (output / f'case-{number:04d}.json').write_text(json.dumps(record, indent=2) + '\n')
                 print('OPENING_CENSUS_CASE:', json.dumps(record), flush=True)
-                failed = False
+                failed = bool(record.get('acceptance_failures'))
                 return record
             except Exception as error:
                 record = dict(number=number, map=map_row['path'], difficulty=difficulty, reverse=reverse, seed=seed,
@@ -206,14 +240,21 @@ def main():
         with ThreadPoolExecutor(max_workers=2) as pool:
             records = list(pool.map(play, enumerate(cases)))
         errors = [record for record in records if 'error' in record]
+        acceptance_failures = [dict(map=record['map'], difficulty=record['difficulty'],
+                                   reverse=record['reverse'], seed=record['seed'], **failure)
+                               for record in records for failure in record.get('acceptance_failures', [])]
         missing = [dict(map=record['map'], mod=record['mod'], seed=record['seed'], reverse=record['reverse'], **house)
                    for record in records if 'error' not in record for house in record['houses'] if house['refinery_seconds'] is None]
         report = dict(shipped_two_player_maps=len(maps), selected_maps=len(selected), native_games=len(cases),
                       house_games=sum(len(record.get('houses', [])) for record in records),
-                      probe_sha256=binary_hash.hexdigest(), excluded=excluded, records=records, no_refinery_by4=missing, errors=errors)
+                      probe_sha256=binary_hash.hexdigest(), excluded=excluded, records=records, no_refinery_by4=missing,
+                      mode='accept-defaults' if args.accept_defaults else 'audit',
+                      expected_switches=dict(bridge=switches[0], mcv=switches[1]),
+                      acceptance_failures=acceptance_failures, errors=errors)
         (output / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
         print('OPENING_CENSUS_SUMMARY:', json.dumps({key: value for key, value in report.items() if key != 'records'}), flush=True)
         assert not errors, f'{len(errors)} native census cases failed; report={output / "report.json"}'
+        assert not acceptance_failures, f'{len(acceptance_failures)} default openings failed; report={output / "report.json"}'
     print(f'OPENING_CENSUS_PASS: games={len(cases)} report={output / "report.json"}', flush=True)
 
 
