@@ -516,7 +516,7 @@ def main():
     arguments(parser)
     parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax'), default='omp')
     parser.add_argument('--model', help='Explicit model; OMP defaults to openai-codex/gpt-6.1-sol; MiniMax requires an approved model ID')
-    parser.add_argument('--minimax-budget', type=Path, help='Shared cache-aware USD ledger; MiniMax only, default cap USD 10')
+    parser.add_argument('--minimax-budget', type=Path, help='Shared cache-aware USD accounting ledger; no spending cap')
     parser.add_argument('--command', help='Alternative command: state plus decision_context on stdin; returns a decision, optionally wrapped with decision/model/usage')
     parser.add_argument('--recall-command', help='Optional play-memory hook: reads game setup JSON, emits advisory text; OFF by default')
     parser.add_argument('--lesson-command', help='Optional post-game hook: reads real scorecard JSON and writes play lessons; OFF by default')

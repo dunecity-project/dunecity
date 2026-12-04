@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
-from agent_seat_minimax import BudgetStopped, LIMIT_NUSD, MiniMaxClient, usage_receipt
+from agent_seat_minimax import MiniMaxClient, usage_receipt
 
 
 def reply(model='MiniMax-M3', text='{"orders":[]}', *, usage=True):
@@ -55,31 +55,35 @@ class MiniMaxTests(unittest.TestCase):
             self.assertEqual(ledger['in_flight'], 0)
             self.assertEqual(sum(g['calls'] for g in ledger['games'].values()), 8)
 
-    def test_crossed_limit_records_the_charge_then_blocks_new_requests(self):
+    def test_accounting_total_never_refuses_an_independent_decision(self):
         with TemporaryDirectory() as directory:
-            root = Path(directory); budget = root / 'spend.json'
-            budget.write_text(json.dumps(dict(limit_nusd=LIMIT_NUSD, spent_nusd=LIMIT_NUSD-1,
-                                             in_flight=0, unknown_cost=False, games={})))
-            client = MiniMaxClient('test-secret', budget)
-            with patch('agent_seat_minimax.urllib.request.urlopen', side_effect=lambda *a, **k: response(reply())) as call:
+            root = Path(directory); ledger_path = root / 'spend.json'
+            ledger_path.write_text(json.dumps(dict(spent_nusd=10_000_000_000, in_flight=0,
+                                                   unknown_cost=False, games={})))
+            client = MiniMaxClient('test-secret', ledger_path)
+            with patch('agent_seat_minimax.urllib.request.urlopen', side_effect=lambda *a, **k: response(reply())):
                 for i in range(2):
-                    with self.assertRaises(BudgetStopped):
-                        client.complete('MiniMax-M3', 'instructions', 'state', 1, root / f'{i}.json', 'game')
-                self.assertEqual(call.call_count, 1)
-            ledger = json.loads(budget.read_text())
-            self.assertEqual(ledger['spent_nusd'], LIMIT_NUSD - 1 + 372000)
+                    text, usage, model, latency = client.complete('MiniMax-M3', 'instructions', 'state', 1, root / f'{i}.json', 'game')
+                    self.assertEqual(json.loads(text), dict(orders=[]))
+            ledger = json.loads(ledger_path.read_text())
+            self.assertEqual(ledger['spent_nusd'], 10_000_000_000 + 2 * 372000)
+            self.assertEqual(ledger['games']['game']['calls'], 2)
+            self.assertNotIn('limit_nusd', ledger)
             self.assertEqual(ledger['in_flight'], 0)
 
-    def test_unknown_transport_cost_halts_paid_work_instead_of_assuming_free(self):
+    def test_unknown_transport_cost_is_recorded_without_refusing_later_work(self):
         with TemporaryDirectory() as directory:
             root = Path(directory); client = MiniMaxClient('test-secret', root / 'spend.json')
-            with patch('agent_seat_minimax.urllib.request.urlopen', side_effect=TimeoutError) as call:
+            with patch('agent_seat_minimax.urllib.request.urlopen', side_effect=TimeoutError):
                 with self.assertRaises(TimeoutError):
                     client.complete('MiniMax-M3', 'instructions', 'state', 1, root / 'raw.json', 'game')
-                with self.assertRaises(BudgetStopped):
-                    client.complete('MiniMax-M3', 'instructions', 'state', 1, root / 'raw2.json', 'game')
-                self.assertEqual(call.call_count, 1)
-            self.assertTrue(json.loads((root / 'spend.json').read_text())['unknown_cost'])
+            with patch('agent_seat_minimax.urllib.request.urlopen', return_value=response(reply())):
+                text, usage, model, latency = client.complete('MiniMax-M3', 'instructions', 'state', 1, root / 'raw2.json', 'game')
+            self.assertEqual(json.loads(text), dict(orders=[]))
+            ledger = json.loads((root / 'spend.json').read_text())
+            self.assertTrue(ledger['unknown_cost'])
+            self.assertEqual(ledger['spent_nusd'], 372000)
+            self.assertEqual(ledger['games']['game']['unknown_cost_calls'], 1)
 
     def test_provider_error_redacts_key_and_does_not_retry(self):
         secret = 'unit-secret-must-not-be-recorded'
@@ -104,21 +108,24 @@ class MiniMaxTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory); client = MiniMaxClient('test-secret', root / 'spend.json')
             with patch('agent_seat_minimax.urllib.request.urlopen', return_value=response(reply('MiniMax-M4'))):
-                with self.assertRaisesRegex(BudgetStopped, 'different model'):
+                with self.assertRaisesRegex(RuntimeError, 'different model'):
                     client.complete('MiniMax-M3', 'instructions', 'state', 1, root / 'raw.json', 'game')
             self.assertEqual(json.loads((root / 'spend.json').read_text())['spent_nusd'], 960000)
 
-    def test_missing_billing_usage_stops_further_paid_requests(self):
+    def test_missing_billing_usage_is_unknown_not_a_free_or_refused_decision(self):
         with TemporaryDirectory() as directory:
             root = Path(directory); client = MiniMaxClient('test-secret', root / 'spend.json')
-            with patch('agent_seat_minimax.urllib.request.urlopen', return_value=response(reply(usage=False))) as call:
-                with self.assertRaisesRegex(RuntimeError, 'billing tokens'):
-                    client.complete('MiniMax-M3', 'instructions', 'state', 1, root / 'raw.json', 'game')
-                with self.assertRaises(BudgetStopped):
-                    client.complete('MiniMax-M3', 'instructions', 'state', 1, root / 'raw2.json', 'game')
-                self.assertEqual(call.call_count, 1)
+            with patch('agent_seat_minimax.urllib.request.urlopen', side_effect=[
+                    response(reply(usage=False)), response(reply())]):
+                text, usage, model, latency = client.complete('MiniMax-M3', 'instructions', 'state', 1, root / 'raw.json', 'game')
+                self.assertEqual(json.loads(text), dict(orders=[]))
+                self.assertIsNone(usage)
+                client.complete('MiniMax-M3', 'instructions', 'state', 1, root / 'raw2.json', 'game')
             ledger = json.loads((root / 'spend.json').read_text())
             self.assertTrue(ledger['unknown_cost'])
+            self.assertEqual(ledger['spent_nusd'], 372000)
+            self.assertEqual(ledger['games']['game']['calls'], 2)
+            self.assertEqual(ledger['games']['game']['unknown_cost_calls'], 1)
             self.assertEqual(ledger['in_flight'], 0)
 
 
