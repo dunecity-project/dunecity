@@ -36,6 +36,11 @@ public:
     ~INIMapEditorLoader();
 
 private:
+    // A game may recover from malformed input; an editor must not save that
+    // recovery over authored content without telling its owner.
+    void logWarning(int line, const std::string& warning) {
+        logError(line, "Cannot edit this map without data loss: " + warning);
+    }
     void load();
     void loadMap();
     void loadHouses();

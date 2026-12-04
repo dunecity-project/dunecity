@@ -219,7 +219,7 @@ void verifyTornieFamilyMenus() {
             const auto choamValues = editor.getChoam();
             for(size_t i = 0; i < ChoamWindow::allChoamUnits.size(); ++i)
                 menuRequire(choamValues.at(ChoamWindow::allChoamUnits[i]) == static_cast<int>(i) + 1, "CHOAM OK changed a unit amount");
-            const auto path = std::string(std::getenv("MENU_PROBE_OUT")) + "/family-editor-" + name + "-" + std::getenv("MENU_PROBE_WIDTH") + ".ini";
+            const auto path = MapCatalogue::directories()[1] + "family-editor-" + name + "-" + std::getenv("MENU_PROBE_WIDTH") + ".ini";
             editor.saveMap(path);
             editor.loadMap(path);
             menuRequire(editor.getUnitList().size() == std::size(units) && editor.getStructureList().size() == std::size(structures)

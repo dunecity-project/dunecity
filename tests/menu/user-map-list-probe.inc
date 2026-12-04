@@ -1,5 +1,149 @@
 // Real editor and Custom Game lists, with unchanged files in the isolated profile.
 #include <MapEditor/LoadMapWindow.h>
+#include <INIMap/MapCatalogue.h>
+#include <INIMap/MapMetadata.h>
+#include <INIMap/CampaignMapLibrary.h>
+
+void verifyEditorInstalledMaps() {
+    namespace fs = std::filesystem;
+    const auto dirs = MapCatalogue::directories();
+    const auto previousMod = ModManager::instance().getActiveModName();
+    const std::array<std::string, 3> sources = {dirs[0], dirs[2], CampaignMapLibrary::exportMaps()};
+    int loaded = 0, refused = 0;
+    std::string editableSource;
+    MapEditor editor;
+    for(const auto& directory : sources) {
+        menuRequire(!directory.empty(), "Installed map source is missing");
+        for(const auto& file : getFileNamesList(directory, "ini", true, FileListOrder_Name_CaseInsensitive_Asc)) {
+            if(!MapCatalogue::isMapFile(file)) continue;
+            const auto path = directory + file;
+            const auto original = readCompleteFile(path);
+            const INIFile source(path);
+            const auto metadata = MapMetadata::read(source, getBasename(path, true));
+            menuRequire(ModManager::instance().setActiveMod(metadata.mod == "tornie" ? "Tornie" : metadata.mod),
+                        "Shipped map's gameplay mod is missing");
+            try {
+                editor.loadMap(path);
+            } catch(const std::runtime_error& error) {
+                const std::string reason = error.what();
+                menuRequire(reason.find("Cannot edit this map without data loss:") != std::string::npos
+                            || reason.find("Unsupported feature") != std::string::npos
+                            || reason.find("before editing") != std::string::npos
+                            || reason.find("player slots") != std::string::npos
+                            || reason.find("Procedural spice") != std::string::npos,
+                            "Shipped map failed without a documented data-loss refusal");
+                SDL_Log("EDITOR_MAP_REFUSED: %s: %s", file.c_str(), error.what());
+                ++refused;
+                menuRequire(readCompleteFile(path) == original, "Failed editor load changed its source");
+                continue;
+            }
+            const auto projection = editor.loadedProjection;
+            const auto copy = editor.getLastSaveName();
+            menuRequire(copy != path && !existsFile(copy), "Installed map did not get an unused user-copy name");
+            bool refusedOverwrite = false;
+            try { editor.saveMap(path); } catch(const std::runtime_error&) { refusedOverwrite = true; }
+            menuRequire(refusedOverwrite, "Editor can overwrite its shipped source");
+            editor.saveMap(copy);
+            const INIFile saved(copy);
+            for(const auto& section : source) {
+                const auto name = section.getSectionName();
+                if(strToLower(name) == "workshop") continue;
+                for(const auto& key : section) {
+                    const auto field = strToLower(key.getKeyName());
+                    if(strToLower(name) == "basic" && (field == "name" || field == "mod" || field == "mapversion")) continue;
+                    menuRequire(saved.hasKey(name, key.getKeyName())
+                                && saved.getStringValue(name, key.getKeyName()) == key.getStringValue(),
+                                "Unedited user copy lost authored map data");
+                }
+            }
+            editor.loadMap(copy);
+            menuRequire(editor.loadedProjection == projection, "Editor load/save/reload changed the represented map");
+            menuRequire(readCompleteFile(path) == original, "Editor save changed shipped map bytes");
+            for(const auto& section : editor.nonRoundTripSections)
+                SDL_Log("EDITOR_MAP_SECTION_READ_ONLY: %s: [%s]", file.c_str(), section.c_str());
+            fs::remove(copy);
+            fs::remove(copy + ".workshop.ini");
+            ++loaded;
+            if(editableSource.empty() && source.hasSection("Player1")
+               && source.getIntValue("BASIC", "Version", 1) == 2) editableSource = path;
+        }
+    }
+    // Exercise a real installed/community source, a collision, an actual terrain
+    // edit, and the same Custom Game picker that will offer the resulting copy.
+    menuRequire(!editableSource.empty(), "No shipped map is available for the editing check");
+    const INIFile editableINI(editableSource);
+    const auto editableMod = MapMetadata::read(editableINI, getBasename(editableSource, true)).mod;
+    menuRequire(ModManager::instance().setActiveMod(editableMod == "tornie" ? "Tornie" : editableMod),
+                "Editable shipped fixture's gameplay mod is unavailable");
+    const std::string community = dirs[1] + "editor-library-community.ini";
+    writeCompleteFile(community, readCompleteFile(editableSource));
+    {
+        INIFile authored(community);
+        authored.setStringValue("BASIC", "Author", "Original map author");
+        authored.setStringValue("BASIC", "License", "CC-BY-SA-4.0");
+        authored.setStringValue("Player1", "EditorPreserveUnknown", "authored team data");
+        authored.setStringValue("CityScenario", "EditorPreserveUnknown", "authored city data");
+        authored.saveChangesTo(community);
+        INIFile sidecar(false, "");
+        sidecar.setBoolValue("Workshop", "Immutable", true);
+        sidecar.saveChangesTo(community + ".workshop.ini");
+    }
+    const auto protectedBytes = readCompleteFile(community);
+    editor.loadMap(community);
+    const auto collision = editor.getLastSaveName();
+    writeCompleteFile(collision, "reserved user map");
+    editor.loadMap(community);
+    const auto copy = editor.getLastSaveName();
+    menuRequire(copy != collision && readCompleteFile(collision) == "reserved user map",
+                "Copy default collides with an existing user map");
+    {
+        LoadMapWindow dialog;
+        for(int category : {3, 4, 5}) {
+            dialog.onMapTypeChange(category);
+            menuRequire(dialog.mapList.getNumEntries() > 0, "Editor omitted an installed/community map group");
+            if(category == 5) {
+                bool found = false;
+                for(size_t i = 0; i < dialog.entries.size(); ++i) if(dialog.entries[i].path == community) {
+                    found = true;
+                    dialog.mapList.setSelectedItem(static_cast<int>(i));
+                    SDL_KeyboardEvent key{}; key.keysym.sym = SDLK_DELETE;
+                    dialog.handleKeyPress(key);
+                    menuRequire(!dialog.hasChildWindow() && existsFile(community), "Delete can remove a community original");
+                }
+                menuRequire(found, "Community group lost the installed workshop map");
+            }
+            menuCapture(dialog, "editor-library-group-" + std::to_string(category));
+        }
+    }
+    const auto terrain = editor.getMap()(0, 0) == Terrain_Rock ? Terrain_Sand : Terrain_Rock;
+    editor.performTerrainChange(0, 0, terrain);
+    menuRequire(editor.getMap()(0, 0) == terrain, "Editor terrain edit was not applied");
+    editor.saveMap(copy);
+    editor.loadMap(copy);
+    menuRequire(editor.getMap()(0, 0) == terrain, "Edited terrain did not survive saving the user copy");
+    const INIFile edited(copy);
+    menuRequire(edited.getStringValue("BASIC", "Author") == "Original map author"
+                && edited.getStringValue("BASIC", "License") == "CC-BY-SA-4.0"
+                && edited.getStringValue("Player1", "EditorPreserveUnknown") == "authored team data"
+                && edited.getStringValue("CityScenario", "EditorPreserveUnknown") == "authored city data",
+                "Edited copy stripped attribution, team data or city data");
+    menuRequire(readCompleteFile(community) == protectedBytes, "Editing changed the community original");
+    {
+        CustomPlaySetup setup; setup.mods = ModManager::instance().listModChoices(); setup.rules = effectiveGameOptions;
+        CustomGameMenu chooser(false, false, &setup);
+        chooser.onMapTypeChange(1);
+        bool found = false;
+        for(const auto visible : chooser.visibleMaps) if(chooser.mapEntries[visible].path == copy) found = true;
+        menuRequire(found, "Skirmish chooser did not offer the edited user copy");
+        menuCapture(chooser, "editor-library-user-copy");
+    }
+    for(const auto& path : {community, copy, collision}) {
+        fs::remove(path); fs::remove(path + ".workshop.ini");
+    }
+    menuRequire(loaded > 0, "No shipped maps round-tripped through the real editor loader");
+    menuRequire(ModManager::instance().setActiveMod(previousMod), "Editor fixture did not restore the gameplay mod");
+    SDL_Log("EDITOR_MAP_ROUND_TRIP: %d loaded/saved/reloaded, %d explicitly refused; source bytes unchanged", loaded, refused);
+}
 void verifySavedUserMapLists() {
     namespace fs=std::filesystem;
     menuRequire(std::getenv("DUNECITY_USERDIR")!=nullptr,"Map list check needs an isolated profile");
@@ -111,4 +255,5 @@ void verifySavedUserMapLists() {
     } catch(const std::exception&) {rejected=true;}
     menuRequire(rejected,"Invalid pinned revision was silently accepted");
     fs::remove(bad);fs::remove(bad.string()+".workshop.ini");
+    verifyEditorInstalledMaps();
 }

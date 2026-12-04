@@ -35,6 +35,17 @@ INIMapEditorLoader::~INIMapEditorLoader() = default;
 */
 void INIMapEditorLoader::load() {
     checkFeatures();
+    for(int house = 0; house < NUM_PLAYER_HOUSES; ++house) {
+        const auto name = getHouseNameByNumber(static_cast<HOUSETYPE>(house));
+        if(inifile->hasSection(name)
+           && (!isHouseAvailable(static_cast<HOUSETYPE>(house)) || house >= static_cast<int>(pMapEditor->players.size())))
+            logError("This map uses " + name + ". Select its gameplay mod before editing it.");
+    }
+    for(int slot = getNumAvailableHouses() + 1; slot <= NUM_PLAYER_HOUSES; ++slot)
+        if(inifile->hasSection("Player" + std::to_string(slot)))
+            logError("This map has more player slots than the active mod supports.");
+    if(inifile->getIntValue("MAP", "SpiceVariantPercent", 0) > 0)
+        logError("Procedural spice variants cannot be edited losslessly. Export the played map with Save as Map first.");
 
     loadMap();
     loadHouses();
@@ -53,7 +64,6 @@ void INIMapEditorLoader::load() {
 void INIMapEditorLoader::loadMap() {
 
     version = inifile->getIntValue("BASIC", "Version", 1);
-    const unsigned spiceMask = activeSpiceVariantMask();
 
     if(version < 2) {
         // we have all houses fixed
@@ -191,6 +201,7 @@ void INIMapEditorLoader::loadMap() {
         int sizeX = inifile->getIntValue("MAP", "SizeX", 0);
         int sizeY = inifile->getIntValue("MAP", "SizeY", 0);
 
+        if(sizeX <= 0 || sizeY <= 0) logError("Invalid map dimensions.");
         pMapEditor->map = MapData(sizeX, sizeY);
 
         logicalSizeX = sizeX;
@@ -305,35 +316,11 @@ void INIMapEditorLoader::loadMap() {
                     } break;
                 }
 
-                pMapEditor->map(x,y) = static_cast<TERRAINTYPE>(allowedSpiceTerrain(type, spiceMask));
+                pMapEditor->map(x,y) = type;
             }
         }
     }
 
-    const int variantPercent = inifile->getIntValue("MAP", "SpiceVariantPercent", 0);
-    if(spiceMask != 0 && variantPercent > 0) {
-        const int width = pMapEditor->map.getSizeX();
-        const int height = pMapEditor->map.getSizeY();
-        std::string terrain(static_cast<size_t>(width) * height, '-');
-        for(int y = 0; y < height; ++y) {
-            for(int x = 0; x < width; ++x) {
-                const auto type = pMapEditor->getTerrain(x, y);
-                terrain[static_cast<size_t>(y) * width + x] =
-                    type == Terrain_Spice ? '~' : type == Terrain_ThickSpice ? '+' : '-';
-            }
-        }
-        const auto variants = SpiceVariants::apply(std::move(terrain), width, variantPercent,
-            static_cast<uint32_t>(inifile->getIntValue("MAP", "SpiceVariantSeed", 0)),
-            inifile->getIntValue("MAP", "SpiceVariantVersion", 1));
-        for(int y = 0; y < height; ++y) {
-            for(int x = 0; x < width; ++x) {
-                const int type = allowedSpiceTerrain(spiceTerrainForMapChar(variants[static_cast<size_t>(y) * width + x]), spiceMask);
-                if(type != Terrain_Sand && type != Terrain_Spice && type != Terrain_ThickSpice) {
-                    pMapEditor->map(x, y) = static_cast<TERRAINTYPE>(type);
-                }
-            }
-        }
-    }
 
     screenborder->adjustScreenBorderToMapsize(pMapEditor->map.getSizeX(), pMapEditor->map.getSizeY());
 
@@ -375,6 +362,7 @@ void INIMapEditorLoader::loadHouses()
                     convertToLower(sectionname);
                     housename2house[sectionname] = (HOUSETYPE) houseID;
 
+                    player.sourceSection = sectionname;
                     player.bActive = true;
                     player.bAnyHouse = true;
                     player.credits = inifile->getIntValue(sectionname, "Credits", 0);
@@ -413,7 +401,8 @@ void INIMapEditorLoader::loadChoam()
             continue;
         }
         if((unitID >= Unit_Troopers5 && !familyContent)
-           || (familyContent && !customUnitsEnabled && isTornieExclusiveItem(unitID))) continue;
+           || (familyContent && !customUnitsEnabled && isTornieExclusiveItem(unitID)))
+            logError("This map's CHOAM uses mod-specific units. Select its gameplay mod before editing it.");
 
         int num = key.getIntValue(-2);
         if(num == -2) {
@@ -490,7 +479,7 @@ void INIMapEditorLoader::loadUnits()
             }
             if(itemID >= Unit_Troopers5 && itemID <= Unit_TameSandworm
                && !ModManager::instance().isTornieFamilyContentActive()) {
-                continue;
+                logError("This map uses mod-specific units. Select its gameplay mod before editing it.");
             }
 
             int iHealth;
@@ -621,12 +610,10 @@ void INIMapEditorLoader::loadStructures()
             }
             if(itemID >= Unit_Troopers5 && itemID <= Unit_TameSandworm
                && !ModManager::instance().isTornieFamilyContentActive()) {
-                continue;
+                logError("This map uses mod-specific structures. Select its gameplay mod before editing it.");
             }
 
             const bool powerUpgraded = itemID == Structure_WindTrap
-                && ModManager::instance().isTornieFamilyContentActive()
-                && WindTrap::supportsPowerUpgrade(houseID)
                 && inifile->getBoolValue("WINDTRAPUPGRADES", tmpkey, false);
             pMapEditor->structures.emplace_back(structureID, houseID, itemID, iHealth, Coord(getXPos(pos),getYPos(pos)), powerUpgraded);
         } else {
@@ -675,7 +662,7 @@ void INIMapEditorLoader::loadReinforcements()
         }
         if(unitID >= Unit_Troopers5 && unitID <= Unit_TameSandworm
            && !ModManager::instance().isTornieFamilyContentActive()) {
-            continue;
+            logError("This map's reinforcements use mod-specific units. Select its gameplay mod before editing it.");
         }
 
         DropLocation dropLocation = getDropLocationByName(strDropLocation);

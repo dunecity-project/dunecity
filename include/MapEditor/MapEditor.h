@@ -65,6 +65,7 @@ public:
         int credits;
         std::string brain;
         int maxunit;
+        std::string sourceSection;
     };
 
     class EditorMode {
@@ -339,6 +340,10 @@ private:
     /// Category of the placed objects alone, before the name exception applies.
     std::string getBuiltMapType(const std::vector<int>& ignoredStructureIDs) const;
 
+    using Projection = std::map<std::string, std::map<std::string, std::string>>;
+    Projection projectMapData();
+    void serializeMapData();
+
     /// Functional buildings left once the listed buildings are gone.
     int countFunctionalBuildings(const std::vector<int>& ignoredStructureIDs) const;
 
@@ -394,6 +399,11 @@ private:
 
     std::string                     lastSaveName;
     std::unique_ptr<INIFile>        loadedINIFile;
+    Projection loadedProjection;
+    std::vector<std::string> nonRoundTripSections;
+    bool loadedAsCopy = false;
+    bool mapLoadFailed = false;
+    std::string sourceMapPath;
 
     std::vector<Player>             players;
 

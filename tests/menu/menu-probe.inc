@@ -2892,7 +2892,7 @@ int runMenuProbe() {
         editor.refreshInterfaceIfNeeded();
         menuRequire(structures.size()==2 && units.size()==1 && editor.getMap()(0,0)==Terrain_Spice && editor.getPlayers().size()==players,"Conversion lost compatible content");
         menuRequire(manager.getActiveModName()=="vanilla" && !editor.pInterface->cityStructsVisible_ && editor.hasChangeSinceLastSave(),"Conversion did not switch palette or mark unsaved");
-        const std::string path=std::string(std::getenv("MENU_PROBE_OUT"))+"/converted-plain-"+std::getenv("MENU_PROBE_WIDTH")+".ini";
+        const std::string path=MapCatalogue::directories()[1]+"converted-plain-"+std::getenv("MENU_PROBE_WIDTH")+".ini";
         editor.saveMap(path);INIFile saved(path);
         menuRequire(saved.getStringValue("BASIC","Mod")=="vanilla" && saved.getIntValue("BASIC","Version",0)==2,"Saving conversion lost category or format version");
         editor.undoLastOperation();editor.refreshInterfaceIfNeeded();
@@ -2907,10 +2907,10 @@ int runMenuProbe() {
         const std::string suffix=std::getenv("MENU_PROBE_WIDTH");
         const std::string cityName="City starter "+suffix;
         const std::string desertName="Desert starter "+suffix;
-        const std::string cityPath=std::string(std::getenv("MENU_PROBE_OUT"))+"/"+cityName+".ini";
+        const std::string cityPath=MapCatalogue::directories()[1]+cityName+".ini";
         editor.saveMap(cityPath);INIFile citySaved(cityPath);
         menuRequire(citySaved.getStringValue("BASIC","Name")==cityName && citySaved.getStringValue("BASIC","Mod")=="dunecity","Sparse city Save As lost its name or category");
-        const std::string desertPath=std::string(std::getenv("MENU_PROBE_OUT"))+"/"+desertName+".ini";
+        const std::string desertPath=MapCatalogue::directories()[1]+desertName+".ini";
         editor.saveMap(desertPath);INIFile desertSaved(desertPath);
         menuRequire(desertSaved.getStringValue("BASIC","Name")==desertName && desertSaved.getStringValue("BASIC","Mod")=="vanilla","Save As retained the old city name or inferred category from the active mod");
         const auto cityID=citySaved.getStringValue("Workshop","ID");
@@ -2922,9 +2922,14 @@ int runMenuProbe() {
                     "Ordinary save forked identity or lost revision history");
         INIFile immutableMeta(desertPath+".workshop.ini");
         immutableMeta.setBoolValue("Workshop","Immutable",true);immutableMeta.saveChangesTo(desertPath+".workshop.ini");
-        editor.saveMap(desertPath);INIFile forked(desertPath);
+        bool refusedImmutable = false;
+        try { editor.saveMap(desertPath); }
+        catch(const std::runtime_error&) { refusedImmutable = true; }
+        menuRequire(refusedImmutable, "Editor overwrote an immutable community map");
+        const std::string forkPath=MapCatalogue::directories()[1]+desertName+" - copy.ini";
+        editor.saveMap(forkPath);INIFile forked(forkPath);
         menuRequire(forked.getStringValue("Workshop","ID")!=desertID && forked.getIntValue("BASIC","MapVersion",0)==1,
-                    "Editing a shared map did not fork its identity");
+                    "Saving a shared map as a user copy did not fork its identity");
     }
     // Exercise the real editor palette, scrolling, placement and map round trip.
     for(const std::string mod : {"vanilla", "dunecity"}) {
@@ -2984,7 +2989,7 @@ int runMenuProbe() {
         menuRequire(editor.getStructureList().size() == 7, "City building undo failed");
         editor.redoLastOperation();
         menuRequire(editor.getStructureList().size() == 8, "City building redo failed");
-        const std::string path = std::string(std::getenv("MENU_PROBE_OUT")) + "/city-buildings-" + std::getenv("MENU_PROBE_WIDTH") + ".ini";
+        const std::string path = MapCatalogue::directories()[1] + "city-buildings-" + std::getenv("MENU_PROBE_WIDTH") + ".ini";
         editor.saveMap(path);
         editor.loadMap(path);
         menuRequire(editor.getStructureList().size() == 8, "City buildings lost in map round trip");
