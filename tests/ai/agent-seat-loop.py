@@ -2,6 +2,7 @@
 """Outside-the-LLM turn loop, with explicit CLI or direct-API model calls."""
 import argparse
 from collections import Counter
+from itertools import islice
 import hashlib
 import json
 import math
@@ -16,6 +17,8 @@ import time
 from agent_seat import arguments, game_from_args
 from agent_seat_report import ManagementReport, compact_state
 from agent_seat_watch import write_watch_page
+
+HARNESS_REVISION = 'cadence-v2'
 
 INSTRUCTIONS = """You are DuneCity's economy and production planner. QuantBot moves the army,
 defends and drives harvesters. You choose EVERY building, unit, upgrade and research item.
@@ -318,6 +321,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
     report = getattr(args, 'current_report', '') if getattr(args, 'management_report', True) else ''
     visible_state = compact_state(raw_state) if report and not args.command else raw_state
     payload = json.dumps(visible_state, separators=(',', ':'))
+    context['recent_rejections'] = getattr(args, 'recent_rejections', [])
     if report:
         context = {key: value for key, value in context.items() if key not in ('notes', 'previous')}
     prompt = (('MANAGEMENT REPORT (native observations):\n' + report + '\n') if report else '') + (
@@ -333,6 +337,10 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         instructions += ('\nOwned mcvs are mobile constructors, not production buildings. '
                          'When can_deploy is true, issue a direct {"op":"deploy","unit":id} order to create a native Construction Yard. '
                          'QuantBot retains MCV movement; deployment belongs to you. Never use enemy_mcvs ids.')
+    instructions += ('\nrecent_rejections contains exact failed orders and native reasons. Do not repeat '
+                     'an unchanged failed order: inspect current ownership, funds, health, repairing status '
+                     'and prerequisites. Wait for a meaningful change or the next timer; [] is valid. '
+                     'Combat-unit losses alone do not require another economic decision.\n')
     if args.command:
         command = [part.replace('{model}', args.model or '') for part in shlex.split(args.command)]
         stdin = json.dumps(dict(management_report=report, **visible_state,
@@ -462,52 +470,108 @@ def token_counts(usage):
     return None
 
 
-def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing=None, automatic=None, reporter=None):
-    """Fill explicit standing plans at idle boundaries; model cadence is simulation time."""
+class DecisionCadence:
+    """Failures remain visible; only timer ticks or genuinely new actionable events wake."""
+    def __init__(self):
+        self.rejections = {}
+        self.blocked = set()
+        self.repeat_rejected_orders = 0
+        self.repeat_rejection_decisions = 0
+        self.suppressed_rejection_wakes = 0
+        self.deferred_nonurgent_wakes = 0
+        self.last_started = None
+        self.urgent = False
+        self.reason = 'initial'
+
+    def record(self, orders, results, *, decision=False):
+        repeated = False
+        for order, result in zip(orders, results):
+            target = order.get('builder', order.get('unit'))
+            if result['ok']:
+                self.blocked.discard(target)
+                self.rejections.pop(target, None)
+                continue
+            prior = self.rejections.get(target)
+            if prior and prior['order'] == order and prior['reason'] == result['reason']:
+                self.repeat_rejected_orders += 1
+                repeated = True
+            self.rejections[target] = dict(order=order, reason=result['reason'])
+            self.blocked.add(target)
+        self.repeat_rejection_decisions += bool(decision and repeated)
+
+    def context(self):
+        return list(islice(reversed(self.rejections.values()), 12))
+
+    def pace(self, minimum):
+        now = time.monotonic()
+        delay = max(0, self.last_started + minimum - now) if self.last_started is not None and not self.urgent else 0
+        if delay:
+            time.sleep(delay)
+            now = time.monotonic()
+        self.last_started = now
+        return delay
+
+
+def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing=None, automatic=None, reporter=None, cadence=None):
+    """Execute standing choices while coalescing routine events and rejected-order noise."""
+    cadence = cadence if cadence is not None else DecisionCadence()
     start = state['seconds']
+    known_builders = {b['id'] for b in state['builders']}
     alerts = []
+    pending_idle = set()
     segments = 0
     model_wake_pending = False
     while True:
         elapsed = state['seconds'] - start
-        duration = 1 if model_wake_pending else (
-            seconds if wake_policy == 'idle' else max(1, math.ceil(seconds - elapsed)))
+        target = minimum if wake_policy == 'all' else seconds
+        duration = 1 if model_wake_pending else max(1, math.ceil(target - elapsed)) if elapsed < target else seconds
         state = game.advance(duration)
         segments += 1
         alerts.extend(state['alerts'])
-        if state['done']:
+        if state['done'] or model_wake_pending:
             state['alerts'] = alerts
             return state, segments
-        if model_wake_pending:
-            state['alerts'] = alerts
-            return state, segments
+        elapsed = state['seconds'] - start
         builders = {b['id'] for b in state['builders']}
+        fresh_builders = builders - known_builders
+        urgent = any(a['event'] in ('harvester_lost', 'refinery_lost')
+                     or (a['event'] == 'object_lost' and a['id'] in known_builders) for a in state['alerts'])
         idle_builders = {a['id'] for a in state['alerts']
                          if a['event'] in ('builder_idle', 'placement_blocked') or
                          (a['event'] == 'build_finished' and a['id'] in builders)}
-        model_due = wake_policy == 'all' and (
-            state['seconds'] - start >= minimum or state['seconds'] - start >= seconds or
-            any(a['event'] not in ('build_finished', 'builder_idle', 'ready', 'base_attacked')
-                for a in state['alerts']))
+        changed = {a['id'] for a in state['alerts']
+                   if a['event'] in ('build_finished', 'builder_idle', 'placement_blocked')}
+        cadence.blocked.difference_update(changed)
+        suppressed = idle_builders & cadence.blocked
+        cadence.suppressed_rejection_wakes += len(suppressed)
+        idle_builders.difference_update(suppressed)
+        pending_idle.update(idle_builders)
+        timer = elapsed >= seconds
+        model_due = (wake_policy == 'all' and elapsed >= minimum) or (
+            timer and bool(pending_idle or cadence.rejections))
+        wake = urgent or bool(fresh_builders) or model_due
+        if timer:
+            cadence.blocked.clear()
+        if not wake and (idle_builders or state['alerts']):
+            cadence.deferred_nonurgent_wakes += 1
+        if wake:
+            cadence.urgent = urgent
+            cadence.reason = 'economic_or_producer_loss' if urgent else 'new_producer' if fresh_builders else 'timer'
         if standing is not None:
             orders = standing.ready(state)
             if orders:
                 receipt = game.send_orders(orders)
                 standing.accept(orders, receipt['results'])
+                cadence.record(orders, receipt['results'])
+                pending_idle.difference_update(order['builder'] for order in orders)
                 if reporter is not None:
                     reporter.ordered(state, orders, receipt['results'])
                 automatic.append(dict(turn_id=state['turn_id'], seconds=state['seconds'],
                                       orders=orders, results=receipt['results']))
-                idle_builders.difference_update(order['builder'] for order in orders)
-                model_wake_pending = bool(idle_builders) or model_due or any(
-                    not result['ok'] for result in receipt['results'])
+                model_wake_pending = wake
                 state = game.get_state()
-                # This native turn already has its order batch. Advance it before asking
-                # the agent for another batch, preserving the one-batch-per-turn contract.
-                # Preserve every due model wake across this batch, including rejected
-                # heads and other producers in idle-only mode.
                 continue
-        if idle_builders or model_due:
+        if wake:
             state['alerts'] = alerts
             return state, segments
 
@@ -531,6 +595,8 @@ def main():
     parser.add_argument('--max-turns', type=int, default=1000)
     parser.add_argument('--min-decision-seconds', type=int, default=None,
                         help='Coalesce routine completion/idle wakes up to this interval; urgent alerts still wake immediately')
+    parser.add_argument('--min-decision-wall-seconds', type=float, default=5,
+                        help='Minimum wall-clock gap between non-urgent decision starts')
     parser.add_argument('--build-sha', help='Full native build source SHA; required by the explicit play-memory hooks')
     parser.add_argument('--notes-file', type=Path, help='Per-game notes receipt file (default: RESULTS/notes.json)')
     parser.add_argument('--effort', choices=('auto', 'low', 'medium', 'high'), default='low',
@@ -568,6 +634,8 @@ def main():
         args.minimax_client = MiniMaxClient.from_environment(args.minimax_budget)
     if args.agent_timeout <= 0 or args.max_turns <= 0 or not 1 <= args.seconds <= 300 or not 0 <= args.min_decision_seconds <= args.seconds:
         parser.error('positive timeouts/turn bound, seconds in 1..300 and minimum interval in 0..seconds required')
+    if args.min_decision_wall_seconds < 0 or not math.isfinite(args.min_decision_wall_seconds):
+        parser.error('minimum wall-clock gap must be finite and nonnegative')
     if args.plan_refresh_turns <= 0:
         parser.error('plan refresh turns must be positive')
     if args.learning == 'on' and not args.playbook_dir:
@@ -586,6 +654,8 @@ def main():
                  opponent=(f'QuantBot {args.enemy_difficulty}' if args.skirmish or args.custom_map else 'authored campaign-balance opponents'),
                  swap_starts=args.swap_starts, learning=args.learning, enemy_style=args.enemy_style)
     setup['effort'] = args.effort
+    setup['harness_revision'] = HARNESS_REVISION
+    setup['min_decision_wall_seconds'] = args.min_decision_wall_seconds
     setup['describe_match'] = args.describe_match
     setup['observation_detail'] = args.observation_detail
     setup['planning_guidance'] = args.planning_guidance
@@ -609,6 +679,8 @@ def main():
         report_file = game.results / 'report.md'
         report_file.write_text('# Game management report\n\n')
         standing = StandingPlan() if 'standing' in args.strategy else None
+        cadence = DecisionCadence()
+        wall_throttle_seconds = 0.0
         automatic_count = 0
         rejected = turns = native_turns = agent_calls = 0
         failure = None
@@ -629,6 +701,8 @@ def main():
             else:
                 try:
                     args.plan_revision_due = turns % args.plan_refresh_turns == 0
+                    args.recent_rejections = cadence.context()
+                    wall_throttle_seconds += cadence.pace(args.min_decision_wall_seconds)
                     orders, metadata = invoke(args, state, game.results, knowledge, notes, previous, standing=standing)
                     agent_calls += len(metadata['attempts'])
                     if standing is not None:
@@ -645,6 +719,7 @@ def main():
             orders = orders + automatic_orders
             receipts = game.send_orders(orders)
             reporter.ordered(state, orders, receipts['results'])
+            cadence.record(orders, receipts['results'], decision=True)
             if standing is not None:
                 standing.accept(automatic_orders, receipts['results'][direct_count:])
                 automatic_count += len(automatic_orders)
@@ -654,7 +729,7 @@ def main():
             automatic_batches = []
             next_state, segments = advance_window(game, state, args.seconds, args.min_decision_seconds,
                                                    wake_policy=args.wake_policy, standing=standing, automatic=automatic_batches,
-                                                   reporter=reporter)
+                                                   reporter=reporter, cadence=cadence)
             for batch in automatic_batches:
                 automatic_count += len(batch['orders'])
                 rejected += sum(not r['ok'] for r in batch['results'])
@@ -672,6 +747,7 @@ def main():
                          orders=orders, results=receipts['results'], rejected_orders=rejected_turn,
                          automatic_batches=automatic_batches,
                          alerts=next_state['alerts'], notes=notes,
+                         harness_revision=HARNESS_REVISION, wake_reason=cadence.reason,
                          economy=next_state['economy'], army=next_state['army'], **metadata)
             entry['management_report'] = args.current_report
             entry['goals'] = goals
@@ -712,6 +788,11 @@ def main():
         final['scorecard'] = dict(turns=turns, native_turns=native_turns, agent_calls=agent_calls, game_seconds=elapsed,
                                  automatic_orders=automatic_count,
                                  rejected_orders=rejected, rejection_reasons=dict(reasons),
+                                 repeat_rejected_orders=cadence.repeat_rejected_orders,
+                                 repeat_rejection_decisions=cadence.repeat_rejection_decisions,
+                                 suppressed_rejection_wakes=cadence.suppressed_rejection_wakes,
+                                 deferred_nonurgent_wakes=cadence.deferred_nonurgent_wakes,
+                                 wall_throttle_seconds=wall_throttle_seconds,
                                  producer_idle_measurement='native_cycle_observer_left_endpoint',
                                  latency_mean_seconds=sum(latencies) / turns if turns else None,
                                  latency_p50_seconds=(ordered_latencies[(turns - 1) // 2] + ordered_latencies[turns // 2]) / 2 if turns else None,
