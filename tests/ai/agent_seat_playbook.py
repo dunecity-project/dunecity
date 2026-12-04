@@ -203,7 +203,14 @@ def review_game(results, directory, *, model='openai-codex/gpt-6.1-sol', timeout
             if error is None:
                 break
             if attempt == 1:
-                raise error
+                skipped = dict(status='skipped', game_id=score['game_id'],
+                               analysis='No lesson published: curator replies remained malformed after correction.',
+                               general=[], match=[], error=str(error), model=actual_model, usage=usage,
+                               latency_seconds=sum(row['latency_seconds'] for row in history),
+                               attempts=history, receipts={})
+                (results / 'review.json').write_text(json.dumps(skipped, indent=2) + '\n')
+                (results / 'playbook-after.txt').write_text(load_prompt(directory, score['run']))
+                return skipped
             payload['format_feedback'] = dict(error=str(error), previous_review=review,
                 constraints='Keys: lowercase ASCII letters/digits/hyphens, 1..48 characters; text: 1..260 characters; at most two lessons per scope; contradictions must name an existing key.')
         memory = load_module('seat_play_memory', 'agent-seat-memory.py').PlayMemory(timeout)
