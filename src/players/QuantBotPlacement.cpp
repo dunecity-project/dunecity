@@ -2089,6 +2089,9 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
         "ai.anchor.field_hits",static_cast<int64_t>(anchorFieldCache.hits),-1,false);
     anchorFieldCache.builds = anchorFieldCache.hits = 0;
     placementScoreDetails[cacheKey] = bestQuality;
+    if (itemID == Structure_Refinery && botConfig().force.rushThirdRefinery && rushReadyFactoryStart()
+        && getGameCycleCount() < MILLI2CYCLES(20000))
+        traceDecision("rush_third_refinery_site", bestQuality);
     if (cityRefineryLogistics) {
         auto& lastSite = refinerySpiceSiteTrace[itemID == Structure_Refinery ? 0 : 1];
         if (bestLocation != lastSite) {

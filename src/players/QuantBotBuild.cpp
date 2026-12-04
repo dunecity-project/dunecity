@@ -5348,7 +5348,8 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
         if (building==Structure_ConstructionYard) {
             if (!ready || gameMode!=GameMode::Custom) continue;
             planningBuilder=builder->getObjectID(); clearPlacementCache(false,true);
-            if (botConfig().force.rushThirdRefinery && getGameCycleCount() < MILLI2CYCLES(20000)) {
+            if (botConfig().force.rushThirdRefinery && rushReadyFactoryStart()
+                && getGameCycleCount() < MILLI2CYCLES(20000)) {
                 const Coord site = findPlaceLocation(Structure_Refinery);
                 traceDecision("rush_third_refinery_inputs", AITelemetry::Record()
                     .set("scope", rushReadyFactoryStart()).set("active", rushThirdRefineryActive(pass))

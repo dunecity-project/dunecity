@@ -21,6 +21,7 @@ struct Result {
     int firstWaveValue = 0, firstWaveMembers = 0, marched = 0;
     Uint32 thirdRefineryCycle = 0;
     int militaryBeforeThirdRefinery = 0, factoryWorkersBefore30 = 0;
+    int completedRefineries = 0, freeRefineryWorkersArrived = 0;
     std::uint64_t digest = 0;
 };
 
@@ -83,6 +84,15 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         config->strategy.random = false;
         config->strategy.fixedTempo = QuantBotStrategy::Tempo::Base;
     }
+    // The standard7301 kit has two refineries but ONE harvester, not two.
+    // Its mandatory worker recovery may be paid or supplied by the new refinery.
+    // Attribute the free arrival from actual new active workers minus factory births;
+    // neither a third-worker total nor a ban on mandatory recovery proves that source.
+    std::set<Uint32> initialWorkers, newWorkersArrived;
+    const int builtRefineriesBefore = owner->getNumBuiltItems(Structure_Refinery);
+    for (const auto* unit : unitList)
+        if (unit->getOwner() == owner && unit->getItemID() == Unit_Harvester)
+            initialWorkers.insert(unit->getObjectID());
     std::array<int, UnitMixPolicy::kSlots> before{};
     for (size_t i = 0; i < before.size(); ++i) before[i] = owner->getNumBuiltItems(TechProductionProbe::vehicles[i]);
     // The real update captures the starting kit after world objects exist.
@@ -128,6 +138,11 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         const bool restricted = arm == 1 && bot->rushOpeningActive(bot->militaryUnitValue())
             && bot->getAIHarvesterCount() >= 2;
         game->updateGameState();
+        if (thirdRefinery)
+            for (const auto* unit : unitList)
+                if (unit->getOwner() == owner && unit->getItemID() == Unit_Harvester
+                    && unit->isActive() && !initialWorkers.count(unit->getObjectID()))
+                    newWorkersArrived.insert(unit->getObjectID());
         if (!result.thirdRefineryCycle && owner->getNumItems(Structure_Refinery) >= 3) {
             result.thirdRefineryCycle = game->getGameCycleCount();
             for (size_t i = 0; i < before.size(); ++i)
@@ -167,6 +182,8 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     result.emptyArmyOpening = bot->rushOpeningActive(0);
     result.marched = int(marched.size());
     result.digest = ProbeDigest::deep(*game);
+    result.completedRefineries = owner->getNumBuiltItems(Structure_Refinery) - builtRefineriesBefore;
+    int factoryWorkerBirths = 0;
     auto& logger = AITelemetry::log();
     require(logger.enabled(), "Anti-rush activation assertions require the real decision log");
     logger.stream.flush();
@@ -177,14 +194,17 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         if (row.has("house") && row.at("house").integer() == side && row.has("event"))
             ++result.fired[row.at("event").text()];
         if (row.has("house") && row.at("house").integer() == side && row.has("event")
-            && row.at("event").text() == "unit_produced" && row.at("cycle").integer() <= MILLI2CYCLES(30000)) {
+            && row.at("event").text() == "unit_produced") {
             const auto& data = row.at("data");
             if (data.at("item").integer() == Unit_Harvester)
                 if (const auto* builder = bot->getObject(Uint32(data.at("builder").integer()));
-                    builder && builder->getItemID() == Structure_HeavyFactory)
-                    ++result.factoryWorkersBefore30;
+                    builder && builder->getItemID() == Structure_HeavyFactory) {
+                    ++factoryWorkerBirths;
+                    if (row.at("cycle").integer() <= MILLI2CYCLES(30000)) ++result.factoryWorkersBefore30;
+                }
         }
     }
+    result.freeRefineryWorkersArrived = int(newWorkersArrived.size()) - factoryWorkerBirths;
     const auto fired = [&](const char* event) {
         const auto found = result.fired.find(event);
         return found == result.fired.end() ? 0 : found->second;
@@ -196,9 +216,10 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     SDL_Log("FIRST_WAVE_CASE: class=%s house=%d on=%d guard=%d cycle=%u members=%d value=%d marched=%d fired=%d",
         playerClass, side, int(firstWave), int(guard), result.firstWaveCycle, result.firstWaveMembers,
         result.firstWaveValue, result.marched, fired("rush_first_wave"));
-    SDL_Log("THIRD_REFINERY_CASE: class=%s house=%d on=%d cycle=%u military_parallel=%d workers=%d factory_workers_before30=%d fired=%d",
+    SDL_Log("THIRD_REFINERY_CASE: class=%s house=%d on=%d cycle=%u military_parallel=%d workers=%d factory_workers_before30=%d fired=%d completed=%d free_workers_arrived=%d",
         playerClass, side, int(thirdRefinery), result.thirdRefineryCycle, result.militaryBeforeThirdRefinery,
-        result.workers, result.factoryWorkersBefore30, fired("rush_third_refinery"));
+        result.workers, result.factoryWorkersBefore30, fired("rush_third_refinery"),
+        result.completedRefineries, result.freeRefineryWorkersArrived);
     return result;
 }
 
@@ -276,8 +297,8 @@ inline void run() {
                 "OFF already received the proposed third refinery");
             require(on.fired["rush_third_refinery"] == 1 && on.thirdRefineryCycle > 0
                 && on.thirdRefineryCycle <= MILLI2CYCLES(30000), "One early refinery was not actually completed");
-            require(on.workers >= 3 && on.factoryWorkersBefore30 == 0,
-                "The refinery did not deliver its included worker while keeping factories on military production");
+            require(on.completedRefineries == 1 && on.freeRefineryWorkersArrived == 1 && on.workers >= 2,
+                "Exactly one refinery must supply its free active worker without suppressing mandatory recovery");
             require(on.militaryBeforeThirdRefinery > 0, "The refinery starved parallel paid military production");
             for (const auto& kit : std::array<std::pair<const char*, int>, 4>{{
                     {"cy", 0}, {"medium", 1}, {"medium", 3}, {"fortress", 0}}}) {
