@@ -625,6 +625,7 @@ QuantBotConfig::QuantBotConfig() {
     force.infantryInMix = false;
     force.infantryCap = false;
     force.planeSpam = false;
+    force.planeSurplusBank = 0;
     // Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it" (default off).
     force.aiCancelStuckBuild = false;
     force.aiCancelStuckBuildSeconds = 60;   // StuckBuild::kAiTimeoutSeconds (static_assert above)
@@ -1222,6 +1223,7 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setBoolValue("Force Concentration", "InfantryInMix", force.infantryInMix);
         iniFile.setBoolValue("Force Concentration", "InfantryCap", force.infantryCap);
         iniFile.setBoolValue("Force Concentration", "PlaneSpam", force.planeSpam);
+        iniFile.setIntValue("Force Concentration", "PlaneSurplusBank", force.planeSurplusBank);
         iniFile.setBoolValue("Force Concentration", "AiCancelStuckBuild", force.aiCancelStuckBuild);
         iniFile.setIntValue("Force Concentration", "AiCancelStuckBuildSeconds", force.aiCancelStuckBuildSeconds);
         iniFile.setBoolValue("Force Concentration", "AiSteadyResearch", force.aiSteadyResearch);
@@ -1682,6 +1684,7 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
     force.infantryInMix = iniFile.getBoolValue("Force Concentration", "InfantryInMix", force.infantryInMix);
     force.infantryCap = iniFile.getBoolValue("Force Concentration", "InfantryCap", force.infantryCap);
     force.planeSpam = iniFile.getBoolValue("Force Concentration", "PlaneSpam", force.planeSpam);
+    force.planeSurplusBank = std::clamp(iniFile.getIntValue("Force Concentration", "PlaneSurplusBank", force.planeSurplusBank), 0, 2);
     force.aiCancelStuckBuild = iniFile.getBoolValue("Force Concentration", "AiCancelStuckBuild", force.aiCancelStuckBuild);
     force.aiCancelStuckBuildSeconds = std::clamp(iniFile.getIntValue(
         "Force Concentration", "AiCancelStuckBuildSeconds", force.aiCancelStuckBuildSeconds), 10, 3600);
@@ -2510,6 +2513,7 @@ std::string QuantBotConfig::getConfigHash() const {
     if (force.infantryInMix) addNamed("infantryInMix", force.infantryInMix);
     if (force.infantryCap) addNamed("infantryCap", force.infantryCap);
     if (force.planeSpam) addNamed("planeSpam", force.planeSpam);
+    if (force.planeSurplusBank) addNamed("planeSurplusBank", force.planeSurplusBank);
     // Off is the default and leaves every existing hash as it was; on is hashed with its timeout
     // (off, the timeout only dates a log line).
     if (force.aiCancelStuckBuild) {

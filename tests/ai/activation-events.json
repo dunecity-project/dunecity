@@ -1,5 +1,11 @@
 {
   "_readme": "Activation events per play style (tests/ai/activation.py): fire = the behaviour acted, success = it reached its effect. Patterns are 'MARKER: key=value ...' matched against match-log lines that carry house=<number>. One line per style.",
+  "plane-surplus-bank-on": {"fire": ["CITY_PLANE_SURPLUS_BANK:"], "success": ["CITY_PLANE_SURPLUS_BANK:"], "note": "Logged only after paid aircraft have actually launched; batch count and in-flight cap are asserted by plane_spam_probe"},
+  "plane-surplus-bank-off": {"fire": ["CITY_PLANE_SURPLUS_BANK:"], "success": ["CITY_PLANE_SURPLUS_BANK:"]},
+  "plane-surplus-bank-loose": {"fire": ["CITY_PLANE_SURPLUS_BANK:"], "success": ["CITY_PLANE_SURPLUS_BANK:"]},
+  "plane-surplus-bank-tight": {"fire": ["CITY_PLANE_SURPLUS_BANK:"], "success": ["CITY_PLANE_SURPLUS_BANK:"]},
+  "air-dev-plane-bank-off": {"fire": ["CITY_PLANE_SURPLUS_BANK:"], "success": ["CITY_PLANE_SURPLUS_BANK:"]},
+  "air-dev-plane-bank-loose": {"fire": ["CITY_PLANE_SURPLUS_BANK:"], "success": ["CITY_PLANE_SURPLUS_BANK:"]},
   "repair-return-on": {"fire": ["REPAIR_RETURN: event=redirect"], "success": ["REPAIR_RETURN: event=landed met=1"]},
   "repair-return-off": {"fire": ["REPAIR_RETURN: event=redirect"], "success": ["REPAIR_RETURN: event=landed met=1"]},
   "front-turrets": {"fire": ["TURRET_FRONT: rule=front_reinforce"], "success": ["TURRET_FRONT_ENGAGED: rule=front_reinforce"]},

@@ -273,11 +273,122 @@ void saveRoundTrip() {
     SDL_Log("PLANE_SPAM_PROBE_SAVE: version=%d legacy_version=%d tail_bytes=%d restored=1 legacy_empty=1",
             int(SAVEGAMEVERSION), int(SAVEGAMEVERSION_PLANE_SPAM_WINDOW - 1), int(tail.getDataLength() - newer.getDataLength()));
 }
+
+// A 26,000-credit idle-Airport case, including the full pass's ordinary 3,700
+// of other production: the native 30,000-surplus path cannot buy. Full build()
+// must launch a full paid batch only with PlaneSurplusBank, keeping the reserve.
+void surplusBank(int level, int credits, bool opening = false, bool campaign = false, bool power = true) {
+    Fixture fixture(false);
+    auto& world = fixture.world;
+    auto config = std::make_shared<QuantBotConfig>(world.bot->botConfig());
+    config->force.planeSurplusBank = level;
+    world.bot->configOverride = config;
+    fixture.at(opening ? CA::kPlaneOpeningCycles - 1 : kLate);
+    if (campaign) world.bot->gameMode = decltype(world.bot->gameMode)::Campaign;
+    world.cash(credits);
+    fixture.earned(0, true);
+    if (!power) world.owner->producedPower = 0;
+    auto before = world.observePlan();
+    bool capped = false, stalled = false;
+    require(!world.bot->planeSpamArmyHeld(before, capped, stalled),
+            "Surplus-bank fixture does not have an uncapped army and idle producers");
+    const Arm arm = fixture.pass2();
+    const auto budget = CA::planeSurplusBudget(level);
+    const bool expected = level > 0 && !opening && !campaign && power
+        && int64_t(credits) >= int64_t(arm.reserve) * budget.rechargeReserves;
+    if (expected) {
+        require(arm.bought == CA::kMaxPlanesPerHouse && arm.planes == arm.bought
+                    && arm.afterSecond == arm.planes,
+                "An abundant idle bank did not launch a full paid batch, or passed the in-flight cap");
+        require(arm.credits >= budget.retainedReserves * arm.reserve, "Surplus-bank planes spent their protected reserve");
+        require(arm.spamSecond == 0, "The independent surplus-bank purchase was counted as native PlaneSpam");
+    } else {
+        require(arm.planes == 0 && arm.afterSecond == 0,
+                "Surplus-bank planes bypassed OFF, opening, funding, campaign or power protection");
+    }
+    SDL_Log("PLANE_SURPLUS_BANK_PROBE: level=%d opening=%d campaign=%d power=%d credits=%d reserve=%d "
+            "planes=%d bought=%d bank_after=%d expected=%d", level, opening, campaign, power,
+            credits, arm.reserve, arm.planes, arm.bought, arm.credits, expected);
+}
+
+// The first profitable burst must not unlock the native one-at-a-time path below
+// the retained floor. A new pass waits for recharge, then buys exactly its budget.
+void surplusBankRecharge(int level) {
+    Fixture fixture(false);
+    auto& world = fixture.world;
+    auto config = std::make_shared<QuantBotConfig>(world.bot->botConfig());
+    config->force.planeSurplusBank = level;
+    world.bot->configOverride = config;
+    fixture.at(kLate);
+    world.cash(50000);
+    world.owner->numItemLosses[Unit_AmbientAirplane] = 1;
+    auto& reward = world.owner->combatRewards[Unit_AmbientAirplane];
+    reward.damageMilli = 1000000000;
+    auto pass = world.observePlan();
+    const int reserve = std::max({pass.economyReserve, pass.strategicReserveCost,
+        pass.civicReserveCost, pass.cityWorkingReserve, 0}) + QuantBot::kCityAirplaneCashFloor;
+    const auto budget = CA::planeSurplusBudget(level);
+    const int recharge = budget.rechargeReserves * reserve;
+    const int floor = budget.retainedReserves * reserve;
+    const int price = CA::planePrice();
+    require(CA::planeWorthBuying(reward.total(), 1, pass.armyPerformanceScore, price),
+        "Recharge fixture does not have profitable native planes");
+    const auto buy = [&](int money) {
+        world.cash(money);
+        pass.money = money;
+        world.bot->buyCityAirplanes(pass);
+        require(pass.money == world.owner->getCredits(), "Plane budget differs from paid cash");
+    };
+    buy(recharge - 1);
+    require(fixture.planes() == 0, "Profitable planes bypassed the recharge threshold");
+    const int batch = std::min(CA::kMaxPlanesPerHouse, (recharge - floor) / price);
+    buy(recharge);
+    require(fixture.planes() == batch && pass.money >= floor,
+        "Recharge did not buy precisely its affordable protected batch");
+    buy(pass.money);
+    require(fixture.planes() == batch, "Profitable repeat buys drained cash while waiting for recharge");
+    buy(recharge);
+    require(fixture.planes() == std::min(CA::kMaxPlanesPerHouse, 2 * batch) && pass.money >= floor,
+        "Plane buying did not resume at recharge or passed the house-wide cap");
+}
+
+void surplusBankConfig() {
+    QuantBotConfig config;
+    require(!config.force.planeSurplusBank, "PlaneSurplusBank is not default OFF");
+    const std::string nativeHash = config.getConfigHash();
+    config.force.planeSurplusBank = 1;
+    require(config.getConfigHash() != nativeHash, "PlaneSurplusBank ON is not multiplayer-hashed");
+    const std::string path = std::string(std::getenv("DUNECITY_USERDIR")) + "/plane-surplus-bank-config.ini";
+    require(config.save(path), "PlaneSurplusBank config could not be saved");
+    QuantBotConfig loaded;
+    require(loaded.load(path) && loaded.force.planeSurplusBank == 1
+                && loaded.getConfigHash() == config.getConfigHash(),
+            "PlaneSurplusBank config round trip lost its rule or peer identity");
+    loaded.force.planeSurplusBank = 0;
+    require(loaded.getConfigHash() == nativeHash, "PlaneSurplusBank OFF changed the native peer identity");
+    loaded.force.planeSurplusBank = 2;
+    require(loaded.getConfigHash() != config.getConfigHash(), "Loose and tight bank policies have the same peer identity");
+    require(loaded.save(path), "Tight surplus-bank config could not be saved");
+    QuantBotConfig tight;
+    require(tight.load(path) && tight.force.planeSurplusBank == 2
+                && tight.getConfigHash() == loaded.getConfigHash(), "Tight bank policy did not round trip");
+}
 } // namespace PlaneSpamProbe
 
 void runPlaneSpamProbe() {
     using namespace PlaneSpamProbe;
     gate();
+    surplusBankConfig();
+    surplusBank(0, 26000);
+    surplusBank(1, 26000);
+    surplusBank(1, 14000);
+    surplusBank(1, 100000, true);
+    surplusBank(1, 25000, false, true);
+    surplusBank(1, 25000, false, false, false);
+    surplusBank(0, 36000);
+    surplusBank(2, 36000);
+    surplusBankRecharge(1);
+    surplusBankRecharge(2);
     opening(25000, true);
     opening(100000, true);
     opening(100000, false);

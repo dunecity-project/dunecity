@@ -85,7 +85,7 @@ def play(args, scratch, binary, key):
                '--save-profile', str(source_profile), '--mod', 'dunecity', '--minutes', str(args.minutes),
                '--wall-timeout', str(args.wall_timeout), '--path-workers', '1', '--capture-mib', str(args.capture_mib)]
     state = arm[6:] if arm.startswith('audit-') else arm
-    if args.style_prefix and state in ('off', 'on'):
+    if args.style_prefix and state in ('off', 'on', 'loose', 'tight'):
         command += ['--scenario-style', args.style_prefix + '-' + state]
     started = time.time()
     process = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
@@ -143,7 +143,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--build-dir', default=str(root / 'build-int'))
 parser.add_argument('--results', required=True)
 parser.add_argument('--game-options', help='Frozen save input; required for play, not shared probe preparation')
-parser.add_argument('--arms', nargs='+', choices=('audit', 'baseline', 'audit-off', 'audit-on', 'off', 'on'), default=['audit', 'baseline'])
+parser.add_argument('--arms', nargs='+', choices=('audit', 'baseline', 'audit-off', 'audit-on', 'off', 'on', 'loose', 'tight'), default=['audit', 'baseline'])
 parser.add_argument('--style-prefix', default='')
 parser.add_argument('--technology-installments', choices=('saved', 'off', 'on'), default='saved',
                     help='Explicit test-only global rule override; saved preserves the exact save rule')

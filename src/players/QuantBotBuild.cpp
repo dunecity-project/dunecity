@@ -641,6 +641,15 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
         : !planeSpamWindow_.allows(income, price) ? "budget"
         : !cityBuiltOut() ? "city" : nullptr;
     const bool spam = excessHeld && held == nullptr;
+    // An idle infantry lane at its quota must not veto a surplus bank. The
+    // opt-in's recharge/floor also covers profitable native purchases, so a
+    // successful first batch cannot start an unbounded one-at-a-time drain.
+    const int bankLevel = botConfig().force.planeSurplusBank;
+    const bool bankPolicy = bankLevel > 0 && gameMode == GameMode::Custom
+        && !campaignPolicyApplies() && CA::planeOpeningOver(cycle);
+    const auto bankBudget = CA::planeSurplusBudget(bankLevel);
+    const bool bankReady = !bankPolicy || int64_t(pass.money) >= int64_t(reserve) * bankBudget.rechargeReserves;
+    const bool surplusBank = bankPolicy && bankReady;
     if (held && cycle / MILLI2CYCLES(60 * 1000) != planeSpamHeldLogMinute_) {
         // At most one line a minute per house (tests/ai/plane-spam-save.py counts them).
         planeSpamHeldLogMinute_ = cycle / MILLI2CYCLES(60 * 1000);
@@ -657,9 +666,23 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
     const auto rich = [&](int64_t surplus) {
         return CA::richBuys(surplus) && CA::planeOpeningOver(cycle) && (abundant() || cityBuiltOut());
     };
-    if (!pays && !spam && !rich(int64_t(pass.money) - reserve)) return;
+    const bool buying = bankReady && (pays || spam || surplusBank || rich(int64_t(pass.money) - reserve));
+    if (AITelemetry::log().enabled())
+        traceDecision("city_airplane_decision", AITelemetry::Record()
+            .set("reason", !bankReady ? "surplus_bank_recharge" : buying ? "buy_admitted" : held ? held
+                : CA::richBuys(int64_t(pass.money) - reserve) ? "rich_opening_or_city_gate"
+                : botConfig().force.planeSpam && !excessHeld ? "army_or_excess_gate"
+                : "unprofitable_and_below_rich_surplus")
+            .set("credits", getHouse()->getCredits()).set("spendable", pass.money).set("reserve", reserve)
+            .set("abundant", abundant()).set("pays", pays).set("plane_spam", spam).set("surplus_bank", surplusBank)
+            .set("bank_level", bankLevel).set("plane_cash_floor", bankPolicy ? int64_t(reserve) * bankBudget.retainedReserves : reserve)
+            .set("army_capped", capped).set("army_stalled", stalled)
+            .set("military_value", pass.militaryValue).set("military_budget", pass.militaryBudget)
+            .set("planes", getHouse()->getNumItems(Unit_AmbientAirplane)));
+    if (!buying) return;
     const int moneyBefore = pass.money;
     int spamBought = 0;
+    int surplusBought = 0;
     bool enemyBuilding = false, checked = false;
     for (const StructureBase* structure : getStructureList()) {
         if (structure->getOwner() != getHouse() || structure->getItemID() != Structure_Airport) continue;
@@ -678,22 +701,30 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
         // One plane per Airport and pass on the record or heaps of money; PlaneSpam buys on while
         // the money stays excess and the window's budget lasts.
         for (bool more = true; more && airport->canBuyAirplane() && pass.money >= price + reserve;) {
+            if (bankPolicy && int64_t(pass.money) - price < int64_t(reserve) * bankBudget.retainedReserves) break;
             const bool spamming = spam && CA::planeSpamBuys(pass.money, reserve, price)
                 && (abundant() || (planeSpamWindow_.allows(income, price) && cityBuiltOut()));
-            if (!spamming && !pays && !rich(int64_t(pass.money) - reserve)) break;
+            const bool surplusBuying = surplusBank && !spamming && CA::planeSpamBuys(pass.money, reserve, price);
+            if (!spamming && !surplusBuying && !pays && !rich(int64_t(pass.money) - reserve)) break;
             if (!doBuyCityAirplane(airport)) break;
             pass.money -= price;
             planeSpamWindow_.spent += price;
-            more = spamming;
+            more = spamming || surplusBuying;
             if (spamming) ++spamBought;
+            if (surplusBuying) ++surplusBought;
             traceDecision("city_airplane_bought", AITelemetry::Record().set("airport", airport->getObjectID())
                 .set("price", price).set("spendable_after", pass.money).set("reserve", reserve)
                 .set("flights_ended", flightsEnded).set("destroyed_credits", destroyedCredits)
                 .set("pays", pays ? 1 : 0).set("plane_score", CA::planePerformanceScore(rewardMilli, flightsEnded, price))
                 .set("buy_score", cityPlaneBuyScore).set("plane_spam", spamming ? 1 : 0)
+                .set("plane_surplus_bank", surplusBuying)
                 .set("planes", getHouse()->getNumItems(Unit_AmbientAirplane)));
         }
     }
+    if (surplusBought > 0)
+        SDL_Log("CITY_PLANE_SURPLUS_BANK: house=%d bought=%d planes=%d money=%d->%d reserve=%d cycle=%u",
+                getHouse()->getHouseID(), surplusBought, getHouse()->getNumItems(Unit_AmbientAirplane),
+                moneyBefore, pass.money, reserve, cycle);
     if (spamBought == 0) return;
     planeSpamBuys_ += spamBought;
     // One line per spending pass for the match tables (tests/ai/plane-spam-save.py).

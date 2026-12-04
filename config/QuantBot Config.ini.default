@@ -797,6 +797,10 @@ InfantryCap=0
 # beyond twice the house's spending reserve) and an army capped by its value limit or stalled (every
 # military producer busy) buy city airplanes up to the ten in the air in one build pass.
 PlaneSpam=0
+# Custom city games after ten minutes: 0=native, 1=recharge at 5x spending reserve and
+# retain 2x after every plane, 2=recharge at 6x and retain 5x. Protects the ordinary
+# profitability path too. Independent of PlaneSpam; at most ten live planes per house.
+PlaneSurplusBank=0
 # Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it". 1: a Construction Yard's
 # finished building that has waited AiCancelStuckBuildSeconds to be placed (no legal site, its planned site
 # blocked, own units or ground access in the way) is cancelled and refunded as a player's cancel is, so the
