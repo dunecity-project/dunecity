@@ -83,11 +83,24 @@ def native_log(path):
     checkpoints, final_houses = {}, {}
     scenario = None
     result = None
+    proof = dict(observer_markers=[], observing=[], roster=[], finals=[])
     with path.open(errors='replace') as stream:
         for line in stream:
             match = re.search(r'PROBE_DIGEST: cycle=(\d+) digest=([0-9a-f]+)', line)
             if match:
                 checkpoints[match[1]] = str(int(match[2], 16))
+                if re.search(r'\bfinal=1\b', line):
+                    proof['finals'].append(dict(cycle=int(match[1]), digest=checkpoints[match[1]]))
+            match = re.search(r'AGENT_SEAT_OBSERVER: house=(\d+) quantbot_commanders=(\d+) registered_humans=(\d+)', line)
+            if match:
+                proof['observer_markers'].append(dict(house=int(match[1]),
+                    quantbot_commanders=int(match[2]), registered_humans=int(match[3])))
+            match = re.search(r'SCENARIO_SETUP:[^\n]*\bobserving=(\d+)\b', line)
+            if match:
+                proof['observing'].append(int(match[1]))
+            match = re.search(r'SCENARIO_ROSTER: house=(\d+) team=(\d+) players=([^\n]+)', line)
+            if match:
+                proof['roster'].append(dict(house=int(match[1]), team=int(match[2]), players=match[3].strip()))
             for marker in ('SCENARIO_RESULT:', 'SCENARIO_HOUSE:', 'CAMPAIGN_BALANCE_RESULT:'):
                 if marker not in line:
                     continue
@@ -98,7 +111,29 @@ def native_log(path):
                     scenario = fields
                 else:
                     result = fields
-    return checkpoints, final_houses, scenario, result
+    proof['termination'] = result
+    return checkpoints, final_houses, scenario, result, proof
+
+
+def require_observer(outcome, cell, mode):
+    proof = outcome['native_evidence']
+    controlled = 0 if cell['house'] == 'harkonnen' else 1
+    if mode == 'seat-none':
+        expected = dict(house=controlled, quantbot_commanders=1, registered_humans=0)
+        if proof['observer_markers'] != [expected]:
+            raise RuntimeError('Native observer authority must prove the requested house, one commander and zero humans')
+    else:
+        roster = proof['roster']
+        if not proof['observing'] or set(proof['observing']) != {1} or len(roster) != 2 or \
+                {row['house'] for row in roster} != {0, 1} or any('Human' in row['players'] for row in roster):
+            raise RuntimeError('Ordinary native execution must prove a real observer and the two-house all-AI roster')
+        if {row['team'] for row in roster} != {1, 2} or \
+                next(row['team'] for row in roster if row['house'] == controlled) != 1:
+            raise RuntimeError('Native roster does not match the controlled duel team')
+    final = dict(cycle=outcome['cycle'], digest=outcome['digest'])
+    if proof['finals'] != [final] or proof['termination'] is None or \
+            int(proof['termination']['cycle']) != outcome['cycle']:
+        raise RuntimeError('Native terminal digest/result must match the retained final state')
 
 
 def run_seat(cell, directory, args, Game):
@@ -112,6 +147,11 @@ def run_seat(cell, directory, args, Game):
               scenario_sides=roster_without_swap(cell), skirmish=skirmish, custom_map=custom,
               timeout=args.timeout, extra_args=['--prebuilt-probe', str(args.prebuilt_probe)]) as game:
         save(directory / 'initial-state.json', game.state)
+        capabilities = game.request('get_capabilities')
+        rules = {key: capabilities[key] for key in ('plan_building_sites', 'quantbot_ai_plan_building')}
+        save(directory / 'capabilities.json', rules)
+        if rules['plan_building_sites'] is not True or rules['quantbot_ai_plan_building'] is not False:
+            raise RuntimeError('Canonical controls require native geometry planning and forbid QuantBot AI planning')
         state = game.state
         first_yards = [building['at'] for building in state['buildings'] if building['item'] == 2]
         initial_positions = dict(construction_yards=first_yards, mcvs=state.get('mcvs', []))
@@ -129,11 +169,12 @@ def run_seat(cell, directory, args, Game):
         state = game.end_game()
         save(directory / 'final-state.json', state)
     checkpoints[str(state['cycle'])] = state['digest']
-    _, houses, _, _ = native_log(directory / 'game/run.log')
+    _, houses, _, _, proof = native_log(directory / 'game/run.log')
     return dict(outcome=state['outcome'], cycle=state['cycle'],
                 simulated_seconds=state['seconds'], digest=state['digest'],
                 checkpoints=checkpoints, game_id=state['game_id'], first_yards=first_yards,
-                initial_positions=initial_positions, final_houses=houses)
+                initial_positions=initial_positions, final_houses=houses,
+                capabilities=rules, native_evidence=proof)
 
 
 def roster_without_swap(cell):
@@ -145,25 +186,21 @@ def run_plain(cell, directory, args, native_launch):
     skirmish, custom = map_arguments(cell, args.source_root)
     command = [sys.executable, str(args.source_root / 'tests/ai/run-campaign-balance.py'),
                '--build-dir', str(args.build_dir), '--prebuilt-probe', str(args.prebuilt_probe),
-               '--output-dir', str(directory / 'game'), '--headless-assets', '--agent-seat', 'none',
-               '--local-spectator',
+               '--output-dir', str(directory / 'game'), '--headless-assets', '--local-spectator',
                '--scenario', '--scenario-sides', roster(cell), '--house', cell['house'],
                '--partner-difficulty', cell['difficulty'], '--enemy-difficulty', cell['difficulty'],
                '--seed', str(cell['game_seed']), '--minutes', str(cell['time_limit_seconds'] // 60),
                '--mod', 'vanilla' if cell['mode'] == 'vanilla' else 'dunecity',
                '--wall-timeout', str(args.timeout)]
     command += ['--skirmish', skirmish] if skirmish else ['--custom-map', str(custom)]
-    # Same real observer arrangement, but uninterrupted ordinary execution:
-    # no transport and no external decisions. Never reintroduce an idle human.
-    env = dict(os.environ, AGENT_SEAT_PRESET='none', AGENT_SEAT_PLAIN_CONTROL='1',
-               AGENT_SEAT_OBSERVER='1', AGENT_SEAT_FOG=str(int(cell['fog'])))
-    for key in ('AGENT_SEAT_READ_FD', 'AGENT_SEAT_WRITE_FD', 'AGENT_SEAT_GAME_ID', 'AGENT_SEAT_LOG'):
-        env.pop(key, None)
+    # Ordinary native observer: no agent-seat transport or AGENT_SEAT environment.
+    env = {key: value for key, value in os.environ.items() if not key.startswith('AGENT_SEAT_')}
+    env.update(BALANCE_LOCAL_SPECTATOR='1', BALANCE_DIGEST_CYCLES='3750')
     save(directory / 'command.json', command)
     with native_launch(args.build_dir, directory), (directory / 'launcher.log').open('w') as log:
         subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT,
                        check=True, timeout=args.timeout + 30)
-    checkpoints, houses, scenario, result = native_log(directory / 'game/run.log')
+    checkpoints, houses, scenario, result, proof = native_log(directory / 'game/run.log')
     if scenario is None or result is None:
         raise RuntimeError(f'Missing native result: {directory / "game/run.log"}')
     cycle = int(scenario['cycle'])
@@ -172,7 +209,7 @@ def run_plain(cell, directory, args, native_launch):
     return dict(outcome=outcome, cycle=cycle, simulated_seconds=cycle * 0.016,
                 digest=checkpoints[str(cycle)], checkpoints=checkpoints,
                 winner_team=winner, final_houses=houses,
-                native_outcome=scenario['outcome'])
+                native_outcome=scenario['outcome'], native_evidence=proof)
 
 
 def main():
@@ -185,6 +222,7 @@ def main():
     parser.add_argument('--prebuilt-probe', type=Path, required=True)
     parser.add_argument('--runtime-receipt', type=Path, required=True)
     parser.add_argument('--source-sha', required=True, help='Actual native build source, not a later checkout HEAD')
+    parser.add_argument('--collector-source-sha', help='Immutable collector code commit; separate from the native runtime source')
     parser.add_argument('--data-sha256', help='Runtime receipt data hash, if recorded; never guessed')
     parser.add_argument('--results', type=Path, required=True)
     parser.add_argument('--timeout', type=int, default=1800, help='Per native transport/ordinary-game wall bound')
@@ -232,7 +270,8 @@ def main():
                     data_sha256=args.data_sha256, runtime_receipt=str(args.runtime_receipt),
                     runtime_receipt_sha256=digest(args.runtime_receipt),
                     driver_sha256=digest(__file__), manifest_sha256=digest(args.manifest),
-                    source_root=str(args.source_root), seat_route='observer')
+                    source_root=str(args.source_root), collector_source_sha=args.collector_source_sha,
+                    seat_route='observer')
     args.results.mkdir(parents=True, exist_ok=True)
     for cell in cells:
         for mode in modes:
@@ -242,6 +281,13 @@ def main():
                 raise FileExistsError(f'Resolved control already exists: {directory}')
             if args.collect_only:
                 outcome = json.loads((directory / 'native-outcome.json').read_text())
+                _, houses, _, _, proof = native_log(directory / 'game/run.log')
+                outcome['final_houses'] = houses
+                outcome['native_evidence'] = proof
+                # The earlier collector never queried capabilities. Do not invent
+                # a per-case capability observation when recovering its native result.
+                capability_path = directory / 'capabilities.json'
+                outcome['capabilities'] = json.loads(capability_path.read_text()) if capability_path.is_file() else None
             else:
                 directory.mkdir(parents=True, exist_ok=False)
                 save(directory / 'cell.json', cell)
@@ -254,14 +300,13 @@ def main():
             summary = json.loads(summary_path.read_text())
             if summary['probeBinaryHash'] != identity['binary_sha256']:
                 raise RuntimeError('Executed probe differs from the pinned native binary')
-            controllers = outcome['final_houses']
-            if not controllers or any('HumanPlayer' in house['players'] for house in controllers.values()):
-                raise RuntimeError('Canonical controls require observed all-AI houses, never an idle human')
+            require_observer(outcome, cell, mode)
             result = dict(schema_version=1, cell_id=cell['id'], mode=mode, cell=cell,
                           seat_route='observer',
                           provenance=identity, native_summary_source_sha=summary.get('sourceCommit'),
                           native_source_fingerprint_sha256=summary.get('sourceFingerprint'),
                           native_summary_sha256=digest(summary_path),
+                          native_log_sha256=digest(directory / 'game/run.log'),
                           income_counter='state_snapshot.economy.harvested_spice_total',
                           model_calls=0, cost_usd=0,
                           houses=telemetry(directory / 'game/profile'), **outcome)
