@@ -45,6 +45,18 @@ inline void observe(Game& game) {
                         cycle, h, unit->getObjectID(), unit->getLocation().x, unit->getLocation().y,
                         unit->getDestination().x, unit->getDestination().y, int(unit->isMoving()),
                         int(unit->wasForced()), int(unit->hasNextSpot()), unit->getHealth().lround(), int(mcv->canDeploy()));
+                    const Coord target = unit->getDestination();
+                    const Coord size = getStructureSize(Structure_ConstructionYard);
+                    for (const auto* blocker : unitList) {
+                        const Coord at = blocker->getLocation();
+                        if (blocker == unit || blocker->getOwner() != house || !blocker->isAGroundUnit()
+                            || at.x < target.x || at.x >= target.x + size.x
+                            || at.y < target.y || at.y >= target.y + size.y) continue;
+                        SDL_Log("FIRST_REFINERY_MCV_BLOCKER: cycle=%u house=%d mcv=%u object=%u item=%u x=%d y=%d dest_x=%d dest_y=%d moving=%d forced=%d mode=%d",
+                            cycle, h, unit->getObjectID(), blocker->getObjectID(), blocker->getItemID(),
+                            at.x, at.y, blocker->getDestination().x, blocker->getDestination().y,
+                            int(blocker->isMoving()), int(blocker->wasForced()), int(blocker->getAttackMode()));
+                    }
                 }
         if (!refinerySeen[h] && house->getNumItems(Structure_Refinery)) {
             refinerySeen[h] = true;

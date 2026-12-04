@@ -88,14 +88,16 @@ def shipped_maps():
 
 
 def opening_states(directory):
-    states, mcvs = {}, []
+    states, mcvs, blockers = {}, [], []
     for line in (directory / 'run.log').read_text().splitlines():
         if 'FIRST_REFINERY_OPENING:' in line:
             row = {key: int(value) for key, value in refinery.fields(line).items()}
             states.setdefault(row['house'], {})[row['cycle']] = row
         elif 'FIRST_REFINERY_MCV:' in line:
             mcvs.append({key: int(value) for key, value in refinery.fields(line).items()})
-    return states, mcvs
+        elif 'FIRST_REFINERY_MCV_BLOCKER:' in line:
+            blockers.append({key: int(value) for key, value in refinery.fields(line).items()})
+    return states, mcvs, blockers
 
 
 def main():
@@ -158,7 +160,7 @@ def main():
                 with driver_log.open('w') as log:
                     subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
                 game = refinery.read_result(directory)
-                states, mcvs = opening_states(directory)
+                states, mcvs, blockers = opening_states(directory)
                 houses = []
                 for house, summary in game['houses'].items():
                     assert summary['players'] == 'qBot' + difficulty.title(), 'Not an ordinary all-AI game'
@@ -186,7 +188,7 @@ def main():
                                                       'construction_rejected', 'capital_order_blocked', 'production_order',
                                                       'placement_request', 'placement_result', 'placement_deferred'):
                                     events.append(event)
-                    record.update(mcv_samples=mcvs, decision_events=events)
+                    record.update(mcv_samples=mcvs, blocker_samples=blockers, decision_events=events)
                 (output / f'case-{number:04d}.json').write_text(json.dumps(record, indent=2) + '\n')
                 print('OPENING_CENSUS_CASE:', json.dumps(record), flush=True)
                 failed = False
