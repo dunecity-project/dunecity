@@ -34,6 +34,53 @@ int sites(const House* house, Uint32 item) {
     return count;
 }
 
+void airSnapshot(Game& game, const House* house, const char* phase, Uint32 first) {
+    AITelemetry::Record row, aircraft, producers, units;
+    for (Uint32 item : {Unit_Ornithopter, Unit_EliteOrnithopter, Unit_Carryall, Unit_AmbientAirplane, Unit_AmbientHelicopter}) {
+        aircraft.set(getItemNameByID(item), AITelemetry::Record()
+            .set("owned", house->getNumItems(item)).set("queued", queued(house, item))
+            .set("built", house->getNumBuiltItems(item)).set("lost", house->getNumLostItems(item)));
+    }
+    for (Uint32 item = ItemID_FirstID; item <= ItemID_LastID; ++item) {
+        if (!isUnit(item)) continue;
+        const auto& reward = house->getCombatReward(item);
+        units.set(std::to_string(item), AITelemetry::Record().set("name", getItemNameByID(item))
+            .set("flying", isFlyingUnit(item)).set("owned", house->getNumItems(item))
+            .set("built", house->getNumBuiltItems(item)).set("lost", house->getNumLostItems(item))
+            .set("unit_kills", reward.kills).set("damage_milli", reward.damageMilli)
+            .set("reward_milli", reward.total()));
+    }
+    for (const auto* structure : structureList) {
+        if (structure->getOwner() != house) continue;
+        const Uint32 item = structure->getItemID();
+        if (item != Structure_HighTechFactory && item != Structure_StarPort && item != Structure_Airport) continue;
+        AITelemetry::Record producer;
+        producer.set("type", getItemNameByID(item)).set("health", structure->getHealth().lround());
+        if (structure->isABuilder()) {
+            const auto* builder = static_cast<const BuilderBase*>(structure);
+            AITelemetry::Record queue;
+            for (const auto& order : builder->getBuildList())
+                if (order.num > 0) queue.set(getItemNameByID(order.itemID), order.num);
+            producer.set("queue", queue).set("queue_size", builder->getProductionQueueSize())
+                .set("upgrade", builder->getCurrentUpgradeLevel()).set("upgrading", builder->isUpgrading())
+                .set("hold", builder->isOnHold()).set("ornithopter_available", builder->isAvailableToBuild(Unit_Ornithopter));
+        } else if (item == Structure_Airport) {
+            producer.set("can_buy", static_cast<const Airport*>(structure)->canBuyAirplane());
+        }
+        producers.set(std::to_string(structure->getObjectID()), producer);
+    }
+    const auto& rules = game.getGameInitSettings().getGameOptions();
+    row.set("phase", phase).set("house", house->getHouseID()).set("cycle", game.getGameCycleCount())
+        .set("elapsed", game.getGameCycleCount() - first).set("credits", house->getCredits())
+        .set("income_total", int64_t(house->getHarvestedSpice().lround()) + house->getCityTaxReceipts().lround())
+        .set("air_limit_reached", house->isAirUnitLimitReached()).set("ground_limit_reached", house->isGroundUnitLimitReached())
+        .set("unit_cap_override", rules.maximumNumberOfUnitsOverride).set("plane_purchase", rules.cityPlanePurchase)
+        .set("units", house->getNumUnits()).set("max_units", house->getMaxUnits())
+        .set("unit_ledger", units).set("alive", house->isAlive()).set("team", house->getTeamID())
+        .set("plane_bombing", rules.cityPlaneBombing).set("aircraft", aircraft).set("producers", producers);
+    SDL_Log("FACTORY_SAVE_AIR: %s", row.json().c_str());
+}
+
 void snapshot(Game& game, const char* phase, Uint32 first) {
     for (int h = 0; h < NUM_HOUSES; ++h) if (const auto* house = game.getHouse(h)) {
         auto row = stock(house);
@@ -41,6 +88,7 @@ void snapshot(Game& game, const char* phase, Uint32 first) {
             .set("elapsed", game.getGameCycleCount() - first).set("credits", house->getCredits()).set("tech", house->getTechLevel());
         if (std::string_view(phase) == "loaded") row.set("lf_sites", sites(house, Structure_LightFactory)).set("hf_sites", sites(house, Structure_HeavyFactory));
         SDL_Log("FACTORY_SAVE_HOUSE: %s", row.json().c_str());
+        airSnapshot(game, house, phase, first);
     }
     // Reuse the full roster, structures, queues, power and city-tax snapshot.
     ResearchLabContinuation::snapshot(game, phase);
@@ -96,9 +144,19 @@ void runFactoryContinuation(Game& game, int minutes) {
         FactoryContinuation::audit(game);
     } else {
         const Uint32 end = first + MILLI2CYCLES(minutes * 60000);
+        std::array<int, NUM_HOUSES> minimumCredits{};
+        std::array<Uint32, NUM_HOUSES> repairCashShortfall{};
         std::array<std::array<int, 4>, NUM_HOUSES> previous{};
+        std::array<bool, NUM_HOUSES> alive{};
+        int winningTeam = 0;
         auto observe = [&](bool initial) {
+            bool lifeChanged = initial;
             for (int h = 0; h < NUM_HOUSES; ++h) if (const auto* house = game.getHouse(h)) {
+                minimumCredits[h] = initial ? house->getCredits() : std::min(minimumCredits[h], house->getCredits());
+                const bool living = house->isAlive();
+                lifeChanged = lifeChanged || alive[h] != living;
+                alive[h] = living;
+                if (!initial && living && house->getCredits() < 5) ++repairCashShortfall[h];
                 const std::array<int, 4> next{{house->getNumItems(Structure_LightFactory), FactoryContinuation::queued(house, Structure_LightFactory),
                     house->getNumItems(Structure_HeavyFactory), FactoryContinuation::queued(house, Structure_HeavyFactory)}};
                 if (!initial && previous[h] != next) {
@@ -109,16 +167,21 @@ void runFactoryContinuation(Game& game, int minutes) {
                 }
                 previous[h] = next;
             }
+            if (lifeChanged) winningTeam = EliminationMatch::survivingTeam(game);
         };
         observe(true);
         Uint32 sample = first + MILLI2CYCLES(60000);
-        while (!game.finished && game.getGameCycleCount() < end) {
+        while (!game.finished && game.getGameCycleCount() < end && winningTeam == 0) {
             game.updateGameState(); observe(false);
             if (game.getGameCycleCount() >= sample) { FactoryContinuation::snapshot(game, "minute", first); sample += MILLI2CYCLES(60000); }
         }
+        for (const auto* house : EliminationMatch::playingHouses(game))
+            SDL_Log("FACTORY_SAVE_FUNDING: house=%d minimum_credits=%d repair_cash_below5_cycles=%u",
+                house->getHouseID(), minimumCredits[house->getHouseID()], repairCashShortfall[house->getHouseID()]);
     }
     FactoryContinuation::snapshot(game, "finished", first);
-    SDL_Log("FACTORY_SAVE_RESULT: start=%u cycle=%u elapsed=%u finished=%d", first, game.getGameCycleCount(), game.getGameCycleCount() - first, game.finished);
+    SDL_Log("FACTORY_SAVE_RESULT: start=%u cycle=%u elapsed=%u finished=%d winning_team=%d", first, game.getGameCycleCount(),
+        game.getGameCycleCount() - first, game.finished, EliminationMatch::survivingTeam(game));
     SDL_Log("CAMPAIGN_BALANCE_RESULT: level=1 seed=%u attack_percent=100 partner=brutal enemy=brutal cycle=%u outcome=factory_save",
         game.getGameInitSettings().getRandomSeed(), game.getGameCycleCount());
 }

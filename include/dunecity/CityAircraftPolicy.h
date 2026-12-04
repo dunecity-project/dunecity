@@ -742,6 +742,14 @@ inline constexpr bool planeMoneyAbundant(int64_t money, int64_t reserve) {
     return reserve > 0 && money >= kPlaneAbundantReserves * reserve;
 }
 
+/// PlaneSurplusBank's fixed comparison arms. Zero is gated by the caller.
+/// Recharge is checked once per planning pass; each plane then keeps the floor,
+/// including planes bought on their own profitable record.
+struct PlaneSurplusBudget { int rechargeReserves; int retainedReserves; };
+inline constexpr PlaneSurplusBudget planeSurplusBudget(int level) {
+    return level == 2 ? PlaneSurplusBudget{6, 5} : PlaneSurplusBudget{5, 2};
+}
+
 /// A house's plane spend against its income, ten minutes at a time. Income is the house's cumulative
 /// spice harvested plus city tax received (both saved House statistics), so starting cash is none of
 /// it. The window rolls when ten minutes have passed: its income, scaled to ten minutes if the roll

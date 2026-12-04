@@ -1847,7 +1847,7 @@ void QuantBot::buildHighTechFactory(BuildPass& pass, BuilderTurn& turn) {
                 growthHeld ? "existing_army_composition_after_growth_hold" : "existing_army_composition"}
             : QuantBotBuildPolicy::AirDecision{QuantBotBuildPolicy::AirOrder::None, "existing_air_share_satisfied"};
     }
-    if (pass.emitStatsLog && AITelemetry::log().enabled()) {
+    if (AITelemetry::log().enabled()) {
         traceDecision("air_production_decision", AITelemetry::Record()
             .set("builder",turn.pBuilder->getObjectID()).set("reason",decision.reason).set("growth_held",growthHeld)
             .set("credits",getHouse()->getCredits()).set("planning_spendable",pass.money)
@@ -1857,6 +1857,8 @@ void QuantBot::buildHighTechFactory(BuildPass& pass, BuilderTurn& turn) {
             .set("air_committed_value",ornithopterValue).set("air_target_bps",pass.unitMix[kOrnithopterSlot])
             .set("military_value",pass.militaryValue).set("military_limit",militaryValueLimit)
             .set("military_budget",pass.militaryBudget)
+            .set("air_unit_limit",air.airLimit).set("light_budget",pass.lightBudget)
+            .set("power",getHouse()->hasPower()).set("city_launcher_army",pass.citySimEnabled && cityLauncherArmyEnabled())
             .set("ornithopter_available",air.ornithopterAvailable)
             .set("carryall_target",pass.transportTarget).set("carryalls_committed",pass.itemCount[Unit_Carryall])
             .set("queue",turn.pBuilder->getProductionQueueSize()).set("current_item",turn.pBuilder->getCurrentProducedItem())

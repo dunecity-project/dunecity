@@ -940,6 +940,11 @@ struct QuantBotConfig {
         /// (CityAircraft::PlaneSpamWindow); with five times its reserve or more, from ten minutes in
         /// whatever the city or the budget (CityAircraft::planeMoneyAbundant). Default OFF.
         bool planeSpam;
+        /// Custom city games only, after ten minutes. 0: native; 1: recharge at five spending
+        /// reserves and retain two after every plane; 2: recharge at six and retain five.
+        /// The floor also protects purchases on the ordinary profitability/PlaneSpam paths.
+        /// Independent, default OFF. The house-wide ten-live-plane cap stays in force.
+        int planeSurplusBank;
         /// Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it". A Construction
         /// Yard's finished building that has waited aiCancelStuckBuildSeconds to be placed (no legal site,
         /// its planned site blocked, own units or ground access in the way) is cancelled through the
