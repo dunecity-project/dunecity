@@ -232,6 +232,80 @@ class HarnessReceipts(unittest.TestCase):
                 loop.invoke(args, state, Path(directory), '')
         self.assertEqual(len(caught.exception.attempts), 2)
 
+    def test_oversized_standing_queue_gets_one_format_correction_before_commit(self):
+        state = dict(game_id='g', turn_id=4, seconds=0, economy={}, partner={}, refineries=[],
+                     builders=[dict(id=9, idle=True, options=[dict(item=41, at_unit_cap=False)])])
+        invalid = dict(game_id='g', turn_id=4, orders=[], standing_plan=[
+            dict(builder=9, orders=[dict(op='queue', item=41, count=11)])])
+        valid = dict(invalid, standing_plan=[dict(builder=9, orders=[dict(op='queue', item=41, count=2)])])
+        def raw(decision):
+            return json.dumps(dict(result=json.dumps(decision), usage=dict(input_tokens=10, output_tokens=20),
+                                   modelUsage={'claude-haiku-5-5': {}}))
+        args = SimpleNamespace(command=None, engine='claude', model='claude-haiku-5-5', effort='low',
+                               agent_timeout=5, planning_guidance='baseline', observation_detail=6)
+        plan = loop.StandingPlan()
+        with TemporaryDirectory() as directory, patch.object(loop, 'run_command',
+                side_effect=[(raw(invalid), 1.0), (raw(valid), 2.0)]):
+            _, metadata = loop.invoke(args, state, Path(directory), '', standing=plan)
+        self.assertEqual(plan.ready(state), [dict(op='queue', item=41, builder=9)])
+        self.assertEqual(len(metadata['attempts']), 2)
+        self.assertIn('at most ten', metadata['attempts'][0]['error'])
+        self.assertEqual(sum(a['tokens']['input_tokens'] for a in metadata['attempts']), 20)
+
+    def test_direct_api_format_correction_preserves_both_paid_receipts(self):
+        state = dict(game_id='g', turn_id=7, seconds=0, economy={}, partner={}, builders=[], refineries=[])
+        decision = dict(game_id='g', turn_id=7, orders=[dict(op='queue', builder=9, item=41)])
+        usage = dict(input_tokens=20, output_tokens=30, total_tokens=50, cost_usd=.000042)
+        client = SimpleNamespace()
+        args = SimpleNamespace(command=None, engine='minimax', model='MiniMax-M4', effort='low',
+                               agent_timeout=5, planning_guidance='baseline', observation_detail=6,
+                               minimax_client=client)
+        with TemporaryDirectory() as directory, patch.object(client, 'complete', create=True,
+                side_effect=[('Here is the decision: ' + json.dumps(decision), usage, 'MiniMax-M4', 1.0),
+                             (json.dumps(decision), usage, 'MiniMax-M4', 2.0)]) as call:
+            orders, metadata = loop.invoke(args, state, Path(directory), '')
+        self.assertEqual(orders, decision['orders'])
+        self.assertEqual(call.call_count, 2)
+        self.assertEqual(sum(a['tokens']['cost_usd'] for a in metadata['attempts']), .000084)
+        self.assertEqual(state['turn_id'], 7)
+
+    def test_direct_api_transport_failure_is_recorded_without_replaying_the_request(self):
+        state = dict(game_id='g', turn_id=7, seconds=0, economy={}, partner={}, builders=[], refineries=[])
+        client = SimpleNamespace()
+        args = SimpleNamespace(command=None, engine='minimax', model='MiniMax-M4', effort='low',
+                               agent_timeout=5, planning_guidance='baseline', observation_detail=6,
+                               minimax_client=client)
+        with TemporaryDirectory() as directory, patch.object(client, 'complete', create=True,
+                side_effect=TimeoutError('socket deadline')) as call:
+            with self.assertRaises(TimeoutError) as caught:
+                loop.invoke(args, state, Path(directory), '')
+        self.assertEqual(call.call_count, 1)
+        self.assertEqual(len(caught.exception.attempts), 1)
+        self.assertEqual(state['turn_id'], 7)
+
+    def test_reasoning_only_api_reply_uses_format_correction_and_keeps_both_charges(self):
+        import io
+        from agent_seat_minimax import MiniMaxClient
+        state = dict(game_id='g', turn_id=7, seconds=0, economy={}, partner={}, builders=[], refineries=[])
+        decision = dict(game_id='g', turn_id=7, orders=[dict(op='queue', builder=9, item=41)])
+        usage = dict(prompt_tokens=100, completion_tokens=10, total_tokens=110,
+                     prompt_tokens_details=dict(cached_tokens=20))
+        first = dict(model='MiniMax-M4', usage=usage, choices=[dict(message=dict(reasoning_content='planning'))])
+        second = dict(model='MiniMax-M4', usage=usage, choices=[dict(message=dict(content=json.dumps(decision)))])
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = SimpleNamespace(command=None, engine='minimax', model='MiniMax-M4', effort='low',
+                                   agent_timeout=5, planning_guidance='baseline', observation_detail=6,
+                                   minimax_client=MiniMaxClient('unit-secret', root / 'spend.json'))
+            with patch('agent_seat_minimax.urllib.request.urlopen',
+                       side_effect=[io.BytesIO(json.dumps(first).encode()), io.BytesIO(json.dumps(second).encode())]):
+                orders, metadata = loop.invoke(args, state, root, '')
+            ledger = json.loads((root / 'spend.json').read_text())
+        self.assertEqual(orders, decision['orders'])
+        self.assertEqual(len(metadata['attempts']), 2)
+        self.assertEqual(ledger['spent_nusd'], 192000)
+        self.assertEqual(ledger['games']['g']['calls'], 2)
+
     def test_cache_tokens_are_not_omitted_or_double_counted(self):
         claude = loop.token_counts(dict(input_tokens=2, output_tokens=30, cache_creation_input_tokens=3362,
                                         cache_read_input_tokens=649))
@@ -239,6 +313,22 @@ class HarnessReceipts(unittest.TestCase):
         self.assertEqual(claude['total'], 4043)
         self.assertEqual(codex['total'], 23992)
         self.assertIsNone(loop.token_counts(None))
+
+    def test_games_share_a_subscription_start_clock_without_spending_simulation_time(self):
+        now = [100.]
+        def sleep(seconds):
+            now[0] += seconds
+        with TemporaryDirectory() as directory, patch.object(loop.time, 'time', side_effect=lambda: now[0]), patch.object(loop.time, 'sleep', side_effect=sleep):
+            clock = Path(directory) / 'clock'
+            loop.pace_model_start(clock, 10)
+            self.assertEqual(now[0], 100.)
+            now[0] = 103.
+            loop.pace_model_start(clock, 10)
+            self.assertEqual(now[0], 110.)
+            now[0] = 112.
+            loop.pace_model_start(clock, 10)
+            self.assertEqual(now[0], 120.)
+            self.assertEqual(float(clock.read_text()), 120.)
 
 
 if __name__ == '__main__':
