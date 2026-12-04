@@ -11,7 +11,7 @@ All switches are independent `[Force Concentration]` QuantBot settings, default 
 | RushArmySpending | At least one real affordable ground order and one paid military birth, without taking accepted queue commitments or the first two workers’ funding. | `quantbot_anti_rush` |
 | RushUpgradeDelay | At least one real optional purchase/upgrade hold; no fresh producer upgrade while restricted; at least one current-tier military birth. Foundation/recovery and observed anti-air upgrades are exempt. | `quantbot_anti_rush` |
 | EconomySeed prototype — NOT TESTED, parked | No activation: the existing AI siting policy found no additional refinery site. Excluded from the candidate and installer. | No score admitted |
-| RushBasicMix | At least one actual opening mix activation and a completed Tank/light vehicle selected by native production. The mobile anti-air floor still follows the visible-aircraft observation. | `quantbot_anti_rush` |
+| BasicMix prototype — NOT TESTED for Atreides, parked | Hard Harkonnen produced two basic units; Hard Atreides produced none in three minutes, exactly like its OFF control. Excluded from the first candidate rather than weakening its paid-birth assertion. | No Atreides score admitted |
 | OFF / scope | No activation with all switches OFF, below Medium, with an adequate army, after six minutes or in campaign mode. OFF native digests must match the frozen baseline. | `quantbot_anti_rush`, matched native controls |
 | Enemy-only treatment | Only the opponent’s QuantBot receives the overlay, on both house identities and both map starts. The builder commander remains native. | Native `HOUSE_STYLE` and configuration receipts |
 

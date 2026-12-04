@@ -149,8 +149,7 @@ bool QuantBot::buildRushArmy(BuildPass& pass, BuilderTurn& turn) {
         pass.lightVehicleValue += data[item][house].price;
     }
     traceDecision("rush_army_spending", AITelemetry::Record().set("builder", turn.pBuilder->getObjectID())
-        .set("item", item).set("price", price).set("army_including_queued", pass.militaryValue)
-        .set("basic_mix", pass.rushBasicMix));
+        .set("item", item).set("price", price).set("army_including_queued", pass.militaryValue));
     return true;
 }
 

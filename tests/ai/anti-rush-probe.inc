@@ -6,9 +6,8 @@ namespace AntiRushProbe {
 using TechProductionProbe::require;
 using Json = AgentSeat::Json;
 using Force = QuantBotConfig::ForceSettings;
-constexpr std::array<bool Force::*, 3> switches{{&Force::rushArmySpending, &Force::rushUpgradeDelay,
-    &Force::rushBasicMix}};
-constexpr std::array<const char*, 3> events{{"rush_army_spending", "rush_upgrade_hold", "rush_basic_mix"}};
+constexpr std::array<bool Force::*, 2> switches{{&Force::rushArmySpending, &Force::rushUpgradeDelay}};
+constexpr std::array<const char*, 2> events{{"rush_army_spending", "rush_upgrade_hold"}};
 
 struct Result {
     std::map<std::string, int> fired;
@@ -111,9 +110,9 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         const auto found = result.fired.find(event);
         return found == result.fired.end() ? 0 : found->second;
     };
-    SDL_Log("ANTI_RUSH_CASE: class=%s house=%d arm=%d army=%d military_built=%d basic_built=%d workers=%d premature_upgrades=%d spend=%d delay=%d mix=%d digest=%llu",
+    SDL_Log("ANTI_RUSH_CASE: class=%s house=%d arm=%d army=%d military_built=%d basic_built=%d workers=%d premature_upgrades=%d spend=%d delay=%d digest=%llu",
         playerClass, side, arm, army, result.militaryBuilt, result.basicBuilt, result.workers,
-        result.earlyProducerUpgrades, fired(events[0]), fired(events[1]), fired(events[2]),
+        result.earlyProducerUpgrades, fired(events[0]), fired(events[1]),
         static_cast<unsigned long long>(result.digest));
     return result;
 }
@@ -129,7 +128,6 @@ inline void run() {
                 if (arm == 0) require(on.militaryBuilt > 0, "Affordable army orders never completed paid units");
                 if (arm == 1) require(on.earlyProducerUpgrades == 0 && on.militaryBuilt > 0,
                     "Upgrade delay did not retain current-tier paid production");
-                if (arm == 2) require(on.basicBuilt > 0, "Basic mix never completed a Tank/light unit");
             }
         }
     for (const auto* difficulty : {"qBotEasy", "qBotHard"}) {

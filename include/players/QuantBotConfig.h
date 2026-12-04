@@ -1011,7 +1011,6 @@ struct QuantBotConfig {
         /// at most six minutes. OFF preserves the native policy and configuration hash.
         bool rushArmySpending;  ///< Affordable ground production before optional capital/savings.
         bool rushUpgradeDelay;  ///< Current-tier force before optional upgrades/tech/transport.
-        bool rushBasicMix;      ///< Temporary Tank/house-light mix; visible anti-air retains authority.
         /// Extra tiles in a launcher spacing step and its Hunt stand-off (0 = legacy).
         /// Clamped to 0..2; other units keep their existing retreat distance.
         int launcherKiteExtraDistance;

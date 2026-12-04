@@ -162,7 +162,7 @@ bool QuantBot::simpleTechPolicyActive() const {
 
 bool QuantBot::rushOpeningActive(int completedArmyValue) const {
     const auto& f = botConfig().force;
-    return (f.rushArmySpending || f.rushUpgradeDelay || f.rushBasicMix)
+    return (f.rushArmySpending || f.rushUpgradeDelay)
         && currentGame && gameMode == GameMode::Custom && !campaignPolicyApplies() && !builderOnly()
         && (difficulty == Difficulty::Medium || difficulty == Difficulty::Hard || difficulty == Difficulty::Brutal)
         && getGameCycleCount() < MILLI2CYCLES(6 * 60000) && completedArmyValue < 2400
@@ -1246,7 +1246,6 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
         const auto& f = botConfig().force;
         pass.rushArmySpending = f.rushArmySpending;
         pass.rushUpgradeDelay = f.rushUpgradeDelay;
-        pass.rushBasicMix = f.rushBasicMix;
     }
     pass.militaryValue += pass.queuedMilitaryValue;
     // Effective military planning budget for this pass, computed once now that the
@@ -3273,16 +3272,6 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     // city game, while a factory can build Launchers, no Ornithopter share and Launchers floored.
     if (pass.citySimEnabled && available[2] && launcherProductionAvailable && cityLauncherArmyEnabled())
         applyCityLauncherArmy(pass);
-    if (pass.rushBasicMix) {
-        const size_t light = houseID == HOUSE_ATREIDES ? 7 : houseID == HOUSE_ORDOS ? 8 : 9;
-        if (available[0] || available[light]) {
-            pass.unitMix.fill(0);
-            pass.unitMix[0] = available[0] ? (available[light] ? 5000 : 10000) : 0;
-            pass.unitMix[light] = available[light] ? (available[0] ? 5000 : 10000) : 0;
-            traceDecision("rush_basic_mix", AITelemetry::Record().set("tank_bps", pass.unitMix[0])
-                .set("light_item", mixItems[light]).set("light_bps", pass.unitMix[light]));
-        }
-    }
     // Damage-based learning does not value air deterrence, so protect a minimum
     // mobile anti-air share while a visible hostile wing is active.
     // The floor only exists while hostile aircraft are genuinely visible and

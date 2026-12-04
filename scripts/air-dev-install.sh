@@ -47,7 +47,7 @@ set -euo pipefail
 # AiSteadyResearch: with the Research Lab rule a Custom AI researches to tech 9 through fighting at its base;
 # an installment study starts with no upfront price (Stefan, 2026-11-30: "i started at level 6 and no house
 # is researching").
-DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam AiCancelStuckBuild AiParallelYards AiRockExpansion AiPlanBuilding InfantryBeachhead StrikeStaging AiSteadyResearch RushArmySpending RushUpgradeDelay RushBasicMix)
+DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam AiCancelStuckBuild AiParallelYards AiRockExpansion AiPlanBuilding InfantryBeachhead StrikeStaging AiSteadyResearch RushArmySpending RushUpgradeDelay)
 
 # Only the always-on service selects a LAN route; manual invocations retain ssh config.
 # Selection is read-only and happens once, before any copied bytes or remote mutation.

@@ -644,7 +644,6 @@ QuantBotConfig::QuantBotConfig() {
     force.simpleTechSavings = false;
     force.rushArmySpending = false;
     force.rushUpgradeDelay = false;
-    force.rushBasicMix = false;
     force.launcherKiteExtraDistance = 2; // Accepted ON after the paired two-cohort outcome audit.
     force.exhaustedArmyDispatch = true;
     // Stefan's winning city, 2026-11-29 (docs/handover/2026-11-29-ai-city-expansion.md).
@@ -1235,7 +1234,6 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
         iniFile.setBoolValue("Force Concentration", "RushArmySpending", force.rushArmySpending);
         iniFile.setBoolValue("Force Concentration", "RushUpgradeDelay", force.rushUpgradeDelay);
-        iniFile.setBoolValue("Force Concentration", "RushBasicMix", force.rushBasicMix);
         iniFile.setIntValue("Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance);
         iniFile.setBoolValue("Force Concentration", "ExhaustedArmyDispatch", force.exhaustedArmyDispatch);
         iniFile.setBoolValue("Force Concentration", "AiParallelYards", force.aiParallelYards);
@@ -1700,7 +1698,6 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
     force.simpleTechSavings = iniFile.getBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
     force.rushArmySpending = iniFile.getBoolValue("Force Concentration", "RushArmySpending", force.rushArmySpending);
     force.rushUpgradeDelay = iniFile.getBoolValue("Force Concentration", "RushUpgradeDelay", force.rushUpgradeDelay);
-    force.rushBasicMix = iniFile.getBoolValue("Force Concentration", "RushBasicMix", force.rushBasicMix);
     force.launcherKiteExtraDistance = std::clamp(iniFile.getIntValue(
         "Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance), 0, 2);
     force.exhaustedArmyDispatch = iniFile.getBoolValue(
@@ -2529,7 +2526,6 @@ std::string QuantBotConfig::getConfigHash() const {
     addNamed("simpleTechSavings", force.simpleTechSavings);
     if (force.rushArmySpending) addNamed("rushArmySpending", force.rushArmySpending);
     if (force.rushUpgradeDelay) addNamed("rushUpgradeDelay", force.rushUpgradeDelay);
-    if (force.rushBasicMix) addNamed("rushBasicMix", force.rushBasicMix);
     addNamed("launcherKiteExtraDistance", force.launcherKiteExtraDistance);
     addNamed("exhaustedArmyDispatch", force.exhaustedArmyDispatch);
     if (force.aiParallelYards) addNamed("aiParallelYards", force.aiParallelYards);
