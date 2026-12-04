@@ -28,9 +28,9 @@ inline void observe(Game& game) {
                 house->getHarvestedSpice().lround(), house->getCredits());
         if (refinerySeen[h] || stallSeen[h] || house->getCredits() > 500) continue;
         stallSeen[h] = true;
-        const QuantBot* bot = nullptr;
+        QuantBot* bot = nullptr;
         for (const auto& player : house->getPlayerList())
-            if (const auto* candidate = dynamic_cast<const QuantBot*>(player.get())) { bot = candidate; break; }
+            if (auto* candidate = dynamic_cast<QuantBot*>(player.get())) { bot = candidate; break; }
         if (!bot) continue;
         const Coord size = getStructureSize(Structure_Refinery);
         int physical = 0, reachable = 0, reachableShore = 0, shore = 0, safeShore = 0;
