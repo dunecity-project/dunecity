@@ -51,11 +51,26 @@ class ManifestContract(unittest.TestCase):
     def test_public_manifest_and_historical_envelopes_are_consistent(self):
         manifest = common.load(ROOT / 'benchmarks/dune-bench/1.0.0.json')
         common.validate_manifest(manifest)
+        def bundled_evidence(value):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    if key == 'evidence':
+                        yield from item
+                    elif key != 'configuration':
+                        yield from bundled_evidence(item)
+            elif isinstance(value, list):
+                for item in value:
+                    yield from bundled_evidence(item)
+
         for cell in manifest['cells']:
             self.assertIsNotNone(cell['expected_control']['outcome'], cell['id'])
         for path in sorted((ROOT / 'benchmarks/dune-bench/results').rglob('result.json')):
             with self.subTest(path=path.relative_to(ROOT)):
-                common.validate_result(common.load(path), manifest)
+                result = common.load(path)
+                common.validate_result(result, manifest)
+                for reference in bundled_evidence(result):
+                    source = path.parent / reference['path']
+                    self.assertEqual(common.sha256(source), reference['sha256'], str(source.relative_to(ROOT)))
 
     def test_native_roster_rejects_extra_seats_humans_or_changed_permissions(self):
         proof = module(TOOLS / 'prepare.py', 'bench_native_roster_proof')

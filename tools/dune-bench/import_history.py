@@ -789,7 +789,6 @@ class History:
                           'game_order_basis': 'Recorded launch timestamp, then completion timestamp. Censored prefixes without clocks precede timed attempts in stable game-ID order; their actual relative order is unknown.',
                           'prompt': 'Recorded tuned builder guidance, management report and standing plans; no cross-game learning or human decisions.',
                           'recorded_runtime_identity': self.runtime}
-                config = self.public_document(config)
                 row_created = max([self.created] + [self.ends.get(record['id'], 0) for record in records])
                 result = dict(schema_version=1, run_id='historical-20261204-' + slug, created_at=utc(row_created),
                               suite={'id': self.manifest['suite_id'], 'version': self.manifest['suite_version'], 'manifest_sha256': self.manifest_hash},
@@ -820,6 +819,12 @@ class History:
                                      'Game version comes from actual native startup banners, preserving dev suffixes. Base metadata versions are retained separately; missing or mixed runtime versions are null, never guessed from current source.',
                                      'Original censored budget prefixes without stored clocks remain explicit attempts with null timestamps. Their relative ordering is not attested and cannot select a better resolved result.',
                                      'Partial tiers have explicit pending cells and no ranked full-tier win rate. The completion-only frozen research tables are not the scored leaderboard.'])
+                provenance = {}
+                result = self.clean(result, provenance)
+                if provenance:
+                    configuration = result['harness']['configuration']
+                    configuration['historical_path_provenance'] = provenance
+                    result['harness']['configuration_sha256'] = object_digest(configuration)
                 validate_result(result, self.manifest)
                 results.append((slug + '/result.json', result))
         if not results:

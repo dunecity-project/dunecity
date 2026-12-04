@@ -340,7 +340,7 @@ neutral `<outputs>`, `<source>` and `<runtime>` roots, not public download URLs.
 Original local strings are retained only in `historical_path_provenance` maps,
 keyed by JSON Pointer into the containing document. For strict result envelopes,
 that map belongs inside the free-form `harness.configuration`, with pointers
-relative to that configuration. Copied JSON and configuration hashes describe
+into the full result envelope. Copied JSON and configuration hashes describe
 the normalized bytes/objects; original-source score, receipt and raw-evidence
 digests still describe the untouched external evidence. The public compact JSON
 carries the observations needed to inspect this selection. Immutable historical
