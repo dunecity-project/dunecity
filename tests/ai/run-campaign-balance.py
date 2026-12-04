@@ -1345,6 +1345,14 @@ else:
 if cache_reader is not None:
     cache_reader.close()
 run_lines = (out/'run.log').read_text(errors='replace').splitlines()
+if env.get('BALANCE_FIRST_OPENING_REPLAY'):
+    passed = [line for line in run_lines if 'FIRST_OPENING_REPLAY_RESULT:' in line
+              and line.endswith('result=pass')]
+    if len(passed) != 1:
+        raise RuntimeError('Opening checkpoint continuation assertions did not finish exactly once')
+    print(*[line for line in run_lines if 'FIRST_OPENING_REPLAY_' in line
+            and 'FIRST_OPENING_REPLAY_DIGEST:' not in line], sep='\n')
+    sys.exit(0)
 if args.rush_wave_defence_probe:
     passed = [line for line in run_lines if 'RUSH_WAVE_PASS:' in line]
     if len(passed) != 1:
