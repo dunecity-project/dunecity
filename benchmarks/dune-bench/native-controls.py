@@ -15,6 +15,8 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 MODES = ('seat-none', 'all-ai')
+sys.path.insert(0, str(ROOT / 'tools/dune-bench'))
+from prepare import native_roster, observer_roster
 
 
 def digest(path):
@@ -83,7 +85,7 @@ def native_log(path):
     checkpoints, final_houses = {}, {}
     scenario = None
     result = None
-    proof = dict(observer_markers=[], observing=[], roster=[], finals=[])
+    proof = dict(observer_roster=[], observing=[], roster=[], finals=[])
     with path.open(errors='replace') as stream:
         for line in stream:
             match = re.search(r'PROBE_DIGEST: cycle=(\d+) digest=([0-9a-f]+)', line)
@@ -91,10 +93,9 @@ def native_log(path):
                 checkpoints[match[1]] = str(int(match[2], 16))
                 if re.search(r'\bfinal=1\b', line):
                     proof['finals'].append(dict(cycle=int(match[1]), digest=checkpoints[match[1]]))
-            match = re.search(r'AGENT_SEAT_OBSERVER: house=(\d+) quantbot_commanders=(\d+) registered_humans=(\d+)', line)
-            if match:
-                proof['observer_markers'].append(dict(house=int(match[1]),
-                    quantbot_commanders=int(match[2]), registered_humans=int(match[3])))
+            row = native_roster(line)
+            if row is not None:
+                proof['observer_roster'].append(row)
             match = re.search(r'SCENARIO_SETUP:[^\n]*\bobserving=(\d+)\b', line)
             if match:
                 proof['observing'].append(int(match[1]))
@@ -119,9 +120,9 @@ def require_observer(outcome, cell, mode):
     proof = outcome['native_evidence']
     controlled = 0 if cell['house'] == 'harkonnen' else 1
     if mode == 'seat-none':
-        expected = dict(house=controlled, quantbot_commanders=1, registered_humans=0)
-        if proof['observer_markers'] != [expected]:
-            raise RuntimeError('Native observer authority must prove the requested house, one commander and zero humans')
+        observer_roster(proof['observer_roster'], house=controlled,
+                        player_class='qBot' + cell['difficulty'].capitalize(),
+                        preset='none', game_id=outcome['game_id'])
     else:
         roster = proof['roster']
         if not proof['observing'] or set(proof['observing']) != {1} or len(roster) != 2 or \

@@ -87,6 +87,8 @@ A reply failure of any kind (empty completion or malformed/invalid decision) get
 
 First resolved attempt counts. Only native enemy elimination is a win; own elimination is a loss; the simulation deadline without elimination is `time_limit`, not a win. Infrastructure cut-offs (provider overload, process/network interruption) are censored, retained and replayed on the same cell; no substitute model or scripted builder. The runner makes bounded availability/interruption replays per invocation; invalid credentials/configuration stop the invocation for a corrected resume instead of wasting calls across the tier. Resume with exactly the same command/result directory; resolved cells are not rerun. Partial tiers and smoke have no ranked score.
 
+HTTP402 `insufficient_balance_error` is a **provider failure**, never an empty completion or model loss. Preserve its error and censored attempt, stop new paid work, restore the provider balance, then resume the same result directory. The runner does not automatically hammer an exhausted account or substitute another model.
+
 Native end acknowledgements are authoritative observations. The shared client drains backend shutdown within its configured native timeout (default180seconds), not the former hard-coded10seconds. A teardown error after that acknowledgement retains the actual final state and is recorded as `native_shutdown_failure` in the per-game score; it cannot turn an already-resolved model game into a best-of replay. A failure before an end acknowledgement remains a separate transport/execution failure.
 
 Native transport details for harness implementers live in `tests/ai/agent_seat.py`: schema1 requests, game/turn IDs, bounded `advance`, one order batch per turn and idempotent identical retries. Public benchmark adapters receive **state and orders only**, not that transport. Native permissions remain outside the model.
@@ -96,6 +98,8 @@ Native transport details for harness implementers live in `tests/ai/agent_seat.p
 An optional `configuration` object in your metadata records exact prompt/tool/memory/playbook parameters and immutable source/input digests. The runner preserves it as `harness.configuration.external`, alongside execution settings, and hashes the combined configuration. Prefer immutable repository commit URLs; a version label alone does not prove an external program stayed unchanged.
 
 Per-cell primary time/call/reply/cost fields describe the first resolved game. The `attempts` array retains every censored prefix and charge; `summary` totals calls and known costs across all retained attempts, including unfinished cells. Unknown charges remain null. A provider interruption is not a bad-model reply; summary `reply_failures` counts resolved failed cells, while per-attempt counters retain individual format corrections.
+
+Dollar receipts are summed as decimal amounts before writing the JSON number, so validating a result on a different supported Python version does not change its monetary total.
 
 Declare `--billing subscription`, `pay_per_use` or `unreported`. Direct MiniMax defaults to `pay_per_use`; coding-agent/custom adapters default to `unreported`, never an inference from the executable name. The result records `harness.configuration.billing`; subscription/unreported cash costs are null. Raw token-price estimates remain evidence, not cash charges.
 

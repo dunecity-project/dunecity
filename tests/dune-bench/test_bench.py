@@ -2,6 +2,7 @@
 """Public manifest, score-integrity, resume and reply-reliability regressions."""
 import copy
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ from types import SimpleNamespace
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / 'tools/dune-bench'
@@ -53,8 +54,27 @@ class ManifestContract(unittest.TestCase):
         for cell in manifest['cells']:
             self.assertIsNotNone(cell['expected_control']['outcome'], cell['id'])
         for path in sorted((ROOT / 'benchmarks/dune-bench/results').rglob('result.json')):
-            with self.subTest(path=path.name):
+            with self.subTest(path=path.relative_to(ROOT)):
                 common.validate_result(common.load(path), manifest)
+
+    def test_native_roster_rejects_extra_seats_humans_or_changed_permissions(self):
+        proof = module(TOOLS / 'prepare.py', 'bench_native_roster_proof')
+        row = proof.native_roster(
+            'AGENT_SEAT_ROSTER: match_id=g game_id=g house=1 team=1 player_id=17 '
+            'class=qBotHard preset=none registered_humans=0 observing=1 '
+            'plan_building_sites=1 plain_control=0')
+        expected = dict(house=1, player_class='qBotHard', preset='none', game_id='g')
+        self.assertIs(proof.observer_roster([row], **expected), row)
+        for key, value in (('house', '0'), ('class', 'qBotEasy'), ('preset', 'builder'),
+                           ('registered_humans', '1'), ('observing', '0'),
+                           ('plan_building_sites', '0'), ('plain_control', '1'),
+                           ('match_id', 'other'), ('game_id', 'other')):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                proof.observer_roster([dict(row, **{key: value})], **expected)
+        with self.assertRaises(ValueError):
+            proof.observer_roster([row, dict(row, house='0')], **expected)
+        with self.assertRaises(ValueError):
+            proof.observer_roster([], **expected)
 
     def test_core_reproduces_the_eight_published_settings_not_just_a_count(self):
         manifest = common.load(ROOT / 'benchmarks/dune-bench/1.0.0.json')
@@ -129,6 +149,36 @@ class ScoringContract(unittest.TestCase):
         self.assertEqual(summary['model_calls'], 6)
         self.assertIsNone(summary['cost_usd'])
         self.assertEqual(common.summarize([result_cell('reply_failure')], 1, 'core')['wins'], 0)
+
+    def test_decimal_costs_include_censored_prefix_without_float_sum_drift(self):
+        cell = result_cell(attempts=[attempt(None, cost=.1), attempt('won', 2, cost=.2)])
+        summary = common.summarize([cell], 1, 'core')
+        self.assertEqual(summary['cost_usd'], .3)
+        self.assertEqual(summary['infrastructure_attempts'], 1)
+
+    def test_account_balance_failure_is_censored_without_automatic_retry(self):
+        import agent_seat_minimax as minimax
+        import urllib.error
+        client = minimax.MiniMaxClient.__new__(minimax.MiniMaxClient)
+        client._key, client.ledger = 'test-not-a-credential', Mock()
+        error = urllib.error.HTTPError(minimax.ENDPOINT, 402, 'Payment Required', {},
+                    io.BytesIO(b'{"error":{"type":"insufficient_balance_error"}}'))
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            with patch.object(minimax.urllib.request, 'urlopen', side_effect=error) as provider:
+                with self.assertRaisesRegex(RuntimeError, 'HTTP 402') as rejected:
+                    client.complete('MiniMax-M4', 'instructions', '{}', 1,
+                                    directory / 'provider-error.json', 'g')
+            provider.assert_called_once()
+            failure = dict(type=type(rejected.exception).__name__, message=str(rejected.exception),
+                           attempts=[dict(error=str(rejected.exception), tokens=None)])
+            score = dict(game_id='g', execution_status='failed', outcome='time_limit',
+                         failure=failure, scorecard=dict(agent_calls=1))
+            self.assertIsNone(runner.classify(score))
+            self.assertFalse(runner.retryable_infrastructure(score, dict(returncode=1), False))
+            self.assertEqual(runner.accounting(directory, score, directory / 'ledger.json')[:2], (1, 0))
+            history = module(TOOLS / 'import_history.py', 'bench_history_provider_failure')
+            self.assertEqual(history.classify(score, failure)[:2], ('infrastructure_failure', None))
 
     def test_native_end_game_after_a_provider_cutoff_is_not_a_scored_timeout(self):
         score = dict(execution_status='failed', outcome='time_limit', failure=dict(type='TimeoutError'))

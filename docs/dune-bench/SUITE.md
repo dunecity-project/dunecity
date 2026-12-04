@@ -6,6 +6,15 @@ native observations, original evidence hashes and build identities. Historical
 native winners are references, not assertions that a newer game must reproduce
 those winners. No gameplay, protocol or save rule is changed by this suite.
 
+The annotated release tags `dune-bench-1.0.0-controls-source`
+(`d31d2eab144c7003c5608401865d04476903a023`) and
+`dune-bench-1.0.0-controls-collector`
+(`5e08834a796c1364ca719c74d08abf0c0f0f4b8c`) preserve the exact native
+source and ACK-first recording code used for these yardsticks. Check out the
+first to build the recorded game; check out the second to inspect/reproduce the
+collector and its twelve clean deterministic repeats. They are control
+provenance tags, not a claim that later game builds must keep the same outcomes.
+
 ## Tiers and exact settings
 
 | Tier | Cells | Ranking | Coverage |
@@ -174,6 +183,13 @@ purchase; they do **not** erase authored units. Actual initial CY/MCV positions
 are retained in canonical control records. Four Quadrants' INI MCV anchors are
 (127,127)/(0,0); observed first deployed yards are (110,110)/(15,16). Do not
 confuse a configured start hint with a built-yard coordinate.
+
+Free observer-builder probes also verified both Four Quadrants corners, not just
+all-AI play. QuantBot moved the owned MCV from(127,127) to(110,110), where the
+single `deploy` order was accepted atcycle2250(36s); a real yard existed at2251.
+From(0,0), deployment was accepted atcycle1875(30s), with a real yard at1876.
+No model calls or explicit MCV movement orders were used. These are bounded
+seat-usability checks, not model wins or ranked games.
 
 ### Every evaluated family: physical and faction slices
 

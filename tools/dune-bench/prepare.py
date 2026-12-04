@@ -25,6 +25,27 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 
+
+def native_roster(line):
+    marker = 'AGENT_SEAT_ROSTER:'
+    if marker not in line:
+        return None
+    return dict(re.findall(r'([a-z_]+)=([^\s]+)', line.split(marker, 1)[1]))
+
+
+def observer_roster(rows, *, house, player_class, preset, game_id):
+    """Require the marker guarded natively by one matching QuantBot and no humans."""
+    iterator = iter(rows)
+    row = next(iterator, None)
+    expected = dict(house=str(house), **{'class': player_class}, preset=preset,
+                    registered_humans='0', observing='1', plan_building_sites='1',
+                    plain_control='0', game_id=game_id, match_id=game_id)
+    if row is None or next(iterator, None) is not None or any(
+            row.get(key) != value for key, value in expected.items()):
+        raise ValueError('Native observer must prove the requested sole QuantBot, zero humans and canonical permissions')
+    return row
+
+
 FORMAT = 1
 BUILD_RECIPE = "dune-bench-native-release-v1"
 RECIPE = "dune-bench-native-observer-release-v1"
@@ -524,6 +545,7 @@ def _control_fixture(runtime: dict, root: Path, output: Path) -> dict:
                    partner_difficulty="hard", enemy_difficulty="hard",
                    extra_args=("--prebuilt-probe", runtime["probe"], "--no-ai-telemetry")) as game:
         capabilities = game.request("get_capabilities")
+        _atomic_json(output / "none/capabilities.json", capabilities)
         rules = {key: capabilities[key] for key in ("plan_building_sites", "quantbot_ai_plan_building")}
         if rules["quantbot_ai_plan_building"] is not False:
             raise ValueError("Canonical observer fixture unexpectedly enabled QuantBot AI planning")
@@ -546,10 +568,10 @@ def _control_fixture(runtime: dict, root: Path, output: Path) -> dict:
         ordinary_env.update(BALANCE_LOCAL_SPECTATOR="1", BALANCE_DIGEST_CYCLES="1875")
         with seat.native_launch(Path(runtime["build_dir"]), output / "ordinary"), (output / "ordinary-launcher.log").open("w") as log:
             subprocess.run(command, env=ordinary_env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
-    seat_text = (output / "none/game/run.log").read_text()
-    markers = re.findall(r"AGENT_SEAT_OBSERVER: house=(\d+) quantbot_commanders=(\d+) registered_humans=(\d+)", seat_text)
-    if markers != [("1", "1", "0")]:
-        raise ValueError("Native observer did not prove one commander and zero registered humans")
+    with (output / "none/game/run.log").open() as log:
+        native_observer = observer_roster((row for row in map(native_roster, log) if row is not None),
+                                         house=1, player_class="qBotHard", preset="none",
+                                         game_id=final["game_id"])
     ordinary_text = (output / "ordinary/run.log").read_text()
     if not re.search(r"SCENARIO_SETUP:[^\n]*\bobserving=1\b", ordinary_text):
         raise ValueError("Ordinary native control did not create a real observer")
@@ -574,7 +596,7 @@ def _control_fixture(runtime: dict, root: Path, output: Path) -> dict:
                   "recipe": runtime["recipe"], "seat_route": SEAT_ROUTE, "source_sha": runtime["source_sha"],
                   "binary_sha256": runtime["binary_sha256"], "data_sha256": runtime["data_sha256"],
                   "cycle": 3750, "capabilities": rules,
-                  "native_observer": {"house": 1, "quantbot_commanders": 1, "registered_humans": 0},
+                  "native_observer": native_observer,
                   "ordinary_roster": [{"house": int(h), "team": int(team), "players": players} for h, team, players in rosters],
                   "checkpoints": checkpoints, "ordinary_native_digest": ordinary.get(3750),
                   "seat_none_digest": samples[3750], "expected_digest": None, "match": match})

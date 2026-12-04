@@ -8,13 +8,12 @@ remain decisive. Raw traces and private filesystem locations are not published.
 import argparse
 from collections import defaultdict
 from datetime import datetime, timezone
-from decimal import Decimal
 import hashlib
 import json
 from pathlib import Path
 import re
 
-from common import atomic_json, object_digest, sha256, summarize, validate_result
+from common import atomic_json, money, object_digest, sha256, summarize, validate_result
 
 
 REPOSITORY = 'https://github.com/dunecity-project/dunecity'
@@ -55,10 +54,6 @@ def write_if_changed(path, value):
         atomic_json(path, value)
 
 
-def money(values):
-    return float(sum((Decimal(str(value)) for value in values), Decimal(0)))
-
-
 def legacy_harness_error(kind, message):
     # This old helper ValueError escaped the correction path: a censored harness defect.
     return kind == 'ValueError' and message == 'standing plan permits at most ten next items per producer'
@@ -72,14 +67,18 @@ def reply_error(kind, message):
 
 
 def classify(score, failure):
-    # A reporting/transport failure cannot undo a native terminal result.
+    kind = failure.get('type', '') if failure else ''
+    message = failure.get('message', '') if failure else ''
+    provider_failure = kind in ('HTTPError', 'URLError') or re.search(r'\bHTTP [45]\d\d\b', message)
+    # Native terminal results survive reporting/teardown failures, not provider cut-offs.
     outcome = score.get('outcome')
-    if outcome in ('won', 'lost', 'time_limit'):
+    if outcome in ('won', 'lost', 'time_limit') and not provider_failure:
         return 'resolved', outcome, None
     if failure is None:
         raise ValueError(f"Unclassified nonterminal score: {score['game_id']}")
-    kind, message = failure.get('type', ''), failure.get('message', '')
     reason = f'{kind}: {message}'
+    if provider_failure:
+        return 'infrastructure_failure', None, reason
     if legacy_harness_error(kind, message):
         return 'infrastructure_failure', None, reason + ' (legacy harness defect; no format correction)'
     if reply_error(kind, message):

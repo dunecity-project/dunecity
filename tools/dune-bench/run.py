@@ -14,7 +14,7 @@ import time
 import uuid
 
 from common import (ROOT, atomic_json, evidence, first_resolved, game_block, harness_block,
-                    load, lock, now, object_digest, sha256, summarize, validate_document,
+                    load, lock, money, now, object_digest, sha256, summarize, validate_document,
                     validate_manifest, validate_result)
 
 HERE = Path(__file__).resolve().parent
@@ -118,7 +118,7 @@ def accounting(directory, score, ledger):
         except json.JSONDecodeError:
             pass  # A process can be interrupted during its first, pre-call notes write.
     calls = max(calls, observed_calls)
-    cost = sum(prices) if prices and all(price is not None for price in prices) else None
+    cost = money(prices) if prices and all(price is not None for price in prices) else None
     if game_id and ledger.exists():
         with lock(ledger.with_suffix('.lock')):
             game = load(ledger).get('games', {}).get(game_id)

@@ -1,6 +1,7 @@
 """Dune Bench's deterministic file, schema and scoring rules (stdlib only)."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from decimal import Decimal
 import fcntl
 import hashlib
 import json
@@ -207,6 +208,11 @@ def evidence(path, base):
     return {'path': relative.as_posix(), 'sha256': sha256(path)}
 
 
+def money(values):
+    """Sum decimal receipt amounts identically across supported Python versions."""
+    return float(sum((Decimal(str(value)) for value in values), Decimal(0)))
+
+
 def first_resolved(attempts):
     for attempt in attempts:
         if attempt['classification'] == 'resolved':
@@ -230,7 +236,7 @@ def summarize(cells, total, tier, pending_attempts=()):
                 time_limits=outcomes.count('time_limit'), reply_failures=outcomes.count('reply_failure'),
                 infrastructure_attempts=sum(attempt['classification'] == 'infrastructure_failure' for attempt in attempts),
                 model_calls=sum(attempt['model_calls'] for attempt in attempts),
-                cost_usd=sum(costs) if costs and all(cost is not None for cost in costs) else None,
+                cost_usd=money(costs) if costs and all(cost is not None for cost in costs) else None,
                 win_rate=outcomes.count('won') / count if count and ranked else None,
                 control_wins=controls.count('won'), control_total=len(controls),
                 control_win_rate=controls.count('won') / len(controls) if controls and ranked else None,
