@@ -534,8 +534,11 @@ void MapEditor::loadMap(const std::string& filepath) {
         const std::string destination = dirs[multiplayer ? 3 : 1];
         const std::string stem = getBasename(filepath, true) + " - copy";
         lastSaveName = destination + stem + ".ini";
-        for(int suffix = 2; existsFile(lastSaveName); ++suffix)
+        for(int suffix = 2; ; ++suffix) {
+            auto existing = lastSaveName;
+            if(!getCaseInsensitiveFilename(existing)) break;
             lastSaveName = destination + stem + " " + std::to_string(suffix) + ".ini";
+        }
     }
 
     // do the actual loading
@@ -584,11 +587,12 @@ void MapEditor::saveMap(const std::string& filepath) {
        || MapCatalogue::isCommunityMap(filepath)
        || (loadedAsCopy && std::filesystem::weakly_canonical(filepath) == std::filesystem::weakly_canonical(sourceMapPath)))
         throw std::runtime_error("Save a copy in SP User Maps or MP User Maps; installed maps are read-only.");
+    std::filesystem::create_directories(parent);
     if(!loadedINIFile) {
         std::string comment = "Created with Dune City " + getDisplayVersion() + " Map Editor.";
         loadedINIFile = std::make_unique<INIFile>(false, comment);
     }
-    const auto projection = projectMapData();
+    auto projection = projectMapData();
     for(const auto& section : nonRoundTripSections) {
         const auto previous = loadedProjection.find(section);
         const auto current = projection.find(section);
@@ -659,7 +663,7 @@ void MapEditor::saveMap(const std::string& filepath) {
     Workshop::saveMap(filepath, ModManager::instance().getActiveModName());
 
     lastSaveName = filepath;
-    loadedProjection = projection;
+    loadedProjection = std::move(projection);
     loadedAsCopy = false;
     sourceMapPath = filepath;
     bChangedSinceLastSave = false;

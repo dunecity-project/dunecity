@@ -8,6 +8,9 @@ void verifyEditorInstalledMaps() {
     namespace fs = std::filesystem;
     const auto dirs = MapCatalogue::directories();
     const auto previousMod = ModManager::instance().getActiveModName();
+    std::vector<std::pair<std::string, std::string>> pakHashes;
+    for(const auto& pak : pFileManager->pakFiles)
+        pakHashes.emplace_back(pak->getPakFilename(), Dune2RAssetManager::sha256File(pak->getPakFilename()));
     const std::array<std::string, 3> sources = {dirs[0], dirs[2], CampaignMapLibrary::exportMaps()};
     int loaded = 0, refused = 0;
     std::string editableSource;
@@ -35,6 +38,10 @@ void verifyEditorInstalledMaps() {
                 SDL_Log("EDITOR_MAP_REFUSED: %s: %s", file.c_str(), error.what());
                 ++refused;
                 menuRequire(readCompleteFile(path) == original, "Failed editor load changed its source");
+                bool refusedSave = false;
+                const auto unsafeCopy = dirs[1] + "unsafe-editor-copy.ini";
+                try { editor.saveMap(unsafeCopy); } catch(const std::runtime_error&) { refusedSave = true; }
+                menuRequire(refusedSave && !existsFile(unsafeCopy), "An incompletely loaded map can still be saved");
                 continue;
             }
             const auto projection = editor.loadedProjection;
@@ -83,6 +90,9 @@ void verifyEditorInstalledMaps() {
         authored.setStringValue("BASIC", "License", "CC-BY-SA-4.0");
         authored.setStringValue("Player1", "EditorPreserveUnknown", "authored team data");
         authored.setStringValue("CityScenario", "EditorPreserveUnknown", "authored city data");
+        // A diagonal infantry facing is normalized by the editor model. It must
+        // remain in an untouched collection, and a lossy rewrite must be refused.
+        authored.setStringValue("UNITS", "ID999999", "Player1,Soldier,256,0,32,Guard", false);
         authored.saveChangesTo(community);
         INIFile sidecar(false, "");
         sidecar.setBoolValue("Workshop", "Immutable", true);
@@ -128,6 +138,18 @@ void verifyEditorInstalledMaps() {
                 && edited.getStringValue("CityScenario", "EditorPreserveUnknown") == "authored city data",
                 "Edited copy stripped attribution, team data or city data");
     menuRequire(readCompleteFile(community) == protectedBytes, "Editing changed the community original");
+    const auto preservedCopy = readCompleteFile(copy);
+    auto unit = std::find_if(editor.getUnitList().begin(), editor.getUnitList().end(),
+        [](const auto& entry) { return entry.id == 999999; });
+    menuRequire(unit != editor.getUnitList().end(), "Unsupported-facing test unit did not load");
+    unit->health = 128;
+    bool refusedLossyRewrite = false;
+    try { editor.saveMap(copy); }
+    catch(const std::runtime_error& error) {
+        refusedLossyRewrite = std::string(error.what()).find("[units]") != std::string::npos;
+    }
+    menuRequire(refusedLossyRewrite && readCompleteFile(copy) == preservedCopy,
+                "Editing normalized object data silently rewrote an authored collection");
     {
         CustomPlaySetup setup; setup.mods = ModManager::instance().listModChoices(); setup.rules = effectiveGameOptions;
         CustomGameMenu chooser(false, false, &setup);
@@ -140,6 +162,8 @@ void verifyEditorInstalledMaps() {
     for(const auto& path : {community, copy, collision}) {
         fs::remove(path); fs::remove(path + ".workshop.ini");
     }
+    for(const auto& pak : pakHashes)
+        menuRequire(Dune2RAssetManager::sha256File(pak.first) == pak.second, "Editor round trips changed a shipped PAK");
     menuRequire(loaded > 0, "No shipped maps round-tripped through the real editor loader");
     menuRequire(ModManager::instance().setActiveMod(previousMod), "Editor fixture did not restore the gameplay mod");
     SDL_Log("EDITOR_MAP_ROUND_TRIP: %d loaded/saved/reloaded, %d explicitly refused; source bytes unchanged", loaded, refused);

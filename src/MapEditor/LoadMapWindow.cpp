@@ -285,13 +285,16 @@ void LoadMapWindow::onMapTypeChange(int buttonID)
 
 void LoadMapWindow::onMapListSelectionChange(bool bInteractive)
 {
-    loadButton.setEnabled(true);
+    loadButton.setEnabled(mapList.getSelectedIndex() >= 0);
 
     if(mapList.getSelectedIndex() < 0) {
         return;
     }
 
     const std::string& mapFilename = entries[mapList.getSelectedIndex()].path;
+    const bool userOwned = entries[mapList.getSelectedIndex()].userOwned;
+    loadButton.setText(userOwned ? _("Load") : _("Load copy"));
+    loadButton.setTooltipText(userOwned ? "" : _("The original is protected. Save writes a copy to your user maps."));
 
     INIFile inimap(mapFilename);
 
