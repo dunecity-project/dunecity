@@ -12,7 +12,7 @@ from agent_seat import Game, ROOT
 
 BASE = 'size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
 ARMS = ('rush-spending', 'rush-delay', 'rush-spend-delay')
-EVENTS = ('rush_army_spending', 'rush_upgrade_hold')
+EVENTS = ('rush_army_spending', 'rush_upgrade_hold', 'rush_first_wave', 'rush_start_kit_guard', 'rush_first_wave_retry')
 ECONOMIC = {'Carryall', 'Harvester', 'MCV', 'Frigate', 'Sandworm'}
 ECONOMIC_IDS = {27, 30, 31, 34, 38}  # data.h, same vanilla types as above.
 
@@ -41,10 +41,20 @@ def measure(directory, *, save=False):
         curves[str(minute)] = dict(seconds=sample['seconds'], age_seconds=minute * 60 - sample['seconds'],
             completed=score['seconds'] >= minute * 60, builder_army=army_value(sample['army']),
             quantbot_army=army_value(sample['enemy_army']))
+    opening_peak = 0
+    first_floor = None
+    for sample in samples:
+        if sample['seconds'] > 360:
+            break
+        value = army_value(sample['enemy_army'])
+        opening_peak = max(opening_peak, value)
+        if first_floor is None and value >= 2400:
+            first_floor = sample['seconds']
     counts = {owner: Counter(), enemy: Counter()}
     waves = {owner: None, enemy: None}
     pending, born = {}, {}
     effects = Counter()
+    commander = None
     first_scramble = first_hold = None
     damage = army_damage = orders_sent = 0
     early_damage = early_paid_damage = prewave_paid_damage = 0
@@ -65,6 +75,8 @@ def measure(directory, *, save=False):
                     pending.setdefault((data['builder'], data['item']), []).append(cycle)
                 elif event == EVENTS[1] and first_hold is None:
                     first_hold = cycle
+                elif event == 'rush_first_wave':
+                    commander = dict(seconds=cycle * .016, details=data)
                 elif event == 'unit_produced':
                     key = (data['builder'], data['item'])
                     born[data['object']] = data['item']
@@ -102,6 +114,8 @@ def measure(directory, *, save=False):
             following_120s_damage=damage, following_120s_new_army_damage=army_damage),
         combat=dict(first_6m_damage=early_damage, first_6m_paid_unit_damage=early_paid_damage,
             pre_first_wave_paid_unit_damage=prewave_paid_damage),
+        opening_army=dict(peak_observed=opening_peak, first_floor_observed_seconds=first_floor),
+        first_wave_activation=commander,
         own_switch_activations=sum(counts[owner][e] for e in EVENTS),
         probe_sha256=summary['probeBinaryHash'], source=summary.get('sourceCommit'),
         model=score['run'].get('model'), tokens=score.get('scorecard', {}).get('tokens'),
@@ -338,7 +352,8 @@ def replay(args):
         mod=setup['mod'], level=setup['level'], fog=setup['fog'], skirmish=setup['map'],
         house='harkonnen' if score['house'] == 0 else 'atreides',
         partner_difficulty=setup['partner_difficulty'], enemy_difficulty=setup['enemy_difficulty'],
-        swap_starts=setup.get('swap_starts', False), enemy_style=setup.get('enemy_style'),
+        swap_starts=setup.get('swap_starts', False),
+        enemy_style=args.replay_enemy_style if args.replay_enemy_style is not None else setup.get('enemy_style'),
         extra_args=['--prebuilt-probe', str(args.prebuilt_probe)])
     checkpoints = orders = 0
     with Game(args.build_dir, args.results, **kwargs) as game:
@@ -351,7 +366,7 @@ def replay(args):
                     orders += 1
                 elif row['kind'] == 'results':
                     if actual['results'] != expected['results']:
-                        raise AssertionError(f'OFF order receipts changed at batch {orders}')
+                        raise AssertionError(f'Recorded order receipts changed at batch {orders}')
                 elif row['kind'] in ('state', 'observed', 'end'):
                     if expected['turn_id'] > game.state['turn_id']:
                         delta = expected['cycle'] - game.state['cycle']
@@ -362,13 +377,13 @@ def replay(args):
                         actual = game.get_state()
                     for key in ('cycle', 'digest', 'outcome', 'turn_id'):
                         if actual[key] != expected[key]:
-                            raise AssertionError(f'OFF replay checkpoint {checkpoints} changed {key}: {actual[key]} != {expected[key]}')
+                            raise AssertionError(f'Replay checkpoint {checkpoints} changed {key}: {actual[key]} != {expected[key]}')
                     checkpoints += 1
         if any(game.state[key] != score[key] for key in ('cycle', 'digest', 'outcome', 'turn_id')):
-            raise AssertionError('OFF replay did not reproduce its terminal score')
+            raise AssertionError('Replay did not reproduce its terminal score')
     proof = dict(original=str(original), checkpoints=checkpoints, order_batches=orders, model_calls=0,
         cycle=score['cycle'], digest=score['digest'], outcome=score['outcome'],
-        probe_sha256=hashlib.sha256(args.prebuilt_probe.read_bytes()).hexdigest())
+        probe_sha256=hashlib.sha256(args.prebuilt_probe.read_bytes()).hexdigest(), enemy_style=kwargs['enemy_style'])
     (args.results / 'replay-proof.json').write_text(json.dumps(proof, indent=2) + '\n')
     print(json.dumps(proof), flush=True)
 
@@ -387,6 +402,7 @@ def main():
     parser.add_argument('--minutes', type=int, default=30)
     parser.add_argument('--ledger', type=Path)
     parser.add_argument('--replay', type=Path)
+    parser.add_argument('--replay-enemy-style', help='Apply a different enemy overlay while retaining every exact replay assertion')
     parser.add_argument('--recordings', type=Path, help='Read-only M4 ladder directory for recorded Hard build orders')
     parser.add_argument('--off-baseline-root', type=Path, help='Read-only completed M4 OFF ladder with matching setup')
     args = parser.parse_args()

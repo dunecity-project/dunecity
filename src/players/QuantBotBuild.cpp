@@ -160,12 +160,18 @@ bool QuantBot::simpleTechPolicyActive() const {
         && (difficulty == Difficulty::Medium || difficulty == Difficulty::Hard || difficulty == Difficulty::Brutal);
 }
 
+bool QuantBot::rushStartKitAllowsOpening() const {
+    return !botConfig().force.rushStartKitGuard
+        || (initialMilitaryValue < 2400 && initialItemCount[Structure_HighTechFactory] == 0);
+}
+
 bool QuantBot::rushOpeningActive(int completedArmyValue) const {
     const auto& f = botConfig().force;
     return (f.rushArmySpending || f.rushUpgradeDelay)
         && currentGame && gameMode == GameMode::Custom && !campaignPolicyApplies() && !builderOnly()
         && (difficulty == Difficulty::Medium || difficulty == Difficulty::Hard || difficulty == Difficulty::Brutal)
         && getGameCycleCount() < MILLI2CYCLES(6 * 60000) && completedArmyValue < 2400
+        && rushStartKitAllowsOpening()
         && getHouse()->getNumItems(Structure_ConstructionYard) > 0
         && getAIRefineryBays() > 0 && getAIHarvesterCount() > 0
         && (getHouse()->hasHeavyFactory() || getHouse()->getNumItems(Structure_LightFactory) > 0);
@@ -1247,6 +1253,14 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
         pass.rushArmySpending = f.rushArmySpending;
         pass.rushUpgradeDelay = f.rushUpgradeDelay;
     }
+    if (botConfig().force.rushStartKitGuard && !rushStartKitAllowsOpening()
+        && (botConfig().force.rushArmySpending || botConfig().force.rushUpgradeDelay
+            || botConfig().force.rushFirstWave)
+        && currentGame && gameMode == GameMode::Custom && !campaignPolicyApplies() && !builderOnly()
+        && difficulty >= Difficulty::Medium && getGameCycleCount() < MILLI2CYCLES(6 * 60000))
+        traceDecision("rush_start_kit_guard", AITelemetry::Record()
+            .set("initial_military", initialMilitaryValue)
+            .set("initial_high_tech", initialItemCount[Structure_HighTechFactory]));
     pass.militaryValue += pass.queuedMilitaryValue;
     // Effective military planning budget for this pass, computed once now that the
     // queue-inclusive army value and the cash are known. It equals the configured

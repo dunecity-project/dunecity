@@ -1338,7 +1338,8 @@ if args.anti_rush_probe:
     passed = [line for line in run_lines if 'ANTI_RUSH_PASS:' in line]
     if len(passed) != 1:
         raise RuntimeError('Anti-rush real-path activation/completion assertions did not finish exactly once')
-    print(*[line for line in run_lines if 'ANTI_RUSH_CASE:' in line or 'ANTI_RUSH_PASS:' in line], sep='\n')
+    print(*[line for line in run_lines if any(marker in line for marker in
+        ('ANTI_RUSH_CASE:', 'FIRST_WAVE_CASE:', 'ANTI_RUSH_PASS:'))], sep='\n')
     sys.exit(0)
 if args.city_lessons_probe:
     for line in run_lines:
