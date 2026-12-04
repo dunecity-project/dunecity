@@ -240,6 +240,22 @@ class HarnessReceipts(unittest.TestCase):
         self.assertEqual(codex['total'], 23992)
         self.assertIsNone(loop.token_counts(None))
 
+    def test_games_share_a_subscription_start_clock_without_spending_simulation_time(self):
+        now = [100.]
+        def sleep(seconds):
+            now[0] += seconds
+        with TemporaryDirectory() as directory, patch.object(loop.time, 'time', side_effect=lambda: now[0]), patch.object(loop.time, 'sleep', side_effect=sleep):
+            clock = Path(directory) / 'clock'
+            loop.pace_model_start(clock, 10)
+            self.assertEqual(now[0], 100.)
+            now[0] = 103.
+            loop.pace_model_start(clock, 10)
+            self.assertEqual(now[0], 110.)
+            now[0] = 112.
+            loop.pace_model_start(clock, 10)
+            self.assertEqual(now[0], 120.)
+            self.assertEqual(float(clock.read_text()), 120.)
+
 
 if __name__ == '__main__':
     unittest.main()

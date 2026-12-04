@@ -145,8 +145,29 @@ def planning_view(state, args):
 
 
 
+def pace_model_start(path, spacing):
+    """Serialize subscription request starts across games, without changing simulation time."""
+    import fcntl
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a+') as clock:
+        fcntl.flock(clock, fcntl.LOCK_EX)
+        clock.seek(0)
+        prior = clock.read()
+        delay = max(0, (float(prior) if prior else 0) + spacing - time.time())
+        if delay:
+            time.sleep(delay)
+        clock.seek(0)
+        clock.truncate()
+        clock.write(str(time.time()))
+        clock.flush()
+
+
 def run_command(command, payload, stdout_path, stderr_path, timeout):
     start = time.monotonic()
+    clock = os.environ.get('AGENT_SEAT_MODEL_CLOCK')
+    if command[0] == 'omp' and clock:
+        pace_model_start(clock, float(os.environ.get('AGENT_SEAT_MODEL_START_SPACING', '10')))
     with stdout_path.open('wb') as stdout, stderr_path.open('wb') as stderr:
         process = subprocess.Popen(command, stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
                                    stdout=stdout, stderr=stderr, start_new_session=True)

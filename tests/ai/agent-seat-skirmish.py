@@ -47,10 +47,14 @@ def main():
     parser.add_argument('--swap-starts', action='store_true')
     parser.add_argument('--minutes', type=int, default=30)
     parser.add_argument('--build-sha', required=True)
+    parser.add_argument('--agent-timeout', type=int, default=600, help='Bound provider-advised subscription backoff while native game stays paused')
+    parser.add_argument('--model-start-spacing', type=float, default=10, help='Shared seconds between subscription request starts')
     args = parser.parse_args()
     args.results.mkdir(parents=True, exist_ok=True)
     runtime = args.runtime.resolve()
-    env = dict(os.environ, DUNECITY_HEADLESS_MOD_CACHE=str(runtime / 'mod-cache'), AGENT_SEAT_CONCURRENCY_LIMIT='2')
+    env = dict(os.environ, DUNECITY_HEADLESS_MOD_CACHE=str(runtime / 'mod-cache'), AGENT_SEAT_CONCURRENCY_LIMIT='2',
+               AGENT_SEAT_MODEL_CLOCK=str(args.playbook_dir.resolve() / '.subscription-call-clock'),
+               AGENT_SEAT_MODEL_START_SPACING=str(args.model_start_spacing))
     samples, stop = [], threading.Event()
 
     def sample():
@@ -72,6 +76,7 @@ def main():
         command = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'),
                    '--build-dir', str(runtime / 'build'), '--prebuilt-probe', str(runtime / 'probe.app/Contents/MacOS/balance-probe'),
                    '--results', str(directory), '--minutes', str(args.minutes), '--seed', str(seed),
+                   '--agent-timeout', str(args.agent_timeout),
                    '--partner-difficulty', difficulty, '--enemy-difficulty', difficulty,
                    '--build-sha', args.build_sha, '--playbook-dir', str(args.playbook_dir),
                    '--learning', 'on' if arm == 'on' else 'off', '--preset', 'none' if arm == 'control' else 'builder']
