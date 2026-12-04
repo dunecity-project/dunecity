@@ -195,8 +195,9 @@ def main():
                     assert not any(row['later_refinery'] or row['lost_previous_win'] for row in comparison), 'New activation worsened refinery timing or reversed a win'
                 failed = False
             except Exception as error:
-                record.update(verdict='FAIL', error=repr(error))
-                errors.append(dict(number=number, id=case['id'], error=repr(error)))
+                message = f'{type(error).__name__}: {error}'
+                record.update(verdict='FAIL', error=message)
+                errors.append(dict(number=number, id=case['id'], error=message))
             finally:
                 for game in games:
                     finish_game(scratch, Path(game['directory']), failed)

@@ -89,7 +89,7 @@ def shipped_maps(minimum_players=2, maximum_players=2):
 
 def opening_states(directory):
     states, mcvs, blockers = {}, [], []
-    for line in (directory / 'run.log').read_text().splitlines():
+    for line in (directory / 'run.log').read_text(errors='replace').splitlines():
         if 'FIRST_REFINERY_OPENING:' in line:
             row = {key: int(value) for key, value in refinery.fields(line).items()}
             states.setdefault(row['house'], {})[row['cycle']] = row

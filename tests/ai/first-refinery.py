@@ -39,7 +39,7 @@ def fields(line):
 
 
 def read_result(directory, expected_houses=2):
-    lines = (directory / 'run.log').read_text().splitlines()
+    lines = (directory / 'run.log').read_text(errors='replace').splitlines()
     houses, first, income, census, configs = {}, {}, {}, {}, {}
     digests, sites, openings, audits, result = [], [], {}, {}, None
     for line in lines:
