@@ -846,7 +846,7 @@ StrikeStagingHoldMinutes=3
 # safe rock to a fully founded Refinery if none is reachable. Custom non-city only.
 FirstRefineryBridge=0
 # Stateless first custom non-city spice-dependent yard recovery: reject candidate
-# footprints occupied by the house's stationary units.
+# origins occupied by the house's stationary units; ordinary footprint clearance stays.
 FirstMcvSiteRecovery=0
 # Stateless existing-composition/technology experiment; paired outcomes rejected adoption.
 # Default OFF. No saved budget, save-format change or protocol change.

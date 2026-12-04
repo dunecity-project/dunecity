@@ -772,26 +772,25 @@ Coord QuantBot::findOpeningShoreLocation(const MCV* mcv) {
     for (const Coord at : geometry.sites)
         if (openingRefineryReachable(at, technology, danger.get())) {
             if (recoverFirstSite) {
-                // A movable guard is not necessarily leaving. Do not drive the first
-                // MCV onto it and then wait for clearance at the wrong footprint.
+                // The MCV must reach the origin before ordinary footprint clearance
+                // can run. Other footprint traffic retains that existing clearance.
                 // Read only our own units: their positions and orders are known.
                 const UnitBase* blocker = nullptr;
                 for (const auto* unit : getUnitList()) {
                     if (unit == mcv || unit->getOwner() != getHouse() || !unit->isActive()
                         || !unit->isAGroundUnit() || unit->isMoving()
                         || unit->getDestination() != unit->getLocation()) continue;
-                    const Coord location = unit->getLocation();
-                    if (location.x >= at.x && location.x < at.x + yardSize.x
-                        && location.y >= at.y && location.y < at.y + yardSize.y) {
+                    if (unit->getLocation() == at) {
                         blocker = unit;
                         break;
                     }
                 }
                 if (blocker) {
-                    traceDecision("first_mcv_site_recovery", AITelemetry::Record().set("mcv", mcv->getObjectID())
-                        .set("result", "stationary_own_footprint").set("unit", blocker->getObjectID())
-                        .set("x", at.x).set("y", at.y).set("unit_x", blocker->getLocation().x)
-                        .set("unit_y", blocker->getLocation().y));
+                    if (AITelemetry::log().enabled())
+                        traceDecision("first_mcv_site_recovery", AITelemetry::Record().set("mcv", mcv->getObjectID())
+                            .set("result", "stationary_own_origin").set("unit", blocker->getObjectID())
+                            .set("x", at.x).set("y", at.y).set("unit_x", blocker->getLocation().x)
+                            .set("unit_y", blocker->getLocation().y));
                     continue;
                 }
             }
