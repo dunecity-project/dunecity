@@ -10,8 +10,9 @@ inline void observe(Game& game) {
     static std::array<bool, NUM_HOUSES> refinerySeen{}, stallSeen{};
     if (!enabled()) return;
     const Uint32 cycle = game.getGameCycleCount();
-    for (const House* house : EliminationMatch::playingHouses(game)) {
-        const int h = house->getHouseID();
+    for (int h = 0; h < NUM_HOUSES; ++h) {
+        const House* house = game.getHouse(h);
+        if (!house || house->getPlayerList().empty()) continue;
         if (!refinerySeen[h] && house->getNumItems(Structure_Refinery)) {
             refinerySeen[h] = true;
             for (const auto* structure : structureList) {
