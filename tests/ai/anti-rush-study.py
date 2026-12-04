@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Matched enemy-only anti-rush studies and exact zero-model OFF transcript replay."""
+"""Matched enemy-only anti-rush studies and exact zero-model transcript replay."""
 import argparse
 from collections import Counter
 import hashlib
@@ -112,6 +112,28 @@ def measure(directory, *, save=False):
     return row
 
 
+def _index_off_baselines(directory):
+    indexed = {}
+    if directory is None:
+        return indexed
+    for path in sorted(directory.glob('ladder-*/score.json')):
+        score = json.loads(path.read_text())
+        run = score['run']
+        if (score['house'] not in (0, 1) or run.get('engine') != 'minimax'
+                or run.get('model') != 'MiniMax-M4' or run.get('enemy_style')
+                or run['map'] != BASE or run['preset'] != 'builder'
+                or run['partner_difficulty'] != run['enemy_difficulty']):
+            continue
+        if score.get('execution_status') != 'completed':
+            raise RuntimeError(f'Cannot reuse incomplete baseline {path}')
+        key = (run['enemy_difficulty'], 'harkonnen' if score['house'] == 0 else 'atreides',
+               bool(run.get('swap_starts', False)))
+        if key in indexed:
+            raise RuntimeError(f'Ambiguous OFF baseline {key}')
+        indexed[key] = path.parent
+    return indexed
+
+
 def run_game(args, arm, difficulty, house, swapped, *, specification=BASE, tag=''):
     seed = 42 if house == 'harkonnen' else 43
     name = f'{tag}{arm}-{difficulty}-{seed}-{house}' + ('-swapped' if swapped else '')
@@ -121,6 +143,14 @@ def run_game(args, arm, difficulty, house, swapped, *, specification=BASE, tag='
         if row['status'] != 'completed':
             raise RuntimeError(f'{name}: preserved incomplete game is not a scored result')
         return row
+    if args.phase == 'models' and arm == 'off':
+        baseline = args.off_baselines.get((difficulty, house, swapped))
+        if baseline is not None:
+            row = measure(baseline)
+            if row['own_switch_activations'] or any(row['activation'].values()):
+                raise AssertionError('An OFF baseline activated an anti-rush switch')
+            row['baseline_reused'] = True
+            return row
     command = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'),
         '--build-dir', str(args.build_dir), '--prebuilt-probe', str(args.prebuilt_probe),
         '--results', str(directory), '--house', house, '--minutes', str(args.minutes), '--seed', str(seed),
@@ -358,6 +388,7 @@ def main():
     parser.add_argument('--ledger', type=Path)
     parser.add_argument('--replay', type=Path)
     parser.add_argument('--recordings', type=Path, help='Read-only M4 ladder directory for recorded Hard build orders')
+    parser.add_argument('--off-baseline-root', type=Path, help='Read-only completed M4 OFF ladder with matching setup')
     args = parser.parse_args()
     args.results.mkdir(parents=True, exist_ok=True)
     if args.phase == 'report':
@@ -376,10 +407,11 @@ def main():
         parser.error('scripted rush needs --recordings')
     if args.phase == 'models':
         if not args.ledger or not args.ledger.is_file():
-            parser.error('paid work needs an existing task-local ledger with its authorized limit')
+            parser.error('paid work needs an existing task-local accounting ledger')
         args.api_key = subprocess.check_output(['agent-op', 'read', 'op://Agent-Operator/platform.minimax.io API Key/credential'], text=True).strip()
         if not args.api_key:
             raise RuntimeError('MiniMax key unavailable')
+        args.off_baselines = _index_off_baselines(args.off_baseline_root)
     rows = []
     try:
         for difficulty in args.difficulties:
