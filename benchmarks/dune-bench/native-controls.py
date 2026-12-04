@@ -166,8 +166,13 @@ def run_seat(cell, directory, args, Game):
             if state['cycle'] == target:
                 checkpoints[str(target)] = state['digest']
                 target += 3750
-        state = game.end_game()
+        # Save the actual native ACK before draining telemetry/postprocessing.
+        # Older frozen helpers impose a separate short Game.end_game() wait.
+        state = game.request('end_game')
         save(directory / 'final-state.json', state)
+        game.process.wait(timeout=args.timeout)
+        if game.process.returncode:
+            raise RuntimeError(f'Native backend exited {game.process.returncode}; see {directory / "launcher.log"}')
     checkpoints[str(state['cycle'])] = state['digest']
     _, houses, _, _, proof = native_log(directory / 'game/run.log')
     return dict(outcome=state['outcome'], cycle=state['cycle'],
@@ -212,6 +217,33 @@ def run_plain(cell, directory, args, native_launch):
                 native_outcome=scenario['outcome'], native_evidence=proof)
 
 
+def retained_outcome(directory, end_directory, cell_id):
+    saved = directory / 'native-outcome.json'
+    if saved.is_file():
+        return json.loads(saved.read_text())
+    if end_directory is None:
+        raise ValueError('Missing native outcome: provide --recovery-end-dir with the verbatim recorded end ACK')
+    initial_path = directory / 'initial-state.json'
+    initial_bytes = initial_path.read_bytes()
+    initial = json.loads(initial_bytes)
+    end_path = end_directory / (cell_id + '.raw-end.json')
+    end_bytes = end_path.read_bytes()
+    event = json.loads(end_bytes)
+    end = event['data']
+    if event['kind'] != 'end' or not end['done'] or event['game_id'] != initial['game_id'] or end['game_id'] != initial['game_id']:
+        raise RuntimeError('Recovery requires the actual completed native end ACK for this exact game')
+    save(directory / 'recovered-final-state.json', end)
+    return dict(outcome=end['outcome'], cycle=end['cycle'], simulated_seconds=end['seconds'],
+                digest=end['digest'], checkpoints={str(end['cycle']): end['digest']},
+                game_id=end['game_id'], first_yards=None,
+                initial_positions=dict(construction_yards=[b['at'] for b in initial['buildings'] if b['item'] == 2],
+                                       mcvs=initial.get('mcvs', [])), wall_seconds=None,
+                recovered_end_ack=dict(source=str(end_path), record_kind='end',
+                    record_sha256=hashlib.sha256(end_bytes).hexdigest(),
+                    initial_state_sha256=hashlib.sha256(initial_bytes).hexdigest(),
+                    limitations='Shutdown timing and first-deployed-yard samples were not saved; no values are inferred.'))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--manifest', type=Path, default=Path(__file__).with_name('1.0.0.json'))
@@ -227,7 +259,9 @@ def main():
     parser.add_argument('--results', type=Path, required=True)
     parser.add_argument('--timeout', type=int, default=1800, help='Per native transport/ordinary-game wall bound')
     parser.add_argument('--collect-only', action='store_true',
-                        help='Summarize retained native-outcome.json without replaying a game')
+                        help='Recover a retained native outcome/end ACK without replaying a game')
+    parser.add_argument('--recovery-end-dir', type=Path,
+                        help='Directory of verbatim CELL.raw-end.json exports from native kind=end trace records')
     parser.add_argument('--admission-fd', type=int,
                         help='Inherited, held worker game-slot lock descriptor; alternative to the Mac shared policy')
     args = parser.parse_args()
@@ -280,7 +314,7 @@ def main():
             if (directory / 'native-control.json').exists():
                 raise FileExistsError(f'Resolved control already exists: {directory}')
             if args.collect_only:
-                outcome = json.loads((directory / 'native-outcome.json').read_text())
+                outcome = retained_outcome(directory, args.recovery_end_dir, cell['id'])
                 _, houses, _, _, proof = native_log(directory / 'game/run.log')
                 outcome['final_houses'] = houses
                 outcome['native_evidence'] = proof
