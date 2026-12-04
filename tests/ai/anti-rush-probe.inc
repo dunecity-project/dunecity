@@ -108,7 +108,7 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         if (!result.firstWaveCycle && bot->customWave.launched) {
             result.firstWaveCycle = bot->customWave.launched;
             for (const auto id : bot->customWave.members)
-                if (const auto* unit = dynamic_cast<const UnitBase*>(getObject(id))) {
+                if (const auto* unit = dynamic_cast<const UnitBase*>(bot->getObject(id))) {
                     departure.emplace(id, unit->getLocation());
                     ++result.firstWaveMembers;
                     result.firstWaveValue += currentGame->objectData.data[unit->getItemID()][unit->getProductionHouseID()].price;
@@ -116,7 +116,7 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         }
         if (game->getGameCycleCount() % 64 == 0)
             for (const auto& [id, origin] : departure)
-                if (const auto* unit = dynamic_cast<const UnitBase*>(getObject(id)); unit && unit->isActive()
+                if (const auto* unit = dynamic_cast<const UnitBase*>(bot->getObject(id)); unit && unit->isActive()
                     && std::abs(unit->getLocation().x-origin.x) + std::abs(unit->getLocation().y-origin.y) >= 6)
                     marched.insert(id);
         for (const auto* structure : structureList) {
