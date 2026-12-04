@@ -3,7 +3,19 @@
   "sources": [
     {
       "path": "agent-seat-aws-20261204/spend-latest.json",
-      "sha256": "73c5729618a4baca45a2d3dd19028e792ddce85952d08dcdb12c9f854ca215d5"
+      "sha256": "0d8b350803501c2521c38a1c1f3cce155e2750e3f2073868b95c8d23ed930cb2"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-brutal-42-harkonnen/failure.json",
+      "sha256": "d9a1f4c501c2150b09a10ec8fb4248253ae01a4bea9f1a7f86858a8f678bcfba"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-brutal-42-harkonnen/game/run.log",
+      "sha256": "c11e0b85216f9f9c50e6e4e30c415dbb361c1e9455bf8349f8fc4355d0aab8cb"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-brutal-42-harkonnen/game/summary.json",
+      "sha256": "858797a0c66fd02de69e52e5f789d19c67455f5bb82cda5f62f476c3fe7db8d5"
     },
     {
       "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-brutal-43-atreides/failure.json",
@@ -16,6 +28,18 @@
     {
       "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-brutal-43-atreides/game/summary.json",
       "sha256": "acba6264ca96fe0bf8159402760c61e58a9199d9af037d86360c195df51a8339"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-hard-42-harkonnen/failure.json",
+      "sha256": "2efb70605bf8e87437d50bf0612ebadc0a0840fe435e2f4d584284dca7ac4708"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-hard-42-harkonnen/game/run.log",
+      "sha256": "ecdd89dad34c4c26321aba94443f415492aadb21db9824b5e8f66230e1769762"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-hard-42-harkonnen/game/summary.json",
+      "sha256": "51ba733e88541be575adde11256674a11502f87c3770ce4f6f1f44de75b46bec"
     },
     {
       "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-42-harkonnen-swapped/failure.json",
@@ -1159,7 +1183,7 @@
     },
     {
       "path": "agent-seat-skirmish-20261204/minimax/spend.json",
-      "sha256": "73c5729618a4baca45a2d3dd19028e792ddce85952d08dcdb12c9f854ca215d5"
+      "sha256": "0d8b350803501c2521c38a1c1f3cce155e2750e3f2073868b95c8d23ed930cb2"
     },
     {
       "path": "agent-seat-skirmish-20261204/more-models-r2/ladder-claude-fable-5-2-brutal-42-harkonnen-claude/game/run.log",
@@ -1495,7 +1519,7 @@
     },
     {
       "path": "agent-seat-skirmish-20261204/throughput-v2/aws-rows.json",
-      "sha256": "1abef83e64a678f7344a094652ccb0d44811a6e68a293479912469c02d7a5a77"
+      "sha256": "33c6901f40e0d16d5359d7705665a4ea1b6e97785258d6875539f24706964d32"
     },
     {
       "path": "agent-seat-skirmish-20261204/throughput-v2/mini-rows.json",

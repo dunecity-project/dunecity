@@ -7,6 +7,18 @@
       "evidence": "evidence/games/08ef34d0a635426aa641f3328dd63cbe.json"
     },
     {
+      "cell_id": "g64-s7301-medium-a0-hard-harkonnen-g42-p0",
+      "game_id": "b3650505157a4066a5d04dd89cec712a",
+      "reason": "Later attempt after first resolved; not scored",
+      "evidence": "evidence/games/b3650505157a4066a5d04dd89cec712a.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-brutal-harkonnen-g42-p0",
+      "game_id": "ad7820e05dbb44e2b36a9d863e10d3e5",
+      "reason": "Later attempt after first resolved; not scored",
+      "evidence": "evidence/games/ad7820e05dbb44e2b36a9d863e10d3e5.json"
+    },
+    {
       "cell_id": "g64-s7301-medium-a0-hard-atreides-g43-p1",
       "game_id": "425e17ce151249dda70451941307cd2a",
       "reason": "Later attempt after first resolved; not scored",

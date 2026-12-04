@@ -30,11 +30,11 @@
     "evidence": [
       {
         "path": "../evidence/cohort.json",
-        "sha256": "4559f1fc8c5a8755b7187de1f631f357bc6bd7095eebcd0862e2d172abda73fd"
+        "sha256": "c335e7f411ddd981e2ad67c3da217fdb36d0c2a5b0f878eef1d9e2b302ab7541"
       },
       {
         "path": "../evidence/audit.json",
-        "sha256": "5212772048b81edfb5329d44841d971c891e65353117f0665351d8cd4c013075"
+        "sha256": "354b8e20aa92c004dd203d381c38eb0ed430a23d7f7f7ca7f082c915fa46d76d"
       }
     ],
     "limitations": "No independent rerun or clean public-build attestation. Mixed/unknown identities are null; per-game actual native source, probe hashes and requested build labels remain in bundled evidence. Controls count only where the observed probe hash matches; asset equality and ordinary-native/seat-none equivalence were not established for every historical build."
@@ -655,7 +655,7 @@
     "reply_failures": 6,
     "infrastructure_attempts": 8,
     "model_calls": 716,
-    "cost_usd": 15.138319860000003,
+    "cost_usd": 15.13831986,
     "win_rate": 0.25,
     "control_wins": 0,
     "control_total": 0,
