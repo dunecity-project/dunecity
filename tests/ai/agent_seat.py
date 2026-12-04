@@ -23,6 +23,14 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def request_bytes(request):
+    """Encode the exact bounded native packet; reject non-JSON numeric values."""
+    payload = (json.dumps(request, separators=(',', ':'), allow_nan=False) + '\n').encode()
+    if len(payload) > 65536:
+        raise ValueError('Request exceeds 64 KiB')
+    return payload
+
+
 def probe_hook_sources(root):
     """Generate private replacements, never edit or recompile the shipped game's sources.
 
@@ -325,9 +333,7 @@ class Game:
             raise RuntimeError('Game is closed')
         request = dict(schema=1, method=method, game_id=self.game_id,
                        turn_id=self.turn_id if turn_id is None else turn_id, **parameters)
-        payload = (json.dumps(request, separators=(',', ':')) + '\n').encode()
-        if len(payload) > 65536:
-            raise ValueError('Request exceeds 64 KiB')
+        payload = request_bytes(request)
         # A single request/response stream, deliberately not safe for concurrent callers.
         view = memoryview(payload)
         while view:

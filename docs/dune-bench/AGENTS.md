@@ -105,7 +105,9 @@ Reference adapters: `minimax`, `omp`, `claude`, `codex`; a third-party harness u
 For the direct MiniMax reference run, obtain your own API key from your account. Read it silently into the environment; never put it in a command line, source file, submission or public log:
 
 ```bash
-read -r -s -p 'MiniMax API key: ' MINIMAX_API_KEY; printf '\n'
+if [ -z "${MINIMAX_API_KEY:-}" ]; then
+  read -r -s -p 'MiniMax API key: ' MINIMAX_API_KEY; printf '\n'
+fi
 export MINIMAX_API_KEY
 python3 tools/dune-bench/run.py --suite dune-bench --tier smoke \
   --engine minimax --model MiniMax-M4 --effort low \
@@ -113,17 +115,19 @@ python3 tools/dune-bench/run.py --suite dune-bench --tier smoke \
   --results "$PWD/../dune-bench-smoke"
 ```
 
-The runner verifies a free one-minute native integrity fixture (ordinary execution and seat-`none` must have equal world digests), then plays two one-minute model setup cells and matched free native controls. It prints one line per cell and the final `result.json` path. Smoke proves setup/decision/native progress, **not strategic strength**. A reply failure means fix your model/harness integration; do not erase its evidence or count an automatic retry as the first result.
+The runner forces the real houseless observer route for every1.0 cell: no idle human shares the controlled house. It verifies a free one-minute native integrity fixture (detached ordinary all-AI execution and observer seat-`none` must have equal world digests at0,30and60seconds), then plays two one-minute model setup cells and matched free native controls. It prints one line per cell and the final `result.json` path. Smoke proves setup/decision/native progress, **not strategic strength**. A reply failure means fix your model/harness integration; do not erase its evidence or count an automatic retry as the first result.
 
 Other reference examples, using your real authenticated models:
 
 ```bash
 python3 tools/dune-bench/run.py --tier smoke --engine omp \
-  --model openai-codex/gpt-6.1-sol --effort low \
+  --model openai-codex/gpt-6.1-sol --effort low --billing subscription \
   --runtime "$PWD/../dune-bench-runtime" --results "$PWD/../dune-bench-smoke-omp"
 ```
 
 Keep API credentials available for each new/resumed paid run. Direct MiniMax removes its key before starting native game/reviewer subprocesses. Its spend ledger records actual token/cache charges, not a spending authorization or a price guarantee.
+
+Declare `--billing subscription`, `pay_per_use` or `unreported` honestly. Direct MiniMax defaults to `pay_per_use`; other adapters default to `unreported`, not an assumption about your account. Subscription/unreported cash cost is null. Token-price estimates in raw provider receipts are not cash charges.
 
 ## 5. Run a versioned tier
 
@@ -131,10 +135,10 @@ Keep API credentials available for each new/resumed paid run. Direct MiniMax rem
 |---|---:|---:|---:|
 | smoke | 2 | 2–12 | USD0.01–0.15 |
 | core | 8 | 140–2,200 | USD1–5 |
-| standard | 32 | 550–9,000 | USD5–30 |
-| full | 96 | 1,700–27,000 | USD18–90 |
+| standard | 40 | 700–11,300 | USD7–40 |
+| full | 144 | 2,500–41,000 | USD27–135 |
 
-These are broad planning estimates from observed games, not caps or provider quotes; long games, correction and a different harness/model can exceed them. The original M4 standard-map median was33.5 calls/game, about USD0.25/game in the earlier sample. The manifest/SUITE.md retain the exact admitted counts and measured evidence. Native controls have no model charges. Check account availability and choose a tier before starting.
+These are broad planning estimates scaled from pre-release games, not caps or provider quotes; long games, correction and a different harness/model can exceed them. The original M4 standard-map median was33.5 calls/game, about USD0.25/game in the earlier sample. The manifest/SUITE.md retain the exact admitted counts and measured evidence. Native controls have no model charges. Check account availability and choose a tier before starting.
 
 ```bash
 python3 tools/dune-bench/run.py --suite dune-bench --tier standard \
@@ -143,9 +147,9 @@ python3 tools/dune-bench/run.py --suite dune-bench --tier standard \
   --results "$PWD/../dune-bench-standard"
 ```
 
-Use `--tier core` for historical compatibility, or `--tier full` for all admitted cells. Repeating **the exact same command/result directory** resumes; a changed suite, game or harness identity is rejected. Resolved cells are never replayed. Infrastructure cut-offs/provider overload are retained as censored attempts and retried on the same cell; one repeated bad/empty model reply after the single correction costs the cell. A simulated time limit is not a win. The first resolved attempt counts, not the best attempt. The default is serial; non-learning harnesses may use `--jobs 2` if their machine/provider can support it. Learning across games requires serial declared game order. Do not use concurrency to bypass a host's resource/admission policy.
+Use `--tier core` for the legacy eight cell settings, or `--tier full` for all admitted cells. Canonical1.0 always uses observer seats; published human-seat rows remain pre-release and are not silently pooled. Repeating **the exact same command/result directory** resumes; a changed suite, game or harness identity is rejected. Resolved cells are never replayed. Infrastructure cut-offs/provider overload are retained as censored attempts and retried on the same cell; broken credentials/configuration stop the invocation for correction, not a cascade of paid retries. A reply failure of any kind (empty completion or malformed/invalid decision) gets exactly one correction/retry; a second failure resolves the cell as `reply_failure`. A simulated time limit is not a win. The first resolved attempt counts, not the best attempt. The default is serial; non-learning harnesses may use `--jobs 2` if their machine/provider can support it. Learning across games requires serial declared game order. Do not use concurrency to bypass a host's resource/admission policy.
 
-Per-cell primary metrics describe the scored first resolved game. All earlier infrastructure attempts remain in evidence; the summary's calls/cost include all retained attempts, including unfinished cells. A missing charge is null, not a free call.
+Per-cell primary metrics describe the scored first resolved game. All earlier infrastructure attempts remain in evidence; the summary's calls/cost include all retained attempts, including unfinished cells. A missing charge is null, not a free call. Results, native caches and spend ledgers must live outside the checkout so resuming does not dirty build inputs; by default results land in `../dune-bench-results/RUN_ID/`.
 
 Result layout:
 

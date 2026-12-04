@@ -1,0 +1,3560 @@
+{
+  "schema_version": 1,
+  "suite_id": "dune-bench",
+  "suite_version": "1.0.0",
+  "seat_route": "human",
+  "ranked": false,
+  "description": "Pre-release human-route draft cells, research only. This is not the canonical observer-only v1 manifest and is not eligible for its ranking. Retained unchanged game settings and original native references document the earlier core8/standard32/full96 experiment.",
+  "tiers": {
+    "smoke": {
+      "description": "Two separate one-minute Medium setup checks, one per house. No leaderboard score.",
+      "cell_count": 2,
+      "ranked": false,
+      "estimated_calls": [2, 12],
+      "estimated_m4_cost_usd": [0.01, 0.15]
+    },
+    "core": {
+      "description": "Eight unchanged legacy Hard/Brutal generated64 seed7301 cells, cadence5311.",
+      "cell_count": 8,
+      "ranked": true,
+      "estimated_calls": [140, 2200],
+      "estimated_m4_cost_usd": [1, 5]
+    },
+    "standard": {
+      "description": "Default ranked breadth sample: core8, other generated maps8, harder starts16; balanced houses and slot assignments.",
+      "cell_count": 32,
+      "ranked": true,
+      "estimated_calls": [550, 9000],
+      "estimated_m4_cost_usd": [5, 30]
+    },
+    "full": {
+      "description": "All96 generated-map and harder-start cells; Medium/Hard/Brutal, both houses and starts. Authored maps are admitted only after controls.",
+      "cell_count": 96,
+      "ranked": true,
+      "estimated_calls": [2000, 30000],
+      "estimated_m4_cost_usd": [20, 100]
+    }
+  },
+  "cells": [
+    {
+      "id": "g64-s7301-medium-a0-medium-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-7cec703f41b24d048675553e00518ff5",
+        "outcome": "lost",
+        "digest": "1511698793505825553",
+        "simulated_seconds": 696.96
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a0-medium-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-b50c56b58d41405aa303a2bf3e1b1978",
+        "outcome": "lost",
+        "digest": "17322694911972146975",
+        "simulated_seconds": 717.568
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a0-medium-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-f039d9097d9444fa9fb23656fdb21da6",
+        "outcome": "won",
+        "digest": "7096937624618512145",
+        "simulated_seconds": 755.6
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a0-medium-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-3e015ed2aa7343c987d4589f8099b01f",
+        "outcome": "won",
+        "digest": "15777661704785973241",
+        "simulated_seconds": 803.344
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a0-hard-harkonnen-g42-p0",
+      "tiers": [
+        "core",
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "5311",
+      "expected_control": {
+        "reference": "native-d900cf10bbc04cc3ba27ba296cdc7c84",
+        "outcome": "lost",
+        "digest": "18227238830763331439",
+        "simulated_seconds": 720.816
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a0-hard-harkonnen-g42-p1",
+      "tiers": [
+        "core",
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "5311",
+      "expected_control": {
+        "reference": "native-e3d95d7fd7db4ab3bbb29a11e00be4fe",
+        "outcome": "lost",
+        "digest": "9947479030224881203",
+        "simulated_seconds": 773.424
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a0-hard-atreides-g43-p0",
+      "tiers": [
+        "core",
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "5311",
+      "expected_control": {
+        "reference": "native-cde2f8ce19d749f599fa4fe8eaffef45",
+        "outcome": "won",
+        "digest": "9632038855520747430",
+        "simulated_seconds": 684
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a0-hard-atreides-g43-p1",
+      "tiers": [
+        "core",
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "5311",
+      "expected_control": {
+        "reference": "native-e4e3c83fc44f4499ac8fc198baf75279",
+        "outcome": "won",
+        "digest": "15720021949800575599",
+        "simulated_seconds": 700.944
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a0-brutal-harkonnen-g42-p0",
+      "tiers": [
+        "core",
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "5311",
+      "expected_control": {
+        "reference": "native-b8c0b05cb1a34a2ebaced9f57a5ac526",
+        "outcome": "lost",
+        "digest": "7288512672142799136",
+        "simulated_seconds": 796.032
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a0-brutal-harkonnen-g42-p1",
+      "tiers": [
+        "core",
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "5311",
+      "expected_control": {
+        "reference": "native-8f75a50b71ce4edd817a3685a4198e1c",
+        "outcome": "won",
+        "digest": "13303995431112237712",
+        "simulated_seconds": 757.92
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a0-brutal-atreides-g43-p0",
+      "tiers": [
+        "core",
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "5311",
+      "expected_control": {
+        "reference": "native-d640aae1779f497d81a19691a7604fb7",
+        "outcome": "won",
+        "digest": "8148986160510522990",
+        "simulated_seconds": 1365.328
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a0-brutal-atreides-g43-p1",
+      "tiers": [
+        "core",
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "5311",
+      "expected_control": {
+        "reference": "native-9da3dffaa8be41b7a5511e5e03af8c08",
+        "outcome": "won",
+        "digest": "12767818964166601376",
+        "simulated_seconds": 728.768
+      }
+    },
+    {
+      "id": "g64-s7302-medium-a0-medium-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7302",
+        "size": 64,
+        "seed": 7302,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-0506587156934696bbbeea75bd41b2e7",
+        "outcome": "lost",
+        "digest": "12799688885950214588",
+        "simulated_seconds": 972.176
+      }
+    },
+    {
+      "id": "g64-s7302-medium-a0-medium-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7302",
+        "size": 64,
+        "seed": 7302,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-4acd81995f2b44cb897dbe3aeb57038b",
+        "outcome": "lost",
+        "digest": "1341954901014204306",
+        "simulated_seconds": 1413.632
+      }
+    },
+    {
+      "id": "g64-s7302-medium-a0-medium-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7302",
+        "size": 64,
+        "seed": 7302,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-79f976f7e27b4ea684d70f0c19ebb16e",
+        "outcome": "won",
+        "digest": "368573454860301051",
+        "simulated_seconds": 747.968
+      }
+    },
+    {
+      "id": "g64-s7302-medium-a0-medium-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7302",
+        "size": 64,
+        "seed": 7302,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-d5ef3fa40c7549d9a4f4567590acea2a",
+        "outcome": "won",
+        "digest": "3593719556156545972",
+        "simulated_seconds": 896.32
+      }
+    },
+    {
+      "id": "g64-s7302-medium-a0-hard-harkonnen-g42-p0",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7302",
+        "size": 64,
+        "seed": 7302,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-bdac1f0a26ed41db8a74298057dcc527",
+        "outcome": "lost",
+        "digest": "18332879911348510219",
+        "simulated_seconds": 824.528
+      }
+    },
+    {
+      "id": "g64-s7302-medium-a0-hard-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7302",
+        "size": 64,
+        "seed": 7302,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-a84634ee953d4da7ab5e948d906d2832",
+        "outcome": "won",
+        "digest": "13441304061589232245",
+        "simulated_seconds": 1208.16
+      }
+    },
+    {
+      "id": "g64-s7302-medium-a0-hard-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7302",
+        "size": 64,
+        "seed": 7302,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-fa8d3a2fd44947a4aaff4e31bccdaa64",
+        "outcome": "won",
+        "digest": "4191872189191909993",
+        "simulated_seconds": 742.48
+      }
+    },
+    {
+      "id": "g64-s7302-medium-a0-hard-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7302",
+        "size": 64,
+        "seed": 7302,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-5ee5f17518864014abee65e66e76098a",
+        "outcome": "won",
+        "digest": "2512318860947288461",
+        "simulated_seconds": 731.504
+      }
+    },
+    {
+      "id": "g64-s7302-medium-a0-brutal-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7302",
+        "size": 64,
+        "seed": 7302,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-4585c3e75b5443f7a1e6302357d36010",
+        "outcome": "lost",
+        "digest": "4758145791832538128",
+        "simulated_seconds": 722.08
+      }
+    },
+    {
+      "id": "g64-s7302-medium-a0-brutal-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7302",
+        "size": 64,
+        "seed": 7302,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-243664352caa4bb9828c8fb4c7251a20",
+        "outcome": "won",
+        "digest": "4146349728913291345",
+        "simulated_seconds": 914.128
+      }
+    },
+    {
+      "id": "g64-s7302-medium-a0-brutal-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7302",
+        "size": 64,
+        "seed": 7302,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-0b7a9ba5479844a5a71ce1d436e11c7a",
+        "outcome": "won",
+        "digest": "12345255008386023416",
+        "simulated_seconds": 1211.6
+      }
+    },
+    {
+      "id": "g64-s7302-medium-a0-brutal-atreides-g43-p1",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7302",
+        "size": 64,
+        "seed": 7302,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-aaca657fd5684670bba9dfb831615902",
+        "outcome": "lost",
+        "digest": "1839960164235567042",
+        "simulated_seconds": 1153.92
+      }
+    },
+    {
+      "id": "g64-s8302-medium-a0-medium-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed8302",
+        "size": 64,
+        "seed": 8302,
+        "symmetric": false
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-20ee78001b6148e19396c9b878d2bd04",
+        "outcome": "lost",
+        "digest": "18181093413562145167",
+        "simulated_seconds": 850.864
+      }
+    },
+    {
+      "id": "g64-s8302-medium-a0-medium-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed8302",
+        "size": 64,
+        "seed": 8302,
+        "symmetric": false
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-b2fc0fb85bed4c5a8a35f00c57a79b7d",
+        "outcome": "lost",
+        "digest": "5676705817772049347",
+        "simulated_seconds": 1236.816
+      }
+    },
+    {
+      "id": "g64-s8302-medium-a0-medium-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed8302",
+        "size": 64,
+        "seed": 8302,
+        "symmetric": false
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-827be3a6b2824c7e9a826f92c9de7eef",
+        "outcome": "time_limit",
+        "digest": "256530732757943604",
+        "simulated_seconds": 1800
+      }
+    },
+    {
+      "id": "g64-s8302-medium-a0-medium-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed8302",
+        "size": 64,
+        "seed": 8302,
+        "symmetric": false
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-f3887013119a42f098a43cd9f38c7440",
+        "outcome": "won",
+        "digest": "1360953157084958117",
+        "simulated_seconds": 898.864
+      }
+    },
+    {
+      "id": "g64-s8302-medium-a0-hard-harkonnen-g42-p0",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed8302",
+        "size": 64,
+        "seed": 8302,
+        "symmetric": false
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-de9273fb3caf458fb91604a0aaaa9d3a",
+        "outcome": "lost",
+        "digest": "4214986305033932364",
+        "simulated_seconds": 836.368
+      }
+    },
+    {
+      "id": "g64-s8302-medium-a0-hard-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed8302",
+        "size": 64,
+        "seed": 8302,
+        "symmetric": false
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-257320dd47524adcbb9d309dfe6eb356",
+        "outcome": "won",
+        "digest": "3026117854331894069",
+        "simulated_seconds": 1077.744
+      }
+    },
+    {
+      "id": "g64-s8302-medium-a0-hard-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed8302",
+        "size": 64,
+        "seed": 8302,
+        "symmetric": false
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-71ac863ada404a48b75d097ed7725d8d",
+        "outcome": "won",
+        "digest": "9892131808591205257",
+        "simulated_seconds": 738.672
+      }
+    },
+    {
+      "id": "g64-s8302-medium-a0-hard-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed8302",
+        "size": 64,
+        "seed": 8302,
+        "symmetric": false
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-3b7532b50aca44b6bbb772fb1d3463f9",
+        "outcome": "won",
+        "digest": "10255467566698080663",
+        "simulated_seconds": 707.84
+      }
+    },
+    {
+      "id": "g64-s8302-medium-a0-brutal-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed8302",
+        "size": 64,
+        "seed": 8302,
+        "symmetric": false
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-012f7dd53171435c9c02c0c49b41a5dc",
+        "outcome": "lost",
+        "digest": "15072727094018293850",
+        "simulated_seconds": 949.824
+      }
+    },
+    {
+      "id": "g64-s8302-medium-a0-brutal-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed8302",
+        "size": 64,
+        "seed": 8302,
+        "symmetric": false
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-98ff1f374cd449d4a4798169cd8f005a",
+        "outcome": "won",
+        "digest": "4851396049644468016",
+        "simulated_seconds": 987.168
+      }
+    },
+    {
+      "id": "g64-s8302-medium-a0-brutal-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed8302",
+        "size": 64,
+        "seed": 8302,
+        "symmetric": false
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-54a56208643843fd857d52048aaa60a0",
+        "outcome": "lost",
+        "digest": "354999216005071189",
+        "simulated_seconds": 1297.776
+      }
+    },
+    {
+      "id": "g64-s8302-medium-a0-brutal-atreides-g43-p1",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed8302",
+        "size": 64,
+        "seed": 8302,
+        "symmetric": false
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-490ea27cbeba409bbdb2d9a45fd57ba7",
+        "outcome": "won",
+        "digest": "6566707740833193456",
+        "simulated_seconds": 860.416
+      }
+    },
+    {
+      "id": "g128-s8301-medium-a0-medium-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 128x128 seed8301",
+        "size": 128,
+        "seed": 8301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-ea58d9acd4de4aa5ada2bab1e72429e8",
+        "outcome": "won",
+        "digest": "13319746800457902233",
+        "simulated_seconds": 1982.624
+      }
+    },
+    {
+      "id": "g128-s8301-medium-a0-medium-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 128x128 seed8301",
+        "size": 128,
+        "seed": 8301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-3590ca72019a4984b3d12ece14c2588b",
+        "outcome": "lost",
+        "digest": "16470444772353738596",
+        "simulated_seconds": 848.48
+      }
+    },
+    {
+      "id": "g128-s8301-medium-a0-medium-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 128x128 seed8301",
+        "size": 128,
+        "seed": 8301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-7ea83a608df24c68b114d513370405eb",
+        "outcome": "won",
+        "digest": "1386723554520051792",
+        "simulated_seconds": 867.68
+      }
+    },
+    {
+      "id": "g128-s8301-medium-a0-medium-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 128x128 seed8301",
+        "size": 128,
+        "seed": 8301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-28ef644f508343ab9510e4f50dc5cece",
+        "outcome": "lost",
+        "digest": "16047430758677055923",
+        "simulated_seconds": 1588.832
+      }
+    },
+    {
+      "id": "g128-s8301-medium-a0-hard-harkonnen-g42-p0",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 128x128 seed8301",
+        "size": 128,
+        "seed": 8301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-9d6a19966f11492098d42a9dc2cfce00",
+        "outcome": "won",
+        "digest": "10691164975499231811",
+        "simulated_seconds": 1747.28
+      }
+    },
+    {
+      "id": "g128-s8301-medium-a0-hard-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 128x128 seed8301",
+        "size": 128,
+        "seed": 8301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-2d321aed4329492bb1ada137fa5242c6",
+        "outcome": "lost",
+        "digest": "16283411470890688282",
+        "simulated_seconds": 903.968
+      }
+    },
+    {
+      "id": "g128-s8301-medium-a0-hard-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 128x128 seed8301",
+        "size": 128,
+        "seed": 8301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-ee016c64c0f640d390e6ad3385502e1e",
+        "outcome": "won",
+        "digest": "12619005677973910255",
+        "simulated_seconds": 978.24
+      }
+    },
+    {
+      "id": "g128-s8301-medium-a0-hard-atreides-g43-p1",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 128x128 seed8301",
+        "size": 128,
+        "seed": 8301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-dc62b9be2a9e463e89db3d592bad6195",
+        "outcome": "won",
+        "digest": "9978441229357232829",
+        "simulated_seconds": 1263.296
+      }
+    },
+    {
+      "id": "g128-s8301-medium-a0-brutal-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 128x128 seed8301",
+        "size": 128,
+        "seed": 8301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-fc6169c145d74a088ad0c2996bfb7983",
+        "outcome": "won",
+        "digest": "1432829429211452855",
+        "simulated_seconds": 1445.568
+      }
+    },
+    {
+      "id": "g128-s8301-medium-a0-brutal-harkonnen-g42-p1",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 128x128 seed8301",
+        "size": 128,
+        "seed": 8301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-f84aaea5a201406fbd620fdf392ef958",
+        "outcome": "lost",
+        "digest": "622379401474206819",
+        "simulated_seconds": 1863.632
+      }
+    },
+    {
+      "id": "g128-s8301-medium-a0-brutal-atreides-g43-p0",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 128x128 seed8301",
+        "size": 128,
+        "seed": 8301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-b10ab6a8ccbe48aba337ec969a32cb57",
+        "outcome": "won",
+        "digest": "16638839264050290815",
+        "simulated_seconds": 1638.768
+      }
+    },
+    {
+      "id": "g128-s8301-medium-a0-brutal-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 128x128 seed8301",
+        "size": 128,
+        "seed": 8301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-fa131f48bf0a41fcb973fa4816f7aaf9",
+        "outcome": "lost",
+        "digest": "1064134824004523195",
+        "simulated_seconds": 937.776
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a3-medium-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 3,
+        "army_budget": 5000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-2c6e6d4c8ff54754bcbfb894ee9ddd56",
+        "outcome": "won",
+        "digest": "8126563954867954283",
+        "simulated_seconds": 963.968
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a3-medium-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 3,
+        "army_budget": 5000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-bbc2fecd3e2d427bb0f06cf5d1c61e69",
+        "outcome": "lost",
+        "digest": "3112414090443762955",
+        "simulated_seconds": 1296.48
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a3-medium-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 3,
+        "army_budget": 5000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-ea2d501b430b43ad9a1250eefa2fe5e3",
+        "outcome": "won",
+        "digest": "8298648058061669080",
+        "simulated_seconds": 1007.376
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a3-medium-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 3,
+        "army_budget": 5000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-6f7a1f0a78594a68ad8f543459744e46",
+        "outcome": "lost",
+        "digest": "4568509720697278991",
+        "simulated_seconds": 751.392
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a3-hard-harkonnen-g42-p0",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 3,
+        "army_budget": 5000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-d3b7c8d5e34743dbb7777d21d6a3b2e6",
+        "outcome": "won",
+        "digest": "16877545847538902313",
+        "simulated_seconds": 304.512
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a3-hard-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 3,
+        "army_budget": 5000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-d2d038ae28da45679de3f56a5a097d42",
+        "outcome": "won",
+        "digest": "16180990735223259792",
+        "simulated_seconds": 497.376
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a3-hard-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 3,
+        "army_budget": 5000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-796962fa5819408980195f006f3a5bb6",
+        "outcome": "lost",
+        "digest": "15422302463893584355",
+        "simulated_seconds": 625.472
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a3-hard-atreides-g43-p1",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 3,
+        "army_budget": 5000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-9c3541102f3e4d16b73bf977a42687d8",
+        "outcome": "lost",
+        "digest": "214842947667598110",
+        "simulated_seconds": 788.912
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a3-brutal-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 3,
+        "army_budget": 5000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-68f8d41ca23747f194502e0764cdadca",
+        "outcome": "won",
+        "digest": "1892201979614921470",
+        "simulated_seconds": 805.648
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a3-brutal-harkonnen-g42-p1",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 3,
+        "army_budget": 5000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-5ba853c12646495e932c02c89fab584b",
+        "outcome": "won",
+        "digest": "13929627665420142012",
+        "simulated_seconds": 551.408
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a3-brutal-atreides-g43-p0",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 3,
+        "army_budget": 5000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-ce68eb335067489991795acb1e1d791d",
+        "outcome": "lost",
+        "digest": "1364070185330259770",
+        "simulated_seconds": 684.128
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a3-brutal-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 3,
+        "army_budget": 5000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-9354c45f3e904bb1820eb51e9585e2bd",
+        "outcome": "won",
+        "digest": "5724935798363163554",
+        "simulated_seconds": 906.624
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a4-medium-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-1d82fc4c85c744008a8f76573d18f3bc",
+        "outcome": "won",
+        "digest": "14883820733095005281",
+        "simulated_seconds": 425.2
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a4-medium-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-9e79bf23caf04cd6a8404c92893a8da4",
+        "outcome": "lost",
+        "digest": "2047934848169169442",
+        "simulated_seconds": 571.44
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a4-medium-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-a05fe6b6acc24bd38e2d1d1bbce0cf19",
+        "outcome": "won",
+        "digest": "18032909740418768365",
+        "simulated_seconds": 587.968
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a4-medium-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-c392fe2cc2d7432b881b62b5255cd155",
+        "outcome": "lost",
+        "digest": "6305846150223348897",
+        "simulated_seconds": 766.208
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a4-hard-harkonnen-g42-p0",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-84b1640ab12240858449f55f0327ac7f",
+        "outcome": "won",
+        "digest": "12585634647369635782",
+        "simulated_seconds": 314.576
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a4-hard-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-9337e8edfc504e038abb8d44ef09a4d2",
+        "outcome": "won",
+        "digest": "14249265096922327725",
+        "simulated_seconds": 434.272
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a4-hard-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-4708e23e69244969aecc02dfd20385ff",
+        "outcome": "lost",
+        "digest": "6640173912014113883",
+        "simulated_seconds": 269.056
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a4-hard-atreides-g43-p1",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-98d39516b29b4814a575058361c63a9e",
+        "outcome": "lost",
+        "digest": "10444218664678250153",
+        "simulated_seconds": 329.648
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a4-brutal-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-5a64c617e7e04d6abdbeb21907bfae63",
+        "outcome": "won",
+        "digest": "7992138359564182178",
+        "simulated_seconds": 235.28
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a4-brutal-harkonnen-g42-p1",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-7f2acf5e2ca44c78a3c008c28c67a9e7",
+        "outcome": "won",
+        "digest": "9184340796227574393",
+        "simulated_seconds": 662.432
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a4-brutal-atreides-g43-p0",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-0dbec7569708493db566fb1313d86842",
+        "outcome": "lost",
+        "digest": "6109618877665498716",
+        "simulated_seconds": 732.784
+      }
+    },
+    {
+      "id": "g64-s7301-medium-a4-brutal-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-e3cb3a23051e40d5b30d07054af624e7",
+        "outcome": "lost",
+        "digest": "2295332406403374180",
+        "simulated_seconds": 279.584
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a0-medium-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-d3107868f3284e2ca59ca9d1548a9a98",
+        "outcome": "won",
+        "digest": "1282923121247024777",
+        "simulated_seconds": 1835.12
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a0-medium-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-2c1bf08c709b4c8a9f704d1816fc702e",
+        "outcome": "won",
+        "digest": "5580461836166987850",
+        "simulated_seconds": 1141.424
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a0-medium-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-e61a9885f8934c2183a8ce6412ce7c81",
+        "outcome": "lost",
+        "digest": "563649915923971267",
+        "simulated_seconds": 850.128
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a0-medium-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-d6818d4f208441dd8daf0cdfe4c1db01",
+        "outcome": "lost",
+        "digest": "5026343820921952824",
+        "simulated_seconds": 804.768
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a0-hard-harkonnen-g42-p0",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-d187e5c2f39e475f9eaa7543fdb5fca7",
+        "outcome": "lost",
+        "digest": "12073755511638855008",
+        "simulated_seconds": 1400.832
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a0-hard-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-daf64850b337464490d80ea82fd19186",
+        "outcome": "won",
+        "digest": "2161808455046997540",
+        "simulated_seconds": 902.928
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a0-hard-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-00ccd668b9cb4253b7202a0cb0a49da1",
+        "outcome": "lost",
+        "digest": "8051271215172651946",
+        "simulated_seconds": 1028.24
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a0-hard-atreides-g43-p1",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-1e82a75d66454becb7202e06be6be97d",
+        "outcome": "won",
+        "digest": "14196891083076586750",
+        "simulated_seconds": 1423.376
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a0-brutal-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-2181fc59f76b4e60b58b9d726cf0e074",
+        "outcome": "won",
+        "digest": "13008343813529407926",
+        "simulated_seconds": 1577.328
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a0-brutal-harkonnen-g42-p1",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-d60e5df65c3c49a68e12b3ba41bb6cb3",
+        "outcome": "lost",
+        "digest": "8177835342963926481",
+        "simulated_seconds": 1375.312
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a0-brutal-atreides-g43-p0",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-ecba07985c72407aa3683cbe460bae55",
+        "outcome": "lost",
+        "digest": "14441544741353464401",
+        "simulated_seconds": 741.024
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a0-brutal-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-2884fb4f61c14adf8cf83891aa48a461",
+        "outcome": "won",
+        "digest": "3730644662564000680",
+        "simulated_seconds": 1113.68
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a4-medium-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-c6219b6868d94e0780707d1fef1153bc",
+        "outcome": "won",
+        "digest": "594045963757899403",
+        "simulated_seconds": 635.072
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a4-medium-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-7879cfcd41754353818409d95cb40fab",
+        "outcome": "lost",
+        "digest": "11185102876329007826",
+        "simulated_seconds": 940.368
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a4-medium-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-e2abd9b3284940d891b7dbad4f3f9015",
+        "outcome": "lost",
+        "digest": "6691946939395156248",
+        "simulated_seconds": 939.856
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a4-medium-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-051fa5648fcd4f9da9bf8fa2dff44393",
+        "outcome": "won",
+        "digest": "10991561478220925477",
+        "simulated_seconds": 1223.248
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a4-hard-harkonnen-g42-p0",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-0bf48408a2d647ff8a6017a6f67a6d56",
+        "outcome": "won",
+        "digest": "7456608715723282706",
+        "simulated_seconds": 486.496
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a4-hard-harkonnen-g42-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-2b63df45ffb64e169557350b941c89c4",
+        "outcome": "lost",
+        "digest": "13517531879390554341",
+        "simulated_seconds": 902.832
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a4-hard-atreides-g43-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-9dddfce1cbc94f22ae78c05bf9b700c8",
+        "outcome": "lost",
+        "digest": "17036567049698605322",
+        "simulated_seconds": 883.328
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a4-hard-atreides-g43-p1",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-c7b12a6d900e4601936533e7fd183979",
+        "outcome": "lost",
+        "digest": "6004570075086340709",
+        "simulated_seconds": 1405.872
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a4-brutal-harkonnen-g42-p0",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-16b1f46ba2994a40a37e5d4bd3ef08dd",
+        "outcome": "won",
+        "digest": "8174652963617677700",
+        "simulated_seconds": 787.632
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a4-brutal-harkonnen-g42-p1",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-99bae282b0da4ffa86fc3582e173f50b",
+        "outcome": "won",
+        "digest": "11479464237480636796",
+        "simulated_seconds": 1578.576
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a4-brutal-atreides-g43-p0",
+      "tiers": [
+        "standard",
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-ff8093df4b86401095f0c90b96a7c402",
+        "outcome": "lost",
+        "digest": "7863619124047300801",
+        "simulated_seconds": 710.672
+      }
+    },
+    {
+      "id": "g64-s7301-fortress-a4-brutal-atreides-g43-p1",
+      "tiers": [
+        "full"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 4,
+        "army_budget": 10000,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "brutal",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-e715101a84d04089ba3dc09cc06fbb8b",
+        "outcome": "lost",
+        "digest": "12349602036072235240",
+        "simulated_seconds": 1119.248
+      }
+    },
+    {
+      "id": "smoke-harkonnen",
+      "tiers": [
+        "smoke"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 60,
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-b97a95ed5f1146e6ab235dcd680e2ab9",
+        "outcome": "time_limit",
+        "digest": "5112718648928759108",
+        "simulated_seconds": 60
+      }
+    },
+    {
+      "id": "smoke-atreides",
+      "tiers": [
+        "smoke"
+      ],
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 60,
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "cadence": "cadence-v2",
+      "expected_control": {
+        "reference": "native-4a7dc053c45f4b7ea34b165e538e6c30",
+        "outcome": "time_limit",
+        "digest": "5711412014269107166",
+        "simulated_seconds": 60
+      }
+    }
+  ],
+  "control_reference": {
+    "path": "benchmarks/dune-bench/pre-release-human-controls-20261205.json",
+    "description": "Historical human-route native references only; never inherit their qualification into observer-v1."
+  },
+  "exclusions": [
+    {
+      "map": "data/maps/multiplayer/2P - 64x64 - Face Off.ini",
+      "reason": "Known baseline opening failure: north4/4 wins; south0/4, zero spice, no refinery, 499-credit stall. Excluded pending diagnosis/fix and fresh controls.",
+      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+    },
+    {
+      "map": "data/maps/singleplayer/2P - 64x64 - Duality.ini",
+      "reason": "Baseline physical-start dependence: west4/4 wins, east0/4. Both sides complete income opening; cause not isolated.",
+      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+    },
+    {
+      "map": "data/maps/singleplayer/2P - 64x64 - North vs. South.ini",
+      "reason": "Baseline physical-start/faction dependence: north0/4 wins, south2/4, both southern wins Harkonnen. Both sides complete income opening; cause not isolated.",
+      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+    },
+    {
+      "map": "data/maps/singleplayer/2P - 32x128 - Canyon.ini",
+      "reason": "Controlled native side0/8 wins,0/4 at each physical start despite working income. Controller/setup cause unresolved; not a terrain-only verdict.",
+      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+    },
+    {
+      "map": "data/maps/singleplayer/2P - 128x128 - Habbanya Crescent.ini",
+      "reason": "Fixed named houses: Harkonnen southern start2/2 wins, Atreides northern0/2. Authored capital/credits unequal; no independent slot swap, no fake duplicated cells.",
+      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+    },
+    {
+      "map": "data/maps/singleplayer/2P - 128x128 - Sihaya Basin.ini",
+      "reason": "Fixed named houses: Harkonnen east start2/2 wins, Atreides west0/2. Authored capital/credits unequal; no independent slot swap.",
+      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+    },
+    {
+      "map": "data/maps/multiplayer/2P - 128x128 - 1v1 - Habbanya-Penny.ini",
+      "reason": "MCV-only: Player1 physical start2/4 wins (Atreides only), Player2 start0/4. Both starts build refineries and earn income; cause not isolated.",
+      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+    },
+    {
+      "map": "data/maps/singleplayer/3P - 128x128 - Habbanya Narrows.ini",
+      "reason": "INVALID_SETUP: controlled team1 faced the other main house and Ordos allied on team2; not a two-player duel. All results withdrawn from ranking and learning.",
+      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+    }
+  ],
+  "planned_modes": [
+    "city: planned only; city selector is not mode, owned economy/road/workforce observation and management orders lack an audited complete contract.",
+    "fog: planned only; private digest, planning and placement checks require a complete fog-safe native visibility boundary."
+  ]
+}

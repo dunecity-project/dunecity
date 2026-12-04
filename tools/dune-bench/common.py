@@ -239,6 +239,17 @@ def summarize(cells, total, tier, pending_attempts=()):
 
 def validate_result(result, manifest):
     validate_document(result, 'result')
+    route = result['harness']['seat_route']
+    if route != result['integrity']['seat_route']:
+        raise ValueError('Harness and integrity seat routes differ')
+    if not result['run_before_release']:
+        if route != manifest['seat_route']:
+            raise ValueError('Canonical results must use the declared suite seat route')
+        if not result['integrity']['verified'] or not result['integrity']['match']:
+            raise ValueError('Canonical results require a verified ordinary-native control match')
+        if any(result['game'][key] is None for key in (
+                'version', 'source_sha', 'binary_sha256', 'data_sha256')):
+            raise ValueError('Canonical results require the actual game build identity')
     selected = [cell['id'] for cell in manifest['cells'] if result['tier'] in cell['tiers']]
     ids = [cell['cell_id'] for cell in result['cells']]
     if len(ids) != len(set(ids)) or set(ids) - set(selected):
@@ -261,6 +272,11 @@ def validate_result(result, manifest):
     for cell in result['pending_attempts']:
         if first_resolved(cell['attempts']) is not None:
             raise ValueError('Pending cell already has a resolved attempt')
+    if result['harness']['configuration'].get('billing', 'unreported') != 'pay_per_use':
+        attempts = [attempt for cell in result['cells'] for attempt in cell['attempts']]
+        attempts.extend(attempt for cell in result['pending_attempts'] for attempt in cell['attempts'])
+        if any(attempt['cost_usd'] is not None for attempt in attempts):
+            raise ValueError('Subscription or unreported billing cannot claim a cash cost')
     if result['summary'] != summarize(result['cells'], len(selected), result['tier'], result['pending_attempts']):
         raise ValueError('Summary is inconsistent with attempts')
     if result['status'] == 'completed' and result['pending_cells']:

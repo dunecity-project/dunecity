@@ -2,6 +2,7 @@
   "schema_version": 1,
   "suite_id": "dune-bench",
   "suite_version": "1.0.0",
+  "seat_route": "observer",
   "description": "Canonical v1 free native controls. Every cell MUST execute through the fixed real detached-observer seat route, including core and smoke; the previous idle-human route is research-only. This file is a recording request, not a final ranked manifest. No model calls/builds. Source/runtime pin must include the observer fix before execution.",
   "tier_counts": {
     "smoke": 2,

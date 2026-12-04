@@ -13,7 +13,7 @@ import signal
 import subprocess
 import sys
 import time
-from agent_seat import arguments, game_from_args
+from agent_seat import arguments, game_from_args, request_bytes
 from agent_seat_report import ManagementReport, compact_state
 
 INSTRUCTIONS = """You are DuneCity's economy and production planner. QuantBot moves the army,
@@ -194,7 +194,7 @@ def admitted_command(command, payload, stdout_path, stderr_path, timeout):
                 pass
             process.wait()
     if stdout_path.stat().st_size > 2 * 1024 * 1024:
-        raise ValueError('Agent/hook response exceeds 2 MiB')
+        raise DecisionFormatError('Agent/hook response exceeds 2 MiB', None, None)
     return stdout_path.read_text(), time.monotonic() - start
 
 
@@ -231,11 +231,15 @@ def parse_decision(text, usage, model):
         raise DecisionFormatError(error, usage, model) from error
 
 
+def reject_nonfinite(value):
+    raise ValueError('Non-finite JSON number: ' + value)
+
+
 def decision_json(text):
     """Unwrap one Markdown JSON fence, not prose or a guessed JSON substring."""
     text = text.strip()
     fenced = re.fullmatch(r'```(?:json)?\s*\n(.*?)\n```', text, re.DOTALL)
-    value = json.loads(fenced.group(1) if fenced else text)
+    value = json.loads(fenced.group(1) if fenced else text, parse_constant=reject_nonfinite)
     if not isinstance(value, dict):
         raise ValueError('Agent decision must be a JSON object')
     return value
@@ -385,10 +389,17 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                 raw, latency = run_command(command, stdin, raw_path,
                                            directory / f'turn-{turn}{suffix}.agent.stderr', args.agent_timeout)
                 response, usage, actual_model = decode_reply(raw, engine)
-            if response.get('game_id') != state['game_id'] or response.get('turn_id') != turn:
+            if (response.get('game_id') != state['game_id'] or
+                    type(response.get('turn_id')) is not int or response.get('turn_id') != turn):
                 raise DecisionFormatError('game_id or turn_id does not match this paused state', usage, actual_model)
-            if not isinstance(response.get('orders'), list) or len(response['orders']) > 64:
-                raise DecisionFormatError('orders must be an array of at most 64 orders', usage, actual_model)
+            if (not isinstance(response.get('orders'), list) or len(response['orders']) > 64 or
+                    any(not isinstance(order, dict) for order in response['orders'])):
+                raise DecisionFormatError('orders must be an array of at most 64 order objects', usage, actual_model)
+            try:
+                request_bytes(dict(schema=1, method='send_orders', game_id=state['game_id'],
+                                   turn_id=turn, orders=response['orders']))
+            except ValueError as error:
+                raise DecisionFormatError(error, usage, actual_model) from error
             next_notes = response.get('notes', notes)
             if not isinstance(next_notes, str) or len(next_notes) > 4000:
                 raise DecisionFormatError('notes must be a string of at most 4000 characters', usage, actual_model)
@@ -636,7 +647,9 @@ def main():
                     agent_calls += len(getattr(error, 'attempts', []))
                     failure = dict(type=type(error).__name__, message=str(error),
                                    turn_id=state['turn_id'], seconds=state['seconds'],
-                                   attempts=getattr(error, 'attempts', []))
+                                   attempts=getattr(error, 'attempts', []),
+                                   retryable=bool(getattr(error, 'retryable', False) or isinstance(
+                                       error, (TimeoutError, ConnectionError, subprocess.TimeoutExpired))))
                     (game.results / 'failure.json').write_text(json.dumps(failure, indent=2) + '\n')
                     break
             direct_count = len(orders)

@@ -21,7 +21,19 @@
   },
   "source_root": "ssh://dunecity-aws/home/ubuntu/dune-bench-clean-ff8043ab-20261205",
   "source_path_template": "{source_root}/{source_group|authored-controls}/{cell_id}/{mode}/native-control.json",
-  "physical_start_assignment": "Match the observed first owned Construction Yard (or initial MCV if no yard ever deploys) to the nearest authored CY/MCV spawn anchor by Chebyshev distance. Retain raw observed position; physical start is not inferred from p0/p1 alone.",
+  "recording_inputs": {
+    "authored-controls": {
+      "driver_sha256": "1222c200878798da65dc4329c04a73cde751e5c750c5e061228864ae06675101",
+      "manifest_sha256": "fa653cea87610454e13f75ee805ee8979ac0c581e3f003fb29193cb6e43cdb1f",
+      "recorded_input_identities": 1
+    },
+    "authored-medium-controls-results": {
+      "driver_sha256": "1222c200878798da65dc4329c04a73cde751e5c750c5e061228864ae06675101",
+      "manifest_sha256": "4a51a80a6b59bb9c14aede61bd5fea703714185038d120c73b422b1f5328bb21",
+      "recorded_input_identities": 1
+    }
+  },
+  "physical_start_assignment": "Seat rows use the first owned Construction Yard, or initial MCV if no yard deploys. Ordinary rows retain the native house-summary start anchor, which may be a configured corner rather than the CY itself. Assign the nearest authored CY/MCV region by Chebyshev distance; same-human paired digests and seat positions identify that region independently. Keep raw coordinates and never infer physical start from p0/p1 alone.",
   "controller_modes": {
     "seat-none": "Native building baseline in the existing seat, including its idle human/controller arrangement.",
     "plain-human": "Ordinary no-transport execution preserving the same human/controller arrangement.",

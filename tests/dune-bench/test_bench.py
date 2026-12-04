@@ -94,7 +94,7 @@ class ManifestContract(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             path = Path(temporary) / 'harness.json'
             args = SimpleNamespace(engine='command', model='model', effort='low',
-                                   command='external', harness_file=path)
+                                   command='external', harness_file=path, billing='unreported')
             common.atomic_json(path, dict(metadata, configuration=dict(prompt='A', memory='frozen-book')))
             first = runner.harness_metadata(args, [dict(id='one', cadence='cadence-v2')])
             common.atomic_json(path, dict(metadata, configuration=dict(prompt='B', memory='frozen-book')))
@@ -154,6 +154,26 @@ class ScoringContract(unittest.TestCase):
             score['failure'] = dict(type='RuntimeError', attempts=[dict(error='overload', tokens=None)])
             score['scorecard']['agent_calls'] = 1
             self.assertEqual(runner.accounting(path, score, path / 'ledger.json')[:2], (1, 0))
+
+    def test_interrupted_first_paid_call_is_recovered_from_its_notes_game_id(self):
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary)
+            common.atomic_json(path / 'notes.json', dict(game_id='inflight'))
+            common.atomic_json(path / 'ledger.json', dict(games={
+                'inflight': dict(calls=2, spent_nusd=30000000, unknown_cost_calls=0)}))
+            calls, failures, cost, _ = runner.accounting(path, None, path / 'ledger.json')
+            self.assertEqual((calls, failures, cost), (2, 0, .03))
+
+    def test_availability_is_replayed_but_credentials_and_invalid_configuration_are_not(self):
+        for failure, expected in (
+                (dict(type='RuntimeError', message='Provider overloaded'), True),
+                (dict(type='RuntimeError', message='network outage', retryable=True), True),
+                (dict(type='TimeoutError', message='provider cutoff'), True),
+                (dict(type='RuntimeError', message='Invalid API key'), False),
+                (dict(type='ValueError', message='Unsupported model'), False)):
+            with self.subTest(failure=failure):
+                self.assertEqual(runner.retryable_infrastructure(
+                    dict(failure=failure), dict(returncode=0), False), expected)
 
 
 class ResumeAndCancellation(unittest.TestCase):
@@ -266,22 +286,28 @@ class ReplyFormatContract(unittest.TestCase):
     def test_oversized_order_batch_is_corrected_before_any_native_submission(self):
         state = dict(game_id='g', turn_id=7, seconds=0, economy={}, partner={}, builders=[], refineries=[])
         valid = dict(game_id='g', turn_id=7, orders=[dict(op='queue', builder=9, item=41)])
-        oversized = dict(valid, orders=valid['orders'] * 65)
+        invalid = (
+            dict(valid, orders=valid['orders'] * 65),
+            dict(valid, orders=['not an order object']),
+            dict(valid, orders=[dict(valid['orders'][0], extra='x' * 65536)]),
+            dict(valid, orders=[dict(valid['orders'][0], item=float('nan'))]),
+            dict(valid, turn_id=7.0))
         args = SimpleNamespace(command='external-harness', engine='omp', model='model', effort='low',
                                agent_timeout=5, planning_guidance='baseline', observation_detail=6)
         for revision, path in (('v2', ROOT / 'tests/ai/agent-seat-loop.py'),
                                ('legacy', TOOLS / 'reference/5311/agent-seat-loop.py')):
             loop = module(path, 'bench_batch_' + revision)
-            with self.subTest(revision=revision), TemporaryDirectory() as directory:
-                with patch.object(loop, 'run_command', side_effect=[(json.dumps(oversized), 1.0), (json.dumps(valid), 2.0)]):
-                    orders, receipt = loop.invoke(args, state, Path(directory), '')
-                self.assertEqual(orders, valid['orders'])
-                self.assertIn('64', receipt['attempts'][0]['error'])
-                with patch.object(loop, 'run_command', return_value=(json.dumps(oversized), 1.0)):
-                    with self.assertRaises(loop.DecisionFormatError) as caught:
-                        loop.invoke(args, state, Path(directory), '')
-                self.assertEqual(len(caught.exception.attempts), 2)
-                self.assertEqual((state['turn_id'], state['seconds']), (7, 0))
+            for bad in invalid:
+                with self.subTest(revision=revision, invalid=str(bad)[:100]), TemporaryDirectory() as directory:
+                    with patch.object(loop, 'run_command', side_effect=[(json.dumps(bad), 1.0), (json.dumps(valid), 2.0)]):
+                        orders, receipt = loop.invoke(args, state, Path(directory), '')
+                    self.assertEqual(orders, valid['orders'])
+                    self.assertEqual(len(receipt['attempts']), 2)
+                    with patch.object(loop, 'run_command', return_value=(json.dumps(bad), 1.0)):
+                        with self.assertRaises(loop.DecisionFormatError) as caught:
+                            loop.invoke(args, state, Path(directory), '')
+                    self.assertEqual(len(caught.exception.attempts), 2)
+                    self.assertEqual((state['turn_id'], state['seconds']), (7, 0))
 
     def test_exit_zero_no_complete_cli_reply_is_model_failure_not_provider_failure(self):
         loop = module(ROOT / 'tests/ai/agent-seat-loop.py', 'bench_no_reply')

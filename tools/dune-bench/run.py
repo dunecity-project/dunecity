@@ -63,6 +63,21 @@ def classify(score):
     return outcome if outcome in ('won', 'lost', 'time_limit') else None
 
 
+def retryable_infrastructure(score, process, interrupted):
+    """Replay interrupted/provider-availability failures, not broken configuration."""
+    if process['returncode'] in (-1, -2, -9, -15) or (interrupted and score is None):
+        return True
+    failure = score.get('failure', {}) if score else {}
+    if failure.get('retryable') or failure.get('type') in (
+            'TimeoutError', 'TimeoutExpired', 'InterruptedError', 'ConnectionResetError',
+            'ConnectionAbortedError', 'BrokenPipeError'):
+        return True
+    message = failure.get('message', '').lower()
+    return any(marker in message for marker in (
+        'overload', 'rate limit', 'rate_limit', 'http 429', 'http 500', 'http 502',
+        'http 503', 'http 504', 'temporarily unavailable'))
+
+
 def accounting(directory, score, ledger):
     calls = score.get('scorecard', {}).get('agent_calls', 0) if score else 0
     failures, observed_calls, prices, models = 0, 0, [], set()
@@ -97,6 +112,11 @@ def accounting(directory, score, ledger):
                 models.add(attempt['reported_model'])
             usage = attempt.get('tokens')
             prices.append(usage.get('cost_usd') if isinstance(usage, dict) else None)
+    if not game_id and (directory / 'notes.json').exists():
+        try:
+            game_id = load(directory / 'notes.json').get('game_id')
+        except json.JSONDecodeError:
+            pass  # A process can be interrupted during its first, pre-call notes write.
     calls = max(calls, observed_calls)
     cost = sum(prices) if prices and all(price is not None for price in prices) else None
     if game_id and ledger.exists():
@@ -113,7 +133,7 @@ def accounting(directory, score, ledger):
 def game_evidence(directory, results):
     return [evidence(directory / name, results) for name in
             ('score.json', 'failure.json', 'model-turns.jsonl', 'turns.jsonl', 'report.md',
-             'command.json', 'process.json') if (directory / name).is_file()]
+             'notes.json', 'command.json', 'process.json') if (directory / name).is_file()]
 
 
 def subprocess_game(command, directory, environment):
@@ -165,7 +185,7 @@ def loop_command(runtime, cell, directory, preset, args):
     command = [sys.executable, str(HERE / 'harness.py'), cell['cadence'],
                '--build-dir', str(runtime['build_dir']), '--prebuilt-probe', str(runtime['probe']),
                '--build-sha', runtime['source_sha'], '--results', str(directory),
-               '--preset', preset, '--max-turns', '3000', '--seconds', '60',
+               '--preset', preset, '--observer', '--max-turns', '3000', '--seconds', '60',
                '--observation-detail', '6', '--strategy', 'standing', '--wake-policy', 'all',
                '--effort', args.effort, '--agent-timeout', str(args.agent_timeout),
                *game_arguments(cell)]
@@ -183,7 +203,7 @@ def loop_command(runtime, cell, directory, preset, args):
 def control_for(cell, runtime, args, results, environment):
     key = object_digest(dict(cell=cell, binary=runtime['binary_sha256'],
                              data=runtime['data_sha256'], seat=runtime.get('probe_sha256', runtime['binary_sha256']),
-                             harness=harness_digest(cell['cadence'])))
+                             seat_route='observer', harness=harness_digest(cell['cadence'])))
     cache = args.control_cache / key
     with lock(args.control_cache / (key + '.lock')):
         receipt = args.control_cache / (key + '.json')
@@ -254,6 +274,8 @@ def resolved_cell(cell, attempts, control, results):
 
 
 def play_cell(cell, runtime, args, results, environment):
+    if STOP.is_set():
+        return None
     cell_dir = results / 'cells' / cell['id']
     cell_dir.mkdir(parents=True, exist_ok=True)
     with lock(cell_dir / '.lock'):
@@ -271,12 +293,20 @@ def play_cell(cell, runtime, args, results, environment):
                 directory.mkdir()
                 atomic_json(directory / 'started.json', {'started_at': now()})
                 command = loop_command(runtime, cell, directory, 'builder', args)
-                process = subprocess_game(command, directory, environment)
+                launched = time.monotonic()
+                try:
+                    process = subprocess_game(command, directory, environment)
+                except InterruptedError:
+                    process = dict(returncode=None, wall_seconds=time.monotonic() - launched)
+                    atomic_json(directory / 'process.json', process)
+                    interrupted = True
             else:
                 process = load(directory / 'process.json') if (directory / 'process.json').exists() else dict(wall_seconds=None, returncode=None)
             score = load(directory / 'score.json') if (directory / 'score.json').exists() else None
             outcome = classify(score) if score else None
             calls, failures, cost, models = accounting(directory, score, args.spend_ledger)
+            if args.billing != 'pay_per_use':
+                cost = None
             started = load(directory / 'started.json') if (directory / 'started.json').exists() else {}
             attempt = dict(index=index, classification='resolved' if outcome else 'infrastructure_failure',
                            outcome=outcome, started_at=started.get('started_at'),
@@ -292,6 +322,8 @@ def play_cell(cell, runtime, args, results, environment):
             if outcome:
                 return resolved_cell(cell, attempts, control, results)
             print(f"{cell['id']}: censored infrastructure attempt {index}; evidence retained", file=sys.stderr, flush=True)
+            if STOP.is_set() or not retryable_infrastructure(score, process, interrupted):
+                break
             if _ < args.infrastructure_retries:
                 time.sleep(args.retry_delay)
         return None
@@ -302,7 +334,8 @@ def harness_metadata(args, cells):
                          command=args.command, schedules={cadence: harness_digest(cadence)
                                                          for cadence in sorted({cell['cadence'] for cell in cells})},
                          seconds=60, max_turns=3000, strategy='standing', observation_detail=6,
-                         wake_policy='all', management_report=True, describe_match='new-cells-only')
+                         wake_policy='all', management_report=True, describe_match='new-cells-only',
+                         billing=args.billing)
     if args.harness_file:
         metadata = load(args.harness_file)
         external = metadata.pop('configuration', {})
@@ -316,8 +349,9 @@ def harness_metadata(args, cells):
         metadata = dict(name='agent-seat-reference', version='1.0.0',
                         repository='https://github.com/dunecity-project/dunecity', engine=args.engine,
                         model_id=args.model, thinking_effort=args.effort,
-                        description='Shipped reference prompt, visible native state, management report and finite standing plans; no external tools, cross-game memory, coaching or post-game review. Frozen5311/core or cadence-v2/new cells, with reply-format correctness patch1.',
+                        description='Shipped reference prompt, visible native state, management report and finite standing plans; no external tools, cross-game memory, coaching or post-game review. Observer route, frozen5311/core or cadence-v2/new cells, with reply-format correctness patch1.',
                         learns_across_games=False, human_in_the_loop=False)
+    metadata['seat_route'] = 'observer'
     return harness_block(metadata, engine=args.engine, model_id=args.model,
                          thinking_effort=args.effort, configuration=configuration,
                          game_order=[cell['id'] for cell in cells])
@@ -333,12 +367,14 @@ def main():
     parser.add_argument('--effort', choices=('auto', 'low', 'medium', 'high'), default='low')
     parser.add_argument('--command', help='External harness command; {model} is replaced by the model id')
     parser.add_argument('--harness-file', type=Path, help='Public harness metadata JSON')
+    parser.add_argument('--billing', choices=('subscription', 'pay_per_use', 'unreported'),
+                        help='Cash-cost basis; defaults to pay_per_use for direct MiniMax, otherwise unreported')
     parser.add_argument('--results', type=Path, help='Run directory; repeat this exact command to resume')
     parser.add_argument('--runtime', type=Path, help='Verified immutable runtime directory, or prepare a new one here')
     parser.add_argument('--build-dir', type=Path, help='New native build directory; existing runtimes reuse their recorded build unless explicitly overridden')
     parser.add_argument('--build-jobs', type=int, default=4)
     parser.add_argument('--jobs', type=int, default=1, help='Concurrent cells; learning harnesses must use1')
-    parser.add_argument('--infrastructure-retries', type=int, default=2, help='Censored replays per invocation, never resolved-cell replays')
+    parser.add_argument('--infrastructure-retries', type=int, default=2, help='Availability/interruption replays per invocation; configuration errors require a corrected resume')
     parser.add_argument('--retry-delay', type=float, default=30)
     parser.add_argument('--agent-timeout', type=int, default=1800)
     parser.add_argument('--control-cache', type=Path)
@@ -351,6 +387,8 @@ def main():
         parser.error('Jobs/timeouts must be positive; retry count/delay nonnegative')
     if bool(args.command) != (args.engine == 'command'):
         parser.error('--engine command and --command must be used together')
+    if args.billing is None:
+        args.billing = 'pay_per_use' if args.engine == 'minimax' else 'unreported'
     manifest_path = (ROOT / 'benchmarks/dune-bench' / (args.suite_version + '.json')
                      if args.suite == 'dune-bench' else Path(args.suite).resolve())
     manifest = load(manifest_path)
@@ -369,9 +407,13 @@ def main():
     cache_root = Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'dune-bench'
     source_sha = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
     runtime_path = (args.runtime or cache_root / source_sha / (platform.system().lower() + '-' + platform.machine())).resolve()
-    args.results = (args.results or Path.cwd() / 'dune-bench-results' / (now().replace(':', '-') + '-' + uuid.uuid4().hex[:8])).resolve()
+    args.results = (args.results or ROOT.parent / 'dune-bench-results' / (now().replace(':', '-') + '-' + uuid.uuid4().hex[:8])).resolve()
     args.control_cache = (args.control_cache or cache_root / 'controls').resolve()
     args.spend_ledger = (args.spend_ledger or args.results / 'spend.json').resolve()
+    for name, path in (('Results', args.results), ('Control cache', args.control_cache),
+                       ('Spend ledger', args.spend_ledger)):
+        if path == ROOT or ROOT in path.parents:
+            raise ValueError(name + ' must be outside the source checkout to keep build inputs immutable')
     args.results.mkdir(parents=True, exist_ok=True)
     import prepare
     with lock(runtime_path.parent / (runtime_path.name + '.prepare.lock')):
@@ -421,21 +463,36 @@ def main():
             validate_result(result, manifest)
             atomic_json(args.results / 'result.json', result)
         save()
-        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            futures = {pool.submit(play_cell, cell, runtime, args, args.results, environment): cell for cell in cells}
-            for future in as_completed(futures):
-                cell = futures[future]
-                try:
+        futures = {}
+        try:
+            with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+                futures = {pool.submit(play_cell, cell, runtime, args, args.results, environment): cell for cell in cells}
+                for future in as_completed(futures):
+                    cell = futures[future]
+                    try:
+                        row = future.result()
+                    except BaseException:
+                        STOP.set()
+                        for pending in futures:
+                            pending.cancel()
+                        raise
+                    if row:
+                        completed[cell['id']] = row
+                        print(f"{cell['id']:<48} {row['outcome']:<14} {row['simulated_seconds']/60:6.2f}min  calls={row['model_calls']}  native={row['control']['outcome']}", flush=True)
+                    else:
+                        STOP.set()
+                        for pending in futures:
+                            pending.cancel()
+                    save()
+                    if row is None:
+                        break
+        finally:
+            for future, cell in futures.items():
+                if future.done() and not future.cancelled() and future.exception() is None:
                     row = future.result()
-                except BaseException:
-                    STOP.set()
-                    for pending in futures:
-                        pending.cancel()
-                    raise
-                if row:
-                    completed[cell['id']] = row
-                    print(f"{cell['id']:<48} {row['outcome']:<14} {row['simulated_seconds']/60:6.2f}min  calls={row['model_calls']}  native={row['control']['outcome']}", flush=True)
-                save()
+                    if row:
+                        completed[cell['id']] = row
+            save()
         print('\nResult: ' + str(args.results / 'result.json'))
         print(f"Resolved {result['summary']['resolved']}/{len(cells)}; wins {result['summary']['wins']}; reply-failed cells {result['summary']['reply_failures']}; native wins {result['summary']['control_wins']}/{result['summary']['control_total']}")
         if args.tier == 'smoke':

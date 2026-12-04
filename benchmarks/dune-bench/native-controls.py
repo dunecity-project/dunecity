@@ -14,7 +14,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-MODES = ('seat-none', 'plain-human', 'all-ai')
+MODES = ('seat-none', 'all-ai')
 
 
 def digest(path):
@@ -105,7 +105,7 @@ def run_seat(cell, directory, args, Game):
     skirmish, custom = map_arguments(cell, args.source_root)
     checkpoints = {}
     with Game(args.build_dir, directory, preset='none', seed=cell['game_seed'],
-              minutes=cell['time_limit_seconds'] // 60,
+              minutes=cell['time_limit_seconds'] // 60, observer=True,
               mod='vanilla' if cell['mode'] == 'vanilla' else 'dunecity', fog=cell['fog'],
               house=cell['house'], partner_difficulty=cell['difficulty'],
               enemy_difficulty=cell['difficulty'], swap_starts=bool(cell['start_slot']),
@@ -114,6 +114,7 @@ def run_seat(cell, directory, args, Game):
         save(directory / 'initial-state.json', game.state)
         state = game.state
         first_yards = [building['at'] for building in state['buildings'] if building['item'] == 2]
+        initial_positions = dict(construction_yards=first_yards, mcvs=state.get('mcvs', []))
         # Exact one-minute checkpoints permit ordinary/transport comparison without
         # changing game update order. Wakes may return before the requested cycle.
         target = 3750
@@ -128,9 +129,11 @@ def run_seat(cell, directory, args, Game):
         state = game.end_game()
         save(directory / 'final-state.json', state)
     checkpoints[str(state['cycle'])] = state['digest']
+    _, houses, _, _ = native_log(directory / 'game/run.log')
     return dict(outcome=state['outcome'], cycle=state['cycle'],
                 simulated_seconds=state['seconds'], digest=state['digest'],
-                checkpoints=checkpoints, game_id=state['game_id'], first_yards=first_yards)
+                checkpoints=checkpoints, game_id=state['game_id'], first_yards=first_yards,
+                initial_positions=initial_positions, final_houses=houses)
 
 
 def roster_without_swap(cell):
@@ -138,24 +141,22 @@ def roster_without_swap(cell):
     return roster(normal)
 
 
-def run_plain(cell, directory, args, native_launch, mode):
+def run_plain(cell, directory, args, native_launch):
     skirmish, custom = map_arguments(cell, args.source_root)
     command = [sys.executable, str(args.source_root / 'tests/ai/run-campaign-balance.py'),
                '--build-dir', str(args.build_dir), '--prebuilt-probe', str(args.prebuilt_probe),
                '--output-dir', str(directory / 'game'), '--headless-assets', '--agent-seat', 'none',
+               '--local-spectator',
                '--scenario', '--scenario-sides', roster(cell), '--house', cell['house'],
                '--partner-difficulty', cell['difficulty'], '--enemy-difficulty', cell['difficulty'],
                '--seed', str(cell['game_seed']), '--minutes', str(cell['time_limit_seconds'] // 60),
                '--mod', 'vanilla' if cell['mode'] == 'vanilla' else 'dunecity',
                '--wall-timeout', str(args.timeout)]
     command += ['--skirmish', skirmish] if skirmish else ['--custom-map', str(custom)]
-    if mode == 'all-ai':
-        command.append('--local-spectator')
-    # Retain the same native game options as seat-none, but select the existing
-    # uninterrupted ordinary loop: no transport, no external decisions. The all-ai
-    # arm additionally removes the dummy human through the real spectator setup.
+    # Same real observer arrangement, but uninterrupted ordinary execution:
+    # no transport and no external decisions. Never reintroduce an idle human.
     env = dict(os.environ, AGENT_SEAT_PRESET='none', AGENT_SEAT_PLAIN_CONTROL='1',
-               AGENT_SEAT_FOG=str(int(cell['fog'])))
+               AGENT_SEAT_OBSERVER='1', AGENT_SEAT_FOG=str(int(cell['fog'])))
     for key in ('AGENT_SEAT_READ_FD', 'AGENT_SEAT_WRITE_FD', 'AGENT_SEAT_GAME_ID', 'AGENT_SEAT_LOG'):
         env.pop(key, None)
     save(directory / 'command.json', command)
@@ -231,7 +232,7 @@ def main():
                     data_sha256=args.data_sha256, runtime_receipt=str(args.runtime_receipt),
                     runtime_receipt_sha256=digest(args.runtime_receipt),
                     driver_sha256=digest(__file__), manifest_sha256=digest(args.manifest),
-                    source_root=str(args.source_root))
+                    source_root=str(args.source_root), seat_route='observer')
     args.results.mkdir(parents=True, exist_ok=True)
     for cell in cells:
         for mode in modes:
@@ -246,14 +247,18 @@ def main():
                 save(directory / 'cell.json', cell)
                 started = time.monotonic()
                 outcome = run_seat(cell, directory, args, Game) if mode == 'seat-none' else run_plain(
-                    cell, directory, args, native_launch, mode)
+                    cell, directory, args, native_launch)
                 outcome['wall_seconds'] = time.monotonic() - started
                 save(directory / 'native-outcome.json', outcome)
             summary_path = directory / 'game/summary.json'
             summary = json.loads(summary_path.read_text())
             if summary['probeBinaryHash'] != identity['binary_sha256']:
                 raise RuntimeError('Executed probe differs from the pinned native binary')
+            controllers = outcome['final_houses']
+            if not controllers or any('HumanPlayer' in house['players'] for house in controllers.values()):
+                raise RuntimeError('Canonical controls require observed all-AI houses, never an idle human')
             result = dict(schema_version=1, cell_id=cell['id'], mode=mode, cell=cell,
+                          seat_route='observer',
                           provenance=identity, native_summary_source_sha=summary.get('sourceCommit'),
                           native_source_fingerprint_sha256=summary.get('sourceFingerprint'),
                           native_summary_sha256=digest(summary_path),

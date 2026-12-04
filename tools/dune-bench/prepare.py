@@ -26,9 +26,12 @@ import tempfile
 from datetime import datetime, timezone
 
 FORMAT = 1
-RECIPE = "dune-bench-native-release-v1"
+BUILD_RECIPE = "dune-bench-native-release-v1"
+RECIPE = "dune-bench-native-observer-release-v1"
+SEAT_ROUTE = "observer"
 FIXTURE = "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1"
-CONTROL_FIXTURE_ID = "vanilla-64-7301-symmetric-medium-hard-harkonnen-seed43-60s-v1"
+CONTROL_FIXTURE_ID = "observer-vanilla-64-7301-symmetric-medium-hard-atreides-seed43-60s-v1"
+RUNTIME_ID_FIELDS = ("recipe", "seat_route", "source_sha", "binary_sha256", "data_sha256")
 
 
 def _hash(path: Path) -> str:
@@ -222,6 +225,8 @@ def _seal(directory: Path) -> None:
 def _validate_runtime(runtime: dict, root: Path, runtime_dir: Path, identity: dict, preparation_sources: dict) -> dict:
     if runtime.get("format") != FORMAT or runtime.get("recipe") != RECIPE:
         raise ValueError("Unsupported runtime manifest")
+    if runtime.get("seat_route") != SEAT_ROUTE or runtime.get("build_recipe") != BUILD_RECIPE:
+        raise ValueError("Runtime must use the detached observer recipe; human runtimes cannot be reused")
     if runtime.get("runtime_dir") != str(runtime_dir) or runtime.get("source_root") != str(root):
         raise ValueError("Runtime was relocated or belongs to a different source checkout")
     if any(runtime.get(key) != value for key, value in identity.items()):
@@ -304,7 +309,7 @@ def prepare(root: Path, build_dir: Path, runtime_dir: Path, jobs: int = 4) -> di
             old = json.loads(receipt.read_text()) if receipt.exists() else None
             if (build_dir / "CMakeCache.txt").exists():
                 _cache(build_dir, root)
-                if not old or old.get("recipe") != RECIPE or old.get("source_root") != str(root):
+                if not old or old.get("recipe") != BUILD_RECIPE or old.get("source_root") != str(root):
                     raise ValueError("Existing CMake tree has no matching dune-bench preparation receipt")
                 if old.get("dependency_sha256") != _digest(_inventory(root / "platform/web/node_modules/p2pkit", locks=True)):
                     raise ValueError("Installed p2pkit dependency changed")
@@ -353,7 +358,7 @@ def prepare(root: Path, build_dir: Path, runtime_dir: Path, jobs: int = 4) -> di
                 helper = [sys.executable, root / "tests/ai/run-campaign-balance.py", "--build-dir", build_dir,
                           "--output-dir", output, "--agent-seat", "none", "--headless-assets",
                           "--build-only", "--no-ai-telemetry"]
-                _run(helper, cwd=root, env=env, log=log)
+                _run(helper, cwd=root, env=dict(env, AGENT_SEAT_OBSERVER="1"), log=log)
                 profile = _module(root / "tests/performance/probe_profile.py", "dune_bench_probe_profile")
                 probe = profile.probe_binary(output)
                 if not probe.is_file():
@@ -388,7 +393,8 @@ def prepare(root: Path, build_dir: Path, runtime_dir: Path, jobs: int = 4) -> di
                                  {"format": 1, "root": [cache_owner.st_dev, cache_owner.st_ino], "uid": os.getuid()})
                     files = _inventory(staging)
                     asset_files = _data_files(files)
-                    runtime = {"format": FORMAT, "recipe": RECIPE, **identity,
+                    runtime = {"format": FORMAT, "recipe": RECIPE, "build_recipe": BUILD_RECIPE,
+                               "seat_route": SEAT_ROUTE, **identity,
                                "prepared_at": datetime.now(timezone.utc).isoformat(),
                                "source_root": str(root), "native_build_dir": str(build_dir),
                                "runtime_dir": str(runtime_dir), "build_dir": str(runtime_dir / "build"),
@@ -401,7 +407,7 @@ def prepare(root: Path, build_dir: Path, runtime_dir: Path, jobs: int = 4) -> di
                                "platform": platform.platform(),
                                "platform_details": {"system": platform.system(), "release": platform.release(),
                                                     "machine": platform.machine()},
-                               "build_description": "Ninja Release; direct P2P OFF; sanitizers OFF; "
+                               "build_description": "Detached observer; Ninja Release; direct P2P OFF; sanitizers OFF; "
                                                     + compiler["CXX"]["version"].splitlines()[0],
                                "compiler": compiler, "configure_command": configure, "build_command": build_command,
                                "compile_flags": {name: value for name, value in cache.items()
@@ -417,7 +423,7 @@ def prepare(root: Path, build_dir: Path, runtime_dir: Path, jobs: int = 4) -> di
                         for directory, _, _ in os.walk(staging):
                             Path(directory).chmod(0o755)
                         shutil.rmtree(staging)
-                _atomic_json(receipt, {"recipe": RECIPE, **identity, "source_root": str(root),
+                _atomic_json(receipt, {"recipe": BUILD_RECIPE, **identity, "source_root": str(root),
                                        "compiler": compiler, "dependency_sha256": dependency_sha256,
                                        "binaries": {path.relative_to(build_dir).as_posix(): _hash(path)
                                                     for path in [game, *(build_dir / "balance-probe-cache").glob("*/balance-probe")]}})
@@ -427,11 +433,12 @@ def prepare(root: Path, build_dir: Path, runtime_dir: Path, jobs: int = 4) -> di
 def _cached_control(receipt: Path, runtime: dict, output: Path):
     try:
         saved = json.loads(receipt.read_text())
-        identity = {key: runtime[key] for key in ("source_sha", "binary_sha256", "data_sha256")}
+        identity = {key: runtime[key] for key in RUNTIME_ID_FIELDS}
         if saved["runtime"] != identity:
             return None
         result = saved["integrity"]
         if (result["verified"] is not True or result["match"] is not True
+                or result.get("seat_route") != SEAT_ROUTE
                 or result["fixture"] != CONTROL_FIXTURE_ID
                 or result["ordinary_native_digest"] != result["seat_none_digest"]
                 or not result["evidence"]):
@@ -446,6 +453,14 @@ def _cached_control(receipt: Path, runtime: dict, output: Path):
         # An interrupted/truncated receipt is preserved below, not a permanent
         # resume blocker or permission to reuse incomplete integrity evidence.
         return None
+
+
+def _signal_control_group(pid: int, signum: int) -> None:
+    """Only the dedicated group created by this module's control worker."""
+    try:
+        os.killpg(pid, signum)
+    except ProcessLookupError:
+        pass
 
 
 def verify_control(runtime: dict, root: Path, output: Path) -> dict:
@@ -475,68 +490,104 @@ def verify_control(runtime: dict, root: Path, output: Path) -> dict:
                 stdout, stderr = process.communicate(json.dumps(runtime))
             except BaseException:
                 if process.poll() is None:
-                    try:
-                        os.killpg(process.pid, signal.SIGINT)
-                    except ProcessLookupError:
-                        pass
-                process.communicate()
+                    _signal_control_group(process.pid, signal.SIGINT)
+                try:
+                    process.communicate()
+                finally:
+                    _signal_control_group(process.pid, signal.SIGKILL)
                 raise
         if process.returncode:
+            # A timed-out ordinary launcher may have left a native grandchild
+            # in the worker's group; drain it without touching unrelated games.
+            _signal_control_group(process.pid, signal.SIGKILL)
             raise RuntimeError(f"Native integrity control failed; evidence: {attempt}\n{stderr[-6000:]}")
         result = json.loads(stdout)
         for evidence in result["evidence"]:
             evidence["path"] = (attempt.parent / evidence["path"]).relative_to(output.parent).as_posix()
-        _atomic_json(receipt, {"runtime": {key: runtime[key] for key in ("source_sha", "binary_sha256", "data_sha256")},
+        _atomic_json(receipt, {"runtime": {key: runtime[key] for key in RUNTIME_ID_FIELDS},
                                "integrity": result})
         return result
 
 
 def _control_fixture(runtime: dict, root: Path, output: Path) -> dict:
-    """Existing agent-seat-test.py plain-control path; no model calls or builds."""
+    """Compare the real observer seat with detached ordinary native QuantBots."""
     root, output = Path(root).resolve(), Path(output).resolve()
+    if runtime.get("seat_route") != SEAT_ROUTE:
+        raise ValueError("Integrity requires the observer runtime")
     if output.is_relative_to(root) or output.is_relative_to(Path(runtime["runtime_dir"])):
         raise ValueError("Control evidence must be outside source and immutable runtime")
     output.mkdir(parents=True, exist_ok=False)
     seat = _module(root / "tests/ai/agent_seat.py", "dune_bench_agent_seat")
-    with seat.Game(Path(runtime["build_dir"]), output / "none", preset="none", seed=43, minutes=1,
-                   skirmish=FIXTURE, house="harkonnen", partner_difficulty="hard", enemy_difficulty="hard",
+    samples = {}
+    with seat.Game(Path(runtime["build_dir"]), output / "none", preset="none", observer=True,
+                   seed=43, minutes=1, skirmish=FIXTURE, house="atreides",
+                   partner_difficulty="hard", enemy_difficulty="hard",
                    extra_args=("--prebuilt-probe", runtime["probe"], "--no-ai-telemetry")) as game:
-        while not game.state["done"]:
-            game.advance(30)
+        capabilities = game.request("get_capabilities")
+        rules = {key: capabilities[key] for key in ("plan_building_sites", "quantbot_ai_plan_building")}
+        if rules["quantbot_ai_plan_building"] is not False:
+            raise ValueError("Canonical observer fixture unexpectedly enabled QuantBot AI planning")
+        for cycle in (0, 1875, 3750):
+            while game.state["cycle"] < cycle and not game.state["done"]:
+                before = game.state["cycle"]
+                game.advance_cycles(cycle - before)
+                if game.state["cycle"] <= before:
+                    raise ValueError("Observer control made no native progress")
+            if game.state["cycle"] != cycle:
+                raise ValueError("Observer control ended before its checkpoint")
+            samples[cycle] = format(int(game.state["digest"]), "016x")
         final = game.end_game()
         command = list(game.command)
         command[command.index("--output-dir") + 1] = str(output / "ordinary")
-        ordinary_env = dict(game.env, AGENT_SEAT_PLAIN_CONTROL="1")
-        for name in ("AGENT_SEAT_READ_FD", "AGENT_SEAT_WRITE_FD"):
-            ordinary_env.pop(name, None)
-        with seat.native_launch(Path(runtime["build_dir"])), (output / "ordinary-launcher.log").open("w") as log:
+        command[command.index("--wall-timeout") + 1] = "120"
+        index = command.index("--agent-seat")
+        del command[index:index + 2]
+        ordinary_env = {key: value for key, value in game.env.items() if not key.startswith("AGENT_SEAT_")}
+        ordinary_env.update(BALANCE_LOCAL_SPECTATOR="1", BALANCE_DIGEST_CYCLES="1875")
+        with seat.native_launch(Path(runtime["build_dir"]), output / "ordinary"), (output / "ordinary-launcher.log").open("w") as log:
             subprocess.run(command, env=ordinary_env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
-    matches = re.findall(r"PROBE_DIGEST: cycle=(\d+) digest=([0-9a-f]+) final=1",
-                         (output / "ordinary/run.log").read_text())
-    if len(matches) != 1:
-        raise ValueError("Ordinary native control did not publish exactly one final digest")
-    cycle, ordinary_digest = int(matches[0][0]), matches[0][1]
-    match = cycle == final["cycle"] and int(ordinary_digest, 16) == int(final["digest"])
-    none_digest = format(int(final["digest"]), "016x")
-    expected = "00fb4d880cb928fa" if runtime["source_sha"] == "5a3650be5aebd05e1318575121d14cfe51ba3d99" else None
-    match = match and (expected is None or ordinary_digest == expected)
+    seat_text = (output / "none/game/run.log").read_text()
+    markers = re.findall(r"AGENT_SEAT_OBSERVER: house=(\d+) quantbot_commanders=(\d+) registered_humans=(\d+)", seat_text)
+    if markers != [("1", "1", "0")]:
+        raise ValueError("Native observer did not prove one commander and zero registered humans")
+    ordinary_text = (output / "ordinary/run.log").read_text()
+    if not re.search(r"SCENARIO_SETUP:[^\n]*\bobserving=1\b", ordinary_text):
+        raise ValueError("Ordinary native control did not create a real observer")
+    rosters = re.findall(r"SCENARIO_ROSTER: house=(\d+) team=(\d+) players=([^\n]+)", ordinary_text)
+    if len(rosters) != 2 or {row[0] for row in rosters} != {"0", "1"} or any("Human" in row[2] for row in rosters):
+        raise ValueError("Ordinary native control did not retain the two-house all-AI roster")
+    ordinary = {}
+    for cycle, digest in re.findall(r"PROBE_DIGEST: cycle=(\d+) digest=([0-9a-f]+)", ordinary_text):
+        cycle, digest = int(cycle), format(int(digest, 16), "016x")
+        if cycle in ordinary and ordinary[cycle] != digest:
+            raise ValueError("Ordinary native control published conflicting checkpoint digests")
+        ordinary[cycle] = digest
+    finals = re.findall(r"PROBE_DIGEST: cycle=(\d+) digest=([0-9a-f]+) final=1", ordinary_text)
+    if len(finals) != 1 or int(finals[0][0]) != 3750 or final["cycle"] != 3750:
+        raise ValueError("Observer controls did not finish at the required one-minute cycle")
+    checkpoints = [{"cycle": cycle, "ordinary_native_digest": ordinary.get(cycle), "seat_none_digest": digest,
+                    "match": ordinary.get(cycle) == digest} for cycle, digest in samples.items()]
+    match = all(row["match"] for row in checkpoints)
     _atomic_json(output / "control.json",
-                 {"fixture": {"skirmish": FIXTURE, "game_seed": 43, "house": "harkonnen",
+                 {"fixture": {"skirmish": FIXTURE, "game_seed": 43, "house": "atreides",
                               "difficulty": "hard", "minutes": 1},
-                  "source_sha": runtime["source_sha"], "binary_sha256": runtime["binary_sha256"],
-                  "data_sha256": runtime["data_sha256"], "cycle": cycle,
-                  "ordinary_native_digest": ordinary_digest, "seat_none_digest": none_digest,
-                  "expected_digest": expected, "match": match})
+                  "recipe": runtime["recipe"], "seat_route": SEAT_ROUTE, "source_sha": runtime["source_sha"],
+                  "binary_sha256": runtime["binary_sha256"], "data_sha256": runtime["data_sha256"],
+                  "cycle": 3750, "capabilities": rules,
+                  "native_observer": {"house": 1, "quantbot_commanders": 1, "registered_humans": 0},
+                  "ordinary_roster": [{"house": int(h), "team": int(team), "players": players} for h, team, players in rosters],
+                  "checkpoints": checkpoints, "ordinary_native_digest": ordinary.get(3750),
+                  "seat_none_digest": samples[3750], "expected_digest": None, "match": match})
     if not match:
-        raise ValueError(f"Seat-none/ordinary native control mismatch: {output / 'control.json'}")
+        raise ValueError(f"Observer seat-none/ordinary native mismatch: {output / 'control.json'}")
     evidence = [{"path": path.relative_to(output.parent).as_posix(), "sha256": _hash(path)}
                 for path in (output / "control.json", output / "ordinary/run.log", output / "none/game/run.log")]
-    return {"verified": True, "fixture": CONTROL_FIXTURE_ID,
-            "ordinary_native_digest": ordinary_digest, "seat_none_digest": none_digest,
-            "expected_digest": expected, "match": True, "evidence": evidence,
-            "limitations": "One deterministic one-minute fixture, not all states. The ordinary arm uses "
-                           "the existing plain-control bypass in the same private probe, not a separately "
-                           "instrumented executable. Digests are reproducibility evidence, not attestation."}
+    return {"verified": True, "fixture": CONTROL_FIXTURE_ID, "seat_route": SEAT_ROUTE,
+            "ordinary_native_digest": ordinary[3750], "seat_none_digest": samples[3750],
+            "expected_digest": None, "match": True, "evidence": evidence,
+            "limitations": "One detached-observer fixture at cycles0/1875/3750, not all states. Both arms use "
+                           "the same private native probe and data; ordinary native runs without agent-seat "
+                           "transport or any AGENT_SEAT environment. Digests are not attestation."}
 
 
 def _interrupt_control(signum, frame):

@@ -99,26 +99,53 @@ def generated_settings(text):
     return {key: value if key == 'base' else int(value) for key, value in settings.items()}
 
 
+def authored_source(setup):
+    if not setup:
+        return None
+    source = setup.get('source') or ''
+    if source.startswith('data/maps/'):
+        return source
+    _, marker, suffix = source.partition('/data/maps/')
+    return 'data/maps/' + suffix if marker else None
+
+
 def cell_key(cell, cadence=True):
     map_, kit = cell['map'], cell['starting_kit']
-    if map_['source'] != 'generated':
-        return None
-    key = (map_['size'], map_['seed'], map_['symmetric'], kit['base'],
-           kit['army_selector'], kit['army_budget'], kit['city_selector'],
+    geometry = ((map_['size'], map_['seed'], map_['symmetric']) if map_['source'] == 'generated'
+                else (map_['source'], map_['sha256'], None))
+    key = (*geometry, kit['base'], kit['army_selector'], kit['army_budget'], kit['city_selector'],
            cell['mode'], cell['credits'], cell['tech'], cell['fog'],
            cell['time_limit_seconds'], cell['difficulty'], cell['house'],
            cell['game_seed'], cell['start_slot'])
     return key + (cell['cadence'],) if cadence else key
 
 
-def recorded_key(score, cadence=True):
+def recorded_key(score, cadence=True, *, metadata=None, authored_setup=None):
     run = score['run']
     settings = generated_settings(run.get('map'))
     if settings is None:
-        return None
-    army = settings['army']
-    if army not in ARMY_BUDGETS:
-        return None
+        source = authored_source(authored_setup)
+        digest = known_hash(authored_setup.get('sha256'), 64) if authored_setup else None
+        credits = score.get('scorecard', {}).get('credits_start')
+        if source is None or digest is None or metadata is None or credits is None:
+            return None
+        tech = metadata.get('tech')
+        if tech is None or metadata.get('city_sim') != 0:
+            return None
+        name = Path(source).name
+        if Path(run.get('map', '')).name != name or Path(metadata.get('source', '')).name != name:
+            raise ValueError(f"Recorded authored-map identity mismatch: {score['game_id']}")
+        if metadata.get('mod') != run['mod']:
+            raise ValueError(f"Native/run authored mode mismatch: {score['game_id']}")
+        geometry = (source, digest, None)
+        kit = ('authored', 0, 0, 0)  # The hashed authored kit, without generated overrides.
+    else:
+        army = settings['army']
+        if army not in ARMY_BUDGETS:
+            return None
+        geometry = (settings['size'], settings['seed'], bool(settings['symmetric']))
+        kit = (settings['base'], army, ARMY_BUDGETS[army], settings['city'])
+        credits, tech = settings['credits'], settings['tech']
     revision = run.get('harness_revision')
     if revision in (None, 'old5311', '5311'):
         revision = '5311'
@@ -133,9 +160,7 @@ def recorded_key(score, cadence=True):
     house = HOUSES.get(run['house'])
     if house is None or score['house'] != run['house']:
         raise ValueError(f"Conflicting controlled house: {score['game_id']}")
-    key = (settings['size'], settings['seed'], bool(settings['symmetric']),
-           settings['base'], army, ARMY_BUDGETS[army], settings['city'],
-           run['mod'], settings['credits'], settings['tech'], run['fog'],
+    key = (*geometry, *kit, run['mod'], credits, tech, run['fog'],
            seconds, difficulty, house, run['seed'], int(run['swap_starts']))
     return key + (revision,) if cadence else key
 
@@ -173,6 +198,7 @@ class History:
         self.source_files = {}
         self.excluded = []
         self.runtime = {}
+        self.authored_setups = {}
         self.ledgers = defaultdict(list)
         self.ledger_sources = defaultdict(list)
         self.frozen_identities = []
@@ -284,6 +310,20 @@ class History:
             raise ValueError('Frozen metrics and identities do not describe the same games')
         for name in ('variety-inputs.json', 'variety-metrics.json', 'variety-comparisons.json'):
             self.source_file(root / name)
+        for evidence_root in self.roots:
+            catalog = evidence_root / 'map-sweep/manifest.json'
+            if not catalog.is_file():
+                continue
+            self.source_file(catalog)
+            for setup in load(catalog):
+                source = authored_source(setup)
+                if source is None:
+                    continue
+                name = Path(source).name
+                previous = self.authored_setups.get(name)
+                if previous and (authored_source(previous), previous.get('sha256')) != (source, setup.get('sha256')):
+                    raise ValueError(f'Ambiguous recorded authored-map catalog: {name}')
+                self.authored_setups[name] = setup
         for row in metrics:
             identity = identities[row['game_id']]
             for key in ('model', 'path', 'score_sha256', 'source_commit', 'probe_sha256'):
@@ -381,7 +421,7 @@ class History:
                     if not (directory / 'score.json').is_file():
                         raise ValueError(f'Missing infrastructure predecessor: {name}')
                     previous = self.record(directory)
-                    if recorded_key(previous['score']) != recorded_key(record['score']):
+                    if previous['key'] != record['key']:
                         raise ValueError(f'Infrastructure replay changed cell: {name}')
 
     def record(self, directory, identity=None):
@@ -432,6 +472,11 @@ class History:
         run = score['run']
         if run.get('seat_route', 'human') != 'human':
             raise ValueError(f'Historical human-seat import cannot relabel another route: {game_id}')
+        authored_setup = None
+        if not run.get('map', '').startswith('size='):
+            revision_path = directory / 'harness-revision.json'
+            authored_setup = (load(revision_path).get('case', {}).get('setup') if revision_path.is_file()
+                              else self.authored_setups.get(Path(run.get('map', '')).name))
         row = self.rows.get(game_id, {})
         for scope, host, job, timestamp in self.job_starts:
             if scope not in directory.parents and not directory.name.startswith(scope.name + '-'):
@@ -443,7 +488,8 @@ class History:
                 self.starts[directory] = min(self.starts.get(directory, timestamp), timestamp)
         record = dict(id=game_id, path=directory, score=score, score_hash=digest,
                       summary=summary, metadata=metadata, native_runtime=native_runtime, failure=failure,
-                      classification=classification, outcome=outcome, reason=reason)
+                      classification=classification, outcome=outcome, reason=reason, authored_setup=authored_setup,
+                      key=recorded_key(score, metadata=metadata, authored_setup=authored_setup))
         self.records[game_id] = record
         self.paths[directory] = game_id
         return record
@@ -559,6 +605,11 @@ class History:
                                           source=self.source_file(runtime_path) if runtime_path.is_file() else None),
                    'classification': record['classification'], 'scored_outcome': record['outcome'],
                    'failure': self.clean(record['failure'])}
+        if record['authored_setup'] is not None and record['key'] is not None:
+            extract['authored_map'] = {'source': record['key'][0], 'sha256': record['key'][1]}
+            revision_path = record['path'] / 'harness-revision.json'
+            if revision_path.is_file():
+                extract.setdefault('original_files', []).append(self.source_file(revision_path))
         for name in ('failure.json', 'game/summary.json'):
             path = record['path'] / name
             if path.is_file():
@@ -591,13 +642,13 @@ class History:
         for record in self.records.values():
             score, run = record['score'], record['score']['run']
             if run['engine'] == 'control' or run.get('preset') == 'none':
-                if record['classification'] == 'resolved':
-                    controls[recorded_key(score, False)].append(record)
+                if record['classification'] == 'resolved' and record['key'] is not None:
+                    controls[record['key'][:-1]].append(record)
                 continue
             if run.get('preset') != 'builder' or run.get('learning') != 'off':
                 self.excluded.append({'game_id': record['id'], 'reason': 'Not the recorded non-learning builder harness'})
                 continue
-            key = recorded_key(score)
+            key = record['key']
             cell = self.cells.get(key)
             if cell is None:
                 self.excluded.append({'game_id': record['id'], 'reason': 'No exact admitted map/kit/settings/house/seed/slot/cadence cell'})
@@ -641,7 +692,7 @@ class History:
         results = []
         for identity, cell_records in sorted(selected.items()):
             engine, model, effort = identity
-            has_breadth = any('core' not in self.cells[recorded_key(records[0]['score'])]['tiers']
+            has_breadth = any('core' not in self.cells[records[0]['key']]['tiers']
                               for records in cell_records.values())
             tiers = ['core', 'standard', 'full'] if has_breadth else ['core']
             for tier in tiers:
@@ -697,7 +748,7 @@ class History:
                           'billing_provenance': 'Original experiment owner: OpenAI/Claude Code subscriptions; direct MiniMax API usage. Recorded token-price estimates are not cash invoices.',
                           'token_price_estimates_usd': {record['id']: record['token_price_estimate_usd'] for record in records
                                                        if record['token_price_estimate_usd'] is not None},
-                          'cadences': sorted({self.cells[recorded_key(record['score'])]['cadence'] for record in records}),
+                          'cadences': sorted({self.cells[record['key']]['cadence'] for record in records}),
                           'per_game_configuration_sha256': {record['id']: object_digest(self.clean(record['score']['run'])) for record in records},
                           'game_order_basis': 'Recorded launch timestamp, then completion timestamp. Censored prefixes without clocks precede timed attempts in stable game-ID order; their actual relative order is unknown.',
                           'prompt': 'Recorded tuned builder guidance, management report and standing plans; no cross-game learning or human decisions.',

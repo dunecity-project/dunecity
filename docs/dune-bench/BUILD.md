@@ -6,6 +6,11 @@ full, published Git commit containing the suite; a private staging SHA is not a
 public download. Runtime receipts identify the actual source separately from the
 suite version.
 
+All v1 cells use the game's real detached observer: no local house and no
+registered human controller. The native/client observer option remains OFF by
+default outside this public runner. The public preparation and evaluation paths
+select it explicitly; they never fall back to an idle-human seat.
+
 ## Dependencies
 
 Python 3.9 or later, Git, Node.js 20 or later (with npm), CMake, Ninja, a C++17
@@ -110,7 +115,7 @@ cmake -S SOURCE -B BUILD -G Ninja \
 # With ccache installed, both CMAKE_{C,CXX}_COMPILER_LAUNCHER use its absolute path.
 nice -n 10 cmake --build BUILD --target dunecity --parallel 4
 python3 scripts/check-build-deps.py BUILD
-python3 tests/ai/run-campaign-balance.py --build-dir BUILD \
+AGENT_SEAT_OBSERVER=1 python3 tests/ai/run-campaign-balance.py --build-dir BUILD \
   --output-dir FRESH_PREPARATION_OUTPUT --agent-seat none \
   --headless-assets --build-only --no-ai-telemetry
 ```
@@ -148,6 +153,10 @@ system installation cannot override the prepared assets.
 The receipt includes source SHA, game version, compiler paths/versions/hashes,
 platform, exact configure/build commands, dependency and preparation-source
 hashes, source-input digest, and every runtime payload file's hash. In particular:
+`seat_route` is always `observer`. The observer runtime/evaluation `recipe` is
+separate from the unchanged native compile `build_recipe`. An owned configured
+tree may reuse audited game objects after rebuilding from the new pinned source;
+an older human runtime or integrity receipt is never reused as observer proof.
 
 - `binary_sha256` is the **executed private seat probe** hash.
 - `game_binary_sha256` hashes the unchanged ordinary `dunecity` executable.
@@ -181,43 +190,57 @@ control = verify_control(runtime, source, fresh_control_output)
 
 Or include `--verify-control FRESH_OUTPUT` on an unmanaged CLI invocation. On a
 managed host prefer the separate function call so the two one-minute games do
-not keep the build mutex. It uses the same existing plain-control path as
-`tests/ai/agent-seat-test.py::control_case`: the ordinary-native arm bypasses seat
-transport; the `none` arm keeps QuantBot in control. Neither calls a model. Both
-use vanilla, symmetric generated 64×64 map seed7301, Medium base, no army/city,
-3,000 credits, tech9, Hard native controllers, Harkonnen game seed43 and a
-one-minute deadline. The helper requires equal final cycle and world digest and
-writes `control.json`; a mismatch raises an error and preserves evidence. The
-public return value has `verified`, `fixture`, both digests, `expected_digest`,
-`match`, hashed result-relative `evidence` and `limitations`. The reference for
-source `5a3650be5aebd05e1318575121d14cfe51ba3d99`, **game seed43**, is cycle3750,
-digest `00fb4d880cb928fa`. Other source SHAs have no asserted historical reference.
-This proves the fixture's equivalence, not all possible game states.
+not keep the build mutex. The seat arm uses `Game(..., preset="none",
+observer=True)`; the ordinary arm removes `--agent-seat` and every
+`AGENT_SEAT_*` environment variable, sets `BALANCE_LOCAL_SPECTATOR=1` and runs the
+ordinary native scenario with the identical probe, roster, rules and assets.
+It does not use `AGENT_SEAT_PLAIN_CONTROL` or an idle-human roster.
+
+Both arms use vanilla, symmetric generated 64×64 map seed7301, Medium base, no
+army/city, 3,000 credits, tech9, Hard native controllers, Atreides game seed43 and
+a one-minute deadline. Deep world digests must match at cycles0/1875/3750
+(start/30s/60s). The evaluator also requires the actual native observer marker
+with one QuantBot commander and zero registered humans, and the ordinary native
+observer/all-AI roster. Native capabilities are recorded; canonical QuantBot
+`AiPlanBuilding` must be OFF. `plan_building_sites` is recorded without silently
+changing it: the verified native defaults are TRUE for this flag and FALSE for
+QuantBot AI planning, including both none and builder seats.
+
+The public integrity result contains `seat_route: "observer"`, `verified`,
+`fixture`, both final digests, `expected_digest` (null until a source-specific
+reference is independently established), `match`, hashed result-relative
+`evidence` and `limitations`. Per-checkpoint digests, native capabilities,
+zero-human proof and exact source/probe/data identities are preserved in
+`control.json`. Old human-seat digests are not observer references.
 
 Integrity is resumable: a successful `OUTPUT/control.json` is reused only after
-checking the current runtime's source/binary/data identity and every recorded
-evidence hash. Interrupted or invalid receipts and their game artifacts are
-preserved; the next attempt uses a fresh subdirectory. Cancellation signals the
-worker so the existing `Game.close()` cleans its owned native process group.
+checking the observer recipe/route, current runtime source/binary/data identity
+and every recorded evidence hash. Interrupted or invalid receipts and their game
+artifacts are preserved; the next attempt uses a fresh subdirectory. Cancellation
+signals the worker so `Game.close()` cleans its owned native process group.
 
 ## Platform verification status
 
-- **macOS arm64, verified:** clean clone of source
+**Current observer preparation/evaluation: not yet qualified by the platform
+results below.** Re-run the source-pinned observer integrity fixture and model
+acceptance using the new runtime recipe. Historical idle-human results cannot
+qualify observer cells.
+
+- **Historical macOS arm64 build portability, verified:** clean clone of source
   `5a3650be5aebd05e1318575121d14cfe51ba3d99`, Mac mini Darwin25.6.0,
   Apple Clang21.0.0, Python3.9.6, CMake4.4.3, Ninja1.13.2. Locked npm install,
   real Release configure, only `dunecity` target, native dependency audit,
   existing private probe and both-mod cache preparation all passed in 211s on
-  2026-12-05. The requested ordinary/none control passed in 10.7s outside the
-  build mutex: cycle3750, both digests `00fb4d880cb928fa`. No game suite was run.
-  This is baseline game-source evidence, not final combined-suite qualification.
-- **Linux arm64 preparation, verified:** clean clone at
+  2026-12-05. That preparation and control used the former human route, so neither
+  qualifies this observer evaluator. No game suite was run.
+- **Historical Linux arm64 build portability, verified:** clean clone at
   `ff8043abdca1603a64471dfd308da22c136b9806`, Ubuntu24.04 aarch64,
   Python3.12.3, CMake3.28.3, Ninja1.11.1, ccache4.9.1 and GCC/G++13.3.0.
   The documented dependency installation, SHA-verified Node22.23.5/npm10.9.9,
   configure, native build, probe and runtime preparation passed in 373s on the
   existing admitted `aws` worker. No private SDK, cache or symlink workaround was
-  used. **Linux integrity and MiniMax-M4 smoke are not yet verified.** This
-  preparation result alone is not end-to-end suite qualification.
+  used. This was the former human recipe; it does not establish observer
+  integrity or MiniMax-M4 qualification for this recipe.
 
 The queue's generic `submit` accepts registered `tests/ai` batch harnesses with
 `schedule`, `play`, and `build_probe`; it does not accept this arbitrary preparation
