@@ -90,8 +90,8 @@ def main():
             print(json.dumps(row), flush=True)
         else:
             raise RuntimeError('Game produced no score: ' + name)
-        if done.returncode:
-            raise RuntimeError('Game or automatic review failed: ' + name)
+        if done.returncode or row['status'] != 'completed' or row['outcome'] not in ('won', 'lost', 'time_limit'):
+            raise RuntimeError('Game/review failed or ended without elimination/deadline: ' + name)
         return row
 
     try:
