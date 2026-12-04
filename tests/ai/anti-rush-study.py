@@ -41,6 +41,15 @@ def measure(directory, *, save=False):
         curves[str(minute)] = dict(seconds=sample['seconds'], age_seconds=minute * 60 - sample['seconds'],
             completed=score['seconds'] >= minute * 60, builder_army=army_value(sample['army']),
             quantbot_army=army_value(sample['enemy_army']))
+    opening_peak = 0
+    first_floor = None
+    for sample in samples:
+        if sample['seconds'] > 360:
+            break
+        value = army_value(sample['enemy_army'])
+        opening_peak = max(opening_peak, value)
+        if first_floor is None and value >= 2400:
+            first_floor = sample['seconds']
     counts = {owner: Counter(), enemy: Counter()}
     waves = {owner: None, enemy: None}
     pending, born = {}, {}
@@ -102,6 +111,7 @@ def measure(directory, *, save=False):
             following_120s_damage=damage, following_120s_new_army_damage=army_damage),
         combat=dict(first_6m_damage=early_damage, first_6m_paid_unit_damage=early_paid_damage,
             pre_first_wave_paid_unit_damage=prewave_paid_damage),
+        opening_army=dict(peak_observed=opening_peak, first_floor_observed_seconds=first_floor),
         own_switch_activations=sum(counts[owner][e] for e in EVENTS),
         probe_sha256=summary['probeBinaryHash'], source=summary.get('sourceCommit'),
         model=score['run'].get('model'), tokens=score.get('scorecard', {}).get('tokens'),
