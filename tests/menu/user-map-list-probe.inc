@@ -125,6 +125,16 @@ void verifyEditorInstalledMaps() {
                 editor.loadMap(copy);
                 menuRequire(editor.loadedProjection == expected, "Editing an aliased map collection changed unrelated data or its order");
                 menuRequire(readCompleteFile(path) == original, "Collection editing changed the shipped original");
+                if(file == "3P - 192x192 - 3waysplit.ini") {
+                    int originalAtreides = 0, savedAtreides = 0;
+                    for(const auto& key : source.getSection("STRUCTURES"))
+                        if(key.getStringValue().rfind("Atreides,", 0) == 0) ++originalAtreides;
+                    const INIFile changedMap(copy);
+                    for(const auto& key : changedMap.getSection("STRUCTURES"))
+                        if(key.getStringValue().rfind("Atreides,", 0) == 0) ++savedAtreides;
+                    menuRequire(originalAtreides > 0 && savedAtreides == originalAtreides,
+                                "Saving reassigned an inactive named house's placements to an undefined generic player");
+                }
             }
             fs::remove(copy);
             fs::remove(copy + ".workshop.ini");

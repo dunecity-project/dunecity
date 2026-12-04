@@ -954,7 +954,7 @@ void MapEditor::serializeMapData() {
     int currentAnyHouseNumber = 1;
     int i = 0;
     for(const Player& player : players) {
-        if(player.bAnyHouse) {
+        if(player.bAnyHouse && player.bActive) {
             house2housename[i] = player.sourceSection.empty()
                 ? "Player" + std::to_string(currentAnyHouseNumber) : player.sourceSection;
         } else {
