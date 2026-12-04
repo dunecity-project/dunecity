@@ -30,8 +30,8 @@ struct World {
         observer.addPlayerInfo({"Fog observer", "qBotHard"});
         observer.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
         opponent.addPlayerInfo({"Passive enemy", HUMANPLAYERCLASS});
-        init.addHouseInfo(observer);
         init.addHouseInfo(opponent);
+        init.addHouseInfo(observer); // Offline INI loading selects the last real human as local.
         game = std::make_unique<Game>();
         currentGame = game.get();
         game->bReplay = true;
