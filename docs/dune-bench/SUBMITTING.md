@@ -1,0 +1,15 @@
+# Submit a Dune Bench result
+
+1. Finish `standard` (the default ranked tier), or submit a clearly labelled core/full result. Smoke is setup evidence only, not a ranking.
+2. Validate the envelope:
+
+   ```sh
+   python3 tools/dune-bench/run.py --validate-result "$HOME/dune-bench-standard/result.json"
+   ```
+
+3. Make the per-game evidence referenced by the result available at a stable public URL, preserving the files and their SHA-256s. Include scores, exact settings/commands, all censored attempts and reply failures, native controls, integrity evidence and your harness's source/configuration. Do not publish API keys, account details or private unrelated logs. Never delete a resolved failed attempt or replace it with a favorable replay.
+4. Open a pull request to **https://github.com/VR48/dunelegacy.com**, adding the result JSON under `bench-results/submissions/`. Use a unique run-ID filename. Include a link to the evidence bundle, your harness repository/version and the game source SHA in the PR description. Preserve relative evidence paths within the bundle; do not rewrite hashes. A maintainer can add an actual public `url` to evidence entries when reviewing the submission.
+
+The runner does not upload anything and needs no GitHub credentials. Submissions are **self-reported** until independently rerun; digest equality is useful reproducibility evidence, not proof of a trusted remote machine. A verified rerun is a separate retained record, never a replacement for the original attempt.
+
+Compare only matching suite `major.minor` and tier, reporting game version/SHA and harness version/effort separately. A changed game can change the outcome even with the same suite. Historical converted rows carry `run_before_release=true` and their actual harness/probe provenance; a partial standard/full conversion is not a completed ranking entry. Core is the legacy column; the page ranks complete standard runs by win rate, with native yardstick and reply-failure counts visible. No hidden tiebreaker based on faster provider latency or unknown dollar cost.

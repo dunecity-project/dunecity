@@ -902,6 +902,9 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-observer-test.py --compare-builder
             --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/agent-seat-observer-builder)
         set_tests_properties(agent_seat_observer_builder PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        dunecity_add_test(headless integration NAME dune_bench_contract COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/dune-bench/test_bench.py)
+        set_tests_properties(dune_bench_contract PROPERTIES TIMEOUT 30 PROCESSORS 1)
         dunecity_add_test(headless nightly NAME quantbot_anti_rush COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --anti-rush-probe --repeatable --headless-assets
             --mod vanilla --level 9 --partner-difficulty hard --minutes 1

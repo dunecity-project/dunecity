@@ -255,9 +255,12 @@ def decision_json(text):
 def decode_reply(raw, engine):
     """Retain the provider's usage receipt; never estimate missing token counts."""
     if engine == 'command':
-        response = json.loads(raw)
+        response = parse_decision(raw, None, None)
         if 'decision' in response:
-            return response['decision'], response.get('usage'), response.get('model')
+            decision, usage, model = response['decision'], response.get('usage'), response.get('model')
+            if not isinstance(decision, dict):
+                raise DecisionFormatError('Agent decision must be a JSON object', usage, model)
+            return decision, usage, model
         return response, None, None
     if engine == 'claude':
         result = json.loads(raw)
@@ -289,7 +292,7 @@ def decode_reply(raw, engine):
     if response is None:
         if last_error:
             raise RuntimeError('OMP did not recover its provider error: ' + str(last_error))
-        raise ValueError('CLI did not return a complete JSON decision; raw output is retained')
+        raise DecisionFormatError('CLI did not return a complete JSON decision; raw output is retained', usage, model)
     return response, usage, model
 
 

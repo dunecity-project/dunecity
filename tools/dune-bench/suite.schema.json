@@ -1,0 +1,476 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/dunecity-project/dunecity/main/tools/dune-bench/suite.schema.json",
+  "title": "Dune Bench suite manifest",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "suite_id": {
+      "const": "dune-bench"
+    },
+    "suite_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tiers": {
+      "type": "object",
+      "properties": {
+        "smoke": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cell_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "ranked": {
+              "type": "boolean"
+            },
+            "estimated_calls": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "estimated_m4_cost_usd": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "description",
+            "cell_count",
+            "ranked"
+          ],
+          "additionalProperties": false
+        },
+        "core": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cell_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "ranked": {
+              "type": "boolean"
+            },
+            "estimated_calls": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "estimated_m4_cost_usd": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "description",
+            "cell_count",
+            "ranked"
+          ],
+          "additionalProperties": false
+        },
+        "standard": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cell_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "ranked": {
+              "type": "boolean"
+            },
+            "estimated_calls": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "estimated_m4_cost_usd": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "description",
+            "cell_count",
+            "ranked"
+          ],
+          "additionalProperties": false
+        },
+        "full": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cell_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "ranked": {
+              "type": "boolean"
+            },
+            "estimated_calls": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "estimated_m4_cost_usd": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "description",
+            "cell_count",
+            "ranked"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "smoke",
+        "core",
+        "standard",
+        "full"
+      ],
+      "additionalProperties": false
+    },
+    "cells": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tiers": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "smoke",
+                "core",
+                "standard",
+                "full"
+              ]
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "map": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 16
+              },
+              "seed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "symmetric": {
+                "type": "boolean"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": [
+              "source",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "mode": {
+            "enum": [
+              "vanilla",
+              "city"
+            ]
+          },
+          "starting_kit": {
+            "type": "object",
+            "properties": {
+              "base": {
+                "enum": [
+                  "medium",
+                  "fortress",
+                  "authored"
+                ]
+              },
+              "army_selector": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "army_budget": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "city_selector": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "base",
+              "army_selector",
+              "army_budget",
+              "city_selector"
+            ],
+            "additionalProperties": false
+          },
+          "credits": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "harkonnen": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "atreides": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "harkonnen",
+                  "atreides"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "tech": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9
+          },
+          "fog": {
+            "type": "boolean"
+          },
+          "time_limit_seconds": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "difficulty": {
+            "enum": [
+              "medium",
+              "hard",
+              "brutal"
+            ]
+          },
+          "house": {
+            "enum": [
+              "harkonnen",
+              "atreides"
+            ]
+          },
+          "game_seed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "start_slot": {
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "cadence": {
+            "enum": [
+              "5311",
+              "cadence-v2"
+            ]
+          },
+          "expected_control": {
+            "type": "object",
+            "properties": {
+              "reference": {
+                "type": "string",
+                "minLength": 1
+              },
+              "outcome": {
+                "enum": [
+                  "won",
+                  "lost",
+                  "time_limit",
+                  null
+                ]
+              },
+              "digest": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "simulated_seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "required": [
+              "reference",
+              "outcome"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "tiers",
+          "map",
+          "mode",
+          "starting_kit",
+          "credits",
+          "tech",
+          "fog",
+          "time_limit_seconds",
+          "difficulty",
+          "house",
+          "game_seed",
+          "start_slot",
+          "cadence",
+          "expected_control"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    },
+    "control_reference": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "path",
+        "description"
+      ],
+      "additionalProperties": false
+    },
+    "exclusions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "map": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "map",
+          "reason"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "planned_modes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "suite_id",
+    "suite_version",
+    "description",
+    "tiers",
+    "cells",
+    "control_reference",
+    "exclusions",
+    "planned_modes"
+  ],
+  "additionalProperties": false
+}
