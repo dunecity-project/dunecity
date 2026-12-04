@@ -569,7 +569,8 @@ private:
     struct SiteDanger;
     bool openingRefineryReachable(Coord yardOrigin, int technology, const SiteDanger* danger);
     bool openingPairPreservesAccess(Coord yardOrigin, Uint32 refineryItem, Coord refineryOrigin);
-    Coord findOpeningShoreLocation(const MCV* mcv);
+    const UnitBase* stationaryOwnOriginBlocker(const MCV* mcv, Coord at) const;
+    Coord findOpeningShoreLocation(const MCV* mcv, bool avoidBlockedOrigins);
     /// Derived geometry only: no orders, safety verdicts or retry state are cached.
     struct OpeningShoreGeometry {
         const Map* map = nullptr;
