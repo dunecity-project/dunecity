@@ -168,6 +168,13 @@ bool QuantBot::rushReadyFactoryStart() const {
         && (initialItemCount[Structure_HeavyFactory] > 0 || initialItemCount[Structure_LightFactory] > 0);
 }
 
+bool QuantBot::rushThirdRefineryInteriorSite(Uint32 item) const {
+    // A paid first refinery keeps its paved interior site after the opening
+    // purchase window closes; later refineries use the ordinary frontage rule.
+    return item == Structure_Refinery && botConfig().force.rushThirdRefinery && rushReadyFactoryStart()
+        && initialItemCount[Structure_Refinery] == 2 && getHouse()->getNumItems(Structure_Refinery) < 3;
+}
+
 bool QuantBot::rushThirdRefineryActive(const BuildPass& pass) const {
     return botConfig().force.rushThirdRefinery && rushReadyFactoryStart()
         && initialItemCount[Structure_Refinery] == 2 && pass.itemCount[Structure_Refinery] < 3

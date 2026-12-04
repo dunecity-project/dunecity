@@ -61,6 +61,8 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     game->bReplay = false;
     game->initializeGameLoop();
     game->bPause = false;
+    // The CY generator supplies MCVs; use its native first-click deployment.
+    if (std::string_view(base) == "cy") ScenarioMatch::deployMcvs(*game);
     auto* owner = game->getHouse(side);
     QuantBot* bot = nullptr;
     for (const auto& player : owner->getPlayerList())

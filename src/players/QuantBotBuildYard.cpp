@@ -4112,7 +4112,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
             // Verify the location is still valid
             if (!industryCrowded && (!placingSlab || plannedSlabLegal(itemToBePlaced, location))
                 && !rocketTurretRangeBans(location, itemsize, itemToBePlaced)
-                && (!RefineryPlacement::refinery(itemToBePlaced)
+                && (!RefineryPlacement::refinery(itemToBePlaced) || rushThirdRefineryInteriorSite(itemToBePlaced)
                     || RefineryPlacement::roadFreeSandSides(getMap(), location.x, location.y, itemsize.x, itemsize.y))
                 && placeableAmongOwnUnits(location.x, location.y, itemsize.x, itemsize.y, itemToBePlaced)
                 && (itemToBePlaced != Structure_Road || !getMap().getTile(location.x,location.y)->isRoadConnection())
@@ -4395,7 +4395,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                     return footprintPrepared(site)
                         && getMap().okayToPlaceStructure(site.x,site.y,span.x,span.y,
                             false,getHouse(),false,itemToBePlaced)
-                        && (!RefineryPlacement::refinery(itemToBePlaced)
+                        && (!RefineryPlacement::refinery(itemToBePlaced) || rushThirdRefineryInteriorSite(itemToBePlaced)
                             || RefineryPlacement::roadFreeSandSides(getMap(), site.x, site.y, span.x, span.y))
                         && !overlapsReservedStructure(site.x,site.y,span.x,span.y)
                         && preservesGroundAccess(itemToBePlaced,site)
@@ -4432,7 +4432,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
         if (location.isValid() && RefineryPlacement::refinery(itemToBePlaced)) {
             const Coord size = getStructureSize(itemToBePlaced);
             const unsigned sides = RefineryPlacement::roadFreeSandSides(getMap(), location.x, location.y, size.x, size.y);
-            if (!sides || siteDangerAt(location, size, itemToBePlaced) > 0
+            if ((!sides && !rushThirdRefineryInteriorSite(itemToBePlaced)) || siteDangerAt(location, size, itemToBePlaced) > 0
                 || (currentGame->isCitySimEnabled()
                     && !RefineryPlacement::cityFrontage(getMap(), location.x, location.y, size.x, size.y, sides))) {
                 invalidatePlacementCache(itemToBePlaced);

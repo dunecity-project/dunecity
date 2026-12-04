@@ -1136,9 +1136,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
     // This opening already has working factories: its single extra refinery may
     // use an interior engine-legal site. Foundation preparation and every access,
     // reservation and fire check below remain unchanged.
-    const bool rushRefineryInterior = itemID == Structure_Refinery && botConfig().force.rushThirdRefinery
-        && rushReadyFactoryStart() && initialItemCount[Structure_Refinery] == 2
-        && getHouse()->getNumItems(Structure_Refinery) < 3
+    const bool rushRefineryInterior = rushThirdRefineryInteriorSite(itemID)
         && getGameCycleCount() < MILLI2CYCLES(20000);
 	// Pre-collect spice tile positions for refinery placement (avoids O(N^2) inner loop)
 	std::vector<Coord> spiceTiles;
