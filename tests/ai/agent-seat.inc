@@ -9,6 +9,7 @@
 #include <structures/StarPort.h>
 #include <units/HarvesterHelpers.h>
 #include <units/Carryall.h>
+#include <units/MCV.h>
 #include <players/CombatReward.h>
 #include <players/QuantBotBuildPolicy.h>
 #include <cmath>
@@ -651,6 +652,7 @@ class Session {
         s["partner"]=commander;
         Json buildings=Json::array(), builders=Json::array(), enemies=Json::array(), harvesters=Json::array(), refineries=Json::array();
         Json ownArmy=Json::object(), enemyArmy=Json::object(), losses=Json::object();
+        Json mcvs=Json::array(), enemyMcvs=Json::array();
         double committed=0;
         auto addArmy=[&](Json& summary,const UnitBase* u,bool own) {
             const std::string key=std::to_string(u->getItemID());
@@ -729,6 +731,12 @@ class Session {
             r["options"]=options; builders.push(std::move(r));
         }
         for(const auto* u:unitList) {
+            if(u->getItemID()==Unit_MCV && u->getOwner()
+               && (u->getOwner()==&house || (u->getOwner()->getTeamID()!=house.getTeamID() && visible(u)))) {
+                Json mobile=row(u);
+                mobile["can_deploy"]=u->isActive() && static_cast<const MCV*>(u)->canDeploy();
+                (u->getOwner()==&house ? mcvs : enemyMcvs).push(std::move(mobile));
+            }
             if(u->getOwner()==&house) {
                 if(isHarvesterLikeObject(u)) {
                     Json r=row(u); r["cargo"]=harvesterGetAmountOfSpice(u).toDouble();
@@ -745,6 +753,8 @@ class Session {
             int before=lossBaseline.count(item) ? lossBaseline.at(item) : 0;
             if(house.getNumLostItems(item)>before) losses[std::to_string(item)]=house.getNumLostItems(item)-before;
         }
+        if(!mcvs.items().empty()) s["mcvs"]=std::move(mcvs);
+        if(!enemyMcvs.items().empty()) s["enemy_mcvs"]=std::move(enemyMcvs);
         s["buildings"]=buildings; s["builders"]=builders; s["enemy_buildings"]=enemies;
         s["harvesters"]=harvesters; s["refineries"]=refineries; s["army"]=ownArmy; s["enemy_army"]=enemyArmy;
         s["production_lanes"]=productionLanes(); s["unit_stats"]=unitStats(); s["fleet"]=fleetState();
@@ -844,7 +854,20 @@ class Session {
         try {
             if(ended || game.finished || game.getGameCycleCount()>=endCycle) throw std::runtime_error("game has ended");
             if(!agentBuild) throw std::runtime_error("build capabilities belong to QuantBot in none mode");
-            auto op=o.at("op").text(); int objectID=o.at("builder").integer();
+            auto op=o.at("op").text();
+            if(op=="deploy") {
+                const int id=o.at("unit").integer();
+                auto* mcv=id<0 ? nullptr : dynamic_cast<MCV*>(game.getObjectManager().getObject(Uint32(id)));
+                if(!mcv || mcv->getOwner()!=&house || !mcv->isActive())
+                    throw std::runtime_error("not an active owned MCV");
+                if(!mcv->canDeploy()) throw std::runtime_error("MCV cannot deploy at its current native position");
+                const int before=house.getNumItems(Structure_ConstructionYard);
+                command(CMD_MCV_DEPLOY,mcv->getObjectID());
+                if(house.getNumItems(Structure_ConstructionYard)!=before+1)
+                    throw std::runtime_error("engine refused MCV deployment");
+                ++placed; r["ok"]=true; return r;
+            }
+            int objectID=o.at("builder").integer();
             if(objectID<0) throw std::runtime_error("invalid builder id");
             auto* b=dynamic_cast<StructureBase*>(game.getObjectManager().getObject(Uint32(objectID)));
             if(!b || b->getOwner()!=&house || !b->isActive()) throw std::runtime_error("not an active owned building");

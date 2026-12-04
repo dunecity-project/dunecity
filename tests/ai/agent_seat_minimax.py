@@ -89,7 +89,7 @@ class MiniMaxClient:
             raise ValueError('MiniMax model is not in the owner-approved price table')
         payload = dict(model=model, messages=[dict(role='system', content=instructions),
                        dict(role='user', content=prompt)], stream=False, reasoning_split=True,
-                       max_completion_tokens=8192)
+                       max_completion_tokens=32768 if model == 'MiniMax-M3' else 8192)
         if effort != 'auto':
             payload['reasoning_effort'] = effort
         request = urllib.request.Request(ENDPOINT, data=json.dumps(payload).encode(),
@@ -126,11 +126,11 @@ class MiniMaxClient:
                 error.usage, error.model = usage, actual_model
                 raise error
             try:
-                text = data['choices'][0]['message']['content']
+                text = data['choices'][0]['message'].get('content') or ''
                 if not isinstance(text, str):
                     raise TypeError('completion content is not text')
             except (KeyError, IndexError, TypeError) as cause:
-                error = RuntimeError('MiniMax returned no completion text')
+                error = RuntimeError('MiniMax returned an invalid completion envelope')
                 error.usage, error.model = usage, actual_model
                 raise error from cause
             # Legacy M3 may return inline thinking even when split was requested.

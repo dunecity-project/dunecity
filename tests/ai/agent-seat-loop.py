@@ -324,6 +324,10 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         instructions += DEEP_QUEUE_GUIDANCE
     if getattr(args, 'strategy', 'direct') in ('standing', 'deep-standing'):
         instructions += STANDING_GUIDANCE
+    if raw_state.get('mcvs'):
+        instructions += ('\nOwned mcvs are mobile constructors, not production buildings. '
+                         'When can_deploy is true, issue a direct {"op":"deploy","unit":id} order to create a native Construction Yard. '
+                         'QuantBot retains MCV movement; deployment belongs to you. Never use enemy_mcvs ids.')
     if args.command:
         command = [part.replace('{model}', args.model or '') for part in shlex.split(args.command)]
         stdin = json.dumps(dict(management_report=report, **visible_state,

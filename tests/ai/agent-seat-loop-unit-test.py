@@ -283,6 +283,29 @@ class HarnessReceipts(unittest.TestCase):
         self.assertEqual(len(caught.exception.attempts), 1)
         self.assertEqual(state['turn_id'], 7)
 
+    def test_reasoning_only_api_reply_uses_format_correction_and_keeps_both_charges(self):
+        import io
+        from agent_seat_minimax import MiniMaxClient
+        state = dict(game_id='g', turn_id=7, seconds=0, economy={}, partner={}, builders=[], refineries=[])
+        decision = dict(game_id='g', turn_id=7, orders=[dict(op='queue', builder=9, item=41)])
+        usage = dict(prompt_tokens=100, completion_tokens=10, total_tokens=110,
+                     prompt_tokens_details=dict(cached_tokens=20))
+        first = dict(model='MiniMax-M4', usage=usage, choices=[dict(message=dict(reasoning_content='planning'))])
+        second = dict(model='MiniMax-M4', usage=usage, choices=[dict(message=dict(content=json.dumps(decision)))])
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = SimpleNamespace(command=None, engine='minimax', model='MiniMax-M4', effort='low',
+                                   agent_timeout=5, planning_guidance='baseline', observation_detail=6,
+                                   minimax_client=MiniMaxClient('unit-secret', root / 'spend.json'))
+            with patch('agent_seat_minimax.urllib.request.urlopen',
+                       side_effect=[io.BytesIO(json.dumps(first).encode()), io.BytesIO(json.dumps(second).encode())]):
+                orders, metadata = loop.invoke(args, state, root, '')
+            ledger = json.loads((root / 'spend.json').read_text())
+        self.assertEqual(orders, decision['orders'])
+        self.assertEqual(len(metadata['attempts']), 2)
+        self.assertEqual(ledger['spent_nusd'], 192000)
+        self.assertEqual(ledger['games']['g']['calls'], 2)
+
     def test_cache_tokens_are_not_omitted_or_double_counted(self):
         claude = loop.token_counts(dict(input_tokens=2, output_tokens=30, cache_creation_input_tokens=3362,
                                         cache_read_input_tokens=649))
