@@ -63,6 +63,26 @@ def read_result(directory):
                 sites=sites, configs=configs, digests=digests, result=result,
                 activations=activations, placements=placements, rejections=rejections)
 
+def retained_metrics(game):
+    """Put acceptance evidence in the durable CTest log as well as node-local JSON."""
+    winner = int(game['result']['winner_team'])
+    houses = {}
+    for house, row in game['houses'].items():
+        first = game['first'].get(house)
+        houses[house] = dict(
+            start=row['start'],
+            refinery_seconds=None if first is None else first['cycle'] * 0.016,
+            foundation_degrades=None if first is None else first['foundation_degrades'],
+            income4=game['income'][house].get(4 * CYCLES_PER_MINUTE),
+            income10=game['income'][house].get(10 * CYCLES_PER_MINUTE),
+            result='time_limit' if winner == 0 else 'won' if winner == int(row['team']) else 'lost',
+            end_seconds=float(game['result']['end_s']),
+            army_end=int(row['army_value']),
+            activations=len(game['activations'].get(house, [])))
+    chain = hashlib.sha256(json.dumps(game['digests'], separators=(',', ':')).encode()).hexdigest()
+    return dict(houses=houses, digest_chain_sha256=chain)
+
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -146,8 +166,9 @@ def main():
         proof = dict(case=case, verdict=verdict, off=off, on=on,
                      digest_checkpoints=len(off['digests']))
         (run / ('-'.join(map(str, case)) + '-proof.json')).write_text(json.dumps(proof, indent=2) + '\n')
-        print('FIRST_REFINERY_CASE:', json.dumps(dict(case=case, verdict=verdict,
-              first_on=on['first'], activations={h: len(v) for h, v in on['activations'].items()},
+        print('FIRST_REFINERY_CASE:', json.dumps(dict(
+              case=case, verdict=verdict, off=retained_metrics(off), on=retained_metrics(on),
+              bridges=on['activations'], census=off['census'],
               checkpoints=len(off['digests']))), flush=True)
         return proof
 
