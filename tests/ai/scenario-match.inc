@@ -29,6 +29,8 @@
 #include <string>
 #include <vector>
 
+#include "first-refinery-probe.inc"
+
 namespace ScenarioMatch {
 
 /// A combat unit further than this (tiles, Chebyshev) from every structure of its house is away from home.
@@ -326,6 +328,7 @@ inline std::string run(Game& game, Uint32 end, bool campaign, int trackedHouse, 
     std::map<int, HouseTrack> tracks;
     for (const House* house : houses) tracks[house->getHouseID()].start = startOf(house);
     EliminationMatch::sample(game);
+    FirstRefineryProbe::observe(game);
     while (game.getGameCycleCount() < end) {
         ProbeDigest::periodic(game);
         const Uint32 now = game.getGameCycleCount();
@@ -333,6 +336,7 @@ inline std::string run(Game& game, Uint32 end, bool campaign, int trackedHouse, 
         const auto& triggers = game.getTriggerManager().getTriggers();
         for (auto it = triggers.begin(); it != triggers.end() && (*it)->getCycleNumber() == now; ++it) ++fired;
         game.updateGameState();
+        FirstRefineryProbe::observe(game);
         watchObject(game, trackedHouse);
         EliminationMatch::crushCount.observe();
         DuneCityAudit::observe(game);

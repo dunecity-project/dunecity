@@ -1003,6 +1003,8 @@ struct QuantBotConfig {
         /// what it has (1..60, default 3; Stefan's save notattacking, 2026-11-30: 15 kept armies of
         /// two to three times the limit at home).
         int strikeStagingHoldMinutes;
+        /// Default OFF: rescue a first refinery stranded beyond construction range at low cash.
+        bool firstRefineryBridge;
         /// Stateless existing-composition/technology experiment, default OFF.
         /// Current paired outcome audits reject adoption; see HANDOVER.
         bool simpleTechSavings;

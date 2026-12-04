@@ -2102,6 +2102,125 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
 	return bestLocation;
 }
 
+// A range bridge, not an exception to foundation, frontage or safety rules.
+// Only the low-cash first-income fallback calls this search.
+Coord QuantBot::firstRefineryBridgeSlab(const BuilderBase* builder, int budget, Coord& refinery, int& steps, int& cost) {
+    const Map& map = getMap();
+    const int width = map.getSizeX(), height = map.getSizeY();
+    const int range = BUILDRANGE + (getHouse()->hasRadarResearch(radar::BaseExpansion) ? 2 : 0);
+    const int slabPrice = purchasePrice(builder, Structure_Slab1);
+    const int refineryPrice = purchasePrice(builder, Structure_Refinery);
+    if (slabPrice <= 0 || refineryPrice <= 0 || budget < refineryPrice + slabPrice) return Coord::Invalid();
+    const int team = getHouse()->getTeamID();
+    auto known = [&](int x, int y) {
+        return map.tileExists(x, y) && map.getTile(x, y)->isExploredByTeam(team)
+            && !map.getTile(x, y)->isFoggedByTeam(team);
+    };
+    auto index = [&](int x, int y) { return y * width + x; };
+    std::vector<int> distance(size_t(width) * height, -2), first(distance.size(), -1), pending;
+    // Every seed is an actual legal slab order now. Subsequent slabs gain only
+    // the engine's ordinary build reach from the preceding slab.
+    for (int y = 0; y < height; ++y) for (int x = 0; x < width; ++x) {
+        if (!known(x, y)) continue;
+        const Tile* tile = map.getTile(x, y);
+        if (!tile->isRock() || tile->isMountain() || tile->isRoad() || tile->hasCityZone()
+            || tileBlocksOwnPlacement(tile) || overlapsReservedStructure(x, y, 1, 1)
+            || RefineryPlacement::sandFrontageAt(map, x, y)
+            || rocketTurretRangeBans(Coord(x, y), Coord(1, 1), Structure_Slab1)
+            || siteDangerAt(Coord(x, y), Coord(1, 1), Structure_Slab1) > 0) continue;
+        const int at = index(x, y);
+        distance[at] = -1;
+        if (!tile->hasPreparedFoundation() && map.isWithinBuildRange(x, y, getHouse())) {
+            distance[at] = 1;
+            first[at] = at;
+            pending.push_back(at);
+        }
+    }
+    for (size_t head = 0; head < pending.size(); ++head) {
+        const int at = pending[head], x = at % width, y = at / width;
+        if ((distance[at] + 1) * slabPrice + refineryPrice > budget) continue;
+        for (int ny = std::max(0, y - range); ny <= std::min(height - 1, y + range); ++ny)
+            for (int nx = std::max(0, x - range); nx <= std::min(width - 1, x + range); ++nx) {
+                const int next = index(nx, ny);
+                if (distance[next] != -1 || map.getTile(nx, ny)->hasPreparedFoundation()) continue;
+                distance[next] = distance[at] + 1;
+                first[next] = first[at];
+                pending.push_back(next);
+            }
+    }
+    const Coord size = getStructureSize(Structure_Refinery);
+    int bestSteps = std::numeric_limits<int>::max(), bestFirst = -1;
+    for (int y = 0; y <= height - size.y; ++y) for (int x = 0; x <= width - size.x; ++x) {
+        // Read occupancy/frontage only on presently visible ground, never an
+        // unseen shore or enemy. Off-map ring tiles convey no information.
+        bool visible = true;
+        for (int ty = std::max(0, y - 1); ty <= std::min(height - 1, y + size.y) && visible; ++ty)
+            for (int tx = std::max(0, x - 1); tx <= std::min(width - 1, x + size.x); ++tx)
+                if (!known(tx, ty)) { visible = false; break; }
+        if (!visible || !map.okayToPlaceStructure(x, y, size.x, size.y, false, nullptr, true, Structure_Refinery)
+            || map.okayToPlaceStructure(x, y, size.x, size.y, false, getHouse(), true, Structure_Refinery)) continue;
+        bool clear = true;
+        for (int ty = y; ty < y + size.y && clear; ++ty)
+            for (int tx = x; tx < x + size.x; ++tx)
+                if (tileBlocksOwnPlacement(map.getTile(tx, ty))) { clear = false; break; }
+        if (!clear) continue;
+        const unsigned sides = RefineryPlacement::roadFreeSandSides(map, x, y, size.x, size.y);
+        if (!sides || overlapsReservedStructure(x, y, size.x, size.y)
+            || !preservesGroundAccess(Structure_Refinery, Coord(x, y))
+            || nearRecentStructureLoss(x, y, size.x, size.y)
+            || rocketTurretRangeBans(Coord(x, y), size, Structure_Refinery)
+            || siteDangerAt(Coord(x, y), size, Structure_Refinery) > 0) continue;
+        bool edgeReserved = false;
+        for (const auto& entry : plannedStructures()) {
+            if (entry.first == planningBuilder) continue;
+            const Coord extent = getStructureSize(entry.second.item);
+            if (RefineryPlacement::overlapsSandSide(sides, x, y, size.x, size.y,
+                    entry.second.location.x, entry.second.location.y, extent.x, extent.y)) {
+                edgeReserved = true;
+                break;
+            }
+        }
+        if (edgeReserved) continue;
+        int endpoint = -1, needed = bestSteps;
+        for (int ty = std::max(0, y - range); ty < std::min(height, y + size.y + range); ++ty)
+            for (int tx = std::max(0, x - range); tx < std::min(width, x + size.x + range); ++tx) {
+                const int at = index(tx, ty);
+                if (distance[at] > 0 && distance[at] < needed) {
+                    needed = distance[at];
+                    endpoint = at;
+                }
+            }
+        if (endpoint < 0) continue;
+        int projectCost = needed * slabPrice + refineryPrice;
+        if (getGameInitSettings().getGameOptions().concreteRequired) {
+            const auto foundation = QuantBotFoundationPolicy::planFoundation(x, y, size.x, size.y,
+                campaignAvailableToBuild(builder, Structure_Slab4), true, [&](int tx, int ty) {
+                    QuantBotFoundationPolicy::TileState state;
+                    if (!map.tileExists(tx, ty)) return state;
+                    const Tile* tile = map.getTile(tx, ty);
+                    state.exists = true;
+                    state.prepared = tile->hasPreparedFoundation();
+                    state.road = tile->isRoad();
+                    state.paveable = known(tx, ty) && tile->isRock() && !tile->isMountain()
+                        && !tileBlocksOwnPlacement(tile) && !tile->hasCityZone();
+                    state.inBuildRange = map.isWithinBuildRange(tx, ty, getHouse())
+                        || (std::abs(tx - endpoint % width) <= range && std::abs(ty - endpoint / width) <= range);
+                    return state;
+                }, range);
+            if (!foundation.complete) continue;
+            for (const auto& slab : foundation.orders) projectCost += purchasePrice(builder, slab.item);
+        }
+        if (projectCost > budget) continue;
+        bestSteps = needed;
+        bestFirst = first[endpoint];
+        refinery = Coord(x, y);
+        cost = projectCost;
+    }
+    if (bestFirst < 0) return Coord::Invalid();
+    steps = bestSteps;
+    return Coord(bestFirst % width, bestFirst / width);
+}
+
 Coord QuantBot::findSlabPlaceLocation(Uint32 itemID) {
 	const int slabSizeX = getStructureSize(itemID).x;
 	const int slabSizeY = getStructureSize(itemID).y;

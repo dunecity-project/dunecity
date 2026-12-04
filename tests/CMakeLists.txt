@@ -880,6 +880,12 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
         set_tests_properties(quantbot_anti_rush PROPERTIES TIMEOUT 180 PROCESSORS 2)
         dunecity_add_test(headless integration NAME quantbot_anti_rush_config COMMAND dunelegacy_tests "[anti-rush]")
         set_tests_properties(quantbot_anti_rush_config PROPERTIES TIMEOUT 30)
+        foreach(refinery_cases IN ITEMS rescue controls)
+            dunecity_add_test(headless nightly NAME quantbot_first_refinery_${refinery_cases} COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/ai/first-refinery.py --cases ${refinery_cases}
+                --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/first-refinery-${refinery_cases})
+            set_tests_properties(quantbot_first_refinery_${refinery_cases} PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        endforeach()
         # Headless AI probes in every skirmish engine; the stats-panel probe is GUI and stays macOS-only.
         foreach(ai_mod IN ITEMS vanilla dunecity Dune2R)
             foreach(ai_probe IN ITEMS air-defense shared-spending harvester-safety)
