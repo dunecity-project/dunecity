@@ -2941,6 +2941,8 @@ private:
     Uint32 pendingDirectedCycle = std::numeric_limits<Uint32>::max();
     /// Net-income buckets, a legal next technology and its bounded savings plan.
     bool simpleTechPolicyActive() const;
+    bool rushReadyFactoryStart() const;
+    bool rushThirdRefineryActive(const BuildPass& pass) const;
     bool rushOpeningActive(int completedArmyValue) const;
     bool rushStartKitAllowsOpening() const;
     bool rushFirstWaveActive() const;

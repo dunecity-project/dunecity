@@ -19,11 +19,14 @@ struct Result {
     bool emptyArmyOpening = false;
     Uint32 firstWaveCycle = 0;
     int firstWaveValue = 0, firstWaveMembers = 0, marched = 0;
+    Uint32 thirdRefineryCycle = 0;
+    int militaryBeforeThirdRefinery = 0, factoryWorkersBefore30 = 0;
     std::uint64_t digest = 0;
 };
 
 Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180, int army = 0,
-            const char* base = "medium", bool firstWave = false, bool guard = true, bool baseTempo = false) {
+            const char* base = "medium", bool firstWave = false, bool guard = true, bool baseTempo = false,
+            bool thirdRefinery = false) {
     require(!currentGame, "Anti-rush worlds cannot overlap engine globals");
     require(ModManager::instance().setActiveMod("vanilla"), "Anti-rush vanilla fixture missing");
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
@@ -61,13 +64,20 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     for (const auto& player : owner->getPlayerList())
         if (auto* candidate = dynamic_cast<QuantBot*>(player.get())) bot = candidate;
     const bool fortress = std::string_view(base) == "fortress";
-    require(bot && owner->getNumItems(Structure_Refinery) == (fortress ? 3 : 2) && owner->hasHeavyFactory(),
-        "Anti-rush fixture must use the requested ordinary starting kit");
+    const bool bareYard = std::string_view(base) == "cy";
+    if (bareYard)
+        require(bot && owner->getNumItems(Structure_ConstructionYard) == 1
+            && owner->getNumItems(Structure_Refinery) == 0 && !owner->hasHeavyFactory()
+            && owner->getNumItems(Structure_LightFactory) == 0, "Bare-yard fixture contains working factories");
+    else
+        require(bot && owner->getNumItems(Structure_Refinery) == (fortress ? 3 : 2) && owner->hasHeavyFactory(),
+            "Anti-rush fixture must use the requested ordinary starting kit");
     auto config = std::make_shared<QuantBotConfig>(bot->botConfig());
     for (size_t i = 0; i < switches.size(); ++i) config->force.*switches[i] = arm == int(i) || arm == int(switches.size());
     bot->configOverride = config;
     config->force.rushFirstWave = firstWave;
     config->force.rushStartKitGuard = guard;
+    config->force.rushThirdRefinery = thirdRefinery;
     if (baseTempo) {
         require(!bot->strategyPicked, "Readiness fixture must choose its tempo before the first AI update");
         config->strategy.random = false;
@@ -76,7 +86,7 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     std::array<int, UnitMixPolicy::kSlots> before{};
     for (size_t i = 0; i < before.size(); ++i) before[i] = owner->getNumBuiltItems(TechProductionProbe::vehicles[i]);
     const bool easy = std::string(playerClass) == "qBotEasy";
-    if (arm >= 0 && !easy && army == 0 && !fortress) {
+    if (arm >= 0 && !easy && army == 0 && !fortress && !bareYard) {
         require(bot->rushOpeningActive(0), "Eligible opening switch is not active");
         require(!bot->rushOpeningActive(2400), "Army floor must release all opening experiments");
         const auto cycle = game->gameCycleCount;
@@ -114,6 +124,11 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         const bool restricted = arm == 1 && bot->rushOpeningActive(bot->militaryUnitValue())
             && bot->getAIHarvesterCount() >= 2;
         game->updateGameState();
+        if (!result.thirdRefineryCycle && owner->getNumItems(Structure_Refinery) >= 3) {
+            result.thirdRefineryCycle = game->getGameCycleCount();
+            for (size_t i = 0; i < before.size(); ++i)
+                result.militaryBeforeThirdRefinery += owner->getNumBuiltItems(TechProductionProbe::vehicles[i]) - before[i];
+        }
         if (!result.firstWaveCycle && bot->customWave.launched) {
             result.firstWaveCycle = bot->customWave.launched;
             for (const auto id : bot->customWave.members)
@@ -157,6 +172,14 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         const auto row = Json::parse(line);
         if (row.has("house") && row.at("house").integer() == side && row.has("event"))
             ++result.fired[row.at("event").text()];
+        if (row.has("house") && row.at("house").integer() == side && row.has("event")
+            && row.at("event").text() == "unit_produced" && row.at("cycle").integer() <= MILLI2CYCLES(30000)) {
+            const auto& data = row.at("data");
+            if (data.at("item").integer() == Unit_Harvester)
+                if (const auto* builder = bot->getObject(Uint32(data.at("builder").integer()));
+                    builder && builder->getItemID() == Structure_HeavyFactory)
+                    ++result.factoryWorkersBefore30;
+        }
     }
     const auto fired = [&](const char* event) {
         const auto found = result.fired.find(event);
@@ -169,6 +192,9 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     SDL_Log("FIRST_WAVE_CASE: class=%s house=%d on=%d guard=%d cycle=%u members=%d value=%d marched=%d fired=%d",
         playerClass, side, int(firstWave), int(guard), result.firstWaveCycle, result.firstWaveMembers,
         result.firstWaveValue, result.marched, fired("rush_first_wave"));
+    SDL_Log("THIRD_REFINERY_CASE: class=%s house=%d on=%d cycle=%u military_parallel=%d workers=%d factory_workers_before30=%d fired=%d",
+        playerClass, side, int(thirdRefinery), result.thirdRefineryCycle, result.militaryBeforeThirdRefinery,
+        result.workers, result.factoryWorkersBefore30, fired("rush_third_refinery"));
     return result;
 }
 
@@ -238,6 +264,27 @@ inline void run() {
             "Pre-armed guard did not preserve the OFF world through the real AI path");
         require(guarded.fired["rush_first_wave"] == 0, "Commander ignored the protected starting army");
     }
+    for (const auto* difficulty : {"qBotMedium", "qBotHard", "qBotBrutal"})
+        for (const auto house : {HOUSE_HARKONNEN, HOUSE_ATREIDES}) {
+            auto off = play(difficulty, house, int(switches.size()), 60, 0, "medium", true);
+            auto on = play(difficulty, house, int(switches.size()), 60, 0, "medium", true, true, false, true);
+            require(off.fired["rush_third_refinery"] == 0 && off.thirdRefineryCycle == 0,
+                "OFF already received the proposed third refinery");
+            require(on.fired["rush_third_refinery"] == 1 && on.thirdRefineryCycle > 0
+                && on.thirdRefineryCycle <= MILLI2CYCLES(30000), "One early refinery was not actually completed");
+            require(on.workers >= 3 && on.factoryWorkersBefore30 == 0,
+                "The refinery did not deliver its included worker while keeping factories on military production");
+            require(on.militaryBeforeThirdRefinery > 0, "The refinery starved parallel paid military production");
+            for (const auto& kit : std::array<std::pair<const char*, int>, 4>{{
+                    {"cy", 0}, {"medium", 1}, {"medium", 3}, {"fortress", 0}}}) {
+                const auto baseline = play(difficulty, house, -1, 180, kit.second, kit.first, false, false);
+                auto scoped = play(difficulty, house, int(switches.size()), 180, kit.second, kit.first,
+                    true, true, false, true);
+                require(scoped.digest == baseline.digest, "Ready-base scope changed an excluded starting world");
+                for (const auto* event : {"rush_army_spending", "rush_upgrade_hold", "rush_first_wave", "rush_third_refinery"})
+                    require(scoped.fired[event] == 0, "A ready-base intervention escaped its initial-state scope");
+            }
+        }
     SDL_Log("ANTI_RUSH_PASS: real_path=1 activation=1 paid_completion=1 boundary_negatives=1 protected_start=1");
 }
 } // namespace AntiRushProbe

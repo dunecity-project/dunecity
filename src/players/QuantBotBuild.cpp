@@ -160,9 +160,22 @@ bool QuantBot::simpleTechPolicyActive() const {
         && (difficulty == Difficulty::Medium || difficulty == Difficulty::Hard || difficulty == Difficulty::Brutal);
 }
 
+bool QuantBot::rushReadyFactoryStart() const {
+    return currentGame && gameMode == GameMode::Custom && !campaignPolicyApplies() && !builderOnly()
+        && (difficulty == Difficulty::Medium || difficulty == Difficulty::Hard || difficulty == Difficulty::Brutal)
+        && initialMilitaryValue == 0 && initialItemCount[Structure_HighTechFactory] == 0
+        && initialItemCount[Structure_Refinery] > 0
+        && (initialItemCount[Structure_HeavyFactory] > 0 || initialItemCount[Structure_LightFactory] > 0);
+}
+
+bool QuantBot::rushThirdRefineryActive(const BuildPass& pass) const {
+    return botConfig().force.rushThirdRefinery && rushReadyFactoryStart()
+        && initialItemCount[Structure_Refinery] == 2 && pass.itemCount[Structure_Refinery] < 3
+        && getGameCycleCount() < MILLI2CYCLES(20000) && !pass.groundThreatAsset.isValid();
+}
+
 bool QuantBot::rushStartKitAllowsOpening() const {
-    return !botConfig().force.rushStartKitGuard
-        || (initialMilitaryValue < 2400 && initialItemCount[Structure_HighTechFactory] == 0);
+    return !botConfig().force.rushStartKitGuard || rushReadyFactoryStart();
 }
 
 bool QuantBot::rushOpeningActive(int completedArmyValue) const {
@@ -1286,12 +1299,14 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
     }
     if (botConfig().force.rushStartKitGuard && !rushStartKitAllowsOpening()
         && (botConfig().force.rushArmySpending || botConfig().force.rushUpgradeDelay
-            || botConfig().force.rushFirstWave)
+            || botConfig().force.rushFirstWave || botConfig().force.rushThirdRefinery)
         && currentGame && gameMode == GameMode::Custom && !campaignPolicyApplies() && !builderOnly()
-        && difficulty >= Difficulty::Medium && getGameCycleCount() < MILLI2CYCLES(6 * 60000))
+        && (difficulty == Difficulty::Medium || difficulty == Difficulty::Hard || difficulty == Difficulty::Brutal)
+        && getGameCycleCount() < MILLI2CYCLES(6 * 60000))
         traceDecision("rush_start_kit_guard", AITelemetry::Record()
             .set("initial_military", initialMilitaryValue)
-            .set("initial_high_tech", initialItemCount[Structure_HighTechFactory]));
+            .set("initial_high_tech", initialItemCount[Structure_HighTechFactory])
+            .set("initial_factories", initialItemCount[Structure_HeavyFactory] + initialItemCount[Structure_LightFactory]));
     pass.militaryValue += pass.queuedMilitaryValue;
     // Effective military planning budget for this pass, computed once now that the
     // queue-inclusive army value and the cash are known. It equals the configured
@@ -5441,6 +5456,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
                 forecastSpiceTrip(pass, findPlaceLocation(Structure_Refinery));
                 const int workers=pass.itemCount[Unit_Harvester], refs=pass.itemCount[Structure_Refinery];
                 const bool freeWorker=workers<pass.desiredWorkers;
+                const bool rushRefinery = rushThirdRefineryActive(pass) && freeWorker;
                 const int before=std::min(workers*workerAnnualIncome(pass),refs*pass.bayAnnualIncome);
                 const int after=std::min((workers+int(freeWorker))*workerAnnualIncome(pass),(refs+1)*pass.bayAnnualIncome);
                 economy.item=Structure_Refinery;
@@ -5452,7 +5468,8 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
                 const bool useful=CityEconomyInvestmentPolicy::considerRefinery(pass.unloadingBacklog
                     || CityEconomyInvestmentPolicy::processingCapacityNeeded(refs,workers,workerAnnualIncome(pass),pass.bayAnnualIncome),
                     freeWorker,!pass.harvesterFactories.empty(),workers<2);
-                if (!useful) economy.proceeds=0;
+                if (!useful && !rushRefinery) economy.proceeds=0;
+                if (rushRefinery && economy.proceeds > economy.cost) economy.kind = "rush_third_refinery";
                 if (pass.unloadingBacklog) economy.proceeds=std::max(economy.proceeds,std::min(pass.waitingCargo,2*int(HARVESTERMAXSPICE)));
             }
             if (economy.item!=NONE_ID) {
@@ -5460,6 +5477,10 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
                 economy.score=QuantBotSpendingPolicy::economyScore(economy.proceeds,economy.cost);
                 economy.reason=std::string_view(economy.kind)=="city_growth_power" ? "unlock_demanded_city_growth"
                     : economy.score>0 ? "marginal_income" : "no_marginal_income";
+                if (std::string_view(economy.kind) == "rush_third_refinery") {
+                    economy.score = std::max(economy.score, 20000);
+                    economy.reason = "one_parallel_refinery";
+                }
                 if (pass.cityBoomFunding
                     && ((economy.item == Structure_Refinery && pass.itemCount[economy.item] < pass.cityBoomBays)
                         || (DuneCity::isCityZoneStructure(economy.item)
@@ -6493,6 +6514,13 @@ void QuantBot::traceCapitalOutcome(BuildPass& pass) {
         traceDecision("capital_outcome",AITelemetry::Record().set("plan",pass.capitalDecision)
             .set("priority_ordered",pass.capitalConsumed).set("priority_pending",capitalPending(pass))
             .set("orders",pass.capitalOrders).set("ordered_cost",pass.capitalOrderedCost).set("remaining_planning_cash",pass.money));
+        if (pass.capitalChoice >= 0 && pass.capitalConsumed
+            && std::string_view(pass.capitalCandidates[pass.capitalChoice].kind) == "rush_third_refinery"
+            && pass.itemCount[Structure_Refinery] > pass.capitalInitialCount)
+            traceDecision("rush_third_refinery", AITelemetry::Record()
+                .set("builder", pass.capitalCandidates[pass.capitalChoice].builder)
+                .set("refineries_committed", pass.itemCount[Structure_Refinery])
+                .set("cost", pass.capitalCandidates[pass.capitalChoice].cost));
     }
 }
 
