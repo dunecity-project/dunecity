@@ -23,6 +23,14 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def request_bytes(request):
+    """Encode the exact bounded native packet; reject non-JSON numeric values."""
+    payload = (json.dumps(request, separators=(',', ':'), allow_nan=False) + '\n').encode()
+    if len(payload) > 65536:
+        raise ValueError('Request exceeds 64 KiB')
+    return payload
+
+
 def probe_hook_sources(root):
     """Generate private replacements, never edit or recompile the shipped game's sources.
 
@@ -214,6 +222,13 @@ def trace_rows(directory):
             yield json.loads(line)
 
 
+class NativeShutdownError(RuntimeError):
+    """Backend teardown failed after the native end acknowledgement was received."""
+    def __init__(self, message, final_state):
+        super().__init__(message)
+        self.final_state = final_state
+
+
 class Game:
     def __init__(self, build_dir, results, *, preset='builder', seed=42, minutes=5,
                  mod='vanilla', level=4, fog=False, credit_floor=500, timeout=180,
@@ -325,9 +340,7 @@ class Game:
             raise RuntimeError('Game is closed')
         request = dict(schema=1, method=method, game_id=self.game_id,
                        turn_id=self.turn_id if turn_id is None else turn_id, **parameters)
-        payload = (json.dumps(request, separators=(',', ':')) + '\n').encode()
-        if len(payload) > 65536:
-            raise ValueError('Request exceeds 64 KiB')
+        payload = request_bytes(request)
         # A single request/response stream, deliberately not safe for concurrent callers.
         view = memoryview(payload)
         while view:
@@ -353,14 +366,24 @@ class Game:
     def advance_cycles(self, cycles, **kwargs):
         return self.request('advance', cycles=cycles, **kwargs)
 
+    def _wait_for_exit(self):
+        try:
+            self.process.wait(timeout=self.timeout)
+        except subprocess.TimeoutExpired as error:
+            raise NativeShutdownError(
+                f'Native shutdown exceeded {self.timeout}s after end acknowledgement; see {self.results / "launcher.log"}',
+                self.state) from error
+        if self.process.returncode:
+            raise NativeShutdownError(
+                f'Game exited {self.process.returncode} after end acknowledgement; see {self.results / "launcher.log"}',
+                self.state)
+
     def end_game(self):
         if self.closed:
             return self.state
         try:
             self.state = self.request('end_game')
-            self.process.wait(timeout=10)
-            if self.process.returncode:
-                raise RuntimeError(f'Game exited {self.process.returncode}; see {self.results / "launcher.log"}')
+            self._wait_for_exit()
             return self.state
         finally:
             self.close()
@@ -465,7 +488,7 @@ def main():
                 response = game.request(method, **request)
                 print(json.dumps(response, separators=(',', ':')), flush=True)
                 if method == 'end_game':
-                    game.process.wait(timeout=10)
+                    game._wait_for_exit()
                     return game.process.returncode
             except (ValueError, KeyError, TypeError) as error:
                 print(json.dumps({'error': str(error)}), flush=True)

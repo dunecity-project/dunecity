@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Dispatch a versioned decision loop, sharing the current native seat helpers."""
+from pathlib import Path
+import runpy
+import signal
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+
+def interrupted(_signal, _frame):
+    raise SystemExit(128 + _signal)
+
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in ('5311', 'cadence-v2'):
+        raise SystemExit('usage: harness.py {5311,cadence-v2} [agent-seat-loop arguments]')
+    signal.signal(signal.SIGTERM, interrupted)
+    cadence = sys.argv.pop(1)
+    sys.path.insert(0, str(ROOT / 'tests/ai'))
+    loop = (Path(__file__).parent / 'reference/5311/agent-seat-loop.py' if cadence == '5311'
+            else ROOT / 'tests/ai/agent-seat-loop.py')
+    sys.argv[0] = str(loop)
+    runpy.run_path(str(loop), run_name='__main__')
+
+
+if __name__ == '__main__':
+    main()
