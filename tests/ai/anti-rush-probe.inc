@@ -1,4 +1,5 @@
 // Test executable only: ordinary starting kits, real bot updates, funded queues and births.
+#include <players/QuantBotBuildPass.h>
 #include <fstream>
 #include <map>
 #include <string_view>
