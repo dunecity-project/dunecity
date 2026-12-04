@@ -131,7 +131,7 @@ class ManagementReport:
             if result['ok'] and op == 'cancel':
                 for pending in reversed(self.pending):
                     old = pending['order']
-                    if not pending['result']['ok'] or pending.get('retired') or old['builder'] != order['builder']:
+                    if not pending['result']['ok'] or pending.get('retired') or old.get('builder') != order['builder']:
                         continue
                     if 'plan_id' in order:
                         matches = pending['result'].get('plan_id') == order['plan_id']
@@ -183,7 +183,7 @@ class ManagementReport:
         lines, keep = [], []
         for row in self.pending:
             order, result = row['order'], row['result']
-            op, builder = order['op'], order['builder']
+            op, builder = order['op'], order.get('builder', order.get('unit'))
             producer = producers.get(builder)
             item = order.get('item')
             name = next((o['name'] for o in (producer or {}).get('options', []) if o['item'] == item), str(item))

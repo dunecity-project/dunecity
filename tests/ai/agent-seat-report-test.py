@@ -110,6 +110,25 @@ class ReportDeltas(unittest.TestCase):
         self.assertIn('in progress 50%, ETA n/as, blocked: cash', text)
         self.assertNotIn('rejected: reserved overlap', text)  # A rejection is not retried or repeated forever.
 
+    def test_mcv_deployment_receipts_keep_unit_identity_and_native_rejection(self):
+        current = state()
+        report = ManagementReport(current)
+        report.ordered(current, [dict(op='deploy', unit=1), dict(op='deploy', unit=2)],
+                       [dict(ok=True), dict(ok=False, reason='deployment footprint blocked')])
+        text = report.render(current)
+        self.assertIn('#1 deploy: completed (native command applied)', text)
+        self.assertIn('#2 deploy: rejected: deployment footprint blocked', text)
+
+    def test_cancelling_an_initial_producer_queue_does_not_retire_an_mcv_deployment(self):
+        current = state()
+        current['builders'][0]['queue'] = [dict(item=36, cost=200, funded_credits=20, sequence=1)]
+        report = ManagementReport(current)
+        report.ordered(current, [dict(op='deploy', unit=1), dict(op='cancel', builder=9, item=36)],
+                       [dict(ok=True), dict(ok=True)])
+        text = report.render(current)
+        self.assertIn('#1 deploy: completed (native command applied)', text)
+        self.assertIn('#9 cancel Quad: completed (native command applied)', text)
+
     def test_squad_completion_counts_one_order_and_starting_queue_is_ahead(self):
         before = state()
         before['builders'][0]['queue'] = [dict(item=36, cost=200, funded_credits=0, sequence=1)]
