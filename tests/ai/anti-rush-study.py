@@ -47,6 +47,7 @@ def measure(directory, *, save=False):
     effects = Counter()
     first_scramble = first_hold = None
     damage = army_damage = orders_sent = 0
+    early_damage = early_paid_damage = prewave_paid_damage = 0
     for path in sorted((directory / 'game/profile').rglob('events.jsonl')):
         with path.open() as source:
             for line in source:
@@ -72,15 +73,24 @@ def measure(directory, *, save=False):
                         effects['army_orders_completed'] += 1
                     if first_hold is not None and first_hold < cycle <= 22500 and data['item'] not in ECONOMIC_IDS:
                         effects['military_births_after_hold'] += 1
-                elif event == 'base_scramble':
-                    sent = data.get('sent', 0) + data.get('mission_corrected', 0)
+                elif event in ('base_scramble', 'defence_response'):
+                    sent = (data.get('sent', 0) + data.get('mission_corrected', 0)
+                        if event == 'base_scramble' else data['dispatched'])
                     orders_sent += sent
                     if sent and first_scramble is None:
                         first_scramble = cycle
-                elif event == 'combat_target_hit' and first_scramble is not None and cycle <= first_scramble + 7500:
-                    damage += data.get('damage', 0)
-                    if data.get('attacker') in born and born[data['attacker']] not in ECONOMIC_IDS:
-                        army_damage += data.get('damage', 0)
+                elif event == 'combat_target_hit':
+                    paid_unit = data.get('attacker') in born and born[data['attacker']] not in ECONOMIC_IDS
+                    if cycle <= 22500:
+                        early_damage += data.get('damage', 0)
+                        if paid_unit:
+                            early_paid_damage += data.get('damage', 0)
+                            if waves[enemy] is None:
+                                prewave_paid_damage += data.get('damage', 0)
+                    if first_scramble is not None and cycle <= first_scramble + 7500:
+                        damage += data.get('damage', 0)
+                        if paid_unit:
+                            army_damage += data.get('damage', 0)
     summary = json.loads((directory / 'game/summary.json').read_text())
     row = dict(directory=str(directory), arm=score['run'].get('enemy_style') or 'off',
         difficulty=score['run']['enemy_difficulty'], builder_house=owner, seed=score['run']['seed'],
@@ -90,6 +100,8 @@ def measure(directory, *, save=False):
         activation={event: counts[enemy][event] for event in EVENTS}, effects=dict(effects),
         defence=dict(orders=orders_sent, first_seconds=first_scramble * .016 if first_scramble is not None else None,
             following_120s_damage=damage, following_120s_new_army_damage=army_damage),
+        combat=dict(first_6m_damage=early_damage, first_6m_paid_unit_damage=early_paid_damage,
+            pre_first_wave_paid_unit_damage=prewave_paid_damage),
         own_switch_activations=sum(counts[owner][e] for e in EVENTS),
         probe_sha256=summary['probeBinaryHash'], source=summary.get('sourceCommit'),
         model=score['run'].get('model'), tokens=score.get('scorecard', {}).get('tokens'),
@@ -296,7 +308,8 @@ def replay(args):
         mod=setup['mod'], level=setup['level'], fog=setup['fog'], skirmish=setup['map'],
         house='harkonnen' if score['house'] == 0 else 'atreides',
         partner_difficulty=setup['partner_difficulty'], enemy_difficulty=setup['enemy_difficulty'],
-        swap_starts=setup.get('swap_starts', False), extra_args=['--prebuilt-probe', str(args.prebuilt_probe)])
+        swap_starts=setup.get('swap_starts', False), enemy_style=setup.get('enemy_style'),
+        extra_args=['--prebuilt-probe', str(args.prebuilt_probe)])
     checkpoints = orders = 0
     with Game(args.build_dir, args.results, **kwargs) as game:
         with (original / 'turns.jsonl').open() as source:

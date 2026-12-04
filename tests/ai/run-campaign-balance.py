@@ -1334,6 +1334,12 @@ else:
 if cache_reader is not None:
     cache_reader.close()
 run_lines = (out/'run.log').read_text(errors='replace').splitlines()
+if args.anti_rush_probe:
+    passed = [line for line in run_lines if 'ANTI_RUSH_PASS:' in line]
+    if len(passed) != 1:
+        raise RuntimeError('Anti-rush real-path activation/completion assertions did not finish exactly once')
+    print(*[line for line in run_lines if 'ANTI_RUSH_CASE:' in line or 'ANTI_RUSH_PASS:' in line], sep='\n')
+    sys.exit(0)
 if args.city_lessons_probe:
     for line in run_lines:
         marker = line.find('CITY_LESSONS_PROBE:')
@@ -1514,10 +1520,6 @@ if args.strict_squads_probe:
            ('STRICT_SQUADS_RATE:', 'STRICT_SQUADS_CASE:'))], sep='\n')
     print(f'STRICT_SQUADS_ASSERT: cases={len(cases)} squad_orders={squad_orders} ordinary_singles=0 '
           f'counted_emergency_singles={len(exceptions)} passed=1')
-if args.anti_rush_probe:
-    if not any('ANTI_RUSH_PASS:' in line for line in run_lines):
-        raise RuntimeError('Anti-rush real-path activation/completion assertions did not finish')
-    print(*[line for line in run_lines if 'ANTI_RUSH_CASE:' in line or 'ANTI_RUSH_PASS:' in line], sep='\n')
 if args.repair_capacity_probe:
     placements = [dict(part.split('=', 1) for part in line.split('REPAIR_CAPACITY_PLACEMENT:', 1)[1].split()
                        if '=' in part)
