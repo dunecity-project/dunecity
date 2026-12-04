@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CYCLES_PER_MINUTE = 3750
 MAPS = {
     'face': ROOT / 'data/maps/multiplayer/2P - 64x64 - Face Off.ini',
+    'twin': ROOT / 'data/maps/singleplayer/2P - 64x64 - Twin Fists.ini',
     'duality': ROOT / 'data/maps/singleplayer/2P - 64x64 - Duality.ini',
     'north-south': ROOT / 'data/maps/singleplayer/2P - 64x64 - North vs. South.ini',
     'canyon': ROOT / 'data/maps/singleplayer/2P - 32x128 - Canyon.ini',
@@ -89,6 +90,8 @@ def main():
     parser.add_argument('--build-dir', type=Path, required=True)
     parser.add_argument('--results', type=Path, required=True)
     parser.add_argument('--cases', choices=('rescue', 'controls'), required=True)
+    parser.add_argument('--maps', nargs='+', choices=(*MAPS, 'ready'),
+                        help='Run only these maps from the selected acceptance group')
     parser.add_argument('--prebuilt-probe', type=Path)
     args = parser.parse_args()
     args.results.mkdir(parents=True, exist_ok=True)
@@ -133,9 +136,10 @@ def main():
     def compare(case):
         off = play(case, 'off')
         south = next((h for h, row in off['houses'].items() if row['start'] == '31:46'), None)
+        north_start = {'face': '38:18', 'twin': '31:18'}.get(case[0])
         targets = ((south,) if args.cases == 'rescue' else
-                   (next(h for h, row in off['houses'].items() if row['start'] == '38:18'),)
-                   if case[0] == 'face' and case[1] != 'medium' else tuple(off['houses']))
+                   (next(h for h, row in off['houses'].items() if row['start'] == north_start),)
+                   if north_start and case[1] != 'medium' else tuple(off['houses']))
         on = play(case, 'on', targets)
         for house in targets:
             assert off['configs'][house] != on['configs'][house], 'ON switch was not loaded'
@@ -173,12 +177,16 @@ def main():
         return proof
 
     if args.cases == 'rescue':
-        cases = [('face', d, r) for d in ('hard', 'brutal') for r in (False, True)]
+        cases = [(m, d, r) for m in ('face', 'twin') for d in ('hard', 'brutal') for r in (False, True)]
     else:
-        cases = [('face', d, r) for d in ('medium', 'hard', 'brutal') for r in (False, True)]
+        cases = [(m, d, r) for m in ('face', 'twin') for d in ('medium', 'hard', 'brutal') for r in (False, True)]
         cases += [('duality', d, r) for d in ('hard', 'brutal') for r in (False, True)]
         cases += [(m, 'hard', r) for m in ('north-south', 'canyon') for r in (False, True)]
         cases += [('ready', d, r) for d in ('hard', 'brutal') for r in (False, True)]
+    if args.maps:
+        cases = [case for case in cases if case[0] in args.maps]
+        if not cases:
+            parser.error('Selected maps have no cases in this acceptance group.')
     with ThreadPoolExecutor(max_workers=2) as pool:
         proofs = list(pool.map(compare, cases))
     report = dict(cases=args.cases, probe=str(probe),
