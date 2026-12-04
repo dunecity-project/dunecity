@@ -20,12 +20,12 @@ struct Result {
 
 Result play(const char* playerClass, HOUSETYPE seatHouse, bool swapped, int seconds = 1800,
             const char* base = "medium", int army = 0, bool enabled = false, int turretWeight = 400,
-            bool firstWave = true, bool enemyAi = true, int margin = 125) {
+            bool firstWave = true, bool enemyAi = true, int margin = 125, bool fog = false) {
     require(!currentGame, "Wave-defence worlds cannot overlap engine globals");
     require(ModManager::instance().setActiveMod("vanilla"), "Wave-defence vanilla fixture missing");
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
-    options.fogOfWar = false;
-    options.startWithExploredMap = true;
+    options.fogOfWar = fog;
+    options.startWithExploredMap = !fog;
     options.immortalHumanPlayer = false;
     options.instantBuild = false;
     options.researchLab = false;
@@ -89,6 +89,7 @@ Result play(const char* playerClass, HOUSETYPE seatHouse, bool swapped, int seco
     row["margin_percent"] = margin;
     row["first_wave_switch"] = firstWave;
     row["enemy_ai"] = enemyAi;
+    row["fog"] = fog;
     std::set<Uint32> cohort;
     std::map<Uint32, Coord> origins;
     std::set<Uint32> marched;
@@ -293,12 +294,19 @@ inline void run(const std::string& cases) {
             const auto off = play("qBotHard", HOUSE_ATREIDES, swapped, 480, "medium", 0, false, 400, true, false);
             const auto on = play("qBotHard", HOUSE_ATREIDES, swapped, 480, "medium", 0, true, 400, true, false);
             require(off.holds == 0 && off.launch > 0, "OFF passive-opening control did not exercise a real paid wave");
-            if (swapped) require(on.holds > 0 && on.launch > off.launch,
-                "Overlapping visible base defence did not hold the real first wave");
+            if (swapped) require(on.holds > 0 && on.launch > off.launch && on.value > off.value,
+                "Overlapping visible base defence did not retain and grow the real paid first wave");
             require(on.launch > 0 && on.launch <= MILLI2CYCLES(375000),
                 "Wave defence did not release the paid wave within its six-minute bound and one retry");
             require(on.marched * 2 >= on.members, "Another controller cancelled most of the released first wave");
+            if (swapped) require(on.turretLosses * off.members < off.turretLosses * on.members,
+                "The held paid wave did not reduce first-contact cohort losses to turrets");
         }
+        const auto fogOff = play("qBotHard", HOUSE_ATREIDES, true, 180, "medium", 0, false, 400, true, false, 125, true);
+        const auto fogOn = play("qBotHard", HOUSE_ATREIDES, true, 180, "medium", 0, true, 400, true, false, 125, true);
+        require(fogOff.launch > 0 && fogOn.holds == 0 && fogOn.digest == fogOff.digest
+            && fogOn.row.at("visible_turrets").items().empty(),
+            "Unseen base defences changed the real fogged opening");
         const auto expiry = play("qBotHard", HOUSE_ATREIDES, true, 480, "medium", 0, true, 800, true, false, 300);
         require(expiry.holds > 0 && expiry.deadline && expiry.launch >= MILLI2CYCLES(360000)
             && expiry.launch <= MILLI2CYCLES(375000) && expiry.marched * 2 >= expiry.members,
