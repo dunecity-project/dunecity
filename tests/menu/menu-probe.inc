@@ -778,12 +778,14 @@ int runRetinaResolutionProbe() {
 }
 #ifdef DUNECITY_NATIVE_POINTER_PROBE
 #include "pointer-mapping-probe.inc"
+#include "editor-library-native-probe.inc"
 #endif
 
 
 int runMenuProbe() {
 #ifdef DUNECITY_NATIVE_POINTER_PROBE
     if(std::getenv("MENU_POINTER_MAPPING"))return runPointerMappingProbe();
+    if(std::getenv("MENU_EDITOR_LIBRARY"))return EditorLibraryNativeProbe::run();
 #endif
     if(std::getenv("MENU_RETINA_RESOLUTION"))return runRetinaResolutionProbe();
     menuRequire(getRendererWidth()==std::atoi(std::getenv("MENU_PROBE_WIDTH"))
