@@ -956,8 +956,10 @@ bool QuantBot::canFundProductionUpgrade(BuildPass& pass, const BuilderBase* buil
     if (pass.rushUpgradeDelay && !pass.airEngaged && pass.hostileAircraft == 0
         && builder->getItemID() != Structure_ConstructionYard
         && !(builder->getItemID() == Structure_HeavyFactory
-            && (pass.itemCount[Structure_ConstructionYard] == 0
-                || pass.itemCount[Unit_Harvester] < 2))) {
+            && (pass.itemCount[Unit_Harvester] < 2
+                || (!campaignAvailableToBuild(builder, Unit_MCV)
+                    && (pass.itemCount[Structure_ConstructionYard] == 0
+                        || pass.rockExpansionNeeded || pass.colonisationNeeded))))) {
         traceDecision("rush_upgrade_hold", AITelemetry::Record().set("builder", builder->getObjectID())
             .set("kind", "producer_upgrade"));
         return false;

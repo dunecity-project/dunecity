@@ -1339,6 +1339,8 @@ void QuantBot::reserveBuilderCash(BuildPass& pass, BuilderTurn& turn) {
             pass.protectionCapital ? capitalReserve(pass, turn.pBuilder->getObjectID()) : 0});
         if (pass.itemCount[Unit_Harvester] < 2 && !turn.workerProducer)
             protectedCash = std::max(protectedCash, data[Unit_Harvester][houseID].price);
+        if (expansionNeeded && pass.mcvBuildAvailable && pass.itemCount[Unit_MCV] == 0)
+            protectedCash = std::max(protectedCash, data[Unit_MCV][houseID].price);
     }
     // A lost processing bay must not compete afresh with optional imports,
     // workers or technology. Live ground replacement production keeps its
