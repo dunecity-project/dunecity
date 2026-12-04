@@ -210,12 +210,14 @@ worker so the existing `Game.close()` cleans its owned native process group.
   2026-12-05. The requested ordinary/none control passed in 10.7s outside the
   build mutex: cycle3750, both digests `00fb4d880cb928fa`. No game suite was run.
   This is baseline game-source evidence, not final combined-suite qualification.
-- **Linux, not yet verified:** existing worker preflight is Ubuntu24.04 arm64,
-  Python3.12.3, CMake3.28.3, Ninja1.11.1, ccache4.9.1 and Clang18.1.3. Its missing
-  g++/Node/npm require the complete installation above. The Linux owner will use
-  this public recipe at the combined pinned SHA through the existing admitted
-  worker lane. Preflight and an old build do not verify this module. Do not start
-  or replace stopped workers or remove production holds.
+- **Linux arm64 preparation, verified:** clean clone at
+  `ff8043abdca1603a64471dfd308da22c136b9806`, Ubuntu24.04 aarch64,
+  Python3.12.3, CMake3.28.3, Ninja1.11.1, ccache4.9.1 and GCC/G++13.3.0.
+  The documented dependency installation, SHA-verified Node22.23.5/npm10.9.9,
+  configure, native build, probe and runtime preparation passed in 373s on the
+  existing admitted `aws` worker. No private SDK, cache or symlink workaround was
+  used. **Linux integrity and MiniMax-M4 smoke are not yet verified.** This
+  preparation result alone is not end-to-end suite qualification.
 
 The queue's generic `submit` accepts registered `tests/ai` batch harnesses with
 `schedule`, `play`, and `build_probe`; it does not accept this arbitrary preparation

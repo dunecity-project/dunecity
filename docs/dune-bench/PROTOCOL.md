@@ -20,6 +20,8 @@ python3 tools/dune-bench/run.py --tier smoke --engine command --model my-model \
 
 The process is invoked once per decision (and at most once more for a format correction). It receives one JSON object on **stdin** and must emit one JSON decision object on **stdout**, then exit0. Diagnostics go to stderr. `{model}` in the command string is replaced by the requested model ID. Nonzero exit/process/network failures are infrastructure cut-offs; exit0 with malformed, empty or wrong-identity decision is a reply-format failure. Do not print API keys. Provider credentials belong in the environment, never command arguments or public harness metadata.
 
+The runner also supplies `DUNE_BENCH_MODEL_ID` and `DUNE_BENCH_THINKING_EFFORT` to the harness process. Honor that requested configuration and return the actual provider model/usage receipts. These are public engine settings, not access to native game internals.
+
 The stdin object is native visible state plus:
 
 - `decision_context.instructions`: reference protocol/prompt text; custom harnesses may use different strategy prompting, not different authority.
@@ -80,6 +82,11 @@ First resolved attempt counts. Only native enemy elimination is a win; own elimi
 Native transport details for harness implementers live in `tests/ai/agent_seat.py`: schema1 requests, game/turn IDs, bounded `advance`, one order batch per turn and idempotent identical retries. Public benchmark adapters receive **state and orders only**, not that transport. Native permissions remain outside the model.
 
 ## Harness metadata
+
+An optional `configuration` object in your metadata records exact prompt/tool/memory/playbook parameters and immutable source/input digests. The runner preserves it as `harness.configuration.external`, alongside execution settings, and hashes the combined configuration. Prefer immutable repository commit URLs; a version label alone does not prove an external program stayed unchanged.
+
+Per-cell primary time/call/reply/cost fields describe the first resolved game. The `attempts` array retains every censored prefix and charge; `summary` totals calls and known costs across all retained attempts, including unfinished cells. Unknown charges remain null. A provider interruption is not a bad-model reply; summary `reply_failures` counts resolved failed cells, while per-attempt counters retain individual format corrections.
+
 
 `harness.json` contains these fields (runner adds exact configuration digest/order):
 

@@ -55,9 +55,9 @@ One `result.json`, validated against `result.schema.json`, with:
 - `game`: `version`, `source_sha`, `binary_sha256`, `data_sha256`, platform/build description.
 - `integrity`: control fixture identity; ordinary-native and seat-`none` world digests, expected reference digest when available, match flag; provenance of the trusted source/build. A digest demonstrates matched execution, not cryptographic proof against a dishonest submitter. Unreviewed submissions are self-reported.
 - `harness`: `name`, `version`, `repository`, `engine`, `model_id`, `thinking_effort`, `description` (prompt/tools/memory/playbook), `learns_across_games`, `human_in_the_loop`, and exact configuration digest. Shipped reference harness is `agent-seat-reference`; leaderboard row identity is `(harness, model, effort)`, never the model alone.
-- `cells`: `cell_id`, outcome, simulated/wall seconds, model calls, reply failures, cost USD or null, matching native control, evidence paths/digests, and all attempts with their classification. Provider-reported model IDs are retained where available.
+- `cells`: `cell_id`, outcome and primary time/call/reply/cost metrics from the first resolved game, matching native control, evidence paths/digests, and all attempts with their classification. Provider-reported model IDs are retained where available.
 - `pending_cells` and `pending_attempts` preserve unfinished/censored cells and their actual calls/cost/evidence. Partial tiers and smoke are unranked with null win rates.
-- `summary`: completed/resolved cells, wins/losses/time limits/reply failures, win rate and matched native yardstick. Smoke has no ranking score.
+- `summary`: completed/resolved cells, wins/losses/time limits/reply-failed cells, all-attempt calls/costs (including censored unfinished cells), win rate and matched native yardstick. Smoke has no ranking score.
 
 ## Scoring and retry
 

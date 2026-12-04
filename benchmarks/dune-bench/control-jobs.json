@@ -1,7 +1,8 @@
 {
   "schema_version": 1,
   "description": "Preparation-only free native jobs. Missing admitted controls and excluded-map controller diagnostics are not ranked model cells. Run admitted missing controls in seat-none mode; authored diagnostics in seat-none,plain-human,all-ai modes. Named-house maps deliberately have no duplicate swapped setting.",
-  "missing_references": 30,
+  "missing_references": 0,
+  "resolved_admitted_controls": 30,
   "authored_audit_cells": 112,
   "priority_authored_maps": [
     "data/maps/multiplayer/2P - 128x128 - 1v1 - Habbanya-Penny Revised.ini",
@@ -44,10 +45,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-0506587156934696bbbeea75bd41b2e7",
+        "outcome": "lost",
+        "digest": "12799688885950214588",
+        "simulated_seconds": 972.176
       }
     },
     {
@@ -79,10 +80,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-4acd81995f2b44cb897dbe3aeb57038b",
+        "outcome": "lost",
+        "digest": "1341954901014204306",
+        "simulated_seconds": 1413.632
       }
     },
     {
@@ -114,10 +115,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-79f976f7e27b4ea684d70f0c19ebb16e",
+        "outcome": "won",
+        "digest": "368573454860301051",
+        "simulated_seconds": 747.968
       }
     },
     {
@@ -149,10 +150,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-d5ef3fa40c7549d9a4f4567590acea2a",
+        "outcome": "won",
+        "digest": "3593719556156545972",
+        "simulated_seconds": 896.32
       }
     },
     {
@@ -184,10 +185,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-20ee78001b6148e19396c9b878d2bd04",
+        "outcome": "lost",
+        "digest": "18181093413562145167",
+        "simulated_seconds": 850.864
       }
     },
     {
@@ -219,10 +220,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-b2fc0fb85bed4c5a8a35f00c57a79b7d",
+        "outcome": "lost",
+        "digest": "5676705817772049347",
+        "simulated_seconds": 1236.816
       }
     },
     {
@@ -254,10 +255,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-827be3a6b2824c7e9a826f92c9de7eef",
+        "outcome": "time_limit",
+        "digest": "256530732757943604",
+        "simulated_seconds": 1800
       }
     },
     {
@@ -289,10 +290,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-f3887013119a42f098a43cd9f38c7440",
+        "outcome": "won",
+        "digest": "1360953157084958117",
+        "simulated_seconds": 898.864
       }
     },
     {
@@ -324,10 +325,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-ea58d9acd4de4aa5ada2bab1e72429e8",
+        "outcome": "won",
+        "digest": "13319746800457902233",
+        "simulated_seconds": 1982.624
       }
     },
     {
@@ -359,10 +360,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-3590ca72019a4984b3d12ece14c2588b",
+        "outcome": "lost",
+        "digest": "16470444772353738596",
+        "simulated_seconds": 848.48
       }
     },
     {
@@ -394,10 +395,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-7ea83a608df24c68b114d513370405eb",
+        "outcome": "won",
+        "digest": "1386723554520051792",
+        "simulated_seconds": 867.68
       }
     },
     {
@@ -429,10 +430,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-28ef644f508343ab9510e4f50dc5cece",
+        "outcome": "lost",
+        "digest": "16047430758677055923",
+        "simulated_seconds": 1588.832
       }
     },
     {
@@ -464,10 +465,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-2c6e6d4c8ff54754bcbfb894ee9ddd56",
+        "outcome": "won",
+        "digest": "8126563954867954283",
+        "simulated_seconds": 963.968
       }
     },
     {
@@ -499,10 +500,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-bbc2fecd3e2d427bb0f06cf5d1c61e69",
+        "outcome": "lost",
+        "digest": "3112414090443762955",
+        "simulated_seconds": 1296.48
       }
     },
     {
@@ -534,10 +535,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-ea2d501b430b43ad9a1250eefa2fe5e3",
+        "outcome": "won",
+        "digest": "8298648058061669080",
+        "simulated_seconds": 1007.376
       }
     },
     {
@@ -569,10 +570,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-6f7a1f0a78594a68ad8f543459744e46",
+        "outcome": "lost",
+        "digest": "4568509720697278991",
+        "simulated_seconds": 751.392
       }
     },
     {
@@ -604,10 +605,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-1d82fc4c85c744008a8f76573d18f3bc",
+        "outcome": "won",
+        "digest": "14883820733095005281",
+        "simulated_seconds": 425.2
       }
     },
     {
@@ -639,10 +640,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-9e79bf23caf04cd6a8404c92893a8da4",
+        "outcome": "lost",
+        "digest": "2047934848169169442",
+        "simulated_seconds": 571.44
       }
     },
     {
@@ -674,10 +675,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-a05fe6b6acc24bd38e2d1d1bbce0cf19",
+        "outcome": "won",
+        "digest": "18032909740418768365",
+        "simulated_seconds": 587.968
       }
     },
     {
@@ -709,10 +710,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-c392fe2cc2d7432b881b62b5255cd155",
+        "outcome": "lost",
+        "digest": "6305846150223348897",
+        "simulated_seconds": 766.208
       }
     },
     {
@@ -744,10 +745,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-d3107868f3284e2ca59ca9d1548a9a98",
+        "outcome": "won",
+        "digest": "1282923121247024777",
+        "simulated_seconds": 1835.12
       }
     },
     {
@@ -779,10 +780,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-2c1bf08c709b4c8a9f704d1816fc702e",
+        "outcome": "won",
+        "digest": "5580461836166987850",
+        "simulated_seconds": 1141.424
       }
     },
     {
@@ -814,10 +815,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-e61a9885f8934c2183a8ce6412ce7c81",
+        "outcome": "lost",
+        "digest": "563649915923971267",
+        "simulated_seconds": 850.128
       }
     },
     {
@@ -849,10 +850,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-d6818d4f208441dd8daf0cdfe4c1db01",
+        "outcome": "lost",
+        "digest": "5026343820921952824",
+        "simulated_seconds": 804.768
       }
     },
     {
@@ -884,10 +885,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-c6219b6868d94e0780707d1fef1153bc",
+        "outcome": "won",
+        "digest": "594045963757899403",
+        "simulated_seconds": 635.072
       }
     },
     {
@@ -919,10 +920,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-7879cfcd41754353818409d95cb40fab",
+        "outcome": "lost",
+        "digest": "11185102876329007826",
+        "simulated_seconds": 940.368
       }
     },
     {
@@ -954,10 +955,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-e2abd9b3284940d891b7dbad4f3f9015",
+        "outcome": "lost",
+        "digest": "6691946939395156248",
+        "simulated_seconds": 939.856
       }
     },
     {
@@ -989,10 +990,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-051fa5648fcd4f9da9bf8fa2dff44393",
+        "outcome": "won",
+        "digest": "10991561478220925477",
+        "simulated_seconds": 1223.248
       }
     },
     {
@@ -1024,10 +1025,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-b97a95ed5f1146e6ab235dcd680e2ab9",
+        "outcome": "time_limit",
+        "digest": "5112718648928759108",
+        "simulated_seconds": 60
       }
     },
     {
@@ -1059,10 +1060,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-native-control",
-        "outcome": null,
-        "digest": null,
-        "simulated_seconds": null
+        "reference": "native-4a7dc053c45f4b7ea34b165e538e6c30",
+        "outcome": "time_limit",
+        "digest": "5711412014269107166",
+        "simulated_seconds": 60
       }
     },
     {

@@ -146,6 +146,29 @@ def validate_document(value, name):
     validate(value, load(SCHEMAS / (name + '.schema.json')))
 
 
+def validate_result_block(value, name):
+    """The unchanged identity blocks may be embedded in another suite's envelope."""
+    if name not in ('game', 'harness', 'integrity'):
+        raise ValueError('Only game, harness and integrity are reusable identity blocks')
+    validate(value, load(SCHEMAS / 'result.schema.json')['properties'][name])
+
+
+def game_block(runtime):
+    block = {key: runtime[key] for key in ('version', 'source_sha', 'binary_sha256',
+             'data_sha256', 'platform', 'build_description')}
+    validate_result_block(block, 'game')
+    return block
+
+
+def harness_block(owned_metadata, *, engine, model_id, thinking_effort, configuration, game_order):
+    """Populate and return an owned metadata dict; no scoring/cadence assumptions."""
+    owned_metadata.update(engine=engine, model_id=model_id, thinking_effort=thinking_effort,
+                          configuration=configuration, configuration_sha256=object_digest(configuration),
+                          game_order=game_order)
+    validate_result_block(owned_metadata, 'harness')
+    return owned_metadata
+
+
 def validate_manifest(manifest):
     validate_document(manifest, 'suite')
     ids = [cell['id'] for cell in manifest['cells']]

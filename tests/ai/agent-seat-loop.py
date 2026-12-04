@@ -236,6 +236,8 @@ class DecisionFormatError(ValueError):
 
 
 def parse_decision(text, usage, model):
+    if not isinstance(text, str):
+        raise DecisionFormatError('Agent decision must be JSON text', usage, model)
     try:
         return decision_json(text)
     except ValueError as error:
@@ -263,15 +265,15 @@ def decode_reply(raw, engine):
             return decision, usage, model
         return response, None, None
     if engine == 'claude':
-        result = json.loads(raw)
+        result = parse_decision(raw, None, None)
         if result.get('is_error'):
             raise RuntimeError('Claude Code reported an error: ' + str(result.get('result')))
         model = result.get('model') or next(iter(result.get('modelUsage', {})), None)
         usage = result.get('usage')
-        return parse_decision(result['result'], usage, model), usage, model
+        return parse_decision(result.get('result'), usage, model), usage, model
     response, usage, model, last_error = None, None, None, None
     for line in raw.splitlines():
-        event = json.loads(line)
+        event = parse_decision(line, usage, model)
         if engine == 'codex':
             if event.get('type') == 'item.completed' and event.get('item', {}).get('type') == 'agent_message':
                 response = parse_decision(event['item']['text'], usage, model)
@@ -403,8 +405,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                 response, usage, actual_model = decode_reply(raw, engine)
             if response.get('game_id') != state['game_id'] or response.get('turn_id') != turn:
                 raise DecisionFormatError('game_id or turn_id does not match this paused state', usage, actual_model)
-            if not isinstance(response.get('orders'), list):
-                raise DecisionFormatError('orders must be an array', usage, actual_model)
+            if not isinstance(response.get('orders'), list) or len(response['orders']) > 64:
+                raise DecisionFormatError('orders must be an array of at most 64 orders', usage, actual_model)
             next_notes = response.get('notes', notes)
             if not isinstance(next_notes, str) or len(next_notes) > 4000:
                 raise DecisionFormatError('notes must be a string of at most 4000 characters', usage, actual_model)

@@ -152,17 +152,47 @@ those maps. All remain excluded from this baseline even if a fix appears during
 preparation; a changed baseline needs fresh controls and a new minor version.
 Narrows's withdrawn evidence is retained, never counted as a model loss.
 
-The shipped inventory also contains unaudited CY candidates (including
-Twin Fists, Bottle Neck, Broken Mountains, David's Pass, Great Divide,
-Sanctuarys, Cliffs Of Rene, X-Factor and Deserted Revised). Static symmetry and
-equal credits are insufficient admission evidence. Every candidate that passes
-the same numerical/control audit may be admitted before the initial freeze;
-there is no arbitrary one-map quota. No unaudited authored map is silently
-represented by a generated-map result.
+### Popular authored candidates
+
+The initial candidate order is selected from recorded community use, not personal
+map taste. The source is [the frozen community review](https://github.com/dunecity-project/dunecity/blob/22d66b626936480854166bff651d30bc8fd3bac1/data/maps/community-map-review.json),
+`statistics.windows["90"].ranking`, ending2026-12-04T12:31:03Z (cutoff
+2026-09-05T12:31:03Z; retained tracking beginsSeptember7).
+
+| Authored candidate | Reported starts,90 days | Distinct human identities |
+|---|---:|---:|
+| Habbanya-Penny Revised128 | 646 | 123 |
+| Twin Cities256 | 259 | 61 |
+| Tuono-Orac128 | 180 | 36 |
+| Sihaya-Chvrches128 | 174 | 68 |
+| Sihaya-Ferryman128 | 171 | 56 |
+| Deserted Revised128 | 152 | 30 |
+| Four Quadrants128 | 130 | 26 |
+| Twin Fists64 | 75 | 16 |
+
+Counts group map display names, not exact hashes; each tested file is separately
+hashed in the control jobs. Distinct identities use installation keys with a
+non-generic normalized-name fallback, not guaranteed unique people. Popularity
+selects what to audit, never a fairness exemption. These eight receive the same
+plain-all-AI/seat-control physical-start and opening audit before admission.
+Every passing popular authored map is included in the initial1.0 freeze, not
+arbitrarily deferred to1.1 or capped at one map. Each passing two-slot family adds
+12 full cells; the final manifest count is set only after its actual controls.
+Static symmetry, equal credits and an aggregate50% are insufficient. No
+unaudited authored map is represented by a generated-map result.
 
 ### Conditional biases in retained generated strata
 
 Symmetric terrain does not prove identical placement or faction outcomes.
+
+Recorded seed7301/game43 Atreides starts place the two Rocket Turrets of the
+**same defended base**10 Chebyshev tiles apart normally,4 when swapped:
+normal(19,20)/(21,10), swapped(45,41)/(49,41). This is not distance to the
+opponent or a path-length measurement. The source/probe identities differ
+between those traces; this is observed initial geometry, not a causal
+matched-order experiment. The compact evidence retains both raw trace hashes
+and initial-state line hashes. Both starts stay matched in the suite.
+
 Hard Fortress/no-army is normal0/2 versus swapped2/2. Across Hard+Brutal it is
 normal1/4 versus swapped3/4, with functioning openings on both sides. The complete
 requested kit stratum is retained with per-cell controls, not called equal-start.
@@ -190,9 +220,15 @@ hash and the new data-tree hash may use different recipes; do not equate them.
 The recorded ready-base one-minute `none`/ordinary fixture matches digest
 `13019579244894892797` atcycle3750. The distinct Penny MCV old/new-probe match is
 `16014153936171536384`. Neither establishes authored-CY/controller equivalence.
-The dedicated CY and full ordinary/seat/all-AI diagnostic records must be read
-separately. Matching digests demonstrate matched execution, not cryptographic
-proof against a dishonest submission.
+The new authored-CY one-minute Duality fixture uses native source5a3650 and
+probe `99312b4beb0871e25f7b9a4a6bb211e536b3d1af3a902d78d642a969de0b15fe`.
+Atcycle3750, seat-`none` and uninterrupted same-human execution both produce
+`1334142872219067797`; detached all-AI produces`12528189963206549848`.
+Per-house credits, structure and army counts match, but the deep world does not.
+This establishes bounded transport parity, **not** full-game controller fairness.
+The full ordinary/seat/all-AI diagnostic records must be considered separately.
+Matching digests demonstrate matched execution, not cryptographic proof against
+a dishonest submission.
 
 **Measured paid baseline, not a projection:** the eight original resolved M4 LOW
 core games used273 recorded model calls,18–60 per game (median33.5), and
@@ -200,18 +236,51 @@ core games used273 recorded model calls,18–60 per game (median33.5), and
 USD0.1230194 to0.4702756; meanUSD0.2558908125. The compact evidence includes the
 individual game IDs, provider-model receipts, calls/tokens and ledger values.
 This is accounting evidence, not an invoice, provider quote or spending cap.
-Review calls, other attempts and other models are not included. These old5311
-numbers are not measured smoke/standard/full costs. No complete measured1.0
-standard/full price is claimed; long maps and reply corrections can change calls
-substantially. Native controls make zero model calls and incur zero model charges;
-this does not claim machine execution is costless.
+Review calls and other models are not included. The frozen historical M4 LOW
+receipts also cover the following admitted-cell cohorts; these are accounting
+observations, **not** a fresh1.0 run or same-build native-match claim:
+
+| Historical cohort | Resolved/assigned | Resolved calls | Resolved USD | All-attempt calls / USD |
+|---|---:|---:|---:|---:|
+| Core | 8/8 | 273 | 2.0471265 | 273 / 2.0471265 |
+| Current standard selection | 32/32 | 753 | 6.0579474 | 755 / 6.0659618 |
+| Full, partial coverage | 64/96 | 1,255 | 10.3162641 | 1,259 / 10.3360311 |
+
+Median resolved calls/cost are33.5/USD0.2483303 for core,
+21.5/aboutUSD0.177418 for standard and15/aboutUSD0.116407 for the partial full
+cohort. Full includes a resolved reply failure; it is not64 successful native
+completions. Censored infrastructure attempts remain real spend: standard adds
+two calls/USD0.0080144; full additionally adds two/USD0.0117526. The public
+[historical result envelopes](../../benchmarks/dune-bench/results/history-20261204/)
+and linked per-game extracts retain exact cell/game IDs, original score hashes
+and receipts; their captured hashes are in the compact control evidence. Only
+the core8 historical model/control pairs share the same recorded probe. Do not
+turn cross-probe map/kit controls into same-build matches to fill a table.
+
+**Broad planning estimates, not measurements, quotas or provider quotes:**
+
+| Tier | Model calls | M4 USD |
+|---|---:|---:|
+| Smoke2 | 2–12 | 0.01–0.15 |
+| Core8 | 140–2,200 | 1–5 |
+| Standard32 | 550–9,000 | 5–30 |
+| Full96 | 2,000–30,000 | 20–100 |
+
+These rough envelopes use the recorded call variation and returned M4 charges,
+not an invented measured complete-full price. They are deliberately wider than
+one low-effort M4 cohort; long maps, different effort and corrections can exceed
+them or cost less. Authored admissions change the final count and need a revised
+planning envelope. Actual calls/cost must always be reported; no paid fallback.
+Native controls make zero model calls and incur zero model charges; this does
+not claim machine execution is costless.
 
 ## Native control reproduction
 
 Use [native-controls.py](../../benchmarks/dune-bench/native-controls.py) only with
 an already prepared build/probe and its runtime receipt. It never compiles,
-invokes a model, changes game code or overwrites a resolved attempt. Its shared
-native-admission policy is mandatory. Exact pending preparation cells live in
+invokes a model, changes game code or overwrites a resolved attempt. A shared
+native-admission policy or inherited held worker-slot lock is mandatory. Exact
+control-preparation and authored-diagnostic cells live in
 [control-jobs.json](../../benchmarks/dune-bench/control-jobs.json); the independent
 one-minute CY diagnostic lives in
 [integrity-fixtures.json](../../benchmarks/dune-bench/integrity-fixtures.json).

@@ -7,6 +7,8 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -46,7 +48,7 @@ class ManifestContract(unittest.TestCase):
         common.validate_manifest(manifest)
         for cell in manifest['cells']:
             self.assertIsNotNone(cell['expected_control']['outcome'], cell['id'])
-        for path in sorted((ROOT / 'benchmarks/dune-bench/results').glob('*.json')):
+        for path in sorted((ROOT / 'benchmarks/dune-bench/results').rglob('result.json')):
             with self.subTest(path=path.name):
                 common.validate_result(common.load(path), manifest)
 
@@ -84,6 +86,21 @@ class ManifestContract(unittest.TestCase):
         cell['secret_score_override'] = 1
         with self.assertRaises(ValueError):
             common.validate(cell, schema)
+
+
+    def test_external_prompt_and_memory_configuration_are_not_lost_from_identity(self):
+        metadata = dict(name='external', version='1', repository='https://example.org/harness',
+                        description='Isolated test harness', learns_across_games=False, human_in_the_loop=False)
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'harness.json'
+            args = SimpleNamespace(engine='command', model='model', effort='low',
+                                   command='external', harness_file=path)
+            common.atomic_json(path, dict(metadata, configuration=dict(prompt='A', memory='frozen-book')))
+            first = runner.harness_metadata(args, [dict(id='one', cadence='cadence-v2')])
+            common.atomic_json(path, dict(metadata, configuration=dict(prompt='B', memory='frozen-book')))
+            second = runner.harness_metadata(args, [dict(id='one', cadence='cadence-v2')])
+            self.assertEqual(first['configuration']['external']['memory'], 'frozen-book')
+            self.assertNotEqual(first['configuration_sha256'], second['configuration_sha256'])
 
 
 class ScoringContract(unittest.TestCase):
@@ -126,7 +143,100 @@ class ScoringContract(unittest.TestCase):
         self.assertEqual(args[args.index('--seed') + 1], str(cell['game_seed']))
 
 
+    def test_provider_cutoff_is_not_counted_as_a_bad_model_reply(self):
+        failure = dict(type='TimeoutError', attempts=[dict(error='bad JSON', tokens=None),
+                                                     dict(error='provider timeout', tokens=None)])
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary)
+            score = dict(game_id='g', scorecard=dict(agent_calls=2), failure=failure)
+            calls, replies, cost, _ = runner.accounting(path, score, path / 'ledger.json')
+            self.assertEqual((calls, replies, cost), (2, 1, None))
+            score['failure'] = dict(type='RuntimeError', attempts=[dict(error='overload', tokens=None)])
+            score['scorecard']['agent_calls'] = 1
+            self.assertEqual(runner.accounting(path, score, path / 'ledger.json')[:2], (1, 0))
+
+
+class ResumeAndCancellation(unittest.TestCase):
+    def test_existing_runtime_uses_its_prepared_build_not_the_runner_default(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runtime, native = root / 'runtime', root / 'explicit-native-build'
+            common.atomic_json(runtime / 'runtime.json', dict(native_build_dir=str(native)))
+            self.assertEqual(runner.configured_build_dir(None, runtime), native.resolve())
+            override = root / 'explicit-override'
+            self.assertEqual(runner.configured_build_dir(override, runtime), override.resolve())
+
+    def test_resolved_evidence_cannot_be_changed_before_resume(self):
+        with TemporaryDirectory() as temporary:
+            results = Path(temporary)
+            score_path = results / 'score.json'
+            common.atomic_json(score_path, dict(scorecard=dict(game_seconds=60)))
+            resolved = dict(attempt('won'), score_path='score.json', reported_model_ids=['model'],
+                            evidence=[common.evidence(score_path, results)])
+            cell = dict(id='one', tiers=['core'], cadence='5311')
+            control = dict(outcome='lost', simulated_seconds=90, digest='123', evidence=[])
+            self.assertEqual(runner.resolved_cell(cell, [resolved], control, results)['outcome'], 'won')
+            common.atomic_json(score_path, dict(scorecard=dict(game_seconds=1)))
+            with self.assertRaisesRegex(ValueError, 'evidence changed'):
+                runner.resolved_cell(cell, [resolved], control, results)
+
+    def test_cancellation_reaps_the_owned_external_process(self):
+        processes = []
+        popen = runner.subprocess.Popen
+        def launch(*args, **kwargs):
+            process = popen(*args, **kwargs)
+            processes.append(process)
+            return process
+        with TemporaryDirectory() as temporary:
+            timer = threading.Timer(.2, runner.STOP.set)
+            timer.start()
+            started = time.monotonic()
+            try:
+                with patch.object(runner.subprocess, 'Popen', side_effect=launch):
+                    with self.assertRaises(InterruptedError):
+                        runner.subprocess_game([sys.executable, '-c', 'import time; time.sleep(100)'],
+                                               Path(temporary), dict(__import__('os').environ))
+                self.assertIsNotNone(processes[0].poll())
+                self.assertLess(time.monotonic() - started, 5)
+            finally:
+                timer.join()
+                runner.STOP.clear()
+
+
 class ReplyFormatContract(unittest.TestCase):
+    def test_invalid_cli_envelopes_correct_once_but_provider_errors_never_do(self):
+        state = dict(game_id='g', turn_id=7, seconds=0, economy={}, partner={}, builders=[], refineries=[])
+        decision = dict(game_id='g', turn_id=7, orders=[dict(op='queue', builder=9, item=41)])
+        valid = {
+            'claude': json.dumps(dict(result=json.dumps(decision), model='model', usage={'input_tokens': 10})),
+            'omp': json.dumps(dict(type='message_end', message=dict(role='assistant', stopReason='stop',
+                model='model', content=[dict(type='text', text=json.dumps(decision))], usage={'input': 10}))),
+            'codex': json.dumps(dict(type='item.completed', item=dict(type='agent_message', text=json.dumps(decision))))}
+        errors = {
+            'claude': json.dumps(dict(is_error=True, result='overloaded')),
+            'omp': json.dumps(dict(type='message_end', message=dict(role='assistant', stopReason='error', errorMessage='overloaded'))),
+            'codex': json.dumps(dict(type='error', message='overloaded'))}
+        for revision, path in (('v2', ROOT / 'tests/ai/agent-seat-loop.py'),
+                               ('legacy', TOOLS / 'reference/5311/agent-seat-loop.py')):
+            loop = module(path, 'bench_cli_' + revision)
+            for engine, bad in [('claude', ''), ('claude', '{"result":null}'), ('omp', 'broken'), ('codex', '[]')]:
+                args = SimpleNamespace(command=None, engine=engine, model='model', effort='low',
+                                       agent_timeout=5, planning_guidance='baseline', observation_detail=6)
+                with self.subTest(revision=revision, engine=engine, bad=bad), TemporaryDirectory() as directory:
+                    with patch.object(loop, 'run_command', side_effect=[(bad, 1.0), (valid[engine], 2.0)]):
+                        orders, receipt = loop.invoke(args, state, Path(directory), '')
+                    self.assertEqual(orders, decision['orders'])
+                    self.assertEqual(len(receipt['attempts']), 2)
+                    with patch.object(loop, 'run_command', return_value=(bad, 1.0)):
+                        with self.assertRaises(loop.DecisionFormatError) as caught:
+                            loop.invoke(args, state, Path(directory), '')
+                    self.assertEqual(len(caught.exception.attempts), 2)
+                    with patch.object(loop, 'run_command', return_value=(errors[engine], 1.0)) as invoke:
+                        with self.assertRaisesRegex(RuntimeError, 'overloaded'):
+                            loop.invoke(args, state, Path(directory), '')
+                    self.assertEqual(invoke.call_count, 1)
+                    self.assertEqual((state['turn_id'], state['seconds']), (7, 0))
+
     def test_exit_zero_bad_command_gets_one_correction_and_one_order_batch(self):
         for name, path in (('v2', ROOT / 'tests/ai/agent-seat-loop.py'),
                            ('legacy', TOOLS / 'reference/5311/agent-seat-loop.py')):
@@ -153,6 +263,26 @@ class ReplyFormatContract(unittest.TestCase):
                         loop.invoke(args, state, Path(directory), '')
                 self.assertEqual(invoke.call_count, 1)
 
+    def test_oversized_order_batch_is_corrected_before_any_native_submission(self):
+        state = dict(game_id='g', turn_id=7, seconds=0, economy={}, partner={}, builders=[], refineries=[])
+        valid = dict(game_id='g', turn_id=7, orders=[dict(op='queue', builder=9, item=41)])
+        oversized = dict(valid, orders=valid['orders'] * 65)
+        args = SimpleNamespace(command='external-harness', engine='omp', model='model', effort='low',
+                               agent_timeout=5, planning_guidance='baseline', observation_detail=6)
+        for revision, path in (('v2', ROOT / 'tests/ai/agent-seat-loop.py'),
+                               ('legacy', TOOLS / 'reference/5311/agent-seat-loop.py')):
+            loop = module(path, 'bench_batch_' + revision)
+            with self.subTest(revision=revision), TemporaryDirectory() as directory:
+                with patch.object(loop, 'run_command', side_effect=[(json.dumps(oversized), 1.0), (json.dumps(valid), 2.0)]):
+                    orders, receipt = loop.invoke(args, state, Path(directory), '')
+                self.assertEqual(orders, valid['orders'])
+                self.assertIn('64', receipt['attempts'][0]['error'])
+                with patch.object(loop, 'run_command', return_value=(json.dumps(oversized), 1.0)):
+                    with self.assertRaises(loop.DecisionFormatError) as caught:
+                        loop.invoke(args, state, Path(directory), '')
+                self.assertEqual(len(caught.exception.attempts), 2)
+                self.assertEqual((state['turn_id'], state['seconds']), (7, 0))
+
     def test_exit_zero_no_complete_cli_reply_is_model_failure_not_provider_failure(self):
         loop = module(ROOT / 'tests/ai/agent-seat-loop.py', 'bench_no_reply')
         for engine in ('omp', 'codex'):
@@ -161,6 +291,12 @@ class ReplyFormatContract(unittest.TestCase):
         raw = json.dumps(dict(type='message_end', message=dict(role='assistant', stopReason='error', errorMessage='overloaded')))
         with self.assertRaisesRegex(RuntimeError, 'overloaded'):
             loop.decode_reply(raw, 'omp')
+
+
+def load_tests(loader, tests, _pattern):
+    tests.addTests(loader.loadTestsFromModule(module(ROOT / 'tests/ai/agent-seat-loop-unit-test.py',
+                                                   'bench_existing_loop_contract')))
+    return tests
 
 
 if __name__ == '__main__':

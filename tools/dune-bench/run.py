@@ -13,8 +13,8 @@ import threading
 import time
 import uuid
 
-from common import (ROOT, atomic_json, evidence, first_resolved, load, lock, now,
-                    object_digest, sha256, summarize, validate_document,
+from common import (ROOT, atomic_json, evidence, first_resolved, game_block, harness_block,
+                    load, lock, now, object_digest, sha256, summarize, validate_document,
                     validate_manifest, validate_result)
 
 HERE = Path(__file__).resolve().parent
@@ -24,6 +24,15 @@ STOP = threading.Event()
 def interrupted(_signal, _frame):
     STOP.set()
     raise KeyboardInterrupt()
+
+
+def configured_build_dir(requested, runtime_path):
+    if requested is not None:
+        return requested.resolve()
+    receipt = runtime_path / 'runtime.json'
+    if receipt.is_file():
+        return Path(load(receipt)['native_build_dir']).resolve()
+    return (ROOT.parent / (ROOT.name + '-dune-bench-build')).resolve()
 
 
 def game_arguments(cell):
@@ -79,9 +88,11 @@ def accounting(directory, score, ledger):
                     usage = attempt.get('tokens')
                     prices.append(usage.get('cost_usd') if isinstance(usage, dict) else None)
     if score:
-        for attempt in score.get('failure', {}).get('attempts', []):
+        failed_attempts = score.get('failure', {}).get('attempts', [])
+        reply_error = score.get('failure', {}).get('type') == 'DecisionFormatError'
+        for index, attempt in enumerate(failed_attempts):
             observed_calls += 1
-            failures += 'error' in attempt
+            failures += 'error' in attempt and (reply_error or index + 1 < len(failed_attempts))
             if attempt.get('reported_model'):
                 models.add(attempt['reported_model'])
             usage = attempt.get('tokens')
@@ -158,6 +169,8 @@ def loop_command(runtime, cell, directory, preset, args):
                '--observation-detail', '6', '--strategy', 'standing', '--wake-policy', 'all',
                '--effort', args.effort, '--agent-timeout', str(args.agent_timeout),
                *game_arguments(cell)]
+    if cell['cadence'] != '5311':
+        command.append('--describe-match')
     if preset != 'none':
         command += ['--engine', 'omp' if args.engine == 'command' else args.engine, '--model', args.model]
         if args.engine == 'command':
@@ -289,9 +302,13 @@ def harness_metadata(args, cells):
                          command=args.command, schedules={cadence: harness_digest(cadence)
                                                          for cadence in sorted({cell['cadence'] for cell in cells})},
                          seconds=60, max_turns=3000, strategy='standing', observation_detail=6,
-                         wake_policy='all', management_report=True)
+                         wake_policy='all', management_report=True, describe_match='new-cells-only')
     if args.harness_file:
         metadata = load(args.harness_file)
+        external = metadata.pop('configuration', {})
+        if not isinstance(external, dict):
+            raise ValueError('External harness configuration must be a JSON object')
+        configuration['external'] = external
         # Validate the complete public block after adding runner-owned fields below.
     else:
         if args.engine == 'command':
@@ -301,10 +318,9 @@ def harness_metadata(args, cells):
                         model_id=args.model, thinking_effort=args.effort,
                         description='Shipped reference prompt, visible native state, management report and finite standing plans; no external tools, cross-game memory, coaching or post-game review. Frozen5311/core or cadence-v2/new cells, with reply-format correctness patch1.',
                         learns_across_games=False, human_in_the_loop=False)
-    metadata.update(engine=args.engine, model_id=args.model, thinking_effort=args.effort,
-                    configuration=configuration, configuration_sha256=object_digest(configuration),
-                    game_order=[cell['id'] for cell in cells])
-    return metadata
+    return harness_block(metadata, engine=args.engine, model_id=args.model,
+                         thinking_effort=args.effort, configuration=configuration,
+                         game_order=[cell['id'] for cell in cells])
 
 
 def main():
@@ -319,7 +335,7 @@ def main():
     parser.add_argument('--harness-file', type=Path, help='Public harness metadata JSON')
     parser.add_argument('--results', type=Path, help='Run directory; repeat this exact command to resume')
     parser.add_argument('--runtime', type=Path, help='Verified immutable runtime directory, or prepare a new one here')
-    parser.add_argument('--build-dir', type=Path, default=ROOT.parent / (ROOT.name + '-dune-bench-build'))
+    parser.add_argument('--build-dir', type=Path, help='New native build directory; existing runtimes reuse their recorded build unless explicitly overridden')
     parser.add_argument('--build-jobs', type=int, default=4)
     parser.add_argument('--jobs', type=int, default=1, help='Concurrent cells; learning harnesses must use1')
     parser.add_argument('--infrastructure-retries', type=int, default=2, help='Censored replays per invocation, never resolved-cell replays')
@@ -359,12 +375,14 @@ def main():
     args.results.mkdir(parents=True, exist_ok=True)
     import prepare
     with lock(runtime_path.parent / (runtime_path.name + '.prepare.lock')):
-        runtime = prepare.prepare(ROOT, args.build_dir.resolve(), runtime_path, args.build_jobs)
+        runtime = prepare.prepare(ROOT, configured_build_dir(args.build_dir, runtime_path), runtime_path, args.build_jobs)
     environment = native_environment(runtime)
     environment['AGENT_SEAT_MODEL_CLOCK'] = str(args.results / '.subscription-clock')
     environment['AGENT_SEAT_MODEL_START_SPACING'] = '10'
+    environment['DUNE_BENCH_MODEL_ID'] = args.model
+    environment['DUNE_BENCH_THINKING_EFFORT'] = args.effort
     identity = dict(suite=dict(id=manifest['suite_id'], version=manifest['suite_version'], manifest_sha256=sha256(manifest_path)),
-                    tier=args.tier, game={key: runtime[key] for key in ('version', 'source_sha', 'binary_sha256', 'data_sha256', 'platform', 'build_description')},
+                    tier=args.tier, game=game_block(runtime),
                     harness=metadata)
     with lock(args.results / '.run.lock'):
         checkpoint = args.results / 'run.json'

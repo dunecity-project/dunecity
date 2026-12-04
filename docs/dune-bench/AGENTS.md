@@ -145,6 +145,8 @@ python3 tools/dune-bench/run.py --suite dune-bench --tier standard \
 
 Use `--tier core` for historical compatibility, or `--tier full` for all admitted cells. Repeating **the exact same command/result directory** resumes; a changed suite, game or harness identity is rejected. Resolved cells are never replayed. Infrastructure cut-offs/provider overload are retained as censored attempts and retried on the same cell; one repeated bad/empty model reply after the single correction costs the cell. A simulated time limit is not a win. The first resolved attempt counts, not the best attempt. The default is serial; non-learning harnesses may use `--jobs 2` if their machine/provider can support it. Learning across games requires serial declared game order. Do not use concurrency to bypass a host's resource/admission policy.
 
+Per-cell primary metrics describe the scored first resolved game. All earlier infrastructure attempts remain in evidence; the summary's calls/cost include all retained attempts, including unfinished cells. A missing charge is null, not a free call.
+
 Result layout:
 
 - `result.json`: validated public envelope: suite/tier, game version/source/binary/data identities, native integrity receipt, harness/model/effort/configuration, per-cell controls/attempts/costs and summary.
