@@ -2,20 +2,25 @@
 
 Stefan: “run skirmish games and try different difficulty ais. get our llm to learn”.
 
+## Final outcome — 2026-12-05
+
+Authorised learning runs are finished. Curated memory alone did not improve Sol or Sonnet heldout/transfer wins. The cross-game analyst brief improved Sonnet on the tested fortress cells(OFF0/16,book1/16,brief4/16),not M4(3/16in each arm),and both remained below QuantBot9/16. Native Sonics production changed3→154for Sonnet;this is observed cohort evidence,not unseen-map proof. The final tables,paired curves,both exact brief inputs and frozen/final playbooks are below. Main ordered STOP after that last16-cell run;no further learning batch is authorised.
+
 ## Experiment and acceptance
 
 - Ordinary vanilla **Random Skirmish, 64×64, map seed7301**, mirrored terrain, Medium base, no purchased starting army or city, tech9, **3000 starting credits per house** (the menu default). This is not campaign level4. Native generation reports zero skipped starting placements. Each Medium base starts with a Yard, Heavy/Light Factory, Repair Yard, Outpost, two Refineries, Silo, three Windtraps, two Gun and two Rocket Turrets; there is no added economy grant.
 - Four games per difficulty and arm: Harkonnen at RNG seed 42 and Atreides at seed 43, each with both map-slot assignments. The controlled house's army/harvester commander and enemy are both Easy, Medium, Hard or Brutal as selected; plain QuantBot `none` is the matched build-choice control with the same human/controller arrangement. This counterbalances faction as well as geography; an individual Harkonnen–Atreides game is not a faction mirror. The earlier Harkonnen-only pilot is reported separately, not pooled.
 - Native elimination or a **30-minute simulated cap**. The model is explicitly told to eliminate the opposing house; income, surviving army, and timeout are not wins. The campaign's 973/min reference is omitted from skirmish prompts. Simulation pauses during external model calls.
 - Subscription models: OMP `openai-codex/gpt-6.1-sol`, `openai-codex/gpt-6.1-terra`, `openai-codex/gpt-6-astra`, `openai-codex/gpt-6-luna`; Claude Code `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-2`. Ten-turn smokes confirmed the five new models' exact returned IDs, without substitution. Default effort is low, fog OFF, detail6, 60-second windows, management reports and standing plans. Only MiniMax-M4, MiniMax-M3.1-Flash and legacy MiniMax-M3 use the explicitly approved direct paid API. Other models remain subscription-only, with no paid fallback. Legacy M3 ignores requested low reasoning effort.
-- Native probes/data are immutable prepared copies; games run outside the project mutex. Global Mini admission is eight native games across owners with a2GiB reserve, but **this seat study is now capped at three** to leave queued tests capacity. Both limits apply atomically, and an owner waiting on its own quota releases the shared startup lock. Existing games drain without cancellation. MiniMax and plain study controls use the one authorised AWS worker, up to48 slots, owned by AwsSeat; the other workers remain held.
+- Native probes/data are immutable prepared copies;games run outside the project mutex. Final Mini admission is global **five** native games,study maximum **three**,with a2GiB reserve and queued-test priority;both limits apply atomically. Waiting on an owner quota releases shared startup ownership. One authorised AWS worker was used under AwsSeat ownership;no worker power changes were made here. Main’s provider balance STOP forbids new MiniMax requests/native paid games or automatic void replay until Main explicitly resumes;subscription and free controls are separate.
 
 | Requested property | Targeted evidence |
 |---|---|
-| Playbook support/dedup/contradiction/bounds | Eleven deterministic tests PASS. Same-game evidence cannot confirm itself; exact duplicate claims merge without merging differing counts/negation/factions; contradictions demote; UTF-8/evidence/frozen prompts stay bounded. One malformed curator reply can be corrected; both scopes validate before any publication, and two bad replies leave existing books/documents untouched. |
+| Playbook support/dedup/contradiction/bounds | Eleven deterministic tests PASS. Same-game evidence cannot confirm itself;exact duplicates merge without merging differing counts/negation/factions;contradictions demote;UTF-8/evidence/frozen prompts stay bounded. Both scopes validate before publication. After one correction,two malformed replies save a skipped-review receipt,leave books/documents untouched and continue without native replay. |
 | Loop and direct paid adapter | 23 cadence/loop tests, including separate analyst-input bounds, and11 MiniMax adapter tests PASS. Transient429/529/5xx and network failures retry against the same paused state, with recorded backoff; no substitute orders or engine fallback. |
+| Permanent native-independent unit gate | All92Python cases are registered as9headless integration CTests;queue `20261205T033354-seat-harness-unit-gate-fixed-594ada` WAIT+REPORT9/9PASS. Landed `c8d53de5`;real existing build-int configure PASS1.173s. Tests unchanged,no native fixture/model account dependency. |
 | Shared owner admission | Six tests PASS: native executables rather than CLI arguments; old games included; first-snapshot startup serialization; no deferred transport leak; independent owner/global limits; an owner blocked on quota does not hold the other owners' admission lock. |
-| Native authority, retries, standing execution, report/accounting | Historical acceptance PASS using source `59b74fcb3390` and the pinned probe (`native-final-r2.log`,45.89s); Linux native16ee acceptance also passed. This is not a current cadence-v2 receipt: the queue subsequently exposed the old CY-only standing fixture as timing-dependent. Its ready-base replacement preserves production assertions and is owned by SeatArena; full-target confirmation after integration is outstanding. |
+| Native authority,standing execution,report/accounting | SeatArena reported the ready-base standing fixture and full `agent_builder_seat` target PASS on `764964d1`,queue `20261205T022250-seat-arena-ready-builder-43683d`(5/5). Integrator also reported native R3089integration7/7 and combined-helper versus32/32green. Historical native59b74/16ee receipts remain retained;no native rerun for this final doc-only report. |
 | `none` unchanged | Generated 64×64 Hard/Harkonnen seed42 at cycle3750: instrumented `none` and uninterrupted native scenario both **13019579244894892797**. The old/new private probes also match **16014153936171536384** on the distinct Penny128 custom-map 60-second fixture. These are not the same map/digest. |
 | Start swaps are real, not an echoed flag | Native initial states swap Harkonnen `(13,13) ↔ (48,48)` on Random Skirmish and `(31,46) ↔ (38,18)` on Face Off, seed 42; opposite-house yard positions swap back exactly (`slot-swap-acceptance/proof.json`). |
 | Atreides builder authority, not just a faction flag | Native one-minute fixture: foreign sale rejected; own refinery placed (2 → 3), own offered Trike produced (150 army value), QuantBot build orders 0 (`atreides-owned-commands-r2/proof.json`). |
@@ -643,5 +648,526 @@ Cells are outcome,game minutes/income per minute/exchange. House0=Harkonnen,1=At
 |unseen-map/48/0/swap|W 23.28/2388.03/2.543|W 22.81/2444.93/2.695|W 19.66/2119.66/4.360|
 |unseen-map/49/1/swap|L 26.20/1877.37/0.390|W 18.51/2672.22/2.044|W 22.14/3398.28/2.789|
 
-Evidence: `heldout-learning/sol/{rows,summary}.json`,the12training receipts and24evaluation native rows(36unique game IDs). The first coordinator reported8operational errors,all `ModuleNotFoundError: agent_seat_watch` during control-review recovery after mixed old/new imports;they were not failed games. A coherent-source resumable pass recovered all8existing controls without replaying scored games. The evaluation lock stayed owned by the live resume process;no stale-lock deletion or game interruption occurred. Sonnet evaluation remains in progress.
+Evidence: `heldout-learning/sol/{rows,summary}.json`,the12training receipts and24evaluation native rows(36unique game IDs). The first coordinator reported8operational errors,all `ModuleNotFoundError: agent_seat_watch` during control-review recovery after mixed old/new imports;they were not failed games. A coherent-source resumable pass recovered all8existing controls without replaying scored games. The evaluation lock stayed owned by the live resume process;no stale-lock deletion or game interruption occurred. Sonnet’s completed evaluation follows.
+
+
+## Sonnet frozen-book study: completed,negative
+
+The training sequence contains96native games. Frozen-book evaluation completed all80model games and40matched controls,120unique native IDs,120completed reviews,zero skipped reviews and no operational errors. These are non-ranked knowledge-treatment rows.
+
+|Phase|Arm|Wins|Mean min|Income/min|Army built|Army lost|Exchange|Calls|Format failures|
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+|training|on|9/32|12.44|524.75|6364.06|12321.56|0.515|709|0|
+|training|off|11/32|12.91|584.48|6717.19|12481.56|0.557|717|0|
+|training|control|17/32|14.37|1247.81|12820.31|13408.44|1.027|0|0|
+|heldout|on|12/32|12.43|663.74|7357.81|12459.69|0.638|686|0|
+|heldout|off|14/32|12.55|612.28|7729.03|11088.39|0.746|605|1|
+|heldout|control|22/32|14.29|1440.17|14782.81|13111.88|1.316|0|0|
+|unseen-map|on|0/8|20.19|827.55|14293.75|18306.25|0.329|283|0|
+|unseen-map|off|0/8|18.94|691.38|11575.00|15543.75|0.289|270|0|
+|unseen-map|control|5/8|23.68|2201.13|37300.00|23121.25|1.132|0|0|
+
+Training uses44–47;heldout48/49,both houses/starts,on medium-base army5000/10000 and fortress army0/10000 generated64,mapseed7301,Hard/Brutal,45-minute caps. Transfer is generated96,mapseed9351,asymmetric fortress/no-army,60-minute cap,Hard/Brutal,using the general book only. All evaluation ON prompts use the same immutable pre-evaluation snapshot already printed above;live reviews never change those prompts.
+
+One OFF heldout cell(medium-army5000,Brutal,Atreides,seed49,normal) failed decision format. Its cell remains in the denominator and calls;aggregate time/income/army/exchange means use the31completed OFF games. It was not replayed. All other reported groups have complete final metrics.
+
+**Negative:** ON wins fewer heldout games(12versus14);both model arms lose every transfer cell while QuantBot wins5/8. ON raises some income/exchange measurements on transfer,but that does not produce a victory. The training win deficit(9versus11) persists on heldout. This is no demonstrated learning benefit,not proof that all memory approaches fail.
+
+### Sonnet matched learning curve
+
+Each cell is outcome(W/L/F),game minutes/income per minute/exchange;F is model-format failure with unavailable final metrics shown n/a. House0=Harkonnen,1=Atreides.
+
+|Phase/setup/grade/seed/house/start|ON|OFF|QuantBot|
+|---|---|---|---|
+|training/fortress-army0/brutal/44/0/normal|W 31.59/989.22/1.538|L 23.75/904.23/0.538|L 23.81/1221.64/0.528|
+|training/fortress-army0/brutal/45/1/swap|L 26.78/724.85/0.256|L 18.80/730.38/0.242|W 20.75/2235.70/1.718|
+|training/fortress-army0/brutal/46/0/swap|L 14.98/308.70/0.317|L 16.76/168.31/0.327|L 17.35/185.29/0.430|
+|training/fortress-army0/brutal/47/1/normal|L 28.63/832.29/0.356|L 24.05/586.64/0.274|W 13.81/2565.89/2.833|
+|training/fortress-army0/hard/44/0/normal|L 21.06/568.49/0.339|L 17.85/432.19/0.326|W 32.50/1231.06/1.821|
+|training/fortress-army0/hard/45/1/swap|L 22.20/525.41/0.379|L 27.67/789.79/0.272|W 19.51/1856.08/1.658|
+|training/fortress-army0/hard/46/0/swap|L 15.39/92.27/0.360|L 18.87/477.11/0.338|L 24.12/906.28/0.632|
+|training/fortress-army0/hard/47/1/normal|L 16.62/257.42/0.231|L 26.90/623.27/0.195|W 16.90/1847.62/1.683|
+|training/fortress-army10000/brutal/44/0/normal|L 12.78/493.88/0.365|L 15.14/511.15/0.460|L 23.77/1256.09/0.616|
+|training/fortress-army10000/brutal/45/1/swap|L 11.40/198.76/0.279|L 10.89/258.02/0.278|W 25.52/1652.98/1.612|
+|training/fortress-army10000/brutal/46/0/swap|L 17.52/202.00/0.646|L 22.93/672.00/0.583|W 14.40/2542.80/2.776|
+|training/fortress-army10000/brutal/47/1/normal|L 11.53/185.21/0.256|L 11.57/155.03/0.238|L 12.94/1163.70/0.251|
+|training/fortress-army10000/hard/44/0/normal|L 9.38/187.89/0.269|L 19.63/602.60/0.525|W 16.10/2498.62/2.335|
+|training/fortress-army10000/hard/45/1/swap|L 6.52/2.30/0.216|L 8.91/246.33/0.253|L 14.67/952.27/0.524|
+|training/fortress-army10000/hard/46/0/swap|L 15.03/549.41/0.432|L 19.73/305.30/0.676|W 16.34/2037.31/2.367|
+|training/fortress-army10000/hard/47/1/normal|L 9.02/76.67/0.207|L 7.18/98.96/0.168|L 8.58/710.09/0.203|
+|training/medium-army10000/brutal/44/0/normal|W 5.34/554.99/4.176|W 4.11/599.74/4.449|W 4.22/670.99/2.923|
+|training/medium-army10000/brutal/45/1/swap|L 5.20/137.42/0.203|L 6.74/226.31/0.310|L 4.66/303.89/0.328|
+|training/medium-army10000/brutal/46/0/swap|L 8.77/618.46/0.296|W 8.14/826.50/2.303|L 8.73/666.03/0.320|
+|training/medium-army10000/brutal/47/1/normal|L 13.49/972.13/0.355|L 9.95/606.29/0.356|W 9.36/1371.45/2.199|
+|training/medium-army10000/hard/44/0/normal|W 5.14/652.48/3.054|W 4.46/591.11/3.355|W 5.87/891.29/3.789|
+|training/medium-army10000/hard/45/1/swap|L 4.64/390.92/0.265|L 9.69/360.50/0.332|L 5.68/377.05/0.324|
+|training/medium-army10000/hard/46/0/swap|W 4.96/754.03/2.410|W 4.84/662.24/2.227|W 10.66/1319.56/1.944|
+|training/medium-army10000/hard/47/1/normal|L 4.94/224.48/0.316|W 9.36/1378.45/1.667|L 9.97/571.20/0.456|
+|training/medium-army5000/brutal/44/0/normal|W 10.37/1016.00/3.250|W 9.07/864.40/3.131|L 11.10/870.50/0.190|
+|training/medium-army5000/brutal/45/1/swap|L 5.85/424.12/0.121|L 12.35/842.99/0.168|W 19.81/1351.47/1.830|
+|training/medium-army5000/brutal/46/0/swap|W 20.99/1186.14/1.584|W 5.86/713.19/4.180|W 11.06/1574.62/3.467|
+|training/medium-army5000/brutal/47/1/normal|L 9.18/516.57/0.154|W 4.84/394.97/5.276|L 8.88/599.62/0.225|
+|training/medium-army5000/hard/44/0/normal|W 9.17/999.82/2.676|W 15.98/1156.89/1.609|L 10.04/691.38/0.201|
+|training/medium-army5000/hard/45/1/swap|L 4.88/291.35/0.174|L 6.21/343.07/0.146|W 14.40/1522.00/2.676|
+|training/medium-army5000/hard/46/0/swap|W 5.15/826.62/3.232|W 4.56/684.39/4.190|W 11.30/1488.47/3.850|
+|training/medium-army5000/hard/47/1/normal|W 9.56/1031.86/3.229|W 6.32/890.87/3.734|L 12.88/796.83/0.266|
+|heldout/fortress-army0/brutal/48/0/normal|W 19.99/767.42/3.154|L 31.94/686.23/0.394|W 14.79/2275.29/7.199|
+|heldout/fortress-army0/brutal/49/1/normal|W 15.25/921.11/2.375|L 45.00/1513.25/0.964|W 16.65/2335.66/2.039|
+|heldout/fortress-army0/brutal/48/0/swap|L 16.10/678.18/0.258|L 17.58/348.58/0.340|W 14.75/2071.23/7.256|
+|heldout/fortress-army0/brutal/49/1/swap|L 22.41/965.80/0.185|L 19.78/754.56/0.232|L 19.91/1211.73/0.260|
+|heldout/fortress-army0/hard/48/0/normal|L 27.42/788.78/0.654|W 21.54/778.76/3.079|W 17.09/1903.63/3.854|
+|heldout/fortress-army0/hard/49/1/normal|W 14.18/794.91/3.143|W 15.78/920.48/2.781|W 19.99/1969.80/1.554|
+|heldout/fortress-army0/hard/48/0/swap|L 18.00/419.79/0.233|L 14.72/645.89/0.166|W 22.70/1483.90/3.056|
+|heldout/fortress-army0/hard/49/1/swap|L 20.35/708.21/0.183|L 18.07/175.91/0.244|W 12.68/1561.26/3.103|
+|heldout/fortress-army10000/brutal/48/0/normal|L 10.45/68.42/0.308|L 10.87/65.31/0.255|L 17.37/1081.61/0.547|
+|heldout/fortress-army10000/brutal/49/1/normal|L 15.23/309.78/0.377|L 14.49/342.01/0.267|W 19.53/1796.61/1.763|
+|heldout/fortress-army10000/brutal/48/0/swap|L 16.24/603.98/0.480|W 9.95/606.94/2.436|W 14.67/2024.69/3.162|
+|heldout/fortress-army10000/brutal/49/1/swap|L 17.50/620.86/0.404|W 12.02/898.22/2.099|W 15.26/2820.00/1.766|
+|heldout/fortress-army10000/hard/48/0/normal|L 8.81/239.51/0.239|L 9.11/118.75/0.339|W 22.64/1617.65/2.505|
+|heldout/fortress-army10000/hard/49/1/normal|L 10.72/132.18/0.344|L 11.28/294.52/0.217|W 19.91/1960.51/1.440|
+|heldout/fortress-army10000/hard/48/0/swap|L 13.36/342.05/0.455|L 12.99/245.25/0.488|L 16.60/827.18/0.692|
+|heldout/fortress-army10000/hard/49/1/swap|W 6.83/744.28/3.992|W 11.34/869.26/2.118|W 13.68/2627.65/1.790|
+|heldout/medium-army10000/brutal/48/0/normal|W 3.81/558.31/4.376|W 3.82/374.39/4.391|W 4.52/862.45/3.836|
+|heldout/medium-army10000/brutal/49/1/normal|L 16.64/990.77/0.495|L 8.91/539.62/0.352|W 13.63/1490.69/1.988|
+|heldout/medium-army10000/brutal/48/0/swap|W 12.30/1473.06/1.936|W 5.76/492.77/2.582|L 11.12/635.16/0.335|
+|heldout/medium-army10000/brutal/49/1/swap|L 4.84/294.13/0.215|L 3.91/273.52/0.249|L 4.82/305.08/0.259|
+|heldout/medium-army10000/hard/48/0/normal|W 5.78/608.54/3.612|W 4.01/530.41/4.361|W 5.66/864.80/3.301|
+|heldout/medium-army10000/hard/49/1/normal|L 13.72/731.00/0.405|W 5.01/707.23/2.271|W 16.45/1322.32/1.811|
+|heldout/medium-army10000/hard/48/0/swap|L 14.14/645.32/0.401|L 16.62/1007.52/0.339|W 6.90/1025.34/2.341|
+|heldout/medium-army10000/hard/49/1/swap|L 8.08/416.51/0.331|L 7.88/271.50/0.307|L 4.46/318.68/0.309|
+|heldout/medium-army5000/brutal/48/0/normal|L 13.02/991.04/0.323|W 9.65/1116.38/4.121|W 13.51/1625.76/3.265|
+|heldout/medium-army5000/brutal/49/1/normal|W 8.13/1164.13/2.898|F 2.02/219.37/2.837|L 13.47/1100.44/0.322|
+|heldout/medium-army5000/brutal/48/0/swap|W 7.66/876.85/2.966|W 9.18/1192.46/2.646|W 8.02/1408.34/4.555|
+|heldout/medium-army5000/brutal/49/1/swap|L 8.62/443.84/0.196|L 11.48/710.17/0.243|L 17.26/1191.96/0.341|
+|heldout/medium-army5000/hard/48/0/normal|W 5.78/666.82/4.666|W 5.46/655.81/4.224|W 13.55/1339.69/3.570|
+|heldout/medium-army5000/hard/49/1/normal|W 6.03/771.48/4.312|W 6.68/810.32/3.434|L 17.87/1004.36/0.446|
+|heldout/medium-army5000/hard/48/0/swap|W 9.11/1149.95/3.070|W 8.22/740.89/3.192|W 6.54/1067.15/4.369|
+|heldout/medium-army5000/hard/49/1/swap|L 7.31/352.74/0.138|L 6.04/293.74/0.167|L 21.20/954.86/0.359|
+|unseen-map/unseen96-fortress9351/brutal/48/0/normal|L 18.97/815.45/0.370|L 16.45/569.46/0.286|L 24.21/2181.22/0.421|
+|unseen-map/unseen96-fortress9351/brutal/49/1/normal|L 17.33/851.19/0.088|L 17.41/517.51/0.099|L 27.66/1506.33/0.379|
+|unseen-map/unseen96-fortress9351/brutal/48/0/swap|L 19.29/707.44/0.390|L 19.20/570.55/0.433|W 22.38/2836.51/3.579|
+|unseen-map/unseen96-fortress9351/brutal/49/1/swap|L 25.13/974.80/0.480|L 21.50/954.35/0.307|W 25.74/2047.72/1.817|
+|unseen-map/unseen96-fortress9351/hard/48/0/normal|L 20.12/731.28/0.399|L 20.65/733.51/0.378|L 22.62/1395.75/0.318|
+|unseen-map/unseen96-fortress9351/hard/49/1/normal|L 17.29/347.01/0.155|L 15.84/606.14/0.090|W 25.04/2123.58/2.057|
+|unseen-map/unseen96-fortress9351/hard/48/0/swap|L 20.66/1258.70/0.308|L 20.02/668.42/0.407|W 19.66/2119.66/4.360|
+|unseen-map/unseen96-fortress9351/hard/49/1/swap|L 22.71/934.55/0.348|L 20.46/911.07/0.295|W 22.14/3398.28/2.789|
+
+Sources: `heldout-learning/sonnet/{rows,summary,errors}.json` and the96training native receipts. All216IDs across training/evaluation are distinct. The final separate sixteen-cell analyst-brief treatment follows when scored;no additional training/evaluation batch is authorised.
+
+
+## Final analyst-brief arm: observed Sonnet gain,not generalised
+
+The final authorised batch is complete:only16newSonnet subscription games were launched. Its48real OFF/ON/control baselines already existed and were reused. All64comparison receipts and reviews completed,with no Sonnet format/infrastructure failures. The cell keys exactly match M4’s earlier comparison;all16saved ONadvice hashes match the corresponding Sonnet analyst arm. Both models’16native run records verify the same brief hashes and explicit `playbook-plus-analyst-v1` treatment. No further learning batch was started.
+
+|Model|Arm|Wins|Mean min|Income/min|Army built|Army lost|Exchange|Calls|Format failures|
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+|Sonnet|off|0/16|18.16|472.58|8465.62|16870.00|0.365|530|0|
+|Sonnet|on|1/16|16.90|387.17|7456.25|14916.25|0.379|495|0|
+|Sonnet|analyst|4/16|17.53|518.21|10865.62|13400.62|0.617|430|0|
+|Sonnet|control|9/16|18.82|1553.96|20118.75|17638.12|1.052|0|0|
+|M4|off|3/16|14.90|573.77|8378.12|14413.75|0.457|408|0|
+|M4|on|3/16|17.69|673.92|12250.00|17544.67|0.511|416|1|
+|M4|analyst|3/16|16.90|417.20|7621.88|14363.75|0.479|429|0|
+|M4|control|9/16|18.82|1553.96|20118.75|17638.12|1.052|0|0|
+
+M4ON has one format-failed cell:it counts against wins/calls,but means use15completed games. Every other row has16completed games. These are two separate model cohorts,not pooled ranked results.
+
+|Starting kit / enemy|Sonnet OFF/book/analyst/Q wins|M4 OFF/book/analyst/Q wins|
+|---|---|---|
+|fortress-army0 / hard|0/0/3/3 (each/4)|2/3/0/3 (each/4)|
+|fortress-army0 / brutal|0/1/1/2 (each/4)|1/0/2/2 (each/4)|
+|fortress-army10000 / hard|0/0/0/2 (each/4)|0/0/1/2 (each/4)|
+|fortress-army10000 / brutal|0/0/0/2 (each/4)|0/0/0/2 (each/4)|
+
+**What changed natively:** across the16Sonnet games,OFF built406Tanks+3Sonic Tanks;book337+14;analyst229+154. Harvesters built were171/146/135. Analyst army value built rose to10865.63 from8465.63OFF,army lost fell to13400.63 from16870,exchange rose0.365to0.617,and income rose472.58to518.21/min. This confirms an actual composition change consistent with the brief;it does not isolate Sonic-only causality. All four analyst wins were fortress/no-army(3/4Hard,1/4Brutal);the large-starting-army fortress stayed0/8.
+
+**Conclusion:** the curated playbook alone produced no measured heldout/transfer win benefit for Sol or Sonnet. Cross-game analyst guidance produced an observed Sonnet cohort improvement(4/16versus0/16OFF and1/16book),but still trailed QuantBot9/16;M4 stayed3/16in every model arm. The brief used report seeds42/43 and test44–47,not globally unseen memory. No new-seed/map test of the analyst treatment was run;robustness remains unverified. These are external prompt/memory treatments,not model-weight training.
+
+### Final Sonnet analyst matched curve
+
+Cells are outcome,game minutes/income per minute/exchange;house0Harkonnen,1Atreides.
+
+|Kit/grade/seed/house/start|OFF|Book|Book+analyst|QuantBot|
+|---|---|---|---|---|
+|fortress-army0/hard/44/0/normal|L 17.85/432.19/0.326|L 21.06/568.49/0.339|W 13.23/866.32/4.562|W 32.50/1231.06/1.821|
+|fortress-army0/hard/45/1/swap|L 27.67/789.79/0.272|L 22.20/525.41/0.379|W 19.30/629.93/3.587|W 19.51/1856.08/1.658|
+|fortress-army0/hard/46/0/swap|L 18.87/477.11/0.338|L 15.39/92.27/0.360|L 16.52/514.54/0.353|L 24.12/906.28/0.632|
+|fortress-army0/hard/47/1/normal|L 26.90/623.27/0.195|L 16.62/257.42/0.231|W 21.79/882.66/1.477|W 16.90/1847.62/1.683|
+|fortress-army0/brutal/44/0/normal|L 23.75/904.23/0.538|W 31.59/989.22/1.538|W 19.20/720.02/3.506|L 23.81/1221.64/0.528|
+|fortress-army0/brutal/45/1/swap|L 18.80/730.38/0.242|L 26.78/724.85/0.256|L 17.19/267.95/0.176|W 20.75/2235.70/1.718|
+|fortress-army0/brutal/46/0/swap|L 16.76/168.31/0.327|L 14.98/308.70/0.317|L 22.90/793.75/0.382|L 17.35/185.29/0.430|
+|fortress-army0/brutal/47/1/normal|L 24.05/586.64/0.274|L 28.63/832.29/0.356|L 45.00/1365.27/1.046|W 13.81/2565.89/2.833|
+|fortress-army10000/hard/44/0/normal|L 19.63/602.60/0.525|L 9.38/187.89/0.269|L 8.50/338.98/0.219|W 16.10/2498.62/2.335|
+|fortress-army10000/hard/45/1/swap|L 8.91/246.33/0.253|L 6.52/2.30/0.216|L 9.83/180.24/0.306|L 14.67/952.27/0.524|
+|fortress-army10000/hard/46/0/swap|L 19.73/305.30/0.676|L 15.03/549.41/0.432|L 21.06/698.72/0.647|W 16.34/2037.31/2.367|
+|fortress-army10000/hard/47/1/normal|L 7.18/98.96/0.168|L 9.02/76.67/0.207|L 7.61/46.77/0.282|L 8.58/710.09/0.203|
+|fortress-army10000/brutal/44/0/normal|L 15.14/511.15/0.460|L 12.78/493.88/0.365|L 17.40/447.29/0.552|L 23.77/1256.09/0.616|
+|fortress-army10000/brutal/45/1/swap|L 10.89/258.02/0.278|L 11.40/198.76/0.279|L 11.41/93.62/0.310|W 25.52/1652.98/1.612|
+|fortress-army10000/brutal/46/0/swap|L 22.93/672.00/0.583|L 17.52/202.00/0.646|L 18.67/170.69/0.664|W 14.40/2542.80/2.776|
+|fortress-army10000/brutal/47/1/normal|L 11.57/155.03/0.238|L 11.53/185.21/0.256|L 10.81/274.55/0.216|L 12.94/1163.70/0.251|
+
+Sources:`learning-analyst/{claude-sonnet-5-5,MiniMax-M4}/{rows,summary}.json`;128distinct comparison native IDs. Sonnet’s48baseline IDs are a subset of the training games above,not48additional plays.
+
+### Exact analyst bundles
+
+These are the actual separately bounded inputs(2341/2372UTF-8bytes);each was identical for M4/Sonnet and distinct from the historical playbook field.
+
+#### fortress-army0 — SHA256 `fdd590406eca38ce812f35f42de2b7bc7bde8dce6aefcbf3fd4ebb5f4d428524`
+
+````text
+2026-12-04 — Analyst findings; observed associations, not curator hypotheses or proven causal policies.
+Observed (3 losses among8 Haiku standard games): near minute4 the losing openings already had about10–12 harvesters but only1,200–1,500 army value, and no main wave. Guidance to test: do not postpone fighting strength for an oversized worker/refinery fleet; fund a useful force alongside income.
+Observed (40 standard games across5 strong models): no factory upgrades or paid Carryalls, yet first-wave timing and economic scale differed. One fortress Sonnet win instead used25 Sonics. Guidance to test: choose spending for THIS starting kit; do not turn the ready-base/no-army recipe into a universal ban on tech, transports or workers. A nonempty but unfunded queue is not delivered production.
+Sources: report-variety.md §§1–2; report.md §§3–5. The frozen report analyses329 completed games; these findings use only the identified two-player cohorts, not the subsequently withdrawn Narrows1v2 cells.
+
+2026-12-04 — Analyst findings: fortress,no initial military army,3,000 cash,one Harvester; advanced prerequisites already exist.
+Observed (8 M4,7 Sonnet,8 native no-army fortress games,seeds42/43): median lifetime income about578/min M4,751 Sonnet,1,327 native. M4/native near-minute4 cumulative income was initially similar(1,063/1,052). Guidance to test: build a sustainable delivered-income fleet and replace economic losses, not just a larger unfunded combat queue; protect cash for repairing the army as it develops.
+Observed (all fortress cohorts:16 M4,13 Sonnet,16 native): unfunded damaged-yard cycles in wins were93.9%(3 M4 wins),89.8%(5 Sonnet wins),31.4%(7 native wins); model losses96.3–96.7%. Guidance to test: reduce queue commitments when damaged units cannot be repaired; keep service and income funded. These associations may also reflect economy damage, not a proven magic cash reserve.
+Observed (1 Sonnet Hard Atreides win):28 Tanks+25 Sonic Tanks; Sonics killed38 buildings; victory12.79min. Sonic/Devastator options are already available here. Guidance to test: use the actually available anti-fortress force; do NOT copy a universal cheap-light/no-tech/no-Carryall rush rule.
+Source: report-variety.md §§2,4. Forecast guidance is a knowledge-treatment hypothesis, never a ranked rule change.
+````
+
+#### fortress-army10000 — SHA256 `9483a9d589e61e72482d9472a2eec0fd4b3c647d4545466d12c8678f6da537cb`
+
+````text
+2026-12-04 — Analyst findings; observed associations, not curator hypotheses or proven causal policies.
+Observed (3 losses among8 Haiku standard games): near minute4 the losing openings already had about10–12 harvesters but only1,200–1,500 army value, and no main wave. Guidance to test: do not postpone fighting strength for an oversized worker/refinery fleet; fund a useful force alongside income.
+Observed (40 standard games across5 strong models): no factory upgrades or paid Carryalls, yet first-wave timing and economic scale differed. One fortress Sonnet win instead used25 Sonics. Guidance to test: choose spending for THIS starting kit; do not turn the ready-base/no-army recipe into a universal ban on tech, transports or workers. A nonempty but unfunded queue is not delivered production.
+Sources: report-variety.md §§1–2; report.md §§3–5. The frozen report analyses329 completed games; these findings use only the identified two-player cohorts, not the subsequently withdrawn Narrows1v2 cells.
+
+2026-12-04 — Analyst findings: fortress plus10,000 nominal army,3,000 cash,one Harvester; advanced production exists.
+Observed (8 M4,6 Sonnet,8 native fortress/10,000 games,seeds42/43): median lifetime income about864/min M4,699 Sonnet,1,174 native. Across both fortress recipes M4 wins3/16 vs native7/16. Guidance to test: sustain the valuable gifted force with delivered income, funded repairs and replacement; do not drain all cash into a second opening or unfunded queues.
+Observed (all fortress cohorts:16 M4,13 Sonnet,16 native): damaged-yard cycles unfunded were31.4% in7 native wins vs93.9% in3 M4 wins and89.8% in5 Sonnet wins; model losses96.3–96.7%. Guidance to test: retain working repair money, trim production commitments if service is stalled, and replace economic losses. No isolated repair-reserve effect has been demonstrated.
+Observed (1 Sonnet fortress/no-army Atreides win):25 Sonics+28 Tanks,38 Sonic building kills. Existing fortress prerequisites also expose Harkonnen Devastators. Guidance to test: consider the available advanced force against turrets rather than assuming ordinary rush units always dominate; that single example proves availability/use,not necessity.
+Source: report-variety.md §§2,4. These are analyst findings plus candidate guidance, not the curator's single-game hypotheses and not ranked changes.
+````
+
+## Final live playbooks,verbatim
+
+Snapshot `learning-final/playbooks.json`,SHA256 `52bfc8d11642c2db64f0dccd5aadaa0893155c950206c82206a445e308544834`,37scopes. These are the final live books after all reviews,NOT retroactive evaluation inputs. The earlier35-scope frozen snapshot remains the exact heldout/transfer input;later test reviews never leaked into those prompts. Both render paths retain the6500-byte general+map advice bound. Demoted claims are not fed to decisions.
+
+#### general
+
+```text
+Curated playbook: general
+Updated 2026-12-05. Empirical lessons are not rules.
+- [demoted; 2026-12-05] Budget reinforcement queues against delivered credits and remaining commitments, not harvester counts: this game's early expansion left factories cash-blocked despite a large fleet. Support:fb7db97ad29245bc9facbdae1a89500b,c6c0fa484f6a4006a8a7af30c36c26a7,9e7e0d62ce8242bbae1652504e758695,cb0ad38489e742de93c92e029441a9c7,ca1216c9dbf3492793e242339a6b19c4,2909260ac3284b4ca04d2a811ee11725,b84f1dd165f34453a4dce647256b7723,48beafbcd3f24d7b80bf55c0c18bfd8a,d94cdeb26a7549c698d3f276f44de141,4493d740a8574b75a4c6aa172f9ad066,f855fc11797943029fe97430ff92cd98,87828c460a534a9dbaeb87ef205eee38; against:082fed18388f4155b8682dc4210061ee
+```
+
+#### vanilla|2P - 128x128 - 1v1 - Habbanya-Penny.ini|brutal
+
+```text
+Curated playbook: vanilla|2P - 128x128 - 1v1 - Habbanya-Penny.ini|brutal
+Updated 2026-12-04. Empirical lessons are not rules.
+- [supported; 2026-12-04] For Harkonnen in this matchup, test reallocating funded idle light-factory capacity before adding production buildings: at 14:03 two light factories were empty with 4,955 credits, while eventual producer idle time exceeded 52%. Support:8c114b10d78242fda09277bd45de8c77,f0ddb91bc9014b30890f2027e36424f5; against:-
+- [hypothesis; 2026-12-04] For Atreides against Harkonnen here, test reserving delivered credits for anti-armor before extending Trike production: 41 Trikes were built, Starport Launcher queues failed, and the final value exchange was 0.085. Support:e526a51810414a1ebbee63858ca9a1d8; against:-
+```
+
+#### vanilla|2P - 128x128 - 1v1 - Habbanya-Penny.ini|hard
+
+```text
+Curated playbook: vanilla|2P - 128x128 - 1v1 - Habbanya-Penny.ini|hard
+Updated 2026-12-04. Empirical lessons are not rules.
+- [hypothesis; 2026-12-04] For Atreides on this map, test sustained mixed siege pressure after economic expansion: launchers and siege tanks credited 22 building kills, while Sonic Tanks credited 76 unit kills. Their individual necessity remains untested. Support:999a41d3a39d4b9c99fa9ffef47e1e15; against:-
+```
+
+#### vanilla|2P - 128x128 - Habbanya Crescent.ini|brutal
+
+```text
+Curated playbook: vanilla|2P - 128x128 - Habbanya Crescent.ini|brutal
+Updated 2026-12-04. Empirical lessons are not rules.
+- [supported; 2026-12-04] For Harkonnen against Atreides here, test sustaining tanks and siege tanks through base clearance: they received 43 and 28 unit kills and 4 and 11 building kills respectively, with only one tank and no siege tanks lost. Support:cebcdb853f2249928b8f421c24fcabfc,d4be75c8f44f4a3faeabfdb17997ec82; against:-
+```
+
+#### vanilla|2P - 128x128 - Habbanya Crescent.ini|hard
+
+```text
+Curated playbook: vanilla|2P - 128x128 - Habbanya Crescent.ini|hard
+Updated 2026-12-04. Empirical lessons are not rules.
+- [supported; 2026-12-04] For Harkonnen against Atreides here, test early Siege Tank-backed armor pressure through base demolition: five Siege Tanks were built by 1:48, and Siege Tanks ultimately received credit for 14 of 22 building kills with none lost. Support:4ec56cfb4b7b4ec5b98506069b702074,9ec7db375edc46bea6c3d888af15a0c4; against:-
+```
+
+#### vanilla|2P - 128x128 - Sihaya Basin.ini|brutal
+
+```text
+Curated playbook: vanilla|2P - 128x128 - Sihaya Basin.ini|brutal
+Updated 2026-12-04. Empirical lessons are not rules.
+- [supported; 2026-12-04] For Harkonnen against Atreides on this setup, test early siege-tank and tank pressure alongside quad screening: armor earned 23 building kills while total losses remained 2,240. Preserve pressure through enemy rebuilding. Support:0dd546818d1c4cab8aefdc2c1ad85369,79389f96e73147658ccad6c3f4d9b651,a6587ac7801f4c5ebcc42719f866cca7; against:-
+```
+
+#### vanilla|2P - 128x128 - Sihaya Basin.ini|hard
+
+```text
+Curated playbook: vanilla|2P - 128x128 - Sihaya Basin.ini|hard
+Updated 2026-12-04. Empirical lessons are not rules.
+- [supported; 2026-12-04] For Harkonnen with this prebuilt tech base, test sustained Tanks/Devastators alongside Quads and artillery: these forces achieved efficient exchanges, and heavy units plus artillery were credited with 24 building kills. Support:14dcc4ba570f4b6f812dc1aff2281615,36549a9e005c458095f05c0b68e256b7; against:-
+```
+
+#### vanilla|2P - 32x128 - Canyon.ini|brutal
+
+```text
+Curated playbook: vanilla|2P - 32x128 - Canyon.ini|brutal
+Updated 2026-12-04. Empirical lessons are not rules.
+```
+
+#### vanilla|2P - 32x128 - Canyon.ini|hard
+
+```text
+Curated playbook: vanilla|2P - 32x128 - Canyon.ini|hard
+Updated 2026-12-04. Empirical lessons are not rules.
+- [hypothesis; 2026-12-04] Gate Starport dispatch retries on a confirmed native dispatchable order, not shipment notes alone: 19 dispatch rejections here produced no observed recovery. Reconcile contradictory shipment indicators before retrying. Support:7567fbbb1aed4944a44e5ae301ad28c7; against:-
+```
+
+#### vanilla|2P - 64x64 - Duality.ini|brutal
+
+```text
+Curated playbook: vanilla|2P - 64x64 - Duality.ini|brutal
+Updated 2026-12-04. Empirical lessons are not rules.
+- [demoted; 2026-12-04] For Harkonnen on Duality against brutal Atreides, test reserving early expansion funds for combat replacements: the starting force was gone by 4:20, while four refineries preceded meaningful reinforcement and later base losses. Support:18feb53c73864c898aae99e0e78398c3,b5e3fa8df80f4467907b5e600a1743e0; against:5a6d135c5a1c4943bda7bb95c2b87422
+```
+
+#### vanilla|2P - 64x64 - Duality.ini|hard
+
+```text
+Curated playbook: vanilla|2P - 64x64 - Duality.ini|hard
+Updated 2026-12-04. Empirical lessons are not rules.
+- [hypothesis; 2026-12-04] For Harkonnen versus Atreides here, test earlier combat replacement before further economy and tech spending: the starting force was gone by 5:59, while only 300 combat value had been built by 10:05. Support:dcf20c0fad2a4ea199e05d4fd70e6f64; against:-
+```
+
+#### vanilla|2P - 64x64 - Face Off.ini|brutal
+
+```text
+Curated playbook: vanilla|2P - 64x64 - Face Off.ini|brutal
+Updated 2026-12-04. Empirical lessons are not rules.
+- [hypothesis; 2026-12-04] For Harkonnen with an allied controller reporting repair_prerequisite, identify and address that gate before adding more Quads; verify units actually hunt and damage enemy buildings rather than relying on attack intentions. Support:d4c0cf4a27ff41bc9189866d0a0cd0e3; against:-
+- [demoted; 2026-12-04] For Atreides on this matchup, test sustained finite Trike reinforcement once deliveries improve: Trikes received all 11 kill and three building-kill credits here. Starport heavies were present, so their contribution cannot be excluded. Support:3e56ca58ea714fd3a51f50478225fb0d,b238061831f445a5bb2bd290e554b487; against:bb336f4d60574c72838c60e4d7d76c12
+```
+
+#### vanilla|2P - 64x64 - Face Off.ini|hard
+
+```text
+Curated playbook: vanilla|2P - 64x64 - Face Off.ini|hard
+Updated 2026-12-04. Empirical lessons are not rules.
+- [supported; 2026-12-04] For Atreides, consider supplementing Light Factory Trikes with Starport heavy support: this winning force's Siege Tanks and Launcher received all three building kills. Test the mix rather than treating Trike mass alone as sufficient. Support:d1a0effdcaec474cae9eb590a5da03d0,5e4d905ff2464c06bd21bbc84479d576; against:-
+```
+
+#### vanilla|2P - 64x64 - North vs. South.ini|brutal
+
+```text
+Curated playbook: vanilla|2P - 64x64 - North vs. South.ini|brutal
+Updated 2026-12-04. Empirical lessons are not rules.
+- [hypothesis; 2026-12-04] For Atreides here, test resuming combat production promptly after refinery expansion delivers cash: at 9:46, credits were 1696 while the Light Factory had been idle for 60 seconds; only seven Trikes had been built. Support:7437b75d73a24ccb961e60a83e5d1cfb; against:-
+```
+
+#### vanilla|2P - 64x64 - North vs. South.ini|hard
+
+```text
+Curated playbook: vanilla|2P - 64x64 - North vs. South.ini|hard
+Updated 2026-12-05. Empirical lessons are not rules.
+- [hypothesis; 2026-12-04] For Harkonnen here, test reserving defense and repair funding before another refinery when the factory is damaged: factory and Yard losses by 7:38 ended reinforcement despite later income recovery. Support:97cfeff58c9344468200a2a6ab146108; against:-
+```
+
+#### vanilla|3P - 128x128 - Habbanya Narrows.ini|brutal
+
+```text
+Curated playbook: vanilla|3P - 128x128 - Habbanya Narrows.ini|brutal
+Updated 2026-12-04. Empirical lessons are not rules.
+```
+
+#### vanilla|3P - 128x128 - Habbanya Narrows.ini|hard
+
+```text
+Curated playbook: vanilla|3P - 128x128 - Habbanya Narrows.ini|hard
+Updated 2026-12-04. Empirical lessons are not rules.
+```
+
+#### vanilla|size=128,base=medium,army=0,city=0,seed=8301,tech=9,credits=3000,symmetric=1|brutal
+
+```text
+Curated playbook: vanilla|size=128,base=medium,army=0,city=0,seed=8301,tech=9,credits=3000,symmetric=1|brutal
+Updated 2026-12-04. Empirical lessons are not rules.
+- [supported; 2026-12-04] For Atreides against Harkonnen on this setup, test sustained tank production with trike support after economic expansion: 50 tanks built, five lost and all 16 building kills suggest useful finishing power. Support:ad12c9d7f3c1437ba486de4c47839e72,eba21a2b3a4c4ab0b94e3bcf971c03de,c213ca3c1e234b8a94cf2d49ff0713aa; against:-
+- [hypothesis; 2026-12-04] For Harkonnen against Atreides on this setup, test a sustained Siege Tank core with mixed support: 16 built, three lost, and credited 37 unit plus eight building kills suggest useful finishing power, not proof of an optimal mix. Support:fc6169c145d74a088ad0c2996bfb7983; against:-
+```
+
+#### vanilla|size=128,base=medium,army=0,city=0,seed=8301,tech=9,credits=3000,symmetric=1|hard
+
+```text
+Curated playbook: vanilla|size=128,base=medium,army=0,city=0,seed=8301,tech=9,credits=3000,symmetric=1|hard
+Updated 2026-12-04. Empirical lessons are not rules.
+- [demoted; 2026-12-04] For Atreides against Harkonnen on this setup, test maintaining launchers alongside tanks and siege tanks through base cleanup: launchers received credit for 11 of 18 building kills in the elimination win. Support:dc62b9be2a9e463e89db3d592bad6195; against:04a78c7c37904dba84df68f7d22aeb7c
+```
+
+#### vanilla|size=64,base=fortress,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1|brutal
+
+```text
+Curated playbook: vanilla|size=64,base=fortress,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1|brutal
+Updated 2026-12-05. Empirical lessons are not rules.
+- [supported; 2026-12-05] For Harkonnen against Atreides on this fortress setup, test a delivered-credit reinforcement budget instead of withholding all military until 4–5 harvesters survive: repeated replacements never met that threshold, and military output stopped after six minutes. Support:ac848a0eb31244b8ad0e7c4ecf3fa6cf,0aa84b69222847c48914607c72337f45; against:-
+- [demoted; 2026-12-05] For Atreides against Harkonnen on this fortress setup, test sustained Sonic Tank reinforcement from existing heavy factories once deliveries fund it: 20 built, three lost, and 55 credited building kills accompanied the elimination win. Support:5ebafd6444604effa803d2357b77a7b3,cf4324b05b4742119716ab6b9ad563a8,6f49f635b5b24f4497ca75a358e993fb,1bed21226dae4175b8720c3e9c9b0406,7e0268cdeb094418863edb68628543d4,1f14c567e0394da1ab69fef097ac85a0; against:4a9ba5505ac44b03a8cea47d31571cc1,207cb518dfbb4b388e5f5c8519a020cb,cb96240813554f28b32a93ab55a8db16
+- [demoted; 2026-12-05] For Harkonnen against Atreides on this fortress setup, test sustained Tank reinforcement from the starting heavy factories as deliveries rise: 90 Tanks built and 56 credited building kills accompanied elimination despite 55 Tank losses. Support:af0e57875ee5426f97e02f085970ebbb,10a7b6a5960e4fc694ddf1d8e15fd408,eb5e95918ee746dd9e30c69d78706f92,671de1c39b074b179ae16eb4bf4915ec,010edd4bae704625b3bd5b4e15d80bd3,464d303c21904528abe68b3c843cbfb0; against:3d2c8b0e9308430e9d8ebe3bf0012bf0,3c8003f890a24cd5a1330f5cbe8d9931,c1ee7d4bc513466fa8e086be412bd42e,c67a9e58ccc34c34b4066c90e03d919b
+- [demoted; 2026-12-05] For Harkonnen on this fortress setup against Atreides, test sustaining launchers and siege tanks behind existing defenses: they credited 64 of 74 building kills, with only three combined losses, during the eventual elimination win. Support:2181fc59f76b4e60b58b9d726cf0e074,27c462db6b3b479e8531fc17bdb8f811,671de1c39b074b179ae16eb4bf4915ec; against:d60e5df65c3c49a68e12b3ba41bb6cb3
+```
+
+#### vanilla|size=64,base=fortress,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1|hard
+
+```text
+Curated playbook: vanilla|size=64,base=fortress,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1|hard
+Updated 2026-12-05. Empirical lessons are not rules.
+- [hypothesis; 2026-12-05] For Harkonnen against Atreides in this fortress setup, test sustained Tanks from the starting Heavy Factories: 37 built, 14 lost and 69 building kills accompanied native elimination without Launchers or Devastators. Support:9e7e0d62ce8242bbae1652504e758695; against:-
+- [demoted; 2026-12-05] In this Harkonnen-versus-Atreides fortress setup, test launcher-backed armor for sustained demolition: nine launchers suffered no losses and earned 31 building kills during the elimination win. Support:daf64850b337464490d80ea82fd19186,cd085b93535447fdb0ad9cedf3f9fd33,faae0283e43142a2b8f0e450d5be7ef5,23b90cc65e7f486283ba164631d4d325,511ce236e17a4090840fdd2e45fd56c4,283265a7e66342fcbd8ed8b82bba8ff5,9171987ef8854e428932fbe98098b1bb,ae8da4017958439895e12aa2267a23c8,14054b06418c4348973e2ac34e614099; against:e5a13a6c41ec4025b0c72914d88e34d0,33be6b16279d45bb811d9bdda512e005
+- [demoted; 2026-12-05] For Atreides against Harkonnen in this fortress setup, test Sonic reinforcements behind early Tanks: Sonics recorded 38 building kills with two losses, while Tanks recorded 26 building kills with 25 losses during elimination. Support:1a4f933938954d3b973e3439b5a45a3b,78d588ac54bd405e881f112d75780d0f,161dfef606104173a713ee3eeda551a3,eed8142629824235b5d7865f38023f8c,f9d7f4d7f9254550993e178d9bba4261,ac14e9dff2934784ae0dc2a33c3888d7,d94cdeb26a7549c698d3f276f44de141; against:97197f7b10d8424ab48b626bdc49ad2e,073519ab57d44dc6bf99d039b89ec19e,52f723a483e54249a40f45bb4264973f,b942d365e1e447968c1d5f58a12accc9,34ffaf54831e4edd9a053651227cc714,556e65388bc445e59c8764b97919fb75,ca1216c9dbf3492793e242339a6b19c4
+- [demoted; 2026-12-05] For Atreides versus Harkonnen in this fortress setup, test sustained Tank reinforcement from the starting Heavy Factories: 24 Tanks built, ten lost and 61 building kills accompanied native elimination without Sonic production. Support:dd102e4fa45f4701bd48cc42f31be207,0dbeca5a3f204a7ba5e5ad888eb4faca,17910b0a28264cb58c5791dddafdc948,edb0e037b7d8449ebfb2eedc74bfc5dc; against:414e54e14d474b739009a98593760429
+- [demoted; 2026-12-05] For Harkonnen versus Atreides in this fortress setup, test Tank reinforcement followed by Devastators as income improves: Tanks earned 48 building kills and four surviving Devastators earned 13 during native elimination. Support:9e3218fb52dc4946b463fcf3ccd19900; against:b84f1dd165f34453a4dce647256b7723
+```
+
+#### vanilla|size=64,base=fortress,army=4,city=0,seed=7301,tech=9,credits=3000,symmetric=1|brutal
+
+```text
+Curated playbook: vanilla|size=64,base=fortress,army=4,city=0,seed=7301,tech=9,credits=3000,symmetric=1|brutal
+Updated 2026-12-05. Empirical lessons are not rules.
+- [supported; 2026-12-05] For Harkonnen against Atreides on this fortress setup, test sustained Launcher replenishment followed by base demolition: 23 were built, with 101 kills and 39 building kills credited during the eventual elimination win. Support:99bae282b0da4ffa86fc3582e173f50b,25d246be7b1f42e4a008a6abb2a3d972,57083c2981d840e392628f66bd0a0cd4,5987cd2e7b08480e8330d20928c84db9; against:-
+- [supported; 2026-12-05] For Atreides against Harkonnen on this fortress setup, test sustained Sonic replenishment and restore a second production lane after losses; 32 Sonics built, three lost, and 46 credited building kills accompanied elimination. Support:f57de64878b04728af61be4a80813cb0,7031494246f44acb946f61868be254d8; against:-
+- [hypothesis; 2026-12-05] For Atreides against Harkonnen on this fortress setup, test Launcher replenishment within a mixed demolition force: 16 built, one lost and 29 credited building kills accompanied native enemy elimination. Support:8d00ec897fd54d05b3c165e19c03edc6; against:-
+- [hypothesis; 2026-12-05] For Atreides against Harkonnen on this fortress setup, test sustained Tank replenishment from both starting heavy factories after income arrives: 31 built and 50 credited building kills accompanied native enemy elimination. Support:f8447b292b71475396cf8301586d8502; against:-
+```
+
+#### vanilla|size=64,base=fortress,army=4,city=0,seed=7301,tech=9,credits=3000,symmetric=1|hard
+
+```text
+Curated playbook: vanilla|size=64,base=fortress,army=4,city=0,seed=7301,tech=9,credits=3000,symmetric=1|hard
+Updated 2026-12-05. Empirical lessons are not rules.
+- [supported; 2026-12-05] For Atreides against this Harkonnen fortress, test sustained Sonic Tank reinforcement from existing Heavy Factories after funding deliveries: 35 built Sonics earned 52 building kills in this elimination win. Support:e9e4351bec5d4b28a177b026f1068ef1,91b0ec07a0584b5b9a8f161b01471f3f,4f360fb244ba4ea58b69eba1e8484634; against:-
+- [demoted; 2026-12-05] For Harkonnen against this Atreides fortress, test sustained Siege Tank and Launcher reinforcement for demolition: these types received credit for 59 of 73 building kills in the elimination win. Support:1bc250da8abb495396f5b5f917009ce5,0afa3ba95d934295a9a81c3cda32bd28,e2f0f410e29047909dc410ba432451bf,78a9bbf450854da68baddabee9d7d1d5,29671733e846420a90e886ab8d80ce46; against:637fd81f23db4d3f971d69498eb9f6e2,4a875584fc4f43f5ad1c43be1973da7f
+```
+
+#### vanilla|size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1|brutal
+
+```text
+Curated playbook: vanilla|size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1|brutal
+Updated 2026-12-05. Empirical lessons are not rules.
+- [demoted; 2026-12-04] For Atreides against Harkonnen here, test sustained tank production after refinery expansion: 47 tanks built credited 15 of 17 building kills, and late replacement supported completed clearance without launcher production. Support:35d4ae3eecaa4d7c90223a4d77d7f62b,5ff1f7626e10440185418931bfaf6143,f13479ec2aad4a9d8caf46597058b344,c587aef4da7c47a8a4be3e228abecc4a,a6d618f644424fd98552fe6906dd3574,117c388dfd224aa78cdf82b692ce7184,0c1cfb07ebe146b390e6ba9378c2ca91,a4666cc2e2284f45b17ad9aafd3e91cc,55674df844b049539c9b2539f912784e,e4655eda26864bf5b1a8549d3a607071,9ef0bfb82e304f1e9f4f9f4c7a568fe8,168e3f44851d47b49065757b73270561; against:5cb52352fe6f48e08798233139903141,3184f93f3f934424bd05d965e835420e
+- [demoted; 2026-12-04] Test tanks with launcher support for base clearance: here they credited 16 of 17 building kills while total army losses stayed at 500; preserve enough cleanup capability to finish surviving enemies. Support:8f75a50b71ce4edd817a3685a4198e1c,d640aae1779f497d81a19691a7604fb7,9da3dffaa8be41b7a5511e5e03af8c08,9fc768befe874670a1969445c12c0e93; against:dfb73dc9710f47cc9d8fc8ab0030c368,9ce08f0ce90c476ea913d50912bc7e8e,44ed11720d9646d59fbcef71806b9886,8e8d23fb717a44cbbaf73bdc83d36c37,ac7d6e2074cb4eb981a8d0fdbcbc5583,b7e0b91afc064e2e8ab75f1f51b1a7dd,420ca18b352e4965a7eb381e70daf938,63e57f8d308343e78cedb830a8af3c3f,2b9b069e9aa4498dba7f13a445eb229c,97c36a6d96664cf79ffd5e06dfe7bd37
+```
+
+#### vanilla|size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1|easy
+
+```text
+Curated playbook: vanilla|size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1|easy
+Updated 2026-12-04. Empirical lessons are not rules.
+- [supported; 2026-12-04] Once refinery capacity is ample, test funding the existing Tank/Quad factories rather than adding infrastructure; this game stopped at eight refineries and sustained production through enemy elimination. Support:3032e8a36100428fb1ff6b3c6d02c688,90e6b632124949cfb0e63abaa08b638c,30aab498a343455a9ade323f09a3bff7,acf4212014b645ac8c098634fefe5d7b; against:-
+```
+
+#### vanilla|size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1|hard
+
+```text
+Curated playbook: vanilla|size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1|hard
+Updated 2026-12-05. Empirical lessons are not rules.
+- [supported; 2026-12-05] For Atreides in this setup, test sustained production from the starting Heavy and Light factories after early refinery expansion. Eleven Tanks and 23 Trikes accompanied enemy elimination at 6:52 with only one Trike lost; no Starport was built. Support:c1737802a5604c6b998ae2ca95c7dbb3,2a2ef81c819d4073a0fea739dd362944,cb948c4ec64841b2aa774e1228af7612,296d66089ad544e38df507bb4eb835ac,42978f3e315d47fc926b63538530c010,d4be9793814d4463a554eb64abd77fa2,083fa1ea50ac4fac94f529eaf6c0d0ff,b86a14915e304099aae274e897562f2a,0e77737de54d490d84366152b4ccff13,eff6af7c03284b8e8cab2878e6bbc777,1530aa4871b44ae1853e22c6a1298cf1,4cfe517027644794bf806c60e865f849; against:-
+- [supported; 2026-12-05] For Atreides in this setup, test early Starport-backed mixed reinforcement pressure: deliveries accompanied growth from 300 army value at 4:16 to 5,150 at 8:12, followed by enemy elimination with an 11.53:1 exchange. Support:cde2f8ce19d749f599fa4fe8eaffef45,e4e3c83fc44f4499ac8fc198baf75279,8af21d6758214ad6b54b51ff13bcda8e,976127e9018b4375a66195e21b25d8e8,79e1f00bbf454f348fbecdb2405d64d2,1f7b6505407e4058bac5040c5533abd0; against:-
+- [demoted; 2026-12-05] For Harkonnen in this setup, test sustained Tank/Quad production from starting factories after refinery expansion: 15 Tanks and 20 Quads accompanied enemy elimination at 7:30 with 700 value lost; no Starport was added. Support:7d501b7ec7ba4522a445ab9a75dcafec,223882c81ec3427b8ad0b9bf77854993,6380d2b45a5c4a8f91f75f11648925f3,61aee3763f4e46dd88e7578d7e1f3d5f,f311eed9dbb44c5796a3628711b6c2ea,5b6bf327d9114b31958b59386f48279f,7f24ed97a03449fabf7b154100feed19,7c50a99cd4d646f3ae2641d991030bf2,7fef863be77949fd805a19a28d715604,4b8731e9b6ed48509fef3021414bf510,dce58661d0a64c859dec880e1c4c0944,8490707991dd43809d2ead5c6ce32662; against:a06165c31cc1407b9fe2a50f0fc9f127,04e6bb25a05b4d16a025119013348630,7b917715de484849a99893d25c2f6575
+```
+
+#### vanilla|size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1|medium
+
+```text
+Curated playbook: vanilla|size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1|medium
+Updated 2026-12-04. Empirical lessons are not rules.
+- [supported; 2026-12-04] For Atreides on this setup, test Launcher-heavy reinforcement with mixed vehicle support after economic expansion: 13 Launchers suffered no recorded losses and earned 13 of 17 building kills in this elimination win. Support:f039d9097d9444fa9fb23656fdb21da6,3e015ed2aa7343c987d4589f8099b01f; against:-
+```
+
+#### vanilla|size=64,base=medium,army=0,city=0,seed=7302,tech=9,credits=3000,symmetric=1|brutal
+
+```text
+Curated playbook: vanilla|size=64,base=medium,army=0,city=0,seed=7302,tech=9,credits=3000,symmetric=1|brutal
+Updated 2026-12-04. Empirical lessons are not rules.
+- [hypothesis; 2026-12-04] For Harkonnen against Atreides here, test sustained siege-tank reinforcement through a poor midgame exchange: all ten siege tanks survived, credited with 43 kills and six building kills as the exchange recovered from 0.83 to 3.14. Support:243664352caa4bb9828c8fb4c7251a20; against:-
+```
+
+#### vanilla|size=64,base=medium,army=0,city=0,seed=7302,tech=9,credits=3000,symmetric=1|hard
+
+```text
+Curated playbook: vanilla|size=64,base=medium,army=0,city=0,seed=7302,tech=9,credits=3000,symmetric=1|hard
+Updated 2026-12-04. Empirical lessons are not rules.
+- [supported; 2026-12-04] For Atreides on this setup, test sustained production from the starting heavy factory before adding another: 22 tanks were built with zero recorded heavy-factory idle time and credited all 16 building kills in the elimination win. Support:1a19a6feb8c54ff28bfd5e8d2d7c44ca,8a3b49027eb54b7aa3493d82c3ca8e73,316cfc55c8814d59ad9c4733502120ef; against:-
+- [hypothesis; 2026-12-04] For Harkonnen on this setup, test forward rocket-turret cover followed by siege-tank/launcher reinforcement against Atreides mixed waves: turrets credited 23 kills, while siege tanks credited nine building kills during the eventual elimination. Support:a84634ee953d4da7ab5e948d906d2832; against:-
+```
+
+#### vanilla|size=64,base=medium,army=0,city=0,seed=8302,tech=9,credits=3000,symmetric=0|brutal
+
+```text
+Curated playbook: vanilla|size=64,base=medium,army=0,city=0,seed=8302,tech=9,credits=3000,symmetric=0|brutal
+Updated 2026-12-04. Empirical lessons are not rules.
+- [hypothesis; 2026-12-04] For Atreides in this setup, test early refinery expansion followed by Starport and mixed ground reinforcements: this run reached six refineries, then converted rising delivered income into enemy elimination without building losses. Support:490ea27cbeba409bbdb2d9a45fd57ba7; against:-
+```
+
+#### vanilla|size=64,base=medium,army=0,city=0,seed=8302,tech=9,credits=3000,symmetric=0|hard
+
+```text
+Curated playbook: vanilla|size=64,base=medium,army=0,city=0,seed=8302,tech=9,credits=3000,symmetric=0|hard
+Updated 2026-12-04. Empirical lessons are not rules.
+- [hypothesis; 2026-12-04] For Harkonnen against Atreides here, test sustaining siege tanks alongside mixed reinforcements: all eight survived, credited 20 unit and five building kills, and contributed during the late exchange recovery and elimination. Support:257320dd47524adcbb9d309dfe6eb356; against:-
+- [demoted; 2026-12-04] For Atreides against Harkonnen here, test sustaining siege tanks with mixed reinforcements and Starport deliveries: all seven siege tanks survived and were credited with 30 unit and eight building kills in the elimination win. Support:71ac863ada404a48b75d097ed7725d8d,3b7532b50aca44b6bbb772fb1d3463f9; against:d8fc5d005a4f442fbadf4bdee68e215c
+```
+
+#### vanilla|size=64,base=medium,army=3,city=0,seed=7301,tech=9,credits=3000,symmetric=1|brutal
+
+```text
+Curated playbook: vanilla|size=64,base=medium,army=3,city=0,seed=7301,tech=9,credits=3000,symmetric=1|brutal
+Updated 2026-12-05. Empirical lessons are not rules.
+- [supported; 2026-12-05] For Harkonnen, test converting matured two-refinery income into mixed Launcher, Siege Tank and Tank followthrough: this elimination win built 12 Launchers and five Siege Tanks, credited with eight and four building kills respectively. Support:dbcb17a2c709485b92068fd470fc29f6,03240148012948638c2842fa7dc889d0; against:-
+- [hypothesis; 2026-12-04] For Atreides, test following economy expansion with Sonic Tanks alongside Siege Tanks and Launchers: seven Sonics survived here and received credit for 22 unit and seven building kills during the elimination win. Support:9354c45f3e904bb1820eb51e9585e2bd; against:-
+- [demoted; 2026-12-05] For Atreides, test converting the expanded economy into Launcher-led followthrough with siege and aircraft support: 15 Launchers built here received credit for 43 unit and ten building kills in the elimination win. Support:80318089a478403bb7c0a9cd32f72bed,e48a8d57d8ad4faa96919e95ffd5a3d3; against:ed88b9bfc75845588d71e1f1ad080d24
+```
+
+#### vanilla|size=64,base=medium,army=3,city=0,seed=7301,tech=9,credits=3000,symmetric=1|hard
+
+```text
+Curated playbook: vanilla|size=64,base=medium,army=3,city=0,seed=7301,tech=9,credits=3000,symmetric=1|hard
+Updated 2026-12-05. Empirical lessons are not rules.
+- [demoted; 2026-12-05] For Harkonnen in this setup, test following favorable early attrition with Launcher and Siege Tank reinforcement: these types received credit for 15 of 18 building kills as the match reached native enemy elimination. Support:55f98c2386a94f7dad0af509bc875c6a,7f3789ee5fbd4bc4a86005bc03b8c51a; against:56b1323a1d924daeb3a101599d75db1e,74471304135a4bfd85a559a4c0cfbef9,bd8c66211a3a42b78600aa1713222dff,fbf1f77efa6141c59ee99fb73568aa7f,db5b7e78296e4dbf876eae94ca10331b
+```
+
+#### vanilla|size=64,base=medium,army=4,city=0,seed=7301,tech=9,credits=3000,symmetric=1|brutal
+
+```text
+Curated playbook: vanilla|size=64,base=medium,army=4,city=0,seed=7301,tech=9,credits=3000,symmetric=1|brutal
+Updated 2026-12-05. Empirical lessons are not rules.
+- [hypothesis; 2026-12-05] For Atreides, test adding 'Thopters to a rebuilt ground force for base cleanup: six were built, one lost, and they earned eight building kills during this elimination win. This does not establish air alone as sufficient. Support:ab31cd28f2304c53b0f1534345c0e1f9; against:-
+```
+
+#### vanilla|size=64,base=medium,army=4,city=0,seed=7301,tech=9,credits=3000,symmetric=1|hard
+
+```text
+Curated playbook: vanilla|size=64,base=medium,army=4,city=0,seed=7301,tech=9,credits=3000,symmetric=1|hard
+Updated 2026-12-05. Empirical lessons are not rules.
+```
+
+#### vanilla|size=96,base=fortress,army=0,city=0,seed=9351,tech=9,credits=3000,symmetric=0|brutal
+
+```text
+Curated playbook: vanilla|size=96,base=fortress,army=0,city=0,seed=9351,tech=9,credits=3000,symmetric=0|brutal
+Updated 2026-12-05. Empirical lessons are not rules.
+- [hypothesis; 2026-12-05] For Harkonnen against Atreides fortress defenses, test sustained launcher and siege-tank production alongside tanks: here launchers credited 35 building kills and siege tanks 56 unit kills during an elimination win. Support:4bf3af4d0bc546f5a97f10e722988f74; against:-
+- [hypothesis; 2026-12-05] For Atreides against Harkonnen fortresses, test sustained launchers with tanks, siege tanks and sonic tanks: this elimination win recorded 30 launcher building kills and 32 sonic-tank unit kills after an initially unfavorable exchange. Support:a6a13834031a42a8b86e351b9c6a365b; against:-
+```
+
+#### vanilla|size=96,base=fortress,army=0,city=0,seed=9351,tech=9,credits=3000,symmetric=0|hard
+
+```text
+Curated playbook: vanilla|size=96,base=fortress,army=0,city=0,seed=9351,tech=9,credits=3000,symmetric=0|hard
+Updated 2026-12-05. Empirical lessons are not rules.
+- [supported; 2026-12-05] As Atreides against Harkonnen fortress forces, consider sonic tanks alongside launchers: here sonics credited 86 kills and launchers 42 building kills as exchange recovered from 0.89 to 2.06 before elimination. Support:f363b661db8842f3ad475fb7499239ae,a85ea426ed434fc6bbdafb9dd5f2b0dd,dcc1d871121a47debf957ce2667c21b5,6dce6621f89e4762a5ebfee11512319e; against:-
+- [hypothesis; 2026-12-05] As Atreides, consider replacing a lost yard via MCV while surviving production continues, then restoring heavy capacity. Here the replacement yard and factory preceded renewed sonic/tank output and recovery from a sub-1 exchange. Support:a8c1fe42d0804bdabc3e0937c15e2a67; against:-
+- [demoted; 2026-12-05] As Harkonnen against an Atreides fortress, consider tanks with launchers and siege tanks for sustained structure pressure: these types credited 63 building kills here, with all 11 siege tanks surviving through elimination. Support:4985c59e11ef439e9c16edd88ca319cc,8bea1bcae4304bb29424b5ab28715534; against:2d86feba069c44d3947c924dd5d26173
+```
+
+## Final evidence,failures and limits
+
+- Completed run summaries/paired curves distinguish strategic loss,timeout,model format failure and infrastructure censorship. The eight Sol control-review import errors were recovered from existing scores;no native replay. A malformed review gets one correction then an honest skipped receipt rather than killing the batch. Both complete frozen evaluations had144completed reviews and0skipped;the finalSonnet comparison has64completed reviews.
+- The original raw-record recall trial was not relabelled learning success. Decisions consumed bounded curated text,never raw memory episodes. The seven sourced starting-situation briefs and three completed-comparison findings are separately retained in `dunecity-play` as `kind:analyst-finding`,not `curated-playbook` or `verified-data`. Receipts:`analyst-briefs-20261204/memory-receipts.json`,`heldout-learning/observed-findings-memory.json`,`learning-final/analyst-findings-memory.json`.
+- 3-player Narrows was an invalid1v2setup,withdrawn rather than counted as a loss;no further3-player cells. Authored-map asymmetries,FaceOff’s enemy-economy confound and old/new cadence splits remain explicitly scoped above. An all-AI faction matchup is not a same-house mirror;paired houses/starts are essential.
+- Provider balance HTTP402voids are not model losses or QuantBot victories. Two late excluded M3replicas were censored,with accrued charges retained;canonicalM3ranking stays2/8. Global void accounting is owned by AwsSeat. Six disjoint ledgers contain360billing records and$100.06306670game-token estimates;the separate$0.003probe upper bound is not an invoice. No further paid requests/probes/replays were made after Main’s provider STOP.
+- Still unverified:analyst-brief robustness on new seeds/maps;statistical/general causal superiority;fog-on play;larger competitive arenas outside these fixtures;any improvement of model weights. The MP4 encoder was not rerun. Earlier unfinished M4training tracks are not claimed complete. Main explicitly ended learning after the finalSonnet16cells;these limits do not authorise automatic reruns.
+- Completed learning services exit without successor batches. No game rules changed,no public push/deploy was performed. Native/runtime/evidence copies and the shared admission JSON+lock remain retained for active readers;ending this study does not remove their global pool.
 
