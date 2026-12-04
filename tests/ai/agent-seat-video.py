@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from agent_seat import Game
+from agent_seat import Game, trace_rows
 
 
 def render_recorded_game(source, results, build_dir, probe, *, speed=8):
@@ -51,8 +51,7 @@ def render_recorded_game(source, results, build_dir, probe, *, speed=8):
                                   '--partner-difficulty', native_setup['partner_difficulty'],
                                   '--enemy-difficulty', native_setup['enemy_difficulty']]) as game:
                 receipt = None
-                for line in (source / 'turns.jsonl').open():
-                    row = json.loads(line)
+                for row in trace_rows(source):
                     kind, expected = row['kind'], row['data']
                     if kind == 'orders':
                         receipt = game.send_orders(expected['orders'])
@@ -100,7 +99,7 @@ def render_recorded_game(source, results, build_dir, probe, *, speed=8):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('game', type=Path, help='Recorded game with score.json and turns.jsonl')
+    parser.add_argument('game', type=Path, help='Recorded game with score.json and turns.jsonl[.gz]')
     parser.add_argument('--results', type=Path, required=True, help='New output directory')
     parser.add_argument('--build-dir', type=Path, required=True)
     parser.add_argument('--prebuilt-probe', type=Path, required=True)

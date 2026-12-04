@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from agent_seat import Game, ROOT
+from agent_seat import Game, ROOT, open_trace
 
 BASE = 'size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
 ARMS = ('rush-spending', 'rush-delay', 'rush-spend-delay')
@@ -22,7 +22,7 @@ def army_value(army):
 
 
 def states(directory):
-    with (directory / 'turns.jsonl').open() as source:
+    with open_trace(directory) as source:
         for line in source:
             row = json.loads(line)
             if row['kind'] in ('state', 'observed', 'end'):
@@ -220,7 +220,7 @@ def recording(args, house, swapped):
     original, score = candidates[0]
     events, identities = [], {}
     cycle, pending = 0, None
-    with (original / 'turns.jsonl').open() as source:
+    with open_trace(original) as source:
         for line in source:
             row = json.loads(line)
             data = row['data']
@@ -357,7 +357,7 @@ def replay(args):
         extra_args=['--prebuilt-probe', str(args.prebuilt_probe)])
     checkpoints = orders = 0
     with Game(args.build_dir, args.results, **kwargs) as game:
-        with (original / 'turns.jsonl').open() as source:
+        with open_trace(original) as source:
             for line in source:
                 row = json.loads(line)
                 expected = row['data']

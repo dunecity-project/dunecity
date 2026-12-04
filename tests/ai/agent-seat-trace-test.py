@@ -15,6 +15,15 @@ from agent_seat import Game, NativeTrace, open_trace
 
 
 class TraceTests(unittest.TestCase):
+    def test_plain_optout_metadata_does_not_read_a_stale_compressed_game(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'turns.jsonl').write_text('{"game_id":"current-plain"}\n')
+            (root / 'turns.jsonl.gz').write_bytes(gzip.compress(b'{"game_id":"old-compressed"}\n'))
+            (root / 'score.json').write_text(json.dumps(dict(run=dict(native_trace='turns.jsonl'))))
+            with open_trace(root) as stream:
+                self.assertEqual(json.load(stream)['game_id'], 'current-plain')
+
     def test_native_child_cannot_hold_recording_after_launcher_exit(self):
         with TemporaryDirectory() as directory:
             trace = NativeTrace(Path(directory) / 'turns.jsonl.gz')

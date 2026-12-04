@@ -6,12 +6,14 @@ from collections import Counter, defaultdict
 import csv
 from datetime import datetime, timezone
 import fcntl
+import gzip
 import hashlib
 import json
 from pathlib import Path
 import re
 import sqlite3
 import sys
+from agent_seat import trace_path
 
 DEFAULT_OUTPUT = Path('/Users/stefan/Documents/projects/outputs/agent-seat-dataset')
 VERSION = 1
@@ -22,7 +24,7 @@ IMPORTER_SHA = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 COLUMNS = {
     'games': {
         'game_id': 'Native unique game identity; proven replay aliases use the original identity.',
-        'date': 'UTC date of source turns.jsonl mtime (not a recorded start date).',
+        'date': 'UTC date of selected native recording mtime (.jsonl or .jsonl.gz; not a recorded start date).',
         'map': 'Recorded run map specification; null when unavailable, never inferred from dimensions.',
         'mode': 'campaign or skirmish from explicit mode/map specification; otherwise null.',
         'seed': 'Recorded simulation seed; distinct from the seed embedded in random map specifications.',
@@ -90,7 +92,7 @@ COLUMNS = {
         'completion_ids': 'Linked build_order IDs, not an inference from acceptance.',
         'completed_seconds': 'Last linked completion time when the requested finite count is fully observed; null otherwise.',
         'completion_reason': 'Matching evidence or reason completion remains unknown.',
-        'source_path': 'Native turns.jsonl filename.', 'source_line': '1-based native orders line.',
+        'source_path': 'Selected native recording filename (.jsonl or .jsonl.gz).', 'source_line': '1-based native orders line.',
     },
     'build_order': {
         'completion_id': 'Stable game_id:completion sequence identifier.', 'game_id': 'Foreign key to games.',
@@ -136,7 +138,7 @@ def read_json(path, issues):
 def jsonl(path, issues):
     if not path.exists():
         return
-    with path.open() as stream:
+    with (gzip.open(path, 'rt') if path.suffix == '.gz' else path.open()) as stream:
         for line, text in enumerate(stream, 1):
             try:
                 row = json.loads(text)
@@ -401,32 +403,33 @@ def parse_game(folder, aliases=(), pilot_proofs=()):
     failure = score.get('failure') or read_json(folder / 'failure.json', issues) or (abort if abort else None)
     if failure:
         failure = dict(recorded=failure, provider_errors=provider_errors(folder, issues))
-    native = list(jsonl(folder / 'turns.jsonl', issues))
+    native_path = trace_path(folder)
+    native = list(jsonl(native_path, issues))
     observations, batches = [], []
     latest, pending = None, None
     for line, row in native:
         kind, data = row.get('kind'), row.get('data')
         if kind in ('state', 'observed', 'end'):
             if not isinstance(data, dict) or data.get('schema') != 1 or not all(k in data for k in ('seconds', 'turn_id', 'game_id', 'economy')):
-                issue(issues, folder / 'turns.jsonl', 'unsupported native state: require schema=1 and seconds/turn_id/game_id/economy', line)
+                issue(issues, native_path, 'unsupported native state: require schema=1 and seconds/turn_id/game_id/economy', line)
                 continue
             latest = data
-            observations.append((data, folder / 'turns.jsonl', line))
+            observations.append((data, native_path, line))
         elif kind == 'orders':
             if not isinstance(data, dict) or not isinstance(data.get('orders'), list):
-                issue(issues, folder / 'turns.jsonl', 'unsupported native orders envelope', line)
+                issue(issues, native_path, 'unsupported native orders envelope', line)
                 continue
             pending = dict(turn_id=row.get('turn_id'), seconds=latest['seconds'] if latest else None,
                            orders=data['orders'], results=[], source_line=line)
             batches.append(pending)
         elif kind == 'results':
             if pending is None or not isinstance(data, dict) or not isinstance(data.get('results'), list):
-                issue(issues, folder / 'turns.jsonl', 'orphan or unsupported native results envelope', line)
+                issue(issues, native_path, 'orphan or unsupported native results envelope', line)
             else:
                 pending['results'] = data['results']
                 pending = None
         elif kind not in ('disconnect', 'rejected_request'):
-            issue(issues, folder / 'turns.jsonl', f'unknown native envelope kind: {kind}', line)
+            issue(issues, native_path, f'unknown native envelope kind: {kind}', line)
     if not observations:
         issue(issues, folder, 'no parseable native states')
         return None, [], [], [], issues
@@ -441,10 +444,11 @@ def parse_game(folder, aliases=(), pilot_proofs=()):
     for alias in aliases:
         source_paths.append(str(alias))
         replay_states = []
-        for line, row in jsonl(alias / 'turns.jsonl', issues):
+        alias_native = trace_path(alias)
+        for line, row in jsonl(alias_native, issues):
             data = row.get('data', {})
             if row.get('kind') in ('state', 'observed', 'end') and data.get('schema') == 1 and 'seconds' in data:
-                replay_states.append((data, alias / 'turns.jsonl', line))
+                replay_states.append((data, alias_native, line))
         if replay_states and any('management' in s for s, _, _ in replay_states) and not any('management' in s for s, _, _ in observations):
             observations = replay_states
     # At a given turn/time the first state is the pre-order observation, not the post-order observed receipt.
@@ -499,10 +503,10 @@ def parse_game(folder, aliases=(), pilot_proofs=()):
         if batch['turn_id'] in by_decision_turn:
             current_decision = by_decision_turn[batch['turn_id']]['decision_id']
         if len(batch['orders']) != len(batch['results']):
-            issue(issues, folder / 'turns.jsonl', 'native order/result count mismatch', batch['source_line'], game_id)
+            issue(issues, native_path, 'native order/result count mismatch', batch['source_line'], game_id)
         for index, raw in enumerate(batch['orders']):
             if not isinstance(raw, dict) or 'op' not in raw:
-                issue(issues, folder / 'turns.jsonl', 'unsupported order: require object with op', batch['source_line'], game_id)
+                issue(issues, native_path, 'unsupported order: require object with op', batch['source_line'], game_id)
                 continue
             result = batch['results'][index] if index < len(batch['results']) else {}
             accepted = result.get('ok')
@@ -513,7 +517,7 @@ def parse_game(folder, aliases=(), pilot_proofs=()):
                                accepted=accepted, reason=result.get('reason'), receipt=result, completed=False if accepted is False else None,
                                completion_ids=[], completed_seconds=None,
                                completion_reason='rejected' if accepted is False else 'no attributable completion evidence',
-                               source_path=str(folder / 'turns.jsonl'), source_line=batch['source_line']))
+                               source_path=str(native_path), source_line=batch['source_line']))
     link_completions(orders, builds, [b['id'] for b in initial.get('builders', []) if b.get('queue')])
     linked = defaultdict(list)
     for order in orders:
@@ -550,7 +554,7 @@ def parse_game(folder, aliases=(), pilot_proofs=()):
                                sum(p.suffix == '.json' for p in failure_files(folder)))
             if failed_calls:
                 calls = recorded_calls + failed_calls
-    game = dict(game_id=game_id, date=datetime.fromtimestamp((folder / 'turns.jsonl').stat().st_mtime, timezone.utc).date().isoformat(),
+    game = dict(game_id=game_id, date=datetime.fromtimestamp(native_path.stat().st_mtime, timezone.utc).date().isoformat(),
                 map=map_name, mode=mode, seed=run.get('seed'), house=final.get('house'),
                 enemy_difficulty=run.get('enemy_difficulty'), partner_difficulty=run.get('partner_difficulty'),
                 model='QuantBot' if control else run.get('model'), reported_model=run.get('reported_model'),
@@ -573,13 +577,20 @@ def parse_game(folder, aliases=(), pilot_proofs=()):
     return game, decisions, orders, builds, issues
 
 
-SOURCE_NAMES = ('turns.jsonl', 'model-turns.jsonl', 'score.json', 'abort-summary.json', 'failure.json',
+SOURCE_NAMES = ('model-turns.jsonl', 'score.json', 'abort-summary.json', 'failure.json',
                 'trial-command.json', 'trial-provenance.json', 'replay-proof.json', 'reference-proof.json')
 
 
 def fingerprint(folder):
-    files = [folder / name for name in SOURCE_NAMES] + failure_files(folder)
-    return [(p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in files if p.exists()]
+    files = [trace_path(folder)] + [folder / name for name in SOURCE_NAMES] + failure_files(folder)
+    rows = []
+    for path in files:
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            continue
+        rows.append((path.name, info.st_size, info.st_mtime_ns))
+    return rows
 
 
 def export(db, output):
@@ -698,7 +709,7 @@ def build_dataset(roots, output=DEFAULT_OUTPUT):
                 root = Path(root).resolve()
                 if not root.exists():
                     raise ValueError(f'results root does not exist: {root}')
-                for name in ('turns.jsonl', 'score.json', 'model-turns.jsonl'):
+                for name in ('turns.jsonl', 'turns.jsonl.gz', 'score.json', 'model-turns.jsonl'):
                     folders.update(p.parent for p in root.rglob(name))
             aliases, alias_folders = defaultdict(list), set()
             discovery_issues = []

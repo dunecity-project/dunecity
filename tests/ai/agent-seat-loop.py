@@ -668,6 +668,7 @@ def main():
                  swap_starts=args.swap_starts, learning=args.learning, enemy_style=args.enemy_style)
     setup['effort'] = args.effort
     setup['harness_revision'] = HARNESS_REVISION
+    setup['native_trace'] = 'turns.jsonl' if args.plain_trace else 'turns.jsonl.gz'
     setup['knowledge_treatment'] = 'playbook-plus-analyst-v1' if brief else 'playbook-only' if args.learning == 'on' else 'off'
     if brief:
         setup['analyst_brief'] = dict(file=str(args.analyst_brief), bytes=len(brief.encode()),

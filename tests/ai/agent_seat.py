@@ -193,10 +193,25 @@ class NativeTrace:
             raise OSError('Native trace recording failed: ' + str(self.path)) from self.error
 
 
+def trace_path(directory):
+    directory = Path(directory)
+    compressed, plain = directory / 'turns.jsonl.gz', directory / 'turns.jsonl'
+    if compressed.exists() and plain.exists() and (directory / 'score.json').exists():
+        if json.loads((directory / 'score.json').read_text()).get('run', {}).get('native_trace') == plain.name:
+            return plain
+    return compressed if compressed.exists() else plain
+
+
 def open_trace(directory):
     """Read current compressed recordings and historical uncompressed evidence."""
-    compressed = Path(directory) / 'turns.jsonl.gz'
-    return gzip.open(compressed, 'rt') if compressed.exists() else (Path(directory) / 'turns.jsonl').open()
+    path = trace_path(directory)
+    return gzip.open(path, 'rt') if path.suffix == '.gz' else path.open()
+
+
+def trace_rows(directory):
+    with open_trace(directory) as stream:
+        for line in stream:
+            yield json.loads(line)
 
 
 class Game:
@@ -378,6 +393,7 @@ def arguments(parser):
     parser.add_argument('--level', type=int, choices=range(1, 10), default=4)
     parser.add_argument('--fog', action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument('--observer', action='store_true', help='Use the test-only houseless observer; authorize building as the own QuantBot')
+    parser.add_argument('--plain-trace', action='store_true', help='Record legacy uncompressed turns.jsonl for external consumers')
     parser.add_argument('--credit-floor', type=int, default=500)
     parser.add_argument('--timeout', type=int, default=180)
     parser.add_argument('--prebuilt-probe', type=Path, help='Reuse an explicitly pinned native seat probe')
@@ -400,7 +416,7 @@ def game_from_args(args):
                 skirmish=args.skirmish, custom_map=args.custom_map, house=args.house,
                 partner_difficulty=args.partner_difficulty, enemy_difficulty=args.enemy_difficulty,
                 swap_starts=args.swap_starts, scenario_sides=args.scenario_sides,
-                enemy_style=args.enemy_style, observer=args.observer, compact_log=True)
+                enemy_style=args.enemy_style, observer=args.observer, compact_log=not args.plain_trace)
 
 
 def main():
