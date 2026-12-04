@@ -363,7 +363,7 @@ def main():
     parser.add_argument('--suite-version', default='1.0.0')
     parser.add_argument('--tier', choices=('smoke', 'core', 'standard', 'full'), default='standard')
     parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax', 'command'), default='minimax')
-    parser.add_argument('--model', default='MiniMax-M4')
+    parser.add_argument('--model', help='Exact model ID supported by the selected engine; required for play')
     parser.add_argument('--effort', choices=('auto', 'low', 'medium', 'high'), default='low')
     parser.add_argument('--command', help='External harness command; {model} is replaced by the model id')
     parser.add_argument('--harness-file', type=Path, help='Public harness metadata JSON')
@@ -381,6 +381,15 @@ def main():
     parser.add_argument('--spend-ledger', type=Path, help='Shared MiniMax accounting ledger; contains no API key')
     parser.add_argument('--validate-result', type=Path, help='Validate an existing result and exit without building/playing')
     args = parser.parse_args()
+    if not args.validate_result and not args.model:
+        hints = {
+            'minimax': 'MiniMax-M4, MiniMax-M3 or MiniMax-M3.1-Flash',
+            'omp': 'an installed provider/model ID, for example openai-codex/gpt-6.1-sol',
+            'claude': 'an installed Claude ID, for example claude-sonnet-5-5 or claude-opus-5-5',
+            'codex': 'an exact ID from your configured Codex provider model catalogue',
+            'command': 'the exact model ID your external harness calls',
+        }
+        parser.error(f'--engine {args.engine} requires --model; supported IDs: {hints[args.engine]}')
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     if min(args.jobs, args.build_jobs, args.agent_timeout) < 1 or args.infrastructure_retries < 0 or args.retry_delay < 0:

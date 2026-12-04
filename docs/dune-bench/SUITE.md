@@ -1,19 +1,19 @@
 # Dune Bench 1.0
 
 The executable cell list is [1.0.0.json](../../benchmarks/dune-bench/1.0.0.json).
-[1.0.0-controls.json](../../benchmarks/dune-bench/1.0.0-controls.json) contains the
-native observations, original evidence hashes and build identities. Historical
-native winners are references, not assertions that a newer game must reproduce
-those winners. No gameplay, protocol or save rule is changed by this suite.
+[1.0.0-controls.json](../../benchmarks/dune-bench/1.0.0-controls.json) is the compact
+index: cell outcome, end digest, cycle, and the URL/SHA-256 of each complete native
+reference document. Full observations, original evidence hashes, build identities,
+research and historical results belong to the [website repository](https://github.com/VR48/dunelegacy.com)
+under `bench-results/`, not to the game source tree. Historical winners are
+references, not assertions that a newer game must reproduce those winners. No
+gameplay, protocol or save rule is changed by this migration.
 
-The annotated release tags `dune-bench-1.0.0-controls-source`
-(`d31d2eab144c7003c5608401865d04476903a023`) and
-`dune-bench-1.0.0-controls-collector`
-(`5e08834a796c1364ca719c74d08abf0c0f0f4b8c`) preserve the exact native
-source and ACK-first recording code used for these yardsticks. Check out the
-first to build the recorded game; check out the second to inspect/reproduce the
-collector and its twelve clean deterministic repeats. They are control
-provenance tags, not a claim that later game builds must keep the same outcomes.
+**Publication is pending.** The indexed146 observations and integrity fixtures
+retain private historical provenance. The website URLs in this guide reserve the
+agreed layout; they do not claim that files have been uploaded. Clean approved
+source must re-record all146 controls and fixtures before public qualification.
+There are no public historical source/collector reproduction tags.
 
 ## Tiers and exact settings
 
@@ -99,10 +99,11 @@ matched cell, not the best start or attempt. A sample is not a map-wide mirror c
 
 ## Legacy core: every native result
 
-**Canonical observer native controls:** source`d31d2eab144c7003c5608401865d04476903a023`,
-Linux probe`2c87f1cc7d2105b329101cdde4390743eaa94473c70f1f733a58f6d4857b5b62`,
+**Retained private observer observations:** native probe
+`2c87f1cc7d2105b329101cdde4390743eaa94473c70f1f733a58f6d4857b5b62`,
 data`e8f9541579a8ed062610f29f25b19167cf1085916827a46244eaea951f88b475`.
-These are fresh native observations (five wins/three losses), not model scores.
+These recorded native results are five wins/three losses, not model scores or
+clean-public-source qualification. Exact source identities remain private provenance.
 
 | Difficulty | House / game seed | Slot | Observer native | Simulated seconds | World digest |
 |---|---|---|---|---:|---|
@@ -162,9 +163,9 @@ human arrangement** match2,535 common-cycle digests, with no sampled mismatch or
 outcome difference across112 pairs. Seven terminal polling offsets are retained,
 not compared as if they were the same cycle. Detaching that human changes winners
 on some maps: that is controller-route sensitivity, not proof of unfair terrain.
-These records are [pre-release diagnosis](../../benchmarks/dune-bench/observer-route-audit-20261205.json),
-not inherited observer qualification. Fresh canonical observer controls and
-fresh one-minute parity pairs use the fixed route.
+These records are [pre-release diagnosis](https://dunelegacy.com/bench-results/archives/20261205/observer-route-audit-20261205.json),
+not inherited observer qualification. The retained observer controls and one-minute
+parity pairs are separate observations; a public source needs fresh recording.
 
 ### Full authored cells: 48
 
@@ -232,7 +233,7 @@ ranking and learning, never an additional model loss.
 These are measured all-AI observations. “First seen” includes an already-present
 Refinery, not necessarily a new construction time. “Near4” is the freshest saved
 sample at or before240 seconds; actual timestamps, Refineries, Harvesters and
-last income observations remain in the public compact JSON.
+last income observations remain in the retained full research JSON.
 
 | Map / physical start | First Refinery seen, seconds | Delivered spice near4 | Credits near4 |
 |---|---:|---:|---:|
@@ -289,7 +290,7 @@ Eight priorities came from recorded90-day community use, not personal map taste:
 | Four Quadrants128 | 130 | 26 |
 | Twin Fists64 | 75 | 16 |
 
-The [frozen selection data](../../benchmarks/dune-bench/pre-release-human-controls-20261205.json#popular_map_selection)
+The [frozen selection data](https://dunelegacy.com/bench-results/archives/20261205/pre-release-human-controls-20261205.json#popular_map_selection)
 records review commit`22d66b626936480854166bff651d30bc8fd3bac1`,
 `data/maps/community-map-review.json`, `statistics.windows["90"].ranking`, ending
 2026-12-04T12:31:03Z (cutoffSeptember5; retained tracking beginsSeptember7).
@@ -301,7 +302,7 @@ is admitted in1.0, not capped at one or arbitrarily deferred to1.1.
 The shipped directory inventory has54 nominal`2P` scenario INIs:15 evaluated,
 39 **not evaluated**, not failed. Four workshop metadata sidecars and one explicit
 Gravel Sand Seam diagnostic fixture are not counted as competitive candidates.
-Exact unassessed paths/statuses are in `1.0.0-controls.json#not_evaluated_authored`;
+Exact unassessed paths/statuses are in the [full research collection](https://dunelegacy.com/bench-results/archives/20261205/1.0.0-controls.json#not_evaluated_authored);
 no generated-map outcome is substituted for an unaudited authored file. Static
 symmetry, equal credits and a pooled50% do not qualify a map.
 ### Conditional biases in retained generated strata
@@ -313,7 +314,7 @@ Recorded seed7301/game43 Atreides starts place the two Rocket Turrets of the
 normal(19,20)/(21,10), swapped(45,41)/(49,41). This is not distance to the
 opponent or a path-length measurement. The source/probe identities differ
 between those traces; this is observed initial geometry, not a causal
-matched-order experiment. The compact evidence retains both raw trace hashes
+matched-order experiment. The retained full evidence keeps both raw trace hashes
 and initial-state line hashes. Both starts stay matched in the suite.
 
 Hard Fortress/no-army is normal0/2 versus swapped2/2 at Hard. Across canonical
@@ -327,24 +328,25 @@ physical(12,12)1/4 versus(48,47)4/4; generated128/8301 is(12,13)1/4 versus
 
 A reply failure of any kind (empty completion or malformed/invalid decision) gets exactly one correction/retry. A second failure resolves the cell as `reply_failure`. The correction uses the same paused state without duplicate native orders or advances. The first resolved attempt counts; infrastructure cut-offs are retained, censored and replayed, never treated as strategic losses. A simulation time limit is not a win.
 
-All canonical1.0 cells use the real houseless observer route. Its preset-`none` yardstick is the ordinary all-AI game, without an idle human sharing the controlled house. The old human route lowered controlled-side win rates on some Construction-Yard maps; those triple-audit records diagnose the old setup, not an intrinsic terrain defect. Admission is re-applied to the all-AI results and canonical controls are re-recorded on the observer route.
+All1.0 cells select the real houseless observer route. Its preset-`none` yardstick is the ordinary all-AI game, without an idle human sharing the controlled house. The old human route lowered controlled-side win rates on some Construction-Yard maps; those triple-audit records diagnose the old setup, not an intrinsic terrain defect. Admission was re-applied to the all-AI observations. The retained private observer references are distinct from the clean-source recording still required for public qualification.
 
 Published human-seat5311 rows remain explicitly pre-release, with `seat_route: human` in both harness and integrity metadata. Observer results use `seat_route: observer`. Do not silently pool the routes or retroactively relabel historical controls.
 
 ## Evidence, integrity and costs
 
-Each compact native record names its original game ID, score/summary SHA-256,
-source/binary/data identities where recorded, simulated time and world digest.
-Original archives are read-only. Display locators are repository-relative or use
-neutral `<outputs>`, `<source>` and `<runtime>` roots, not public download URLs.
-Original local strings are retained only in `historical_path_provenance` maps,
-keyed by JSON Pointer into the containing document. For strict result envelopes,
-that map belongs inside the free-form `harness.configuration`, with pointers
-into the full result envelope. Copied JSON and configuration hashes describe
-the normalized bytes/objects; original-source score, receipt and raw-evidence
-digests still describe the untouched external evidence. The public compact JSON
-carries the observations needed to inspect this selection. Immutable historical
-source tags retain their original blobs.
+The game ships only the compact reference index. Each complete external native
+record retains its original game ID, score/summary SHA-256, source/binary/data
+identities, simulated time, world digest and observed authority/opening evidence.
+The full record's indexed SHA-256 describes its exact sanitized UTF-8 bytes; raw
+external evidence hashes still describe the original evidence, not those copies.
+
+Evidence locations use named roots and relative paths, or
+`evidence://LABEL/relative/path` strings. These are locators, not download URLs.
+Original absolute locations are omitted entirely, including from provenance.
+Sanitized copied-document/configuration digests are distinct from original-source
+digests; the transfer inventory records both without retaining original paths.
+Old raw evidence and historical source identities remain private. Archive
+publication and clean-source re-recording require their separate approvals.
 
 Historical original probe SHA-256:
 `bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e`.
@@ -368,10 +370,10 @@ The full ordinary/seat/all-AI diagnostic records must be considered separately.
 Matching digests demonstrate matched execution, not cryptographic proof against
 a dishonest submission.
 
-The fresh **Mac observer** fixture uses native source
-`d31d2eab144c7003c5608401865d04476903a023`, game1.0.881dev, probe
+The retained **private Mac observer** fixture uses game1.0.881dev, probe
 `5ae462ed0a022324f467e4dd4f917a90abf387f92608e496e0de01b403ae3102`,
 data`896c1651aa9fe965039bf887f20c664dcf95b216b2930928bdc096d02c8c80d4`.
+Its exact historical native source identity is retained in the external record.
 Ordinary native and seat-`none` match atcycles0/1875/3750, with respective digests
 `e3aee8b3321e5e45`/`aa31663d5938c318`/`6bea0ec7c5529f3a`. The native assertion
 records zero registered humans, one controlled QuantBot commander, native geometry
@@ -380,7 +382,8 @@ planning enabled and QuantBot AI-plan access disabled. Its control JSON SHA-256 
 An independent Linux run of that exact Atreides43 fixture matches the same three
 Mac checkpoints, receipt SHA-256
 `3d4660f508dd254412333dd26b5fbaf12ddd996762cc4d60191603c9219d7a9b`.
-This is bounded cross-platform evidence, not all146 controls or all states/maps.
+This is bounded historical cross-platform evidence, not clean-source qualification
+of all146 controls or all states/maps.
 The separate fresh Linux Harkonnen42 ready-base and authored-CY pairs match at
 cycle3750: `14127742912745668097` and `12528189963206549848`, respectively.
 Exact native authority, capability observations and evidence hashes are retained.
@@ -397,7 +400,7 @@ eight original resolved M4 LOW core games used273 recorded model calls,18–60
 per game (median33.5), and **USD2.0471265** of known priced returned usage. Per-game
 charges ranged USD0.1230194–0.4702756; meanUSD0.2558908125. Original game IDs,
 provider-model receipts, calls/tokens and closed per-game ledger-entry hashes
-remain in the [human research evidence](../../benchmarks/dune-bench/pre-release-human-controls-20261205.json).
+remain in the [human research evidence](https://dunelegacy.com/bench-results/archives/20261205/pre-release-human-controls-20261205.json).
 This is accounting evidence, not an invoice, provider quote or spending cap.
 Review calls/other models are excluded. The historical M4 LOW cohorts matching
 current cell settings below remain **human/before_release**, never observer scores:
@@ -413,7 +416,7 @@ Censored infrastructure attempts remain real spend: standard adds two calls/
 USD0.0080144; full adds four/USD0.0197670. Canyon contributes8 historical games,
 211 calls/USD1.0577694 (seven losses/one reply failure); its two selected standard
 cells contribute46/USD0.23272. These additions are actual receipts, not estimates.
-[Historical envelopes](../../benchmarks/dune-bench/results/history-20261204/) and
+[Historical envelopes](https://dunelegacy.com/bench-results/history/20261204/) and
 per-game extracts retain exact IDs, score hashes and receipts. Only core8 old
 model/native controls share the old recorded probe; all are still human-route
 research. Do not fill observer comparisons with old or cross-probe controls.
@@ -440,8 +443,8 @@ Use [native-controls.py](../../benchmarks/dune-bench/native-controls.py) only wi
 an already prepared build/probe and its runtime receipt. It never compiles,
 invokes a model, changes game rules or overwrites a resolved attempt. A shared
 admission policy or inherited **held worker-slot lock descriptor** is mandatory.
-The exact146-cell [observer recording request](../../benchmarks/dune-bench/observer-control-jobs.json)
-is separate from [fresh one-minute parity fixtures](../../benchmarks/dune-bench/observer-integrity-fixtures.json).
+The retained146-cell [observer recording request](https://dunelegacy.com/bench-results/archives/20261205/observer-control-jobs.json)
+is separate from [one-minute parity fixtures](https://dunelegacy.com/bench-results/archives/20261205/observer-integrity-fixtures.json).
 `seat-none` forces `Game(observer=True)` and retains native QuantBot building;
 `all-ai` uses uninterrupted ordinary detached-observer execution with no
 agent-seat option/environment. Native authority markers prove the requested

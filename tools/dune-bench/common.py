@@ -170,6 +170,18 @@ def harness_block(owned_metadata, *, engine, model_id, thinking_effort, configur
     return owned_metadata
 
 
+def validate_control_index(index, manifest):
+    validate_document(index, 'control-index')
+    if any(index[key] != manifest[key] for key in ('suite_id', 'suite_version', 'seat_route')):
+        raise ValueError('Control index identifies another suite or seat route')
+    controls = {row['cell_id']: row for row in index['controls']}
+    if len(controls) != len(index['controls']) or set(controls) != {cell['id'] for cell in manifest['cells']}:
+        raise ValueError('Control index has duplicate, missing or foreign cells')
+    for cell in manifest['cells']:
+        if controls[cell['id']]['outcome'] != cell['expected_control']['outcome']:
+            raise ValueError('Control index outcome disagrees with the suite reference')
+
+
 def validate_manifest(manifest):
     validate_document(manifest, 'suite')
     ids = [cell['id'] for cell in manifest['cells']]
@@ -197,6 +209,13 @@ def validate_manifest(manifest):
                 raise ValueError(f'Authored map not found: {source}')
             if sha256(ROOT / source) != cell['map'].get('sha256'):
                 raise ValueError(f'Authored map digest mismatch: {source}')
+    reference = manifest['control_reference']
+    control_path = Path(reference['path'])
+    if control_path.is_absolute() or '..' in control_path.parts:
+        raise ValueError('Control index must be a repository-relative path')
+    if sha256(ROOT / control_path) != reference['sha256']:
+        raise ValueError('Control index checksum does not match the suite')
+    validate_control_index(load(ROOT / control_path), manifest)
 
 
 def evidence(path, base):

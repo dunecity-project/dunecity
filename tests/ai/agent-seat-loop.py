@@ -640,8 +640,8 @@ def main():
     parser.add_argument('--management-report', action=argparse.BooleanOptionalAction, default=True,
                         help='Lead model turns with a compact management report; readable report.md is always saved')
     parser.add_argument('--dataset', nargs='?', type=Path,
-                        const=Path('/Users/stefan/Documents/projects/outputs/agent-seat-dataset'),
-                        help='Append this finished game to the curated dataset (optional output directory; OFF by default)')
+                        const=True,
+                        help='Append this finished game to the curated dataset (default: RESULTS/dataset; OFF by default)')
     parser.add_argument('--watch-page', action='store_true',
                         help='Save RESULTS/watch.html: an offline build timeline, not an engine replay')
     parser.add_argument('--playbook-dir', type=Path, help='Curated playbooks mirrored to dunecity-play; never raw recall')
@@ -652,6 +652,8 @@ def main():
     parser.add_argument('--review-model', default='openai-codex/gpt-6.1-sol')
     parser.set_defaults(minutes=20)
     args = parser.parse_args()
+    if args.dataset is True:
+        args.dataset = args.results / 'dataset'
     if args.min_decision_seconds is None:
         args.min_decision_seconds = min(60, args.seconds)
     if args.engine == 'omp' and not args.model and not args.command:

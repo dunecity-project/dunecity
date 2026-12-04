@@ -80,18 +80,13 @@ The receipt digest recorded by the completed diagnostics is `444af1a910c63d87192
 - Native evidence root: `<outputs>/dune-bench-city-20261205/`.
 - Model evidence: none; unsupported city/fog was excluded before paid smoke.
 
-Recorded locations (historical provenance, not public download URLs):
+Evidence locations use named roots and relative paths, not machine-specific locations or public-download claims:
 
 ```json
 {
-  "runtime_base": "<runtime>/dune-bench-city-audit",
-  "native_evidence_root": "<outputs>/dune-bench-city-20261205/",
-  "native_audit_results": "<outputs>/dune-bench-city-20261205/native-audit",
-  "historical_path_provenance": {
-    "/runtime_base": "/private/tmp/dunecity-work/omp_01a2411e-a4ff-73ab-854d-01e111fa512d_BenchSuite/public-benchmark-20261204T235451-944aea",
-    "/native_evidence_root": "/Users/stefan/Documents/projects/outputs/dune-bench-city-20261205/",
-    "/native_audit_results": "/Users/stefan/Documents/projects/outputs/dune-bench-city-20261205/native-audit"
-  }
+  "runtime_base": {"evidence_root": "city-runtime", "path": "."},
+  "native_evidence_root": {"evidence_root": "city-audit", "path": "."},
+  "native_audit_results": {"evidence_root": "city-audit", "path": "native-audit"}
 }
 ```
 

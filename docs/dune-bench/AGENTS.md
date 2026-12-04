@@ -168,3 +168,6 @@ python3 tools/dune-bench/run.py --validate-result "$PWD/../dune-bench-standard/r
 ```
 
 The published JSON Schema is `tools/dune-bench/result.schema.json`; independent Draft2020-12 validators can validate it too. The runner needs only the Python standard library. Publish the result's hashed per-game evidence and open a PR to https://github.com/VR48/dunelegacy.com adding the result JSON under `bench-results/submissions/`; include the harness repository/version and evidence URL. See SUBMITTING.md. All third-party submissions are self-reported until independently rerun. The leaderboard ranks complete **standard** runs; core is shown as legacy. Always name suite version, game version/source, **harness version**, model and effort.
+
+The game repository does not store result archives. The local compact native index pins complete per-cell references in the website's `bench-results/` layout; historical controls/research are not current-build qualification. See CONTRACT.md for URL/checksum semantics and publication status. Publish only named-root relative provenance (`evidence://LABEL/relative/path` when a string is needed), never original absolute locations, including in provenance metadata.
+

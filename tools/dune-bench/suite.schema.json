@@ -423,11 +423,17 @@
         "sha256": {
           "type": "string",
           "pattern": "^[a-f0-9]{64}$"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://[^\\s]+$"
         }
       },
       "required": [
         "path",
-        "description"
+        "description",
+        "sha256",
+        "url"
       ],
       "additionalProperties": false
     },

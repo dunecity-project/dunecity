@@ -9,6 +9,7 @@ Repository: https://github.com/dunecity-project/dunecity (GPL-2.0).
 After this change is integrated and published, the page can fetch these paths from `https://raw.githubusercontent.com/dunecity-project/dunecity/main/`:
 
 - `benchmarks/dune-bench/1.0.0.json` — immutable suite manifest.
+- `benchmarks/dune-bench/1.0.0-controls.json` — compact checksummed native-reference index, not the full result collection.
 - `tools/dune-bench/suite.schema.json` — JSON Schema 2020-12.
 - `tools/dune-bench/result.schema.json` — JSON Schema 2020-12.
 - `docs/dune-bench/AGENTS.md` — one end-to-end agent quick-start.
@@ -19,6 +20,26 @@ The page publishes `https://dunelegacy.com/dune-bench/source.json` with full `so
 
 
 Use a full source SHA rather than `main` when reproducing a run. The public page must not call these URLs runnable until the commit containing them and the existing seat code is public.
+
+## Result ownership and URL contract
+
+Full results and evidence belong to **https://github.com/VR48/dunelegacy.com**, under `bench-results/`, not the game repository. The game keeps the runner, schemas, suite documentation, executable manifest, compact control index and native recording tool.
+
+Reserved website URLs:
+
+- `https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/index.json` — byte-identical copy of the compact game index.
+- `https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/CELL_ID.json` — one complete native-reference document per cell.
+- `https://dunelegacy.com/bench-results/history/20261204/` — the 17 historical envelopes and their preserved relative evidence tree.
+- `https://dunelegacy.com/bench-results/archives/20261205/` — retained research, recording requests and old full collections.
+
+These paths define an integration layout, **not an upload or availability claim**. The current references are retained private observations. Archive publication, privacy approval and clean-source recording of all146 controls and integrity fixtures remain pending; private historical source/collector identities are not public reproduction tags.
+
+The compact index has root fields `schema_version`, `suite_id`, `suite_version`, `seat_route`, `status`, `description`, `controls`. `controls` is an array of `{cell_id, outcome, digest, cycle, sha256, url}`. Each `sha256` hashes the exact UTF-8 bytes of the complete sanitized document at `url`, including its trailing newline. Original external native-control, score, log, receipt, source and build digests stay separately identified in that document; they are never relabelled as hashes of sanitized copies.
+
+The suite's `control_reference.path` locates the local compact index, `sha256` pins its bytes and `url` names its reserved website copy. Per-cell outcomes/IDs and tier membership are unchanged by externalizing the full data. New runs still record matched native controls on their own exact build/data; historical references never qualify a different source.
+
+Published provenance uses named evidence roots and relative paths, or `evidence://LABEL/relative/path` when a string is required. Labels do not identify a user or machine. Original absolute locations are omitted entirely, including from provenance; an evidence URI is a locator, not a public download URL. A separately retained transfer inventory distinguishes original-source and sanitized-copy digests and stays outside the public payload.
+
 
 ## Manifest
 

@@ -48,29 +48,78 @@ def result_cell(outcome='won', attempts=None):
 
 
 class ManifestContract(unittest.TestCase):
-    def test_public_manifest_and_historical_envelopes_are_consistent(self):
+    def test_public_manifest_and_compact_control_index_are_consistent(self):
         manifest = common.load(ROOT / 'benchmarks/dune-bench/1.0.0.json')
         common.validate_manifest(manifest)
-        def bundled_evidence(value):
-            if isinstance(value, dict):
-                for key, item in value.items():
-                    if key == 'evidence':
-                        yield from item
-                    elif key != 'configuration':
-                        yield from bundled_evidence(item)
-            elif isinstance(value, list):
-                for item in value:
-                    yield from bundled_evidence(item)
+        index = common.load(ROOT / manifest['control_reference']['path'])
+        broken = copy.deepcopy(index)
+        broken['controls'][1] = copy.deepcopy(broken['controls'][0])
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            common.validate_control_index(broken, manifest)
+        manifest['control_reference']['sha256'] = '0' * 64
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            common.validate_manifest(manifest)
 
-        for cell in manifest['cells']:
-            self.assertIsNotNone(cell['expected_control']['outcome'], cell['id'])
-        for path in sorted((ROOT / 'benchmarks/dune-bench/results').rglob('result.json')):
-            with self.subTest(path=path.relative_to(ROOT)):
-                result = common.load(path)
-                common.validate_result(result, manifest)
-                for reference in bundled_evidence(result):
-                    source = path.parent / reference['path']
-                    self.assertEqual(common.sha256(source), reference['sha256'], str(source.relative_to(ROOT)))
+    def test_small_synthetic_envelopes_validate_scoring_and_censored_attempts(self):
+        manifest = dict(suite_id='dune-bench', suite_version='0.0.1', seat_route='observer',
+                        cells=[dict(id='one', tiers=['core'])])
+        fixtures = ROOT / 'tests/dune-bench/fixtures'
+        completed = common.load(fixtures / 'completed.json')
+        pending = common.load(fixtures / 'provider-cutoff.json')
+        common.validate_result(completed, manifest)
+        common.validate_result(pending, manifest)
+        completed['cells'][0]['outcome'] = 'lost'
+        with self.assertRaisesRegex(ValueError, 'first resolved'):
+            common.validate_result(completed, manifest)
+        pending['status'] = 'completed'
+        with self.assertRaisesRegex(ValueError, 'unfinished'):
+            common.validate_result(pending, manifest)
+
+    def test_frozen_regeneration_rejects_changed_evidence_before_exporting(self):
+        history = module(TOOLS / 'import_history.py', 'bench_frozen_checksums')
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            frozen = root / 'frozen'
+            output = root / 'regenerated'
+            manifest = root / 'suite.json'
+            controls = root / 'controls.json'
+            result = common.load(ROOT / 'tests/dune-bench/fixtures/completed.json')
+            result['run_before_release'] = True
+            result['integrity']['evidence'] = [dict(path='../evidence/cohort.json', sha256='0' * 64)]
+            common.atomic_json(frozen / 'example/result.json', result)
+            common.atomic_json(frozen / 'evidence/cohort.json', {})
+            common.atomic_json(controls, {})
+            common.atomic_json(manifest, dict(suite_id='dune-bench', suite_version='0.0.1',
+                                             seat_route='observer', cells=[dict(id='one', tiers=['core'])]))
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                history.regenerate_frozen(frozen, manifest, output, controls)
+            self.assertFalse((output / 'example/result.json').exists())
+
+    def test_exported_locations_and_benchmark_docs_never_include_absolute_machine_paths(self):
+        import re
+        history = module(TOOLS / 'import_history.py', 'bench_evidence_roots')
+        forbidden = re.compile(r'/(?:Users|home)/|/(?:private/)?tmp/|(?<![A-Za-z0-9])[A-Za-z]:[\\/]')
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            locations = history.EvidenceRoots(
+                {'evidence': root}, location_roots=[('source', '/home/example/source'),
+                                                    ('runtime', r'C:\scratch\run')])
+            exported = locations.public_document({
+                'known': str(root / 'case/score.json'),
+                'source': '/home/example/source/native.cpp',
+                'runtime': r'C:\scratch\run\control.json',
+                'unknown': '/Users/example/Desktop/personal-save',
+                '/home/example/private-key': 'private-key entry',
+                'historical_path_provenance': {'old': '/private/tmp/private-run'}})
+            self.assertEqual(exported['known'], 'evidence://evidence/case/score.json')
+            self.assertEqual(exported['source'], 'evidence://source/native.cpp')
+            self.assertEqual(exported['runtime'], 'evidence://runtime/control.json')
+            self.assertNotIn('historical_path_provenance', exported)
+            self.assertIsNone(forbidden.search(json.dumps(exported)))
+        for path in (ROOT / 'docs/dune-bench').glob('*.md'):
+            with self.subTest(path=path.name):
+                self.assertIsNone(forbidden.search(path.read_text()))
+
 
     def test_native_roster_rejects_extra_seats_humans_or_changed_permissions(self):
         proof = module(TOOLS / 'prepare.py', 'bench_native_roster_proof')
@@ -140,6 +189,17 @@ class ManifestContract(unittest.TestCase):
             second = runner.harness_metadata(args, [dict(id='one', cadence='cadence-v2')])
             self.assertEqual(first['configuration']['external']['memory'], 'frozen-book')
             self.assertNotEqual(first['configuration_sha256'], second['configuration_sha256'])
+
+
+    def test_every_engine_requires_an_explicit_model_before_any_preparation(self):
+        for engine in ('omp', 'claude', 'codex', 'minimax', 'command'):
+            with self.subTest(engine=engine):
+                command = [sys.executable, str(TOOLS / 'run.py'), '--engine', engine]
+                if engine == 'command':
+                    command.extend(('--command', 'false'))
+                process = subprocess.run(command, capture_output=True, text=True, timeout=3)
+                self.assertEqual(process.returncode, 2)
+                self.assertIn(f'--engine {engine} requires --model', process.stderr)
 
 
 class ScoringContract(unittest.TestCase):

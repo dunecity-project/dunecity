@@ -15,6 +15,9 @@ Version1.0 is **vanilla, fog off, houseless observer seats**. Sihaya-Chvrches, F
 
 Every model cell has a native QuantBot-builds-for-itself yardstick on the same cell, observer route and exact current binary/data. The runner verifies detached ordinary all-AI/observer-seat-none digest equality, records provenance, keeps censored attempts and never replays a resolved cell. Digests are not remote attestation: external submissions remain self-reported until independently rerun.
 
+The game carries only the suite and compact native-reference index. Full controls, research and historical envelopes belong to the website repository under `bench-results/`; see [the URL and checksum contract](CONTRACT.md#result-ownership-and-url-contract). The retained private references are not clean-source qualification, and reserved URLs do not assert a public upload.
+
+
 A row identifies **harness name/version, model and thinking effort**, plus suite version and game source/build. Improving prompts, tools, memory, planning or cross-game learning is welcome when disclosed. Human assistance must be declared. Changing game data, permissions, cells, visibility or simulation timing is not allowed.
 
 - [Protocol and external harness interface](PROTOCOL.md)

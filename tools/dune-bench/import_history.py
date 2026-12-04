@@ -3,8 +3,8 @@
 
 The frozen variety identities are authoritative, not their completion-only win
 rates. Published core indexes supplement that cohort; earlier failed attempts
-remain decisive. Raw traces are not published. Public locators are neutral;
-original local paths are retained only as historical_path_provenance.
+remain decisive. Raw traces and original machine paths are not published.
+Public locations refer only to explicitly named evidence, source or runtime roots.
 """
 import argparse
 from collections import defaultdict
@@ -12,7 +12,9 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import posixpath
 import re
+from urllib.parse import quote, unquote, urlsplit
 
 from common import atomic_json, money, object_digest, sha256, summarize, validate_result
 
@@ -27,16 +29,12 @@ SCORE_FIELDS = ('game_id', 'outcome', 'seconds', 'digest', 'done', 'cycle',
                 'house', 'tech_level', 'fog', 'match', 'execution_status')
 PROVENANCE_FIELDS = ('sourceCommit', 'workingTreeModified', 'probeBinaryHash',
                      'sourceFingerprint', 'sourceFingerprintError')
-LOCAL_PATH_PREFIX = r'(?<![A-Za-z0-9:/])(?:ssh://[^/\s]+)?'
-PATH_PREFIXES = (
-    (re.compile(LOCAL_PATH_PREFIX + r'/(?:Users|home)/[^/\s]+/(?:Documents/)?projects/outputs(?=/|$)'), '<outputs>'),
-    (re.compile(LOCAL_PATH_PREFIX + r'/(?:Users|home|private|tmp|var|opt|mnt)/(?:[^/\s]+/)*?(?=data/maps/)'), ''),
-    (re.compile(LOCAL_PATH_PREFIX + r'/(?:Users|home)/[^/\s]+/(?:Documents/)?projects/[^/\s]+(?=/|$)'), '<source>'),
-    (re.compile(LOCAL_PATH_PREFIX + r'/(?:private/)?tmp/dunecity-work/[^/\s]+(?=/|$)'), '<runtime>'),
-    (re.compile(LOCAL_PATH_PREFIX + r'/(?:Users|home)/[^/\s]+(?=/|$)'), '<runtime>'),
-    (re.compile(LOCAL_PATH_PREFIX + r'/(?:private/)?(?:tmp|var|opt|mnt)(?=/|$)'), '<runtime>'),
-    (re.compile(r'(?<![A-Za-z0-9:])~(?=/)'), '<runtime>'),
-)
+PUBLIC_LABEL = re.compile(r'[a-z][a-z0-9]*(?:-[a-z0-9]+)*')
+PRIVATE_LOCATION = re.compile(
+    r'(?:file|ssh)://|'
+    r'(?<![A-Za-z0-9_:/\\])(?:[A-Za-z]:[\\/]|~[\\/]|'
+    r'\\{1,2}[^\\\s]+\\|//[^/\s]+/|/(?!/)[^\s/])|'
+    r'(?<![A-Za-z0-9_:/])(?:[^:\s/@]+@)?[A-Za-z0-9_.-]+:/(?!/)')
 
 
 def load(path):
@@ -183,22 +181,181 @@ def recorded_key(score, cadence=True, *, metadata=None, authored_setup=None):
     return key + (revision,) if cadence else key
 
 
+def export_directory(output, inputs):
+    output = Path(output).resolve()
+    if any(output == root or root in output.parents or output in root.parents for root in inputs):
+        raise ValueError('Output and read-only inputs must be disjoint')
+    checkout = Path(__file__).resolve().parents[2]
+    if output == checkout or checkout in output.parents:
+        raise ValueError('Historical results must be exported outside the game checkout')
+    return output
+
+
+def named_root(value):
+    label, separator, path = value.partition('=')
+    if not separator or not PUBLIC_LABEL.fullmatch(label) or not path:
+        raise argparse.ArgumentTypeError('Use a semantic public label and path: LABEL=PATH')
+    return label, path
+
+
+class EvidenceRoots:
+    """Map declared locations without reading logs or inferring private prefixes."""
+
+    def __init__(self, roots, *, location_roots=()):
+        entries = roots.items() if isinstance(roots, dict) else roots
+        self.roots = {}
+        self._prefixes = {}
+        for label, value in entries:
+            if label in self.roots:
+                raise ValueError(f'Duplicate evidence label: {label}')
+            path = Path(value).expanduser()
+            root = path.resolve()
+            if root in self.roots.values():
+                raise ValueError('Each evidence directory must have one public label')
+            self.roots[label] = root
+            self._register(label, str(path.absolute()))
+            self._register(label, str(root))
+        entries = location_roots.items() if isinstance(location_roots, dict) else location_roots
+        for label, value in entries:
+            self._register(label, str(value))
+        self._locations = sorted(self._prefixes.values(), key=lambda item: len(item[0]), reverse=True)
+
+    @staticmethod
+    def _origin(value):
+        if value.startswith(('file://', 'ssh://')):
+            parsed = urlsplit(value)
+            value = unquote(parsed.path)
+            if parsed.scheme == 'file' and parsed.netloc not in ('', 'localhost'):
+                value = '//' + parsed.netloc + value
+        value = value.replace('\\', '/')
+        if not value.startswith('/') and not re.match(r'[A-Za-z]:/', value):
+            return None
+        # file:///C:/... is a Windows drive, not a POSIX directory named C:.
+        if re.match(r'/[A-Za-z]:/', value):
+            value = value[1:]
+        return posixpath.normpath(value)
+
+    def _register(self, label, value):
+        if not isinstance(label, str) or not PUBLIC_LABEL.fullmatch(label):
+            raise ValueError('Evidence labels must be semantic lowercase public identifiers')
+        prefix = self._origin(value)
+        if prefix is None:
+            raise ValueError('Recorded location roots must be absolute')
+        prefix = prefix.rstrip('/')
+        if not prefix or re.fullmatch(r'[A-Za-z]:', prefix):
+            raise ValueError('A whole filesystem cannot be a public evidence root')
+        windows = bool(re.match(r'[A-Za-z]:', prefix) or prefix.startswith('//'))
+        key = prefix.casefold() if windows else prefix
+        previous = self._prefixes.get(key)
+        if previous is not None and previous[1] != label:
+            raise ValueError('A recorded location cannot have multiple public labels')
+        self._prefixes[key] = prefix, label, windows
+
+    @staticmethod
+    def _uri(label, relative):
+        return 'evidence://' + label + '/' + quote(relative, safe='/')
+
+    def location(self, value):
+        """Return a declared public URI, or None for an unmapped/non-location string."""
+        if value.startswith('evidence://'):
+            parsed = urlsplit(value)
+            relative = unquote(parsed.path).lstrip('/')
+            if (not PUBLIC_LABEL.fullmatch(parsed.netloc) or parsed.query or parsed.fragment or
+                    '..' in relative.split('/') or self._origin(relative) is not None or
+                    PRIVATE_LOCATION.search(relative)):
+                return None
+            return self._uri(parsed.netloc, relative)
+        origin = self._origin(value)
+        if origin is None:
+            return None
+        for prefix, label, windows in self._locations:
+            candidate = origin.casefold() if windows else origin
+            base = prefix.casefold() if windows else prefix
+            if candidate == base or candidate.startswith(base + '/'):
+                relative = origin[len(prefix):].lstrip('/')
+                return None if PRIVATE_LOCATION.search(relative) else self._uri(label, relative)
+        return None
+
+    def source(self, path):
+        path = Path(path).resolve()
+        for label, root in self.roots.items():
+            if path == root or root in path.parents:
+                return self._uri(label, path.relative_to(root).as_posix() if path != root else '')
+        raise ValueError('Evidence is outside the supplied read-only roots')
+
+    def locate(self, text):
+        uri = self.location(str(text))
+        if uri is not None:
+            parsed = urlsplit(uri)
+            root = self.roots.get(parsed.netloc)
+            if root is not None:
+                path = (root / unquote(parsed.path).lstrip('/')).resolve()
+                if (path == root or root in path.parents) and path.exists():
+                    return path
+        raise ValueError('Unavailable or undeclared evidence locator')
+
+    def _string(self, value):
+        location = self.location(value)
+        if location is not None:
+            return location, False
+        if (value == '<unknown-location>' or value.startswith('evidence://') or
+                PRIVATE_LOCATION.search(value)):
+            return '<unknown-location>', True
+        return value, False
+
+    def clean(self, value, unknown_locations, pointer=''):
+        """Copy JSON, recording only safe pointers for omitted private locations."""
+        if isinstance(value, dict):
+            public = {}
+            for key, item in value.items():
+                if key == 'historical_path_provenance':
+                    continue
+                if key == 'unknown_locations':
+                    # Do not trust imported pointer strings as copies of private paths.
+                    if item:
+                        unknown_locations.append(pointer)
+                    continue
+                public_key, unknown = self._string(key)
+                if unknown:
+                    unknown_locations.append(pointer + '/*')
+                    continue
+                if public_key in public:
+                    raise ValueError('Public location normalization produced duplicate object keys')
+                child = pointer + '/' + public_key.replace('~', '~0').replace('/', '~1')
+                public[public_key] = self.clean(item, unknown_locations, child)
+            return public
+        if isinstance(value, list):
+            return [self.clean(item, unknown_locations, pointer + '/' + str(index))
+                    for index, item in enumerate(value)]
+        if isinstance(value, str):
+            public, unknown = self._string(value)
+            if unknown:
+                unknown_locations.append(pointer)
+            return public
+        return value
+
+    def public_document(self, value):
+        if not isinstance(value, dict):
+            raise ValueError('An exported evidence document must be a JSON object')
+        unknown = []
+        public = self.clean(value, unknown)
+        if unknown:
+            public['unknown_locations'] = sorted(set(unknown))
+        return public
+
+
 class History:
-    def __init__(self, roots, manifest_path, output, controls_path=None):
-        self.roots = sorted({Path(root).resolve() for root in roots})
-        if len({root.name for root in self.roots}) != len(self.roots):
-            raise ValueError('Evidence root names must be distinct for public source locators')
+    def __init__(self, roots, manifest_path, output, controls_path, *, location_roots=()):
+        self.locations = EvidenceRoots(roots, location_roots=location_roots)
+        self.roots = sorted(self.locations.roots.values())
+        if not self.roots:
+            raise ValueError('Supply at least one labeled evidence root')
         self.manifest_path = Path(manifest_path).resolve()
         self.manifest = load(self.manifest_path)
         self.manifest_hash = sha256(self.manifest_path)
-        self.control_path = (Path(controls_path).resolve() if controls_path else
-                             Path(__file__).resolve().parents[2] /
-                             'benchmarks/dune-bench/pre-release-human-controls-20261205.json')
-        self.control_hash = sha256(self.control_path)
-        self.output = Path(output).resolve()
-        if any(self.output == root or root in self.output.parents or
-               self.output in root.parents for root in self.roots):
-            raise ValueError('Output and read-only evidence roots must be disjoint')
+        self.control_path = Path(controls_path).resolve()
+        self.original_control_hash = sha256(self.control_path)
+        self.output = export_directory(output, [*self.roots, self.control_path])
         self.cells = {}
         for cell in self.manifest['cells']:
             if cell['tiers'] == ['smoke']:
@@ -214,7 +371,7 @@ class History:
         self.ends = {}
         self.job_starts = []
         self.rows = {}
-        self.files = {}
+        self.files = {'evidence/controls.json': self.locations.public_document(load(self.control_path))}
         self.source_files = {}
         self.excluded = []
         self.runtime = {}
@@ -225,61 +382,14 @@ class History:
         self.original_comparisons = {}
         self.created = None
 
-    def locate(self, text):
-        path = Path(text)
-        matches = set()
-        for root in self.roots:
-            if path == root or root in path.parents:
-                matches.add(path)
-            if root.name in path.parts:
-                index = path.parts.index(root.name)
-                matches.add(root.joinpath(*path.parts[index + 1:]))
-        matches = {path for path in matches if path.exists()}
-        if len(matches) != 1:
-            raise ValueError(f'Unavailable or ambiguous evidence locator: {text}')
-        return matches.pop()
-
-    def source(self, path):
-        path = Path(path).resolve()
-        for root in self.roots:
-            if path == root or root in path.parents:
-                return (Path(root.name) / path.relative_to(root)).as_posix()
-        raise ValueError(f'Evidence outside supplied roots: {path}')
 
     def source_file(self, path):
         path = Path(path)
-        label = self.source(path)
+        label = self.locations.source(path)
         if label not in self.source_files:
             self.source_files[label] = {'path': label, 'sha256': sha256(path)}
         return self.source_files[label]
 
-    def clean(self, value, provenance=None, pointer=''):
-        if isinstance(value, dict):
-            return {key: (item if key == 'historical_path_provenance' else
-                          self.clean(item, provenance, pointer + '/' + key.replace('~', '~0').replace('/', '~1')))
-                    for key, item in value.items()}
-        if isinstance(value, list):
-            return [self.clean(item, provenance, pointer + '/' + str(index))
-                    for index, item in enumerate(value)]
-        if isinstance(value, str):
-            original = value
-            for root in self.roots:
-                value = value.replace(str(root), '<outputs>/' + root.name)
-            for pattern, replacement in PATH_PREFIXES:
-                value = pattern.sub(replacement, value)
-            if value.startswith('/'):
-                value = '<runtime>/' + Path(value).name
-            if provenance is not None and value != original:
-                provenance[pointer] = original
-        return value
-
-    def public_document(self, value):
-        provenance = {}
-        public = self.clean(value, provenance)
-        if provenance:
-            public['historical_path_provenance'] = {
-                **public.get('historical_path_provenance', {}), **provenance}
-        return public
 
     def events(self):
         for root in self.roots:
@@ -292,7 +402,7 @@ class History:
                         try:
                             event = json.loads(line)
                         except json.JSONDecodeError as error:
-                            raise ValueError(f'Invalid dispatcher journal {self.source(path)}:{line_number}: {error}') from error
+                            raise ValueError(f'Invalid dispatcher journal {self.locations.source(path)}:{line_number}: {error}') from error
                         timestamp = event.get('time')
                         if not isinstance(timestamp, (int, float)):
                             continue
@@ -309,7 +419,7 @@ class History:
                             locator = command[command.index('--results') + 1]
                         if locator:
                             try:
-                                directory = self.locate(locator)
+                                directory = self.locations.locate(locator)
                             except ValueError:
                                 continue  # No retained game at a queued/deferred launch path.
                             self.starts[directory] = min(self.starts.get(directory, timestamp), timestamp)
@@ -365,14 +475,14 @@ class History:
                 if identity.get(key) != row.get(key):
                     raise ValueError(f'Frozen identity mismatch: {row["game_id"]}/{key}')
             self.add_row(row)
-            record = self.record(self.locate(row['path']), identity)
+            record = self.record(self.locations.locate(row['path']), identity)
             self.frozen_identities.append({'game_id': record['id'],
-                                           'source': self.source(record['path']),
+                                           'source': self.locations.source(record['path']),
                                            'score_sha256': record['score_hash'],
                                            'model': row['model'], 'cohort': row['cohort']})
         for row in inputs['excluded_attempts']:
             self.add_row(row)
-            self.record(self.locate(row['path']))
+            self.record(self.locations.locate(row['path']))
         for evidence_root in self.roots:
             for name in ('primary-ladder-current.json', 'canonical-standard-rows.json',
                          'report-data-current.json', 'uncapped/rows.json',
@@ -396,7 +506,7 @@ class History:
                     self.source_file(path)
                     for game_id, entry in load(path).get('games', {}).items():
                         self.ledgers[game_id].append(entry)
-                        self.ledger_sources[game_id].append({'path': self.source(path), 'game_id': game_id,
+                        self.ledger_sources[game_id].append({'path': self.locations.source(path), 'game_id': game_id,
                                                              'entry_sha256': object_digest(entry)})
         # Indexes supplement only the original core. New breadth games are frozen
         # by the variety identities, never swept from a still-running dispatcher.
@@ -410,7 +520,7 @@ class History:
                                 tech=9, credits=3000, symmetric=1):
                 continue
             if row.get('directory') or row.get('path'):
-                directory = self.locate(row.get('directory') or row['path'])
+                directory = self.locations.locate(row.get('directory') or row['path'])
             else:
                 candidates = [root / 'minimax' / row['model'] / row['game'] for root in self.roots]
                 candidates = [path for path in candidates if (path / 'score.json').is_file()]
@@ -619,7 +729,7 @@ class History:
             aggregate['billed_receipt_calls'] = calls
             aggregate['spend_entry'] = json.loads(json.dumps(ledger_entry, sort_keys=True, allow_nan=False))
         if trace_path.is_file():
-            aggregate['model_turns_source'] = {'path': self.source(trace_path), 'sha256': trace_hash.hexdigest()}
+            aggregate['model_turns_source'] = {'path': self.locations.source(trace_path), 'sha256': trace_hash.hexdigest()}
         return aggregate
 
     def bundle(self, record):
@@ -630,7 +740,7 @@ class History:
         score = record['score']
         summary = record['summary']
         runtime_path = record['path'] / 'game' / 'run.log'
-        extract = {'game_id': record['id'], 'source': self.source(record['path']),
+        extract = {'game_id': record['id'], 'source': self.locations.source(record['path']),
                    'original_score_sha256': record['score_hash'],
                    'score': {key: score[key] for key in SCORE_FIELDS if key in score},
                    'run': score['run'], 'scorecard': score.get('scorecard', {}),
@@ -649,15 +759,12 @@ class History:
             path = record['path'] / name
             if path.is_file():
                 extract.setdefault('original_files', []).append(self.source_file(path))
-        self.files[relative.as_posix()] = self.public_document(extract)
+        self.files[relative.as_posix()] = self.locations.public_document(extract)
         return relative
 
     def evidence(self, relative, result_directory):
         # All generated evidence files are referenced relative to result.json.
         import os
-        if relative == self.control_path:
-            return {'path': Path(os.path.relpath(relative, result_directory)).as_posix(),
-                    'sha256': self.control_hash}
         value = self.files[relative.as_posix()]
         data = json_bytes(value)
         return {'path': Path(os.path.relpath(self.output / relative, result_directory)).as_posix(),
@@ -718,13 +825,15 @@ class History:
             'created_at': utc(self.created), 'sources': sorted(self.source_files.values(), key=lambda item: item['path']),
             'frozen_game_identities': self.frozen_identities,
             'original_completion_only_comparisons': self.original_comparisons,
+            'original_controls_sha256': self.original_control_hash,
             'runtime_identity': self.runtime,
             'limitations': 'Completion-only research comparisons are retained, not adopted as reliability scores. '
                            'Source/build identities are historical self-reports, not verified clean-build attestations. '
                            'Source locators are evidence-root-relative; original raw traces are not bundled.'}
-        self.files['evidence/cohort.json'] = self.public_document(self.files['evidence/cohort.json'])
-        self.files['evidence/audit.json'] = {'not_scored_later_attempts': audit,
-                                            'not_admitted': sorted(self.excluded, key=lambda item: item['game_id'])}
+        self.files['evidence/cohort.json'] = self.locations.public_document(self.files['evidence/cohort.json'])
+        self.files['evidence/audit.json'] = self.locations.public_document({
+            'not_scored_later_attempts': audit,
+            'not_admitted': sorted(self.excluded, key=lambda item: item['game_id'])})
         results = []
         for identity, cell_records in sorted(selected.items()):
             engine, model, effort = identity
@@ -765,7 +874,7 @@ class History:
                                    simulated_seconds=native['score']['seconds'] if native else None,
                                    digest=str(native['score']['digest']) if native else None,
                                    reference='native-' + reference['id'] if reference else None,
-                                   evidence=[self.evidence(self.control_path, directory)])
+                                   evidence=[self.evidence(Path('evidence/controls.json'), directory)])
                     cells.append(dict(cell_id=cell['id'], outcome=record['outcome'],
                                       simulated_seconds=record['score']['seconds'], wall_seconds=record['wall_seconds'],
                                       model_calls=record['model_calls'], reply_failures=record['reply_failures'],
@@ -785,7 +894,8 @@ class History:
                           'token_price_estimates_usd': {record['id']: record['token_price_estimate_usd'] for record in records
                                                        if record['token_price_estimate_usd'] is not None},
                           'cadences': sorted({self.cells[record['key']]['cadence'] for record in records}),
-                          'per_game_configuration_sha256': {record['id']: object_digest(self.clean(record['score']['run'])) for record in records},
+                          'per_game_configuration_sha256': {record['id']: object_digest(
+                              self.files[self.bundle(record).as_posix()]['run']) for record in records},
                           'game_order_basis': 'Recorded launch timestamp, then completion timestamp. Censored prefixes without clocks precede timed attempts in stable game-ID order; their actual relative order is unknown.',
                           'prompt': 'Recorded tuned builder guidance, management report and standing plans; no cross-game learning or human decisions.',
                           'recorded_runtime_identity': self.runtime}
@@ -819,12 +929,12 @@ class History:
                                      'Game version comes from actual native startup banners, preserving dev suffixes. Base metadata versions are retained separately; missing or mixed runtime versions are null, never guessed from current source.',
                                      'Original censored budget prefixes without stored clocks remain explicit attempts with null timestamps. Their relative ordering is not attested and cannot select a better resolved result.',
                                      'Partial tiers have explicit pending cells and no ranked full-tier win rate. The completion-only frozen research tables are not the scored leaderboard.'])
-                provenance = {}
-                result = self.clean(result, provenance)
-                if provenance:
-                    configuration = result['harness']['configuration']
-                    configuration['historical_path_provenance'] = provenance
-                    result['harness']['configuration_sha256'] = object_digest(configuration)
+                unknown = []
+                result = self.locations.clean(result, unknown)
+                configuration = result['harness']['configuration']
+                if unknown:
+                    configuration['unknown_locations'] = sorted(set(unknown))
+                result['harness']['configuration_sha256'] = object_digest(configuration)
                 validate_result(result, self.manifest)
                 results.append((slug + '/result.json', result))
         if not results:
@@ -841,17 +951,142 @@ class History:
                   f'{summary["model_calls"]} calls, cost={summary["cost_usd"]}')
 
 
+def _result_evidence(result):
+    for reference in result['integrity']['evidence']:
+        yield reference, False
+    for cell in result['cells']:
+        for reference in cell['evidence']:
+            yield reference, False
+        for reference in cell['control']['evidence']:
+            yield reference, True
+        for attempt in cell['attempts']:
+            for reference in attempt['evidence']:
+                yield reference, False
+    for cell in result['pending_attempts']:
+        for attempt in cell['attempts']:
+            for reference in attempt['evidence']:
+                yield reference, False
+
+
+def regenerate_frozen(frozen_root, manifest_path, output, controls_path, *, location_roots=()):
+    """Re-emit a closed frozen history package; never discover attempts or read live logs."""
+    frozen_root = Path(frozen_root).resolve()
+    controls_path = Path(controls_path).resolve()
+    output = export_directory(output, [frozen_root, controls_path])
+    locations = EvidenceRoots({'frozen-history': frozen_root,
+                               'historical-controls': controls_path.parent},
+                              location_roots=location_roots)
+    manifest_bytes = Path(manifest_path).read_bytes()
+    manifest = json.loads(manifest_bytes)
+    manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
+    control_bytes = controls_path.read_bytes()
+    control_hash = hashlib.sha256(control_bytes).hexdigest()
+    control = json.loads(control_bytes)
+    documents, envelopes, inputs = {}, {}, {}
+    for path in sorted(frozen_root.rglob('*.json')):
+        relative = path.relative_to(frozen_root)
+        name = relative.as_posix()
+        data = path.read_bytes()
+        value = json.loads(data)
+        inputs[name] = {'path': locations.source(path), 'sha256': hashlib.sha256(data).hexdigest()}
+        if len(relative.parts) == 2 and relative.name == 'result.json':
+            validate_result(value, manifest)
+            if value['harness']['configuration_sha256'] != object_digest(value['harness']['configuration']):
+                raise ValueError(f'Frozen configuration checksum mismatch: {name}')
+            if not value['run_before_release']:
+                raise ValueError('Frozen history regeneration cannot attest a canonical run')
+            envelopes[name] = value
+        elif relative.parts[0] == 'evidence':
+            documents[name] = value
+        else:
+            raise ValueError(f'Not a frozen history envelope or evidence document: {name}')
+    if not envelopes or 'evidence/cohort.json' not in documents:
+        raise ValueError('Supply a complete frozen history package with envelopes and cohort evidence')
+    references = {}
+    for name, result in envelopes.items():
+        references[name] = []
+        for reference, is_control in _result_evidence(result):
+            if is_control:
+                target, digest = 'evidence/controls.json', control_hash
+            else:
+                path = (frozen_root / Path(name).parent / reference['path']).resolve()
+                if frozen_root not in path.parents:
+                    raise ValueError(f'Frozen envelope evidence escapes the supplied package: {name}')
+                target = path.relative_to(frozen_root).as_posix()
+                if target not in documents:
+                    raise ValueError(f'Missing frozen envelope evidence: {target}')
+                digest = inputs[target]['sha256']
+            if reference['sha256'] != digest:
+                raise ValueError(f'Frozen evidence checksum mismatch: {name}/{target}')
+            references[name].append((reference, target))
+    files = {name: locations.public_document(value) for name, value in documents.items()}
+    files['evidence/controls.json'] = locations.public_document(control)
+    cohort = files['evidence/cohort.json']
+    cohort['frozen_export_inputs'] = {
+        'manifest_sha256': sorted({result['suite']['manifest_sha256'] for result in envelopes.values()}),
+        'files': [inputs[name] for name in sorted(inputs)],
+        'controls': {'path': locations.source(controls_path), 'sha256': control_hash}}
+    public_runs = {}
+    for name, value in files.items():
+        if name.startswith('evidence/games/') and isinstance(value, dict) and 'run' in value:
+            game_id = value['game_id']
+            if game_id in public_runs:
+                raise ValueError(f'Duplicate frozen game evidence: {game_id}')
+            public_runs[game_id] = value['run']
+    file_hashes = {name: hashlib.sha256(json_bytes(value)).hexdigest() for name, value in files.items()}
+    for name, result in envelopes.items():
+        result['suite']['manifest_sha256'] = manifest_hash
+        for reference, target in references[name]:
+            reference['path'] = posixpath.relpath(target, posixpath.dirname(name))
+            reference['sha256'] = file_hashes[target]
+        configuration = result['harness']['configuration']
+        if 'per_game_configuration_sha256' in configuration:
+            configuration['per_game_configuration_sha256'] = {
+                game_id: object_digest(public_runs[game_id])
+                for game_id in configuration['per_game_configuration_sha256']}
+        unknown = []
+        public = locations.clean(result, unknown)
+        configuration = public['harness']['configuration']
+        if unknown:
+            configuration['unknown_locations'] = sorted(set(unknown))
+        public['harness']['configuration_sha256'] = object_digest(configuration)
+        validate_result(public, manifest)
+        files[name] = public
+    # Every source checksum and resulting envelope validates before any output write.
+    for name, value in files.items():
+        write_if_changed(output / name, value)
+    for name in envelopes:
+        result = files[name]
+        summary = result['summary']
+        print(f'{name}: {result["status"]} {summary["resolved"]}/{summary["total"]}, '
+              f'{summary["wins"]}W/{summary["losses"]}L/{summary["reply_failures"]}reply, '
+              f'{summary["model_calls"]} calls, cost={summary["cost_usd"]}')
+    return files
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--evidence-root', action='append', required=True,
-                        help='Read-only historical evidence root; repeat for skirmish, AWS and why-it-wins roots')
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--evidence-root', action='append', type=named_root,
+                        metavar='LABEL=LOCALPATH',
+                        help='Read-only retained evidence tree with a stable public label; repeat as needed')
+    source.add_argument('--frozen-export-root', type=Path,
+                        help='Closed historical export to regenerate without reading live logs or selecting attempts')
+    parser.add_argument('--location-root', action='append', default=[], type=named_root,
+                        metavar='LABEL=RECORDEDPATH',
+                        help='Explicit recorded source/runtime/evidence prefix; repeat for relocated or remote roots')
     parser.add_argument('--manifest', required=True, type=Path)
-    parser.add_argument('--controls', type=Path,
-                        help='Historical human-seat control evidence; defaults to the preserved pre-release archive')
+    parser.add_argument('--controls', required=True, type=Path,
+                        help='Historical human-seat control archive; a privacy-cleaned copy is bundled')
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
     try:
-        History(args.evidence_root, args.manifest, args.output, args.controls).run()
+        if args.frozen_export_root is not None:
+            regenerate_frozen(args.frozen_export_root, args.manifest, args.output, args.controls,
+                              location_roots=args.location_root)
+        else:
+            History(args.evidence_root, args.manifest, args.output, args.controls,
+                    location_roots=args.location_root).run()
     except (ValueError, KeyError, OSError) as error:
         parser.exit(1, f'History import rejected: {error}\n')
 

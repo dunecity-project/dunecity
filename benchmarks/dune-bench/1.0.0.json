@@ -3,7 +3,7 @@
   "suite_id": "dune-bench",
   "suite_version": "1.0.0",
   "seat_route": "observer",
-  "description": "Observer-only builder-seat benchmark with real native references for all146 cells. Standard is the default ranked breadth tier; core freezes eight legacy game/cadence settings, not the superseded idle-human route. Full covers all144 generated, harder-start and admitted authored cells; smoke2 is unranked. Historical human data is research only. Call/cost ranges are broad planning estimates, not measured observer-tier costs or quotas.",
+  "description": "Observer-only builder-seat benchmark with retained private native observations for all146 unchanged cells; clean-source re-recording and publication remain pending. Standard is the default ranked breadth tier; core freezes eight legacy game/cadence settings, not the superseded idle-human route. Full covers all144 generated, harder-start and admitted authored cells; smoke2 is unranked. Historical human data is research only. Call/cost ranges are broad planning estimates, not measured observer-tier costs or quotas.",
   "tiers": {
     "smoke": {
       "description": "Two separate one-minute Medium setup checks, one per house; no ranking.",
@@ -5124,69 +5124,70 @@
   ],
   "control_reference": {
     "path": "benchmarks/dune-bench/1.0.0-controls.json",
-    "sha256": "be639f0366304b6259017c30c568cc64f87d614c29b14255e4dc724957bba9e6",
-    "description": "Canonical fixed-observer per-cell native yardsticks only. Earlier human data and route diagnosis are explicitly pre-release research, never canonical controls."
+    "sha256": "5bbe039413c1cb490539c22d894d9d773d6e1b039727479e1255da7c9c2aea48",
+    "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/index.json",
+    "description": "Compact index of retained private observer observations. Each cell has outcome, end digest, cycle and the URL/SHA-256 of its complete sanitized reference record in the website repository. URLs reserve the layout, not a public upload or clean-source qualification; original external native/build evidence keeps its own distinct hashes."
   },
   "exclusions": [
     {
       "map": "data/maps/multiplayer/2P - 128x128 - 1v1 - Habbanya-Penny.ini",
       "reason": "Observer native zero-win physical start: Player1 3/4, Player2 0/4. Detailed first-refinery times, income snapshots and house wins are retained; this is not a terrain-only causal verdict.",
-      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+      "evidence": "https://dunelegacy.com/bench-results/archives/20261205/1.0.0-controls.json#authored_fairness"
     },
     {
       "map": "data/maps/multiplayer/2P - 128x128 - 1v1 - Habbanya-Penny Revised.ini",
       "reason": "Observer native zero-win physical start: Player1 0/4, Player2 3/4. Detailed first-refinery times, income snapshots and house wins are retained; this is not a terrain-only causal verdict.",
-      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+      "evidence": "https://dunelegacy.com/bench-results/archives/20261205/1.0.0-controls.json#authored_fairness"
     },
     {
       "map": "data/maps/multiplayer/2P - 128x128 - 1v1 - Sihaya-Ferryman.ini",
       "reason": "Observer native opening failure: Player1 0/4, Player2 4/4. Detailed first-refinery times, income snapshots and house wins are retained; this is not a terrain-only causal verdict.",
-      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+      "evidence": "https://dunelegacy.com/bench-results/archives/20261205/1.0.0-controls.json#authored_fairness"
     },
     {
       "map": "data/maps/multiplayer/2P - 128x128 - Deserted Revised.ini",
       "reason": "Observer native zero-win physical start: Player2 0/4, Player1 2/4. Detailed first-refinery times, income snapshots and house wins are retained; this is not a terrain-only causal verdict.",
-      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+      "evidence": "https://dunelegacy.com/bench-results/archives/20261205/1.0.0-controls.json#authored_fairness"
     },
     {
       "map": "data/maps/singleplayer/2P - 128x128 - Habbanya Crescent.ini",
       "reason": "Observer native zero-win physical start: Atreides 0/2, Harkonnen 2/2. Detailed first-refinery times, income snapshots and house wins are retained; this is not a terrain-only causal verdict.",
-      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+      "evidence": "https://dunelegacy.com/bench-results/archives/20261205/1.0.0-controls.json#authored_fairness"
     },
     {
       "map": "data/maps/singleplayer/2P - 128x128 - Sihaya Basin.ini",
       "reason": "Observer native zero-win physical start: Atreides 0/2, Harkonnen 2/2. Detailed first-refinery times, income snapshots and house wins are retained; this is not a terrain-only causal verdict.",
-      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+      "evidence": "https://dunelegacy.com/bench-results/archives/20261205/1.0.0-controls.json#authored_fairness"
     },
     {
       "map": "data/maps/singleplayer/2P - 256x256 - Twin Cities.ini",
       "reason": "Observer native zero-win physical start: Player1 0/4, Player2 4/4. Detailed first-refinery times, income snapshots and house wins are retained; this is not a terrain-only causal verdict.",
-      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+      "evidence": "https://dunelegacy.com/bench-results/archives/20261205/1.0.0-controls.json#authored_fairness"
     },
     {
       "map": "data/maps/singleplayer/2P - 64x64 - Duality.ini",
       "reason": "Observer native zero-win physical start: Player1 0/4, Player2 3/4. Detailed first-refinery times, income snapshots and house wins are retained; this is not a terrain-only causal verdict.",
-      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+      "evidence": "https://dunelegacy.com/bench-results/archives/20261205/1.0.0-controls.json#authored_fairness"
     },
     {
       "map": "data/maps/multiplayer/2P - 64x64 - Face Off.ini",
       "reason": "Observer native opening failure: Player1 4/4, Player2 0/4. Detailed first-refinery times, income snapshots and house wins are retained; this is not a terrain-only causal verdict.",
-      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+      "evidence": "https://dunelegacy.com/bench-results/archives/20261205/1.0.0-controls.json#authored_fairness"
     },
     {
       "map": "data/maps/singleplayer/2P - 64x64 - North vs. South.ini",
       "reason": "Observer native zero-win physical start: Player1 0/4, Player2 3/4. Detailed first-refinery times, income snapshots and house wins are retained; this is not a terrain-only causal verdict.",
-      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+      "evidence": "https://dunelegacy.com/bench-results/archives/20261205/1.0.0-controls.json#authored_fairness"
     },
     {
       "map": "data/maps/singleplayer/2P - 64x64 - Twin Fists.ini",
       "reason": "Observer native opening failure: Player1 4/4, Player2 0/4. Detailed first-refinery times, income snapshots and house wins are retained; this is not a terrain-only causal verdict.",
-      "evidence": "benchmarks/dune-bench/1.0.0-controls.json#authored_fairness"
+      "evidence": "https://dunelegacy.com/bench-results/archives/20261205/1.0.0-controls.json#authored_fairness"
     },
     {
       "map": "data/maps/singleplayer/3P - 128x128 - Habbanya Narrows.ini",
       "reason": "INVALID_SETUP: historical controlled team1 faced two allied houses on team2, not a two-player duel; withdrawn, never a model loss.",
-      "evidence": "benchmarks/dune-bench/pre-release-human-controls-20261205.json#authored_fairness"
+      "evidence": "https://dunelegacy.com/bench-results/archives/20261205/pre-release-human-controls-20261205.json#authored_fairness"
     }
   ],
   "planned_modes": [
