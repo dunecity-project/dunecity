@@ -227,7 +227,7 @@ def control_case(build, results, probe_args=()):
         env = dict(game.env, AGENT_SEAT_PLAIN_CONTROL='1')
         env.pop('AGENT_SEAT_READ_FD', None)
         env.pop('AGENT_SEAT_WRITE_FD', None)
-        with native_launch(build), (results / 'plain-launcher.log').open('w') as log:
+        with native_launch(build, results/'plain'), (results / 'plain-launcher.log').open('w') as log:
             subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
         text = (results / 'plain/run.log').read_text()
         matches = re.findall(r'PROBE_DIGEST: cycle=(\d+) digest=([0-9a-f]+) final=1', text)
