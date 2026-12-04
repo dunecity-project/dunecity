@@ -113,7 +113,7 @@ class HarnessReceipts(unittest.TestCase):
         self.assertEqual(plan.ready(dict(builders=[])), [])
         self.assertEqual(plan.context(), [])
 
-    def test_automatic_rejection_wakes_model_before_silent_deadline(self):
+    def test_automatic_rejection_waits_for_timer_without_retrying_the_head(self):
         game = WindowGame(rejected=True)
         plan = loop.StandingPlan()
         plan.update([dict(builder=9, orders=[dict(op='plan', item=18, at=[2, 2])])], game.state)
@@ -121,7 +121,7 @@ class HarnessReceipts(unittest.TestCase):
         state, _ = loop.advance_window(game, game.state, 30, 30, wake_policy='idle',
                                        standing=plan, automatic=automatic)
         self.assertFalse(state['done'])
-        self.assertLessEqual(state['seconds'], 11)
+        self.assertEqual(state['seconds'], 30)
         self.assertGreater(state['turn_id'], automatic[0]['turn_id'])
         self.assertEqual(plan.context()[0]['blocked_reason'], 'invalid site')
         self.assertEqual(plan.context()[0]['orders'][0]['at'], [2, 2])
@@ -144,7 +144,7 @@ class HarnessReceipts(unittest.TestCase):
         game = WindowGame(blocked=True)
         state, _ = loop.advance_window(game, game.state, 30, 30, wake_policy='idle')
         self.assertFalse(state['done'])
-        self.assertEqual(state['seconds'], 10)
+        self.assertEqual(state['seconds'], 30)
         self.assertEqual(game.sent, [])
 
     def test_automatic_batch_preserves_an_urgent_all_mode_wake(self):
@@ -156,6 +156,35 @@ class HarnessReceipts(unittest.TestCase):
         self.assertLessEqual(state['seconds'], 11)
         self.assertGreater(state['turn_id'], automatic[0]['turn_id'])
         self.assertEqual(len(game.sent), 1)
+
+    def test_combat_loss_storm_cannot_rewake_a_rejected_repair(self):
+        class BattleNoise(WindowGame):
+            def advance(self, seconds):
+                self.state = dict(self.state, turn_id=self.state['turn_id'] + 1,
+                                  seconds=self.state['seconds'] + 1,
+                                  alerts=[dict(event='object_lost', id=1000 + self.state['turn_id'], item=36)])
+                return self.state
+        game = BattleNoise()
+        cadence = loop.DecisionCadence()
+        cadence.record([dict(op='repair', builder=9)],
+                       [dict(ok=False, reason='repair needs a damaged, non-repairing building and credits')], decision=True)
+        state, segments = loop.advance_window(game, game.state, 60, 60, cadence=cadence)
+        self.assertEqual(state['seconds'], 60)
+        self.assertEqual(segments, 60)
+        self.assertEqual(cadence.context()[0]['order'], dict(op='repair', builder=9))
+        self.assertIn('non-repairing', cadence.context()[0]['reason'])
+        self.assertEqual(game.sent, [])
+
+    def test_real_decision_gap_applies_only_to_nonurgent_wakes(self):
+        cadence = loop.DecisionCadence()
+        cadence.last_started = 100
+        with patch.object(loop.time, 'monotonic', side_effect=[102, 105]), patch.object(loop.time, 'sleep') as sleep:
+            self.assertEqual(cadence.pace(5), 3)
+            sleep.assert_called_once_with(3)
+        cadence.urgent = True
+        with patch.object(loop.time, 'monotonic', return_value=106), patch.object(loop.time, 'sleep') as sleep:
+            self.assertEqual(cadence.pace(5), 0)
+            sleep.assert_not_called()
 
     def test_compact_counts_execute_the_chosen_sequence_exactly_then_stop(self):
         state = dict(builders=[dict(id=9, idle=True, options=[dict(item=41, at_unit_cap=False),
