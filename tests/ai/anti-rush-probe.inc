@@ -152,8 +152,8 @@ inline void run() {
         require(!guarded.emptyArmyOpening, "An advanced starting kit must stand down");
         for (const auto* event : events) require(guarded.fired[event] == 0,
             "The protected starting kit still received an opening intervention");
-        require(guarded.producerUpgrades > 0 && guarded.producerUpgrades == off.producerUpgrades,
-            "Standing down must restore real paid producer upgrades");
+        require(guarded.digest == off.digest,
+            "Standing down must preserve the entire ordinary fortress world, not just its purchase counts");
         require(guarded.militaryBuilt == off.militaryBuilt && guarded.workers == off.workers,
             "Standing down changed ordinary fortress production");
     }
