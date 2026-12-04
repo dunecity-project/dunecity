@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Timeline accounting, mismatched evidence and untrusted model-note regressions."""
 import copy
+import gzip
+import hashlib
 from html.parser import HTMLParser
 import json
 from pathlib import Path
@@ -69,6 +71,20 @@ def fixture(folder, notes='Save money for the next tank.'):
 
 
 class WatchReceipts(unittest.TestCase):
+    def test_compressed_recording_uses_real_source_filename_and_hash(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            fixture(folder)
+            plain = folder / 'turns.jsonl'
+            payload = gzip.compress(plain.read_bytes(), mtime=0)
+            (folder / 'turns.jsonl.gz').write_bytes(payload)
+            plain.unlink()
+            data = watch_data(folder)
+            self.assertEqual(data['digest'], 'native-final')
+            self.assertEqual(data['native_trace'], 'turns.jsonl.gz')
+            self.assertEqual(set(data['sources']), {'score.json', 'turns.jsonl.gz'})
+            self.assertEqual(data['sources']['turns.jsonl.gz'], hashlib.sha256(payload).hexdigest())
+
     def test_completions_are_physical_events_not_orders_or_delivery_counters(self):
         with TemporaryDirectory() as tmp:
             folder = Path(tmp)

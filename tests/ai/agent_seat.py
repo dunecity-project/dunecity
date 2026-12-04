@@ -7,13 +7,16 @@ plans, queues, turn IDs and retry receipts. This module owns its child and trans
 import argparse
 from contextlib import contextmanager
 import fcntl
+import gzip
 import json
 import os
 from pathlib import Path
 import selectors
+import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import uuid
 
@@ -162,13 +165,62 @@ def native_launch(build_dir, results=None):
         time.sleep(1)
 
 
+class NativeTrace:
+    """Stream the unchanged native recording to gzip without accumulating game states."""
+    def __init__(self, path):
+        self.path = Path(path)
+        self.read_fd, self.write_fd = os.pipe()
+        self.error = None
+        self.thread = threading.Thread(target=self._copy)
+        self.thread.start()
+
+    def _copy(self):
+        try:
+            with os.fdopen(self.read_fd, 'rb') as source, gzip.open(self.path, 'wb', compresslevel=1) as target:
+                shutil.copyfileobj(source, target, length=65536)
+        except OSError as error:
+            self.error = error
+
+    def release_writer(self):
+        if self.write_fd is not None:
+            os.close(self.write_fd)
+            self.write_fd = None
+
+    def finish(self):
+        self.release_writer()
+        self.thread.join()
+        if self.error is not None:
+            raise OSError('Native trace recording failed: ' + str(self.path)) from self.error
+
+
+def trace_path(directory):
+    directory = Path(directory)
+    compressed, plain = directory / 'turns.jsonl.gz', directory / 'turns.jsonl'
+    if compressed.exists() and plain.exists() and (directory / 'score.json').exists():
+        if json.loads((directory / 'score.json').read_text()).get('run', {}).get('native_trace') == plain.name:
+            return plain
+    return compressed if compressed.exists() else plain
+
+
+def open_trace(directory):
+    """Read current compressed recordings and historical uncompressed evidence."""
+    path = trace_path(directory)
+    return gzip.open(path, 'rt') if path.suffix == '.gz' else path.open()
+
+
+def trace_rows(directory):
+    with open_trace(directory) as stream:
+        for line in stream:
+            yield json.loads(line)
+
+
 class Game:
     def __init__(self, build_dir, results, *, preset='builder', seed=42, minutes=5,
                  mod='vanilla', level=4, fog=False, credit_floor=500, timeout=180,
                  extra_args=(), skirmish=None, custom_map=None, house='harkonnen',
                  partner_difficulty='hard', enemy_difficulty='easy', swap_starts=False,
                  scenario_sides=None, enemy_style=None, observer=False, versus=False,
-                 opponent_preset='builder'):
+                 opponent_preset='builder', compact_log=False):
         if preset not in ('builder', 'none'):
             raise ValueError('MVP presets: builder or none')
         if opponent_preset not in ('builder', 'none'):
@@ -222,10 +274,14 @@ class Game:
             self.buffer = b''
             self.selector = selectors.DefaultSelector()
             self.selector.register(self.read_fd, selectors.EVENT_READ)
+            self.trace = NativeTrace(self.results / 'turns.jsonl.gz') if compact_log else None
+            log_fds = (self.trace.write_fd,) if self.trace else ()
             self.env = dict(os.environ, AGENT_SEAT_GAME_ID=self.game_id,
                             AGENT_SEAT_READ_FD=str(native_read), AGENT_SEAT_WRITE_FD=str(native_write),
                             AGENT_SEAT_FOG=str(int(fog)), AGENT_SEAT_CREDIT_FLOOR=str(credit_floor),
-                            AGENT_SEAT_LOG=str(self.results / 'turns.jsonl'))
+                            AGENT_SEAT_LOG=f'/dev/fd/{self.trace.write_fd}' if self.trace else str(self.results / 'turns.jsonl'))
+            if self.trace:
+                self.env['AGENT_SEAT_LOG_FD'] = str(self.trace.write_fd)
             self.env.pop('MINIMAX_API_KEY', None)
             if versus:
                 self.env.update(AGENT_SEAT_VERSUS='1', AGENT_SEAT_OPPONENT_PRESET=opponent_preset)
@@ -234,12 +290,14 @@ class Game:
             if enemy_style:
                 self.env['BALANCE_HOUSE_STYLES'] = f'{1 if house == "harkonnen" else 0}={enemy_style}'
             try:
-                self.process = subprocess.Popen(self.command, env=self.env, stdout=self.log, stderr=self.log,
-                                                pass_fds=(native_read, native_write), start_new_session=True)
-            finally:
-                os.close(native_read)
-                os.close(native_write)
-            try:
+                try:
+                    self.process = subprocess.Popen(self.command, env=self.env, stdout=self.log, stderr=self.log,
+                                                    pass_fds=(native_read, native_write, *log_fds), start_new_session=True)
+                finally:
+                    os.close(native_read)
+                    os.close(native_write)
+                    if self.trace:
+                        self.trace.release_writer()
                 self.state = self._read()
                 if self.state.get('game_id') != self.game_id:
                     raise RuntimeError('Native game did not acknowledge the requested seat')
@@ -311,7 +369,8 @@ class Game:
         if self.closed:
             return
         self.closed = True
-        if hasattr(self, 'process') and self.process.poll() is None:
+        # A crashed launcher can leave the native child holding the recording pipe.
+        if hasattr(self, 'process'):
             try:
                 os.killpg(self.process.pid, signal.SIGTERM)
             except ProcessLookupError:
@@ -329,6 +388,8 @@ class Game:
         os.close(self.read_fd)
         os.close(self.write_fd)
         self.log.close()
+        if self.trace:
+            self.trace.finish()
 
     def __enter__(self):
         return self
@@ -359,6 +420,7 @@ def arguments(parser):
     parser.add_argument('--level', type=int, choices=range(1, 10), default=4)
     parser.add_argument('--fog', action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument('--observer', action='store_true', help='Use the test-only houseless observer; authorize building as the own QuantBot')
+    parser.add_argument('--plain-trace', action='store_true', help='Record legacy uncompressed turns.jsonl for external consumers')
     parser.add_argument('--credit-floor', type=int, default=500)
     parser.add_argument('--timeout', type=int, default=180)
     parser.add_argument('--prebuilt-probe', type=Path, help='Reuse an explicitly pinned native seat probe')
@@ -381,7 +443,7 @@ def game_from_args(args):
                 skirmish=args.skirmish, custom_map=args.custom_map, house=args.house,
                 partner_difficulty=args.partner_difficulty, enemy_difficulty=args.enemy_difficulty,
                 swap_starts=args.swap_starts, scenario_sides=args.scenario_sides,
-                enemy_style=args.enemy_style, observer=args.observer)
+                enemy_style=args.enemy_style, observer=args.observer, compact_log=not args.plain_trace)
 
 
 def main():

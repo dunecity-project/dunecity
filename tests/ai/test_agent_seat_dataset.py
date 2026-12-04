@@ -1,7 +1,10 @@
 """Small, isolated curation fixtures: no game process or model invocation."""
 import copy
+import gzip
 import importlib.util
 import json
+import os
+from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
 import unittest
@@ -48,6 +51,29 @@ def fixture(root, name='game', game_id='fixture', control=False):
 
 
 class DatasetTests(unittest.TestCase):
+    def test_compressed_native_provenance_date_and_incremental_refresh(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / 'sources'
+            root.mkdir()
+            folder = fixture(root)
+            plain = folder / 'turns.jsonl'
+            compressed = folder / 'turns.jsonl.gz'
+            compressed.write_bytes(gzip.compress(plain.read_bytes(), mtime=0))
+            plain.write_text('stale plaintext from an earlier recording')
+            output = Path(temp) / 'dataset'
+            for day in (2, 3):
+                timestamp = datetime(2026, 12, day, tzinfo=timezone.utc).timestamp()
+                os.utime(compressed, (timestamp, timestamp))
+                dataset.build_dataset([root], output)
+                game = json.loads((output / 'games.jsonl').read_text())
+                order = json.loads((output / 'orders.jsonl').read_text())
+                self.assertEqual(game['date'], f'2026-12-{day:02}')
+                self.assertEqual(order['source_path'], str(compressed.resolve()))
+                self.assertTrue(order['completed'])
+            before = dataset.fingerprint(folder)
+            plain.write_text('changing an unused stale recording must not invalidate current input')
+            self.assertEqual(dataset.fingerprint(folder), before)
+
     def test_incremental_dedup_and_changed_game_replaces_children(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / 'source'
@@ -179,6 +205,10 @@ class DatasetTests(unittest.TestCase):
             root.mkdir()
             original = fixture(root)
             replay = fixture(root, 'replay', 'new-native-id')
+            for folder in (original, replay):
+                plain = folder / 'turns.jsonl'
+                (folder / 'turns.jsonl.gz').write_bytes(gzip.compress(plain.read_bytes(), mtime=0))
+                plain.unlink()
             (replay / 'replay-proof.json').write_text(json.dumps({'original': str(original), 'all_native_digests_equal': True}))
             # The replay can have been imported first, before its original root was supplied.
             first = dataset.build_dataset([replay], Path(temp) / 'dataset')

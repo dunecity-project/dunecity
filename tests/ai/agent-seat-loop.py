@@ -19,6 +19,15 @@ from agent_seat_report import ManagementReport, compact_state
 from agent_seat_watch import write_watch_page
 
 HARNESS_REVISION = 'cadence-v2'
+MAX_ANALYST_BYTES = 4000
+
+
+def read_analyst_brief(path):
+    text = Path(path).read_text()
+    if not text.strip() or len(text.encode()) > MAX_ANALYST_BYTES:
+        raise ValueError('Analyst brief must be nonempty and at most 4000 UTF-8 bytes')
+    return text
+
 
 INSTRUCTIONS = """You are DuneCity's economy and production planner. QuantBot moves the army,
 defends and drives harvesters. You choose EVERY building, unit, upgrade and research item.
@@ -618,6 +627,7 @@ def main():
                         help='Save RESULTS/watch.html: an offline build timeline, not an engine replay')
     parser.add_argument('--playbook-dir', type=Path, help='Curated playbooks mirrored to dunecity-play; never raw recall')
     parser.add_argument('--playbook-input', type=Path, help='Frozen curated text for a matched pair or held-out evaluation')
+    parser.add_argument('--analyst-brief', type=Path, help='Separate bounded observed analyst findings; research knowledge treatment, not ranked')
     parser.add_argument('--learning', choices=('on', 'off'), default='off',
                         help='ON injects the bounded curated playbook; both arms get automatic post-game review')
     parser.add_argument('--review-model', default='openai-codex/gpt-6.1-sol')
@@ -642,6 +652,9 @@ def main():
         parser.error('--learning on requires --playbook-dir')
     if args.playbook_input and args.learning != 'on':
         parser.error('--playbook-input is only meaningful with learning ON')
+    if args.analyst_brief and args.learning != 'on':
+        parser.error('--analyst-brief requires learning ON and is a separate research treatment')
+    brief = read_analyst_brief(args.analyst_brief) if args.analyst_brief else None
     if args.playbook_dir and (args.recall_command or args.lesson_command):
         parser.error('Curated playbooks replace raw recall/lesson hooks; choose one mechanism')
     args.results.mkdir(parents=True, exist_ok=True)
@@ -655,6 +668,11 @@ def main():
                  swap_starts=args.swap_starts, learning=args.learning, enemy_style=args.enemy_style)
     setup['effort'] = args.effort
     setup['harness_revision'] = HARNESS_REVISION
+    setup['native_trace'] = 'turns.jsonl' if args.plain_trace else 'turns.jsonl.gz'
+    setup['knowledge_treatment'] = 'playbook-plus-analyst-v1' if brief else 'playbook-only' if args.learning == 'on' else 'off'
+    if brief:
+        setup['analyst_brief'] = dict(file=str(args.analyst_brief), bytes=len(brief.encode()),
+                                      sha256=hashlib.sha256(brief.encode()).hexdigest(), ranked=False)
     setup['min_decision_wall_seconds'] = args.min_decision_wall_seconds
     setup['describe_match'] = args.describe_match
     setup['observation_detail'] = args.observation_detail
@@ -672,6 +690,9 @@ def main():
             from agent_seat_playbook import frozen_prompt, load_prompt
             knowledge = frozen_prompt(args.playbook_input) if args.playbook_input else load_prompt(args.playbook_dir, setup)
             (args.results / 'playbook-input.txt').write_text(knowledge)
+        if brief:
+            (args.results / 'analyst-brief-input.txt').write_text(brief)
+            knowledge += '\n\nAnalyst findings (observed cohorts; candidate guidance, separate from curator hypotheses):\n' + brief
         notes_file = args.notes_file or game.results / 'notes.json'
         notes, previous = '', None
         goals = []
@@ -817,6 +838,8 @@ def main():
             report_log.write(f"Execution: {final['execution_status']}; agent CLI calls {agent_calls}; decisions {turns}; "
                              f"tokens {token_usage.get('total', 'unreported')}; producer idle "
                              f"{idle_seconds:.1f}/{available_seconds:.1f}s.\n")
+        # Publish a terminal score only after the native recording is complete and flushed.
+        game.close()
         (game.results / 'score.json').write_text(json.dumps(final, indent=2) + '\n')
         if args.watch_page:
             write_watch_page(game.results)

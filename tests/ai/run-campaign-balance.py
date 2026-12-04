@@ -1303,7 +1303,7 @@ if args.strategy_probe:
     run_strategy_processes([str(binary), '--window', '--showlog', '--non-interactive'], strategy_runs,
                            args.strategy_workers, args.wall_timeout, pass_fds=cache_fds)
 elif args.agent_seat:
-    descriptors = tuple(int(env[key]) for key in ('AGENT_SEAT_READ_FD', 'AGENT_SEAT_WRITE_FD') if key in env)
+    descriptors = tuple(int(env[key]) for key in ('AGENT_SEAT_READ_FD', 'AGENT_SEAT_WRITE_FD', 'AGENT_SEAT_LOG_FD') if key in env)
     with (out/'run.log').open('w') as log:
         subprocess.run([str(binary), '--window', '--showlog', '--non-interactive'],
                        cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT,

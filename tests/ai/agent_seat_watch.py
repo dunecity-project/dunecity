@@ -2,16 +2,26 @@
 """Offline build-order timeline from native agent-seat receipts; not an engine replay."""
 import argparse
 from collections import Counter
+import gzip
 import hashlib
 import json
 from pathlib import Path
+from agent_seat import trace_path
 
 HOUSES = ('Harkonnen', 'Atreides', 'Ordos', 'Fremen', 'Sardaukar', 'Mercenary',
           'Neutral', 'Rebels', 'Custom', 'Wildspade', 'Kleshmersh', 'Tharpique')
 
 
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(65536), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def json_rows(path):
-    with path.open() as stream:
+    with (gzip.open(path, 'rt') if path.suffix == '.gz' else path.open()) as stream:
         for line in stream:
             yield json.loads(line)
 
@@ -19,15 +29,17 @@ def json_rows(path):
 def watch_data(folder):
     folder = Path(folder)
     final = json.loads((folder / 'score.json').read_text())
+    native_path = trace_path(folder)
     snapshots, pending, orders, events, names = {}, {}, [], {}, {}
     current_cycle = 0
-    for row in json_rows(folder / 'turns.jsonl'):
+    for row in json_rows(native_path):
         data, kind = row['data'], row['kind']
         if kind in ('state', 'observed', 'end', 'disconnect'):
             if data['game_id'] != final['game_id']:
                 raise ValueError('Native states and score belong to different games')
             current_cycle = data['cycle']
-            snapshots[current_cycle] = data
+            snapshots[current_cycle] = dict(digest=data['digest'], buildings=data['buildings'],
+                                            economy=data['economy'], army=data.get('army', {}))
             for collection in ('buildings', 'builders'):
                 for building in data.get(collection, []):
                     names[building['item']] = building['name']
@@ -88,8 +100,8 @@ def watch_data(folder):
                 build_sha=run.get('build_sha'), seed=run.get('seed'), mod=run.get('mod'),
                 fog=final['fog'], map=run.get('map'), frames=frames, events=timeline,
                 orders=orders, names=names, notes=notes, built=dict(sorted(built.items())),
-                sources={name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
-                         for name in ('score.json', 'turns.jsonl')})
+                native_trace=native_path.name,
+                sources={name: file_sha256(folder / name) for name in ('score.json', native_path.name)})
 
 
 PAGE = r'''<!doctype html>
@@ -121,7 +133,7 @@ const clock=s=>`${Math.floor(s/60)}:${Math.floor(s%60).toString().padStart(2,'0'
 $('subtitle').textContent=`${d.model} · ${d.house} vs ${d.opponent} · ${d.mod} · seed ${d.seed} · final result: ${d.outcome} at ${clock(d.seconds)} (${d.execution_status})`;
 $('house').textContent=d.house;$('time').max=d.seconds;
 $('totals').textContent='Completed during the game: '+Object.entries(d.built).map(([name,n])=>`${n} ${name}`).join(', ')+'.';
-$('provenance').textContent=`Game ${d.game_id}. Final cycle ${d.cycle}; native digest ${d.digest}. Build ${d.build_sha || 'unreported'}. Fog ${d.fog?'on':'off'}. Map: ${d.map}. SHA-256 score.json ${d.sources['score.json']}; turns.jsonl ${d.sources['turns.jsonl']}.`;
+$('provenance').textContent=`Game ${d.game_id}. Final cycle ${d.cycle}; native digest ${d.digest}. Build ${d.build_sha || 'unreported'}. Fog ${d.fog?'on':'off'}. Map: ${d.map}. SHA-256 score.json ${d.sources['score.json']}; ${d.native_trace} ${d.sources[d.native_trace]}.`;
 function cell(row,text){const td=document.createElement('td');td.textContent=text;row.append(td);}
 function table(id,rows,values){return rows.map(r=>{const tr=document.createElement('tr');tr.dataset.cycle=r.cycle;for(const value of values(r))cell(tr,value);tr.addEventListener('click',()=>{stop();$('time').value=r.cycle*.016;draw();});$(id).append(tr);return tr;});}
 const eventRows=table('events',d.events,e=>[clock(e.cycle*.016),e.label,e.name,`#${e.id}${e.builder==null?'':` / #${e.builder}`}`,e.at.join(', ')]);
@@ -167,7 +179,7 @@ def write_watch_page(folder, output=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('results', type=Path, help='Game containing score.json and turns.jsonl')
+    parser.add_argument('results', type=Path, help='Game containing score.json and turns.jsonl[.gz]')
     parser.add_argument('--output', type=Path, help='Default: RESULTS/watch.html')
     args = parser.parse_args()
     print(write_watch_page(args.results, args.output))

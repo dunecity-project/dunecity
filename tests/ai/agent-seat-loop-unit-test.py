@@ -13,6 +13,22 @@ loop = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(loop)
 
 
+class AnalystBriefTests(unittest.TestCase):
+    def test_brief_bound_counts_utf8_bytes_not_characters(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'brief.txt'
+            path.write_text('é' * 2001)
+            with self.assertRaisesRegex(ValueError, '4000 UTF-8 bytes'):
+                loop.read_analyst_brief(path)
+
+    def test_empty_brief_is_not_a_silent_third_arm(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'brief.txt'
+            path.write_text(' \n\t')
+            with self.assertRaisesRegex(ValueError, 'nonempty'):
+                loop.read_analyst_brief(path)
+
+
 class WindowGame:
     """An idle boundary followed by silence, including zero-funded native work."""
     def __init__(self, *, rejected=False, new_producer=False, blocked=False, urgent=False):
