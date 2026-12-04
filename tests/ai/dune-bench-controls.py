@@ -169,11 +169,16 @@ def retain(source, results, prefix, files, original):
     if original in files:
         return files[original]
     source = Path(source)
-    require(source.is_file() and not source.is_symlink(), 'Missing regular evidence: ' + str(source))
-    target = results / (prefix + '.' + str(len(files)) + '.' + source.name)
-    with source.open('rb') as incoming, target.open('xb') as outgoing:
-        shutil.copyfileobj(incoming, outgoing, 1024 * 1024)
-    record = dict(name=target.name, bytes=target.stat().st_size, sha256=digest(target))
+    require(source.is_file() and not source.is_symlink(), 'Missing regular evidence for ' + prefix + ': ' + str(source))
+    source_digest = digest(source)
+    target = results / (source_digest + '.' + source.name)
+    if target.exists():
+        require(target.is_file() and not target.is_symlink() and digest(target) == source_digest,
+                'Changed shared evidence: ' + target.name)
+    else:
+        with source.open('rb') as incoming, target.open('xb') as outgoing:
+            shutil.copyfileobj(incoming, outgoing, 1024 * 1024)
+    record = dict(name=target.name, bytes=target.stat().st_size, sha256=source_digest)
     files[original] = record
     return record
 

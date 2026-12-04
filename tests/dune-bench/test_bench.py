@@ -79,6 +79,17 @@ class AdapterConfiguration(unittest.TestCase):
         self.assertIn('--host', error.getvalue())
         self.assertIn('DUNECITY_HERMES_HOST', error.getvalue())
 
+    def test_native_report_rejects_empty_collections_without_starting_preparation(self):
+        with TemporaryDirectory() as directory:
+            for selection in (['--prepare-only'], ['--tier', 'smoke']):
+                with self.subTest(selection=selection):
+                    result = subprocess.run(
+                        [sys.executable, str(ROOT / 'tests/ai/dune-bench-controls.py'),
+                         '--results', directory, '--report', *selection],
+                        cwd=directory, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn('missing successful completion', result.stderr)
+
 
 class ManifestContract(unittest.TestCase):
     def test_public_manifest_and_compact_control_index_are_consistent(self):
