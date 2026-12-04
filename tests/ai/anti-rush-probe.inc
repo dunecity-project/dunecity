@@ -23,12 +23,14 @@ struct Result {
     int militaryBeforeThirdRefinery = 0, factoryWorkersBefore30 = 0;
     int completedRefineries = 0, freeRefineryWorkersArrived = 0;
     bool thirdRefineryBornFullHealth = false;
+    Uint32 firstAdequateArmyCycle = 0, firstHighTechCycle = 0;
+    int highTechBuilt = 0;
     std::uint64_t digest = 0;
 };
 
 Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180, int army = 0,
             const char* base = "medium", bool firstWave = false, bool guard = true, bool baseTempo = false,
-            bool thirdRefinery = false) {
+            bool thirdRefinery = false, bool transportDelay = false) {
     require(!currentGame, "Anti-rush worlds cannot overlap engine globals");
     require(ModManager::instance().setActiveMod("vanilla"), "Anti-rush vanilla fixture missing");
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
@@ -82,6 +84,7 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     config->force.rushFirstWave = firstWave;
     config->force.rushStartKitGuard = guard;
     config->force.rushThirdRefinery = thirdRefinery;
+    config->force.rushTransportDelay = transportDelay;
     if (baseTempo) {
         require(!bot->strategyPicked, "Readiness fixture must choose its tempo before the first AI update");
         config->strategy.random = false;
@@ -102,10 +105,23 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
             initialRefineries.insert(structure->getObjectID());
     std::array<int, UnitMixPolicy::kSlots> before{};
     for (size_t i = 0; i < before.size(); ++i) before[i] = owner->getNumBuiltItems(TechProductionProbe::vehicles[i]);
-    // The real update captures the starting kit after world objects exist.
+    const int initialHighTechBuilt = owner->getNumBuiltItems(Structure_HighTechFactory);
+    // Initial-kit scope is captured by the real controller update, not its constructor.
     while (bot->initialMilitaryValue < 0 && game->getGameCycleCount() < MILLI2CYCLES(3000))
         game->updateGameState();
     require(bot->initialMilitaryValue >= 0, "Native controller did not capture its starting kit");
+    if (transportDelay && !bareYard && !fortress && army == 0 && std::string(playerClass) != "qBotEasy") {
+        require(bot->rushTransportDelayActive(2399) && !bot->rushTransportDelayActive(2400),
+            "Transport gate must release at the completed-army threshold, never queued value");
+        const auto cycle = game->gameCycleCount;
+        game->gameCycleCount = MILLI2CYCLES(7 * 60000);
+        require(bot->rushTransportDelayActive(0), "Transport gate inherited the upgrade delay's deadline");
+        game->gameCycleCount = cycle;
+        const auto mode = bot->gameMode;
+        bot->gameMode = QuantBot::GameMode::Campaign;
+        require(!bot->rushTransportDelayActive(0), "Transport gate acted in a campaign");
+        bot->gameMode = mode;
+    }
     const bool easy = std::string(playerClass) == "qBotEasy";
     if (arm >= 0 && !easy && army == 0 && !fortress && !bareYard) {
         require(bot->rushOpeningActive(0), "Eligible opening switch is not active");
@@ -159,6 +175,10 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
                     && !initialRefineries.count(structure->getObjectID()))
                     result.thirdRefineryBornFullHealth = structure->getHealth() == structure->getMaxHealth();
         }
+        if (!result.firstAdequateArmyCycle && bot->militaryUnitValue() >= 2400)
+            result.firstAdequateArmyCycle = game->getGameCycleCount();
+        if (!result.firstHighTechCycle && owner->getNumBuiltItems(Structure_HighTechFactory) > initialHighTechBuilt)
+            result.firstHighTechCycle = game->getGameCycleCount();
         if (!result.firstWaveCycle && bot->customWave.launched) {
             result.firstWaveCycle = bot->customWave.launched;
             for (const auto id : bot->customWave.members)
@@ -195,6 +215,7 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     result.digest = ProbeDigest::deep(*game);
     result.completedRefineries = owner->getNumBuiltItems(Structure_Refinery) - builtRefineriesBefore;
     int factoryWorkerBirths = 0;
+    result.highTechBuilt = owner->getNumBuiltItems(Structure_HighTechFactory) - initialHighTechBuilt;
     auto& logger = AITelemetry::log();
     require(logger.enabled(), "Anti-rush activation assertions require the real decision log");
     logger.stream.flush();
@@ -231,6 +252,9 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         playerClass, side, int(thirdRefinery), result.thirdRefineryCycle, result.militaryBeforeThirdRefinery,
         result.workers, result.factoryWorkersBefore30, fired("rush_third_refinery"),
         result.completedRefineries, result.freeRefineryWorkersArrived);
+    SDL_Log("TRANSPORT_DELAY_CASE: class=%s house=%d on=%d holds=%d high_tech=%d first_tech=%u first_adequate_army=%u military_built=%d",
+        playerClass, side, int(transportDelay), fired("rush_transport_hold"), result.highTechBuilt,
+        result.firstHighTechCycle, result.firstAdequateArmyCycle, result.militaryBuilt);
     return result;
 }
 
@@ -315,13 +339,27 @@ inline void run() {
             require(on.completedRefineries == 1 && on.freeRefineryWorkersArrived == 1 && on.workers >= 2,
                 "Exactly one refinery must supply its free active worker without suppressing mandatory recovery");
             require(on.militaryBeforeThirdRefinery > 0, "The refinery starved parallel paid military production");
+        }
+    for (const auto* difficulty : {"qBotMedium", "qBotHard", "qBotBrutal"})
+        for (const auto house : {HOUSE_HARKONNEN, HOUSE_ATREIDES}) {
+            const auto off = play(difficulty, house, -1, 180);
+            auto on = play(difficulty, house, -1, 180, 0, "medium", false, true, false, false, true);
+            require(off.firstHighTechCycle > 0, "Transport fixture never offered the native first High-Tech purchase");
+            require(on.fired["rush_transport_hold"] > 0 && on.militaryBuilt > 0,
+                "Transport hold did not act through real purchases while paid military production continued");
+            require(on.firstHighTechCycle == 0
+                || (on.firstAdequateArmyCycle > 0 && on.firstHighTechCycle >= on.firstAdequateArmyCycle),
+                "First High-Tech completed without the required surviving army");
+            require(on.firstHighTechCycle == 0 || on.firstHighTechCycle > off.firstHighTechCycle,
+                "Transport experiment did not actually delay native technology");
+            require(on.workers >= 2, "Transport delay suppressed mandatory worker recovery");
             for (const auto& kit : std::array<std::pair<const char*, int>, 4>{{
                     {"cy", 0}, {"medium", 1}, {"medium", 3}, {"fortress", 0}}}) {
                 const auto baseline = play(difficulty, house, -1, 180, kit.second, kit.first, false, false);
                 auto scoped = play(difficulty, house, int(switches.size()), 180, kit.second, kit.first,
-                    true, true, false, true);
+                    true, true, false, true, true);
                 require(scoped.digest == baseline.digest, "Ready-base scope changed an excluded starting world");
-                for (const auto* event : {"rush_army_spending", "rush_upgrade_hold", "rush_first_wave", "rush_third_refinery"})
+                for (const auto* event : {"rush_army_spending", "rush_upgrade_hold", "rush_first_wave", "rush_third_refinery", "rush_transport_hold"})
                     require(scoped.fired[event] == 0, "A ready-base intervention escaped its initial-state scope");
             }
         }

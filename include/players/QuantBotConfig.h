@@ -1026,6 +1026,9 @@ struct QuantBotConfig {
         int rushWaveDefenceMarginPercent; ///< Combined visible-defence margin, 100..300; default 125.
         int rushWaveDefenceTurretWeightPercent; ///< Static-defence value weight, 100..800; default 400.
         bool rushThirdRefinery; ///< One early profitable refinery, allowing a legal interior site but preserving full foundations.
+        /// First High-Tech/Carryall waits for 2,400 surviving completed army value;
+        /// no six-minute bypass. Initial working-factory/no-army starts only.
+        bool rushTransportDelay;
         /// Extra tiles in a launcher spacing step and its Hunt stand-off (0 = legacy).
         /// Clamped to 0..2; other units keep their existing retreat distance.
         int launcherKiteExtraDistance;
