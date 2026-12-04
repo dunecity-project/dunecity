@@ -765,8 +765,35 @@ Coord QuantBot::findOpeningShoreLocation(const MCV* mcv) {
         geometry.sortedFrom = from;
     }
     const auto danger = buildingSiteDanger();
+    const bool recoverFirstSite = botConfig().force.firstMcvSiteRecovery
+        && gameMode == GameMode::Custom && !campaignPolicyApplies() && !currentGame->isCitySimEnabled()
+        && getHouse()->getNumItems(Structure_ConstructionYard) == 0
+        && getHouse()->getNumLostItems(Structure_ConstructionYard) == 0;
     for (const Coord at : geometry.sites)
         if (openingRefineryReachable(at, technology, danger.get())) {
+            if (recoverFirstSite) {
+                // The MCV must reach the origin before ordinary footprint clearance
+                // can run. Other footprint traffic retains that existing clearance.
+                // Read only our own units: their positions and orders are known.
+                const UnitBase* blocker = nullptr;
+                for (const auto* unit : getUnitList()) {
+                    if (unit == mcv || unit->getOwner() != getHouse() || !unit->isActive()
+                        || !unit->isAGroundUnit() || unit->isMoving()
+                        || unit->getDestination() != unit->getLocation()) continue;
+                    if (unit->getLocation() == at) {
+                        blocker = unit;
+                        break;
+                    }
+                }
+                if (blocker) {
+                    if (AITelemetry::log().enabled())
+                        traceDecision("first_mcv_site_recovery", AITelemetry::Record().set("mcv", mcv->getObjectID())
+                            .set("result", "stationary_own_origin").set("unit", blocker->getObjectID())
+                            .set("x", at.x).set("y", at.y).set("unit_x", blocker->getLocation().x)
+                            .set("unit_y", blocker->getLocation().y));
+                    continue;
+                }
+            }
             if (AITelemetry::log().enabled())
                 traceDecision("mcv_opening_shore", AITelemetry::Record().set("mcv", mcv->getObjectID())
                     .set("result", "shore_found").set("x", from.x).set("y", from.y)

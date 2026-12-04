@@ -849,6 +849,9 @@ StrikeStagingHoldMinutes=3
 # First income only: at the ordinary concrete-expansion cash cutoff, bridge visible,
 # safe rock to a fully founded Refinery if none is reachable. Custom non-city only.
 FirstRefineryBridge=0
+# Stateless first custom non-city spice-dependent yard recovery: reject candidate
+# origins occupied by the house's stationary units; ordinary footprint clearance stays.
+FirstMcvSiteRecovery=0
 # Stateless existing-composition/technology experiment; paired outcomes rejected adoption.
 # Default OFF. No saved budget, save-format change or protocol change.
 SimpleTechSavings=0

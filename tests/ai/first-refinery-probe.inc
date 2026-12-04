@@ -10,9 +10,54 @@ inline void observe(Game& game) {
     static std::array<bool, NUM_HOUSES> refinerySeen{}, stallSeen{};
     if (!enabled()) return;
     const Uint32 cycle = game.getGameCycleCount();
+    static const bool mcvAudit = std::getenv("BALANCE_FIRST_REFINERY_MCV_AUDIT") != nullptr;
     for (int h = 0; h < NUM_HOUSES; ++h) {
         const House* house = game.getHouse(h);
         if (!house || house->getPlayerList().empty()) continue;
+        if (cycle == 0 || cycle == MILLI2CYCLES(240000)) {
+            Coord yard = Coord::Invalid(), mcv = Coord::Invalid();
+            for (const auto* structure : structureList)
+                if (structure->getOwner() == house && structure->getItemID() == Structure_ConstructionYard) {
+                    yard = structure->getLocation();
+                    break;
+                }
+            for (const auto* unit : unitList)
+                if (unit->getOwner() == house && unit->getItemID() == Unit_MCV) {
+                    mcv = unit->getLocation();
+                    break;
+                }
+            int bridge = -1;
+            for (const auto& player : house->getPlayerList())
+                if (const auto* bot = dynamic_cast<const QuantBot*>(player.get())) {
+                    bridge = int(bot->botConfig().force.firstRefineryBridge);
+                    break;
+                }
+            SDL_Log("FIRST_REFINERY_OPENING: cycle=%u house=%d credits=%d yards=%d mcvs=%d yard_x=%d yard_y=%d mcv_x=%d mcv_y=%d bridge=%d tech=%d city_mode=%d",
+                cycle, h, house->getCredits(), house->getNumItems(Structure_ConstructionYard),
+                house->getNumItems(Unit_MCV), yard.x, yard.y, mcv.x, mcv.y, bridge,
+                house->getTechLevel(), int(game.isCitySimEnabled()));
+        }
+        if (mcvAudit && cycle % MILLI2CYCLES(5000) == 0)
+            for (const auto* unit : unitList)
+                if (unit->getOwner() == house && unit->getItemID() == Unit_MCV) {
+                    const auto* mcv = static_cast<const MCV*>(unit);
+                    SDL_Log("FIRST_REFINERY_MCV: cycle=%u house=%d object=%u x=%d y=%d dest_x=%d dest_y=%d moving=%d forced=%d next_spot=%d health=%d can_deploy=%d",
+                        cycle, h, unit->getObjectID(), unit->getLocation().x, unit->getLocation().y,
+                        unit->getDestination().x, unit->getDestination().y, int(unit->isMoving()),
+                        int(unit->wasForced()), int(unit->hasNextSpot()), unit->getHealth().lround(), int(mcv->canDeploy()));
+                    const Coord target = unit->getDestination();
+                    const Coord size = getStructureSize(Structure_ConstructionYard);
+                    for (const auto* blocker : unitList) {
+                        const Coord at = blocker->getLocation();
+                        if (blocker == unit || blocker->getOwner() != house || !blocker->isAGroundUnit()
+                            || at.x < target.x || at.x >= target.x + size.x
+                            || at.y < target.y || at.y >= target.y + size.y) continue;
+                        SDL_Log("FIRST_REFINERY_MCV_BLOCKER: cycle=%u house=%d mcv=%u object=%u item=%u x=%d y=%d dest_x=%d dest_y=%d moving=%d forced=%d mode=%d",
+                            cycle, h, unit->getObjectID(), blocker->getObjectID(), blocker->getItemID(),
+                            at.x, at.y, blocker->getDestination().x, blocker->getDestination().y,
+                            int(blocker->isMoving()), int(blocker->wasForced()), int(blocker->getAttackMode()));
+                    }
+                }
         if (!refinerySeen[h] && house->getNumItems(Structure_Refinery)) {
             refinerySeen[h] = true;
             for (const auto* structure : structureList) {
