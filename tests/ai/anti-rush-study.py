@@ -338,7 +338,8 @@ def replay(args):
         mod=setup['mod'], level=setup['level'], fog=setup['fog'], skirmish=setup['map'],
         house='harkonnen' if score['house'] == 0 else 'atreides',
         partner_difficulty=setup['partner_difficulty'], enemy_difficulty=setup['enemy_difficulty'],
-        swap_starts=setup.get('swap_starts', False), enemy_style=setup.get('enemy_style'),
+        swap_starts=setup.get('swap_starts', False),
+        enemy_style=args.replay_enemy_style if args.replay_enemy_style is not None else setup.get('enemy_style'),
         extra_args=['--prebuilt-probe', str(args.prebuilt_probe)])
     checkpoints = orders = 0
     with Game(args.build_dir, args.results, **kwargs) as game:
@@ -351,7 +352,7 @@ def replay(args):
                     orders += 1
                 elif row['kind'] == 'results':
                     if actual['results'] != expected['results']:
-                        raise AssertionError(f'OFF order receipts changed at batch {orders}')
+                        raise AssertionError(f'Recorded order receipts changed at batch {orders}')
                 elif row['kind'] in ('state', 'observed', 'end'):
                     if expected['turn_id'] > game.state['turn_id']:
                         delta = expected['cycle'] - game.state['cycle']
@@ -362,13 +363,13 @@ def replay(args):
                         actual = game.get_state()
                     for key in ('cycle', 'digest', 'outcome', 'turn_id'):
                         if actual[key] != expected[key]:
-                            raise AssertionError(f'OFF replay checkpoint {checkpoints} changed {key}: {actual[key]} != {expected[key]}')
+                            raise AssertionError(f'Replay checkpoint {checkpoints} changed {key}: {actual[key]} != {expected[key]}')
                     checkpoints += 1
         if any(game.state[key] != score[key] for key in ('cycle', 'digest', 'outcome', 'turn_id')):
-            raise AssertionError('OFF replay did not reproduce its terminal score')
+            raise AssertionError('Replay did not reproduce its terminal score')
     proof = dict(original=str(original), checkpoints=checkpoints, order_batches=orders, model_calls=0,
         cycle=score['cycle'], digest=score['digest'], outcome=score['outcome'],
-        probe_sha256=hashlib.sha256(args.prebuilt_probe.read_bytes()).hexdigest())
+        probe_sha256=hashlib.sha256(args.prebuilt_probe.read_bytes()).hexdigest(), enemy_style=kwargs['enemy_style'])
     (args.results / 'replay-proof.json').write_text(json.dumps(proof, indent=2) + '\n')
     print(json.dumps(proof), flush=True)
 
@@ -387,6 +388,7 @@ def main():
     parser.add_argument('--minutes', type=int, default=30)
     parser.add_argument('--ledger', type=Path)
     parser.add_argument('--replay', type=Path)
+    parser.add_argument('--replay-enemy-style', help='Apply a different enemy overlay while retaining every exact replay assertion')
     parser.add_argument('--recordings', type=Path, help='Read-only M4 ladder directory for recorded Hard build orders')
     parser.add_argument('--off-baseline-root', type=Path, help='Read-only completed M4 OFF ladder with matching setup')
     args = parser.parse_args()
