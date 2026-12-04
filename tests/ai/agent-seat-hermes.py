@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""JSON state/decision adapter for a subscription-authenticated Hermes host."""
+"""JSON state/decision adapter; configure --host or DUNECITY_HERMES_HOST."""
 import argparse
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shlex
 import subprocess
@@ -37,11 +38,14 @@ with tempfile.TemporaryDirectory(prefix='dunecity-seat-') as directory:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--host', default='hermes', help='Existing SSH host; model runs there, game stays local')
+    parser.add_argument('--host', default=os.environ.get('DUNECITY_HERMES_HOST'),
+                        help='SSH host (--host or DUNECITY_HERMES_HOST); model stays remote')
     parser.add_argument('--model', default='gpt-6.1-sol')
     parser.add_argument('--timeout', type=int, default=90)
     parser.add_argument('--prompt-file', type=Path, help='Optional pinned decision instructions for a comparison arm')
     args = parser.parse_args()
+    if not args.host:
+        parser.error('set --host or DUNECITY_HERMES_HOST')
     state = json.load(sys.stdin)
     context = state.pop('decision_context', {})
     instructions = context.pop('instructions', None)

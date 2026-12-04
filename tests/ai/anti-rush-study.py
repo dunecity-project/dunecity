@@ -424,9 +424,9 @@ def main():
     if args.phase == 'models':
         if not args.ledger or not args.ledger.is_file():
             parser.error('paid work needs an existing task-local accounting ledger')
-        args.api_key = subprocess.check_output(['agent-op', 'read', 'op://Agent-Operator/platform.minimax.io API Key/credential'], text=True).strip()
+        args.api_key = os.environ.pop('MINIMAX_API_KEY', '').strip()
         if not args.api_key:
-            raise RuntimeError('MiniMax key unavailable')
+            parser.error('model execution requires MINIMAX_API_KEY in the environment')
         args.off_baselines = _index_off_baselines(args.off_baseline_root)
     rows = []
     try:

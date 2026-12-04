@@ -248,7 +248,7 @@ content: see duplicate and generator verdicts.
 # Uses the existing authorised SSH agent/target; no credentials in this script.
 SSH_AUTH_SOCK="$HOME/.ssh/agent-operator.sock" \
 python3 scripts/review-community-maps.py \
-  --ssh dunelegacy-deploy@192.81.217.88 \
+  --ssh '<deploy-host>' \
   --at 2026-12-04T12:31:03+00:00 --period 90 --output /tmp/map-review
 
 # Recompute from the saved aggregate/catalogue snapshots; downloads are explicit.

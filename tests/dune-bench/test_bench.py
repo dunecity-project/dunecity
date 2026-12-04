@@ -47,6 +47,39 @@ def result_cell(outcome='won', attempts=None):
                 attempts=attempts, evidence=[], reported_model_ids=['model'], harness_revision='5311')
 
 
+class AdapterConfiguration(unittest.TestCase):
+    def test_model_study_requires_an_explicit_environment_key(self):
+        anti = module(ROOT / 'tests/ai/anti-rush-study.py', 'bench_anti_credentials')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            ledger = root / 'ledger.json'
+            ledger.write_text('{}')
+            arguments = [anti.__file__, '--phase', 'models', '--results', str(root / 'results'),
+                         '--build-dir', str(root / 'build'), '--prebuilt-probe', str(root / 'probe'),
+                         '--ledger', str(ledger)]
+            error = io.StringIO()
+            with patch.dict(os.environ, {'MINIMAX_API_KEY': ''}), \
+                    patch.object(sys, 'argv', arguments), patch.object(sys, 'stderr', error), \
+                    patch.object(anti.subprocess, 'check_output',
+                                 side_effect=AssertionError('external credential lookup is forbidden')), \
+                    self.assertRaises(SystemExit) as stopped:
+                anti.main()
+            self.assertEqual(stopped.exception.code, 2)
+            self.assertIn('MINIMAX_API_KEY', error.getvalue())
+
+    def test_hermes_requires_host_before_reading_turn_state(self):
+        adapter = module(ROOT / 'tests/ai/agent-seat-hermes.py', 'bench_hermes_configuration')
+        error = io.StringIO()
+        with patch.dict(os.environ, {'DUNECITY_HERMES_HOST': ''}), \
+                patch.object(sys, 'argv', [adapter.__file__]), \
+                patch.object(sys, 'stdin', io.StringIO('')), patch.object(sys, 'stderr', error), \
+                self.assertRaises(SystemExit) as stopped:
+            adapter.main()
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertIn('--host', error.getvalue())
+        self.assertIn('DUNECITY_HERMES_HOST', error.getvalue())
+
+
 class ManifestContract(unittest.TestCase):
     def test_public_manifest_and_compact_control_index_are_consistent(self):
         manifest = common.load(ROOT / 'benchmarks/dune-bench/1.0.0.json')
