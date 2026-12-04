@@ -157,10 +157,9 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         config->force.rushFirstWave = firstWave;
     }
     if (thirdRefinery && !easy && army == 0 && !fortress && !bareYard) {
-        QuantBot::BuildPass admission{};
+        QuantBot::BuildPass admission(2399);
         admission.itemCount[Structure_Refinery] = 3;
         admission.itemCount[Unit_Harvester] = 2;
-        admission.militaryValue = 2399;
         require(bot->rushThirdRefineryHold(admission), "Fourth-refinery army hold is not active below its floor");
         admission.militaryValue = 2400;
         require(!bot->rushThirdRefineryHold(admission), "Completed surviving army did not release the fourth refinery");
