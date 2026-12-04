@@ -1190,6 +1190,144 @@ int64_t QuantBot::rushFirstWaveReadiness(int64_t required) const {
     return rushFirstWaveActive() ? std::min<int64_t>(required, 2400) : required;
 }
 
+bool QuantBot::rushWaveDefenceActive() const {
+    return botConfig().force.rushWaveDefenceCheck && rushFirstWaveActive()
+        && initialMilitaryValue == 0 && initialItemCount[Structure_Refinery] > 0
+        && (initialItemCount[Structure_HeavyFactory] > 0 || initialItemCount[Structure_LightFactory] > 0)
+        && initialItemCount[Structure_HighTechFactory] == 0;
+}
+
+bool QuantBot::rushWaveDefenceAllowsLaunch(const std::vector<Uint32>& selected, const ObjectBase* objective) const {
+    // No saved clock: at six game minutes this additional gate always stands down,
+    // even if losses or native readiness prevented an earlier dispatch.
+    if (!rushWaveDefenceActive()) return true;
+    if (getGameCycleCount() >= MILLI2CYCLES(6 * 60000)) {
+        traceDecision("rush_wave_defence", AITelemetry::Record().set("hold", 0).set("deadline", 1));
+        return true;
+    }
+    const int team = getHouse()->getTeamID();
+    int64_t own = 0;
+    int x = 0, y = 0, count = 0, standOff = std::numeric_limits<int>::max();
+    const UnitBase* lead = nullptr;
+    for (const Uint32 id : selected)
+        if (const auto* unit = dynamic_cast<const UnitBase*>(getObject(id))) {
+            own += liveValue(unit);
+            x += unit->getX(); y += unit->getY(); ++count;
+            standOff = std::min(standOff, std::max(1, unit->getWeaponRange()));
+            if (!lead || (lead->isInfantry() && !unit->isInfantry())) lead = unit;
+        }
+    if (!lead) return true;
+    const Coord start(x / count, y / count);
+    auto tiles = [](Coord a, Coord b) { return std::max(std::abs(a.x - b.x), std::abs(a.y - b.y)); };
+    auto distanceToApproach = [&](Coord at, Coord end) {
+        if (end.isInvalid()) return std::numeric_limits<int>::max();
+        const int dx = end.x - start.x, dy = end.y - start.y;
+        const int64_t squared = int64_t(dx) * dx + int64_t(dy) * dy;
+        const int64_t along = squared > 0
+            ? std::clamp<int64_t>(int64_t(at.x - start.x) * dx + int64_t(at.y - start.y) * dy, 0, squared) : 0;
+        const Coord nearest = squared > 0 ? Coord(start.x + int(dx * along / squared),
+                                                  start.y + int(dy * along / squared)) : start;
+        return tiles(at, nearest);
+    };
+    const bool fog = currentGame->getGameInitSettings().getGameOptions().fogOfWar;
+    auto observed = [&](const ObjectBase* contact) {
+        if (!contact || !contact->isVisible(team)) return false;
+        if (!fog) return true;
+        // Object visibility is also a cloak/ownership flag; it is not proof
+        // that our house has actually seen this tile through the fog.
+        const Coord at = contact->getClosestPoint(start);
+        return getMap().tileExists(at) && getMap().getTile(at)->isExploredByTeam(team)
+            && !getMap().getTile(at)->isFoggedByTeam(team);
+    };
+    if (!observed(objective)) objective = nullptr;
+    std::array<Coord, 2> approaches{{Coord::Invalid(), Coord::Invalid()}};
+    auto approach = [&](const ObjectBase* target) {
+        if (!target) return Coord::Invalid();
+        const Coord end = target->getClosestPoint(start);
+        const int length = tiles(start, end);
+        // Judge the firing edge, not a fictional march through the whole building.
+        const int steps = std::max(0, length - standOff);
+        return length > 0 ? Coord(start.x + (end.x - start.x) * steps / length,
+                                  start.y + (end.y - start.y) * steps / length) : start;
+    };
+    approaches[0] = approach(objective);
+    // The recorded front is only an observation anchor. Plain Hunt can initially
+    // select something else; inspect that legitimately visible approach too.
+    const ObjectBase* nativeTarget = lead->findClosestTarget();
+    if (!observed(nativeTarget)) nativeTarget = nullptr;
+    approaches[1] = approach(nativeTarget);
+    std::vector<const StructureBase*> turrets;
+    for (const auto* turret : getStructureList())
+        if (turret->getOwner()->getTeamID() != team && !turret->getOwner()->isNatives()
+            && turret->isActive() && turret->getHealth() > 0 && observed(turret)
+            && (turret->getItemID() == Structure_RocketTurret || turret->getItemID() == Structure_GunTurret))
+            turrets.push_back(turret);
+    // Forecast the first defensive screen, not an imaginary march through the
+    // observation anchor (which can be a yard behind otherwise separated guns).
+    // Supporting guns covering that first fight count together with the screen.
+    const StructureBase* screen = nullptr;
+    for (const auto* turret : turrets)
+        if (turret == nativeTarget) { screen = turret; break; }
+    int screenDistance = std::numeric_limits<int>::max();
+    if (!screen && objective)
+        for (const auto* turret : turrets) {
+            if (turret->getOwner()->getTeamID() != objective->getOwner()->getTeamID()
+                || distanceToApproach(turret->getLocation(), objective->getClosestPoint(start)) > turret->getWeaponRange())
+                continue;
+            const int distance = tiles(lead->getLocation(), turret->getClosestPoint(lead->getLocation()));
+            if (distance < screenDistance) { screen = turret; screenDistance = distance; }
+        }
+    if (screen) approaches[0] = screen->getClosestPoint(start);
+    else if (nativeTarget) approaches[0] = nativeTarget->getClosestPoint(start);
+    int64_t peakTurretValue = 0;
+    int peakTurrets = 0;
+    for (const Coord end : approaches) {
+        if (end.isInvalid()) continue;
+        const int length = tiles(start, end);
+        for (int step = 0; step <= length; ++step) {
+            const Coord at = length > 0 ? Coord(start.x + (end.x - start.x) * step / length,
+                                               start.y + (end.y - start.y) * step / length) : start;
+            int64_t cover = 0;
+            int covering = 0;
+            for (const auto* turret : turrets)
+                if (tiles(at, turret->getClosestPoint(at)) <= turret->getWeaponRange()) {
+                    cover += liveValue(turret);
+                    ++covering;
+                }
+            if (cover > peakTurretValue) { peakTurretValue = cover; peakTurrets = covering; }
+        }
+    }
+    int64_t mobile = 0;
+    int mobileUnits = 0;
+    for (const auto* unit : getUnitList())
+        if (unit->getOwner()->getTeamID() != team && !unit->getOwner()->isNatives()
+            && unit->isActive() && unit->getHealth() > 0 && unit->canAttack()
+            && mobileCombatItem(unit->getItemID()) && observed(unit)
+            && (distanceToApproach(unit->getLocation(), approaches[0]) <= 12
+                || distanceToApproach(unit->getLocation(), approaches[1]) <= 12)) {
+            mobile += liveValue(unit);
+            ++mobileUnits;
+        }
+    const auto& config = botConfig().force;
+    // Static guns' purchase prices understate their sustained fire on cheap
+    // units. The experimental weight and combined margin are independently
+    // configurable; overlapping Rocket/Gun cover is counted at the same point.
+    const int64_t defence = mobile + (peakTurretValue * config.rushWaveDefenceTurretWeightPercent + 99) / 100;
+    const int64_t required = (defence * config.rushWaveDefenceMarginPercent + 99) / 100;
+    const bool hold = own < required;
+    traceDecision("rush_wave_defence", AITelemetry::Record().set("hold", int(hold)).set("deadline", 0)
+        .set("healthy_wave_value", own).set("required_value", required)
+        .set("peak_turret_value", peakTurretValue).set("peak_turrets", peakTurrets)
+        .set("visible_mobile_value", mobile).set("visible_mobile_units", mobileUnits)
+        .set("margin_percent", config.rushWaveDefenceMarginPercent)
+        .set("turret_weight_percent", config.rushWaveDefenceTurretWeightPercent)
+        .set("objective", objective ? objective->getObjectID() : NONE_ID)
+        .set("native_target", nativeTarget ? nativeTarget->getObjectID() : NONE_ID)
+        .set("screen", screen ? screen->getObjectID() : NONE_ID)
+        .set("approach_x", approaches[0].x).set("approach_y", approaches[0].y));
+    return !hold;
+}
+
 int QuantBot::houseAttackThreshold() const {
     // Campaign mode: the difficulty's threshold; Custom: the global one, except Brutal's own.
     const QuantBotConfig& config = botConfig();
@@ -2088,6 +2226,10 @@ void QuantBot::launchGroundHunt() {
                 .set("configured_limit",militaryValueLimit)
                 .set("bypass_threshold_value",ArmyPosturePolicy::dispatchBypassValue(militaryValueLimit,postureThresholds()))
                 .set("bypass",gate.bypass));
+            return;
+        }
+        if (!rushWaveDefenceAllowsLaunch(selected, observedFront)) {
+            attackTimer = std::min(attackTimer, static_cast<Sint32>(MILLI2CYCLES(15000)));
             return;
         }
         customWave.launched=getGameCycleCount();

@@ -430,6 +430,8 @@ parser.add_argument('--battery-clearance-probe', action='store_true',
 parser.add_argument('--air-defense-probe', action='store_true')
 parser.add_argument('--anti-rush-probe', action='store_true',
                     help='Assert Medium+ opening switch activation, paid completions and inert boundaries')
+parser.add_argument('--rush-wave-defence-probe', metavar='MODE:DIFFICULTY',
+                    help='Measure first-wave native mirrors and assert visible-defence gating')
 parser.add_argument('--research-lab-ai-probe', action='store_true',
                     help='Verify tech-1 QuantBot lab legality, paid placement and Normal research '
                          'completion with hashed progression off/on, Builder and Defend controls')
@@ -1240,6 +1242,7 @@ env.pop('BALANCE_ORIGINAL_CAMPAIGN_RULES', None)
 if args.original_campaign_rules is not None: env['BALANCE_ORIGINAL_CAMPAIGN_RULES'] = args.original_campaign_rules
 if args.repair_capacity_probe: env['BALANCE_REPAIR_CAPACITY_PROBE'] = '1'
 if args.anti_rush_probe: env['BALANCE_ANTI_RUSH_PROBE'] = '1'
+if args.rush_wave_defence_probe: env['BALANCE_RUSH_WAVE_DEFENCE_PROBE'] = args.rush_wave_defence_probe
 if args.infantry_lanes_probe: env['BALANCE_INFANTRY_LANES_PROBE'] = '1'
 if args.strict_squads_probe: env['BALANCE_STRICT_SQUADS_PROBE'] = '1'
 if args.garrison_military_cap_probe: env['BALANCE_GARRISON_MILITARY_CAP_PROBE'] = '1'
@@ -1334,6 +1337,13 @@ else:
 if cache_reader is not None:
     cache_reader.close()
 run_lines = (out/'run.log').read_text(errors='replace').splitlines()
+if args.rush_wave_defence_probe:
+    passed = [line for line in run_lines if 'RUSH_WAVE_PASS:' in line]
+    if len(passed) != 1:
+        raise RuntimeError('Wave-defence native assertions did not finish exactly once')
+    print(*[line for line in run_lines if any(marker in line for marker in
+        ('RUSH_WAVE_CASE:', 'RUSH_WAVE_PASS:'))], sep='\n')
+    sys.exit(0)
 if args.anti_rush_probe:
     passed = [line for line in run_lines if 'ANTI_RUSH_PASS:' in line]
     if len(passed) != 1:

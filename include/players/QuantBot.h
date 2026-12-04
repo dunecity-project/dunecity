@@ -2945,6 +2945,8 @@ private:
     bool rushStartKitAllowsOpening() const;
     bool rushFirstWaveActive() const;
     int64_t rushFirstWaveReadiness(int64_t required) const;
+    bool rushWaveDefenceActive() const;
+    bool rushWaveDefenceAllowsLaunch(const std::vector<Uint32>& selected, const ObjectBase* objective) const;
     bool rushPurchaseAdmitted(const BuildPass& pass, Uint32 item) const;
     bool buildRushArmy(BuildPass& pass, BuilderTurn& turn);
     void planTechSavings(BuildPass& pass);

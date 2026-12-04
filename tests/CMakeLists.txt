@@ -883,6 +883,27 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
         set_tests_properties(quantbot_anti_rush PROPERTIES TIMEOUT 180 PROCESSORS 2)
         dunecity_add_test(headless integration NAME quantbot_anti_rush_config COMMAND dunelegacy_tests "[anti-rush]")
         set_tests_properties(quantbot_anti_rush_config PROPERTIES TIMEOUT 30)
+        foreach(wave_difficulty IN ITEMS medium hard brutal)
+            dunecity_add_test(headless research NAME quantbot_rush_wave_baseline_${wave_difficulty} COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --rush-wave-defence-probe baseline:${wave_difficulty}
+                --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
+                --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/rush-wave-baseline-${wave_difficulty})
+            set_tests_properties(quantbot_rush_wave_baseline_${wave_difficulty} PROPERTIES TIMEOUT 300 PROCESSORS 2)
+            foreach(wave_weight IN ITEMS weight2 weight4)
+                dunecity_add_test(headless research NAME quantbot_rush_wave_${wave_weight}_${wave_difficulty} COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --rush-wave-defence-probe ${wave_weight}:${wave_difficulty}
+                    --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
+                    --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/rush-wave-${wave_weight}-${wave_difficulty})
+                set_tests_properties(quantbot_rush_wave_${wave_weight}_${wave_difficulty} PROPERTIES TIMEOUT 300 PROCESSORS 2)
+            endforeach()
+        endforeach()
+        foreach(wave_cases IN ITEMS assert scope)
+            dunecity_add_test(headless nightly NAME quantbot_rush_wave_${wave_cases} COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --rush-wave-defence-probe ${wave_cases}
+                --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
+                --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/rush-wave-${wave_cases})
+            set_tests_properties(quantbot_rush_wave_${wave_cases} PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        endforeach()
         foreach(refinery_cases IN ITEMS rescue controls)
             dunecity_add_test(headless nightly NAME quantbot_first_refinery_${refinery_cases} COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/ai/first-refinery.py --cases ${refinery_cases}
