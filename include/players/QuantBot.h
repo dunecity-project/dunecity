@@ -2944,7 +2944,7 @@ private:
     bool rushOpeningActive(int completedArmyValue) const;
     bool rushStartKitAllowsOpening() const;
     bool rushFirstWaveActive() const;
-    int rushFirstWaveReadiness(int required) const;
+    int64_t rushFirstWaveReadiness(int64_t required) const;
     bool rushPurchaseAdmitted(const BuildPass& pass, Uint32 item) const;
     bool buildRushArmy(BuildPass& pass, BuilderTurn& turn);
     void planTechSavings(BuildPass& pass);

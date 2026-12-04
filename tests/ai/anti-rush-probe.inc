@@ -92,9 +92,13 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         require(bot->rushFirstWaveActive(), "First-wave commander is not eligible");
         require(bot->rushFirstWaveReadiness(1200) == 1200, "Commander must not delay a native smaller launch");
         require(bot->rushFirstWaveReadiness(10000) == 2400, "Commander did not relax first-wave readiness");
+        require(bot->rushFirstWaveReadiness(int64_t{3000000000}) == 2400,
+            "Commander narrowed a scaled readiness value before applying its first-wave cap");
         bot->customWave.launched = 1;
         require(!bot->rushFirstWaveActive() && bot->rushFirstWaveReadiness(10000) == 10000,
             "Commander changed a later wave");
+        require(bot->rushFirstWaveReadiness(int64_t{3000000000}) == int64_t{3000000000},
+            "Commander narrowed a later-wave readiness value");
         bot->customWave.launched = launched;
         bot->gameMode = QuantBot::GameMode::Campaign;
         require(!bot->rushFirstWaveActive(), "First-wave commander acted in a campaign");
