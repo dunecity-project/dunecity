@@ -29,6 +29,7 @@
 #include <FileClasses/LoadSavePNG.h>
 
 #include <INIMap/MapMetadata.h>
+#include <INIMap/MapCatalogue.h>
 #include <dunecity/CityConstants.h>
 
 #include <structures/Wall.h>
@@ -53,6 +54,7 @@
 #include <config.h>
 #include <typeinfo>
 #include <algorithm>
+#include <unordered_map>
 
 extern int currentZoomlevel;
 
@@ -274,6 +276,11 @@ void MapEditor::setMap(const MapData& mapdata, const MapInfo& newMapInfo) {
     // reset other map properties
     loadedINIFile.reset();
     lastSaveName = "";
+    loadedProjection.clear();
+    nonRoundTripSections.clear();
+    loadedAsCopy = false;
+    sourceMapPath.clear();
+    mapLoadFailed = false;
 
     spiceBlooms.clear();
     specialBlooms.clear();
@@ -467,6 +474,7 @@ void MapEditor::redoLastOperation() {
 }
 
 void MapEditor::loadMap(const std::string& filepath) {
+    mapLoadFailed = true;
     // reset tools
     selectedUnitID = INVALID;
     selectedStructureID = INVALID;
@@ -515,10 +523,87 @@ void MapEditor::loadMap(const std::string& filepath) {
 
     // load map
     loadedINIFile = std::make_unique<INIFile>(filepath, false);
+    sourceMapPath = filepath;
+    const auto dirs = MapCatalogue::directories();
+    const auto parent = std::filesystem::weakly_canonical(std::filesystem::path(filepath).parent_path());
+    const bool userSP = parent == std::filesystem::weakly_canonical(dirs[1]);
+    const bool userMP = parent == std::filesystem::weakly_canonical(dirs[3]);
+    loadedAsCopy = (!userSP && !userMP) || MapCatalogue::isCommunityMap(filepath);
     lastSaveName = filepath;
+    if(loadedAsCopy) {
+        const bool multiplayer = userMP || parent == std::filesystem::weakly_canonical(dirs[2]);
+        const std::string destination = dirs[multiplayer ? 3 : 1];
+        const std::string stem = getBasename(filepath, true) + " - copy";
+        lastSaveName = destination + stem + ".ini";
+        for(int suffix = 2; ; ++suffix) {
+            auto existing = lastSaveName;
+            if(!getCaseInsensitiveFilename(existing)) break;
+            lastSaveName = destination + stem + " " + std::to_string(suffix) + ".ini";
+        }
+    }
 
     // do the actual loading
     INIMapEditorLoader INIMapEditorLoader(this, loadedINIFile.get());
+    loadedProjection = projectMapData();
+    nonRoundTripSections.clear();
+    // Compare gameplay values, not legacy spellings or repeat encodings.
+    // Truly unrepresented records still protect their collection from rewrites.
+    const auto normalized = [this](const std::string& section, const std::string& key, const std::string& value) {
+        auto fields = splitStringToStringVector(value);
+        auto house = getHouseByName(fields[0]);
+        if(house == HOUSE_INVALID) {
+            for(const auto& player : players)
+                if(!player.sourceSection.empty() && strToLower(player.sourceSection) == strToLower(fields[0])) {
+                    house = player.house;
+                    break;
+                }
+        }
+        fields[0] = std::to_string(static_cast<int>(house));
+        const auto integer = [](const std::string& text) { return std::to_string(std::stoll(text)); };
+        if(section == "units" || section == "structures" || section == "reinforcements")
+            fields[1] = std::to_string(getItemIDByName(fields[1]));
+        if(section == "units") {
+            for(int i : {2, 3, 4}) fields[i] = integer(fields[i]);
+            fields[5] = std::to_string(static_cast<int>(getAttackModeByName(fields[5])));
+        } else if(section == "structures") {
+            if(strToLower(key).rfind("gen", 0) == 0) {
+                fields.push_back("256");
+                fields.push_back(key.substr(3));
+            }
+            fields[2] = integer(fields[2]);
+            fields[3] = integer(fields[3]);
+        } else if(section == "teams") {
+            fields[1] = std::to_string(static_cast<int>(getAITeamBehaviorByName(fields[1])));
+            fields[2] = std::to_string(static_cast<int>(getAITeamTypeByName(fields[2])));
+            fields[3] = integer(fields[3]);
+            fields[4] = integer(fields[4]);
+        } else {
+            const bool repeat = fields[3].back() == '+' || (fields.size() == 5 && fields[4] == "+");
+            fields[2] = std::to_string(static_cast<int>(getDropLocationByName(fields[2])));
+            fields[3] = integer(fields[3]);
+            fields.resize(5);
+            fields[4] = repeat ? "1" : "0";
+        }
+        std::string result;
+        for(const auto& field : fields) {
+            result += field;
+            result += ',';
+        }
+        return result;
+    };
+    for(const auto* section : {"units", "structures", "teams", "reinforcements"}) {
+        std::vector<std::string> sourceValues, projectedValues;
+        if(loadedINIFile->hasSection(section))
+            for(const auto& key : loadedINIFile->getSection(section))
+                sourceValues.push_back(normalized(section, key.getKeyName(), key.getStringValue()));
+        const auto found = loadedProjection.find(section);
+        if(found != loadedProjection.end())
+            for(const auto& key : found->second) projectedValues.push_back(normalized(section, key.first, key.second));
+        std::sort(sourceValues.begin(), sourceValues.end());
+        std::sort(projectedValues.begin(), projectedValues.end());
+        if(sourceValues != projectedValues) nonRoundTripSections.emplace_back(section);
+    }
+    mapLoadFailed = false;
 
     // update interface
     if(pInterface != nullptr) {
@@ -532,14 +617,60 @@ void MapEditor::loadMap(const std::string& filepath) {
 }
 
 void MapEditor::saveMap(const std::string& filepath) {
+    if(mapLoadFailed) throw std::runtime_error("This map could not be loaded without data loss. Open another map before saving.");
+    if(!MapCatalogue::isMapFile(strToLower(getBasename(filepath, false))))
+        throw std::runtime_error("That name is reserved for map revision metadata. Choose another map name.");
+    const auto dirs = MapCatalogue::directories();
+    const auto parent = std::filesystem::weakly_canonical(std::filesystem::path(filepath).parent_path());
+    if((parent != std::filesystem::weakly_canonical(dirs[1])
+        && parent != std::filesystem::weakly_canonical(dirs[3]))
+       || MapCatalogue::isCommunityMap(filepath)
+       || (loadedAsCopy && std::filesystem::weakly_canonical(filepath) == std::filesystem::weakly_canonical(sourceMapPath)))
+        throw std::runtime_error("Save a copy in SP User Maps or MP User Maps; installed maps are read-only.");
+    std::filesystem::create_directories(parent);
     if(!loadedINIFile) {
         std::string comment = "Created with Dune City " + getDisplayVersion() + " Map Editor.";
         loadedINIFile = std::make_unique<INIFile>(false, comment);
     }
+    auto projection = projectMapData();
+    for(const auto& section : nonRoundTripSections) {
+        const auto previous = loadedProjection.find(section);
+        const auto current = projection.find(section);
+        if((previous == loadedProjection.end()) != (current == projection.end())
+           || (previous != loadedProjection.end() && current != projection.end() && previous->second != current->second))
+            throw std::runtime_error("The editor cannot rewrite [" + section
+                + "] without normalizing unsupported source data. Changes to other sections can still be saved.");
+    }
+    // Only apply changes made in the editor. Untouched rules, team assignments,
+    // city data and original spellings stay in the original INI.
+    for(const auto& section : loadedProjection) {
+        if(!projection.count(section.first)) loadedINIFile->removeSection(section.first);
+    }
+    for(const auto& section : projection) {
+        const auto previous = loadedProjection.find(section.first);
+        if(previous != loadedProjection.end() && previous->second == section.second) continue;
+        const bool collection = section.first == "units" || section.first == "structures"
+            || section.first == "teams" || section.first == "reinforcements" || section.first == "choam";
+        if(collection) {
+            loadedINIFile->clearSection(section.first);
+            for(const auto& key : projectedKeyOrder.at(section.first))
+                loadedINIFile->setStringValue(section.first, key, section.second.at(key));
+            continue;
+        }
+        if(previous != loadedProjection.end()) {
+            for(const auto& key : previous->second)
+                if(!section.second.count(key.first)) loadedINIFile->removeKey(section.first, key.first);
+        }
+        for(const auto& key : section.second) {
+            if(previous == loadedProjection.end() || !previous->second.count(key.first)
+               || previous->second.at(key.first) != key.second)
+                loadedINIFile->setStringValue(section.first, key.first, key.second);
+        }
+    }
 
     // Save As creates an independent catalogue item, including converted copies.
     // Ordinary saves retain their identity and revision history.
-    bool forkShared = !lastSaveName.empty() && filepath != lastSaveName;
+    bool forkShared = loadedAsCopy || (!lastSaveName.empty() && filepath != lastSaveName);
     for (const auto& source : {lastSaveName, filepath}) {
         if(!source.empty() && std::filesystem::exists(source + ".workshop.ini")) {
             INIFile previous(source + ".workshop.ini");
@@ -552,6 +683,60 @@ void MapEditor::saveMap(const std::string& filepath) {
         loadedINIFile->setIntValue("BASIC", "MapVersion", 0);
     }
     loadedINIFile->setIntValue("BASIC", "MapVersion", loadedINIFile->getIntValue("BASIC", "MapVersion", 0)+1);
+    // The category is derived from the buildings just written, so an empty map
+    // is vanilla even when it was drawn with the city palette. Only the file
+    // name can still speak for a map that places (almost) nothing, so the stem
+    // goes in as the classifier's fallback name.
+    const std::string filenameStem = getBasename(filepath, true);
+
+    // Save As explicitly renames the map, including the name used to classify
+    // sparse city starters. An ordinary save preserves its displayed name.
+    if(loadedAsCopy || filepath != lastSaveName || loadedINIFile->getStringValue("BASIC", "Name", "").empty()) {
+        loadedINIFile->setStringValue("BASIC", "Name", filenameStem, false);
+    }
+
+    const std::string derivedCategory = MapMetadata::inferMod(*loadedINIFile, filenameStem);
+
+    // The exact gameplay dependency is saved separately in the revision manifest.
+    loadedINIFile->setStringValue("BASIC", "Mod", derivedCategory);
+
+
+    const std::string stagedPath = filepath + ".saving";
+    if(!loadedINIFile->saveChangesTo(stagedPath, getMapVersion() < 2))
+        throw std::runtime_error("The map could not be saved. Check the destination and free disk space.");
+    Workshop::replaceFile(stagedPath, filepath);
+    Workshop::saveMap(filepath, ModManager::instance().getActiveModName());
+
+    lastSaveName = filepath;
+    loadedProjection = std::move(projection);
+    loadedAsCopy = false;
+    sourceMapPath = filepath;
+    bChangedSinceLastSave = false;
+}
+
+MapEditor::Projection MapEditor::projectMapData() {
+    auto original = std::move(loadedINIFile);
+    loadedINIFile = std::make_unique<INIFile>(false, "");
+    Projection result;
+    projectedKeyOrder.clear();
+    try {
+        serializeMapData();
+        for(const auto& section : *loadedINIFile) {
+            const auto name = strToLower(section.getSectionName());
+            for(const auto& key : section) {
+                result[name][key.getKeyName()] = key.getStringValue();
+                projectedKeyOrder[name].push_back(key.getKeyName());
+            }
+        }
+    } catch(...) {
+        loadedINIFile = std::move(original);
+        throw;
+    }
+    loadedINIFile = std::move(original);
+    return result;
+}
+
+void MapEditor::serializeMapData() {
     int version = (mapInfo.mapSeed == INVALID) ? 2 : 1;
 
     if(version > 1) {
@@ -766,16 +951,14 @@ void MapEditor::saveMap(const std::string& filepath) {
     }
 
 
-    for(int i=1;i<=getNumAvailableHouses();i++) {
-        loadedINIFile->removeSection("player" + std::to_string(i));
-    }
 
     std::string house2housename[NUM_HOUSES];
     int currentAnyHouseNumber = 1;
     int i = 0;
     for(const Player& player : players) {
-        if(player.bAnyHouse) {
-            house2housename[i] =  "Player" + std::to_string(currentAnyHouseNumber);
+        if(player.bAnyHouse && player.bActive) {
+            house2housename[i] = player.sourceSection.empty()
+                ? "Player" + std::to_string(currentAnyHouseNumber) : player.sourceSection;
         } else {
             house2housename[i] =  player.name;
         }
@@ -812,10 +995,6 @@ void MapEditor::saveMap(const std::string& filepath) {
         i++;
     }
 
-    // remove players that are leftovers
-    for(int i=currentAnyHouseNumber;i<getNumAvailableHouses();i++) {
-        loadedINIFile->removeSection("Player" + std::to_string(i));
-    }
 
 
     if(choam.empty()) {
@@ -858,7 +1037,8 @@ void MapEditor::saveMap(const std::string& filepath) {
 
         int angle = (int) unit.angle;
 
-        angle = (((NUM_ANGLES - angle) + 2) % NUM_ANGLES) * 32;
+        angle = (unit.sourceAngle >= 0 && unit.angle == unit.sourceEditorAngle) ? unit.sourceAngle
+            : (((NUM_ANGLES - angle) + 2) % NUM_ANGLES) * 32;
 
         std::string unitValue = house2housename[unit.house] + "," + getItemNameByID(unit.itemID) + "," + std::to_string(unit.health)
                                 + "," + std::to_string(position) + "," + std::to_string(angle) + "," + getAttackModeNameByMode(unit.attackmode);
@@ -868,11 +1048,17 @@ void MapEditor::saveMap(const std::string& filepath) {
 
     loadedINIFile->clearSection("STRUCTURES");
     loadedINIFile->removeSection("WINDTRAPUPGRADES");
+    int nextGeneratedStructureID = -1;
+    std::unordered_map<int, unsigned> terrainPlacements;
     for(const Structure& structure : structures) {
         int position = (logicalOffsetY+structure.position.y) * logicalSizeX + (logicalOffsetX+structure.position.x);
 
-        if((structure.itemID == Structure_Slab1) || (structure.itemID == Structure_Slab4) || (structure.itemID == Structure_Wall) || (structure.itemID == Structure_Road)) {
+        if(structure.health == 256 && ((structure.itemID == Structure_Slab1) || (structure.itemID == Structure_Slab4)
+           || (structure.itemID == Structure_Wall) || (structure.itemID == Structure_Road))) {
             std::string structureKey = fmt::sprintf("GEN%.3d", position);
+            // Roads and concrete are independent tile states. Distinct padded
+            // GEN keys preserve stacked placements (including repeated roads).
+            structureKey.insert(3, terrainPlacements[position]++, '0');
 
             std::string structureValue = house2housename[structure.house] + "," + getItemNameByID(structure.itemID);
 
@@ -880,7 +1066,16 @@ void MapEditor::saveMap(const std::string& filepath) {
 
         } else {
 
-            std::string structureKey = fmt::sprintf("ID%.3d", structure.id);
+            int id = structure.id;
+            if(id < 0) {
+                if(nextGeneratedStructureID < 0) {
+                    nextGeneratedStructureID = 0;
+                    for(const auto& placed : structures)
+                        nextGeneratedStructureID = std::max(nextGeneratedStructureID, placed.id + 1);
+                }
+                id = nextGeneratedStructureID++;
+            }
+            std::string structureKey = fmt::sprintf("ID%.3d", id);
 
             std::string structureValue = house2housename[structure.house] + "," + getItemNameByID(structure.itemID) + "," + std::to_string(structure.health) + "," + std::to_string(position);
 
@@ -890,24 +1085,6 @@ void MapEditor::saveMap(const std::string& filepath) {
             }
         }
     }
-
-    // The category is derived from the buildings just written, so an empty map
-    // is vanilla even when it was drawn with the city palette. Only the file
-    // name can still speak for a map that places (almost) nothing, so the stem
-    // goes in as the classifier's fallback name.
-    const std::string filenameStem = getBasename(filepath, true);
-
-    // Save As explicitly renames the map, including the name used to classify
-    // sparse city starters. An ordinary save preserves its displayed name.
-    if(filepath != lastSaveName || loadedINIFile->getStringValue("BASIC", "Name", "").empty()) {
-        loadedINIFile->setStringValue("BASIC", "Name", filenameStem, false);
-    }
-
-    const std::string derivedCategory = MapMetadata::inferMod(*loadedINIFile, filenameStem);
-
-    // The exact gameplay dependency is saved separately in the revision manifest.
-    loadedINIFile->setStringValue("BASIC", "Mod", derivedCategory);
-
     if(reinforcements.empty()) {
         loadedINIFile->removeSection("REINFORCEMENTS");
     } else {
@@ -924,16 +1101,8 @@ void MapEditor::saveMap(const std::string& filepath) {
             currentIndex++;
         }
     }
-
-    const std::string stagedPath = filepath + ".saving";
-    if(!loadedINIFile->saveChangesTo(stagedPath, getMapVersion() < 2))
-        throw std::runtime_error("The map could not be saved. Check the destination and free disk space.");
-    Workshop::replaceFile(stagedPath, filepath);
-    Workshop::saveMap(filepath, ModManager::instance().getActiveModName());
-
-    lastSaveName = filepath;
-    bChangedSinceLastSave = false;
 }
+
 
 namespace {
 

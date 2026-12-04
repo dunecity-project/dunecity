@@ -74,6 +74,10 @@ private:
     // left VBox with map list
     VBox            leftVBox;
     HBox            mapTypeButtonsHBox;
+    HBox            installedMapButtonsHBox;
+    TextButton      singleplayerMapsButton;
+    TextButton      multiplayerMapsButton;
+    TextButton      communityMapsButton;
     TextButton      singleplayerUserMapsButton;
     TextButton      multiplayerUserMapsButton;
     TextButton      campaignMapsButton;
@@ -101,7 +105,8 @@ private:
     std::string loadMapFilepath;
     std::string loadMapname;
     bool        loadMapSingleplayer;
-    std::string currentMapDirectory;
+    struct Entry { std::string path; bool singleplayer; bool userOwned; };
+    std::vector<Entry> entries;
 };
 
 

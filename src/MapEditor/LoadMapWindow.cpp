@@ -33,6 +33,8 @@
 
 #include <INIMap/CampaignMapLibrary.h>
 #include <INIMap/INIMapPreviewCreator.h>
+#include <INIMap/MapCatalogue.h>
+#include <INIMap/MapMetadata.h>
 
 #include <globals.h>
 
@@ -83,7 +85,17 @@ LoadMapWindow::LoadMapWindow(Uint32 color) : Window(0,0,0,0), color(color), load
     campaignMapsButton.setOnClick(std::bind(&LoadMapWindow::onMapTypeChange, this, 2));
     mapTypeButtonsHBox.addWidget(&campaignMapsButton);
 
-    mapTypeButtonsHBox.addWidget(Spacer::create(), 5.0);
+    leftVBox.addWidget(&installedMapButtonsHBox, 24);
+    singleplayerMapsButton.setText(_("SP Maps"));
+    multiplayerMapsButton.setText(_("MP Maps"));
+    communityMapsButton.setText(_("Community"));
+    int category = 3;
+    for(auto* button : {&singleplayerMapsButton, &multiplayerMapsButton, &communityMapsButton}) {
+        button->setTextColor(color);
+        button->setToggleButton(true);
+        button->setOnClick(std::bind(&LoadMapWindow::onMapTypeChange, this, category++));
+        installedMapButtonsHBox.addWidget(button);
+    }
     mapList.setColor(color);
     mapList.setAutohideScrollbar(false);
     mapList.setOnSelectionChange(std::bind(&LoadMapWindow::onMapListSelectionChange, this, std::placeholders::_1));
@@ -156,7 +168,7 @@ bool LoadMapWindow::handleKeyPress(SDL_KeyboardEvent& key) {
             return true;
         } else if(key.keysym.sym == SDLK_DELETE) {
             int index = mapList.getSelectedIndex();
-            if(index >= 0) {
+            if(index >= 0 && entries[index].userOwned) {
                 QstBox* pQstBox = QstBox::create(   fmt::sprintf(_("Do you really want to delete '%s' ?"), mapList.getEntry(index).c_str()),
                                                     _("Yes"),
                                                     _("No"),
@@ -182,12 +194,13 @@ void LoadMapWindow::onChildWindowClose(Window* pChildWindow) {
     if(pQstBox != nullptr) {
         if(pQstBox->getPressedButtonID() == QSTBOX_BUTTON1) {
             int index = mapList.getSelectedIndex();
-            if(index >= 0) {
-                std::string file2delete = currentMapDirectory + mapList.getSelectedEntry() + ".ini";
+            if(index >= 0 && entries[index].userOwned) {
+                const std::string file2delete = entries[index].path;
 
                 if(remove(file2delete.c_str()) == 0) {
                     // remove was successful => delete from list
                     mapList.removeEntry(index);
+                    entries.erase(entries.begin() + index);
                     if(mapList.getNumEntries() > 0) {
                         if(index >= mapList.getNumEntries()) {
                             mapList.setSelectedItem(mapList.getNumEntries() - 1);
@@ -214,9 +227,9 @@ void LoadMapWindow::onLoad() {
     }
 
     loadMapname = mapList.getSelectedEntry();
-    loadMapFilepath = currentMapDirectory + loadMapname + ".ini";
-    loadMapSingleplayer = singleplayerUserMapsButton.getToggleState();
-    getCaseInsensitiveFilename(loadMapFilepath);
+    const auto& entry = entries[mapList.getSelectedIndex()];
+    loadMapFilepath = entry.path;
+    loadMapSingleplayer = entry.singleplayer;
 
     Window* pParentWindow = dynamic_cast<Window*>(getParent());
     if(pParentWindow != nullptr) {
@@ -229,34 +242,35 @@ void LoadMapWindow::onMapTypeChange(int buttonID)
     singleplayerUserMapsButton.setToggleState(buttonID == 0);
     multiplayerUserMapsButton.setToggleState(buttonID == 1);
     campaignMapsButton.setToggleState(buttonID == 2);
-
-    switch(buttonID) {
-        case 0: {
-            char tmp[FILENAME_MAX];
-            fnkdat("maps/singleplayer/", tmp, FILENAME_MAX, FNKDAT_USER | FNKDAT_CREAT);
-            currentMapDirectory = tmp;
-        } break;
-        case 1: {
-            char tmp[FILENAME_MAX];
-            fnkdat("maps/multiplayer/", tmp, FILENAME_MAX, FNKDAT_USER | FNKDAT_CREAT);
-            currentMapDirectory = tmp;
-        } break;
-        case 2: {
-            // The active mod's campaign missions as editable map files.
-            currentMapDirectory = CampaignMapLibrary::exportMaps();
-        } break;
-    }
-
+    singleplayerMapsButton.setToggleState(buttonID == 3);
+    multiplayerMapsButton.setToggleState(buttonID == 4);
+    communityMapsButton.setToggleState(buttonID == 5);
+    const auto dirs = MapCatalogue::directories();
     mapList.clearAllEntries();
-
-    for(const std::string& filename : getFileNamesList(currentMapDirectory, "ini", true, FileListOrder_Name_CaseInsensitive_Asc)) {
-        // "<map>.ini.workshop.ini" is the revision metadata beside a map, not a map.
-        // The custom game chooser skips it the same way (CustomGameMenu::onMapTypeChange).
-        if(filename.size() >= 13 && filename.substr(filename.size() - 13) == ".workshop.ini") {
-            continue;
+    entries.clear();
+    const auto append = [&](const std::string& directory, bool singleplayer, bool userDirectory) {
+        if(directory.empty()) return;
+        for(const auto& filename : getFileNamesList(directory, "ini", true, FileListOrder_Name_CaseInsensitive_Asc)) {
+            if(!MapCatalogue::isMapFile(filename)) continue;
+            const std::string path = directory + filename;
+            const bool community = userDirectory && MapCatalogue::isCommunityMap(path);
+            if(userDirectory && (buttonID == 5) != community) continue;
+            entries.push_back({path, singleplayer, userDirectory && !community});
+            mapList.addEntry(filename.substr(0, filename.size() - 4));
         }
-        mapList.addEntry(filename.substr(0, filename.length() - 4));
+    };
+    switch(buttonID) {
+        case 0: append(dirs[1], true, true); break;
+        case 1: append(dirs[3], false, true); break;
+        case 2: append(CampaignMapLibrary::exportMaps(), true, false); break;
+        case 3: append(dirs[0], true, false); break;
+        case 4: append(dirs[2], false, false); break;
+        case 5:
+            append(dirs[1], true, true);
+            append(dirs[3], false, true);
+            break;
     }
+    loadButton.setEnabled(!entries.empty());
 
     if(mapList.getNumEntries() > 0) {
         mapList.setSelectedItem(0);
@@ -271,14 +285,16 @@ void LoadMapWindow::onMapTypeChange(int buttonID)
 
 void LoadMapWindow::onMapListSelectionChange(bool bInteractive)
 {
-    loadButton.setEnabled(true);
+    loadButton.setEnabled(mapList.getSelectedIndex() >= 0);
 
     if(mapList.getSelectedIndex() < 0) {
         return;
     }
 
-    std::string mapFilename = currentMapDirectory + mapList.getSelectedEntry() + ".ini";
-    getCaseInsensitiveFilename(mapFilename);
+    const std::string& mapFilename = entries[mapList.getSelectedIndex()].path;
+    const bool userOwned = entries[mapList.getSelectedIndex()].userOwned;
+    loadButton.setText(userOwned ? _("Load") : _("Load copy"));
+    loadButton.setTooltipText(userOwned ? "" : _("The original is protected. Save writes a copy to your user maps."));
 
     INIFile inimap(mapFilename);
 
@@ -328,19 +344,7 @@ void LoadMapWindow::onMapListSelectionChange(bool bInteractive)
     }
     minimap.setSurface(std::move(pMapSurface));
 
-    int numPlayers = 0;
-    if(inimap.hasSection("Atreides")) numPlayers++;
-    if(inimap.hasSection("Ordos")) numPlayers++;
-    if(inimap.hasSection("Harkonnen")) numPlayers++;
-    if(inimap.hasSection("Fremen")) numPlayers++;
-    if(inimap.hasSection("Mercenary")) numPlayers++;
-    if(inimap.hasSection("Sardaukar")) numPlayers++;
-    if(inimap.hasSection("Player1")) numPlayers++;
-    if(inimap.hasSection("Player2")) numPlayers++;
-    if(inimap.hasSection("Player3")) numPlayers++;
-    if(inimap.hasSection("Player4")) numPlayers++;
-    if(inimap.hasSection("Player5")) numPlayers++;
-    if(inimap.hasSection("Player6")) numPlayers++;
+    const int numPlayers = MapMetadata::read(inimap, mapList.getSelectedEntry()).players;
 
     mapPropertyPlayers.setText(std::to_string(numPlayers));
 

@@ -2278,6 +2278,12 @@ if(APPLE AND CMAKE_GENERATOR STREQUAL "Ninja")
                 TIMEOUT_SIGNAL_NAME SIGTERM TIMEOUT_SIGNAL_GRACE_PERIOD 20
                 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
         endif()
+        # Real editor widgets and terrain edits through Cocoa/SDL, in an isolated profile.
+        dunecity_add_test(gui nightly LABELS "macos" NAME editor_map_library_native COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/menu/run-menu-probe.py --editor-library
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/editor-map-library-native)
+        set_tests_properties(editor_map_library_native PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE
+            ENVIRONMENT "DUNECITY_NATIVE_POINTER_TEST=1")
         dunecity_add_test(gui nightly LABELS "macos" NAME mouse_controls_probe COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --controls-probe --real-video --viewport 640x480 --no-ai-telemetry --repeatable
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/mouse-controls-probe)

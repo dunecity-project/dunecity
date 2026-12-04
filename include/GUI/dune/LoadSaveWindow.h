@@ -33,7 +33,7 @@
 class LoadSaveWindow : public Window
 {
 public:
-    LoadSaveWindow(bool bSave, const std::string& caption, const std::vector<std::string>& directories, const std::vector<std::string>& directoryTitles, const std::string& extension, int preselectedDirectoryIndex = 0, const std::string& preselectedFile = "", Uint32 color = COLOR_DEFAULT);
+    LoadSaveWindow(bool bSave, const std::string& caption, const std::vector<std::string>& directories, const std::vector<std::string>& directoryTitles, const std::string& extension, int preselectedDirectoryIndex = 0, const std::string& preselectedFile = "", Uint32 color = COLOR_DEFAULT, bool mapFilesOnly = false);
     virtual ~LoadSaveWindow();
 
     void updateEntries();
@@ -96,8 +96,8 @@ public:
         \param  color       the color of the new dialog
         \return The new dialog box (will be automatically destroyed when it's closed)
     */
-    static LoadSaveWindow* create(bool bSave, const std::string& caption, const std::vector<std::string>& directories, const std::vector<std::string>& directoryTitles, const std::string& extension, int preselectedDirectoryIndex = 0, const std::string& preselectedFile = "", Uint32 color = COLOR_DEFAULT) {
-        LoadSaveWindow* dlg = new LoadSaveWindow(bSave, caption, directories, directoryTitles, extension, preselectedDirectoryIndex, preselectedFile, color);
+    static LoadSaveWindow* create(bool bSave, const std::string& caption, const std::vector<std::string>& directories, const std::vector<std::string>& directoryTitles, const std::string& extension, int preselectedDirectoryIndex = 0, const std::string& preselectedFile = "", Uint32 color = COLOR_DEFAULT, bool mapFilesOnly = false) {
+        LoadSaveWindow* dlg = new LoadSaveWindow(bSave, caption, directories, directoryTitles, extension, preselectedDirectoryIndex, preselectedFile, color, mapFilesOnly);
         dlg->pAllocated = true;
         return dlg;
     }
@@ -126,6 +126,7 @@ private:
     TextBox     saveName;
 
     bool        bSaveWindow;
+    bool        mapFilesOnly;
     std::string filename;
     std::vector<std::string> directories;
     std::vector<std::string> directoryTitles;

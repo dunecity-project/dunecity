@@ -47,7 +47,17 @@ parser.add_argument('--package-zip', type=Path, help='Producer-only exact final 
 parser.add_argument('--tornie-family', action='store_true', help='Run only the six-edition campaign, custom lobby and map editor matrix')
 parser.add_argument('--navigation-only', action='store_true', help='Run the complete navigation sequence except the separately selectable Tornie-family matrix')
 parser.add_argument('--terrain-mix', action='store_true', help='Run only the 640x480 Random Skirmish terrain controls, saved choices and layout checks')
+parser.add_argument('--editor-library', action='store_true', help='Mini-only native pointer editing of installed maps and save-as-copy')
 args = parser.parse_args()
+native_gui = args.pointer_mapping or args.editor_library
+if args.editor_library and (args.pointer_mapping or args.prepare_only or args.fixture_dir or args.retina_resolution
+                            or args.terrain_mix or args.tornie_family or args.navigation_only or args.audio_failure):
+    parser.error('--editor-library is a standalone native GUI scenario')
+if args.editor_library:
+    if sys.platform != 'darwin' or 'air' in socket.gethostname().lower():
+        parser.error('--editor-library requires the Mini desktop, never the Air')
+    if os.environ.get('DUNECITY_NATIVE_POINTER_TEST') != '1':
+        parser.error('Set DUNECITY_NATIVE_POINTER_TEST=1 to permit own-window native Cocoa input')
 build, out = args.build_dir.resolve(), args.output_dir.resolve()
 out.mkdir(parents=True, exist_ok=True)
 runtime_started = False
@@ -139,7 +149,7 @@ def compile_fixture(work):
         # pointer fixture uses the production window-size handling unchanged.
         clamp = 'clampWindowedSizeToDisplay(displayIndex, windowWidth, windowHeight);'
         if main.count(clamp) != 1: raise RuntimeError('Window-size fixture injection point changed.')
-        if not args.retina_resolution and not args.pointer_mapping:
+        if not args.retina_resolution and not native_gui:
             main = main.replace(clamp, '(void)displayIndex;')
         if args.pointer_mapping:
             seed = 'ModManager::instance().initialize();'
@@ -160,7 +170,7 @@ def compile_fixture(work):
     compile_command[compile_command.index('-o')+1] = str(obj)
     compile_command[compile_command.index('-c')+1] = str(source)
     compile_command.append('-fno-access-control')
-    if args.pointer_mapping:
+    if native_gui:
         compile_command.extend(['-DDUNECITY_NATIVE_POINTER_PROBE=1', '-O0'])
     if sys.platform == 'darwin':
         app = work/'menu-probe.app/Contents'
@@ -182,7 +192,7 @@ def compile_fixture(work):
         link = [arg for arg in link if not arg.endswith('.o')]
         link.insert(link.index('-o'), str(obj))
     with (work/'build.log').open('w') as log:
-        if args.pointer_mapping:
+        if native_gui:
             native_obj = work/'mac-pointer-events.o'
             native_compile = list(compile_command)
             native_compile[native_compile.index('-o')+1] = str(native_obj)
@@ -242,11 +252,11 @@ def compile_fixture(work):
 proof, receipt_sha256 = None, None
 binary = None
 if not args.pointer_artifact:
-    fixture_root = args.fixture_dir.resolve() if args.fixture_dir else build / 'menu-probe-fixture'
+    fixture_root = args.fixture_dir.resolve() if args.fixture_dir else build / ('editor-library-fixture' if args.editor_library else 'menu-probe-fixture')
     binary = prepare_fixture(root, build, out, fixture_root, native_probe_relative('menu-probe'),
                              commands, production_link, compile_fixture,
                              variant={'pointer': args.pointer_mapping, 'sdl_only': args.pointer_sdl_only,
-                                      'retina': args.retina_resolution}, runtime_app=args.runtime_app,
+                                      'retina': args.retina_resolution, 'editor_library': args.editor_library}, runtime_app=args.runtime_app,
                              require_prepared=bool(args.fixture_dir and not args.prepare_only))
     if args.export_pointer_artifact:
         proof, receipt_sha256 = pointer_artifact.export_fixture(root, build, out, args.producer_inputs,
@@ -260,10 +270,12 @@ print('MENU_RUNTIME_PHASE: begin', flush=True)
 sizes = [tuple(int(v) for v in size.lower().split('x')) for size in args.size] if args.size else [(640, 480), (854, 480), (1280, 720)]
 if args.pointer_mapping:
     sizes = [(1440, 900)]
+if args.editor_library:
+    sizes = [(640, 480)]
 
 @contextmanager
 def native_desktop():
-    if not args.pointer_mapping:
+    if not native_gui:
         yield
         return
     import ctypes as c
@@ -317,6 +329,9 @@ with (nullcontext(out) if args.pointer_sdl_only else scratch_dir('menu-probe')) 
             if args.runtime_app:
                 env, dependencies = pointer_artifact.runtime_environment(env, args.runtime_app, proof, receipt_sha256)
                 (out/'candidate-sdl-linkage.txt').write_text(env['MENU_POINTER_LINKAGE']+os.linesep+dependencies)
+        if args.editor_library:
+            env.pop('SDL_VIDEODRIVER', None)
+            env['MENU_EDITOR_LIBRARY'] = '1'
         if args.retina_resolution: env['MENU_RETINA_RESOLUTION']='1'
         if args.tornie_family: env['MENU_TORNIE_FAMILY']='1'
         if args.terrain_mix: env['MENU_TERRAIN_MIX']='1'
@@ -336,7 +351,7 @@ with (nullcontext(out) if args.pointer_sdl_only else scratch_dir('menu-probe')) 
         if args.pointer_mapping:
             pointer_status('passed', coverage='full-menu' if not args.pointer_sdl_only else 'SDL-boundary-only',
                            releaseGateSatisfied=not args.pointer_sdl_only, receiptSha256=receipt_sha256)
-        if not args.pointer_mapping and not args.retina_resolution and not args.terrain_mix and not args.tornie_family:
+        if not native_gui and not args.retina_resolution and not args.terrain_mix and not args.tornie_family:
             versions = [line.split('MENU_VERSION_PASS: ', 1)[1]
                         for line in text.splitlines() if 'MENU_VERSION_PASS: ' in line]
             if len(versions) != 1 or not versions[0].startswith('App v'):
@@ -345,7 +360,7 @@ with (nullcontext(out) if args.pointer_sdl_only else scratch_dir('menu-probe')) 
             if 'Starting DuneCity ' + display_version + ' on ' not in text:
                 raise RuntimeError('Startup log and main-menu version disagree; see '+str(logpath))
             navigation_results.append(dict(case='core', width=width, height=height, display_version=display_version))
-        if not args.pointer_mapping and not args.retina_resolution and not args.terrain_mix and not args.navigation_only:
+        if not native_gui and not args.retina_resolution and not args.terrain_mix and not args.navigation_only:
             rows = [dict(field.split('=', 1) for field in line.split('TORNIE_MENU_PASS: ', 1)[1].split())
                     for line in text.splitlines() if 'TORNIE_MENU_PASS: ' in line]
             if {row['mod'] for row in rows} != {'Tornie', 'TornieLite', 'Jericho', 'JerichoLite', 'ArcaKev', 'ArcaKevLite'} or len(rows) != 6:

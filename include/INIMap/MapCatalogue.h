@@ -6,6 +6,10 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <array>
+#include <misc/FileSystem.h>
+#include <misc/fnkdat.h>
+#include <FileClasses/INIFile.h>
 
 // "All Maps" concatenates the four local map directories (SP install, SP user,
 // MP install, MP user). The same map can legitimately live in more than one of
@@ -22,6 +26,30 @@
 // different map that happens to share a name - or a revision whose terrain,
 // structures or units differ - keeps its own row.
 namespace MapCatalogue {
+
+/// Shared by the game chooser and editor: SP install, SP user, MP install, MP user.
+inline std::array<std::string, 4> directories() {
+    std::array<std::string, 4> dirs;
+    dirs[0] = getDuneLegacyDataDir() + "/maps/singleplayer/";
+    dirs[2] = getDuneLegacyDataDir() + "/maps/multiplayer/";
+    for(int i : {0, 2})
+        if(getFileNamesList(dirs[i], "ini", true, FileListOrder_Name_Asc).empty())
+            dirs[i] = getDuneLegacyDataDir() + (i == 0 ? "/data/maps/singleplayer/" : "/data/maps/multiplayer/");
+    char path[FILENAME_MAX];
+    if(fnkdat("maps/singleplayer/", path, sizeof(path), FNKDAT_USER | FNKDAT_CREAT) >= 0) dirs[1] = path;
+    if(fnkdat("maps/multiplayer/", path, sizeof(path), FNKDAT_USER | FNKDAT_CREAT) >= 0) dirs[3] = path;
+    return dirs;
+}
+
+inline bool isMapFile(const std::string& filename) {
+    return filename.size() < 13 || filename.substr(filename.size() - 13) != ".workshop.ini";
+}
+
+inline bool isCommunityMap(const std::string& path) {
+    if(!existsFile(path + ".workshop.ini")) return false;
+    const INIFile metadata(path + ".workshop.ini");
+    return metadata.getBoolValue("Workshop", "Immutable", false);
+}
 
 /// Fold a map INI down to its playable content, retaining BASIC game rules,
 /// without comments, blank lines or surrounding whitespace. Returns "" when the
