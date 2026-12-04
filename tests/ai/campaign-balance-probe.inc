@@ -164,7 +164,10 @@ int runCampaignBalanceProbe() {
     settings.network.metaServer = "http://127.0.0.1:1/";
     settings.gameOptions.fogOfWar = std::getenv("AGENT_SEAT_PRESET") && std::getenv("AGENT_SEAT_FOG")
         ? std::atoi(std::getenv("AGENT_SEAT_FOG")) != 0 : false;
-    if(std::getenv("AGENT_SEAT_PRESET")) settings.gameOptions.planBuildingSites = true;
+    const bool agentObserver=AgentSeat::observerMode();
+    if(const char* preset=std::getenv("AGENT_SEAT_PRESET");
+       preset && (!agentObserver || std::string(preset)=="builder"))
+        settings.gameOptions.planBuildingSites = true;
     if (std::getenv("BALANCE_ROCKET_TURRETS_NEED_POWER"))
         settings.gameOptions.rocketTurretsNeedPower=std::atoi(std::getenv("BALANCE_ROCKET_TURRETS_NEED_POWER"))!=0;
     settings.gameOptions.immortalHumanPlayer = false;
@@ -309,7 +312,7 @@ int runCampaignBalanceProbe() {
     const bool campaignAiOnly=std::getenv("BALANCE_CAMPAIGN_AI_ONLY")!=nullptr;
     // Use the engine's houseless observer identity. The campaign retains its authored
     // objective house for native mission victory rules, never as the local owner.
-    const bool localSpectator=std::getenv("BALANCE_LOCAL_SPECTATOR")!=nullptr || campaignAiOnly;
+    const bool localSpectator=std::getenv("BALANCE_LOCAL_SPECTATOR")!=nullptr || campaignAiOnly || agentObserver;
     init.setLocalSpectator(localSpectator);
     init.setMultiplePlayersPerHouse(!localSpectator);
     std::vector<std::pair<int,int>> roster;
@@ -382,6 +385,19 @@ int runCampaignBalanceProbe() {
                 SDL_Log("ORIGINAL_CAMPAIGN_ROSTER: house=%d original=%d", h, int(campaign->usesOriginalRules()));
     if(localSpectator && (!game->isObserving() || !game->getGameInitSettings().isLocalSpectator()))
         throw std::runtime_error("Custom diagnostic did not create the real local observer");
+    if(agentObserver) {
+        const House* controlled=game->getHouse(humanHouse);
+        int commanders=0;
+        if(controlled) for(const auto& player:controlled->getPlayerList())
+            commanders+=dynamic_cast<const QuantBot*>(player.get())!=nullptr;
+        if(!controlled || commanders!=1 || pLocalHouse || !pLocalPlayer || pLocalPlayer->getHouse())
+            throw std::runtime_error("agent observer requires one QuantBot commander and no local house");
+        for(int h=0;h<NUM_HOUSES;++h) if(const House* house=game->getHouse(h))
+            for(const auto& player:house->getPlayerList())
+                if(dynamic_cast<const HumanPlayer*>(player.get()))
+                    throw std::runtime_error("agent observer registered a human controller");
+        SDL_Log("AGENT_SEAT_OBSERVER: house=%d quantbot_commanders=1 registered_humans=0",int(humanHouse));
+    }
     if(scenario && scenarioSides.empty())
         SDL_Log("PROBE_CONFIG: campaign_mode=%s mission=%d enemy=%s enemy_difficulty=%s scenario=%s reworked=%d",
             campaignMode.c_str(),game->getGameInitSettings().getMission(),enemyClass.c_str(),enemy.c_str(),

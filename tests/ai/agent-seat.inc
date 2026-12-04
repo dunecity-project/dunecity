@@ -151,6 +151,11 @@ struct Json {
     }
 };
 
+inline bool observerMode() {
+    const char* value=std::getenv("AGENT_SEAT_OBSERVER");
+    return value && value[0]=='1' && value[1]=='\0';
+}
+
 static House* seatHouse=nullptr;
 static bool agentBuild=false;
 static unsigned blockedBuildOrders=0;
@@ -263,6 +268,7 @@ class Session {
     Game& game;
     House& house;
     QuantBot* partner=nullptr;
+    const bool observer=observerMode();
     Uint32 endCycle;
     std::string gameID, preset;
     unsigned turn=0, placed=0;
@@ -639,11 +645,24 @@ class Session {
         }
         return e;
     }
+    bool hasEnded() const {
+        if(ended || game.finished || game.getGameCycleCount()>=endCycle) return true;
+        return observer && !game.getOutcomeHouse() && EliminationMatch::survivingTeam(game)!=0;
+    }
+    std::string outcome() const {
+        if(observer && !game.getOutcomeHouse()) {
+            const int survivor=EliminationMatch::survivingTeam(game);
+            if(survivor<0) return "draw";
+            if(survivor>0) return survivor==house.getTeamID() ? "won" : "lost";
+        }
+        if(game.finished) return game.won ? "won" : "lost";
+        return game.getGameCycleCount()>=endCycle ? "time_limit" : ended ? "ended" : "running";
+    }
     Json state() const {
         Json s=Json::object(); s["schema"]=1; s["game_id"]=gameID; s["turn_id"]=turn;
         s["cycle"]=game.getGameCycleCount(); s["seconds"]=game.getGameCycleCount()*GAMESPEED_DEFAULT/1000.0;
-        s["done"]=ended || game.finished || game.getGameCycleCount()>=endCycle;
-        s["outcome"]=game.finished ? (game.won ? "won" : "lost") : (game.getGameCycleCount()>=endCycle ? "time_limit" : ended ? "ended" : "running");
+        s["done"]=hasEnded();
+        s["outcome"]=outcome();
         Json match=Json::object(); match["deadline_seconds"]=endCycle*GAMESPEED_DEFAULT/1000.0;
         match["remaining_seconds"]=std::max(0,int(endCycle)-int(game.getGameCycleCount()))*GAMESPEED_DEFAULT/1000.0;
         match["objective"]="Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.";
@@ -809,7 +828,8 @@ class Session {
         Json activation=Json::object(); activation["placed_buildings"]=placed; activation["agent_plans"]=int(agentPlans.size()); s["activation"]=activation;
         return s;
     }
-    void command(CMDTYPE type, Uint32 id) { Command(pLocalPlayer->getPlayerID(),type,id).executeCommand(); }
+    Uint8 actor() const { return observer ? partner->getPlayerID() : pLocalPlayer->getPlayerID(); }
+    void command(CMDTYPE type, Uint32 id) { Command(actor(),type,id).executeCommand(); }
     Json editPlans(ConstructionYard* yard,const Json& o) {
         if(!yard) throw std::runtime_error("plan edits require a Construction Yard");
         std::vector<ProductionQueueItem> plans(yard->getProductionQueue().begin(),yard->getProductionQueue().end());
@@ -854,11 +874,11 @@ class Session {
         // same native commands, including refund and restart of any work already funded.
         std::vector<Uint32> oldIDs;
         for(const auto& p:yard->getProductionQueue()) oldIDs.push_back(p.reservationID);
-        for(Uint32 id:oldIDs) Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_CANCEL_RESERVATION,yard->getObjectID(),id).executeCommand();
+        for(Uint32 id:oldIDs) Command(actor(),CMD_BUILDER_CANCEL_RESERVATION,yard->getObjectID(),id).executeCommand();
         Json result=Json::array();
         for(const auto& p:plans) {
             size_t before=yard->getProductionQueue().size();
-            Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_RESERVE_PLACEMENT,yard->getObjectID(),p.itemID,Uint32(p.plotX),Uint32(p.plotY)).executeCommand();
+            Command(actor(),CMD_BUILDER_RESERVE_PLACEMENT,yard->getObjectID(),p.itemID,Uint32(p.plotX),Uint32(p.plotY)).executeCommand();
             if(yard->getProductionQueue().size()!=before+1) throw std::runtime_error("engine refused replan after refund");
             Json replacement=Json::object(); replacement["old_plan_id"]=p.reservationID;
             replacement["plan_id"]=yard->getProductionQueue().back().reservationID;
@@ -869,7 +889,7 @@ class Session {
     Json order(const Json& o) {
         Json r=Json::object(); r["ok"]=false;
         try {
-            if(ended || game.finished || game.getGameCycleCount()>=endCycle) throw std::runtime_error("game has ended");
+            if(hasEnded()) throw std::runtime_error("game has ended");
             if(!agentBuild) throw std::runtime_error("build capabilities belong to QuantBot in none mode");
             auto op=o.at("op").text();
             if(op=="deploy") {
@@ -911,7 +931,7 @@ class Session {
                     Coord at(xy[0].integer(),xy[1].integer());
                     if(item<ItemID_FirstID || item>=Num_ItemID || !site(yard,item,at)) throw std::runtime_error("invalid site: terrain, range, refinery sand frontage, reserved overlap or enemy Rocket Turret coverage");
                     size_t before=yard->getProductionQueue().size();
-                    Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_RESERVE_PLACEMENT,b->getObjectID(),Uint32(item),Uint32(at.x),Uint32(at.y)).executeCommand();
+                    Command(actor(),CMD_BUILDER_RESERVE_PLACEMENT,b->getObjectID(),Uint32(item),Uint32(at.x),Uint32(at.y)).executeCommand();
                     if(yard->getProductionQueue().size()!=before+1) throw std::runtime_error("engine refused planned build");
                     Uint32 id=yard->getProductionQueue().back().reservationID; agentPlans.insert({b->getObjectID(),id}); r["plan_id"]=id;
                 } else if(op=="queue") {
@@ -920,14 +940,14 @@ class Session {
                     if(item<ItemID_FirstID || item>=Num_ItemID || !builder->isAvailableToBuild(item)) throw std::runtime_error("item unavailable: wrong producer, tech, upgrade or prerequisites");
                     if(builder->isUnitLimitReached(item)) throw std::runtime_error("unit limit reached");
                     size_t before=builder->getProductionQueue().size();
-                    Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_PRODUCEITEM,b->getObjectID(),Uint32(item),0u).executeCommand();
+                    Command(actor(),CMD_BUILDER_PRODUCEITEM,b->getObjectID(),Uint32(item),0u).executeCommand();
                     if(builder->getProductionQueue().size()!=before+1) throw std::runtime_error("engine refused queue: funds, capacity or shipment state");
                 } else if(op=="repeat") {
                     const int item=o.at("item").integer();
                     const auto* enabled=std::get_if<bool>(&o.at("enabled").value);
                     if(!enabled || item<Unit_FirstID || item>Unit_LastID) throw std::runtime_error("repeat needs a unit item and boolean enabled");
                     if(*enabled && !builder->supportsRepeat(Uint32(item))) throw std::runtime_error("repeat unavailable for this producer/item");
-                    Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_SETREPEAT,b->getObjectID(),Uint32(item),Uint32(*enabled)).executeCommand();
+                    Command(actor(),CMD_BUILDER_SETREPEAT,b->getObjectID(),Uint32(item),Uint32(*enabled)).executeCommand();
                     if(builder->isRepeating(Uint32(item))!=*enabled) throw std::runtime_error("engine refused repeat setting");
                     r["repeating"]=*enabled;
                 } else if(op=="dispatch") {
@@ -942,12 +962,12 @@ class Session {
                         Uint32 id=o.at("plan_id").integer(); bool found=false;
                         for(const auto& q:yard->getProductionQueue()) found|=q.reservationID==id && id!=0;
                         if(!found) throw std::runtime_error("unknown plan id");
-                        Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_CANCEL_RESERVATION,b->getObjectID(),id).executeCommand();
+                        Command(actor(),CMD_BUILDER_CANCEL_RESERVATION,b->getObjectID(),id).executeCommand();
                     } else {
                         int item=o.at("item").integer(); bool found=false;
                         for(const auto& q:builder->getProductionQueue()) found|=q.itemID==Uint32(item);
                         if(!found) throw std::runtime_error("item is not queued");
-                        Command(pLocalPlayer->getPlayerID(),CMD_BUILDER_CANCELITEM,b->getObjectID(),Uint32(item),0u).executeCommand();
+                        Command(actor(),CMD_BUILDER_CANCELITEM,b->getObjectID(),Uint32(item),0u).executeCommand();
                     }
                 } else if(op=="upgrade") {
                     if(!builder->canStartUpgrade()) throw std::runtime_error("producer upgrade unavailable or unfunded");
@@ -967,7 +987,12 @@ public:
         gameID=std::getenv("AGENT_SEAT_GAME_ID") ? std::getenv("AGENT_SEAT_GAME_ID") : std::to_string(g.getGameInitSettings().getRandomSeed());
         preset=std::getenv("AGENT_SEAT_PRESET");
         if(preset!="builder" && preset!="none") throw std::runtime_error("agent preset must be builder or none");
-        if(!pLocalPlayer || pLocalPlayer->getHouse()!=&house) throw std::runtime_error("agent seat needs the local human house");
+        if(observer) {
+            if(!game.isObserving() || pLocalHouse || !pLocalPlayer || pLocalPlayer->getHouse())
+                throw std::runtime_error("agent observer must not own a house");
+        } else if(!pLocalPlayer || pLocalPlayer->getHouse()!=&house) {
+            throw std::runtime_error("agent seat needs the local human house");
+        }
         for(const auto& p:house.getPlayerList()) if(auto* bot=dynamic_cast<QuantBot*>(p.get())) partner=bot;
         if(!partner) throw std::runtime_error("agent seat needs its QuantBot partner");
         seatHouse=&house; agentBuild=preset=="builder"; blockedBuildOrders=quantbotBuildOrders=0;
@@ -1017,6 +1042,8 @@ public:
         if(method=="get_state") { Json response=state(); record("state",response); return response; }
         if(method=="get_capabilities") {
             Json response=Json::object(); response["advance_cycles_max"]=MILLI2CYCLES(300000);
+            response["plan_building_sites"]=game.getGameInitSettings().getGameOptions().planBuildingSites;
+            response["quantbot_ai_plan_building"]=getQuantBotConfig().force.aiPlanBuilding;
             response["game_id"]=gameID; response["turn_id"]=turn; return response;
         }
         if(method=="send_orders") {
@@ -1028,7 +1055,7 @@ public:
             submitted[turn]={request.dump(),response}; record("orders",request); record("results",response); return response;
         }
         if(method=="advance") {
-            if(ended || game.finished || game.getGameCycleCount()>=endCycle) throw std::runtime_error("game has ended");
+            if(hasEnded()) throw std::runtime_error("game has ended");
             int seconds=request.has("seconds") ? request.at("seconds").integer() : 30;
             if(seconds<1 || seconds>300) throw std::runtime_error("seconds must be 1..300");
             Uint32 span=MILLI2CYCLES(seconds*1000);
@@ -1042,7 +1069,7 @@ public:
             if(!submitted.count(turn)) beginMetrics();
             for(int i=ItemID_FirstID;i<Num_ItemID;++i) lossBaseline[i]=house.getNumLostItems(i);
             Uint32 until=std::min(endCycle,game.getGameCycleCount()+span);
-            while(!game.finished && game.getGameCycleCount()<until) {
+            while(!hasEnded() && game.getGameCycleCount()<until) {
                 game.updateGameState(); observe(); recordVideo(); if(!alerts.items().empty()) break;
             }
             ++turn; Json response=state(); advanced[unsigned(requested)]={request.dump(),response}; record("state",response); return response;

@@ -167,7 +167,7 @@ class Game:
                  mod='vanilla', level=4, fog=False, credit_floor=500, timeout=180,
                  extra_args=(), skirmish=None, custom_map=None, house='harkonnen',
                  partner_difficulty='hard', enemy_difficulty='easy', swap_starts=False,
-                 scenario_sides=None, enemy_style=None):
+                 scenario_sides=None, enemy_style=None, observer=False):
         if preset not in ('builder', 'none'):
             raise ValueError('MVP presets: builder or none')
         if skirmish and custom_map:
@@ -214,6 +214,8 @@ class Game:
                             AGENT_SEAT_READ_FD=str(native_read), AGENT_SEAT_WRITE_FD=str(native_write),
                             AGENT_SEAT_FOG=str(int(fog)), AGENT_SEAT_CREDIT_FLOOR=str(credit_floor),
                             AGENT_SEAT_LOG=str(self.results / 'turns.jsonl'))
+            if observer:
+                self.env['AGENT_SEAT_OBSERVER'] = '1'
             if enemy_style:
                 self.env['BALANCE_HOUSE_STYLES'] = f'{1 if house == "harkonnen" else 0}={enemy_style}'
             try:
@@ -329,6 +331,7 @@ def arguments(parser):
     parser.add_argument('--mod', default='vanilla')
     parser.add_argument('--level', type=int, choices=range(1, 10), default=4)
     parser.add_argument('--fog', action=argparse.BooleanOptionalAction, default=False)
+    parser.add_argument('--observer', action='store_true', help='Use the test-only houseless observer; authorize building as the own QuantBot')
     parser.add_argument('--credit-floor', type=int, default=500)
     parser.add_argument('--timeout', type=int, default=180)
     parser.add_argument('--prebuilt-probe', type=Path, help='Reuse an explicitly pinned native seat probe')
@@ -351,7 +354,7 @@ def game_from_args(args):
                 skirmish=args.skirmish, custom_map=args.custom_map, house=args.house,
                 partner_difficulty=args.partner_difficulty, enemy_difficulty=args.enemy_difficulty,
                 swap_starts=args.swap_starts, scenario_sides=args.scenario_sides,
-                enemy_style=args.enemy_style)
+                enemy_style=args.enemy_style, observer=args.observer)
 
 
 def main():
