@@ -878,6 +878,8 @@ RushThirdRefinery=0
 # First transport waits for 2,400 completed army value, without the upgrade delay's six-minute bypass.
 # Only starts with working factories, a refinery, no High-Tech and no starting army.
 RushTransportDelay=0
+# Army observations require explored, currently unfogged team tiles. No effect with fog off.
+FogHonestSightings=0
 # Launchers back off two extra tiles (0 = old spacing, bounded to 0..2).
 # Hunt stand-off remains inside firing range; other unit types are unchanged.
 LauncherKiteExtraDistance=2

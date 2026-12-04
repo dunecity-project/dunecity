@@ -939,11 +939,22 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
                 --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/rush-wave-${wave_cases})
             set_tests_properties(quantbot_rush_wave_${wave_cases} PROPERTIES TIMEOUT 300 PROCESSORS 2)
         endforeach()
-        dunecity_add_test(headless research NAME quantbot_fog_honest_diagnose COMMAND ${Python3_EXECUTABLE}
-            ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --fog-honest-probe diagnose
-            --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
-            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/fog-honest-diagnose)
-        set_tests_properties(quantbot_fog_honest_diagnose PROPERTIES TIMEOUT 180 PROCESSORS 2)
+        foreach(fog_cases IN ITEMS diagnose assert scope)
+            dunecity_add_test(headless research NAME quantbot_fog_honest_${fog_cases} COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --fog-honest-probe ${fog_cases}
+                --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
+                --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/fog-honest-${fog_cases})
+            set_tests_properties(quantbot_fog_honest_${fog_cases} PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        endforeach()
+        foreach(fog_difficulty IN ITEMS medium hard brutal)
+            foreach(fog_arm IN ITEMS baseline treated)
+                dunecity_add_test(headless research NAME quantbot_fog_honest_${fog_arm}_${fog_difficulty} COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --fog-honest-probe ${fog_arm}:${fog_difficulty}
+                    --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
+                    --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/fog-honest-${fog_arm}-${fog_difficulty})
+                set_tests_properties(quantbot_fog_honest_${fog_arm}_${fog_difficulty} PROPERTIES TIMEOUT 300 PROCESSORS 2)
+            endforeach()
+        endforeach()
         foreach(refinery_cases IN ITEMS rescue controls)
             dunecity_add_test(headless nightly NAME quantbot_first_refinery_${refinery_cases} COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/ai/first-refinery.py --cases ${refinery_cases}

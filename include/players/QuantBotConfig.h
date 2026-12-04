@@ -1029,6 +1029,8 @@ struct QuantBotConfig {
         /// First High-Tech/Carryall waits for 2,400 surviving completed army value;
         /// no six-minute bypass. Initial working-factory/no-army starts only.
         bool rushTransportDelay;
+        /// Require current team tile vision for army observations; no-op without fog.
+        bool fogHonestSightings;
         /// Extra tiles in a launcher spacing step and its Hunt stand-off (0 = legacy).
         /// Clamped to 0..2; other units keep their existing retreat distance.
         int launcherKiteExtraDistance;

@@ -1660,6 +1660,8 @@ private:
     /// team against ours (wherever they stand): ForceConcentrationPolicy::outnumbered. One
     /// unit-list pass.
     bool outnumberedByObservedArmy() const;
+    /// Object visibility also encodes deployment/cloaking, not current tile sight.
+    bool currentlyObserves(const ObjectBase* object, int team) const;
     /// The remembered enemy army: every enemy mobile ground fighter seen within the last
     /// kSightingMemoryMs that still exists, at its health-weighted value when last seen.
     struct Sighting { int64_t value = 0; Uint32 cycle = 0; };

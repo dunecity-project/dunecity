@@ -633,28 +633,49 @@ void QuantBot::vanillaReactiveSurvey(QuantBotVanillaPolicy::Observation& receipt
     if (weakest >= 0) *firstTeam = teams[weakest].id;
 }
 
+bool QuantBot::currentlyObserves(const ObjectBase* object, int team) const {
+    if (!object->isVisible(team)) return false;
+    if (!botConfig().force.fogHonestSightings
+        || !currentGame->getGameInitSettings().getGameOptions().fogOfWar) return true;
+    const auto* tile = currentGameMap->getTile(object->getLocation());
+    return tile && tile->isExploredByTeam(team) && !tile->isFoggedByTeam(team);
+}
+
 bool QuantBot::outnumberedByObservedArmy() const {
     // Against the strongest enemy team in view, not every enemy summed (see enemyThreatEstimate).
     const int myTeam = getHouse()->getTeamID();
     int64_t own = 0;
     std::map<int, int64_t> hostile;
+    int rejected = 0;
     for (const auto* unit : getUnitList()) {
         if (!groundFighter(unit)) continue;
         const bool mine = unit->getOwner() == getHouse();
-        if (!mine && (unit->getOwner()->getTeamID() == myTeam || !unit->isVisible(myTeam))) continue;
+        if (!mine) {
+            if (unit->getOwner()->getTeamID() == myTeam) continue;
+            if (!currentlyObserves(unit, myTeam)) {
+                if (unit->isVisible(myTeam)) ++rejected;
+                continue;
+            }
+        }
         (mine ? own : hostile[unit->getOwner()->getTeamID()]) += healthValue(unit);
     }
     int64_t strongest = 0;
     for (const auto& [team, value] : hostile) strongest = std::max(strongest, value);
+    if (rejected) traceDecision("fog_honest_sightings", AITelemetry::Record()
+        .set("site", "observed_army").set("rejected", rejected).set("known_value", strongest));
     return Force::outnumbered(own, strongest);
 }
 
 void QuantBot::updateEnemySightings() {
     const int myTeam = getHouse()->getTeamID();
     const Uint32 now = getGameCycleCount();
-    for (const auto* unit : getUnitList())
-        if (groundFighter(unit) && unit->getOwner()->getTeamID() != myTeam && unit->isVisible(myTeam))
+    int rejected = 0;
+    for (const auto* unit : getUnitList()) {
+        if (!groundFighter(unit) || unit->getOwner()->getTeamID() == myTeam) continue;
+        if (currentlyObserves(unit, myTeam))
             enemySightings[unit->getObjectID()] = {healthValue(unit), now};
+        else if (unit->isVisible(myTeam)) ++rejected;
+    }
     // Forget the dead, the captured and the long unseen (id order: the same on every peer).
     const Uint32 memory = Uint32(MILLI2CYCLES(Force::kSightingMemoryMs));
     for (auto it = enemySightings.begin(); it != enemySightings.end();) {
@@ -665,6 +686,9 @@ void QuantBot::updateEnemySightings() {
             || ArmyPosturePolicy::elapsed(now, it->second.cycle) > memory;
         it = gone ? enemySightings.erase(it) : std::next(it);
     }
+    if (rejected) traceDecision("fog_honest_sightings", AITelemetry::Record()
+        .set("site", "sighting_refresh").set("rejected", rejected)
+        .set("remembered_units", int(enemySightings.size())));
 }
 
 int64_t QuantBot::enemyThreatEstimate() const {

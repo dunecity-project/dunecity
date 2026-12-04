@@ -13,8 +13,9 @@ struct World {
     UnitBase* tracked = nullptr;
     UnitBase* never = nullptr;
     bool fog;
+    bool honest;
 
-    explicit World(bool fogEnabled) : fog(fogEnabled) {
+    explicit World(bool fogEnabled, bool enabled = false) : fog(fogEnabled), honest(enabled) {
         require(!currentGame, "Fog worlds cannot share engine globals");
         require(ModManager::instance().setActiveMod("vanilla"), "Fog fixture needs vanilla");
         auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
@@ -46,6 +47,9 @@ struct World {
         require(bot && !debug, "Fog fixture needs a real bot and normal vision rules");
         require(pLocalHouse == own && game->localHumanImmortalityApplies(),
                 "Ground scout needs the fixture's native local-human damage protection");
+        auto config = std::make_shared<QuantBotConfig>(bot->botConfig());
+        config->force.fogHonestSightings = honest;
+        bot->configOverride = config;
         // Pause this controller's orders, not unit simulation or fog. Queries below
         // call the unchanged production methods; the scout and tank move normally.
         bot->setRole(AIRole::Off);
@@ -93,6 +97,7 @@ struct World {
         Json row = Json::object();
         row["phase"] = phase;
         row["fog"] = fog;
+        row["fog_honest_switch"] = honest;
         row["cycle"] = int(game->getGameCycleCount());
         row["unit"] = int(unit.getObjectID());
         row["at"] = Json::Array{unit.getX(), unit.getY()};
@@ -113,19 +118,34 @@ struct World {
         row["automatic_uses_current_position"] = automatic.frontAnchor == unit.getLocation();
         row["hostile_units"] = planned.hostileFront.units;
         row["hostile_power"] = std::to_string(planned.hostileFront.ground);
+        if (honest && fog && !sees(*tracked) && (!never || !sees(*never))) {
+            require(!bot->outnumberedByObservedArmy(), "Unseen enemies entered observed-army strength");
+            require(!planned.frontObserved && !automatic.frontObserved,
+                    "Unseen current position entered a survey front fallback");
+            require(planned.hostileFront.units == 0 && planned.hostileFront.ground == 0,
+                    "Unseen enemies entered hostile-front population");
+        }
         SDL_Log("FOG_HONEST_CASE: %s", row.dump().c_str());
         return row;
     }
 };
 
-void diagnose(bool fog) {
-    World world(fog);
+std::uint64_t diagnose(bool fog, bool enabled = false) {
+    World world(fog, enabled);
     world.until([&] { return world.sees(*world.tracked); }, "Scout did not naturally reveal the tracked enemy");
     const auto seen = world.sample("seen", *world.tracked);
     require(world.bot->outnumberedByObservedArmy(), "Calibration did not expose the full visible enemy");
     require(world.bot->surveyArmy(world.tracked).frontAnchor == world.tracked->getLocation()
             && seen.at("hostile_units").integer() == 1,
             "Visible enemy did not enter both production survey paths");
+    const auto remembered = world.bot->enemySightings.at(world.tracked->getObjectID());
+    const auto frozenMemory = [&] {
+        if (!enabled || !fog) return;
+        const auto found = world.bot->enemySightings.find(world.tracked->getObjectID());
+        require(found != world.bot->enemySightings.end()
+                && found->second.value == remembered.value && found->second.cycle == remembered.cycle,
+                "Unseen movement/health refreshed the remembered observation");
+    };
     world.scout->doMove2Pos(38, 30, true);
     world.until([&] { return world.scout->getLocation() == Coord(38, 30); }, "Scout did not move away naturally");
     world.tracked->doMove2Pos(29, 30, true);
@@ -134,15 +154,18 @@ void diagnose(bool fog) {
     if (fog) require(currentGameMap->getTile(world.tracked->getLocation())->isExploredByTeam(world.own->getTeamID()),
                      "Old-fog control was never explored");
     world.sample("seen_then_fogged", *world.tracked);
+    frozenMemory();
     // Labelled scenario input: change hidden HP without writing any vision state.
     world.tracked->setHealth(world.tracked->getMaxHealth() / 2);
     world.advance(1000);
     world.sample("hidden_health_halved", *world.tracked);
+    frozenMemory();
     world.tracked->doMove2Pos(18, 30, true);
     world.until([&] { return world.tracked->getLocation() == Coord(18, 30); }, "Tracked enemy did not reach unexplored ground");
     if (fog) require(!currentGameMap->getTile(world.tracked->getLocation())->isExploredByTeam(world.own->getTeamID()),
                      "Unexplored tracked-enemy control was already seen");
     world.sample("seen_then_unexplored", *world.tracked);
+    frozenMemory();
     const Coord neverAt(18, 16);
     if (fog) require(!currentGameMap->getTile(neverAt)->isExploredByTeam(world.own->getTeamID()),
                      "Never-seen spawn was already explored");
@@ -150,16 +173,110 @@ void diagnose(bool fog) {
     world.advance(1000);
     if (fog) require(!world.sees(*world.never), "Never-seen enemy became observed");
     world.sample("never_seen", *world.never);
+    frozenMemory();
+    if (enabled && fog) require(world.bot->enemySightings.count(world.never->getObjectID()) == 0,
+                                "Never-seen enemy entered remembered sightings");
     world.advance(ForceConcentrationPolicy::kSightingMemoryMs + 1000);
     if (fog) require(!world.sees(*world.tracked) && !world.sees(*world.never), "Memory-age control regained sight");
     world.sample("after_memory_age", *world.tracked);
     world.sample("never_seen_after_memory_age", *world.never);
+    if (enabled && fog) require(world.bot->enemySightings.empty(), "Unseen memory did not age out at the native deadline");
+    world.scout->doMove2Pos(20, 30, true);
+    world.until([&] { return world.sees(*world.tracked); }, "Scout did not naturally reacquire the enemy");
+    const auto reacquired = world.sample("reacquired", *world.tracked);
+    require(world.bot->enemySightings.at(world.tracked->getObjectID()).value < remembered.value,
+            "Legitimate reacquisition did not observe the changed health");
+    if (enabled && fog) {
+        require(world.bot->enemySightings.at(world.tracked->getObjectID()).cycle > remembered.cycle,
+                "Legitimate reacquisition did not refresh time");
+        require(reacquired.at("hostile_units").integer() == 1
+                && world.bot->enemySightings.count(world.never->getObjectID()) == 0,
+                "Reacquisition also revealed the still-unseen enemy");
+    }
+    return ProbeDigest::deep(*world.game);
 }
 
-void run(const std::string& mode) {
-    require(mode == "diagnose", "Unknown fog observation probe mode");
-    diagnose(true);
-    diagnose(false);
-    SDL_Log("FOG_HONEST_PASS: mode=%s", mode.c_str());
+RushWaveDefenceProbe::Result mirror(const char* playerClass, HOUSETYPE seat, bool swapped,
+                                   bool fog, bool enabled, int seconds) {
+    auto& logger = AITelemetry::log();
+    const auto previousPath = logger.path();
+    const auto previousSize = std::filesystem::exists(previousPath) ? std::filesystem::file_size(previousPath) : 0;
+    auto result = RushWaveDefenceProbe::play(playerClass, seat, swapped, seconds, "medium", 0,
+                                           false, 400, true, true, 125, fog, enabled);
+    logger.stream.flush();
+    std::ifstream input(logger.path());
+    input.seekg(std::streamoff(logger.path() == previousPath ? previousSize : 0));
+    Json denials = Json::object();
+    int events = 0, rejected = 0;
+    std::string line;
+    while (std::getline(input, line)) {
+        const auto event = Json::parse(line);
+        if (!event.has("event") || event.at("event").text() != "fog_honest_sightings"
+            || event.at("house").integer() != result.row.at("house").integer()) continue;
+        const auto& data = event.at("data");
+        const auto site = data.at("site").text();
+        const int count = data.at("rejected").integer();
+        denials[site] = (denials.has(site) ? denials.at(site).integer() : 0) + count;
+        rejected += count;
+        ++events;
+    }
+    result.row["phase"] = "mirror";
+    result.row["denial_events"] = events;
+    result.row["rejected_observations"] = rejected;
+    result.row["denials_by_site"] = std::move(denials);
+    if (!fog || !enabled) require(rejected == 0, "Fog honesty activated with the switch or fog off");
+    SDL_Log("FOG_HONEST_CASE: %s", result.row.dump().c_str());
+    return result;
+}
+
+void scope() {
+    for (const char* playerClass : {"qBotMedium", "qBotHard", "qBotBrutal"})
+        for (const auto seat : {HOUSE_HARKONNEN, HOUSE_ATREIDES}) {
+            const bool swapped = seat == HOUSE_ATREIDES;
+            const auto off = mirror(playerClass, seat, swapped, false, false, 420);
+            const auto on = mirror(playerClass, seat, swapped, false, true, 420);
+            require(off.digest == on.digest, "Fog-OFF game changed with FogHonestSightings enabled");
+            Json row = Json::object();
+            row["phase"] = "fog_off_digest";
+            row["class"] = playerClass;
+            row["seat_house"] = int(seat);
+            row["swapped"] = swapped;
+            row["off_digest"] = std::to_string(off.digest);
+            row["on_digest"] = std::to_string(on.digest);
+            SDL_Log("FOG_HONEST_CASE: %s", row.dump().c_str());
+        }
+}
+
+void run(const std::string& cases) {
+    const auto split = cases.find(':');
+    const auto mode = cases.substr(0, split);
+    if (mode == "diagnose") {
+        diagnose(true);
+        diagnose(false);
+    } else if (mode == "assert") {
+        diagnose(true);
+        diagnose(true, true);
+        const auto off = diagnose(false);
+        const auto on = diagnose(false, true);
+        require(off == on, "Fog-OFF query world changed with the switch enabled");
+        Json row = Json::object();
+        row["phase"] = "fog_off_query_digest";
+        row["off_digest"] = std::to_string(off);
+        row["on_digest"] = std::to_string(on);
+        SDL_Log("FOG_HONEST_CASE: %s", row.dump().c_str());
+    } else if (mode == "scope") {
+        scope();
+    } else {
+        require(mode == "baseline" || mode == "treated", "Unknown fog observation probe mode");
+        const auto difficulty = split == std::string::npos ? "hard" : cases.substr(split + 1);
+        require(difficulty == "medium" || difficulty == "hard" || difficulty == "brutal",
+                "Unknown fog mirror difficulty");
+        const std::string playerClass = "qBot" + std::string(difficulty == "medium" ? "Medium"
+                                                          : difficulty == "brutal" ? "Brutal" : "Hard");
+        for (const auto seat : {HOUSE_HARKONNEN, HOUSE_ATREIDES})
+            for (const bool swapped : {false, true})
+                mirror(playerClass.c_str(), seat, swapped, true, mode == "treated", 1800);
+    }
+    SDL_Log("FOG_HONEST_PASS: mode=%s", cases.c_str());
 }
 } // namespace FogHonestProbe
