@@ -5348,6 +5348,16 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
         if (building==Structure_ConstructionYard) {
             if (!ready || gameMode!=GameMode::Custom) continue;
             planningBuilder=builder->getObjectID(); clearPlacementCache(false,true);
+            if (botConfig().force.rushThirdRefinery && getGameCycleCount() < MILLI2CYCLES(20000)) {
+                const Coord site = findPlaceLocation(Structure_Refinery);
+                traceDecision("rush_third_refinery_inputs", AITelemetry::Record()
+                    .set("scope", rushReadyFactoryStart()).set("active", rushThirdRefineryActive(pass))
+                    .set("initial_refineries", initialItemCount[Structure_Refinery])
+                    .set("refineries_committed", pass.itemCount[Structure_Refinery])
+                    .set("workers", pass.itemCount[Unit_Harvester]).set("wanted_workers", pass.desiredWorkers)
+                    .set("available", campaignAvailableToBuild(builder, Structure_Refinery))
+                    .set("site_valid", site.isValid()).set("ground_threat", pass.groundThreatAsset.isValid()));
+            }
             // An expansion must unlock and fund its three turrets before its
             // own queue becomes a cheap-zoning lane. Other secured yards can
             // continue growing the economy alongside it.
