@@ -941,7 +941,7 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
         endforeach()
         dunecity_add_test(headless research NAME quantbot_fog_honest_diagnose COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --fog-honest-probe diagnose
-            --headless-assets --mod vanilla --level 9 --minutes 1
+            --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/fog-honest-diagnose)
         set_tests_properties(quantbot_fog_honest_diagnose PROPERTIES TIMEOUT 180 PROCESSORS 2)
         foreach(refinery_cases IN ITEMS rescue controls)
