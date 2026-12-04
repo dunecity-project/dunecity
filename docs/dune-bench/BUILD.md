@@ -220,26 +220,30 @@ signals the worker so `Game.close()` cleans its owned native process group.
 
 ## Platform verification status
 
-**Current observer preparation/evaluation: not yet qualified by the platform
-results below.** Re-run the source-pinned observer integrity fixture and model
-acceptance using the new runtime recipe. Historical idle-human results cannot
-qualify observer cells.
+**Free native qualification verified; model and publication gates remain held.**
+On 2026-12-05, clean clones of source
+`3f716306e9c97b6a8b5f30d22cec8036718fc2c3` followed AGENTS.md's bootstrap and
+preparation commands using immutable local pin/repository overrides.
 
-- **Historical macOS arm64 build portability, verified:** clean clone of source
-  `5a3650be5aebd05e1318575121d14cfe51ba3d99`, Mac mini Darwin25.6.0,
-  Apple Clang21.0.0, Python3.9.6, CMake4.4.3, Ninja1.13.2. Locked npm install,
-  real Release configure, only `dunecity` target, native dependency audit,
-  existing private probe and both-mod cache preparation all passed in 211s on
-  2026-12-05. That preparation and control used the former human route, so neither
-  qualifies this observer evaluator. No game suite was run.
-- **Historical Linux arm64 build portability, verified:** clean clone at
-  `ff8043abdca1603a64471dfd308da22c136b9806`, Ubuntu24.04 aarch64,
-  Python3.12.3, CMake3.28.3, Ninja1.11.1, ccache4.9.1 and GCC/G++13.3.0.
-  The documented dependency installation, SHA-verified Node22.23.5/npm10.9.9,
-  configure, native build, probe and runtime preparation passed in 373s on the
-  existing admitted `aws` worker. No private SDK, cache or symlink workaround was
-  used. This was the former human recipe; it does not establish observer
-  integrity or MiniMax-M4 qualification for this recipe.
+| Platform | Native preparation | Observer/ordinary integrity |
+|---|---:|---|
+| macOS arm64, Darwin25.6, Apple Clang21 | 95.3s | Passed at cycles0/1875/3750 |
+| Linux arm64 | 190s | Passed at cycles0/1875/3750 |
+
+Both platforms observed the same final world digest `6bea0ec7c5529f3a`.
+The actual native roster proved the requested sole QuantBot, zero registered
+humans and a real observer. Captured capabilities retained planning sites ON
+and QuantBot AI planning OFF. Binary/data hashes and the checkpoint evidence
+are retained in `evidence://macos-acceptance/observer-3f716306/` and
+`evidence://linux-acceptance/observer-3f716306/`; these are evidence-root labels,
+not public-download claims.
+
+The subsequent results-home/exporter/model-selection changes have scoped Python
+qualification, not a relabelled native build. Neither MiniMax-M4 observer smoke
+nor the observer core comparison was attempted while provider credits were
+exhausted. The public-source download path has not been exercised. Publication
+requires the approved clean source, freshly recorded controls/fixtures and the
+held model checks; historical human-seat results do not substitute for them.
 
 The queue's generic `submit` accepts registered `tests/ai` batch harnesses with
 `schedule`, `play`, and `build_probe`; it does not accept this arbitrary preparation
