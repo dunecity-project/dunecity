@@ -74,7 +74,7 @@ struct QuantBot::BuildPass {
     // build(): the queue-inclusive army value; producers add what they order.
     int militaryValue;
     // Live force at build() entry, before planning or producers add queued value.
-    const int completedMilitaryValue;
+    int completedMilitaryValue;
     /// The army's performance this pass: value destroyed by all unit-mix types per credit of
     /// them lost, times a million (0 until the unit mix has been scored). Planes are bought
     /// against it (CityAircraft::planeBuyScore).
