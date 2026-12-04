@@ -126,7 +126,12 @@ def main():
             try:
                 with driver_log.open('w') as log:
                     subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=150)
-                game = mcv.read_game(directory, case['expected_houses'])
+                # Scenario summaries contain initially living houses only; the
+                # existing opening observer also records registered empty starts.
+                game = mcv.read_game(directory, expected_houses=None)
+                game['registered'] = {h: samples[0] for h, samples in game['opening'].items()}
+                if case['expected_houses'] is not None:
+                    assert len(game['registered']) == case['expected_houses'], 'Declared start did not receive a controller'
                 quantbots = {h for h, row in game['houses'].items() if row['players'].startswith('qBot')}
                 assert quantbots and quantbots == set(game['configs']), 'A QuantBot house was not measured'
                 assert all(game['houses'][h]['players'] == 'qBot' + case['difficulty'].title()
@@ -134,9 +139,13 @@ def main():
                 assert all('Human' not in row['players'] for row in game['houses'].values()), 'Unexpected human controller'
                 if args.group != 'scenarios':
                     assert quantbots == set(game['houses']), 'An occupied map start was not filled by QuantBot'
+                    expected_ids = {census.HOUSES.index(name) for name in case['houses']}
+                    assert set(game['registered']) == expected_ids, 'Registered map roster changed'
+                    assert all(row['bridge'] == int(arm == 'both') for row in game['registered'].values()), 'Registered start did not receive the QuantBot switch'
                 if case.get('controllers'):
                     expected = {census.HOUSES.index(name): player for name, player in case['controllers'].items()}
-                    assert {h: row['players'] for h, row in game['houses'].items()} == expected, 'Template controllers changed'
+                    assert set(game['houses']) <= set(expected), 'Unexpected occupied template house'
+                    assert all(row['players'] == expected[h] for h, row in game['houses'].items()), 'Template controllers changed'
                 return game
             except Exception:
                 destination = output / f'failure-{number:04d}-{arm}-{minutes}'
@@ -159,9 +168,12 @@ def main():
                 assert not off['activations'] and not off['site_recovery'], 'Shipped OFF rules activated an opening switch'
                 assert off['configs'].keys() == both['configs'].keys()
                 assert all(off['configs'][h] != both['configs'][h] for h in off['configs']), 'Both switches not loaded on a house'
+                assert off['registered'].keys() == both['registered'].keys()
                 observed = activations(case, both)
                 record.update(checkpoints=len(off['digests']), digests_equal=off['digests'] == both['digests'],
                               off=mcv.metrics(off), both=mcv.metrics(both), activations=observed,
+                              registered_starts=both['registered'],
+                              inactive_registered_houses=sorted(set(both['registered']) - set(both['houses'])),
                               verdict='active-observed' if observed else 'inactive-identical')
                 if not observed:
                     assert off['digests'] == both['digests'], 'Ordinary game changed without either switch activating'
