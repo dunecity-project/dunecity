@@ -19,7 +19,7 @@
     "game_version": "1.0.881dev",
     "native_metadata_version": "1.0.881"
   },
-  "source_root": "ssh://dunecity-aws/home/ubuntu/dune-bench-clean-ff8043ab-20261205",
+  "source_root": "<runtime>/dune-bench-clean-ff8043ab-20261205",
   "source_path_template": "{source_root}/{source_group|authored-controls}/{cell_id}/{mode}/native-control.json",
   "recording_inputs": {
     "authored-controls": {
@@ -15054,5 +15054,8 @@
         "41849": "16491384493701242741"
       }
     }
-  ]
+  ],
+  "historical_path_provenance": {
+    "/source_root": "ssh://dunecity-aws/home/ubuntu/dune-bench-clean-ff8043ab-20261205"
+  }
 }

@@ -151,7 +151,7 @@
   "native_metadata": {
     "version": "1.0.881",
     "mod": "vanilla",
-    "source": "2P - 32x128 - Canyon.ini",
+    "source": "<runtime>/agent-seat-aws-20261204/inputs/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-43-atreides-swapped/maps/2P - 32x128 - Canyon.ini",
     "seed": 43,
     "entry_type": 2,
     "game_type": 2,
@@ -235,5 +235,8 @@
       "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-43-atreides-swapped/game/summary.json",
       "sha256": "57b845156ccd7f9a8928d7ec103f6f530d9a0d448e78bdd10c2c4c182d28b58c"
     }
-  ]
+  ],
+  "historical_path_provenance": {
+    "/native_metadata/source": "/home/ubuntu/agent-seat-aws-20261204/inputs/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-43-atreides-swapped/maps/2P - 32x128 - Canyon.ini"
+  }
 }

@@ -82,17 +82,16 @@ python3 tools/dune-bench/prepare.py \
   > ../dune-bench-prepared.json
 ```
 
-On managed DuneCity hosts, inspect `agent-workspace status`,
-`~/.local/state/compute-watch/latest.md` and
-`~/.local/state/agent-workspace/reports/compute-watch-alerts.md` first. Run the
+On managed DuneCity hosts, inspect `agent-workspace status` and the operator's
+current resource/readiness reports first. Run the
 preparation inside the existing project build-admission wrapper, once, using its
 real owner. Do not bypass active claims, resource floors or production holds:
 
 ```sh
 agent-workspace run --project dunecity --owner OWNER --tests --wait -- \
-  python3 /absolute/source/tools/dune-bench/prepare.py \
-    --root /absolute/source --build-dir /absolute/native-build \
-    --runtime-dir /absolute/runtime --jobs 4 > /absolute/prepared.json
+  python3 "$PWD/tools/dune-bench/prepare.py" \
+    --root "$PWD" --build-dir "$PWD/../dune-bench-build" \
+    --runtime-dir "$PWD/../dune-bench-runtime" --jobs 4 > ../dune-bench-prepared.json
 ```
 
 The installed ordinary wrapper validates the registered staging checkout before

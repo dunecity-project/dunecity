@@ -3,7 +3,8 @@
 
 The frozen variety identities are authoritative, not their completion-only win
 rates. Published core indexes supplement that cohort; earlier failed attempts
-remain decisive. Raw traces and private filesystem locations are not published.
+remain decisive. Raw traces are not published. Public locators are neutral;
+original local paths are retained only as historical_path_provenance.
 """
 import argparse
 from collections import defaultdict
@@ -26,6 +27,16 @@ SCORE_FIELDS = ('game_id', 'outcome', 'seconds', 'digest', 'done', 'cycle',
                 'house', 'tech_level', 'fog', 'match', 'execution_status')
 PROVENANCE_FIELDS = ('sourceCommit', 'workingTreeModified', 'probeBinaryHash',
                      'sourceFingerprint', 'sourceFingerprintError')
+LOCAL_PATH_PREFIX = r'(?<![A-Za-z0-9:/])(?:ssh://[^/\s]+)?'
+PATH_PREFIXES = (
+    (re.compile(LOCAL_PATH_PREFIX + r'/(?:Users|home)/[^/\s]+/(?:Documents/)?projects/outputs(?=/|$)'), '<outputs>'),
+    (re.compile(LOCAL_PATH_PREFIX + r'/(?:Users|home|private|tmp|var|opt|mnt)/(?:[^/\s]+/)*?(?=data/maps/)'), ''),
+    (re.compile(LOCAL_PATH_PREFIX + r'/(?:Users|home)/[^/\s]+/(?:Documents/)?projects/[^/\s]+(?=/|$)'), '<source>'),
+    (re.compile(LOCAL_PATH_PREFIX + r'/(?:private/)?tmp/dunecity-work/[^/\s]+(?=/|$)'), '<runtime>'),
+    (re.compile(LOCAL_PATH_PREFIX + r'/(?:Users|home)/[^/\s]+(?=/|$)'), '<runtime>'),
+    (re.compile(LOCAL_PATH_PREFIX + r'/(?:private/)?(?:tmp|var|opt|mnt)(?=/|$)'), '<runtime>'),
+    (re.compile(r'(?<![A-Za-z0-9:])~(?=/)'), '<runtime>'),
+)
 
 
 def load(path):
@@ -242,18 +253,33 @@ class History:
             self.source_files[label] = {'path': label, 'sha256': sha256(path)}
         return self.source_files[label]
 
-    def clean(self, value):
+    def clean(self, value, provenance=None, pointer=''):
         if isinstance(value, dict):
-            return {key: self.clean(item) for key, item in value.items()}
+            return {key: (item if key == 'historical_path_provenance' else
+                          self.clean(item, provenance, pointer + '/' + key.replace('~', '~0').replace('/', '~1')))
+                    for key, item in value.items()}
         if isinstance(value, list):
-            return [self.clean(item) for item in value]
+            return [self.clean(item, provenance, pointer + '/' + str(index))
+                    for index, item in enumerate(value)]
         if isinstance(value, str):
+            original = value
             for root in self.roots:
-                value = value.replace(str(root), root.name)
-            # Run configuration is scalar/public; never export private executable paths.
+                value = value.replace(str(root), '<outputs>/' + root.name)
+            for pattern, replacement in PATH_PREFIXES:
+                value = pattern.sub(replacement, value)
             if value.startswith('/'):
-                return Path(value).name
+                value = '<runtime>/' + Path(value).name
+            if provenance is not None and value != original:
+                provenance[pointer] = original
         return value
+
+    def public_document(self, value):
+        provenance = {}
+        public = self.clean(value, provenance)
+        if provenance:
+            public['historical_path_provenance'] = {
+                **public.get('historical_path_provenance', {}), **provenance}
+        return public
 
     def events(self):
         for root in self.roots:
@@ -607,13 +633,13 @@ class History:
         extract = {'game_id': record['id'], 'source': self.source(record['path']),
                    'original_score_sha256': record['score_hash'],
                    'score': {key: score[key] for key in SCORE_FIELDS if key in score},
-                   'run': self.clean(score['run']), 'scorecard': score.get('scorecard', {}),
+                   'run': score['run'], 'scorecard': score.get('scorecard', {}),
                    'native_provenance': {key: summary.get(key) for key in PROVENANCE_FIELDS},
                    'native_metadata': record['metadata'], 'receipts': receipt,
                    'native_runtime': dict(record['native_runtime'],
                                           source=self.source_file(runtime_path) if runtime_path.is_file() else None),
                    'classification': record['classification'], 'scored_outcome': record['outcome'],
-                   'failure': self.clean(record['failure'])}
+                   'failure': record['failure']}
         if record['authored_setup'] is not None and record['key'] is not None:
             extract['authored_map'] = {'source': record['key'][0], 'sha256': record['key'][1]}
             revision_path = record['path'] / 'harness-revision.json'
@@ -623,7 +649,7 @@ class History:
             path = record['path'] / name
             if path.is_file():
                 extract.setdefault('original_files', []).append(self.source_file(path))
-        self.files[relative.as_posix()] = self.clean(extract)
+        self.files[relative.as_posix()] = self.public_document(extract)
         return relative
 
     def evidence(self, relative, result_directory):
@@ -696,6 +722,7 @@ class History:
             'limitations': 'Completion-only research comparisons are retained, not adopted as reliability scores. '
                            'Source/build identities are historical self-reports, not verified clean-build attestations. '
                            'Source locators are evidence-root-relative; original raw traces are not bundled.'}
+        self.files['evidence/cohort.json'] = self.public_document(self.files['evidence/cohort.json'])
         self.files['evidence/audit.json'] = {'not_scored_later_attempts': audit,
                                             'not_admitted': sorted(self.excluded, key=lambda item: item['game_id'])}
         results = []
@@ -762,6 +789,7 @@ class History:
                           'game_order_basis': 'Recorded launch timestamp, then completion timestamp. Censored prefixes without clocks precede timed attempts in stable game-ID order; their actual relative order is unknown.',
                           'prompt': 'Recorded tuned builder guidance, management report and standing plans; no cross-game learning or human decisions.',
                           'recorded_runtime_identity': self.runtime}
+                config = self.public_document(config)
                 row_created = max([self.created] + [self.ends.get(record['id'], 0) for record in records])
                 result = dict(schema_version=1, run_id='historical-20261204-' + slug, created_at=utc(row_created),
                               suite={'id': self.manifest['suite_id'], 'version': self.manifest['suite_version'], 'manifest_sha256': self.manifest_hash},

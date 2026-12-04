@@ -20,8 +20,8 @@ Run an external harness with:
 
 ```sh
 python3 tools/dune-bench/run.py --tier smoke --engine command --model my-model \
-  --command 'python3 /absolute/path/to/my-harness.py' \
-  --harness-file /absolute/path/to/harness.json --results "$HOME/dune-bench-smoke"
+  --command 'python3 ../my-harness.py' \
+  --harness-file ../harness.json --results "$PWD/../dune-bench-smoke"
 ```
 
 The process is invoked once per decision (and at most once more for a format correction). It receives one JSON object on **stdin** and must emit one JSON decision object on **stdout**, then exit0. Diagnostics go to stderr. `{model}` in the command string is replaced by the requested model ID. Nonzero exit/process/network failures are infrastructure cut-offs; exit0 with malformed, empty or wrong-identity decision is a reply-format failure. Do not print API keys. Provider credentials belong in the environment, never command arguments or public harness metadata.

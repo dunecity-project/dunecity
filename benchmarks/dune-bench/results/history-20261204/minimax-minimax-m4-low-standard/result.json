@@ -5,7 +5,7 @@
   "suite": {
     "id": "dune-bench",
     "version": "1.0.0",
-    "manifest_sha256": "83e758434890b52601de7a07aa01a91bac0f2d0331d3af6cb4366940057c7037"
+    "manifest_sha256": "0bdd01cffb8a32c726555d2c3af9dc0ac3859c8e220c3d2b16a51ad3ca2a7e4c"
   },
   "tier": "standard",
   "status": "partial",
@@ -162,7 +162,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -212,7 +212,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -262,7 +262,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -312,7 +312,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -362,7 +362,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -412,7 +412,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -462,7 +462,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -512,7 +512,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -562,7 +562,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -612,7 +612,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -662,7 +662,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -712,7 +712,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -762,7 +762,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -812,7 +812,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -862,7 +862,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -912,7 +912,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -962,7 +962,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1012,7 +1012,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1062,7 +1062,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1112,7 +1112,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1162,7 +1162,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1212,7 +1212,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1262,7 +1262,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1329,7 +1329,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1379,7 +1379,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1429,7 +1429,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1479,7 +1479,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1529,7 +1529,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1579,7 +1579,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1629,7 +1629,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1679,7 +1679,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1729,7 +1729,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1779,7 +1779,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1797,7 +1797,7 @@
           "evidence": [
             {
               "path": "../evidence/games/2899fc270b9946ba8cb6eabe72db3abb.json",
-              "sha256": "f704181cf2dfd7c8a2bdd6ebe68d43943645d35e4bcb77113d5dd62d985abd5f"
+              "sha256": "bbf38442d70b81162adef2bd96c7ea6905805b6a5d4cdfa7d810feb0bd31d93d"
             }
           ]
         }
@@ -1805,7 +1805,7 @@
       "evidence": [
         {
           "path": "../evidence/games/2899fc270b9946ba8cb6eabe72db3abb.json",
-          "sha256": "f704181cf2dfd7c8a2bdd6ebe68d43943645d35e4bcb77113d5dd62d985abd5f"
+          "sha256": "bbf38442d70b81162adef2bd96c7ea6905805b6a5d4cdfa7d810feb0bd31d93d"
         }
       ],
       "reported_model_ids": [
@@ -1829,7 +1829,7 @@
         "evidence": [
           {
             "path": "../../../pre-release-human-controls-20261205.json",
-            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+            "sha256": "c40e96a15c0316ecc95a77622de995a45d1b5b0fc3fb1dd0260fe955e3592d8e"
           }
         ]
       },
@@ -1847,7 +1847,7 @@
           "evidence": [
             {
               "path": "../evidence/games/9b3ef33da45e489ea8551f6945ec367d.json",
-              "sha256": "00d1ab551d80af8a71817c51b2bce897970dde83f811ae98a0ecd416d15a805c"
+              "sha256": "76b3e05dbfe39594e0645896cba82a06380a75ae0325ee0decbd279336309996"
             }
           ]
         }
@@ -1855,7 +1855,7 @@
       "evidence": [
         {
           "path": "../evidence/games/9b3ef33da45e489ea8551f6945ec367d.json",
-          "sha256": "00d1ab551d80af8a71817c51b2bce897970dde83f811ae98a0ecd416d15a805c"
+          "sha256": "76b3e05dbfe39594e0645896cba82a06380a75ae0325ee0decbd279336309996"
         }
       ],
       "reported_model_ids": [

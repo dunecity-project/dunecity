@@ -144,7 +144,7 @@
   "native_metadata": {
     "version": "1.0.881",
     "mod": "vanilla",
-    "source": "2P - 32x128 - Canyon.ini",
+    "source": "<runtime>/agent-seat-aws-20261204/inputs/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-42-harkonnen-swapped/maps/2P - 32x128 - Canyon.ini",
     "seed": 42,
     "entry_type": 2,
     "game_type": 2,
@@ -281,5 +281,8 @@
       "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-42-harkonnen-swapped/game/summary.json",
       "sha256": "172f52ee6241d8344f9b2027c37b2b1ac246a4c5c2696f632791bce32b151906"
     }
-  ]
+  ],
+  "historical_path_provenance": {
+    "/native_metadata/source": "/home/ubuntu/agent-seat-aws-20261204/inputs/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-42-harkonnen-swapped/maps/2P - 32x128 - Canyon.ini"
+  }
 }

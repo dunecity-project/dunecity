@@ -30,14 +30,14 @@ Audited baseline: `5a3650be5aebd05e1318575121d14cfe51ba3d99`.
 
 Preparation belongs to the runtime owner, under the workspace wrapper. The native seed validates both vanilla and DuneCity assets ([shared_headless_mods](../../tests/performance/probe_profile.py#L149-L179)). Execute only after preparation releases its mutex and the coordinator allocates a native slot. Pinned diagnostic launches do not rerun preparation against mutable staging.
 
-For this audit the runtime base is:
+For reproduction, replace the neutral root placeholders below with your prepared local directories. The recorded audit locations are retained only in `historical_path_provenance` under Evidence identity:
 
 ```bash
-BASE=/private/tmp/dunecity-work/omp_01a2411e-a4ff-73ab-854d-01e111fa512d_BenchSuite/public-benchmark-20261204T235451-944aea
-SRC="$BASE/native-source"
-RUNTIME="$BASE/runtime-macos"
+BASE='<runtime>/dune-bench-city-audit'
+SRC='<source>'
+RUNTIME='<runtime>'
 # The recorded OUT exists already; use a fresh OUT when reproducing.
-OUT=/Users/stefan/Documents/projects/outputs/dune-bench-city-20261205/native-audit
+OUT='<outputs>/dune-bench-city-20261205/native-audit'
 for name in "${!BALANCE_@}" "${!AGENT_SEAT_@}" "${!DUNECITY_@}"; do
   test -z "$name" || unset "$name"
 done
@@ -70,15 +70,30 @@ The driver bounds simulated duration, per-response transport time, the post-admi
 
 ## Evidence identity
 
-Prepared runtime receipt: `$BASE/runtime-macos/runtime.json`.
+Prepared runtime receipt: `<runtime>/runtime.json`.
 The receipt digest recorded by the completed diagnostics is `444af1a910c63d871926179cefe0ae1d4a83ecc0ad14d04debd758b669df56d8`; driver SHA-256 is `2646127a84ed6cf7dba1ca0dccf541ad1af43c05c88b2803da9cc3f0ee81e4c7`.
 
 
 - Source: `5a3650be5aebd05e1318575121d14cfe51ba3d99`; game `1.0.881dev`, Darwin arm64.
 - Prepared seat probe SHA-256: `99312b4beb0871e25f7b9a4a6bb211e536b3d1af3a902d78d642a969de0b15fe`.
 - Prepared data SHA-256: `43884765a5ba6a9c8dfa17230a972ff35d8f14fdb26cc5cb957b01e326749933`.
-- Native evidence root: `/Users/stefan/Documents/projects/outputs/dune-bench-city-20261205/`.
+- Native evidence root: `<outputs>/dune-bench-city-20261205/`.
 - Model evidence: none; unsupported city/fog was excluded before paid smoke.
+
+Recorded locations (historical provenance, not public download URLs):
+
+```json
+{
+  "runtime_base": "<runtime>/dune-bench-city-audit",
+  "native_evidence_root": "<outputs>/dune-bench-city-20261205/",
+  "native_audit_results": "<outputs>/dune-bench-city-20261205/native-audit",
+  "historical_path_provenance": {
+    "/runtime_base": "/private/tmp/dunecity-work/omp_01a2411e-a4ff-73ab-854d-01e111fa512d_BenchSuite/public-benchmark-20261204T235451-944aea",
+    "/native_evidence_root": "/Users/stefan/Documents/projects/outputs/dune-bench-city-20261205/",
+    "/native_audit_results": "/Users/stefan/Documents/projects/outputs/dune-bench-city-20261205/native-audit"
+  }
+}
+```
 
 ## Observed native outcomes
 

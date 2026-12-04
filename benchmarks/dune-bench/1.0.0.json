@@ -5124,7 +5124,7 @@
   ],
   "control_reference": {
     "path": "benchmarks/dune-bench/1.0.0-controls.json",
-    "sha256": "f2a66477c50a28e29091fe6ffb20beb920ad5d885f0165f7abbc31eb9d9e96be",
+    "sha256": "be639f0366304b6259017c30c568cc64f87d614c29b14255e4dc724957bba9e6",
     "description": "Canonical fixed-observer per-cell native yardsticks only. Earlier human data and route diagnosis are explicitly pre-release research, never canonical controls."
   },
   "exclusions": [

@@ -170,6 +170,7 @@ class ScoringContract(unittest.TestCase):
                     client.complete('MiniMax-M4', 'instructions', '{}', 1,
                                     directory / 'provider-error.json', 'g')
             provider.assert_called_once()
+            self.assertTrue(error.closed)
             failure = dict(type=type(rejected.exception).__name__, message=str(rejected.exception),
                            attempts=[dict(error=str(rejected.exception), tokens=None)])
             score = dict(game_id='g', execution_status='failed', outcome='time_limit',
@@ -179,6 +180,23 @@ class ScoringContract(unittest.TestCase):
             self.assertEqual(runner.accounting(directory, score, directory / 'ledger.json')[:2], (1, 0))
             history = module(TOOLS / 'import_history.py', 'bench_history_provider_failure')
             self.assertEqual(history.classify(score, failure)[:2], ('infrastructure_failure', None))
+
+    def test_provider_response_closes_before_retryable_availability_failure(self):
+        import agent_seat_minimax as minimax
+        import urllib.error
+        client = minimax.MiniMaxClient.__new__(minimax.MiniMaxClient)
+        client._key, client.ledger = 'test-not-a-credential', Mock()
+        body = io.BytesIO(b'{"error":{"type":"overloaded"}}')
+        error = urllib.error.HTTPError(minimax.ENDPOINT, 503, 'Unavailable', {'Retry-After': '2'}, body)
+        with TemporaryDirectory() as temporary:
+            with patch.object(minimax.urllib.request, 'urlopen', side_effect=error):
+                with self.assertRaisesRegex(RuntimeError, 'HTTP 503') as rejected:
+                    minimax.MiniMaxClient.complete.__wrapped__(
+                        client, 'MiniMax-M4', 'instructions', '{}', 1,
+                        Path(temporary) / 'provider-error.json', 'g')
+        self.assertTrue(body.closed)
+        self.assertTrue(rejected.exception.retryable)
+        self.assertEqual(rejected.exception.retry_after, '2')
 
     def test_native_end_game_after_a_provider_cutoff_is_not_a_scored_timeout(self):
         score = dict(execution_status='failed', outcome='time_limit', failure=dict(type='TimeoutError'))

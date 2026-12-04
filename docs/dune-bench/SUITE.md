@@ -335,9 +335,16 @@ Published human-seat5311 rows remain explicitly pre-release, with `seat_route: h
 
 Each compact native record names its original game ID, score/summary SHA-256,
 source/binary/data identities where recorded, simulated time and world digest.
-Original archives are read-only; their local paths identify provenance, not an
-assertion that unpublished local directories are publicly downloadable. The
-public compact JSON carries the observations needed to inspect this selection.
+Original archives are read-only. Display locators are repository-relative or use
+neutral `<outputs>`, `<source>` and `<runtime>` roots, not public download URLs.
+Original local strings are retained only in `historical_path_provenance` maps,
+keyed by JSON Pointer into the containing document. For strict result envelopes,
+that map belongs inside the free-form `harness.configuration`, with pointers
+relative to that configuration. Copied JSON and configuration hashes describe
+the normalized bytes/objects; original-source score, receipt and raw-evidence
+digests still describe the untouched external evidence. The public compact JSON
+carries the observations needed to inspect this selection. Immutable historical
+source tags retain their original blobs.
 
 Historical original probe SHA-256:
 `bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e`.
