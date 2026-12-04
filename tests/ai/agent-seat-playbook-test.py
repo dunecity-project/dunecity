@@ -3,8 +3,10 @@
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
-from agent_seat_playbook import MAX_LESSONS, MAX_PROMPT_BYTES, frozen_prompt, load_prompt, render_book, scope_for, status, update_book
+from unittest.mock import patch
+from agent_seat_playbook import MAX_LESSONS, MAX_PROMPT_BYTES, document_id, frozen_prompt, load_prompt, render_book, review_game, scope_for, status, update_book
 
 
 def proposal(key='fund-income', text='Reserve a funded refinery expansion before committing all future income to military.', stance='support'):
@@ -113,6 +115,66 @@ class PlaybookTests(unittest.TestCase):
             snapshot.write_text('漢' * MAX_PROMPT_BYTES)
             with self.assertRaises(ValueError):
                 frozen_prompt(snapshot)
+
+
+class ReviewTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.results, self.books = self.root/'game', self.root/'books'
+        self.results.mkdir()
+        self.setup = dict(mod='vanilla', map='generated64', enemy_difficulty='hard')
+        (self.results/'score.json').write_text(json.dumps(dict(game_id='review-game', run=self.setup)))
+        (self.results/'report.md').write_text('## Final period\nObserved native economy and combat.\n')
+        self.requests, self.published = [], []
+
+    def run_review(self, replies):
+        replies = iter(replies)
+        def run(command, unused, destination, stderr, timeout):
+            self.requests.append(json.loads(command[-1]))
+            raw = json.dumps(next(replies))
+            destination.write_text(raw)
+            return raw, 1.0
+        def publish(name, payload):
+            self.published.append(payload)
+            return dict(status='completed')
+        loop = SimpleNamespace(run_command=run, decode_reply=lambda raw, engine: (json.loads(raw), {}, 'test-reviewer'))
+        modules = {'agent-seat-loop.py': loop,
+                   'agent-seat-memory.py': SimpleNamespace(PlayMemory=lambda timeout: SimpleNamespace(call=publish))}
+        with patch('agent_seat_playbook.game_evidence', return_value=dict(game_id='review-game')), \
+             patch('agent_seat_playbook.load_module', side_effect=lambda name, filename: modules[filename]):
+            return review_game(self.results, self.books)
+
+    def test_corrected_review_publishes_only_validated_scopes_and_real_game_evidence(self):
+        bad = dict(analysis='First proposal is malformed.', general=[proposal('never-publish', 'First draft must not escape.')],
+                   match=[proposal('oversize', 'x'*261)])
+        good = dict(analysis='Corrected observed review.', general=[proposal()],
+                    match=[proposal('protect-repair', 'Rebuild a lost Repair Yard before relying on a main wave.')])
+        self.run_review([bad, good])
+        books = json.loads((self.books/'playbooks.json').read_text())
+        self.assertEqual([row['key'] for row in books['general']['lessons']], ['fund-income'])
+        self.assertEqual(books[scope_for(self.setup)]['lessons'][0]['supports'], ['review-game'])
+        self.assertTrue(all('First draft must not escape.' not in row['content'] for row in self.published))
+        self.assertEqual({row['document_id'] for row in self.published},
+                         {document_id('general'), document_id(scope_for(self.setup))})
+        self.assertEqual(json.loads((self.results/'review.json').read_text())['analysis'], good['analysis'])
+        self.assertIn('260', self.requests[1]['format_feedback']['error'])
+
+    def test_two_bad_reviews_leave_existing_books_and_remote_documents_unchanged(self):
+        self.books.mkdir()
+        original = dict(general=update_book({}, [proposal()], 'earlier-game', '2026-12-04'))
+        text = json.dumps(original)
+        (self.books/'playbooks.json').write_text(text)
+        first = dict(analysis='Unknown contradiction.', general=[proposal('draft', 'Do not publish this draft.')],
+                     match=[proposal('absent', 'Unobserved claim.', 'contradict')])
+        second = dict(analysis='Still malformed.', general=[], match=[proposal('oversize', 'x'*261)])
+        with self.assertRaisesRegex(ValueError, '260'):
+            self.run_review([first, second])
+        self.assertEqual((self.books/'playbooks.json').read_text(), text)
+        self.assertEqual(self.published, [])
+        self.assertFalse((self.results/'review.json').exists())
+        self.assertEqual(len(json.loads((self.results/'review-attempts.json').read_text())), 2)
 
 
 if __name__ == '__main__':

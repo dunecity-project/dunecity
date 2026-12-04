@@ -138,8 +138,9 @@ from an infrastructure abort. A high income or surviving army is not victory. Do
 opponents or exact orders from sightings. The win condition is native enemy elimination.
 Return ONLY JSON: {"analysis":"short evidence-based review", "general":[], "match":[]}.
 Each list contains at most 2 lessons: {"key":"stable-short-key","text":"concrete actionable
-hypothesis, <=260 characters","stance":"support" or "contradict"}. Reuse existing keys for the
-same claim; do not paraphrase duplicates. Prefer evaluating existing lessons over adding another.
+hypothesis, <=260 characters","stance":"support" or "contradict"}. Keys must be 1..48 lowercase
+ASCII letters, digits or hyphens only. Reuse existing keys for the same claim; do not paraphrase
+duplicates. Prefer evaluating existing lessons over adding another.
 Contradict existing claims when evidence goes against them; do not silently add the opposite claim.
 Only mark support if THIS game actually exercised the recommendation with relevant observed evidence.
 Native house 0 is Harkonnen and house 1 is Atreides. Qualify faction-dependent advice explicitly; these are not a faction mirror.
@@ -166,24 +167,48 @@ def review_game(results, directory, *, model='openai-codex/gpt-6.1-sol', timeout
         books = read_books(directory)
         scope = scope_for(score['run'])
         current = {key: books.get(key, {}) for key in ('general', scope)}
-        payload = json.dumps(dict(evidence=evidence, current_playbooks=current, management_report='## '.join(selected)))
+        payload = dict(evidence=evidence, current_playbooks=current, management_report='## '.join(selected))
         loop = load_module('seat_review_loop', 'agent-seat-loop.py')
         command = ['omp', '-p', '--mode', 'json', '--no-extensions', '--no-tools', '--tools', '', '--no-session',
                    '--no-context-files', '--no-rules', '--no-skills', '--thinking', 'low', '--model', model,
-                   '--cwd', str(results), '--system-prompt', REVIEW_INSTRUCTIONS, payload]
-        raw, latency = loop.run_command(command, None, results / 'review.agent.json', results / 'review.stderr', timeout)
-        review, usage, actual_model = loop.decode_reply(raw, 'omp')
-        if not isinstance(review.get('analysis'), str):
-            raise ValueError('Post-game review omitted analysis')
-        for key in ('general', 'match'):
-            if not isinstance(review.get(key), list) or len(review[key]) > 2:
-                raise ValueError('Post-game review allows at most two proposals per scope')
+                   '--cwd', str(results), '--system-prompt', REVIEW_INSTRUCTIONS]
+        history_file = results / 'review-attempts.json'
+        history = json.loads(history_file.read_text()) if history_file.exists() else []
+        today = date.today().isoformat()
+        for attempt in range(2):
+            number = sum(1 for _ in results.glob('review*.agent.json')) + 1
+            stem = 'review' if number == 1 else f'review-attempt-{number}'
+            raw, latency = loop.run_command(command + [json.dumps(payload)], None,
+                                            results / f'{stem}.agent.json', results / f'{stem}.stderr', timeout)
+            review = usage = actual_model = error = None
+            try:
+                review, usage, actual_model = loop.decode_reply(raw, 'omp')
+                if not isinstance(review, dict) or not isinstance(review.get('analysis'), str) or not review['analysis'].strip():
+                    raise ValueError('Post-game review requires an object with string analysis')
+                for key in ('general', 'match'):
+                    if not isinstance(review.get(key), list) or len(review[key]) > 2:
+                        raise ValueError('Post-game review allows at most two proposals per scope')
+                    if any(not isinstance(proposal, dict) or any(not isinstance(proposal.get(field), str)
+                           for field in ('key', 'text', 'stance')) for proposal in review[key]):
+                        raise ValueError('Every lesson requires string key, text and stance fields')
+                # Validate both scopes before publishing either; malformed lessons are not evidence.
+                updates = {key: update_book(books.get(key, {}), proposals, score['game_id'], today)
+                           for key, proposals in (('general', review['general']), (scope, review['match']))}
+            except ValueError as failure:
+                error = failure
+            history.append(dict(model=actual_model, usage=usage, latency_seconds=latency,
+                                response=f'{stem}.agent.json', error=str(error) if error else None))
+            history_file.write_text(json.dumps(history, indent=2) + '\n')
+            if error is None:
+                break
+            if attempt == 1:
+                raise error
+            payload['format_feedback'] = dict(error=str(error), previous_review=review,
+                constraints='Keys: lowercase ASCII letters/digits/hyphens, 1..48 characters; text: 1..260 characters; at most two lessons per scope; contradictions must name an existing key.')
         memory = load_module('seat_play_memory', 'agent-seat-memory.py').PlayMemory(timeout)
         receipts = {}
-        today = date.today().isoformat()
         # Even an inconclusive review updates the one current dated document, never raw episodes.
-        for key, proposals in (('general', review['general']), (scope, review['match'])):
-            book = update_book(books.get(key, {}), proposals, score['game_id'], today)
+        for key, book in updates.items():
             text = render_book(key, book)
             receipt = memory.call('sync_retain', dict(document_id=document_id(key), content=text,
                                   context='Current curated DuneCity builder playbook, replacing the prior document; not raw episodes.',
@@ -196,8 +221,9 @@ def review_game(results, directory, *, model='openai-codex/gpt-6.1-sol', timeout
         temporary.write_text(json.dumps(books, indent=2) + '\n')
         temporary.replace(directory / 'playbooks.json')
         (results / 'review.json').write_text(json.dumps(dict(**review, game_id=score['game_id'],
-                                            model=actual_model, usage=usage, latency_seconds=latency,
-                                            receipts=receipts), indent=2) + '\n')
+                                            model=actual_model, usage=usage,
+                                            latency_seconds=sum(row['latency_seconds'] for row in history),
+                                            attempts=history, receipts=receipts), indent=2) + '\n')
         (results / 'playbook-after.txt').write_text(load_prompt(directory, score['run']))
     return review
 
