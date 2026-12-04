@@ -75,7 +75,7 @@ class ManifestContract(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unfinished'):
             common.validate_result(pending, manifest)
 
-    def test_frozen_regeneration_rejects_changed_evidence_before_exporting(self):
+    def test_frozen_regeneration_rejects_corruption_and_keeps_relative_evidence(self):
         history = module(TOOLS / 'import_history.py', 'bench_frozen_checksums')
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -94,6 +94,13 @@ class ManifestContract(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
                 history.regenerate_frozen(frozen, manifest, output, controls)
             self.assertFalse((output / 'example/result.json').exists())
+            result['integrity']['evidence'][0]['sha256'] = common.sha256(frozen / 'evidence/cohort.json')
+            common.atomic_json(frozen / 'example/result.json', result)
+            history.regenerate_frozen(frozen, manifest, output, controls)
+            exported = common.load(output / 'example/result.json')
+            reference = exported['integrity']['evidence'][0]
+            self.assertEqual(reference['path'], '../evidence/cohort.json')
+            self.assertEqual(common.sha256(output / 'example' / reference['path']), reference['sha256'])
 
     def test_exported_locations_and_benchmark_docs_never_include_absolute_machine_paths(self):
         import re
