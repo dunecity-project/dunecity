@@ -1015,6 +1015,9 @@ struct QuantBotConfig {
         bool rushUpgradeDelay;  ///< Current-tier force before optional upgrades/tech/transport.
         bool rushFirstWave;    ///< Only the first wave may use the paid 2,400-value opening.
         bool rushStartKitGuard; ///< Stand all rush experiments down for protected initial kits.
+        bool rushWaveDefenceCheck; ///< Ready-made empty-army first wave sizes against visible approach defence.
+        int rushWaveDefenceMarginPercent; ///< Combined visible-defence margin, 100..300; default 125.
+        int rushWaveDefenceTurretWeightPercent; ///< Static-defence value weight, 100..800; default 400.
         /// Extra tiles in a launcher spacing step and its Hunt stand-off (0 = legacy).
         /// Clamped to 0..2; other units keep their existing retreat distance.
         int launcherKiteExtraDistance;

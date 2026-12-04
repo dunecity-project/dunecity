@@ -647,6 +647,9 @@ QuantBotConfig::QuantBotConfig() {
     force.rushUpgradeDelay = false;
     force.rushFirstWave = false;
     force.rushStartKitGuard = false;
+    force.rushWaveDefenceCheck = false;
+    force.rushWaveDefenceMarginPercent = 125;
+    force.rushWaveDefenceTurretWeightPercent = 400;
     force.launcherKiteExtraDistance = 2; // Accepted ON after the paired two-cohort outcome audit.
     force.exhaustedArmyDispatch = true;
     // Stefan's winning city, 2026-11-29 (docs/handover/2026-11-29-ai-city-expansion.md).
@@ -1240,6 +1243,9 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setBoolValue("Force Concentration", "RushUpgradeDelay", force.rushUpgradeDelay);
         iniFile.setBoolValue("Force Concentration", "RushFirstWave", force.rushFirstWave);
         iniFile.setBoolValue("Force Concentration", "RushStartKitGuard", force.rushStartKitGuard);
+        iniFile.setBoolValue("Force Concentration", "RushWaveDefenceCheck", force.rushWaveDefenceCheck);
+        iniFile.setIntValue("Force Concentration", "RushWaveDefenceMarginPercent", force.rushWaveDefenceMarginPercent);
+        iniFile.setIntValue("Force Concentration", "RushWaveDefenceTurretWeightPercent", force.rushWaveDefenceTurretWeightPercent);
         iniFile.setIntValue("Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance);
         iniFile.setBoolValue("Force Concentration", "ExhaustedArmyDispatch", force.exhaustedArmyDispatch);
         iniFile.setBoolValue("Force Concentration", "AiParallelYards", force.aiParallelYards);
@@ -1707,6 +1713,11 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
     force.rushUpgradeDelay = iniFile.getBoolValue("Force Concentration", "RushUpgradeDelay", force.rushUpgradeDelay);
     force.rushFirstWave = iniFile.getBoolValue("Force Concentration", "RushFirstWave", force.rushFirstWave);
     force.rushStartKitGuard = iniFile.getBoolValue("Force Concentration", "RushStartKitGuard", force.rushStartKitGuard);
+    force.rushWaveDefenceCheck = iniFile.getBoolValue("Force Concentration", "RushWaveDefenceCheck", force.rushWaveDefenceCheck);
+    force.rushWaveDefenceMarginPercent = std::clamp(iniFile.getIntValue(
+        "Force Concentration", "RushWaveDefenceMarginPercent", force.rushWaveDefenceMarginPercent), 100, 300);
+    force.rushWaveDefenceTurretWeightPercent = std::clamp(iniFile.getIntValue(
+        "Force Concentration", "RushWaveDefenceTurretWeightPercent", force.rushWaveDefenceTurretWeightPercent), 100, 800);
     force.launcherKiteExtraDistance = std::clamp(iniFile.getIntValue(
         "Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance), 0, 2);
     force.exhaustedArmyDispatch = iniFile.getBoolValue(
@@ -2538,6 +2549,11 @@ std::string QuantBotConfig::getConfigHash() const {
     if (force.rushUpgradeDelay) addNamed("rushUpgradeDelay", force.rushUpgradeDelay);
     if (force.rushFirstWave) addNamed("rushFirstWave", force.rushFirstWave);
     if (force.rushStartKitGuard) addNamed("rushStartKitGuard", force.rushStartKitGuard);
+    if (force.rushWaveDefenceCheck) {
+        addNamed("rushWaveDefenceCheck", force.rushWaveDefenceCheck);
+        addNamed("rushWaveDefenceMarginPercent", force.rushWaveDefenceMarginPercent);
+        addNamed("rushWaveDefenceTurretWeightPercent", force.rushWaveDefenceTurretWeightPercent);
+    }
     addNamed("launcherKiteExtraDistance", force.launcherKiteExtraDistance);
     addNamed("exhaustedArmyDispatch", force.exhaustedArmyDispatch);
     if (force.aiParallelYards) addNamed("aiParallelYards", force.aiParallelYards);
