@@ -260,6 +260,7 @@ inline void run(std::unique_ptr<Game>& game, const char* requestedHouse, int min
         require(bool(events), "cannot_read_activation_telemetry");
         events.seekg(0, std::ios::end); // No chooser/planner is called by this observation.
         require(bool(events), "cannot_seek_activation_telemetry");
+        auto eventOffset = events.tellg();
         auto readSequence = telemetry.sequence;
         const std::string houseToken = "\"house\":" + std::to_string(houseID) + ",";
         bool activated = false;
@@ -281,8 +282,13 @@ inline void run(std::unique_ptr<Game>& game, const char* requestedHouse, int min
             telemetry.stream.flush();
             require(bool(telemetry.stream), "cannot_flush_activation_telemetry");
             events.clear();
+            // clear() alone leaves libc++'s file buffer at the old EOF while the
+            // telemetry writer appends. Seeking also refreshes that file buffer.
+            events.seekg(eventOffset);
+            require(bool(events), "cannot_seek_new_activation_telemetry");
             std::string row;
             while (std::getline(events, row)) {
+                eventOffset = events.tellg();
                 if (row.find(houseToken) == std::string::npos) continue;
                 const bool event = row.find(bridge ? "\"event\":\"first_refinery_bridge\""
                     : "\"event\":\"first_mcv_site_recovery\"") != std::string::npos;
