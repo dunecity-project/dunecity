@@ -2216,12 +2216,12 @@ Coord QuantBot::firstRefineryBridgeSlab(const BuilderBase* builder, int budget, 
             const auto foundation = QuantBotFoundationPolicy::planFoundation(x, y, size.x, size.y,
                 campaignAvailableToBuild(builder, Structure_Slab4), true, [&](int tx, int ty) {
                     QuantBotFoundationPolicy::TileState state;
-                    if (!map.tileExists(tx, ty)) return state;
+                    if (!known(tx, ty)) return state;
                     const Tile* tile = map.getTile(tx, ty);
                     state.exists = true;
                     state.prepared = tile->hasPreparedFoundation();
                     state.road = tile->isRoad();
-                    state.paveable = known(tx, ty) && tile->isRock() && !tile->isMountain()
+                    state.paveable = tile->isRock() && !tile->isMountain()
                         && !tileBlocksOwnPlacement(tile) && !tile->hasCityZone();
                     state.inBuildRange = map.isWithinBuildRange(tx, ty, getHouse())
                         || (std::abs(tx - endpoint % width) <= range && std::abs(ty - endpoint / width) <= range);
