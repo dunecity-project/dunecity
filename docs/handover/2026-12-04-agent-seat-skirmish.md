@@ -4,22 +4,25 @@ Stefan: “run skirmish games and try different difficulty ais. get our llm to l
 
 ## Experiment and acceptance
 
-- Ordinary vanilla **Random Skirmish, 64×64, map seed 7301**, mirrored terrain, Medium base, no purchased starting army or city, tech 9, **3,000 starting credits per house** (the menu's default). This is not the former campaign level 4, an authored Easy opponent, a Fortress, or a 20,000-credit starting army. Native generation reports zero skipped starting placements. Each Medium base starts with a yard, Heavy/Light Factory, Repair Yard, Outpost, two refineries, Silo, three Windtraps, two ordinary and two Rocket Turrets. Free refinery harvesters arrive normally.
+- Ordinary vanilla **Random Skirmish, 64×64, map seed7301**, mirrored terrain, Medium base, no purchased starting army or city, tech9, **3000 starting credits per house** (the menu default). This is not campaign level4. Native generation reports zero skipped starting placements. Each Medium base starts with a Yard, Heavy/Light Factory, Repair Yard, Outpost, two Refineries, Silo, three Windtraps, two Gun and two Rocket Turrets; there is no added economy grant.
 - Four games per difficulty and arm: Harkonnen at RNG seed 42 and Atreides at seed 43, each with both map-slot assignments. The controlled house's army/harvester commander and enemy are both Easy, Medium, Hard or Brutal as selected; plain QuantBot `none` is the matched build-choice control with the same human/controller arrangement. This counterbalances faction as well as geography; an individual Harkonnen–Atreides game is not a faction mirror. The earlier Harkonnen-only pilot is reported separately, not pooled.
 - Native elimination or a **30-minute simulated cap**. The model is explicitly told to eliminate the opposing house; income, surviving army, and timeout are not wins. The campaign's 973/min reference is omitted from skirmish prompts. Simulation pauses during external model calls.
-- The subscription engines are OMP `openai-codex/gpt-6.1-sol` and Claude Code `claude-haiku-5-5` / `claude-sonnet-5-5`. All use low effort, fog **OFF**, 60-second windows, all actionable native wakes, detail 6, management reports and standing plans. The only approved pay-per-use exception is direct MiniMax `MiniMax-M4`, `MiniMax-M3.1-Flash`, and legacy `MiniMax-M3`; it has one shared spend ledger, not a fallback. Legacy M3 does not honour the requested low reasoning effort. There is no fighter preset, scripted build fallback, model-weight training, public push, or game-rule change.
-- Native probes and data are frozen copies, prepared under the workspace wrapper and played outside the project mutex. Sol games are serial; subscription requests share a start clock and active-request lock. The initial model-free control batch used up to twelve games with a minimum sampled available-memory proxy of 4.53 GiB. Subsequent batches were restricted to **five live probes total for this owner**, including controls, leaving three Mini queue slots for other work; already-running games drained without cancellation. The interactive memory reserve is 2 GiB. An explicitly authorised AWS exception ran two M4 proof games on one worker through the same Mini spend ledger; AwsSeat subsequently verified all three workers stopped and restored their holds/alarms.
+- Subscription models: OMP `openai-codex/gpt-6.1-sol`, `openai-codex/gpt-6.1-terra`, `openai-codex/gpt-6-astra`, `openai-codex/gpt-6-luna`; Claude Code `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-2`. Ten-turn smokes confirmed the five new models' exact returned IDs, without substitution. Default effort is low, fog OFF, detail6, 60-second windows, management reports and standing plans. Only MiniMax-M4, MiniMax-M3.1-Flash and legacy MiniMax-M3 use the explicitly approved direct paid API. Other models remain subscription-only, with no paid fallback. Legacy M3 ignores requested low reasoning effort.
+- Native probes/data are immutable prepared copies; games run outside the project mutex. Current Mini admission is **eight native games across owners**, with a 2GiB memory reserve; two slots are reserved when QuantAntiRush's queue explicitly reports pending work. New MiniMax games use the **one authorised AWS worker, up to48 slots**, owned by AwsSeat; the other workers remain held. Native games were never cancelled to change concurrency. Earlier five-slot and AWS-off restrictions were superseded, not silently retained.
 
 | Requested property | Targeted evidence |
 |---|---|
 | Playbook support/dedup/contradiction/bounds | Nine deterministic tests PASS. Same-game evidence cannot confirm itself; exact case-folded duplicate text merges; distinct counts, order, negation, inequalities, faction and Unicode claims do not accidentally confirm one another; contradictions demote; UTF-8 text and evidence lists are bounded; frozen inputs exclude later reviews. |
-| Loop and direct paid adapter | 19 loop regressions and nine MiniMax adapter tests PASS; format corrections retain both real charges, and transport failures do not replay orders or switch engines. |
+| Loop and direct paid adapter | 21 cadence/loop tests and 11 MiniMax adapter tests PASS. Transient429/529/5xx and network failures retry against the same paused state, with recorded backoff; no substitute orders or engine fallback. |
 | Shared owner admission | Four tests PASS: count native executables rather than CLI arguments, include pre-existing games, serialize startup through its first native snapshot, and defer an unstarted paid game without leaking transport descriptors. |
 | Native authority, retries, standing execution, report/accounting | Current native acceptance PASS, including 15 report tests, using source `59b74fcb3390` and the pinned probe (`native-final-r2.log`, 45.89s including admission). Linux acceptance against the separately pinned native16ee runtime also passed. An earlier local attempt only exhausted its outer timeout waiting for an admission slot; it did not reach a failing native assertion. |
 | `none` unchanged | Generated 64×64 Hard/Harkonnen seed42 at cycle3750: instrumented `none` and uninterrupted native scenario both **13019579244894892797**. The old/new private probes also match **16014153936171536384** on the distinct Penny128 custom-map 60-second fixture. These are not the same map/digest. |
 | Start swaps are real, not an echoed flag | Native initial states swap Harkonnen `(13,13) ↔ (48,48)` on Random Skirmish and `(31,46) ↔ (38,18)` on Face Off, seed 42; opposite-house yard positions swap back exactly (`slot-swap-acceptance/proof.json`). |
 | Atreides builder authority, not just a faction flag | Native one-minute fixture: foreign sale rejected; own refinery placed (2 → 3), own offered Trike produced (150 army value), QuantBot build orders 0 (`atreides-owned-commands-r2/proof.json`). |
 | MCV-only starts are playable, not silently hampered | Both controlled houses deploy a real owned MCV (yards 0 → 1); foreign and stale IDs are rejected. QuantBot still moves the MCV; the agent makes the construction/deployment decision. The same fixture proves the old/new `none` world digests match. |
+
+**Do not pool harness revisions.** Standard ranked ladders, including the five new models and HIGH-effort checks, use decision pin `5311f4a66a1e3a31e5df5059d2a2dfa3ae051bcc`. New map/starting-army/base comparisons and learning use `cadence-v2`, pin `d1963ce8bbd50489ab6c2cdddec61f685e42b6fe`: ordinary combat deaths no longer cause immediate decision bursts, rejection feedback is retained, and nonurgent calls have a five-second wall-clock floor. Both pins have availability-only retry overlay `76770624` and reporter repair `b4cb0db5`; these do not change a valid ranked decision. The reporter repair passed17 tests on Mini and Linux; native bytes were unchanged. Sonnet's old29 anti-rush cells and its three new-cadence replacements remain separate, never a pooled32-game comparison.
+
 
 ## Additional maps and anti-rush starts
 
@@ -37,9 +40,8 @@ All settings below are vanilla, with the same selected Hard or Brutal QuantBot c
 | 2P - 128x128 - Habbanya Crescent | Shipped singleplayer, fixed named houses | 12000 / 7500 | 60 |
 | 2P - 128x128 - Sihaya Basin | Shipped singleplayer, fixed named houses | 11000 / 7000 | 60 |
 | 2P - 128x128 - 1v1 - Habbanya-Penny | Shipped multiplayer, MCV and military start | 2000 / 2000 | 60 |
-| 3P - 128x128 - Habbanya Narrows | Shipped singleplayer, fixed named houses | 11000 / 9500 | 60 |
 
-Narrows is explicitly **controlled house team1 versus the other two QuantBots allied on team2**, using Harkonnen, Atreides and Ordos. It is not a claimed fair 1v1 or free-for-all. The other named-house maps also have unequal authored capital. The native map sweep has 76 matched controls; the separate anti-rush set has 32, all with completed post-game reviews (one review alone was recovered after the provider's advertised overload cooldown, without replaying its game).
+The valid sweep has **72 controls on ten two-player maps**, plus32 anti-rush controls, all reviewed. **3P -128×128 -Habbanya Narrows is withdrawn as INVALID_SETUP**, not a loss: controlled team1 faced the other main house and Ordos allied on team2. Four M4 games, four controls and one captured Sonnet game are excluded; remaining queued Sonnet cells are blocked before launch. Its controls lost at Hard Hark11.7549/At4.5347min and Brutal Hark26.1629/At5.2493min. Atreides received ten preplaced buildings and two MCVs, but no initial Yard/refinery; subsequent buildings were genuinely destroyed. Unequal authored capital on remaining named-house maps is retained. `withdrawn-setups.json` is the exclusion authority; raw evidence remains intact.
 
 The anti-rush set retains generated64/mapseed7301, symmetric terrain, tech9, city0 and **3000 credits each**, with a **45-minute cap**. The generator's army selector is an index, not a literal credit amount:
 
@@ -63,6 +65,55 @@ Symmetric terrain does **not** establish equal starting-army/base geometry. Comp
 
 Hard Fortress0 has an observed strong position effect, so its single-slot outcomes are not an equal-start test. Hard medium-army5000 does not show the Sonnet pattern in plain controls: Sonnet's two normal wins/two swapped losses are not evidence that every builder loses the swapped side. All agent/control matrices retain both starts and matched faction/seed/slot comparisons; no generator rule was changed. Learning order is N,S,S,N with both houses in each half, and ON/OFF use the identical slot in each pair, so an easier late slot cannot masquerade as memory improvement. Evidence: `anti-rush/start-bias-controls.json`.
 
+### Completed harder starts: M4 and Sol versus matched control
+
+All32 cells per model below use cadence-v2, learning OFF; Sol has no format failures. Times are simulated means, including losses; every difficulty/setup cell has four games.
+
+|Setup|Difficulty|M4 wins|M4 min|Sol wins|Sol min|Control wins|Control min|
+|---|---|---:|---:|---:|---:|---:|---:|
+|Medium+5000 army|Hard|3/4|9.10|3/4|8.50|2/4|9.23|
+|Medium+5000 army|Brutal|2/4|9.88|2/4|10.88|3/4|12.28|
+|Medium+10000 army|Hard|3/4|7.10|1/4|6.14|2/4|5.61|
+|Medium+10000 army|Brutal|2/4|6.59|2/4|7.35|2/4|7.96|
+|Fortress/no army|Hard|0/4|17.34|2/4|16.30|2/4|19.81|
+|Fortress/no army|Brutal|1/4|20.73|3/4|17.50|2/4|20.03|
+|Fortress+10000 army|Hard|1/4|16.31|2/4|17.08|1/4|15.33|
+|Fortress+10000 army|Brutal|1/4|13.24|3/4|18.10|2/4|17.48|
+
+M4 totals **13/32**, Sol **18/32**, control **16/32**. The primary-map rush advantage does not generalise: the two Fortress setups give M4 only3/16 wins, versus Sol10/16 and control7/16. Sol is stronger than M4 here despite its worse primary-map Hard result; neither a single rush map nor a shorter mean defeat time establishes general skill.
+
+### Completed other-map sweep, learning OFF
+
+All rows are cadence-v2. Wins include failed model cells in the denominator; mean minutes use completed native games only. M4 has four format failures, Sonnet one. A timeout is not a win.
+
+|Map|Difficulty|Sonnet wins|Sonnet min|M4 wins|M4 min|Control wins|Control min|
+|---|---|---:|---:|---:|---:|---:|---:|
+|Random64 seed7302|Hard|3/4|15.18|4/4|11.72|3/4|14.61|
+|Random64 seed7302|Brutal|3/4|13.30|4/4|9.72|2/4|16.67|
+|Random128 seed8301|Hard|4/4|13.85|2/4|13.38|3/4|20.39|
+|Random128 seed8301|Brutal|3/4|17.11|3/4|15.65|2/4|24.52|
+|Random64 asymmetric8302|Hard|4/4|9.19|4/4|8.06|3/4|14.00|
+|Random64 asymmetric8302|Brutal|4/4|11.73|4/4|10.67|2/4|17.06|
+|Face Off|Hard|3/4|17.34|2/4|17.87|2/4|11.73|
+|Face Off|Brutal|2/4|20.29|3/4|18.09|2/4|11.86|
+|Duality|Hard|0/4|14.51|0/4|14.50|2/4|17.24|
+|Duality|Brutal|0/4|13.54|0/4|12.52|2/4|15.55|
+|North vs.South|Hard|0/4|14.61|2/4|13.95|1/4|16.13|
+|North vs.South|Brutal|0/4|21.38|0/4|16.15|1/4|14.86|
+|Canyon|Hard|0/4|14.57|0/4|21.99|0/4|27.94|
+|Canyon|Brutal|0/4|15.65|0/4|15.35|0/4|28.10|
+|Habbanya Crescent|Hard|1/2|11.90|1/2|8.06|1/2|8.67|
+|Habbanya Crescent|Brutal|0/2|17.53|1/2|18.39|1/2|12.99|
+|Sihaya Basin|Hard|1/2|11.17|1/2|8.00|1/2|8.25|
+|Sihaya Basin|Brutal|1/2|8.23|1/2|8.40|1/2|9.28|
+|Habbanya-Penny|Hard|0/4|18.60|0/4|17.86|1/4|32.33|
+|Habbanya-Penny|Brutal|0/4|18.73|0/4|16.48|1/4|29.83|
+
+Totals: **Sonnet29/72, M4 32/72, control31/72**. Duality and Penny are genuine zero-win failures for both models; Canyon also defeats every matched control. These are not equivalent to the rush-friendly primary map. Their retained human-controller tactical asymmetry is discussed below.
+
+The default management report does expose the own commander's hold tag: `partner.readiness.last_hold_reason` becomes “QuantBot holding (no units on hunt), posture offensive: repair_prerequisite; check age …s, next check …s.” Compact JSON omits readiness, but preceding report text retains it, including under fog. On Hard/Brutal CY starts the main wave can require a Repair Yard; an opaque visible tag is not evidence that the model acted on it. No finished map cell was replayed merely to clarify that information.
+
+
 
 ## Learning contract
 
@@ -70,7 +121,7 @@ After every measured game, a separate subscription-model review reads the score,
 
 A deterministic updater maintains **one current general playbook and one per `(mod, map, enemy difficulty)`**, replacing stable document IDs in Hindsight bank `dunecity-play` through its existing `dunecity-play-memory` endpoint. Each lesson has a stable deduplicated key, date, supporting and contradicting game IDs. One game is one vote. A lesson stays **hypothesis** until at least two distinct games support it; any contradiction marks that same claim **demoted**, rather than appending its opposite. “Supported” means repeated observational support, not a causal proof.
 
-Each book holds at most five lessons; rendered books are at most 3,200 UTF-8 bytes each and the combined next-game **playbook text** at most 6,500 bytes before JSON framing (not the whole state/report prompt). Full evidence IDs and whole claims are retained rather than chopped assertions. Raw memory recall is disabled. Learning ON gets curated text snapshotted before either game in a matched pair; OFF gets none. Both arms are reviewed only after their games, and a subsequent learning pair begins only after both prior reviews finish. Thus ON can learn from both previous-pair trajectories, never the current seed's completed OFF trajectory. This is explicitly a two-observation-per-round learning sequence, not isolated self-play training. Held-out games use a fixed post-training snapshot even while their reviews continue updating the current memory documents.
+Each book holds at most five lessons, 3200 UTF-8 bytes per book and6500 bytes for combined advice, retaining whole claims and evidence IDs. Raw recall is disabled. Each pair freezes advice before its own ON, OFF and matched plain-control games launch concurrently; all three real reviews finish before that track's next seed. OFF gets no advice. The coach is shared across models/tracks, so earlier completed experience from another track can include the same training seed: this is **shared carried-forward coaching, not isolated per-model self-training**. All books are frozen globally after all training and before any held-out game/control; unseen-map ON uses only the frozen general book. Withdrawn1v2 evidence was removed and its two Hindsight scope documents marked invalid before learning began.
 
 | Guarantee | Enforcement | Limit |
 |---|---|---|
@@ -123,25 +174,36 @@ Subsequent Sol games are serial. Their decisions and reviews share a ten-second 
 
 ## Paid-model and format failures
 
-The initial10 USD MiniMax phase settled at **10.164661845 USD accounted**, with zero in-flight requests and no unknown-cost flag. It includes a conservative0.003 USD allowance for initial successful probes whose input/output split was not retained; known priced usage was10.161661845 USD, not a provider invoice. Seven already-admitted requests caused the0.164662 USD overshoot. Stefan then raised the allowance and explicitly **removed the cap entirely**: the single shared ledger is now record-only, including unknown-cost calls, and never refuses a decision on monetary grounds. Running totals are reported at each25 USD milestone; provider insufficient-balance errors are reported immediately. AWS's first two M4 proof games used0.529447 USD API cost in the same ledger.
+The initial10 USD MiniMax phase accounted for10.164661845 USD, including a0.003 USD conservative probe allowance; known priced usage was10.161661845 USD, not an invoice. Stefan subsequently **removed the spending cap**: ledgers are record-only, including unknown-cost requests. Skirmish and AWS share `minimax/spend.json`; AWS snapshots are not extra spend. Two separate anti-rush ledgers have disjoint game IDs and are added for all-ledger25 USD milestones. Two abandoned anti-rush reservations have no returned usage receipt, so additional billing is unverified. Prices per million input/output/cache-read tokens are M4 0.80/3.10/0.05, Flash0.15/0.60/0.015, M3 0.30/1.20/0.06. Per-game calls, tokens, latency, rejections and real priced receipts are retained; subscription calls are not assigned fabricated API prices.
 
 All eight attempts in the **initial** legacy M3 ladder were budget-censored, not wins, losses or simulated timeouts; fresh full-ladder replays were authorised after the cap was removed. Its successful ten-decision smoke had a mean199.32s response latency and187139 output tokens; low effort is not supported by that legacy model. The first8192-token attempt spent its completion allowance on reasoning without a decision; a32768-token allowance made the smoke valid. The original censored cohort alone cannot establish combat strength.
 
-Three Flash cells were censored by reasoning-only/empty completion content, not combat defeats. The adapter now treats that as a format failure and uses the same single correction path, preserving all actual charges. One initial Haiku game was censored at0s because an oversized standing plan escaped that path; standing-plan validation now participates in it. These fixes do not replay native orders or advance simulation during correction.
+Flash's **original eight attempts are3/8 wins**, with three model reply failures: Hard Atreides/43 swapped returned no completion text; Brutal Harkonnen/42 normal had invalid standing count; Brutal Atreides/43 normal returned no completion text. Those cells were mistakenly replayed; all three replays are now excluded from ranking, timing, calls and cost-per-ranked-game aggregates. They remain real ledger spend. The Hard swapped replay win does not turn1/4 into2/4. A separate initial Haiku0s harness-validation fault remains infrastructure-censored; no model-format failure is silently replayed.
 
 ## Primary generated-64 ladder: completed cells
 
-All rows use the 30-minute cap, normal 3000 credits, Medium base, no gifted army, and the balanced four-case house/start roster. Means include losses; calls are totals. Exchange is pooled enemy **all-asset** value killed divided by our all-asset value lost, not army-only. Sol's first 16-game ladder is complete (14 wins). Flash Brutal and the fresh M3 ladder remain incomplete and are excluded from this completed-cell table.
+All rows use the30-minute primary setup, low effort and old5311 decision pin. Wins use all four assigned cells; numeric means and pooled exchange use completed native games, while calls include original failed-cell requests. Exchange is enemy all-asset value killed / own all-asset value lost, not army-only. Sol completed14/16; fresh canonical M3 remains separate until all eight original uncapped cells resolve. The three accidental throughput-v2 M3 replicas of still-live originals are never ranking replacements.
 
 |Model|Difficulty|Wins/games|Mean min|Income/min|Army built|Army lost|Exchange|Calls|
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-|MiniMax-M3.1-Flash|hard|2/4|12.76|1360.22|9112.5|6427.5|0.43|568|
+|MiniMax-M3.1-Flash|hard|1/4|14.16|1311.68|9450.0|8110.0|0.31|590|
+|MiniMax-M3.1-Flash|brutal|2/4|15.23|1981.86|17050.0|5205.0|3.16|416|
 |MiniMax-M4|hard|4/4|10.30|1143.04|10475.0|2902.5|3.75|128|
 |MiniMax-M4|brutal|4/4|10.44|1050.61|9300.0|2557.5|3.79|145|
 |claude-haiku-5-5|hard|3/4|15.39|1901.24|16775.0|7880.0|0.96|456|
 |claude-haiku-5-5|brutal|2/4|16.01|1875.49|12362.5|8292.5|0.45|647|
 |claude-sonnet-5-5|hard|4/4|7.85|1040.75|6837.5|382.5|23.20|67|
 |claude-sonnet-5-5|brutal|4/4|9.02|1035.28|8750.0|1527.5|6.49|105|
+|claude-opus-5-5|hard|4/4|11.32|1433.39|12312.5|3310.0|3.44|163|
+|claude-opus-5-5|brutal|4/4|12.66|1474.41|14187.5|3945.0|3.08|179|
+|claude-fable-5-2|hard|3/4|13.02|1252.01|12075.0|6687.5|0.99|301|
+|claude-fable-5-2|brutal|3/4|10.65|1197.25|9362.5|3802.5|1.13|226|
+|openai-codex/gpt-6.1-terra|hard|4/4|9.53|1458.92|8625.0|1042.5|7.69|189|
+|openai-codex/gpt-6.1-terra|brutal|3/4|12.49|1634.71|13237.5|6810.0|0.80|442|
+|openai-codex/gpt-6-astra|hard|4/4|7.99|1107.87|6912.5|345.0|25.08|129|
+|openai-codex/gpt-6-astra|brutal|4/4|14.94|1472.47|17850.0|7607.5|2.00|358|
+|openai-codex/gpt-6-luna|hard|4/4|11.94|1450.21|13000.0|3675.0|3.10|208|
+|openai-codex/gpt-6-luna|brutal|3/4|13.78|1291.04|14887.5|9447.5|0.75|431|
 |openai-codex/gpt-6.1-sol|easy|3/4|18.29|1265.26|19300.0|9997.5|0.97|488|
 |openai-codex/gpt-6.1-sol|medium|4/4|10.38|1149.69|9950.0|2525.0|3.85|189|
 |openai-codex/gpt-6.1-sol|hard|3/4|10.81|1180.65|9287.5|5010.0|0.93|327|
@@ -153,18 +215,31 @@ All rows use the 30-minute cap, normal 3000 credits, Medium base, no gifted army
 
 There is no demonstrated monotonic difficulty threshold: Sol lost a Hard case yet won all four Brutal cases. Sonnet and M4 have no primary-map defeat in these eight-game samples; Haiku lost one Hard and two Brutal games. Four games per cell is a small sample, not a ranked skill estimate.
 
+### Thinking-level check
 
-## Execution handover — not final acceptance
+M4 HIGH on the same old5311 eight cells gives **Hard3/4, Brutal4/4**, versus LOW4/4 and4/4. Its one failed cell produced an oversized standing list, then non-array orders on correction; all seven completed games won. HIGH therefore shows no benefit in this sample, not proof that greater thinking is universally worse.
 
-The first complete Sol ladder was reported before learning began. The remaining baseline model/map/anti-rush games continue from immutable images. The newly prepared paired study has not played a learning game at this snapshot: no learning improvement, held-out success, or unseen-map transfer is established.
+|Effort|Wins/cells|API calls|Input tokens|Output tokens|Cache-read tokens|API USD|Mean of game-mean latency,s|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|M4 LOW|8/8|273|1393436|292865|489924|2.047127|15.45|
+|M4 HIGH|7/8|476|2618435|1846777|963436|7.867929|59.89|
 
-The automatic continuation joins the expanded and uncapped baseline completion events, then trains Sonnet and M4 on **all four** anti-rush setups, fortresses first, plus Sol on the original Hard map where it lost. Four training seeds (44–47) use houses/starts H-normal, A-swapped, H-swapped, A-normal. Each pair freezes advice before either arm, alternates ON/OFF order, and reviews both arms before its next round; its matched plain control is played and reviewed afterward. General advice is shared across tracks, so this is a carried-forward shared coach, not isolated per-model learning. Both arms receive the same known map/house/difficulty facts.
 
-After every training track finishes, the entire store is frozen before any held-out game/control. Seeds 48/49 cover both houses and starts. The unseen map is generated96, Fortress/no army, map seed9351, asymmetric, 3000 credits, 60-minute cap; ON receives **general advice only** there. The tested frozen advice and final current playbooks are distinct artifacts.
 
-The continuation holds at four Claude, one Sol and four AWS MiniMax study slots, with the existing five-native-probe Mini admission policy and 2GiB reserve. API spend remains record-only. `outputs/agent-seat-skirmish-20261204/start-study-after-baselines.py` owns the phase join; `run-fortress-learning.py` owns the paired study. `relay-results-to-main.py` emits actual result lines, M3's eight-attempt summary, $25 milestones and balance failures on stdout: **Main must host this reader under its own supervisor** to receive its notifications. Redirecting into `agent://` from a supervised background service failed with “no filesystem provider”; that relay was stopped and the tool issue reported. No game or study controller was stopped.
+## Learning execution — final acceptance still open
 
-One fresh uncapped M3 Hard Atreides/43 normal attempt was censored at8.5507min: its first reply had a wrong game/turn ID and its single correction exceeded ten standing items. This is a model reliability failure, **not a combat defeat**. It is retained rather than silently replayed. Reviewed format failures in the learning sequence likewise remain failed attempts; unrecovered execution/review errors stop the affected track, never substitute a builder or replay its existing game.
+The complete first Sol ladder was reported before learning. The paired controller now waits on real, reviewed eligible baseline rows, not the old dispatchers' false completion markers. It trains Sonnet/M4 on all four anti-rush setups, fortresses first, plus Sol on the original Hard map. Seeds44–47 use H-normal, A-swapped, H-swapped, A-normal; every ON/OFF/control triple uses exactly the same seed, house and start. General advice is shared; both model arms receive identical known match facts and the real elimination objective.
 
-Still unverified in this snapshot: completed map/anti-rush comparison tables for every requested model, the ON/OFF trend, held-out and unseen-map outcomes, and the final verbatim playbook appendix. Raw score/report/receipt artifacts and the live bounded curated store are retained under the output root; none of these unfinished results is claimed as a win or as evidence of learning.
+All training tracks must finish before a global immutable book snapshot is made. Held-out seeds48/49 cover both houses/starts. Transfer uses a genuinely unseen generated96 Fortress/no-army map, seed9351, asymmetric terrain,3000 credits,60-minute cap; ON gets general advice only. Current books and tested frozen advice are distinct artifacts. No learning improvement is asserted before the measured ON/OFF, held-out and transfer outcomes.
+
+The Mini honours its shared eight-native admission and2GiB reserve; study controls and MiniMax games use AwsSeat's48-slot worker. Training pairs/control run concurrently, but their reviews gate the next seed. Model-specific baseline dependencies preserve order without holding unrelated native slots. Main notifications are now direct aggregate COMPLETE, all-ledger25 USD milestones and faults only, not per-game relay spam.
+
+Failures retained separately:
+- An overbroad former Mini fence caused183 expanded dispatch errors and100 uncapped no-score launch rows. They were not games or strategic defeats. Valid cells were requeued; a refused launch is DEFERRED, never a model result. Old completion logs with unresolved errors are INCOMPLETE.
+- Thirteen authored-map trajectories crashed after valid MCV deployment because reporting assumed every order had a builder ID. Fix `b4cb0db5` covers unit-based receipts and cancellation beside them. Both hosts passed17 reporter tests. AwsSeat verified no corresponding live process, archived every remote byte, and the local mirrors were archived before fresh infrastructure-censored replays. All13 replayed cells resolved; Narrows's two replayed cells were subsequently withdrawn with that setup.
+- A transient529 after one request was infrastructure-censored, not counted against M4, and requeued. Both pins now retry429/529/5xx/network failures with2/5/15/30/60-second backoff, honour Retry-After, and record retries/wait. The retry scheduling window is300s; an in-flight attempt retains its configured request timeout, so this is not a hard300s total-call deadline.
+- One uncapped canonical M3 Hard Atreides/43 normal attempt failed at8.5507min on wrong game/turn ID, then more than ten standing items. That is retained model reliability failure, not infrastructure and not a combat defeat. Three later in-flight replicas are explicitly excluded from ranking.
+- Narrows's1v2 cells are INVALID_SETUP, not losses. Their evidence was removed from current playbooks and their two Hindsight scope documents marked withdrawn; no raw history was erased.
+
+Still unverified here: canonical M3's full ladder, Sonnet HIGH, the game-by-game ON/OFF trend, held-out and unseen-map outcomes, and final verbatim playbooks. Score/report/receipt artifacts remain under the evidence root. Those pending results are not claimed as wins or as evidence of learning.
 
