@@ -23,7 +23,7 @@ struct Result {
 };
 
 Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180, int army = 0,
-            const char* base = "medium", bool firstWave = false, bool guard = true) {
+            const char* base = "medium", bool firstWave = false, bool guard = true, bool baseTempo = false) {
     require(!currentGame, "Anti-rush worlds cannot overlap engine globals");
     require(ModManager::instance().setActiveMod("vanilla"), "Anti-rush vanilla fixture missing");
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
@@ -68,6 +68,11 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     bot->configOverride = config;
     config->force.rushFirstWave = firstWave;
     config->force.rushStartKitGuard = guard;
+    if (baseTempo) {
+        require(!bot->strategyPicked, "Readiness fixture must choose its tempo before the first AI update");
+        config->strategy.random = false;
+        config->strategy.fixedTempo = QuantBotStrategy::Tempo::Base;
+    }
     std::array<int, UnitMixPolicy::kSlots> before{};
     for (size_t i = 0; i < before.size(); ++i) before[i] = owner->getNumBuiltItems(TechProductionProbe::vehicles[i]);
     const bool easy = std::string(playerClass) == "qBotEasy";
@@ -199,8 +204,8 @@ inline void run() {
     }
     for (const auto* difficulty : {"qBotMedium", "qBotHard", "qBotBrutal"})
         for (const auto house : {HOUSE_HARKONNEN, HOUSE_ATREIDES}) {
-            auto off = play(difficulty, house, int(switches.size()), 420, 0, "medium", false);
-            auto on = play(difficulty, house, int(switches.size()), 420, 0, "medium", true);
+            auto off = play(difficulty, house, int(switches.size()), 420, 0, "medium", false, true, true);
+            auto on = play(difficulty, house, int(switches.size()), 420, 0, "medium", true, true, true);
             require(off.fired["rush_first_wave"] == 0, "OFF emitted a commander activation");
             require(on.fired["rush_first_wave"] == 1 && on.firstWaveCycle > 0,
                 "Commander failed to launch exactly one relaxed first wave through real AI updates");
@@ -211,6 +216,15 @@ inline void run() {
             require(on.marched * 2 >= on.firstWaveMembers,
                 "Another controller cancelled or redirected most of the early wave before it marched");
         }
+    // The shipped Swarm tempo already permits a smaller force. Do not turn 2,400 into a new hold.
+    auto swarmOff = play("qBotHard", HOUSE_HARKONNEN, int(switches.size()), 420, 0, "medium", false);
+    auto swarmOn = play("qBotHard", HOUSE_HARKONNEN, int(switches.size()), 420, 0, "medium", true);
+    require(swarmOn.firstWaveCycle > 0 && swarmOff.firstWaveCycle > 0
+        && swarmOn.firstWaveCycle < swarmOff.firstWaveCycle && swarmOn.firstWaveValue < 2400,
+        "Commander delayed the existing smaller Swarm force instead of retrying its first gate sooner");
+    require(swarmOn.fired["rush_first_wave"] == 1 && swarmOn.fired["rush_first_wave_retry"] > 0
+        && swarmOn.marched * 2 >= swarmOn.firstWaveMembers,
+        "The smaller native force did not complete its real expedited first-wave march");
     auto easyCommander = play("qBotEasy", HOUSE_HARKONNEN, int(switches.size()), 60, 0, "medium", true);
     require(easyCommander.fired["rush_first_wave"] == 0, "Commander acted below Medium");
     for (const auto house : {HOUSE_HARKONNEN, HOUSE_ATREIDES}) {

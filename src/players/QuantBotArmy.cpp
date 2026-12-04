@@ -1344,6 +1344,9 @@ void QuantBot::attack(int militaryValue) {
     if (!exhausted && militaryValue < requiredMilitary && !allyWaveObjective() && !counterAttack
         && !pendingDirected.bypass) {
         // Recheck readiness promptly; do not miss a short-lived strength window.
+        if (rushFirstWaveActive() && attackTimer > MILLI2CYCLES(15000))
+            traceDecision("rush_first_wave_retry", AITelemetry::Record().set("previous_delay", attackTimer)
+                .set("delay", MILLI2CYCLES(15000)).set("reason", "army_threshold"));
         if (campaign || (vanillaCustom && difficulty == Difficulty::Brutal) || rushFirstWaveActive())
             attackTimer = std::min(attackTimer, static_cast<int>(MILLI2CYCLES(15000)));
 		traceDecision("attack_deferred", AITelemetry::Record().set("reason", "army_threshold").set("military", militaryValue).set("limit", militaryValueLimit)
@@ -1807,6 +1810,9 @@ void QuantBot::launchGroundHunt() {
                 // A staging strike keeps its clock (only a launch ends it), so its anti-stall
                 // timeout fires as soon as the wave is ready again.
                 if (!strikeStaging()) bundleGateSince=0;
+                if (firstWave && attackTimer > MILLI2CYCLES(15000))
+                    traceDecision("rush_first_wave_retry", AITelemetry::Record().set("previous_delay", attackTimer)
+                        .set("delay", MILLI2CYCLES(15000)).set("reason", "wave_readiness"));
                 if (firstWave)
                     attackTimer=std::min(attackTimer,static_cast<Sint32>(MILLI2CYCLES(15000)));
                 traceDecision("attack_deferred",AITelemetry::Record().set("reason","wave_readiness")
@@ -2302,10 +2308,10 @@ void QuantBot::launchGroundHunt() {
         if (ffaSingleFront) details.set("front_continued",continuedFront);
         return details;
     };
-    if (firstWave && count > 0
-        && (availableValue < legacyFirstWaveReadiness || availableValue < minWaveValue()))
+    if (firstWave && count > 0)
         traceDecision("rush_first_wave", AITelemetry::Record().set("members", count).set("value", value)
             .set("available_value", availableValue).set("legacy_required", legacyFirstWaveReadiness)
+            .set("gate_relaxed", availableValue < legacyFirstWaveReadiness || availableValue < minWaveValue())
             .set("required_ready", requiredReady).set("legacy_minimum", minWaveValue())
             .set("minimum", firstWaveMinimum));
     traceDecision("ground_hunt",observeSingleFront(AITelemetry::Record().set("members",count).set("value",value)

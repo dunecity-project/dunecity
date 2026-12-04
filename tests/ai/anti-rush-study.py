@@ -12,7 +12,7 @@ from agent_seat import Game, ROOT
 
 BASE = 'size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
 ARMS = ('rush-spending', 'rush-delay', 'rush-spend-delay')
-EVENTS = ('rush_army_spending', 'rush_upgrade_hold', 'rush_first_wave', 'rush_start_kit_guard')
+EVENTS = ('rush_army_spending', 'rush_upgrade_hold', 'rush_first_wave', 'rush_start_kit_guard', 'rush_first_wave_retry')
 ECONOMIC = {'Carryall', 'Harvester', 'MCV', 'Frigate', 'Sandworm'}
 ECONOMIC_IDS = {27, 30, 31, 34, 38}  # data.h, same vanilla types as above.
 
