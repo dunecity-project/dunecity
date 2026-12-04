@@ -826,7 +826,14 @@ bool QuantBot::queueFoundedStructure(BuildPass& pass, BuilderTurn& turn, Uint32 
     const Coord site=item==Structure_RepairYard && pass.repairCapacityDemand ? repairCapacitySite(pass)
         : item==Structure_RocketTurret || item==Structure_GunTurret
             ? findEffectiveTurretPlaceLocation(item) : findPlaceLocation(item, cityPlacementPurpose(pass, item));
-    if (!site.isValid()) return refused("no_legal_site");
+    if (!site.isValid()) {
+        if (pass.rushEconomySeed && item == Structure_Refinery && pass.emitStatsLog) {
+            const auto quality = placementScoreDetails.find(placementCacheKey(item, cityPlacementPurpose(pass, item)));
+            if (quality != placementScoreDetails.end())
+                traceDecision("rush_economy_seed_placement", quality->second);
+        }
+        return refused("no_legal_site");
+    }
     // Legacy campaign reconstruction and power orders share the
     // one foundation rule: no site it cannot prepare in full.
     const auto plan=foundationPlan(turn.pBuilder,item,site);
