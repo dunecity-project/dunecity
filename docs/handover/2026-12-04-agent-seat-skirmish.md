@@ -13,9 +13,9 @@ Stefan: “run skirmish games and try different difficulty ais. get our llm to l
 | Requested property | Targeted evidence |
 |---|---|
 | Playbook support/dedup/contradiction/bounds | Eleven deterministic tests PASS. Same-game evidence cannot confirm itself; exact duplicate claims merge without merging differing counts/negation/factions; contradictions demote; UTF-8/evidence/frozen prompts stay bounded. One malformed curator reply can be corrected; both scopes validate before any publication, and two bad replies leave existing books/documents untouched. |
-| Loop and direct paid adapter | 21 cadence/loop tests and 11 MiniMax adapter tests PASS. Transient429/529/5xx and network failures retry against the same paused state, with recorded backoff; no substitute orders or engine fallback. |
+| Loop and direct paid adapter | 23 cadence/loop tests, including separate analyst-input bounds, and11 MiniMax adapter tests PASS. Transient429/529/5xx and network failures retry against the same paused state, with recorded backoff; no substitute orders or engine fallback. |
 | Shared owner admission | Six tests PASS: native executables rather than CLI arguments; old games included; first-snapshot startup serialization; no deferred transport leak; independent owner/global limits; an owner blocked on quota does not hold the other owners' admission lock. |
-| Native authority, retries, standing execution, report/accounting | Current native acceptance PASS, including 15 report tests, using source `59b74fcb3390` and the pinned probe (`native-final-r2.log`, 45.89s including admission). Linux acceptance against the separately pinned native16ee runtime also passed. An earlier local attempt only exhausted its outer timeout waiting for an admission slot; it did not reach a failing native assertion. |
+| Native authority, retries, standing execution, report/accounting | Historical acceptance PASS using source `59b74fcb3390` and the pinned probe (`native-final-r2.log`,45.89s); Linux native16ee acceptance also passed. This is not a current cadence-v2 receipt: the queue subsequently exposed the old CY-only standing fixture as timing-dependent. Its ready-base replacement preserves production assertions and is owned by SeatArena; full-target confirmation after integration is outstanding. |
 | `none` unchanged | Generated 64×64 Hard/Harkonnen seed42 at cycle3750: instrumented `none` and uninterrupted native scenario both **13019579244894892797**. The old/new private probes also match **16014153936171536384** on the distinct Penny128 custom-map 60-second fixture. These are not the same map/digest. |
 | Start swaps are real, not an echoed flag | Native initial states swap Harkonnen `(13,13) ↔ (48,48)` on Random Skirmish and `(31,46) ↔ (38,18)` on Face Off, seed 42; opposite-house yard positions swap back exactly (`slot-swap-acceptance/proof.json`). |
 | Atreides builder authority, not just a faction flag | Native one-minute fixture: foreign sale rejected; own refinery placed (2 → 3), own offered Trike produced (150 army value), QuantBot build orders 0 (`atreides-owned-commands-r2/proof.json`). |
@@ -182,10 +182,12 @@ Flash's **original eight attempts are3/8 wins**, with three model reply failures
 
 ## Primary generated-64 ladder: completed cells
 
-All rows use the30-minute primary setup, low effort and old5311 decision pin. Wins use all four assigned cells; numeric means and pooled exchange use completed native games, while calls include original failed-cell requests. Exchange is enemy all-asset value killed / own all-asset value lost, not army-only. Sol completed14/16; fresh canonical M3 remains separate until all eight original uncapped cells resolve. The three accidental throughput-v2 M3 replicas of still-live originals are never ranking replacements.
+All rows use the30-minute primary setup, low effort and old5311 decision pin. Wins use all four assigned cells; numeric means and pooled exchange use completed native games, while calls include original failed-cell requests. Exchange is enemy all-asset value killed / own all-asset value lost, not army-only. Sol completed14/16. Canonical M3 is complete2/8,with six model-format failures after one correction; all three accidental throughput-v2 replicas are excluded. M3 Brutal has no completed native games, so numeric means are unavailable, not zero.
 
 |Model|Difficulty|Wins/games|Mean min|Income/min|Army built|Army lost|Exchange|Calls|
 |---|---|---:|---:|---:|---:|---:|---:|---:|
+|MiniMax-M3|hard|2/4|8.40|1482.39|6775.0|725.0|7.93|153|
+|MiniMax-M3|brutal|0/4|n/a|n/a|n/a|n/a|n/a|337|
 |MiniMax-M3.1-Flash|hard|1/4|14.16|1311.68|9450.0|8110.0|0.31|590|
 |MiniMax-M3.1-Flash|brutal|2/4|15.23|1981.86|17050.0|5205.0|3.16|416|
 |MiniMax-M4|hard|4/4|10.30|1143.04|10475.0|2902.5|3.75|128|
@@ -244,5 +246,24 @@ Failures retained separately:
 - Narrows's1v2 cells are INVALID_SETUP, not losses. Their evidence was removed from current playbooks and their two Hindsight scope documents marked withdrawn; no raw history was erased.
 - A Sonnet learning review emitted an invalid lesson key or overlength text. The scored game is retained; curator formatting gets one correction with exact constraints. Review-only recovery never replays game decisions, and malformed proposals cannot partly publish the general book before failing the match book.
 
-Still unverified here: canonical M3's full ladder, the complete game-by-game ON/OFF trend, held-out and unseen-map outcomes, and final verbatim playbooks. Sol's four-seed Hard training is ON3/4, OFF2/4, control2/4; that training difference alone is not generalisation. Score/report/receipt artifacts remain under the evidence root. Pending results are not claimed as wins or evidence of learning.
+Still unverified here: the complete game-by-game learning trend, held-out and unseen-map outcomes, and final verbatim playbooks. Sol's four-seed Hard training is ON3/4,OFF2/4,control2/4. Sonnet training across all four harder-start setups and both grades is ON9/32,OFF11/32,control17/32: a negative training result, not an improvement. Neither training comparison establishes generalisation. Canonical M3 is resolved; the three-arm analyst treatment below is separate from ranking.
+
+
+## Analyst findings as a separate knowledge treatment
+
+Seven dated briefs are retained in `dunecity-play` under stable `agent-seat-analyst:2026-12-04:<situation>` document IDs, tagged **`kind:analyst-finding`**, never `curated-playbook` or `verified-data`. Each records the source report hashes, explicit cohort counts and seeds. The local verbatim collection is `analyst-briefs-20261204/analyst-briefs.md` beneath the evidence root; `memory-receipts.json` records all seven completed publications.
+
+The source reports are `outputs/agent-seat-why-it-wins-20261204/report-variety.md` and `report.md`. Their frozen analysis covers329 completed games; the brief's individual claims use identified two-player cohorts, not withdrawn Narrows1v2 games. Key observations are conditional: the40 standard strong-model games used no upgrades/paid Carryalls, whereas fortress income and repair funding lagged native building. Fortress/no-army median income was578/min M4,751 Sonnet,1327 native; damaged-yard cycles were unfunded31.4% in seven native fortress wins versus89.8–93.9% in the models' winning groups. A real Sonnet fortress win produced25 Sonics plus28 Tanks, with38 Sonic building kills. These are associations and an availability example, not isolated causal proof of a cash reserve or unit ratio.
+
+The third arm receives the **exact frozen playbook bytes used by its matched ON game**, plus the general and relevant situation brief. OFF has neither. The playbook remains bounded at6500 UTF-8 bytes; the separate analyst block is bounded at4000 bytes, retained verbatim with its hash and `ranked=false` in the score. It does not replace or upgrade curator hypotheses into observations. All measured games still receive automatic reviews into the one shared curated store; shared coaching across tracks and treatments must not be described as isolated model-weight training.
+
+Priority comparison: M4 on AWS, then Sonnet within the Mini's three-game owner limit; two fortress recipes × Hard/Brutal × seeds44–47 covering both houses and starts, **16 cells per arm per model**. Existing canonical ON/OFF/control games are reused, never replayed to improve a result. Analyst source games used42/43, so44–47 are held out from those reports, **not globally unseen by prior shared coaching**. This is explicitly a cadence-v2 harness/knowledge experiment, never a ranked ladder row. Three-arm outcomes remain unverified until the scored comparison completes.
+
+## Compact evidence and storage
+
+New CLI games record the unchanged native JSONL stream directly as `turns.jsonl.gz`; historical uncompressed traces remain readable. Completion publishes the score only after the recording is closed, including the gzip footer. No native rule or model decision is changed by this storage treatment.
+
+Four recording regressions pass, covering pipe backpressure/final records, stale-file/corruption handling, recording failures and an orphan native child after its launcher exits. The other scoped checks pass:23 loop,11 playbook,6 admission,17 report and11 MiniMax tests. The real60-second generated-map `none` fixture retains digest **13019579244894892797**,cycle3750; its26 native state records are readable from29,894 compressed bytes (`compact-native-none-r2/compact-proof.json`).
+
+Completed historical state traces were transparently APFS-compressed, preserving each original path and byte sequence; every replacement passed `cmp`. Allocated storage in the two owned output roots fell by17.70GiB. No scores, decisions, replays or sole-copy failure evidence were deleted. `trace-compaction-receipts.jsonl` retains per-file allocation and identity receipts. Pinned runtimes were only about0.21GiB; full-state traces, including one4.4GB control recording, were the bulk.
 

@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from agent_seat import open_trace
 
 MAX_LESSONS = 5
 MAX_TEXT = 260
@@ -102,7 +103,7 @@ def game_evidence(directory, score):
     own_seen, enemy_seen, times = set(), set(), []
     own_built, enemy_built, enemy_peaks = [], [], {}
     last_bucket = -1
-    with (directory / 'turns.jsonl').open() as stream:
+    with open_trace(directory) as stream:
         for line in stream:
             state = json.loads(line)['data']
             if 'economy' not in state or 'seconds' not in state:
