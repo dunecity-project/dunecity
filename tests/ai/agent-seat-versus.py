@@ -811,8 +811,52 @@ def effective_seed_samples(counts):
     return total * total / sum(count * count for count in counts.values()) if total else 0
 
 
+def _new_pair_stats(pair, cells):
+    return dict(games=0, resolved_games=0, voids=0, time_limits=0, draws=0, forfeits=0, double_forfeits=0,
+                seats={identity: _new_stats() for identity in pair},
+                by_house_start_slot={identity: {cell: _new_stats() for cell in cells} for identity in pair})
+
+
+def _add_pair_result(stats, score):
+    stats['games'] += 1
+    void = score['execution_status'] == 'void'
+    stats['voids'] += void
+    stats['resolved_games'] += not void
+    if not void:
+        stats['time_limits'] += score['outcome'] == 'time_limit'
+        stats['draws'] += score['winner_house'] is None and score['outcome'] != 'time_limit'
+        stats['forfeits'] += score['execution_status'] == 'forfeit'
+        stats['double_forfeits'] += score['outcome'] == 'double_forfeit'
+    for seat in score['seats']:
+        identity = seat['identity']
+        _add_result(stats['seats'][identity], score, seat['house'])
+        cell = f'h{seat["house"]}-s{seat["start_slot"]}'
+        _add_result(stats['by_house_start_slot'][identity][cell], score, seat['house'])
+
+
+def _complete_seed_blocks(scores, pair, cells):
+    """The first resolved attempt per assignment counts; cross houses on one seed."""
+    by_seed, repeats = {}, 0
+    for score in scores:
+        seed = score.get('run', {}).get('seed')
+        if score['execution_status'] == 'void' or seed is None:
+            continue
+        seat = (score['seats'][0] if pair[0] == pair[1]
+                else next(seat for seat in score['seats'] if seat['identity'] == pair[0]))
+        cell = f'h{seat["house"]}-s{seat["start_slot"]}'
+        assignments = by_seed.setdefault(seed, {})
+        if cell in assignments:
+            repeats += 1
+        else:
+            assignments[cell] = score.get('game_id') or score['match_id']
+    blocks = [dict(seed=seed, cells=assignments) for seed, assignments in sorted(by_seed.items())
+              if all(cell in assignments for cell in cells)]
+    selected = {game_id for block in blocks for game_id in block['cells'].values()}
+    return selected, blocks, repeats
+
+
 def _summarize_one_setup(scores, min_games, *, native_identity_known):
-    pairs, identities, seed_sets, seen = {}, {}, {}, set()
+    pairs, identities, seed_sets, seen, records = {}, {}, {}, set(), {}
     seed_blocks = {}
     cells = ('h0-s0', 'h0-s1', 'h1-s0', 'h1-s1')
     for score in scores:
@@ -823,46 +867,44 @@ def _summarize_one_setup(scores, min_games, *, native_identity_known):
         seen.add(match_id)
         pair = tuple(sorted(seat['identity'] for seat in seats))
         if pair not in pairs:
-            pairs[pair] = dict(competitors=list(pair), games=0, resolved_games=0, voids=0, time_limits=0,
-                               draws=0, forfeits=0, double_forfeits=0, mirror_control=pair[0] == pair[1],
-                               seats={identity: _new_stats() for identity in pair},
+            pairs[pair] = dict(_new_pair_stats(pair, cells), competitors=list(pair), mirror_control=pair[0] == pair[1],
                                balance={identity: dict.fromkeys(cells, 0) for identity in pair},
-                               by_house_start_slot={identity: {cell: _new_stats() for cell in cells} for identity in pair})
+                               observed=_new_pair_stats(pair, cells))
             seed_sets[pair] = {identity: {cell: Counter() for cell in cells} for identity in pair}
             seed_blocks[pair] = Counter()
-        group = pairs[pair]
-        group['games'] += 1
-        void = score['execution_status'] == 'void'
-        group['voids'] += void
-        group['resolved_games'] += not void
-        seed = score.get('run', {}).get('seed')
-        if not void:
-            group['time_limits'] += score['outcome'] == 'time_limit'
-            group['draws'] += score['winner_house'] is None and score['outcome'] != 'time_limit'
-            group['forfeits'] += score['execution_status'] == 'forfeit'
-            group['double_forfeits'] += score['outcome'] == 'double_forfeit'
-            if seed is not None:
-                seed_blocks[pair][seed] += 1
+            records[pair] = []
+        records[pair].append(score)
         for seat in seats:
-            identity = seat['identity']
-            identities[identity] = dict(model_identity=seat['model_identity'], model_key=seat['model_key'], harness=seat['harness'])
-            _add_result(group['seats'][identity], score, seat['house'])
-            cell = f'h{seat["house"]}-s{seat["start_slot"]}'
-            _add_result(group['by_house_start_slot'][identity][cell], score, seat['house'])
-            if not void:
-                group['balance'][identity][cell] += 1
-                if seed is not None:
-                    seed_sets[pair][identity][cell][seed] += 1
+            identities[seat['identity']] = dict(model_identity=seat['model_identity'], model_key=seat['model_key'], harness=seat['harness'])
     for pair, group in pairs.items():
+        selected, blocks, repeats = _complete_seed_blocks(records[pair], pair, cells)
+        group['complete_seed_blocks'] = blocks
+        group['repeated_resolved_cells_excluded'] = repeats
+        for score in records[pair]:
+            _add_pair_result(group['observed'], score)
+            game_id = score.get('game_id') or score['match_id']
+            void = score['execution_status'] == 'void'
+            if game_id not in selected and not void:
+                continue
+            _add_pair_result(group, score)
+            if void:
+                continue
+            seed = score['run']['seed']
+            seed_blocks[pair][seed] += 1
+            for seat in score['seats']:
+                identity = seat['identity']
+                cell = f'h{seat["house"]}-s{seat["start_slot"]}'
+                group['balance'][identity][cell] += 1
+                seed_sets[pair][identity][cell][seed] += 1
+        group['pending_resolved_games'] = group['observed']['resolved_games'] - group['resolved_games']
         group['distinct_seeds'] = {identity: {cell: len(values) for cell, values in counts.items()}
                                    for identity, counts in seed_sets[pair].items()}
-        group['balanced'] = all(len(set(counts.values())) == 1 for counts in group['balance'].values())
-        group['independent_seed_coverage'] = all(len(values) >= 5 for counts in seed_sets[pair].values() for values in counts.values())
-        group['independent_seed_blocks'] = len(seed_blocks[pair])
+        group['balanced'] = bool(blocks)
+        group['independent_seed_coverage'] = len(blocks) >= 5
+        group['independent_seed_blocks'] = len(blocks)
         group['interval_effective_games'] = effective_seed_samples(seed_blocks[pair])
-        group['seed_data_complete'] = sum(seed_blocks[pair].values()) == group['resolved_games']
         group['summary_available'] = (native_identity_known and not group['mirror_control'] and group['resolved_games'] >= min_games
-                                      and group['balanced'] and group['independent_seed_coverage'] and group['seed_data_complete'])
+                                      and group['independent_seed_coverage'])
 
     matrix, controls, matrix_pairs = {}, {}, {}
     models, model_controls = {}, {}
@@ -907,10 +949,10 @@ def _summarize_one_setup(scores, min_games, *, native_identity_known):
                                             for cell, stats in rows.items()} for identity, rows in group['by_house_start_slot'].items()}))
     return dict(schema=1, mode='versus_summary', matches=len(seen), duplicate_scores_excluded=0,
                 minimum_balanced_games=min_games, minimum_distinct_seeds_per_house_slot=5,
-                scoring='(wins + 0.5 * (draws + time_limits)) / resolved_games; voids excluded',
-                balance='Equal counts in all four (house, start_slot) cells per competitor and pairing; at least five distinct seeds in each; voids excluded',
+                scoring='(wins + 0.5 * (draws + time_limits)) / resolved_games in complete same-seed four-cell blocks; voids excluded',
+                balance='Each block crosses both houses and both slots on one shared game seed; first resolved attempt per assignment; incomplete outcomes remain observed, not scored',
                 interval='Conservative 95% seed-cluster Hoeffding bound for [0,1] points; independence assumed between distinct seeds; model aggregates use the weakest pairing effective count',
-                interpretation='Four games are descriptive sanity only; at least 20 balanced games per pairing is exploratory, never a ranking claim',
+                interpretation='Four games are descriptive sanity only; at least 20 games in five complete independent seed blocks per pairing/setup is exploratory, never a ranking claim',
                 round_robin_summary_available=rr_complete, identities=identities, pairs=pair_rows,
                 model_matrix=matrix_rows, model_summary=model_rows)
 

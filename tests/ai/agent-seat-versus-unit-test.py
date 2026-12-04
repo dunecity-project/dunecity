@@ -542,6 +542,39 @@ class SummaryTests(unittest.TestCase):
                 self.assertFalse(summary['pairs'][0]['summary_available'])
                 self.assertTrue(all(row['pairing_points_rate'] is None for row in summary['model_matrix']))
 
+    def test_marginal_house_slot_balance_cannot_hide_house_seed_confound(self):
+        scores = [summary_score(index, seed=100 + index // 4 + (1000 if (index % 4) // 2 else 0))
+                  for index in range(20)]
+        pair = versus.summarize_scores(scores)['pairs'][0]
+        self.assertEqual(pair['observed']['resolved_games'], 20)
+        self.assertEqual(pair['pending_resolved_games'], 20)
+        self.assertEqual(pair['resolved_games'], 0)
+        self.assertFalse(pair['summary_available'])
+        self.assertEqual(pair['complete_seed_blocks'], [])
+        self.assertTrue(all(row['pairing_points_rate'] is None for row in pair['seats'].values()))
+
+    def test_incomplete_extra_block_is_observed_but_cannot_skew_completed_blocks(self):
+        scores = [summary_score(index) for index in range(20)]
+        scores.append(summary_score(20, outcome='elimination', winner=0))
+        pair = versus.summarize_scores(scores)['pairs'][0]
+        self.assertEqual(pair['observed']['resolved_games'], 21)
+        self.assertEqual(pair['observed']['seats']['A']['wins'], 1)
+        self.assertEqual(pair['pending_resolved_games'], 1)
+        self.assertEqual(pair['resolved_games'], 20)
+        self.assertTrue(pair['summary_available'])
+        self.assertEqual(pair['seats']['A']['wins'], 0)
+        self.assertEqual(pair['seats']['A']['pairing_points_rate'], .5)
+        self.assertEqual(len(pair['complete_seed_blocks']), 5)
+
+    def test_later_resolved_attempt_cannot_replace_the_first_cell_result(self):
+        scores = [summary_score(index) for index in range(20)]
+        scores.append(summary_score(20, seed=100, outcome='elimination', winner=0))
+        pair = versus.summarize_scores(scores)['pairs'][0]
+        self.assertEqual(pair['repeated_resolved_cells_excluded'], 1)
+        self.assertEqual(pair['pending_resolved_games'], 1)
+        self.assertEqual(pair['seats']['A']['pairing_points_rate'], .5)
+        self.assertEqual(pair['observed']['seats']['A']['wins'], 1)
+
     def test_forfeits_double_forfeits_and_native_draws_have_distinct_counts(self):
         scores = [summary_score(0, outcome='forfeit', status='forfeit', winner=1),
                   summary_score(1, outcome='double_forfeit', status='forfeit'),
@@ -594,7 +627,8 @@ class SummaryTests(unittest.TestCase):
                     score['run'][key] = value
                 summary = versus.summarize_scores(scores)
                 self.assertEqual(len(summary['comparisons']), 2)
-                self.assertEqual([row['resolved_games'] for row in summary['pairs']], [10, 10])
+                self.assertEqual([row['resolved_games'] for row in summary['pairs']], [8, 8])
+                self.assertEqual([row['observed']['resolved_games'] for row in summary['pairs']], [10, 10])
                 self.assertTrue(all(not row['summary_available'] for row in summary['pairs']))
                 self.assertTrue(all(row['pairing_points_rate'] is None for row in summary['model_summary']))
 
