@@ -802,13 +802,23 @@ bool QuantBot::upgradeWithLogging(BuildPass& pass, BuilderTurn& turn, int source
 // the standard construction selection below. Give them the same
 // founded queue and per-yard site reservation.
 bool QuantBot::queueFoundedStructure(BuildPass& pass, BuilderTurn& turn, Uint32 item, int sourceLine, const char* rule) {
+    const auto refused = [&](const char* reason, int cost = 0) {
+        if (pass.rushEconomySeed && item == Structure_Refinery && pass.emitStatsLog
+            && AITelemetry::log().enabled())
+            traceDecision("rush_economy_seed_refused", AITelemetry::Record()
+                .set("builder", turn.pBuilder->getObjectID()).set("reason", reason)
+                .set("cost", cost).set("cash", pass.money));
+        return false;
+    };
     // CampaignHelperBeeline (default off): refuse before any foundation slab is ordered.
     if (pass.campaignHelperBeeline && !(storageOverflowRecovery && item == Structure_Silo)
         && !campaignHelperBeelineAdmits(pass, item)) return false;
     if (turn.pBuilder->getItemID()!=Structure_ConstructionYard
-        || turn.pBuilder->isUpgrading() || turn.pBuilder->getProductionQueueSize()!=0
-        || !vanillaBoomAdmits(pass, item)
-        || !campaignAvailableToBuild(turn.pBuilder,item) || !cityAdmitsStructure(pass, item)) return false;
+        || turn.pBuilder->isUpgrading() || turn.pBuilder->getProductionQueueSize()!=0)
+        return refused("producer_busy");
+    if (!vanillaBoomAdmits(pass, item)) return refused("opening_policy");
+    if (!campaignAvailableToBuild(turn.pBuilder,item)) return refused("prerequisite");
+    if (!cityAdmitsStructure(pass, item)) return refused("city_capacity");
     if (item == Structure_RepairYard && (pass.repairCapacityDemand || botConfig().force.campaignRepairRoleFix)
         && !repairYardAdmitted(pass)) return false;
     planningBuilder=turn.pBuilder->getObjectID();
@@ -816,7 +826,7 @@ bool QuantBot::queueFoundedStructure(BuildPass& pass, BuilderTurn& turn, Uint32 
     const Coord site=item==Structure_RepairYard && pass.repairCapacityDemand ? repairCapacitySite(pass)
         : item==Structure_RocketTurret || item==Structure_GunTurret
             ? findEffectiveTurretPlaceLocation(item) : findPlaceLocation(item, cityPlacementPurpose(pass, item));
-    if (!site.isValid()) return false;
+    if (!site.isValid()) return refused("no_legal_site");
     // Legacy campaign reconstruction and power orders share the
     // one foundation rule: no site it cannot prepare in full.
     const auto plan=foundationPlan(turn.pBuilder,item,site);
@@ -829,7 +839,8 @@ bool QuantBot::queueFoundedStructure(BuildPass& pass, BuilderTurn& turn, Uint32 
     int total=purchasePrice(turn.pBuilder,item);
     for(const auto& foundation:plan.orders)total+=purchasePrice(turn.pBuilder,foundation.item);
     const bool techInstallment = pass.techSavings && onInstallments(turn, item);
-    if ((!techInstallment && pass.money < total) || !spendingAdmits(pass, item, total)) return false;
+    if ((!techInstallment && pass.money < total) || !spendingAdmits(pass, item, total))
+        return refused("funding", total);
     const Uint32 previousSpendingItem = turn.spendingItem;
     turn.spendingItem = item;
     auto& places=builderPlaceLocations[planningBuilder];
