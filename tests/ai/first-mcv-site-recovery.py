@@ -21,6 +21,14 @@ from probe_profile import finish_game, require_free_space, scratch_dir  # noqa: 
 
 
 FERRYMAN = 'data/maps/multiplayer/2P - 128x128 - 1v1 - Sihaya-Ferryman.ini'
+STALL_STARTS = {
+    FERRYMAN: ('16:114',),
+    'data/maps/multiplayer/4P - 128x64 - 2v2 - Sihaya-Toto.ini': ('29:47', '98:16'),
+    'data/maps/multiplayer/2P - 51x128 - 2v2 - Sihaya-Adreena.ini': ('40:9',),
+    'data/maps/multiplayer/3P - 128x128 - FFA - Ergsun-Fwiffo.ini': ('8:4',),
+    'data/maps/multiplayer/4P - 128x128 - Ergsun-Odenkirk.ini': ('22:12',),
+    'data/maps/multiplayer/4P - 128x128 - Sihaya-Bowie.ini': ('27:18', '27:109'),
+}
 
 
 def read_game(directory, expected_houses=2):
@@ -46,6 +54,15 @@ def metrics(game):
         row['yard_seconds'] = 0 if initial['yards'] else deployed[0]['cycle'] * 0.016 if deployed else None
         row['activations'] = len(game['site_recovery'].get(house, []))
     return result
+
+
+def assert_stalled_recovery(rows):
+    assert rows, 'No blocked-site recovery occurred'
+    for event in rows:
+        assert event['result'] == 'stalled_own_origin', 'Recovery did not retarget an actually stalled own-unit origin'
+        assert event['failed_paths'] >= 2, 'Recovery acted before two failed native route queries'
+        assert max(abs(event['from_x'] - event['x']), abs(event['from_y'] - event['y'])) == 1, 'MCV was not adjacent to the blocked origin'
+        assert (event['target_x'], event['target_y']) != (event['x'], event['y']), 'Recovery did not change the blocked goal'
 
 
 def main():
@@ -144,7 +161,7 @@ def main():
                     assert off['opening'][house][4 * refinery.CYCLES_PER_MINUTE]['yards'] == 0, 'OFF no longer has the first-yard opening deadlock'
                     assert off['income'][house][4 * refinery.CYCLES_PER_MINUTE] == 0
                     assert off['income'][house][10 * refinery.CYCLES_PER_MINUTE] == 0
-                    assert on['site_recovery'].get(house), 'No blocked-site recovery occurred'
+                    assert_stalled_recovery(on['site_recovery'].get(house))
                     assert on['deployments'][house][0]['cycle'] <= refinery.CYCLES_PER_MINUTE, 'No first yard by minute one'
                     assert on['first'][house]['cycle'] <= 4 * refinery.CYCLES_PER_MINUTE, 'No first refinery by minute four'
                     assert on['first'][house]['foundation_degrades'] == 0, 'First refinery was not fully founded'

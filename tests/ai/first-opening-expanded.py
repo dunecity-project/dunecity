@@ -26,6 +26,11 @@ promotion = module('opening_promotion', 'first-opening-promotion.py')
 sys.path.insert(0, str(ROOT / 'tests/performance'))
 from probe_profile import finish_game, require_free_space, scratch_dir  # noqa: E402
 
+STALL_CONTROLS = (
+    'data/maps/multiplayer/5P - 128x128 - Ergsun-Sooiny.ini',
+    'data/maps/multiplayer/5P - 128x128 - Gridlocked.ini',
+)
+
 
 def roster(row, difficulty, reverse=False):
     if len(row['slots']) == 2 and row['generic']:
@@ -41,20 +46,30 @@ def inventory(group):
     exclusions = []
     if group == 'scenarios':
         return module('opening_campaign_cases', 'first-opening-campaign-cases.py').inventory()
-    maps, rejected = census.shipped_maps(3, None) if group == 'multiplayer' else census.shipped_maps()
+    targeted = group in ('mcv-stall', 'mcv-stall-controls')
+    if targeted:
+        maps, rejected = census.shipped_maps(2, None)
+        wanted = mcv.STALL_STARTS if group == 'mcv-stall' else STALL_CONTROLS
+        maps = [row for row in maps if row['path'] in wanted]
+        assert {row['path'] for row in maps} == set(wanted), 'Targeted first-MCV map inventory changed'
+    else:
+        maps, rejected = census.shipped_maps(3, None) if group == 'multiplayer' else census.shipped_maps()
     exclusions += [row for row in rejected if row['reason'] == 'chooser byte rejection']
     cases = []
-    tiers = ('hard', 'brutal') if group == 'multiplayer' else ('easy', 'medium')
+    tiers = ('easy', 'medium') if group == 'lower' else ('hard', 'brutal')
     for row in maps:
         for difficulty in tiers:
-            for reverse in ((False, True) if group == 'lower' and row['generic'] else (False,)):
+            for reverse in ((False, True) if group in ('lower', 'mcv-stall') and row['generic'] else (False,)):
                 sides, houses = roster(row, difficulty, reverse)
-                cases.append(dict(id=f'{group}/{row["path"]}/{difficulty}/{int(reverse)}', category=group,
-                                  mod=row['mod'], map=row['path'], difficulty=difficulty,
-                                  expected_houses=len(row['slots']), houses=houses, map_sha256=row['sha256'],
-                                  args=['--scenario', '--scenario-sides', sides, '--local-spectator',
-                                        '--house', houses[0], '--custom-map', str(ROOT / row['path']),
-                                        '--concrete-required']))
+                case = dict(id=f'{group}/{row["path"]}/{difficulty}/{int(reverse)}', category=group,
+                            mod=row['mod'], map=row['path'], difficulty=difficulty,
+                            expected_houses=len(row['slots']), houses=houses, map_sha256=row['sha256'],
+                            args=['--scenario', '--scenario-sides', sides, '--local-spectator',
+                                  '--house', houses[0], '--custom-map', str(ROOT / row['path']),
+                                  '--concrete-required'])
+                if group == 'mcv-stall':
+                    case['target_starts'] = mcv.STALL_STARTS[row['path']]
+                cases.append(case)
     if group == 'lower':
         for difficulty in tiers:
             for reverse in (False, True):
@@ -82,12 +97,14 @@ def main():
     parser.add_argument('--build-dir', type=Path, required=True)
     parser.add_argument('--results', type=Path, required=True)
     parser.add_argument('--prebuilt-probe', type=Path)
-    parser.add_argument('--group', choices=('multiplayer', 'lower', 'scenarios'), required=True)
+    parser.add_argument('--group', choices=('multiplayer', 'lower', 'scenarios', 'mcv-stall', 'mcv-stall-controls'), required=True)
     parser.add_argument('--shard', type=int, default=0)
     parser.add_argument('--shards', type=int, default=1)
     args = parser.parse_args()
     if args.shards < 1 or not 0 <= args.shard < args.shards:
         parser.error('Invalid shard')
+    targeted = args.group in ('mcv-stall', 'mcv-stall-controls')
+    minutes = 10 if targeted else 4
     all_cases, exclusions = inventory(args.group)
     cases = [(number, case) for number, case in enumerate(all_cases) if number % args.shards == args.shard]
     require_free_space()
@@ -161,9 +178,9 @@ def main():
             games = []
             failed = True
             try:
-                off = play(number, case, 'off', 4)
+                off = play(number, case, 'off', minutes)
                 games.append(off)
-                both = play(number, case, 'both', 4)
+                both = play(number, case, 'both', minutes)
                 games.append(both)
                 assert not off['activations'] and not off['site_recovery'], 'Shipped OFF rules activated an opening switch'
                 assert off['configs'].keys() == both['configs'].keys()
@@ -177,7 +194,44 @@ def main():
                               verdict='active-observed' if observed else 'inactive-identical')
                 if not observed:
                     assert off['digests'] == both['digests'], 'Ordinary game changed without either switch activating'
-                if any(row['new_start'] for row in observed):
+                if targeted:
+                    record.update(minutes=minutes, checkpoint_cycles={
+                        arm: [game['digests'][0][0], game['digests'][-1][0]]
+                        for arm, game in (('off', off), ('both', both))})
+                    for arm, game in (('off', off), ('both', both)):
+                        assert game['digests'][0][0] == 0 and game['digests'][-1][0] >= 10 * refinery.CYCLES_PER_MINUTE, 'Targeted arm did not cover ten game minutes'
+                        assert all(row['income10'] is not None for row in record[arm]['houses'].values()), 'Missing ten-minute income observation'
+                if args.group == 'mcv-stall':
+                    starts = case['target_starts']
+                    record['targets'] = [
+                        dict(house=h, start=row['start'], off=record['off']['houses'][h],
+                             both=record['both']['houses'][h],
+                             off_at4=off['opening'][h].get(4 * refinery.CYCLES_PER_MINUTE),
+                             both_at4=both['opening'][h].get(4 * refinery.CYCLES_PER_MINUTE),
+                             events=both['site_recovery'].get(h, []))
+                        for h, row in off['houses'].items() if row['start'] in starts]
+                    assert len(record['targets']) == len(starts) and {row['start'] for row in record['targets']} == set(starts), 'A targeted failed start was not measured'
+                    for target in record['targets']:
+                        before, after = target['off'], target['both']
+                        assert before['start'] == after['start'], 'Targeted house start changed between arms'
+                        assert target['off_at4'] and target['off_at4']['yards'] == 0, 'OFF no longer reproduces the four-minute first-yard stall'
+                        assert before['yard_seconds'] is None or before['yard_seconds'] > 240, 'OFF already deployed its first yard by minute four'
+                        assert before['refinery_seconds'] is None or before['refinery_seconds'] > 240, 'OFF already completed its first refinery by minute four'
+                        assert before['income4'] == 0, 'OFF already had income by minute four'
+                        mcv.assert_stalled_recovery(target['events'])
+                        yard_deadline = 60 if case['map'] == mcv.FERRYMAN else 240
+                        assert after['yard_seconds'] is not None and after['yard_seconds'] <= yard_deadline, 'ON missed the first-yard deadline'
+                        assert after['refinery_seconds'] is not None and after['refinery_seconds'] <= 240, 'ON did not complete its first refinery by minute four'
+                        assert after['foundation_degrades'] == 0, 'First refinery was not fully founded'
+                        assert after['income4'] > 0, 'ON had no income by minute four'
+                        assert after['income10'] > 0, 'ON had no income by minute ten'
+                        assert not (before['result'] == 'won' and after['result'] == 'lost'), 'Recovery reversed a previous win'
+                    record['verdict'] = 'stalled-rescued'
+                elif args.group == 'mcv-stall-controls':
+                    assert not observed, 'Healthy opening activated a bridge or first-MCV recovery'
+                    assert off['digests'] == both['digests'], 'Healthy opening changed within ten game minutes'
+                    record['verdict'] = 'inactive-identical'
+                elif any(row['new_start'] for row in observed):
                     long_off = play(number, case, 'off', 10)
                     games.append(long_off)
                     long_both = play(number, case, 'both', 10)
@@ -217,7 +271,7 @@ def main():
             (output / f'case-{number:04d}.json').write_text(json.dumps(record, indent=2) + '\n')
             print('FIRST_OPENING_EXPANDED_CASE:', json.dumps(record, separators=(',', ':')), flush=True)
         report = dict(group=args.group, shard=args.shard, shards=args.shards, total_cases=len(all_cases),
-                      seed=42, identity_minutes=4, probe_sha256=probe_hash, exclusions=exclusions,
+                      seed=42, identity_minutes=minutes, probe_sha256=probe_hash, exclusions=exclusions,
                       records=records, errors=errors)
         (output / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
         assert not errors, f'{len(errors)} failures; report={output / "report.json"}'
