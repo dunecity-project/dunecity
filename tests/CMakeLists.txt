@@ -898,6 +898,21 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             ${CMAKE_SOURCE_DIR}/tests/ai/opening-census.py --maps Sihaya-Ferryman --seeds 42 43
             --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/ferryman-opening)
         set_tests_properties(quantbot_ferryman_opening PROPERTIES TIMEOUT 180 PROCESSORS 2)
+        dunecity_add_test(headless research NAME quantbot_first_refinery_signatures COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/first-refinery.py --cases signatures
+            --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/first-refinery-signatures)
+        set_tests_properties(quantbot_first_refinery_signatures PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        dunecity_add_test(headless nightly NAME quantbot_first_mcv_site_rescue COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/first-mcv-site-recovery.py --cases rescue
+            --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/first-mcv-site-rescue)
+        set_tests_properties(quantbot_first_mcv_site_rescue PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        foreach(mcv_shard RANGE 0 3)
+            dunecity_add_test(headless research NAME quantbot_first_mcv_site_controls_${mcv_shard} COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/ai/first-mcv-site-recovery.py --cases controls
+                --shard ${mcv_shard} --shards 4 --build-dir ${CMAKE_BINARY_DIR}
+                --results ${CMAKE_BINARY_DIR}/first-mcv-site-controls-${mcv_shard})
+            set_tests_properties(quantbot_first_mcv_site_controls_${mcv_shard} PROPERTIES TIMEOUT 600 PROCESSORS 2)
+        endforeach()
         # Headless AI probes in every skirmish engine; the stats-panel probe is GUI and stays macOS-only.
         foreach(ai_mod IN ITEMS vanilla dunecity Dune2R)
             foreach(ai_probe IN ITEMS air-defense shared-spending harvester-safety)
