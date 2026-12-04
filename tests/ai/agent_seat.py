@@ -136,7 +136,7 @@ class Game:
                      f'{other}:2:qBot{enemy_difficulty.title()}']
             if swap_starts:
                 sides.reverse()
-            match_args = ['--scenario', '--house', house, '--scenario-sides', ','.join(sides),
+            match_args = ['--scenario', '--scenario-sides', ','.join(sides),
                           '--skirmish' if skirmish else '--custom-map',
                           str(skirmish or Path(custom_map).resolve())]
         self.game_id = uuid.uuid4().hex
@@ -148,7 +148,7 @@ class Game:
         self.log = (self.results / 'launcher.log').open('wb')
         self.command = [sys.executable, str(ROOT / 'tests/ai/run-campaign-balance.py'),
                         '--build-dir', str(Path(build_dir).resolve()), '--output-dir', str(self.results / 'game'),
-                        '--agent-seat', preset, '--headless-assets',
+                        '--agent-seat', preset, '--headless-assets', '--house', house,
                         '--seed', str(seed), '--minutes', str(minutes), '--mod', mod, '--level', str(level),
                         '--partner-difficulty', partner_difficulty, '--enemy-difficulty', enemy_difficulty,
                         '--wall-timeout', '0', *match_args, *extra_args]

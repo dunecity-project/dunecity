@@ -25,7 +25,7 @@ def result_row(directory):
     score = json.loads((directory / 'score.json').read_text())
     card, fight = score['scorecard'], score['scorecard']['fighting']
     return dict(game=directory.name, game_id=score['game_id'], outcome=score['outcome'],
-                status=score['execution_status'], minutes=card['game_seconds'] / 60,
+                house=score['house'], status=score['execution_status'], minutes=card['game_seconds'] / 60,
                 income=card['income_per_game_minute'], army_built=card['army_value_built'],
                 army_lost=card['army_value_lost'], fighting=fight, calls=card['agent_calls'],
                 difficulty=score['run']['enemy_difficulty'], seed=score['run']['seed'],
@@ -44,6 +44,8 @@ def main():
     parser.add_argument('--seeds', default='42,43')
     parser.add_argument('--skirmish', default='size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1')
     parser.add_argument('--custom-map', type=Path)
+    parser.add_argument('--house', choices=('harkonnen', 'atreides'), default='harkonnen',
+                        help='Controlled faction; counterbalance this separately from starting positions')
     parser.add_argument('--swap-starts', action='store_true')
     parser.add_argument('--minutes', type=int, default=30)
     parser.add_argument('--build-sha', required=True)
@@ -77,6 +79,7 @@ def main():
                    '--build-dir', str(runtime / 'build'), '--prebuilt-probe', str(runtime / 'probe.app/Contents/MacOS/balance-probe'),
                    '--results', str(directory), '--minutes', str(args.minutes), '--seed', str(seed),
                    '--agent-timeout', str(args.agent_timeout),
+                   '--house', args.house,
                    '--partner-difficulty', difficulty, '--enemy-difficulty', difficulty,
                    '--build-sha', args.build_sha, '--playbook-dir', str(args.playbook_dir),
                    '--learning', 'on' if arm == 'on' else 'off', '--preset', 'none' if arm == 'control' else 'builder']
