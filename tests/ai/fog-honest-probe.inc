@@ -20,14 +20,16 @@ struct World {
         auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
         options.fogOfWar = fog;
         options.startWithExploredMap = !fog;
-        options.immortalHumanPlayer = false;
+        options.immortalHumanPlayer = true; // Keep the non-combat ground scout alive without editing vision.
         options.instantBuild = false;
         options.researchLab = false;
         GameInitSettings init("fog-honest.ini", TechProductionProbe::mapText(HOUSE_HARKONNEN), true, options);
         init.randomSeed = 42;
+        init.setMultiplePlayersPerHouse(true);
         GameInitSettings::HouseInfo observer(HOUSE_HARKONNEN, 1), opponent(HOUSE_ATREIDES, 2);
         observer.addPlayerInfo({"Fog observer", "qBotHard"});
-        opponent.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+        observer.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+        opponent.addPlayerInfo({"Passive enemy", HUMANPLAYERCLASS});
         init.addHouseInfo(observer);
         init.addHouseInfo(opponent);
         game = std::make_unique<Game>();
@@ -42,14 +44,14 @@ struct World {
         for (const auto& player : own->getPlayerList())
             if (auto* candidate = dynamic_cast<QuantBot*>(player.get())) bot = candidate;
         require(bot && !debug, "Fog fixture needs a real bot and normal vision rules");
+        require(pLocalHouse == own && game->localHumanImmortalityApplies(),
+                "Ground scout needs the fixture's native local-human damage protection");
         // Pause this controller's orders, not unit simulation or fog. Queries below
         // call the unchanged production methods; the scout and tank move normally.
         bot->setRole(AIRole::Off);
-        scout = spawn(*own, Unit_Carryall, Coord(30, 30));
-        defender = spawn(*own, Unit_Devastator, Coord(8, 11));
+        scout = spawn(*own, Unit_MCV, Coord(30, 30));
+        defender = spawn(*own, Unit_Quad, Coord(8, 11));
         tracked = spawn(*enemy, Unit_Tank, Coord(30, 31));
-        const int ownPrice = price(*defender), enemyPrice = price(*tracked);
-        defender->setHealth(std::max(1, defender->getMaxHealth() * enemyPrice * 3 / (ownPrice * 5)));
         require(bot->ownGroundArmyValue() > 0, "Missing calibrated own combat strength");
     }
     ~World() {
@@ -61,9 +63,6 @@ struct World {
         unit->deploy(at);
         unit->doSetAttackMode(HOLD);
         return unit;
-    }
-    int price(const UnitBase& unit) const {
-        return game->objectData.data[unit.getItemID()][unit.getProductionHouseID()].price;
     }
     bool sees(const UnitBase& unit) const {
         const auto* tile = currentGameMap->getTile(unit.getLocation());
@@ -129,8 +128,8 @@ void diagnose(bool fog) {
             "Visible enemy did not enter both production survey paths");
     world.scout->doMove2Pos(38, 30, true);
     world.until([&] { return world.scout->getLocation() == Coord(38, 30); }, "Scout did not move away naturally");
-    world.tracked->doMove2Pos(26, 30, true);
-    world.until([&] { return world.tracked->getLocation() == Coord(26, 30)
+    world.tracked->doMove2Pos(29, 30, true);
+    world.until([&] { return world.tracked->getLocation() == Coord(29, 30)
         && (!fog || !world.sees(*world.tracked)); }, "Seen enemy did not naturally enter old fog");
     if (fog) require(currentGameMap->getTile(world.tracked->getLocation())->isExploredByTeam(world.own->getTeamID()),
                      "Old-fog control was never explored");
