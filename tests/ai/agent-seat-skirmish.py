@@ -91,6 +91,8 @@ def main():
                    '--learning', 'on' if arm == 'on' else 'off', '--preset', 'none' if arm == 'control' else 'builder',
                    '--engine', args.engine, '--model', args.model, '--max-turns', str(args.max_turns)]
         command += ['--custom-map', str(args.custom_map.resolve())] if args.custom_map else ['--skirmish', args.skirmish]
+        if args.phase != 'ladder':
+            command.append('--describe-match')
         if snapshot is not None and arm == 'on':
             command += ['--playbook-input', str(snapshot)]
         if args.swap_starts:

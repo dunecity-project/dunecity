@@ -137,6 +137,10 @@ def planning_view(state, args):
                  'Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.')
     view['match'] = dict(deadline_seconds=deadline, remaining_seconds=max(0, deadline - state['seconds']),
                          objective=objective)
+    if getattr(args, 'describe_match', False):
+        view['match'].update(map=args.skirmish or (args.custom_map.name if args.custom_map else f'campaign-balance/level-{args.level}'),
+                             controlled_house=args.house, army_commander_difficulty=args.partner_difficulty,
+                             enemy_difficulty=args.enemy_difficulty)
     if not skirmish and args.mod == 'vanilla' and args.level == 4:
         view['economy_reference'] = dict(source='single plain QuantBot control, seed 42, fog OFF, 20-minute limit',
                                          won_at_seconds=1091.088, mean_income_per_minute=972.59,
@@ -517,6 +521,7 @@ def main():
     parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax'), default='omp')
     parser.add_argument('--model', help='Explicit model; OMP defaults to openai-codex/gpt-6.1-sol; MiniMax requires an approved model ID')
     parser.add_argument('--minimax-budget', type=Path, help='Shared cache-aware USD accounting ledger; no spending cap')
+    parser.add_argument('--describe-match', action='store_true', help='Give both learning-study arms the same known map, house and difficulty facts')
     parser.add_argument('--command', help='Alternative command: state plus decision_context on stdin; returns a decision, optionally wrapped with decision/model/usage')
     parser.add_argument('--recall-command', help='Optional play-memory hook: reads game setup JSON, emits advisory text; OFF by default')
     parser.add_argument('--lesson-command', help='Optional post-game hook: reads real scorecard JSON and writes play lessons; OFF by default')
@@ -575,6 +580,7 @@ def main():
                  opponent=(f'QuantBot {args.enemy_difficulty}' if args.skirmish or args.custom_map else 'authored campaign-balance opponents'),
                  swap_starts=args.swap_starts, learning=args.learning)
     setup['effort'] = args.effort
+    setup['describe_match'] = args.describe_match
     setup['observation_detail'] = args.observation_detail
     setup['planning_guidance'] = args.planning_guidance
     setup['management_report'] = args.management_report
