@@ -89,7 +89,6 @@ void QuantBot::buildProducer(BuildPass& pass, const StructureBase* pStructure) {
         ++pass.itemCount[Structure_Silo];
         return;
     }
-    if (buildRushEconomySeed(pass, turn)) return;
     // A selected ordinary-installment project needs no legacy yard-entry cash.
     if (pass.techSavings && cityHarvesterReplacementFloor(pass) <= pass.itemCount[Unit_Harvester]
         && buildTechSavings(pass, turn)) return;
@@ -121,30 +120,6 @@ void QuantBot::buildProducer(BuildPass& pass, const StructureBase* pStructure) {
     }
 }
 
-bool QuantBot::buildRushEconomySeed(BuildPass& pass, BuilderTurn& turn) {
-    if (pass.rushEconomySeed && turn.pBuilder->getItemID() == Structure_ConstructionYard
-        && pass.emitStatsLog && AITelemetry::log().enabled())
-        traceDecision("rush_economy_seed_state", AITelemetry::Record()
-            .set("initial_refineries", initialItemCount[Structure_Refinery])
-            .set("refineries", pass.itemCount[Structure_Refinery])
-            .set("workers", pass.itemCount[Unit_Harvester]).set("power", getHouse()->hasPower())
-            .set("spice", lastCalculatedSpice).set("defending", pass.defendingEconomy)
-            .set("air", pass.airEngaged).set("ground", pass.groundThreatAsset.isValid())
-            .set("queue", turn.pBuilder->getProductionQueueSize()).set("upgrading", turn.pBuilder->isUpgrading())
-            .set("cash", pass.money));
-    if (!pass.rushEconomySeed || getGameCycleCount() >= MILLI2CYCLES(3 * 60000)
-        || turn.pBuilder->getItemID() != Structure_ConstructionYard
-        || !getHouse()->hasPower() || lastCalculatedSpice <= 0
-        || pass.defendingEconomy || pass.airEngaged || pass.groundThreatAsset.isValid()
-        || pass.itemCount[Unit_Harvester] >= (harvesterLimit > 0 ? std::min(6, harvesterLimit) : 6)
-        || pass.itemCount[Structure_Refinery] >= std::min(3, std::max(2, initialItemCount[Structure_Refinery] + 1)))
-        return false;
-    if (!queueFoundedStructure(pass, turn, Structure_Refinery, __LINE__, "rush_economy_seed")) return false;
-    ++pass.itemCount[Structure_Refinery];
-    traceDecision("rush_economy_seed", AITelemetry::Record().set("builder", turn.pBuilder->getObjectID())
-        .set("refineries_including_queued", pass.itemCount[Structure_Refinery]));
-    return true;
-}
 
 bool QuantBot::buildRushArmy(BuildPass& pass, BuilderTurn& turn) {
     const Uint32 producer = turn.pBuilder->getItemID();
@@ -802,23 +777,13 @@ bool QuantBot::upgradeWithLogging(BuildPass& pass, BuilderTurn& turn, int source
 // the standard construction selection below. Give them the same
 // founded queue and per-yard site reservation.
 bool QuantBot::queueFoundedStructure(BuildPass& pass, BuilderTurn& turn, Uint32 item, int sourceLine, const char* rule) {
-    const auto refused = [&](const char* reason, int cost = 0) {
-        if (pass.rushEconomySeed && item == Structure_Refinery && pass.emitStatsLog
-            && AITelemetry::log().enabled())
-            traceDecision("rush_economy_seed_refused", AITelemetry::Record()
-                .set("builder", turn.pBuilder->getObjectID()).set("reason", reason)
-                .set("cost", cost).set("cash", pass.money));
-        return false;
-    };
     // CampaignHelperBeeline (default off): refuse before any foundation slab is ordered.
     if (pass.campaignHelperBeeline && !(storageOverflowRecovery && item == Structure_Silo)
         && !campaignHelperBeelineAdmits(pass, item)) return false;
     if (turn.pBuilder->getItemID()!=Structure_ConstructionYard
-        || turn.pBuilder->isUpgrading() || turn.pBuilder->getProductionQueueSize()!=0)
-        return refused("producer_busy");
-    if (!vanillaBoomAdmits(pass, item)) return refused("opening_policy");
-    if (!campaignAvailableToBuild(turn.pBuilder,item)) return refused("prerequisite");
-    if (!cityAdmitsStructure(pass, item)) return refused("city_capacity");
+        || turn.pBuilder->isUpgrading() || turn.pBuilder->getProductionQueueSize()!=0
+        || !vanillaBoomAdmits(pass, item)
+        || !campaignAvailableToBuild(turn.pBuilder,item) || !cityAdmitsStructure(pass, item)) return false;
     if (item == Structure_RepairYard && (pass.repairCapacityDemand || botConfig().force.campaignRepairRoleFix)
         && !repairYardAdmitted(pass)) return false;
     planningBuilder=turn.pBuilder->getObjectID();
@@ -826,14 +791,7 @@ bool QuantBot::queueFoundedStructure(BuildPass& pass, BuilderTurn& turn, Uint32 
     const Coord site=item==Structure_RepairYard && pass.repairCapacityDemand ? repairCapacitySite(pass)
         : item==Structure_RocketTurret || item==Structure_GunTurret
             ? findEffectiveTurretPlaceLocation(item) : findPlaceLocation(item, cityPlacementPurpose(pass, item));
-    if (!site.isValid()) {
-        if (pass.rushEconomySeed && item == Structure_Refinery && pass.emitStatsLog) {
-            const auto quality = placementScoreDetails.find(placementCacheKey(item, cityPlacementPurpose(pass, item)));
-            if (quality != placementScoreDetails.end())
-                traceDecision("rush_economy_seed_placement", quality->second);
-        }
-        return refused("no_legal_site");
-    }
+    if (!site.isValid()) return false;
     // Legacy campaign reconstruction and power orders share the
     // one foundation rule: no site it cannot prepare in full.
     const auto plan=foundationPlan(turn.pBuilder,item,site);
@@ -846,8 +804,7 @@ bool QuantBot::queueFoundedStructure(BuildPass& pass, BuilderTurn& turn, Uint32 
     int total=purchasePrice(turn.pBuilder,item);
     for(const auto& foundation:plan.orders)total+=purchasePrice(turn.pBuilder,foundation.item);
     const bool techInstallment = pass.techSavings && onInstallments(turn, item);
-    if ((!techInstallment && pass.money < total) || !spendingAdmits(pass, item, total))
-        return refused("funding", total);
+    if ((!techInstallment && pass.money < total) || !spendingAdmits(pass, item, total)) return false;
     const Uint32 previousSpendingItem = turn.spendingItem;
     turn.spendingItem = item;
     auto& places=builderPlaceLocations[planningBuilder];

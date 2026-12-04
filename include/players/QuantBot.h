@@ -2944,7 +2944,6 @@ private:
     bool rushOpeningActive(int completedArmyValue) const;
     bool rushPurchaseAdmitted(const BuildPass& pass, Uint32 item) const;
     bool buildRushArmy(BuildPass& pass, BuilderTurn& turn);
-    bool buildRushEconomySeed(BuildPass& pass, BuilderTurn& turn);
     void planTechSavings(BuildPass& pass);
     /// DuneCity campaign goals: keep a treasury goal's bank (docs/city-campaign.md).
     void planMissionObjectives(BuildPass& pass);

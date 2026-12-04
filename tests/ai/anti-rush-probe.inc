@@ -6,14 +6,13 @@ namespace AntiRushProbe {
 using TechProductionProbe::require;
 using Json = AgentSeat::Json;
 using Force = QuantBotConfig::ForceSettings;
-constexpr std::array<bool Force::*, 4> switches{{&Force::rushArmySpending, &Force::rushUpgradeDelay,
-    &Force::rushEconomySeed, &Force::rushBasicMix}};
-constexpr std::array<const char*, 4> events{{"rush_army_spending", "rush_upgrade_hold",
-    "rush_economy_seed", "rush_basic_mix"}};
+constexpr std::array<bool Force::*, 3> switches{{&Force::rushArmySpending, &Force::rushUpgradeDelay,
+    &Force::rushBasicMix}};
+constexpr std::array<const char*, 3> events{{"rush_army_spending", "rush_upgrade_hold", "rush_basic_mix"}};
 
 struct Result {
     std::map<std::string, int> fired;
-    int militaryBuilt = 0, basicBuilt = 0, refineriesBuilt = 0, workers = 0;
+    int militaryBuilt = 0, basicBuilt = 0, workers = 0;
     int earlyProducerUpgrades = 0;
     std::uint64_t digest = 0;
 };
@@ -58,9 +57,8 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     require(bot && owner->getNumItems(Structure_Refinery) == 2 && owner->hasHeavyFactory(),
         "Anti-rush fixture must use the ordinary medium-base starting kit");
     auto config = std::make_shared<QuantBotConfig>(bot->botConfig());
-    for (size_t i = 0; i < switches.size(); ++i) config->force.*switches[i] = arm == int(i) || arm == 4;
+    for (size_t i = 0; i < switches.size(); ++i) config->force.*switches[i] = arm == int(i) || arm == int(switches.size());
     bot->configOverride = config;
-    const int firstRefineries = owner->getNumBuiltItems(Structure_Refinery);
     std::array<int, UnitMixPolicy::kSlots> before{};
     for (size_t i = 0; i < before.size(); ++i) before[i] = owner->getNumBuiltItems(TechProductionProbe::vehicles[i]);
     const bool easy = std::string(playerClass) == "qBotEasy";
@@ -97,7 +95,6 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         result.militaryBuilt += built;
         if (item == Unit_Tank || TechProductionProbe::light(item)) result.basicBuilt += built;
     }
-    result.refineriesBuilt = owner->getNumBuiltItems(Structure_Refinery) - firstRefineries;
     result.workers = bot->getAIHarvesterCount();
     result.digest = ProbeDigest::deep(*game);
     auto& logger = AITelemetry::log();
@@ -114,10 +111,10 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         const auto found = result.fired.find(event);
         return found == result.fired.end() ? 0 : found->second;
     };
-    SDL_Log("ANTI_RUSH_CASE: class=%s house=%d arm=%d army=%d military_built=%d basic_built=%d refineries_built=%d workers=%d premature_upgrades=%d spend=%d delay=%d seed=%d mix=%d digest=%llu",
-        playerClass, side, arm, army, result.militaryBuilt, result.basicBuilt, result.refineriesBuilt, result.workers,
+    SDL_Log("ANTI_RUSH_CASE: class=%s house=%d arm=%d army=%d military_built=%d basic_built=%d workers=%d premature_upgrades=%d spend=%d delay=%d mix=%d digest=%llu",
+        playerClass, side, arm, army, result.militaryBuilt, result.basicBuilt, result.workers,
         result.earlyProducerUpgrades, fired(events[0]), fired(events[1]), fired(events[2]),
-        fired(events[3]), static_cast<unsigned long long>(result.digest));
+        static_cast<unsigned long long>(result.digest));
     return result;
 }
 
@@ -126,20 +123,18 @@ inline void run() {
         for (const auto house : {HOUSE_HARKONNEN, HOUSE_ATREIDES}) {
             const auto off = play(difficulty, house, -1);
             for (const auto* event : events) require(off.fired.count(event) == 0, "OFF emitted an activation");
-            for (int arm = 0; arm < 4; ++arm) {
+            for (int arm = 0; arm < int(switches.size()); ++arm) {
                 auto on = play(difficulty, house, arm);
                 require(on.fired[events[size_t(arm)]] > 0, "ON failed its real-path activation assertion");
                 if (arm == 0) require(on.militaryBuilt > 0, "Affordable army orders never completed paid units");
                 if (arm == 1) require(on.earlyProducerUpgrades == 0 && on.militaryBuilt > 0,
                     "Upgrade delay did not retain current-tier paid production");
-                if (arm == 2) require(on.refineriesBuilt >= 1 && on.workers >= 3,
-                    "Refinery seed never stood or delivered its real worker");
-                if (arm == 3) require(on.basicBuilt > 0, "Basic mix never completed a Tank/light unit");
+                if (arm == 2) require(on.basicBuilt > 0, "Basic mix never completed a Tank/light unit");
             }
         }
     for (const auto* difficulty : {"qBotEasy", "qBotHard"}) {
         const int army = std::string(difficulty) == "qBotEasy" ? 0 : 3;
-        auto negative = play(difficulty, HOUSE_HARKONNEN, 4, 60, army);
+        auto negative = play(difficulty, HOUSE_HARKONNEN, int(switches.size()), 60, army);
         for (const auto* event : events) require(negative.fired[event] == 0,
             "Anti-rush acted below Medium or with an adequate starting army");
     }

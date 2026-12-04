@@ -56,6 +56,20 @@ class MiniMaxTests(unittest.TestCase):
             self.assertEqual(ledger['in_flight'], 0)
             self.assertEqual(sum(g['calls'] for g in ledger['games'].values()), 8)
 
+    def test_explicit_record_only_ledger_has_no_spending_ceiling(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory); budget = root / 'spend.json'
+            already_spent = LIMIT_NUSD + 1
+            budget.write_text(json.dumps(dict(limit_nusd=None, spent_nusd=already_spent,
+                in_flight=0, reserved_nusd=0, unknown_cost=False, games={})))
+            client = MiniMaxClient('test-secret', budget)
+            with patch('agent_seat_minimax.urllib.request.urlopen', return_value=response(reply())):
+                client.complete('MiniMax-M3', 'instructions', 'state', 1, root / 'raw.json', 'game')
+            ledger = json.loads(budget.read_text())
+            self.assertEqual(ledger['spent_nusd'], already_spent + 372000)
+            self.assertEqual(ledger['games']['game']['calls'], 1)
+            self.assertEqual((ledger['in_flight'], ledger['reserved_nusd']), (0, 0))
+
     def test_insufficient_remaining_budget_blocks_before_the_paid_request(self):
         with TemporaryDirectory() as directory:
             root = Path(directory); budget = root / 'spend.json'

@@ -162,7 +162,7 @@ bool QuantBot::simpleTechPolicyActive() const {
 
 bool QuantBot::rushOpeningActive(int completedArmyValue) const {
     const auto& f = botConfig().force;
-    return (f.rushArmySpending || f.rushUpgradeDelay || f.rushEconomySeed || f.rushBasicMix)
+    return (f.rushArmySpending || f.rushUpgradeDelay || f.rushBasicMix)
         && currentGame && gameMode == GameMode::Custom && !campaignPolicyApplies() && !builderOnly()
         && (difficulty == Difficulty::Medium || difficulty == Difficulty::Hard || difficulty == Difficulty::Brutal)
         && getGameCycleCount() < MILLI2CYCLES(6 * 60000) && completedArmyValue < 2400
@@ -1246,7 +1246,6 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
         const auto& f = botConfig().force;
         pass.rushArmySpending = f.rushArmySpending;
         pass.rushUpgradeDelay = f.rushUpgradeDelay;
-        pass.rushEconomySeed = f.rushEconomySeed;
         pass.rushBasicMix = f.rushBasicMix;
     }
     pass.militaryValue += pass.queuedMilitaryValue;

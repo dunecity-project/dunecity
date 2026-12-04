@@ -986,9 +986,9 @@ TEST_CASE("Anti-rush switches independently round-trip without changing the OFF 
           "[ai][production][config][anti-rush]") {
     const QuantBotConfig defaults;
     using Force = QuantBotConfig::ForceSettings;
-    const std::array<std::pair<const char*, bool Force::*>, 4> switches{{
+    const std::array<std::pair<const char*, bool Force::*>, 3> switches{{
         {"RushArmySpending", &Force::rushArmySpending}, {"RushUpgradeDelay", &Force::rushUpgradeDelay},
-        {"RushEconomySeed", &Force::rushEconomySeed}, {"RushBasicMix", &Force::rushBasicMix}}};
+        {"RushBasicMix", &Force::rushBasicMix}}};
     auto directory = std::filesystem::temp_directory_path() / "quantbot-anti-rush";
     for (unsigned suffix = 0; !std::filesystem::create_directory(directory); ++suffix)
         directory = std::filesystem::temp_directory_path() / ("quantbot-anti-rush-" + std::to_string(suffix));

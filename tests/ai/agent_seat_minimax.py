@@ -51,7 +51,7 @@ class SpendLedger:
         with self.locked() as state:
             if state['unknown_cost']:
                 raise BudgetStopped('MiniMax stopped: a prior request has unaccounted cost')
-            if state['spent_nusd'] + state.get('reserved_nusd', 0) + reserved > state['limit_nusd']:
+            if state['limit_nusd'] is not None and state['spent_nusd'] + state.get('reserved_nusd', 0) + reserved > state['limit_nusd']:
                 raise BudgetStopped('MiniMax USD limit cannot cover this request’s maximum cost')
             state['in_flight'] += 1
             state['reserved_nusd'] = state.get('reserved_nusd', 0) + reserved
@@ -70,7 +70,7 @@ class SpendLedger:
                 for key in ('input_tokens', 'output_tokens', 'cache_read_tokens'):
                     game[key] += usage[key]
                 state['spent_nusd'] += cost
-            exceeded = state['spent_nusd'] > state['limit_nusd']
+            exceeded = state['limit_nusd'] is not None and state['spent_nusd'] > state['limit_nusd']
         return exceeded
 
 

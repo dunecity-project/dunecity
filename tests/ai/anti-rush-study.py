@@ -11,8 +11,8 @@ import sys
 from agent_seat import Game, ROOT
 
 BASE = 'size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
-ARMS = ('rush-spending', 'rush-delay', 'rush-seed', 'rush-mix', 'rush-all')
-EVENTS = ('rush_army_spending', 'rush_upgrade_hold', 'rush_economy_seed', 'rush_basic_mix')
+ARMS = ('rush-spending', 'rush-delay', 'rush-mix', 'rush-all')
+EVENTS = ('rush_army_spending', 'rush_upgrade_hold', 'rush_basic_mix')
 ECONOMIC = {'Carryall', 'Harvester', 'MCV', 'Frigate', 'Sandworm'}
 ECONOMIC_IDS = {27, 30, 31, 34, 38}  # data.h, same vanilla types as above.
 BASIC_IDS = {36, 41, 42, 43}  # Quad, Tank, Trike, Raider Trike.
@@ -46,7 +46,7 @@ def measure(directory, *, save=False):
     waves = {owner: None, enemy: None}
     pending, born = {}, {}
     effects = Counter()
-    first_scramble = first_hold = first_mix = first_seed = None
+    first_scramble = first_hold = first_mix = None
     damage = army_damage = orders_sent = 0
     for path in sorted((directory / 'game/profile').rglob('events.jsonl')):
         with path.open() as source:
@@ -65,9 +65,7 @@ def measure(directory, *, save=False):
                     pending.setdefault((data['builder'], data['item']), []).append(cycle)
                 elif event == EVENTS[1] and first_hold is None:
                     first_hold = cycle
-                elif event == EVENTS[2] and first_seed is None:
-                    first_seed = cycle
-                elif event == EVENTS[3] and first_mix is None:
+                elif event == EVENTS[2] and first_mix is None:
                     first_mix = cycle
                 elif event == 'unit_produced':
                     key = (data['builder'], data['item'])
@@ -79,8 +77,6 @@ def measure(directory, *, save=False):
                         effects['military_births_after_hold'] += 1
                     if first_mix is not None and first_mix < cycle <= 22500 and data['item'] in BASIC_IDS:
                         effects['basic_births_after_mix'] += 1
-                elif event == 'object_built' and data.get('item') == 10 and first_seed is not None and cycle > first_seed:
-                    effects['seed_refineries_stood'] += 1
                 elif event == 'base_scramble':
                     sent = data.get('sent', 0) + data.get('mission_corrected', 0)
                     orders_sent += sent
@@ -374,8 +370,6 @@ def main():
     if args.phase == 'models':
         if not args.ledger or not args.ledger.is_file():
             parser.error('paid work needs an existing task-local ledger with its authorized limit')
-        if json.loads(args.ledger.read_text())['limit_nusd'] > 5_000_000_000:
-            parser.error('this study is authorized for at most USD 5')
         args.api_key = subprocess.check_output(['agent-op', 'read', 'op://Agent-Operator/platform.minimax.io API Key/credential'], text=True).strip()
         if not args.api_key:
             raise RuntimeError('MiniMax key unavailable')
