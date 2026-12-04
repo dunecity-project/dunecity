@@ -476,6 +476,9 @@ def main():
     parser.add_argument('--plan-refresh-turns', type=int, default=5)
     parser.add_argument('--management-report', action=argparse.BooleanOptionalAction, default=True,
                         help='Lead model turns with a compact management report; readable report.md is always saved')
+    parser.add_argument('--dataset', nargs='?', type=Path,
+                        const=Path('/Users/stefan/Documents/projects/outputs/agent-seat-dataset'),
+                        help='Append this finished game to the curated dataset (optional output directory; OFF by default)')
     parser.set_defaults(minutes=20)
     args = parser.parse_args()
     if args.min_decision_seconds is None:
@@ -641,6 +644,9 @@ def main():
         (game.results / 'score.json').write_text(json.dumps(final, indent=2) + '\n')
     if args.lesson_command:
         memory_hook(args.lesson_command, final, args.results, 'lesson', args.agent_timeout)
+    if args.dataset is not None:
+        subprocess.run([sys.executable, str(Path(__file__).with_name('agent-seat-dataset.py')),
+                        str(args.results), '--output', str(args.dataset)], check=True)
     if failure:
         print(json.dumps(dict(failed=failure)), file=sys.stderr)
     return 1 if failure else 0
