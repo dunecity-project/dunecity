@@ -38,16 +38,20 @@ def main():
     require_free_space()
     args.results.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix='run-', dir=args.results))
-    maps, excluded = census.shipped_maps()
-    assert len(maps) == 53, 'Packaged two-player inventory changed; review the control scope'
-    cases = [(row, difficulty, reverse) for row in maps for difficulty in ('hard', 'brutal')
-             for reverse in ((False, True) if row['generic'] else (False,))]
-    cases += [(dict(path='ready', mod='vanilla', generic=True), difficulty, reverse)
-              for difficulty in ('hard', 'brutal') for reverse in (False, True)]
+    maps, excluded = census.shipped_maps(maximum_players=None if args.cases == 'replay' else 2)
     if args.cases == 'replay':
-        # One house per rescued start, Hard. Choose the normal house assignment.
-        cases = [(row, 'hard', False, start) for row in maps if row['path'] in RESCUED
-                 for start in RESCUED[row['path']]]
+        # expanded.py imports RESCUED to identify new starts; do not expand that contract.
+        replay_starts = {**RESCUED, **mcv.STALL_STARTS}
+        missing = set(replay_starts) - {row['path'] for row in maps}
+        assert not missing, f'Replay maps missing from the packaged census: {sorted(missing)}'
+        cases = [(row, 'hard', False, start) for row in maps if row['path'] in replay_starts
+                 for start in replay_starts[row['path']]]
+    else:
+        assert len(maps) == 53, 'Packaged two-player inventory changed; review the control scope'
+        cases = [(row, difficulty, reverse) for row in maps for difficulty in ('hard', 'brutal')
+                 for reverse in ((False, True) if row['generic'] else (False,))]
+        cases += [(dict(path='ready', mod='vanilla', generic=True), difficulty, reverse)
+                  for difficulty in ('hard', 'brutal') for reverse in (False, True)]
     cases = [(number, case) for number, case in enumerate(cases) if number % args.shards == args.shard]
     records, errors = [], []
     with scratch_dir('first-opening-promotion') as scratch:
@@ -66,7 +70,15 @@ def main():
             row, difficulty, reverse = case[:3]
             directory = scratch / f'game-{number:04d}-{arm}'
             driver_log = scratch / f'driver-{number:04d}-{arm}.log'
-            order = (('atreides', 'harkonnen') if reverse else ('harkonnen', 'atreides')) if row['generic'] else row['slots']
+            slots = row.get('slots', ('player1', 'player2'))
+            if len(slots) == 2 and row['generic']:
+                order = ['atreides', 'harkonnen'] if reverse else ['harkonnen', 'atreides']
+            else:
+                # The expanded census convention: retain named houses, then fill generic slots.
+                order = ['custom' if name == 'corruptique' else name for name in slots
+                         if not name.startswith('player')]
+                order += [name for name in census.HOUSES if name not in order][:len(slots) - len(order)]
+            assert len(set(order)) == len(slots), 'Authored slots did not receive distinct houses'
             roster = ','.join(f'{house}:{i + 1}:qBot{difficulty.title()}' for i, house in enumerate(order))
             command = [sys.executable, str(ROOT / 'tests/ai/run-campaign-balance.py'),
                        '--build-dir', str(args.build_dir), '--prebuilt-probe', str(probe),
@@ -114,10 +126,15 @@ def main():
                     (output / f'replay-digests-{number:04d}.json').write_text(json.dumps(digests) + '\n')
                     result = dict(directory=str(directory),
                                   markers=[line for line in markers if not line.startswith('DIGEST:')],
+                                  phases=[refinery.fields(line)['moment'] for line in markers
+                                          if line.startswith('SAVE:')],
                                   digest_samples=len(digests),
                                   digest_chain_sha256=hashlib.sha256('\n'.join(digests).encode()).hexdigest())
                 else:
-                    result = mcv.read_game(directory)
+                    result = mcv.read_game(directory, expected_houses=None if args.cases == 'replay' else 2)
+                    expected_ids = {census.HOUSES.index(name) for name in order}
+                    assert set(result['opening']) == expected_ids, 'Declared start did not receive its controller'
+                    assert set(result['houses']) == set(result['configs']), 'An occupied QuantBot house was not measured'
                     assert all(house['players'] == 'qBot' + difficulty.title() for house in result['houses'].values())
                 failed = False
                 return result
@@ -147,10 +164,10 @@ def main():
                     games.append(baseline)
                     start = case[3]
                     house = next(h for h, state in baseline['houses'].items() if state['start'] == start)
-                    arm = 'mcv' if row['path'] == mcv.FERRYMAN else 'bridge'
+                    arm = 'mcv' if row['path'] in mcv.STALL_STARTS else 'bridge'
                     resumed = play(number, case, arm, house)
                     games.append(resumed)
-                    record.update(start=start, house=house, switch=arm, replay=resumed['markers'],
+                    record.update(start=start, house=house, switch=arm, replay=resumed['markers'], phases=resumed['phases'],
                                   digest_samples=resumed['digest_samples'],
                                   digest_chain_sha256=resumed['digest_chain_sha256'], verdict='PASS')
                 else:
@@ -183,7 +200,7 @@ def main():
                         record['verdict'] = 'active-single-identical'
                     expected = set(RESCUED.get(row['path'], ()))
                     observed = {both['houses'][h]['start'] for kind in active_kinds for h in events[kind]}
-                    assert expected <= observed, 'A previously rescued start did not activate'
+                    assert expected == observed, 'Opening activation starts changed from the rescued control set'
                     record['rescued'] = [dict(start=state['start'], house=h,
                                              yard_seconds=record['both']['houses'][h]['yard_seconds'],
                                              refinery_seconds=record['both']['houses'][h]['refinery_seconds'])
@@ -199,7 +216,7 @@ def main():
             (output / f'case-{number:04d}.json').write_text(json.dumps(record, indent=2) + '\n')
             print('FIRST_OPENING_PROMOTION_CASE:', json.dumps(record, separators=(',', ':')), flush=True)
         report = dict(cases=args.cases, shard=args.shard, shards=args.shards, seed=42, minutes=4,
-                      maps=53, excluded=excluded, probe_sha256=binary_hash, records=records, errors=errors)
+                      maps=len(maps), excluded=excluded, probe_sha256=binary_hash, records=records, errors=errors)
         (output / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
         assert not errors, f'{len(errors)} failures; report={output / "report.json"}'
     print(f'FIRST_OPENING_PROMOTION_PASS: cases={len(records)} report={output / "report.json"}', flush=True)

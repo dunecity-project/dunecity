@@ -21,10 +21,18 @@ from probe_profile import finish_game, require_free_space, scratch_dir  # noqa: 
 
 
 FERRYMAN = 'data/maps/multiplayer/2P - 128x128 - 1v1 - Sihaya-Ferryman.ini'
+STALL_STARTS = {
+    FERRYMAN: ('16:114',),
+    'data/maps/multiplayer/4P - 128x64 - 2v2 - Sihaya-Toto.ini': ('29:47', '98:16'),
+    'data/maps/multiplayer/2P - 51x128 - 2v2 - Sihaya-Adreena.ini': ('40:9',),
+    'data/maps/multiplayer/3P - 128x128 - FFA - Ergsun-Fwiffo.ini': ('8:4',),
+    'data/maps/multiplayer/4P - 128x128 - Ergsun-Odenkirk.ini': ('22:12',),
+    'data/maps/multiplayer/4P - 128x128 - Sihaya-Bowie.ini': ('27:18', '27:109'),
+}
 
 
-def read_game(directory):
-    game = refinery.read_result(directory)
+def read_game(directory, expected_houses=2):
+    game = refinery.read_result(directory, expected_houses)
     states, _, _ = census.opening_states(directory)
     game.update(opening=states, site_recovery={}, deployments={})
     for path in (directory / 'profile/ai-decisions').glob('*/events.jsonl'):
@@ -44,8 +52,23 @@ def metrics(game):
         initial = game['opening'][house][0]
         deployed = game['deployments'].get(house)
         row['yard_seconds'] = 0 if initial['yards'] else deployed[0]['cycle'] * 0.016 if deployed else None
+        site = ((initial['yard_x'], initial['yard_y']) if initial['yards']
+                else (deployed[0]['x'], deployed[0]['y']) if deployed else (None, None))
+        row.update(yard_x=site[0], yard_y=site[1])
+        at4 = game['opening'][house].get(4 * refinery.CYCLES_PER_MINUTE)
+        if not initial['yards'] and deployed and at4 and at4['yards'] == 1:
+            assert site == (at4['yard_x'], at4['yard_y']), 'Deployed first-yard site differs from the observed yard'
         row['activations'] = len(game['site_recovery'].get(house, []))
     return result
+
+
+def assert_stalled_recovery(rows):
+    assert rows, 'No blocked-site recovery occurred'
+    for event in rows:
+        assert event['result'] == 'stalled_own_origin', 'Recovery did not retarget an actually stalled own-unit origin'
+        assert event['failed_paths'] >= 2, 'Recovery acted before two failed native route queries'
+        assert max(abs(event['from_x'] - event['x']), abs(event['from_y'] - event['y'])) == 1, 'MCV was not adjacent to the blocked origin'
+        assert (event['target_x'], event['target_y']) != (event['x'], event['y']), 'Recovery did not change the blocked goal'
 
 
 def main():
@@ -144,7 +167,7 @@ def main():
                     assert off['opening'][house][4 * refinery.CYCLES_PER_MINUTE]['yards'] == 0, 'OFF no longer has the first-yard opening deadlock'
                     assert off['income'][house][4 * refinery.CYCLES_PER_MINUTE] == 0
                     assert off['income'][house][10 * refinery.CYCLES_PER_MINUTE] == 0
-                    assert on['site_recovery'].get(house), 'No blocked-site recovery occurred'
+                    assert_stalled_recovery(on['site_recovery'].get(house))
                     assert on['deployments'][house][0]['cycle'] <= refinery.CYCLES_PER_MINUTE, 'No first yard by minute one'
                     assert on['first'][house]['cycle'] <= 4 * refinery.CYCLES_PER_MINUTE, 'No first refinery by minute four'
                     assert on['first'][house]['foundation_degrades'] == 0, 'First refinery was not fully founded'

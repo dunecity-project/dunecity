@@ -541,6 +541,8 @@ public:
         return !moving && !nextSpotFound && pathList.empty() && !pathRequestQueued
             && recalculatePathTimer > 0 && destination.isValid() && location != destination;
     }
+    /// Saved failed route queries since the last offered step or new order.
+    Uint8 getFailedPathAttempts() const { return noCloserPointCount; }
 
     inline void clearPath() {
         pathList.clear();

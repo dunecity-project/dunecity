@@ -41,7 +41,7 @@ def ini_file(path):
     return {section.lower(): dict(ini[section]) for section in ini.sections()}
 
 
-def shipped_maps():
+def shipped_maps(minimum_players=2, maximum_players=2):
     """The two packaged chooser roots; count slots as MapMetadata::countPlayers does."""
     maps, excluded = [], []
     for directory in ('singleplayer', 'multiplayer'):
@@ -57,7 +57,7 @@ def shipped_maps():
             if 'custom' not in ini and 'corruptique' in ini:
                 slots.append('corruptique')
             slots += [f'player{i}' for i in range(1, 13) if f'player{i}' in ini]
-            if len(slots) != 2:
+            if len(slots) < minimum_players or (maximum_players is not None and len(slots) > maximum_players):
                 if path.name.startswith('2P'):
                     excluded.append(dict(path=str(path.relative_to(ROOT)), reason='actual slot count', slots=slots))
                 continue
@@ -89,7 +89,7 @@ def shipped_maps():
 
 def opening_states(directory):
     states, mcvs, blockers = {}, [], []
-    for line in (directory / 'run.log').read_text().splitlines():
+    for line in (directory / 'run.log').read_text(errors='replace').splitlines():
         if 'FIRST_REFINERY_OPENING:' in line:
             row = {key: int(value) for key, value in refinery.fields(line).items()}
             states.setdefault(row['house'], {})[row['cycle']] = row

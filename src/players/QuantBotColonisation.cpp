@@ -615,7 +615,8 @@ bool QuantBot::openingRefineryReachable(Coord yardOrigin) {
     return openingRefineryReachable(yardOrigin, source->getProductionHouseID(), danger.get());
 }
 
-bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const SiteDanger* danger) {
+bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const SiteDanger* danger,
+                                      const MCV* deployingMcv) {
     const auto& map = getMap();
     const Coord yardSize = getStructureSize(Structure_ConstructionYard);
     const bool city = currentGame->isCitySimEnabled();
@@ -627,6 +628,8 @@ bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const 
         // traffic may stand on a prospective footprint, exactly as placement.
         // A CY item can have city placement rules; MCV::canDeploy cannot.
         // Its entire actual footprint must satisfy the raw all-rock rule.
+        // This future yard consumes its deploying MCV. A stalled order must
+        // not make that same MCV obstruct the yard or its first refinery.
         const bool legal = item == Structure_ConstructionYard
             ? map.okayToPlaceStructure(at.x, at.y, size.x, size.y, false, nullptr, true)
             : map.okayToPlaceStructure(at.x, at.y, size.x, size.y, false, nullptr, true, item);
@@ -634,7 +637,7 @@ bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const 
         for (int y = at.y; y < at.y + size.y; ++y)
             for (int x = at.x; x < at.x + size.x; ++x) {
                 const auto* tile = map.getTile(x, y);
-                if (tileBlocksOwnPlacement(tile) || (item == Structure_ConstructionYard && !tile->isRock())) return false;
+                if (tileBlocksOwnPlacement(tile, deployingMcv) || (item == Structure_ConstructionYard && !tile->isRock())) return false;
             }
         return !overlapsReservedStructure(at.x, at.y, size.x, size.y)
             && !nearRecentStructureLoss(at.x, at.y, size.x, size.y)
@@ -700,7 +703,16 @@ bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const 
     return false;
 }
 
-Coord QuantBot::findOpeningShoreLocation(const MCV* mcv) {
+const UnitBase* QuantBot::stationaryOwnOriginBlocker(const MCV* mcv, Coord at) const {
+    for (const auto* unit : getUnitList())
+        if (unit != mcv && unit->getOwner() == getHouse() && unit->isActive()
+            && unit->isAGroundUnit() && unit->getLocation() == at
+            && !unit->isMoving() && unit->getDestination() == at)
+            return unit;
+    return nullptr;
+}
+
+Coord QuantBot::findOpeningShoreLocation(const MCV* mcv, bool avoidBlockedOrigins) {
     const auto& map = getMap();
     const Coord from = mcv->getLocation(), yardSize = getStructureSize(Structure_ConstructionYard);
     if (!map.tileExists(from)) return Coord::Invalid();
@@ -765,35 +777,11 @@ Coord QuantBot::findOpeningShoreLocation(const MCV* mcv) {
         geometry.sortedFrom = from;
     }
     const auto danger = buildingSiteDanger();
-    const bool recoverFirstSite = botConfig().force.firstMcvSiteRecovery
-        && gameMode == GameMode::Custom && !campaignPolicyApplies() && !currentGame->isCitySimEnabled()
-        && getHouse()->getNumItems(Structure_ConstructionYard) == 0
-        && getHouse()->getNumLostItems(Structure_ConstructionYard) == 0;
     for (const Coord at : geometry.sites)
-        if (openingRefineryReachable(at, technology, danger.get())) {
-            if (recoverFirstSite) {
-                // The MCV must reach the origin before ordinary footprint clearance
-                // can run. Other footprint traffic retains that existing clearance.
-                // Read only our own units: their positions and orders are known.
-                const UnitBase* blocker = nullptr;
-                for (const auto* unit : getUnitList()) {
-                    if (unit == mcv || unit->getOwner() != getHouse() || !unit->isActive()
-                        || !unit->isAGroundUnit() || unit->isMoving()
-                        || unit->getDestination() != unit->getLocation()) continue;
-                    if (unit->getLocation() == at) {
-                        blocker = unit;
-                        break;
-                    }
-                }
-                if (blocker) {
-                    if (AITelemetry::log().enabled())
-                        traceDecision("first_mcv_site_recovery", AITelemetry::Record().set("mcv", mcv->getObjectID())
-                            .set("result", "stationary_own_origin").set("unit", blocker->getObjectID())
-                            .set("x", at.x).set("y", at.y).set("unit_x", blocker->getLocation().x)
-                            .set("unit_y", blocker->getLocation().y));
-                    continue;
-                }
-            }
+        if (openingRefineryReachable(at, technology, danger.get(), avoidBlockedOrigins ? mcv : nullptr)) {
+            // Ordinary selection and footprint clearance keep their old ordering.
+            // Only a proven stalled first-yard move excludes occupied origins.
+            if (avoidBlockedOrigins && stationaryOwnOriginBlocker(mcv, at)) continue;
             if (AITelemetry::log().enabled())
                 traceDecision("mcv_opening_shore", AITelemetry::Record().set("mcv", mcv->getObjectID())
                     .set("result", "shore_found").set("x", from.x).set("y", from.y)
@@ -812,7 +800,7 @@ Coord QuantBot::findOpeningShoreLocation(const MCV* mcv) {
 // city growth and colonisation are chosen by manageMcv instead.
 Coord QuantBot::findMcvPlaceLocation(const MCV* pMCV) {
     AITelemetry::PerformanceScope perfScope("ai.findMcvPlaceLocation", getGameCycleCount(), getHouse()->getHouseID());
-    if (openingNeedsRefineryShore()) return findOpeningShoreLocation(pMCV);
+    if (openingNeedsRefineryShore()) return findOpeningShoreLocation(pMCV, false);
     const bool firstYard = getHouse()->getNumItems(Structure_ConstructionYard) == 0;
     const auto openingDanger = firstYard ? buildingSiteDanger() : nullptr;
 	// Always search for best location near the MCV's current position
@@ -1219,7 +1207,34 @@ void QuantBot::manageMcv(const MCV* pMCV) {
         mcvSurveyCycles[id]=getGameCycleCount();
         return;
     }
-    if(pMCV->wasForced()) return;
+    if(pMCV->wasForced()) {
+        if (botConfig().force.firstMcvSiteRecovery && pMCV->getFailedPathAttempts() >= 2
+            && gameMode == GameMode::Custom && !campaignPolicyApplies() && !currentGame->isCitySimEnabled()
+            && getHouse()->getNumLostItems(Structure_ConstructionYard) == 0) {
+            const Coord from = pMCV->getLocation(), blocked = pMCV->getDestination();
+            // Native route failure is saved. Taking a step/new order resets it,
+            // and consecutive failures are separated by a 500+ cycle retry.
+            // Do not use the transient stall clock or remember rejected sites.
+            if (blocked.isValid() && blocked != from
+                && std::max(std::abs(blocked.x - from.x), std::abs(blocked.y - from.y)) == 1) {
+                const auto* blocker = stationaryOwnOriginBlocker(pMCV, blocked);
+                if (blocker && openingNeedsRefineryShore()) {
+                    const Coord target = findOpeningShoreLocation(pMCV, true);
+                    if (target.isValid()) {
+                        if (AITelemetry::log().enabled())
+                            traceDecision("first_mcv_site_recovery", AITelemetry::Record().set("mcv", id)
+                                .set("result", "stalled_own_origin").set("unit", blocker->getObjectID())
+                                .set("x", blocked.x).set("y", blocked.y).set("from_x", from.x).set("from_y", from.y)
+                                .set("target_x", target.x).set("target_y", target.y)
+                                .set("failed_paths", static_cast<int>(pMCV->getFailedPathAttempts())));
+                        doMove2Pos(pMCV, target.x, target.y, true);
+                        mcvSurveyCycles[id] = getGameCycleCount();
+                    }
+                }
+            }
+        }
+        return;
+    }
     if (manageFieldExpansionMcv(pMCV)) return;
     const Coord location=pMCV->getLocation();
     const bool expansion=currentGame->isCitySimEnabled()&&getHouse()->getNumItems(Structure_ConstructionYard)>0;

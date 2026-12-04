@@ -48,10 +48,11 @@ inline void observe(Game& game) {
             for (const auto* unit : unitList)
                 if (unit->getOwner() == house && unit->getItemID() == Unit_MCV) {
                     const auto* mcv = static_cast<const MCV*>(unit);
-                    SDL_Log("FIRST_REFINERY_MCV: cycle=%u house=%d object=%u x=%d y=%d dest_x=%d dest_y=%d moving=%d forced=%d next_spot=%d health=%d can_deploy=%d",
+                    SDL_Log("FIRST_REFINERY_MCV: cycle=%u house=%d object=%u x=%d y=%d dest_x=%d dest_y=%d moving=%d forced=%d next_spot=%d failed_paths=%u health=%d can_deploy=%d",
                         cycle, h, unit->getObjectID(), unit->getLocation().x, unit->getLocation().y,
                         unit->getDestination().x, unit->getDestination().y, int(unit->isMoving()),
-                        int(unit->wasForced()), int(unit->hasNextSpot()), unit->getHealth().lround(), int(mcv->canDeploy()));
+                        int(unit->wasForced()), int(unit->hasNextSpot()), unsigned(unit->getFailedPathAttempts()),
+                        unit->getHealth().lround(), int(mcv->canDeploy()));
                     const Coord target = unit->getDestination();
                     const Coord size = getStructureSize(Structure_ConstructionYard);
                     for (const auto* blocker : unitList) {
@@ -178,6 +179,9 @@ inline Digest digest(Game& game) {
 
 struct Completion {
     int yard = -1, refinery = -1;
+    Uint32 yardObject = NONE_ID, refineryObject = NONE_ID;
+    Coord yardAt = Coord::Invalid(), refineryAt = Coord::Invalid();
+    bool refineryDegrades = false;
 };
 
 inline void observeCompletion(Game& game, int houseID, Completion& times) {
@@ -185,12 +189,39 @@ inline void observeCompletion(Game& game, int houseID, Completion& times) {
     const House* house = game.getHouse(houseID);
     for (const auto* structure : structureList) {
         if (structure->getOwner() != house || structure->getHealth() <= 0) continue;
-        if (times.yard < 0 && structure->getItemID() == Structure_ConstructionYard)
+        if (times.yard < 0 && structure->getItemID() == Structure_ConstructionYard) {
             times.yard = static_cast<int>(game.getGameCycleCount());
-        if (times.refinery < 0 && structure->getItemID() == Structure_Refinery)
+            times.yardObject = structure->getObjectID();
+            times.yardAt = structure->getLocation();
+        }
+        if (times.refinery < 0 && structure->getItemID() == Structure_Refinery) {
             times.refinery = static_cast<int>(game.getGameCycleCount());
+            times.refineryObject = structure->getObjectID();
+            times.refineryAt = structure->getLocation();
+            times.refineryDegrades = structure->foundationDegrades;
+        }
     }
 }
+
+struct Activation {
+    Uint32 cycle = 0, actor = NONE_ID, blocker = NONE_ID;
+    unsigned failedPaths = 0;
+    Coord at = Coord::Invalid(), from = Coord::Invalid(), target = Coord::Invalid();
+    bool operator==(const Activation& other) const {
+        return cycle == other.cycle && actor == other.actor && blocker == other.blocker
+            && failedPaths == other.failedPaths && at == other.at && from == other.from && target == other.target;
+    }
+};
+
+struct Stall {
+    Uint32 mcv = NONE_ID, blocker = NONE_ID;
+    unsigned failedPaths = 0;
+    Coord from = Coord::Invalid(), destination = Coord::Invalid();
+    bool operator==(const Stall& other) const {
+        return mcv == other.mcv && blocker == other.blocker && failedPaths == other.failedPaths
+            && from == other.from && destination == other.destination;
+    }
+};
 
 struct Checkpoint {
     const char* moment;
@@ -198,6 +229,7 @@ struct Checkpoint {
     bool saved = false;
     std::string savePath, runtimePath, runtime;
     Completion completion;
+    size_t activationCount = 0;
 };
 
 struct Sample {
@@ -247,26 +279,58 @@ inline void run(std::unique_ptr<Game>& game, const char* requestedHouse, int min
         };
         requireSwitch(initialBot);
         const std::string configHash = initialBot.botConfig().getConfigHash();
-        std::map<Uint32, Coord> initialDestinations;
+        std::vector<Uint32> initialMcvs;
         for (const auto* unit : unitList)
             if (unit->getOwner() == initialHouse && unit->getItemID() == Unit_MCV)
-                initialDestinations.emplace(unit->getObjectID(), unit->getDestination());
-        require(bridge || !initialDestinations.empty(), "opening_has_no_initial_mcv");
+                initialMcvs.push_back(unit->getObjectID());
+        require(bridge || !initialMcvs.empty(), "opening_has_no_initial_mcv");
+        const auto findStall = [&]() -> Stall {
+            const House* house = game->getHouse(houseID);
+            if (house->getNumItems(Structure_ConstructionYard) != 0
+                || house->getNumItems(Structure_Refinery) != 0) return {};
+            for (const auto* unit : unitList) {
+                if (unit->getOwner() != house || unit->getItemID() != Unit_MCV || !unit->isActive()
+                    || !unit->wasForced() || !unit->routeExhausted() || unit->getFailedPathAttempts() != 1) continue;
+                const Coord from = unit->getLocation(), destination = unit->getDestination();
+                if (std::max(std::abs(from.x - destination.x), std::abs(from.y - destination.y)) != 1) continue;
+                for (const auto* blocker : unitList)
+                    if (blocker != unit && blocker->getOwner() == house && blocker->isActive()
+                        && blocker->isAGroundUnit() && !blocker->isMoving() && !blocker->hasNextSpot()
+                        && blocker->getLocation() == destination && blocker->getDestination() == destination)
+                        return {unit->getObjectID(), blocker->getObjectID(), unsigned(unit->getFailedPathAttempts()),
+                            from, destination};
+            }
+            return {};
+        };
+        Stall stalledState;
+        const auto logStall = [&](const char* stage) {
+            SDL_Log("FIRST_OPENING_REPLAY_STALL: house=%d branch=%s stage=%s cycle=%u mcv=%u blocker=%u failed_paths=%u from_x=%d from_y=%d target_x=%d target_y=%d moving=0 forced=1 own_blocked=1 yards=0 refineries=0",
+                houseID, branch, stage, game->getGameCycleCount(), stalledState.mcv, stalledState.blocker,
+                stalledState.failedPaths, stalledState.from.x, stalledState.from.y,
+                stalledState.destination.x, stalledState.destination.y);
+        };
 
         auto& telemetry = AITelemetry::log();
-        require(telemetry.enabled(), "activation_requires_ai_telemetry");
-        telemetry.stream.flush();
-        std::ifstream events(telemetry.path());
-        require(bool(events), "cannot_read_activation_telemetry");
-        events.seekg(0, std::ios::end); // No chooser/planner is called by this observation.
-        require(bool(events), "cannot_seek_activation_telemetry");
-        auto eventOffset = events.tellg();
-        auto readSequence = telemetry.sequence;
+        std::ifstream events;
+        std::streampos eventOffset;
+        std::uint64_t readSequence = 0;
+        const auto startEvents = [&] {
+            require(telemetry.enabled(), "activation_requires_ai_telemetry");
+            telemetry.stream.flush();
+            require(bool(telemetry.stream), "cannot_flush_activation_telemetry");
+            if (events.is_open()) events.close();
+            events.clear(); events.open(telemetry.path());
+            require(bool(events), "cannot_read_activation_telemetry");
+            events.seekg(0, std::ios::end); // No chooser/planner is called by this observation.
+            require(bool(events), "cannot_seek_activation_telemetry");
+            eventOffset = events.tellg();
+            readSequence = telemetry.sequence;
+        };
+        startEvents();
         const std::string houseToken = "\"house\":" + std::to_string(houseID) + ",";
-        bool activated = false;
-        Uint32 activationCycle = 0, actor = NONE_ID;
-        unsigned activations = 0;
-        Coord at = Coord::Invalid(), target = Coord::Invalid();
+        std::vector<Activation> activations;
+        bool recording = true;
+        size_t expectedActivation = 0;
         const auto integer = [&](const std::string& row, const char* key) {
             const std::string token = std::string("\"") + key + "\":";
             const auto start = row.find(token);
@@ -282,8 +346,7 @@ inline void run(std::unique_ptr<Game>& game, const char* requestedHouse, int min
             telemetry.stream.flush();
             require(bool(telemetry.stream), "cannot_flush_activation_telemetry");
             events.clear();
-            // clear() alone leaves libc++'s file buffer at the old EOF while the
-            // telemetry writer appends. Seeking also refreshes that file buffer.
+            // Seeking refreshes libc++'s file buffer after the telemetry writer appends.
             events.seekg(eventOffset);
             require(bool(events), "cannot_seek_new_activation_telemetry");
             std::string row;
@@ -292,28 +355,42 @@ inline void run(std::unique_ptr<Game>& game, const char* requestedHouse, int min
                 if (row.find(houseToken) == std::string::npos) continue;
                 const bool event = row.find(bridge ? "\"event\":\"first_refinery_bridge\""
                     : "\"event\":\"first_mcv_site_recovery\"") != std::string::npos;
-                if (event) {
-                    activated = true; ++activations;
-                    activationCycle = static_cast<Uint32>(integer(row, "cycle"));
-                    actor = static_cast<Uint32>(integer(row, bridge ? "builder" : "mcv"));
-                    at = Coord(static_cast<int>(integer(row, "x")), static_cast<int>(integer(row, "y")));
-                    target = bridge
-                        ? Coord(static_cast<int>(integer(row, "refinery_x")), static_cast<int>(integer(row, "refinery_y")))
-                        : Coord::Invalid();
-                    SDL_Log("FIRST_OPENING_REPLAY_EVENT: house=%d row=%s", houseID, row.c_str());
-                } else if (!bridge && activated
-                    && row.find("\"event\":\"mcv_opening_shore\"") != std::string::npos
-                    && row.find("\"result\":\"shore_found\"") != std::string::npos
-                    && integer(row, "mcv") == actor && integer(row, "cycle") == activationCycle) {
-                    target = Coord(static_cast<int>(integer(row, "target_x")), static_cast<int>(integer(row, "target_y")));
+                if (!event) continue;
+                Activation observed;
+                observed.cycle = static_cast<Uint32>(integer(row, "cycle"));
+                observed.actor = static_cast<Uint32>(integer(row, bridge ? "builder" : "mcv"));
+                observed.at = Coord(static_cast<int>(integer(row, "x")), static_cast<int>(integer(row, "y")));
+                observed.target = Coord(static_cast<int>(integer(row, bridge ? "refinery_x" : "target_x")),
+                    static_cast<int>(integer(row, bridge ? "refinery_y" : "target_y")));
+                if (!bridge) {
+                    require(row.find("\"result\":\"stalled_own_origin\"") != std::string::npos,
+                        "recovery_not_a_real_stalled_own_origin");
+                    observed.blocker = static_cast<Uint32>(integer(row, "unit"));
+                    observed.failedPaths = static_cast<unsigned>(integer(row, "failed_paths"));
+                    observed.from = Coord(static_cast<int>(integer(row, "from_x")), static_cast<int>(integer(row, "from_y")));
+                    require(observed.failedPaths >= 2 && observed.target.isValid() && observed.target != observed.at,
+                        "recovery_before_failed_route_threshold_or_without_retarget");
+                    if (recording && activations.empty())
+                        require(stalledState.mcv == observed.actor && stalledState.blocker == observed.blocker
+                            && stalledState.destination == observed.at && stalledState.from == observed.from,
+                            "recovery_did_not_follow_observed_stall");
                 }
+                if (recording) {
+                    activations.push_back(observed);
+                } else {
+                    require(expectedActivation < activations.size() && observed == activations[expectedActivation],
+                        "checkpoint_activation_cycle_or_retarget_drift");
+                    ++expectedActivation;
+                }
+                SDL_Log("FIRST_OPENING_REPLAY_EVENT: house=%d branch=%s row=%s", houseID, branch, row.c_str());
             }
             require(!events.bad(), "cannot_read_activation_telemetry");
             readSequence = telemetry.sequence;
         };
         const auto inMiddle = [&] {
-            if (!activated || game->getHouse(houseID)->getNumItems(Structure_Refinery) != 0) return false;
-            const ObjectBase* object = game->getObjectManager().getObject(actor);
+            if (activations.empty() || game->getHouse(houseID)->getNumItems(Structure_Refinery) != 0) return false;
+            const auto& activation = activations.front();
+            const ObjectBase* object = game->getObjectManager().getObject(activation.actor);
             if (!object || object->getOwner() != game->getHouse(houseID)) return false;
             if (bridge) {
                 const auto* yard = dynamic_cast<const BuilderBase*>(object);
@@ -323,10 +400,11 @@ inline void run(std::unique_ptr<Game>& game, const char* requestedHouse, int min
                 return false;
             }
             const auto* mcv = dynamic_cast<const MCV*>(object);
-            const auto original = initialDestinations.find(actor);
-            return mcv && original != initialDestinations.end() && target.isValid() && target != at
-                && mcv->getDestination() == target && target != original->second
-                && target != mcv->getLocation()
+            // A delayed retry may choose the tile the MCV already reached.
+            // Wait for the queued retarget command, not for unnecessary travel.
+            return mcv && std::find(initialMcvs.begin(), initialMcvs.end(), activation.actor) != initialMcvs.end()
+                && activation.target.isValid() && activation.target != activation.at
+                && mcv->getDestination() == activation.target
                 && game->getHouse(houseID)->getNumItems(Structure_ConstructionYard) == 0;
         };
         const auto tick = [&] {
@@ -335,7 +413,18 @@ inline void run(std::unique_ptr<Game>& game, const char* requestedHouse, int min
             game->updateGameState();
             require(game->getGameCycleCount() == before + 1, "game_cycle_did_not_advance");
         };
-        std::array<Checkpoint, 3> checkpoints{{{"before"}, {"middle"}, {"after"}}};
+        std::vector<Checkpoint> checkpoints;
+        checkpoints.reserve(bridge ? 3 : 5);
+        checkpoints.push_back({"before"});
+        if (!bridge) checkpoints.push_back({"stalled"});
+        checkpoints.push_back({"middle"});
+        if (!bridge) checkpoints.push_back({"yard"});
+        checkpoints.push_back({"after"});
+        auto& beforeCheckpoint = checkpoints.front();
+        auto& middleCheckpoint = checkpoints[bridge ? 1 : 2];
+        auto& afterCheckpoint = checkpoints.back();
+        Checkpoint* stallCheckpoint = bridge ? nullptr : &checkpoints[1];
+        Checkpoint* yardCheckpoint = bridge ? nullptr : &checkpoints[3];
         for (auto& checkpoint : checkpoints) {
             const std::string prefix = "first-opening-replay-h" + std::to_string(houseID) + "-" + checkpoint.moment;
             checkpoint.savePath = prefix + ".sav";
@@ -359,6 +448,7 @@ inline void run(std::unique_ptr<Game>& game, const char* requestedHouse, int min
         const auto save = [&](Checkpoint& checkpoint) {
             checkpoint.cycle = game->getGameCycleCount();
             checkpoint.completion = completion;
+            checkpoint.activationCount = activations.size();
             require(game->saveGame(checkpoint.savePath), "cannot_save_checkpoint_world");
             checkpoint.runtime = game->saveObserverRuntime();
             std::ofstream runtime(checkpoint.runtimePath, std::ios::binary);
@@ -375,38 +465,63 @@ inline void run(std::unique_ptr<Game>& game, const char* requestedHouse, int min
             int(initialBot.botConfig().force.firstRefineryBridge), int(initialBot.botConfig().force.firstMcvSiteRecovery), configHash.c_str());
         branch = "baseline";
         game->bPause = false;
-        sampleBaseline(); save(checkpoints[0]);
+        sampleBaseline(); save(beforeCheckpoint);
         while (game->getGameCycleCount() < end) {
             tick();
-            if (!checkpoints[1].saved) readActivation();
+            const auto previousActivations = activations.size();
+            readActivation();
             observeCompletion(*game, houseID, completion);
-            const bool middle = !checkpoints[1].saved && inMiddle();
-            const bool after = !checkpoints[2].saved && completion.refinery >= 0;
-            if (after && !checkpoints[1].saved)
-                SDL_Log("FIRST_OPENING_REPLAY_MIDDLE_AUDIT: house=%d activated=%d activations=%u object=%u x=%d y=%d target_x=%d target_y=%d sequence=%llu",
-                    houseID, int(activated), activations, actor, at.x, at.y, target.x, target.y,
-                    static_cast<unsigned long long>(readSequence));
-            require(!after || checkpoints[1].saved, "refinery_completed_before_middle_checkpoint");
-            if (middle || after || game->getGameCycleCount() % kDigestStride == 0 || game->getGameCycleCount() == end)
-                sampleBaseline();
-            if (middle) {
-                SDL_Log("FIRST_OPENING_REPLAY_ACTIVATION: house=%d event=%s event_cycle=%u snapshot_cycle=%u object=%u activations=%u x=%d y=%d target_x=%d target_y=%d slab_queued=%d redirected_mcv=%d yards=%d refineries=%d",
-                    houseID, bridge ? "first_refinery_bridge" : "first_mcv_site_recovery", activationCycle,
-                    game->getGameCycleCount(), actor, activations, at.x, at.y, target.x, target.y,
-                    int(bridge), int(!bridge), game->getHouse(houseID)->getNumItems(Structure_ConstructionYard),
-                    game->getHouse(houseID)->getNumItems(Structure_Refinery));
-                save(checkpoints[1]); events.close();
+            bool stalled = stallCheckpoint && !stallCheckpoint->saved && activations.empty();
+            if (stalled) {
+                stalledState = findStall();
+                stalled = stalledState.mcv != NONE_ID;
             }
-            if (after) save(checkpoints[2]);
+            const bool middle = !middleCheckpoint.saved && inMiddle();
+            const bool yard = yardCheckpoint && !yardCheckpoint->saved && completion.yard >= 0;
+            const bool after = !afterCheckpoint.saved && completion.refinery >= 0;
+            require(bridge || activations.empty() || stallCheckpoint->saved, "recovery_before_stalled_checkpoint");
+            if ((yard || after) && !middleCheckpoint.saved)
+                SDL_Log("FIRST_OPENING_REPLAY_MIDDLE_AUDIT: house=%d activated=%d activations=%zu sequence=%llu",
+                    houseID, int(!activations.empty()), activations.size(), static_cast<unsigned long long>(readSequence));
+            require(!yard || middleCheckpoint.saved, "yard_completed_before_middle_checkpoint");
+            require(!after || middleCheckpoint.saved, "refinery_completed_before_middle_checkpoint");
+            if (stalled || middle || yard || after || previousActivations != activations.size()
+                || game->getGameCycleCount() % kDigestStride == 0 || game->getGameCycleCount() == end)
+                sampleBaseline();
+            if (stalled) {
+                logStall("save"); save(*stallCheckpoint);
+            }
+            if (middle) {
+                const auto& activation = activations.front();
+                SDL_Log("FIRST_OPENING_REPLAY_ACTIVATION: house=%d event=%s event_cycle=%u snapshot_cycle=%u object=%u activations=%zu x=%d y=%d from_x=%d from_y=%d target_x=%d target_y=%d blocker=%u failed_paths=%u slab_queued=%d redirected_mcv=%d yards=%d refineries=%d",
+                    houseID, bridge ? "first_refinery_bridge" : "first_mcv_site_recovery", activation.cycle,
+                    game->getGameCycleCount(), activation.actor, activations.size(), activation.at.x, activation.at.y,
+                    activation.from.x, activation.from.y, activation.target.x, activation.target.y,
+                    activation.blocker, activation.failedPaths, int(bridge), int(!bridge),
+                    game->getHouse(houseID)->getNumItems(Structure_ConstructionYard),
+                    game->getHouse(houseID)->getNumItems(Structure_Refinery));
+                save(middleCheckpoint);
+            }
+            if (yard) save(*yardCheckpoint);
+            if (after) save(afterCheckpoint);
         }
-        require(checkpoints[1].saved, "real_middle_activation_not_reached");
-        require(checkpoints[2].saved && completion.yard >= 0, "refinery_or_yard_not_completed_before_deadline");
-        require(checkpoints[0].cycle < checkpoints[1].cycle && checkpoints[1].cycle < checkpoints[2].cycle,
-            "checkpoint_moments_not_distinct");
+        require(middleCheckpoint.saved, "real_middle_activation_not_reached");
+        require(afterCheckpoint.saved && completion.yard >= 0, "refinery_or_yard_not_completed_before_deadline");
+        require(!completion.refineryDegrades, "first_refinery_was_not_fully_founded");
+        for (size_t i = 1; i < checkpoints.size(); ++i)
+            require(checkpoints[i - 1].saved && checkpoints[i].saved
+                && checkpoints[i - 1].cycle < checkpoints[i].cycle, "checkpoint_moments_not_distinct");
+        if (!bridge) {
+            require(stalledState.failedPaths == 1 && stallCheckpoint->cycle <= activations.front().cycle,
+                "stalled_checkpoint_not_before_failed_route_threshold");
+            require(completion.yardAt == activations.front().target, "first_yard_not_at_retargeted_origin");
+        }
         const Completion uninterrupted = completion;
         SDL_Log("FIRST_OPENING_REPLAY_BRANCH: house=%d branch=baseline start_cycle=0 end_cycle=%u checkpoints=%zu digest=%016llx yard_cycle=%d refinery_cycle=%d result=pass",
             houseID, end, baseline.size(), static_cast<unsigned long long>(baseline.back().state.combined()),
             uninterrupted.yard, uninterrupted.refinery);
+        events.close();
+        recording = false;
 
         size_t comparisons = 0;
         for (const auto& checkpoint : checkpoints) {
@@ -423,6 +538,14 @@ inline void run(std::unique_ptr<Game>& game, const char* requestedHouse, int min
             requireSwitch(loadedBot);
             require(loadedBot.botConfig().getConfigHash() == configHash, "saved_rules_config_changed");
             game->loadObserverRuntime(checkpoint.runtime);
+            startEvents();
+            expectedActivation = checkpoint.activationCount;
+            if (&checkpoint == stallCheckpoint) {
+                require(findStall() == stalledState, "saved_failed_route_counter_or_stall_changed");
+                logStall("load");
+            }
+            if (&checkpoint == &middleCheckpoint)
+                require(inMiddle(), "loaded_middle_order_or_queue_changed");
             SDL_Log("FIRST_OPENING_REPLAY_LOAD: house=%d moment=%s cycle=%u first_refinery_bridge=%d first_mcv_site_recovery=%d config_hash=%s rules_pinned=1",
                 houseID, checkpoint.moment, checkpoint.cycle, int(loadedBot.botConfig().force.firstRefineryBridge),
                 int(loadedBot.botConfig().force.firstMcvSiteRecovery), configHash.c_str());
@@ -438,20 +561,28 @@ inline void run(std::unique_ptr<Game>& game, const char* requestedHouse, int min
                     ++expected; ++checked;
                 }
                 if (game->getGameCycleCount() == end) break;
-                tick(); observeCompletion(*game, houseID, completion);
+                tick(); readActivation(); observeCompletion(*game, houseID, completion);
             }
             require(expected == baseline.end(), "continuation_missed_digest_checkpoints");
+            require(expectedActivation == activations.size(), "continuation_missed_recovery_activation");
             require(completion.yard == uninterrupted.yard && completion.refinery == uninterrupted.refinery,
                 "yard_or_refinery_completion_cycle_drift");
+            require(completion.yardObject == uninterrupted.yardObject && completion.refineryObject == uninterrupted.refineryObject
+                && completion.yardAt == uninterrupted.yardAt && completion.refineryAt == uninterrupted.refineryAt,
+                "yard_or_refinery_identity_or_site_drift");
+            require(!completion.refineryDegrades, "loaded_first_refinery_was_not_fully_founded");
             comparisons += checked;
             SDL_Log("FIRST_OPENING_REPLAY_BRANCH: house=%d branch=%s start_cycle=%u end_cycle=%u checkpoints=%zu digest=%016llx yard_cycle=%d refinery_cycle=%d result=pass",
                 houseID, checkpoint.moment, checkpoint.cycle, end, checked,
                 static_cast<unsigned long long>(baseline.back().state.combined()), completion.yard, completion.refinery);
         }
-        SDL_Log("FIRST_OPENING_REPLAY_RESULT: house=%d mode=%s before_cycle=%u middle_cycle=%u after_cycle=%u end_cycle=%u loaded=3 comparisons=%zu digest=%016llx yard_cycle=%d refinery_cycle=%d result=pass",
-            houseID, bridge ? "bridge" : "mcv_site_recovery", checkpoints[0].cycle, checkpoints[1].cycle,
-            checkpoints[2].cycle, end, comparisons, static_cast<unsigned long long>(baseline.back().state.combined()),
-            uninterrupted.yard, uninterrupted.refinery);
+        SDL_Log("FIRST_OPENING_REPLAY_RESULT: house=%d mode=%s before_cycle=%u stalled_cycle=%u middle_cycle=%u yard_checkpoint_cycle=%u after_cycle=%u activation_cycle=%u end_cycle=%u loaded=%zu comparisons=%zu digest=%016llx yard_cycle=%d yard_x=%d yard_y=%d refinery_cycle=%d refinery_x=%d refinery_y=%d foundation_degrades=%d result=pass",
+            houseID, bridge ? "bridge" : "mcv_site_recovery", beforeCheckpoint.cycle,
+            stallCheckpoint ? stallCheckpoint->cycle : 0, middleCheckpoint.cycle,
+            yardCheckpoint ? yardCheckpoint->cycle : 0, afterCheckpoint.cycle, activations.front().cycle,
+            end, checkpoints.size(), comparisons, static_cast<unsigned long long>(baseline.back().state.combined()),
+            uninterrupted.yard, uninterrupted.yardAt.x, uninterrupted.yardAt.y, uninterrupted.refinery,
+            uninterrupted.refineryAt.x, uninterrupted.refineryAt.y, int(uninterrupted.refineryDegrades));
     } catch (const std::exception& error) {
         SDL_Log("FIRST_OPENING_REPLAY_RESULT: house=%d branch=%s cycle=%u result=fail reason=%s",
             houseID, branch, game ? game->getGameCycleCount() : 0, error.what());

@@ -38,8 +38,8 @@ def fields(line):
     return dict(re.findall(r'(\w+)=([^\s]+)', line))
 
 
-def read_result(directory):
-    lines = (directory / 'run.log').read_text().splitlines()
+def read_result(directory, expected_houses=2):
+    lines = (directory / 'run.log').read_text(errors='replace').splitlines()
     houses, first, income, census, configs = {}, {}, {}, {}, {}
     digests, sites, openings, audits, result = [], [], {}, {}, None
     for line in lines:
@@ -64,7 +64,7 @@ def read_result(directory):
             digests.append((int(row['cycle']), row['digest']))
         elif 'SCENARIO_RESULT:' in line:
             result = row
-    assert result and digests and len(houses) == 2, f'Incomplete native result: {directory}'
+    assert result and digests and houses and (expected_houses is None or len(houses) == expected_houses), f'Incomplete native result: {directory}'
     activations, placements, rejections = {}, [], []
     for path in (directory / 'profile/ai-decisions').glob('*/events.jsonl'):
         with path.open() as stream:

@@ -964,16 +964,40 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             set_tests_properties(quantbot_first_mcv_site_controls_${mcv_shard} PROPERTIES TIMEOUT 600 PROCESSORS 2)
         endforeach()
         # Explicit promotion evidence, not another broad nightly/release gate.
-        dunecity_add_test(headless research NAME quantbot_first_opening_replay COMMAND ${Python3_EXECUTABLE}
-            ${CMAKE_SOURCE_DIR}/tests/ai/first-opening-promotion.py --cases replay
-            --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/first-opening-replay)
-        set_tests_properties(quantbot_first_opening_replay PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        foreach(replay_shard RANGE 0 3)
+            dunecity_add_test(headless research NAME quantbot_first_opening_replay_${replay_shard} COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/ai/first-opening-promotion.py --cases replay
+                --shard ${replay_shard} --shards 4 --build-dir ${CMAKE_BINARY_DIR}
+                --results ${CMAKE_BINARY_DIR}/first-opening-replay-${replay_shard})
+            set_tests_properties(quantbot_first_opening_replay_${replay_shard} PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        endforeach()
         foreach(opening_shard RANGE 0 15)
             dunecity_add_test(headless research NAME quantbot_first_opening_combined_${opening_shard} COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/ai/first-opening-promotion.py --cases combined
                 --shard ${opening_shard} --shards 16 --build-dir ${CMAKE_BINARY_DIR}
                 --results ${CMAKE_BINARY_DIR}/first-opening-combined-${opening_shard})
             set_tests_properties(quantbot_first_opening_combined_${opening_shard} PROPERTIES TIMEOUT 600 PROCESSORS 2)
+        endforeach()
+        foreach(expanded_group IN ITEMS multiplayer lower scenarios mcv-stall mcv-stall-controls)
+            if(expanded_group STREQUAL "multiplayer")
+                set(expanded_shards 108)
+            elseif(expanded_group STREQUAL "lower")
+                set(expanded_shards 16)
+            elseif(expanded_group STREQUAL "mcv-stall")
+                set(expanded_shards 4)
+            elseif(expanded_group STREQUAL "mcv-stall-controls")
+                set(expanded_shards 2)
+            else()
+                set(expanded_shards 128)
+            endif()
+            math(EXPR expanded_last_shard "${expanded_shards} - 1")
+            foreach(expanded_shard RANGE 0 ${expanded_last_shard})
+                dunecity_add_test(headless research NAME quantbot_first_opening_expanded_${expanded_group}_${expanded_shard} COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_SOURCE_DIR}/tests/ai/first-opening-expanded.py --group ${expanded_group}
+                    --shard ${expanded_shard} --shards ${expanded_shards} --build-dir ${CMAKE_BINARY_DIR}
+                    --results ${CMAKE_BINARY_DIR}/first-opening-expanded-${expanded_group}-${expanded_shard})
+                set_tests_properties(quantbot_first_opening_expanded_${expanded_group}_${expanded_shard} PROPERTIES TIMEOUT 600 PROCESSORS 2)
+            endforeach()
         endforeach()
         # Headless AI probes in every skirmish engine; the stats-panel probe is GUI and stays macOS-only.
         foreach(ai_mod IN ITEMS vanilla dunecity Dune2R)
