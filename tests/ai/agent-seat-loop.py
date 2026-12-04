@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Outside-the-LLM turn loop. One bounded harness CLI invocation per real game turn."""
+"""Outside-the-LLM turn loop, with explicit CLI or direct-API model calls."""
 import argparse
 from collections import Counter
 import hashlib
@@ -302,7 +302,7 @@ def observation_view(state, detail):
     return view
 
 
-def invoke(args, state, directory, knowledge, notes='', previous=None):
+def invoke(args, state, directory, knowledge, notes='', previous=None, *, standing=None):
     raw_state = dict(planning_view(state, args))
     raw_state.pop('management', None)  # Native audit events are never an unbounded model history.
     raw_payload = json.dumps(raw_state, separators=(',', ':'))
@@ -329,6 +329,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
         stdin = json.dumps(dict(management_report=report, **visible_state,
                                 decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
         engine = 'command'
+    elif args.engine == 'minimax':
+        command, stdin, engine = None, None, args.engine
     elif args.engine == 'claude':
         command = ['claude', '-p', '--safe-mode', '--tools', '', '--strict-mcp-config',
                    '--mcp-config', '{"mcpServers":{}}', '--no-session-persistence', '--output-format', 'json']
@@ -349,9 +351,9 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
             command += ['--thinking', effort]
         elif engine == 'claude':
             command += ['--effort', effort]
-        else:
+        elif engine == 'codex':
             command += ['-c', 'model_reasoning_effort="' + effort + '"']
-    if not args.command:
+    if not args.command and engine != 'minimax':
         if args.model:
             command += ['--model', args.model]
         command.append(instructions + prompt if engine == 'codex' else prompt)
@@ -361,9 +363,15 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
         suffix = '' if attempt == 0 else '.format-retry'
         started, latency = time.monotonic(), None
         try:
-            raw, latency = run_command(command, stdin, directory / f'turn-{turn}{suffix}.agent.json',
-                                       directory / f'turn-{turn}{suffix}.agent.stderr', args.agent_timeout)
-            response, usage, actual_model = decode_reply(raw, engine)
+            raw_path = directory / f'turn-{turn}{suffix}.agent.json'
+            if engine == 'minimax':
+                text, usage, actual_model, latency = args.minimax_client.complete(
+                    args.model, instructions, prompt, args.agent_timeout, raw_path, state['game_id'], effort)
+                response = parse_decision(text, usage, actual_model)
+            else:
+                raw, latency = run_command(command, stdin, raw_path,
+                                           directory / f'turn-{turn}{suffix}.agent.stderr', args.agent_timeout)
+                response, usage, actual_model = decode_reply(raw, engine)
             if response.get('game_id') != state['game_id'] or response.get('turn_id') != turn:
                 raise DecisionFormatError('game_id or turn_id does not match this paused state', usage, actual_model)
             if not isinstance(response.get('orders'), list):
@@ -377,6 +385,11 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
                         'refineries', 'harvesters', 'income_per_minute', 'army_value', 'army_value_built') or
                     type(g.get('target')) not in (int, float) or not math.isfinite(g['target']) or g['target'] < 0 for g in goals)):
                 raise DecisionFormatError('goals need supported metrics and finite nonnegative targets', usage, actual_model)
+            if standing is not None:
+                try:
+                    standing.update(response.get('standing_plan'), state)
+                except ValueError as error:
+                    raise DecisionFormatError(str(error), usage, actual_model) from error
         except DecisionFormatError as error:
             attempts.append(dict(latency_seconds=latency, tokens=error.usage, reported_model=error.model,
                                  error=str(error)))
@@ -387,16 +400,18 @@ def invoke(args, state, directory, knowledge, notes='', previous=None):
                           '. Return only the required JSON object for this unchanged paused state, with ' +
                           json.dumps(dict(game_id=state['game_id'], turn_id=turn), separators=(',', ':')) +
                           '. No explanation or Markdown.')
-            if stdin is None:
+            if engine == 'minimax':
+                prompt += correction
+            elif stdin is None:
                 command[-1] += correction
             else:
                 context['format_correction'] = correction.strip()
                 stdin = json.dumps(dict(management_report=report, **visible_state,
                                         decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
             continue
-        except (ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+        except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             attempts.append(dict(latency_seconds=latency if latency is not None else time.monotonic() - started,
-                                 tokens=None, reported_model=None, error=str(error)))
+                                 tokens=getattr(error, 'usage', None), reported_model=getattr(error, 'model', None), error=str(error)))
             error.attempts = attempts
             raise  # Infrastructure errors are not retried and never trigger a paid fallback.
         attempts.append(dict(latency_seconds=latency, tokens=usage, reported_model=actual_model))
@@ -495,8 +510,9 @@ from agent_seat_plans import StandingPlan
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     arguments(parser)
-    parser.add_argument('--engine', choices=('omp', 'claude', 'codex'), default='omp')
-    parser.add_argument('--model', help='Explicit CLI model; OMP defaults to openai-codex/gpt-6.1-sol, other engines keep their CLI default')
+    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax'), default='omp')
+    parser.add_argument('--model', help='Explicit model; OMP defaults to openai-codex/gpt-6.1-sol; MiniMax requires an approved model ID')
+    parser.add_argument('--minimax-budget', type=Path, help='Shared cache-aware USD ledger; MiniMax only, default cap USD 10')
     parser.add_argument('--command', help='Alternative command: state plus decision_context on stdin; returns a decision, optionally wrapped with decision/model/usage')
     parser.add_argument('--recall-command', help='Optional play-memory hook: reads game setup JSON, emits advisory text; OFF by default')
     parser.add_argument('--lesson-command', help='Optional post-game hook: reads real scorecard JSON and writes play lessons; OFF by default')
@@ -530,6 +546,11 @@ def main():
         args.min_decision_seconds = min(60, args.seconds)
     if args.engine == 'omp' and not args.model and not args.command:
         args.model = 'openai-codex/gpt-6.1-sol'
+    if args.engine == 'minimax' and not args.command and args.preset != 'none':
+        from agent_seat_minimax import MiniMaxClient, PRICES
+        if args.model not in PRICES or not args.minimax_budget:
+            parser.error('MiniMax requires an approved --model and --minimax-budget')
+        args.minimax_client = MiniMaxClient.from_environment(args.minimax_budget)
     if args.agent_timeout <= 0 or args.max_turns <= 0 or not 1 <= args.seconds <= 300 or not 0 <= args.min_decision_seconds <= args.seconds:
         parser.error('positive timeouts/turn bound, seconds in 1..300 and minimum interval in 0..seconds required')
     if args.plan_refresh_turns <= 0:
@@ -592,11 +613,11 @@ def main():
             else:
                 try:
                     args.plan_revision_due = turns % args.plan_refresh_turns == 0
-                    orders, metadata = invoke(args, state, game.results, knowledge, notes, previous)
+                    orders, metadata = invoke(args, state, game.results, knowledge, notes, previous, standing=standing)
                     agent_calls += len(metadata['attempts'])
                     if standing is not None:
-                        standing.update(metadata.pop('standing_plan'), state)
-                except (ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+                        metadata.pop('standing_plan')
+                except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
                     agent_calls += len(getattr(error, 'attempts', []))
                     failure = dict(type=type(error).__name__, message=str(error),
                                    turn_id=state['turn_id'], seconds=state['seconds'],

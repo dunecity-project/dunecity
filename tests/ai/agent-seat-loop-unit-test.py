@@ -232,6 +232,57 @@ class HarnessReceipts(unittest.TestCase):
                 loop.invoke(args, state, Path(directory), '')
         self.assertEqual(len(caught.exception.attempts), 2)
 
+    def test_oversized_standing_queue_gets_one_format_correction_before_commit(self):
+        state = dict(game_id='g', turn_id=4, seconds=0, economy={}, partner={}, refineries=[],
+                     builders=[dict(id=9, idle=True, options=[dict(item=41, at_unit_cap=False)])])
+        invalid = dict(game_id='g', turn_id=4, orders=[], standing_plan=[
+            dict(builder=9, orders=[dict(op='queue', item=41, count=11)])])
+        valid = dict(invalid, standing_plan=[dict(builder=9, orders=[dict(op='queue', item=41, count=2)])])
+        def raw(decision):
+            return json.dumps(dict(result=json.dumps(decision), usage=dict(input_tokens=10, output_tokens=20),
+                                   modelUsage={'claude-haiku-5-5': {}}))
+        args = SimpleNamespace(command=None, engine='claude', model='claude-haiku-5-5', effort='low',
+                               agent_timeout=5, planning_guidance='baseline', observation_detail=6)
+        plan = loop.StandingPlan()
+        with TemporaryDirectory() as directory, patch.object(loop, 'run_command',
+                side_effect=[(raw(invalid), 1.0), (raw(valid), 2.0)]):
+            _, metadata = loop.invoke(args, state, Path(directory), '', standing=plan)
+        self.assertEqual(plan.ready(state), [dict(op='queue', item=41, builder=9)])
+        self.assertEqual(len(metadata['attempts']), 2)
+        self.assertIn('at most ten', metadata['attempts'][0]['error'])
+        self.assertEqual(sum(a['tokens']['input_tokens'] for a in metadata['attempts']), 20)
+
+    def test_direct_api_format_correction_preserves_both_paid_receipts(self):
+        state = dict(game_id='g', turn_id=7, seconds=0, economy={}, partner={}, builders=[], refineries=[])
+        decision = dict(game_id='g', turn_id=7, orders=[dict(op='queue', builder=9, item=41)])
+        usage = dict(input_tokens=20, output_tokens=30, total_tokens=50, cost_usd=.000042)
+        client = SimpleNamespace()
+        args = SimpleNamespace(command=None, engine='minimax', model='MiniMax-M4', effort='low',
+                               agent_timeout=5, planning_guidance='baseline', observation_detail=6,
+                               minimax_client=client)
+        with TemporaryDirectory() as directory, patch.object(client, 'complete', create=True,
+                side_effect=[('Here is the decision: ' + json.dumps(decision), usage, 'MiniMax-M4', 1.0),
+                             (json.dumps(decision), usage, 'MiniMax-M4', 2.0)]) as call:
+            orders, metadata = loop.invoke(args, state, Path(directory), '')
+        self.assertEqual(orders, decision['orders'])
+        self.assertEqual(call.call_count, 2)
+        self.assertEqual(sum(a['tokens']['cost_usd'] for a in metadata['attempts']), .000084)
+        self.assertEqual(state['turn_id'], 7)
+
+    def test_direct_api_transport_failure_is_recorded_without_replaying_the_request(self):
+        state = dict(game_id='g', turn_id=7, seconds=0, economy={}, partner={}, builders=[], refineries=[])
+        client = SimpleNamespace()
+        args = SimpleNamespace(command=None, engine='minimax', model='MiniMax-M4', effort='low',
+                               agent_timeout=5, planning_guidance='baseline', observation_detail=6,
+                               minimax_client=client)
+        with TemporaryDirectory() as directory, patch.object(client, 'complete', create=True,
+                side_effect=TimeoutError('socket deadline')) as call:
+            with self.assertRaises(TimeoutError) as caught:
+                loop.invoke(args, state, Path(directory), '')
+        self.assertEqual(call.call_count, 1)
+        self.assertEqual(len(caught.exception.attempts), 1)
+        self.assertEqual(state['turn_id'], 7)
+
     def test_cache_tokens_are_not_omitted_or_double_counted(self):
         claude = loop.token_counts(dict(input_tokens=2, output_tokens=30, cache_creation_input_tokens=3362,
                                         cache_read_input_tokens=649))
