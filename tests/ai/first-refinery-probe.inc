@@ -49,11 +49,31 @@ inline void observe(Game& game) {
                 const bool reserved = bot->overlapsReservedStructure(x, y, size.x, size.y);
                 const bool safe = bot->siteDangerAt(Coord(x, y), size, Structure_Refinery) == 0;
                 safeShore += access && !reserved && safe;
-                SDL_Log("FIRST_REFINERY_SITE: cycle=%u house=%d x=%d y=%d in_range=%d sand_sides=%u access=%d reserved=%d safe=%d",
-                    cycle, h, x, y, int(inRange), sides, int(access), int(reserved), int(safe));
+                bool visible = true;
+                for (int ty = std::max(0, y - 1); ty <= std::min(currentGameMap->getSizeY() - 1, y + size.y); ++ty)
+                    for (int tx = std::max(0, x - 1); tx <= std::min(currentGameMap->getSizeX() - 1, x + size.x); ++tx) {
+                        const auto* tile = currentGameMap->getTile(tx, ty);
+                        visible = visible && tile->isExploredByTeam(house->getTeamID()) && !tile->isFoggedByTeam(house->getTeamID());
+                    }
+                SDL_Log("FIRST_REFINERY_SITE: cycle=%u house=%d x=%d y=%d in_range=%d sand_sides=%u access=%d reserved=%d safe=%d visible=%d",
+                    cycle, h, x, y, int(inRange), sides, int(access), int(reserved), int(safe), int(visible));
             }
         SDL_Log("FIRST_REFINERY_CENSUS: cycle=%u house=%d credits=%d physical=%d in_range=%d in_range_shore=%d shore=%d safe_shore=%d",
             cycle, h, house->getCredits(), physical, reachable, reachableShore, shore, safeShore);
+        if (bot->botConfig().force.firstRefineryBridge) {
+            for (const auto* structure : structureList) {
+                if (structure->getOwner() != house || structure->getItemID() != Structure_ConstructionYard) continue;
+                const auto* yard = static_cast<const BuilderBase*>(structure);
+                Coord refinery = Coord::Invalid();
+                int steps = 0, cost = 0;
+                const Coord slab = bot->firstRefineryBridgeSlab(yard, house->getCredits(), refinery, steps, cost);
+                SDL_Log("FIRST_REFINERY_BRIDGE_AUDIT: cycle=%u house=%d mode=%d campaign=%d lost_refineries=%d workers=%d refinery_available=%d slab_available=%d slab_x=%d slab_y=%d refinery_x=%d refinery_y=%d steps=%d cost=%d",
+                    cycle, h, int(bot->gameMode), int(bot->campaignPolicyApplies()), house->getNumLostItems(Structure_Refinery),
+                    bot->getAIHarvesterCount(), int(bot->campaignAvailableToBuild(yard, Structure_Refinery)),
+                    int(bot->campaignAvailableToBuild(yard, Structure_Slab1)), slab.x, slab.y, refinery.x, refinery.y, steps, cost);
+                break;
+            }
+        }
     }
 }
 } // namespace FirstRefineryProbe
