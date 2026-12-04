@@ -370,7 +370,7 @@ def replay(args):
                 elif row['kind'] in ('state', 'observed', 'end'):
                     if expected['turn_id'] > game.state['turn_id']:
                         delta = expected['cycle'] - game.state['cycle']
-                        actual = game.advance(max(1, (delta * 16 + 999) // 1000))
+                        actual = game.advance_cycles(max(1, delta))
                     elif row['kind'] == 'end':
                         actual = game.end_game()
                     else:
