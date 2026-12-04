@@ -939,6 +939,11 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
                 --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/rush-wave-${wave_cases})
             set_tests_properties(quantbot_rush_wave_${wave_cases} PROPERTIES TIMEOUT 300 PROCESSORS 2)
         endforeach()
+        dunecity_add_test(headless research NAME quantbot_fog_honest_diagnose COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --fog-honest-probe diagnose
+            --headless-assets --mod vanilla --level 9 --minutes 1
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/fog-honest-diagnose)
+        set_tests_properties(quantbot_fog_honest_diagnose PROPERTIES TIMEOUT 180 PROCESSORS 2)
         foreach(refinery_cases IN ITEMS rescue controls)
             dunecity_add_test(headless nightly NAME quantbot_first_refinery_${refinery_cases} COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/ai/first-refinery.py --cases ${refinery_cases}
