@@ -294,6 +294,7 @@ inline void run(std::unique_ptr<Game>& game, const char* requestedHouse, int min
                     target = bridge
                         ? Coord(static_cast<int>(integer(row, "refinery_x")), static_cast<int>(integer(row, "refinery_y")))
                         : Coord::Invalid();
+                    SDL_Log("FIRST_OPENING_REPLAY_EVENT: house=%d row=%s", houseID, row.c_str());
                 } else if (!bridge && activated
                     && row.find("\"event\":\"mcv_opening_shore\"") != std::string::npos
                     && row.find("\"result\":\"shore_found\"") != std::string::npos
@@ -375,6 +376,10 @@ inline void run(std::unique_ptr<Game>& game, const char* requestedHouse, int min
             observeCompletion(*game, houseID, completion);
             const bool middle = !checkpoints[1].saved && inMiddle();
             const bool after = !checkpoints[2].saved && completion.refinery >= 0;
+            if (after && !checkpoints[1].saved)
+                SDL_Log("FIRST_OPENING_REPLAY_MIDDLE_AUDIT: house=%d activated=%d activations=%u object=%u x=%d y=%d target_x=%d target_y=%d sequence=%llu",
+                    houseID, int(activated), activations, actor, at.x, at.y, target.x, target.y,
+                    static_cast<unsigned long long>(readSequence));
             require(!after || checkpoints[1].saved, "refinery_completed_before_middle_checkpoint");
             if (middle || after || game->getGameCycleCount() % kDigestStride == 0 || game->getGameCycleCount() == end)
                 sampleBaseline();

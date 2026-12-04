@@ -129,6 +129,8 @@ def main():
                     for source in (driver_log, directory / 'run.log'):
                         if source.is_file():
                             (destination / source.name).write_bytes(source.read_bytes())
+                    for index, source in enumerate((directory / 'profile/ai-decisions').glob('*/events.jsonl')):
+                        (destination / f'events-{index}.jsonl').write_bytes(source.read_bytes())
                     finish_game(scratch, directory, True)
                 else:
                     driver_log.unlink(missing_ok=True)
