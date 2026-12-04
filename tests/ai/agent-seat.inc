@@ -269,6 +269,23 @@ class Session {
     FILE* input=nullptr;
     FILE* output=nullptr;
     std::ofstream log;
+    FILE* video=nullptr;
+    int videoWidth=0, videoHeight=0;
+    Uint32 videoNext=0, videoLast=UINT32_MAX;
+    unsigned videoFrames=0;
+    std::vector<Uint8> videoPixels;
+    void recordVideo(bool final=false) {
+        const Uint32 cycle=game.getGameCycleCount();
+        if(!video || videoLast==cycle || (!final && cycle<videoNext)) return;
+        game.drawScreen();
+        if(SDL_RenderReadPixels(renderer,nullptr,SDL_PIXELFORMAT_RGBA32,
+                                videoPixels.data(),videoWidth*4)!=0)
+            throw std::runtime_error(std::string("video capture failed: ")+SDL_GetError());
+        if(std::fwrite(videoPixels.data(),1,videoPixels.size(),video)!=videoPixels.size())
+            throw std::runtime_error("video encoder stream closed");
+        SDL_RenderPresent(renderer);
+        videoLast=cycle; videoNext=cycle+16; ++videoFrames;
+    }
     Json alerts=Json::array();
     std::map<unsigned,std::pair<std::string,Json>> submitted;
     std::map<unsigned,std::pair<std::string,Json>> advanced;
@@ -949,7 +966,14 @@ public:
         }
         observe(true); alert("ready");
     }
-    ~Session() { seatHouse=nullptr; agentBuild=false; }
+    ~Session() {
+        if(video) {
+            std::fclose(video);
+            SDL_Log("AGENT_SEAT_VIDEO: width=%d height=%d frames=%u stride_cycles=16",
+                    videoWidth,videoHeight,videoFrames);
+        }
+        seatHouse=nullptr; agentBuild=false;
+    }
     Json request(const Json& request) {
         if(request.at("schema").integer()!=1) throw std::runtime_error("unsupported schema");
         const std::string method=request.at("method").text();
@@ -985,15 +1009,28 @@ public:
             for(int i=ItemID_FirstID;i<Num_ItemID;++i) lossBaseline[i]=house.getNumLostItems(i);
             Uint32 until=std::min(endCycle,game.getGameCycleCount()+MILLI2CYCLES(seconds*1000));
             while(!game.finished && game.getGameCycleCount()<until) {
-                game.updateGameState(); observe(); if(!alerts.items().empty()) break;
+                game.updateGameState(); observe(); recordVideo(); if(!alerts.items().empty()) break;
             }
             ++turn; Json response=state(); advanced[unsigned(requested)]={request.dump(),response}; record("state",response); return response;
         }
-        if(method=="end_game") { ended=true; Json response=state(); record("end",response); return response; }
+        if(method=="end_game") { recordVideo(true); ended=true; Json response=state(); record("end",response); return response; }
         throw std::runtime_error("unknown method");
     }
     void run() {
         auto emit=[&](const Json& value) { auto text=value.dump(); std::fwrite(text.data(),1,text.size(),output); std::fputc('\n',output); if(std::fflush(output)!=0) throw std::runtime_error("agent transport closed"); };
+        if(const char* path=std::getenv("AGENT_SEAT_VIDEO")) {
+            SDL_GetRendererOutputSize(renderer,&videoWidth,&videoHeight);
+            if(videoWidth!=960 || videoHeight!=640)
+                throw std::runtime_error("video capture requires the 960x640 viewport");
+            videoPixels.resize(size_t(videoWidth)*videoHeight*4);
+            video=std::fopen(path,"wb");
+            if(!video) throw std::runtime_error("cannot open video encoder stream");
+            for(const auto* building:structureList)
+                if(building->getOwner()==&house && building->getItemID()==Structure_ConstructionYard) {
+                    screenborder->setNewScreenCenter(building->getLocation()*TILESIZE); break;
+                }
+            recordVideo();
+        }
         Json initial=state(); record("state",initial); emit(initial);
         while(!ended) {
             std::string line; int c;

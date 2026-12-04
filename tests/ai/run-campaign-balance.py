@@ -1043,7 +1043,7 @@ else:
 # a null-texture test. The repair-capacity and city-lessons fixtures check
 # simulation, not rendering; their headless CTests explicitly opt in to this mode.
 headless_assets = args.headless_assets and not (
-    args.real_video or args.ffa_screenshot or args.scenario_screenshot
+    args.real_video or args.ffa_screenshot or args.scenario_screenshot or os.environ.get('AGENT_SEAT_VIDEO')
     or any(value is True for name, value in vars(args).items()
            if name.endswith('_probe') and name not in (
                'repair_capacity_probe', 'original_campaign_probe', 'city_lessons_probe')))
@@ -1142,7 +1142,7 @@ if args.real_video and not args.viewport:
     args.viewport = '1440x900'
 if (args.controls_probe or args.sourceforge_probe or args.stats_ui_probe or args.preplace_probe or args.sidebar_grid_probe
         or args.achievements_probe or args.zone_power_probe or args.real_video or args.ffa_screenshot
-        or args.scenario_screenshot):
+        or args.scenario_screenshot or os.environ.get('AGENT_SEAT_VIDEO')):
     if args.controls_probe: env['BALANCE_CONTROLS_PROBE'] = '1'
     if args.stats_ui_probe: env['BALANCE_STATS_UI_PROBE'] = '1'
     width, height = 640, 480
