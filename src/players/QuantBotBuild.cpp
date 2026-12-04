@@ -166,6 +166,8 @@ bool QuantBot::rushOpeningActive(int completedArmyValue) const {
         && currentGame && gameMode == GameMode::Custom && !campaignPolicyApplies() && !builderOnly()
         && (difficulty == Difficulty::Medium || difficulty == Difficulty::Hard || difficulty == Difficulty::Brutal)
         && getGameCycleCount() < MILLI2CYCLES(6 * 60000) && completedArmyValue < 2400
+        // The saved starting kit, not the survivors of an early fight, defines an opening.
+        && initialMilitaryValue < 2400 && initialItemCount[Structure_HighTechFactory] == 0
         && getHouse()->getNumItems(Structure_ConstructionYard) > 0
         && getAIRefineryBays() > 0 && getAIHarvesterCount() > 0
         && (getHouse()->hasHeavyFactory() || getHouse()->getNumItems(Structure_LightFactory) > 0);
