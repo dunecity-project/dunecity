@@ -169,11 +169,12 @@ class ReviewTests(unittest.TestCase):
         first = dict(analysis='Unknown contradiction.', general=[proposal('draft', 'Do not publish this draft.')],
                      match=[proposal('absent', 'Unobserved claim.', 'contradict')])
         second = dict(analysis='Still malformed.', general=[], match=[proposal('oversize', 'x'*261)])
-        with self.assertRaisesRegex(ValueError, '260'):
-            self.run_review([first, second])
+        skipped = self.run_review([first, second])
+        self.assertEqual(skipped['status'], 'skipped')
+        self.assertIn('260', skipped['error'])
         self.assertEqual((self.books/'playbooks.json').read_text(), text)
         self.assertEqual(self.published, [])
-        self.assertFalse((self.results/'review.json').exists())
+        self.assertEqual(json.loads((self.results/'review.json').read_text())['status'], 'skipped')
         self.assertEqual(len(json.loads((self.results/'review-attempts.json').read_text())), 2)
 
 

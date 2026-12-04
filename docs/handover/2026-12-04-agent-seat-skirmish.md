@@ -267,3 +267,5 @@ Recording regressions cover pipe backpressure/final records, corruption, recordi
 
 Completed historical state traces were transparently APFS-compressed, preserving each original path and byte sequence; every replacement passed `cmp`. Allocated storage in the two owned output roots fell by17.70GiB. No scores, decisions, replays or sole-copy failure evidence were deleted. `trace-compaction-receipts.jsonl` retains per-file allocation and identity receipts. Pinned runtimes were only about0.21GiB; full-state traces, including one4.4GB control recording, were the bulk.
 
+Malformed coach output gets one correction. If that also fails, the review is recorded **skipped**, with both raw responses, usage and exact errors retained. No lesson or supporting vote is published, existing books remain unchanged, and the scored game/batch continues without replaying decisions. A skipped review is not marked completed or counted as a model's decision-format failure.
+
