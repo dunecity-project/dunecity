@@ -603,3 +603,45 @@ Curated playbook: vanilla|size=64,base=medium,army=4,city=0,seed=7301,tech=9,cre
 Updated 2026-12-05. Empirical lessons are not rules.
 ```
 
+
+## Sol frozen-book heldout and transfer: completed,negative
+
+All16model evaluation cells and8matched QuantBot controls are scored and reviewed,with no native replay. The earlier4-game-per-arm training row is included for comparison. All use QuantBot Hard for both commanders;this is a non-ranked knowledge treatment.
+
+|Phase|Arm|Wins|Mean min|Income/min|Army built|Army lost|Exchange|Calls|Format failures|
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+|training|on|3/4|11.37|831.04|8500.00|4472.50|1.077|64|0|
+|training|off|2/4|12.08|1102.99|9000.00|6435.00|0.433|85|0|
+|training|control|2/4|13.12|1017.22|8075.00|2702.50|1.140|0|0|
+|heldout|on|4/4|11.51|1026.52|9650.00|3222.50|3.374|47|0|
+|heldout|off|4/4|11.01|1207.41|9512.50|2147.50|4.627|47|0|
+|heldout|control|2/4|12.13|1048.73|7925.00|3512.50|0.874|0|0|
+|unseen-map|on|1/4|24.35|1784.36|33312.50|32192.50|0.633|155|0|
+|unseen-map|off|2/4|23.24|2209.00|35637.50|25822.50|0.703|147|0|
+|unseen-map|control|3/4|22.37|2259.31|36312.50|17870.00|1.564|0|0|
+
+Training uses seeds44–47. Heldout uses48/49,both houses and starts,on the same generated64,mapseed7301,medium-base/no-army setup(cap30min). Transfer uses the same48/49cases on a previously unplayed generated96,mapseed9351,asymmetric fortress-base/no-army setup(cap60min),with the general book only. Transfer changes starting base as well as geometry;it does not isolate a map-size effect. ON advice remains frozen;later live reviews cannot change these evaluation prompts.
+
+**No demonstrated learning gain:** heldout wins tie4/4,but ON is slower and earns less. On transfer,ON wins1/4 versus OFF2/4 and control3/4,and again has lower income and longer games. These four-pair cells are too small for a general causal claim. The training3/4-versus2/4 advantage did not reproduce as a heldout/transfer benefit.
+
+### Sol matched curve
+
+Cells are outcome,game minutes/income per minute/exchange. House0=Harkonnen,1=Atreides.
+
+|Phase/seed/house/start|ON|OFF|QuantBot|
+|---|---|---|---|
+|training/44/0/normal|L 18.37/777.96/0.275|L 14.58/969.93/0.118|L 13.35/533.64/0.315|
+|training/45/1/swap|W 9.06/822.52/6.341|W 8.54/1236.77/7.495|W 11.50/1515.97/5.470|
+|training/46/0/swap|W 8.43/915.99/9.430|L 14.10/1003.15/0.104|L 13.70/542.77/0.255|
+|training/47/1/normal|W 9.64/807.67/3.273|W 11.08/1202.11/4.586|W 13.91/1476.48/9.229|
+|heldout/48/0/normal|W 11.48/1179.77/3.733|W 11.26/1171.16/9.367|L 10.72/539.40/0.067|
+|heldout/49/1/normal|W 14.96/940.30/1.784|W 11.08/1138.35/3.595|W 13.16/1485.26/4.109|
+|heldout/48/0/swap|W 9.89/936.04/11.738|W 9.75/1310.89/11.505|L 13.42/715.11/0.124|
+|heldout/49/1/swap|W 9.70/1049.97/3.371|W 11.94/1209.22/2.169|W 11.20/1455.14/6.311|
+|unseen-map/48/0/normal|L 28.88/1707.45/0.608|L 29.85/2037.44/0.434|L 22.62/1395.75/0.318|
+|unseen-map/49/1/normal|L 19.04/1164.61/0.160|L 21.80/1681.43/0.184|W 25.04/2123.58/2.057|
+|unseen-map/48/0/swap|W 23.28/2388.03/2.543|W 22.81/2444.93/2.695|W 19.66/2119.66/4.360|
+|unseen-map/49/1/swap|L 26.20/1877.37/0.390|W 18.51/2672.22/2.044|W 22.14/3398.28/2.789|
+
+Evidence: `heldout-learning/sol/{rows,summary}.json`,the12training receipts and24evaluation native rows(36unique game IDs). The first coordinator reported8operational errors,all `ModuleNotFoundError: agent_seat_watch` during control-review recovery after mixed old/new imports;they were not failed games. A coherent-source resumable pass recovered all8existing controls without replaying scored games. The evaluation lock stayed owned by the live resume process;no stale-lock deletion or game interruption occurred. Sonnet evaluation remains in progress.
+
