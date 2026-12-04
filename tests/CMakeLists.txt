@@ -964,10 +964,13 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             set_tests_properties(quantbot_first_mcv_site_controls_${mcv_shard} PROPERTIES TIMEOUT 600 PROCESSORS 2)
         endforeach()
         # Explicit promotion evidence, not another broad nightly/release gate.
-        dunecity_add_test(headless research NAME quantbot_first_opening_replay COMMAND ${Python3_EXECUTABLE}
-            ${CMAKE_SOURCE_DIR}/tests/ai/first-opening-promotion.py --cases replay
-            --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/first-opening-replay)
-        set_tests_properties(quantbot_first_opening_replay PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        foreach(replay_shard RANGE 0 3)
+            dunecity_add_test(headless research NAME quantbot_first_opening_replay_${replay_shard} COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/ai/first-opening-promotion.py --cases replay
+                --shard ${replay_shard} --shards 4 --build-dir ${CMAKE_BINARY_DIR}
+                --results ${CMAKE_BINARY_DIR}/first-opening-replay-${replay_shard})
+            set_tests_properties(quantbot_first_opening_replay_${replay_shard} PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        endforeach()
         foreach(opening_shard RANGE 0 15)
             dunecity_add_test(headless research NAME quantbot_first_opening_combined_${opening_shard} COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/ai/first-opening-promotion.py --cases combined
