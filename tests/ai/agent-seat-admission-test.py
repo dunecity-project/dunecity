@@ -62,6 +62,42 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(set(os.listdir('/dev/fd')), before)
         self.assertFalse((self.root / 'paid/game/launcher.log').exists())
 
+    def test_owner_limit_waits_without_reducing_other_owners_global_capacity(self):
+        first, second = self.probes
+        self.settings.update(limit=8, owner_limits=[dict(limit=3, probes=[first], results=[str(self.root/'seat')])])
+        self.policy.write_text(json.dumps(self.settings))
+        state = dict(commands='\n'.join([first]*3+[second]*2), sleeps=0)
+        def finish_one(_):
+            state['sleeps'] += 1
+            state['commands'] = '\n'.join([first]*2+[second]*2)
+        with patch('agent_seat.subprocess.check_output', side_effect=lambda *a, **k: state['commands']), \
+             patch('agent_seat.time.sleep', side_effect=finish_one), redirect_stderr(io.StringIO()):
+            with native_launch(self.build, self.root/'bench/game'):
+                self.assertEqual(live_native_probes(state['commands'], self.probes), 5)
+            with native_launch(self.build, self.root/'seat/game'):
+                self.assertEqual(live_native_probes(state['commands'], [first]), 2)
+        self.assertEqual(state['sleeps'], 1)
+
+    def test_owner_wait_releases_the_shared_admission_lock_for_other_launchers(self):
+        first, second = self.probes
+        self.settings.update(limit=8, owner_limits=[dict(limit=3, probes=[first], results=[str(self.root/'seat')])])
+        self.policy.write_text(json.dumps(self.settings))
+        state = dict(commands='\n'.join([first]*3+[second]*2), claimed=False)
+        child = ('import fcntl,sys\n'
+                 'with open(sys.argv[1], "a") as lock:\n'
+                 ' try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)\n'
+                 ' except BlockingIOError: sys.exit(23)\n')
+        def another_owner_claims(_):
+            result = subprocess.run([sys.executable, '-c', child, str(self.policy.with_suffix('.lock'))],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr.decode())
+            state.update(commands='\n'.join([first]*2+[second]*2), claimed=True)
+        with patch('agent_seat.subprocess.check_output', side_effect=lambda *a, **k: state['commands']), \
+             patch('agent_seat.time.sleep', side_effect=another_owner_claims), redirect_stderr(io.StringIO()):
+            with native_launch(self.build, self.root/'seat/game'):
+                self.assertEqual(live_native_probes(state['commands'], [first]), 2)
+        self.assertTrue(state['claimed'])
+
 
 if __name__ == '__main__':
     unittest.main()

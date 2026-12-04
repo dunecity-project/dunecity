@@ -127,31 +127,39 @@ def live_native_probes(commands, probes):
 
 @contextmanager
 def native_launch(build_dir, results=None):
-    # Optional owner policy beside an immutable scratch runtime, not in its assets.
+    # Policy lives beside immutable runtime assets; all owners share its lock.
     policy = Path(build_dir).resolve().parent.parent / 'agent-seat-admission.json'
     if not policy.exists():
         yield
         return
-    settings = json.loads(policy.read_text())
     result_dir = Path(results).resolve() if results is not None else None
-    if result_dir is not None and any(result_dir.is_relative_to(Path(prefix).resolve()) for prefix in settings.get('defer_results', [])):
-        raise RuntimeError('Native launch deferred by owner policy')
-    with policy.with_suffix('.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        announced = False
-        while True:
+    announced = False
+    while True:
+        with policy.with_suffix('.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            settings = json.loads(policy.read_text())
+            if result_dir is not None and any(result_dir.is_relative_to(Path(prefix).resolve())
+                                              for prefix in settings.get('defer_results', [])):
+                raise RuntimeError('Native launch deferred by owner policy')
+            limits = [settings]
+            limits.extend(owner for owner in settings.get('owner_limits', [])
+                          if result_dir is not None and any(result_dir.is_relative_to(Path(prefix).resolve())
+                                                           for prefix in owner['results']))
             commands = subprocess.check_output(['ps', '-axww', '-o', 'command='], text=True)
-            live = live_native_probes(commands, settings['probes'])
-            if live < settings['limit']:
-                break
+            for bound in limits:
+                live = live_native_probes(commands, bound['probes'])
+                if live >= bound['limit']:
+                    break
+            else:
+                # Retain the admission lock through the first native snapshot.
+                yield
+                return
             if not announced:
-                print(f'AGENT_SEAT_WAIT: {live} owned probes; limit {settings["limit"]}',
+                print(f'AGENT_SEAT_WAIT: {live} {bound.get("name", "global")} probes; limit {bound["limit"]}',
                       file=sys.stderr, flush=True)
                 announced = True
-            time.sleep(1)
-        # Keep the lock through the first native snapshot: that process is then
-        # visible to the next launcher, including games predating this policy.
-        yield
+        # An owner at its quota must not lock out other owners' free slots.
+        time.sleep(1)
 
 
 class Game:
