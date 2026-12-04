@@ -571,7 +571,7 @@ class SummaryTests(unittest.TestCase):
         scores.append(summary_score(20, seed=100, outcome='elimination', winner=0))
         pair = versus.summarize_scores(scores)['pairs'][0]
         self.assertEqual(pair['repeated_resolved_cells_excluded'], 1)
-        self.assertEqual(pair['pending_resolved_games'], 1)
+        self.assertEqual(pair['pending_resolved_games'], 0)
         self.assertEqual(pair['seats']['A']['pairing_points_rate'], .5)
         self.assertEqual(pair['observed']['seats']['A']['wins'], 1)
 

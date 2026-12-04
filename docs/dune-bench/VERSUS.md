@@ -1,10 +1,11 @@
 # Dune Bench: model versus model
 
-Status: experimental test-only two-seat harness. Observer and two-seat route
-parity passed, and the first 16 model games completed. **Publication is held**
-pending the house/seed/slot controls below. Those games prove the route works,
-not that this setup measures model strength fairly. Existing model-versus-QuantBot
-rows remain a separate benchmark; never mix the two ladders.
+Status: experimental test-only two-seat harness. Observer/two-seat route parity
+and the 288 free controls below passed. They reveal faction/difficulty effects
+under QuantBot's own builder, not a model ranking. **Publication of the first
+16 model games remains held**: they are route proof, not a qualified comparison.
+The corrected schedule, second start and final public adapter still need their
+own qualification. Never mix versus rows into the model-versus-QuantBot ladder.
 
 ## What the match measures
 
@@ -180,7 +181,53 @@ digest. Report wins by house, game seed and slot, separately by difficulty;
 time limits, mutual eliminations, failures and primary-role discrepancies remain
 separate. Cluster any uncertainty by map-seed block, not by duplicated role.
 The 42/43 contrast tests the observed confound, not every possible game seed.
-The control results are pending; no house or slot effect is declared absent.
+
+### Measured ready-medium controls
+
+The campaign completed all 288 views with zero failures and zero provider calls:
+144 physical games plus their primary-role complements, not 288 independent
+games. Every seed/slot/difficulty row below has all 12 map seeds. Source, binary
+and data identities match the frozen AWS runtime used for the model smoke.
+All 144 complements match the initial digest, winner house, terminal cycle and
+final digest. The evidence receipt is `none-controls288/campaign-receipt.json`;
+`physical-audit.json` contains undoubled tables and links to all compact cases.
+
+| Equal difficulty | Physical games | Harkonnen wins | Atreides wins | Time limits | Draws |
+|---|---:|---:|---:|---:|---:|
+| Medium | 48 | 1 | 47 | 0 | 0 |
+| Hard | 48 | 5 | 43 | 0 | 0 |
+| Brutal | 48 | 20 | 27 | 1 | 0 |
+
+Shared game seed 42 produced H13/A58/one time limit across 72 physical games;
+seed 43 produced H13/A59/no time limits. With Harkonnen in physical slot 0 the
+counts were H13/A58/one time limit, versus H13/A59/no time limits in slot 1.
+Winning physical slots were 0:72 wins and 1:71 wins; the time limit has no winner.
+These similar marginal counts do not prove universal seed or slot neutrality:
+the conditional cells differ.
+
+| Difficulty | Shared game seed | Harkonnen slot | Games | H wins | A wins | Time limits | Draws |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Medium | 42 | 0 | 12 | 0 | 12 | 0 | 0 |
+| Medium | 42 | 1 | 12 | 0 | 12 | 0 | 0 |
+| Medium | 43 | 0 | 12 | 1 | 11 | 0 | 0 |
+| Medium | 43 | 1 | 12 | 0 | 12 | 0 | 0 |
+| Hard | 42 | 0 | 12 | 0 | 12 | 0 | 0 |
+| Hard | 42 | 1 | 12 | 3 | 9 | 0 | 0 |
+| Hard | 43 | 0 | 12 | 2 | 10 | 0 | 0 |
+| Hard | 43 | 1 | 12 | 0 | 12 | 0 | 0 |
+| Brutal | 42 | 0 | 12 | 3 | 8 | 1 | 0 |
+| Brutal | 42 | 1 | 12 | 7 | 5 | 0 | 0 |
+| Brutal | 43 | 0 | 12 | 7 | 5 | 0 | 0 |
+| Brutal | 43 | 1 | 12 | 3 | 9 | 0 | 0 |
+
+On the original map seed 7301 at Hard, Atreides won all four physical
+game-seed/slot controls. That is opposite the H7/A1 result in the mirror and
+Sonnet–M4 sample. The controls therefore do not support a universal ready-kit
+Harkonnen advantage. They also do not isolate commander strength from builder
+policy: both-`none` lets QuantBot choose production and buildings, unlike the
+model games. A policy-by-house interaction remains a possible explanation, not
+a proved cause. Do not infer model strength from eight games or remove an
+unfavourable house. Complete crossed blocks remain required.
 
 ### Proposed complete blocks
 
@@ -194,15 +241,17 @@ must complete all four rows:
 | Atreides | Harkonnen | S | 0 | 1 |
 | Atreides | Harkonnen | S | 1 | 0 |
 
-The revised design must also keep physical roster order, team/player identities
-and observer initialization independent of the labels “primary” and “opponent”.
-Record these in the controls. Prefer fixed house-based identities and a canonical
-opening application priority, alternating houses by paired submission thereafter:
-both models then receive that opening priority when assigned the same house,
-rather than A always receiving it. If the current hooks couple any of these to
-the primary seat, decouple them on the test side and repeat none/ordinary parity
-before claiming the revised design is proven. These are proposed acceptance
-conditions, not a claim that source 764964d1 already satisfies them.
+The controls keep native QuantBot player IDs fixed by house (Harkonnen 1,
+Atreides 17). Configured team labels and roster order can vary with the primary
+role, but the hostile relationship and both-`none` physical worlds remain
+identical across all 144 complements. Do not “fix” harmless label changes;
+retain this negative control whenever roster construction changes.
+
+The revised design must give each model the same application-priority schedule
+when assigned the same house, rather than favouring whichever is named primary.
+Use a canonical opening house and continue alternating by paired submission.
+None controls cannot exercise orders, so native atomic-validation, simultaneous
+collection and scripted-builder tests remain separate acceptance requirements.
 
 Thus each model gets each house and slot on the **same** random stream. Repeating
 this for S=42 and S=43 is eight games per start/difficulty, not the old four.
@@ -220,6 +269,12 @@ Use the existing suite's `g64-s7301-fortress-a0` start family: generated symmetr
 no city, tech 9, 3000 credits and a 45-minute native limit. Preserve equal
 commanders and fog off. The existing suite contains Medium/Hard/Brutal variants;
 use the fully crossed blocks above, not its historical H42/A43 assignment.
+
+The generator's fortress tier requests eight rocket and four gun turrets, versus
+medium's two of each; three refineries versus two; and two heavy factories versus
+one, plus the advanced factory/Starport/IX/Palace infrastructure where available.
+That is a concrete defence-and-replenishment distinction, not just a bigger army
+budget. Runtime controls must still verify the actual starting kit and its power.
 
 The intended distinction is durable ready-made defence and production supporting
 economic reinforcement/attrition decisions, rather than a first-wave knockout.

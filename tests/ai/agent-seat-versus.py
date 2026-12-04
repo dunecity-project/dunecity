@@ -896,7 +896,7 @@ def _summarize_one_setup(scores, min_games, *, native_identity_known):
                 cell = f'h{seat["house"]}-s{seat["start_slot"]}'
                 group['balance'][identity][cell] += 1
                 seed_sets[pair][identity][cell][seed] += 1
-        group['pending_resolved_games'] = group['observed']['resolved_games'] - group['resolved_games']
+        group['pending_resolved_games'] = group['observed']['resolved_games'] - group['resolved_games'] - repeats
         group['distinct_seeds'] = {identity: {cell: len(values) for cell, values in counts.items()}
                                    for identity, counts in seed_sets[pair].items()}
         group['balanced'] = bool(blocks)
