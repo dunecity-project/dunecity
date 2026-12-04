@@ -35,7 +35,13 @@ INIMapEditorLoader::~INIMapEditorLoader() = default;
 */
 void INIMapEditorLoader::load() {
     checkFeatures();
-    for(int house = 0; house < NUM_PLAYER_HOUSES; ++house) {
+    const bool familyContent = ModManager::instance().isTornieFamilyContentActive();
+    if(!familyContent) {
+        for(const auto* name : {"Wildspade", "Kleshmersh", "Tharpique", "Corruptique"})
+            if(inifile->hasSection(name))
+                logError("This map uses a Tornie-family house. Select its gameplay mod before editing it.");
+    }
+    for(int house = 0; house < (familyContent ? NUM_PLAYER_HOUSES : HOUSE_WILDSPADE); ++house) {
         const auto name = getHouseNameByNumber(static_cast<HOUSETYPE>(house));
         if(inifile->hasSection(name)
            && (!isHouseAvailable(static_cast<HOUSETYPE>(house)) || house >= static_cast<int>(pMapEditor->players.size())))
