@@ -167,9 +167,21 @@ class Game:
                  mod='vanilla', level=4, fog=False, credit_floor=500, timeout=180,
                  extra_args=(), skirmish=None, custom_map=None, house='harkonnen',
                  partner_difficulty='hard', enemy_difficulty='easy', swap_starts=False,
-                 scenario_sides=None, enemy_style=None, observer=False):
+                 scenario_sides=None, enemy_style=None, observer=False, versus=False,
+                 opponent_preset='builder'):
         if preset not in ('builder', 'none'):
             raise ValueError('MVP presets: builder or none')
+        if opponent_preset not in ('builder', 'none'):
+            raise ValueError('Opponent preset must be builder or none')
+        if versus:
+            if not (skirmish or custom_map) or scenario_sides:
+                raise ValueError('Versus requires a two-house skirmish or custom map without a roster override')
+            if partner_difficulty != enemy_difficulty:
+                raise ValueError('Versus requires the same QuantBot difficulty for both armies')
+            if fog:
+                raise ValueError('The versus 0.x suite uses fog off; fog evaluation is separate')
+            if enemy_style or os.environ.get('BALANCE_HOUSE_STYLES'):
+                raise ValueError('Versus requires identical, unmodified QuantBot commanders')
         if skirmish and custom_map:
             raise ValueError('Choose one skirmish specification or custom map')
         if enemy_style and not (skirmish or custom_map):
@@ -214,7 +226,10 @@ class Game:
                             AGENT_SEAT_READ_FD=str(native_read), AGENT_SEAT_WRITE_FD=str(native_write),
                             AGENT_SEAT_FOG=str(int(fog)), AGENT_SEAT_CREDIT_FLOOR=str(credit_floor),
                             AGENT_SEAT_LOG=str(self.results / 'turns.jsonl'))
-            if observer:
+            self.env.pop('MINIMAX_API_KEY', None)
+            if versus:
+                self.env.update(AGENT_SEAT_VERSUS='1', AGENT_SEAT_OPPONENT_PRESET=opponent_preset)
+            elif observer:
                 self.env['AGENT_SEAT_OBSERVER'] = '1'
             if enemy_style:
                 self.env['BALANCE_HOUSE_STYLES'] = f'{1 if house == "harkonnen" else 0}={enemy_style}'
@@ -320,6 +335,18 @@ class Game:
 
     def __exit__(self, *_):
         self.close()
+
+
+class VersusGame(Game):
+    """One paused native match, with two isolated builder views and a paired submit."""
+    def __init__(self, build_dir, results, *, opponent_preset='builder', **kwargs):
+        super().__init__(build_dir, results, versus=True, opponent_preset=opponent_preset, **kwargs)
+        if self.state.get('mode') != 'versus' or len(self.state.get('seats', [])) != 2:
+            self.close()
+            raise RuntimeError('Native probe does not support the requested two-seat arena')
+
+    def send_orders(self, seats, **kwargs):
+        return self.request('send_orders', seats=seats, **kwargs)
 
 
 def arguments(parser):

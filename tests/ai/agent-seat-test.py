@@ -32,7 +32,7 @@ def scripted_orders(state):
             # only use the native valid-site suggestions, including real sand frontage.
             priorities = [18, 10, 7, 0, 18]
             desired = next((item for item in priorities if counts.get(item, 0) == 0), 18)
-            options.sort(key=lambda o: (o['item'] != desired, o['cost'], o['item']))
+            options.sort(key=lambda o: (o['item'] != desired, o['cost']))
             choice = next((o for o in options if o.get('sites')), None)
             if choice:
                 orders.append(dict(op='plan', builder=builder['id'], item=choice['item'], at=choice['sites'][0]))
@@ -402,6 +402,7 @@ def main():
     standing = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'), '--build-dir', str(args.build_dir), *probe_args,
                 '--results', str(results / 'standing'), '--minutes', '3', '--seconds', '120',
                 '--min-decision-seconds', '120', '--max-turns', '16', '--strategy', 'standing',
+                '--skirmish', 'size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1',
                 '--command', shlex.join([sys.executable, str(Path(__file__).resolve()), '--decide-standing'])]
     with (results / 'standing.log').open('w') as log:
         subprocess.run(standing, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)

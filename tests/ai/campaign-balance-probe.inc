@@ -144,6 +144,10 @@ int runCampaignBalanceProbe() {
     // A scenario-matrix game takes its rules from its mod, as a new Custom Game or campaign does.
     const bool scenario=std::getenv("BALANCE_SCENARIO")!=nullptr;
     const bool civWars=std::getenv("BALANCE_CIV_WARS")!=nullptr;
+    const bool agentVersus=AgentSeat::versusEnabled();
+    const bool agentObserver=agentVersus || AgentSeat::observerMode();
+    const std::string agentPreset=AgentSeat::presetFromEnv("AGENT_SEAT_PRESET");
+    const std::string opponentPreset=agentVersus ? AgentSeat::presetFromEnv("AGENT_SEAT_OPPONENT_PRESET") : "";
     if(civWars && requestedMod!="CivWars")
         throw std::runtime_error("Generated Civilization Wars needs the exact CivWars mod");
     if(std::getenv("BALANCE_DEGRADATION_PROBE") || scenario || civWars || std::getenv("BALANCE_GENOME_PHASE_DIR"))
@@ -163,11 +167,10 @@ int runCampaignBalanceProbe() {
     SDL_Log("CAMPAIGN_BALANCE_WAVE_FORMATION: %s", QuantBotConfig::waveFormationName(getQuantBotConfig().waveFormation));
     settings.general.playerName = "Campaign balance observer";
     settings.network.metaServer = "http://127.0.0.1:1/";
-    settings.gameOptions.fogOfWar = std::getenv("AGENT_SEAT_PRESET") && std::getenv("AGENT_SEAT_FOG")
+    settings.gameOptions.fogOfWar = (std::getenv("AGENT_SEAT_PRESET") || agentObserver) && std::getenv("AGENT_SEAT_FOG")
         ? std::atoi(std::getenv("AGENT_SEAT_FOG")) != 0 : false;
-    const bool agentObserver=AgentSeat::observerMode();
-    if(const char* preset=std::getenv("AGENT_SEAT_PRESET");
-       preset && (!agentObserver || std::string(preset)=="builder"))
+    if((!agentObserver && std::getenv("AGENT_SEAT_PRESET"))
+       || agentPreset=="builder" || (agentVersus && opponentPreset=="builder"))
         settings.gameOptions.planBuildingSites = true;
     if (std::getenv("BALANCE_ROCKET_TURRETS_NEED_POWER"))
         settings.gameOptions.rocketTurretsNeedPower=std::atoi(std::getenv("BALANCE_ROCKET_TURRETS_NEED_POWER"))!=0;
@@ -185,6 +188,13 @@ int runCampaignBalanceProbe() {
         frozenGameOptions.emplace(options);
         if (!frozenGameOptions->hasSection("Game Options")) throw std::runtime_error("No [Game Options] in BALANCE_GAME_OPTIONS");
         applyGameOptionsFromConfig(*frozenGameOptions, "Game Options", settings.gameOptions);
+    }
+    // An explicit pin also applies to the all-AI control with no seat preset.
+    // In particular, none/none otherwise retains the ordinary scenario default.
+    if(const char* planned=std::getenv("AGENT_SEAT_PLAN_BUILDING_SITES")) {
+        const std::string value=planned;
+        if(value!="0" && value!="1") throw std::runtime_error("AGENT_SEAT_PLAN_BUILDING_SITES must be 0 or 1");
+        settings.gameOptions.planBuildingSites=value=="1";
     }
     if (std::getenv("BALANCE_PLAN_BUILDING_PROBE") || std::getenv("BALANCE_PLAN_SERVICES_PROBE")) {
         // AiPlanBuilding plays Stefan's plan rules without concrete (tests/ai/maps/air-1v3-game-options.ini).
@@ -315,6 +325,14 @@ int runCampaignBalanceProbe() {
         init = GameInitSettings(loadSave);
     }
     const bool campaignAiOnly=std::getenv("BALANCE_CAMPAIGN_AI_ONLY")!=nullptr;
+    if(agentVersus) {
+        const HOUSETYPE other=AgentSeat::opponentHouse(humanHouse);
+        if(!scenario || scenarioSides.size()!=2 || loadSave || civWars || duel || skirmishFfa || campaignAiOnly)
+            throw std::runtime_error("versus seats need an ordinary two-sided skirmish scenario");
+        for(const auto& side:scenarioSides)
+            if((side.house!=humanHouse && side.house!=other) || side.playerClass!=partnerClass)
+                throw std::runtime_error("versus sides must be Harkonnen and Atreides with the same QuantBot difficulty");
+    }
     // Use the engine's houseless observer identity. The campaign retains its authored
     // objective house for native mission victory rules, never as the local owner.
     const bool localSpectator=std::getenv("BALANCE_LOCAL_SPECTATOR")!=nullptr || campaignAiOnly || agentObserver;
@@ -391,17 +409,35 @@ int runCampaignBalanceProbe() {
     if(localSpectator && (!game->isObserving() || !game->getGameInitSettings().isLocalSpectator()))
         throw std::runtime_error("Custom diagnostic did not create the real local observer");
     if(agentObserver) {
-        const House* controlled=game->getHouse(humanHouse);
-        int commanders=0;
-        if(controlled) for(const auto& player:controlled->getPlayerList())
-            commanders+=dynamic_cast<const QuantBot*>(player.get())!=nullptr;
-        if(!controlled || commanders!=1 || pLocalHouse || !pLocalPlayer || pLocalPlayer->getHouse())
-            throw std::runtime_error("agent observer requires one QuantBot commander and no local house");
-        for(int h=0;h<NUM_HOUSES;++h) if(const House* house=game->getHouse(h))
+        const HOUSETYPE other=agentVersus ? AgentSeat::opponentHouse(humanHouse) : HOUSE_INVALID;
+        if(pLocalHouse || !pLocalPlayer || pLocalPlayer->getHouse() || (agentVersus && game->getOutcomeHouse()))
+            throw std::runtime_error("agent observer acquired a house or unexpected objective");
+        const House* primary=game->getHouse(humanHouse);
+        const House* opposing=agentVersus ? game->getHouse(other) : nullptr;
+        if(!primary || (agentVersus && (!opposing || primary->getTeamID()==opposing->getTeamID())))
+            throw std::runtime_error("agent observer is missing its opposing houses");
+        for(int h=0;h<NUM_HOUSES;++h) if(const auto* house=game->getHouse(h)) {
+            if(agentVersus && h!=humanHouse && h!=other && house->getTeamID()!=0 && !house->getPlayerList().empty())
+                throw std::runtime_error("versus registered an extra playing house");
             for(const auto& player:house->getPlayerList())
                 if(dynamic_cast<const HumanPlayer*>(player.get()))
                     throw std::runtime_error("agent observer registered a human controller");
-        SDL_Log("AGENT_SEAT_OBSERVER: house=%d quantbot_commanders=1 registered_humans=0",int(humanHouse));
+        }
+        const std::string matchID=std::getenv("AGENT_SEAT_GAME_ID")
+            ? std::getenv("AGENT_SEAT_GAME_ID") : std::to_string(init.getRandomSeed());
+        const std::array<const House*,2> seats{primary,opposing};
+        for(size_t i=0;i<(agentVersus ? 2u : 1u);++i) {
+            const House* house=seats[i];
+            if(house->getPlayerList().size()!=1 || !dynamic_cast<const QuantBot*>(house->getPlayerList().front().get())
+               || house->getPlayerList().front()->getPlayerclass()!=partnerClass)
+                throw std::runtime_error("agent observer needs one matching QuantBot commander per seat");
+            const std::string seatID=agentVersus ? matchID+"-h"+std::to_string(house->getHouseID()) : matchID;
+            SDL_Log("AGENT_SEAT_ROSTER: match_id=%s game_id=%s house=%d team=%d player_id=%u class=%s preset=%s registered_humans=0 observing=1 plan_building_sites=%d plain_control=%d",
+                matchID.c_str(),seatID.c_str(),int(house->getHouseID()),house->getTeamID(),
+                unsigned(house->getPlayerList().front()->getPlayerID()),partnerClass.c_str(),
+                (i==0 ? agentPreset : opponentPreset).c_str(),int(game->getGameInitSettings().getGameOptions().planBuildingSites),
+                int(std::getenv("AGENT_SEAT_PLAIN_CONTROL")!=nullptr));
+        }
     }
     if(scenario && scenarioSides.empty())
         SDL_Log("PROBE_CONFIG: campaign_mode=%s mission=%d enemy=%s enemy_difficulty=%s scenario=%s reworked=%d",
@@ -820,8 +856,9 @@ int runCampaignBalanceProbe() {
     if (loadSave) for (int h = 0; h < NUM_HOUSES; ++h) if (const House* house = game->getHouse(h)) house->logUnitEconomy("loaded");
     if (civWars) {
         outcome = CivWarsMatch::run(*game, end);
-    } else if (std::getenv("AGENT_SEAT_PRESET") && !std::getenv("AGENT_SEAT_PLAIN_CONTROL")) {
-        AgentSeat::run(*game,humanHouse,end);
+    } else if ((std::getenv("AGENT_SEAT_PRESET") || agentVersus) && !std::getenv("AGENT_SEAT_PLAIN_CONTROL")) {
+        if(agentObserver && constructionYardOnly) ScenarioMatch::deployMcvs(*game);
+        outcome=AgentSeat::run(*game,humanHouse,end);
     } else if (duel) {
         FormationDuel::applyShapes(*game, duelSides);
         FormationWaveMeasure::run(*game, end, [&]() {

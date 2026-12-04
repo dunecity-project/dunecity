@@ -876,6 +876,13 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-test.py
             --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/agent-builder-seat)
         set_tests_properties(agent_builder_seat PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        dunecity_add_test(headless integration NAME agent_seat_versus_unit COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-versus-unit-test.py)
+        set_tests_properties(agent_seat_versus_unit PROPERTIES TIMEOUT 30)
+        dunecity_add_test(headless integration NAME agent_seat_versus COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-versus-test.py
+            --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/agent-seat-versus)
+        set_tests_properties(agent_seat_versus PROPERTIES TIMEOUT 300 PROCESSORS 2)
         dunecity_add_test(headless integration NAME agent_seat_observer_parity COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-observer-test.py
             --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/agent-seat-observer-parity)
