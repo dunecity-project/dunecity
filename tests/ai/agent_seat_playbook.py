@@ -147,7 +147,7 @@ hypothesis, <=260 characters","stance":"support" or "contradict"}. Reuse existin
 same claim; do not paraphrase duplicates. Prefer evaluating existing lessons over adding another.
 Contradict existing claims when evidence goes against them; do not silently add the opposite claim.
 Only mark support if THIS game actually exercised the recommendation with relevant observed evidence.
-Qualify faction-dependent advice explicitly; Harkonnen and Atreides are not a faction mirror.
+Native house 0 is Harkonnen and house 1 is Atreides. Qualify faction-dependent advice explicitly; these are not a faction mirror.
 Do not claim a lesson is proven. The updater attaches this game's real ID, date and support count.
 Empty lists are appropriate when evidence is inconclusive. Never recommend fixed map object IDs.
 """
