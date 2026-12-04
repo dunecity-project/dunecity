@@ -73,8 +73,7 @@ def main():
     args = parser.parse_args()
     args.results.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix='run-', dir=args.results))
-    style = run / 'bridge-on.ini'
-    style.write_text('[Force Concentration]\nFirstRefineryBridge=1\n')
+    style = 'first-refinery-bridge'
     probe = args.prebuilt_probe
     if probe is None:
         prepare = run / 'prepare'
