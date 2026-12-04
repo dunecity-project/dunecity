@@ -106,6 +106,7 @@ struct QuantBot::BuildPass {
     int lightBudget{};
     bool citySimEnabled{};
     bool rushArmySpending{}, rushUpgradeDelay{};
+    bool rushTransportDelay{};
     CityBoomKind cityBoom = CityBoomKind::Native;
     int cityBoomWorkers{}, cityBoomBays{};
     bool cityBoomFunding{}, cityBoomArmy{};

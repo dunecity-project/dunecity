@@ -181,6 +181,10 @@ bool QuantBot::rushThirdRefineryActive(const BuildPass& pass) const {
         && getGameCycleCount() < MILLI2CYCLES(20000) && !pass.groundThreatAsset.isValid();
 }
 
+bool QuantBot::rushTransportDelayActive(int completedArmyValue) const {
+    return botConfig().force.rushTransportDelay && rushReadyFactoryStart() && completedArmyValue < 2400;
+}
+
 bool QuantBot::rushStartKitAllowsOpening() const {
     return !botConfig().force.rushStartKitGuard || rushReadyFactoryStart();
 }
@@ -198,6 +202,13 @@ bool QuantBot::rushOpeningActive(int completedArmyValue) const {
 }
 
 bool QuantBot::rushPurchaseAdmitted(const BuildPass& pass, Uint32 item) const {
+    if (pass.rushTransportDelay
+        && ((item == Structure_HighTechFactory && pass.itemCount[Structure_HighTechFactory] == 0)
+            || (item == Unit_Carryall && pass.itemCount[Unit_Carryall] == 0))) {
+        traceDecision("rush_transport_hold", AITelemetry::Record().set("item", item)
+            .set("upgrade_delay_already_holds", pass.rushUpgradeDelay));
+        return false;
+    }
     if (!pass.rushUpgradeDelay) return true;
     switch (item) {
     case Unit_Carryall:
@@ -1304,6 +1315,8 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
         pass.rushArmySpending = f.rushArmySpending;
         pass.rushUpgradeDelay = f.rushUpgradeDelay;
     }
+    // Capture completed force before the planning pass adds queued military.
+    pass.rushTransportDelay = rushTransportDelayActive(pass.militaryValue);
     if (botConfig().force.rushStartKitGuard && !rushStartKitAllowsOpening()
         && (botConfig().force.rushArmySpending || botConfig().force.rushUpgradeDelay
             || botConfig().force.rushFirstWave || botConfig().force.rushThirdRefinery)
@@ -2269,7 +2282,7 @@ int QuantBot::harvesterInvestmentReserve(BuildPass& pass) {
 }
 
 bool QuantBot::needsFirstTransport(BuildPass& pass) {
-    if (pass.rushUpgradeDelay) return false;
+    if (pass.rushUpgradeDelay || pass.rushTransportDelay) return false;
     if (pass.fleetRatios && fleetRatioTreatment().carryallQuarters == 0) return false;
     // Preserve early carryalls while Brutal continues growing its fleet.
     if (pass.brutalEconomy ? CityEconomyInvestmentPolicy::openingWorkersNeeded(pass.itemCount[Unit_Harvester],pass.fundedHarvesterTarget)
@@ -6017,11 +6030,11 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
             candidate.reason = "unplanned_technology";
         }
     }
-    if (pass.rushUpgradeDelay)
+    if (pass.rushUpgradeDelay || pass.rushTransportDelay)
         for (auto& candidate : pass.capitalCandidates)
             if (!rushPurchaseAdmitted(pass, candidate.item)) {
                 candidate.score = 0;
-                candidate.reason = "rush_army_before_technology";
+                candidate.reason = pass.rushUpgradeDelay ? "rush_army_before_technology" : "rush_transport_before_army";
             }
     if (pass.cityBoom == CityBoomKind::Greedy && pass.cityBoomFunding)
         for (auto& candidate : pass.capitalCandidates) {
