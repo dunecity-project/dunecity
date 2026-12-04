@@ -1,0 +1,438 @@
+{
+  "schema_version": 1,
+  "suite_id": "dune-bench-versus",
+  "suite_version": "0.2.0",
+  "experimental": true,
+  "description": "Experimental self-reported Model A versus Model B builder seats with identical Hard QuantBot army commanders and observer roster, separate from Dune Bench 1.0. Stable primary is Model A; stable opponent is Model B. Cell house and start_slot describe Model A ownership, not native roles. Sixteen games fully cross medium (30 minutes) and fortress (45 minutes) starts, shared game seeds 42/43, both Model A houses and both physical slots. Each setup and game seed is one complete four-cell block. Descriptive comparisons require at least 20 games from five independent complete blocks per stratum; equal-model mirrors never produce ratings.",
+  "minimum_games_per_pairing": 16,
+  "summary_minimum_games_per_pairing": 20,
+  "harness_defaults": {
+    "primary": {
+      "strategy": "standing",
+      "wake_policy": "all",
+      "planning_guidance": "tuned",
+      "observation_detail": 6,
+      "management_report": true,
+      "effort": "low",
+      "plan_refresh_turns": 5
+    },
+    "opponent": {
+      "strategy": "standing",
+      "wake_policy": "all",
+      "planning_guidance": "tuned",
+      "observation_detail": 6,
+      "management_report": true,
+      "effort": "low",
+      "plan_refresh_turns": 5
+    }
+  },
+  "timing": {
+    "cadence": "cadence-v2",
+    "seconds": 60,
+    "min_decision_seconds": 60,
+    "min_decision_wall_seconds": 5
+  },
+  "cells": [
+    {
+      "id": "g64-s7301-medium-hard-harkonnen-g42-p0",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0
+    },
+    {
+      "id": "g64-s7301-medium-hard-harkonnen-g42-p1",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1
+    },
+    {
+      "id": "g64-s7301-medium-hard-atreides-g42-p0",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 42,
+      "start_slot": 0
+    },
+    {
+      "id": "g64-s7301-medium-hard-atreides-g42-p1",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 42,
+      "start_slot": 1
+    },
+    {
+      "id": "g64-s7301-medium-hard-harkonnen-g43-p0",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 43,
+      "start_slot": 0
+    },
+    {
+      "id": "g64-s7301-medium-hard-harkonnen-g43-p1",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 43,
+      "start_slot": 1
+    },
+    {
+      "id": "g64-s7301-medium-hard-atreides-g43-p0",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0
+    },
+    {
+      "id": "g64-s7301-medium-hard-atreides-g43-p1",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "medium",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 1800,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1
+    },
+    {
+      "id": "g64-s7301-fortress-hard-harkonnen-g42-p0",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0
+    },
+    {
+      "id": "g64-s7301-fortress-hard-harkonnen-g42-p1",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1
+    },
+    {
+      "id": "g64-s7301-fortress-hard-atreides-g42-p0",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 42,
+      "start_slot": 0
+    },
+    {
+      "id": "g64-s7301-fortress-hard-atreides-g42-p1",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 42,
+      "start_slot": 1
+    },
+    {
+      "id": "g64-s7301-fortress-hard-harkonnen-g43-p0",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 43,
+      "start_slot": 0
+    },
+    {
+      "id": "g64-s7301-fortress-hard-harkonnen-g43-p1",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "harkonnen",
+      "game_seed": 43,
+      "start_slot": 1
+    },
+    {
+      "id": "g64-s7301-fortress-hard-atreides-g43-p0",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0
+    },
+    {
+      "id": "g64-s7301-fortress-hard-atreides-g43-p1",
+      "map": {
+        "source": "generated",
+        "name": "Random 64x64 seed7301",
+        "size": 64,
+        "seed": 7301,
+        "symmetric": true
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "fortress",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 3000,
+      "tech": 9,
+      "fog": false,
+      "time_limit_seconds": 2700,
+      "difficulty": "hard",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1
+    }
+  ],
+  "seat_route": "observer"
+}

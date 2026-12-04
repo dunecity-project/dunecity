@@ -400,14 +400,15 @@ silently sharing its private memory. Different observation/strategy/report choic
 are recorded experiments, not an implicit fair same-harness model comparison.
 
 BenchSuite owns `dune-bench` 1.0; its manifest, scoring and closed schemas are
-unchanged. Versus is the separate `dune-bench-versus` suite at version `0.1.0`,
-experimental until fairness is proven. Its manifest is
-`benchmarks/dune-bench-versus/0.1.0.json`; its adapter and suite/result schemas
-live in `tools/dune-bench-versus/`. The adapter consumes BenchSuite's stable
-loop/preparation interface and reuses the public `game`, `integrity` and `harness`
-blocks unchanged per side. Both harness configurations and model identities
-are explicit in the result. Opponent flags select two models through one match
-runner, including different external harness commands; no v1 launch waits for it.
+unchanged. Versus is the separate `dune-bench-versus` suite at version `0.2.0`,
+experimental until model-match fairness is qualified. Its manifest is
+`benchmarks/dune-bench-versus/0.2.0.json`: 16 Hard games, two starts and two shared
+game seeds, each crossed over both model-A houses and physical slots. The
+unreleased 0.1 schedule is not a current comparison manifest. Adapter, summary,
+exporter and schemas live in `tools/dune-bench-versus/`. Preparation and the
+`game`, `integrity` and `harness` blocks reuse the landed version-one code unchanged.
+Public `primary`/`opponent` always mean models A/B; `native_side` records their
+actual native role. Native primary remains Harkonnen in every cell.
 
 The native match `score.json` and per-side turn JSONL must preserve source/hash,
 match identity, actual model identities, both harness identities, house/slot, seed,
@@ -419,33 +420,75 @@ built-in-AI results and show N, draws/time limits and forfeits beside every rate
 Public per-pairing entry point:
 
 ```sh
-python3 tools/dune-bench-versus/run.py --runtime /immutable/runtime \
-  --results /fresh/results --engine minimax --model MiniMax-M4 \
+python3 tools/dune-bench-versus/run.py --runtime "$PWD/../dune-bench-runtime" \
+  --results "$PWD/../dune-bench-versus-run" --engine minimax --model MiniMax-M4 \
   --opponent-engine minimax --opponent-model MiniMax-M3.1-Flash
 ```
 
-The archived 0.1 entry point runs its four route-proof cells; it is not the
-corrected comparison schedule. After calibration and the version-one base lands,
-the public adapter must enforce complete same-seed blocks and resume only
-unresolved cells. An external builder uses `--engine command`, an explicit
-`--model`, `--command 'your-builder {model}'` and a complete public
-`--harness-file`; the opponent has the same prefixed flags. Non-MiniMax engines
-require explicit model identifiers, never an implicit MiniMax label or fallback.
-Separate `--harness` and `--opponent-harness` files configure observation, reports,
-strategy and effort; neither can override the shared timing or native authority.
-Provider keys are read from the environment into the API client, never arguments.
-On managed hosts, preparation, tests and games still require the workspace/queue
-admission policy; this example does not authorize an unmanaged build or worker.
+Every playing engine, including MiniMax, requires an explicit model identifier
+on both sides. No implicit MiniMax label or provider fallback exists. External
+builders use `--engine command --model MODEL --command 'your-builder {model}'`
+and a complete `--harness-file`; the opponent has the same prefixed flags.
+`--harness` / `--opponent-harness` configure observation, reports, strategy and
+effort without changing the shared native timing or command authority.
 
-The website export is `RESULTS/result.json`, validated against
-`tools/dune-bench-versus/result.schema.json`. Use `seats[].harness` to label
-both model/harness configurations, `matches[].sides[]` for house, start slot,
-calls, tokens and cost, and `matches[]` for outcome, winner, forfeit reasons,
-attempt history and evidence hashes. `cost_basis` distinguishes API accounting
-from subscription API-equivalent estimates or unknown usage. Time limits remain
-their own outcome, not a win or an undifferentiated draw. `summary` exposes
-pairing counts/breakdowns, a head-to-head matrix and gated round-robin summaries;
-rates stay null until the required balanced sample exists.
+Declare `--billing` and `--opponent-billing` as `pay_per_use`, `subscription`
+or `unreported`. Direct MiniMax defaults to pay-per-use; other engines default
+to unreported, not an assumption about the account. `cost_usd` preserves the
+reported usage/API-equivalent receipt and `cost_basis` explains it.
+`cash_cost_usd` is null for subscriptions and unreported accounts, not zero.
+Summary accounting includes all retained attempts, including void/pending cells;
+unknown amounts remain null and decimal charges are summed without binary-float
+rounding drift.
+
+Any empty/malformed reply gets one correction; a second failure forfeits.
+Provider/native failures, including HTTP402, are voids, never model losses.
+Billing/authentication/configuration faults stop the invocation for correction;
+availability cut-offs may replay within the bounded retry allowance. Resuming
+keeps the first resolved game and verifies its retained evidence hashes. Models,
+settings and native identity cannot silently change on resume.
+
+Full results, caches and spend ledgers must stay outside the game checkout.
+Working `RESULTS/result.json` validates against `result.schema.json`, but its raw
+evidence can contain private host locations. Export sanitized copies separately:
+
+```sh
+python3 tools/dune-bench-versus/export.py \
+  --result "$PWD/../dune-bench-versus-run/result.json" \
+  --suite benchmarks/dune-bench-versus/0.2.0.json \
+  --evidence-root versus-run="$PWD/../dune-bench-versus-run" \
+  --location-root source="$PWD" \
+  --location-root runtime="$PWD/../dune-bench-runtime" \
+  --output "$PWD/../dune-bench-versus-export"
+```
+
+Repeat `--result` to collect a round robin. The export uses version one's named
+evidence roots, never original absolute paths, including inside provenance.
+`index.json` is compact and checksums the exact sanitized per-run record bytes.
+Evidence-copy hashes are rewritten; original-source hashes stay separately in
+the private sibling transfer inventory. Optional `--base-url` supplies HTTPS
+locators only: it does not upload or assert availability. Full exports belong
+in the website repository's `bench-results/`, not the game repository.
+
+Combined results must not overlap native match IDs, even identical copies under
+different run IDs. Overlaps are rejected rather than silently merging outcomes
+but double-counting charges. Distinct games retain all resolved and void-attempt
+calls and costs.
+
+The website reads `seats[].harness` for model/harness identity, and
+`matches[].{cell_id,block_id,stratum,outcome,winner_side,forfeit_reasons,attempts}`
+plus `matches[].sides[].{side,native_side,house,start_slot,calls,tokens,cost_usd,
+cost_basis,charge_type,cash_cost_usd}`. `summary.systems` resolves matrix/system
+IDs; `summary.strata`, `pairings`, `model_matrix` and `model_summary` expose
+complete-block counts and gated points. Time limits stay separate from draws.
+No numeric pairing rate appears before 20 games/five complete independent blocks
+in every stratum; mirror controls never receive a model rating. The two starts
+have equal weight. Round-robin model summaries require every declared pairing.
+Different harness configurations are different systems, not silently pooled.
+
+Keys belong only in the provider environment, never arguments or exports.
+Managed hosts still require the workspace/queue admission policy. None of these
+examples authorize a paid launch or bypass the current provider/publication holds.
 
 ## Safety and bounded progress
 
