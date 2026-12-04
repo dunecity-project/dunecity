@@ -96,8 +96,9 @@ class MiniMaxClient:
                     raw = response.read().decode()
                 http_status = 200
             except urllib.error.HTTPError as error:
-                raw, http_status = error.read().decode(), error.code
-                retry_after = error.headers.get('Retry-After') if error.headers else None
+                with error:
+                    raw, http_status = error.read().decode(), error.code
+                    retry_after = error.headers.get('Retry-After') if error.headers else None
             except OSError as error:
                 raise transient_error(str(error).replace(self._key, '[redacted]')) from error
             raw = raw.replace(self._key, '[redacted]')

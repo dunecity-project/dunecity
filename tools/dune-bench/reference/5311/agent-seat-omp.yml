@@ -1,0 +1,7 @@
+retry:
+  enabled: true
+  maxRetries: 1
+  maxDelayMs: 900000
+  waitForUsageReset: false
+  modelFallback: false
+  usageAwareFallback: false

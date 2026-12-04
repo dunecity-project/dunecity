@@ -24,6 +24,7 @@ install/
 external/
 docs/*
 !docs/handover/
+!docs/dune-bench/
 !docs/workshop.md
 !docs/workshop-validation-738.md
 !docs/index.html

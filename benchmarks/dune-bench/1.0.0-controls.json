@@ -1,0 +1,1178 @@
+{
+  "schema_version": 1,
+  "suite_id": "dune-bench",
+  "suite_version": "1.0.0",
+  "seat_route": "observer",
+  "status": "private_historical_pending_rerecord",
+  "description": "Compact references to retained private observer observations for the unchanged146-cell suite. URLs reserve the website layout; publication, privacy approval and clean-source re-recording remain pending. sha256 identifies the exact complete sanitized reference JSON, never the original external native-control bytes. New runs record native controls on their own exact build/data.",
+  "controls": [
+    {
+      "cell_id": "g64-s7301-medium-a0-medium-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "15969975708727510910",
+      "cycle": 43560,
+      "sha256": "2ab12e1da3c00a479e4a84599aa2a3abe2110ab29e3d9cb728220c31a7218072",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a0-medium-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-medium-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "17468535955976941605",
+      "cycle": 44848,
+      "sha256": "acd289812f30e7b0c19935a40efbcde111de5d5512b3cea535545b253c7cad48",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a0-medium-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-medium-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "3822794962545604032",
+      "cycle": 47225,
+      "sha256": "eb33d7b77bf0ea152777771d800d085932e1fddff9878ffabd33785bfc5b363b",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a0-medium-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-medium-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "9322517852139314708",
+      "cycle": 50209,
+      "sha256": "2b3fdc49cf4c516bfc194457944d3152d2ae1812f14a87af8c5aa0e7707be588",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a0-medium-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-hard-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "4181403226211520117",
+      "cycle": 45051,
+      "sha256": "7fe0ca6f6efa10a711e15a0da37018a39c728a0f6d41c6a5784e4eeb89ea7ac8",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a0-hard-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-hard-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "16812500162766842084",
+      "cycle": 48339,
+      "sha256": "6b46cacccb6096509fb9b38320c1cd3a6726259516c27e5c25c76fec40ba846e",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a0-hard-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-hard-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "13638417174019285110",
+      "cycle": 42750,
+      "sha256": "3fa74c96e1efa850ad0f530c28d88b96d9b36e34f34d4b736c9cff22abf66503",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a0-hard-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-hard-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "9678449975043835861",
+      "cycle": 43809,
+      "sha256": "5edbcc7065f8e16694c9363ff6b013c2a3f789c4dcf417dc31393ba42e796ca2",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a0-hard-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-brutal-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "13752773207387699590",
+      "cycle": 49752,
+      "sha256": "94d88a224ec8605f21dfff05a565fb7fee8484604207bb75620dfda552055ea6",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a0-brutal-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-brutal-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "11507937134159645583",
+      "cycle": 47370,
+      "sha256": "d59f1106aaa218efe5e62f61ba5911f4d461c533aa2264f201e5a8d5afe0202d",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a0-brutal-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-brutal-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "916530743042629821",
+      "cycle": 85333,
+      "sha256": "515962b90c4d6e86f230b24ca003b50d3fe83e9e9b4d3f57d562fd03b2b5bbe0",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a0-brutal-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-brutal-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "16649797535951412327",
+      "cycle": 45548,
+      "sha256": "98f0518d76ec4c1b1ad88f2cdc0292ef0cc56b3f880e73f9cc2b882f11f1d4c7",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a0-brutal-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7302-medium-a0-medium-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "5281563485483232991",
+      "cycle": 60761,
+      "sha256": "372946ce03feddb7d03b5d966c82c1ba12947dfac11630e64d6d59eb7a198951",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7302-medium-a0-medium-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7302-medium-a0-medium-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "17905697217222862394",
+      "cycle": 88352,
+      "sha256": "51e86cc21c6a9b33855ab76415b7ff4a602038fd0ac86926125d535dd09e5933",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7302-medium-a0-medium-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7302-medium-a0-medium-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "8952632827040004590",
+      "cycle": 46748,
+      "sha256": "a2738bd8cae37b2cf66d3052ddb22d91d64669f497e2b647f65cf126f2a8079e",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7302-medium-a0-medium-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7302-medium-a0-medium-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "40015599850608620",
+      "cycle": 56020,
+      "sha256": "3ada525b22069da4ba6e78a8aabd8dc64e55d3c6e6018ac2c9284591c4b061f7",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7302-medium-a0-medium-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7302-medium-a0-hard-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "1644120896122947706",
+      "cycle": 51533,
+      "sha256": "030bc0286c55db70b7e1c3598f562010fb563b6e3e2a5d38f2d6b09ff2f5b206",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7302-medium-a0-hard-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7302-medium-a0-hard-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "3212579572799795202",
+      "cycle": 75510,
+      "sha256": "33336a371ae08764628c7d5f56ad6f650a0997f5ce8772cf2a65f8633fb0b1ad",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7302-medium-a0-hard-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7302-medium-a0-hard-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "2402978289487768782",
+      "cycle": 46419,
+      "sha256": "4f25098f24b674978572806c34bcdd64e0095dcac695cd4fb4045db99b2d14ed",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7302-medium-a0-hard-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7302-medium-a0-hard-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "11519466162971143319",
+      "cycle": 45719,
+      "sha256": "5dee3bbdb6c2e2e1f74099aea176152e21c19a2384a894a207d8a074af8c6a57",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7302-medium-a0-hard-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7302-medium-a0-brutal-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "16384721411316652950",
+      "cycle": 45130,
+      "sha256": "a4950a3455d10b5f1f07b02d4bec24f94abc776ba58ce672a076c6efb71dc242",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7302-medium-a0-brutal-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7302-medium-a0-brutal-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "3807548244377118030",
+      "cycle": 57133,
+      "sha256": "ac3e971dd13100a88ca25e1df7bcc2be7fc7d38c769d92ad68fbc39dc8900295",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7302-medium-a0-brutal-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7302-medium-a0-brutal-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "6966754370392415447",
+      "cycle": 75725,
+      "sha256": "2720a76fab800a8fbcffbcbccc68c010cc4c79d49676c031952a69cbaaa18b09",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7302-medium-a0-brutal-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7302-medium-a0-brutal-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "8692070241413880318",
+      "cycle": 73424,
+      "sha256": "c315b997cab272da7e42320e498b72e19cd42098a32c09bbaf429d93fe9d63ec",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7302-medium-a0-brutal-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s8302-medium-a0-medium-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "8606057698913370101",
+      "cycle": 53179,
+      "sha256": "28f7d1c97ebe1a7177aefcf5f1c1922b84f207c380fb6e557afb94efce2ea249",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s8302-medium-a0-medium-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s8302-medium-a0-medium-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "17108503102821402918",
+      "cycle": 84911,
+      "sha256": "2bc917810ed87ab73240c2dd8e4321c16495735da7bce40a59de3698d7ed0f0d",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s8302-medium-a0-medium-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s8302-medium-a0-medium-atreides-g43-p0",
+      "outcome": "time_limit",
+      "digest": "12833756283149851837",
+      "cycle": 112500,
+      "sha256": "ff924512ccee96dcf1c050dcddbffe9fad2941c4e076e1f60370a5db2fea10a4",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s8302-medium-a0-medium-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s8302-medium-a0-medium-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "9273790764360674583",
+      "cycle": 54822,
+      "sha256": "4644280007a9818234a686e1f0a809baecf17135c1551b72200cc99f9cc171b0",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s8302-medium-a0-medium-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s8302-medium-a0-hard-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "9682423552504890211",
+      "cycle": 52273,
+      "sha256": "ed9b16ede2c1d75cdf373489bee45c1392d95ac33aa7cc3a16f79f9908588bc4",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s8302-medium-a0-hard-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s8302-medium-a0-hard-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "17008266151379612169",
+      "cycle": 65901,
+      "sha256": "6e5e7a88d85bdee57d700e92921ff1894ea6fdd19a6d9820874d18e05de92908",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s8302-medium-a0-hard-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s8302-medium-a0-hard-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "1290019620292704611",
+      "cycle": 46167,
+      "sha256": "9410146af2426fad2fd9e249a0a8ab74bc59fb8a4a7751d1389cedf4d6d0ced1",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s8302-medium-a0-hard-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s8302-medium-a0-hard-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "11235714355757931571",
+      "cycle": 44240,
+      "sha256": "78d3a8fcf724d55e52713ae2458fe247c56a1955ee12c090b2cf6320da9f4985",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s8302-medium-a0-hard-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s8302-medium-a0-brutal-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "3363003469370759104",
+      "cycle": 59364,
+      "sha256": "f3069c857dc1a839baaabcb3ad15abf4678d24e0eecdf3b3ea850cbb1fb7e438",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s8302-medium-a0-brutal-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s8302-medium-a0-brutal-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "7675700890761000792",
+      "cycle": 61779,
+      "sha256": "8cd1a3f54b7c5fe71a10de5b4b3952af94cc68238960e4e080661097b1b1023d",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s8302-medium-a0-brutal-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s8302-medium-a0-brutal-atreides-g43-p0",
+      "outcome": "lost",
+      "digest": "1213706510369023561",
+      "cycle": 81111,
+      "sha256": "1f890ce53f63c617a3bc2501ca945b0cc6305d557bcfdbc9d5f1a988417b3d68",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s8302-medium-a0-brutal-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s8302-medium-a0-brutal-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "7808149312250387429",
+      "cycle": 56380,
+      "sha256": "85c8b461c89819e757bdb2a5c4c4eff8d1102d1d82dc888429cc7976b60f3425",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s8302-medium-a0-brutal-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g128-s8301-medium-a0-medium-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "10194607219570443960",
+      "cycle": 123914,
+      "sha256": "dcaf5a6636039d05e7f77c147b6b16ea4da2e82c7f6e14530ec3e9c0490f6baf",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g128-s8301-medium-a0-medium-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g128-s8301-medium-a0-medium-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "17698632301115205278",
+      "cycle": 53030,
+      "sha256": "fe655e613f8f6521c4f133ca8bd10f60e392280b452586bbb15685848ece3af9",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g128-s8301-medium-a0-medium-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g128-s8301-medium-a0-medium-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "4037958029912517176",
+      "cycle": 54230,
+      "sha256": "590fe39c4b980aa4a3fccd55d17337011a4d6892f925150d2590f81eda8bdb53",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g128-s8301-medium-a0-medium-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g128-s8301-medium-a0-medium-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "5137065486376993924",
+      "cycle": 93103,
+      "sha256": "bf6e9e6a7e80c6228ae6a26cb14c5cd093fa2066b9b619fd89b5fe85e989f84a",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g128-s8301-medium-a0-medium-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g128-s8301-medium-a0-hard-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "12582715438047441265",
+      "cycle": 109205,
+      "sha256": "1d2d86e5884a980eec45cd1d0068af2932080e774c9ce182288e2953f75d6172",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g128-s8301-medium-a0-hard-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g128-s8301-medium-a0-hard-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "723966639251104029",
+      "cycle": 56498,
+      "sha256": "d6fded465a6d656452b46e7222a41bfd10f2d5c7a0cf269ec32ec5b0446a2bea",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g128-s8301-medium-a0-hard-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g128-s8301-medium-a0-hard-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "14340714839375569322",
+      "cycle": 61140,
+      "sha256": "125ac4b0c5e1047dae68b64e5c961711a5c418e1f00a53c5e4329e2b714200e6",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g128-s8301-medium-a0-hard-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g128-s8301-medium-a0-hard-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "10850921898793294538",
+      "cycle": 83128,
+      "sha256": "4889dcb5252bd2ec66adc1eb16ff3572ca4fa05137e5134b869966965b0f77d3",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g128-s8301-medium-a0-hard-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g128-s8301-medium-a0-brutal-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "5978498796568134908",
+      "cycle": 90348,
+      "sha256": "445d6c0cc2ed661bd4c2dca430c28000e16934521ef63c3f95d78037c8c658db",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g128-s8301-medium-a0-brutal-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g128-s8301-medium-a0-brutal-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "7552814016655891055",
+      "cycle": 116477,
+      "sha256": "22d9b83948aeea469e4768322fde33781a54e160cd292ee887c0d023d1649315",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g128-s8301-medium-a0-brutal-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g128-s8301-medium-a0-brutal-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "7546850441686483594",
+      "cycle": 102423,
+      "sha256": "f2b788819b154732709c90368135744188c6bf8d22e2eaac2dd463ec7590bfb7",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g128-s8301-medium-a0-brutal-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g128-s8301-medium-a0-brutal-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "5275190411704479177",
+      "cycle": 58611,
+      "sha256": "2ed27424f02ec4bfe027d302f8abe60de452530dc825879380edc89656795c77",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g128-s8301-medium-a0-brutal-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a3-medium-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "6409342445931706853",
+      "cycle": 60400,
+      "sha256": "d65acba1fdf577aceacf3d7bbb4e109de57b2906cad01970da2072c7ec506bcf",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a3-medium-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a3-medium-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "1514924122433739650",
+      "cycle": 81030,
+      "sha256": "509a4a77c06d563d32e0f795266f5088e0797dc0d329ee2207abc3c46dd100e7",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a3-medium-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a3-medium-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "12121737212235042893",
+      "cycle": 62961,
+      "sha256": "2182eb5fe68b70299c73a7b826e3e584f56159e6b7dc0816c10f1ee2f2013705",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a3-medium-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a3-medium-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "7851431016756310761",
+      "cycle": 46962,
+      "sha256": "601176db0a2de4562ae9bc225dd0bd77129758d779177c67c8d844e196d30503",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a3-medium-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a3-hard-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "4046244223065415264",
+      "cycle": 19032,
+      "sha256": "9201701037de9a9d269b763894910d9a0616d0967b0f72d1cba75661be3a46e9",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a3-hard-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a3-hard-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "3762086763376847910",
+      "cycle": 31086,
+      "sha256": "fc7db012bf9ce1d59fbe27aac214d0d5bd5335ae62c9fec9bb3196b4896cd06b",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a3-hard-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a3-hard-atreides-g43-p0",
+      "outcome": "lost",
+      "digest": "17039599242412758271",
+      "cycle": 39092,
+      "sha256": "56f077f8b7123a7d557803b7aed228e08a28b92f3418ced42a8e9f1f5fec7c7b",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a3-hard-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a3-hard-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "17940539007711697499",
+      "cycle": 49307,
+      "sha256": "9e358842e79ff1412a0e75d32dd8111c02d2511973f3f6cdfa19c078df4e472e",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a3-hard-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a3-brutal-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "3116328562525388322",
+      "cycle": 50353,
+      "sha256": "8ec16039ed323e6d985438f54648b300bb10afbfd3fea7edb282058964f25b1c",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a3-brutal-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a3-brutal-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "9665320021521906329",
+      "cycle": 34463,
+      "sha256": "b35f31d0a57d7c9afe943f4bc16e755057df2ae2b9ccd1cf33aa1fc6175e32b6",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a3-brutal-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a3-brutal-atreides-g43-p0",
+      "outcome": "lost",
+      "digest": "17539989820760895160",
+      "cycle": 42758,
+      "sha256": "d628ddc74c9b6cd923ba966f5de13665b7a8af9b72d5c9ccc49b94f918e1c2f4",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a3-brutal-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a3-brutal-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "6016938308355448085",
+      "cycle": 56664,
+      "sha256": "6cfc03e53f11f22dff124de92923991f66957e740b90db78433b9547f4dc7054",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a3-brutal-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a4-medium-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "8090562447559557507",
+      "cycle": 26575,
+      "sha256": "9975c511b51a92a7b2770f2bf3b5a74d90fe161310a6fe21688c5d06f043e7f5",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a4-medium-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a4-medium-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "463039759675772539",
+      "cycle": 35715,
+      "sha256": "27d845fc74555e981d5eeb9fe9ae4b6f2261349882e28173f13b5ea97a49326f",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a4-medium-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a4-medium-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "13058945768569849686",
+      "cycle": 36748,
+      "sha256": "e538d57faa9212b30f9db2bf6bcad6d19b30d481f939d37dd546e0b2629a02c7",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a4-medium-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a4-medium-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "10792507595582380854",
+      "cycle": 47888,
+      "sha256": "685b2012d61d7051c06c7bcfb7b4c4737f12a40c8c7b70c0eb1f8dcc3481a6ad",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a4-medium-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a4-hard-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "5251265719906191684",
+      "cycle": 19661,
+      "sha256": "b14bb9655aed5efe5b971b4505bdd05346a7ffc33825b29debc9872e2b1dc69b",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a4-hard-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a4-hard-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "13881259731921466932",
+      "cycle": 27142,
+      "sha256": "360371b6ea26eaced9259cc95b9c14ee9a8378f9a8fcf912b80c2e6f21215a1b",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a4-hard-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a4-hard-atreides-g43-p0",
+      "outcome": "lost",
+      "digest": "15231792730170092894",
+      "cycle": 16816,
+      "sha256": "19e4c1ab5aea7382df5298bd315752206d281a688324de5b00d6e28252e954ec",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a4-hard-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a4-hard-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "4075100103280021579",
+      "cycle": 20603,
+      "sha256": "6596a5a17150057266aa5a89bc81d8799ae64cdd704ac0c9b3a66138fa6e78c8",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a4-hard-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a4-brutal-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "3763371891686097146",
+      "cycle": 14705,
+      "sha256": "0af1e6246735bddf46b5f3c9556aec310b4ea4c224af47b479b771a39404497e",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a4-brutal-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a4-brutal-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "3769413408311903308",
+      "cycle": 41402,
+      "sha256": "29b57dccb72bc5dfe8c2b7f4462c0a60c19ccb92dc8492f8da7c16c72af6db01",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a4-brutal-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a4-brutal-atreides-g43-p0",
+      "outcome": "lost",
+      "digest": "16880471858353463482",
+      "cycle": 45799,
+      "sha256": "8c3082227bfa2756e8f4445f7039e4a0611662fb521eeac5a2409531907d0f18",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a4-brutal-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a4-brutal-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "11635292448453812171",
+      "cycle": 17474,
+      "sha256": "1c1257d41e34f6a070f42dc46be1771a53bb4ada1081a588026afaae2391ff5f",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-medium-a4-brutal-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a0-medium-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "99295075015131266",
+      "cycle": 114695,
+      "sha256": "f2a45d50440ddd8d4a3788216e15206b285a1d7b087f72bdd4dd1f6dda906230",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a0-medium-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a0-medium-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "17545089397039674056",
+      "cycle": 66908,
+      "sha256": "cbe43cb505fd7d5f555f9c8937ef1c834d96e1fa082ccaf5f673332378a7bf46",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a0-medium-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a0-medium-atreides-g43-p0",
+      "outcome": "lost",
+      "digest": "10071362510896240023",
+      "cycle": 50366,
+      "sha256": "2215e66301e7704b849fc2fb64abb8a38c8b5df729938e37f7b6377b5f3c8496",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a0-medium-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a0-medium-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "15978485237273405478",
+      "cycle": 52859,
+      "sha256": "2be0f13f121ac8e6e787787facb7296a90813ceb6efbf3c3e9c4cd636d2e94af",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a0-medium-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a0-hard-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "1811389555860387287",
+      "cycle": 87552,
+      "sha256": "22d935a9b4512a61fc38a1e1094bbcd30817af0bba73e07a36160dbffdbeaa77",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a0-hard-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a0-hard-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "4990463829681518052",
+      "cycle": 56433,
+      "sha256": "379ef5c76de0ba706b8995e432b09bec8c5120dce13ae7f2d55eef56095757a4",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a0-hard-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a0-hard-atreides-g43-p0",
+      "outcome": "lost",
+      "digest": "15888873997208481545",
+      "cycle": 60011,
+      "sha256": "f55e59a5425d30056741b7fb6d1b9c5a1432e64df362a2f349e80ec5ae518744",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a0-hard-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a0-hard-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "10475378013134198989",
+      "cycle": 86536,
+      "sha256": "963a1221c81b341a86d02a12269a16163c64dc5d257e16f649af746b4d05b12c",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a0-hard-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a0-brutal-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "17193531887360155388",
+      "cycle": 99121,
+      "sha256": "90205b11333d79d7130db9bc3a2839826f455675bbab5856f67dfcb5ca20f5ed",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a0-brutal-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a0-brutal-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "17225183618200495111",
+      "cycle": 85957,
+      "sha256": "613161bafd167276a6835e5d92f5826e3327b9f09780dad0721a6b5269292839",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a0-brutal-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a0-brutal-atreides-g43-p0",
+      "outcome": "lost",
+      "digest": "3507252737117171583",
+      "cycle": 49989,
+      "sha256": "773bd742a9facf6dea94dc11c9ba9db405fb7a9caf4aac9b629fce218a0a0691",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a0-brutal-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a0-brutal-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "6896590434393240908",
+      "cycle": 103352,
+      "sha256": "9e6c49cc0149de2c5283e87e6862aabe2a5df0f1739b60c11683214a54ccdc58",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a0-brutal-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a4-medium-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "17078038088709389022",
+      "cycle": 39692,
+      "sha256": "efef0b5e43eb78cdf887c5053aed9543dacacd64dc927369e60546844f632779",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a4-medium-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a4-medium-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "12425321855859538889",
+      "cycle": 58773,
+      "sha256": "2bfede20102549b464d198ae92ec9c4de8813c1632f73d0dfe6a87187a025693",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a4-medium-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a4-medium-atreides-g43-p0",
+      "outcome": "lost",
+      "digest": "17431729329031569297",
+      "cycle": 52084,
+      "sha256": "bde90951d4aae184978daba4421d05732b1020655f8fbb23115f6130f8f8229e",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a4-medium-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a4-medium-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "8665297070438063225",
+      "cycle": 105288,
+      "sha256": "6c233a7ba71aa7796bb89085768247f5d5e793e7bc2cc1688fdd1185fde70823",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a4-medium-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a4-hard-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "14654260990938289009",
+      "cycle": 30406,
+      "sha256": "06f889641521f48aaa494bda6f410b9ea6c12311c5f374f46346749facc4a88d",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a4-hard-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a4-hard-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "13574558133814209729",
+      "cycle": 56427,
+      "sha256": "e5010b3eaedf7d60575c6ff56ff08d80567b10bef24ecfdf0f1e407b1811a24f",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a4-hard-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a4-hard-atreides-g43-p0",
+      "outcome": "lost",
+      "digest": "5843278893520371291",
+      "cycle": 75336,
+      "sha256": "ea7146a92bc38017bb5b814d3233bd585f281ca316ac9766d8fe884f756c3084",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a4-hard-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a4-hard-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "17431594806714232644",
+      "cycle": 95873,
+      "sha256": "ec4a129ee173fb245cdd6c76e7a190abcaa7d7aefc965d0fc6676448dba51ae9",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a4-hard-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a4-brutal-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "16387811163688014900",
+      "cycle": 49227,
+      "sha256": "39bde1a502ca685a320100e487095f9f274c29cc0bb3c7236f8cd32a0889bd67",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a4-brutal-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a4-brutal-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "12724147579249126503",
+      "cycle": 98661,
+      "sha256": "eab046596036ffee3a5ff10536ff62af557e11331fc3e24ecd5d119694aab7a0",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a4-brutal-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a4-brutal-atreides-g43-p0",
+      "outcome": "lost",
+      "digest": "5289514210664316066",
+      "cycle": 43198,
+      "sha256": "676cc3bf48a28d0ac1abcee2a005ffb45efdc1d0c0c5749caf1b9c0f3ec1feb5",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a4-brutal-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "g64-s7301-fortress-a4-brutal-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "8923008136892729971",
+      "cycle": 67277,
+      "sha256": "ded64e8d7ec8236e3a1b5048a7036f0a2dc9c13ee4397be30e67c2c7946335b2",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/g64-s7301-fortress-a4-brutal-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "smoke-harkonnen",
+      "outcome": "time_limit",
+      "digest": "14127742912745668097",
+      "cycle": 3750,
+      "sha256": "b5c3750c8f3695d2c4a7b3f501a45da1e14afe9dba77a30fe4c287b48d340ad5",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/smoke-harkonnen.json"
+    },
+    {
+      "cell_id": "smoke-atreides",
+      "outcome": "time_limit",
+      "digest": "14289164592647539116",
+      "cycle": 3750,
+      "sha256": "e7bb1884ef73095381bb5fe8ae9498693c0f96b73329b3e072bbb2ed3a286a66",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/smoke-atreides.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-sihaya-chvrches-medium-harkonnen-g42-p0",
+      "outcome": "time_limit",
+      "digest": "17723928963430021475",
+      "cycle": 225000,
+      "sha256": "b4281b175a849c558dde6854e433cf545e47a6879c83ec568231cb021b6f611f",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-sihaya-chvrches-medium-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-sihaya-chvrches-medium-harkonnen-g42-p1",
+      "outcome": "time_limit",
+      "digest": "7572210921392337724",
+      "cycle": 225000,
+      "sha256": "0acc0f5c90c6bc370cd4d61dd66e92ae27c005177b38124675021aa8ed57393a",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-sihaya-chvrches-medium-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-sihaya-chvrches-medium-atreides-g43-p0",
+      "outcome": "time_limit",
+      "digest": "7203651064307141519",
+      "cycle": 225000,
+      "sha256": "8d941f3c5ec03d27f1c3d3e08819e0578f07f66e28f1cf15b813a57185aa0668",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-sihaya-chvrches-medium-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-sihaya-chvrches-medium-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "217802560730413495",
+      "cycle": 107190,
+      "sha256": "62a5af2ef82ad31ff33fedbb59f778866b6fbf6da2fe3a3a797ce01939890be7",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-sihaya-chvrches-medium-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-sihaya-chvrches-hard-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "18160884274785278796",
+      "cycle": 97000,
+      "sha256": "5461dc8b5cb2fb097dd1ae90ddd944c1eb0b13d05e08aede3567b5d5ed274179",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-sihaya-chvrches-hard-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-sihaya-chvrches-hard-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "6873400319508029155",
+      "cycle": 137714,
+      "sha256": "78d11d1889bb91f053dfde008ccf1556ba0bfb752fed197fadf3b110ff3db6a3",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-sihaya-chvrches-hard-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-sihaya-chvrches-hard-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "17239697141045684958",
+      "cycle": 97199,
+      "sha256": "b5559f8cb8b7bc240fc7adee2dc23267f8258ce8901f62c27dab75901b11b987",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-sihaya-chvrches-hard-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-sihaya-chvrches-hard-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "7399154511682010547",
+      "cycle": 82715,
+      "sha256": "0f7d2215e5e9c6500246a37c5f52c7e8eefc2ea4811fb1a03bfb23575ba36adb",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-sihaya-chvrches-hard-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-sihaya-chvrches-brutal-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "2520250208387891193",
+      "cycle": 89576,
+      "sha256": "3cff069c3c3ab20e74c2e77ccdda3edb5105c246bf07edb0f90178a0f5eabda8",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-sihaya-chvrches-brutal-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-sihaya-chvrches-brutal-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "16182330833207685711",
+      "cycle": 168310,
+      "sha256": "f8c523fd38f4b7b9582159bf1fdb24290bc2b228b80e273cda7ea665c030f524",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-sihaya-chvrches-brutal-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-sihaya-chvrches-brutal-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "16500370481034751174",
+      "cycle": 147083,
+      "sha256": "57b0e0a3e4ad992fb9f08a8635ac1fc8abd5b778333a84a5ed86bf5aaf0ece2a",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-sihaya-chvrches-brutal-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-sihaya-chvrches-brutal-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "1061057551174513892",
+      "cycle": 68931,
+      "sha256": "35e972c714f6bd044e119325b6b2e39dcdb30cb464665c1bf833f626c058d883",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-sihaya-chvrches-brutal-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-four-quadrants-medium-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "1459238678798737308",
+      "cycle": 109573,
+      "sha256": "d2a9a1b03a6900910ce11dff0df1a5bdd26381c9ffb5843f2da08fba5738cdd1",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-four-quadrants-medium-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-four-quadrants-medium-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "16818724019742311355",
+      "cycle": 42627,
+      "sha256": "b08322b7d22346721a64010c8dc48b5839f9c1e7602914ef438715be83e622b2",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-four-quadrants-medium-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-four-quadrants-medium-atreides-g43-p0",
+      "outcome": "time_limit",
+      "digest": "1057715533991135365",
+      "cycle": 225000,
+      "sha256": "fbd77461b202def230cb54ef0521ce5e5965f3962461fd279e9e841c2c1f3214",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-four-quadrants-medium-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-four-quadrants-medium-atreides-g43-p1",
+      "outcome": "time_limit",
+      "digest": "12589115578924537976",
+      "cycle": 225000,
+      "sha256": "c26522dba4bf6927e9513f5af0ece7e773a6d0fcf4267f84c3eeb4bd4a97ba21",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-four-quadrants-medium-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-four-quadrants-hard-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "12663434094267272543",
+      "cycle": 122690,
+      "sha256": "a9f7a0b49d6b264b7bb8408d17e692d8b7ab1197c44021af70da3b097af877a1",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-four-quadrants-hard-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-four-quadrants-hard-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "16794022011750016345",
+      "cycle": 164220,
+      "sha256": "16c53b74ca90cd9228301aa9d262bae8117b483a7821905ddc00482ce661f1e2",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-four-quadrants-hard-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-four-quadrants-hard-atreides-g43-p0",
+      "outcome": "lost",
+      "digest": "3634484375444263502",
+      "cycle": 179382,
+      "sha256": "3ee7f9b9fcb0e8ccaebb3ab0d3a64bf51ee6091978210cfc0482eeee4cf8e58c",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-four-quadrants-hard-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-four-quadrants-hard-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "769913791471270850",
+      "cycle": 105421,
+      "sha256": "89a31d6edf9cb6b56b64e659eecadafedab87415a76ddc7f19a20acebe951bb0",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-four-quadrants-hard-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-four-quadrants-brutal-harkonnen-g42-p0",
+      "outcome": "won",
+      "digest": "4486800520875524274",
+      "cycle": 137934,
+      "sha256": "fbb819e6eec4ca3bcaf2a0296b841480273397fa5ab0017e2ab28e27bcdf730c",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-four-quadrants-brutal-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-four-quadrants-brutal-harkonnen-g42-p1",
+      "outcome": "won",
+      "digest": "15113956954131944829",
+      "cycle": 137817,
+      "sha256": "4806dda387493ebf54719b856ce0daae8b71d94a9a7e64d5661e0b023eaa750f",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-four-quadrants-brutal-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-four-quadrants-brutal-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "15580889570162868413",
+      "cycle": 118658,
+      "sha256": "081595b115e7ab10f7509057c1e2a2e8e67471dde33ee6638f19ad289228f094",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-four-quadrants-brutal-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-four-quadrants-brutal-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "2694277719066211468",
+      "cycle": 123567,
+      "sha256": "508ed63b8a5135dcb7450431882b42e88c8540f4cc1aaa71ea5e0abfca61bc4e",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-four-quadrants-brutal-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-tuono-orac-medium-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "11969241868869335740",
+      "cycle": 65530,
+      "sha256": "310150faf47f0ad2fa2e59132f872f5b487f70cffc09b6e198c5a30ba33ca62c",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-tuono-orac-medium-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-tuono-orac-medium-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "861738473431320175",
+      "cycle": 60250,
+      "sha256": "18e8c42cf01df2e7bc88f2ecbe0d34cb4eff924da70f7b837bb02e7f8e692fe5",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-tuono-orac-medium-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-tuono-orac-medium-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "9836038893494807191",
+      "cycle": 195485,
+      "sha256": "7bc8499e9fecedb1534f4d03681f1cb4cae0290ba4c87a810456d3e6f30d3b2b",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-tuono-orac-medium-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-tuono-orac-hard-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "5652471247429733856",
+      "cycle": 47529,
+      "sha256": "7633eee886a9a99e7d1ad6b2e2143bbd63cd2ca9d5eace809bbcb7883d4a4cf2",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-tuono-orac-hard-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-tuono-orac-hard-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "6171349256074486695",
+      "cycle": 50127,
+      "sha256": "6a6c779964220a5939aad2b82a1c29b0a7f459145c6786043e70d5bfe7da671c",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-tuono-orac-hard-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-tuono-orac-hard-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "15395629180217096500",
+      "cycle": 69783,
+      "sha256": "c9ef941e5e65d3e5f85b28e944c0feb526d77fc167b234cb1905ccb7575bc464",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-tuono-orac-hard-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-tuono-orac-brutal-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "8920663714619779566",
+      "cycle": 44795,
+      "sha256": "ea746de149b6e72fa4ac1230be8d1bd70b33be7609b797dfbb0a16489aa470ef",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-tuono-orac-brutal-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-tuono-orac-brutal-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "3892563757849079044",
+      "cycle": 126011,
+      "sha256": "47a8798e9721a8fe2801e965d33a5e260bad42ac571ca37479127b67aaa6be60",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-tuono-orac-brutal-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "a-2p-32x128-canyon-medium-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "12653869189119728892",
+      "cycle": 146655,
+      "sha256": "ae804f62d3e42b11308bf4b720bbcabc5035afdfc4fc9ea4dfb5511b8762d89a",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-32x128-canyon-medium-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "a-2p-32x128-canyon-brutal-harkonnen-g42-p0",
+      "outcome": "lost",
+      "digest": "7334359119834095741",
+      "cycle": 139712,
+      "sha256": "fd622213c7713b01fcb1032253b47d5f1e3436c25963c2de1c2114c54bd2bdc0",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-32x128-canyon-brutal-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "a-2p-32x128-canyon-brutal-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "9318302007601546015",
+      "cycle": 127902,
+      "sha256": "d73b3e53bc42add488f1e92eeec44e9961f3b4ba14bb71c450f936d08cac0614",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-32x128-canyon-brutal-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "a-2p-32x128-canyon-brutal-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "13304458825964473234",
+      "cycle": 108627,
+      "sha256": "688c801b59bbbc25776fea8a2bef1fbdf3d281f669d987f51b534d5a3354c44a",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-32x128-canyon-brutal-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-tuono-orac-medium-atreides-g43-p1",
+      "outcome": "won",
+      "digest": "16745342908106390385",
+      "cycle": 206400,
+      "sha256": "7e2f097959dd5b0ad257dbc589a96751642121e28171f390c67ac77e7d4a2320",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-tuono-orac-medium-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-tuono-orac-hard-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "18444483697072219508",
+      "cycle": 101664,
+      "sha256": "fe2c938aa20dcf99696af94e60f6c8919a7bb369b323fe19077a29a45be3293a",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-tuono-orac-hard-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-tuono-orac-brutal-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "2429472003627240442",
+      "cycle": 84930,
+      "sha256": "59efce02037acb7bf16a64f844dbefb13abc52f55c7794156e6b7808feb8f798",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-tuono-orac-brutal-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "a-2p-128x128-1v1-tuono-orac-brutal-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "2193791025116897970",
+      "cycle": 91118,
+      "sha256": "753186a2835d5d42211651ae010f221b55cbebd622ff3b24f1065a31a3363d42",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-128x128-1v1-tuono-orac-brutal-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "a-2p-32x128-canyon-medium-harkonnen-g42-p1",
+      "outcome": "time_limit",
+      "digest": "16522214576354869631",
+      "cycle": 168750,
+      "sha256": "6975e1a63a6d961e7315a982ac36872110754ff28d3e9b0f6d66616240a22240",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-32x128-canyon-medium-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "a-2p-32x128-canyon-medium-atreides-g43-p0",
+      "outcome": "won",
+      "digest": "14382981761103541086",
+      "cycle": 156992,
+      "sha256": "1517d17e37dab3c3e332ba7295c489c4fe0e5b3d216ea7d863c0a082ba5774e9",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-32x128-canyon-medium-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "a-2p-32x128-canyon-medium-atreides-g43-p1",
+      "outcome": "time_limit",
+      "digest": "11854562899653099731",
+      "cycle": 168750,
+      "sha256": "fec98846b5cd9739f5d17c1c5477e5a72fe2b22cfac24647df2311546c0f301f",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-32x128-canyon-medium-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "a-2p-32x128-canyon-hard-harkonnen-g42-p0",
+      "outcome": "time_limit",
+      "digest": "14305749622060405080",
+      "cycle": 168750,
+      "sha256": "300fa775b10c65309591f9fecf226cc1ef4b01b71b1b834cbbcf9cf04066d348",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-32x128-canyon-hard-harkonnen-g42-p0.json"
+    },
+    {
+      "cell_id": "a-2p-32x128-canyon-hard-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "3924391950548847770",
+      "cycle": 92641,
+      "sha256": "356d4c5693077da92fbeb665e1725b2d7e8b4da6c29ed1ccdf8ba933bf967517",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-32x128-canyon-hard-harkonnen-g42-p1.json"
+    },
+    {
+      "cell_id": "a-2p-32x128-canyon-hard-atreides-g43-p0",
+      "outcome": "lost",
+      "digest": "14481441981069479480",
+      "cycle": 90425,
+      "sha256": "b0a301aba3d8f4b34ac2e2a64b796ef959286d34ae51b7255a891db751ea6369",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-32x128-canyon-hard-atreides-g43-p0.json"
+    },
+    {
+      "cell_id": "a-2p-32x128-canyon-hard-atreides-g43-p1",
+      "outcome": "lost",
+      "digest": "4035171938249808062",
+      "cycle": 77104,
+      "sha256": "aadd68cd726ddd0ff40abab38eba5d46e616d243989fcf7a661d8d79872a26bd",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-32x128-canyon-hard-atreides-g43-p1.json"
+    },
+    {
+      "cell_id": "a-2p-32x128-canyon-brutal-harkonnen-g42-p1",
+      "outcome": "lost",
+      "digest": "6266071323950122355",
+      "cycle": 83107,
+      "sha256": "86fad82bb6bb620e61ee9920fdefd005ab1449d293763f08f51b25d9d9752426",
+      "url": "https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/records/a-2p-32x128-canyon-brutal-harkonnen-g42-p1.json"
+    }
+  ]
+}

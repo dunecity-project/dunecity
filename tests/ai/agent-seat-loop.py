@@ -14,7 +14,7 @@ import signal
 import subprocess
 import sys
 import time
-from agent_seat import arguments, game_from_args
+from agent_seat import NativeShutdownError, arguments, game_from_args, request_bytes
 from agent_seat_report import ManagementReport, compact_state
 from agent_seat_watch import write_watch_page
 
@@ -207,8 +207,11 @@ def admitted_command(command, payload, stdout_path, stderr_path, timeout):
                 pass
             process.wait()
     if stdout_path.stat().st_size > 2 * 1024 * 1024:
-        raise ValueError('Agent/hook response exceeds 2 MiB')
-    return stdout_path.read_text(), time.monotonic() - start
+        raise DecisionFormatError('Agent/hook response exceeds 2 MiB', None, None)
+    try:
+        return stdout_path.read_text(encoding='utf-8'), time.monotonic() - start
+    except UnicodeDecodeError as error:
+        raise DecisionFormatError('Agent/hook response is not UTF-8 text', None, None) from error
 
 
 def run_command(command, payload, stdout_path, stderr_path, timeout):
@@ -236,17 +239,23 @@ class DecisionFormatError(ValueError):
 
 
 def parse_decision(text, usage, model):
+    if not isinstance(text, str):
+        raise DecisionFormatError('Agent decision must be JSON text', usage, model)
     try:
         return decision_json(text)
     except ValueError as error:
         raise DecisionFormatError(error, usage, model) from error
 
 
+def reject_nonfinite(value):
+    raise ValueError('Non-finite JSON number: ' + value)
+
+
 def decision_json(text):
     """Unwrap one Markdown JSON fence, not prose or a guessed JSON substring."""
     text = text.strip()
     fenced = re.fullmatch(r'```(?:json)?\s*\n(.*?)\n```', text, re.DOTALL)
-    value = json.loads(fenced.group(1) if fenced else text)
+    value = json.loads(fenced.group(1) if fenced else text, parse_constant=reject_nonfinite)
     if not isinstance(value, dict):
         raise ValueError('Agent decision must be a JSON object')
     return value
@@ -255,20 +264,23 @@ def decision_json(text):
 def decode_reply(raw, engine):
     """Retain the provider's usage receipt; never estimate missing token counts."""
     if engine == 'command':
-        response = json.loads(raw)
+        response = parse_decision(raw, None, None)
         if 'decision' in response:
-            return response['decision'], response.get('usage'), response.get('model')
+            decision, usage, model = response['decision'], response.get('usage'), response.get('model')
+            if not isinstance(decision, dict):
+                raise DecisionFormatError('Agent decision must be a JSON object', usage, model)
+            return decision, usage, model
         return response, None, None
     if engine == 'claude':
-        result = json.loads(raw)
+        result = parse_decision(raw, None, None)
         if result.get('is_error'):
             raise RuntimeError('Claude Code reported an error: ' + str(result.get('result')))
         model = result.get('model') or next(iter(result.get('modelUsage', {})), None)
         usage = result.get('usage')
-        return parse_decision(result['result'], usage, model), usage, model
+        return parse_decision(result.get('result'), usage, model), usage, model
     response, usage, model, last_error = None, None, None, None
     for line in raw.splitlines():
-        event = json.loads(line)
+        event = parse_decision(line, usage, model)
         if engine == 'codex':
             if event.get('type') == 'item.completed' and event.get('item', {}).get('type') == 'agent_message':
                 response = parse_decision(event['item']['text'], usage, model)
@@ -289,7 +301,7 @@ def decode_reply(raw, engine):
     if response is None:
         if last_error:
             raise RuntimeError('OMP did not recover its provider error: ' + str(last_error))
-        raise ValueError('CLI did not return a complete JSON decision; raw output is retained')
+        raise DecisionFormatError('CLI did not return a complete JSON decision; raw output is retained', usage, model)
     return response, usage, model
 
 
@@ -398,10 +410,17 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                 raw, latency = run_command(command, stdin, raw_path,
                                            directory / f'turn-{turn}{suffix}.agent.stderr', args.agent_timeout)
                 response, usage, actual_model = decode_reply(raw, engine)
-            if response.get('game_id') != state['game_id'] or response.get('turn_id') != turn:
+            if (response.get('game_id') != state['game_id'] or
+                    type(response.get('turn_id')) is not int or response.get('turn_id') != turn):
                 raise DecisionFormatError('game_id or turn_id does not match this paused state', usage, actual_model)
-            if not isinstance(response.get('orders'), list):
-                raise DecisionFormatError('orders must be an array', usage, actual_model)
+            if (not isinstance(response.get('orders'), list) or len(response['orders']) > 64 or
+                    any(not isinstance(order, dict) for order in response['orders'])):
+                raise DecisionFormatError('orders must be an array of at most 64 order objects', usage, actual_model)
+            try:
+                request_bytes(dict(schema=1, method='send_orders', game_id=state['game_id'],
+                                   turn_id=turn, orders=response['orders']))
+            except ValueError as error:
+                raise DecisionFormatError(error, usage, actual_model) from error
             next_notes = response.get('notes', notes)
             if not isinstance(next_notes, str) or len(next_notes) > 4000:
                 raise DecisionFormatError('notes must be a string of at most 4000 characters', usage, actual_model)
@@ -621,8 +640,8 @@ def main():
     parser.add_argument('--management-report', action=argparse.BooleanOptionalAction, default=True,
                         help='Lead model turns with a compact management report; readable report.md is always saved')
     parser.add_argument('--dataset', nargs='?', type=Path,
-                        const=Path('/Users/stefan/Documents/projects/outputs/agent-seat-dataset'),
-                        help='Append this finished game to the curated dataset (optional output directory; OFF by default)')
+                        const=True,
+                        help='Append this finished game to the curated dataset (default: RESULTS/dataset; OFF by default)')
     parser.add_argument('--watch-page', action='store_true',
                         help='Save RESULTS/watch.html: an offline build timeline, not an engine replay')
     parser.add_argument('--playbook-dir', type=Path, help='Curated playbooks mirrored to dunecity-play; never raw recall')
@@ -633,6 +652,8 @@ def main():
     parser.add_argument('--review-model', default='openai-codex/gpt-6.1-sol')
     parser.set_defaults(minutes=20)
     args = parser.parse_args()
+    if args.dataset is True:
+        args.dataset = args.results / 'dataset'
     if args.min_decision_seconds is None:
         args.min_decision_seconds = min(60, args.seconds)
     if args.engine == 'omp' and not args.model and not args.command:
@@ -732,7 +753,9 @@ def main():
                     agent_calls += len(getattr(error, 'attempts', []))
                     failure = dict(type=type(error).__name__, message=str(error),
                                    turn_id=state['turn_id'], seconds=state['seconds'],
-                                   attempts=getattr(error, 'attempts', []))
+                                   attempts=getattr(error, 'attempts', []),
+                                   retryable=bool(getattr(error, 'retryable', False) or isinstance(
+                                       error, (TimeoutError, ConnectionError, subprocess.TimeoutExpired))))
                     (game.results / 'failure.json').write_text(json.dumps(failure, indent=2) + '\n')
                     break
             direct_count = len(orders)
@@ -787,7 +810,11 @@ def main():
                 setup['reported_model'] = metadata['reported_model']
             print(json.dumps(entry, separators=(',', ':')), flush=True)
             state = next_state
-        final = game.end_game()
+        try:
+            final = game.end_game()
+        except NativeShutdownError as error:
+            final = error.final_state
+            final['native_shutdown_failure'] = dict(message=str(error), returncode=game.process.returncode)
         end_report = reporter.render(final, notes, standing.context() if standing is not None else [], goals, final=True)
         with report_file.open('a') as report_log:
             report_log.write(end_report + '\n')
