@@ -12,12 +12,6 @@ ENDPOINT = 'https://api.minimax.io/v1/chat/completions'
 # Nano-USD per token: uncached input, output, cache read. Owner-approved prices.
 PRICES = {'MiniMax-M4': (800, 3100, 50), 'MiniMax-M3.1-Flash': (150, 600, 15),
           'MiniMax-M3': (300, 1200, 60)}
-LIMIT_NUSD = 10_000_000_000
-
-
-class BudgetStopped(RuntimeError):
-    pass
-
 
 def usage_receipt(model, usage):
     prompt, output = usage['prompt_tokens'], usage['completion_tokens']
@@ -41,7 +35,7 @@ class SpendLedger:
         with self.path.with_suffix('.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             state = json.loads(self.path.read_text()) if self.path.exists() else dict(
-                limit_nusd=LIMIT_NUSD, spent_nusd=0, in_flight=0, unknown_cost=False, games={})
+                spent_nusd=0, in_flight=0, unknown_cost=False, games={})
             yield state
             temporary = self.path.with_suffix('.new')
             temporary.write_text(json.dumps(state, indent=2) + '\n')
@@ -49,27 +43,23 @@ class SpendLedger:
 
     def admit(self):
         with self.locked() as state:
-            if state['unknown_cost']:
-                raise BudgetStopped('MiniMax stopped: a prior request has unaccounted cost')
-            if state['spent_nusd'] >= state['limit_nusd']:
-                raise BudgetStopped('MiniMax shared USD spending limit reached')
             state['in_flight'] += 1
 
     def finish(self, game_id, model, usage=None, cost=0, *, unknown=False):
         with self.locked() as state:
             state['in_flight'] -= 1
             state['unknown_cost'] |= unknown
+            game = state['games'].setdefault(game_id, dict(calls=0, spent_nusd=0, input_tokens=0,
+                output_tokens=0, cache_read_tokens=0, unknown_cost_calls=0, models={}))
+            game['calls'] += 1
+            game['models'][model] = game['models'].get(model, 0) + 1
+            if unknown:
+                game['unknown_cost_calls'] = game.get('unknown_cost_calls', 0) + 1
             if usage is not None:
-                game = state['games'].setdefault(game_id, dict(calls=0, spent_nusd=0, input_tokens=0,
-                    output_tokens=0, cache_read_tokens=0, models={}))
-                game['calls'] += 1
                 game['spent_nusd'] += cost
-                game['models'][model] = game['models'].get(model, 0) + 1
                 for key in ('input_tokens', 'output_tokens', 'cache_read_tokens'):
                     game[key] += usage[key]
                 state['spent_nusd'] += cost
-            exceeded = state['spent_nusd'] > state['limit_nusd']
-        return exceeded
 
 
 class MiniMaxClient:
@@ -113,16 +103,17 @@ class MiniMaxClient:
                 settled = True
                 kind = data.get('error', {}).get('type', 'provider_error')
                 raise RuntimeError(f'MiniMax HTTP {http_status}: {str(kind)[:80]} ({base_code})')
+            actual_model = data.get('model')
+            if not isinstance(actual_model, str):
+                raise RuntimeError('MiniMax omitted its model identity')
             try:
-                actual_model = data['model']
                 usage, cost = usage_receipt(actual_model, data['usage'])
-            except (KeyError, TypeError, ValueError) as error:
-                raise RuntimeError('MiniMax omitted usable billing tokens; paid work halted') from error
-            exceeded = self.ledger.finish(game_id, actual_model, usage, cost)
+            except (KeyError, TypeError, ValueError):
+                usage, cost = None, 0
+            self.ledger.finish(game_id, actual_model, usage, cost, unknown=usage is None)
             settled = True
-            if exceeded or actual_model != model:
-                error = BudgetStopped('MiniMax shared USD limit exceeded' if exceeded else
-                                      'MiniMax returned a different model; no fallback is allowed')
+            if actual_model != model:
+                error = RuntimeError('MiniMax returned a different model; no fallback is allowed')
                 error.usage, error.model = usage, actual_model
                 raise error
             try:

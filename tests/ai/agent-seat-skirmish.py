@@ -49,6 +49,12 @@ def main():
     parser.add_argument('--swap-starts', action='store_true')
     parser.add_argument('--minutes', type=int, default=30)
     parser.add_argument('--build-sha', required=True)
+    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax'), default='omp')
+    parser.add_argument('--model', default='openai-codex/gpt-6.1-sol')
+    parser.add_argument('--minimax-budget', type=Path)
+    parser.add_argument('--prebuilt-probe', type=Path, help='Use this pinned probe with the immutable runtime assets')
+    parser.add_argument('--max-turns', type=int, default=3000)
+    parser.add_argument('--scenario-sides', help='Explicit house:team:qBotDifficulty roster for multi-house maps')
     parser.add_argument('--agent-timeout', type=int, default=1800, help='Bound one provider-advised subscription backoff while native game stays paused')
     parser.add_argument('--model-start-spacing', type=float, default=10, help='Shared seconds between subscription request starts')
     args = parser.parse_args()
@@ -76,18 +82,23 @@ def main():
         if directory.exists():
             raise ValueError('Refusing to overwrite existing game evidence: ' + str(directory))
         command = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'),
-                   '--build-dir', str(runtime / 'build'), '--prebuilt-probe', str(runtime / 'probe.app/Contents/MacOS/balance-probe'),
+                   '--build-dir', str(runtime / 'build'), '--prebuilt-probe', str(args.prebuilt_probe.resolve() if args.prebuilt_probe else runtime / 'probe.app/Contents/MacOS/balance-probe'),
                    '--results', str(directory), '--minutes', str(args.minutes), '--seed', str(seed),
                    '--agent-timeout', str(args.agent_timeout),
                    '--house', args.house,
                    '--partner-difficulty', difficulty, '--enemy-difficulty', difficulty,
                    '--build-sha', args.build_sha, '--playbook-dir', str(args.playbook_dir),
-                   '--learning', 'on' if arm == 'on' else 'off', '--preset', 'none' if arm == 'control' else 'builder']
+                   '--learning', 'on' if arm == 'on' else 'off', '--preset', 'none' if arm == 'control' else 'builder',
+                   '--engine', args.engine, '--model', args.model, '--max-turns', str(args.max_turns)]
         command += ['--custom-map', str(args.custom_map.resolve())] if args.custom_map else ['--skirmish', args.skirmish]
         if snapshot is not None and arm == 'on':
             command += ['--playbook-input', str(snapshot)]
         if args.swap_starts:
             command.append('--swap-starts')
+        if args.minimax_budget:
+            command += ['--minimax-budget', str(args.minimax_budget.resolve())]
+        if args.scenario_sides:
+            command += ['--scenario-sides', args.scenario_sides]
         with (args.results / (name + '.log')).open('w') as log:
             done = subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT)
         # The game score remains evidence even if its separate post-game review failed.
