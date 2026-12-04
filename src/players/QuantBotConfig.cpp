@@ -641,6 +641,7 @@ QuantBotConfig::QuantBotConfig() {
     force.strikeStagingMaxPercent = 70;
     force.strikeStagingGrowth = 1.5f;
     force.strikeStagingHoldMinutes = 3;
+    force.firstRefineryBridge = false;
     force.simpleTechSavings = false;
     force.rushArmySpending = false;
     force.rushUpgradeDelay = false;
@@ -1233,6 +1234,7 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setIntValue("Force Concentration", "StrikeStagingMaxPercent", force.strikeStagingMaxPercent);
         iniFile.setDoubleValue("Force Concentration", "StrikeStagingGrowth", force.strikeStagingGrowth);
         iniFile.setIntValue("Force Concentration", "StrikeStagingHoldMinutes", force.strikeStagingHoldMinutes);
+        iniFile.setBoolValue("Force Concentration", "FirstRefineryBridge", force.firstRefineryBridge);
         iniFile.setBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
         iniFile.setBoolValue("Force Concentration", "RushArmySpending", force.rushArmySpending);
         iniFile.setBoolValue("Force Concentration", "RushUpgradeDelay", force.rushUpgradeDelay);
@@ -1699,6 +1701,7 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
         "Force Concentration", "StrikeStagingGrowth", force.strikeStagingGrowth)), 1.0f, 4.0f);
     force.strikeStagingHoldMinutes = std::clamp(iniFile.getIntValue(
         "Force Concentration", "StrikeStagingHoldMinutes", force.strikeStagingHoldMinutes), 1, 60);
+    force.firstRefineryBridge = iniFile.getBoolValue("Force Concentration", "FirstRefineryBridge", force.firstRefineryBridge);
     force.simpleTechSavings = iniFile.getBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
     force.rushArmySpending = iniFile.getBoolValue("Force Concentration", "RushArmySpending", force.rushArmySpending);
     force.rushUpgradeDelay = iniFile.getBoolValue("Force Concentration", "RushUpgradeDelay", force.rushUpgradeDelay);
@@ -2529,6 +2532,7 @@ std::string QuantBotConfig::getConfigHash() const {
         addNamed("strikeStagingGrowthPercent", std::lround(force.strikeStagingGrowth * 100.0f));
         addNamed("strikeStagingHoldMinutes", force.strikeStagingHoldMinutes);
     }
+    if (force.firstRefineryBridge) addNamed("firstRefineryBridge", force.firstRefineryBridge);
     addNamed("simpleTechSavings", force.simpleTechSavings);
     if (force.rushArmySpending) addNamed("rushArmySpending", force.rushArmySpending);
     if (force.rushUpgradeDelay) addNamed("rushUpgradeDelay", force.rushUpgradeDelay);

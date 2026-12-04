@@ -3921,6 +3921,31 @@ void QuantBot::useSpareYardCapacity(BuildPass& pass, BuilderTurn& turn, YardTurn
             .set("builder",planningBuilder).set("count",repaired).set("price",roadPrice).set("cost",repaired*roadPrice));
     }
 
+    // The ordinary spare-concrete rule stops at 500 credits. An inland bare
+    // yard can reach that floor before any sand-fronted refinery is in range.
+    // Rescue only that first-income dead end; working openings keep their exact orders.
+    if (botConfig().force.firstRefineryBridge && gameMode == GameMode::Custom && !campaignPolicyApplies()
+        && !pass.citySimEnabled && pass.money <= 500 && pass.itemCount[Structure_Refinery] == 0
+        && getGameInitSettings().getGameOptions().concreteRequired
+        && pass.actualHarvesters == 0 && getHouse()->getNumLostItems(Structure_Refinery) == 0
+        && pass.mapSpiceHarvesterTarget > 0 && !yardTurn.skipRemainingStructureLogic
+        && yardTurn.itemID == NONE_ID && turn.pBuilder->getProductionQueueSize() == 0
+        && campaignAvailableToBuild(turn.pBuilder, Structure_Refinery)
+        && campaignAvailableToBuild(turn.pBuilder, Structure_Slab1)
+        && findPlaceLocation(Structure_Refinery).isInvalid()) {
+        Coord refinery = Coord::Invalid();
+        int steps = 0, cost = 0;
+        const Coord slab = firstRefineryBridgeSlab(turn.pBuilder, pass.money, refinery, steps, cost);
+        if (slab.isValid() && produceItemWithLogging(pass, turn, Structure_Slab1, __LINE__, "first_refinery_bridge")) {
+            yardTurn.placeLocations->push_back(slab);
+            traceDecision("first_refinery_bridge", AITelemetry::Record()
+                .set("builder", planningBuilder).set("x", slab.x).set("y", slab.y)
+                .set("refinery_x", refinery.x).set("refinery_y", refinery.y)
+                .set("remaining_slabs", steps).set("project_cost", cost).set("cash", pass.money)
+                .set("placement_quality", placementScoreDetails[placementCacheKey(Structure_Refinery, PlacementPurpose::Ordinary)]));
+        }
+    }
+
     // City yards use the demand-ranked fallback before placement above.
     // Outside city mode an otherwise idle yard can extend concrete, but
     // only where concrete means something.

@@ -3052,6 +3052,7 @@ private:
     static int purchasePrice(const BuilderBase* builder, Uint32 item);
     QuantBotFoundationPolicy::Plan foundationPlan(const BuilderBase* builder, Uint32 item, Coord site, const std::vector<Uint32>& clearedZones = std::vector<Uint32>{});
     std::vector<QuantBotFoundationPolicy::SlabOrder> foundationOrders(const BuilderBase* builder, Uint32 item, Coord site);
+    Coord firstRefineryBridgeSlab(const BuilderBase* builder, int budget, Coord& refinery, int& steps, int& cost);
     Sint32 repairPrice(const StructureBase* structure);
     bool repairPolicyMaintains(BuildPass& pass, const StructureBase* structure);
     bool canFundCapacityMcv(BuildPass& pass, int price, Uint32 supplier);
