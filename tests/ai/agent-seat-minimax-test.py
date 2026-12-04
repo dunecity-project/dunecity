@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
 from unittest.mock import patch
 from agent_seat_minimax import BudgetStopped, LIMIT_NUSD, MiniMaxClient, usage_receipt
@@ -69,6 +70,39 @@ class MiniMaxTests(unittest.TestCase):
             ledger = json.loads(budget.read_text())
             self.assertEqual(ledger['spent_nusd'], LIMIT_NUSD - 1)
             self.assertEqual(ledger['in_flight'], 0)
+
+    def test_inflight_maximum_cost_blocks_overlap_then_releases_unused_reservation(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            budget = root / 'spend.json'
+            budget.write_text(json.dumps(dict(limit_nusd=15_000_000, spent_nusd=0,
+                                             in_flight=0, unknown_cost=False, games={})))
+            client = MiniMaxClient('test-secret', budget)
+            started, release = Event(), Event()
+            def pending_response(*args, **kwargs):
+                started.set()
+                if not release.wait(2):
+                    raise TimeoutError('test did not release its request')
+                return response(reply())
+            def complete(name):
+                return client.complete('MiniMax-M3', 'instructions', 'state', 1, root / f'{name}.json', name)
+            with patch('agent_seat_minimax.urllib.request.urlopen', side_effect=pending_response) as call:
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    first = pool.submit(complete, 'first')
+                    try:
+                        self.assertTrue(started.wait(2))
+                        with self.assertRaises(BudgetStopped):
+                            complete('overlap')
+                        self.assertEqual(call.call_count, 1)
+                    finally:
+                        release.set()
+                    first.result(timeout=2)
+                complete('after-release')
+                self.assertEqual(call.call_count, 2)
+            state = json.loads(budget.read_text())
+            self.assertEqual(state['spent_nusd'], 2 * 372000)
+            self.assertEqual(state['in_flight'], 0)
+            self.assertEqual(state['reserved_nusd'], 0)
 
     def test_unknown_transport_cost_halts_paid_work_instead_of_assuming_free(self):
         with TemporaryDirectory() as directory:
