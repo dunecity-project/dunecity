@@ -190,7 +190,7 @@ bool QuantBot::rushThirdRefineryHold(const BuildPass& pass) const {
     // Leave mandatory worker recovery available before reserving its cash.
     return botConfig().force.rushThirdRefinery && rushReadyFactoryStart()
         && initialItemCount[Structure_Refinery] == 2 && pass.itemCount[Structure_Refinery] >= 3
-        && pass.militaryValue < 2400 && pass.itemCount[Unit_Harvester] >= 2;
+        && pass.completedMilitaryValue < 2400 && pass.itemCount[Unit_Harvester] >= 2;
 }
 
 bool QuantBot::rushStartKitAllowsOpening() const {
@@ -221,7 +221,7 @@ bool QuantBot::rushPurchaseAdmitted(const BuildPass& pass, Uint32 item) const {
     if (item == Structure_Refinery && rushThirdRefineryHold(pass)) {
         traceDecision("rush_third_refinery_hold", AITelemetry::Record()
             .set("refineries_committed", pass.itemCount[Structure_Refinery])
-            .set("completed_army", pass.militaryValue).set("workers_committed", pass.itemCount[Unit_Harvester]));
+            .set("completed_army", pass.completedMilitaryValue).set("workers_committed", pass.itemCount[Unit_Harvester]));
         return false;
     }
     if (!pass.rushUpgradeDelay) return true;
@@ -2567,6 +2567,7 @@ void QuantBot::planCivicNeedAndTrips(BuildPass& pass) {
 AITelemetry::Record QuantBot::decisionState(BuildPass& pass) {
     return AITelemetry::Record().set("credits", getHouse()->getCredits()).set("spendable", pass.money)
         .set("military", pass.militaryValue).set("military_limit", militaryValueLimit)
+        .set("completed_military", pass.completedMilitaryValue)
         .set("military_budget", pass.militaryBudget)
         .set("city_boom_kind", static_cast<int>(pass.cityBoom)).set("city_boom_funding", pass.cityBoomFunding)
         .set("city_boom_army", pass.cityBoomArmy).set("city_boom_workers", pass.cityBoomWorkers)

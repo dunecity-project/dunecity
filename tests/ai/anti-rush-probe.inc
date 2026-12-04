@@ -161,9 +161,14 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         admission.itemCount[Structure_Refinery] = 3;
         admission.itemCount[Unit_Harvester] = 2;
         require(bot->rushThirdRefineryHold(admission), "Fourth-refinery army hold is not active below its floor");
-        admission.militaryValue = 2400;
-        require(!bot->rushThirdRefineryHold(admission), "Completed surviving army did not release the fourth refinery");
-        admission.militaryValue = 2399;
+        admission.queuedMilitaryValue = 600;
+        admission.militaryValue += admission.queuedMilitaryValue;
+        require(bot->rushThirdRefineryHold(admission),
+            "Queued army released the fourth refinery while completed surviving force was only2399");
+        QuantBot::BuildPass ready(2400);
+        ready.itemCount[Structure_Refinery] = 3;
+        ready.itemCount[Unit_Harvester] = 2;
+        require(!bot->rushThirdRefineryHold(ready), "Completed surviving army did not release the fourth refinery");
         admission.itemCount[Unit_Harvester] = 1;
         require(!bot->rushThirdRefineryHold(admission), "Fourth-refinery hold suppressed mandatory worker recovery");
         admission.itemCount[Unit_Harvester] = 2;
@@ -271,7 +276,7 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
             if (data.at("item").integer() == Structure_Refinery && data.at("accepted").integer()) {
                 ++result.refineryOrders;
                 if (result.refineryOrders == 2)
-                    result.fourthRefineryOrderArmy = int(data.at("state").at("military").integer());
+                    result.fourthRefineryOrderArmy = int(data.at("state").at("completed_military").integer());
             }
         }
     }
@@ -295,7 +300,7 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         playerClass, side, int(transportDelay), fired("rush_transport_hold"), result.highTechBuilt,
         result.firstHighTechCycle, result.firstAdequateArmyCycle, result.militaryBuilt,
         result.firstPaidCarryallOrderCycle, result.firstCarryallCycle);
-    SDL_Log("THIRD_REFINERY_BOUND: class=%s house=%d on=%d seconds=%d orders=%d fourth_order_army=%d holds=%d",
+    SDL_Log("THIRD_REFINERY_BOUND: class=%s house=%d on=%d seconds=%d orders=%d fourth_order_completed_army=%d holds=%d",
         playerClass, side, int(thirdRefinery), seconds, result.refineryOrders,
         result.fourthRefineryOrderArmy, fired("rush_third_refinery_hold"));
     return result;
