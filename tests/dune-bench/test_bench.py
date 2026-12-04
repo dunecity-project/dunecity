@@ -168,7 +168,7 @@ class ResumeAndCancellation(unittest.TestCase):
 
     def test_resolved_evidence_cannot_be_changed_before_resume(self):
         with TemporaryDirectory() as temporary:
-            results = Path(temporary)
+            results = Path(temporary).resolve()
             score_path = results / 'score.json'
             common.atomic_json(score_path, dict(scorecard=dict(game_seconds=60)))
             resolved = dict(attempt('won'), score_path='score.json', reported_model_ids=['model'],
