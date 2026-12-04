@@ -27,7 +27,9 @@ void verifyEditorInstalledMaps() {
             const auto original = readCompleteFile(path);
             const INIFile source(path);
             const auto metadata = MapMetadata::read(source, getBasename(path, true));
-            menuRequire(ModManager::instance().setActiveMod(metadata.mod == "tornie" ? "Tornie" : metadata.mod),
+            const std::string requiredMod = metadata.mod == "tornie" ? "Tornie" : metadata.mod;
+            menuRequire(ModManager::instance().getActiveModName() == requiredMod
+                        || ModManager::instance().setActiveMod(requiredMod),
                         "Shipped map's gameplay mod is missing");
             try {
                 editor.loadMap(path);
