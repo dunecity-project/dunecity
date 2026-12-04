@@ -610,7 +610,7 @@ void MapEditor::saveMap(const std::string& filepath) {
         const auto previous = loadedProjection.find(section.first);
         if(previous != loadedProjection.end() && previous->second == section.second) continue;
         const bool collection = section.first == "units" || section.first == "structures"
-            || section.first == "teams" || section.first == "reinforcements";
+            || section.first == "teams" || section.first == "reinforcements" || section.first == "choam";
         if(collection) loadedINIFile->clearSection(section.first);
         else if(previous != loadedProjection.end()) {
             for(const auto& key : previous->second)

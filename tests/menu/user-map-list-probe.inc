@@ -11,14 +11,18 @@ void verifyEditorInstalledMaps() {
     std::vector<std::pair<std::string, std::string>> pakHashes;
     for(const auto& pak : pFileManager->pakFiles)
         pakHashes.emplace_back(pak->getPakFilename(), Dune2RAssetManager::sha256File(pak->getPakFilename()));
-    const std::array<std::string, 3> sources = {dirs[0], dirs[2], CampaignMapLibrary::exportMaps()};
-    int loaded = 0, refused = 0;
+    const std::array<std::string, 5> sources = {dirs[0], dirs[2], CampaignMapLibrary::exportMaps(), dirs[1], dirs[3]};
+    std::ofstream audit(std::string(std::getenv("MENU_PROBE_OUT")) + "/editor-map-audit.tsv");
+    std::ofstream details(std::string(std::getenv("MENU_PROBE_OUT")) + "/editor-map-normalization-details.txt");
+    audit << "map\tmod\tbucket\tlimitations\n";
+    int loaded = 0, refused = 0, locked = 0;
     std::string editableSource;
     MapEditor editor;
     for(const auto& directory : sources) {
         menuRequire(!directory.empty(), "Installed map source is missing");
         for(const auto& file : getFileNamesList(directory, "ini", true, FileListOrder_Name_CaseInsensitive_Asc)) {
             if(!MapCatalogue::isMapFile(file)) continue;
+            if((directory == dirs[1] || directory == dirs[3]) && !MapCatalogue::isCommunityMap(directory + file)) continue;
             const auto path = directory + file;
             const auto original = readCompleteFile(path);
             const INIFile source(path);
@@ -36,6 +40,7 @@ void verifyEditorInstalledMaps() {
                             || reason.find("Procedural spice") != std::string::npos,
                             "Shipped map failed without a documented data-loss refusal");
                 SDL_Log("EDITOR_MAP_REFUSED: %s: %s", file.c_str(), error.what());
+                audit << file << '\t' << metadata.mod << "\tC\t" << reason << std::endl;
                 ++refused;
                 menuRequire(readCompleteFile(path) == original, "Failed editor load changed its source");
                 bool refusedSave = false;
@@ -44,6 +49,20 @@ void verifyEditorInstalledMaps() {
                 menuRequire(refusedSave && !existsFile(unsafeCopy), "An incompletely loaded map can still be saved");
                 continue;
             }
+            audit << file << '\t' << metadata.mod << '\t' << (editor.nonRoundTripSections.empty() ? "A" : "B") << '\t';
+            if(!editor.nonRoundTripSections.empty()) ++locked;
+            for(const auto& section : editor.nonRoundTripSections) {
+                audit << '[' << section << "] ";
+                details << file << " [" << section << "]\nSOURCE:\n";
+                if(source.hasSection(section)) for(const auto& key : source.getSection(section))
+                    details << key.getKeyName() << '=' << key.getStringValue() << '\n';
+                details << "EDITOR MODEL:\n";
+                const auto modeled = editor.loadedProjection.find(section);
+                if(modeled != editor.loadedProjection.end()) for(const auto& key : modeled->second)
+                    details << key.first << '=' << key.second << '\n';
+                details << std::endl;
+            }
+            audit << std::endl;
             const auto projection = editor.loadedProjection;
             const auto copy = editor.getLastSaveName();
             menuRequire(copy != path && !existsFile(copy), "Installed map did not get an unused user-copy name");
@@ -166,7 +185,8 @@ void verifyEditorInstalledMaps() {
         menuRequire(Dune2RAssetManager::sha256File(pak.first) == pak.second, "Editor round trips changed a shipped PAK");
     menuRequire(loaded > 0, "No shipped maps round-tripped through the real editor loader");
     menuRequire(ModManager::instance().setActiveMod(previousMod), "Editor fixture did not restore the gameplay mod");
-    SDL_Log("EDITOR_MAP_ROUND_TRIP: %d loaded/saved/reloaded, %d explicitly refused; source bytes unchanged", loaded, refused);
+    SDL_Log("EDITOR_MAP_ROUND_TRIP: %d fully editable, %d with protected normalized collections, %d explicitly refused; %d loaded/saved/reloaded, source INI bytes and PAK hashes unchanged",
+            loaded - locked, locked, refused, loaded);
 }
 void verifySavedUserMapLists() {
     namespace fs=std::filesystem;

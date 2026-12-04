@@ -39,17 +39,17 @@ void INIMapEditorLoader::load() {
     if(!familyContent) {
         for(const auto* name : {"Wildspade", "Kleshmersh", "Tharpique", "Corruptique"})
             if(inifile->hasSection(name))
-                logError("This map uses a Tornie-family house. Select its gameplay mod before editing it.");
+                logError("This map uses a Tornie-family house. Switch to Tornie in Editors > Map Editor before editing it.");
     }
     for(int house = 0; house < (familyContent ? NUM_PLAYER_HOUSES : HOUSE_WILDSPADE); ++house) {
         const auto name = getHouseNameByNumber(static_cast<HOUSETYPE>(house));
         if(inifile->hasSection(name)
            && (!isHouseAvailable(static_cast<HOUSETYPE>(house)) || house >= static_cast<int>(pMapEditor->players.size())))
-            logError("This map uses " + name + ". Select its gameplay mod before editing it.");
+            logError("This map uses " + name + ", which the selected mod does not provide. Switch to Tornie in Editors > Map Editor before editing it.");
     }
     for(int slot = getNumAvailableHouses() + 1; slot <= NUM_PLAYER_HOUSES; ++slot)
         if(inifile->hasSection("Player" + std::to_string(slot)))
-            logError("This map has more player slots than the active mod supports.");
+            logError("This map has more player slots than the selected mod supports. Switch to Tornie in Editors > Map Editor before editing it.");
     if(inifile->getIntValue("MAP", "SpiceVariantPercent", 0) > 0)
         logError("Procedural spice variants cannot be edited losslessly. Export the played map with Save as Map first.");
 
@@ -408,7 +408,7 @@ void INIMapEditorLoader::loadChoam()
         }
         if((unitID >= Unit_Troopers5 && !familyContent)
            || (familyContent && !customUnitsEnabled && isTornieExclusiveItem(unitID)))
-            logError("This map's CHOAM uses mod-specific units. Select its gameplay mod before editing it.");
+            logError("This map's CHOAM uses Tornie units. Switch to the full Tornie mod in Editors > Map Editor before editing it.");
 
         int num = key.getIntValue(-2);
         if(num == -2) {
@@ -485,7 +485,7 @@ void INIMapEditorLoader::loadUnits()
             }
             if(itemID >= Unit_Troopers5 && itemID <= Unit_TameSandworm
                && !ModManager::instance().isTornieFamilyContentActive()) {
-                logError("This map uses mod-specific units. Select its gameplay mod before editing it.");
+                logError("This map uses Tornie units. Switch to Tornie in Editors > Map Editor before editing it.");
             }
 
             int iHealth;
@@ -616,7 +616,7 @@ void INIMapEditorLoader::loadStructures()
             }
             if(itemID >= Unit_Troopers5 && itemID <= Unit_TameSandworm
                && !ModManager::instance().isTornieFamilyContentActive()) {
-                logError("This map uses mod-specific structures. Select its gameplay mod before editing it.");
+                logError("This map uses Tornie structures. Switch to Tornie in Editors > Map Editor before editing it.");
             }
 
             const bool powerUpgraded = itemID == Structure_WindTrap
@@ -668,7 +668,7 @@ void INIMapEditorLoader::loadReinforcements()
         }
         if(unitID >= Unit_Troopers5 && unitID <= Unit_TameSandworm
            && !ModManager::instance().isTornieFamilyContentActive()) {
-            logError("This map's reinforcements use mod-specific units. Select its gameplay mod before editing it.");
+            logError("This map's reinforcements use Tornie units. Switch to Tornie in Editors > Map Editor before editing it.");
         }
 
         DropLocation dropLocation = getDropLocationByName(strDropLocation);
