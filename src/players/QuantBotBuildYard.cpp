@@ -3926,6 +3926,7 @@ void QuantBot::useSpareYardCapacity(BuildPass& pass, BuilderTurn& turn, YardTurn
     // Rescue only that first-income dead end; working openings keep their exact orders.
     if (botConfig().force.firstRefineryBridge && gameMode == GameMode::Custom && !campaignPolicyApplies()
         && !pass.citySimEnabled && pass.money <= 500 && pass.itemCount[Structure_Refinery] == 0
+        && getGameInitSettings().getGameOptions().concreteRequired
         && pass.actualHarvesters == 0 && getHouse()->getNumLostItems(Structure_Refinery) == 0
         && pass.mapSpiceHarvesterTarget > 0 && !yardTurn.skipRemainingStructureLogic
         && yardTurn.itemID == NONE_ID && turn.pBuilder->getProductionQueueSize() == 0

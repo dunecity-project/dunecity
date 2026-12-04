@@ -2125,7 +2125,6 @@ Coord QuantBot::firstRefineryBridgeSlab(const BuilderBase* builder, int budget, 
         const Tile* tile = map.getTile(x, y);
         if (!tile->isRock() || tile->isMountain() || tile->isRoad() || tile->hasCityZone()
             || tileBlocksOwnPlacement(tile) || overlapsReservedStructure(x, y, 1, 1)
-            || RefineryPlacement::sandFrontageAt(map, x, y)
             || rocketTurretRangeBans(Coord(x, y), Coord(1, 1), Structure_Slab1)
             || siteDangerAt(Coord(x, y), Coord(1, 1), Structure_Slab1) > 0) continue;
         const int at = index(x, y);
@@ -2151,22 +2150,43 @@ Coord QuantBot::firstRefineryBridgeSlab(const BuilderBase* builder, int budget, 
     const Coord size = getStructureSize(Structure_Refinery);
     int bestSteps = std::numeric_limits<int>::max(), bestFirst = -1;
     for (int y = 0; y <= height - size.y; ++y) for (int x = 0; x <= width - size.x; ++x) {
-        // Read occupancy/frontage only on presently visible ground, never an
-        // unseen shore or enemy. Off-map ring tiles convey no information.
-        bool visible = true;
-        for (int ty = std::max(0, y - 1); ty <= std::min(height - 1, y + size.y) && visible; ++ty)
-            for (int tx = std::max(0, x - 1); tx <= std::min(width - 1, x + size.x); ++tx)
-                if (!known(tx, ty)) { visible = false; break; }
-        if (!visible || !map.okayToPlaceStructure(x, y, size.x, size.y, false, nullptr, true, Structure_Refinery)
+        // A known rock footprint and known sand exit suffice to extend concrete
+        // toward it. Paving reveals the remaining ring before the ordinary
+        // refinery selector checks frontage and neighbouring producers in full.
+        bool footprintKnown = true, ringKnown = true;
+        unsigned knownSandSides = 0;
+        for (int ty = std::max(0, y - 1); ty <= std::min(height - 1, y + size.y); ++ty)
+            for (int tx = std::max(0, x - 1); tx <= std::min(width - 1, x + size.x); ++tx) {
+                const bool seen = known(tx, ty);
+                if (tx >= x && tx < x + size.x && ty >= y && ty < y + size.y) {
+                    footprintKnown = footprintKnown && seen;
+                    continue;
+                }
+                ringKnown = ringKnown && seen;
+                if (!seen) continue;
+                const Tile* tile = map.getTile(tx, ty);
+                if (tile->hasAStructure() || tile->hasCityZone() || tile->isRoad()
+                    || !(tile->isSand() || tile->isDunes() || tile->hasSpice())) continue;
+                if (tx >= x && tx < x + size.x) {
+                    if (ty == y - 1) knownSandSides |= 1;
+                    if (ty == y + size.y) knownSandSides |= 2;
+                }
+                if (ty >= y && ty < y + size.y) {
+                    if (tx == x - 1) knownSandSides |= 4;
+                    if (tx == x + size.x) knownSandSides |= 8;
+                }
+            }
+        if (!footprintKnown || !map.okayToPlaceStructure(x, y, size.x, size.y, false, nullptr, true, Structure_Refinery)
             || map.okayToPlaceStructure(x, y, size.x, size.y, false, getHouse(), true, Structure_Refinery)) continue;
         bool clear = true;
         for (int ty = y; ty < y + size.y && clear; ++ty)
             for (int tx = x; tx < x + size.x; ++tx)
                 if (tileBlocksOwnPlacement(map.getTile(tx, ty))) { clear = false; break; }
         if (!clear) continue;
-        const unsigned sides = RefineryPlacement::roadFreeSandSides(map, x, y, size.x, size.y);
+        const unsigned sides = ringKnown
+            ? RefineryPlacement::roadFreeSandSides(map, x, y, size.x, size.y) : knownSandSides;
         if (!sides || overlapsReservedStructure(x, y, size.x, size.y)
-            || !preservesGroundAccess(Structure_Refinery, Coord(x, y))
+            || (ringKnown && !preservesGroundAccess(Structure_Refinery, Coord(x, y)))
             || nearRecentStructureLoss(x, y, size.x, size.y)
             || rocketTurretRangeBans(Coord(x, y), size, Structure_Refinery)
             || siteDangerAt(Coord(x, y), size, Structure_Refinery) > 0) continue;

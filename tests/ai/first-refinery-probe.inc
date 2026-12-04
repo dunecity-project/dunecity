@@ -1,6 +1,6 @@
 #include <dunecity/RefineryPlacement.h>
 
-// Read-only observations of ordinary all-AI games; no seat or planner calls.
+// Read-only observations of ordinary all-AI games; no seat or controller orders.
 namespace FirstRefineryProbe {
 inline bool enabled() {
     static const bool value = std::getenv("BALANCE_FIRST_REFINERY_OBSERVER") != nullptr;
