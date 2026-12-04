@@ -44,7 +44,7 @@ def metrics(game):
         initial = game['opening'][house][0]
         deployed = game['deployments'].get(house)
         row['yard_seconds'] = 0 if initial['yards'] else deployed[0]['cycle'] * 0.016 if deployed else None
-        row['site_rejections'] = len(game['site_recovery'].get(house, []))
+        row['activations'] = len(game['site_recovery'].get(house, []))
     return result
 
 
@@ -141,7 +141,7 @@ def main():
                     assert off['configs'][house] != on['configs'][house], 'Recovery switch was not loaded'
                 if args.cases == 'rescue':
                     house = targets[0]
-                    assert house not in off['first'] and house not in off['deployments'], 'OFF no longer has the first-MCV deadlock'
+                    assert off['opening'][house][4 * refinery.CYCLES_PER_MINUTE]['yards'] == 0, 'OFF no longer has the first-yard opening deadlock'
                     assert off['income'][house][4 * refinery.CYCLES_PER_MINUTE] == 0
                     assert off['income'][house][10 * refinery.CYCLES_PER_MINUTE] == 0
                     assert on['site_recovery'].get(house), 'No blocked-site recovery occurred'
