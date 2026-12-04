@@ -1,11 +1,11 @@
 # Dune Bench: model versus model
 
 Status: experimental test-only two-seat harness. Observer/two-seat route parity
-and the 288 free controls below passed. They reveal faction/difficulty effects
-under QuantBot's own builder, not a model ranking. **Publication of the first
-16 model games remains held**: they are route proof, not a qualified comparison.
-The corrected schedule, second start and final public adapter still need their
-own qualification. Never mix versus rows into the model-versus-QuantBot ladder.
+passed. Both free start calibrations completed: 576 views, 288 physical games,
+12 shared map blocks. They measure QuantBot-builder effects, not model strength.
+**The first 16 model games remain held as route proof, not comparisons.**
+The corrected model schedule and final public adapter still need qualification;
+never mix versus rows into the model-versus-QuantBot ladder.
 
 ## What the match measures
 
@@ -253,6 +253,14 @@ Use a canonical opening house and continue alternating by paired submission.
 None controls cannot exercise orders, so native atomic-validation, simultaneous
 collection and scripted-builder tests remain separate acceptance requirements.
 
+This can use the existing native engine unchanged: the revised public adapter
+always launches Harkonnen as the native primary house and assigns model A or B
+to that native role according to the cell. Model A/B identities remain stable in
+public results even when native primary/opponent roles swap. Map outcomes,
+calls, tokens and billing back by the assigned house, including mirror matches;
+keep raw native receipts intact. Acceptance must catch misattributed wins and
+charges when model A plays Atreides, not merely check that a match completed.
+
 Thus each model gets each house and slot on the **same** random stream. Repeating
 this for S=42 and S=43 is eight games per start/difficulty, not the old four.
 Predeclare further map/game-seed blocks, rather than picking favourable seeds.
@@ -274,15 +282,46 @@ The generator's fortress tier requests eight rocket and four gun turrets, versus
 medium's two of each; three refineries versus two; and two heavy factories versus
 one, plus the advanced factory/Starport/IX/Palace infrastructure where available.
 That is a concrete defence-and-replenishment distinction, not just a bigger army
-budget. Runtime controls must still verify the actual starting kit and its power.
+budget. All 576 fortress house-views have these counts and eight windtraps,
+with native power produced/required 800/710, versus the ready base's 300/240.
 
-The intended distinction is durable ready-made defence and production supporting
-economic reinforcement/attrition decisions, rather than a first-wave knockout.
-Keeping the starting army empty avoids replacing the building benchmark with a
-battle between two large initial armies. This is a design inference, not measured
-proof that fortress games last longer. Apply the same free calibration before
-model calls, compare elimination-time distributions and production before first
-contact, and reject the “longer-horizon” label if it remains the same early race.
+The intended distinction is durable defence and production supporting economic
+reinforcement/attrition, without giving QuantBot a large initial army. The free
+`none-fortress288` campaign now verifies a longer horizon under QuantBot building:
+288 views, 144 physical games, zero failures/provider calls, and identical
+initial/final digests, winners and end cycles across all 144 role complements.
+
+| Equal difficulty | H wins | A wins | Eliminations | Time limits | Draws | Survive beyond 11 min |
+|---|---:|---:|---:|---:|---:|---:|
+| Medium | 28 | 20 | 48 | 0 | 0 | 48/48 |
+| Hard | 25 | 23 | 48 | 0 | 0 | 48/48 |
+| Brutal | 27 | 19 | 46 | 2 | 0 | 48/48 |
+
+Observed terminal-time distributions below are in game minutes. They include
+right-censored native limits: ready has one Brutal limit at 30 minutes; fortress
+has two Brutal limits at 45 minutes. Never call those elimination times or draws.
+
+| Difficulty | Ready median | Fortress min | Fortress Q1 | Fortress median | Fortress Q3 | Fortress P90 | Fortress max |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Medium | 12.82 | 13.43 | 20.96 | 23.14 | 24.78 | 28.35 | 32.81 |
+| Hard | 12.63 | 12.23 | 19.44 | 21.38 | 24.81 | 27.15 | 33.78 |
+| Brutal | 15.21 | 13.25 | 16.83 | 20.71 | 25.81 | 28.29 | 45.00 |
+
+Overall, fortress ends by elimination in 142/144 games (98.61%), with 2/144 time
+limits (1.39%) and no draws. Its observed median is 21.94 minutes versus ready's
+13.23. All 144 fortress games survive 11 minutes, versus ready's 132/144; the
+shortest fortress game is 12.23 minutes. Elimination-only conditional medians are
+23.14/21.38/20.61 minutes for Medium/Hard/Brutal, with 48/48/46 eliminations.
+Those conditional distributions are not uncensored population lifetime estimates.
+The full distributions and censor flags are in
+`none-fortress288/endpoint-comparison.json` and `physical-audit.json`.
+
+This qualifies fortress as the proposed longer-horizon **QuantBot-control** start,
+not another 7–11-minute knockout in these controls. It has less lopsided house
+outcomes than ready-medium, especially at Hard, but is not proved faction-neutral.
+Model games on fortress have not been run; their duration, cost and decision
+quality remain unverified. Keep the complete house/slot/seed crossing rather than
+assuming the better aggregate balance removes the need for it.
 
 Report medium and fortress scores separately. A combined pairing score gives
 the two starts equal weight only after each has complete balanced blocks.
