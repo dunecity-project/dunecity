@@ -982,6 +982,41 @@ TEST_CASE("Simple tech savings defaults off and independently round-trips both h
     std::filesystem::remove(savedPath);
 }
 
+TEST_CASE("Anti-rush switches independently round-trip without changing the OFF hash",
+          "[ai][production][config][anti-rush]") {
+    const QuantBotConfig defaults;
+    using Force = QuantBotConfig::ForceSettings;
+    const std::array<std::pair<const char*, bool Force::*>, 4> switches{{
+        {"RushArmySpending", &Force::rushArmySpending}, {"RushUpgradeDelay", &Force::rushUpgradeDelay},
+        {"RushEconomySeed", &Force::rushEconomySeed}, {"RushBasicMix", &Force::rushBasicMix}}};
+    const auto file = std::filesystem::temp_directory_path() / "quantbot-anti-rush-test.ini";
+    const auto saved = std::filesystem::temp_directory_path() / "quantbot-anti-rush-saved-test.ini";
+    for (const auto& [key, member] : switches) {
+        CAPTURE(key);
+        REQUIRE_FALSE(defaults.force.*member);
+        QuantBotConfig config = defaults;
+        {
+            std::ofstream ini(file);
+            ini << "[Force Concentration]\n" << key << "=1\n";
+        }
+        REQUIRE(config.applyOverrides(file.string()));
+        REQUIRE(config.force.*member);
+        REQUIRE(config.getConfigHash() != defaults.getConfigHash());
+        REQUIRE(config.save(saved.string()));
+        QuantBotConfig loaded;
+        REQUIRE(loaded.applyOverrides(saved.string()));
+        REQUIRE(loaded.getConfigHash() == config.getConfigHash());
+        {
+            std::ofstream ini(file);
+            ini << "[Force Concentration]\n" << key << "=0\n";
+        }
+        REQUIRE(config.applyOverrides(file.string()));
+        REQUIRE(config.getConfigHash() == defaults.getConfigHash());
+    }
+    std::filesystem::remove(file);
+    std::filesystem::remove(saved);
+}
+
 
 TEST_CASE("Tech savings vehicle choices use current and queued value without future cheap quotas",
           "[ai][production][technology][composition]") {

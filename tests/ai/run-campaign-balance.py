@@ -428,6 +428,8 @@ parser.add_argument('--recovery-probe', action='store_true',
 parser.add_argument('--battery-clearance-probe', action='store_true',
                     help='Verify crowded-city rocket batteries replace eligible R/I/C lots through real production')
 parser.add_argument('--air-defense-probe', action='store_true')
+parser.add_argument('--anti-rush-probe', action='store_true',
+                    help='Assert Medium+ opening switch activation, paid completions and inert boundaries')
 parser.add_argument('--research-lab-ai-probe', action='store_true',
                     help='Verify tech-1 QuantBot lab legality, paid placement and Normal research '
                          'completion with hashed progression off/on, Builder and Defend controls')
@@ -1046,7 +1048,7 @@ headless_assets = args.headless_assets and not (
     args.real_video or args.ffa_screenshot or args.scenario_screenshot or os.environ.get('AGENT_SEAT_VIDEO')
     or any(value is True for name, value in vars(args).items()
            if name.endswith('_probe') and name not in (
-               'repair_capacity_probe', 'original_campaign_probe', 'city_lessons_probe')))
+               'repair_capacity_probe', 'original_campaign_probe', 'city_lessons_probe', 'anti_rush_probe')))
 if args.build_only and not headless_assets:
     print(binary)
     sys.exit(0)
@@ -1237,6 +1239,7 @@ if args.original_campaign_probe: env['BALANCE_ORIGINAL_CAMPAIGN_PROBE'] = '1'
 env.pop('BALANCE_ORIGINAL_CAMPAIGN_RULES', None)
 if args.original_campaign_rules is not None: env['BALANCE_ORIGINAL_CAMPAIGN_RULES'] = args.original_campaign_rules
 if args.repair_capacity_probe: env['BALANCE_REPAIR_CAPACITY_PROBE'] = '1'
+if args.anti_rush_probe: env['BALANCE_ANTI_RUSH_PROBE'] = '1'
 if args.infantry_lanes_probe: env['BALANCE_INFANTRY_LANES_PROBE'] = '1'
 if args.strict_squads_probe: env['BALANCE_STRICT_SQUADS_PROBE'] = '1'
 if args.garrison_military_cap_probe: env['BALANCE_GARRISON_MILITARY_CAP_PROBE'] = '1'
@@ -1511,6 +1514,10 @@ if args.strict_squads_probe:
            ('STRICT_SQUADS_RATE:', 'STRICT_SQUADS_CASE:'))], sep='\n')
     print(f'STRICT_SQUADS_ASSERT: cases={len(cases)} squad_orders={squad_orders} ordinary_singles=0 '
           f'counted_emergency_singles={len(exceptions)} passed=1')
+if args.anti_rush_probe:
+    if not any('ANTI_RUSH_PASS:' in line for line in run_lines):
+        raise RuntimeError('Anti-rush real-path activation/completion assertions did not finish')
+    print(*[line for line in run_lines if 'ANTI_RUSH_CASE:' in line or 'ANTI_RUSH_PASS:' in line], sep='\n')
 if args.repair_capacity_probe:
     placements = [dict(part.split('=', 1) for part in line.split('REPAIR_CAPACITY_PLACEMENT:', 1)[1].split()
                        if '=' in part)

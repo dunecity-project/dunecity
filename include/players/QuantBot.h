@@ -2941,6 +2941,10 @@ private:
     Uint32 pendingDirectedCycle = std::numeric_limits<Uint32>::max();
     /// Net-income buckets, a legal next technology and its bounded savings plan.
     bool simpleTechPolicyActive() const;
+    bool rushOpeningActive(int completedArmyValue) const;
+    bool rushPurchaseAdmitted(const BuildPass& pass, Uint32 item) const;
+    bool buildRushArmy(BuildPass& pass, BuilderTurn& turn);
+    bool buildRushEconomySeed(BuildPass& pass, BuilderTurn& turn);
     void planTechSavings(BuildPass& pass);
     /// DuneCity campaign goals: keep a treasury goal's bank (docs/city-campaign.md).
     void planMissionObjectives(BuildPass& pass);

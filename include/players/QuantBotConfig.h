@@ -1006,6 +1006,13 @@ struct QuantBotConfig {
         /// Stateless existing-composition/technology experiment, default OFF.
         /// Current paired outcome audits reject adoption; see HANDOVER.
         bool simpleTechSavings;
+        /// Independent opening experiments for Custom Medium/Hard/Brutal, never campaigns.
+        /// With an income source and factories, act below 2,400 completed army value for
+        /// at most six minutes. OFF preserves the native policy and configuration hash.
+        bool rushArmySpending;  ///< Affordable ground production before optional capital/savings.
+        bool rushUpgradeDelay;  ///< Current-tier force before optional upgrades/tech/transport.
+        bool rushEconomySeed;   ///< One founded refinery above the starting count, at most three.
+        bool rushBasicMix;      ///< Temporary Tank/house-light mix; visible anti-air retains authority.
         /// Extra tiles in a launcher spacing step and its Hunt stand-off (0 = legacy).
         /// Clamped to 0..2; other units keep their existing retreat distance.
         int launcherKiteExtraDistance;

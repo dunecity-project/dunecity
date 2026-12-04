@@ -89,6 +89,7 @@ void QuantBot::buildProducer(BuildPass& pass, const StructureBase* pStructure) {
         ++pass.itemCount[Structure_Silo];
         return;
     }
+    if (buildRushEconomySeed(pass, turn)) return;
     // A selected ordinary-installment project needs no legacy yard-entry cash.
     if (pass.techSavings && cityHarvesterReplacementFloor(pass) <= pass.itemCount[Unit_Harvester]
         && buildTechSavings(pass, turn)) return;
@@ -103,6 +104,7 @@ void QuantBot::buildProducer(BuildPass& pass, const StructureBase* pStructure) {
     if (economyFirstMcv(pass, turn)) return;
     if (buildCityHarvesterReplacement(pass, turn)) return;
     if (turn.pBuilder->getItemID() != Structure_ConstructionYard && buildTechSavings(pass, turn)) return;
+    if (buildRushArmy(pass, turn)) return;
     if (buildCapitalUnits(pass, turn)) return;
 
     switch (pStructure->getItemID()) {
@@ -117,6 +119,54 @@ void QuantBot::buildProducer(BuildPass& pass, const StructureBase* pStructure) {
     case Structure_StarPort: buildStarPort(pass, turn); break;
     case Structure_ConstructionYard: buildConstructionYard(pass, turn); break;
     }
+}
+
+bool QuantBot::buildRushEconomySeed(BuildPass& pass, BuilderTurn& turn) {
+    if (!pass.rushEconomySeed || getGameCycleCount() >= MILLI2CYCLES(3 * 60000)
+        || turn.pBuilder->getItemID() != Structure_ConstructionYard
+        || !getHouse()->hasPower() || lastCalculatedSpice <= 0
+        || pass.defendingEconomy || pass.airEngaged || pass.groundThreatAsset.isValid()
+        || pass.itemCount[Unit_Harvester] >= (harvesterLimit > 0 ? std::min(6, harvesterLimit) : 6)
+        || pass.itemCount[Structure_Refinery] >= std::min(3, std::max(2, initialItemCount[Structure_Refinery] + 1)))
+        return false;
+    if (!queueFoundedStructure(pass, turn, Structure_Refinery, __LINE__, "rush_economy_seed")) return false;
+    ++pass.itemCount[Structure_Refinery];
+    traceDecision("rush_economy_seed", AITelemetry::Record().set("builder", turn.pBuilder->getObjectID())
+        .set("refineries_including_queued", pass.itemCount[Structure_Refinery]));
+    return true;
+}
+
+bool QuantBot::buildRushArmy(BuildPass& pass, BuilderTurn& turn) {
+    const Uint32 producer = turn.pBuilder->getItemID();
+    if (!pass.rushArmySpending || (producer != Structure_LightFactory && producer != Structure_HeavyFactory)
+        || turn.pBuilder->isUpgrading() || turn.pBuilder->isOnHold() || turn.pBuilder->getProductionQueueSize() != 0
+        || getHouse()->isGroundUnitLimitReached() || pass.itemCount[Unit_Harvester] < 2
+        || turn.expansionProducer || pass.militaryValue >= pass.militaryBudget) return false;
+    const auto& data = currentGame->objectData.data;
+    const int house = getHouse()->getHouseID();
+    std::array<QuantBotBuildPolicy::AllocationCandidate, UnitMixPolicy::kSlots> choices{};
+    for (size_t i = 0; i < choices.size(); ++i) {
+        const Uint32 item = kMixItems[i];
+        choices[i] = {purchasePrice(turn.pBuilder, item), data[item][house].price * pass.itemCount[item],
+            pass.unitMix[i], i != UnitMixPolicy::kOrnithopterSlot && campaignAvailableToBuild(turn.pBuilder, item)};
+    }
+    int slot = QuantBotBuildPolicy::largestAffordableDeficit(
+        choices, pass.militaryValue, pass.money, pass.militaryBudget);
+    if (slot < 0) slot = QuantBotBuildPolicy::capacityFill(choices, pass.militaryValue, pass.money, pass.militaryBudget);
+    if (slot < 0) return false;
+    const Uint32 item = kMixItems[size_t(slot)];
+    const int price = purchasePrice(turn.pBuilder, item);
+    if (!produceItemWithLogging(pass, turn, item, __LINE__, "rush_army_spending")) return false;
+    ++pass.itemCount[item];
+    pass.militaryValue += data[item][house].price;
+    if (size_t(slot) >= UnitMixPolicy::kFirstLightSlot) {
+        ++pass.lightVehicleCount;
+        pass.lightVehicleValue += data[item][house].price;
+    }
+    traceDecision("rush_army_spending", AITelemetry::Record().set("builder", turn.pBuilder->getObjectID())
+        .set("item", item).set("price", price).set("army_including_queued", pass.militaryValue)
+        .set("basic_mix", pass.rushBasicMix));
+    return true;
 }
 
 void QuantBot::beginBuilderTurn(BuildPass& pass, BuilderTurn& turn) {
@@ -168,6 +218,7 @@ void QuantBot::beginBuilderTurn(BuildPass& pass, BuilderTurn& turn) {
 }
 
 bool QuantBot::vanillaBoomAdmits(BuildPass& pass, Uint32 item) {
+    if (!rushPurchaseAdmitted(pass, item)) return false;
     if (storageOverflowRecovery && item == Structure_Silo) return true;
     if (pass.vanillaPlan == QuantBotVanillaPolicy::Plan::None) return true;
     if (pass.vanillaBoldTechDeferred && (item == Structure_IX || item == Structure_Palace)) return false;
@@ -1279,6 +1330,15 @@ void QuantBot::reserveBuilderCash(BuildPass& pass, BuilderTurn& turn) {
             protectedCash = std::max(protectedCash, data[Unit_Harvester][houseID].price);
         if (firstCarryall && !turn.transportProducer)
             protectedCash = std::max(protectedCash, data[Unit_Carryall][houseID].price);
+    }
+    if (pass.rushArmySpending && (producer == Structure_LightFactory || producer == Structure_HeavyFactory)
+        && !turn.expansionProducer) {
+        // Queues have already been charged. Keep recovery, civic/defence ownership and the
+        // two-worker seed, but not hypothetical transport/technology/economic savings.
+        protectedCash = std::max({pass.civicReserveCost, pass.cityWorkingReserve, cityBootstrapReserve(pass),
+            pass.protectionCapital ? capitalReserve(pass, turn.pBuilder->getObjectID()) : 0});
+        if (pass.itemCount[Unit_Harvester] < 2 && !turn.workerProducer)
+            protectedCash = std::max(protectedCash, data[Unit_Harvester][houseID].price);
     }
     // A lost processing bay must not compete afresh with optional imports,
     // workers or technology. Live ground replacement production keeps its

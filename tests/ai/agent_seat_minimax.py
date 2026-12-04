@@ -47,17 +47,19 @@ class SpendLedger:
             temporary.write_text(json.dumps(state, indent=2) + '\n')
             temporary.replace(self.path)
 
-    def admit(self):
+    def admit(self, reserved=0):
         with self.locked() as state:
             if state['unknown_cost']:
                 raise BudgetStopped('MiniMax stopped: a prior request has unaccounted cost')
-            if state['spent_nusd'] >= state['limit_nusd']:
-                raise BudgetStopped('MiniMax shared USD spending limit reached')
+            if state['spent_nusd'] + state.get('reserved_nusd', 0) + reserved > state['limit_nusd']:
+                raise BudgetStopped('MiniMax USD limit cannot cover this request’s maximum cost')
             state['in_flight'] += 1
+            state['reserved_nusd'] = state.get('reserved_nusd', 0) + reserved
 
-    def finish(self, game_id, model, usage=None, cost=0, *, unknown=False):
+    def finish(self, game_id, model, usage=None, cost=0, *, unknown=False, reserved=0):
         with self.locked() as state:
             state['in_flight'] -= 1
+            state['reserved_nusd'] = state.get('reserved_nusd', 0) - reserved
             state['unknown_cost'] |= unknown
             if usage is not None:
                 game = state['games'].setdefault(game_id, dict(calls=0, spent_nusd=0, input_tokens=0,
@@ -94,7 +96,11 @@ class MiniMaxClient:
             payload['reasoning_effort'] = effort
         request = urllib.request.Request(ENDPOINT, data=json.dumps(payload).encode(),
                   headers={'Authorization': 'Bearer ' + self._key, 'Content-Type': 'application/json'})
-        self.ledger.admit()
+        # UTF-8 bytes upper-bound BPE input tokens; allow a generous protocol envelope too.
+        # Reserve the worst uncached input plus the explicit output cap, across concurrent games.
+        input_price, output_price, _ = PRICES[model]
+        reserved = (len(request.data) + 4096) * input_price + payload['max_completion_tokens'] * output_price
+        self.ledger.admit(reserved)
         settled = False
         started = time.monotonic()
         try:
@@ -109,7 +115,7 @@ class MiniMaxClient:
             data = json.loads(raw)
             base_code = data.get('base_resp', {}).get('status_code', 0)
             if http_status != 200 or data.get('error') or base_code:
-                self.ledger.finish(game_id, model)
+                self.ledger.finish(game_id, model, reserved=reserved)
                 settled = True
                 kind = data.get('error', {}).get('type', 'provider_error')
                 raise RuntimeError(f'MiniMax HTTP {http_status}: {str(kind)[:80]} ({base_code})')
@@ -118,7 +124,7 @@ class MiniMaxClient:
                 usage, cost = usage_receipt(actual_model, data['usage'])
             except (KeyError, TypeError, ValueError) as error:
                 raise RuntimeError('MiniMax omitted usable billing tokens; paid work halted') from error
-            exceeded = self.ledger.finish(game_id, actual_model, usage, cost)
+            exceeded = self.ledger.finish(game_id, actual_model, usage, cost, reserved=reserved)
             settled = True
             if exceeded or actual_model != model:
                 error = BudgetStopped('MiniMax shared USD limit exceeded' if exceeded else
@@ -140,4 +146,4 @@ class MiniMaxClient:
         finally:
             if not settled:
                 # A transport interruption/missing usage cannot be called a free request.
-                self.ledger.finish(game_id, model, unknown=True)
+                self.ledger.finish(game_id, model, unknown=True, reserved=reserved)

@@ -575,7 +575,7 @@ def main():
                  map=(args.skirmish or (args.custom_map.name if args.custom_map else f'campaign-balance/level-{args.level}')),
                  partner_difficulty=args.partner_difficulty, enemy_difficulty=args.enemy_difficulty,
                  opponent=(f'QuantBot {args.enemy_difficulty}' if args.skirmish or args.custom_map else 'authored campaign-balance opponents'),
-                 swap_starts=args.swap_starts, learning=args.learning)
+                 swap_starts=args.swap_starts, learning=args.learning, enemy_style=args.enemy_style)
     setup['effort'] = args.effort
     setup['observation_detail'] = args.observation_detail
     setup['planning_guidance'] = args.planning_guidance

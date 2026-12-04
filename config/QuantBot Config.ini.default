@@ -845,6 +845,17 @@ StrikeStagingHoldMinutes=3
 # Stateless existing-composition/technology experiment; paired outcomes rejected adoption.
 # Default OFF. No saved budget, save-format change or protocol change.
 SimpleTechSavings=0
+# Independent anti-rush openings, Custom Medium/Hard/Brutal only, never campaigns.
+# Require a working refinery/worker, a yard and an existing ground factory.
+# Stop at 2,400 completed army value or six minutes; no enemy information is read.
+# Spend affordable current-tier ground units before optional savings/capital, keeping recovery.
+RushArmySpending=0
+# Defer producer upgrades, advanced tech and Carryalls; concrete/recovery/anti-air remain native.
+RushUpgradeDelay=0
+# One extra fully founded refinery above the starting count (maximum three), in the first 3 minutes.
+RushEconomySeed=0
+# Temporary equal-value Tank/house-light mix; visible-aircraft counters still take precedence.
+RushBasicMix=0
 # Launchers back off two extra tiles (0 = old spacing, bounded to 0..2).
 # Hunt stand-off remains inside firing range; other unit types are unchanged.
 LauncherKiteExtraDistance=2

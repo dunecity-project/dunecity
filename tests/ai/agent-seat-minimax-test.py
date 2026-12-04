@@ -55,7 +55,7 @@ class MiniMaxTests(unittest.TestCase):
             self.assertEqual(ledger['in_flight'], 0)
             self.assertEqual(sum(g['calls'] for g in ledger['games'].values()), 8)
 
-    def test_crossed_limit_records_the_charge_then_blocks_new_requests(self):
+    def test_insufficient_remaining_budget_blocks_before_the_paid_request(self):
         with TemporaryDirectory() as directory:
             root = Path(directory); budget = root / 'spend.json'
             budget.write_text(json.dumps(dict(limit_nusd=LIMIT_NUSD, spent_nusd=LIMIT_NUSD-1,
@@ -65,9 +65,9 @@ class MiniMaxTests(unittest.TestCase):
                 for i in range(2):
                     with self.assertRaises(BudgetStopped):
                         client.complete('MiniMax-M3', 'instructions', 'state', 1, root / f'{i}.json', 'game')
-                self.assertEqual(call.call_count, 1)
+                self.assertEqual(call.call_count, 0)
             ledger = json.loads(budget.read_text())
-            self.assertEqual(ledger['spent_nusd'], LIMIT_NUSD - 1 + 372000)
+            self.assertEqual(ledger['spent_nusd'], LIMIT_NUSD - 1)
             self.assertEqual(ledger['in_flight'], 0)
 
     def test_unknown_transport_cost_halts_paid_work_instead_of_assuming_free(self):
