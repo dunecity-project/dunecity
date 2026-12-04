@@ -803,6 +803,9 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             ${CMAKE_SOURCE_DIR}/tests/maps/check-community-maps.py
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/community-maps-startup)
         set_tests_properties(community_maps_startup PROPERTIES TIMEOUT 900 PROCESSORS 2)
+        dunecity_add_test(headless integration NAME community_map_review COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/maps/test_map_review.py)
+        set_tests_properties(community_map_review PROPERTIES TIMEOUT 30)
         # Exact reviewed payloads, real five-minute AI production from two bare yards,
         # and matching final digests across two runs of every community mod.
         dunecity_add_test(headless nightly NAME community_mods_startup COMMAND ${Python3_EXECUTABLE}
