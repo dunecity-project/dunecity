@@ -130,6 +130,9 @@ int run() {
         auto* save = dynamic_cast<LoadSaveWindow*>(ui.pChildWindow);
         menuRequire(save != nullptr && save->saveName.getText() == getBasename(copy, true),
                     "Native Save did not offer the user-copy name");
+        for(int i = 0; i < save->fileList.getNumEntries(); ++i)
+            menuRequire(save->fileList.getEntry(i).find(".workshop") == std::string::npos,
+                        "Native map Save dialog lists revision metadata as a map");
         draw(editor, "native-editor-save-copy");
         click(save->okButton, dispatch);
         auto* result = dynamic_cast<MsgBox*>(ui.pChildWindow);

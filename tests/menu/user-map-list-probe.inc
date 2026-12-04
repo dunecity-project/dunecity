@@ -1,5 +1,6 @@
 // Real editor and Custom Game lists, with unchanged files in the isolated profile.
 #include <MapEditor/LoadMapWindow.h>
+#include <GUI/dune/LoadSaveWindow.h>
 #include <INIMap/MapCatalogue.h>
 #include <INIMap/MapMetadata.h>
 #include <INIMap/CampaignMapLibrary.h>
@@ -170,6 +171,33 @@ void verifyEditorInstalledMaps() {
     }
     const auto protectedBytes = readCompleteFile(community);
     editor.loadMap(community);
+    const auto metadataBytes = readCompleteFile(community + ".workshop.ini");
+    bool refusedMetadata = false;
+    try { editor.saveMap(community + ".workshop.ini"); }
+    catch(const std::runtime_error&) { refusedMetadata = true; }
+    menuRequire(refusedMetadata && readCompleteFile(community + ".workshop.ini") == metadataBytes,
+                "Saving a map can overwrite the revision metadata that protects its community original");
+    // The shared dialog's opt-in map filter must not change saved-game lists
+    // or other INI consumers such as co-op progress. These files exercise listing,
+    // not saved-game parsing.
+    const auto listing = fs::path(std::getenv("DUNECITY_USERDIR")) / "dialog-filter-regression";
+    fs::create_directories(listing);
+    for(const auto* name : {"slot.dls", "slot.ini.workshop.dls", "progress.ini", "progress.ini.workshop.ini"})
+        writeCompleteFile((listing / name).string(), "; isolated file-list fixture\n");
+    const std::vector<std::string> listingDirs = {listing.string() + "/"}, listingTitles = {""};
+    for(bool saving : {false, true}) {
+        LoadSaveWindow games(saving, "Saved games", listingDirs, listingTitles, "dls");
+        std::set<std::string> gameNames;
+        for(int i = 0; i < games.fileList.getNumEntries(); ++i) gameNames.insert(games.fileList.getEntry(i));
+        menuRequire(gameNames == std::set<std::string>{"slot", "slot.ini.workshop"},
+                    "The map-only filter changed a saved-game load/save dialog's file list");
+        LoadSaveWindow progress(saving, "Co-op progress", listingDirs, listingTitles, "ini");
+        std::set<std::string> progressNames;
+        for(int i = 0; i < progress.fileList.getNumEntries(); ++i) progressNames.insert(progress.fileList.getEntry(i));
+        menuRequire(progressNames == std::set<std::string>{"progress", "progress.ini.workshop"},
+                    "The map-only filter changed a non-map INI dialog's file list");
+    }
+    fs::remove_all(listing);
     const auto collision = editor.getLastSaveName();
     writeCompleteFile(collision, "reserved user map");
     editor.loadMap(community);

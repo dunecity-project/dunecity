@@ -618,6 +618,8 @@ void MapEditor::loadMap(const std::string& filepath) {
 
 void MapEditor::saveMap(const std::string& filepath) {
     if(mapLoadFailed) throw std::runtime_error("This map could not be loaded without data loss. Open another map before saving.");
+    if(!MapCatalogue::isMapFile(strToLower(getBasename(filepath, false))))
+        throw std::runtime_error("That name is reserved for map revision metadata. Choose another map name.");
     const auto dirs = MapCatalogue::directories();
     const auto parent = std::filesystem::weakly_canonical(std::filesystem::path(filepath).parent_path());
     if((parent != std::filesystem::weakly_canonical(dirs[1])
