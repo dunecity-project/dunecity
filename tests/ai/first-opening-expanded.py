@@ -170,9 +170,13 @@ def main():
                     games.append(long_off)
                     long_both = play(number, case, 'both', 10)
                     games.append(long_both)
+                    for short, long in ((off, long_off), (both, long_both)):
+                        assert short['digests'] == [sample for sample in long['digests']
+                                                    if sample[0] <= 4 * refinery.CYCLES_PER_MINUTE], 'Ten-minute arm changed its four-minute prefix'
+                    long_active = activations(case, long_both)
                     a, b = mcv.metrics(long_off), mcv.metrics(long_both)
                     comparison = []
-                    for activation in observed:
+                    for activation in long_active:
                         if not activation['new_start']:
                             continue
                         h = activation['house']
@@ -187,7 +191,7 @@ def main():
                             later_refinery=later_refinery, lost_previous_win=lost_previous_win,
                             outcome_limit='ten game minutes or native game end'))
                     record['ten_minute'] = dict(off=a, both=b, comparisons=comparison,
-                                               activations=activations(case, long_both))
+                                               activations=long_active)
                     assert not any(row['later_refinery'] or row['lost_previous_win'] for row in comparison), 'New activation worsened refinery timing or reversed a win'
                 failed = False
             except Exception as error:
