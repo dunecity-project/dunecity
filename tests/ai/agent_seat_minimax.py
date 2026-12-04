@@ -7,6 +7,7 @@ from pathlib import Path
 import time
 import urllib.error
 import urllib.request
+from agent_seat_minimax_transport import retry_transient, transient_error
 
 ENDPOINT = 'https://api.minimax.io/v1/chat/completions'
 # Nano-USD per token: uncached input, output, cache read. Owner-approved prices.
@@ -74,6 +75,7 @@ class MiniMaxClient:
         # Native games and subscription-review subprocesses must not inherit it.
         return cls(os.environ.pop('MINIMAX_API_KEY', ''), budget)
 
+    @retry_transient
     def complete(self, model, instructions, prompt, timeout, raw_path, game_id, effort='low'):
         if model not in PRICES:
             raise ValueError('MiniMax model is not in the owner-approved price table')
@@ -87,6 +89,7 @@ class MiniMaxClient:
         self.ledger.admit()
         settled = False
         started = time.monotonic()
+        retry_after = None
         try:
             try:
                 with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -94,15 +97,26 @@ class MiniMaxClient:
                 http_status = 200
             except urllib.error.HTTPError as error:
                 raw, http_status = error.read().decode(), error.code
+                retry_after = error.headers.get('Retry-After') if error.headers else None
+            except OSError as error:
+                raise transient_error(str(error).replace(self._key, '[redacted]')) from error
             raw = raw.replace(self._key, '[redacted]')
             Path(raw_path).write_text(raw)
-            data = json.loads(raw)
+            try:
+                data = json.loads(raw)
+            except json.JSONDecodeError:
+                if http_status == 200:
+                    raise
+                data = {}
             base_code = data.get('base_resp', {}).get('status_code', 0)
             if http_status != 200 or data.get('error') or base_code:
                 self.ledger.finish(game_id, model)
                 settled = True
                 kind = data.get('error', {}).get('type', 'provider_error')
-                raise RuntimeError(f'MiniMax HTTP {http_status}: {str(kind)[:80]} ({base_code})')
+                message = f'MiniMax HTTP {http_status}: {str(kind)[:80]} ({base_code})'
+                if http_status == 429 or 500 <= http_status < 600:
+                    raise transient_error(message, retry_after)
+                raise RuntimeError(message)
             actual_model = data.get('model')
             if not isinstance(actual_model, str):
                 raise RuntimeError('MiniMax omitted its model identity')

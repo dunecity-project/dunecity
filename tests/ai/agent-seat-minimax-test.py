@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from agent_seat_minimax import MiniMaxClient, usage_receipt
 
 
@@ -21,6 +22,17 @@ def reply(model='MiniMax-M3', text='{"orders":[]}', *, usage=True):
 
 def response(data):
     return io.BytesIO(json.dumps(data).encode())
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
 
 
 class MiniMaxTests(unittest.TestCase):
@@ -71,19 +83,43 @@ class MiniMaxTests(unittest.TestCase):
             self.assertNotIn('limit_nusd', ledger)
             self.assertEqual(ledger['in_flight'], 0)
 
-    def test_unknown_transport_cost_is_recorded_without_refusing_later_work(self):
+    def test_interrupted_transport_recovers_same_decision_and_records_unknown_charge(self):
         with TemporaryDirectory() as directory:
-            root = Path(directory); client = MiniMaxClient('test-secret', root / 'spend.json')
-            with patch('agent_seat_minimax.urllib.request.urlopen', side_effect=TimeoutError):
-                with self.assertRaises(TimeoutError):
-                    client.complete('MiniMax-M3', 'instructions', 'state', 1, root / 'raw.json', 'game')
-            with patch('agent_seat_minimax.urllib.request.urlopen', return_value=response(reply())):
-                text, usage, model, latency = client.complete('MiniMax-M3', 'instructions', 'state', 1, root / 'raw2.json', 'game')
+            root = Path(directory); client = MiniMaxClient('test-secret', root / 'spend.json'); clock = Clock()
+            with patch('agent_seat_minimax.urllib.request.urlopen', side_effect=[TimeoutError('socket reset'), response(reply())]) as call, patch('agent_seat_minimax_transport.time.monotonic', clock), patch('agent_seat_minimax_transport.time.sleep', clock.sleep):
+                text, usage, model, latency = client.complete('MiniMax-M3', 'instructions', 'state', 1, root / 'raw.json', 'game')
+            self.assertEqual(call.call_args_list[0].args[0].data, call.call_args_list[1].args[0].data)
             self.assertEqual(json.loads(text), dict(orders=[]))
+            self.assertEqual(usage['transport_retries'], 1)
+            self.assertEqual(usage['transport_wait_seconds'], 2)
             ledger = json.loads((root / 'spend.json').read_text())
             self.assertTrue(ledger['unknown_cost'])
             self.assertEqual(ledger['spent_nusd'], 372000)
             self.assertEqual(ledger['games']['game']['unknown_cost_calls'], 1)
+
+    def test_overload_and_rate_limit_honour_retry_after_without_changing_prompt(self):
+        for status, header, wait in ((529, None, 2), (429, '7', 7), (503, None, 2)):
+            with self.subTest(status=status), TemporaryDirectory() as directory:
+                root = Path(directory); client = MiniMaxClient('unit-secret', root / 'spend.json'); clock = Clock()
+                error = HTTPError('https://api.minimax.io', status, 'busy', {'Retry-After': header} if header else {}, io.BytesIO(b'<html>overloaded</html>'))
+                with patch('agent_seat_minimax.urllib.request.urlopen', side_effect=[error, response(reply())]) as call, patch('agent_seat_minimax_transport.time.monotonic', clock), patch('agent_seat_minimax_transport.time.sleep', clock.sleep):
+                    text, usage, _, _ = client.complete('MiniMax-M3', 'instructions', 'unchanged paused state', 1, root / 'raw.json', 'game')
+                self.assertEqual(json.loads(text), dict(orders=[]))
+                self.assertEqual(call.call_args_list[0].args[0].data, call.call_args_list[1].args[0].data)
+                self.assertEqual(usage['transport_wait_seconds'], wait)
+                self.assertEqual(json.loads((root / 'spend.json').read_text())['spent_nusd'], 372000)
+
+    def test_persistent_network_failure_exhausts_bounded_retry_window(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory); client = MiniMaxClient('unit-secret', root / 'spend.json'); clock = Clock()
+            with patch('agent_seat_minimax.urllib.request.urlopen', side_effect=ConnectionResetError('socket reset')) as call, patch('agent_seat_minimax_transport.time.monotonic', clock), patch('agent_seat_minimax_transport.time.sleep', clock.sleep):
+                with self.assertRaisesRegex(RuntimeError, 'socket reset'):
+                    client.complete('MiniMax-M3', 'instructions', 'state', 1, root / 'raw.json', 'game')
+            self.assertLessEqual(clock.now, 300)
+            self.assertGreater(clock.now, 240)
+            receipt = json.loads((root / 'raw.transport-retries.json').read_text())
+            self.assertTrue(receipt['exhausted'])
+            self.assertEqual(json.loads((root / 'spend.json').read_text())['games']['game']['unknown_cost_calls'], call.call_count)
 
     def test_provider_error_redacts_key_and_does_not_retry(self):
         secret = 'unit-secret-must-not-be-recorded'
