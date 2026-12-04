@@ -3,6 +3,8 @@
 
 Default: all 146 manifest cells, each using seat-none, plus the existing
 ordinary/observer integrity fixture. --tier selects unchanged manifest cells.
+--prepare-only schedules one runtime-validation/export unit, with no native games,
+so its exact probe can be authorized before submitting the control schedule.
 Preparation alone builds; listing and reporting never launch native work.
 Collected evidence is flat, with an explicit original-path/checksum index.
 """
@@ -29,6 +31,7 @@ MANIFEST = root / 'benchmarks/dune-bench/1.0.0.json'
 COLLECTOR = root / 'benchmarks/dune-bench/native-controls.py'
 PREPARER = root / 'tools/dune-bench/prepare.py'
 INTEGRITY_ID = 'dune-bench-observer-integrity-v1'
+PREPARATION_ID = 'dune-bench-native-preparation-v1'
 FIELDS = ('id', 'attempt', 'host', 'platform', 'wall_s', 'error', 'evidence', 'evidence_sha256')
 CELL_FILES = ('cell.json', 'native-control.json', 'native-outcome.json',
               'initial-state.json', 'final-state.json', 'capabilities.json',
@@ -80,6 +83,8 @@ def source_sha(value):
 
 
 def schedule(args):
+    if args.prepare_only:
+        return [dict(id=PREPARATION_ID, kind='preparation')]
     manifest = json.loads(MANIFEST.read_text())
     cells = manifest['cells']
     ids = [cell['id'] for cell in cells]
@@ -242,7 +247,7 @@ def validate_unit(args, game, envelope, results):
             and envelope['collector_sha256'] == digest(COLLECTOR)
             and envelope['manifest_sha256'] == digest(MANIFEST), 'Driver, collector, manifest or source changed')
     for name, expected in runtime['preparation_sources'].items():
-        path = root / name
+        path = (root / name).resolve()
         require(path.is_relative_to(root) and digest(path) == expected, 'Preparation source changed: ' + name)
     require(prepare._digest(prepare._data_files(runtime['files'])) == runtime['data_sha256'],
             'Runtime data inventory identity differs')
@@ -254,7 +259,26 @@ def validate_unit(args, game, envelope, results):
                 'Executed native summary has wrong binary/source or dirty inputs')
         return value
 
-    if game['kind'] == 'cell':
+    if game['kind'] == 'preparation':
+        prepared = loaded('preparation.json')
+        require(prepared['schema_version'] == 1 and prepared['kind'] == 'native-runtime-preparation'
+                and prepared['native_games'] == 0 and prepared['admission_granted'] is False
+                and prepared['validated_by'] == 'tools/dune-bench/prepare.py:prepare'
+                and prepared['runtime_receipt'] == str(Path(runtime['runtime_dir']) / 'runtime.json')
+                and prepared['runtime_receipt_sha256'] == envelope['files']['runtime.json']['sha256']
+                and prepared['admission_policy'] == str(Path(runtime['runtime_dir']).parent / 'agent-seat-admission.json')
+                and all(prepared[field] == runtime[field] for field in (
+                    'source_sha', 'source_root', 'native_build_dir', 'runtime_dir', 'probe', 'binary_sha256', 'data_sha256')),
+                'Preparation must export the validated real runtime, without claiming games or admission')
+        built = loaded('native-build/dune-bench-build.json')
+        require(built['recipe'] == runtime['build_recipe']
+                and all(built[field] == runtime[field] for field in (
+                    'source_sha', 'source_root', 'build_inputs_sha256', 'compiler', 'dependency_sha256'))
+                and runtime['binary_sha256'] in built['binaries'].values()
+                and runtime['game_binary_sha256'] in built['binaries'].values(),
+                'Native compilation receipt differs from the sealed runtime')
+        require('native-build/dune-bench-prepare.log' in paths, 'Missing original preparation diagnostics')
+    elif game['kind'] == 'cell':
         control = loaded('native-control.json')
         cell = game['cell']
         require(control['schema_version'] == 1 and control['cell_id'] == game['id']
@@ -362,14 +386,15 @@ def play(args, scratch, binary, game):
     results = Path(args.results)
     results.mkdir(parents=True, exist_ok=True)
     attempt = uuid.uuid4().hex
-    prefix = ('integrity' if game['kind'] == 'integrity' else game['id']) + '.' + attempt
+    prefix = game['id'] + '.' + attempt
     work = Path(scratch).resolve() / prefix
     work.mkdir()
     files = {}
     started, failed = time.monotonic(), True
     try:
         runtime, receipt = runtime_for(args, binary)
-        require_admission(runtime, work)
+        if game['kind'] != 'preparation':
+            require_admission(runtime, work)
         retain(receipt, results, prefix, files, 'runtime.json')
         envelope = dict(schema_version=1, id=game['id'], kind=game['kind'], attempt=attempt,
                         source_sha=runtime['source_sha'], driver_sha256=digest(__file__),
@@ -377,7 +402,26 @@ def play(args, scratch, binary, game):
                         original_root=str(work), files=files, model_calls=0, cost_usd=0,
                         raw_trace_policy='Full cell transport/decision traces remain node-local; snapshots are explicitly projected.')
         prepare = module(PREPARER, 'queue_dune_bench_prepare_play')
-        if game['kind'] == 'cell':
+        if game['kind'] == 'preparation':
+            # prepare() reuses an existing seal only after validating real source,
+            # preparer, compiler, every payload/data hash and probe identity.
+            # No verify_control(), collector, Game or native admission is invoked.
+            validated = prepare.prepare(root, Path(runtime['native_build_dir']), Path(runtime['runtime_dir']), jobs=4)
+            require(validated == runtime and digest(receipt) == files['runtime.json']['sha256'],
+                    'Prepared runtime changed during full validation')
+            prepared = dict(schema_version=1, kind='native-runtime-preparation', native_games=0,
+                            admission_granted=False, validated_by='tools/dune-bench/prepare.py:prepare',
+                            validated_at_unix=time.time(), runtime_receipt=str(receipt),
+                            runtime_receipt_sha256=files['runtime.json']['sha256'],
+                            admission_policy=str(Path(runtime['runtime_dir']).parent / 'agent-seat-admission.json'),
+                            **{field: runtime[field] for field in (
+                                'source_sha', 'source_root', 'native_build_dir', 'runtime_dir', 'probe',
+                                'binary_sha256', 'data_sha256')})
+            save(work / 'preparation.json', prepared)
+            retain(work / 'preparation.json', results, prefix, files, 'preparation.json')
+            for name in ('dune-bench-build.json', 'dune-bench-prepare.log'):
+                retain(Path(runtime['native_build_dir']) / name, results, prefix, files, 'native-build/' + name)
+        elif game['kind'] == 'cell':
             command = [sys.executable, '-B', str(COLLECTOR), '--manifest', str(MANIFEST), '--cell', game['id'],
                        '--modes', 'seat-none', '--source-root', str(root), '--build-dir', runtime['build_dir'],
                        '--prebuilt-probe', str(binary), '--runtime-receipt', str(receipt),
@@ -464,7 +508,8 @@ def report(args):
         errors.append('controls do not share one real source/preparer/compiler/probe/data identity')
     for error in errors:
         print('FAIL ' + error, file=sys.stderr)
-    print(f'DUNE_BENCH_CONTROLS_RESULT: pass={int(not errors)} scheduled={len(expected)} '
+    marker = 'DUNE_BENCH_PREPARATION_RESULT' if args.prepare_only else 'DUNE_BENCH_CONTROLS_RESULT'
+    print(f'{marker}: pass={int(not errors)} scheduled={len(expected)} '
           f'collected={len(rows)} failures={len(errors)} model_calls=0 cost_usd=0')
     return bool(errors)
 
@@ -486,6 +531,8 @@ parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.R
 parser.add_argument('--results', required=True, help='Permanent flat control records and hashed supporting evidence')
 parser.add_argument('--build-dir', default=str(root / 'build'), help='Queue build identity; never reconfigured by this driver')
 parser.add_argument('--tier', choices=('smoke', 'core', 'full', 'all'), default='all')
+parser.add_argument('--prepare-only', action='store_true',
+                    help='Schedule only full runtime validation/export; no collector, integrity fixture or native game')
 parser.add_argument('--source-sha', type=source_sha, help='Optional exact expected native source, also checked by read-only reporting')
 parser.add_argument('--wall-timeout', type=positive, default=1800, help='Existing collector\'s per-native-operation wall bound')
 parser.add_argument('--scratch', help='Existing managed scratch root; otherwise lease scratch for standalone execution')
