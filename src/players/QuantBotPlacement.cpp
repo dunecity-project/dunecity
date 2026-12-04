@@ -1133,6 +1133,13 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
             + ownSpicePrefix[static_cast<size_t>(y0) * ownSpiceStride + x0];
     };
 
+    // This opening already has working factories: its single extra refinery may
+    // use an interior engine-legal site. Foundation preparation and every access,
+    // reservation and fire check below remain unchanged.
+    const bool rushRefineryInterior = itemID == Structure_Refinery && botConfig().force.rushThirdRefinery
+        && rushReadyFactoryStart() && initialItemCount[Structure_Refinery] == 2
+        && getHouse()->getNumItems(Structure_Refinery) < 3
+        && getGameCycleCount() < MILLI2CYCLES(20000);
 	// Pre-collect spice tile positions for refinery placement (avoids O(N^2) inner loop)
 	std::vector<Coord> spiceTiles;
     int spStartX = 0, spStartY = 0, spEndX = -1, spEndY = -1;
@@ -1392,7 +1399,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
                     && !getMap().okayToPlaceStructure(placeLocationX,placeLocationY,newSizeX,newSizeY,false,getHouse(),true)) continue;
                 const unsigned sandSides = refineryPlacement
                     ? RefineryPlacement::roadFreeSandSides(getMap(), placeLocationX, placeLocationY, newSizeX, newSizeY) : 0;
-                if (refineryPlacement && !sandSides) { ++sandRejected; continue; }
+                if (refineryPlacement && !sandSides && !rushRefineryInterior) { ++sandRejected; continue; }
                 if (refineryPlacement) {
                     bool edgeReserved = false;
                     for (const auto& entry : plannedStructures()) {
@@ -2073,6 +2080,8 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
         .set("reserved_rejections",reservedRejected).set("road_rejections",roadRejected).set("neighbour_rejections",neighbourRejected)
         .set("ground_access_rejections",accessRejected).set("pollution_rejections",pollutionRejected)
         .set("refinery_sand_rejections", sandRejected).set("refinery_sand_sides", int(bestSandSides));
+    if (rushRefineryInterior)
+        bestQuality.set("rush_refinery_interior", bestLocation.isValid() && bestSandSides == 0);
     if (bootstrapZonePlacement)
         bestQuality.set("production_plot_fallback",bestLocation.isValid() && bestProductionPlotFallback)
             .set("safe_production_plot_fallback_candidates",productionPlotFallbackCandidates);
