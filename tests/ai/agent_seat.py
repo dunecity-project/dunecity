@@ -129,6 +129,8 @@ class Game:
             raise ValueError('Choose one skirmish specification or custom map')
         if enemy_style and not (skirmish or custom_map):
             raise ValueError('Enemy-only styles require a two-sided skirmish match')
+        if enemy_style and os.environ.get('BALANCE_HOUSE_STYLES'):
+            raise ValueError('Enemy-only style cannot be mixed with inherited house overrides')
         match_args = []
         if skirmish or custom_map:
             if house not in ('harkonnen', 'atreides'):
@@ -164,8 +166,6 @@ class Game:
                         AGENT_SEAT_FOG=str(int(fog)), AGENT_SEAT_CREDIT_FLOOR=str(credit_floor),
                         AGENT_SEAT_LOG=str(self.results / 'turns.jsonl'))
         if enemy_style:
-            if self.env.get('BALANCE_HOUSE_STYLES'):
-                raise ValueError('Enemy-only style cannot be mixed with inherited house overrides')
             self.env['BALANCE_HOUSE_STYLES'] = f'{1 if house == "harkonnen" else 0}={enemy_style}'
         try:
             self.process = subprocess.Popen(self.command, env=self.env, stdout=self.log, stderr=self.log,

@@ -110,10 +110,14 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         if (row.has("house") && row.at("house").integer() == side && row.has("event"))
             ++result.fired[row.at("event").text()];
     }
+    const auto fired = [&](const char* event) {
+        const auto found = result.fired.find(event);
+        return found == result.fired.end() ? 0 : found->second;
+    };
     SDL_Log("ANTI_RUSH_CASE: class=%s house=%d arm=%d army=%d military_built=%d basic_built=%d refineries_built=%d workers=%d premature_upgrades=%d spend=%d delay=%d seed=%d mix=%d digest=%llu",
         playerClass, side, arm, army, result.militaryBuilt, result.basicBuilt, result.refineriesBuilt, result.workers,
-        result.earlyProducerUpgrades, result.fired[events[0]], result.fired[events[1]], result.fired[events[2]],
-        result.fired[events[3]], static_cast<unsigned long long>(result.digest));
+        result.earlyProducerUpgrades, fired(events[0]), fired(events[1]), fired(events[2]),
+        fired(events[3]), static_cast<unsigned long long>(result.digest));
     return result;
 }
 
