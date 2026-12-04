@@ -163,7 +163,7 @@ def pace_model_start(path, spacing):
         clock.flush()
 
 
-def run_command(command, payload, stdout_path, stderr_path, timeout):
+def admitted_command(command, payload, stdout_path, stderr_path, timeout):
     start = time.monotonic()
     clock = os.environ.get('AGENT_SEAT_MODEL_CLOCK')
     if command[0] == 'omp' and clock:
@@ -192,6 +192,23 @@ def run_command(command, payload, stdout_path, stderr_path, timeout):
     if stdout_path.stat().st_size > 2 * 1024 * 1024:
         raise ValueError('Agent/hook response exceeds 2 MiB')
     return stdout_path.read_text(), time.monotonic() - start
+
+
+def run_command(command, payload, stdout_path, stderr_path, timeout):
+    if command[0] != 'omp':
+        return admitted_command(command, payload, stdout_path, stderr_path, timeout)
+    command = [command[0], '--config', str(Path(__file__).with_name('agent-seat-omp.yml')), *command[1:]]
+    clock = os.environ.get('AGENT_SEAT_MODEL_CLOCK')
+    if not clock:
+        return admitted_command(command, payload, stdout_path, stderr_path, timeout)
+    import fcntl
+    started = time.monotonic()
+    path = Path(clock)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_name(path.name + '.active').open('a') as active:
+        fcntl.flock(active, fcntl.LOCK_EX)
+        raw, _ = admitted_command(command, payload, stdout_path, stderr_path, timeout)
+    return raw, time.monotonic() - started
 
 
 class DecisionFormatError(ValueError):

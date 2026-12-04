@@ -47,12 +47,12 @@ def main():
     parser.add_argument('--swap-starts', action='store_true')
     parser.add_argument('--minutes', type=int, default=30)
     parser.add_argument('--build-sha', required=True)
-    parser.add_argument('--agent-timeout', type=int, default=600, help='Bound provider-advised subscription backoff while native game stays paused')
+    parser.add_argument('--agent-timeout', type=int, default=1800, help='Bound one provider-advised subscription backoff while native game stays paused')
     parser.add_argument('--model-start-spacing', type=float, default=10, help='Shared seconds between subscription request starts')
     args = parser.parse_args()
     args.results.mkdir(parents=True, exist_ok=True)
     runtime = args.runtime.resolve()
-    env = dict(os.environ, DUNECITY_HEADLESS_MOD_CACHE=str(runtime / 'mod-cache'), AGENT_SEAT_CONCURRENCY_LIMIT='2',
+    env = dict(os.environ, DUNECITY_HEADLESS_MOD_CACHE=str(runtime / 'mod-cache'), AGENT_SEAT_CONCURRENCY_LIMIT='1',
                AGENT_SEAT_MODEL_CLOCK=str(args.playbook_dir.resolve() / '.subscription-call-clock'),
                AGENT_SEAT_MODEL_START_SPACING=str(args.model_start_spacing))
     samples, stop = [], threading.Event()
@@ -100,7 +100,7 @@ def main():
         return row
 
     try:
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=1) as pool:
             if args.phase == 'ladder':
                 jobs = [(difficulty, seed, arm) for arm in ('agent', 'control')
                         for difficulty in args.difficulties.split(',') for seed in map(int, args.seeds.split(','))]
