@@ -58,8 +58,9 @@ def inventory(group):
     cases = []
     tiers = ('easy', 'medium') if group == 'lower' else ('hard', 'brutal')
     for row in maps:
+        mirrored = row['generic'] and (group == 'lower' or (group == 'mcv-stall' and len(row['slots']) == 2))
         for difficulty in tiers:
-            for reverse in ((False, True) if group in ('lower', 'mcv-stall') and row['generic'] else (False,)):
+            for reverse in ((False, True) if mirrored else (False,)):
                 sides, houses = roster(row, difficulty, reverse)
                 case = dict(id=f'{group}/{row["path"]}/{difficulty}/{int(reverse)}', category=group,
                             mod=row['mod'], map=row['path'], difficulty=difficulty,
