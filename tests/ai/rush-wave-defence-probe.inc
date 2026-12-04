@@ -52,6 +52,7 @@ Result play(const char* playerClass, HOUSETYPE seatHouse, bool swapped, int seco
     } cleanup{game};
     game->bReplay = true;
     game->initGame(init);
+    require(game->getGameInitSettings().getGameOptions().fogOfWar == fog, "Native fog options were not applied");
     game->bReplay = false;
     game->initializeGameLoop();
     game->bPause = false;
@@ -145,7 +146,9 @@ Result play(const char* playerClass, HOUSETYPE seatHouse, bool swapped, int seco
             for (const auto* building : structureList)
                 if (building->getOwner()->getTeamID() != bot->getHouse()->getTeamID()
                     && (building->getItemID() == Structure_RocketTurret || building->getItemID() == Structure_GunTurret)
-                    && building->getHealth() > 0 && building->isVisible(bot->getHouse()->getTeamID())) {
+                    && building->getHealth() > 0 && building->isVisible(bot->getHouse()->getTeamID())
+                    && (!fog || (currentGameMap->getTile(building->getLocation())->isExploredByTeam(bot->getHouse()->getTeamID())
+                        && !currentGameMap->getTile(building->getLocation())->isFoggedByTeam(bot->getHouse()->getTeamID())))) {
                     Json turret = Json::object();
                     turret["id"] = building->getObjectID();
                     turret["item"] = building->getItemID();
