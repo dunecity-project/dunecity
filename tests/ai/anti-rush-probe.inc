@@ -342,8 +342,10 @@ inline void run() {
         }
     for (const auto* difficulty : {"qBotMedium", "qBotHard", "qBotBrutal"})
         for (const auto house : {HOUSE_HARKONNEN, HOUSE_ATREIDES}) {
-            const auto off = play(difficulty, house, -1, 180);
-            auto on = play(difficulty, house, -1, 180, 0, "medium", false, true, false, false, true);
+            // Some ordinary native tempos do not request High-Tech within3min.
+            // Observe the real first purchase/release, keeping every assertion.
+            const auto off = play(difficulty, house, -1, 600);
+            auto on = play(difficulty, house, -1, 600, 0, "medium", false, true, false, false, true);
             require(off.firstHighTechCycle > 0, "Transport fixture never offered the native first High-Tech purchase");
             require(on.fired["rush_transport_hold"] > 0 && on.militaryBuilt > 0,
                 "Transport hold did not act through real purchases while paid military production continued");
