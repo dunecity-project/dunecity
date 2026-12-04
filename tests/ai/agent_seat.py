@@ -5,6 +5,8 @@ No model SDK or MCP dependency. The native game owns the simulation, authority c
 plans, queues, turn IDs and retry receipts. This module owns its child and transport.
 """
 import argparse
+from contextlib import contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -118,6 +120,40 @@ def probe_hook_sources(root):
     return {'QuantBot': header + core, 'Player': header + player, 'BuilderBase': header + builder,
             'ObjectBase': header + object_base, 'StarPort': header + starport, 'StructureBase': header + structure}
 
+def live_native_probes(commands, probes):
+    return sum(any(command == probe or command.startswith(probe + ' ') for probe in probes)
+               for command in map(str.strip, commands.splitlines()))
+
+
+@contextmanager
+def native_launch(build_dir, results=None):
+    # Optional owner policy beside an immutable scratch runtime, not in its assets.
+    policy = Path(build_dir).resolve().parent.parent / 'agent-seat-admission.json'
+    if not policy.exists():
+        yield
+        return
+    settings = json.loads(policy.read_text())
+    result_dir = Path(results).resolve() if results is not None else None
+    if result_dir is not None and any(result_dir.is_relative_to(Path(prefix).resolve()) for prefix in settings.get('defer_results', [])):
+        raise RuntimeError('Native launch deferred by owner policy')
+    with policy.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        announced = False
+        while True:
+            commands = subprocess.check_output(['ps', '-axww', '-o', 'command='], text=True)
+            live = live_native_probes(commands, settings['probes'])
+            if live < settings['limit']:
+                break
+            if not announced:
+                print(f'AGENT_SEAT_WAIT: {live} owned probes; limit {settings["limit"]}',
+                      file=sys.stderr, flush=True)
+                announced = True
+            time.sleep(1)
+        # Keep the lock through the first native snapshot: that process is then
+        # visible to the next launcher, including games predating this policy.
+        yield
+
+
 class Game:
     def __init__(self, build_dir, results, *, preset='builder', seed=42, minutes=5,
                  mod='vanilla', level=4, fog=False, credit_floor=500, timeout=180,
@@ -148,35 +184,36 @@ class Game:
         self.closed = False
         self.results = Path(results).resolve()
         self.results.mkdir(parents=True, exist_ok=True)
-        self.log = (self.results / 'launcher.log').open('wb')
-        self.command = [sys.executable, str(ROOT / 'tests/ai/run-campaign-balance.py'),
-                        '--build-dir', str(Path(build_dir).resolve()), '--output-dir', str(self.results / 'game'),
-                        '--agent-seat', preset, '--headless-assets', '--house', house,
-                        '--seed', str(seed), '--minutes', str(minutes), '--mod', mod, '--level', str(level),
-                        '--partner-difficulty', partner_difficulty, '--enemy-difficulty', enemy_difficulty,
-                        '--wall-timeout', '0', *match_args, *extra_args]
-        native_read, self.write_fd = os.pipe()
-        self.read_fd, native_write = os.pipe()
-        self.buffer = b''
-        self.selector = selectors.DefaultSelector()
-        self.selector.register(self.read_fd, selectors.EVENT_READ)
-        self.env = dict(os.environ, AGENT_SEAT_GAME_ID=self.game_id,
-                        AGENT_SEAT_READ_FD=str(native_read), AGENT_SEAT_WRITE_FD=str(native_write),
-                        AGENT_SEAT_FOG=str(int(fog)), AGENT_SEAT_CREDIT_FLOOR=str(credit_floor),
-                        AGENT_SEAT_LOG=str(self.results / 'turns.jsonl'))
-        try:
-            self.process = subprocess.Popen(self.command, env=self.env, stdout=self.log, stderr=self.log,
-                                            pass_fds=(native_read, native_write), start_new_session=True)
-        finally:
-            os.close(native_read)
-            os.close(native_write)
-        try:
-            self.state = self._read()
-            if self.state.get('game_id') != self.game_id:
-                raise RuntimeError('Native game did not acknowledge the requested seat')
-        except BaseException:
-            self.close()
-            raise
+        with native_launch(build_dir, self.results):
+            self.log = (self.results / 'launcher.log').open('wb')
+            self.command = [sys.executable, str(ROOT / 'tests/ai/run-campaign-balance.py'),
+                            '--build-dir', str(Path(build_dir).resolve()), '--output-dir', str(self.results / 'game'),
+                            '--agent-seat', preset, '--headless-assets', '--house', house,
+                            '--seed', str(seed), '--minutes', str(minutes), '--mod', mod, '--level', str(level),
+                            '--partner-difficulty', partner_difficulty, '--enemy-difficulty', enemy_difficulty,
+                            '--wall-timeout', '0', *match_args, *extra_args]
+            native_read, self.write_fd = os.pipe()
+            self.read_fd, native_write = os.pipe()
+            self.buffer = b''
+            self.selector = selectors.DefaultSelector()
+            self.selector.register(self.read_fd, selectors.EVENT_READ)
+            self.env = dict(os.environ, AGENT_SEAT_GAME_ID=self.game_id,
+                            AGENT_SEAT_READ_FD=str(native_read), AGENT_SEAT_WRITE_FD=str(native_write),
+                            AGENT_SEAT_FOG=str(int(fog)), AGENT_SEAT_CREDIT_FLOOR=str(credit_floor),
+                            AGENT_SEAT_LOG=str(self.results / 'turns.jsonl'))
+            try:
+                self.process = subprocess.Popen(self.command, env=self.env, stdout=self.log, stderr=self.log,
+                                                pass_fds=(native_read, native_write), start_new_session=True)
+            finally:
+                os.close(native_read)
+                os.close(native_write)
+            try:
+                self.state = self._read()
+                if self.state.get('game_id') != self.game_id:
+                    raise RuntimeError('Native game did not acknowledge the requested seat')
+            except BaseException:
+                self.close()
+                raise
 
     def _read(self):
         deadline = time.monotonic() + self.timeout

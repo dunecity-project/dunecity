@@ -12,16 +12,43 @@ def proposal(key='fund-income', text='Reserve a funded refinery expansion before
 
 
 class PlaybookTests(unittest.TestCase):
-    def test_same_game_and_paraphrased_key_do_not_confirm_or_duplicate(self):
+    def test_same_game_and_duplicate_text_do_not_confirm_or_duplicate(self):
         book = update_book({}, [proposal()], 'game-1', '2026-12-04')
         before = json.dumps(book)
-        updated = update_book(book, [proposal(), proposal(key='different-key')], 'game-1', '2026-12-04')
+        updated = update_book(book, [proposal(), proposal(key='different-key'),
+                                     proposal(key='case-key', text='  RESERVE a funded refinery expansion before committing all future income to military.  ')],
+                              'game-1', '2026-12-04')
         self.assertEqual(len(updated['lessons']), 1)
         self.assertEqual(status(updated['lessons'][0]), 'hypothesis')
         self.assertEqual(updated['lessons'][0]['supports'], ['game-1'])
         self.assertEqual(json.dumps(book), before)
         confirmed = update_book(updated, [proposal()], 'game-2', '2026-12-04')
         self.assertEqual(status(confirmed['lessons'][0]), 'supported')
+
+    def test_order_counts_negation_and_faction_are_not_false_confirmation(self):
+        pairs = [
+            ('Build two refineries before three heavy factories.', 'Build three refineries before two heavy factories.'),
+            ('Reserve two refineries and build cheap tanks before upgrading the heavy factory.',
+             'Do not reserve two refineries and build cheap tanks before upgrading the heavy factory.'),
+            ('Keep tank production >2 while defending the refinery.', 'Keep tank production <2 while defending the refinery.'),
+            ('Use Atreides trikes before upgrading the light factory.', 'Use Harkonnen quads before upgrading the light factory.'),
+        ]
+        for first, second in pairs:
+            with self.subTest(first=first):
+                book = update_book({}, [proposal(key='first', text=first)], 'game-1', '2026-12-04')
+                book = update_book(book, [proposal(key='second', text=second)], 'game-2', '2026-12-04')
+                self.assertEqual({row['text'] for row in book['lessons']}, {first, second})
+                self.assertTrue(all(status(row) == 'hypothesis' for row in book['lessons']))
+                self.assertEqual({tuple(row['supports']) for row in book['lessons']}, {('game-1',), ('game-2',)})
+
+    def test_non_ascii_claims_are_not_empty_duplicate_keys(self):
+        first, second = '先建炼油厂再扩兵。', '先造坦克再增加电力。'
+        book = update_book({}, [proposal(key='first', text=first)], 'game-1', '2026-12-04')
+        book = update_book(book, [proposal(key='second', text=second)], 'game-2', '2026-12-04')
+        text = render_book('map|hard', book)
+        self.assertIn(first, text)
+        self.assertIn(second, text)
+        self.assertNotIn('[supported;', text)
 
     def test_contradiction_demotes_one_claim_instead_of_adding_opposite(self):
         book = update_book({}, [proposal()], 'game-1', '2026-12-04')

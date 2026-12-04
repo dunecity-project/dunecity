@@ -31,8 +31,10 @@ TOOLS = [
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build-dir', type=Path, required=True)
+    parser.add_argument('--prebuilt-probe', type=Path)
     parser.add_argument('--results', type=Path, required=True)
     args = parser.parse_args()
+    probe_args = ['--prebuilt-probe', str(args.prebuilt_probe)] if args.prebuilt_probe else []
     games, creations, ended = {}, {}, {}
     try:
         for line in sys.stdin:
@@ -70,7 +72,8 @@ def main():
                                 raise ValueError('unsupported game option')
                             if not 1 <= values.get('minutes', 5) <= 120 or not 1 <= values.get('level', 4) <= 9:
                                 raise ValueError('minutes or level out of range')
-                            game = Game(args.build_dir, args.results / ('game-' + uuid.uuid4().hex), **values)
+                            game = Game(args.build_dir, args.results / ('game-' + uuid.uuid4().hex),
+                                        extra_args=probe_args, **values)
                             games[game.game_id] = game
                             value = game.state
                             creations[key] = (encoded, value)

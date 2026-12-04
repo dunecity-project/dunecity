@@ -31,10 +31,6 @@ def document_id(scope):
     return 'agent-seat-playbook:' + ('general' if scope == 'general' else hashlib.sha256(scope.encode()).hexdigest()[:24])
 
 
-def words(text):
-    return set(re.findall(r'[a-z0-9]+', text.lower()))
-
-
 def status(lesson):
     if lesson['contradicts']:
         return 'demoted'
@@ -51,9 +47,8 @@ def update_book(book, proposals, game_id, updated):
             raise ValueError('Lesson requires a short stable key and concrete text <=260 characters')
         if stance not in ('support', 'contradict'):
             raise ValueError('Lesson stance must be support or contradict')
-        tokens = words(text)
-        found = next((row for row in lessons if row['key'] == key or words(row['text']) == tokens
-                      or len(tokens & words(row['text'])) / max(1, len(tokens | words(row['text']))) >= .8), None)
+        folded = text.casefold()
+        found = next((row for row in lessons if row['key'] == key or row['text'].casefold() == folded), None)
         if found is None:
             if stance == 'contradict':
                 raise ValueError('Contradiction must name an existing lesson')

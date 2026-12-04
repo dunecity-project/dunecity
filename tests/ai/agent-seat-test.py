@@ -10,7 +10,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
-from agent_seat import Game, ROOT
+from agent_seat import Game, ROOT, native_launch
 
 
 def scripted_orders(state):
@@ -57,8 +57,8 @@ def check(value, message):
         raise AssertionError(message)
 
 
-def builder_case(build, results):
-    with Game(build, results / 'builder', minutes=2, seed=42, level=4) as game:
+def builder_case(build, results, probe_args=()):
+    with Game(build, results / 'builder', minutes=2, seed=42, level=4, extra_args=probe_args) as game:
         initial = game.get_state()
         check(initial['match']['deadline_seconds'] == 120 and initial['match']['remaining_seconds'] == 120,
               'agent cannot see the actual simulation deadline before choosing an opening')
@@ -161,9 +161,9 @@ def builder_case(build, results):
                     economy=final['economy'], digest=final['digest'])
 
 
-def repair_case(build, results):
+def repair_case(build, results, probe_args=()):
     from agent_seat_report import ManagementReport
-    with Game(build, results / 'repair', minutes=3, seed=42, credit_floor=5) as game:
+    with Game(build, results / 'repair', minutes=3, seed=42, credit_floor=5, extra_args=probe_args) as game:
         windtrap = None
         while not game.state['done']:
             state = game.state
@@ -193,8 +193,8 @@ def repair_case(build, results):
         return dict(seconds=after['seconds'], report=text)
 
 
-def control_case(build, results):
-    with Game(build, results / 'none', preset='none', minutes=1, seed=43) as game:
+def control_case(build, results, probe_args=()):
+    with Game(build, results / 'none', preset='none', minutes=1, seed=43, extra_args=probe_args) as game:
         while not game.state['done']:
             game.advance(30)
         final = game.end_game()
@@ -203,7 +203,7 @@ def control_case(build, results):
         env = dict(game.env, AGENT_SEAT_PLAIN_CONTROL='1')
         env.pop('AGENT_SEAT_READ_FD', None)
         env.pop('AGENT_SEAT_WRITE_FD', None)
-        with (results / 'plain-launcher.log').open('w') as log:
+        with native_launch(build), (results / 'plain-launcher.log').open('w') as log:
             subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
         text = (results / 'plain/run.log').read_text()
         matches = re.findall(r'PROBE_DIGEST: cycle=(\d+) digest=([0-9a-f]+) final=1', text)
@@ -214,8 +214,8 @@ def control_case(build, results):
         return dict(cycle=final['cycle'], digest=final['digest'], plain_digest=digest)
 
 
-def mcp_case(build, results):
-    command = [sys.executable, str(ROOT / 'tests/ai/agent-seat-mcp.py'), '--build-dir', str(build), '--results', str(results / 'mcp')]
+def mcp_case(build, results, probe_args=()):
+    command = [sys.executable, str(ROOT / 'tests/ai/agent-seat-mcp.py'), '--build-dir', str(build), '--results', str(results / 'mcp'), *probe_args]
     with (results / 'mcp.stderr').open('w') as stderr:
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True)
         selector = selectors.DefaultSelector()
@@ -257,8 +257,8 @@ def mcp_case(build, results):
         check(process.returncode == 0, 'MCP server did not close cleanly')
 
 
-def repeat_case(build, results):
-    with Game(build, results / 'repeat', minutes=5, seed=42, level=4) as game:
+def repeat_case(build, results, probe_args=()):
+    with Game(build, results / 'repeat', minutes=5, seed=42, level=4, extra_args=probe_args) as game:
         producer = None
         while not game.state['done']:
             producer = next((b for b in game.state['builders'] if any(o.get('supports_repeat') for o in b['options'])), None)
@@ -325,6 +325,7 @@ def standing_decision(state):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build-dir', type=Path)
+    parser.add_argument('--prebuilt-probe', type=Path)
     parser.add_argument('--results', type=Path)
     parser.add_argument('--decide', action='store_true')
     parser.add_argument('--decide-standing', action='store_true')
@@ -347,11 +348,14 @@ def main():
     subprocess.run([sys.executable, str(ROOT / 'tests/ai/agent-seat-report-test.py')], check=True)
     args.results.mkdir(parents=True, exist_ok=True)
     results = Path(tempfile.mkdtemp(prefix='run-', dir=args.results))
-    summary = dict(builder=builder_case(args.build_dir, results), control=control_case(args.build_dir, results), repair=repair_case(args.build_dir, results),
-                   repeat=repeat_case(args.build_dir, results))
-    mcp_case(args.build_dir, results)
+    probe_args = ['--prebuilt-probe', str(args.prebuilt_probe)] if args.prebuilt_probe else []
+    summary = dict(builder=builder_case(args.build_dir, results, probe_args),
+                   control=control_case(args.build_dir, results, probe_args),
+                   repair=repair_case(args.build_dir, results, probe_args),
+                   repeat=repeat_case(args.build_dir, results, probe_args))
+    mcp_case(args.build_dir, results, probe_args)
     # Exercise the outside process loop, not just the client: one deterministic child per turn.
-    loop = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'), '--build-dir', str(args.build_dir),
+    loop = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'), '--build-dir', str(args.build_dir), *probe_args,
             '--results', str(results / 'loop'), '--minutes', '1', '--max-turns', '4', '--seconds', '2',
             '--command', shlex.join([sys.executable, str(Path(__file__).resolve()), '--decide'])]
     with (results / 'loop.log').open('w') as log:
@@ -370,7 +374,7 @@ def main():
     score = json.loads((results / 'corrected/score.json').read_text())
     check(score['turn_id'] == 4 and score['scorecard']['agent_calls'] == 8,
           'identity correction advanced/submitted twice or hid corrected CLI calls')
-    standing = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'), '--build-dir', str(args.build_dir),
+    standing = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'), '--build-dir', str(args.build_dir), *probe_args,
                 '--results', str(results / 'standing'), '--minutes', '3', '--seconds', '120',
                 '--min-decision-seconds', '120', '--max-turns', '16', '--strategy', 'standing',
                 '--command', shlex.join([sys.executable, str(Path(__file__).resolve()), '--decide-standing'])]
