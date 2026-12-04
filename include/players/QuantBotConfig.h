@@ -1008,7 +1008,7 @@ struct QuantBotConfig {
         /// what it has (1..60, default 3; Stefan's save notattacking, 2026-11-30: 15 kept armies of
         /// two to three times the limit at home).
         int strikeStagingHoldMinutes;
-        /// Default OFF: rescue a first refinery stranded beyond construction range at low cash.
+        /// Default ON: rescue a first refinery stranded beyond construction range at low cash.
         bool firstRefineryBridge;
         /// Default OFF: avoid an occupied origin when choosing the first MCV yard site.
         bool firstMcvSiteRecovery;

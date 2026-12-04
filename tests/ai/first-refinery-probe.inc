@@ -33,15 +33,16 @@ inline void observe(Game& game) {
                     mcv = unit->getLocation();
                     break;
                 }
-            int bridge = -1;
+            int bridge = -1, mcvRecovery = -1;
             for (const auto& player : house->getPlayerList())
                 if (const auto* bot = dynamic_cast<const QuantBot*>(player.get())) {
                     bridge = int(bot->botConfig().force.firstRefineryBridge);
+                    mcvRecovery = int(bot->botConfig().force.firstMcvSiteRecovery);
                     break;
                 }
-            SDL_Log("FIRST_REFINERY_OPENING: cycle=%u house=%d credits=%d yards=%d mcvs=%d yard_x=%d yard_y=%d mcv_x=%d mcv_y=%d bridge=%d tech=%d city_mode=%d",
+            SDL_Log("FIRST_REFINERY_OPENING: cycle=%u house=%d credits=%d yards=%d mcvs=%d yard_x=%d yard_y=%d mcv_x=%d mcv_y=%d bridge=%d mcv=%d tech=%d city_mode=%d",
                 cycle, h, house->getCredits(), house->getNumItems(Structure_ConstructionYard),
-                house->getNumItems(Unit_MCV), yard.x, yard.y, mcv.x, mcv.y, bridge,
+                house->getNumItems(Unit_MCV), yard.x, yard.y, mcv.x, mcv.y, bridge, mcvRecovery,
                 house->getTechLevel(), int(game.isCitySimEnabled()));
         }
         if (mcvAudit && cycle % MILLI2CYCLES(5000) == 0)
