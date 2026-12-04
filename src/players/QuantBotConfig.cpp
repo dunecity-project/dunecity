@@ -642,6 +642,8 @@ QuantBotConfig::QuantBotConfig() {
     force.strikeStagingGrowth = 1.5f;
     force.strikeStagingHoldMinutes = 3;
     force.simpleTechSavings = false;
+    force.rushArmySpending = false;
+    force.rushUpgradeDelay = false;
     force.launcherKiteExtraDistance = 2; // Accepted ON after the paired two-cohort outcome audit.
     force.exhaustedArmyDispatch = true;
     // Stefan's winning city, 2026-11-29 (docs/handover/2026-11-29-ai-city-expansion.md).
@@ -1230,6 +1232,8 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setDoubleValue("Force Concentration", "StrikeStagingGrowth", force.strikeStagingGrowth);
         iniFile.setIntValue("Force Concentration", "StrikeStagingHoldMinutes", force.strikeStagingHoldMinutes);
         iniFile.setBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
+        iniFile.setBoolValue("Force Concentration", "RushArmySpending", force.rushArmySpending);
+        iniFile.setBoolValue("Force Concentration", "RushUpgradeDelay", force.rushUpgradeDelay);
         iniFile.setIntValue("Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance);
         iniFile.setBoolValue("Force Concentration", "ExhaustedArmyDispatch", force.exhaustedArmyDispatch);
         iniFile.setBoolValue("Force Concentration", "AiParallelYards", force.aiParallelYards);
@@ -1692,6 +1696,8 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
     force.strikeStagingHoldMinutes = std::clamp(iniFile.getIntValue(
         "Force Concentration", "StrikeStagingHoldMinutes", force.strikeStagingHoldMinutes), 1, 60);
     force.simpleTechSavings = iniFile.getBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
+    force.rushArmySpending = iniFile.getBoolValue("Force Concentration", "RushArmySpending", force.rushArmySpending);
+    force.rushUpgradeDelay = iniFile.getBoolValue("Force Concentration", "RushUpgradeDelay", force.rushUpgradeDelay);
     force.launcherKiteExtraDistance = std::clamp(iniFile.getIntValue(
         "Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance), 0, 2);
     force.exhaustedArmyDispatch = iniFile.getBoolValue(
@@ -2518,6 +2524,8 @@ std::string QuantBotConfig::getConfigHash() const {
         addNamed("strikeStagingHoldMinutes", force.strikeStagingHoldMinutes);
     }
     addNamed("simpleTechSavings", force.simpleTechSavings);
+    if (force.rushArmySpending) addNamed("rushArmySpending", force.rushArmySpending);
+    if (force.rushUpgradeDelay) addNamed("rushUpgradeDelay", force.rushUpgradeDelay);
     addNamed("launcherKiteExtraDistance", force.launcherKiteExtraDistance);
     addNamed("exhaustedArmyDispatch", force.exhaustedArmyDispatch);
     if (force.aiParallelYards) addNamed("aiParallelYards", force.aiParallelYards);

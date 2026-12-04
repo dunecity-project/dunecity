@@ -160,6 +160,32 @@ bool QuantBot::simpleTechPolicyActive() const {
         && (difficulty == Difficulty::Medium || difficulty == Difficulty::Hard || difficulty == Difficulty::Brutal);
 }
 
+bool QuantBot::rushOpeningActive(int completedArmyValue) const {
+    const auto& f = botConfig().force;
+    return (f.rushArmySpending || f.rushUpgradeDelay)
+        && currentGame && gameMode == GameMode::Custom && !campaignPolicyApplies() && !builderOnly()
+        && (difficulty == Difficulty::Medium || difficulty == Difficulty::Hard || difficulty == Difficulty::Brutal)
+        && getGameCycleCount() < MILLI2CYCLES(6 * 60000) && completedArmyValue < 2400
+        && getHouse()->getNumItems(Structure_ConstructionYard) > 0
+        && getAIRefineryBays() > 0 && getAIHarvesterCount() > 0
+        && (getHouse()->hasHeavyFactory() || getHouse()->getNumItems(Structure_LightFactory) > 0);
+}
+
+bool QuantBot::rushPurchaseAdmitted(const BuildPass& pass, Uint32 item) const {
+    if (!pass.rushUpgradeDelay) return true;
+    switch (item) {
+    case Unit_Carryall:
+    case Structure_HighTechFactory:
+    case Structure_StarPort:
+    case Structure_IX:
+    case Structure_Palace:
+        traceDecision("rush_upgrade_hold", AITelemetry::Record().set("item", item).set("kind", "optional_purchase"));
+        return false;
+    default:
+        return true;
+    }
+}
+
 bool QuantBot::economicFleetRatioActive() const {
     const auto& force = botConfig().force;
     return (force.economicFleetRatios || (force.cityFleetRatios > 0 && citySpiceScope()))
@@ -927,6 +953,17 @@ bool QuantBot::cityOpeningCapitalFunded(BuildPass& pass, int cost, Uint32 suppli
 }
 
 bool QuantBot::canFundProductionUpgrade(BuildPass& pass, const BuilderBase* builder) {
+    if (pass.rushUpgradeDelay && !pass.airEngaged && pass.hostileAircraft == 0
+        && builder->getItemID() != Structure_ConstructionYard
+        && !(builder->getItemID() == Structure_HeavyFactory
+            && (pass.itemCount[Unit_Harvester] < 2
+                || (!campaignAvailableToBuild(builder, Unit_MCV)
+                    && (pass.itemCount[Structure_ConstructionYard] == 0
+                        || pass.rockExpansionNeeded || pass.colonisationNeeded))))) {
+        traceDecision("rush_upgrade_hold", AITelemetry::Record().set("builder", builder->getObjectID())
+            .set("kind", "producer_upgrade"));
+        return false;
+    }
     if (pass.techSavings && pass.techSavingActive && pass.techUpgrade
         && pass.techCandidate.builder == builder->getObjectID())
         return getHouse()->getCredits() >= builder->getUpgradeCost();
@@ -1205,6 +1242,11 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
     pass.money = getHouse()->getCredits();
     const bool simple = simpleTechPolicyActive();
     pass.techSavings = simple;
+    if (rushOpeningActive(pass.militaryValue)) {
+        const auto& f = botConfig().force;
+        pass.rushArmySpending = f.rushArmySpending;
+        pass.rushUpgradeDelay = f.rushUpgradeDelay;
+    }
     pass.militaryValue += pass.queuedMilitaryValue;
     // Effective military planning budget for this pass, computed once now that the
     // queue-inclusive army value and the cash are known. It equals the configured
@@ -2160,6 +2202,7 @@ int QuantBot::harvesterInvestmentReserve(BuildPass& pass) {
 }
 
 bool QuantBot::needsFirstTransport(BuildPass& pass) {
+    if (pass.rushUpgradeDelay) return false;
     if (pass.fleetRatios && fleetRatioTreatment().carryallQuarters == 0) return false;
     // Preserve early carryalls while Brutal continues growing its fleet.
     if (pass.brutalEconomy ? CityEconomyInvestmentPolicy::openingWorkersNeeded(pass.itemCount[Unit_Harvester],pass.fundedHarvesterTarget)
@@ -5890,6 +5933,12 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
             candidate.reason = "unplanned_technology";
         }
     }
+    if (pass.rushUpgradeDelay)
+        for (auto& candidate : pass.capitalCandidates)
+            if (!rushPurchaseAdmitted(pass, candidate.item)) {
+                candidate.score = 0;
+                candidate.reason = "rush_army_before_technology";
+            }
     if (pass.cityBoom == CityBoomKind::Greedy && pass.cityBoomFunding)
         for (auto& candidate : pass.capitalCandidates) {
             const auto kind = std::string_view(candidate.kind), reason = std::string_view(candidate.reason);

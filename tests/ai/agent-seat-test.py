@@ -57,6 +57,30 @@ def check(value, message):
         raise AssertionError(message)
 
 
+def cycle_case(build, results, probe_args=()):
+    with Game(build, results / 'cycles', preset='none', minutes=1, seed=42, level=4, extra_args=probe_args) as game:
+        initial = game.get_state()
+        limit = game.request('get_capabilities')['advance_cycles_max']
+        for parameters in (dict(cycles=0), dict(cycles=limit + 1), dict(cycles=1, seconds=1)):
+            try:
+                game.request('advance', **parameters)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError('invalid cycle advance was accepted')
+        unchanged = game.get_state()
+        check((unchanged['cycle'], unchanged['digest']) == (initial['cycle'], initial['digest']),
+              'rejected cycle advance changed the game')
+        turn = game.turn_id
+        advanced = game.advance_cycles(1)
+        check(advanced['cycle'] == initial['cycle'] + 1, 'bounded advance overshot one native cycle')
+        check(advanced['turn_id'] == turn + 1, 'cycle advance did not complete one turn')
+        check(game.advance_cycles(1, turn_id=turn) == advanced, 'cycle retry advanced the game twice')
+        check(game.get_state()['cycle'] == advanced['cycle'], 'retried advance changed the underlying native clock')
+        final = game.end_game()
+        return dict(cycles=final['cycle'] - initial['cycle'], digest=final['digest'])
+
+
 def builder_case(build, results, probe_args=()):
     with Game(build, results / 'builder', minutes=2, seed=42, level=4, extra_args=probe_args) as game:
         initial = game.get_state()
@@ -352,7 +376,8 @@ def main():
     summary = dict(builder=builder_case(args.build_dir, results, probe_args),
                    control=control_case(args.build_dir, results, probe_args),
                    repair=repair_case(args.build_dir, results, probe_args),
-                   repeat=repeat_case(args.build_dir, results, probe_args))
+                   repeat=repeat_case(args.build_dir, results, probe_args),
+                   cycles=cycle_case(args.build_dir, results, probe_args))
     mcp_case(args.build_dir, results, probe_args)
     # Exercise the outside process loop, not just the client: one deterministic child per turn.
     loop = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'), '--build-dir', str(args.build_dir), *probe_args,

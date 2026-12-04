@@ -158,11 +158,16 @@ class Game:
     def __init__(self, build_dir, results, *, preset='builder', seed=42, minutes=5,
                  mod='vanilla', level=4, fog=False, credit_floor=500, timeout=180,
                  extra_args=(), skirmish=None, custom_map=None, house='harkonnen',
-                 partner_difficulty='hard', enemy_difficulty='easy', swap_starts=False, scenario_sides=None):
+                 partner_difficulty='hard', enemy_difficulty='easy', swap_starts=False,
+                 scenario_sides=None, enemy_style=None):
         if preset not in ('builder', 'none'):
             raise ValueError('MVP presets: builder or none')
         if skirmish and custom_map:
             raise ValueError('Choose one skirmish specification or custom map')
+        if enemy_style and not (skirmish or custom_map):
+            raise ValueError('Enemy-only styles require a two-sided skirmish match')
+        if enemy_style and os.environ.get('BALANCE_HOUSE_STYLES'):
+            raise ValueError('Enemy-only style cannot be mixed with inherited house overrides')
         match_args = []
         if skirmish or custom_map:
             if house not in ('harkonnen', 'atreides'):
@@ -201,6 +206,8 @@ class Game:
                             AGENT_SEAT_READ_FD=str(native_read), AGENT_SEAT_WRITE_FD=str(native_write),
                             AGENT_SEAT_FOG=str(int(fog)), AGENT_SEAT_CREDIT_FLOOR=str(credit_floor),
                             AGENT_SEAT_LOG=str(self.results / 'turns.jsonl'))
+            if enemy_style:
+                self.env['BALANCE_HOUSE_STYLES'] = f'{1 if house == "harkonnen" else 0}={enemy_style}'
             try:
                 self.process = subprocess.Popen(self.command, env=self.env, stdout=self.log, stderr=self.log,
                                                 pass_fds=(native_read, native_write), start_new_session=True)
@@ -259,6 +266,9 @@ class Game:
 
     def advance(self, seconds=30, **kwargs):
         return self.request('advance', seconds=seconds, **kwargs)
+
+    def advance_cycles(self, cycles, **kwargs):
+        return self.request('advance', cycles=cycles, **kwargs)
 
     def end_game(self):
         if self.closed:
@@ -322,6 +332,7 @@ def arguments(parser):
     parser.add_argument('--enemy-difficulty', choices=('easy', 'medium', 'hard', 'brutal'), default='easy')
     parser.add_argument('--swap-starts', action='store_true', help='Reverse the two map-slot assignments')
     parser.add_argument('--scenario-sides', help='Explicit house:team:class roster, including every named custom-map house')
+    parser.add_argument('--enemy-style', help='QuantBot INI play-style overlay on the opposing house only; never on the builder commander')
 
 
 def game_from_args(args):
@@ -331,7 +342,8 @@ def game_from_args(args):
                 extra_args=['--prebuilt-probe', str(args.prebuilt_probe)] if args.prebuilt_probe else (),
                 skirmish=args.skirmish, custom_map=args.custom_map, house=args.house,
                 partner_difficulty=args.partner_difficulty, enemy_difficulty=args.enemy_difficulty,
-                swap_starts=args.swap_starts, scenario_sides=args.scenario_sides)
+                swap_starts=args.swap_starts, scenario_sides=args.scenario_sides,
+                enemy_style=args.enemy_style)
 
 
 def main():

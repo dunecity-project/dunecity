@@ -328,7 +328,8 @@ bool QuantBot::buildCustomYard(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
             return;
         }
         const bool incomeGate = pass.techIncomeLevel > 0 || pass.cityTechRefineries > 0;
-        if ((!pass.techSavings && !incomeGate && pass.vanillaPlan == QuantBotVanillaPolicy::Plan::None)
+        if ((!pass.techSavings && !incomeGate && !pass.rushUpgradeDelay
+                && pass.vanillaPlan == QuantBotVanillaPolicy::Plan::None)
             || item == NONE_ID || item == admittedItem
             || turn.pBuilder->isUpgrading() || turn.pBuilder->getProductionQueueSize() > 0) return;
         const bool boomAdmitted = vanillaBoomAdmits(pass, item);
