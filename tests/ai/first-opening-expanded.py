@@ -220,6 +220,14 @@ def main():
                         assert before['refinery_seconds'] is None or before['refinery_seconds'] > 240, 'OFF already completed its first refinery by minute four'
                         assert before['income4'] == 0, 'OFF already had income by minute four'
                         mcv.assert_stalled_recovery(target['events'])
+                        actual_yard = (after['yard_x'], after['yard_y'])
+                        at4 = target['both_at4']
+                        assert at4 and at4['yards'] == 1 and actual_yard == (at4['yard_x'], at4['yard_y']), 'First yard was not observed at the deployed site'
+                        recovery = target['events'][-1]
+                        assert actual_yard == (recovery['target_x'], recovery['target_y']), 'First yard missed the recovery goal'
+                        if case['map'] == mcv.FERRYMAN:
+                            assert (actual_yard[0] <= recovery['from_x'] < actual_yard[0] + 2
+                                    and actual_yard[1] <= recovery['from_y'] < actual_yard[1] + 2), 'Deploying MCV still excluded its own first-yard footprint'
                         yard_deadline = 60 if case['map'] == mcv.FERRYMAN else 240
                         assert after['yard_seconds'] is not None and after['yard_seconds'] <= yard_deadline, 'ON missed the first-yard deadline'
                         assert after['refinery_seconds'] is not None and after['refinery_seconds'] <= 240, 'ON did not complete its first refinery by minute four'

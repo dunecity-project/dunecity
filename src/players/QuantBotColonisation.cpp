@@ -615,7 +615,8 @@ bool QuantBot::openingRefineryReachable(Coord yardOrigin) {
     return openingRefineryReachable(yardOrigin, source->getProductionHouseID(), danger.get());
 }
 
-bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const SiteDanger* danger) {
+bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const SiteDanger* danger,
+                                      const MCV* deployingMcv) {
     const auto& map = getMap();
     const Coord yardSize = getStructureSize(Structure_ConstructionYard);
     const bool city = currentGame->isCitySimEnabled();
@@ -627,6 +628,8 @@ bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const 
         // traffic may stand on a prospective footprint, exactly as placement.
         // A CY item can have city placement rules; MCV::canDeploy cannot.
         // Its entire actual footprint must satisfy the raw all-rock rule.
+        // This future yard consumes its deploying MCV. A stalled order must
+        // not make that same MCV obstruct the yard or its first refinery.
         const bool legal = item == Structure_ConstructionYard
             ? map.okayToPlaceStructure(at.x, at.y, size.x, size.y, false, nullptr, true)
             : map.okayToPlaceStructure(at.x, at.y, size.x, size.y, false, nullptr, true, item);
@@ -634,7 +637,7 @@ bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const 
         for (int y = at.y; y < at.y + size.y; ++y)
             for (int x = at.x; x < at.x + size.x; ++x) {
                 const auto* tile = map.getTile(x, y);
-                if (tileBlocksOwnPlacement(tile) || (item == Structure_ConstructionYard && !tile->isRock())) return false;
+                if (tileBlocksOwnPlacement(tile, deployingMcv) || (item == Structure_ConstructionYard && !tile->isRock())) return false;
             }
         return !overlapsReservedStructure(at.x, at.y, size.x, size.y)
             && !nearRecentStructureLoss(at.x, at.y, size.x, size.y)
@@ -775,7 +778,7 @@ Coord QuantBot::findOpeningShoreLocation(const MCV* mcv, bool avoidBlockedOrigin
     }
     const auto danger = buildingSiteDanger();
     for (const Coord at : geometry.sites)
-        if (openingRefineryReachable(at, technology, danger.get())) {
+        if (openingRefineryReachable(at, technology, danger.get(), avoidBlockedOrigins ? mcv : nullptr)) {
             // Ordinary selection and footprint clearance keep their old ordering.
             // Only a proven stalled first-yard move excludes occupied origins.
             if (avoidBlockedOrigins && stationaryOwnOriginBlocker(mcv, at)) continue;

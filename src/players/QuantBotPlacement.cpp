@@ -327,15 +327,15 @@ bool QuantBot::ownUnitCannotLeave(const UnitBase* unit) const {
             && unit->getDestination().isValid() && unit->getDestination() != unit->getLocation());
 }
 
-bool QuantBot::tileBlocksOwnPlacement(const Tile* tile) const {
+bool QuantBot::tileBlocksOwnPlacement(const Tile* tile, const UnitBase* ignoredUnit) const {
     if (tile->isMountain() || tile->hasAStructure()) return true;
     if (tile->hasANonInfantryGroundObject()) {
         const auto* unit = dynamic_cast<const UnitBase*>(tile->getNonInfantryGroundObject());
-        if (!unit || unit->getOwner() != getHouse() || ownUnitCannotLeave(unit)) return true;
+        if (!unit || (unit != ignoredUnit && (unit->getOwner() != getHouse() || ownUnitCannotLeave(unit)))) return true;
     }
     for (const Uint32 id : tile->getInfantryList()) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
-        if (!unit || unit->getOwner() != getHouse() || ownUnitCannotLeave(unit)) return true;
+        if (!unit || (unit != ignoredUnit && (unit->getOwner() != getHouse() || ownUnitCannotLeave(unit)))) return true;
     }
     return false;
 }

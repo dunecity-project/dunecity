@@ -52,6 +52,12 @@ def metrics(game):
         initial = game['opening'][house][0]
         deployed = game['deployments'].get(house)
         row['yard_seconds'] = 0 if initial['yards'] else deployed[0]['cycle'] * 0.016 if deployed else None
+        site = ((initial['yard_x'], initial['yard_y']) if initial['yards']
+                else (deployed[0]['x'], deployed[0]['y']) if deployed else (None, None))
+        row.update(yard_x=site[0], yard_y=site[1])
+        at4 = game['opening'][house].get(4 * refinery.CYCLES_PER_MINUTE)
+        if not initial['yards'] and deployed and at4 and at4['yards'] == 1:
+            assert site == (at4['yard_x'], at4['yard_y']), 'Deployed first-yard site differs from the observed yard'
         row['activations'] = len(game['site_recovery'].get(house, []))
     return result
 

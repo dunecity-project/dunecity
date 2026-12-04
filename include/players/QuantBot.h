@@ -567,7 +567,8 @@ private:
     bool openingRefineryReachable(Coord yardOrigin);
     bool openingRefineryAvailable(Uint32 item, int technology) const;
     struct SiteDanger;
-    bool openingRefineryReachable(Coord yardOrigin, int technology, const SiteDanger* danger);
+    bool openingRefineryReachable(Coord yardOrigin, int technology, const SiteDanger* danger,
+                                  const MCV* deployingMcv = nullptr);
     bool openingPairPreservesAccess(Coord yardOrigin, Uint32 refineryItem, Coord refineryOrigin);
     const UnitBase* stationaryOwnOriginBlocker(const MCV* mcv, Coord at) const;
     Coord findOpeningShoreLocation(const MCV* mcv, bool avoidBlockedOrigins);
@@ -1223,7 +1224,8 @@ private:
     /// An own unit standing here is in the way for good: unresponsive, or ordered away and stuck.
     bool ownUnitCannotLeave(const UnitBase* unit) const;
     /// A mountain, a structure, another house's unit or an own unit that cannot leave.
-    bool tileBlocksOwnPlacement(const Tile* tile) const;
+    /// ignoredUnit is consumed by this prospective construction.
+    bool tileBlocksOwnPlacement(const Tile* tile, const UnitBase* ignoredUnit = nullptr) const;
     /// Map::okayToPlaceStructure with own leaving-capable units ignored (other units, structures
     /// and mountains still block). tilesRequired/item as the engine check.
     bool placeableAmongOwnUnits(int x, int y, int width, int height, Uint32 item) const;
