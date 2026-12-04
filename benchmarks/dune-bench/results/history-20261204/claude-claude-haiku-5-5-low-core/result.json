@@ -5,7 +5,7 @@
   "suite": {
     "id": "dune-bench",
     "version": "1.0.0",
-    "manifest_sha256": "b46d01ca86e8267f4135ddc4fd758f07e30214e4ac35f3284bfc67afa5db8e6c"
+    "manifest_sha256": "83e758434890b52601de7a07aa01a91bac0f2d0331d3af6cb4366940057c7037"
   },
   "tier": "core",
   "status": "completed",
@@ -30,11 +30,11 @@
     "evidence": [
       {
         "path": "../evidence/cohort.json",
-        "sha256": "b9412261524ff82a8fa439d9ccfc94837bbc9b2a50e92025d5faba578a47e64a"
+        "sha256": "4559f1fc8c5a8755b7187de1f631f357bc6bd7095eebcd0862e2d172abda73fd"
       },
       {
         "path": "../evidence/audit.json",
-        "sha256": "8f23388507a776d1afbbd104f9907c473b26e5d6479b987fe86675eea679b261"
+        "sha256": "5212772048b81edfb5329d44841d971c891e65353117f0665351d8cd4c013075"
       }
     ],
     "limitations": "No independent rerun or clean public-build attestation. Mixed/unknown identities are null; per-game actual native source, probe hashes and requested build labels remain in bundled evidence. Controls count only where the observed probe hash matches; asset equality and ordinary-native/seat-none equivalence were not established for every historical build."
@@ -50,7 +50,7 @@
     "description": "Historical reference builder seat: recorded engine/model/effort, tuned visible-state prompting, management reports and standing plans; QuantBot retains army/harvester control. Per-game loop hashes/configurations are bundled. Core retains schedule5311.",
     "learns_across_games": false,
     "human_in_the_loop": false,
-    "configuration_sha256": "bef579b514aec238f38d721cec6f2ea39a569956441d4f7316f7401abb59f18d",
+    "configuration_sha256": "98ca9da13519759a0817a9ee4ab7b36e5c3dfb7beaa5fce328f2f2e180ee6ba4",
     "configuration": {
       "seat_route": "human",
       "billing": "subscription",
@@ -61,6 +61,7 @@
       ],
       "per_game_configuration_sha256": {
         "d91585e52a8948c19ae54221ca3b4a63": "0a42fa490d6e9cacbb115598647e005a8e5b6022d52bff422f0538cf9adf65f9",
+        "033f6e2d171c4068b62f60295b3163ff": "3c55eeee5691ef042522e7f437d43f6856c92baf13067e0cc40daa5632c983ca",
         "13b3af43232d4597956ae261f8d1c5ba": "34f710ac8010205f771520e16b7c69a88f7f0fe0cea73d9093673651d62a64d8",
         "529bdfb401ef4ee59c9db38dc81d7a2f": "43ec11b9dd21dbd3070834fb725aef958278b5ea4345c1d59f93674f9e92d968",
         "ccfe91f56ff64db49da26ca4fcc772fa": "874e02376bc957670187805eb6696efe744b5d8c24324f3cff3d50d9c820839b",
@@ -81,6 +82,7 @@
     },
     "game_order": [
       "d91585e52a8948c19ae54221ca3b4a63",
+      "033f6e2d171c4068b62f60295b3163ff",
       "f8e6001c737b41dab054f1bdacf98609",
       "529bdfb401ef4ee59c9db38dc81d7a2f",
       "9deea0822cd84e84a38a1cb881e6020c",
@@ -93,11 +95,11 @@
   "cells": [
     {
       "cell_id": "g64-s7301-medium-a0-hard-harkonnen-g42-p0",
-      "outcome": "reply_failure",
-      "simulated_seconds": 0,
+      "outcome": "lost",
+      "simulated_seconds": 881.968,
       "wall_seconds": null,
-      "model_calls": 1,
-      "reply_failures": 1,
+      "model_calls": 200,
+      "reply_failures": 0,
       "cost_usd": null,
       "control": {
         "outcome": "lost",
@@ -106,37 +108,56 @@
         "reference": "native-d900cf10bbc04cc3ba27ba296cdc7c84",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
       "attempts": [
         {
           "index": 1,
-          "classification": "resolved",
-          "outcome": "reply_failure",
+          "classification": "infrastructure_failure",
+          "outcome": null,
           "started_at": "2026-12-04T03:36:11.845566Z",
           "wall_seconds": null,
           "model_calls": 1,
-          "reply_failures": 1,
+          "reply_failures": 0,
           "cost_usd": null,
-          "reason": "ValueError: standing plan permits at most ten next items per producer",
+          "reason": "ValueError: standing plan permits at most ten next items per producer (legacy harness defect; no format correction)",
           "evidence": [
             {
               "path": "../evidence/games/d91585e52a8948c19ae54221ca3b4a63.json",
-              "sha256": "d5164204cc9116039d2b8bf17d411fd94997703e75b61ce73f1d08938e57dcac"
+              "sha256": "43ed73633ca6c1d8acc9bfc6762a30525ef2bee06b2461a1e0d0c6ffa662731f"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "classification": "resolved",
+          "outcome": "lost",
+          "started_at": "2026-12-04T04:08:54.695817Z",
+          "wall_seconds": null,
+          "model_calls": 200,
+          "reply_failures": 0,
+          "cost_usd": null,
+          "reason": null,
+          "evidence": [
+            {
+              "path": "../evidence/games/033f6e2d171c4068b62f60295b3163ff.json",
+              "sha256": "8fd817249dc4b1119a715b5ed559ef18ac17b84c76d18f5e4544bf977703d482"
             }
           ]
         }
       ],
       "evidence": [
         {
-          "path": "../evidence/games/d91585e52a8948c19ae54221ca3b4a63.json",
-          "sha256": "d5164204cc9116039d2b8bf17d411fd94997703e75b61ce73f1d08938e57dcac"
+          "path": "../evidence/games/033f6e2d171c4068b62f60295b3163ff.json",
+          "sha256": "8fd817249dc4b1119a715b5ed559ef18ac17b84c76d18f5e4544bf977703d482"
         }
       ],
-      "reported_model_ids": [],
+      "reported_model_ids": [
+        "claude-haiku-5-5"
+      ],
       "harness_revision": "5311"
     },
     {
@@ -154,8 +175,8 @@
         "reference": "native-e3d95d7fd7db4ab3bbb29a11e00be4fe",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -204,8 +225,8 @@
         "reference": "native-cde2f8ce19d749f599fa4fe8eaffef45",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -254,8 +275,8 @@
         "reference": "native-e4e3c83fc44f4499ac8fc198baf75279",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -304,8 +325,8 @@
         "reference": "native-b8c0b05cb1a34a2ebaced9f57a5ac526",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -354,8 +375,8 @@
         "reference": "native-8f75a50b71ce4edd817a3685a4198e1c",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -404,8 +425,8 @@
         "reference": "native-d640aae1779f497d81a19691a7604fb7",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -454,8 +475,8 @@
         "reference": "native-9da3dffaa8be41b7a5511e5e03af8c08",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -496,11 +517,11 @@
     "resolved": 8,
     "total": 8,
     "wins": 5,
-    "losses": 2,
+    "losses": 3,
     "time_limits": 0,
-    "reply_failures": 1,
-    "infrastructure_attempts": 0,
-    "model_calls": 904,
+    "reply_failures": 0,
+    "infrastructure_attempts": 1,
+    "model_calls": 1104,
     "cost_usd": null,
     "win_rate": 0.625,
     "control_wins": 5,

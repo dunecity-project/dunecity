@@ -273,9 +273,9 @@ def validate_result(result, manifest):
         if first_resolved(cell['attempts']) is not None:
             raise ValueError('Pending cell already has a resolved attempt')
     if result['harness']['configuration'].get('billing', 'unreported') != 'pay_per_use':
-        attempts = [attempt for cell in result['cells'] for attempt in cell['attempts']]
-        attempts.extend(attempt for cell in result['pending_attempts'] for attempt in cell['attempts'])
-        if any(attempt['cost_usd'] is not None for attempt in attempts):
+        if any(attempt['cost_usd'] is not None
+               for group in (result['cells'], result['pending_attempts'])
+               for cell in group for attempt in cell['attempts']):
             raise ValueError('Subscription or unreported billing cannot claim a cash cost')
     if result['summary'] != summarize(result['cells'], len(selected), result['tier'], result['pending_attempts']):
         raise ValueError('Summary is inconsistent with attempts')

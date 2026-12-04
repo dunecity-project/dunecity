@@ -3,7 +3,7 @@
   "suite_id": "dune-bench",
   "suite_version": "1.0.0",
   "seat_route": "observer",
-  "description": "Observer-only builder-seat benchmark. Standard is the default ranked breadth tier; core preserves the eight legacy game/cadence settings, not the superseded idle-human controller route. All native references are being recorded on the fixed real observer route; pending references in this private working file are not qualification. Vanilla only. Call/cost ranges are broad planning estimates, not measured observer-tier costs or quotas.",
+  "description": "Observer-only builder-seat benchmark with real native references for all146 cells. Standard is the default ranked breadth tier; core freezes eight legacy game/cadence settings, not the superseded idle-human route. Full covers all144 generated, harder-start and admitted authored cells; smoke2 is unranked. Historical human data is research only. Call/cost ranges are broad planning estimates, not measured observer-tier costs or quotas.",
   "tiers": {
     "smoke": {
       "description": "Two separate one-minute Medium setup checks, one per house; no ranking.",
@@ -88,8 +88,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a0-medium-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-00906a0cf8904a90a12d1a3b304265e0",
+        "outcome": "lost",
+        "digest": "15969975708727510910",
+        "simulated_seconds": 696.96
       }
     },
     {
@@ -121,8 +123,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a0-medium-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-cd7a66f1acf4424c83ee00d2527889e5",
+        "outcome": "lost",
+        "digest": "17468535955976941605",
+        "simulated_seconds": 717.568
       }
     },
     {
@@ -154,8 +158,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a0-medium-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-b1ef93a49e0843ce8dcd78027f533c37",
+        "outcome": "won",
+        "digest": "3822794962545604032",
+        "simulated_seconds": 755.6
       }
     },
     {
@@ -187,8 +193,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a0-medium-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-d18e61edd9e94b4e9459a70747fc5492",
+        "outcome": "won",
+        "digest": "9322517852139314708",
+        "simulated_seconds": 803.344
       }
     },
     {
@@ -222,8 +230,10 @@
       "start_slot": 0,
       "cadence": "5311",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a0-hard-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-156e8c06651d4bfd9f7bb18207b62cea",
+        "outcome": "lost",
+        "digest": "4181403226211520117",
+        "simulated_seconds": 720.816
       }
     },
     {
@@ -257,8 +267,10 @@
       "start_slot": 1,
       "cadence": "5311",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a0-hard-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-140fe3e6efdd4548b0548f1833783410",
+        "outcome": "lost",
+        "digest": "16812500162766842084",
+        "simulated_seconds": 773.424
       }
     },
     {
@@ -292,8 +304,10 @@
       "start_slot": 0,
       "cadence": "5311",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a0-hard-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-78e277f13825486ebec4c0b223d01ce4",
+        "outcome": "won",
+        "digest": "13638417174019285110",
+        "simulated_seconds": 684
       }
     },
     {
@@ -327,8 +341,10 @@
       "start_slot": 1,
       "cadence": "5311",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a0-hard-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-4bfc4a2d27c94ab8826ba5dc59c490e5",
+        "outcome": "won",
+        "digest": "9678449975043835861",
+        "simulated_seconds": 700.944
       }
     },
     {
@@ -362,8 +378,10 @@
       "start_slot": 0,
       "cadence": "5311",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a0-brutal-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-aeec0960400347dcb74198baf7a86a13",
+        "outcome": "lost",
+        "digest": "13752773207387699590",
+        "simulated_seconds": 796.032
       }
     },
     {
@@ -397,8 +415,10 @@
       "start_slot": 1,
       "cadence": "5311",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a0-brutal-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-3881394e8a6a4aaf8d0bec777a484ec0",
+        "outcome": "won",
+        "digest": "11507937134159645583",
+        "simulated_seconds": 757.92
       }
     },
     {
@@ -432,8 +452,10 @@
       "start_slot": 0,
       "cadence": "5311",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a0-brutal-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-ad401790c56e464d8281bd805bbd3b89",
+        "outcome": "won",
+        "digest": "916530743042629821",
+        "simulated_seconds": 1365.328
       }
     },
     {
@@ -467,8 +489,10 @@
       "start_slot": 1,
       "cadence": "5311",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a0-brutal-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-67d712a31016482e90aefce320da453a",
+        "outcome": "won",
+        "digest": "16649797535951412327",
+        "simulated_seconds": 728.768
       }
     },
     {
@@ -500,8 +524,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7302-medium-a0-medium-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-1fb1c3c175814e2a80f3648f14c1d16d",
+        "outcome": "lost",
+        "digest": "5281563485483232991",
+        "simulated_seconds": 972.176
       }
     },
     {
@@ -533,8 +559,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7302-medium-a0-medium-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-b480ee32156f448c928907884afedb78",
+        "outcome": "lost",
+        "digest": "17905697217222862394",
+        "simulated_seconds": 1413.632
       }
     },
     {
@@ -566,8 +594,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7302-medium-a0-medium-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-3e85fe1bfd8d43ef8d6f5c6f949dd962",
+        "outcome": "won",
+        "digest": "8952632827040004590",
+        "simulated_seconds": 747.968
       }
     },
     {
@@ -599,8 +629,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7302-medium-a0-medium-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-c8f63bcc35ec47f391d809858a778d30",
+        "outcome": "won",
+        "digest": "40015599850608620",
+        "simulated_seconds": 896.32
       }
     },
     {
@@ -633,8 +665,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7302-medium-a0-hard-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-49f47c9d3cbd45d791c81c701b0adcba",
+        "outcome": "lost",
+        "digest": "1644120896122947706",
+        "simulated_seconds": 824.528
       }
     },
     {
@@ -666,8 +700,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7302-medium-a0-hard-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-3ba641e17b644a07a4fb09b966bb476e",
+        "outcome": "won",
+        "digest": "3212579572799795202",
+        "simulated_seconds": 1208.16
       }
     },
     {
@@ -699,8 +735,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7302-medium-a0-hard-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-673199a979c94652beb735187f5a780d",
+        "outcome": "won",
+        "digest": "2402978289487768782",
+        "simulated_seconds": 742.704
       }
     },
     {
@@ -732,8 +770,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7302-medium-a0-hard-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-114dd6b9c1b24d8a87fac1473a371a37",
+        "outcome": "won",
+        "digest": "11519466162971143319",
+        "simulated_seconds": 731.504
       }
     },
     {
@@ -765,8 +805,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7302-medium-a0-brutal-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-4e79d3ead5264b44acb293c9bf5fee9d",
+        "outcome": "lost",
+        "digest": "16384721411316652950",
+        "simulated_seconds": 722.08
       }
     },
     {
@@ -798,8 +840,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7302-medium-a0-brutal-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-aec9aa82ee9c4cbfb8753c82ac56a6ac",
+        "outcome": "won",
+        "digest": "3807548244377118030",
+        "simulated_seconds": 914.128
       }
     },
     {
@@ -831,8 +875,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7302-medium-a0-brutal-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-f0a407a5ae124cbb9d466f3ba8225ef0",
+        "outcome": "won",
+        "digest": "6966754370392415447",
+        "simulated_seconds": 1211.6
       }
     },
     {
@@ -865,8 +911,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7302-medium-a0-brutal-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-c45f71ff118f40eb8c6e1f3d606c59ea",
+        "outcome": "lost",
+        "digest": "8692070241413880318",
+        "simulated_seconds": 1174.784
       }
     },
     {
@@ -898,8 +946,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s8302-medium-a0-medium-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-4d0e45080aeb4918a52a8b78863baa9f",
+        "outcome": "lost",
+        "digest": "8606057698913370101",
+        "simulated_seconds": 850.864
       }
     },
     {
@@ -931,8 +981,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s8302-medium-a0-medium-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-010c15c6ce4545afab0e76be490099de",
+        "outcome": "lost",
+        "digest": "17108503102821402918",
+        "simulated_seconds": 1358.576
       }
     },
     {
@@ -964,8 +1016,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s8302-medium-a0-medium-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-36b8d0dfa5124c6b96fe3578f4a64a94",
+        "outcome": "time_limit",
+        "digest": "12833756283149851837",
+        "simulated_seconds": 1800
       }
     },
     {
@@ -997,8 +1051,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s8302-medium-a0-medium-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-ef0f209cab1e4638977b7214d9be20d0",
+        "outcome": "won",
+        "digest": "9273790764360674583",
+        "simulated_seconds": 877.152
       }
     },
     {
@@ -1031,8 +1087,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s8302-medium-a0-hard-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-6d206ddd5880435c8f9482d910f46d47",
+        "outcome": "lost",
+        "digest": "9682423552504890211",
+        "simulated_seconds": 836.368
       }
     },
     {
@@ -1064,8 +1122,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s8302-medium-a0-hard-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-a57367c0925943b997ce9d94fa96370a",
+        "outcome": "won",
+        "digest": "17008266151379612169",
+        "simulated_seconds": 1054.416
       }
     },
     {
@@ -1097,8 +1157,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s8302-medium-a0-hard-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-4d214fe72d3d4a9fa0158803b23edd32",
+        "outcome": "won",
+        "digest": "1290019620292704611",
+        "simulated_seconds": 738.672
       }
     },
     {
@@ -1130,8 +1192,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s8302-medium-a0-hard-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-777b6c581665405497c240c550e20ac7",
+        "outcome": "won",
+        "digest": "11235714355757931571",
+        "simulated_seconds": 707.84
       }
     },
     {
@@ -1163,8 +1227,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s8302-medium-a0-brutal-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-32051ae3c8704f4e90a2ed70e3455f85",
+        "outcome": "lost",
+        "digest": "3363003469370759104",
+        "simulated_seconds": 949.824
       }
     },
     {
@@ -1196,8 +1262,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s8302-medium-a0-brutal-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-21dc115b0a914fbe93a9d2209a23a1d3",
+        "outcome": "won",
+        "digest": "7675700890761000792",
+        "simulated_seconds": 988.464
       }
     },
     {
@@ -1229,8 +1297,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s8302-medium-a0-brutal-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-0bb8d07e37f74722ac8866113fa99031",
+        "outcome": "lost",
+        "digest": "1213706510369023561",
+        "simulated_seconds": 1297.776
       }
     },
     {
@@ -1263,8 +1333,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s8302-medium-a0-brutal-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-bd55310b902d446e90097ba74c9a355d",
+        "outcome": "won",
+        "digest": "7808149312250387429",
+        "simulated_seconds": 902.08
       }
     },
     {
@@ -1296,8 +1368,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g128-s8301-medium-a0-medium-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-197076846bb94b2e9587402999db6ab0",
+        "outcome": "won",
+        "digest": "10194607219570443960",
+        "simulated_seconds": 1982.624
       }
     },
     {
@@ -1329,8 +1403,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g128-s8301-medium-a0-medium-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-40fa4394c18d48b68557a6bbfd5de667",
+        "outcome": "lost",
+        "digest": "17698632301115205278",
+        "simulated_seconds": 848.48
       }
     },
     {
@@ -1362,8 +1438,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g128-s8301-medium-a0-medium-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-0a7cfc7ff20e4425a480ee5bf8edda6f",
+        "outcome": "won",
+        "digest": "4037958029912517176",
+        "simulated_seconds": 867.68
       }
     },
     {
@@ -1395,8 +1473,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g128-s8301-medium-a0-medium-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-dbddecc4546e4bb1b861928861070e67",
+        "outcome": "lost",
+        "digest": "5137065486376993924",
+        "simulated_seconds": 1489.648
       }
     },
     {
@@ -1429,8 +1509,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g128-s8301-medium-a0-hard-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-7635436f85854f8f8e0606de4e4229d5",
+        "outcome": "won",
+        "digest": "12582715438047441265",
+        "simulated_seconds": 1747.28
       }
     },
     {
@@ -1462,8 +1544,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g128-s8301-medium-a0-hard-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-c8f99affaa944f108d1886bdaba1a115",
+        "outcome": "lost",
+        "digest": "723966639251104029",
+        "simulated_seconds": 903.968
       }
     },
     {
@@ -1495,8 +1579,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g128-s8301-medium-a0-hard-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-fac622511012430397851cd4fe1cc5ac",
+        "outcome": "won",
+        "digest": "14340714839375569322",
+        "simulated_seconds": 978.24
       }
     },
     {
@@ -1529,8 +1615,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g128-s8301-medium-a0-hard-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-c1b3a719366c4501b1d7f2dff1eb5e19",
+        "outcome": "won",
+        "digest": "10850921898793294538",
+        "simulated_seconds": 1330.048
       }
     },
     {
@@ -1562,8 +1650,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g128-s8301-medium-a0-brutal-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-3aa04998c27f41dca8629b7c518ba18e",
+        "outcome": "won",
+        "digest": "5978498796568134908",
+        "simulated_seconds": 1445.568
       }
     },
     {
@@ -1596,8 +1686,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g128-s8301-medium-a0-brutal-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-5f7e6f43eae54b3a8e16efd73a5b7e58",
+        "outcome": "lost",
+        "digest": "7552814016655891055",
+        "simulated_seconds": 1863.632
       }
     },
     {
@@ -1630,8 +1722,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g128-s8301-medium-a0-brutal-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-1e242f54aa154140b89e78e6bc57f70c",
+        "outcome": "won",
+        "digest": "7546850441686483594",
+        "simulated_seconds": 1638.768
       }
     },
     {
@@ -1663,8 +1757,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g128-s8301-medium-a0-brutal-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-bbaa826b96694d1aa0c10675c7ae3a48",
+        "outcome": "lost",
+        "digest": "5275190411704479177",
+        "simulated_seconds": 937.776
       }
     },
     {
@@ -1696,8 +1792,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a3-medium-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-659567f70eb8453f85b2fc899b0ff3c5",
+        "outcome": "won",
+        "digest": "6409342445931706853",
+        "simulated_seconds": 966.4
       }
     },
     {
@@ -1729,8 +1827,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a3-medium-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-3d136da3db3840b4a315920727d81fb4",
+        "outcome": "lost",
+        "digest": "1514924122433739650",
+        "simulated_seconds": 1296.48
       }
     },
     {
@@ -1762,8 +1862,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a3-medium-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-11ba1bd7e52340359b0fb0ef42b4b356",
+        "outcome": "won",
+        "digest": "12121737212235042893",
+        "simulated_seconds": 1007.376
       }
     },
     {
@@ -1795,8 +1897,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a3-medium-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-608a326dd8d54ecfab9748816b507d66",
+        "outcome": "lost",
+        "digest": "7851431016756310761",
+        "simulated_seconds": 751.392
       }
     },
     {
@@ -1829,8 +1933,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a3-hard-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-6e882a1c74884c30ab258dca15d33402",
+        "outcome": "won",
+        "digest": "4046244223065415264",
+        "simulated_seconds": 304.512
       }
     },
     {
@@ -1862,8 +1968,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a3-hard-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-008773cd1d9e4239a10878af7d2078fa",
+        "outcome": "won",
+        "digest": "3762086763376847910",
+        "simulated_seconds": 497.376
       }
     },
     {
@@ -1895,8 +2003,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a3-hard-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-32241af0caae413ab52a736eeae51661",
+        "outcome": "lost",
+        "digest": "17039599242412758271",
+        "simulated_seconds": 625.472
       }
     },
     {
@@ -1929,8 +2039,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a3-hard-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-597323d4fa84478eb593261740c854f4",
+        "outcome": "lost",
+        "digest": "17940539007711697499",
+        "simulated_seconds": 788.912
       }
     },
     {
@@ -1962,8 +2074,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a3-brutal-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-9cdc98ef178f409095e9830436a7f800",
+        "outcome": "won",
+        "digest": "3116328562525388322",
+        "simulated_seconds": 805.648
       }
     },
     {
@@ -1996,8 +2110,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a3-brutal-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-41ff152ad69a4ed5b6b62cf6fee116fa",
+        "outcome": "won",
+        "digest": "9665320021521906329",
+        "simulated_seconds": 551.408
       }
     },
     {
@@ -2030,8 +2146,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a3-brutal-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-16eee830058948a483072f2079e6951c",
+        "outcome": "lost",
+        "digest": "17539989820760895160",
+        "simulated_seconds": 684.128
       }
     },
     {
@@ -2063,8 +2181,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a3-brutal-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-17f89f1050f147d4b37a6f91119d59c1",
+        "outcome": "won",
+        "digest": "6016938308355448085",
+        "simulated_seconds": 906.624
       }
     },
     {
@@ -2096,8 +2216,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a4-medium-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-ec1c42c8551c450691cc68bb5e7edc6f",
+        "outcome": "won",
+        "digest": "8090562447559557507",
+        "simulated_seconds": 425.2
       }
     },
     {
@@ -2129,8 +2251,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a4-medium-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-332340f967c44935bb98783e66457aad",
+        "outcome": "lost",
+        "digest": "463039759675772539",
+        "simulated_seconds": 571.44
       }
     },
     {
@@ -2162,8 +2286,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a4-medium-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-43131cdd763b45c29eef843228769dd4",
+        "outcome": "won",
+        "digest": "13058945768569849686",
+        "simulated_seconds": 587.968
       }
     },
     {
@@ -2195,8 +2321,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a4-medium-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-2aea44ccb1594e718dfd4f27355aeb48",
+        "outcome": "lost",
+        "digest": "10792507595582380854",
+        "simulated_seconds": 766.208
       }
     },
     {
@@ -2229,8 +2357,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a4-hard-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-491e54fa72ac493499ec88acb159e6f6",
+        "outcome": "won",
+        "digest": "5251265719906191684",
+        "simulated_seconds": 314.576
       }
     },
     {
@@ -2262,8 +2392,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a4-hard-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-d10f832ee72b4a129346b5926d57b8bd",
+        "outcome": "won",
+        "digest": "13881259731921466932",
+        "simulated_seconds": 434.272
       }
     },
     {
@@ -2295,8 +2427,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a4-hard-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-010dea89f164430cbfee79de222e2bbf",
+        "outcome": "lost",
+        "digest": "15231792730170092894",
+        "simulated_seconds": 269.056
       }
     },
     {
@@ -2329,8 +2463,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a4-hard-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-48718d408eb14ce28d10d3ee9aa2ce32",
+        "outcome": "lost",
+        "digest": "4075100103280021579",
+        "simulated_seconds": 329.648
       }
     },
     {
@@ -2362,8 +2498,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a4-brutal-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-72654dee0747407a8ac62d6ade6dd4e8",
+        "outcome": "won",
+        "digest": "3763371891686097146",
+        "simulated_seconds": 235.28
       }
     },
     {
@@ -2396,8 +2534,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a4-brutal-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-d1772b6c37cd443dad588643f5969164",
+        "outcome": "won",
+        "digest": "3769413408311903308",
+        "simulated_seconds": 662.432
       }
     },
     {
@@ -2430,8 +2570,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a4-brutal-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-5b24e9f82118440bacd6fc7626955702",
+        "outcome": "lost",
+        "digest": "16880471858353463482",
+        "simulated_seconds": 732.784
       }
     },
     {
@@ -2463,8 +2605,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-medium-a4-brutal-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-adfb38699e434d639f9bfb8dab3a7088",
+        "outcome": "lost",
+        "digest": "11635292448453812171",
+        "simulated_seconds": 279.584
       }
     },
     {
@@ -2496,8 +2640,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a0-medium-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-d6ddc54504df4bc5a0a4b74360be4b09",
+        "outcome": "won",
+        "digest": "99295075015131266",
+        "simulated_seconds": 1835.12
       }
     },
     {
@@ -2529,8 +2675,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a0-medium-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-1b495c73e2e046dfab2af724494e561c",
+        "outcome": "won",
+        "digest": "17545089397039674056",
+        "simulated_seconds": 1070.528
       }
     },
     {
@@ -2562,8 +2710,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a0-medium-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-2db1822bce8c448c8aa372b690e74b2b",
+        "outcome": "lost",
+        "digest": "10071362510896240023",
+        "simulated_seconds": 805.856
       }
     },
     {
@@ -2595,8 +2745,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a0-medium-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-340ced93bc4f41a988504e0a23b318ae",
+        "outcome": "lost",
+        "digest": "15978485237273405478",
+        "simulated_seconds": 845.744
       }
     },
     {
@@ -2629,8 +2781,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a0-hard-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-e52c15b97f1b45729223a11f724afae4",
+        "outcome": "lost",
+        "digest": "1811389555860387287",
+        "simulated_seconds": 1400.832
       }
     },
     {
@@ -2662,8 +2816,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a0-hard-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-e25493baa1454ad59a151db381acb5b1",
+        "outcome": "won",
+        "digest": "4990463829681518052",
+        "simulated_seconds": 902.928
       }
     },
     {
@@ -2695,8 +2851,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a0-hard-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-a82ecca733b8401da36f008827ed75a5",
+        "outcome": "lost",
+        "digest": "15888873997208481545",
+        "simulated_seconds": 960.176
       }
     },
     {
@@ -2729,8 +2887,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a0-hard-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-1ef1ee5dc9814f20a9e81447128038f3",
+        "outcome": "won",
+        "digest": "10475378013134198989",
+        "simulated_seconds": 1384.576
       }
     },
     {
@@ -2762,8 +2922,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a0-brutal-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-a9432185d5194ef9b1ed49dbd43f98ea",
+        "outcome": "won",
+        "digest": "17193531887360155388",
+        "simulated_seconds": 1585.936
       }
     },
     {
@@ -2796,8 +2958,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a0-brutal-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-8cd4095ef85a4be5a5f8677b13dc4560",
+        "outcome": "lost",
+        "digest": "17225183618200495111",
+        "simulated_seconds": 1375.312
       }
     },
     {
@@ -2830,8 +2994,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a0-brutal-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-0fcb8e8ece54421a89ccd51d05b64c73",
+        "outcome": "lost",
+        "digest": "3507252737117171583",
+        "simulated_seconds": 799.824
       }
     },
     {
@@ -2863,8 +3029,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a0-brutal-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-cb880db98b3949b49660d24ae997c9c6",
+        "outcome": "lost",
+        "digest": "6896590434393240908",
+        "simulated_seconds": 1653.632
       }
     },
     {
@@ -2896,8 +3064,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a4-medium-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-79e1036a73bf4fbab16e817f929b1250",
+        "outcome": "won",
+        "digest": "17078038088709389022",
+        "simulated_seconds": 635.072
       }
     },
     {
@@ -2929,8 +3099,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a4-medium-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-8b2765b5e50e45908b8ea4d904b25341",
+        "outcome": "lost",
+        "digest": "12425321855859538889",
+        "simulated_seconds": 940.368
       }
     },
     {
@@ -2962,8 +3134,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a4-medium-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-ad94470252d94370b4ffc382cd382852",
+        "outcome": "lost",
+        "digest": "17431729329031569297",
+        "simulated_seconds": 833.344
       }
     },
     {
@@ -2995,8 +3169,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a4-medium-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-50cc388f9da64aa0a2fe0451c1916b56",
+        "outcome": "won",
+        "digest": "8665297070438063225",
+        "simulated_seconds": 1684.608
       }
     },
     {
@@ -3029,8 +3205,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a4-hard-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-d44383a5e9ec420598d7d8f6fdfcc4d9",
+        "outcome": "won",
+        "digest": "14654260990938289009",
+        "simulated_seconds": 486.496
       }
     },
     {
@@ -3062,8 +3240,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a4-hard-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-df76d2454b3b4a1080c722005846a8c6",
+        "outcome": "lost",
+        "digest": "13574558133814209729",
+        "simulated_seconds": 902.832
       }
     },
     {
@@ -3095,8 +3275,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a4-hard-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-ac2b5e5eeeba4385bd66ebcadb8a7ca5",
+        "outcome": "lost",
+        "digest": "5843278893520371291",
+        "simulated_seconds": 1205.376
       }
     },
     {
@@ -3129,8 +3311,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a4-hard-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-08815c029e174869b10b44202d8c63be",
+        "outcome": "lost",
+        "digest": "17431594806714232644",
+        "simulated_seconds": 1533.968
       }
     },
     {
@@ -3162,8 +3346,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a4-brutal-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-289bdd858d4d40b582dcd4ed4c102f6a",
+        "outcome": "won",
+        "digest": "16387811163688014900",
+        "simulated_seconds": 787.632
       }
     },
     {
@@ -3196,8 +3382,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a4-brutal-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-edac306da0c8428da411610c780b52df",
+        "outcome": "won",
+        "digest": "12724147579249126503",
+        "simulated_seconds": 1578.576
       }
     },
     {
@@ -3230,8 +3418,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a4-brutal-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-a6a1d622e9bb4ba68972e2f4d060ec1c",
+        "outcome": "lost",
+        "digest": "5289514210664316066",
+        "simulated_seconds": 691.168
       }
     },
     {
@@ -3263,8 +3453,10 @@
       "start_slot": 1,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-g64-s7301-fortress-a4-brutal-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-8ec34a5a33244f249e386410526bdc5d",
+        "outcome": "lost",
+        "digest": "8923008136892729971",
+        "simulated_seconds": 1076.432
       }
     },
     {
@@ -3296,8 +3488,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-smoke-harkonnen",
-        "outcome": null
+        "reference": "native-4a6cc0eeba7a4ad394c5856288396f2c",
+        "outcome": "time_limit",
+        "digest": "14127742912745668097",
+        "simulated_seconds": 60
       }
     },
     {
@@ -3329,8 +3523,10 @@
       "start_slot": 0,
       "cadence": "cadence-v2",
       "expected_control": {
-        "reference": "pending-observer-smoke-atreides",
-        "outcome": null
+        "reference": "native-5deac20aff7445e084f00e05945c8369",
+        "outcome": "time_limit",
+        "digest": "14289164592647539116",
+        "simulated_seconds": 60
       }
     },
     {
@@ -3360,8 +3556,10 @@
       "game_seed": 42,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-sihaya-chvrches-medium-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-8cd2885f6ddb44d683af86248a56adef",
+        "outcome": "time_limit",
+        "digest": "17723928963430021475",
+        "simulated_seconds": 3600
       }
     },
     {
@@ -3391,8 +3589,10 @@
       "game_seed": 42,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-sihaya-chvrches-medium-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-267e50eaab5e409a826ad820e397073c",
+        "outcome": "time_limit",
+        "digest": "7572210921392337724",
+        "simulated_seconds": 3600
       }
     },
     {
@@ -3422,8 +3622,10 @@
       "game_seed": 43,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-sihaya-chvrches-medium-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-f9c1cf7faf9b42bc916f924fefebdb2e",
+        "outcome": "time_limit",
+        "digest": "7203651064307141519",
+        "simulated_seconds": 3600
       }
     },
     {
@@ -3453,8 +3655,10 @@
       "game_seed": 43,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-sihaya-chvrches-medium-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-52bba1abf1a64f90b8cfe511c919d16e",
+        "outcome": "won",
+        "digest": "217802560730413495",
+        "simulated_seconds": 1715.04
       }
     },
     {
@@ -3484,8 +3688,10 @@
       "game_seed": 42,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-sihaya-chvrches-hard-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-d6b5a08d91a44f24ba4df570467130fc",
+        "outcome": "lost",
+        "digest": "18160884274785278796",
+        "simulated_seconds": 1552
       }
     },
     {
@@ -3515,8 +3721,10 @@
       "game_seed": 42,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-sihaya-chvrches-hard-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-bbaa94119c234267aeb319652172288c",
+        "outcome": "won",
+        "digest": "6873400319508029155",
+        "simulated_seconds": 2203.424
       }
     },
     {
@@ -3547,8 +3755,10 @@
       "game_seed": 43,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-sihaya-chvrches-hard-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-ccf5fc196006498fa09f44c2ae56db1b",
+        "outcome": "won",
+        "digest": "17239697141045684958",
+        "simulated_seconds": 1555.184
       }
     },
     {
@@ -3578,8 +3788,10 @@
       "game_seed": 43,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-sihaya-chvrches-hard-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-8f1947f880c24d499750453e433e8467",
+        "outcome": "won",
+        "digest": "7399154511682010547",
+        "simulated_seconds": 1323.44
       }
     },
     {
@@ -3610,8 +3822,10 @@
       "game_seed": 42,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-sihaya-chvrches-brutal-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-9c642020179c495ba9cf795351165eff",
+        "outcome": "lost",
+        "digest": "2520250208387891193",
+        "simulated_seconds": 1433.216
       }
     },
     {
@@ -3641,8 +3855,10 @@
       "game_seed": 42,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-sihaya-chvrches-brutal-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-78506d86035e4dd7b497e6dc4171a685",
+        "outcome": "won",
+        "digest": "16182330833207685711",
+        "simulated_seconds": 2692.96
       }
     },
     {
@@ -3672,8 +3888,10 @@
       "game_seed": 43,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-sihaya-chvrches-brutal-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-f33a965720e040c585fd8e92e4aeb76e",
+        "outcome": "won",
+        "digest": "16500370481034751174",
+        "simulated_seconds": 2353.328
       }
     },
     {
@@ -3703,8 +3921,10 @@
       "game_seed": 43,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-sihaya-chvrches-brutal-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-5ed403a41d89478ab02b2750c0285171",
+        "outcome": "won",
+        "digest": "1061057551174513892",
+        "simulated_seconds": 1102.896
       }
     },
     {
@@ -3734,8 +3954,10 @@
       "game_seed": 42,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-four-quadrants-medium-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-1a3b612d8313466ab93f4ec94d0cdbf5",
+        "outcome": "won",
+        "digest": "1459238678798737308",
+        "simulated_seconds": 1753.168
       }
     },
     {
@@ -3765,8 +3987,10 @@
       "game_seed": 42,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-four-quadrants-medium-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-1d1b73bb42ce47378ccf6ffde3731c76",
+        "outcome": "lost",
+        "digest": "16818724019742311355",
+        "simulated_seconds": 682.032
       }
     },
     {
@@ -3796,8 +4020,10 @@
       "game_seed": 43,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-four-quadrants-medium-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-fce34a2c253244b6a9bfb486e79ccd49",
+        "outcome": "time_limit",
+        "digest": "1057715533991135365",
+        "simulated_seconds": 3600
       }
     },
     {
@@ -3827,8 +4053,10 @@
       "game_seed": 43,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-four-quadrants-medium-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-f3ba996d074748bcb565bba0b98af6e3",
+        "outcome": "time_limit",
+        "digest": "12589115578924537976",
+        "simulated_seconds": 3600
       }
     },
     {
@@ -3858,8 +4086,10 @@
       "game_seed": 42,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-four-quadrants-hard-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-75512d96844e46918c22dfb8a9b225bf",
+        "outcome": "won",
+        "digest": "12663434094267272543",
+        "simulated_seconds": 1963.04
       }
     },
     {
@@ -3889,8 +4119,10 @@
       "game_seed": 42,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-four-quadrants-hard-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-ad0fa3222b974e11a2f621eb5e80a4a0",
+        "outcome": "lost",
+        "digest": "16794022011750016345",
+        "simulated_seconds": 2627.52
       }
     },
     {
@@ -3920,8 +4152,10 @@
       "game_seed": 43,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-four-quadrants-hard-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-b89a026514ff4250944e712a4c1f364e",
+        "outcome": "lost",
+        "digest": "3634484375444263502",
+        "simulated_seconds": 2870.112
       }
     },
     {
@@ -3952,8 +4186,10 @@
       "game_seed": 43,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-four-quadrants-hard-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-959fe1f53b9d4a5cb0d06615abdaba6f",
+        "outcome": "lost",
+        "digest": "769913791471270850",
+        "simulated_seconds": 1686.736
       }
     },
     {
@@ -3983,8 +4219,10 @@
       "game_seed": 42,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-four-quadrants-brutal-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-131537ed30ae48ccb1443016f30bd8c6",
+        "outcome": "won",
+        "digest": "4486800520875524274",
+        "simulated_seconds": 2206.944
       }
     },
     {
@@ -4015,8 +4253,10 @@
       "game_seed": 42,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-four-quadrants-brutal-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-cf04cb9c923745debe5e8b939875ed7f",
+        "outcome": "won",
+        "digest": "15113956954131944829",
+        "simulated_seconds": 2205.072
       }
     },
     {
@@ -4046,8 +4286,10 @@
       "game_seed": 43,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-four-quadrants-brutal-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-77e46baa3e6c4cc484f0dd34bc5a4732",
+        "outcome": "won",
+        "digest": "15580889570162868413",
+        "simulated_seconds": 1898.528
       }
     },
     {
@@ -4077,8 +4319,10 @@
       "game_seed": 43,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-four-quadrants-brutal-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-6526f6f29b064deea7dbd08c2aa9ac7b",
+        "outcome": "lost",
+        "digest": "2694277719066211468",
+        "simulated_seconds": 1977.072
       }
     },
     {
@@ -4108,8 +4352,10 @@
       "game_seed": 42,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-tuono-orac-medium-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-c482a00dc89f430f8a73ff2d7ff80023",
+        "outcome": "lost",
+        "digest": "11969241868869335740",
+        "simulated_seconds": 1048.48
       }
     },
     {
@@ -4139,8 +4385,10 @@
       "game_seed": 42,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-tuono-orac-medium-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-416e4602c1f648dc9b0d06e2328bc833",
+        "outcome": "lost",
+        "digest": "861738473431320175",
+        "simulated_seconds": 964
       }
     },
     {
@@ -4170,8 +4418,10 @@
       "game_seed": 43,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-tuono-orac-medium-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-90754e741c134e819193615826029831",
+        "outcome": "won",
+        "digest": "9836038893494807191",
+        "simulated_seconds": 3127.76
       }
     },
     {
@@ -4201,8 +4451,10 @@
       "game_seed": 43,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-tuono-orac-medium-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-26bde4fa552f4b54ad3d3b35abc28abb",
+        "outcome": "won",
+        "digest": "16745342908106390385",
+        "simulated_seconds": 3302.4
       }
     },
     {
@@ -4233,8 +4485,10 @@
       "game_seed": 42,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-tuono-orac-hard-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-79419ee121d5405c8334739e55aef1a9",
+        "outcome": "lost",
+        "digest": "5652471247429733856",
+        "simulated_seconds": 760.464
       }
     },
     {
@@ -4264,8 +4518,10 @@
       "game_seed": 42,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-tuono-orac-hard-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-5135f401d131403e84c642e3ef210981",
+        "outcome": "lost",
+        "digest": "6171349256074486695",
+        "simulated_seconds": 802.032
       }
     },
     {
@@ -4295,8 +4551,10 @@
       "game_seed": 43,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-tuono-orac-hard-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-2e65091d2fc541db9e1f5af870b5ae19",
+        "outcome": "won",
+        "digest": "15395629180217096500",
+        "simulated_seconds": 1116.528
       }
     },
     {
@@ -4326,8 +4584,10 @@
       "game_seed": 43,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-tuono-orac-hard-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-f196e00e23114e588ea40dbe1bddfb16",
+        "outcome": "lost",
+        "digest": "18444483697072219508",
+        "simulated_seconds": 1626.624
       }
     },
     {
@@ -4357,8 +4617,10 @@
       "game_seed": 42,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-tuono-orac-brutal-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-79f966df52c14d14987fe01d0df392cb",
+        "outcome": "lost",
+        "digest": "8920663714619779566",
+        "simulated_seconds": 716.72
       }
     },
     {
@@ -4388,8 +4650,10 @@
       "game_seed": 42,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-tuono-orac-brutal-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-b6927e12cc0648668642d4823bf1e6ac",
+        "outcome": "lost",
+        "digest": "2429472003627240442",
+        "simulated_seconds": 1358.88
       }
     },
     {
@@ -4420,8 +4684,10 @@
       "game_seed": 43,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-tuono-orac-brutal-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-a8789c1840b84bc49cbd014cb7c6e4d1",
+        "outcome": "won",
+        "digest": "2193791025116897970",
+        "simulated_seconds": 1457.888
       }
     },
     {
@@ -4451,8 +4717,10 @@
       "game_seed": 43,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-128x128-1v1-tuono-orac-brutal-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-c216bd4f86224377a2884cf4b6516ea9",
+        "outcome": "won",
+        "digest": "3892563757849079044",
+        "simulated_seconds": 2016.176
       }
     },
     {
@@ -4482,8 +4750,10 @@
       "game_seed": 42,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-32x128-canyon-medium-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-74be3771665d4b18a1c743b762651047",
+        "outcome": "lost",
+        "digest": "12653869189119728892",
+        "simulated_seconds": 2346.48
       }
     },
     {
@@ -4513,8 +4783,10 @@
       "game_seed": 42,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-32x128-canyon-medium-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-76ec8d8787314e42b3959eb8ddc1c1bd",
+        "outcome": "time_limit",
+        "digest": "16522214576354869631",
+        "simulated_seconds": 2700
       }
     },
     {
@@ -4544,8 +4816,10 @@
       "game_seed": 43,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-32x128-canyon-medium-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-adb2231e90e44ac0b7b5b0cdc0c8504e",
+        "outcome": "won",
+        "digest": "14382981761103541086",
+        "simulated_seconds": 2511.872
       }
     },
     {
@@ -4575,8 +4849,10 @@
       "game_seed": 43,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-32x128-canyon-medium-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-615f87d375624f369040c42d394948b5",
+        "outcome": "time_limit",
+        "digest": "11854562899653099731",
+        "simulated_seconds": 2700
       }
     },
     {
@@ -4606,8 +4882,10 @@
       "game_seed": 42,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-32x128-canyon-hard-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-1e9e4f9548394cb2893e5a52eea85ddd",
+        "outcome": "time_limit",
+        "digest": "14305749622060405080",
+        "simulated_seconds": 2700
       }
     },
     {
@@ -4638,8 +4916,10 @@
       "game_seed": 42,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-32x128-canyon-hard-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-b9e480baa4a44c7b83e6c2ae78a7f5b8",
+        "outcome": "lost",
+        "digest": "3924391950548847770",
+        "simulated_seconds": 1482.256
       }
     },
     {
@@ -4669,8 +4949,10 @@
       "game_seed": 43,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-32x128-canyon-hard-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-23a398b53cd141839b7c15d0ce6646fb",
+        "outcome": "lost",
+        "digest": "14481441981069479480",
+        "simulated_seconds": 1446.8
       }
     },
     {
@@ -4700,8 +4982,10 @@
       "game_seed": 43,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-32x128-canyon-hard-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-ef6a67b692c848618a2d839196c62752",
+        "outcome": "lost",
+        "digest": "4035171938249808062",
+        "simulated_seconds": 1233.664
       }
     },
     {
@@ -4731,8 +5015,10 @@
       "game_seed": 42,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-32x128-canyon-brutal-harkonnen-g42-p0",
-        "outcome": null
+        "reference": "native-0dd373df73284877b08c97e98a96dda7",
+        "outcome": "lost",
+        "digest": "7334359119834095741",
+        "simulated_seconds": 2235.392
       }
     },
     {
@@ -4762,8 +5048,10 @@
       "game_seed": 42,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-32x128-canyon-brutal-harkonnen-g42-p1",
-        "outcome": null
+        "reference": "native-196375aa73d948df94d540a956c1b3c9",
+        "outcome": "lost",
+        "digest": "6266071323950122355",
+        "simulated_seconds": 1329.712
       }
     },
     {
@@ -4793,8 +5081,10 @@
       "game_seed": 43,
       "start_slot": 0,
       "expected_control": {
-        "reference": "pending-observer-a-2p-32x128-canyon-brutal-atreides-g43-p0",
-        "outcome": null
+        "reference": "native-a0074793d4494633875cce703e39a8dd",
+        "outcome": "won",
+        "digest": "9318302007601546015",
+        "simulated_seconds": 2046.432
       }
     },
     {
@@ -4825,13 +5115,16 @@
       "game_seed": 43,
       "start_slot": 1,
       "expected_control": {
-        "reference": "pending-observer-a-2p-32x128-canyon-brutal-atreides-g43-p1",
-        "outcome": null
+        "reference": "native-7a13b8b7460a42efaef14cbd72aa23b7",
+        "outcome": "won",
+        "digest": "13304458825964473234",
+        "simulated_seconds": 1738.032
       }
     }
   ],
   "control_reference": {
     "path": "benchmarks/dune-bench/1.0.0-controls.json",
+    "sha256": "f2a66477c50a28e29091fe6ffb20beb920ad5d885f0165f7abbc31eb9d9e96be",
     "description": "Canonical fixed-observer per-cell native yardsticks only. Earlier human data and route diagnosis are explicitly pre-release research, never canonical controls."
   },
   "exclusions": [

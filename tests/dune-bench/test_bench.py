@@ -3,7 +3,10 @@
 import copy
 import importlib.util
 import json
+import os
 from pathlib import Path
+import selectors
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -16,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / 'tools/dune-bench'
 sys.path[:0] = [str(TOOLS), str(ROOT / 'tests/ai')]
 import common
+from agent_seat import Game, NativeShutdownError
 
 
 def module(path, name):
@@ -175,8 +179,42 @@ class ScoringContract(unittest.TestCase):
                 self.assertEqual(runner.retryable_infrastructure(
                     dict(failure=failure), dict(returncode=0), False), expected)
 
+    def test_legacy_uncorrected_helper_defect_does_not_forfeit_the_cell(self):
+        history = module(TOOLS / 'import_history.py', 'bench_history_classification')
+        score = dict(game_id='old', outcome='ended', seconds=0)
+        failure = dict(type='ValueError', message='standing plan permits at most ten next items per producer',
+                       attempts=[])
+        self.assertEqual(history.classify(score, failure)[:2], ('infrastructure_failure', None))
+        self.assertFalse(history.reply_error(failure['type'], failure['message']))
+        failure['type'] = 'DecisionFormatError'
+        self.assertEqual(history.classify(score, failure)[:2], ('resolved', 'reply_failure'))
+
 
 class ResumeAndCancellation(unittest.TestCase):
+    def test_acknowledged_native_outcome_survives_the_configured_shutdown_deadline(self):
+        with TemporaryDirectory() as temporary:
+            game = Game.__new__(Game)
+            game.closed, game.timeout, game.trace = False, .02, None
+            game.results = Path(temporary)
+            game.state = dict(done=False, outcome='playing')
+            acknowledged = dict(done=True, outcome='won', cycle=3750, seconds=60, digest='314159')
+            game.request = lambda _method: acknowledged
+            game.selector = selectors.DefaultSelector()
+            game.read_fd, game.write_fd = os.pipe()
+            game.log = (game.results / 'launcher.log').open('w')
+            game.process = subprocess.Popen(
+                [sys.executable, '-c', 'import time;time.sleep(5)'],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            try:
+                with self.assertRaises(NativeShutdownError) as caught:
+                    game.end_game()
+                self.assertEqual(caught.exception.final_state['outcome'], 'won')
+                self.assertEqual(caught.exception.final_state['cycle'], 3750)
+                self.assertTrue(game.closed)
+                self.assertIsNotNone(game.process.poll())
+            finally:
+                game.close()
+
     def test_existing_runtime_uses_its_prepared_build_not_the_runner_default(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -308,6 +346,18 @@ class ReplyFormatContract(unittest.TestCase):
                             loop.invoke(args, state, Path(directory), '')
                     self.assertEqual(len(caught.exception.attempts), 2)
                     self.assertEqual((state['turn_id'], state['seconds']), (7, 0))
+
+    def test_successful_oversized_or_nontext_cli_stdout_is_a_correctable_reply_failure(self):
+        for revision, path in (('v2', ROOT / 'tests/ai/agent-seat-loop.py'),
+                               ('legacy', TOOLS / 'reference/5311/agent-seat-loop.py')):
+            loop = module(path, 'bench_stdout_' + revision)
+            for script in ("import sys;sys.stdout.buffer.write(b'\\xff')",
+                           "import sys;sys.stdout.write('x'*(2*1024*1024+1))"):
+                with self.subTest(revision=revision, script=script), TemporaryDirectory() as directory:
+                    directory = Path(directory)
+                    with self.assertRaises(loop.DecisionFormatError):
+                        loop.admitted_command([sys.executable, '-c', script], None,
+                                              directory / 'stdout', directory / 'stderr', 5)
 
     def test_exit_zero_no_complete_cli_reply_is_model_failure_not_provider_failure(self):
         loop = module(ROOT / 'tests/ai/agent-seat-loop.py', 'bench_no_reply')

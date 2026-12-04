@@ -59,10 +59,16 @@ def money(values):
     return float(sum((Decimal(str(value)) for value in values), Decimal(0)))
 
 
+def legacy_harness_error(kind, message):
+    # This old helper ValueError escaped the correction path: a censored harness defect.
+    return kind == 'ValueError' and message == 'standing plan permits at most ten next items per producer'
+
+
 def reply_error(kind, message):
-    return (kind in ('DecisionFormatError', 'ValueError', 'JSONDecodeError') or
+    return (not legacy_harness_error(kind, message) and (
+            kind in ('DecisionFormatError', 'ValueError', 'JSONDecodeError') or
             bool(re.search(r'no completion text|empty (?:reply|response)|invalid (?:json|decision)|'
-                           r'orders must|standing plan|game_id or turn_id', message, re.I)))
+                           r'orders must|standing plan|game_id or turn_id', message, re.I))))
 
 
 def classify(score, failure):
@@ -74,6 +80,8 @@ def classify(score, failure):
         raise ValueError(f"Unclassified nonterminal score: {score['game_id']}")
     kind, message = failure.get('type', ''), failure.get('message', '')
     reason = f'{kind}: {message}'
+    if legacy_harness_error(kind, message):
+        return 'infrastructure_failure', None, reason + ' (legacy harness defect; no format correction)'
     if reply_error(kind, message):
         return 'resolved', 'reply_failure', reason
     if (kind in ('BudgetStopped', 'TimeoutError', 'ConnectionError', 'OSError') or
@@ -166,14 +174,16 @@ def recorded_key(score, cadence=True, *, metadata=None, authored_setup=None):
 
 
 class History:
-    def __init__(self, roots, manifest_path, output):
+    def __init__(self, roots, manifest_path, output, controls_path=None):
         self.roots = sorted({Path(root).resolve() for root in roots})
         if len({root.name for root in self.roots}) != len(self.roots):
             raise ValueError('Evidence root names must be distinct for public source locators')
         self.manifest_path = Path(manifest_path).resolve()
         self.manifest = load(self.manifest_path)
         self.manifest_hash = sha256(self.manifest_path)
-        self.control_path = Path(__file__).resolve().parents[2] / self.manifest['control_reference']['path']
+        self.control_path = (Path(controls_path).resolve() if controls_path else
+                             Path(__file__).resolve().parents[2] /
+                             'benchmarks/dune-bench/pre-release-human-controls-20261205.json')
         self.control_hash = sha256(self.control_path)
         self.output = Path(output).resolve()
         if any(self.output == root or root in self.output.parents or
@@ -804,10 +814,12 @@ def main():
     parser.add_argument('--evidence-root', action='append', required=True,
                         help='Read-only historical evidence root; repeat for skirmish, AWS and why-it-wins roots')
     parser.add_argument('--manifest', required=True, type=Path)
+    parser.add_argument('--controls', type=Path,
+                        help='Historical human-seat control evidence; defaults to the preserved pre-release archive')
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
     try:
-        History(args.evidence_root, args.manifest, args.output).run()
+        History(args.evidence_root, args.manifest, args.output, args.controls).run()
     except (ValueError, KeyError, OSError) as error:
         parser.exit(1, f'History import rejected: {error}\n')
 

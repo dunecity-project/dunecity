@@ -13,7 +13,7 @@ import signal
 import subprocess
 import sys
 import time
-from agent_seat import arguments, game_from_args, request_bytes
+from agent_seat import NativeShutdownError, arguments, game_from_args, request_bytes
 from agent_seat_report import ManagementReport, compact_state
 
 INSTRUCTIONS = """You are DuneCity's economy and production planner. QuantBot moves the army,
@@ -195,7 +195,10 @@ def admitted_command(command, payload, stdout_path, stderr_path, timeout):
             process.wait()
     if stdout_path.stat().st_size > 2 * 1024 * 1024:
         raise DecisionFormatError('Agent/hook response exceeds 2 MiB', None, None)
-    return stdout_path.read_text(), time.monotonic() - start
+    try:
+        return stdout_path.read_text(encoding='utf-8'), time.monotonic() - start
+    except UnicodeDecodeError as error:
+        raise DecisionFormatError('Agent/hook response is not UTF-8 text', None, None) from error
 
 
 def run_command(command, payload, stdout_path, stderr_path, timeout):
@@ -702,7 +705,11 @@ def main():
                 setup['reported_model'] = metadata['reported_model']
             print(json.dumps(entry, separators=(',', ':')), flush=True)
             state = next_state
-        final = game.end_game()
+        try:
+            final = game.end_game()
+        except NativeShutdownError as error:
+            final = error.final_state
+            final['native_shutdown_failure'] = dict(message=str(error), returncode=game.process.returncode)
         end_report = reporter.render(final, notes, standing.context() if standing is not None else [], goals, final=True)
         with report_file.open('a') as report_log:
             report_log.write(end_report + '\n')

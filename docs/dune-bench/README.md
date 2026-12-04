@@ -7,13 +7,13 @@ Start with [AGENTS.md](AGENTS.md): one guide for a person or coding agent to clo
 | Tier | Cells | Purpose |
 |---|---:|---|
 | smoke | 2 | One-minute setup checks; never ranked |
-| core | 8 | Unchanged legacy ready-base ladder |
-| standard | 32 | **Default leaderboard tier**; maps and harder starting kits |
-| full | 96 | All admitted generated maps/kits, Medium/Hard/Brutal |
+| core | 8 | Legacy ready-base cell settings, on the observer route |
+| standard | 40 | **Default leaderboard tier**; generated/authored maps and harder starting kits |
+| full | 144 | All admitted map families/kits, Medium/Hard/Brutal |
 
-Version1.0 is **vanilla, fog off**. No authored map is quietly treated as fair: admission evidence and position/controlled-side diagnostics are in [SUITE.md](SUITE.md). City and fog are explicitly deferred; [CITY-GAP.md](CITY-GAP.md) is the next-work brief, not implemented support.
+Version1.0 is **vanilla, fog off, houseless observer seats**. Sihaya-Chvrches, Four Quadrants, Tuono-Orac and Canyon pass the numerical detached all-AI admission rule. All evaluated rejects, unevaluated maps and position/controlled-side diagnostics are in [SUITE.md](SUITE.md). City and fog are explicitly deferred; [CITY-GAP.md](CITY-GAP.md) is the next-work brief, not implemented support.
 
-Every model cell has a native QuantBot-builds-for-itself yardstick on the same cell and exact current binary/data. The runner verifies native/seat-none digest equality, records provenance, keeps censored attempts and never replays a resolved cell. Digests are not remote attestation: external submissions remain self-reported until independently rerun.
+Every model cell has a native QuantBot-builds-for-itself yardstick on the same cell, observer route and exact current binary/data. The runner verifies detached ordinary all-AI/observer-seat-none digest equality, records provenance, keeps censored attempts and never replays a resolved cell. Digests are not remote attestation: external submissions remain self-reported until independently rerun.
 
 A row identifies **harness name/version, model and thinking effort**, plus suite version and game source/build. Improving prompts, tools, memory, planning or cross-game learning is welcome when disclosed. Human assistance must be declared. Changing game data, permissions, cells, visibility or simulation timing is not allowed.
 
@@ -23,4 +23,4 @@ A row identifies **harness name/version, model and thinking effort**, plus suite
 - [Public integration contract](CONTRACT.md)
 - [Build details and verification status](BUILD.md)
 
-Core uses the frozen5311 decision schedule; newer cells use cadence-v2. Both public reference paths include the small `reply-format-1` correctness patch: malformed/empty successful command output gets one correction and then costs the cell. Historical5311 results remain labelled with their actual unpatched revision and `run_before_release=true`; they are not represented as new standard/full runs.
+Core uses the frozen5311 decision schedule; newer cells use cadence-v2. Both public reference paths include `reply-format-1`: a reply failure of any kind (empty completion or malformed/invalid decision) gets exactly one correction/retry; a second failure resolves the cell as `reply_failure`. Historical human-seat results retain their actual unpatched revision, `seat_route: human` and `run_before_release=true`; do not silently pool them with canonical observer runs or represent partial standard/full conversions as complete rankings.

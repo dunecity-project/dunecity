@@ -211,6 +211,11 @@
     "reply_failures": 11,
     "spend_sources": [
       {
+        "path": "agent-seat-aws-20261204/spend-latest.json",
+        "game_id": "39ef87c5511346adb5c687bad23d28bb",
+        "entry_sha256": "a6815ddaab55b4f3df45372f492d28ce9a8196bfcd256739010caf12637a8360"
+      },
+      {
         "path": "agent-seat-skirmish-20261204/minimax/spend.json",
         "game_id": "39ef87c5511346adb5c687bad23d28bb",
         "entry_sha256": "a6815ddaab55b4f3df45372f492d28ce9a8196bfcd256739010caf12637a8360"

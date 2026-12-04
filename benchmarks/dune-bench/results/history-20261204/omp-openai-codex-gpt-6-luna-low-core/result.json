@@ -5,7 +5,7 @@
   "suite": {
     "id": "dune-bench",
     "version": "1.0.0",
-    "manifest_sha256": "b46d01ca86e8267f4135ddc4fd758f07e30214e4ac35f3284bfc67afa5db8e6c"
+    "manifest_sha256": "83e758434890b52601de7a07aa01a91bac0f2d0331d3af6cb4366940057c7037"
   },
   "tier": "core",
   "status": "completed",
@@ -30,11 +30,11 @@
     "evidence": [
       {
         "path": "../evidence/cohort.json",
-        "sha256": "b9412261524ff82a8fa439d9ccfc94837bbc9b2a50e92025d5faba578a47e64a"
+        "sha256": "4559f1fc8c5a8755b7187de1f631f357bc6bd7095eebcd0862e2d172abda73fd"
       },
       {
         "path": "../evidence/audit.json",
-        "sha256": "8f23388507a776d1afbbd104f9907c473b26e5d6479b987fe86675eea679b261"
+        "sha256": "5212772048b81edfb5329d44841d971c891e65353117f0665351d8cd4c013075"
       }
     ],
     "limitations": "No independent rerun or clean public-build attestation. Mixed/unknown identities are null; per-game actual native source, probe hashes and requested build labels remain in bundled evidence. Controls count only where the observed probe hash matches; asset equality and ordinary-native/seat-none equivalence were not established for every historical build."
@@ -115,8 +115,8 @@
         "reference": "native-d900cf10bbc04cc3ba27ba296cdc7c84",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -165,8 +165,8 @@
         "reference": "native-e3d95d7fd7db4ab3bbb29a11e00be4fe",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -215,8 +215,8 @@
         "reference": "native-cde2f8ce19d749f599fa4fe8eaffef45",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -265,8 +265,8 @@
         "reference": "native-e4e3c83fc44f4499ac8fc198baf75279",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -315,8 +315,8 @@
         "reference": "native-b8c0b05cb1a34a2ebaced9f57a5ac526",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -365,8 +365,8 @@
         "reference": "native-8f75a50b71ce4edd817a3685a4198e1c",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -415,8 +415,8 @@
         "reference": "native-d640aae1779f497d81a19691a7604fb7",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -465,8 +465,8 @@
         "reference": "native-9da3dffaa8be41b7a5511e5e03af8c08",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },

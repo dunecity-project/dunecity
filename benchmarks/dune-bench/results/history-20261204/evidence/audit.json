@@ -1,12 +1,6 @@
 {
   "not_scored_later_attempts": [
     {
-      "cell_id": "g64-s7301-medium-a0-hard-harkonnen-g42-p0",
-      "game_id": "033f6e2d171c4068b62f60295b3163ff",
-      "reason": "Later attempt after first resolved; not scored",
-      "evidence": "evidence/games/033f6e2d171c4068b62f60295b3163ff.json"
-    },
-    {
       "cell_id": "g64-s7301-medium-a0-brutal-atreides-g43-p0",
       "game_id": "08ef34d0a635426aa641f3328dd63cbe",
       "reason": "Later attempt after first resolved; not scored",
@@ -73,27 +67,11 @@
       "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
     },
     {
-      "game_id": "17d85e01e46f46fcb4b1fabefe10ed63",
-      "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
-    },
-    {
       "game_id": "1a4f933938954d3b973e3439b5a45a3b",
       "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
     },
     {
-      "game_id": "2235ab624f2a438cb89930c00490ce6b",
-      "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
-    },
-    {
-      "game_id": "2899fc270b9946ba8cb6eabe72db3abb",
-      "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
-    },
-    {
       "game_id": "29b5188fc4ac495c805ac2ad4adb40c9",
-      "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
-    },
-    {
-      "game_id": "2ee4fb1d3b5146ccaa413a17d12840d3",
       "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
     },
     {
@@ -185,10 +163,6 @@
       "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
     },
     {
-      "game_id": "7567fbbb1aed4944a44e5ae301ad28c7",
-      "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
-    },
-    {
       "game_id": "79389f96e73147658ccad6c3f4d9b651",
       "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
     },
@@ -202,10 +176,6 @@
     },
     {
       "game_id": "7ea51f48aeda49a39f281d00e44648de",
-      "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
-    },
-    {
-      "game_id": "7eb886fe9afd4aa4ab401339f5f2a37d",
       "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
     },
     {
@@ -234,10 +204,6 @@
     },
     {
       "game_id": "999ada54cfaf443dae721f97b04ae769",
-      "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
-    },
-    {
-      "game_id": "9b3ef33da45e489ea8551f6945ec367d",
       "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
     },
     {
@@ -286,10 +252,6 @@
     },
     {
       "game_id": "bb336f4d60574c72838c60e4d7d76c12",
-      "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
-    },
-    {
-      "game_id": "bb43e9fc8c5140ac902427e17d4132e5",
       "reason": "No exact admitted map/kit/settings/house/seed/slot/cadence cell"
     },
     {

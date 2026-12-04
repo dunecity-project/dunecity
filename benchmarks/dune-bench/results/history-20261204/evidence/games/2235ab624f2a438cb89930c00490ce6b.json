@@ -1,0 +1,240 @@
+{
+  "game_id": "2235ab624f2a438cb89930c00490ce6b",
+  "source": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-43-atreides",
+  "original_score_sha256": "c1ac9b2afd1978bb34985b018e06f3875b4c5e472a630e2546176b16dcad9636",
+  "score": {
+    "game_id": "2235ab624f2a438cb89930c00490ce6b",
+    "outcome": "lost",
+    "seconds": 978.4,
+    "digest": "1551025872974498462",
+    "done": true,
+    "cycle": 61150,
+    "house": 1,
+    "tech_level": 8,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 2700,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 1721.6
+    },
+    "execution_status": "completed"
+  },
+  "run": {
+    "engine": "minimax",
+    "model": "MiniMax-M4",
+    "seed": 43,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 45,
+    "seconds": 60,
+    "build_sha": "16ee97bc8c6ecd46b4e21178b9e02096bd4cf7d3",
+    "min_decision_seconds": 60,
+    "map": "2P - 32x128 - Canyon.ini",
+    "partner_difficulty": "hard",
+    "enemy_difficulty": "hard",
+    "opponent": "QuantBot hard",
+    "swap_starts": false,
+    "learning": "off",
+    "effort": "low",
+    "harness_revision": "cadence-v2",
+    "min_decision_wall_seconds": 5,
+    "describe_match": false,
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "e215dfdbf73bcff1d04ea4e766e3a0844f6a079142a308b0bad8f3cc7fa47a61",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 48,
+    "game_id": "2235ab624f2a438cb89930c00490ce6b",
+    "house": 1,
+    "reported_model": "MiniMax-M4"
+  },
+  "scorecard": {
+    "turns": 29,
+    "native_turns": 303,
+    "agent_calls": 29,
+    "game_seconds": 978.4,
+    "automatic_orders": 15,
+    "rejected_orders": 3,
+    "rejection_reasons": {
+      "invalid site: terrain, range, refinery sand frontage, reserved overlap or enemy Rocket Turret coverage": 1,
+      "repair needs a damaged, non-repairing building and credits": 2
+    },
+    "repeat_rejected_orders": 1,
+    "repeat_rejection_decisions": 1,
+    "suppressed_rejection_wakes": 0,
+    "deferred_nonurgent_wakes": 273,
+    "wall_throttle_seconds": 1.21160430099917,
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 12.283689596517057,
+    "latency_p50_seconds": 8.065223386998696,
+    "latency_p95_seconds": 39.87004341799911,
+    "tokens": {
+      "input": 98201,
+      "output": 21007,
+      "cache_read": 51776,
+      "cache_write": 0,
+      "total": 170984
+    },
+    "usage_reported_turns": 29,
+    "producer_idle_seconds": 207.072,
+    "producer_available_seconds": 1774.576,
+    "producer_idle_fraction": 0.11668815536781744,
+    "producers": {
+      "23": {
+        "available_seconds": 810.048,
+        "idle_seconds": 35.504
+      },
+      "8": {
+        "available_seconds": 964.528,
+        "idle_seconds": 171.568
+      }
+    },
+    "income_per_game_minute": 176.8401635421096,
+    "credits_start": 1500,
+    "credits_end": 0,
+    "spice_income": 2883.67360016,
+    "tax_income": 0,
+    "spent": 4848.98375459,
+    "military_spent": 1195.22392864,
+    "army_value_built": 1050,
+    "army_value_lost": 2990,
+    "harvesters_start": 0,
+    "harvesters_end": 1,
+    "refineries_start": 0,
+    "refineries_end": 0,
+    "zones_end": null,
+    "buildings_placed": 7,
+    "storage_lost": 4.37483420013,
+    "fighting": {
+      "kills": 8,
+      "buildings_killed": 0,
+      "killed_value": 2480,
+      "lost_value": 9290,
+      "exchange_ratio": 0.26695371367061355,
+      "army_value": 0,
+      "units_by_type": {
+        "Trike": {
+          "built": 7,
+          "lost": 7
+        },
+        "Harvester": {
+          "lost": 11
+        },
+        "Soldier": {
+          "lost": 23
+        },
+        "Quad": {
+          "lost": 1
+        },
+        "Siege Tank": {
+          "lost": 1
+        },
+        "Launcher": {
+          "lost": 1
+        }
+      },
+      "buildings_lost": 8
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "d1963ce8bbd50489ab6c2cdddec61f685e42b6fe",
+    "workingTreeModified": true,
+    "probeBinaryHash": "a47e178e7b1c1f4484517fdf0d7ffa22267912b9dc5534160cb26f26a66db9bb",
+    "sourceFingerprint": "bebb595c6c56e4a761b441cdc38e69892d9730ef773c5aa297c9fa8a919a04cb",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 32x128 - Canyon.ini",
+    "seed": 43,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 8,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 32,
+    "map_height": 128
+  },
+  "receipts": {
+    "receipted_calls": 29,
+    "scorecard_calls": 29,
+    "cost_usd": 0.1462713,
+    "reported_model_ids": [
+      "MiniMax-M4"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [
+      {
+        "path": "agent-seat-aws-20261204/spend-latest.json",
+        "game_id": "2235ab624f2a438cb89930c00490ce6b",
+        "entry_sha256": "e565435a9864d0da1ff95bc9b3e8d8749953bde03abcba82015cfc919798df5d"
+      },
+      {
+        "path": "agent-seat-skirmish-20261204/minimax/spend.json",
+        "game_id": "2235ab624f2a438cb89930c00490ce6b",
+        "entry_sha256": "e565435a9864d0da1ff95bc9b3e8d8749953bde03abcba82015cfc919798df5d"
+      }
+    ],
+    "billed_receipt_calls": 29,
+    "spend_entry": {
+      "cache_read_tokens": 51776,
+      "calls": 29,
+      "input_tokens": 98201,
+      "models": {
+        "MiniMax-M4": 29
+      },
+      "output_tokens": 21007,
+      "spent_nusd": 146271300
+    },
+    "model_turns_source": {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-43-atreides/model-turns.jsonl",
+      "sha256": "924b8b3ac5db75211d82ffffed067b93d8413f1d27d9cc5be8482ad2b2307d78"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Linux",
+    "platform": "Linux",
+    "source": {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-43-atreides/game/run.log",
+      "sha256": "156caadd8761e5b8a2fe8c9dc1a00caf91c4934e9b0890ce10f1275dc9c5bcb2"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "lost",
+  "failure": null,
+  "authored_map": {
+    "source": "data/maps/singleplayer/2P - 32x128 - Canyon.ini",
+    "sha256": "092064205c9fa91e135fdea30f29d5626efeabb73d1c04220a87d48a57a68d3b"
+  },
+  "original_files": [
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-43-atreides/harness-revision.json",
+      "sha256": "4e1b572a780757ce2788643e788c8ce4243790e43af946c456189f42e5816cda"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-43-atreides/game/summary.json",
+      "sha256": "3136256e29d0ad40f6e2f97a0ac9d0f06a2bd45e781c9d3d99efaec511197d6f"
+    }
+  ]
+}

@@ -146,7 +146,7 @@
     "scorecard_calls": 1,
     "cost_usd": null,
     "reported_model_ids": [],
-    "reply_failures": 1,
+    "reply_failures": 0,
     "spend_sources": [],
     "model_turns_source": {
       "path": "agent-seat-skirmish-20261204/claude-ladders/claude-haiku-5-5/ladder-hard-42-harkonnen/model-turns.jsonl",
@@ -162,8 +162,8 @@
       "sha256": "61f84b4f443d93058f53429f201d76d03bd5101d516724b2dc8594f1df41f662"
     }
   },
-  "classification": "resolved",
-  "scored_outcome": "reply_failure",
+  "classification": "infrastructure_failure",
+  "scored_outcome": null,
   "failure": {
     "type": "ValueError",
     "message": "standing plan permits at most ten next items per producer",

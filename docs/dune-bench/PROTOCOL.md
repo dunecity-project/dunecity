@@ -44,6 +44,8 @@ Return:
 
 This is an illustrative response, not an order to use IDs19/36 in your game. Copy the actual identity and use an actual offered producer/item. A wrapper may return `{"decision":{...},"model":"actual-provider-model","usage":{"input_tokens":123,"output_tokens":45,"cost_usd":0.001}}`; usage/cost must be real provider/accounting receipts. Missing cost stays null, not zero.
 
+`turn_id` must be the exact supplied integer. `orders` is an array of at most64 objects; the complete native order packet must fit64KiB and contain finite JSON numbers. Successful CLI stdout is bounded to2MiB. Malformed/empty decisions and protocol-size violations receive the same one correction, never an infrastructure replay. Native legality/permission checks still decide individual order acceptance.
+
 A worked state/decision pair:
 
 ```json
@@ -71,7 +73,7 @@ At most64 direct native orders per batch. Empty orders are valid. Every building
 | upgrade,repair,sell,research,dispatch | builder | Native owned-building action; research needs a Research Lab; Starport queues need dispatch |
 | deploy | unit | Deploy an owned MCV only when `can_deploy` is true; QuantBot still moves it |
 
-Native validation rejects foreign/stale IDs, unsupported items/operations, bad sites/footprints, queue or unit-cap limits, missing prerequisites, invalid repairs, ownership changes and under-fire construction. Rejection receipts include `ok:false` and a native reason. Valid orders in the batch are handled normally; the reference loop does not silently substitute a different item/site or replay a rejected standing-plan head. Changing your plan after seeing a rejection is allowed. On bare-yard Hard/Brutal starts, the army commander may report `repair_prerequisite`; this is an infrastructure requirement, not extra army authority.
+Native validation rejects foreign/stale IDs, unsupported items/operations, bad sites/footprints, queue or unit-cap limits, missing prerequisites, invalid repairs, ownership changes and under-fire construction. Rejection receipts include `ok:false` and a native reason. Valid orders in the batch are handled normally; the reference loop does not silently substitute a different item/site or replay a rejected standing-plan head. Changing your plan after seeing a rejection is allowed. If a bare-yard commander reports `repair_prerequisite`, this is an in-game Repair Yard/army-launch gate, not a provider/infrastructure failure or extra permission to command the army.
 
 Optional `notes` replaces the next turn's per-game notes (maximum4000 characters). Optional `goals` is at most10 objects with finite nonnegative `target` and a supported `metric`: refineries, harvesters, income_per_minute, army_value, army_value_built. They are your targets, not engine mandates.
 
@@ -83,7 +85,9 @@ The game is paused during model reasoning/provider backoff. Harnesses cannot iss
 
 A reply failure of any kind (empty completion or malformed/invalid decision) gets exactly one correction/retry against the unchanged paused state. A second failure resolves the cell as `reply_failure`: no win, even if the partial army was ahead. Both actual calls/charges are retained; the correction does not duplicate native orders or advances. Native individual order rejections remain feedback, not an automatic reply-format failure.
 
-First resolved attempt counts. Only native enemy elimination is a win; own elimination is a loss; the simulation deadline without elimination is `time_limit`, not a win. Infrastructure cut-offs (provider overload, process/network interruption) are censored, retained and replayed on the same cell; no substitute model or scripted builder. The runner makes bounded infrastructure replays per invocation and leaves an honest partial result if they do not complete. Resume with exactly the same command/result directory; resolved cells are not rerun. Partial tiers and smoke have no ranked score.
+First resolved attempt counts. Only native enemy elimination is a win; own elimination is a loss; the simulation deadline without elimination is `time_limit`, not a win. Infrastructure cut-offs (provider overload, process/network interruption) are censored, retained and replayed on the same cell; no substitute model or scripted builder. The runner makes bounded availability/interruption replays per invocation; invalid credentials/configuration stop the invocation for a corrected resume instead of wasting calls across the tier. Resume with exactly the same command/result directory; resolved cells are not rerun. Partial tiers and smoke have no ranked score.
+
+Native end acknowledgements are authoritative observations. The shared client drains backend shutdown within its configured native timeout (default180seconds), not the former hard-coded10seconds. A teardown error after that acknowledgement retains the actual final state and is recorded as `native_shutdown_failure` in the per-game score; it cannot turn an already-resolved model game into a best-of replay. A failure before an end acknowledgement remains a separate transport/execution failure.
 
 Native transport details for harness implementers live in `tests/ai/agent_seat.py`: schema1 requests, game/turn IDs, bounded `advance`, one order batch per turn and idempotent identical retries. Public benchmark adapters receive **state and orders only**, not that transport. Native permissions remain outside the model.
 
@@ -93,8 +97,10 @@ An optional `configuration` object in your metadata records exact prompt/tool/me
 
 Per-cell primary time/call/reply/cost fields describe the first resolved game. The `attempts` array retains every censored prefix and charge; `summary` totals calls and known costs across all retained attempts, including unfinished cells. Unknown charges remain null. A provider interruption is not a bad-model reply; summary `reply_failures` counts resolved failed cells, while per-attempt counters retain individual format corrections.
 
+Declare `--billing subscription`, `pay_per_use` or `unreported`. Direct MiniMax defaults to `pay_per_use`; coding-agent/custom adapters default to `unreported`, never an inference from the executable name. The result records `harness.configuration.billing`; subscription/unreported cash costs are null. Raw token-price estimates remain evidence, not cash charges.
 
-`harness.json` contains these fields (runner adds exact configuration digest/order):
+
+`harness.json` contains these fields (runner adds route, billing/execution configuration, its exact digest and game order):
 
 ```json
 {"name":"my-harness","version":"1.0.0","repository":"https://example.org/my-harness","description":"Describe actual prompt, tools, planning, memory, playbook and training inputs here.","learns_across_games":false,"human_in_the_loop":false}

@@ -3,7 +3,7 @@
   "sources": [
     {
       "path": "agent-seat-aws-20261204/spend-latest.json",
-      "sha256": "decda145d0d23053dd396e9947fb072e2c65ffd54c662550947e0c959adca261"
+      "sha256": "73c5729618a4baca45a2d3dd19028e792ddce85952d08dcdb12c9f854ca215d5"
     },
     {
       "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-brutal-43-atreides/failure.json",
@@ -16,6 +16,106 @@
     {
       "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-brutal-43-atreides/game/summary.json",
       "sha256": "acba6264ca96fe0bf8159402760c61e58a9199d9af037d86360c195df51a8339"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-42-harkonnen-swapped/failure.json",
+      "sha256": "02fed4b689e723c3a28bdd0ad88109e2552ce3173ec082cd826a21e684de215c"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-42-harkonnen-swapped/game/run.log",
+      "sha256": "1d926e938b4214ab8d4d913f72d4a9aa17c184b38882ddbf5acdece3f1f342d9"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-42-harkonnen-swapped/game/summary.json",
+      "sha256": "172f52ee6241d8344f9b2027c37b2b1ac246a4c5c2696f632791bce32b151906"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-42-harkonnen-swapped/harness-revision.json",
+      "sha256": "c8c21f50570fbba4714608d318a5d3679d992b36e5fe5054dafc7c1ecea05439"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-42-harkonnen/game/run.log",
+      "sha256": "07ff75ac40c176e3fde4dfb15323e210f20a210a471d163f578af587b684819e"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-42-harkonnen/game/summary.json",
+      "sha256": "0abc08d64d3a130162c6673130f15df5cbc18037b58cd89eebee23fdcfa350ad"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-42-harkonnen/harness-revision.json",
+      "sha256": "45f45cbea0f5a7820631dc0e3b5b250f8bc65e3c213c7c9946ee209e4f26959e"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-43-atreides-swapped/game/run.log",
+      "sha256": "b6053fd71325cfd6059fd65306886bbd6413cb5a6b422e39c7acb26f38e1ce38"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-43-atreides-swapped/game/summary.json",
+      "sha256": "57b845156ccd7f9a8928d7ec103f6f530d9a0d448e78bdd10c2c4c182d28b58c"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-43-atreides-swapped/harness-revision.json",
+      "sha256": "0bd765094dbb00845c31f45682090228736e2ba5207d7b06ddf65be0a61d76bf"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-43-atreides/game/run.log",
+      "sha256": "03de45bc7c250a868594e2db8f3ca206d9e31d9480de9ebb8be547777aa824f6"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-43-atreides/game/summary.json",
+      "sha256": "3c76e05785aef2935dfbc3139ab3781487904d6d22b96cde27d6c301c6a7a524"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-brutal-43-atreides/harness-revision.json",
+      "sha256": "4af5d5eb2a75e4f4340d9bc5d0b5e0cf0acb4ba6534825ed0b56b69369568295"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-42-harkonnen-swapped/game/run.log",
+      "sha256": "28f8e4582d3f8f0468a2e26f5c6a56e5c4c81b1f5f6942894351452a51f07568"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-42-harkonnen-swapped/game/summary.json",
+      "sha256": "2a621869a6b08e7a6c01200452726bea6663d23042470e037297903bc5e0304d"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-42-harkonnen-swapped/harness-revision.json",
+      "sha256": "b49ec10466c1ff20bf501b64c535b08f771a2804b5c777086714c3d4e4a3855a"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-42-harkonnen/game/run.log",
+      "sha256": "bdec3df61672a52619f48ee68db6d010159f90bce801c8c881ffbf7d46e0cbd7"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-42-harkonnen/game/summary.json",
+      "sha256": "fe650362344c4d132cc8377fa978c4164e3cc252256d72a98c4fe2b71cbd7964"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-42-harkonnen/harness-revision.json",
+      "sha256": "aa39c35a4b76a6565d937370babd65eb9cc0889ea6273081536bd07b5832199d"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-43-atreides-swapped/game/run.log",
+      "sha256": "0b40d6479fb39dee85f6c06fdd342a0078e5ec66372544a5a9f8888e91179e0d"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-43-atreides-swapped/game/summary.json",
+      "sha256": "42298c34125d54284ab762fc64777c3b429d5ba8096b3597bc5998130581e8f9"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-43-atreides-swapped/harness-revision.json",
+      "sha256": "7f6cfa7ddd1c743d687a0caaf7ff904e90e83d1c95e70ebc1398065d63d13cb9"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-43-atreides/game/run.log",
+      "sha256": "156caadd8761e5b8a2fe8c9dc1a00caf91c4934e9b0890ce10f1275dc9c5bcb2"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-43-atreides/game/summary.json",
+      "sha256": "3136256e29d0ad40f6e2f97a0ac9d0f06a2bd45e781c9d3d99efaec511197d6f"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-2P---32x128---Canyon-hard-43-atreides/harness-revision.json",
+      "sha256": "4e1b572a780757ce2788643e788c8ce4243790e43af946c456189f42e5816cda"
     },
     {
       "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-fortress-army0-brutal-42-harkonnen-swapped/game/run.log",
@@ -818,6 +918,10 @@
       "sha256": "6f1952f2b12269e4bb7183ac89435fd17f416aaccc86d91ab18ff3f6006a6c3f"
     },
     {
+      "path": "agent-seat-skirmish-20261204/map-sweep/manifest.json",
+      "sha256": "f1106efc74dc1f078b74309d0797051326210533281b5c4090f4966c08ed3ff1"
+    },
+    {
       "path": "agent-seat-skirmish-20261204/minimax/MiniMax-M3-32k/ladder-brutal-42-harkonnen-swapped/failure.json",
       "sha256": "44a0ba9858a74b14275717768794b62ba1843e5ab598aba17a9dc2c7999d017b"
     },
@@ -1055,7 +1159,7 @@
     },
     {
       "path": "agent-seat-skirmish-20261204/minimax/spend.json",
-      "sha256": "5af41375940c4fe269293fac6244ebb7dfb069e4f3bc8c6e7a87d3f28b6d43f3"
+      "sha256": "73c5729618a4baca45a2d3dd19028e792ddce85952d08dcdb12c9f854ca215d5"
     },
     {
       "path": "agent-seat-skirmish-20261204/more-models-r2/ladder-claude-fable-5-2-brutal-42-harkonnen-claude/game/run.log",

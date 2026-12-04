@@ -5,10 +5,10 @@
   "suite": {
     "id": "dune-bench",
     "version": "1.0.0",
-    "manifest_sha256": "b46d01ca86e8267f4135ddc4fd758f07e30214e4ac35f3284bfc67afa5db8e6c"
+    "manifest_sha256": "83e758434890b52601de7a07aa01a91bac0f2d0331d3af6cb4366940057c7037"
   },
   "tier": "standard",
-  "status": "completed",
+  "status": "partial",
   "run_before_release": true,
   "self_reported": true,
   "game": {
@@ -30,11 +30,11 @@
     "evidence": [
       {
         "path": "../evidence/cohort.json",
-        "sha256": "b9412261524ff82a8fa439d9ccfc94837bbc9b2a50e92025d5faba578a47e64a"
+        "sha256": "4559f1fc8c5a8755b7187de1f631f357bc6bd7095eebcd0862e2d172abda73fd"
       },
       {
         "path": "../evidence/audit.json",
-        "sha256": "8f23388507a776d1afbbd104f9907c473b26e5d6479b987fe86675eea679b261"
+        "sha256": "5212772048b81edfb5329d44841d971c891e65353117f0665351d8cd4c013075"
       }
     ],
     "limitations": "No independent rerun or clean public-build attestation. Mixed/unknown identities are null; per-game actual native source, probe hashes and requested build labels remain in bundled evidence. Controls count only where the observed probe hash matches; asset equality and ordinary-native/seat-none equivalence were not established for every historical build."
@@ -50,7 +50,7 @@
     "description": "Historical reference builder seat: recorded engine/model/effort, tuned visible-state prompting, management reports and standing plans; QuantBot retains army/harvester control. Per-game loop hashes/configurations are bundled. Core retains schedule5311.",
     "learns_across_games": false,
     "human_in_the_loop": false,
-    "configuration_sha256": "8b30ee53d9728a62509c7329c48513a3c10722520ff3ae37bfd81c2b4d386d0b",
+    "configuration_sha256": "deea6a443070aac5bb5a78d3b83ec51508bd73eaebf56ed91cc32dede588ec73",
     "configuration": {
       "seat_route": "human",
       "billing": "pay_per_use",
@@ -93,7 +93,9 @@
         "72664028439e499ead9bf16be3893e7d": "d115213b9e9365d6d45682e9fba24a6b6a5ad680bbbb6511cb9cad0f9cfa820b",
         "019560be3c784ef49ff4fd41fe7d3f0d": "182aa18081f9c59369fc531e30df80a54f2ab13c2904ef5a064e4aebbb3e657a",
         "41d8fb992a7348e8bb4fb62c6b2bf372": "a1f946ba698ea5e9cb13b977038e40189c773ecff0f7320d5d21e03ffd65d846",
-        "ff05db0dbf9e4ce7acc46a879e805336": "1d64e399e0caa250cd4d289e2e42f6e8d681541bfc62be3b557259649e62d18c"
+        "ff05db0dbf9e4ce7acc46a879e805336": "1d64e399e0caa250cd4d289e2e42f6e8d681541bfc62be3b557259649e62d18c",
+        "2899fc270b9946ba8cb6eabe72db3abb": "1500a9b5b30fb51be51d9fdc81958f9ba7305cb5dd9dca0d601cec77424e7031",
+        "9b3ef33da45e489ea8551f6945ec367d": "d291fb8a0a9851ddc3e0c3ac2a36a8111db381d119c370b11c8cd10ea6f04b4b"
       },
       "game_order_basis": "Recorded launch timestamp, then completion timestamp. Censored prefixes without clocks precede timed attempts in stable game-ID order; their actual relative order is unknown.",
       "prompt": "Recorded tuned builder guidance, management report and standing plans; no cross-game learning or human decisions.",
@@ -138,6 +140,8 @@
       "560cc87424744b729412f6fa5675dc94",
       "422ca6cf53554ec688a039357c3d7fa8",
       "bcac822dfab64495860ea9d220e1c033",
+      "2899fc270b9946ba8cb6eabe72db3abb",
+      "9b3ef33da45e489ea8551f6945ec367d",
       "5d50523942f94fd9bd8e7335d015d4b4"
     ]
   },
@@ -157,8 +161,8 @@
         "reference": "native-d900cf10bbc04cc3ba27ba296cdc7c84",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -207,8 +211,8 @@
         "reference": "native-e3d95d7fd7db4ab3bbb29a11e00be4fe",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -257,8 +261,8 @@
         "reference": "native-cde2f8ce19d749f599fa4fe8eaffef45",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -307,8 +311,8 @@
         "reference": "native-e4e3c83fc44f4499ac8fc198baf75279",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -357,8 +361,8 @@
         "reference": "native-b8c0b05cb1a34a2ebaced9f57a5ac526",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -407,8 +411,8 @@
         "reference": "native-8f75a50b71ce4edd817a3685a4198e1c",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -457,8 +461,8 @@
         "reference": "native-d640aae1779f497d81a19691a7604fb7",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -507,8 +511,8 @@
         "reference": "native-9da3dffaa8be41b7a5511e5e03af8c08",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -557,8 +561,8 @@
         "reference": "native-bdac1f0a26ed41db8a74298057dcc527",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -607,8 +611,8 @@
         "reference": "native-aaca657fd5684670bba9dfb831615902",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -657,8 +661,8 @@
         "reference": "native-de9273fb3caf458fb91604a0aaaa9d3a",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -707,8 +711,8 @@
         "reference": "native-490ea27cbeba409bbdb2d9a45fd57ba7",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -757,8 +761,8 @@
         "reference": "native-9d6a19966f11492098d42a9dc2cfce00",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -807,8 +811,8 @@
         "reference": "native-dc62b9be2a9e463e89db3d592bad6195",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -857,8 +861,8 @@
         "reference": "native-f84aaea5a201406fbd620fdf392ef958",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -907,8 +911,8 @@
         "reference": "native-b10ab6a8ccbe48aba337ec969a32cb57",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -957,8 +961,8 @@
         "reference": "native-d3b7c8d5e34743dbb7777d21d6a3b2e6",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1007,8 +1011,8 @@
         "reference": "native-9c3541102f3e4d16b73bf977a42687d8",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1057,8 +1061,8 @@
         "reference": "native-5ba853c12646495e932c02c89fab584b",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1107,8 +1111,8 @@
         "reference": "native-ce68eb335067489991795acb1e1d791d",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1157,8 +1161,8 @@
         "reference": "native-84b1640ab12240858449f55f0327ac7f",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1207,8 +1211,8 @@
         "reference": "native-98d39516b29b4814a575058361c63a9e",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1257,8 +1261,8 @@
         "reference": "native-7f2acf5e2ca44c78a3c008c28c67a9e7",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1324,8 +1328,8 @@
         "reference": "native-0dbec7569708493db566fb1313d86842",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1374,8 +1378,8 @@
         "reference": "native-d187e5c2f39e475f9eaa7543fdb5fca7",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1424,8 +1428,8 @@
         "reference": "native-1e82a75d66454becb7202e06be6be97d",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1474,8 +1478,8 @@
         "reference": "native-d60e5df65c3c49a68e12b3ba41bb6cb3",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1524,8 +1528,8 @@
         "reference": "native-ecba07985c72407aa3683cbe460bae55",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1574,8 +1578,8 @@
         "reference": "native-0bf48408a2d647ff8a6017a6f67a6d56",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1624,8 +1628,8 @@
         "reference": "native-c7b12a6d900e4601936533e7fd183979",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1674,8 +1678,8 @@
         "reference": "native-99bae282b0da4ffa86fc3582e173f50b",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1724,8 +1728,8 @@
         "reference": "native-ff8093df4b86401095f0c90b96a7c402",
         "evidence": [
           {
-            "path": "../../../1.0.0-controls.json",
-            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
           }
         ]
       },
@@ -1758,25 +1762,132 @@
         "MiniMax-M4"
       ],
       "harness_revision": "cadence-v2"
+    },
+    {
+      "cell_id": "a-2p-32x128-canyon-hard-harkonnen-g42-p1",
+      "outcome": "lost",
+      "simulated_seconds": 868.784,
+      "wall_seconds": 641.115970083,
+      "model_calls": 24,
+      "reply_failures": 0,
+      "cost_usd": 0.1382457,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-e11cc17924524d6890d3cee1ba19f0ed",
+        "evidence": [
+          {
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "resolved",
+          "outcome": "lost",
+          "started_at": "2026-12-04T10:35:11.357855Z",
+          "wall_seconds": 641.115970083,
+          "model_calls": 24,
+          "reply_failures": 0,
+          "cost_usd": 0.1382457,
+          "reason": null,
+          "evidence": [
+            {
+              "path": "../evidence/games/2899fc270b9946ba8cb6eabe72db3abb.json",
+              "sha256": "f704181cf2dfd7c8a2bdd6ebe68d43943645d35e4bcb77113d5dd62d985abd5f"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/2899fc270b9946ba8cb6eabe72db3abb.json",
+          "sha256": "f704181cf2dfd7c8a2bdd6ebe68d43943645d35e4bcb77113d5dd62d985abd5f"
+        }
+      ],
+      "reported_model_ids": [
+        "MiniMax-M4"
+      ],
+      "harness_revision": "cadence-v2"
+    },
+    {
+      "cell_id": "a-2p-32x128-canyon-brutal-atreides-g43-p1",
+      "outcome": "lost",
+      "simulated_seconds": 976.032,
+      "wall_seconds": 479.888878583,
+      "model_calls": 22,
+      "reply_failures": 0,
+      "cost_usd": 0.0944743,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-faf8be1eec1e4547b68215e1b8b3133f",
+        "evidence": [
+          {
+            "path": "../../../pre-release-human-controls-20261205.json",
+            "sha256": "48e37b2c44470ad6d7082edb6176fbe41d835bac131681f08de3115f64797c24"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "resolved",
+          "outcome": "lost",
+          "started_at": "2026-12-04T10:38:54.298846Z",
+          "wall_seconds": 479.888878583,
+          "model_calls": 22,
+          "reply_failures": 0,
+          "cost_usd": 0.0944743,
+          "reason": null,
+          "evidence": [
+            {
+              "path": "../evidence/games/9b3ef33da45e489ea8551f6945ec367d.json",
+              "sha256": "00d1ab551d80af8a71817c51b2bce897970dde83f811ae98a0ecd416d15a805c"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/9b3ef33da45e489ea8551f6945ec367d.json",
+          "sha256": "00d1ab551d80af8a71817c51b2bce897970dde83f811ae98a0ecd416d15a805c"
+        }
+      ],
+      "reported_model_ids": [
+        "MiniMax-M4"
+      ],
+      "harness_revision": "cadence-v2"
     }
   ],
-  "pending_cells": [],
+  "pending_cells": [
+    "a-2p-128x128-1v1-sihaya-chvrches-hard-atreides-g43-p0",
+    "a-2p-128x128-1v1-sihaya-chvrches-brutal-harkonnen-g42-p0",
+    "a-2p-128x128-four-quadrants-hard-atreides-g43-p1",
+    "a-2p-128x128-four-quadrants-brutal-harkonnen-g42-p1",
+    "a-2p-128x128-1v1-tuono-orac-hard-harkonnen-g42-p0",
+    "a-2p-128x128-1v1-tuono-orac-brutal-atreides-g43-p0"
+  ],
   "pending_attempts": [],
   "summary": {
-    "resolved": 32,
-    "total": 32,
+    "resolved": 34,
+    "total": 40,
     "wins": 21,
-    "losses": 11,
+    "losses": 13,
     "time_limits": 0,
     "reply_failures": 0,
     "infrastructure_attempts": 1,
-    "model_calls": 755,
-    "cost_usd": 6.065961799999999,
-    "win_rate": 0.65625,
+    "model_calls": 801,
+    "cost_usd": 6.298681799999999,
+    "win_rate": null,
     "control_wins": 5,
     "control_total": 8,
-    "control_win_rate": 0.625,
-    "ranked": true
+    "control_win_rate": null,
+    "ranked": false
   },
   "notes": [
     "First resolved attempt counts, including reply-format and empty-reply failures. Later replay results are retained only in the audit, never selected as best-of.",
