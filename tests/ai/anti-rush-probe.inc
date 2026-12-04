@@ -85,6 +85,10 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     }
     std::array<int, UnitMixPolicy::kSlots> before{};
     for (size_t i = 0; i < before.size(); ++i) before[i] = owner->getNumBuiltItems(TechProductionProbe::vehicles[i]);
+    // The real update captures the starting kit after world objects exist.
+    while (bot->initialMilitaryValue < 0 && game->getGameCycleCount() < MILLI2CYCLES(3000))
+        game->updateGameState();
+    require(bot->initialMilitaryValue >= 0, "Native controller did not capture its starting kit");
     const bool easy = std::string(playerClass) == "qBotEasy";
     if (arm >= 0 && !easy && army == 0 && !fortress && !bareYard) {
         require(bot->rushOpeningActive(0), "Eligible opening switch is not active");
