@@ -2943,6 +2943,7 @@ private:
     bool simpleTechPolicyActive() const;
     bool rushReadyFactoryStart() const;
     bool rushThirdRefineryActive(const BuildPass& pass) const;
+    bool rushThirdRefineryHold(const BuildPass& pass) const;
     bool rushThirdRefineryInteriorSite(Uint32 item) const;
     bool rushTransportDelayActive(int completedArmyValue) const;
     bool rushOpeningActive(int completedArmyValue) const;

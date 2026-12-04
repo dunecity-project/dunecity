@@ -185,6 +185,14 @@ bool QuantBot::rushTransportDelayActive(int completedArmyValue) const {
     return botConfig().force.rushTransportDelay && rushReadyFactoryStart() && completedArmyValue < 2400;
 }
 
+bool QuantBot::rushThirdRefineryHold(const BuildPass& pass) const {
+    // One extra refinery is the opening investment, not a supplier boom.
+    // Leave mandatory worker recovery available before reserving its cash.
+    return botConfig().force.rushThirdRefinery && rushReadyFactoryStart()
+        && initialItemCount[Structure_Refinery] == 2 && pass.itemCount[Structure_Refinery] >= 3
+        && pass.militaryValue < 2400 && pass.itemCount[Unit_Harvester] >= 2;
+}
+
 bool QuantBot::rushStartKitAllowsOpening() const {
     return !botConfig().force.rushStartKitGuard || rushReadyFactoryStart();
 }
@@ -207,6 +215,13 @@ bool QuantBot::rushPurchaseAdmitted(const BuildPass& pass, Uint32 item) const {
             || (item == Unit_Carryall && pass.itemCount[Unit_Carryall] == 0))) {
         traceDecision("rush_transport_hold", AITelemetry::Record().set("item", item)
             .set("upgrade_delay_already_holds", pass.rushUpgradeDelay));
+        return false;
+    }
+
+    if (item == Structure_Refinery && rushThirdRefineryHold(pass)) {
+        traceDecision("rush_third_refinery_hold", AITelemetry::Record()
+            .set("refineries_committed", pass.itemCount[Structure_Refinery])
+            .set("completed_army", pass.militaryValue).set("workers_committed", pass.itemCount[Unit_Harvester]));
         return false;
     }
     if (!pass.rushUpgradeDelay) return true;
@@ -6168,6 +6183,12 @@ void QuantBot::planVanillaBoldCapital(BuildPass& pass) {
 
 void QuantBot::chooseCapitalPlan(BuildPass& pass) {
     planningBuilder=NONE_ID; clearPlacementCache(false,true);
+    if (rushThirdRefineryHold(pass))
+        for (auto& candidate : pass.capitalCandidates)
+            if (candidate.item == Structure_Refinery) {
+                candidate.score = 0;
+                candidate.reason = "army_before_fourth_refinery";
+            }
     pass.capitalChoice = -1;
     // A fleet-ratio carryall plan is not active mining, repair or pickup work.
     // It must not indefinitely outrank a fully income-budgeted standing battery.

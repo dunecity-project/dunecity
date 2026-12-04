@@ -27,6 +27,7 @@ struct Result {
     Uint32 firstAdequateArmyCycle = 0, firstHighTechCycle = 0;
     Uint32 firstCarryallCycle = 0, firstPaidCarryallOrderCycle = 0;
     int highTechBuilt = 0;
+    int refineryOrders = 0, fourthRefineryOrderArmy = -1;
     std::uint64_t digest = 0;
 };
 
@@ -154,6 +155,22 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         bot->gameMode = mode;
         config->force.rushFirstWave = firstWave;
     }
+    if (thirdRefinery && !easy && army == 0 && !fortress && !bareYard) {
+        QuantBot::BuildPass admission{};
+        admission.itemCount[Structure_Refinery] = 3;
+        admission.itemCount[Unit_Harvester] = 2;
+        admission.militaryValue = 2399;
+        require(bot->rushThirdRefineryHold(admission), "Fourth-refinery army hold is not active below its floor");
+        admission.militaryValue = 2400;
+        require(!bot->rushThirdRefineryHold(admission), "Completed surviving army did not release the fourth refinery");
+        admission.militaryValue = 2399;
+        admission.itemCount[Unit_Harvester] = 1;
+        require(!bot->rushThirdRefineryHold(admission), "Fourth-refinery hold suppressed mandatory worker recovery");
+        admission.itemCount[Unit_Harvester] = 2;
+        config->force.rushThirdRefinery = false;
+        require(!bot->rushThirdRefineryHold(admission), "Disabled refinery switch still held ordinary investment");
+        config->force.rushThirdRefinery = true;
+    }
     Result result;
     std::map<Uint32, bool> upgrading;
     std::map<Uint32, Coord> departure;
@@ -248,6 +265,15 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
                     }
             }
         }
+        if (row.has("house") && row.at("house").integer() == side && row.has("event")
+            && row.at("event").text() == "production_order") {
+            const auto& data = row.at("data");
+            if (data.at("item").integer() == Structure_Refinery && data.at("accepted").integer()) {
+                ++result.refineryOrders;
+                if (result.refineryOrders == 2)
+                    result.fourthRefineryOrderArmy = int(data.at("state").at("military").integer());
+            }
+        }
     }
     result.freeRefineryWorkersArrived = thirdRefinery ? int(newWorkersArrived.size()) - factoryWorkerBirths : 0;
     const auto fired = [&](const char* event) {
@@ -269,6 +295,9 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         playerClass, side, int(transportDelay), fired("rush_transport_hold"), result.highTechBuilt,
         result.firstHighTechCycle, result.firstAdequateArmyCycle, result.militaryBuilt,
         result.firstPaidCarryallOrderCycle, result.firstCarryallCycle);
+    SDL_Log("THIRD_REFINERY_BOUND: class=%s house=%d on=%d seconds=%d orders=%d fourth_order_army=%d holds=%d",
+        playerClass, side, int(thirdRefinery), seconds, result.refineryOrders,
+        result.fourthRefineryOrderArmy, fired("rush_third_refinery_hold"));
     return result;
 }
 
@@ -353,6 +382,16 @@ inline void run() {
             require(on.completedRefineries == 1 && on.freeRefineryWorkersArrived == 1 && on.workers >= 2,
                 "Exactly one refinery must supply its free active worker without suppressing mandatory recovery");
             require(on.militaryBeforeThirdRefinery > 0, "The refinery starved parallel paid military production");
+            // Keep every original 60-second provenance assertion above. Observe
+            // another native run for four minutes: the ordinary Starport opening
+            // used to accept a fourth at44s, after capital rejected its return.
+            auto bounded = play(difficulty, house, int(switches.size()), 240, 0, "medium", true, true, false, true);
+            require(bounded.fired["rush_third_refinery_hold"] > 0,
+                "The one-extra-refinery bound never intercepted a real ordinary fourth-refinery attempt");
+            require(bounded.fourthRefineryOrderArmy < 0 || bounded.fourthRefineryOrderArmy >= 2400,
+                "A fourth refinery was actually committed before completed surviving army reached2400");
+            require(bounded.militaryBuilt > 0 && bounded.workers >= 2,
+                "The bounded refinery opening suppressed paid military or mandatory worker recovery");
         }
     for (const auto* difficulty : {"qBotMedium", "qBotHard", "qBotBrutal"})
         for (const auto house : {HOUSE_HARKONNEN, HOUSE_ATREIDES}) {
@@ -390,7 +429,8 @@ inline void run() {
                 auto scoped = play(difficulty, house, int(switches.size()), 180, kit.second, kit.first,
                     true, true, false, true, true);
                 require(scoped.digest == baseline.digest, "Ready-base scope changed an excluded starting world");
-                for (const auto* event : {"rush_army_spending", "rush_upgrade_hold", "rush_first_wave", "rush_third_refinery", "rush_transport_hold"})
+                for (const auto* event : {"rush_army_spending", "rush_upgrade_hold", "rush_first_wave",
+                        "rush_third_refinery", "rush_third_refinery_hold", "rush_transport_hold"})
                     require(scoped.fired[event] == 0, "A ready-base intervention escaped its initial-state scope");
             }
         }

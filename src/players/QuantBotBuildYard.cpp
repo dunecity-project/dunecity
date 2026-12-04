@@ -3648,6 +3648,9 @@ bool QuantBot::placeYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
             .set("builder",turn.pBuilder->getObjectID()).set("rule",yardTurn.structureRule)
             .set("spendable",pass.money).set("projected_cash",pass.cashFlow.projectedCash));
 
+    // Refuse the optional fourth before queuing any of its foundations.
+    if (yardTurn.itemID == Structure_Refinery && !rushPurchaseAdmitted(pass, yardTurn.itemID)) return true;
+
     if (AITelemetry::log().enabled() && (yardTurn.itemID != NONE_ID || pass.emitStatsLog)) {
         AITelemetry::Record site;
         site.set("valid", selectedPlaceLocation.isValid()).set("x", selectedPlaceLocation.x).set("y", selectedPlaceLocation.y);
