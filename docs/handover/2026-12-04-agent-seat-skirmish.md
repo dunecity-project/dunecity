@@ -12,7 +12,7 @@ Stefan: “run skirmish games and try different difficulty ais. get our llm to l
 
 | Requested property | Targeted evidence |
 |---|---|
-| Playbook support/dedup/contradiction/bounds | Nine deterministic tests PASS. Same-game evidence cannot confirm itself; exact case-folded duplicate text merges; distinct counts, order, negation, inequalities, faction and Unicode claims do not accidentally confirm one another; contradictions demote; UTF-8 text and evidence lists are bounded; frozen inputs exclude later reviews. |
+| Playbook support/dedup/contradiction/bounds | Eleven deterministic tests PASS. Same-game evidence cannot confirm itself; exact duplicate claims merge without merging differing counts/negation/factions; contradictions demote; UTF-8/evidence/frozen prompts stay bounded. One malformed curator reply can be corrected; both scopes validate before any publication, and two bad replies leave existing books/documents untouched. |
 | Loop and direct paid adapter | 21 cadence/loop tests and 11 MiniMax adapter tests PASS. Transient429/529/5xx and network failures retry against the same paused state, with recorded backoff; no substitute orders or engine fallback. |
 | Shared owner admission | Six tests PASS: native executables rather than CLI arguments; old games included; first-snapshot startup serialization; no deferred transport leak; independent owner/global limits; an owner blocked on quota does not hold the other owners' admission lock. |
 | Native authority, retries, standing execution, report/accounting | Current native acceptance PASS, including 15 report tests, using source `59b74fcb3390` and the pinned probe (`native-final-r2.log`, 45.89s including admission). Linux acceptance against the separately pinned native16ee runtime also passed. An earlier local attempt only exhausted its outer timeout waiting for an admission slot; it did not reach a failing native assertion. |
@@ -219,10 +219,12 @@ There is no demonstrated monotonic difficulty threshold: Sol lost a Hard case ye
 
 M4 HIGH on the same old5311 eight cells gives **Hard3/4, Brutal4/4**, versus LOW4/4 and4/4. Its one failed cell produced an oversized standing list, then non-array orders on correction; all seven completed games won. HIGH therefore shows no benefit in this sample, not proof that greater thinking is universally worse.
 
-|Effort|Wins/cells|API calls|Input tokens|Output tokens|Cache-read tokens|API USD|Mean of game-mean latency,s|
+|Effort|Wins/cells|API calls|Uncached input tokens|Output tokens|Cache-read tokens|API USD|Mean of game-mean latency,s|
 |---|---:|---:|---:|---:|---:|---:|---:|
 |M4 LOW|8/8|273|1393436|292865|489924|2.047127|15.45|
 |M4 HIGH|7/8|476|2618435|1846777|963436|7.867929|59.89|
+
+Sonnet HIGH gives **Hard4/4, Brutal3/4**, versus LOW4/4 and4/4, with no format failures. Neither HIGH sample improves its model's eight-cell win count.
 
 
 
@@ -240,6 +242,7 @@ Failures retained separately:
 - A transient529 after one request was infrastructure-censored, not counted against M4, and requeued. Both pins now retry429/529/5xx/network failures with2/5/15/30/60-second backoff, honour Retry-After, and record retries/wait. The retry scheduling window is300s; an in-flight attempt retains its configured request timeout, so this is not a hard300s total-call deadline.
 - One uncapped canonical M3 Hard Atreides/43 normal attempt failed at8.5507min on wrong game/turn ID, then more than ten standing items. That is retained model reliability failure, not infrastructure and not a combat defeat. Three later in-flight replicas are explicitly excluded from ranking.
 - Narrows's1v2 cells are INVALID_SETUP, not losses. Their evidence was removed from current playbooks and their two Hindsight scope documents marked withdrawn; no raw history was erased.
+- A Sonnet learning review emitted an invalid lesson key or overlength text. The scored game is retained; curator formatting gets one correction with exact constraints. Review-only recovery never replays game decisions, and malformed proposals cannot partly publish the general book before failing the match book.
 
-Still unverified here: canonical M3's full ladder, Sonnet HIGH, the game-by-game ON/OFF trend, held-out and unseen-map outcomes, and final verbatim playbooks. Score/report/receipt artifacts remain under the evidence root. Those pending results are not claimed as wins or as evidence of learning.
+Still unverified here: canonical M3's full ladder, the complete game-by-game ON/OFF trend, held-out and unseen-map outcomes, and final verbatim playbooks. Sol's four-seed Hard training is ON3/4, OFF2/4, control2/4; that training difference alone is not generalisation. Score/report/receipt artifacts remain under the evidence root. Pending results are not claimed as wins or evidence of learning.
 
