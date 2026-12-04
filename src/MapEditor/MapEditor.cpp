@@ -54,6 +54,7 @@
 #include <config.h>
 #include <typeinfo>
 #include <algorithm>
+#include <unordered_map>
 
 extern int currentZoomlevel;
 
@@ -1046,12 +1047,16 @@ void MapEditor::serializeMapData() {
     loadedINIFile->clearSection("STRUCTURES");
     loadedINIFile->removeSection("WINDTRAPUPGRADES");
     int nextGeneratedStructureID = -1;
+    std::unordered_map<int, unsigned> terrainPlacements;
     for(const Structure& structure : structures) {
         int position = (logicalOffsetY+structure.position.y) * logicalSizeX + (logicalOffsetX+structure.position.x);
 
         if(structure.health == 256 && ((structure.itemID == Structure_Slab1) || (structure.itemID == Structure_Slab4)
            || (structure.itemID == Structure_Wall) || (structure.itemID == Structure_Road))) {
             std::string structureKey = fmt::sprintf("GEN%.3d", position);
+            // Roads and concrete are independent tile states. Distinct padded
+            // GEN keys preserve stacked placements (including repeated roads).
+            structureKey.insert(3, terrainPlacements[position]++, '0');
 
             std::string structureValue = house2housename[structure.house] + "," + getItemNameByID(structure.itemID);
 

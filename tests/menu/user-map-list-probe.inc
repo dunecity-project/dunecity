@@ -93,11 +93,16 @@ void verifyEditorInstalledMaps() {
             bool changedCollection = false;
             if(editor.nonRoundTripSections.empty()) {
                 if(!editedUnits && !editor.getUnitList().empty()) {
-                    editor.getUnitList().front().health = 128;
+                    auto& health = editor.getUnitList().front().health;
+                    health = health == 128 ? 129 : 128;
                     editedUnits = changedCollection = true;
                 }
-                if(!editedStructures && !editor.getStructureList().empty()) {
-                    editor.getStructureList().front().health = 128;
+                const bool stackedTerrain = file == "2P - 256x256 - Twin Cities.ini"
+                    || file == "3P - 192x192 - 3waysplit.ini" || file == "Alkozeltser 4 Cities.ini"
+                    || file == "4P - 192x192 - Metropolis.ini";
+                if((!editedStructures || stackedTerrain) && !editor.getStructureList().empty()) {
+                    auto& health = editor.getStructureList().front().health;
+                    health = health == 128 ? 129 : 128;
                     editedStructures = changedCollection = true;
                 }
                 if(!editedTeams && !editor.getAITeams().empty()) {
