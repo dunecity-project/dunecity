@@ -1,0 +1,263 @@
+{
+  "game_id": "888fdb3af64a4e2a97f702e32ebf7bb3",
+  "source": "agent-seat-skirmish-20261204/minimax/MiniMax-M3-32k/ladder-hard-42-harkonnen-swapped",
+  "original_score_sha256": "fed0b7383676e033b79af515c670798b5eed30712ca4187c59777a9769870f67",
+  "score": {
+    "game_id": "888fdb3af64a4e2a97f702e32ebf7bb3",
+    "outcome": "ended",
+    "seconds": 542.416,
+    "digest": "14050729101471628471",
+    "done": true,
+    "cycle": 33901,
+    "house": 0,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 1257.584
+    },
+    "execution_status": "failed"
+  },
+  "run": {
+    "engine": "minimax",
+    "model": "MiniMax-M3",
+    "seed": 42,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "374adbdabc808a1fa57b320556449e3a0cadf166",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "hard",
+    "enemy_difficulty": "hard",
+    "opponent": "QuantBot hard",
+    "swap_starts": true,
+    "learning": "off",
+    "effort": "low",
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "a716e1b8677a38baeb0a5b380c91fd9c26197e4a859ac5f6c7849c8c839d1e28",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 18,
+    "game_id": "888fdb3af64a4e2a97f702e32ebf7bb3",
+    "house": 0,
+    "reported_model": "MiniMax-M3"
+  },
+  "scorecard": {
+    "turns": 27,
+    "native_turns": 75,
+    "agent_calls": 29,
+    "game_seconds": 542.416,
+    "automatic_orders": 56,
+    "rejected_orders": 13,
+    "rejection_reasons": {
+      "repair needs a damaged, non-repairing building and credits": 4,
+      "no dispatchable Starport order": 4,
+      "engine refused queue: funds, capacity or shipment state": 5
+    },
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 158.96870973299997,
+    "latency_p50_seconds": 127.79453245800005,
+    "latency_p95_seconds": 297.0765087909999,
+    "tokens": {
+      "input": 181200,
+      "output": 440909,
+      "cache_read": 26459,
+      "cache_write": 0,
+      "total": 648568
+    },
+    "usage_reported_turns": 27,
+    "producer_idle_seconds": 176.59199999999998,
+    "producer_available_seconds": 1824.3360000000002,
+    "producer_idle_fraction": 0.09679795827084482,
+    "producers": {
+      "124": {
+        "available_seconds": 23.568,
+        "idle_seconds": 23.568
+      },
+      "18": {
+        "available_seconds": 542.416,
+        "idle_seconds": 125.36
+      },
+      "19": {
+        "available_seconds": 542.416,
+        "idle_seconds": 0
+      },
+      "22": {
+        "available_seconds": 542.416,
+        "idle_seconds": 0
+      },
+      "93": {
+        "available_seconds": 173.52,
+        "idle_seconds": 27.664
+      }
+    },
+    "income_per_game_minute": 1320.5874163446506,
+    "credits_start": 3000,
+    "credits_end": 1,
+    "spice_income": 11938.4624004,
+    "tax_income": 0,
+    "spent": 15855.0231318,
+    "military_spent": 6870.31087567,
+    "army_value_built": 6600,
+    "army_value_lost": 630,
+    "harvesters_start": 1,
+    "harvesters_end": 18,
+    "refineries_start": 2,
+    "refineries_end": 9,
+    "zones_end": null,
+    "buildings_placed": 11,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 23,
+      "buildings_killed": 10,
+      "killed_value": 5220,
+      "lost_value": 630,
+      "exchange_ratio": 8.285714285714286,
+      "army_value": 6000,
+      "units_by_type": {
+        "Quad": {
+          "built": 15,
+          "lost": 3
+        },
+        "Harvester": {
+          "built": 10
+        },
+        "Tank": {
+          "built": 12
+        },
+        "Soldier": {
+          "lost": 1
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "16ee97bc8c6ecd46b4e21178b9e02096bd4cf7d3",
+    "workingTreeModified": true,
+    "probeBinaryHash": "bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e",
+    "sourceFingerprint": "8689e639bbe865bdaedb978dcc2cc69f619dfc89f2377b1f74c2ea99d1511fc4",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 42,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 29,
+    "scorecard_calls": 29,
+    "cost_usd": 0.58503834,
+    "reported_model_ids": [
+      "MiniMax-M3"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [
+      {
+        "path": "agent-seat-aws-20261204/spend-latest.json",
+        "game_id": "888fdb3af64a4e2a97f702e32ebf7bb3",
+        "entry_sha256": "93b70655305dc405f8c855b9dda797ddd46200107e14d11b00ae8696e336f538"
+      },
+      {
+        "path": "agent-seat-skirmish-20261204/minimax/spend.json",
+        "game_id": "888fdb3af64a4e2a97f702e32ebf7bb3",
+        "entry_sha256": "93b70655305dc405f8c855b9dda797ddd46200107e14d11b00ae8696e336f538"
+      }
+    ],
+    "billed_receipt_calls": 29,
+    "spend_entry": {
+      "cache_read_tokens": 26459,
+      "calls": 29,
+      "input_tokens": 181200,
+      "models": {
+        "MiniMax-M3": 29
+      },
+      "output_tokens": 440909,
+      "spent_nusd": 585038340
+    },
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/minimax/MiniMax-M3-32k/ladder-hard-42-harkonnen-swapped/model-turns.jsonl",
+      "sha256": "ddbdf2614c16963bea2856dfd8d1182918cce0bebfce4f44e27098c1e28ad750"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/minimax/MiniMax-M3-32k/ladder-hard-42-harkonnen-swapped/game/run.log",
+      "sha256": "cfb9d6a9300872c343ad13bddc211beb001481a340c6306151046e99296eb7aa"
+    }
+  },
+  "classification": "infrastructure_failure",
+  "scored_outcome": null,
+  "failure": {
+    "type": "BudgetStopped",
+    "message": "MiniMax shared USD limit exceeded",
+    "turn_id": 75,
+    "seconds": 542.416,
+    "attempts": [
+      {
+        "latency_seconds": 65.48088850000022,
+        "tokens": {
+          "total_tokens": 19516,
+          "total_characters": 0,
+          "prompt_tokens": 8857,
+          "completion_tokens": 10659,
+          "completion_tokens_details": {
+            "reasoning_tokens": 10329
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1664
+          },
+          "input_tokens": 7193,
+          "output_tokens": 10659,
+          "cache_read_tokens": 1664,
+          "cost_usd": 0.01504854
+        },
+        "reported_model": "MiniMax-M3",
+        "error": "MiniMax shared USD limit exceeded"
+      }
+    ]
+  },
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/minimax/MiniMax-M3-32k/ladder-hard-42-harkonnen-swapped/failure.json",
+      "sha256": "7682efe6ff007ed176170781d302d85bf9c202f296e6d86f40268edd353a189a"
+    },
+    {
+      "path": "agent-seat-skirmish-20261204/minimax/MiniMax-M3-32k/ladder-hard-42-harkonnen-swapped/game/summary.json",
+      "sha256": "16c8f6e9a9b585cf0164c5d6b9634a8c1f5c8d538620ec8403ab25fa926e7fe7"
+    }
+  ]
+}

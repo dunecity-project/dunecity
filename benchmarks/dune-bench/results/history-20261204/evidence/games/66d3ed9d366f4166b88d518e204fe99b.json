@@ -1,0 +1,205 @@
+{
+  "game_id": "66d3ed9d366f4166b88d518e204fe99b",
+  "source": "agent-seat-skirmish-20261204/more-models-r2/ladder-openai-codex-gpt-6.1-terra-hard-43-atreides-omp",
+  "original_score_sha256": "21702bf80965f0e3fc95b7902468c20b9988b50e456016f0746e20627367ac03",
+  "score": {
+    "game_id": "66d3ed9d366f4166b88d518e204fe99b",
+    "outcome": "won",
+    "seconds": 594.384,
+    "digest": "8944782965027425857",
+    "done": true,
+    "cycle": 37149,
+    "house": 1,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 1205.616
+    },
+    "execution_status": "completed"
+  },
+  "run": {
+    "engine": "omp",
+    "model": "openai-codex/gpt-6.1-terra",
+    "seed": 43,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "16ee97bc8c6ecd46b4e21178b9e02096bd4cf7d3",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "hard",
+    "enemy_difficulty": "hard",
+    "opponent": "QuantBot hard",
+    "swap_starts": false,
+    "learning": "off",
+    "effort": "low",
+    "describe_match": false,
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "81258c155f7b7cabad97cd8839f058a7fa142a815923f5170704bfd63a4b657b",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 2,
+    "game_id": "66d3ed9d366f4166b88d518e204fe99b",
+    "house": 1,
+    "reported_model": "gpt-6.1-terra"
+  },
+  "scorecard": {
+    "turns": 47,
+    "native_turns": 92,
+    "agent_calls": 47,
+    "game_seconds": 594.384,
+    "automatic_orders": 49,
+    "rejected_orders": 0,
+    "rejection_reasons": {},
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 4.4203751694468085,
+    "latency_p50_seconds": 4.528389583000006,
+    "latency_p95_seconds": 5.44675975,
+    "tokens": {
+      "input": 350887,
+      "output": 6634,
+      "cache_read": 0,
+      "cache_write": 0,
+      "total": 357521
+    },
+    "usage_reported_turns": 47,
+    "producer_idle_seconds": 303.904,
+    "producer_available_seconds": 1859.536,
+    "producer_idle_fraction": 0.16343001695046505,
+    "producers": {
+      "1": {
+        "available_seconds": 594.384,
+        "idle_seconds": 0
+      },
+      "135": {
+        "available_seconds": 76.384,
+        "idle_seconds": 5.936
+      },
+      "2": {
+        "available_seconds": 594.384,
+        "idle_seconds": 122.96
+      },
+      "5": {
+        "available_seconds": 594.384,
+        "idle_seconds": 175.008
+      }
+    },
+    "income_per_game_minute": 1300.990753502786,
+    "credits_start": 3000,
+    "credits_end": 1,
+    "spice_income": 12888.1348005,
+    "tax_income": 0,
+    "spent": 16687.7514946,
+    "military_spent": 8348.75399623,
+    "army_value_built": 8250,
+    "army_value_lost": 1380,
+    "harvesters_start": 1,
+    "harvesters_end": 17,
+    "refineries_start": 2,
+    "refineries_end": 16,
+    "zones_end": null,
+    "buildings_placed": 15,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 26,
+      "buildings_killed": 16,
+      "killed_value": 7960,
+      "lost_value": 1680,
+      "exchange_ratio": 4.738095238095238,
+      "army_value": 6900,
+      "units_by_type": {
+        "Trike": {
+          "built": 23,
+          "lost": 7
+        },
+        "Harvester": {
+          "built": 3,
+          "lost": 1
+        },
+        "Tank": {
+          "built": 16,
+          "lost": 1
+        },
+        "Soldier": {
+          "lost": 1
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "unavailable",
+    "workingTreeModified": null,
+    "probeBinaryHash": "c5abe07c179db049ab904d63f5d09d65ee5fc9766824ee1edbcf8626b54b7774",
+    "sourceFingerprint": null,
+    "sourceFingerprintError": "Command '['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard']' returned non-zero exit status 128."
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 43,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 47,
+    "scorecard_calls": 47,
+    "cost_usd": null,
+    "reported_model_ids": [
+      "gpt-6.1-terra"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [],
+    "token_price_estimate_usd": 0.384057,
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/more-models-r2/ladder-openai-codex-gpt-6.1-terra-hard-43-atreides-omp/model-turns.jsonl",
+      "sha256": "2df44db38a210cc7278a7976d8188b9de78539c421059b6648c27c3ea668c085"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/more-models-r2/ladder-openai-codex-gpt-6.1-terra-hard-43-atreides-omp/game/run.log",
+      "sha256": "ec125c874784731ed2b7eefe5344555826bed57a6126068f9464f41b6573e4bc"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "won",
+  "failure": null,
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/more-models-r2/ladder-openai-codex-gpt-6.1-terra-hard-43-atreides-omp/game/summary.json",
+      "sha256": "902049b5c30caaefdeb2bbe419625502340887e3893be1f81ad1984529319db6"
+    }
+  ]
+}

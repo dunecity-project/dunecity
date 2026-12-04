@@ -110,6 +110,9 @@
     "integrity": {
       "type": "object",
       "properties": {
+        "seat_route": {
+          "enum": ["observer", "human"]
+        },
         "verified": {
           "type": "boolean"
         },
@@ -172,6 +175,7 @@
         }
       },
       "required": [
+        "seat_route",
         "verified",
         "fixture",
         "ordinary_native_digest",
@@ -186,6 +190,9 @@
     "harness": {
       "type": "object",
       "properties": {
+        "seat_route": {
+          "enum": ["observer", "human"]
+        },
         "name": {
           "type": "string",
           "minLength": 1
@@ -225,7 +232,12 @@
           "pattern": "^[a-f0-9]{64}$"
         },
         "configuration": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "billing": {
+              "enum": ["subscription", "pay_per_use", "unreported"]
+            }
+          }
         },
         "game_order": {
           "type": "array",
@@ -236,6 +248,7 @@
         }
       },
       "required": [
+        "seat_route",
         "name",
         "version",
         "repository",

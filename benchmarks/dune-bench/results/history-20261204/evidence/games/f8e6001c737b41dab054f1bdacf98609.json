@@ -1,0 +1,204 @@
+{
+  "game_id": "f8e6001c737b41dab054f1bdacf98609",
+  "source": "agent-seat-skirmish-20261204/haiku-format-fixed/ladder-brutal-42-harkonnen",
+  "original_score_sha256": "0bf454e1d05ba0baf62cd36fe953d8970b87d159360e3d5d6507a0367309f005",
+  "score": {
+    "game_id": "f8e6001c737b41dab054f1bdacf98609",
+    "outcome": "lost",
+    "seconds": 1002.24,
+    "digest": "15025560837879618317",
+    "done": true,
+    "cycle": 62640,
+    "house": 0,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 797.76
+    },
+    "execution_status": "completed"
+  },
+  "run": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "seed": 42,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "374adbdabc808a1fa57b320556449e3a0cadf166",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "brutal",
+    "enemy_difficulty": "brutal",
+    "opponent": "QuantBot brutal",
+    "swap_starts": false,
+    "learning": "off",
+    "effort": "low",
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "847d97900cdf467c87aed97663b7fa6acf9ea11f5ff758110f4845df72c15e2c",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 10,
+    "game_id": "f8e6001c737b41dab054f1bdacf98609",
+    "house": 0,
+    "reported_model": "claude-haiku-5-5"
+  },
+  "scorecard": {
+    "turns": 210,
+    "native_turns": 646,
+    "agent_calls": 211,
+    "game_seconds": 1002.24,
+    "automatic_orders": 38,
+    "rejected_orders": 5,
+    "rejection_reasons": {
+      "invalid site: terrain, range, refinery sand frontage, reserved overlap or enemy Rocket Turret coverage": 2,
+      "item is not queued": 1,
+      "not a Construction Yard": 1,
+      "repair needs a damaged, non-repairing building and credits": 1
+    },
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 6.863717966714277,
+    "latency_p50_seconds": 6.538365812500047,
+    "latency_p95_seconds": 10.701063791999985,
+    "tokens": {
+      "input": 422,
+      "output": 194311,
+      "cache_read": 546279,
+      "cache_write": 1918666,
+      "total": 2659678
+    },
+    "usage_reported_turns": 210,
+    "producer_idle_seconds": 323.488,
+    "producer_available_seconds": 2663.984,
+    "producer_idle_fraction": 0.12143015873969214,
+    "producers": {
+      "1": {
+        "available_seconds": 933.568,
+        "idle_seconds": 243.488
+      },
+      "2": {
+        "available_seconds": 785.536,
+        "idle_seconds": 80
+      },
+      "5": {
+        "available_seconds": 944.88,
+        "idle_seconds": 0
+      }
+    },
+    "income_per_game_minute": 1048.4004789810822,
+    "credits_start": 3000,
+    "credits_end": 0,
+    "spice_income": 17512.4816009,
+    "tax_income": 0,
+    "spent": 20918.3780783,
+    "military_spent": 6304.59307984,
+    "army_value_built": 6100,
+    "army_value_lost": 8890,
+    "harvesters_start": 1,
+    "harvesters_end": 16,
+    "refineries_start": 2,
+    "refineries_end": 0,
+    "zones_end": null,
+    "buildings_placed": 20,
+    "storage_lost": 4.26803543931,
+    "fighting": {
+      "kills": 13,
+      "buildings_killed": 0,
+      "killed_value": 2910,
+      "lost_value": 28340,
+      "exchange_ratio": 0.102681721947777,
+      "army_value": 0,
+      "units_by_type": {
+        "Quad": {
+          "built": 29,
+          "lost": 29
+        },
+        "Harvester": {
+          "built": 21,
+          "lost": 22
+        },
+        "Tank": {
+          "built": 1,
+          "lost": 1
+        },
+        "Soldier": {
+          "lost": 93
+        }
+      },
+      "buildings_lost": 35
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "afb7f3dcaf4ac47c22a2af6b3ccc4d6fa8874c86",
+    "workingTreeModified": true,
+    "probeBinaryHash": "bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e",
+    "sourceFingerprint": "21c4dcdb0d6fc68c7ef917d3da49edac5722261829f87130817e5d169514b008",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 42,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 211,
+    "scorecard_calls": 211,
+    "cost_usd": null,
+    "reported_model_ids": [
+      "claude-haiku-5-5"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [],
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/haiku-format-fixed/ladder-brutal-42-harkonnen/model-turns.jsonl",
+      "sha256": "7ad1cdc08f9ef82577ae514b8c933d2057804e567a61a777ccc8ee8a03726e65"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/haiku-format-fixed/ladder-brutal-42-harkonnen/game/run.log",
+      "sha256": "f1a8ef59dc41559b1a73bd6848ec37a4cab955e0bfa4e7c1d8e5d63f31fbe3a0"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "lost",
+  "failure": null,
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/haiku-format-fixed/ladder-brutal-42-harkonnen/game/summary.json",
+      "sha256": "069652115df76360fca27351a03f607f1fb4ef95f73a58e103c0d9bae1ce3570"
+    }
+  ]
+}

@@ -1,0 +1,264 @@
+{
+  "game_id": "8ac72a2e0efc4f3183b201f587792c5c",
+  "source": "agent-seat-skirmish-20261204/minimax/MiniMax-M3.1-Flash/ladder-brutal-43-atreides",
+  "original_score_sha256": "9eb76ddc03e12212361460577a4a94fa9f4d05bde2225c84772c1030e7546711",
+  "score": {
+    "game_id": "8ac72a2e0efc4f3183b201f587792c5c",
+    "outcome": "ended",
+    "seconds": 675.728,
+    "digest": "15567222774601133491",
+    "done": true,
+    "cycle": 42233,
+    "house": 1,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 1124.272
+    },
+    "execution_status": "failed"
+  },
+  "run": {
+    "engine": "minimax",
+    "model": "MiniMax-M3.1-Flash",
+    "seed": 43,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "374adbdabc808a1fa57b320556449e3a0cadf166",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "brutal",
+    "enemy_difficulty": "brutal",
+    "opponent": "QuantBot brutal",
+    "swap_starts": false,
+    "learning": "off",
+    "effort": "low",
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "847d97900cdf467c87aed97663b7fa6acf9ea11f5ff758110f4845df72c15e2c",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 10,
+    "game_id": "8ac72a2e0efc4f3183b201f587792c5c",
+    "house": 1,
+    "reported_model": "MiniMax-M3.1-Flash"
+  },
+  "scorecard": {
+    "turns": 71,
+    "native_turns": 129,
+    "agent_calls": 79,
+    "game_seconds": 675.728,
+    "automatic_orders": 55,
+    "rejected_orders": 9,
+    "rejection_reasons": {
+      "invalid site: terrain, range, refinery sand frontage, reserved overlap or enemy Rocket Turret coverage": 4,
+      "repair needs a damaged, non-repairing building and credits": 5
+    },
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 18.768077936070426,
+    "latency_p50_seconds": 11.810312875000022,
+    "latency_p95_seconds": 56.3080862920001,
+    "tokens": {
+      "input": 520653,
+      "output": 99973,
+      "cache_read": 101603,
+      "cache_write": 0,
+      "total": 722229
+    },
+    "usage_reported_turns": 71,
+    "producer_idle_seconds": 126.49600000000001,
+    "producer_available_seconds": 2071.1839999999997,
+    "producer_idle_fraction": 0.06107424545573934,
+    "producers": {
+      "1": {
+        "available_seconds": 675.728,
+        "idle_seconds": 125.504
+      },
+      "184": {
+        "available_seconds": 43.008,
+        "idle_seconds": 0
+      },
+      "193": {
+        "available_seconds": 0.992,
+        "idle_seconds": 0.992
+      },
+      "2": {
+        "available_seconds": 675.728,
+        "idle_seconds": 0
+      },
+      "5": {
+        "available_seconds": 675.728,
+        "idle_seconds": 0
+      }
+    },
+    "income_per_game_minute": 1240.7673028644663,
+    "credits_start": 3000,
+    "credits_end": 1,
+    "spice_income": 13973.6868005,
+    "tax_income": 0,
+    "spent": 17772.8568852,
+    "military_spent": 7844.44014909,
+    "army_value_built": 7350,
+    "army_value_lost": 7050,
+    "harvesters_start": 1,
+    "harvesters_end": 13,
+    "refineries_start": 2,
+    "refineries_end": 11,
+    "zones_end": null,
+    "buildings_placed": 19,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 20,
+      "buildings_killed": 1,
+      "killed_value": 3155,
+      "lost_value": 8250,
+      "exchange_ratio": 0.38242424242424244,
+      "army_value": 600,
+      "units_by_type": {
+        "Trike": {
+          "built": 25,
+          "lost": 23
+        },
+        "Harvester": {
+          "built": 7,
+          "lost": 4
+        },
+        "Tank": {
+          "built": 12,
+          "lost": 11
+        },
+        "Soldier": {
+          "lost": 10
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "afb7f3dcaf4ac47c22a2af6b3ccc4d6fa8874c86",
+    "workingTreeModified": true,
+    "probeBinaryHash": "bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e",
+    "sourceFingerprint": "21c4dcdb0d6fc68c7ef917d3da49edac5722261829f87130817e5d169514b008",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 43,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 79,
+    "scorecard_calls": 79,
+    "cost_usd": 0.139605795,
+    "reported_model_ids": [
+      "MiniMax-M3.1-Flash"
+    ],
+    "reply_failures": 7,
+    "spend_sources": [
+      {
+        "path": "agent-seat-aws-20261204/spend-latest.json",
+        "game_id": "8ac72a2e0efc4f3183b201f587792c5c",
+        "entry_sha256": "b13f2963852587984b7066e869f0ab066b1bd5551274b253b73ef9895566c218"
+      },
+      {
+        "path": "agent-seat-skirmish-20261204/minimax/spend.json",
+        "game_id": "8ac72a2e0efc4f3183b201f587792c5c",
+        "entry_sha256": "b13f2963852587984b7066e869f0ab066b1bd5551274b253b73ef9895566c218"
+      }
+    ],
+    "billed_receipt_calls": 79,
+    "spend_entry": {
+      "cache_read_tokens": 101603,
+      "calls": 79,
+      "input_tokens": 520653,
+      "models": {
+        "MiniMax-M3.1-Flash": 79
+      },
+      "output_tokens": 99973,
+      "spent_nusd": 139605795
+    },
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/minimax/MiniMax-M3.1-Flash/ladder-brutal-43-atreides/model-turns.jsonl",
+      "sha256": "f54cbe689487d2cb38b3e00d2081b677ad0cf8fd4f0588558313fcd8966bb348"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/minimax/MiniMax-M3.1-Flash/ladder-brutal-43-atreides/game/run.log",
+      "sha256": "cc9c5f34238cd3fb73e9597d0b0abb132b1a6965826f2e169bb3ae72e58d3114"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "reply_failure",
+  "failure": {
+    "type": "RuntimeError",
+    "message": "MiniMax returned no completion text",
+    "turn_id": 129,
+    "seconds": 675.728,
+    "attempts": [
+      {
+        "latency_seconds": 82.19431754100015,
+        "tokens": {
+          "total_tokens": 16947,
+          "total_characters": 0,
+          "prompt_tokens": 8755,
+          "completion_tokens": 8192,
+          "completion_tokens_details": {
+            "reasoning_tokens": 8192
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1664
+          },
+          "input_tokens": 7091,
+          "output_tokens": 8192,
+          "cache_read_tokens": 1664,
+          "cost_usd": 0.00600381
+        },
+        "reported_model": "MiniMax-M3.1-Flash",
+        "error": "MiniMax returned no completion text"
+      }
+    ]
+  },
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/minimax/MiniMax-M3.1-Flash/ladder-brutal-43-atreides/failure.json",
+      "sha256": "87d04fafd1708c1caf70ae5828fd24db5f8519f18499ead45fbde35100d3d3a5"
+    },
+    {
+      "path": "agent-seat-skirmish-20261204/minimax/MiniMax-M3.1-Flash/ladder-brutal-43-atreides/game/summary.json",
+      "sha256": "200f5816bcc6249079c26ae165e4a579052d2ebcfdeecdfedaf98f279b081b85"
+    }
+  ]
+}

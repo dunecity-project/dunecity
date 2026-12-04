@@ -1,0 +1,184 @@
+{
+  "game_id": "d91585e52a8948c19ae54221ca3b4a63",
+  "source": "agent-seat-skirmish-20261204/claude-ladders/claude-haiku-5-5/ladder-hard-42-harkonnen",
+  "original_score_sha256": "5045e77165b5e7ecda42157ad45b94a006f554aa6cb62afff76f604fc22bff7a",
+  "score": {
+    "game_id": "d91585e52a8948c19ae54221ca3b4a63",
+    "outcome": "ended",
+    "seconds": 0,
+    "digest": "6113815257364789307",
+    "done": true,
+    "cycle": 0,
+    "house": 0,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 1800
+    },
+    "execution_status": "failed"
+  },
+  "run": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "seed": 42,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "374adbdabc808a1fa57b320556449e3a0cadf166",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "hard",
+    "enemy_difficulty": "hard",
+    "opponent": "QuantBot hard",
+    "swap_starts": false,
+    "learning": "off",
+    "effort": "low",
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "54465a30aa57eb8a736dc195e4245b4318960ef095cd35cdc59cee029d47bbf4",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 3,
+    "game_id": "d91585e52a8948c19ae54221ca3b4a63",
+    "house": 0
+  },
+  "scorecard": {
+    "turns": 0,
+    "native_turns": 0,
+    "agent_calls": 1,
+    "game_seconds": 0,
+    "automatic_orders": 0,
+    "rejected_orders": 0,
+    "rejection_reasons": {},
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": null,
+    "latency_p50_seconds": null,
+    "latency_p95_seconds": null,
+    "tokens": null,
+    "usage_reported_turns": 0,
+    "producer_idle_seconds": 0,
+    "producer_available_seconds": 0,
+    "producer_idle_fraction": null,
+    "producers": {
+      "1": {
+        "available_seconds": 0,
+        "idle_seconds": 0
+      },
+      "2": {
+        "available_seconds": 0,
+        "idle_seconds": 0
+      },
+      "5": {
+        "available_seconds": 0,
+        "idle_seconds": 0
+      }
+    },
+    "income_per_game_minute": null,
+    "credits_start": 3000,
+    "credits_end": 3000,
+    "spice_income": 0,
+    "tax_income": 0,
+    "spent": 0,
+    "military_spent": 0,
+    "army_value_built": 0,
+    "army_value_lost": 0,
+    "harvesters_start": 1,
+    "harvesters_end": 1,
+    "refineries_start": 2,
+    "refineries_end": 2,
+    "zones_end": null,
+    "buildings_placed": 0,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 0,
+      "buildings_killed": 0,
+      "killed_value": 0,
+      "lost_value": 0,
+      "exchange_ratio": null,
+      "army_value": 0,
+      "units_by_type": {},
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "9a8f33648015da863449471fce1bf3395e421c39",
+    "workingTreeModified": true,
+    "probeBinaryHash": "bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e",
+    "sourceFingerprint": "40b77914013d44e194d53cb955dc52b9ae0970f17e7035e742267e021851fece",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 42,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 0,
+    "scorecard_calls": 1,
+    "cost_usd": null,
+    "reported_model_ids": [],
+    "reply_failures": 1,
+    "spend_sources": [],
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/claude-ladders/claude-haiku-5-5/ladder-hard-42-harkonnen/model-turns.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/claude-ladders/claude-haiku-5-5/ladder-hard-42-harkonnen/game/run.log",
+      "sha256": "61f84b4f443d93058f53429f201d76d03bd5101d516724b2dc8594f1df41f662"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "reply_failure",
+  "failure": {
+    "type": "ValueError",
+    "message": "standing plan permits at most ten next items per producer",
+    "turn_id": 0,
+    "seconds": 0,
+    "attempts": []
+  },
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/claude-ladders/claude-haiku-5-5/ladder-hard-42-harkonnen/failure.json",
+      "sha256": "5d0e1691edea8bacc8ecf7762a23de462a3ae11617ffbc573f55f639f1d9b95f"
+    },
+    {
+      "path": "agent-seat-skirmish-20261204/claude-ladders/claude-haiku-5-5/ladder-hard-42-harkonnen/game/summary.json",
+      "sha256": "9cbb94c41642a220ab9edab8264b4ac190c7c257fc94e75c42c746e682d99f64"
+    }
+  ]
+}

@@ -1,0 +1,208 @@
+{
+  "game_id": "ac7d6e2074cb4eb981a8d0fdbcbc5583",
+  "source": "agent-seat-skirmish-20261204/haiku-format-fixed/ladder-brutal-43-atreides-swapped",
+  "original_score_sha256": "fea5db1f7219af6c53c171daf47ccf0e4b1c151da7a581ee0cec2f4c6637780c",
+  "score": {
+    "game_id": "ac7d6e2074cb4eb981a8d0fdbcbc5583",
+    "outcome": "won",
+    "seconds": 791.152,
+    "digest": "7056846778296892113",
+    "done": true,
+    "cycle": 49447,
+    "house": 1,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 1008.848
+    },
+    "execution_status": "completed"
+  },
+  "run": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "seed": 43,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "374adbdabc808a1fa57b320556449e3a0cadf166",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "brutal",
+    "enemy_difficulty": "brutal",
+    "opponent": "QuantBot brutal",
+    "swap_starts": true,
+    "learning": "off",
+    "effort": "low",
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "2833b36b2e5b94c875ef3ee61d17544ba10ae0e4190e33cd68dfa01e1e97d2ec",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 10,
+    "game_id": "ac7d6e2074cb4eb981a8d0fdbcbc5583",
+    "house": 1,
+    "reported_model": "claude-haiku-5-5"
+  },
+  "scorecard": {
+    "turns": 65,
+    "native_turns": 160,
+    "agent_calls": 67,
+    "game_seconds": 791.152,
+    "automatic_orders": 87,
+    "rejected_orders": 8,
+    "rejection_reasons": {
+      "not a Construction Yard": 1,
+      "invalid site: terrain, range, refinery sand frontage, reserved overlap or enemy Rocket Turret coverage": 5,
+      "repair needs a damaged, non-repairing building and credits": 1,
+      "item is not queued": 1
+    },
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 9.117253768661543,
+    "latency_p50_seconds": 8.95734983400007,
+    "latency_p95_seconds": 11.817413749999787,
+    "tokens": {
+      "input": 134,
+      "output": 89306,
+      "cache_read": 173463,
+      "cache_write": 700454,
+      "total": 963357
+    },
+    "usage_reported_turns": 65,
+    "producer_idle_seconds": 243.18400000000003,
+    "producer_available_seconds": 2556.784,
+    "producer_idle_fraction": 0.09511323600272843,
+    "producers": {
+      "174": {
+        "available_seconds": 183.328,
+        "idle_seconds": 0
+      },
+      "18": {
+        "available_seconds": 791.152,
+        "idle_seconds": 209.312
+      },
+      "19": {
+        "available_seconds": 791.152,
+        "idle_seconds": 0
+      },
+      "22": {
+        "available_seconds": 791.152,
+        "idle_seconds": 33.872
+      }
+    },
+    "income_per_game_minute": 2430.8793355259163,
+    "credits_start": 3000,
+    "credits_end": 4567,
+    "spice_income": 32053.250801,
+    "tax_income": 0,
+    "spent": 31105.2532097,
+    "military_spent": 15342.7217879,
+    "army_value_built": 14700,
+    "army_value_lost": 3780,
+    "harvesters_start": 1,
+    "harvesters_end": 36,
+    "refineries_start": 2,
+    "refineries_end": 18,
+    "zones_end": null,
+    "buildings_placed": 23,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 44,
+      "buildings_killed": 17,
+      "killed_value": 13335,
+      "lost_value": 4080,
+      "exchange_ratio": 3.2683823529411766,
+      "army_value": 11100,
+      "units_by_type": {
+        "Trike": {
+          "built": 48,
+          "lost": 16
+        },
+        "Harvester": {
+          "built": 20,
+          "lost": 1
+        },
+        "Tank": {
+          "built": 25,
+          "lost": 4
+        },
+        "Soldier": {
+          "lost": 6
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "89a22d6650cfb8690a81087737555af4073ab42b",
+    "workingTreeModified": true,
+    "probeBinaryHash": "bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e",
+    "sourceFingerprint": "bdbdb41be12bbce2ae6abfba85e7ae5e57aba1edeacddb77925d3b968c67ffd2",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 43,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 67,
+    "scorecard_calls": 67,
+    "cost_usd": null,
+    "reported_model_ids": [
+      "claude-haiku-5-5"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [],
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/haiku-format-fixed/ladder-brutal-43-atreides-swapped/model-turns.jsonl",
+      "sha256": "ee2b16b8dc0dd51d41eb544ce9b905853bae91e867ba09b72f6f49e04cb2fc82"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/haiku-format-fixed/ladder-brutal-43-atreides-swapped/game/run.log",
+      "sha256": "d7ed5352855fafbb6279b9e20530ac737dc72224f5ef1374d145e91ef73dafd3"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "won",
+  "failure": null,
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/haiku-format-fixed/ladder-brutal-43-atreides-swapped/game/summary.json",
+      "sha256": "8cfd8054054bb3d74171d7b48c503d187fe9b93a0d4267b46c1adc52ad078b7b"
+    }
+  ]
+}

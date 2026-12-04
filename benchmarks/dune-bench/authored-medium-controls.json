@@ -1,0 +1,222 @@
+{
+  "schema_version": 1,
+  "description": "Four Medium seat-none controls for each admitted two-sided authored family. Exact settings, no game/harness code change. Native references are generated using the already prepared source/binary/data.",
+  "cells": [
+    {
+      "map": {
+        "source": "data/maps/multiplayer/2P - 128x128 - 1v1 - Sihaya-Chvrches.ini",
+        "name": "2P - 128x128 - 1v1 - Sihaya-Chvrches",
+        "sha256": "53e8e14edd5549986f8f72f4824456a4327b341a71a492ed11e9b8ad13d2fd2d"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "cadence": "cadence-v2",
+      "id": "a-2p-128x128-1v1-sihaya-chvrches-medium-harkonnen-g42-p0",
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "tiers": [
+        "full"
+      ]
+    },
+    {
+      "map": {
+        "source": "data/maps/multiplayer/2P - 128x128 - 1v1 - Sihaya-Chvrches.ini",
+        "name": "2P - 128x128 - 1v1 - Sihaya-Chvrches",
+        "sha256": "53e8e14edd5549986f8f72f4824456a4327b341a71a492ed11e9b8ad13d2fd2d"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "cadence": "cadence-v2",
+      "id": "a-2p-128x128-1v1-sihaya-chvrches-medium-harkonnen-g42-p1",
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "tiers": [
+        "full"
+      ]
+    },
+    {
+      "map": {
+        "source": "data/maps/multiplayer/2P - 128x128 - 1v1 - Sihaya-Chvrches.ini",
+        "name": "2P - 128x128 - 1v1 - Sihaya-Chvrches",
+        "sha256": "53e8e14edd5549986f8f72f4824456a4327b341a71a492ed11e9b8ad13d2fd2d"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "cadence": "cadence-v2",
+      "id": "a-2p-128x128-1v1-sihaya-chvrches-medium-atreides-g43-p0",
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "tiers": [
+        "full"
+      ]
+    },
+    {
+      "map": {
+        "source": "data/maps/multiplayer/2P - 128x128 - 1v1 - Sihaya-Chvrches.ini",
+        "name": "2P - 128x128 - 1v1 - Sihaya-Chvrches",
+        "sha256": "53e8e14edd5549986f8f72f4824456a4327b341a71a492ed11e9b8ad13d2fd2d"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "cadence": "cadence-v2",
+      "id": "a-2p-128x128-1v1-sihaya-chvrches-medium-atreides-g43-p1",
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "tiers": [
+        "full"
+      ]
+    },
+    {
+      "map": {
+        "source": "data/maps/singleplayer/2P - 128x128 Four Quadrants.ini",
+        "name": "2P - 128x128 Four Quadrants",
+        "sha256": "88fe6f3703c38fb7f32050cf164ba96e32dbaa5e6a939f9cead143106bc47d76"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "cadence": "cadence-v2",
+      "id": "a-2p-128x128-four-quadrants-medium-harkonnen-g42-p0",
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 0,
+      "tiers": [
+        "full"
+      ]
+    },
+    {
+      "map": {
+        "source": "data/maps/singleplayer/2P - 128x128 Four Quadrants.ini",
+        "name": "2P - 128x128 Four Quadrants",
+        "sha256": "88fe6f3703c38fb7f32050cf164ba96e32dbaa5e6a939f9cead143106bc47d76"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "cadence": "cadence-v2",
+      "id": "a-2p-128x128-four-quadrants-medium-harkonnen-g42-p1",
+      "difficulty": "medium",
+      "house": "harkonnen",
+      "game_seed": 42,
+      "start_slot": 1,
+      "tiers": [
+        "full"
+      ]
+    },
+    {
+      "map": {
+        "source": "data/maps/singleplayer/2P - 128x128 Four Quadrants.ini",
+        "name": "2P - 128x128 Four Quadrants",
+        "sha256": "88fe6f3703c38fb7f32050cf164ba96e32dbaa5e6a939f9cead143106bc47d76"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "cadence": "cadence-v2",
+      "id": "a-2p-128x128-four-quadrants-medium-atreides-g43-p0",
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 0,
+      "tiers": [
+        "full"
+      ]
+    },
+    {
+      "map": {
+        "source": "data/maps/singleplayer/2P - 128x128 Four Quadrants.ini",
+        "name": "2P - 128x128 Four Quadrants",
+        "sha256": "88fe6f3703c38fb7f32050cf164ba96e32dbaa5e6a939f9cead143106bc47d76"
+      },
+      "mode": "vanilla",
+      "starting_kit": {
+        "base": "authored",
+        "army_selector": 0,
+        "army_budget": 0,
+        "city_selector": 0
+      },
+      "credits": 2000,
+      "tech": 8,
+      "fog": false,
+      "time_limit_seconds": 3600,
+      "cadence": "cadence-v2",
+      "id": "a-2p-128x128-four-quadrants-medium-atreides-g43-p1",
+      "difficulty": "medium",
+      "house": "atreides",
+      "game_seed": 43,
+      "start_slot": 1,
+      "tiers": [
+        "full"
+      ]
+    }
+  ]
+}

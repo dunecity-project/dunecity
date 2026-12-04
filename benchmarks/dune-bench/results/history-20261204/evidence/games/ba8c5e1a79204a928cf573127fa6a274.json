@@ -1,0 +1,200 @@
+{
+  "game_id": "ba8c5e1a79204a928cf573127fa6a274",
+  "source": "agent-seat-skirmish-20261204/ladder-balanced/ladder-brutal-42-harkonnen-agent",
+  "original_score_sha256": "d199929737ffda90e8ffcfe3700277c73741261942ce56bc750a9d682e0c52c7",
+  "score": {
+    "game_id": "ba8c5e1a79204a928cf573127fa6a274",
+    "outcome": "won",
+    "seconds": 933.008,
+    "digest": "780446974469083829",
+    "done": true,
+    "cycle": 58313,
+    "house": 0,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 866.992
+    },
+    "execution_status": "completed"
+  },
+  "run": {
+    "engine": "omp",
+    "model": "openai-codex/gpt-6.1-sol",
+    "seed": 42,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "374adbdabc808a1fa57b320556449e3a0cadf166",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "brutal",
+    "enemy_difficulty": "brutal",
+    "opponent": "QuantBot brutal",
+    "swap_starts": false,
+    "learning": "off",
+    "effort": "low",
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "61442d9198f860327643fb12cce4bd0bb686261af8acc734d60ac1b49d8a245b",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 1,
+    "game_id": "ba8c5e1a79204a928cf573127fa6a274",
+    "house": 0,
+    "reported_model": "gpt-6.1-sol"
+  },
+  "scorecard": {
+    "turns": 100,
+    "native_turns": 174,
+    "agent_calls": 100,
+    "game_seconds": 933.008,
+    "automatic_orders": 99,
+    "rejected_orders": 0,
+    "rejection_reasons": {},
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 10.1197402604,
+    "latency_p50_seconds": 9.903933374499985,
+    "latency_p95_seconds": 14.862168999999994,
+    "tokens": {
+      "input": 748757,
+      "output": 17699,
+      "cache_read": 0,
+      "cache_write": 0,
+      "total": 766456
+    },
+    "usage_reported_turns": 100,
+    "producer_idle_seconds": 1023.1199999999999,
+    "producer_available_seconds": 2799.0240000000003,
+    "producer_idle_fraction": 0.3655274124123265,
+    "producers": {
+      "1": {
+        "available_seconds": 933.008,
+        "idle_seconds": 611.408
+      },
+      "2": {
+        "available_seconds": 933.008,
+        "idle_seconds": 139.68
+      },
+      "5": {
+        "available_seconds": 933.008,
+        "idle_seconds": 272.032
+      }
+    },
+    "income_per_game_minute": 1559.7681306376794,
+    "credits_start": 3000,
+    "credits_end": 505,
+    "spice_income": 24254.6024005,
+    "tax_income": 0,
+    "spent": 27449.7600282,
+    "military_spent": 20726.8577378,
+    "army_value_built": 20500,
+    "army_value_lost": 9130,
+    "harvesters_start": 1,
+    "harvesters_end": 13,
+    "refineries_start": 2,
+    "refineries_end": 12,
+    "zones_end": null,
+    "buildings_placed": 13,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 71,
+      "buildings_killed": 19,
+      "killed_value": 19930,
+      "lost_value": 9430,
+      "exchange_ratio": 2.1134676564156947,
+      "army_value": 11700,
+      "units_by_type": {
+        "Quad": {
+          "built": 47,
+          "lost": 26
+        },
+        "Harvester": {
+          "built": 3,
+          "lost": 1
+        },
+        "Tank": {
+          "built": 37,
+          "lost": 12
+        },
+        "Soldier": {
+          "lost": 11
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "9a8f33648015da863449471fce1bf3395e421c39",
+    "workingTreeModified": true,
+    "probeBinaryHash": "bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e",
+    "sourceFingerprint": "f0b004566d5134345d69c526f32a2f73f6dbbb862ad022bd2edbd49d1c9ec49e",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 42,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 100,
+    "scorecard_calls": 100,
+    "cost_usd": null,
+    "reported_model_ids": [
+      "gpt-6.1-sol"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [],
+    "token_price_estimate_usd": 1.674504,
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/ladder-balanced/ladder-brutal-42-harkonnen-agent/model-turns.jsonl",
+      "sha256": "226a64d905bc819d727f344db758cc1de5483ed3eb57e277276b6e4851b994e3"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/ladder-balanced/ladder-brutal-42-harkonnen-agent/game/run.log",
+      "sha256": "193ac2380b80605dd2619abc03d4f359a2489b7089b26518472680ba941cb5c1"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "won",
+  "failure": null,
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/ladder-balanced/ladder-brutal-42-harkonnen-agent/game/summary.json",
+      "sha256": "116530d697db4ac9c975ca336a13af17d12b61010c0beb245db5ee37bdc59008"
+    }
+  ]
+}

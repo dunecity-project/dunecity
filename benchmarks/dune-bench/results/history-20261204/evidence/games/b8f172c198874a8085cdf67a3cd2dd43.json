@@ -1,0 +1,273 @@
+{
+  "game_id": "b8f172c198874a8085cdf67a3cd2dd43",
+  "source": "agent-seat-skirmish-20261204/minimax/MiniMax-M3.1-Flash/ladder-hard-43-atreides-swapped",
+  "original_score_sha256": "66b3fe3ae9e73425c5ad0898708aa8c3e679e5f8e810fb2b493d6ffcc3034762",
+  "score": {
+    "game_id": "b8f172c198874a8085cdf67a3cd2dd43",
+    "outcome": "ended",
+    "seconds": 622.768,
+    "digest": "17299335241516097798",
+    "done": true,
+    "cycle": 38923,
+    "house": 1,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 1177.232
+    },
+    "execution_status": "failed"
+  },
+  "run": {
+    "engine": "minimax",
+    "model": "MiniMax-M3.1-Flash",
+    "seed": 43,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "374adbdabc808a1fa57b320556449e3a0cadf166",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "hard",
+    "enemy_difficulty": "hard",
+    "opponent": "QuantBot hard",
+    "swap_starts": true,
+    "learning": "off",
+    "effort": "low",
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "847d97900cdf467c87aed97663b7fa6acf9ea11f5ff758110f4845df72c15e2c",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 10,
+    "game_id": "b8f172c198874a8085cdf67a3cd2dd43",
+    "house": 1,
+    "reported_model": "MiniMax-M3.1-Flash"
+  },
+  "scorecard": {
+    "turns": 50,
+    "native_turns": 109,
+    "agent_calls": 52,
+    "game_seconds": 622.768,
+    "automatic_orders": 76,
+    "rejected_orders": 62,
+    "rejection_reasons": {
+      "invalid site: terrain, range, refinery sand frontage, reserved overlap or enemy Rocket Turret coverage": 6,
+      "item is not queued": 2,
+      "repair needs a damaged, non-repairing building and credits": 9,
+      "engine refused queue: funds, capacity or shipment state": 26,
+      "no dispatchable Starport order": 19
+    },
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 21.380569310020004,
+    "latency_p50_seconds": 14.820406833499987,
+    "latency_p95_seconds": 51.303906332999986,
+    "tokens": {
+      "input": 348297,
+      "output": 58820,
+      "cache_read": 67260,
+      "cache_write": 0,
+      "total": 474377
+    },
+    "usage_reported_turns": 50,
+    "producer_idle_seconds": 195.072,
+    "producer_available_seconds": 2414.208,
+    "producer_idle_fraction": 0.080801654207094,
+    "producers": {
+      "102": {
+        "available_seconds": 146.784,
+        "idle_seconds": 0
+      },
+      "18": {
+        "available_seconds": 622.768,
+        "idle_seconds": 11.488
+      },
+      "19": {
+        "available_seconds": 622.768,
+        "idle_seconds": 0.032
+      },
+      "22": {
+        "available_seconds": 622.768,
+        "idle_seconds": 0
+      },
+      "87": {
+        "available_seconds": 216.56,
+        "idle_seconds": 0.992
+      },
+      "95": {
+        "available_seconds": 182.56,
+        "idle_seconds": 182.56
+      }
+    },
+    "income_per_game_minute": 1796.6756674010226,
+    "credits_start": 3000,
+    "credits_end": 1,
+    "spice_income": 18648.5352006,
+    "tax_income": 0,
+    "spent": 22048.0760308,
+    "military_spent": 7041.53064857,
+    "army_value_built": 6750,
+    "army_value_lost": 2250,
+    "harvesters_start": 1,
+    "harvesters_end": 18,
+    "refineries_start": 2,
+    "refineries_end": 12,
+    "zones_end": null,
+    "buildings_placed": 16,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 5,
+      "buildings_killed": 3,
+      "killed_value": 1635,
+      "lost_value": 2250,
+      "exchange_ratio": 0.7266666666666667,
+      "army_value": 4680,
+      "units_by_type": {
+        "Trike": {
+          "built": 19,
+          "lost": 6
+        },
+        "Harvester": {
+          "built": 7
+        },
+        "Tank": {
+          "built": 13,
+          "lost": 4
+        },
+        "Soldier": {
+          "lost": 5
+        },
+        "Carryall": {
+          "built": 6
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "afb7f3dcaf4ac47c22a2af6b3ccc4d6fa8874c86",
+    "workingTreeModified": true,
+    "probeBinaryHash": "bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e",
+    "sourceFingerprint": "21c4dcdb0d6fc68c7ef917d3da49edac5722261829f87130817e5d169514b008",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 43,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 52,
+    "scorecard_calls": 52,
+    "cost_usd": 0.08854545,
+    "reported_model_ids": [
+      "MiniMax-M3.1-Flash"
+    ],
+    "reply_failures": 2,
+    "spend_sources": [
+      {
+        "path": "agent-seat-aws-20261204/spend-latest.json",
+        "game_id": "b8f172c198874a8085cdf67a3cd2dd43",
+        "entry_sha256": "a78004ea6e7af7e94e318cdcfbe002b1e510b584ba2a6cb8f0d2ba3c08322fe6"
+      },
+      {
+        "path": "agent-seat-skirmish-20261204/minimax/spend.json",
+        "game_id": "b8f172c198874a8085cdf67a3cd2dd43",
+        "entry_sha256": "a78004ea6e7af7e94e318cdcfbe002b1e510b584ba2a6cb8f0d2ba3c08322fe6"
+      }
+    ],
+    "billed_receipt_calls": 52,
+    "spend_entry": {
+      "cache_read_tokens": 67260,
+      "calls": 52,
+      "input_tokens": 348297,
+      "models": {
+        "MiniMax-M3.1-Flash": 52
+      },
+      "output_tokens": 58820,
+      "spent_nusd": 88545450
+    },
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/minimax/MiniMax-M3.1-Flash/ladder-hard-43-atreides-swapped/model-turns.jsonl",
+      "sha256": "6346cfc7d80cea24152ba674e02d5d303f5740d07e56c81d8932d83b235a3ce1"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/minimax/MiniMax-M3.1-Flash/ladder-hard-43-atreides-swapped/game/run.log",
+      "sha256": "7202da8a67acdfa1117e62f7a35f759a39379681fccdd1c6d87f1d1736516905"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "reply_failure",
+  "failure": {
+    "type": "RuntimeError",
+    "message": "MiniMax returned no completion text",
+    "turn_id": 109,
+    "seconds": 622.768,
+    "attempts": [
+      {
+        "latency_seconds": 3.987599917000125,
+        "tokens": {
+          "total_tokens": 8442,
+          "total_characters": 0,
+          "prompt_tokens": 8115,
+          "completion_tokens": 327,
+          "completion_tokens_details": {
+            "reasoning_tokens": 327
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "input_tokens": 8115,
+          "output_tokens": 327,
+          "cache_read_tokens": 0,
+          "cost_usd": 0.00141345
+        },
+        "reported_model": "MiniMax-M3.1-Flash",
+        "error": "MiniMax returned no completion text"
+      }
+    ]
+  },
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/minimax/MiniMax-M3.1-Flash/ladder-hard-43-atreides-swapped/failure.json",
+      "sha256": "9e1f3dbb4b74428302329346151993ecc7ec788a7083b873b763d7715b259525"
+    },
+    {
+      "path": "agent-seat-skirmish-20261204/minimax/MiniMax-M3.1-Flash/ladder-hard-43-atreides-swapped/game/summary.json",
+      "sha256": "8421ec02561114c657ba96d8e146da3088e492dd449fead3462945ece094137e"
+    }
+  ]
+}

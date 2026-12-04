@@ -1,0 +1,197 @@
+{
+  "game_id": "fb9f6f2c307c48338ad487aed20bf32c",
+  "source": "agent-seat-skirmish-20261204/claude-ladders/claude-sonnet-5-5/ladder-hard-42-harkonnen-swapped",
+  "original_score_sha256": "7e00fcd0e589a52bef05d208e345dd755153e3940bef4d8116f8255160a82287",
+  "score": {
+    "game_id": "fb9f6f2c307c48338ad487aed20bf32c",
+    "outcome": "won",
+    "seconds": 564.512,
+    "digest": "2203204018571166938",
+    "done": true,
+    "cycle": 35282,
+    "house": 0,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 1235.488
+    },
+    "execution_status": "completed"
+  },
+  "run": {
+    "engine": "claude",
+    "model": "claude-sonnet-5-5",
+    "seed": 42,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "374adbdabc808a1fa57b320556449e3a0cadf166",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "hard",
+    "enemy_difficulty": "hard",
+    "opponent": "QuantBot hard",
+    "swap_starts": true,
+    "learning": "off",
+    "effort": "low",
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "54465a30aa57eb8a736dc195e4245b4318960ef095cd35cdc59cee029d47bbf4",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 3,
+    "game_id": "fb9f6f2c307c48338ad487aed20bf32c",
+    "house": 0,
+    "reported_model": "claude-sonnet-5-5"
+  },
+  "scorecard": {
+    "turns": 22,
+    "native_turns": 59,
+    "agent_calls": 22,
+    "game_seconds": 564.512,
+    "automatic_orders": 39,
+    "rejected_orders": 4,
+    "rejection_reasons": {
+      "repair needs a damaged, non-repairing building and credits": 4
+    },
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 4.7542571609090905,
+    "latency_p50_seconds": 4.5866487915,
+    "latency_p95_seconds": 6.180575333,
+    "tokens": {
+      "input": 44,
+      "output": 6778,
+      "cache_read": 56958,
+      "cache_write": 164657,
+      "total": 228437
+    },
+    "usage_reported_turns": 22,
+    "producer_idle_seconds": 456.4,
+    "producer_available_seconds": 1693.5359999999998,
+    "producer_idle_fraction": 0.2694953044989891,
+    "producers": {
+      "18": {
+        "available_seconds": 564.512,
+        "idle_seconds": 456.4
+      },
+      "19": {
+        "available_seconds": 564.512,
+        "idle_seconds": 0
+      },
+      "22": {
+        "available_seconds": 564.512,
+        "idle_seconds": 0
+      }
+    },
+    "income_per_game_minute": 1206.1797517678988,
+    "credits_start": 3000,
+    "credits_end": 934,
+    "spice_income": 11348.3824005,
+    "tax_income": 0,
+    "spent": 13414.1486102,
+    "military_spent": 8680.17361066,
+    "army_value_built": 8400,
+    "army_value_lost": 1000,
+    "harvesters_start": 1,
+    "harvesters_end": 13,
+    "refineries_start": 2,
+    "refineries_end": 5,
+    "zones_end": null,
+    "buildings_placed": 5,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 35,
+      "buildings_killed": 17,
+      "killed_value": 9900,
+      "lost_value": 1000,
+      "exchange_ratio": 9.9,
+      "army_value": 7400,
+      "units_by_type": {
+        "Quad": {
+          "built": 24,
+          "lost": 2
+        },
+        "Harvester": {
+          "built": 9
+        },
+        "Tank": {
+          "built": 12,
+          "lost": 2
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "9a8f33648015da863449471fce1bf3395e421c39",
+    "workingTreeModified": true,
+    "probeBinaryHash": "bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e",
+    "sourceFingerprint": "40b77914013d44e194d53cb955dc52b9ae0970f17e7035e742267e021851fece",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 42,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 22,
+    "scorecard_calls": 22,
+    "cost_usd": null,
+    "reported_model_ids": [
+      "claude-sonnet-5-5"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [],
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/claude-ladders/claude-sonnet-5-5/ladder-hard-42-harkonnen-swapped/model-turns.jsonl",
+      "sha256": "fb850861216b882d41d37e69c4f6fc3f6c80169777490de23750d7261b299220"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/claude-ladders/claude-sonnet-5-5/ladder-hard-42-harkonnen-swapped/game/run.log",
+      "sha256": "1400bc4c8c1e510371935a300e6f9750d9701acd863c7ba0455bb97bfc57fabc"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "won",
+  "failure": null,
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/claude-ladders/claude-sonnet-5-5/ladder-hard-42-harkonnen-swapped/game/summary.json",
+      "sha256": "0bd797b7a166a3b4d7c76b7df9261bef7a625b67ea6a90bda5fd93ba0eb7a5c4"
+    }
+  ]
+}

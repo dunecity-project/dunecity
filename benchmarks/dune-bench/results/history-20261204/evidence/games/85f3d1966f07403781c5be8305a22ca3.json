@@ -1,0 +1,209 @@
+{
+  "game_id": "85f3d1966f07403781c5be8305a22ca3",
+  "source": "agent-seat-skirmish-20261204/throughput-v2/mini/claude-sonnet-5-5-random64-asymmetric-8302-brutal-43-atreides-swapped",
+  "original_score_sha256": "2780e18d843fdf1e173165a4f90bdb0a2e070b3ed91a4b54baa8b438d175552c",
+  "score": {
+    "game_id": "85f3d1966f07403781c5be8305a22ca3",
+    "outcome": "won",
+    "seconds": 1042.144,
+    "digest": "9572244120629893736",
+    "done": true,
+    "cycle": 65134,
+    "house": 1,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 757.856
+    },
+    "execution_status": "completed"
+  },
+  "run": {
+    "engine": "claude",
+    "model": "claude-sonnet-5-5",
+    "seed": 43,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "16ee97bc8c6ecd46b4e21178b9e02096bd4cf7d3",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=8302,tech=9,credits=3000,symmetric=0",
+    "partner_difficulty": "brutal",
+    "enemy_difficulty": "brutal",
+    "opponent": "QuantBot brutal",
+    "swap_starts": true,
+    "learning": "off",
+    "effort": "low",
+    "harness_revision": "cadence-v2",
+    "min_decision_wall_seconds": 5,
+    "describe_match": false,
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "e215dfdbf73bcff1d04ea4e766e3a0844f6a079142a308b0bad8f3cc7fa47a61",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 2,
+    "game_id": "85f3d1966f07403781c5be8305a22ca3",
+    "house": 1,
+    "reported_model": "claude-sonnet-5-5"
+  },
+  "scorecard": {
+    "turns": 19,
+    "native_turns": 126,
+    "agent_calls": 19,
+    "game_seconds": 1042.144,
+    "automatic_orders": 58,
+    "rejected_orders": 2,
+    "rejection_reasons": {
+      "repair needs a damaged, non-repairing building and credits": 2
+    },
+    "repeat_rejected_orders": 1,
+    "repeat_rejection_decisions": 1,
+    "suppressed_rejection_wakes": 0,
+    "deferred_nonurgent_wakes": 107,
+    "wall_throttle_seconds": 5.49153912600001,
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 5.232697605263156,
+    "latency_p50_seconds": 4.613368875000006,
+    "latency_p95_seconds": 13.423574958000003,
+    "tokens": {
+      "input": 38,
+      "output": 5596,
+      "cache_read": 51110,
+      "cache_write": 142806,
+      "total": 199550
+    },
+    "usage_reported_turns": 19,
+    "producer_idle_seconds": 1625.184,
+    "producer_available_seconds": 3126.432,
+    "producer_idle_fraction": 0.5198206773728007,
+    "producers": {
+      "18": {
+        "available_seconds": 1042.144,
+        "idle_seconds": 1003.632
+      },
+      "19": {
+        "available_seconds": 1042.144,
+        "idle_seconds": 8.272
+      },
+      "22": {
+        "available_seconds": 1042.144,
+        "idle_seconds": 613.28
+      }
+    },
+    "income_per_game_minute": 995.9760494269506,
+    "credits_start": 3000,
+    "credits_end": 975,
+    "spice_income": 17299.1744009,
+    "tax_income": 0,
+    "spent": 19324.5958333,
+    "military_spent": 14862.75,
+    "army_value_built": 14550,
+    "army_value_lost": 5880,
+    "harvesters_start": 1,
+    "harvesters_end": 13,
+    "refineries_start": 2,
+    "refineries_end": 3,
+    "zones_end": null,
+    "buildings_placed": 2,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 71,
+      "buildings_killed": 17,
+      "killed_value": 18240,
+      "lost_value": 6180,
+      "exchange_ratio": 2.9514563106796117,
+      "army_value": 8850,
+      "units_by_type": {
+        "Trike": {
+          "built": 25,
+          "lost": 8
+        },
+        "Harvester": {
+          "built": 12,
+          "lost": 1
+        },
+        "Tank": {
+          "built": 36,
+          "lost": 15
+        },
+        "Soldier": {
+          "lost": 6
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "767706246680ca2ab40bf889ed98e834cb44472b",
+    "workingTreeModified": false,
+    "probeBinaryHash": "c5abe07c179db049ab904d63f5d09d65ee5fc9766824ee1edbcf8626b54b7774",
+    "sourceFingerprint": "beef89d118990d454021f4688285cc552dfccdeb4b1455401a13deba960ab7e8",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 8302",
+    "seed": 43,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 19,
+    "scorecard_calls": 19,
+    "cost_usd": null,
+    "reported_model_ids": [
+      "claude-sonnet-5-5"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [],
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/throughput-v2/mini/claude-sonnet-5-5-random64-asymmetric-8302-brutal-43-atreides-swapped/model-turns.jsonl",
+      "sha256": "501acf60e1f98d6a88d0f9994c5a3494e479d463a8b05f23d8fa56e0a984b4fd"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/throughput-v2/mini/claude-sonnet-5-5-random64-asymmetric-8302-brutal-43-atreides-swapped/game/run.log",
+      "sha256": "9099c47bca861a5eb6603c985ff29d1e337551a04f50c0686017b47b837a1f7e"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "won",
+  "failure": null,
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/throughput-v2/mini/claude-sonnet-5-5-random64-asymmetric-8302-brutal-43-atreides-swapped/game/summary.json",
+      "sha256": "7309b22e2bf9d8a32048ab74c33b5c463958c16710b3863dec71dcea0f16bc1f"
+    }
+  ]
+}

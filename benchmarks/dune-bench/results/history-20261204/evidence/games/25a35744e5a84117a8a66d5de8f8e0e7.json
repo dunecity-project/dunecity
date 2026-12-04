@@ -1,0 +1,197 @@
+{
+  "game_id": "25a35744e5a84117a8a66d5de8f8e0e7",
+  "source": "agent-seat-skirmish-20261204/more-models-r2/ladder-openai-codex-gpt-6-astra-hard-43-atreides-swapped-omp",
+  "original_score_sha256": "488d7865632f61fcd9e0f77c19a8bd3f43e7c88d36858420d3ba43bafc250701",
+  "score": {
+    "game_id": "25a35744e5a84117a8a66d5de8f8e0e7",
+    "outcome": "won",
+    "seconds": 494.064,
+    "digest": "10831187730609320369",
+    "done": true,
+    "cycle": 30879,
+    "house": 1,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 1305.936
+    },
+    "execution_status": "completed"
+  },
+  "run": {
+    "engine": "omp",
+    "model": "openai-codex/gpt-6-astra",
+    "seed": 43,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "16ee97bc8c6ecd46b4e21178b9e02096bd4cf7d3",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "hard",
+    "enemy_difficulty": "hard",
+    "opponent": "QuantBot hard",
+    "swap_starts": true,
+    "learning": "off",
+    "effort": "low",
+    "describe_match": false,
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "81258c155f7b7cabad97cd8839f058a7fa142a815923f5170704bfd63a4b657b",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 2,
+    "game_id": "25a35744e5a84117a8a66d5de8f8e0e7",
+    "house": 1,
+    "reported_model": "gpt-6-astra"
+  },
+  "scorecard": {
+    "turns": 39,
+    "native_turns": 80,
+    "agent_calls": 39,
+    "game_seconds": 494.064,
+    "automatic_orders": 58,
+    "rejected_orders": 0,
+    "rejection_reasons": {},
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 6.449873347179486,
+    "latency_p50_seconds": 6.022070999999997,
+    "latency_p95_seconds": 9.93362604100001,
+    "tokens": {
+      "input": 271706,
+      "output": 6598,
+      "cache_read": 0,
+      "cache_write": 0,
+      "total": 278304
+    },
+    "usage_reported_turns": 39,
+    "producer_idle_seconds": 659.904,
+    "producer_available_seconds": 1482.192,
+    "producer_idle_fraction": 0.44522167168625926,
+    "producers": {
+      "18": {
+        "available_seconds": 494.064,
+        "idle_seconds": 250.368
+      },
+      "19": {
+        "available_seconds": 494.064,
+        "idle_seconds": 165.04
+      },
+      "22": {
+        "available_seconds": 494.064,
+        "idle_seconds": 244.496
+      }
+    },
+    "income_per_game_minute": 1405.687943323132,
+    "credits_start": 3000,
+    "credits_end": 258,
+    "spice_income": 11574.9968005,
+    "tax_income": 0,
+    "spent": 14716.9856392,
+    "military_spent": 8809.88147329,
+    "army_value_built": 8700,
+    "army_value_lost": 600,
+    "harvesters_start": 1,
+    "harvesters_end": 13,
+    "refineries_start": 2,
+    "refineries_end": 11,
+    "zones_end": null,
+    "buildings_placed": 12,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 32,
+      "buildings_killed": 16,
+      "killed_value": 8140,
+      "lost_value": 600,
+      "exchange_ratio": 13.566666666666666,
+      "army_value": 8100,
+      "units_by_type": {
+        "Trike": {
+          "built": 24,
+          "lost": 2
+        },
+        "Harvester": {
+          "built": 3
+        },
+        "Tank": {
+          "built": 17,
+          "lost": 1
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "unavailable",
+    "workingTreeModified": null,
+    "probeBinaryHash": "c5abe07c179db049ab904d63f5d09d65ee5fc9766824ee1edbcf8626b54b7774",
+    "sourceFingerprint": null,
+    "sourceFingerprintError": "Command '['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard']' returned non-zero exit status 128."
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 43,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 39,
+    "scorecard_calls": 39,
+    "cost_usd": null,
+    "reported_model_ids": [
+      "gpt-6-astra"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [],
+    "token_price_estimate_usd": 3.0469600000000003,
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/more-models-r2/ladder-openai-codex-gpt-6-astra-hard-43-atreides-swapped-omp/model-turns.jsonl",
+      "sha256": "3d87f03a5d4567c106299772a8af5a0c49285ead1c176e8105479a8c3db2574e"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/more-models-r2/ladder-openai-codex-gpt-6-astra-hard-43-atreides-swapped-omp/game/run.log",
+      "sha256": "9102361d8785dee668595e91280acd8760f01925999131a65ff968b670e1356d"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "won",
+  "failure": null,
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/more-models-r2/ladder-openai-codex-gpt-6-astra-hard-43-atreides-swapped-omp/game/summary.json",
+      "sha256": "26fedfede655e84f692a204db6232b4bf435fc2c5ab23189f7254cbae4f7bdb8"
+    }
+  ]
+}

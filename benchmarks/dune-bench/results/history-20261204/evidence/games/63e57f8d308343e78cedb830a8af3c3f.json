@@ -1,0 +1,198 @@
+{
+  "game_id": "63e57f8d308343e78cedb830a8af3c3f",
+  "source": "agent-seat-skirmish-20261204/more-models-r2/ladder-openai-codex-gpt-6-astra-brutal-42-harkonnen-swapped-omp",
+  "original_score_sha256": "d24dc13d3a441246c73be78c1618e99d80ad366054d217e2e51e7315d24e02da",
+  "score": {
+    "game_id": "63e57f8d308343e78cedb830a8af3c3f",
+    "outcome": "won",
+    "seconds": 536.736,
+    "digest": "1162821879237641887",
+    "done": true,
+    "cycle": 33546,
+    "house": 0,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 1263.264
+    },
+    "execution_status": "completed"
+  },
+  "run": {
+    "engine": "omp",
+    "model": "openai-codex/gpt-6-astra",
+    "seed": 42,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "16ee97bc8c6ecd46b4e21178b9e02096bd4cf7d3",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "brutal",
+    "enemy_difficulty": "brutal",
+    "opponent": "QuantBot brutal",
+    "swap_starts": true,
+    "learning": "off",
+    "effort": "low",
+    "describe_match": false,
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "81258c155f7b7cabad97cd8839f058a7fa142a815923f5170704bfd63a4b657b",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 2,
+    "game_id": "63e57f8d308343e78cedb830a8af3c3f",
+    "house": 0,
+    "reported_model": "gpt-6-astra"
+  },
+  "scorecard": {
+    "turns": 41,
+    "native_turns": 70,
+    "agent_calls": 41,
+    "game_seconds": 536.736,
+    "automatic_orders": 51,
+    "rejected_orders": 1,
+    "rejection_reasons": {
+      "repair needs a damaged, non-repairing building and credits": 1
+    },
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 6.414352397439026,
+    "latency_p50_seconds": 6.309348833000001,
+    "latency_p95_seconds": 7.973091416999992,
+    "tokens": {
+      "input": 277478,
+      "output": 6458,
+      "cache_read": 0,
+      "cache_write": 0,
+      "total": 283936
+    },
+    "usage_reported_turns": 41,
+    "producer_idle_seconds": 710.736,
+    "producer_available_seconds": 1610.208,
+    "producer_idle_fraction": 0.4413939068741429,
+    "producers": {
+      "18": {
+        "available_seconds": 536.736,
+        "idle_seconds": 301.856
+      },
+      "19": {
+        "available_seconds": 536.736,
+        "idle_seconds": 194.512
+      },
+      "22": {
+        "available_seconds": 536.736,
+        "idle_seconds": 214.368
+      }
+    },
+    "income_per_game_minute": 1259.1475586098193,
+    "credits_start": 3000,
+    "credits_end": 454,
+    "spice_income": 11263.8304003,
+    "tax_income": 0,
+    "spent": 14209.8317005,
+    "military_spent": 9706.05086731,
+    "army_value_built": 9700,
+    "army_value_lost": 200,
+    "harvesters_start": 1,
+    "harvesters_end": 10,
+    "refineries_start": 2,
+    "refineries_end": 9,
+    "zones_end": null,
+    "buildings_placed": 9,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 43,
+      "buildings_killed": 17,
+      "killed_value": 10850,
+      "lost_value": 200,
+      "exchange_ratio": 54.25,
+      "army_value": 9500,
+      "units_by_type": {
+        "Quad": {
+          "built": 23,
+          "lost": 1
+        },
+        "Harvester": {
+          "built": 2
+        },
+        "Tank": {
+          "built": 17
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "unavailable",
+    "workingTreeModified": null,
+    "probeBinaryHash": "c5abe07c179db049ab904d63f5d09d65ee5fc9766824ee1edbcf8626b54b7774",
+    "sourceFingerprint": null,
+    "sourceFingerprintError": "Command '['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard']' returned non-zero exit status 128."
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 42,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 41,
+    "scorecard_calls": 41,
+    "cost_usd": null,
+    "reported_model_ids": [
+      "gpt-6-astra"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [],
+    "token_price_estimate_usd": 3.09768,
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/more-models-r2/ladder-openai-codex-gpt-6-astra-brutal-42-harkonnen-swapped-omp/model-turns.jsonl",
+      "sha256": "ccc5fbc579c1f7f31e0ec91e4e3b31e56772d0ef9c5ed28c17a2d68bbd0eca5a"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/more-models-r2/ladder-openai-codex-gpt-6-astra-brutal-42-harkonnen-swapped-omp/game/run.log",
+      "sha256": "70d0337882ab0dc8524911c0356daa260fedd3128b817f2cc1e48994dbfc7976"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "won",
+  "failure": null,
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/more-models-r2/ladder-openai-codex-gpt-6-astra-brutal-42-harkonnen-swapped-omp/game/summary.json",
+      "sha256": "ea531c8e49e14131d524cf5bfc0b7686c04a232834ef70b8f2b25934b6c7b00e"
+    }
+  ]
+}

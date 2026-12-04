@@ -1,0 +1,204 @@
+{
+  "game_id": "0d5d0b0b637a4477974484d0db898966",
+  "source": "agent-seat-skirmish-20261204/ladder-balanced/ladder-brutal-43-atreides-agent",
+  "original_score_sha256": "342a42f2e7bf8e5a46a6ee61acb03879c237c1415eea5f17566517ba92ff8add",
+  "score": {
+    "game_id": "0d5d0b0b637a4477974484d0db898966",
+    "outcome": "won",
+    "seconds": 1453.856,
+    "digest": "11734058937095836726",
+    "done": true,
+    "cycle": 90866,
+    "house": 1,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 346.144
+    },
+    "execution_status": "completed"
+  },
+  "run": {
+    "engine": "omp",
+    "model": "openai-codex/gpt-6.1-sol",
+    "seed": 43,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "374adbdabc808a1fa57b320556449e3a0cadf166",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "brutal",
+    "enemy_difficulty": "brutal",
+    "opponent": "QuantBot brutal",
+    "swap_starts": false,
+    "learning": "off",
+    "effort": "low",
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "847d97900cdf467c87aed97663b7fa6acf9ea11f5ff758110f4845df72c15e2c",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 1,
+    "game_id": "0d5d0b0b637a4477974484d0db898966",
+    "house": 1,
+    "reported_model": "gpt-6.1-sol"
+  },
+  "scorecard": {
+    "turns": 159,
+    "native_turns": 275,
+    "agent_calls": 159,
+    "game_seconds": 1453.856,
+    "automatic_orders": 152,
+    "rejected_orders": 0,
+    "rejection_reasons": {},
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 10.503468291654086,
+    "latency_p50_seconds": 10.066034333000061,
+    "latency_p95_seconds": 16.542845416999967,
+    "tokens": {
+      "input": 1187486,
+      "output": 25119,
+      "cache_read": 0,
+      "cache_write": 0,
+      "total": 1212605
+    },
+    "usage_reported_turns": 159,
+    "producer_idle_seconds": 2302.208,
+    "producer_available_seconds": 5314.208,
+    "producer_idle_fraction": 0.4332175180196184,
+    "producers": {
+      "1": {
+        "available_seconds": 1453.856,
+        "idle_seconds": 1246.192
+      },
+      "121": {
+        "available_seconds": 952.64,
+        "idle_seconds": 86.704
+      },
+      "2": {
+        "available_seconds": 1453.856,
+        "idle_seconds": 237.536
+      },
+      "5": {
+        "available_seconds": 1453.856,
+        "idle_seconds": 731.776
+      }
+    },
+    "income_per_game_minute": 1567.379179313495,
+    "credits_start": 3000,
+    "credits_end": 1364,
+    "spice_income": 37979.060402,
+    "tax_income": 0,
+    "spent": 40215.3636627,
+    "military_spent": 31786.9902248,
+    "army_value_built": 31500,
+    "army_value_lost": 19500,
+    "harvesters_start": 1,
+    "harvesters_end": 17,
+    "refineries_start": 2,
+    "refineries_end": 8,
+    "zones_end": null,
+    "buildings_placed": 9,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 89,
+      "buildings_killed": 20,
+      "killed_value": 23600,
+      "lost_value": 20400,
+      "exchange_ratio": 1.1568627450980393,
+      "army_value": 12600,
+      "units_by_type": {
+        "Trike": {
+          "built": 52,
+          "lost": 38
+        },
+        "Harvester": {
+          "built": 13,
+          "lost": 3
+        },
+        "Tank": {
+          "built": 79,
+          "lost": 44
+        },
+        "Soldier": {
+          "lost": 20
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "afb7f3dcaf4ac47c22a2af6b3ccc4d6fa8874c86",
+    "workingTreeModified": true,
+    "probeBinaryHash": "bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e",
+    "sourceFingerprint": "21c4dcdb0d6fc68c7ef917d3da49edac5722261829f87130817e5d169514b008",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 43,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 159,
+    "scorecard_calls": 159,
+    "cost_usd": null,
+    "reported_model_ids": [
+      "gpt-6.1-sol"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [],
+    "token_price_estimate_usd": 2.626162,
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/ladder-balanced/ladder-brutal-43-atreides-agent/model-turns.jsonl",
+      "sha256": "3bc2796013c7c68ca4ae2f1505b8a7ae7105b44d7f052906bb278b1ffc2626ef"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/ladder-balanced/ladder-brutal-43-atreides-agent/game/run.log",
+      "sha256": "52ecb354d8076e9d907a31a93d3ec86011e21cd7f45296a7350979dc3a8fc8f8"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "won",
+  "failure": null,
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/ladder-balanced/ladder-brutal-43-atreides-agent/game/summary.json",
+      "sha256": "32fc157cfb512eefb4bc1561c466c206ae805bb8268f37487ad3c46cf489a25e"
+    }
+  ]
+}

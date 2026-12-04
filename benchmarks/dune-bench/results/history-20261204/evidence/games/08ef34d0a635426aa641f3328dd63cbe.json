@@ -1,0 +1,272 @@
+{
+  "game_id": "08ef34d0a635426aa641f3328dd63cbe",
+  "source": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-brutal-43-atreides",
+  "original_score_sha256": "bc2330eaa49f320dc681c10fce3d75ef033bfc51b38fd837411a2b46315c3e9c",
+  "score": {
+    "game_id": "08ef34d0a635426aa641f3328dd63cbe",
+    "outcome": "ended",
+    "seconds": 257.456,
+    "digest": "5516832831076678613",
+    "done": true,
+    "cycle": 16091,
+    "house": 1,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 1542.544
+    },
+    "execution_status": "failed"
+  },
+  "run": {
+    "engine": "minimax",
+    "model": "MiniMax-M3",
+    "seed": 43,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "16ee97bc8c6ecd46b4e21178b9e02096bd4cf7d3",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "brutal",
+    "enemy_difficulty": "brutal",
+    "opponent": "QuantBot brutal",
+    "swap_starts": false,
+    "learning": "off",
+    "effort": "low",
+    "describe_match": false,
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "81258c155f7b7cabad97cd8839f058a7fa142a815923f5170704bfd63a4b657b",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 16,
+    "game_id": "08ef34d0a635426aa641f3328dd63cbe",
+    "house": 1,
+    "reported_model": "MiniMax-M3"
+  },
+  "scorecard": {
+    "turns": 14,
+    "native_turns": 39,
+    "agent_calls": 18,
+    "game_seconds": 257.456,
+    "automatic_orders": 28,
+    "rejected_orders": 1,
+    "rejection_reasons": {
+      "repair needs a damaged, non-repairing building and credits": 1
+    },
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 227.6955971175717,
+    "latency_p50_seconds": 243.88498958200125,
+    "latency_p95_seconds": 526.2041570530018,
+    "tokens": {
+      "input": 103144,
+      "output": 300341,
+      "cache_read": 19640,
+      "cache_write": 0,
+      "total": 423125
+    },
+    "usage_reported_turns": 14,
+    "producer_idle_seconds": 0,
+    "producer_available_seconds": 772.368,
+    "producer_idle_fraction": 0.0,
+    "producers": {
+      "1": {
+        "available_seconds": 257.456,
+        "idle_seconds": 0
+      },
+      "2": {
+        "available_seconds": 257.456,
+        "idle_seconds": 0
+      },
+      "5": {
+        "available_seconds": 257.456,
+        "idle_seconds": 0
+      }
+    },
+    "income_per_game_minute": 948.4692685608413,
+    "credits_start": 3000,
+    "credits_end": 238,
+    "spice_income": 4069.81840011,
+    "tax_income": 0,
+    "spent": 7232.64583274,
+    "military_spent": 2855,
+    "army_value_built": 2850,
+    "army_value_lost": 150,
+    "harvesters_start": 1,
+    "harvesters_end": 10,
+    "refineries_start": 2,
+    "refineries_end": 7,
+    "zones_end": null,
+    "buildings_placed": 6,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 1,
+      "buildings_killed": 0,
+      "killed_value": 200,
+      "lost_value": 150,
+      "exchange_ratio": 1.3333333333333333,
+      "army_value": 2700,
+      "units_by_type": {
+        "Trike": {
+          "built": 11,
+          "lost": 1
+        },
+        "Harvester": {
+          "built": 4
+        },
+        "Tank": {
+          "built": 4
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "5311f4a66a1e3a31e5df5059d2a2dfa3ae051bcc",
+    "workingTreeModified": true,
+    "probeBinaryHash": "a47e178e7b1c1f4484517fdf0d7ffa22267912b9dc5534160cb26f26a66db9bb",
+    "sourceFingerprint": "6442c7d6e89072b1739f6f8409021c6a1ab696df92494a32ad023402e6a8c3c6",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 43,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 18,
+    "scorecard_calls": 18,
+    "cost_usd": 0.3925308,
+    "reported_model_ids": [
+      "MiniMax-M3"
+    ],
+    "reply_failures": 3,
+    "spend_sources": [
+      {
+        "path": "agent-seat-aws-20261204/spend-latest.json",
+        "game_id": "08ef34d0a635426aa641f3328dd63cbe",
+        "entry_sha256": "96d4d7b3e449e1bce19dee9058b4f451d1e177f18c2aafe108b88ee36dcdb1fa"
+      },
+      {
+        "path": "agent-seat-skirmish-20261204/minimax/spend.json",
+        "game_id": "08ef34d0a635426aa641f3328dd63cbe",
+        "entry_sha256": "96d4d7b3e449e1bce19dee9058b4f451d1e177f18c2aafe108b88ee36dcdb1fa"
+      }
+    ],
+    "billed_receipt_calls": 18,
+    "spend_entry": {
+      "cache_read_tokens": 19640,
+      "calls": 18,
+      "input_tokens": 103144,
+      "models": {
+        "MiniMax-M3": 18
+      },
+      "output_tokens": 300341,
+      "spent_nusd": 392530800
+    },
+    "model_turns_source": {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-brutal-43-atreides/model-turns.jsonl",
+      "sha256": "0958ce93efb25c1e3d7446ee9bfc25781cc91f0dfc8c97aeac100e20fb878d40"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Linux",
+    "platform": "Linux",
+    "source": {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-brutal-43-atreides/game/run.log",
+      "sha256": "9c877fd061c0265b5b75dde6e678232c9eb502c434dc2b99f52f9ac6da0281a8"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "reply_failure",
+  "failure": {
+    "type": "DecisionFormatError",
+    "message": "standing plan permits at most ten next items per producer",
+    "turn_id": 39,
+    "seconds": 257.456,
+    "attempts": [
+      {
+        "latency_seconds": 279.35574814400024,
+        "tokens": {
+          "total_tokens": 40232,
+          "total_characters": 0,
+          "prompt_tokens": 7464,
+          "completion_tokens": 32768,
+          "completion_tokens_details": {
+            "reasoning_tokens": 32767
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1664
+          },
+          "input_tokens": 5800,
+          "output_tokens": 32768,
+          "cache_read_tokens": 1664,
+          "cost_usd": 0.04116144
+        },
+        "reported_model": "MiniMax-M3",
+        "error": "Expecting value: line 1 column 1 (char 0)"
+      },
+      {
+        "latency_seconds": 339.41037430899814,
+        "tokens": {
+          "total_tokens": 35391,
+          "total_characters": 0,
+          "prompt_tokens": 7548,
+          "completion_tokens": 27843,
+          "completion_tokens_details": {
+            "reasoning_tokens": 27506
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1664
+          },
+          "input_tokens": 5884,
+          "output_tokens": 27843,
+          "cache_read_tokens": 1664,
+          "cost_usd": 0.03527664
+        },
+        "reported_model": "MiniMax-M3",
+        "error": "standing plan permits at most ten next items per producer"
+      }
+    ]
+  },
+  "original_files": [
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-brutal-43-atreides/failure.json",
+      "sha256": "df28fb65aaa5e005bc7a354a02875517f3f0863255ff4e7ad9c52573b5931522"
+    },
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M3-primary7301-brutal-43-atreides/game/summary.json",
+      "sha256": "acba6264ca96fe0bf8159402760c61e58a9199d9af037d86360c195df51a8339"
+    }
+  ]
+}

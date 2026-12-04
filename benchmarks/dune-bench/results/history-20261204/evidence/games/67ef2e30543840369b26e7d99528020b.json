@@ -1,0 +1,206 @@
+{
+  "game_id": "67ef2e30543840369b26e7d99528020b",
+  "source": "agent-seat-skirmish-20261204/ladder-balanced/ladder-hard-42-harkonnen-agent",
+  "original_score_sha256": "135865b1b7458753e91758b83bb9bf12a00f0d4f54de6b7a609d1b08f5617d4f",
+  "score": {
+    "game_id": "67ef2e30543840369b26e7d99528020b",
+    "outcome": "lost",
+    "seconds": 1090.768,
+    "digest": "4629543179361776785",
+    "done": true,
+    "cycle": 68173,
+    "house": 0,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 709.232
+    },
+    "execution_status": "completed"
+  },
+  "run": {
+    "engine": "omp",
+    "model": "openai-codex/gpt-6.1-sol",
+    "seed": 42,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "374adbdabc808a1fa57b320556449e3a0cadf166",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "hard",
+    "enemy_difficulty": "hard",
+    "opponent": "QuantBot hard",
+    "swap_starts": false,
+    "learning": "off",
+    "effort": "low",
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "54465a30aa57eb8a736dc195e4245b4318960ef095cd35cdc59cee029d47bbf4",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 1,
+    "game_id": "67ef2e30543840369b26e7d99528020b",
+    "house": 0,
+    "reported_model": "gpt-6.1-sol"
+  },
+  "scorecard": {
+    "turns": 212,
+    "native_turns": 628,
+    "agent_calls": 212,
+    "game_seconds": 1090.768,
+    "automatic_orders": 77,
+    "rejected_orders": 2,
+    "rejection_reasons": {
+      "repair needs a damaged, non-repairing building and credits": 2
+    },
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 20.92090965933491,
+    "latency_p50_seconds": 10.029200416500089,
+    "latency_p95_seconds": 24.3883205420002,
+    "tokens": {
+      "input": 1489996,
+      "output": 28407,
+      "cache_read": 0,
+      "cache_write": 0,
+      "total": 1518403
+    },
+    "usage_reported_turns": 212,
+    "producer_idle_seconds": 1864.848,
+    "producer_available_seconds": 3526.672,
+    "producer_idle_fraction": 0.528784077453191,
+    "producers": {
+      "1": {
+        "available_seconds": 1027.472,
+        "idle_seconds": 759.136
+      },
+      "161": {
+        "available_seconds": 468.448,
+        "idle_seconds": 83.296
+      },
+      "2": {
+        "available_seconds": 1010.88,
+        "idle_seconds": 418.544
+      },
+      "5": {
+        "available_seconds": 1019.872,
+        "idle_seconds": 603.872
+      }
+    },
+    "income_per_game_minute": 1127.183716476831,
+    "credits_start": 3000,
+    "credits_end": 0,
+    "spice_income": 20491.5988009,
+    "tax_income": 0,
+    "spent": 23491.1286109,
+    "military_spent": 15490.0767368,
+    "army_value_built": 15000,
+    "army_value_lost": 17100,
+    "harvesters_start": 1,
+    "harvesters_end": 7,
+    "refineries_start": 2,
+    "refineries_end": 0,
+    "zones_end": null,
+    "buildings_placed": 14,
+    "storage_lost": 0.277269445127,
+    "fighting": {
+      "kills": 47,
+      "buildings_killed": 2,
+      "killed_value": 8665,
+      "lost_value": 31150,
+      "exchange_ratio": 0.2781701444622793,
+      "army_value": 0,
+      "units_by_type": {
+        "Quad": {
+          "built": 24,
+          "lost": 24
+        },
+        "Harvester": {
+          "built": 7,
+          "lost": 11
+        },
+        "Tank": {
+          "built": 34,
+          "lost": 34
+        },
+        "Soldier": {
+          "lost": 70
+        }
+      },
+      "buildings_lost": 29
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "9a8f33648015da863449471fce1bf3395e421c39",
+    "workingTreeModified": true,
+    "probeBinaryHash": "bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e",
+    "sourceFingerprint": "40b77914013d44e194d53cb955dc52b9ae0970f17e7035e742267e021851fece",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 42,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 212,
+    "scorecard_calls": 212,
+    "cost_usd": null,
+    "reported_model_ids": [
+      "gpt-6.1-sol"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [],
+    "token_price_estimate_usd": 3.264062,
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/ladder-balanced/ladder-hard-42-harkonnen-agent/model-turns.jsonl",
+      "sha256": "69666987b036cab3cc90d89525629f7b3f06ea860f07308e64436316fe5a90ce"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/ladder-balanced/ladder-hard-42-harkonnen-agent/game/run.log",
+      "sha256": "451d836504b7ac5b4542622d55dba12e2d8532eba0392cfb221dc95392bb4b31"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "lost",
+  "failure": null,
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/ladder-balanced/ladder-hard-42-harkonnen-agent/game/summary.json",
+      "sha256": "2aa6275293088b6ed7af369d4552bb60a81307a100c335b9d311248ba7d3005a"
+    }
+  ]
+}

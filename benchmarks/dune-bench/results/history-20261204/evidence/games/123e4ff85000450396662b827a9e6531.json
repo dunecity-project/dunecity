@@ -1,0 +1,228 @@
+{
+  "game_id": "123e4ff85000450396662b827a9e6531",
+  "source": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-random64-7302-brutal-42-harkonnen-swapped",
+  "original_score_sha256": "dc689e6af93e4a86df7de274b59a0354c4380eec07033c8c4ea7614796236f28",
+  "score": {
+    "game_id": "123e4ff85000450396662b827a9e6531",
+    "outcome": "won",
+    "seconds": 576.704,
+    "digest": "17878903193809620025",
+    "done": true,
+    "cycle": 36044,
+    "house": 0,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 1223.296
+    },
+    "execution_status": "completed"
+  },
+  "run": {
+    "engine": "minimax",
+    "model": "MiniMax-M4",
+    "seed": 42,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "16ee97bc8c6ecd46b4e21178b9e02096bd4cf7d3",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7302,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "brutal",
+    "enemy_difficulty": "brutal",
+    "opponent": "QuantBot brutal",
+    "swap_starts": true,
+    "learning": "off",
+    "effort": "low",
+    "harness_revision": "cadence-v2",
+    "min_decision_wall_seconds": 5,
+    "describe_match": false,
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "e215dfdbf73bcff1d04ea4e766e3a0844f6a079142a308b0bad8f3cc7fa47a61",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 16,
+    "game_id": "123e4ff85000450396662b827a9e6531",
+    "house": 0,
+    "reported_model": "MiniMax-M4"
+  },
+  "scorecard": {
+    "turns": 10,
+    "native_turns": 50,
+    "agent_calls": 10,
+    "game_seconds": 576.704,
+    "automatic_orders": 26,
+    "rejected_orders": 5,
+    "rejection_reasons": {
+      "invalid site: terrain, range, refinery sand frontage, reserved overlap or enemy Rocket Turret coverage": 1,
+      "item is not queued": 1,
+      "repair needs a damaged, non-repairing building and credits": 3
+    },
+    "repeat_rejected_orders": 1,
+    "repeat_rejection_decisions": 1,
+    "suppressed_rejection_wakes": 0,
+    "deferred_nonurgent_wakes": 40,
+    "wall_throttle_seconds": 0.0,
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 19.253539949599872,
+    "latency_p50_seconds": 20.3450336829992,
+    "latency_p95_seconds": 34.99509485999988,
+    "tokens": {
+      "input": 47142,
+      "output": 11885,
+      "cache_read": 16960,
+      "cache_write": 0,
+      "total": 75987
+    },
+    "usage_reported_turns": 10,
+    "producer_idle_seconds": 536.864,
+    "producer_available_seconds": 1730.1119999999999,
+    "producer_idle_fraction": 0.3103059223911516,
+    "producers": {
+      "18": {
+        "available_seconds": 576.704,
+        "idle_seconds": 377.568
+      },
+      "19": {
+        "available_seconds": 576.704,
+        "idle_seconds": 75.504
+      },
+      "22": {
+        "available_seconds": 576.704,
+        "idle_seconds": 83.792
+      }
+    },
+    "income_per_game_minute": 952.4169348750834,
+    "credits_start": 3000,
+    "credits_end": 1362,
+    "spice_income": 9154.37760017,
+    "tax_income": 0,
+    "spent": 10792.0270084,
+    "military_spent": 8037.75148778,
+    "army_value_built": 7600,
+    "army_value_lost": 800,
+    "harvesters_start": 1,
+    "harvesters_end": 8,
+    "refineries_start": 2,
+    "refineries_end": 4,
+    "zones_end": null,
+    "buildings_placed": 4,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 39,
+      "buildings_killed": 19,
+      "killed_value": 9560,
+      "lost_value": 800,
+      "exchange_ratio": 11.95,
+      "army_value": 6800,
+      "units_by_type": {
+        "Quad": {
+          "built": 20,
+          "lost": 4
+        },
+        "Harvester": {
+          "built": 5
+        },
+        "Tank": {
+          "built": 12
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "d1963ce8bbd50489ab6c2cdddec61f685e42b6fe",
+    "workingTreeModified": true,
+    "probeBinaryHash": "a47e178e7b1c1f4484517fdf0d7ffa22267912b9dc5534160cb26f26a66db9bb",
+    "sourceFingerprint": "bebb595c6c56e4a761b441cdc38e69892d9730ef773c5aa297c9fa8a919a04cb",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7302",
+    "seed": 42,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 10,
+    "scorecard_calls": 10,
+    "cost_usd": 0.0754051,
+    "reported_model_ids": [
+      "MiniMax-M4"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [
+      {
+        "path": "agent-seat-aws-20261204/spend-latest.json",
+        "game_id": "123e4ff85000450396662b827a9e6531",
+        "entry_sha256": "e876cde37e76c3075c59f5fcc860ed0235fc1c2a36d3dda49f2f944279154128"
+      },
+      {
+        "path": "agent-seat-skirmish-20261204/minimax/spend.json",
+        "game_id": "123e4ff85000450396662b827a9e6531",
+        "entry_sha256": "e876cde37e76c3075c59f5fcc860ed0235fc1c2a36d3dda49f2f944279154128"
+      }
+    ],
+    "billed_receipt_calls": 10,
+    "spend_entry": {
+      "cache_read_tokens": 16960,
+      "calls": 10,
+      "input_tokens": 47142,
+      "models": {
+        "MiniMax-M4": 10
+      },
+      "output_tokens": 11885,
+      "spent_nusd": 75405100
+    },
+    "model_turns_source": {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-random64-7302-brutal-42-harkonnen-swapped/model-turns.jsonl",
+      "sha256": "0b5b02bbd8ddb37351082928d69baa874721475e953678aeeeb5d04d26920d15"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Linux",
+    "platform": "Linux",
+    "source": {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-random64-7302-brutal-42-harkonnen-swapped/game/run.log",
+      "sha256": "43fac759f2362b88d313424003362f0b8ea42328ad9d8605f1799ac3b4f439da"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "won",
+  "failure": null,
+  "original_files": [
+    {
+      "path": "agent-seat-aws-20261204/throughput-v2-MiniMax-M4-random64-7302-brutal-42-harkonnen-swapped/game/summary.json",
+      "sha256": "5cdbe58b83515f46bd1e3c3ce9bbdceeef94d95266ac55e682e110b419f17612"
+    }
+  ]
+}

@@ -1,0 +1,674 @@
+{
+  "schema_version": 1,
+  "run_id": "historical-20261204-minimax-minimax-m3-low-core",
+  "created_at": "2026-12-04T14:37:36.960013Z",
+  "suite": {
+    "id": "dune-bench",
+    "version": "1.0.0",
+    "manifest_sha256": "b46d01ca86e8267f4135ddc4fd758f07e30214e4ac35f3284bfc67afa5db8e6c"
+  },
+  "tier": "core",
+  "status": "completed",
+  "run_before_release": true,
+  "self_reported": true,
+  "game": {
+    "version": "1.0.881dev",
+    "source_sha": null,
+    "binary_sha256": null,
+    "data_sha256": null,
+    "platform": "Mixed/unknown historical platforms; see recorded per-game native banners",
+    "build_description": "Historical instrumented balance probes, including modified working trees and mixed source/observer revisions. Nominal requested build SHAs are retained per game and are not clean-build proof."
+  },
+  "integrity": {
+    "verified": false,
+    "seat_route": "human",
+    "fixture": "Historical generated64 builder/native yardsticks",
+    "ordinary_native_digest": null,
+    "seat_none_digest": null,
+    "expected_digest": null,
+    "match": null,
+    "evidence": [
+      {
+        "path": "../evidence/cohort.json",
+        "sha256": "b9412261524ff82a8fa439d9ccfc94837bbc9b2a50e92025d5faba578a47e64a"
+      },
+      {
+        "path": "../evidence/audit.json",
+        "sha256": "8f23388507a776d1afbbd104f9907c473b26e5d6479b987fe86675eea679b261"
+      }
+    ],
+    "limitations": "No independent rerun or clean public-build attestation. Mixed/unknown identities are null; per-game actual native source, probe hashes and requested build labels remain in bundled evidence. Controls count only where the observed probe hash matches; asset equality and ordinary-native/seat-none equivalence were not established for every historical build."
+  },
+  "harness": {
+    "name": "agent-seat-reference",
+    "version": "5311",
+    "repository": "https://github.com/dunecity-project/dunecity",
+    "engine": "minimax",
+    "model_id": "MiniMax-M3",
+    "thinking_effort": "low",
+    "seat_route": "human",
+    "description": "Historical reference builder seat: recorded engine/model/effort, tuned visible-state prompting, management reports and standing plans; QuantBot retains army/harvester control. Per-game loop hashes/configurations are bundled. Core retains schedule5311.",
+    "learns_across_games": false,
+    "human_in_the_loop": false,
+    "configuration_sha256": "01c6f577a7c9caf9783a4171f21bc78436e536365926c21f4a2b63bd087a00a5",
+    "configuration": {
+      "seat_route": "human",
+      "billing": "pay_per_use",
+      "billing_provenance": "Original experiment owner: OpenAI/Claude Code subscriptions; direct MiniMax API usage. Recorded token-price estimates are not cash invoices.",
+      "token_price_estimates_usd": {},
+      "cadences": [
+        "5311"
+      ],
+      "per_game_configuration_sha256": {
+        "7893c4825df644af8e4914861152196d": "0c8ffcd2eb2697ed55b49346a130e13ce6a4cbcf49e2188b4c7965ed6102021a",
+        "d7266ebe822849bfb75de2395ef268b3": "f4b1534af941d91a097aace8f5d15ec746cb7d791f8d0f1b27f3e4a014d00818",
+        "888fdb3af64a4e2a97f702e32ebf7bb3": "9283dc667ce68ce0f522015051604d56fad07d8f5bd6a633f6ad5282a0f6d463",
+        "9bb838026c71432dba3998d4eb5a887a": "e4a04c51cf993833bf863f9c0b46147f6023c33e8f1f3b2f0ef8b49eafe78c9d",
+        "277a751f064947ab8ddc2e42b381bd9a": "d6f0566f491de572e9d061e29a2465d052a96e85501f6f225f92fac525706095",
+        "40cdf397ceb241459848b47898741602": "f6ec2c856c56592c54f74747208ccdd3541da057bd28ffa3828a294df4dda090",
+        "0488033783ca417f846dbd3a802669f7": "e87d16a7dbe7f50c8341d24d10e2a803f974a4a6cce4ce61f4aca223f8f36901",
+        "03fc79852c044efebcb77316fd95f7b9": "a03758b8a52f388ecc7bb67646fcc28295f679f90a4f83acc0a6b38d0eca8ae8",
+        "6b7fbbf52f7a457db14dd80d53c986eb": "63ce3640a5b9e8f4f72bd1fa72653af354a391603ea0467ee7a27626336a8222",
+        "fff6ca532d8c4478b454925fa539093d": "e69c6074faf4826efea6c3919913c9cde91420974ef77b8402270250d20c84b4",
+        "6b23fa7499e345c7979af8ce7fb24c48": "65fcc2b0352e3364410477d49d8f760a025d572a059ef3bb9f9edced9d90dd0c",
+        "964a91e0002841928368e6055af7066b": "d1d99f68fcf1eabef5e126865331cb75ba43e777880013d0f809f881cc2d9397",
+        "d7119c6f508e48a48337ec09cb79e369": "027535e671d10487dc1fe69aab7718c5192ee8f93ab590d1bc3e156d6a52db84",
+        "d3a1cd593a504a02a914aab63d3cc0c0": "d4fc2ca51fd69cb4445e08374976dd129288359d78d2e3f966b6c457377c13fe",
+        "c0771c20aa3f44d98518e6f4bb7c3ce2": "cf0df4347358dbae5b5de12e2fe0202ae06112101cc249f10634a0e228b4ac3d",
+        "39ef87c5511346adb5c687bad23d28bb": "2bd948b542c14997b32d5688ebe3e61b1704a6cd6349a7fa039ad81b5689ddaf"
+      },
+      "game_order_basis": "Recorded launch timestamp, then completion timestamp. Censored prefixes without clocks precede timed attempts in stable game-ID order; their actual relative order is unknown.",
+      "prompt": "Recorded tuned builder guidance, management report and standing plans; no cross-game learning or human decisions.",
+      "recorded_runtime_identity": {
+        "planner_source": "e9da349f76b93908b67fd3d8622804c608f6896b",
+        "native_probe_source": "7d0abd5d5298bf7b04b169034f8f64235dc5d872",
+        "native_build_source": "374adbdabc808a1fa57b320556449e3a0cadf166",
+        "probe_sha256": "bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e",
+        "data_manifest_sha256": "1bd3ee1a8d27514bc84b4fbe82a49b4447dbf98812555cacdf4aa20eaaf6ad30"
+      }
+    },
+    "game_order": [
+      "0488033783ca417f846dbd3a802669f7",
+      "277a751f064947ab8ddc2e42b381bd9a",
+      "6b23fa7499e345c7979af8ce7fb24c48",
+      "6b7fbbf52f7a457db14dd80d53c986eb",
+      "7893c4825df644af8e4914861152196d",
+      "888fdb3af64a4e2a97f702e32ebf7bb3",
+      "c0771c20aa3f44d98518e6f4bb7c3ce2",
+      "d7119c6f508e48a48337ec09cb79e369",
+      "d7266ebe822849bfb75de2395ef268b3",
+      "fff6ca532d8c4478b454925fa539093d",
+      "40cdf397ceb241459848b47898741602",
+      "d3a1cd593a504a02a914aab63d3cc0c0",
+      "9bb838026c71432dba3998d4eb5a887a",
+      "964a91e0002841928368e6055af7066b",
+      "03fc79852c044efebcb77316fd95f7b9",
+      "39ef87c5511346adb5c687bad23d28bb"
+    ]
+  },
+  "cells": [
+    {
+      "cell_id": "g64-s7301-medium-a0-hard-harkonnen-g42-p0",
+      "outcome": "reply_failure",
+      "simulated_seconds": 663.008,
+      "wall_seconds": 14596.185856208,
+      "model_calls": 63,
+      "reply_failures": 5,
+      "cost_usd": 1.45298898,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-d900cf10bbc04cc3ba27ba296cdc7c84",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "infrastructure_failure",
+          "outcome": null,
+          "started_at": null,
+          "wall_seconds": null,
+          "model_calls": 30,
+          "reply_failures": 3,
+          "cost_usd": 0.5296965,
+          "reason": "BudgetStopped: MiniMax shared USD limit exceeded",
+          "evidence": [
+            {
+              "path": "../evidence/games/7893c4825df644af8e4914861152196d.json",
+              "sha256": "ec15d9153ddd120b6c285538574dd7d982b1daf2ed1293da4d2e189cf990784f"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "classification": "resolved",
+          "outcome": "reply_failure",
+          "started_at": "2026-12-04T07:06:28.612303Z",
+          "wall_seconds": 14596.185856208,
+          "model_calls": 63,
+          "reply_failures": 5,
+          "cost_usd": 1.45298898,
+          "reason": "DecisionFormatError: standing plan needs distinct active owned producer IDs",
+          "evidence": [
+            {
+              "path": "../evidence/games/d7266ebe822849bfb75de2395ef268b3.json",
+              "sha256": "a4f928d999c0002913d3968c8e1b76f1eb98517f8199de8771e5ef8fdc257b36"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/d7266ebe822849bfb75de2395ef268b3.json",
+          "sha256": "a4f928d999c0002913d3968c8e1b76f1eb98517f8199de8771e5ef8fdc257b36"
+        }
+      ],
+      "reported_model_ids": [
+        "MiniMax-M3"
+      ],
+      "harness_revision": "5311"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-hard-harkonnen-g42-p1",
+      "outcome": "won",
+      "simulated_seconds": 439.184,
+      "wall_seconds": null,
+      "model_calls": 24,
+      "reply_failures": 0,
+      "cost_usd": 0.4404945,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-e3d95d7fd7db4ab3bbb29a11e00be4fe",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "infrastructure_failure",
+          "outcome": null,
+          "started_at": null,
+          "wall_seconds": null,
+          "model_calls": 29,
+          "reply_failures": 0,
+          "cost_usd": 0.58503834,
+          "reason": "BudgetStopped: MiniMax shared USD limit exceeded",
+          "evidence": [
+            {
+              "path": "../evidence/games/888fdb3af64a4e2a97f702e32ebf7bb3.json",
+              "sha256": "bdb431132d3a2e374784e921ae35e33605bc7f265f36010e96012c92b9a45599"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "classification": "resolved",
+          "outcome": "won",
+          "started_at": "2026-12-04T07:06:28.656915Z",
+          "wall_seconds": null,
+          "model_calls": 24,
+          "reply_failures": 0,
+          "cost_usd": 0.4404945,
+          "reason": null,
+          "evidence": [
+            {
+              "path": "../evidence/games/9bb838026c71432dba3998d4eb5a887a.json",
+              "sha256": "6abf179e24bddabe1fa6dcd375235c152bda1d625ff378e8278a149c0eb715ba"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/9bb838026c71432dba3998d4eb5a887a.json",
+          "sha256": "6abf179e24bddabe1fa6dcd375235c152bda1d625ff378e8278a149c0eb715ba"
+        }
+      ],
+      "reported_model_ids": [
+        "MiniMax-M3"
+      ],
+      "harness_revision": "5311"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-hard-atreides-g43-p0",
+      "outcome": "reply_failure",
+      "simulated_seconds": 513.04,
+      "wall_seconds": 6068.670517708,
+      "model_calls": 34,
+      "reply_failures": 5,
+      "cost_usd": 0.68973774,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-cde2f8ce19d749f599fa4fe8eaffef45",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "infrastructure_failure",
+          "outcome": null,
+          "started_at": null,
+          "wall_seconds": null,
+          "model_calls": 25,
+          "reply_failures": 0,
+          "cost_usd": 0.5246736,
+          "reason": "BudgetStopped: MiniMax shared USD limit exceeded",
+          "evidence": [
+            {
+              "path": "../evidence/games/277a751f064947ab8ddc2e42b381bd9a.json",
+              "sha256": "3e8ce4e1d3a1c574eaa2bdea7a1ecab5cc6e999f5981379b2550fbed128952b3"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "classification": "resolved",
+          "outcome": "reply_failure",
+          "started_at": "2026-12-04T07:06:28.613752Z",
+          "wall_seconds": 6068.670517708,
+          "model_calls": 34,
+          "reply_failures": 5,
+          "cost_usd": 0.68973774,
+          "reason": "DecisionFormatError: standing plan permits at most ten next items per producer",
+          "evidence": [
+            {
+              "path": "../evidence/games/40cdf397ceb241459848b47898741602.json",
+              "sha256": "1f5ae24ff1ddedc9bff431f876d8971c3da78fc136b4c7b774acbde4cc0b75ee"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/40cdf397ceb241459848b47898741602.json",
+          "sha256": "1f5ae24ff1ddedc9bff431f876d8971c3da78fc136b4c7b774acbde4cc0b75ee"
+        }
+      ],
+      "reported_model_ids": [
+        "MiniMax-M3"
+      ],
+      "harness_revision": "5311"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-hard-atreides-g43-p1",
+      "outcome": "won",
+      "simulated_seconds": 569.216,
+      "wall_seconds": null,
+      "model_calls": 32,
+      "reply_failures": 2,
+      "cost_usd": 0.55186044,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-e4e3c83fc44f4499ac8fc198baf75279",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "infrastructure_failure",
+          "outcome": null,
+          "started_at": null,
+          "wall_seconds": null,
+          "model_calls": 28,
+          "reply_failures": 1,
+          "cost_usd": 0.55839882,
+          "reason": "BudgetStopped: MiniMax shared USD limit exceeded",
+          "evidence": [
+            {
+              "path": "../evidence/games/0488033783ca417f846dbd3a802669f7.json",
+              "sha256": "4acd388df36233b28955dbd187734b930f928adf8b4e92f5a1a234470bb74b21"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "classification": "resolved",
+          "outcome": "won",
+          "started_at": "2026-12-04T07:10:25.681862Z",
+          "wall_seconds": null,
+          "model_calls": 32,
+          "reply_failures": 2,
+          "cost_usd": 0.55186044,
+          "reason": null,
+          "evidence": [
+            {
+              "path": "../evidence/games/03fc79852c044efebcb77316fd95f7b9.json",
+              "sha256": "cc80f2aa842869a455cd77f904f5e3ef92eebd6ce6868e8f6a22671b2ebf646d"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/03fc79852c044efebcb77316fd95f7b9.json",
+          "sha256": "cc80f2aa842869a455cd77f904f5e3ef92eebd6ce6868e8f6a22671b2ebf646d"
+        }
+      ],
+      "reported_model_ids": [
+        "MiniMax-M3"
+      ],
+      "harness_revision": "5311"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-brutal-harkonnen-g42-p0",
+      "outcome": "reply_failure",
+      "simulated_seconds": 770.704,
+      "wall_seconds": 22064.075575500003,
+      "model_calls": 119,
+      "reply_failures": 6,
+      "cost_usd": 2.61613308,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-b8c0b05cb1a34a2ebaced9f57a5ac526",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "infrastructure_failure",
+          "outcome": null,
+          "started_at": null,
+          "wall_seconds": null,
+          "model_calls": 23,
+          "reply_failures": 2,
+          "cost_usd": 0.48632352,
+          "reason": "BudgetStopped: MiniMax shared USD limit exceeded",
+          "evidence": [
+            {
+              "path": "../evidence/games/6b7fbbf52f7a457db14dd80d53c986eb.json",
+              "sha256": "196c9f4a8363f09361bc4735ed744dd8cb107ea750efe2c08279bdcff8670d2d"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "classification": "resolved",
+          "outcome": "reply_failure",
+          "started_at": "2026-12-04T07:06:28.613701Z",
+          "wall_seconds": 22064.075575500003,
+          "model_calls": 119,
+          "reply_failures": 6,
+          "cost_usd": 2.61613308,
+          "reason": "DecisionFormatError: standing plan permits at most ten next items per producer",
+          "evidence": [
+            {
+              "path": "../evidence/games/fff6ca532d8c4478b454925fa539093d.json",
+              "sha256": "33e298413d6825b08f9e7b600cf0bb99c03444bb8e42917ff16152fb64b4ab2e"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/fff6ca532d8c4478b454925fa539093d.json",
+          "sha256": "33e298413d6825b08f9e7b600cf0bb99c03444bb8e42917ff16152fb64b4ab2e"
+        }
+      ],
+      "reported_model_ids": [
+        "MiniMax-M3"
+      ],
+      "harness_revision": "5311"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-brutal-harkonnen-g42-p1",
+      "outcome": "reply_failure",
+      "simulated_seconds": 622.48,
+      "wall_seconds": null,
+      "model_calls": 49,
+      "reply_failures": 5,
+      "cost_usd": 1.00092474,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-8f75a50b71ce4edd817a3685a4198e1c",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "infrastructure_failure",
+          "outcome": null,
+          "started_at": null,
+          "wall_seconds": null,
+          "model_calls": 33,
+          "reply_failures": 1,
+          "cost_usd": 0.59985162,
+          "reason": "BudgetStopped: MiniMax shared USD limit exceeded",
+          "evidence": [
+            {
+              "path": "../evidence/games/6b23fa7499e345c7979af8ce7fb24c48.json",
+              "sha256": "3656e5a6bd2f375dd4a469be55f0879e5b01fbef8c63afac6d5496c1bcff9bee"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "classification": "resolved",
+          "outcome": "reply_failure",
+          "started_at": "2026-12-04T07:08:09.714897Z",
+          "wall_seconds": null,
+          "model_calls": 49,
+          "reply_failures": 5,
+          "cost_usd": 1.00092474,
+          "reason": "DecisionFormatError: game_id or turn_id does not match this paused state",
+          "evidence": [
+            {
+              "path": "../evidence/games/964a91e0002841928368e6055af7066b.json",
+              "sha256": "bf2171309c22daf5d9a44c6f0d73b205d2cc6d728a41a4ba3de2f24ad4045fb2"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/964a91e0002841928368e6055af7066b.json",
+          "sha256": "bf2171309c22daf5d9a44c6f0d73b205d2cc6d728a41a4ba3de2f24ad4045fb2"
+        }
+      ],
+      "reported_model_ids": [
+        "MiniMax-M3"
+      ],
+      "harness_revision": "5311"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-brutal-atreides-g43-p0",
+      "outcome": "reply_failure",
+      "simulated_seconds": 787.808,
+      "wall_seconds": 12820.954015834,
+      "model_calls": 61,
+      "reply_failures": 7,
+      "cost_usd": 1.35677622,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-d640aae1779f497d81a19691a7604fb7",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "infrastructure_failure",
+          "outcome": null,
+          "started_at": null,
+          "wall_seconds": null,
+          "model_calls": 31,
+          "reply_failures": 0,
+          "cost_usd": 0.50094882,
+          "reason": "BudgetStopped: MiniMax shared USD limit exceeded",
+          "evidence": [
+            {
+              "path": "../evidence/games/d7119c6f508e48a48337ec09cb79e369.json",
+              "sha256": "a388e0798884d792ee4caa237765881bfe34957e93ca12f6b5c50f70f133f4f9"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "classification": "resolved",
+          "outcome": "reply_failure",
+          "started_at": "2026-12-04T07:06:28.614809Z",
+          "wall_seconds": 12820.954015834,
+          "model_calls": 61,
+          "reply_failures": 7,
+          "cost_usd": 1.35677622,
+          "reason": "DecisionFormatError: Expecting value: line 1 column 585 (char 584)",
+          "evidence": [
+            {
+              "path": "../evidence/games/d3a1cd593a504a02a914aab63d3cc0c0.json",
+              "sha256": "fb406a21e912574181e0431e4b28e53e43e284baffed4d2666af3f70b653f42a"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/d3a1cd593a504a02a914aab63d3cc0c0.json",
+          "sha256": "fb406a21e912574181e0431e4b28e53e43e284baffed4d2666af3f70b653f42a"
+        }
+      ],
+      "reported_model_ids": [
+        "MiniMax-M3"
+      ],
+      "harness_revision": "5311"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-brutal-atreides-g43-p1",
+      "outcome": "reply_failure",
+      "simulated_seconds": 752.992,
+      "wall_seconds": null,
+      "model_calls": 108,
+      "reply_failures": 11,
+      "cost_usd": 2.71872738,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-9da3dffaa8be41b7a5511e5e03af8c08",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "infrastructure_failure",
+          "outcome": null,
+          "started_at": null,
+          "wall_seconds": null,
+          "model_calls": 27,
+          "reply_failures": 3,
+          "cost_usd": 0.52574556,
+          "reason": "BudgetStopped: MiniMax shared USD limit exceeded",
+          "evidence": [
+            {
+              "path": "../evidence/games/c0771c20aa3f44d98518e6f4bb7c3ce2.json",
+              "sha256": "e53f142081bb0c886366039480c48f0b4b16346fb43d6cd7af928eacbcb4b900"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "classification": "resolved",
+          "outcome": "reply_failure",
+          "started_at": "2026-12-04T07:25:28.256606Z",
+          "wall_seconds": null,
+          "model_calls": 108,
+          "reply_failures": 11,
+          "cost_usd": 2.71872738,
+          "reason": "DecisionFormatError: Expecting value: line 1 column 1 (char 0)",
+          "evidence": [
+            {
+              "path": "../evidence/games/39ef87c5511346adb5c687bad23d28bb.json",
+              "sha256": "4778014fc07f37f874493845b8cf3dbb930015d970927dafd86e52c01cdfe4c0"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/39ef87c5511346adb5c687bad23d28bb.json",
+          "sha256": "4778014fc07f37f874493845b8cf3dbb930015d970927dafd86e52c01cdfe4c0"
+        }
+      ],
+      "reported_model_ids": [
+        "MiniMax-M3"
+      ],
+      "harness_revision": "5311"
+    }
+  ],
+  "pending_cells": [],
+  "pending_attempts": [],
+  "summary": {
+    "resolved": 8,
+    "total": 8,
+    "wins": 2,
+    "losses": 0,
+    "time_limits": 0,
+    "reply_failures": 6,
+    "infrastructure_attempts": 8,
+    "model_calls": 716,
+    "cost_usd": 15.138319860000003,
+    "win_rate": 0.25,
+    "control_wins": 0,
+    "control_total": 0,
+    "control_win_rate": null,
+    "ranked": true
+  },
+  "notes": [
+    "First resolved attempt counts, including reply-format and empty-reply failures. Later replay results are retained only in the audit, never selected as best-of.",
+    "Only exact admitted settings/cadence were imported. Native controls are not model rows. Older5311 harder-start runs and excluded authored maps are not substituted for cadence-v2 cells.",
+    "Historical human-seat route: never pool these rows with observer-seat runs, even where suite cell IDs and decision cadence coincide.",
+    "Calls and costs are recorded receipts, not estimates for missing games. Unknown cost is null; wall time is null without a recorded launcher duration. Subscription token cost metadata is not an invoice.",
+    "Game version comes from actual native startup banners, preserving dev suffixes. Base metadata versions are retained separately; missing or mixed runtime versions are null, never guessed from current source.",
+    "Original censored budget prefixes without stored clocks remain explicit attempts with null timestamps. Their relative ordering is not attested and cannot select a better resolved result.",
+    "Partial tiers have explicit pending cells and no ranked full-tier win rate. The completion-only frozen research tables are not the scored leaderboard."
+  ]
+}

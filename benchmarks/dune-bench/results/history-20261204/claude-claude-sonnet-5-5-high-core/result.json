@@ -1,0 +1,522 @@
+{
+  "schema_version": 1,
+  "run_id": "historical-20261204-claude-claude-sonnet-5-5-high-core",
+  "created_at": "2026-12-04T13:10:19.439608Z",
+  "suite": {
+    "id": "dune-bench",
+    "version": "1.0.0",
+    "manifest_sha256": "b46d01ca86e8267f4135ddc4fd758f07e30214e4ac35f3284bfc67afa5db8e6c"
+  },
+  "tier": "core",
+  "status": "completed",
+  "run_before_release": true,
+  "self_reported": true,
+  "game": {
+    "version": "1.0.881dev",
+    "source_sha": null,
+    "binary_sha256": "c5abe07c179db049ab904d63f5d09d65ee5fc9766824ee1edbcf8626b54b7774",
+    "data_sha256": null,
+    "platform": "Mac OS X",
+    "build_description": "Historical instrumented balance probes, including modified working trees and mixed source/observer revisions. Nominal requested build SHAs are retained per game and are not clean-build proof."
+  },
+  "integrity": {
+    "verified": false,
+    "seat_route": "human",
+    "fixture": "Historical generated64 builder/native yardsticks",
+    "ordinary_native_digest": null,
+    "seat_none_digest": null,
+    "expected_digest": null,
+    "match": null,
+    "evidence": [
+      {
+        "path": "../evidence/cohort.json",
+        "sha256": "b9412261524ff82a8fa439d9ccfc94837bbc9b2a50e92025d5faba578a47e64a"
+      },
+      {
+        "path": "../evidence/audit.json",
+        "sha256": "8f23388507a776d1afbbd104f9907c473b26e5d6479b987fe86675eea679b261"
+      }
+    ],
+    "limitations": "No independent rerun or clean public-build attestation. Mixed/unknown identities are null; per-game actual native source, probe hashes and requested build labels remain in bundled evidence. Controls count only where the observed probe hash matches; asset equality and ordinary-native/seat-none equivalence were not established for every historical build."
+  },
+  "harness": {
+    "name": "agent-seat-reference",
+    "version": "5311",
+    "repository": "https://github.com/dunecity-project/dunecity",
+    "engine": "claude",
+    "model_id": "claude-sonnet-5-5",
+    "thinking_effort": "high",
+    "seat_route": "human",
+    "description": "Historical reference builder seat: recorded engine/model/effort, tuned visible-state prompting, management reports and standing plans; QuantBot retains army/harvester control. Per-game loop hashes/configurations are bundled. Core retains schedule5311.",
+    "learns_across_games": false,
+    "human_in_the_loop": false,
+    "configuration_sha256": "9adc805be09dc5ef9272e35bce4017fdf50914ed851b1a968b2e24ac8c2da3c3",
+    "configuration": {
+      "seat_route": "human",
+      "billing": "subscription",
+      "billing_provenance": "Original experiment owner: OpenAI/Claude Code subscriptions; direct MiniMax API usage. Recorded token-price estimates are not cash invoices.",
+      "token_price_estimates_usd": {},
+      "cadences": [
+        "5311"
+      ],
+      "per_game_configuration_sha256": {
+        "5b6bf327d9114b31958b59386f48279f": "4e97b30d279177b5b5fdd69b8650726ccd0c6df78e9a7c1f7b48e218c491f51b",
+        "7f24ed97a03449fabf7b154100feed19": "662375738ef0082f59b26632710fcfbecefc79b2941ff3593af1583cf540a8e7",
+        "cb948c4ec64841b2aa774e1228af7612": "a93d49e5615698f2c1937a20e947383b2f394bb0087e9279d773584e96c218e9",
+        "296d66089ad544e38df507bb4eb835ac": "d2d86df99f857d9e10be8c3fa3485f64966484a12d781e8478ad65c362394ded",
+        "593100e37f97416281f1dea4c1da296b": "79c93484fbcfdb083278af3b1415685422af553edc495ac00a5065410acaddfe",
+        "aede0d6c26f54c0498fe831f77d1a61d": "61f377033d13bf72d3f94a5154194fe1a915056110d80b86750bab1bdde4ffc8",
+        "168e3f44851d47b49065757b73270561": "667a154ad1c8a61fa07709b0f269ca06a6dfe8db431892d089b76f0bb1c69a31",
+        "9ef0bfb82e304f1e9f4f9f4c7a568fe8": "88db5709ef326e26355c94172c23c813b1ac2aecfcaf0818da32fc22fd78fe60"
+      },
+      "game_order_basis": "Recorded launch timestamp, then completion timestamp. Censored prefixes without clocks precede timed attempts in stable game-ID order; their actual relative order is unknown.",
+      "prompt": "Recorded tuned builder guidance, management report and standing plans; no cross-game learning or human decisions.",
+      "recorded_runtime_identity": {
+        "planner_source": "e9da349f76b93908b67fd3d8622804c608f6896b",
+        "native_probe_source": "7d0abd5d5298bf7b04b169034f8f64235dc5d872",
+        "native_build_source": "374adbdabc808a1fa57b320556449e3a0cadf166",
+        "probe_sha256": "bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e",
+        "data_manifest_sha256": "1bd3ee1a8d27514bc84b4fbe82a49b4447dbf98812555cacdf4aa20eaaf6ad30"
+      }
+    },
+    "game_order": [
+      "5b6bf327d9114b31958b59386f48279f",
+      "7f24ed97a03449fabf7b154100feed19",
+      "cb948c4ec64841b2aa774e1228af7612",
+      "296d66089ad544e38df507bb4eb835ac",
+      "593100e37f97416281f1dea4c1da296b",
+      "aede0d6c26f54c0498fe831f77d1a61d",
+      "168e3f44851d47b49065757b73270561",
+      "9ef0bfb82e304f1e9f4f9f4c7a568fe8"
+    ]
+  },
+  "cells": [
+    {
+      "cell_id": "g64-s7301-medium-a0-hard-harkonnen-g42-p0",
+      "outcome": "won",
+      "simulated_seconds": 772.592,
+      "wall_seconds": null,
+      "model_calls": 43,
+      "reply_failures": 0,
+      "cost_usd": null,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-d900cf10bbc04cc3ba27ba296cdc7c84",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "resolved",
+          "outcome": "won",
+          "started_at": "2026-12-04T12:40:58.073006Z",
+          "wall_seconds": null,
+          "model_calls": 43,
+          "reply_failures": 0,
+          "cost_usd": null,
+          "reason": null,
+          "evidence": [
+            {
+              "path": "../evidence/games/5b6bf327d9114b31958b59386f48279f.json",
+              "sha256": "68be1bf14caf5bee1ebe097b0f33dee057a8b58b91c86f6472352603eee3b3fe"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/5b6bf327d9114b31958b59386f48279f.json",
+          "sha256": "68be1bf14caf5bee1ebe097b0f33dee057a8b58b91c86f6472352603eee3b3fe"
+        }
+      ],
+      "reported_model_ids": [
+        "claude-sonnet-5-5"
+      ],
+      "harness_revision": "5311"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-hard-harkonnen-g42-p1",
+      "outcome": "won",
+      "simulated_seconds": 457.872,
+      "wall_seconds": null,
+      "model_calls": 19,
+      "reply_failures": 0,
+      "cost_usd": null,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-e3d95d7fd7db4ab3bbb29a11e00be4fe",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "resolved",
+          "outcome": "won",
+          "started_at": "2026-12-04T12:43:59.277857Z",
+          "wall_seconds": null,
+          "model_calls": 19,
+          "reply_failures": 0,
+          "cost_usd": null,
+          "reason": null,
+          "evidence": [
+            {
+              "path": "../evidence/games/7f24ed97a03449fabf7b154100feed19.json",
+              "sha256": "5a4ef73c2f5d4703fa06728c110a41e80f12e21e6c9abb2b36778adad920cdf2"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/7f24ed97a03449fabf7b154100feed19.json",
+          "sha256": "5a4ef73c2f5d4703fa06728c110a41e80f12e21e6c9abb2b36778adad920cdf2"
+        }
+      ],
+      "reported_model_ids": [
+        "claude-sonnet-5-5"
+      ],
+      "harness_revision": "5311"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-hard-atreides-g43-p0",
+      "outcome": "won",
+      "simulated_seconds": 467.712,
+      "wall_seconds": null,
+      "model_calls": 21,
+      "reply_failures": 0,
+      "cost_usd": null,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-cde2f8ce19d749f599fa4fe8eaffef45",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "resolved",
+          "outcome": "won",
+          "started_at": "2026-12-04T12:44:14.137039Z",
+          "wall_seconds": null,
+          "model_calls": 21,
+          "reply_failures": 0,
+          "cost_usd": null,
+          "reason": null,
+          "evidence": [
+            {
+              "path": "../evidence/games/cb948c4ec64841b2aa774e1228af7612.json",
+              "sha256": "2e16f7886da7fbc438ffeec665c5df67fac16f917629ef03fad13ad89900f747"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/cb948c4ec64841b2aa774e1228af7612.json",
+          "sha256": "2e16f7886da7fbc438ffeec665c5df67fac16f917629ef03fad13ad89900f747"
+        }
+      ],
+      "reported_model_ids": [
+        "claude-sonnet-5-5"
+      ],
+      "harness_revision": "5311"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-hard-atreides-g43-p1",
+      "outcome": "won",
+      "simulated_seconds": 546.928,
+      "wall_seconds": null,
+      "model_calls": 33,
+      "reply_failures": 0,
+      "cost_usd": null,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-e4e3c83fc44f4499ac8fc198baf75279",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "resolved",
+          "outcome": "won",
+          "started_at": "2026-12-04T12:44:42.876683Z",
+          "wall_seconds": null,
+          "model_calls": 33,
+          "reply_failures": 0,
+          "cost_usd": null,
+          "reason": null,
+          "evidence": [
+            {
+              "path": "../evidence/games/296d66089ad544e38df507bb4eb835ac.json",
+              "sha256": "f8c0ef77ba970f84b6d852dbe18f934df5ef6e2912b5cee6011d815cdc4f0220"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/296d66089ad544e38df507bb4eb835ac.json",
+          "sha256": "f8c0ef77ba970f84b6d852dbe18f934df5ef6e2912b5cee6011d815cdc4f0220"
+        }
+      ],
+      "reported_model_ids": [
+        "claude-sonnet-5-5"
+      ],
+      "harness_revision": "5311"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-brutal-harkonnen-g42-p0",
+      "outcome": "lost",
+      "simulated_seconds": 1500.576,
+      "wall_seconds": null,
+      "model_calls": 251,
+      "reply_failures": 0,
+      "cost_usd": null,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-b8c0b05cb1a34a2ebaced9f57a5ac526",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "resolved",
+          "outcome": "lost",
+          "started_at": "2026-12-04T12:44:59.744589Z",
+          "wall_seconds": null,
+          "model_calls": 251,
+          "reply_failures": 0,
+          "cost_usd": null,
+          "reason": null,
+          "evidence": [
+            {
+              "path": "../evidence/games/593100e37f97416281f1dea4c1da296b.json",
+              "sha256": "aaaee93a12b58709abaea685d7b27c69cad4f674a269e0807a150ec97a01f0bf"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/593100e37f97416281f1dea4c1da296b.json",
+          "sha256": "aaaee93a12b58709abaea685d7b27c69cad4f674a269e0807a150ec97a01f0bf"
+        }
+      ],
+      "reported_model_ids": [
+        "claude-sonnet-5-5"
+      ],
+      "harness_revision": "5311"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-brutal-harkonnen-g42-p1",
+      "outcome": "won",
+      "simulated_seconds": 458.48,
+      "wall_seconds": null,
+      "model_calls": 19,
+      "reply_failures": 0,
+      "cost_usd": null,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-8f75a50b71ce4edd817a3685a4198e1c",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "resolved",
+          "outcome": "won",
+          "started_at": "2026-12-04T12:46:55.666298Z",
+          "wall_seconds": null,
+          "model_calls": 19,
+          "reply_failures": 0,
+          "cost_usd": null,
+          "reason": null,
+          "evidence": [
+            {
+              "path": "../evidence/games/aede0d6c26f54c0498fe831f77d1a61d.json",
+              "sha256": "27d1bc5a9671e1497886f0edd87b3aac5c1548ec936bce38be4c648d9206a1b1"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/aede0d6c26f54c0498fe831f77d1a61d.json",
+          "sha256": "27d1bc5a9671e1497886f0edd87b3aac5c1548ec936bce38be4c648d9206a1b1"
+        }
+      ],
+      "reported_model_ids": [
+        "claude-sonnet-5-5"
+      ],
+      "harness_revision": "5311"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-brutal-atreides-g43-p0",
+      "outcome": "won",
+      "simulated_seconds": 924.208,
+      "wall_seconds": null,
+      "model_calls": 70,
+      "reply_failures": 0,
+      "cost_usd": null,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-d640aae1779f497d81a19691a7604fb7",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "resolved",
+          "outcome": "won",
+          "started_at": "2026-12-04T12:47:39.150207Z",
+          "wall_seconds": null,
+          "model_calls": 70,
+          "reply_failures": 0,
+          "cost_usd": null,
+          "reason": null,
+          "evidence": [
+            {
+              "path": "../evidence/games/168e3f44851d47b49065757b73270561.json",
+              "sha256": "a5890add38f7cdd120d4bdbce1e4134a79b8dfddd27a9a6ccfdad2a0c663a464"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/168e3f44851d47b49065757b73270561.json",
+          "sha256": "a5890add38f7cdd120d4bdbce1e4134a79b8dfddd27a9a6ccfdad2a0c663a464"
+        }
+      ],
+      "reported_model_ids": [
+        "claude-sonnet-5-5"
+      ],
+      "harness_revision": "5311"
+    },
+    {
+      "cell_id": "g64-s7301-medium-a0-brutal-atreides-g43-p1",
+      "outcome": "won",
+      "simulated_seconds": 621.344,
+      "wall_seconds": null,
+      "model_calls": 41,
+      "reply_failures": 0,
+      "cost_usd": null,
+      "control": {
+        "outcome": null,
+        "simulated_seconds": null,
+        "digest": null,
+        "reference": "native-9da3dffaa8be41b7a5511e5e03af8c08",
+        "evidence": [
+          {
+            "path": "../../../1.0.0-controls.json",
+            "sha256": "8dd47c0a79f2ed4b961d8c795667986b4f40a2c4650b46b57cc9060be246142d"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "index": 1,
+          "classification": "resolved",
+          "outcome": "won",
+          "started_at": "2026-12-04T12:49:45.329521Z",
+          "wall_seconds": null,
+          "model_calls": 41,
+          "reply_failures": 0,
+          "cost_usd": null,
+          "reason": null,
+          "evidence": [
+            {
+              "path": "../evidence/games/9ef0bfb82e304f1e9f4f9f4c7a568fe8.json",
+              "sha256": "41aabd3eac5c5c921ad537a4e4e17d1d8e261e358dada05401dc735a7812b7b1"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": "../evidence/games/9ef0bfb82e304f1e9f4f9f4c7a568fe8.json",
+          "sha256": "41aabd3eac5c5c921ad537a4e4e17d1d8e261e358dada05401dc735a7812b7b1"
+        }
+      ],
+      "reported_model_ids": [
+        "claude-sonnet-5-5"
+      ],
+      "harness_revision": "5311"
+    }
+  ],
+  "pending_cells": [],
+  "pending_attempts": [],
+  "summary": {
+    "resolved": 8,
+    "total": 8,
+    "wins": 7,
+    "losses": 1,
+    "time_limits": 0,
+    "reply_failures": 0,
+    "infrastructure_attempts": 0,
+    "model_calls": 497,
+    "cost_usd": null,
+    "win_rate": 0.875,
+    "control_wins": 0,
+    "control_total": 0,
+    "control_win_rate": null,
+    "ranked": true
+  },
+  "notes": [
+    "First resolved attempt counts, including reply-format and empty-reply failures. Later replay results are retained only in the audit, never selected as best-of.",
+    "Only exact admitted settings/cadence were imported. Native controls are not model rows. Older5311 harder-start runs and excluded authored maps are not substituted for cadence-v2 cells.",
+    "Historical human-seat route: never pool these rows with observer-seat runs, even where suite cell IDs and decision cadence coincide.",
+    "Calls and costs are recorded receipts, not estimates for missing games. Unknown cost is null; wall time is null without a recorded launcher duration. Subscription token cost metadata is not an invoice.",
+    "Game version comes from actual native startup banners, preserving dev suffixes. Base metadata versions are retained separately; missing or mixed runtime versions are null, never guessed from current source.",
+    "Original censored budget prefixes without stored clocks remain explicit attempts with null timestamps. Their relative ordering is not attested and cannot select a better resolved result.",
+    "Partial tiers have explicit pending cells and no ranked full-tier win rate. The completion-only frozen research tables are not the scored leaderboard."
+  ]
+}

@@ -1,0 +1,203 @@
+{
+  "game_id": "a37f04bfee1f4bf39f9a03f77da5028d",
+  "source": "agent-seat-skirmish-20261204/more-models-r2/ladder-claude-opus-5-5-hard-43-atreides-claude",
+  "original_score_sha256": "ae230109e420312262c3707a75a38d31bed27ad6da2a02118b3f3c0cd48c4326",
+  "score": {
+    "game_id": "a37f04bfee1f4bf39f9a03f77da5028d",
+    "outcome": "won",
+    "seconds": 724.56,
+    "digest": "2818877649069838420",
+    "done": true,
+    "cycle": 45285,
+    "house": 1,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 1075.44
+    },
+    "execution_status": "completed"
+  },
+  "run": {
+    "engine": "claude",
+    "model": "claude-opus-5-5",
+    "seed": 43,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "16ee97bc8c6ecd46b4e21178b9e02096bd4cf7d3",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "hard",
+    "enemy_difficulty": "hard",
+    "opponent": "QuantBot hard",
+    "swap_starts": false,
+    "learning": "off",
+    "effort": "low",
+    "describe_match": false,
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "81258c155f7b7cabad97cd8839f058a7fa142a815923f5170704bfd63a4b657b",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 2,
+    "game_id": "a37f04bfee1f4bf39f9a03f77da5028d",
+    "house": 1,
+    "reported_model": "claude-opus-5-5"
+  },
+  "scorecard": {
+    "turns": 47,
+    "native_turns": 118,
+    "agent_calls": 47,
+    "game_seconds": 724.56,
+    "automatic_orders": 73,
+    "rejected_orders": 0,
+    "rejection_reasons": {},
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 5.691646733106385,
+    "latency_p50_seconds": 5.536035167000023,
+    "latency_p95_seconds": 7.2244166250000035,
+    "tokens": {
+      "input": 94,
+      "output": 16555,
+      "cache_read": 121683,
+      "cache_write": 422772,
+      "total": 561104
+    },
+    "usage_reported_turns": 47,
+    "producer_idle_seconds": 374.368,
+    "producer_available_seconds": 2603.872,
+    "producer_idle_fraction": 0.1437735802681545,
+    "producers": {
+      "1": {
+        "available_seconds": 724.56,
+        "idle_seconds": 244.512
+      },
+      "2": {
+        "available_seconds": 724.56,
+        "idle_seconds": 0
+      },
+      "5": {
+        "available_seconds": 724.56,
+        "idle_seconds": 128.864
+      },
+      "76": {
+        "available_seconds": 430.192,
+        "idle_seconds": 0.992
+      }
+    },
+    "income_per_game_minute": 1497.022259059291,
+    "credits_start": 3000,
+    "credits_end": 1,
+    "spice_income": 18078.0408004,
+    "tax_income": 0,
+    "spent": 21477.3064686,
+    "military_spent": 13841.6380665,
+    "army_value_built": 13500,
+    "army_value_lost": 3720,
+    "harvesters_start": 1,
+    "harvesters_end": 15,
+    "refineries_start": 2,
+    "refineries_end": 10,
+    "zones_end": null,
+    "buildings_placed": 14,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 36,
+      "buildings_killed": 17,
+      "killed_value": 10310,
+      "lost_value": 3720,
+      "exchange_ratio": 2.771505376344086,
+      "army_value": 9900,
+      "units_by_type": {
+        "Trike": {
+          "built": 24,
+          "lost": 8
+        },
+        "Harvester": {
+          "built": 6
+        },
+        "Tank": {
+          "built": 33,
+          "lost": 8
+        },
+        "Soldier": {
+          "lost": 4
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "unavailable",
+    "workingTreeModified": null,
+    "probeBinaryHash": "c5abe07c179db049ab904d63f5d09d65ee5fc9766824ee1edbcf8626b54b7774",
+    "sourceFingerprint": null,
+    "sourceFingerprintError": "Command '['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard']' returned non-zero exit status 128."
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 43,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 47,
+    "scorecard_calls": 47,
+    "cost_usd": null,
+    "reported_model_ids": [
+      "claude-opus-5-5"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [],
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/more-models-r2/ladder-claude-opus-5-5-hard-43-atreides-claude/model-turns.jsonl",
+      "sha256": "5782e3b2378f460576284bb89990317068cbec63dec023ef59ecb1dea71f2eb6"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/more-models-r2/ladder-claude-opus-5-5-hard-43-atreides-claude/game/run.log",
+      "sha256": "598b757fb765dd9a09395f5e199baca5599f9d51a86b8800273b56669b1f358a"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "won",
+  "failure": null,
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/more-models-r2/ladder-claude-opus-5-5-hard-43-atreides-claude/game/summary.json",
+      "sha256": "966261b4117ebc2230f3436ccdabcc54d8ad224f1b66052516e90aad11ee5c5f"
+    }
+  ]
+}

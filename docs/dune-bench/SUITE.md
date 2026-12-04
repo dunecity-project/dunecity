@@ -200,6 +200,14 @@ Generated asymmetric8302 is physical(12,12)1/4 versus(48,47)4/4; generated128/83
 is(12,13)1/4 versus(113,113)4/4 across the old Hard/Brutal controls. Both physical
 starts remain explicit. Report these slices, not only pooled totals.
 
+## Scoring and seat route
+
+A reply failure of any kind (empty completion or malformed/invalid decision) gets exactly one correction/retry. A second failure resolves the cell as `reply_failure`. The correction uses the same paused state without duplicate native orders or advances. The first resolved attempt counts; infrastructure cut-offs are retained, censored and replayed, never treated as strategic losses. A simulation time limit is not a win.
+
+All canonical1.0 cells use the real houseless observer route. Its preset-`none` yardstick is the ordinary all-AI game, without an idle human sharing the controlled house. The old human route lowered controlled-side win rates on some Construction-Yard maps; those triple-audit records diagnose the old setup, not an intrinsic terrain defect. Admission is re-applied to the all-AI results and canonical controls are re-recorded on the observer route.
+
+Published human-seat5311 rows remain explicitly pre-release, with `seat_route: human` in both harness and integrity metadata. Observer results use `seat_route: observer`. Do not silently pool the routes or retroactively relabel historical controls.
+
 ## Evidence, integrity and costs
 
 Each compact native record names its original game ID, score/summary SHA-256,

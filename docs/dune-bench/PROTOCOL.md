@@ -8,6 +8,12 @@ You may change prompts, public-reference tools, memory, planning, standing plans
 
 Version1.0 is vanilla with fog off. Enemy information is therefore visible as supplied by the native seat. Fog cannot be enabled as a private harness tweak. See CITY-GAP.md before attempting city/fog work.
 
+## One observer route in version1.0
+
+Every suite1.0 cell uses the real houseless observer route: `Game(observer=True)` / `--observer`, with `AGENT_SEAT_OBSERVER=1` in the native test harness. There is no idle human sharing the controlled house. The model still owns only building/production decisions; QuantBot commands the army and harvesters. This is an explicit benchmark opt-in, not a change to ordinary game defaults.
+
+The native yardstick uses the same observer route with preset `none`, preserving ordinary QuantBot planning defaults. Integrity compares it with an independent detached all-AI game. `harness.seat_route` and `integrity.seat_route` must both say `observer`. Historical human-seat rows say `human` and `run_before_release=true`; never pool them silently with canonical observer results.
+
 ## One external decision
 
 Run an external harness with:
@@ -75,7 +81,7 @@ Optional `standing_plan` is at most10 explicit items per owned producer, e.g. `[
 
 The game is paused during model reasoning/provider backoff. Harnesses cannot issue their own advances, change the clock or grant an enemy extra ticks. The shipped loop owns bounded simulation windows and native actionable wakes. Core retains legacy5311's immediate wake behavior; newer cells use cadence-v2's coalescing and rejected-order feedback. These are declared suite conditions, not a model timing penalty. A different decision program still uses the prescribed cell schedule.
 
-One malformed/empty/wrong-game/wrong-turn reply gets **one** correction against the unchanged paused state. If the correction is also invalid, the cell resolves as `reply_failure`: no win, even if the partial army was ahead. All actual calls/charges are retained. Native individual order rejections are feedback, not an automatic reply-format failure.
+A reply failure of any kind (empty completion or malformed/invalid decision) gets exactly one correction/retry against the unchanged paused state. A second failure resolves the cell as `reply_failure`: no win, even if the partial army was ahead. Both actual calls/charges are retained; the correction does not duplicate native orders or advances. Native individual order rejections remain feedback, not an automatic reply-format failure.
 
 First resolved attempt counts. Only native enemy elimination is a win; own elimination is a loss; the simulation deadline without elimination is `time_limit`, not a win. Infrastructure cut-offs (provider overload, process/network interruption) are censored, retained and replayed on the same cell; no substitute model or scripted builder. The runner makes bounded infrastructure replays per invocation and leaves an honest partial result if they do not complete. Resume with exactly the same command/result directory; resolved cells are not rerun. Partial tiers and smoke have no ranked score.
 

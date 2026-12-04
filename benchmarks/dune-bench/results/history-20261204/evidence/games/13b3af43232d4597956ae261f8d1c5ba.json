@@ -1,0 +1,205 @@
+{
+  "game_id": "13b3af43232d4597956ae261f8d1c5ba",
+  "source": "agent-seat-skirmish-20261204/haiku-format-fixed/ladder-hard-42-harkonnen-swapped",
+  "original_score_sha256": "f93858df12a55f5f852c1ab450cdc5d300415757110df9a0fee6ae50c80b390b",
+  "score": {
+    "game_id": "13b3af43232d4597956ae261f8d1c5ba",
+    "outcome": "won",
+    "seconds": 655.584,
+    "digest": "6095630607707645537",
+    "done": true,
+    "cycle": 40974,
+    "house": 0,
+    "tech_level": 9,
+    "fog": false,
+    "match": {
+      "deadline_seconds": 1800,
+      "objective": "Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.",
+      "remaining_seconds": 1144.416
+    },
+    "execution_status": "completed"
+  },
+  "run": {
+    "engine": "claude",
+    "model": "claude-haiku-5-5",
+    "seed": 42,
+    "level": 4,
+    "mod": "vanilla",
+    "fog": false,
+    "preset": "builder",
+    "minutes": 30,
+    "seconds": 60,
+    "build_sha": "374adbdabc808a1fa57b320556449e3a0cadf166",
+    "min_decision_seconds": 60,
+    "map": "size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1",
+    "partner_difficulty": "hard",
+    "enemy_difficulty": "hard",
+    "opponent": "QuantBot hard",
+    "swap_starts": true,
+    "learning": "off",
+    "effort": "low",
+    "observation_detail": 6,
+    "planning_guidance": "tuned",
+    "management_report": true,
+    "recall_enabled": false,
+    "loop_sha256": "a716e1b8677a38baeb0a5b380c91fd9c26197e4a859ac5f6c7849c8c839d1e28",
+    "strategy": "standing",
+    "wake_policy": "all",
+    "plan_refresh_turns": 5,
+    "concurrency_limit": 10,
+    "game_id": "13b3af43232d4597956ae261f8d1c5ba",
+    "house": 0,
+    "reported_model": "claude-haiku-5-5"
+  },
+  "scorecard": {
+    "turns": 42,
+    "native_turns": 112,
+    "agent_calls": 42,
+    "game_seconds": 655.584,
+    "automatic_orders": 65,
+    "rejected_orders": 4,
+    "rejection_reasons": {
+      "invalid site: terrain, range, refinery sand frontage, reserved overlap or enemy Rocket Turret coverage": 2,
+      "item is not queued": 2
+    },
+    "producer_idle_measurement": "native_cycle_observer_left_endpoint",
+    "latency_mean_seconds": 8.456151694523808,
+    "latency_p50_seconds": 8.22561750000002,
+    "latency_p95_seconds": 11.139904708000017,
+    "tokens": {
+      "input": 84,
+      "output": 54888,
+      "cache_read": 108738,
+      "cache_write": 378830,
+      "total": 542540
+    },
+    "usage_reported_turns": 42,
+    "producer_idle_seconds": 309.856,
+    "producer_available_seconds": 2095.104,
+    "producer_idle_fraction": 0.14789528347996092,
+    "producers": {
+      "142": {
+        "available_seconds": 128.352,
+        "idle_seconds": 0
+      },
+      "18": {
+        "available_seconds": 655.584,
+        "idle_seconds": 200.032
+      },
+      "19": {
+        "available_seconds": 655.584,
+        "idle_seconds": 0
+      },
+      "22": {
+        "available_seconds": 655.584,
+        "idle_seconds": 109.824
+      }
+    },
+    "income_per_game_minute": 2003.1080686136333,
+    "credits_start": 3000,
+    "credits_end": 986,
+    "spice_income": 21886.7600009,
+    "tax_income": 0,
+    "spent": 25401.4025136,
+    "military_spent": 12890.6752229,
+    "army_value_built": 12400,
+    "army_value_lost": 2560,
+    "harvesters_start": 1,
+    "harvesters_end": 28,
+    "refineries_start": 2,
+    "refineries_end": 12,
+    "zones_end": null,
+    "buildings_placed": 15,
+    "storage_lost": 0,
+    "fighting": {
+      "kills": 39,
+      "buildings_killed": 20,
+      "killed_value": 12630,
+      "lost_value": 2560,
+      "exchange_ratio": 4.93359375,
+      "army_value": 9900,
+      "units_by_type": {
+        "Quad": {
+          "built": 35,
+          "lost": 11
+        },
+        "Harvester": {
+          "built": 17
+        },
+        "Tank": {
+          "built": 18,
+          "lost": 1
+        },
+        "Soldier": {
+          "lost": 2
+        }
+      },
+      "buildings_lost": 0
+    }
+  },
+  "native_provenance": {
+    "sourceCommit": "17d21e1d087637227d82f776782c9fd2db4eff39",
+    "workingTreeModified": true,
+    "probeBinaryHash": "bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e",
+    "sourceFingerprint": "3e932d43e861e31fdb71f84afd1c531167966ef9153af60096eeb986f9b19c36",
+    "sourceFingerprintError": ""
+  },
+  "native_metadata": {
+    "version": "1.0.881",
+    "mod": "vanilla",
+    "source": "2P - 64x64 - Random 2 starts Vanilla T9 7301",
+    "seed": 42,
+    "entry_type": 2,
+    "game_type": 2,
+    "tech": 9,
+    "city_sim": 0,
+    "cycles_per_30_seconds": 1875,
+    "deviation_reward_version": 1,
+    "kill_bonus_policy_version": 2,
+    "kill_bonus_baseline_permille": 200,
+    "kill_bonus_min_permille": 50,
+    "kill_bonus_max_permille": 600,
+    "kill_bonus_prior_units": 4,
+    "start_cycle": 0,
+    "options": {
+      "concrete_required": 1,
+      "fog_of_war": 0,
+      "immortal_human_player": 0,
+      "harvester_limit_override": -1
+    },
+    "map_width": 64,
+    "map_height": 64
+  },
+  "receipts": {
+    "receipted_calls": 42,
+    "scorecard_calls": 42,
+    "cost_usd": null,
+    "reported_model_ids": [
+      "claude-haiku-5-5"
+    ],
+    "reply_failures": 0,
+    "spend_sources": [],
+    "model_turns_source": {
+      "path": "agent-seat-skirmish-20261204/haiku-format-fixed/ladder-hard-42-harkonnen-swapped/model-turns.jsonl",
+      "sha256": "e42ca06d5371a4f3fa8a939959efef327e01a0760af33ba7f49028fe65b3e359"
+    }
+  },
+  "native_runtime": {
+    "version": "1.0.881dev",
+    "banner": "Starting DuneCity 1.0.881dev on Mac OS X",
+    "platform": "Mac OS X",
+    "source": {
+      "path": "agent-seat-skirmish-20261204/haiku-format-fixed/ladder-hard-42-harkonnen-swapped/game/run.log",
+      "sha256": "4fd780f34030a2253cd7b7fb70948e20982e2285a77c4364895df32981fca6c3"
+    }
+  },
+  "classification": "resolved",
+  "scored_outcome": "won",
+  "failure": null,
+  "original_files": [
+    {
+      "path": "agent-seat-skirmish-20261204/haiku-format-fixed/ladder-hard-42-harkonnen-swapped/game/summary.json",
+      "sha256": "433b9383476d3dc28bc1015b56a2b35a91520889d2aea70701dd515ec680a51d"
+    }
+  ]
+}
