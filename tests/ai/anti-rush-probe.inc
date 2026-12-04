@@ -22,6 +22,7 @@ struct Result {
     Uint32 thirdRefineryCycle = 0;
     int militaryBeforeThirdRefinery = 0, factoryWorkersBefore30 = 0;
     int completedRefineries = 0, freeRefineryWorkersArrived = 0;
+    bool thirdRefineryBornFullHealth = false;
     std::uint64_t digest = 0;
 };
 
@@ -93,6 +94,10 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     for (const auto* unit : unitList)
         if (unit->getOwner() == owner && unit->getItemID() == Unit_Harvester)
             initialWorkers.insert(unit->getObjectID());
+    std::set<Uint32> initialRefineries;
+    for (const auto* structure : structureList)
+        if (structure->getOwner() == owner && structure->getItemID() == Structure_Refinery)
+            initialRefineries.insert(structure->getObjectID());
     std::array<int, UnitMixPolicy::kSlots> before{};
     for (size_t i = 0; i < before.size(); ++i) before[i] = owner->getNumBuiltItems(TechProductionProbe::vehicles[i]);
     // The real update captures the starting kit after world objects exist.
@@ -143,10 +148,14 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
                 if (unit->getOwner() == owner && unit->getItemID() == Unit_Harvester
                     && unit->isActive() && !initialWorkers.count(unit->getObjectID()))
                     newWorkersArrived.insert(unit->getObjectID());
-        if (!result.thirdRefineryCycle && owner->getNumItems(Structure_Refinery) >= 3) {
+        if (!result.thirdRefineryCycle && owner->getNumBuiltItems(Structure_Refinery) > builtRefineriesBefore) {
             result.thirdRefineryCycle = game->getGameCycleCount();
             for (size_t i = 0; i < before.size(); ++i)
                 result.militaryBeforeThirdRefinery += owner->getNumBuiltItems(TechProductionProbe::vehicles[i]) - before[i];
+            for (const auto* structure : structureList)
+                if (structure->getOwner() == owner && structure->getItemID() == Structure_Refinery
+                    && !initialRefineries.count(structure->getObjectID()))
+                    result.thirdRefineryBornFullHealth = structure->getHealth() == structure->getMaxHealth();
         }
         if (!result.firstWaveCycle && bot->customWave.launched) {
             result.firstWaveCycle = bot->customWave.launched;
@@ -204,7 +213,7 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
                 }
         }
     }
-    result.freeRefineryWorkersArrived = int(newWorkersArrived.size()) - factoryWorkerBirths;
+    result.freeRefineryWorkersArrived = thirdRefinery ? int(newWorkersArrived.size()) - factoryWorkerBirths : 0;
     const auto fired = [&](const char* event) {
         const auto found = result.fired.find(event);
         return found == result.fired.end() ? 0 : found->second;
@@ -295,8 +304,12 @@ inline void run() {
             auto on = play(difficulty, house, int(switches.size()), 60, 0, "medium", true, true, false, true);
             require(off.fired["rush_third_refinery"] == 0 && off.thirdRefineryCycle == 0,
                 "OFF already received the proposed third refinery");
+            // Full foundations are mandatory: measured first completion42.016s.
+            // Main approved45s modest headroom for "as fast as QuantBot can pave",
+            // replacing the unmeasured30s estimate, not bypassing concrete.
             require(on.fired["rush_third_refinery"] == 1 && on.thirdRefineryCycle > 0
-                && on.thirdRefineryCycle <= MILLI2CYCLES(30000), "One early refinery was not actually completed");
+                && on.thirdRefineryCycle <= MILLI2CYCLES(45000) && on.thirdRefineryBornFullHealth,
+                "One fully founded, full-health early refinery was not actually completed");
             require(on.completedRefineries == 1 && on.freeRefineryWorkersArrived == 1 && on.workers >= 2,
                 "Exactly one refinery must supply its free active worker without suppressing mandatory recovery");
             require(on.militaryBeforeThirdRefinery > 0, "The refinery starved parallel paid military production");
