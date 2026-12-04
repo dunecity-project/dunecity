@@ -890,6 +890,12 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
         dunecity_add_test(headless integration NAME agent_seat_versus_unit COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-versus-unit-test.py)
         set_tests_properties(agent_seat_versus_unit PROPERTIES TIMEOUT 30)
+        dunecity_add_test(headless integration NAME dune_bench_versus_contract COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tools/dune-bench-versus/test_run.py)
+        set_tests_properties(dune_bench_versus_contract PROPERTIES TIMEOUT 30)
+        dunecity_add_test(headless integration NAME dune_bench_versus_export COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tools/dune-bench-versus/test_export.py)
+        set_tests_properties(dune_bench_versus_export PROPERTIES TIMEOUT 30 PROCESSORS 1)
         dunecity_add_test(headless integration NAME agent_seat_versus COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-versus-test.py
             --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/agent-seat-versus)
