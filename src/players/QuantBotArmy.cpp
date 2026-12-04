@@ -1186,8 +1186,8 @@ bool QuantBot::rushFirstWaveActive() const {
         && customWave.launched == 0 && rushStartKitAllowsOpening();
 }
 
-int QuantBot::rushFirstWaveReadiness(int required) const {
-    return rushFirstWaveActive() ? std::min(required, 2400) : required;
+int64_t QuantBot::rushFirstWaveReadiness(int64_t required) const {
+    return rushFirstWaveActive() ? std::min<int64_t>(required, 2400) : required;
 }
 
 int QuantBot::houseAttackThreshold() const {
@@ -1249,8 +1249,8 @@ bool QuantBot::bundleArmyReady() const {
     // The house attack threshold at the configured wave readiness (100% under I before the first
     // wave), exactly as attack() applies it (D's outnumbered raise aside): below it the reserve
     // stays on the home rally.
-    const int64_t required = rushFirstWaveReadiness(int(ForceConcentrationPolicy::scaledReadiness(
-        houseAttackThreshold(), openingReadinessPercent())));
+    const int64_t required = rushFirstWaveReadiness(ForceConcentrationPolicy::scaledReadiness(
+        houseAttackThreshold(), openingReadinessPercent()));
     return militaryUnitValue() >= required;
 }
 
