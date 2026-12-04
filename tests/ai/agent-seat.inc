@@ -992,6 +992,10 @@ public:
         }
         if(unsigned(requested)!=turn) throw std::runtime_error("stale or future turn_id");
         if(method=="get_state") { Json response=state(); record("state",response); return response; }
+        if(method=="get_capabilities") {
+            Json response=Json::object(); response["advance_cycles_max"]=MILLI2CYCLES(300000);
+            response["game_id"]=gameID; response["turn_id"]=turn; return response;
+        }
         if(method=="send_orders") {
             const auto& orders=request.at("orders").items(); if(orders.size()>64) throw std::runtime_error("maximum 64 orders per turn");
             beginMetrics();
@@ -1004,10 +1008,17 @@ public:
             if(ended || game.finished || game.getGameCycleCount()>=endCycle) throw std::runtime_error("game has ended");
             int seconds=request.has("seconds") ? request.at("seconds").integer() : 30;
             if(seconds<1 || seconds>300) throw std::runtime_error("seconds must be 1..300");
+            Uint32 span=MILLI2CYCLES(seconds*1000);
+            if(request.has("cycles")) {
+                if(request.has("seconds")) throw std::runtime_error("choose seconds or cycles, not both");
+                int cycles=request.at("cycles").integer();
+                if(cycles<1 || cycles>int(MILLI2CYCLES(300000))) throw std::runtime_error("cycles outside 1..five minutes");
+                span=Uint32(cycles);
+            }
             record("observed",state()); alerts=Json::array();
             if(!submitted.count(turn)) beginMetrics();
             for(int i=ItemID_FirstID;i<Num_ItemID;++i) lossBaseline[i]=house.getNumLostItems(i);
-            Uint32 until=std::min(endCycle,game.getGameCycleCount()+MILLI2CYCLES(seconds*1000));
+            Uint32 until=std::min(endCycle,game.getGameCycleCount()+span);
             while(!game.finished && game.getGameCycleCount()<until) {
                 game.updateGameState(); observe(); recordVideo(); if(!alerts.items().empty()) break;
             }

@@ -102,6 +102,7 @@ def measure(directory, *, save=False):
         own_switch_activations=sum(counts[owner][e] for e in EVENTS),
         probe_sha256=summary['probeBinaryHash'], source=summary.get('sourceCommit'),
         model=score['run'].get('model'), tokens=score.get('scorecard', {}).get('tokens'),
+        scripted_source=score['run'].get('scripted_source'), model_calls=score.get('scorecard', {}).get('agent_calls'),
         final_quantbot_army=army_value(score['enemy_army']), final_builder_army=army_value(score['army']))
     if save:
         (directory / 'anti-rush-measures.json').write_text(json.dumps(row, indent=2) + '\n')
@@ -151,6 +152,151 @@ def run_game(args, arm, difficulty, house, swapped, *, specification=BASE, tag='
     return row
 
 
+def recording(args, house, swapped):
+    key = (house, swapped)
+    if not hasattr(args, '_recordings'):
+        args._recordings = {}
+    if key in args._recordings:
+        return args._recordings[key]
+    owner = 0 if house == 'harkonnen' else 1
+    candidates = []
+    for path in args.recordings.glob('ladder-hard-*/score.json'):
+        score = json.loads(path.read_text())
+        setup = score['run']
+        if (score['house'] == owner and setup['enemy_difficulty'] == 'hard'
+                and setup['partner_difficulty'] == 'hard' and setup['map'] == BASE
+                and setup.get('swap_starts', False) == swapped and setup['preset'] == 'builder'
+                and setup['seed'] == (42 if house == 'harkonnen' else 43)):
+            candidates.append((path.parent, score))
+    if len(candidates) != 1:
+        raise RuntimeError(f'expected one recorded Hard build for {key}, got {len(candidates)}')
+    original, score = candidates[0]
+    events, identities = [], {}
+    cycle, pending = 0, None
+    with (original / 'turns.jsonl').open() as source:
+        for line in source:
+            row = json.loads(line)
+            data = row['data']
+            if row['kind'] in ('state', 'observed', 'end'):
+                cycle = data['cycle']
+                events.append(dict(kind='checkpoint', cycle=cycle, digest=data['digest'], outcome=data['outcome']))
+                for building in data['buildings']:
+                    identities[building['id']] = (building['item'], tuple(building['at']))
+            elif row['kind'] == 'orders':
+                pending = dict(kind='orders', cycle=cycle, orders=data['orders'])
+            elif row['kind'] == 'results':
+                if pending is None:
+                    raise AssertionError('recorded results have no orders')
+                pending['expected'] = data['results']
+                events.append(pending)
+                pending = None
+    if pending is not None:
+        raise AssertionError('recording has orders without results')
+    args._recordings[key] = original, score, events, identities
+    return args._recordings[key]
+
+
+def run_scripted(args, arm, difficulty, house, swapped):
+    original, source_score, events, identities = recording(args, house, swapped)
+    setup = source_score['run']
+    name = f'{arm}-{difficulty}-{setup["seed"]}-{house}' + ('-swapped' if swapped else '')
+    directory = args.results / name
+    if (directory / 'score.json').exists():
+        return measure(directory, save=True)
+    if directory.exists() and any(directory.iterdir()):
+        raise RuntimeError(f'{directory}: preserve incomplete scripted game; do not overwrite it')
+    directory.mkdir(parents=True, exist_ok=True)
+    native_args = dict(preset='builder', seed=setup['seed'], minutes=args.minutes,
+        mod=setup['mod'], level=setup['level'], fog=setup['fog'], skirmish=setup['map'], house=house,
+        partner_difficulty=difficulty, enemy_difficulty=difficulty, swap_starts=swapped,
+        enemy_style=None if arm == 'off' else arm, extra_args=['--prebuilt-probe', str(args.prebuilt_probe)])
+    exact = arm == 'off' and difficulty == 'hard'
+    plan_ids, checkpoints, batches, skipped = {}, 0, 0, 0
+    with Game(args.build_dir, directory, **native_args) as game, (directory / 'scripted-orders.jsonl').open('w') as receipts:
+        limit = game.request('get_capabilities')['advance_cycles_max']
+
+        def advance_to(target):
+            while game.state['cycle'] < target and not game.state['done']:
+                current = game.state['cycle']
+                milestone = next((m for m in (7500, 15000, 22500) if m > current), target)
+                stop = min(target, milestone, current + limit)
+                result = game.advance_cycles(stop - current)
+                if not current < result['cycle'] <= stop:
+                    raise AssertionError('native cycle bound was not honored')
+
+        for event in events:
+            advance_to(event['cycle'])
+            if game.state['cycle'] != event['cycle']:
+                if exact:
+                    raise AssertionError('scripted OFF ended before its recorded checkpoint')
+                break
+            if event['kind'] == 'checkpoint':
+                state = game.get_state()
+                if exact and (state['digest'], state['outcome']) != (event['digest'], event['outcome']):
+                    raise AssertionError(f'scripted OFF changed at cycle {event["cycle"]}')
+                checkpoints += 1
+                continue
+            if game.state['done']:
+                break
+            state = game.get_state()
+            current_buildings = {(b['item'], tuple(b['at'])): b['id'] for b in state['buildings']}
+            orders, indices, omitted = [], [], []
+            for index, original_order in enumerate(event['orders']):
+                order = dict(original_order)
+                builder = current_buildings.get(identities.get(order['builder']))
+                if builder is None:
+                    omitted.append(dict(index=index, reason='recorded producer no longer exists'))
+                    continue
+                order['builder'] = builder
+                if order['op'] == 'move_plan':
+                    if order['plan_id'] not in plan_ids:
+                        omitted.append(dict(index=index, reason='recorded placement was not accepted'))
+                        continue
+                    order['plan_id'] = plan_ids[order['plan_id']]
+                orders.append(order)
+                indices.append(index)
+            actual = game.send_orders(orders)['results']
+            for index, result in zip(indices, actual):
+                expected = event['expected'][index]
+                if exact and result != expected:
+                    raise AssertionError(f'scripted OFF order receipt changed at batch {batches}, index {index}')
+                if expected.get('plan_id') is not None and result.get('plan_id') is not None:
+                    plan_ids[expected['plan_id']] = result['plan_id']
+            if exact and any(event['expected'][entry['index']]['ok'] for entry in omitted):
+                raise AssertionError('scripted OFF lost an originally accepted producer or placement')
+            skipped += len(omitted)
+            receipts.write(json.dumps(dict(cycle=event['cycle'], source_orders=event['orders'],
+                orders=orders, results=actual, omitted=omitted)) + '\n')
+            batches += 1
+        if exact:
+            state = game.get_state()
+            if any(state[key] != source_score[key] for key in ('cycle', 'digest', 'outcome')):
+                raise AssertionError('scripted OFF did not reproduce the recorded terminal game')
+        else:
+            advance_to(args.minutes * 3750)
+        final = game.end_game()
+    final['execution_status'] = 'completed'
+    final['run'] = dict(setup, minutes=args.minutes, partner_difficulty=difficulty, enemy_difficulty=difficulty,
+        enemy_style=None if arm == 'off' else arm, scripted_source=str(original), engine='recorded-build',
+        model='recorded-build/no-model', build_sha=args.sha, build_dir=str(args.build_dir),
+        prebuilt_probe=str(args.prebuilt_probe), learning='off')
+    final['scorecard'] = dict(agent_calls=0, tokens=None)
+    (directory / 'score.json').write_text(json.dumps(final, indent=2) + '\n')
+    proof = dict(source=str(original), exact_off=exact, checkpoints=checkpoints, order_batches=batches,
+        skipped_orders=skipped, model_calls=0)
+    (directory / 'scripted-proof.json').write_text(json.dumps(proof, indent=2) + '\n')
+    row = measure(directory, save=True)
+    if row['own_switch_activations']:
+        raise AssertionError('scripted builder received enemy-only switches')
+    if arm != 'off':
+        marker = f'HOUSE_STYLE: house={1 if house == "harkonnen" else 0} style={arm} bots=1'
+        if marker not in (directory / 'game/run.log').read_text(errors='replace'):
+            raise AssertionError('Native game did not acknowledge the scripted enemy-only overlay')
+    print(json.dumps(dict(directory=str(directory), arm=arm, difficulty=difficulty, outcome=row['outcome'],
+        activation=row['activation'], effects=row['effects'], proof=proof)), flush=True)
+    return row
+
+
 def replay(args):
     original = args.replay.resolve()
     score = json.loads((original / 'score.json').read_text())
@@ -195,7 +341,7 @@ def replay(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--phase', choices=('native', 'models', 'ordinary', 'replay', 'report'), required=True)
+    parser.add_argument('--phase', choices=('native', 'scripted', 'models', 'ordinary', 'replay', 'report'), required=True)
     parser.add_argument('--results', type=Path, required=True)
     parser.add_argument('--build-dir', type=Path)
     parser.add_argument('--prebuilt-probe', type=Path)
@@ -207,6 +353,7 @@ def main():
     parser.add_argument('--minutes', type=int, default=30)
     parser.add_argument('--ledger', type=Path)
     parser.add_argument('--replay', type=Path)
+    parser.add_argument('--recordings', type=Path, help='Read-only M4 ladder directory for recorded Hard build orders')
     parser.add_argument('--sparse', action='store_true', help='Four balanced Hard/Brutal games per standalone arm')
     args = parser.parse_args()
     args.results.mkdir(parents=True, exist_ok=True)
@@ -222,6 +369,8 @@ def main():
             parser.error('replay needs an original --replay game directory')
         replay(args)
         return
+    if args.phase == 'scripted' and not args.recordings:
+        parser.error('scripted rush needs --recordings')
     if args.phase == 'models':
         if not args.ledger or not args.ledger.is_file():
             parser.error('paid work needs an existing task-local ledger with its authorized limit')
@@ -242,8 +391,9 @@ def main():
                         setups = [('army5000-', BASE.replace('army=0', 'army=3')),
                                   ('fortress-', BASE.replace('base=medium', 'base=fortress'))] if args.phase == 'ordinary' else [('', BASE)]
                         for tag, specification in setups:
-                            rows.append(run_game(args, arm, difficulty, house, start == 'swapped',
-                                specification=specification, tag=tag))
+                            rows.append(run_scripted(args, arm, difficulty, house, start == 'swapped')
+                                if args.phase == 'scripted' else run_game(args, arm, difficulty, house, start == 'swapped',
+                                    specification=specification, tag=tag))
                             (args.results / 'rows.json').write_text(json.dumps(rows, indent=2) + '\n')
     except Exception as error:
         (args.results / 'study-failure.json').write_text(json.dumps(dict(error=str(error)), indent=2) + '\n')

@@ -226,6 +226,9 @@ class Game:
     def advance(self, seconds=30, **kwargs):
         return self.request('advance', seconds=seconds, **kwargs)
 
+    def advance_cycles(self, cycles, **kwargs):
+        return self.request('advance', cycles=cycles, **kwargs)
+
     def end_game(self):
         if self.closed:
             return self.state
