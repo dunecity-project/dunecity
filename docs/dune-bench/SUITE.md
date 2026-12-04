@@ -141,8 +141,10 @@ retroactively relabelled observer.
 
 ## Authored-map admission and exclusions
 
-The frozen numerical rule is applied to the **real detached all-AI observer**
-column, not the superseded idle-human seat or a pooled near50%:
+The 1.0 freeze applied this numerical rule to its **thin detached all-AI observer
+cohort**, not the superseded idle-human seat or a pooled near 50%. Its decisions
+describe that sample, not proof that an unselected physical start can never win.
+The wider research audit below does not change the frozen 1.0 roster.
 
 1. Use a real two-house duel and actual physical starts at Hard/Brutal,
    Harkonnen42/Atreides43. Named-house maps have only their actual fixed positions;
@@ -192,7 +194,7 @@ From(0,0), deployment was accepted atcycle1875(30s), with a real yard at1876.
 No model calls or explicit MCV movement orders were used. These are bounded
 seat-usability checks, not model wins or ranked games.
 
-### Every evaluated family: physical and faction slices
+### Thin 1.0 freeze cohort: physical and faction slices
 
 Admission outcomes use native `SCENARIO_RESULT.winner_team` relative to the
 requested house's explicit team1 roster, not generic `CAMPAIGN_BALANCE_RESULT`.
@@ -200,31 +202,33 @@ All112 all-AI diagnostic records agree with that requested-house/team mapping.
 Canonical seat results use their actual native final-state/end ACK; the generic
 campaign observer label can disagree and is never substituted.
 
-Counts below are the matched Hard/Brutal diagnostic cohort. Starts and H/A house
-counts are ordered explicitly; no aggregate substitutes for a failed side.
+Counts below preserve the matched Hard/Brutal diagnostic cohort: four controlled
+games per physical start, or two on the fixed-house maps. Starts and H/A house
+counts are ordered explicitly. A sampled zero is not a map-wide zero-win claim.
 
-| Map | Physical starts, in column order | Old human wins | Observer/all-AI wins | Observer house H/A wins | Admission |
+| Map | Physical starts, in column order | Old human wins | Observer/all-AI wins | Observer house H/A wins | 1.0 freeze decision |
 |---|---|---|---|---|---|
-| Penny | Player1 (81,11); Player2 (46,116) | 2/4; 0/4 | 3/4; 0/4 | 2/4; 1/4 | Exclude: physical zero |
-| Penny Revised | Player1 (81,11); Player2 (46,116) | 0/4; 2/4 | 0/4; 3/4 | 2/4; 1/4 | Exclude: physical zero |
+| Penny | Player1 (81,11); Player2 (46,116) | 2/4; 0/4 | 3/4; 0/4 | 2/4; 1/4 | Not admitted to 1.0 (thin 4-game audit) |
+| Penny Revised | Player1 (81,11); Player2 (46,116) | 0/4; 2/4 | 0/4; 3/4 | 2/4; 1/4 | Not admitted to 1.0 (thin 4-game audit) |
 | Chvrches | Player1 (14,72); Player2 (113,55) | 2/4; 2/4 | 2/4; 4/4 | 2/4; 4/4 | Admit |
-| Ferryman | Player1 (16,114); Player2 (111,114) | 0/4; 4/4 | 0/4; 4/4 | 2/4; 2/4 | Exclude: physical zero + opening |
+| Ferryman | Player1 (16,114); Player2 (111,114) | 0/4; 4/4 | 0/4; 4/4 | 2/4; 2/4 | Not admitted to 1.0: opening/income failure |
 | Tuono-Orac | Player1 (63,34); Player2 (63,92) | 1/4; 0/4 | 2/4; 1/4 | 0/4; 3/4 | Admit |
-| Deserted Revised | Player2 (57,120); Player1 (22,17) | 0/4; 4/4 | 0/4; 2/4 | 0/4; 2/4 | Exclude: physical zero |
-| Crescent | Atreides (60,24); Harkonnen (66,101) | 0/2; 2/2 | 0/2; 2/2 | 2/2; 0/2 | Exclude: physical zero |
-| Basin | Atreides (23,30); Harkonnen (96,37) | 0/2; 2/2 | 0/2; 2/2 | 2/2; 0/2 | Exclude: physical zero |
+| Deserted Revised | Player2 (57,120); Player1 (22,17) | 0/4; 4/4 | 0/4; 2/4 | 0/4; 2/4 | Not admitted to 1.0 (thin 4-game audit) |
+| Crescent | Atreides (60,24); Harkonnen (66,101) | 0/2; 2/2 | 0/2; 2/2 | 2/2; 0/2 | Not admitted to 1.0: fixed-house/resource kits |
+| Basin | Atreides (23,30); Harkonnen (96,37) | 0/2; 2/2 | 0/2; 2/2 | 2/2; 0/2 | Not admitted to 1.0: fixed-house/resource kits |
 | Four Quadrants | Player1 (127,127); Player2 (0,0) | 1/4; 1/4 | 2/4; 2/4 | 3/4; 1/4 | Admit |
-| Twin Cities | Player1 (7,7); Player2 (185,185) | 0/4; 4/4 | 0/4; 4/4 | 2/4; 2/4 | Exclude: physical zero |
+| Twin Cities | Player1 (7,7); Player2 (185,185) | 0/4; 4/4 | 0/4; 4/4 | 2/4; 2/4 | Not admitted to 1.0 (thin 4-game audit) |
 | Canyon | Player1 (0,10); Player2 (29,121) | 0/4; 0/4 | 1/4; 1/4 | 0/4; 2/4 | Admit |
-| Duality | Player1 (47,31); Player2 (15,31) | 0/4; 4/4 | 0/4; 3/4 | 1/4; 2/4 | Exclude: physical zero |
-| Face Off | Player1 (38,18); Player2 (31,46) | 4/4; 0/4 | 4/4; 0/4 | 2/4; 2/4 | Exclude: physical zero + opening |
-| North vs. South | Player1 (16,7); Player2 (56,58) | 0/4; 2/4 | 0/4; 3/4 | 1/4; 2/4 | Exclude: physical zero |
-| Twin Fists | Player1 (31,18); Player2 (31,46) | 4/4; 0/4 | 4/4; 0/4 | 2/4; 2/4 | Exclude: physical zero + opening |
+| Duality | Player1 (47,31); Player2 (15,31) | 0/4; 4/4 | 0/4; 3/4 | 1/4; 2/4 | Not admitted to 1.0 (thin 4-game audit) |
+| Face Off | Player1 (38,18); Player2 (31,46) | 4/4; 0/4 | 4/4; 0/4 | 2/4; 2/4 | Not admitted to 1.0: opening/income failure |
+| North vs. South | Player1 (16,7); Player2 (56,58) | 0/4; 2/4 | 0/4; 3/4 | 1/4; 2/4 | Not admitted to 1.0 (thin 4-game audit) |
+| Twin Fists | Player1 (31,18); Player2 (31,46) | 4/4; 0/4 | 4/4; 0/4 | 2/4; 2/4 | Not admitted to 1.0: opening/income failure |
 
-Chvrches, Four Quadrants, Tuono-Orac and Canyon meet the declared observer gate.
-Tuono and Canyon have native Harkonnen0/4: that faction sensitivity is explicit,
-not an added post-results veto. Crescent/Basin fix house, capital and position
-jointly, so their zero-side results do not isolate terrain from faction/kit.
+Chvrches, Four Quadrants, Tuono-Orac and Canyon met the 1.0 freeze's observer gate.
+Tuono and Canyon have native Harkonnen 0/4 in that sample: that faction sensitivity
+is explicit, not an added post-results veto. Crescent/Basin fix house and position
+jointly and have unequal authored starting resources; their outcomes cannot
+isolate terrain from faction/kit. They are not counterbalanced two-house evidence.
 Narrows is separate: its historical setup was **invalid1v2**, withdrawn from
 ranking and learning, never an additional model loss.
 
@@ -270,12 +274,12 @@ last income observations remain in the retained full research JSON.
 
 Face Off south and Twin Fists south share the no-Refinery/no-Harvester/zero-spice,
 499-credit signature. Ferryman Player1 also fails the income opening but remains
-at2,000 credits; that is **not** the same499-credit diagnosis. The other rejected
-families establish income. These are baseline exclusions pending diagnosis/fix
-and fresh controls, not claims that all failures are unfair terrain or share one
-slab defect. A fix arriving mid-study is not silently backported into this freeze.
+at 2,000 credits; that is **not** the same 499-credit diagnosis. The other unselected
+families establish income; they are not all opening failures or pending slab fixes.
+Opening failures need diagnosis/fix and fresh controls. A fix arriving mid-study is
+not silently backported into this freeze, nor does a wider sample rewrite 1.0.
 
-### Popularity selection and not-evaluated maps
+### Popularity priority and the wider authored-map audit
 
 Eight priorities came from recorded90-day community use, not personal map taste:
 
@@ -296,15 +300,49 @@ records review commit`22d66b626936480854166bff651d30bc8fd3bac1`,
 2026-12-04T12:31:03Z (cutoffSeptember5; retained tracking beginsSeptember7).
 Counts group display names, not exact map hashes; tested files are separately
 hashed. Identity keys/name fallbacks are not guaranteed unique people. Popularity
-sets audit priority, never a fairness exemption. Every observed passing family
-is admitted in1.0, not capped at one or arbitrarily deferred to1.1.
+sets audit priority, never a fairness exemption. Every family passing the frozen
+1.0 cohort's gate was admitted; the later widened audit does not change that roster.
 
-The shipped directory inventory has54 nominal`2P` scenario INIs:15 evaluated,
-39 **not evaluated**, not failed. Four workshop metadata sidecars and one explicit
-Gravel Sand Seam diagnostic fixture are not counted as competitive candidates.
-Exact unassessed paths/statuses are in the [full research collection](https://dunelegacy.com/bench-results/archives/20261205/1.0.0-controls.json#not_evaluated_authored);
-no generated-map outcome is substituted for an unaudited authored file. Static
-symmetry, equal credits and a pooled50% do not qualify a map.
+The former “39 not evaluated” status is superseded. The 2026-12-05 wider research
+accounts for **all 54 nominal `2P` files**: 50 counterbalanceable two-player maps
+and two fixed-house diagnostics were each played 48 times, for **2,496 selected
+controls**; two mislabeled four-player maps were statically excluded. Four workshop
+metadata sidecars and the Gravel Sand Seam diagnostic remain outside this inventory.
+
+Source: [SUITE-1.1-CANDIDATES.md](evidence://map-balance-audit-20261205/SUITE-1.1-CANDIDATES.md)
+and its machine-readable
+[suite-1.1-recording-manifest.json](evidence://map-balance-audit-20261205/suite-1.1-recording-manifest.json).
+These named evidence-root references identify retained research, not uploaded
+public controls or a blanket cross-map/platform qualification.
+
+Suite 1.1 will use the stricter rule: **each physical start wins at least 25%
+over 24 controlled games per start** (at least 6 wins). Hard/Brutal, both
+Harkonnen/Atreides assignments, seeds 42–47 and both slot orders are prescribed,
+not selected after results. In this counterbalanced matrix the equivalent physical
+count, including wins when the start carries the opponent, is at least12/48.
+Time limits/draws remain in the denominator and are not wins. All 48 observed
+openings per start need a present/deployed Construction Yard, a Refinery, a
+Harvester and positive cumulative delivered spice in the freshest actual snapshot
+at or before 240 seconds. Fixed-house maps are excluded.
+**37 maps qualify as research candidates under that rule**, not as official
+suite 1.1 controls. Their exact map hashes and recording recipes are in the
+recording manifest; official references still need the approved suite pin.
+
+The wider sample corrects the thin cohort's interpretation:
+
+| Map | Controlled wins, Player1 / Player2 | Wider research status |
+|---|---|---|
+| Habbanya-Penny | 17/24; 7/24 | Qualifies for 1.1 |
+| Penny Revised | 12/24; 12/24 | Qualifies for 1.1 |
+| Duality | 3/24; 20/24 | Both starts win; Player1 below 25% |
+| North vs. South | 4/24; 20/24 | Both starts win; Player1 below 25% |
+| Deserted Revised | 20/24; 4/24 | Both starts win; Player2 below 25% |
+| Twin Cities | 1/24; 23/24 | Both starts win; Player1 below 25% |
+| Habbanya Crescent | Fixed houses and unequal authored resources | Excluded: no house/start counterbalance |
+| Sihaya Basin | Fixed houses and unequal authored resources | Excluded: no house/start counterbalance |
+
+Static symmetry, equal credits and a pooled 50% do not qualify a map.
+
 ### Conditional biases in retained generated strata
 
 Symmetric terrain does not prove identical placement or faction outcomes.
