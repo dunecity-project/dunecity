@@ -122,6 +122,16 @@ void QuantBot::buildProducer(BuildPass& pass, const StructureBase* pStructure) {
 }
 
 bool QuantBot::buildRushEconomySeed(BuildPass& pass, BuilderTurn& turn) {
+    if (pass.rushEconomySeed && turn.pBuilder->getItemID() == Structure_ConstructionYard
+        && pass.emitStatsLog && AITelemetry::log().enabled())
+        traceDecision("rush_economy_seed_state", AITelemetry::Record()
+            .set("initial_refineries", initialItemCount[Structure_Refinery])
+            .set("refineries", pass.itemCount[Structure_Refinery])
+            .set("workers", pass.itemCount[Unit_Harvester]).set("power", getHouse()->hasPower())
+            .set("spice", lastCalculatedSpice).set("defending", pass.defendingEconomy)
+            .set("air", pass.airEngaged).set("ground", pass.groundThreatAsset.isValid())
+            .set("queue", turn.pBuilder->getProductionQueueSize()).set("upgrading", turn.pBuilder->isUpgrading())
+            .set("cash", pass.money));
     if (!pass.rushEconomySeed || getGameCycleCount() >= MILLI2CYCLES(3 * 60000)
         || turn.pBuilder->getItemID() != Structure_ConstructionYard
         || !getHouse()->hasPower() || lastCalculatedSpice <= 0
