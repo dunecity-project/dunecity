@@ -1254,13 +1254,15 @@ bool QuantBot::rushWaveDefenceAllowsLaunch(const std::vector<Uint32>& selected, 
     // observation anchor (which can be a yard behind otherwise separated guns).
     // Supporting guns covering that first fight count together with the screen.
     const StructureBase* screen = nullptr;
+    for (const auto* turret : turrets)
+        if (turret == nativeTarget) { screen = turret; break; }
     int screenDistance = std::numeric_limits<int>::max();
-    if (objective && objective->isVisible(team))
+    if (!screen && objective && objective->isVisible(team))
         for (const auto* turret : turrets) {
             if (turret->getOwner()->getTeamID() != objective->getOwner()->getTeamID()
                 || distanceToApproach(turret->getLocation(), objective->getClosestPoint(start)) > turret->getWeaponRange())
                 continue;
-            const int distance = tiles(start, turret->getClosestPoint(start));
+            const int distance = tiles(lead->getLocation(), turret->getClosestPoint(lead->getLocation()));
             if (distance < screenDistance) { screen = turret; screenDistance = distance; }
         }
     if (screen) approaches[0] = screen->getClosestPoint(start);
