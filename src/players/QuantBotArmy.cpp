@@ -1219,6 +1219,16 @@ bool QuantBot::rushWaveDefenceAllowsLaunch(const std::vector<Uint32>& selected, 
     if (!lead) return true;
     const Coord start(x / count, y / count);
     auto tiles = [](Coord a, Coord b) { return std::max(std::abs(a.x - b.x), std::abs(a.y - b.y)); };
+    auto distanceToApproach = [&](Coord at, Coord end) {
+        if (end.isInvalid()) return std::numeric_limits<int>::max();
+        const int dx = end.x - start.x, dy = end.y - start.y;
+        const int64_t squared = int64_t(dx) * dx + int64_t(dy) * dy;
+        const int64_t along = squared > 0
+            ? std::clamp<int64_t>(int64_t(at.x - start.x) * dx + int64_t(at.y - start.y) * dy, 0, squared) : 0;
+        const Coord nearest = squared > 0 ? Coord(start.x + int(dx * along / squared),
+                                                  start.y + int(dy * along / squared)) : start;
+        return tiles(at, nearest);
+    };
     std::array<Coord, 2> approaches{{Coord::Invalid(), Coord::Invalid()}};
     auto approach = [&](const ObjectBase* target) {
         if (!target || !target->isVisible(team)) return Coord::Invalid();
@@ -1240,6 +1250,21 @@ bool QuantBot::rushWaveDefenceAllowsLaunch(const std::vector<Uint32>& selected, 
             && turret->isActive() && turret->getHealth() > 0 && turret->isVisible(team)
             && (turret->getItemID() == Structure_RocketTurret || turret->getItemID() == Structure_GunTurret))
             turrets.push_back(turret);
+    // Forecast the first defensive screen, not an imaginary march through the
+    // observation anchor (which can be a yard behind otherwise separated guns).
+    // Supporting guns covering that first fight count together with the screen.
+    const StructureBase* screen = nullptr;
+    int screenDistance = std::numeric_limits<int>::max();
+    if (objective && objective->isVisible(team))
+        for (const auto* turret : turrets) {
+            if (turret->getOwner()->getTeamID() != objective->getOwner()->getTeamID()
+                || distanceToApproach(turret->getLocation(), objective->getClosestPoint(start)) > turret->getWeaponRange())
+                continue;
+            const int distance = tiles(start, turret->getClosestPoint(start));
+            if (distance < screenDistance) { screen = turret; screenDistance = distance; }
+        }
+    if (screen) approaches[0] = screen->getClosestPoint(start);
+    else if (nativeTarget && nativeTarget->isVisible(team)) approaches[0] = nativeTarget->getClosestPoint(start);
     int64_t peakTurretValue = 0;
     int peakTurrets = 0;
     for (const Coord end : approaches) {
@@ -1258,23 +1283,14 @@ bool QuantBot::rushWaveDefenceAllowsLaunch(const std::vector<Uint32>& selected, 
             if (cover > peakTurretValue) { peakTurretValue = cover; peakTurrets = covering; }
         }
     }
-    auto nearApproach = [&](Coord at, Coord end) {
-        if (end.isInvalid()) return false;
-        const int dx = end.x - start.x, dy = end.y - start.y;
-        const int64_t squared = int64_t(dx) * dx + int64_t(dy) * dy;
-        const int64_t along = squared > 0
-            ? std::clamp<int64_t>(int64_t(at.x - start.x) * dx + int64_t(at.y - start.y) * dy, 0, squared) : 0;
-        const Coord nearest = squared > 0 ? Coord(start.x + int(dx * along / squared),
-                                                  start.y + int(dy * along / squared)) : start;
-        return tiles(at, nearest) <= 12;
-    };
     int64_t mobile = 0;
     int mobileUnits = 0;
     for (const auto* unit : getUnitList())
         if (unit->getOwner()->getTeamID() != team && !unit->getOwner()->isNatives()
             && unit->isActive() && unit->getHealth() > 0 && unit->canAttack()
             && mobileCombatItem(unit->getItemID()) && unit->isVisible(team)
-            && (nearApproach(unit->getLocation(), approaches[0]) || nearApproach(unit->getLocation(), approaches[1]))) {
+            && (distanceToApproach(unit->getLocation(), approaches[0]) <= 12
+                || distanceToApproach(unit->getLocation(), approaches[1]) <= 12)) {
             mobile += liveValue(unit);
             ++mobileUnits;
         }
@@ -1293,6 +1309,7 @@ bool QuantBot::rushWaveDefenceAllowsLaunch(const std::vector<Uint32>& selected, 
         .set("turret_weight_percent", config.rushWaveDefenceTurretWeightPercent)
         .set("objective", objective ? objective->getObjectID() : NONE_ID)
         .set("native_target", nativeTarget && nativeTarget->isVisible(team) ? nativeTarget->getObjectID() : NONE_ID)
+        .set("screen", screen ? screen->getObjectID() : NONE_ID)
         .set("approach_x", approaches[0].x).set("approach_y", approaches[0].y));
     return !hold;
 }

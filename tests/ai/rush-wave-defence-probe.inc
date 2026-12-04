@@ -101,6 +101,11 @@ Result play(const char* playerClass, HOUSETYPE seatHouse, bool swapped, int seco
     while (game->getGameCycleCount() < end && (winner = EliminationMatch::survivingTeam(*game)) == 0) {
         game->updateGameState();
         const Uint32 now = game->getGameCycleCount();
+        if (now == MILLI2CYCLES(3000)) {
+            require(bot->initialMilitaryValue >= 0, "The real first updates did not capture the starting kit");
+            if (enabled && (std::string(base) != "medium" || army > 0 || !firstWave))
+                require(!bot->rushWaveDefenceActive(), "A protected starting kit entered the wave-defence gate");
+        }
         if (!result.launch && now < MILLI2CYCLES(6 * 60000) && now % 64 == 0)
             for (const auto* unit : unitList) {
                 const auto* target = unit->getTarget();
@@ -225,8 +230,8 @@ Result play(const char* playerClass, HOUSETYPE seatHouse, bool swapped, int seco
     row["marched"] = result.marched;
     row["first_hold_seconds"] = result.firstHold * .016;
     row["release_seconds"] = result.released * .016;
-    row["gate_hold_seconds"] = result.firstHold ? (std::min<Uint32>(result.released ? result.released
-        : game->getGameCycleCount(), MILLI2CYCLES(6 * 60000)) - result.firstHold) * .016 : 0;
+    row["gate_hold_seconds"] = result.firstHold ? ((result.released ? result.released
+        : std::min<Uint32>(game->getGameCycleCount(), MILLI2CYCLES(6 * 60000))) - result.firstHold) * .016 : 0;
     row["enemy_launch_seconds"] = result.enemyLaunch * .016;
     row["enemy_launched_during_hold"] = result.firstHold && result.enemyLaunch >= result.firstHold
         && (!result.released || result.enemyLaunch < result.released);
@@ -296,12 +301,18 @@ inline void run(const std::string& cases) {
             require(off.holds == 0 && off.launch > 0, "OFF passive-opening control did not exercise a real paid wave");
             if (swapped) require(on.holds > 0 && on.launch > off.launch && on.value > off.value,
                 "Overlapping visible base defence did not retain and grow the real paid first wave");
+            if (!swapped) require(on.holds == 0 && on.launch == off.launch && on.digest == off.digest,
+                "The separated-turret slot lost its unchanged native early pressure");
             require(on.launch > 0 && on.launch <= MILLI2CYCLES(375000),
                 "Wave defence did not release the paid wave within its six-minute bound and one retry");
             require(on.marched * 2 >= on.members, "Another controller cancelled most of the released first wave");
-            if (swapped) require(on.turretLosses * off.members < off.turretLosses * on.members,
-                "The held paid wave did not reduce first-contact cohort losses to turrets");
         }
+        const auto exposedOff = play("qBotHard", HOUSE_ATREIDES, true, 600, "medium", 0, false);
+        const auto exposedOn = play("qBotHard", HOUSE_ATREIDES, true, 600, "medium", 0, true);
+        require(exposedOff.turretLosses > 0 && exposedOn.holds > 0 && exposedOn.value > exposedOff.value,
+            "The native mirror did not exercise the exposed paid first-wave cohort");
+        require(exposedOn.turretLosses * exposedOff.members < exposedOff.turretLosses * exposedOn.members,
+            "The held paid wave did not reduce first-contact cohort losses to turrets");
         const auto fogOff = play("qBotHard", HOUSE_ATREIDES, true, 180, "medium", 0, false, 400, true, false, 125, true);
         const auto fogOn = play("qBotHard", HOUSE_ATREIDES, true, 180, "medium", 0, true, 400, true, false, 125, true);
         require(fogOff.launch > 0 && fogOn.holds == 0 && fogOn.digest == fogOff.digest
