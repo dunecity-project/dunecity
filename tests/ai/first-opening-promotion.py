@@ -89,7 +89,16 @@ def main():
                 if replay_house is None:
                     env['BALANCE_SCENARIO_STYLE'] = style
                 else:
-                    env['BALANCE_HOUSE_STYLES'] = f'{replay_house}={style}'
+                    # Unlike research styles, real profile rules are captured in the save's revision.
+                    config = census.configparser.ConfigParser(strict=False, interpolation=None)
+                    config.optionxform = str
+                    config.read(ROOT / 'config/QuantBot Config.ini.default')
+                    config.set('Force Concentration', 'FirstRefineryBridge', '1' if arm == 'bridge' else '0')
+                    config.set('Force Concentration', 'FirstMcvSiteRecovery', '1' if arm == 'mcv' else '0')
+                    config_dir = directory / 'profile/config'
+                    config_dir.mkdir(parents=True)
+                    with (config_dir / 'QuantBot Config.ini').open('w') as stream:
+                        config.write(stream)
                     env['BALANCE_FIRST_OPENING_REPLAY'] = str(replay_house)
             failed = True
             try:
@@ -99,8 +108,14 @@ def main():
                     text = (directory / 'run.log').read_text()
                     markers = [line.split('FIRST_OPENING_REPLAY_', 1)[1] for line in text.splitlines()
                                if 'FIRST_OPENING_REPLAY_' in line]
-                    assert any(line.startswith('PASS:') for line in markers), 'Missing native replay PASS'
-                    result = dict(directory=str(directory), markers=markers)
+                    assert any(line.startswith('RESULT:') and refinery.fields(line).get('result') == 'pass'
+                               for line in markers), 'Missing native replay PASS'
+                    digests = [line for line in markers if line.startswith('DIGEST:')]
+                    (output / f'replay-digests-{number:04d}.json').write_text(json.dumps(digests) + '\n')
+                    result = dict(directory=str(directory),
+                                  markers=[line for line in markers if not line.startswith('DIGEST:')],
+                                  digest_samples=len(digests),
+                                  digest_chain_sha256=hashlib.sha256('\n'.join(digests).encode()).hexdigest())
                 else:
                     result = mcv.read_game(directory)
                     assert all(house['players'] == 'qBot' + difficulty.title() for house in result['houses'].values())
@@ -133,7 +148,9 @@ def main():
                     arm = 'mcv' if row['path'] == mcv.FERRYMAN else 'bridge'
                     resumed = play(number, case, arm, house)
                     games.append(resumed)
-                    record.update(start=start, house=house, switch=arm, replay=resumed['markers'], verdict='PASS')
+                    record.update(start=start, house=house, switch=arm, replay=resumed['markers'],
+                                  digest_samples=resumed['digest_samples'],
+                                  digest_chain_sha256=resumed['digest_chain_sha256'], verdict='PASS')
                 else:
                     off, both = play(number, case, 'off'), play(number, case, 'both')
                     games.extend((off, both))

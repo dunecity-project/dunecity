@@ -761,6 +761,11 @@ int runCampaignBalanceProbe() {
             }
         if (helpers != 1) throw std::runtime_error("Helper treatment requires exactly one player-side QuantBot");
     }
+    if (const char* house = std::getenv("BALANCE_FIRST_OPENING_REPLAY")) {
+        FirstRefineryProbe::OpeningReplay::run(game, house, minutes);
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr; pLocalHouse = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
     if (std::getenv("BALANCE_POWER_CONTINUATION")) {
         runPowerContinuation(*game, minutes);
         game.reset(); currentGame = nullptr; pLocalPlayer = nullptr;
