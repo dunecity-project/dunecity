@@ -15,7 +15,7 @@ struct Result {
     int value = 0, members = 0, holds = 0;
 };
 
-Result play(const char* playerClass, HOUSETYPE side, bool swapped, int seconds = 1800,
+Result play(const char* playerClass, HOUSETYPE seatHouse, bool swapped, int seconds = 1800,
             const char* base = "medium", int army = 0) {
     require(!currentGame, "Wave-defence worlds cannot overlap engine globals");
     require(ModManager::instance().setActiveMod("vanilla"), "Wave-defence vanilla fixture missing");
@@ -30,14 +30,16 @@ Result play(const char* playerClass, HOUSETYPE side, bool swapped, int seconds =
     const auto skirmish = ScenarioMatch::parseSkirmish(std::string("size=64,base=") + base
         + ",army=" + std::to_string(army) + ",city=0,seed=7301,tech=9,credits=3000,symmetric=1", 2);
     auto init = ScenarioMatch::makeSkirmishInit(skirmish, options);
-    init.randomSeed = side == HOUSE_HARKONNEN ? 42 : 43;
-    init.setMultiplePlayersPerHouse(false);
-    const auto other = side == HOUSE_HARKONNEN ? HOUSE_ATREIDES : HOUSE_HARKONNEN;
-    GameInitSettings::HouseInfo own(side, 1), enemy(other, 2);
-    own.addPlayerInfo({settings.general.playerName, playerClass});
+    init.randomSeed = seatHouse == HOUSE_HARKONNEN ? 42 : 43;
+    init.setMultiplePlayersPerHouse(true);
+    const auto side = seatHouse == HOUSE_HARKONNEN ? HOUSE_ATREIDES : HOUSE_HARKONNEN;
+    const auto other = seatHouse;
+    GameInitSettings::HouseInfo own(side, 2), enemy(other, 1);
+    own.addPlayerInfo({"Wave-defence candidate", playerClass});
+    enemy.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
     enemy.addPlayerInfo({"Wave-defence control", playerClass});
-    if (swapped) { init.addHouseInfo(enemy); init.addHouseInfo(own); }
-    else { init.addHouseInfo(own); init.addHouseInfo(enemy); }
+    if (swapped) { init.addHouseInfo(own); init.addHouseInfo(enemy); }
+    else { init.addHouseInfo(enemy); init.addHouseInfo(own); }
     auto game = std::make_unique<Game>();
     currentGame = game.get();
     struct Cleanup {
@@ -70,6 +72,7 @@ Result play(const char* playerClass, HOUSETYPE side, bool swapped, int seconds =
     auto& row = result.row;
     row["class"] = playerClass;
     row["house"] = int(side);
+    row["seat_house"] = int(seatHouse);
     row["swapped"] = swapped;
     row["base"] = base;
     row["army"] = army;
