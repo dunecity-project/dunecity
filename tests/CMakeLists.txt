@@ -975,6 +975,23 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
                 --results ${CMAKE_BINARY_DIR}/first-opening-combined-${opening_shard})
             set_tests_properties(quantbot_first_opening_combined_${opening_shard} PROPERTIES TIMEOUT 600 PROCESSORS 2)
         endforeach()
+        foreach(expanded_group IN ITEMS multiplayer lower scenarios)
+            if(expanded_group STREQUAL "multiplayer")
+                set(expanded_shards 108)
+            elseif(expanded_group STREQUAL "lower")
+                set(expanded_shards 16)
+            else()
+                set(expanded_shards 128)
+            endif()
+            math(EXPR expanded_last_shard "${expanded_shards} - 1")
+            foreach(expanded_shard RANGE 0 ${expanded_last_shard})
+                dunecity_add_test(headless research NAME quantbot_first_opening_expanded_${expanded_group}_${expanded_shard} COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_SOURCE_DIR}/tests/ai/first-opening-expanded.py --group ${expanded_group}
+                    --shard ${expanded_shard} --shards ${expanded_shards} --build-dir ${CMAKE_BINARY_DIR}
+                    --results ${CMAKE_BINARY_DIR}/first-opening-expanded-${expanded_group}-${expanded_shard})
+                set_tests_properties(quantbot_first_opening_expanded_${expanded_group}_${expanded_shard} PROPERTIES TIMEOUT 600 PROCESSORS 2)
+            endforeach()
+        endforeach()
         # Headless AI probes in every skirmish engine; the stats-panel probe is GUI and stays macOS-only.
         foreach(ai_mod IN ITEMS vanilla dunecity Dune2R)
             foreach(ai_probe IN ITEMS air-defense shared-spending harvester-safety)

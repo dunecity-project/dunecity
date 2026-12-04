@@ -23,8 +23,8 @@ from probe_profile import finish_game, require_free_space, scratch_dir  # noqa: 
 FERRYMAN = 'data/maps/multiplayer/2P - 128x128 - 1v1 - Sihaya-Ferryman.ini'
 
 
-def read_game(directory):
-    game = refinery.read_result(directory)
+def read_game(directory, expected_houses=2):
+    game = refinery.read_result(directory, expected_houses)
     states, _, _ = census.opening_states(directory)
     game.update(opening=states, site_recovery={}, deployments={})
     for path in (directory / 'profile/ai-decisions').glob('*/events.jsonl'):
