@@ -1,9 +1,10 @@
 # Dune Bench: model versus model
 
-Status: experimental test-only two-seat harness. The opt-in single-seat observer
-route has passed native parity; the arena gates and real matches must also pass
-before any head-to-head scores are published. Existing model-versus-QuantBot rows remain a
-separate benchmark; these scores must not be mixed into that ladder.
+Status: experimental test-only two-seat harness. Observer and two-seat route
+parity passed, and the first 16 model games completed. **Publication is held**
+pending the house/seed/slot controls below. Those games prove the route works,
+not that this setup measures model strength fairly. Existing model-versus-QuantBot
+rows remain a separate benchmark; never mix the two ladders.
 
 ## What the match measures
 
@@ -85,18 +86,29 @@ Fog is off to isolate building choices and avoid conflating them with a scouting
 controller/information policy. Fog-on evaluation is a separate planned suite; the
 native observer still must never disclose information forbidden by the game's rules.
 
-Every unordered pairing plays at least these four cells **per difficulty**:
+The first 16 games used the following four cells per pairing. A is the primary
+model and B is its opponent. The map seed was always 7301; the separate game
+seed controls the match's random stream and is shared by both houses:
 
-| Primary model's house | Game seed | Start slot | Swap starts |
-|---|---:|---:|---|
-| Harkonnen | 42 | 0 | false |
-| Harkonnen | 42 | 1 | true |
-| Atreides | 43 | 0 | false |
-| Atreides | 43 | 1 | true |
+| Cell | A house | B house | Shared game seed | A slot | B slot |
+|---|---|---|---:|---:|---:|
+| H42-p0 | Harkonnen | Atreides | 42 | 0 | 1 |
+| H42-p1 | Harkonnen | Atreides | 42 | 1 | 0 |
+| A43-p0 | Atreides | Harkonnen | 43 | 0 | 1 |
+| A43-p1 | Atreides | Harkonnen | 43 | 1 | 0 |
 
-The opponent occupies the other house/slot. This balances the measured QuantBot
-house effect and the two starting layouts (including the known 4-tile versus
-10-tile rocket-turret spacing). Symmetric terrain does not imply identical kits.
+All four used the same symmetric 64x64 terrain, medium base, no army, tech 9,
+3000 credits, fog off, Hard commanders and 30-minute limit. B does **not** get
+game seed 43 when A gets 42, or vice versa.
+
+Although each model received both houses and both slots, its house was confounded
+with the game seed. That is not a complete crossed block. Harkonnen won seven of
+eight games across the M4 mirror and Sonnet–M4 pairings, and all 16 games ended
+by elimination in approximately 7–11 game minutes. This is a warning, not proof
+of the cause or a model ranking. The known 4-tile versus 10-tile rocket-turret
+spacing also means symmetric terrain does not imply symmetric ready-made kits.
+Keep the 16 as route evidence only; do not publish them as comparisons until the
+free controls have been reviewed and publication explicitly cleared.
 
 The old single-seat setup adds an idle human to the controlled QuantBot house.
 `House::isAI` and controller initialization can therefore differ from ordinary
@@ -134,6 +146,95 @@ assets, with no seat-specific rule mutation. Require identical initial, intermed
 and terminal digests, not just an identical winner. The parity test is evidence
 only once the queue reports PASS; design intent is not proof.
 
+## Setup calibration before model comparison
+
+Both-`none` equality with detached all-AI proves that the observer/seat route
+does not change that ordinary game. It does **not** prove that the ordinary game,
+its factions, its start kits or its random streams are balanced.
+
+The no-model calibration freezes native source
+`764964d1e9ca8093dbb9c6380ae3695bcfdcfeb0` and the qualified AWS runtime. QuantBot
+owns building and armies on both houses, with both external presets `none` and a
+real houseless observer. No provider credentials or model calls are needed.
+
+Cross these factors for the medium-base start before another model comparison:
+
+| Factor | Values |
+|---|---|
+| Map seed | 7301 through 7312: 12 independent terrain/start-layout blocks |
+| Shared game seed | 42 and 43, each used for **both** primary houses |
+| Primary house | Harkonnen and Atreides |
+| Primary slot | 0 and 1 |
+| Equal QuantBot difficulty | Medium, Hard and Brutal |
+
+This is 288 runs, including the original H42/A43 cells and missing H43/A42 cells
+on map 7301. Each house/game-seed/slot/difficulty combination gets 12 map seeds.
+There are 144 physical setups plus their primary-role complements: do not count
+the complements as independent samples. Compare physical house winners and
+terminal cycles across complements; team-label changes can change a deep digest
+without changing the physical game.
+
+Retain per-run source/binary/data identities, both houses' physical slots,
+map/game seeds, difficulty, start geometry, winner house, native end cycle and
+digest. Report wins by house, game seed and slot, separately by difficulty;
+time limits, mutual eliminations, failures and primary-role discrepancies remain
+separate. Cluster any uncertainty by map-seed block, not by duplicated role.
+The 42/43 contrast tests the observed confound, not every possible game seed.
+The control results are pending; no house or slot effect is declared absent.
+
+### Proposed complete blocks
+
+For a fixed map seed M, game seed S, start type T and difficulty D, every pairing
+must complete all four rows:
+
+| A house | B house | Shared game seed | A slot | B slot |
+|---|---|---|---:|---:|
+| Harkonnen | Atreides | S | 0 | 1 |
+| Harkonnen | Atreides | S | 1 | 0 |
+| Atreides | Harkonnen | S | 0 | 1 |
+| Atreides | Harkonnen | S | 1 | 0 |
+
+The revised design must also keep physical roster order, team/player identities
+and observer initialization independent of the labels “primary” and “opponent”.
+Record these in the controls. Prefer fixed house-based identities and a canonical
+opening application priority, alternating houses by paired submission thereafter:
+both models then receive that opening priority when assigned the same house,
+rather than A always receiving it. If the current hooks couple any of these to
+the primary seat, decouple them on the test side and repeat none/ordinary parity
+before claiming the revised design is proven. These are proposed acceptance
+conditions, not a claim that source 764964d1 already satisfies them.
+
+Thus each model gets each house and slot on the **same** random stream. Repeating
+this for S=42 and S=43 is eight games per start/difficulty, not the old four.
+Predeclare further map/game-seed blocks, rather than picking favourable seeds.
+Keep per-game evidence from incomplete blocks but mark it pending: pairing scores
+and model summaries use only complete balanced blocks. A forfeit resolves its
+cell; a void does not and must replay that exact cell, with spending retained.
+Do not average away a primary-role discrepancy or tune one side's commander to
+force parity. Diagnose it before accepting further model comparisons.
+
+### Second start: existing fortress, no army
+
+Use the existing suite's `g64-s7301-fortress-a0` start family: generated symmetric
+64x64 terrain, fortress base, no starting army (`army_selector=0`, budget 0),
+no city, tech 9, 3000 credits and a 45-minute native limit. Preserve equal
+commanders and fog off. The existing suite contains Medium/Hard/Brutal variants;
+use the fully crossed blocks above, not its historical H42/A43 assignment.
+
+The intended distinction is durable ready-made defence and production supporting
+economic reinforcement/attrition decisions, rather than a first-wave knockout.
+Keeping the starting army empty avoids replacing the building benchmark with a
+battle between two large initial armies. This is a design inference, not measured
+proof that fortress games last longer. Apply the same free calibration before
+model calls, compare elimination-time distributions and production before first
+contact, and reject the “longer-horizon” label if it remains the same early race.
+
+Report medium and fortress scores separately. A combined pairing score gives
+the two starts equal weight only after each has complete balanced blocks.
+The revised comparison suite needs a new experimental version; never rewrite the
+old 0.1 route-proof manifest/results to make them appear retrospectively balanced.
+
+
 ## Scoring and comparison
 
 Keep a per-game row and per-pairing breakdown by difficulty, model/harness identity,
@@ -143,16 +244,17 @@ elimination or double forfeit earns 0.5/0.5. A single forfeit earns 0/1. Voids e
 no points and are excluded from denominators; retain their calls/costs separately.
 Never award a win using surviving army value or income at a time limit.
 
-The head-to-head matrix shows counts of wins, losses, time limits, draws and
-forfeits from the first game. Numeric pairing points rates are **suppressed until
-20 balanced resolved games per pairing**, five independent four-cell blocks.
-A model's round-robin summary, total points / total resolved games, is also
-suppressed until every pairing in its declared roster meets that threshold.
-Compare summaries only for the same opponent roster, difficulty and balanced
-cell counts; otherwise mark the round robin incomplete. Four games per pairing
-is a fairness smoke, never a rating. Twenty is an exploratory comparison, not
-a calibrated skill estimate; no Elo/Bradley-Terry fit is justified by this sample.
-Draws and time limits remain separate counts even though both award half a point.
+The matrix may show per-game outcomes and explicitly pending blocks once
+publication is cleared. Pairing totals use complete balanced blocks only.
+Numeric pairing points rates are **suppressed until 20 balanced resolved games
+per pairing per start type**, five independent four-cell map/game-seed blocks.
+A two-start aggregate therefore needs at least 40 games per pairing, not four.
+A model's round-robin summary is also suppressed until every pairing in its
+declared roster meets both starts' thresholds. Use total points / resolved games
+within each start, then equal-weight the starts; compare only the same roster,
+difficulty, native identity and declared blocks. No Elo/Bradley-Terry fit is
+justified by this exploratory minimum. Draws and time limits remain separate
+counts even though both award half a point. The held 16 games have no rating.
 
 ## Cost and scheduling
 
@@ -163,31 +265,35 @@ charge. Provider-reported API-equivalent cost estimates are labelled separately,
 never counted as actual API spending. Never mix paid API and subscription
 throughput claims.
 
-For N distinct models, the minimum round robin is N(N-1)/2 unordered pairings,
-4 games each, per difficulty. The planning estimate below assumes $0.25 per M4
-model-game, hence $0.50 per two-M4 game. These are estimates from the earlier
-single-seat workload, not a spend cap or measured versus prices. Different game
-lengths, models and harnesses change both sides' token use.
+For N distinct models there are N(N-1)/2 unordered pairings. A complete block
+costs four games **per map/game seed, start and difficulty**. Two game seeds and
+two starts cost 16 games per pairing before repeats. The planning estimates below
+use $0.25 per M4 side, hence $0.50 per two-M4 game; the longer fortress workload
+has not been priced and could cost more.
 
-| Models | Pairings | Games at 4/pair | Model-games | M4-equivalent API estimate | Games at 20/pair |
+| Models | Pairings | Games: one seed/start | M4-equivalent estimate | Games: two seeds/two starts | M4-equivalent estimate |
 |---:|---:|---:|---:|---:|---:|
-| 4 | 6 | 24 | 48 | $12 | 120 |
-| 6 | 15 | 60 | 120 | $30 | 300 |
-| 11 | 55 | 220 | 440 | $110 | 1100 |
+| 4 | 6 | 24 | $12 | 96 | $48 |
+| 6 | 15 | 60 | $30 | 240 | $120 |
+| 11 | 55 | 220 | $110 | 880 | $440 |
 
-A Flash side is provisionally about $0.05/model-game using its approximately
-one-fifth M4 token prices; this is not a measured versus cost. First run four Hard
-M4 mirrors (~$2 API total), then four M4 versus Flash (~$1.20), then four Sonnet
-subscription versus M4 (~$1). This 12-game mechanical smoke costs roughly $4.20 API,
-plus subscription allocation. After mechanics hold, four Sonnet versus Flash games
-(~$0.20) complete a first affordable three-model Hard round robin: 12 comparative
-games plus four mirror controls, 16 total, roughly $4.40 API. Do not call this a rank.
-Then repeat independent balanced seed blocks to 20 games/pairing only after reviewing
-observed costs and the smoke's forfeit/void/fairness evidence.
+The historical 16-game route smoke cost an estimated $2.22486694 in usage-priced
+API charges, versus its $4.40 plan. Sonnet's $5.733938 API-equivalent receipt is
+not additional subscription cash spending. This does not establish a price for
+the corrected, longer-horizon suite.
+
+The next affordable order is free calibration first, then (only after clearance)
+same-seed crossed M4 mirrors: eight ready-medium games covering seeds 42/43,
+then eight fortress games after that start is calibrated. A three-model round
+robin with both seeds and starts adds 48 comparative games. The resulting
+64-game proposal is roughly $17.60 API using the old M4/Flash price assumptions,
+plus subscription allocation; it is an estimate, not spending authorization.
+Review actual control/game lengths and costs before approving it. Stop all
+further model calls while the present publication hold remains.
 
 MiniMax-only games run through AwsSeat's existing AWS queue authority, with its key
 only in process memory/environment, never AWS disk. Subscription games run on the
-Mini, at most two owned matches at once, without touching the existing test queue.
+Mini, one owned match at a time under the shared admission gate, preserving test priority.
 No independent worker starts, cancellations or provider fallback are authorized.
 
 ## Runner and public data integration
@@ -224,9 +330,13 @@ python3 tools/dune-bench-versus/run.py --runtime /immutable/runtime \
   --opponent-engine minimax --opponent-model MiniMax-M3.1-Flash
 ```
 
-It runs the four manifest cells serially and resumes only unresolved cells.
-An external builder uses `--engine command --command 'your-builder {model}'`
-and a complete public `--harness-file`; the opponent has the same prefixed flags.
+The archived 0.1 entry point runs its four route-proof cells; it is not the
+corrected comparison schedule. After calibration and the version-one base lands,
+the public adapter must enforce complete same-seed blocks and resume only
+unresolved cells. An external builder uses `--engine command`, an explicit
+`--model`, `--command 'your-builder {model}'` and a complete public
+`--harness-file`; the opponent has the same prefixed flags. Non-MiniMax engines
+require explicit model identifiers, never an implicit MiniMax label or fallback.
 Separate `--harness` and `--opponent-harness` files configure observation, reports,
 strategy and effort; neither can override the shared timing or native authority.
 Provider keys are read from the environment into the API client, never arguments.
