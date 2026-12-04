@@ -137,6 +137,8 @@ public:
         Coord           position;
         unsigned char   angle;
         ATTACKMODE      attackmode;
+        int sourceAngle = -1;
+        unsigned char sourceEditorAngle = 0;
     };
 
     /**
@@ -400,6 +402,7 @@ private:
     std::string                     lastSaveName;
     std::unique_ptr<INIFile>        loadedINIFile;
     Projection loadedProjection;
+    std::map<std::string, std::vector<std::string>> projectedKeyOrder;
     std::vector<std::string> nonRoundTripSections;
     bool loadedAsCopy = false;
     bool mapLoadFailed = false;

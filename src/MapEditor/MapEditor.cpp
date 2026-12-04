@@ -545,22 +545,59 @@ void MapEditor::loadMap(const std::string& filepath) {
     INIMapEditorLoader INIMapEditorLoader(this, loadedINIFile.get());
     loadedProjection = projectMapData();
     nonRoundTripSections.clear();
-    // Retain the source verbatim when a collection contains values the editor
-    // normalizes (for example infantry facings or legacy aliases). Terrain can
-    // still be edited; changing that collection must not silently replace it.
-    const auto normalized = [](std::string value) {
-        value.erase(std::remove_if(value.begin(), value.end(),
-            [](unsigned char c) { return std::isspace(c); }), value.end());
-        return strToLower(value);
+    // Compare gameplay values, not legacy spellings or repeat encodings.
+    // Truly unrepresented records still protect their collection from rewrites.
+    const auto normalized = [this](const std::string& section, const std::string& key, const std::string& value) {
+        auto fields = splitStringToStringVector(value);
+        auto house = getHouseByName(fields[0]);
+        if(house == HOUSE_INVALID) {
+            for(const auto& player : players)
+                if(!player.sourceSection.empty() && strToLower(player.sourceSection) == strToLower(fields[0])) {
+                    house = player.house;
+                    break;
+                }
+        }
+        fields[0] = std::to_string(static_cast<int>(house));
+        const auto integer = [](const std::string& text) { return std::to_string(std::stoll(text)); };
+        if(section == "units" || section == "structures" || section == "reinforcements")
+            fields[1] = std::to_string(getItemIDByName(fields[1]));
+        if(section == "units") {
+            for(int i : {2, 3, 4}) fields[i] = integer(fields[i]);
+            fields[5] = std::to_string(static_cast<int>(getAttackModeByName(fields[5])));
+        } else if(section == "structures") {
+            if(strToLower(key).rfind("gen", 0) == 0) {
+                fields.push_back("256");
+                fields.push_back(key.substr(3));
+            }
+            fields[2] = integer(fields[2]);
+            fields[3] = integer(fields[3]);
+        } else if(section == "teams") {
+            fields[1] = std::to_string(static_cast<int>(getAITeamBehaviorByName(fields[1])));
+            fields[2] = std::to_string(static_cast<int>(getAITeamTypeByName(fields[2])));
+            fields[3] = integer(fields[3]);
+            fields[4] = integer(fields[4]);
+        } else {
+            const bool repeat = fields[3].back() == '+' || (fields.size() == 5 && fields[4] == "+");
+            fields[2] = std::to_string(static_cast<int>(getDropLocationByName(fields[2])));
+            fields[3] = integer(fields[3]);
+            fields.resize(5);
+            fields[4] = repeat ? "1" : "0";
+        }
+        std::string result;
+        for(const auto& field : fields) {
+            result += field;
+            result += ',';
+        }
+        return result;
     };
     for(const auto* section : {"units", "structures", "teams", "reinforcements"}) {
         std::vector<std::string> sourceValues, projectedValues;
         if(loadedINIFile->hasSection(section))
             for(const auto& key : loadedINIFile->getSection(section))
-                sourceValues.push_back(normalized(key.getStringValue()));
+                sourceValues.push_back(normalized(section, key.getKeyName(), key.getStringValue()));
         const auto found = loadedProjection.find(section);
         if(found != loadedProjection.end())
-            for(const auto& key : found->second) projectedValues.push_back(normalized(key.second));
+            for(const auto& key : found->second) projectedValues.push_back(normalized(section, key.first, key.second));
         std::sort(sourceValues.begin(), sourceValues.end());
         std::sort(projectedValues.begin(), projectedValues.end());
         if(sourceValues != projectedValues) nonRoundTripSections.emplace_back(section);
@@ -611,13 +648,18 @@ void MapEditor::saveMap(const std::string& filepath) {
         if(previous != loadedProjection.end() && previous->second == section.second) continue;
         const bool collection = section.first == "units" || section.first == "structures"
             || section.first == "teams" || section.first == "reinforcements" || section.first == "choam";
-        if(collection) loadedINIFile->clearSection(section.first);
-        else if(previous != loadedProjection.end()) {
+        if(collection) {
+            loadedINIFile->clearSection(section.first);
+            for(const auto& key : projectedKeyOrder.at(section.first))
+                loadedINIFile->setStringValue(section.first, key, section.second.at(key));
+            continue;
+        }
+        if(previous != loadedProjection.end()) {
             for(const auto& key : previous->second)
                 if(!section.second.count(key.first)) loadedINIFile->removeKey(section.first, key.first);
         }
         for(const auto& key : section.second) {
-            if(collection || previous == loadedProjection.end() || !previous->second.count(key.first)
+            if(previous == loadedProjection.end() || !previous->second.count(key.first)
                || previous->second.at(key.first) != key.second)
                 loadedINIFile->setStringValue(section.first, key.first, key.second);
         }
@@ -673,11 +715,16 @@ MapEditor::Projection MapEditor::projectMapData() {
     auto original = std::move(loadedINIFile);
     loadedINIFile = std::make_unique<INIFile>(false, "");
     Projection result;
+    projectedKeyOrder.clear();
     try {
         serializeMapData();
-        for(const auto& section : *loadedINIFile)
-            for(const auto& key : section)
-                result[strToLower(section.getSectionName())][strToLower(key.getKeyName())] = key.getStringValue();
+        for(const auto& section : *loadedINIFile) {
+            const auto name = strToLower(section.getSectionName());
+            for(const auto& key : section) {
+                result[name][key.getKeyName()] = key.getStringValue();
+                projectedKeyOrder[name].push_back(key.getKeyName());
+            }
+        }
     } catch(...) {
         loadedINIFile = std::move(original);
         throw;
@@ -987,7 +1034,8 @@ void MapEditor::serializeMapData() {
 
         int angle = (int) unit.angle;
 
-        angle = (((NUM_ANGLES - angle) + 2) % NUM_ANGLES) * 32;
+        angle = (unit.sourceAngle >= 0 && unit.angle == unit.sourceEditorAngle) ? unit.sourceAngle
+            : (((NUM_ANGLES - angle) + 2) % NUM_ANGLES) * 32;
 
         std::string unitValue = house2housename[unit.house] + "," + getItemNameByID(unit.itemID) + "," + std::to_string(unit.health)
                                 + "," + std::to_string(position) + "," + std::to_string(angle) + "," + getAttackModeNameByMode(unit.attackmode);
@@ -997,10 +1045,12 @@ void MapEditor::serializeMapData() {
 
     loadedINIFile->clearSection("STRUCTURES");
     loadedINIFile->removeSection("WINDTRAPUPGRADES");
+    int nextGeneratedStructureID = -1;
     for(const Structure& structure : structures) {
         int position = (logicalOffsetY+structure.position.y) * logicalSizeX + (logicalOffsetX+structure.position.x);
 
-        if((structure.itemID == Structure_Slab1) || (structure.itemID == Structure_Slab4) || (structure.itemID == Structure_Wall) || (structure.itemID == Structure_Road)) {
+        if(structure.health == 256 && ((structure.itemID == Structure_Slab1) || (structure.itemID == Structure_Slab4)
+           || (structure.itemID == Structure_Wall) || (structure.itemID == Structure_Road))) {
             std::string structureKey = fmt::sprintf("GEN%.3d", position);
 
             std::string structureValue = house2housename[structure.house] + "," + getItemNameByID(structure.itemID);
@@ -1009,7 +1059,16 @@ void MapEditor::serializeMapData() {
 
         } else {
 
-            std::string structureKey = fmt::sprintf("ID%.3d", structure.id);
+            int id = structure.id;
+            if(id < 0) {
+                if(nextGeneratedStructureID < 0) {
+                    nextGeneratedStructureID = 0;
+                    for(const auto& placed : structures)
+                        nextGeneratedStructureID = std::max(nextGeneratedStructureID, placed.id + 1);
+                }
+                id = nextGeneratedStructureID++;
+            }
+            std::string structureKey = fmt::sprintf("ID%.3d", id);
 
             std::string structureValue = house2housename[structure.house] + "," + getItemNameByID(structure.itemID) + "," + std::to_string(structure.health) + "," + std::to_string(position);
 

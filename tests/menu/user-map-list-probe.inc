@@ -17,6 +17,7 @@ void verifyEditorInstalledMaps() {
     audit << "map\tmod\tbucket\tlimitations\n";
     int loaded = 0, refused = 0, locked = 0;
     std::string editableSource;
+    bool editedUnits = false, editedStructures = false, editedTeams = false, editedRepeat = false;
     MapEditor editor;
     for(const auto& directory : sources) {
         menuRequire(!directory.empty(), "Installed map source is missing");
@@ -89,6 +90,37 @@ void verifyEditorInstalledMaps() {
             menuRequire(readCompleteFile(path) == original, "Editor save changed shipped map bytes");
             for(const auto& section : editor.nonRoundTripSections)
                 SDL_Log("EDITOR_MAP_SECTION_READ_ONLY: %s: [%s]", file.c_str(), section.c_str());
+            bool changedCollection = false;
+            if(editor.nonRoundTripSections.empty()) {
+                if(!editedUnits && !editor.getUnitList().empty()) {
+                    editor.getUnitList().front().health = 128;
+                    editedUnits = changedCollection = true;
+                }
+                if(!editedStructures && !editor.getStructureList().empty()) {
+                    editor.getStructureList().front().health = 128;
+                    editedStructures = changedCollection = true;
+                }
+                if(!editedTeams && !editor.getAITeams().empty()) {
+                    ++editor.getAITeams().front().minUnits;
+                    ++editor.getAITeams().front().maxUnits;
+                    editedTeams = changedCollection = true;
+                }
+                if(!editedRepeat) {
+                    const auto repeat = std::find_if(editor.getReinforcements().begin(), editor.getReinforcements().end(),
+                        [](const auto& delivery) { return delivery.bRepeat; });
+                    if(repeat != editor.getReinforcements().end()) {
+                        ++repeat->droptime;
+                        editedRepeat = changedCollection = true;
+                    }
+                }
+            }
+            if(changedCollection) {
+                const auto expected = editor.projectMapData();
+                editor.saveMap(copy);
+                editor.loadMap(copy);
+                menuRequire(editor.loadedProjection == expected, "Editing an aliased map collection changed unrelated data or its order");
+                menuRequire(readCompleteFile(path) == original, "Collection editing changed the shipped original");
+            }
             fs::remove(copy);
             fs::remove(copy + ".workshop.ini");
             ++loaded;
@@ -96,6 +128,8 @@ void verifyEditorInstalledMaps() {
                && source.getIntValue("BASIC", "Version", 1) == 2) editableSource = path;
         }
     }
+    menuRequire(editedUnits && editedStructures && editedTeams && editedRepeat,
+                "Shipped-map checks did not exercise editable units, structures, teams and repeating reinforcements");
     // Exercise a real installed/community source, a collision, an actual terrain
     // edit, and the same Custom Game picker that will offer the resulting copy.
     menuRequire(!editableSource.empty(), "No shipped map is available for the editing check");
@@ -112,7 +146,7 @@ void verifyEditorInstalledMaps() {
         authored.setStringValue("Player1", "EditorPreserveUnknown", "authored team data");
         authored.setStringValue("CityScenario", "EditorPreserveUnknown", "authored city data");
         // A diagonal infantry facing is normalized by the editor model. It must
-        // remain in an untouched collection, and a lossy rewrite must be refused.
+        // remain unchanged when the unit's health, but not its facing, is edited.
         authored.setStringValue("UNITS", "ID999999", "Player1,Soldier,256,0,32,Guard", false);
         authored.saveChangesTo(community);
         INIFile sidecar(false, "");
@@ -159,18 +193,15 @@ void verifyEditorInstalledMaps() {
                 && edited.getStringValue("CityScenario", "EditorPreserveUnknown") == "authored city data",
                 "Edited copy stripped attribution, team data or city data");
     menuRequire(readCompleteFile(community) == protectedBytes, "Editing changed the community original");
-    const auto preservedCopy = readCompleteFile(copy);
     auto unit = std::find_if(editor.getUnitList().begin(), editor.getUnitList().end(),
         [](const auto& entry) { return entry.id == 999999; });
     menuRequire(unit != editor.getUnitList().end(), "Unsupported-facing test unit did not load");
     unit->health = 128;
-    bool refusedLossyRewrite = false;
-    try { editor.saveMap(copy); }
-    catch(const std::runtime_error& error) {
-        refusedLossyRewrite = std::string(error.what()).find("[units]") != std::string::npos;
-    }
-    menuRequire(refusedLossyRewrite && readCompleteFile(copy) == preservedCopy,
-                "Editing normalized object data silently rewrote an authored collection");
+    editor.saveMap(copy);
+    const INIFile changedObjects(copy);
+    const auto savedUnit = splitStringToStringVector(changedObjects.getStringValue("UNITS", "ID999999"));
+    menuRequire(savedUnit.size() == 6 && savedUnit[2] == "128" && savedUnit[4] == "32",
+                "Editing a unit lost its original facing or failed to save its health");
     {
         CustomPlaySetup setup; setup.mods = ModManager::instance().listModChoices(); setup.rules = effectiveGameOptions;
         CustomGameMenu chooser(false, false, &setup);

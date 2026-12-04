@@ -459,7 +459,8 @@ void INIMapEditorLoader::loadUnits()
                 // skip unit for unused house
                 continue;
             } else if(houseID == HOUSE_INVALID) {
-                logWarning(key.getLineNumber(), "Invalid house string for '" + UnitStr + "': '" + HouseStr + "'!");
+                logWarning(key.getLineNumber(), "The " + UnitStr + " belongs to '" + HouseStr
+                    + "', but the map does not define that player. The original map has not been changed.");
                 continue;
             }
 
@@ -474,6 +475,7 @@ void INIMapEditorLoader::loadUnits()
                 logWarning(key.getLineNumber(), "Invalid rotation string: '" + rotation + "'!");
                 angle = 64;
             }
+            const int sourceAngle = angle;
             angle = (angle+16)/32;
             angle = ((NUM_ANGLES - angle) + 2) % NUM_ANGLES;
 
@@ -490,7 +492,8 @@ void INIMapEditorLoader::loadUnits()
 
             int iHealth;
             if(!parseString(health, iHealth) || (iHealth < 0) || (iHealth > 256)) {
-                logWarning(key.getLineNumber(), "Invalid health string: '" + health + "'!");
+                logWarning(key.getLineNumber(), "The " + UnitStr + " for '" + HouseStr + "' has health " + health
+                    + "; the editor supports health from 0 to 256. The original map has not been changed.");
                 iHealth = 256;
             }
 
@@ -513,6 +516,8 @@ void INIMapEditorLoader::loadUnits()
             }
 
             pMapEditor->units.emplace_back(unitID, houseID, itemID, iHealth, Coord(getXPos(pos),getYPos(pos)), (unsigned char) angle, attackmode);
+            pMapEditor->units.back().sourceAngle = sourceAngle;
+            pMapEditor->units.back().sourceEditorAngle = static_cast<unsigned char>(angle);
 
         } else {
             logWarning(key.getLineNumber(), "Invalid unit key: '" + key.getKeyName() + "'!");
@@ -604,7 +609,8 @@ void INIMapEditorLoader::loadStructures()
 
             int iHealth;
             if(!parseString(health, iHealth) || (iHealth < 0) || (iHealth > 256)) {
-                logWarning(key.getLineNumber(), "Invalid health string: '" + health + "'!");
+                logWarning(key.getLineNumber(), "The " + BuildingStr + " for '" + HouseStr + "' has health " + health
+                    + "; the editor supports health from 0 to 256. The original map has not been changed.");
                 iHealth = 256;
             }
 
