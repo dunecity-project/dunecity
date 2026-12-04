@@ -34,6 +34,42 @@ int sites(const House* house, Uint32 item) {
     return count;
 }
 
+void airSnapshot(Game& game, const House* house, const char* phase, Uint32 first) {
+    AITelemetry::Record row, aircraft, producers;
+    for (Uint32 item : {Unit_Ornithopter, Unit_EliteOrnithopter, Unit_Carryall, Unit_AmbientAirplane, Unit_AmbientHelicopter}) {
+        aircraft.set(getItemNameByID(item), AITelemetry::Record()
+            .set("owned", house->getNumItems(item)).set("queued", queued(house, item))
+            .set("built", house->getNumBuiltItems(item)).set("lost", house->getNumLostItems(item)));
+    }
+    for (const auto* structure : structureList) {
+        if (structure->getOwner() != house) continue;
+        const Uint32 item = structure->getItemID();
+        if (item != Structure_HighTechFactory && item != Structure_StarPort && item != Structure_Airport) continue;
+        AITelemetry::Record producer;
+        producer.set("type", getItemNameByID(item)).set("health", structure->getHealth().lround());
+        if (structure->isABuilder()) {
+            const auto* builder = static_cast<const BuilderBase*>(structure);
+            AITelemetry::Record queue;
+            for (const auto& order : builder->getBuildList())
+                if (order.num > 0) queue.set(getItemNameByID(order.itemID), order.num);
+            producer.set("queue", queue).set("queue_size", builder->getProductionQueueSize())
+                .set("upgrade", builder->getCurrentUpgradeLevel()).set("upgrading", builder->isUpgrading())
+                .set("hold", builder->isOnHold()).set("ornithopter_available", builder->isAvailableToBuild(Unit_Ornithopter));
+        } else if (item == Structure_Airport) {
+            producer.set("can_buy", static_cast<const Airport*>(structure)->canBuyAirplane());
+        }
+        producers.set(std::to_string(structure->getObjectID()), producer);
+    }
+    const auto& rules = game.getGameInitSettings().getGameOptions();
+    row.set("phase", phase).set("house", house->getHouseID()).set("cycle", game.getGameCycleCount())
+        .set("elapsed", game.getGameCycleCount() - first).set("credits", house->getCredits())
+        .set("income_total", int64_t(house->getHarvestedSpice().lround()) + house->getCityTaxReceipts().lround())
+        .set("air_limit_reached", house->isAirUnitLimitReached()).set("ground_limit_reached", house->isGroundUnitLimitReached())
+        .set("unit_cap_override", rules.maximumNumberOfUnitsOverride).set("plane_purchase", rules.cityPlanePurchase)
+        .set("plane_bombing", rules.cityPlaneBombing).set("aircraft", aircraft).set("producers", producers);
+    SDL_Log("FACTORY_SAVE_AIR: %s", row.json().c_str());
+}
+
 void snapshot(Game& game, const char* phase, Uint32 first) {
     for (int h = 0; h < NUM_HOUSES; ++h) if (const auto* house = game.getHouse(h)) {
         auto row = stock(house);
@@ -41,6 +77,7 @@ void snapshot(Game& game, const char* phase, Uint32 first) {
             .set("elapsed", game.getGameCycleCount() - first).set("credits", house->getCredits()).set("tech", house->getTechLevel());
         if (std::string_view(phase) == "loaded") row.set("lf_sites", sites(house, Structure_LightFactory)).set("hf_sites", sites(house, Structure_HeavyFactory));
         SDL_Log("FACTORY_SAVE_HOUSE: %s", row.json().c_str());
+        airSnapshot(game, house, phase, first);
     }
     // Reuse the full roster, structures, queues, power and city-tax snapshot.
     ResearchLabContinuation::snapshot(game, phase);
