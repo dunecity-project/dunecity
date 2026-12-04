@@ -3,8 +3,10 @@
 
 Default: all 146 manifest cells, each using seat-none, plus the existing
 ordinary/observer integrity fixture. --tier selects unchanged manifest cells.
---prepare-only schedules one runtime-validation/export unit, with no native games,
-so its exact probe can be authorized before submitting the control schedule.
+--prepare-only schedules one runtime-validation/export unit: zero collector or
+integrity launches and no observer-probe game. The queue may independently run
+its free ordinary parity, which is not native-control evidence.
+The exported exact probe can then be authorized before submitting the controls.
 Preparation alone builds; listing and reporting never launch native work.
 Collected evidence is flat, with an explicit original-path/checksum index.
 """
@@ -262,7 +264,9 @@ def validate_unit(args, game, envelope, results):
     if game['kind'] == 'preparation':
         prepared = loaded('preparation.json')
         require(prepared['schema_version'] == 1 and prepared['kind'] == 'native-runtime-preparation'
-                and prepared['native_games'] == 0 and prepared['admission_granted'] is False
+                and prepared['scope'] == 'adapter-preparation-unit'
+                and prepared['collector_launches'] == prepared['integrity_launches'] == prepared['observer_probe_games'] == 0
+                and prepared['admission_granted'] is False
                 and prepared['validated_by'] == 'tools/dune-bench/prepare.py:prepare'
                 and prepared['runtime_receipt'] == str(Path(runtime['runtime_dir']) / 'runtime.json')
                 and prepared['runtime_receipt_sha256'] == envelope['files']['runtime.json']['sha256']
@@ -409,7 +413,9 @@ def play(args, scratch, binary, game):
             validated = prepare.prepare(root, Path(runtime['native_build_dir']), Path(runtime['runtime_dir']), jobs=4)
             require(validated == runtime and digest(receipt) == files['runtime.json']['sha256'],
                     'Prepared runtime changed during full validation')
-            prepared = dict(schema_version=1, kind='native-runtime-preparation', native_games=0,
+            prepared = dict(schema_version=1, kind='native-runtime-preparation', scope='adapter-preparation-unit',
+                            collector_launches=0, integrity_launches=0, observer_probe_games=0,
+                            queue_owned_parity='Independent queue preparation; not observed here or counted as controls.',
                             admission_granted=False, validated_by='tools/dune-bench/prepare.py:prepare',
                             validated_at_unix=time.time(), runtime_receipt=str(receipt),
                             runtime_receipt_sha256=files['runtime.json']['sha256'],
@@ -532,7 +538,7 @@ parser.add_argument('--results', required=True, help='Permanent flat control rec
 parser.add_argument('--build-dir', default=str(root / 'build'), help='Queue build identity; never reconfigured by this driver')
 parser.add_argument('--tier', choices=('smoke', 'core', 'full', 'all'), default='all')
 parser.add_argument('--prepare-only', action='store_true',
-                    help='Schedule only full runtime validation/export; no collector, integrity fixture or native game')
+                    help='Only validate/export runtime: no collector/integrity/observer game; queue ordinary parity is separate')
 parser.add_argument('--source-sha', type=source_sha, help='Optional exact expected native source, also checked by read-only reporting')
 parser.add_argument('--wall-timeout', type=positive, default=1800, help='Existing collector\'s per-native-operation wall bound')
 parser.add_argument('--scratch', help='Existing managed scratch root; otherwise lease scratch for standalone execution')
