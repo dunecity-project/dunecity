@@ -15,6 +15,7 @@ import sys
 import time
 from agent_seat import arguments, game_from_args
 from agent_seat_report import ManagementReport, compact_state
+from agent_seat_watch import write_watch_page
 
 INSTRUCTIONS = """You are DuneCity's economy and production planner. QuantBot moves the army,
 defends and drives harvesters. You choose EVERY building, unit, upgrade and research item.
@@ -479,6 +480,8 @@ def main():
     parser.add_argument('--dataset', nargs='?', type=Path,
                         const=Path('/Users/stefan/Documents/projects/outputs/agent-seat-dataset'),
                         help='Append this finished game to the curated dataset (optional output directory; OFF by default)')
+    parser.add_argument('--watch-page', action='store_true',
+                        help='Save RESULTS/watch.html: an offline build timeline, not an engine replay')
     parser.set_defaults(minutes=20)
     args = parser.parse_args()
     if args.min_decision_seconds is None:
@@ -642,6 +645,8 @@ def main():
                              f"tokens {token_usage.get('total', 'unreported')}; producer idle "
                              f"{idle_seconds:.1f}/{available_seconds:.1f}s.\n")
         (game.results / 'score.json').write_text(json.dumps(final, indent=2) + '\n')
+        if args.watch_page:
+            write_watch_page(game.results)
     if args.lesson_command:
         memory_hook(args.lesson_command, final, args.results, 'lesson', args.agent_timeout)
     if args.dataset is not None:
