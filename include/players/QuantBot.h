@@ -2942,6 +2942,9 @@ private:
     /// Net-income buckets, a legal next technology and its bounded savings plan.
     bool simpleTechPolicyActive() const;
     bool rushOpeningActive(int completedArmyValue) const;
+    bool rushStartKitAllowsOpening() const;
+    bool rushFirstWaveActive() const;
+    int rushFirstWaveReadiness(int required) const;
     bool rushPurchaseAdmitted(const BuildPass& pass, Uint32 item) const;
     bool buildRushArmy(BuildPass& pass, BuilderTurn& turn);
     void planTechSavings(BuildPass& pass);

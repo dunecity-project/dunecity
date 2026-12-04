@@ -1179,6 +1179,17 @@ int QuantBot::campaignRequiredArmy(int configuredThreshold) const {
     return required;
 }
 
+bool QuantBot::rushFirstWaveActive() const {
+    return currentGame && botConfig().force.rushFirstWave
+        && gameMode == GameMode::Custom && !campaignPolicyApplies() && !builderOnly()
+        && (difficulty == Difficulty::Medium || difficulty == Difficulty::Hard || difficulty == Difficulty::Brutal)
+        && customWave.launched == 0 && rushStartKitAllowsOpening();
+}
+
+int QuantBot::rushFirstWaveReadiness(int required) const {
+    return rushFirstWaveActive() ? std::min(required, 2400) : required;
+}
+
 int QuantBot::houseAttackThreshold() const {
     // Campaign mode: the difficulty's threshold; Custom: the global one, except Brutal's own.
     const QuantBotConfig& config = botConfig();
@@ -1195,7 +1206,7 @@ int QuantBot::houseAttackThreshold() const {
     const int waiting = lastCalculatedSpice > 0 && customWave.launched == 0 && boom != CityBoomKind::Native && boom != CityBoomKind::ShortTax
         ? std::max(12000, required) : required;
     // QuantBot Easiest: its lower army ceiling must still be able to launch a wave.
-    return easiestCustom() ? EasiestPolicy::readiness(waiting, easiestArmyCeiling()) : waiting;
+    return rushFirstWaveReadiness(easiestCustom() ? EasiestPolicy::readiness(waiting, easiestArmyCeiling()) : waiting);
 }
 
 namespace {
@@ -1238,7 +1249,8 @@ bool QuantBot::bundleArmyReady() const {
     // The house attack threshold at the configured wave readiness (100% under I before the first
     // wave), exactly as attack() applies it (D's outnumbered raise aside): below it the reserve
     // stays on the home rally.
-    const int64_t required = ForceConcentrationPolicy::scaledReadiness(houseAttackThreshold(), openingReadinessPercent());
+    const int64_t required = rushFirstWaveReadiness(int(ForceConcentrationPolicy::scaledReadiness(
+        houseAttackThreshold(), openingReadinessPercent())));
     return militaryUnitValue() >= required;
 }
 
@@ -1300,6 +1312,7 @@ void QuantBot::attack(int militaryValue) {
     // raises it to 100% while the house is outnumbered).
     if (const int percent=launchReadinessPercent(); percent!=100)
         requiredMilitary=int(ForceConcentrationPolicy::scaledReadiness(requiredMilitary,percent));
+    requiredMilitary = rushFirstWaveReadiness(requiredMilitary);
     // CampaignHelperUnitCapLaunch (default off): a support house at the ground unit limit
     // cannot grow its army any further, so it goes with what it has.
     if (botConfig().force.campaignHelperUnitCapLaunch && campaign && campaignEconomySupport()
@@ -1331,7 +1344,7 @@ void QuantBot::attack(int militaryValue) {
     if (!exhausted && militaryValue < requiredMilitary && !allyWaveObjective() && !counterAttack
         && !pendingDirected.bypass) {
         // Recheck readiness promptly; do not miss a short-lived strength window.
-        if (campaign || (vanillaCustom && difficulty == Difficulty::Brutal))
+        if (campaign || (vanillaCustom && difficulty == Difficulty::Brutal) || rushFirstWaveActive())
             attackTimer = std::min(attackTimer, static_cast<int>(MILLI2CYCLES(15000)));
 		traceDecision("attack_deferred", AITelemetry::Record().set("reason", "army_threshold").set("military", militaryValue).set("limit", militaryValueLimit)
             .set("required_military", requiredMilitary));
@@ -1567,6 +1580,9 @@ void QuantBot::launchGroundHunt() {
     const HarvesterRaidPlan harvesterRaid = planHarvesterRaid();
     const bool limited = isCampaignEnemy();
     const bool custom = !campaignPolicyApplies();
+    const bool firstWave = rushFirstWaveActive();
+    const int firstWaveMinimum = rushFirstWaveReadiness(minWaveValue());
+    int legacyFirstWaveReadiness = 0;
     if (limited && !campaignCanLaunch()) return;
     const auto profile = limited ? campaignProfile()
         : CampaignDifficultyPolicy::profile(static_cast<int>(difficulty),getHouse()->getTechLevel());
@@ -1776,12 +1792,14 @@ void QuantBot::launchGroundHunt() {
             // 100% while outnumbered).
             if (const int percent=launchReadinessPercent(); percent!=100)
                 requiredReady=int(ForceConcentrationPolicy::scaledReadiness(requiredReady,percent));
+            legacyFirstWaveReadiness = requiredReady;
+            requiredReady = rushFirstWaveReadiness(requiredReady);
             int availableUnits=0;
             for (const auto& candidate : candidates) if (candidate.value>0) ++availableUnits;
             // A viable main wave, not a patrol: the established minimum is six
             // units and three thousand credits of value (a test-only play style may change it).
             const bool viable = exhausted ? availableUnits > 0
-                : availableUnits >= minWaveUnits() && availableValue >= minWaveValue();
+                : availableUnits >= minWaveUnits() && availableValue >= firstWaveMinimum;
             if ((!exhausted && !directed.bypass && availableValue<requiredReady && (!allyFront || synchronisedTeam))
                 || !viable) {
                 // A wave that is no longer ready stops waiting for the bundle: its next
@@ -1789,6 +1807,8 @@ void QuantBot::launchGroundHunt() {
                 // A staging strike keeps its clock (only a launch ends it), so its anti-stall
                 // timeout fires as soon as the wave is ready again.
                 if (!strikeStaging()) bundleGateSince=0;
+                if (firstWave)
+                    attackTimer=std::min(attackTimer,static_cast<Sint32>(MILLI2CYCLES(15000)));
                 traceDecision("attack_deferred",AITelemetry::Record().set("reason","wave_readiness")
                     .set("available_value",availableValue).set("available_units",availableUnits)
                     .set("required_military",requiredReady).set("viable_main_wave",viable)
@@ -2282,6 +2302,12 @@ void QuantBot::launchGroundHunt() {
         if (ffaSingleFront) details.set("front_continued",continuedFront);
         return details;
     };
+    if (firstWave && count > 0
+        && (availableValue < legacyFirstWaveReadiness || availableValue < minWaveValue()))
+        traceDecision("rush_first_wave", AITelemetry::Record().set("members", count).set("value", value)
+            .set("available_value", availableValue).set("legacy_required", legacyFirstWaveReadiness)
+            .set("required_ready", requiredReady).set("legacy_minimum", minWaveValue())
+            .set("minimum", firstWaveMinimum));
     traceDecision("ground_hunt",observeSingleFront(AITelemetry::Record().set("members",count).set("value",value)
         .set("wave_formation",QuantBotConfig::waveFormationName(waveFormationShape()))
         .set("hunt_party",int(partyUnits.size()))

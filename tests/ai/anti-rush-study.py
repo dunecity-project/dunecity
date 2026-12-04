@@ -12,7 +12,7 @@ from agent_seat import Game, ROOT
 
 BASE = 'size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
 ARMS = ('rush-spending', 'rush-delay', 'rush-spend-delay')
-EVENTS = ('rush_army_spending', 'rush_upgrade_hold')
+EVENTS = ('rush_army_spending', 'rush_upgrade_hold', 'rush_first_wave', 'rush_start_kit_guard')
 ECONOMIC = {'Carryall', 'Harvester', 'MCV', 'Frigate', 'Sandworm'}
 ECONOMIC_IDS = {27, 30, 31, 34, 38}  # data.h, same vanilla types as above.
 
@@ -54,6 +54,7 @@ def measure(directory, *, save=False):
     waves = {owner: None, enemy: None}
     pending, born = {}, {}
     effects = Counter()
+    commander = None
     first_scramble = first_hold = None
     damage = army_damage = orders_sent = 0
     early_damage = early_paid_damage = prewave_paid_damage = 0
@@ -74,6 +75,8 @@ def measure(directory, *, save=False):
                     pending.setdefault((data['builder'], data['item']), []).append(cycle)
                 elif event == EVENTS[1] and first_hold is None:
                     first_hold = cycle
+                elif event == 'rush_first_wave':
+                    commander = dict(seconds=cycle * .016, details=data)
                 elif event == 'unit_produced':
                     key = (data['builder'], data['item'])
                     born[data['object']] = data['item']
@@ -112,6 +115,7 @@ def measure(directory, *, save=False):
         combat=dict(first_6m_damage=early_damage, first_6m_paid_unit_damage=early_paid_damage,
             pre_first_wave_paid_unit_damage=prewave_paid_damage),
         opening_army=dict(peak_observed=opening_peak, first_floor_observed_seconds=first_floor),
+        first_wave_activation=commander,
         own_switch_activations=sum(counts[owner][e] for e in EVENTS),
         probe_sha256=summary['probeBinaryHash'], source=summary.get('sourceCommit'),
         model=score['run'].get('model'), tokens=score.get('scorecard', {}).get('tokens'),

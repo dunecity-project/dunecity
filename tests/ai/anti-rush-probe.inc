@@ -2,6 +2,7 @@
 #include <fstream>
 #include <map>
 #include <string_view>
+#include <set>
 
 namespace AntiRushProbe {
 using TechProductionProbe::require;
@@ -16,11 +17,13 @@ struct Result {
     int earlyProducerUpgrades = 0;
     int producerUpgrades = 0;
     bool emptyArmyOpening = false;
+    Uint32 firstWaveCycle = 0;
+    int firstWaveValue = 0, firstWaveMembers = 0, marched = 0;
     std::uint64_t digest = 0;
 };
 
 Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180, int army = 0,
-            const char* base = "medium") {
+            const char* base = "medium", bool firstWave = false, bool guard = true) {
     require(!currentGame, "Anti-rush worlds cannot overlap engine globals");
     require(ModManager::instance().setActiveMod("vanilla"), "Anti-rush vanilla fixture missing");
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
@@ -63,6 +66,8 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     auto config = std::make_shared<QuantBotConfig>(bot->botConfig());
     for (size_t i = 0; i < switches.size(); ++i) config->force.*switches[i] = arm == int(i) || arm == int(switches.size());
     bot->configOverride = config;
+    config->force.rushFirstWave = firstWave;
+    config->force.rushStartKitGuard = guard;
     std::array<int, UnitMixPolicy::kSlots> before{};
     for (size_t i = 0; i < before.size(); ++i) before[i] = owner->getNumBuiltItems(TechProductionProbe::vehicles[i]);
     const bool easy = std::string(playerClass) == "qBotEasy";
@@ -77,14 +82,43 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         bot->gameMode = QuantBot::GameMode::Campaign;
         require(!bot->rushOpeningActive(0), "Anti-rush changes must never affect campaigns");
         bot->gameMode = mode;
+        const auto launched = bot->customWave.launched;
+        config->force.rushFirstWave = true;
+        require(bot->rushFirstWaveActive(), "First-wave commander is not eligible");
+        require(bot->rushFirstWaveReadiness(1200) == 1200, "Commander must not delay a native smaller launch");
+        require(bot->rushFirstWaveReadiness(10000) == 2400, "Commander did not relax first-wave readiness");
+        bot->customWave.launched = 1;
+        require(!bot->rushFirstWaveActive() && bot->rushFirstWaveReadiness(10000) == 10000,
+            "Commander changed a later wave");
+        bot->customWave.launched = launched;
+        bot->gameMode = QuantBot::GameMode::Campaign;
+        require(!bot->rushFirstWaveActive(), "First-wave commander acted in a campaign");
+        bot->gameMode = mode;
+        config->force.rushFirstWave = firstWave;
     }
     Result result;
     std::map<Uint32, bool> upgrading;
+    std::map<Uint32, Coord> departure;
+    std::set<Uint32> marched;
     const Uint32 end = MILLI2CYCLES(seconds * 1000);
     while (game->getGameCycleCount() < end && !game->finished) {
         const bool restricted = arm == 1 && bot->rushOpeningActive(bot->militaryUnitValue())
             && bot->getAIHarvesterCount() >= 2;
         game->updateGameState();
+        if (!result.firstWaveCycle && bot->customWave.launched) {
+            result.firstWaveCycle = bot->customWave.launched;
+            for (const auto id : bot->customWave.members)
+                if (const auto* unit = dynamic_cast<const UnitBase*>(getObject(id))) {
+                    departure.emplace(id, unit->getLocation());
+                    ++result.firstWaveMembers;
+                    result.firstWaveValue += currentGame->objectData.data[unit->getItemID()][unit->getProductionHouseID()].price;
+                }
+        }
+        if (game->getGameCycleCount() % 64 == 0)
+            for (const auto& [id, origin] : departure)
+                if (const auto* unit = dynamic_cast<const UnitBase*>(getObject(id)); unit && unit->isActive()
+                    && std::abs(unit->getLocation().x-origin.x) + std::abs(unit->getLocation().y-origin.y) >= 6)
+                    marched.insert(id);
         for (const auto* structure : structureList) {
             const auto* builder = dynamic_cast<const BuilderBase*>(structure);
             if (!builder || structure->getOwner() != owner || builder->getItemID() == Structure_ConstructionYard) continue;
@@ -103,6 +137,7 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     }
     result.workers = bot->getAIHarvesterCount();
     result.emptyArmyOpening = bot->rushOpeningActive(0);
+    result.marched = int(marched.size());
     result.digest = ProbeDigest::deep(*game);
     auto& logger = AITelemetry::log();
     require(logger.enabled(), "Anti-rush activation assertions require the real decision log");
@@ -122,6 +157,9 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         playerClass, side, arm, army, base, result.militaryBuilt, result.basicBuilt, result.workers,
         result.producerUpgrades, result.earlyProducerUpgrades, int(result.emptyArmyOpening),
         fired(events[0]), fired(events[1]), static_cast<unsigned long long>(result.digest));
+    SDL_Log("FIRST_WAVE_CASE: class=%s house=%d on=%d guard=%d cycle=%u members=%d value=%d marched=%d fired=%d",
+        playerClass, side, int(firstWave), int(guard), result.firstWaveCycle, result.firstWaveMembers,
+        result.firstWaveValue, result.marched, fired("rush_first_wave"));
     return result;
 }
 
@@ -148,7 +186,7 @@ inline void run() {
     }
     for (const auto house : {HOUSE_HARKONNEN, HOUSE_ATREIDES}) {
         const auto off = play("qBotHard", house, -1, 180, 0, "fortress");
-        auto guarded = play("qBotHard", house, int(switches.size()), 180, 0, "fortress");
+        auto guarded = play("qBotHard", house, int(switches.size()), 180, 0, "fortress", true);
         require(!guarded.emptyArmyOpening, "An advanced starting kit must stand down");
         for (const auto* event : events) require(guarded.fired[event] == 0,
             "The protected starting kit still received an opening intervention");
@@ -156,6 +194,31 @@ inline void run() {
             "Standing down must preserve the entire ordinary fortress world, not just its purchase counts");
         require(guarded.militaryBuilt == off.militaryBuilt && guarded.workers == off.workers,
             "Standing down changed ordinary fortress production");
+        require(guarded.fired["rush_start_kit_guard"] > 0 && guarded.fired["rush_first_wave"] == 0,
+            "Fortress guard did not suppress the commander through the real AI path");
+    }
+    for (const auto* difficulty : {"qBotMedium", "qBotHard", "qBotBrutal"})
+        for (const auto house : {HOUSE_HARKONNEN, HOUSE_ATREIDES}) {
+            auto off = play(difficulty, house, int(switches.size()), 420, 0, "medium", false);
+            auto on = play(difficulty, house, int(switches.size()), 420, 0, "medium", true);
+            require(off.fired["rush_first_wave"] == 0, "OFF emitted a commander activation");
+            require(on.fired["rush_first_wave"] == 1 && on.firstWaveCycle > 0,
+                "Commander failed to launch exactly one relaxed first wave through real AI updates");
+            require(off.firstWaveCycle == 0 || on.firstWaveCycle <= off.firstWaveCycle,
+                "Commander delayed a native first wave");
+            require(on.firstWaveMembers >= 6 && on.firstWaveValue >= 2400 && on.militaryBuilt >= 6,
+                "Commander launched without a paid viable early force");
+            require(on.marched * 2 >= on.firstWaveMembers,
+                "Another controller cancelled or redirected most of the early wave before it marched");
+        }
+    auto easyCommander = play("qBotEasy", HOUSE_HARKONNEN, int(switches.size()), 60, 0, "medium", true);
+    require(easyCommander.fired["rush_first_wave"] == 0, "Commander acted below Medium");
+    for (const auto house : {HOUSE_HARKONNEN, HOUSE_ATREIDES}) {
+        const auto off = play("qBotHard", house, -1, 180, 3, "medium", false);
+        auto guarded = play("qBotHard", house, int(switches.size()), 180, 3, "medium", true);
+        require(guarded.digest == off.digest && guarded.fired["rush_start_kit_guard"] > 0,
+            "Pre-armed guard did not preserve the OFF world through the real AI path");
+        require(guarded.fired["rush_first_wave"] == 0, "Commander ignored the protected starting army");
     }
     SDL_Log("ANTI_RUSH_PASS: real_path=1 activation=1 paid_completion=1 boundary_negatives=1 protected_start=1");
 }
