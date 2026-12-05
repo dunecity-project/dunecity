@@ -48,7 +48,7 @@ this is nonblank source maintenance surface, not lexical noncomment SLOC. The
 phrase “code lines” here does not promise a language parser. Audit physical-line
 totals (including blanks) must not be compared as the same metric.
 
-## Landing integration: proposed insertion, not activated policy
+## Mandatory landing integration
 
 Integrator-13 runs the trusted, already-landed script on **every hand-over after
 importing its immutable object and before landing**, including test-only and
@@ -67,11 +67,11 @@ A failed command blocks landing. Retain its output with the durable hand-over;
 ask the owner for a covering trailer/reason or safe consolidation. Re-run on a
 replacement SHA. This is a landing guard, not another release/game replay; it
 should not allocate a queue worker. The initial guard cannot self-enforce its
-first landing; Integrator reviews that bootstrap. No POLICY, AGENTS, release
-entry point, scheduler or AWS daemon is changed by this commit.
+first landing; Integrator reviews that bootstrap. The guard does not change game
+behaviour, test selection, release entry points, schedulers or AWS daemons.
 
-Proposed **three-line** insertion into POLICY's contributor/landing rule and the
-matching AGENTS landing instructions (apply once per document; not applied here):
+The **three-line** rule is active in both authoring and installed POLICY copies.
+It does not permit deleting independent safety contracts:
 
 ```diff
 +- Before every hand-over lands, run `python3 scripts/test-budget.py check BASE_SHA HANDOVER_SHA`; net test/support growth over 400 lines needs a covering `Test-Budget: <lines> — <reason>` trailer or equal consolidation elsewhere.
