@@ -1426,6 +1426,7 @@ void Game::processObjects()
     // Time structure updates
     Uint64 structStart = SDL_GetPerformanceCounter();
     for(StructureBase* pStructure : structureList) {
+        pStructure->revalidateMissionTarget();
         pStructure->update();
     }
     ZoneStructure::reconcileGarrisonOverflow();
@@ -1446,6 +1447,7 @@ void Game::processObjects()
     Uint64 unitStart = SDL_GetPerformanceCounter();
     frameTiming.unitCount = unitList.size();
     for(UnitBase* pUnit : unitList) {
+        pUnit->revalidateMissionTarget();
         pUnit->update();
     }
     Uint64 unitEnd = SDL_GetPerformanceCounter();
@@ -1486,6 +1488,7 @@ void Game::processTargetRequests() {
 
         auto* unit = dynamic_cast<UnitBase*>(objectManager.getObject(request.objectId));
         if(unit != nullptr) {
+            unit->revalidateMissionTarget();
             unit->resolvePendingTargetRequest();
         }
 
@@ -1655,6 +1658,7 @@ void Game::collectPathBatch(size_t& startsThisCycle) {
             continue;
         }
 
+        unit->revalidateMissionTarget();
         // Main-thread precheck: destination resolution, the HUNT reachability rule
         // and the lazy terrain-connectivity cache it consults all stay here.
         UnitBase::PathRequestStats stats;
@@ -1794,6 +1798,7 @@ void Game::processPathRequests() {
             // the queue. Requeueing rather than restarting in place means a unit
             // whose orders keep changing cannot hold a slot or spend the budget on
             // abandoned frontiers, and a stale order can never be applied.
+            unit->revalidateMissionTarget();
             const UnitBase::PathInputFingerprint current = unit->capturePathInputs();
             const Uint32 difference = current.differenceMask(job.inputs);
             job.restartReasons |= difference;

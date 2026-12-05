@@ -98,6 +98,7 @@
 #include "rush-wave-defence-probe.inc"
 #include "fog-honest-probe.inc"
 #include "team-knowledge-probe.inc"
+#include "mission-knowledge-probe.inc"
 #include "repair-capacity-probe.inc"
 #include "infantry-lanes-probe.inc"
 #include "strict-squads-probe.inc"
@@ -223,6 +224,10 @@ int runCampaignBalanceProbe() {
     }
     if (const char* mode = std::getenv("BALANCE_TEAM_KNOWLEDGE_PROBE")) {
         TeamKnowledgeProbe::run(mode);
+        return MENU_QUIT_DEFAULT;
+    }
+    if (const char* mode = std::getenv("BALANCE_MISSION_KNOWLEDGE_PROBE")) {
+        MissionKnowledgeProbe::run(mode);
         return MENU_QUIT_DEFAULT;
     }
     if(std::getenv("BALANCE_RESEARCH_LAB_AI_PROBE")) {

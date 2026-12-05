@@ -341,6 +341,7 @@ void QuantBot::update() {
 
 	// Switched off by its human partner: no orders, no building, no planning.
 	if (switchedOff()) return;
+    QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
 
     // Both co-controllers and separate human-allied houses develop an economy;
     // only opponents use the campaign enemy rebuild/pressure restrictions.
@@ -1008,6 +1009,7 @@ void QuantBot::onHostileStructureDestroyed(Uint32 itemID, Uint32 originalHouseID
 void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID) {
 	// Switched off: no repairs, no defence response (both would be orders).
 	if (switchedOff()) return;
+    QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
 	const ObjectBase* pDamager = getObject(damagerID);
 
 	if (pDamager == nullptr || pDamager->getOwner() == getHouse() || pObject->getItemID() == Unit_Sandworm || pObject->getItemID() == Unit_Saboteur) {

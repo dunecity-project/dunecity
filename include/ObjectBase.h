@@ -260,6 +260,8 @@ public:
     static ObjectBase* createObject(int itemID, House* Owner, bool byScenario, int productionHouseID = HOUSE_INVALID);
     static ObjectBase* loadObject(InputStream& stream, int itemID, Uint32 objectID);
 
+    friend class QuantBotMissionAuthority; // Read raw lock IDs without ObjectPointer's resolving side effect.
+
 protected:
     bool targetInWeaponRange() const;
 

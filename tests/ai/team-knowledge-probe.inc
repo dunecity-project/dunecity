@@ -188,7 +188,9 @@ void coverageAndLifetime() {
             "Two observed Rocket Turrets did not ban an overlapping offensive turret site");
     report("seen_and_never_seen", *world.game, *world.bot, overlap);
 
-    move(*world.game, *world.scout, Coord(38, 30));
+    // Firing legitimately reveals a turret; retreat beyond its range, not just the scout's view.
+    const Coord retreat(38, 4);
+    move(*world.game, *world.scout, retreat);
     move(*world.game, *world.tracked, Coord(29, 30));
     until(*world.game, [&] { return !tileSeen(Coord(29, 30), team) && !tileSeen(ghost.location, team)
         && !tileSeen(secondRocket->getLocation(), team) && !tileSeen(gun->getLocation(), team); },
@@ -230,7 +232,7 @@ void coverageAndLifetime() {
     expect(coverage(*world.bot, overlap), 300, 100, 2);
     report("reacquired", *world.game, *world.bot, movedAt);
 
-    move(*world.game, *world.scout, Coord(38, 30));
+    move(*world.game, *world.scout, retreat);
     until(*world.game, [&] { return !tileSeen(movedAt, team) && !footprintSeen(ghost, team); },
           "Death controls remained visible");
     world.tracked->destroy();
@@ -388,21 +390,46 @@ void alliedSightAndCapture() {
     require(coverage(*world.bot, knownRocket.location).rockets == 1, "Hidden capture erased unrelated legitimate remembered coverage");
     report("hidden_capture_frozen_owner", *world.game, *world.bot, knownRocket.location);
 
-    move(*world.game, *world.scout, Coord(31, 30));
-    require(tileSeen(original.location, team) && !footprintSeen(original, team),
-            "Native partial-footprint control did not reveal only part of the captured site");
+    // Stop hidden turret fire from legitimately revealing the nearby silo during this sight-edge control.
+    rocket->destroy();
+    rocket = nullptr;
+    const Coord farCorner = original.location + original.size - Coord(1, 1);
+    const int sight = world.scout->getViewRange();
+    move(*world.game, *world.scout, farCorner + Coord(sight, 0));
+    until(*world.game, [&] { return tileSeen(farCorner, team) && !tileSeen(original.location, team); },
+          "Native corner-only sight did not leave the captured building's origin hidden");
+    require(!footprintSeen(original, team), "Corner-only control revealed the whole captured footprint");
     refresh(*world.game, *world.bot);
     frozen(world.bot->knownEnemyKnowledge(), original);
-    require(contact(world.bot->knownEnemyKnowledge(), capturedID).current,
-            "Partial native reacquisition did not see the captured building's real origin");
+    require(!world.bot->knownEnemyKnowledge().contacts.count(capturedID),
+            "Non-origin corner sight leaked the hidden capture's new identity");
     report("partial_footprint_keeps_previous_ghost", *world.game, *world.bot, original.location);
+    // Approach the opposite edge without crossing the site; the observed replacement itself
+    // contradicts the old ghost even while the far corner is still in fog.
+    move(*world.game, *world.scout, Coord(38, 4));
+    move(*world.game, *world.scout, Coord(original.location.x - sight, 4));
+    move(*world.game, *world.scout, original.location - Coord(sight, 0));
+    until(*world.game, [&] { return tileSeen(original.location, team) && !footprintSeen(original, team); },
+          "Native origin-only sight did not preserve a partially fogged footprint");
+    refresh(*world.game, *world.bot);
+    require(!world.bot->knownEnemyKnowledge().contacts.count(siloID)
+        && contact(world.bot->knownEnemyKnowledge(), capturedID).current,
+        "Observed replacement retained the contradicted ghost until full-footprint sight");
+    report("origin_seen_replacement_disproves_ghost", *world.game, *world.bot, original.location);
     move(*world.game, *world.scout, Coord(32, 32));
     until(*world.game, [&] { return footprintSeen(original, team); }, "Allied scout did not reacquire the full captured footprint");
     refresh(*world.game, *world.bot);
     const auto& reacquired = world.bot->knownEnemyKnowledge();
     require(!reacquired.contacts.count(siloID), "Fully observed captured footprint retained the previous owner's ghost");
     const auto& changed = contact(reacquired, capturedID);
-    require(changed.current && changed.owner == world.unrelated->getHouseID() && changed.health < original.health
+    const auto* visibleNative = world.game->getObjectManager().getObject(capturedID);
+    require(visibleNative, "Captured structure did not survive the native sight controls");
+    SDL_Log("TEAM_KNOWLEDGE_REACQUIRE: current=%d owner=%d expected_owner=%d hp=%d native_hp=%d initial_hp=%d observed=%u initial_observed=%u",
+        int(changed.current), changed.owner, world.unrelated->getHouseID(), changed.health,
+        int(lround(visibleNative->getHealth())), original.health, changed.observed, original.observed);
+    require(changed.current && changed.owner == world.unrelated->getHouseID()
+        && changed.health == lround(visibleNative->getHealth())
+        && changed.maxHealth == lround(visibleNative->getMaxHealth())
         && changed.observed > original.observed, "Visible reacquisition did not observe the real captured owner/HP/time");
     report("captured_footprint_reacquired", *world.game, *world.bot, changed.location);
 }

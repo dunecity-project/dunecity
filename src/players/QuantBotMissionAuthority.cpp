@@ -118,6 +118,7 @@ void QuantBotMissionAuthority::accepted(Game& game, ObjectBase& actor) {
     if (currentIssuer == NoScope) return;
     if (currentIssuer != UnknownIssuer && !mayIssue(game, currentIssuer, actor)) return;
     const Uint32 id = actor.getObjectID();
+    if (id == NONE_ID || game.getObjectManager().getObject(id) != &actor) return;
     if (!enabledIssuer(game, currentIssuer)) {
         if (missions.erase(id)) ++change;
         return;
@@ -128,7 +129,8 @@ void QuantBotMissionAuthority::accepted(Game& game, ObjectBase& actor) {
     next.owner = actor.getOwner()->getHouseID();
     next.goalSince = game.getGameCycleCount();
     if (currentGameMap->tileExists(actor.getDestination())) next.goal = actor.getDestination();
-    if (const auto* target = actor.getTarget(); target && allowsTarget(game, actor, *target)) {
+    if (const auto* target = game.getObjectManager().getObject(actor.target.getObjectID());
+        target && allowsTarget(game, actor, *target)) {
         next.target = target->getObjectID();
         next.lastSeen = target->getLocation();
         next.observed = game.getGameCycleCount();
@@ -280,6 +282,7 @@ void QuantBotMissionAuthority::queueInserted(Game& game, const UnitBase& actor,
     if (sizeAfterPush == 0 || sizeAfterPush > UnitOrderQueue::kMaxOrders || index >= sizeAfterPush)
         throw std::logic_error("Invalid QuantBot queue insertion");
     const Uint32 id = actor.getObjectID();
+    if (id == NONE_ID || game.getObjectManager().getObject(id) != &actor) return;
     auto found = queuedIssuers.find(id);
     const auto* mission = find(id);
     if (found == queuedIssuers.end() && !(mission && matchesOwner(*mission, actor)) && !controls(game, actor))
@@ -300,7 +303,10 @@ void QuantBotMissionAuthority::queueInserted(Game& game, const UnitBase& actor,
         throw std::logic_error("Misaligned QuantBot queued origins");
     // Previously existing entries without metadata are real unknown issuers, never the house's bot.
     queue.pending.resize(sizeAfterPush - 1 - active, UnknownIssuer);
-    queue.pending.insert(queue.pending.begin() + (index - active), issuerFor(game, actor));
+    const int issuer = issuerFor(game, actor);
+    // Human/unclaimed queue positions must never become AI orders if that seat is replaced later.
+    queue.pending.insert(queue.pending.begin() + (index - active),
+        dynamic_cast<const QuantBot*>(registeredIssuer(game, issuer)) ? issuer : UnknownIssuer);
     ++change;
 }
 
@@ -398,7 +404,7 @@ Uint64 QuantBotMissionAuthority::stateHash() const {
 }
 
 void QuantBotMissionAuthority::save(OutputStream& stream) const {
-    stream.writeUint32(1); // Authority body schema inside the knowledge project's schema-2 block.
+    stream.writeUint32(2); // Positive queued issuers are authenticated QuantBots; human positions are unclaimed.
     stream.writeUint64(change);
     stream.writeUint32(Uint32(missions.size()));
     for (const auto& [id, mission] : missions) {
@@ -426,12 +432,14 @@ void QuantBotMissionAuthority::save(OutputStream& stream) const {
 
 void QuantBotMissionAuthority::load(InputStream& stream, Game& game) {
     clear();
-    if (stream.readUint32() != 1) throw std::runtime_error("Unsupported QuantBot mission schema");
+    const Uint32 schema = stream.readUint32();
+    if (schema != 1 && schema != 2) throw std::runtime_error("Unsupported QuantBot mission schema");
     const Uint64 savedChange = stream.readUint64();
     const Map& map = *currentGameMap;
     const Uint32 missionCount = stream.readUint32();
     if (missionCount > kMaxActors) throw std::runtime_error("Invalid QuantBot mission count");
     stream.requireReadableElements(missionCount, 45);
+    bool reconciled = false;
     for (Uint32 i = 0; i < missionCount; ++i) {
         const Uint32 id = stream.readUint32();
         Mission mission;
@@ -447,12 +455,22 @@ void QuantBotMissionAuthority::load(InputStream& stream, Game& game) {
         const auto* actor = game.getObjectManager().getObject(id);
         if (id == NONE_ID || !actor || (!actor->isAUnit() && !actor->isAStructure())
             || mission.owner < 0 || mission.owner >= NUM_HOUSES || !matchesOwner(mission, *actor)
-            || !dynamic_cast<const QuantBot*>(registeredIssuer(game, mission.issuer))
-            || !mayIssue(game, mission.issuer, *actor) || !validStoredCoord(map, mission.goal)
+            || mission.issuer < 0 || mission.issuer >= Player::OBSERVER_PLAYER_ID
+            || !validStoredCoord(map, mission.goal)
             || !validStoredCoord(map, mission.lastSeen)
             || (mission.target == NONE_ID ? mission.lastSeen != Coord::Invalid() : !map.tileExists(mission.lastSeen))
             || (mission.exploring && mission.goal.isInvalid()) || !missions.emplace(id, mission).second)
             throw std::runtime_error("Invalid QuantBot mission");
+    }
+    // The supported load lobby may remove an AI partner or replace its seat with a human.
+    // Validate all records first (including duplicates), then retire those no longer authenticated.
+    for (auto it = missions.begin(); it != missions.end();) {
+        const auto* actor = game.getObjectManager().getObject(it->first);
+        if (!dynamic_cast<const QuantBot*>(registeredIssuer(game, it->second.issuer))
+            || !mayIssue(game, it->second.issuer, *actor)) {
+            it = missions.erase(it);
+            reconciled = true;
+        } else ++it;
     }
     const Uint32 queueCount = stream.readUint32();
     if (queueCount > kMaxActors) throw std::runtime_error("Invalid QuantBot queued actor count");
@@ -469,18 +487,30 @@ void QuantBotMissionAuthority::load(InputStream& stream, Game& game) {
             || count > UnitOrderQueue::kMaxOrders || count + Uint32(queue.active) == 0
             || count + Uint32(queue.active) != actor->getOrderQueue().size()
             || (!queue.active && queue.activeIssuer != UnknownIssuer)
-            || (queue.activeIssuer != UnknownIssuer && !mayIssue(game, queue.activeIssuer, *actor)))
+            || (queue.activeIssuer != UnknownIssuer
+                && (queue.activeIssuer < 0 || queue.activeIssuer >= Player::OBSERVER_PLAYER_ID)))
             throw std::runtime_error("Invalid QuantBot queued actor");
+        const auto restoredIssuer = [&](int issuer) {
+            // Schema1 did not distinguish human IDs from AI IDs in mixed queues.
+            if (issuer != UnknownIssuer && (schema == 1
+                || !dynamic_cast<const QuantBot*>(registeredIssuer(game, issuer))
+                || !mayIssue(game, issuer, *actor))) {
+                reconciled = true;
+                return UnknownIssuer;
+            }
+            return issuer;
+        };
+        queue.activeIssuer = restoredIssuer(queue.activeIssuer);
         stream.requireReadableElements(count, 4);
         for (Uint32 j = 0; j < count; ++j) {
             const int issuer = stream.readSint32();
-            if (issuer != UnknownIssuer && !mayIssue(game, issuer, *actor))
+            if (issuer != UnknownIssuer && (issuer < 0 || issuer >= Player::OBSERVER_PLAYER_ID))
                 throw std::runtime_error("Invalid QuantBot queued issuer");
-            queue.pending.push_back(issuer);
+            queue.pending.push_back(restoredIssuer(issuer));
         }
         if (!queuedIssuers.emplace(id, std::move(queue)).second)
             throw std::runtime_error("Duplicate QuantBot queued actor");
     }
-    change = savedChange;
+    change = savedChange + Uint64(reconciled);
     hashedChange = change - 1;
 }
