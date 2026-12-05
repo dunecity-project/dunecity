@@ -17,6 +17,7 @@
 #include <structures/BuilderBase.h>
 #include <Bullet.h>
 
+#include <array>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -300,6 +301,25 @@ void QuantBotMissionAuthority::created(Game& game, ObjectBase& actor, const Orig
     if (origin.issuer == UnknownIssuer) return;
     const IssuerScope inherited(game, dispatchOrigin(game, actor, origin));
     accepted(game, actor);
+}
+
+void QuantBotMissionAuthority::freshGameStarted(Game& game) {
+    if (!game.getGameInitSettings().getGameOptions().fogOfWar) return;
+    std::array<Origin, NUM_HOUSES> origins{};
+    bool any = false;
+    for (int id = 0; id < NUM_HOUSES; ++id) {
+        const auto* house = game.getHouse(id);
+        if (!house || house->getPlayerList().size() != 1) continue;
+        const auto* controller = house->getPlayerList().front().get();
+        if (!enabledIssuer(game, controller->getPlayerID())) continue;
+        origins[size_t(id)] = {controller->getPlayerID(), true};
+        any = true;
+    }
+    if (!any) return;
+    for (auto* unit : unitList) {
+        const auto& origin = origins[size_t(unit->getOwner()->getHouseID())];
+        if (origin.issuer != UnknownIssuer) created(game, *unit, origin);
+    }
 }
 
 void QuantBotMissionAuthority::productionChanged(BuilderBase& producer, bool knownInput) {

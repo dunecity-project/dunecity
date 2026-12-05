@@ -77,13 +77,13 @@ GameInitSettings specializedInit(const char* mod, HOUSETYPE own, bool humanFirst
 struct NativeWorld : Fixture {
     House *own, *enemy;
     QuantBot* bot = nullptr;
-    NativeWorld(const GameInitSettings& init, HOUSETYPE owner) : Fixture(init) {
+    NativeWorld(const GameInitSettings& init, HOUSETYPE owner, bool pauseController = true) : Fixture(init) {
         own = game->getHouse(owner);
         enemy = game->getHouse(owner == HOUSE_HARKONNEN ? HOUSE_ATREIDES : HOUSE_HARKONNEN);
         require(own && enemy, "Native mission fixture lost its real roster");
         for (const auto& player : own->getPlayerList())
             if (auto* controller = dynamic_cast<QuantBot*>(player.get())) bot = controller;
-        if (bot) TeamKnowledgeProbe::configure(*bot, true);
+        if (bot && pauseController) TeamKnowledgeProbe::configure(*bot, true);
     }
 };
 
@@ -1351,7 +1351,9 @@ void startingControllerOrigins() {
         if (!aiOnly) own.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
         enemy.addPlayerInfo({aiOnly ? settings.general.playerName : "Passive opponent", HUMANPLAYERCLASS});
         init.addHouseInfo(own); init.addHouseInfo(enemy);
-        NativeWorld world(init, HOUSE_HARKONNEN);
+        NativeWorld world(init, HOUSE_HARKONNEN, false);
+        require(!world.bot || world.bot->botConfig().force.fogHonestSightings,
+            "Starting fixture did not load its real opt-in rules before setup");
         auto& game = *world.game;
         std::vector<Uint32> initial;
         UnitBase* tank = nullptr;

@@ -1034,6 +1034,8 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
             // Sandworms belong to nobody who plays: the unit factory already hands every new
             // worm to the Natives house; this catches any other path a map takes.
             if(currentGameMap != nullptr) retagSandwormsToNatives();
+            // Record the explicit fresh setup controller once, never when loading a save.
+            getQuantBotMissionAuthority().freshGameStarted(*this);
 
             // Do not carry per-map city timing state into the next mission.
             if (citySimEnabled_ && currentGameMap != nullptr) {

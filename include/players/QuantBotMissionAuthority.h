@@ -103,6 +103,8 @@ public:
     Origin firedOrigin(Game& game, const ObjectBase& shooter) const;
     int dispatchOrigin(Game& game, const ObjectBase& actor, const Origin& origin) const;
     void created(Game& game, ObjectBase& actor, const Origin& origin);
+    /// Fresh setup fact only; save loads and human/mixed controller rosters never bootstrap origins.
+    void freshGameStarted(Game& game);
     void productionChanged(BuilderBase& producer, bool knownInput = false);
     Uint32 fired(Bullet& effect);
     void effectEnded(Uint32 effect);
