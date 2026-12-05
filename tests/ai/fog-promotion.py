@@ -58,7 +58,7 @@ MAPS = {
                                    sha256='09b2ec302cf37b9f552b01dffbc673a2c80324c4c447616df5cd4fccbc06b7c8',
                                    credits=2000, minutes=60),
 }
-TRACE_EVENTS = ('fog_honest_sightings', 'attack_deferred', 'ground_hunt', 'capture_limit')
+TRACE_EVENTS = ('fog_honest_sightings', 'fog_honest_knowledge', 'attack_deferred', 'ground_hunt', 'capture_limit')
 
 
 def emit(kind, row):
@@ -132,7 +132,7 @@ def read_log(directory):
 
 def read_trace(path):
     """Per-house fog rejections by site, attack deferrals and ground hunts from the real decision log."""
-    fog, deferrals, hunts, limited = {}, {}, {}, False
+    fog, knowledge, deferrals, hunts, limited = {}, {}, {}, {}, False
     with path.open(errors='replace') as stream:
         for line in stream:
             if not any(event in line for event in TRACE_EVENTS):
@@ -147,11 +147,20 @@ def read_trace(path):
                 for target in (entry, site):
                     target['events'] += 1
                     target['rejected'] += data['rejected']
+            elif event == 'fog_honest_knowledge' and data.get('site') == 'tactical_grid':
+                entry = knowledge.setdefault(house, dict(samples=0, rejected_queries=0, fresh_threat_samples=0,
+                                                         remembered_threat_samples=0, known_base_samples=0))
+                entry['samples'] += 1
+                entry['rejected_queries'] += data['rejected']
+                entry['fresh_threat_samples'] += data['fresh_threats']
+                entry['remembered_threat_samples'] += data['remembered_threats']
+                entry['known_base_samples'] += data['known_bases']
             elif event == 'attack_deferred':
                 deferrals.setdefault(house, []).append((row['cycle'], data.get('reason', '?')))
             elif event == 'ground_hunt':
                 hunts.setdefault(house, []).append((row['cycle'], data.get('members'), data.get('value')))
-    return dict(fog=fog, deferrals=deferrals, hunts=hunts, capture_limited=limited, bytes=path.stat().st_size)
+    return dict(fog=fog, knowledge=knowledge, deferrals=deferrals, hunts=hunts,
+                capture_limited=limited, bytes=path.stat().st_size)
 
 
 def counts(reasons):
@@ -260,6 +269,8 @@ class Promotion:
             population_end=int(end['population']) if end else None,
             max_population=int(end['max_population']) if end else None,
             fog_honest=game['trace']['fog'].get(house, dict(events=0, rejected=0, sites={})),
+            tactical_knowledge=game['trace']['knowledge'].get(house, dict(samples=0, rejected_queries=0,
+                fresh_threat_samples=0, remembered_threat_samples=0, known_base_samples=0)),
             deferrals=counts(reason for _, reason in deferrals),
             prelaunch_deferrals=counts(reason for cycle, reason in deferrals if launch is None or cycle < launch))
 
@@ -300,6 +311,12 @@ class Promotion:
         expect(opponent not in fog_rows, f'opponent rejected sightings with its switch off: {fog_rows.get(opponent)}')
         if not (fog and arm):
             expect(candidate not in fog_rows, f'rejections with the switch or fog off: {fog_rows.get(candidate)}')
+        knowledge = game['trace']['knowledge']
+        expect(opponent not in knowledge, 'opponent entered the honest tactical root with its switch off')
+        if fog and arm:
+            expect(knowledge.get(candidate, {}).get('samples', 0) > 0, 'ON fog game never used the honest tactical root')
+        else:
+            expect(candidate not in knowledge, 'honest tactical root ran outside its switch/fog scope')
         expect(result.get('mode') == 'match' and result.get('outcome') in ('decided', 'time_limit')
                and game['final_digest'] is not None, f'no complete match result: {result}')
         if result.get('outcome') == 'time_limit':
