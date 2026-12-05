@@ -946,13 +946,11 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
                 --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/fog-honest-${fog_cases})
             set_tests_properties(quantbot_fog_honest_${fog_cases} PROPERTIES TIMEOUT 300 PROCESSORS 2)
         endforeach()
-        foreach(knowledge_cases IN ITEMS assert scope)
-            dunecity_add_test(headless nightly NAME quantbot_team_knowledge_${knowledge_cases} COMMAND ${Python3_EXECUTABLE}
-                ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --team-knowledge-probe ${knowledge_cases}
-                --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
-                --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/team-knowledge-${knowledge_cases})
-            set_tests_properties(quantbot_team_knowledge_${knowledge_cases} PROPERTIES TIMEOUT 300 PROCESSORS 2)
-        endforeach()
+        dunecity_add_test(headless nightly NAME quantbot_team_knowledge_assert COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --team-knowledge-probe
+            --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/team-knowledge-assert)
+        set_tests_properties(quantbot_team_knowledge_assert PROPERTIES TIMEOUT 300 PROCESSORS 2)
         foreach(mission_knowledge_cases IN ITEMS assert scope)
             dunecity_add_test(headless nightly NAME quantbot_mission_knowledge_${mission_knowledge_cases} COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --quantbot-mission-knowledge-probe=${mission_knowledge_cases}

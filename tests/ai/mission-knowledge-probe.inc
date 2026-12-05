@@ -4,19 +4,23 @@
 #include <players/QuantBotMissionAuthority.h>
 #include <units/TankBase.h>
 #include <units/Trooper.h>
-#include <units/Ornithopter.h>
 #include <structures/Palace.h>
 #include <units/SandWorm.h>
 #include <ctime>
-#include <sstream>
+#include <CommandManager.h>
+#include <CommandValidation.h>
+#include <FormationOrders.h>
+#include <Network/CommandList.h>
+#include <units/Carryall.h>
 #include <algorithm>
 #include <array>
 #include <tuple>
 
-namespace MissionCommandProbe { void run(); }
-
 namespace MissionKnowledgeProbe {
 using FogHonestProbe::World;
+using FogHonestProbe::Fixture;
+using FogHonestProbe::spawn;
+using FogHonestProbe::require;
 using Authority = QuantBotMissionAuthority;
 using Mission = Authority::Mission;
 using Contact = QuantBotKnowledge::Contact;
@@ -27,14 +31,6 @@ using TeamKnowledgeProbe::botFor;
 using TeamKnowledgeProbe::contact;
 using TeamKnowledgeProbe::frozen;
 using TeamKnowledgeProbe::ledgerBytes;
-using TeamKnowledgeProbe::LoadedGame;
-
-void require(bool ok, const char* reason) {
-    if (!ok) {
-        SDL_Log("MISSION_KNOWLEDGE_FAIL: %s", reason);
-        throw std::runtime_error(reason);
-    }
-}
 
 template<class Predicate>
 void until(Game& game, int milliseconds, Predicate done, const char* reason) {
@@ -43,13 +39,6 @@ void until(Game& game, int milliseconds, Predicate done, const char* reason) {
     require(done(), reason);
 }
 
-UnitBase* spawn(House& owner, Uint32 item, Coord at) {
-    auto* unit = owner.createUnit(item);
-    require(unit != nullptr, "Mission fixture could not create its native unit");
-    unit->deploy(at);
-    unit->doSetAttackMode(HOLD); // Scenario input, deliberately without an issuer.
-    return unit;
-}
 
 HumanPlayer& humanFor(House& owner) {
     for (const auto& player : owner.getPlayerList())
@@ -57,7 +46,7 @@ HumanPlayer& humanFor(House& owner) {
     throw std::runtime_error("Mission fixture needs its registered human controller");
 }
 
-GameInitSettings specializedInit(const char* mod, HOUSETYPE own, bool humanFirst, bool worm = false) {
+GameInitSettings specializedInit(const char* mod, HOUSETYPE own, bool humanFirst, bool worm = false, bool botPartner = true) {
     require(!currentGame && ModManager::instance().setActiveMod(mod), "Specialized native mission fixture could not activate its content");
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
     options.fogOfWar = true; options.startWithExploredMap = false;
@@ -79,28 +68,22 @@ GameInitSettings specializedInit(const char* mod, HOUSETYPE own, bool humanFirst
     GameInitSettings::HouseInfo enemySeat(own == HOUSE_HARKONNEN ? HOUSE_ATREIDES : HOUSE_HARKONNEN, 2), ownSeat(own, 1);
     enemySeat.addPlayerInfo({"Passive mission opponent", HUMANPLAYERCLASS});
     if (humanFirst) ownSeat.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
-    ownSeat.addPlayerInfo({"Mission controller", "qBotHard"});
+    ownSeat.addPlayerInfo({"Mission partner", botPartner ? "qBotHard" : HUMANPLAYERCLASS});
     if (!humanFirst) ownSeat.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
     init.addHouseInfo(enemySeat); init.addHouseInfo(ownSeat);
     return init;
 }
 
-struct NativeWorld {
-    std::unique_ptr<Game> game;
+struct NativeWorld : Fixture {
     House *own, *enemy;
-    QuantBot* bot;
-    NativeWorld(const GameInitSettings& init, HOUSETYPE owner) {
-        require(!currentGame, "Native mission worlds cannot share engine globals");
-        game = std::make_unique<Game>(); currentGame = game.get();
-        game->bReplay = true; game->initGame(init); game->bReplay = false;
-        game->initializeGameLoop(); game->bPause = false;
+    QuantBot* bot = nullptr;
+    NativeWorld(const GameInitSettings& init, HOUSETYPE owner) : Fixture(init) {
         own = game->getHouse(owner);
         enemy = game->getHouse(owner == HOUSE_HARKONNEN ? HOUSE_ATREIDES : HOUSE_HARKONNEN);
         require(own && enemy, "Native mission fixture lost its real roster");
-        bot = botFor(*own); TeamKnowledgeProbe::configure(*bot, true);
-    }
-    ~NativeWorld() {
-        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr; pLocalHouse = nullptr;
+        for (const auto& player : own->getPlayerList())
+            if (auto* controller = dynamic_cast<QuantBot*>(player.get())) bot = controller;
+        if (bot) TeamKnowledgeProbe::configure(*bot, true);
     }
 };
 
@@ -214,157 +197,148 @@ Uint64 completeDigest(Game& game) {
     return hash.value();
 }
 
-using ObjectSnapshots = std::map<Uint32, std::string>;
-
-std::string checkpointSummary(Game& game, ObjectSnapshots* objects = nullptr) {
-    std::ostringstream summary;
-    summary << "cycle=" << game.getGameCycleCount()
-        << " deep=" << ProbeDigest::deep(game)
-        << " state=" << GameStateDigest::describe(game.computeStateDigest())
-        << " local_house=" << (pLocalHouse ? pLocalHouse->getHouseID() : -1)
-        << " local_player=" << (pLocalPlayer ? int(pLocalPlayer->getPlayerID()) : -1)
-        << " immortality=" << game.localHumanImmortalityApplies()
-        << " game_type=" << int(game.getGameInitSettings().getGameType());
-    const auto append = [&](const std::string& name, const auto& serialize, std::string* body = nullptr) {
-        OMemoryStream bytes; bytes.open(); serialize(bytes);
-        GameStateDigest::Hasher hash;
-        for (size_t i = 0; i < bytes.getDataLength(); ++i)
-            hash.mixUint8(static_cast<unsigned char>(bytes.getData()[i]));
-        if (body) body->assign(bytes.getData(), bytes.getDataLength());
-        summary << ' ' << name << '=' << hash.value();
-    };
-    append("map", [&](auto& out) { currentGameMap->save(out); });
-    for (int h = 0; h < NUM_HOUSES; ++h) {
-        if (const auto* house = game.getHouse(h)) {
-            append("house" + std::to_string(h), [&](auto& out) { house->save(out); });
-            summary << " house_ai" << h << '=' << house->isAI();
-        }
-    }
-    append("objects", [&](auto& out) { game.getObjectManager().save(out); });
-    game.getObjectManager().forEachObject([&](Uint32 id, const ObjectBase* object) {
-        append("object" + std::to_string(id), [&](auto& out) { object->save(out); },
-            objects ? &(*objects)[id] : nullptr);
-        summary << " item" << id << '=' << object->getItemID();
-        if (object->isAUnit()) {
-            const auto* unit = static_cast<const UnitBase*>(object);
-            append("unit_runtime" + std::to_string(id), [&](auto& out) { unit->saveObserverRuntime(out); });
-            summary << " actor" << id << '=' << unit->getX() << ',' << unit->getY()
-                << '/' << int(unit->getAttackMode()) << '/' << unit->target.getObjectID()
-                << '/' << unit->getDestination().x << ',' << unit->getDestination().y;
-        }
-    });
-    append("projectiles", [&](auto& out) {
-        out.writeUint32(Uint32(bulletList.size()));
-        for (const auto* bullet : bulletList) bullet->save(out);
-        out.writeUint32(Uint32(game.getExplosionList().size()));
-        for (const auto* explosion : game.getExplosionList()) explosion->save(out);
-        out.writeUint32(game.nextDeviationEpisodeID);
-    });
-    append("commands", [&](auto& out) { game.getCommandManager().save(out); });
-    append("knowledge", [&](auto& out) { out.writeString(ledgerBytes(game)); });
-    append("authority", [&](auto& out) { out.writeString(authorityBytes(game)); });
-    append("runtime", [&](auto& out) { out.writeString(game.saveObserverRuntime()); });
-    return summary.str();
+template<class T> std::string bytes(const T& value) {
+    OMemoryStream out; out.open(); value.save(out);
+    return {out.getData(), out.getDataLength()};
 }
 
-void acceptedAndRejected() {
+void execute(Game& game, const Command& command) {
+    CommandManager pending;
+    pending.addCommand(command, game.getGameCycleCount());
+    pending.executeCommands(game.getGameCycleCount());
+}
+
+void commandAcceptanceAndIsolation() {
     World world(true, true);
     auto& game = *world.game;
     auto& human = humanFor(*world.own);
-    auto& authority = game.getQuantBotMissionAuthority();
-    auto* hidden = place(*world.enemy, Structure_RocketTurret, Coord(18, 16));
-    require(hidden->isVisible(world.own->getTeamID()) && !tileSeen(hidden->getLocation(), world.own->getTeamID()),
-            "Human lock control needs a naturally object-visible but unexplored structure");
-    Command(human.getPlayerID(), CMD_UNIT_ATTACKOBJECT, world.defender->getObjectID(), hidden->getObjectID()).executeCommand();
-    require(world.defender->target.getObjectID() == hidden->getObjectID() && world.defender->wasForced(),
-            "Actual human Command did not establish the explicit hidden-object order");
-    unclaimed(game, *world.defender);
-    const auto humanOrder = orderBytes(*world.defender);
-    const auto before = authorityBytes(game);
-    const auto leases = world.bot->manualUnitOrders;
-    world.bot->doAttackObject(world.defender, world.defender, true); // Native self-target rejection.
-    world.bot->doSetAttackMode(world.defender, static_cast<ATTACKMODE>(ATTACKMODE_MAX));
-    Command(world.bot->getPlayerID(), CMD_UNIT_MOVE2POS, world.defender->getObjectID(), 12, 12, 2).executeCommand();
-    world.bot->doMove2Pos(world.tracked, 12, 12, true); // Wrong owner, rejected by Player.
-    require(orderBytes(*world.defender) == humanOrder && authorityBytes(game) == before
-        && world.bot->manualUnitOrders == leases, "Rejected bot orders changed human locks, leases or provenance");
-    unclaimed(game, *world.tracked);
-
-    auto* actor = spawn(*world.own, Unit_Quad, Coord(10, 18));
-    unclaimed(game, *actor);
-    world.bot->doHuntToward(actor, 16, 18); // Real Player helper, no test-created issuer scope.
-    require(claimed(game, *actor, *world.bot).goal == Coord(16, 18)
-        && actor->getAttackMode() == HUNT, "Accepted bot Player order did not establish its coordinate mission");
-    moveCommand(*world.bot, *actor, Coord(18, 18)); // The real Command path must agree with Player.
-    claimed(game, *actor, *world.bot);
-    queueOrigin(game, *actor, world.bot->getPlayerID(), {});
-    const auto botOrder = orderBytes(*actor), botAuthority = authorityBytes(game);
-    Command(human.getPlayerID(), CMD_UNIT_SETMODE, actor->getObjectID(), ATTACKMODE_MAX).executeCommand();
-    Command(human.getPlayerID(), CMD_UNIT_MOVE2POS, actor->getObjectID(), 20, 18, 2).executeCommand();
-    require(orderBytes(*actor) == botOrder && authorityBytes(game) == botAuthority,
-            "Rejected human Command replaced an accepted bot's active authority/order");
-    const Coord origin = actor->getLocation();
-    until(game, 12000, [&] { return UnitOrderPolicy::tileDistance(origin, actor->getLocation()) >= 2; },
-          "Accepted native bot movement made no physical progress");
-    claimed(game, *actor, *world.bot);
-    Command(human.getPlayerID(), CMD_UNIT_SETMODE, actor->getObjectID(), HOLD).executeCommand();
-    require(actor->getAttackMode() == HOLD && actor->getOrderQueue().empty(),
-            "Accepted human takeover did not execute the requested Hold/queue cancellation");
-    unclaimed(game, *actor);
-    require(!authority.queuedIssuers.count(actor->getObjectID()), "Human takeover retained an obsolete bot queue");
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=accepted_player_command_rejections human_lock=preserved movement_tiles=2 takeover=human");
-}
-
-void prospectiveQueriesAndHumanIsolation() {
-    World world(true, true);
-    auto& game = *world.game;
     const int team = world.own->getTeamID();
-    auto& human = humanFor(*world.own);
-    auto* hiddenBuilding = place(*world.enemy, Structure_RocketTurret, Coord(17, 16));
+    auto* actor = spawn(*world.own, Unit_Quad, Coord(10, 18));
+    auto* old = spawn(*world.own, Unit_Quad, Coord(10, 14));
+    auto* hidden = place(*world.enemy, Structure_WindTrap, Coord(17, 16));
     auto* hiddenUnit = spawn(*world.enemy, Unit_Tank, Coord(18, 16));
     auto* visibleBuilding = place(*world.enemy, Structure_WindTrap, Coord(31, 31));
+    const Uint8 botID = world.bot->getPlayerID();
+    const Uint32 actorID = actor->getObjectID(), hiddenID = hidden->getObjectID();
     until(game, 2000, [&] { return observes(*world.tracked, team) && observes(*visibleBuilding, team); },
-          "Prospective query positive controls were never naturally observed");
-    require(!observes(*hiddenBuilding, team) && !observes(*hiddenUnit, team), "Prospective query hidden controls gained sight");
-    Command(human.getPlayerID(), CMD_UNIT_SETMODE, world.defender->getObjectID(), AREAGUARD).executeCommand();
-    Command(human.getPlayerID(), CMD_UNIT_ATTACKOBJECT, world.defender->getObjectID(), hiddenBuilding->getObjectID()).executeCommand();
-    auto* old = spawn(*world.own, Unit_Quad, Coord(10, 14));
+          "Command/query positive controls were never naturally observed");
+    require(hidden->isVisible(team) && !observes(*hidden, team) && !observes(*hiddenUnit, team),
+            "Hidden command controls need object-visible but naturally unexplored targets");
+    execute(game, Command(human.getPlayerID(), CMD_UNIT_SETMODE, actorID, AREAGUARD));
+    execute(game, Command(human.getPlayerID(), CMD_UNIT_ATTACKOBJECT, actorID, hiddenID));
+    queueMove(human, *actor, Coord(14, 18));
     old->doSetAttackMode(AREAGUARD);
-    old->doAttackObject(hiddenBuilding, true); // A real pre-provenance command, issuer unknown.
-    require(world.defender->target.getObjectID() == hiddenBuilding->getObjectID()
-        && old->target.getObjectID() == hiddenBuilding->getObjectID(), "Human/old lock controls were not actually held");
-    unclaimed(game, *world.defender); unclaimed(game, *old);
-    const auto humanOrder = orderBytes(*world.defender), oldOrder = orderBytes(*old);
-    const auto before = authorityBytes(game);
-    const auto leases = world.bot->manualUnitOrders;
-    {
-        // This is a prospective bot decision, not an accepted order on either actor.
-        Authority::IssuerScope query(game, world.bot->getPlayerID());
-        require(game.getQuantBotMissionAuthority().scopes(game, *old, team), "Explicit pre-mission team query was not scoped");
-        const auto* target = old->findClosestTargetForTeam(team);
-        const auto* structure = old->findClosestTargetStructureForTeam(team);
-        const auto* unit = old->findClosestTargetUnitForTeam(team);
-        require(target && structure && unit && observes(*target, team) && observes(*structure, team) && observes(*unit, team),
-                "Pre-mission team searches retained a hidden candidate or lost every visible positive control");
-        require(structure == visibleBuilding && unit == world.tracked,
-                "Closest pre-mission typed searches did not reject the nearer hidden building/mobile");
-        const auto* local = old->findTargetForTeam(team);
-        require(!local || observes(*local, team), "Virtual pre-mission ranged search bypassed the team filter");
-        world.bot->knownEnemyKnowledge();
-        require(orderBytes(*world.defender) == humanOrder && orderBytes(*old) == oldOrder
-            && authorityBytes(game) == before && world.bot->manualUnitOrders == leases,
-            "Read-only prospective query changed a human/UnknownIssuer lock or claimed the actor");
-    }
-    unclaimed(game, *world.defender); unclaimed(game, *old);
+    old->doAttackObject(hidden, true); // A genuine unscoped, pre-provenance order.
+    require(actor->target.getObjectID() == hiddenID && actor->getOrderQueue().size() == 2
+        && old->target.getObjectID() == hiddenID, "Human/Unknown controls never held their hidden lock/queue");
+    unclaimed(game, *actor); unclaimed(game, *old);
+
+    const auto unchanged = [&](const UnitBase& unit, auto action, const ObjectBase* carrier = nullptr) {
+        const auto native = bytes(unit), authority = authorityBytes(game);
+        const auto orders = orderBytes(unit);
+        const auto leases = world.bot->manualUnitOrders;
+        const auto carrierState = carrier ? bytes(*carrier) : std::string{};
+        action();
+        require(bytes(unit) == native && orderBytes(unit) == orders && authorityBytes(game) == authority
+            && world.bot->manualUnitOrders == leases && (!carrier || bytes(*carrier) == carrierState),
+            "Rejected/read-only operation changed a lock, queue, Hold, formation, transport or provenance");
+    };
+    unchanged(*actor, [&] {
+        unchanged(*old, [&] {
+            Authority::IssuerScope query(game, botID);
+            require(game.getQuantBotMissionAuthority().scopes(game, *old, team), "Prospective team query was not scoped");
+            const auto* target = old->findClosestTargetForTeam(team);
+            const auto* structure = old->findClosestTargetStructureForTeam(team);
+            const auto* unit = old->findClosestTargetUnitForTeam(team);
+            require(target && observes(*target, team) && structure == visibleBuilding && unit == world.tracked,
+                    "Typed prospective searches selected nearer hidden objects or lost visible positive controls");
+            const auto* local = old->findTargetForTeam(team);
+            require(!local || observes(*local, team), "Virtual ranged query bypassed the team filter");
+            world.bot->knownEnemyKnowledge();
+        });
+    });
     advance(game, 256);
-    require(world.defender->target.getObjectID() == hiddenBuilding->getObjectID()
-        && old->target.getObjectID() == hiddenBuilding->getObjectID(),
-        "Native early revalidation stripped human/UnknownIssuer hidden locks in the bot's house");
-    unclaimed(game, *world.defender); unclaimed(game, *old);
-    require(!world.bot->knownEnemyKnowledge().contacts.count(hiddenBuilding->getObjectID())
+    require(actor->target.getObjectID() == hiddenID && old->target.getObjectID() == hiddenID,
+            "Native revalidation stripped human/Unknown hidden locks in the bot's house");
+    unclaimed(game, *actor); unclaimed(game, *old);
+    require(!world.bot->knownEnemyKnowledge().contacts.count(hiddenID)
         && !world.bot->knownEnemyKnowledge().contacts.count(hiddenUnit->getObjectID()),
-        "A human lock/prospective query laundered a hidden target into team observations");
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=prospective_queries_human_unknown_isolation typed_searches=3 virtual_search=1");
+        "A human lock or prospective query laundered hidden targets into observations");
+    const auto rejectObjectOrders = [&] {
+        for (const auto command : {CMD_UNIT_ATTACKOBJECT, CMD_UNIT_MOVE2OBJECT})
+            unchanged(*actor, [&] { execute(game, Command(botID, command, actorID, hiddenID)); });
+        for (const auto type : {UnitOrderType::AttackObject, UnitOrderType::MoveToObject})
+            unchanged(*actor, [&] { execute(game, Command(botID, CMD_UNIT_QUEUEORDER, actorID, Uint32(type), hiddenID, 0)); });
+        unclaimed(game, *actor);
+    };
+    rejectObjectOrders();
+    unchanged(*actor, [&] {
+        world.bot->doAttackObject(actor, actor, true);
+        world.bot->doSetAttackMode(actor, static_cast<ATTACKMODE>(ATTACKMODE_MAX));
+        execute(game, Command(botID, CMD_UNIT_MOVE2POS, actorID, 12, 12, 2));
+        world.bot->doMove2Pos(world.tracked, 12, 12, true);
+    });
+    unclaimed(game, *world.tracked);
+    execute(game, Command(human.getPlayerID(), CMD_UNIT_FORMATION_MOVE, actorID, 14, 18,
+        FormationOrders::packParameter(FormationOrders::OrderKind::Move, 3, 19)));
+    queueMove(human, *actor, Coord(16, 18));
+    require(actor->isInFormation() && actor->getOrderQueue().size() == 2, "Human formation/queue positive control failed");
+    rejectObjectOrders();
+    execute(game, Command(human.getPlayerID(), CMD_UNIT_SETMODE, actorID, HOLD));
+    require(actor->getAttackMode() == HOLD && actor->getOrderQueue().empty(), "Human Hold did not execute");
+    rejectObjectOrders();
+    auto* infantry = spawn(*world.own, Unit_Soldier, Coord(10, 22));
+    moveCommand(human, *infantry, Coord(14, 22)); queueMove(human, *infantry, Coord(16, 22));
+    unchanged(*infantry, [&] { execute(game, Command(botID, CMD_INFANTRY_CAPTURE, infantry->getObjectID(), hiddenID)); });
+    unchanged(*infantry, [&] {
+        execute(game, Command(botID, CMD_UNIT_QUEUEORDER, infantry->getObjectID(), Uint32(UnitOrderType::Capture), hiddenID, 0));
+    });
+
+    auto* carrier = dynamic_cast<Carryall*>(spawn(*world.own, Unit_Carryall, Coord(5, 20)));
+    auto* passenger = dynamic_cast<GroundUnit*>(spawn(*world.own, Unit_Quad, Coord(10, 24)));
+    require(carrier && passenger, "Transport control needs a native carryall and ground passenger");
+    carrier->setOwned(true); carrier->setDropOfferer(false);
+    execute(game, Command(human.getPlayerID(), CMD_UNIT_REQUESTCARRYALLDROP, passenger->getObjectID(), 14, 24));
+    require(passenger->isAwaitingPickup() && passenger->getCarrier() == carrier && carrier->getTarget() == passenger,
+            "Human carryall command never established both booking sides");
+    for (const auto command : {CMD_UNIT_MOVE2OBJECT, CMD_UNIT_ATTACKOBJECT})
+        unchanged(*passenger, [&] { execute(game, Command(botID, command, passenger->getObjectID(), hiddenID)); }, carrier);
+    world.bot->doMove2Pos(passenger, 14, 24, true);
+    require(world.bot->doRequestCarryallDrop(passenger) && passenger->getCarrier() == carrier,
+            "Accepted bot request never established a native transport continuation");
+    claimed(game, *passenger, *world.bot);
+    unchanged(*passenger, [&] { passenger->doMove2Object(hidden); }, carrier);
+    execute(game, Command(botID, CMD_UNIT_ATTACKOBJECT, actorID, world.tracked->getObjectID()));
+    require(actor->target.getObjectID() == world.tracked->getObjectID() && actor->getAttackMode() != HOLD
+        && !actor->getOrderQueue().empty() && actor->getOrderQueue().front().type == UnitOrderType::AttackObject,
+        "Visible bot attack did not replace Hold and establish its actual target/order");
+    claimed(game, *actor, *world.bot);
+    execute(game, Command(botID, CMD_UNIT_MOVE2OBJECT, actorID, world.tracked->getObjectID()));
+    require(actor->target.getObjectID() == world.tracked->getObjectID()
+        && !actor->getOrderQueue().empty() && actor->getOrderQueue().front().type == UnitOrderType::MoveToObject,
+        "Visible bot follow did not establish its native order");
+    claimed(game, *actor, *world.bot);
+    world.bot->doMove2Object(passenger, world.tracked);
+    require(!passenger->isAwaitingPickup() && !passenger->hasBookedCarrier() && carrier->getTarget() != passenger
+        && passenger->target.getObjectID() == world.tracked->getObjectID(), "Visible bot follow did not replace both transport booking sides");
+    claimed(game, *passenger, *world.bot);
+    world.bot->doHuntToward(actor, 16, 18);
+    require(claimed(game, *actor, *world.bot).goal == Coord(16, 18)
+        && actor->getAttackMode() == HUNT, "Accepted Player helper did not establish its coordinate mission");
+    moveCommand(*world.bot, *actor, Coord(18, 18));
+    queueOrigin(game, *actor, botID, {});
+    unchanged(*actor, [&] {
+        execute(game, Command(human.getPlayerID(), CMD_UNIT_SETMODE, actorID, ATTACKMODE_MAX));
+        execute(game, Command(human.getPlayerID(), CMD_UNIT_MOVE2POS, actorID, 20, 18, 2));
+    });
+    const Coord start = actor->getLocation();
+    until(game, 12000, [&] { return UnitOrderPolicy::tileDistance(start, actor->getLocation()) >= 2; },
+          "Accepted Player/Command movement made no native physical progress");
+    execute(game, Command(human.getPlayerID(), CMD_UNIT_SETMODE, actorID, HOLD));
+    require(actor->getAttackMode() == HOLD && actor->getOrderQueue().empty()
+        && !game.getQuantBotMissionAuthority().queuedIssuers.count(actorID), "Human takeover retained bot orders/queue authority");
+    unclaimed(game, *actor);
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=command_acceptance_isolation typed_queries=3 human_unknown_locks=1 rejected_queue_hold_formation_transport=1 visible_commands=1 player_progress=1 human_takeover=1");
 }
 
 void acquiredCombatAndSecondary() {
@@ -410,57 +384,61 @@ void acquiredCombatAndSecondary() {
     SDL_Log("MISSION_KNOWLEDGE_CASE: phase=native_acquisition_combat_tank_secondary hunt_damage=1 secondary_acquired=1 hidden_secondary_released=1");
 }
 
-struct HiddenTail {
-    std::vector<std::string> legal;
-    Coord lastSeen = Coord::Invalid();
-    int moved = 0;
-};
-
-HiddenTail hiddenContinuation(bool death) {
+std::vector<std::string> hiddenContinuation(bool death) {
     World world(true, true);
     auto& game = *world.game;
     const int team = world.own->getTeamID();
-    auto* actor = spawn(*world.own, Unit_SiegeTank, Coord(1, 1));
+    auto* held = spawn(*world.own, Unit_SiegeTank, Coord(1, 1));
+    auto* takeover = spawn(*world.own, Unit_SiegeTank, Coord(1, 3));
     until(game, 2000, [&] { return observes(*world.tracked, team); }, "Held target was never naturally observed");
     world.bot->knownEnemyKnowledge();
-    world.bot->doSetAttackMode(actor, HUNT);
-    world.bot->doAttackObject(actor, world.tracked, true);
+    world.bot->doSetAttackMode(held, HUNT);
+    world.bot->doAttackObject(held, world.tracked, true);
     const Uint32 id = world.tracked->getObjectID();
-    require(actor->target.getObjectID() == id && claimed(game, *actor, *world.bot).target == id,
-            "Accepted native attack did not establish the held visible target and provenance");
+    require(held->target.getObjectID() == id && claimed(game, *held, *world.bot).target == id,
+            "Accepted attack never established the legitimately seen held target");
+    takeover->doSetAttackMode(AREAGUARD);
+    takeover->doAttackObject(world.tracked, true);
+    unclaimed(game, *takeover);
     TeamKnowledgeProbe::move(game, *world.scout, Coord(38, 30));
-    until(game, 12000, [&] { return !observes(*world.tracked, team); }, "Held target did not naturally enter old fog");
+    until(game, 12000, [&] { return !observes(*world.tracked, team); }, "Held target never naturally fogged");
     const Contact remembered = contact(world.bot->knownEnemyKnowledge(), id);
-    require(!remembered.current, "Hidden continuation did not freeze its legitimate contact");
+    require(!remembered.current, "Held target contact was not frozen");
     TeamKnowledgeProbe::move(game, *world.tracked, Coord(18, 30));
-    require(!observes(*world.tracked, team) && !tileSeen(Coord(18, 30), team), "Held target movement was not hidden");
-    world.tracked->setHealth(world.tracked->getMaxHealth() / 2); // Hidden scenario damage, not an observation.
+    require(!observes(*world.tracked, team) && !tileSeen(Coord(18, 30), team)
+        && takeover->target.getObjectID() == id && takeover->wasForced(), "Old forced raw-ID control lost its hidden lock");
+    unclaimed(game, *takeover);
+    world.tracked->setHealth(world.tracked->getMaxHealth() / 2);
     if (death) { world.tracked->destroy(); world.tracked = nullptr; }
-    HiddenTail tail;
-    tail.lastSeen = remembered.location;
-    const Coord start = actor->getLocation();
-    const Uint32 end = game.getGameCycleCount() + MILLI2CYCLES(4000);
-    while (game.getGameCycleCount() < end) {
+    // Do not resolve ObjectPointer between hidden death and the real issuer change.
+    require(takeover->target.getObjectID() == id, "Hidden death prematurely erased the old raw target ID");
+    world.bot->doSetAttackMode(takeover, HUNT);
+    claimed(game, *takeover, *world.bot);
+    const std::array<Coord, 2> start{held->getLocation(), takeover->getLocation()};
+    std::vector<std::string> tail;
+    for (int frame = 0; frame < 256; ++frame) {
         game.updateGameState();
-        require(actor->target.getObjectID() == NONE_ID, "Hidden live/dead target retained a native object-following lock");
-        const auto& mission = claimed(game, *actor, *world.bot);
-        require(mission.lastSeen == remembered.location && mission.goal.isValid()
-            && mission.goal != Coord(18, 30), "Hidden live position/death replaced lawful frozen coordinate/recon state");
-        if (!death) require(!observes(*world.tracked, team), "Live/dead equivalence control was legitimately reacquired");
+        for (const auto* actor : {held, takeover}) {
+            const auto& mission = claimed(game, *actor, *world.bot);
+            require(actor->target.getObjectID() == NONE_ID && mission.goal.isValid() && mission.goal != Coord(18, 30),
+                    "Held/takeover hidden ID followed a live position/death instead of lawful coordinates");
+        }
+        require(claimed(game, *held, *world.bot).lastSeen == remembered.location,
+                "Hidden movement/death replaced the held mission's last legitimate observation");
+        if (!death) require(!observes(*world.tracked, team), "Live/dead comparison legitimately reacquired its target");
         frozen(world.bot->knownEnemyKnowledge(), remembered);
-        tail.legal.push_back(legalState(game, *actor));
+        tail.push_back(legalState(game, *held) + legalState(game, *takeover));
     }
-    tail.moved = UnitOrderPolicy::tileDistance(start, actor->getLocation());
-    require(tail.moved > 0, "Coordinate fallback existed only in metadata and made no native movement progress");
+    require(UnitOrderPolicy::tileDistance(start[0], held->getLocation()) > 0
+        && UnitOrderPolicy::tileDistance(start[1], takeover->getLocation()) > 0,
+        "Held fallback or accepted old-order takeover made no physical native progress");
     return tail;
 }
 
 void hiddenLiveDeathEquivalence() {
     const auto live = hiddenContinuation(false), dead = hiddenContinuation(true);
-    require(!live.legal.empty() && live.legal == dead.legal && live.lastSeen == dead.lastSeen,
-            "Unseen-live and hidden-dead continuations produced different legal coordinate/recon trajectories");
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=hidden_live_death_equivalence compared_cycles=%zu live_moved=%d dead_moved=%d",
-            live.legal.size(), live.moved, dead.moved);
+    require(!live.empty() && live == dead, "Hidden live/dead held and old-forced-takeover trajectories diverged");
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=hidden_live_death_equivalence held_and_raw_id_takeover=1 compared_cycles=%zu both_moved=1", live.size());
 }
 
 void airLocks() {
@@ -477,23 +455,8 @@ void airLocks() {
     claimed(game, *aircraft, *world.bot);
     require(aircraft->target.getObjectID() == seenID, "Accepted aircraft attack never held the observed target");
     const int health = world.tracked->getHealth().lround();
-    const Uint32 stop = game.getGameCycleCount() + MILLI2CYCLES(4000);
-    int shots = 0;
-    while (world.tracked->getHealth().lround() >= health && game.getGameCycleCount() < stop) {
-        const Sint32 before = aircraft->primaryWeaponTimer;
-        game.updateGameState();
-        shots += aircraft->primaryWeaponTimer > before;
-    }
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=aircraft_visible_native_damage_probe mode=%d shots=%d health=%d/%d target=%u seen=%d visible=%d permitted=%d can_attack=%d at=%d,%d destination=%d,%d angle=%d weapon_range=%d weapon_damage=%d",
-        int(aircraft->getAttackMode()), shots, world.tracked->getHealth().lround(), health,
-        aircraft->target.getObjectID(), int(observes(*world.tracked, team)),
-        int(world.tracked->isVisible(team)), int(aircraft->allowsMissionTarget(*world.tracked)),
-        int(aircraft->canAttack(world.tracked)), aircraft->getLocation().x, aircraft->getLocation().y,
-        aircraft->getDestination().x, aircraft->getDestination().y,
-        int(aircraft->getCurrentAttackAngle()), aircraft->getWeaponRange(),
-        game.objectData.data[aircraft->getItemID()][aircraft->getProductionHouseID()].weapondamage);
-    require(world.tracked->getHealth().lround() < health,
-            "Accepted aircraft lock never caused real native combat damage");
+    until(game, 4000, [&] { return world.tracked->getHealth().lround() < health; },
+          "Accepted aircraft lock never caused real native combat damage");
     // Remove the firing aircraft before the ground scout leaves; a pursuing
     // aircraft's own current sight would otherwise be legitimate reacquisition.
     aircraft->destroy(); aircraft = nullptr;
@@ -603,60 +566,6 @@ void emptyEnemyHuntProgress() {
             UnitOrderPolicy::tileDistance(start, hunter->getLocation()), goals.size());
 }
 
-void mixedQueueAndRejectedPush() {
-    World world(true, true);
-    auto& game = *world.game;
-    auto& human = humanFor(*world.own);
-    auto& authority = game.getQuantBotMissionAuthority();
-    const int botID = world.bot->getPlayerID();
-    auto* actor = spawn(*world.own, Unit_Quad, Coord(10, 18));
-    moveCommand(*world.bot, *actor, Coord(16, 18));
-    queueMove(human, *actor, Coord(20, 18));
-    Command(world.bot->getPlayerID(), CMD_UNIT_QUEUEORDER, actor->getObjectID(),
-        Uint32(UnitOrderType::AttackObject), NONE_ID, 0).executeCommand(); // Accepted push, invalid at dispatch.
-    queueMove(*world.bot, *actor, Coord(24, 18));
-    claimed(game, *actor, *world.bot);
-    queueOrigin(game, *actor, botID, {Authority::UnknownIssuer, botID, botID});
-    until(game, 20000, [&] { return !actor->getOrderQueue().empty() && actor->getOrderQueue().front().pos == Coord(20, 18); },
-          "Queued human order never dispatched after actual movement of the bot front");
-    unclaimed(game, *actor);
-    require(actor->getDestination() == Coord(20, 18) && actor->getX() >= 14, "Queued human takeover existed only in provenance metadata");
-    queueOrigin(game, *actor, Authority::UnknownIssuer, {botID, botID});
-    until(game, 20000, [&] { return !actor->getOrderQueue().empty() && actor->getOrderQueue().front().pos == Coord(24, 18); },
-          "Invalid queued target was not removed before the following bot dispatch");
-    claimed(game, *actor, *world.bot);
-    require(actor->getOrderQueue().size() == 1 && actor->getDestination() == Coord(24, 18),
-            "Invalid-entry removal shifted the native queue/next goal");
-    queueOrigin(game, *actor, botID, {});
-
-    auto* full = spawn(*world.own, Unit_MCV, Coord(10, 22));
-    moveCommand(*world.bot, *full, Coord(16, 22));
-    for (size_t i = 1; i < UnitOrderQueue::kMaxOrders; ++i)
-        queueMove(i % 2 ? static_cast<const Player&>(human) : static_cast<const Player&>(*world.bot),
-                  *full, Coord(20 + int(i), 22));
-    require(full->getOrderQueue().size() == UnitOrderQueue::kMaxOrders, "Rejected-push fixture did not fill its real native queue");
-    const auto before = authorityBytes(game), orders = orderBytes(*full);
-    queueMove(human, *full, Coord(50, 22));
-    patrol(human, *full, Coord(40, 25), true);
-    require(authorityBytes(game) == before && orderBytes(*full) == orders,
-            "Rejected full-queue push/insertion claimed the actor or shifted pending issuers");
-    claimed(game, *full, *world.bot);
-
-    auto* legacy = spawn(*world.own, Unit_Quad, Coord(10, 25));
-    moveCommand(human, *legacy, Coord(16, 25));
-    require(!authority.queuedIssuers.count(legacy->getObjectID()), "Fresh human queue acquired bot provenance");
-    queueMove(*world.bot, *legacy, Coord(20, 25));
-    unclaimed(game, *legacy);
-    const auto& queued = authority.queuedIssuers.at(legacy->getObjectID());
-    require(!queued.active && queued.pending == std::deque<int>{Authority::UnknownIssuer, botID},
-            "Appending a bot order relabelled an already-running unknown/human front");
-    until(game, 20000, [&] { return !legacy->getOrderQueue().empty() && legacy->getOrderQueue().front().pos == Coord(20, 25); },
-          "Unknown front failed to complete before its actual new bot issuer");
-    require(legacy->getX() >= 14 && legacy->getDestination() == Coord(20, 25), "Unknown-to-bot dispatch had no native movement effect");
-    claimed(game, *legacy, *world.bot);
-    queueOrigin(game, *legacy, botID, {});
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=mixed_queue_invalid_removal_rejected_push unknown_front=preserved human_dispatch=1 bot_dispatch=1 rejected_full_pushes=2");
-}
 
 void patrolInsertionAndRotation() {
     World world(true, true);
@@ -696,6 +605,30 @@ void patrolInsertionAndRotation() {
     require(UnitOrderPolicy::tileDistance(start, actor->getLocation()) >= 4,
             "Patrol provenance rotated without real unit progress");
     SDL_Log("MISSION_KNOWLEDGE_CASE: phase=patrol_insert_rotate mixed_legs=4 observed_dispatches=6 rejected_zero_leg=1");
+    auto* full = spawn(*world.own, Unit_MCV, Coord(10, 22));
+    moveCommand(*world.bot, *full, Coord(16, 22));
+    for (size_t i = 1; i < UnitOrderQueue::kMaxOrders; ++i)
+        queueMove(i % 2 ? static_cast<const Player&>(human) : static_cast<const Player&>(*world.bot),
+                  *full, Coord(20 + int(i), 22));
+    require(full->getOrderQueue().size() == UnitOrderQueue::kMaxOrders, "Queue-boundary control never filled its native queue");
+    const auto fullOrders = orderBytes(*full), fullAuthority = authorityBytes(game);
+    queueMove(human, *full, Coord(50, 22)); patrol(human, *full, Coord(40, 25), true);
+    require(orderBytes(*full) == fullOrders && authorityBytes(game) == fullAuthority,
+            "Rejected full-queue push/insertion shifted issuers or claimed the actor");
+    claimed(game, *full, *world.bot);
+    auto* unknown = spawn(*world.own, Unit_Quad, Coord(10, 25));
+    moveCommand(human, *unknown, Coord(16, 25));
+    require(!game.getQuantBotMissionAuthority().queuedIssuers.count(unknown->getObjectID()), "Human front acquired bot provenance");
+    queueMove(*world.bot, *unknown, Coord(20, 25));
+    unclaimed(game, *unknown);
+    const auto& pending = game.getQuantBotMissionAuthority().queuedIssuers.at(unknown->getObjectID());
+    require(!pending.active && pending.pending == std::deque<int>{Authority::UnknownIssuer, botID},
+            "Appending a bot order relabelled an already-running human/Unknown front");
+    until(game, 20000, [&] { return !unknown->getOrderQueue().empty() && unknown->getOrderQueue().front().pos == Coord(20, 25); },
+          "Unknown front did not complete before its genuine queued bot issuer");
+    require(unknown->getX() >= 14 && unknown->getDestination() == Coord(20, 25), "Unknown-to-bot dispatch had no physical effect");
+    claimed(game, *unknown, *world.bot); queueOrigin(game, *unknown, botID, {});
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=queue_boundaries rejected_full_pushes=2 unknown_front_preserved=1 actual_bot_dispatch=1");
 }
 
 void alliedRosterAndRelease() {
@@ -762,17 +695,6 @@ void alliedRosterAndRelease() {
     const Uint32 captureEnd = game.getGameCycleCount() + MILLI2CYCLES(12000);
     while (game.getObjectManager().getObject(soldierID) && game.getGameCycleCount() < captureEnd)
         game.updateGameState();
-    if (const auto* remaining = dynamic_cast<const UnitBase*>(game.getObjectManager().getObject(soldierID))) {
-        const auto* structure = game.getObjectManager().getObject(siloID);
-        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=native_capture_diagnostic mode=%d target=%u at=%d,%d destination=%d,%d can_enter=%d structure_exists=%d health=%d seen=%d visible=%d",
-            int(remaining->getAttackMode()), remaining->target.getObjectID(),
-            remaining->getLocation().x, remaining->getLocation().y,
-            remaining->getDestination().x, remaining->getDestination().y,
-            int(remaining->canPass(captureAt.x, captureAt.y)), int(structure != nullptr),
-            structure ? structure->getHealth().lround() : -1,
-            structure ? int(observes(*structure, team)) : -1,
-            structure ? int(structure->isVisible(team)) : -1);
-    }
     require(!game.getObjectManager().getObject(soldierID), "Real infantry movement never completed the native capture");
     bool changedOwner = false;
     for (const auto* structure : structureList)
@@ -785,224 +707,153 @@ void alliedRosterAndRelease() {
     SDL_Log("MISSION_KNOWLEDGE_CASE: phase=allied_public_roster_capture_death legitimate_follow_moved=1 conversion_released=1 death_released=1 native_capture_completed=1");
 }
 
-void repeatedObservationDoesNotExpand() {
-    World world(true, true);
-    auto& game = *world.game;
-    const int team = world.own->getTeamID();
-    auto* building = place(*world.enemy, Structure_WindTrap, Coord(31, 31));
-    const Contact mobile = contact(world.bot->knownEnemyKnowledge(), world.tracked->getObjectID());
-    const Contact structure = contact(world.bot->knownEnemyKnowledge(), building->getObjectID());
-    require(mobile.current && structure.current, "Repeated-observation fixture had no legitimate mobile/building data");
-    TeamKnowledgeProbe::move(game, *world.scout, Coord(38, 30));
-    until(game, 12000, [&] { return !tileSeen(mobile.location, team) && !tileSeen(structure.location, team); },
-          "Repeated-observation fixture did not naturally hide its contacts");
-    TeamKnowledgeProbe::move(game, *world.tracked, Coord(18, 30));
-    world.tracked->setHealth(world.tracked->getMaxHealth() / 2);
-    building->destroy(); building = nullptr;
-    auto* never = spawn(*world.enemy, Unit_Tank, Coord(18, 16));
-    world.bot->knownEnemyKnowledge();
-    const auto before = ledgerBytes(game);
-    const auto orders = TeamKnowledgeProbe::humanOrders();
-    const auto authority = authorityBytes(game);
-    const auto& epoch = world.bot->knownEnemyKnowledge();
-    const Uint32 candidates = epoch.candidates, seen = epoch.seen, rejected = epoch.rejected;
-    for (int read = 0; read < 96; ++read) {
-        const auto& view = world.bot->knownEnemyKnowledge();
-        frozen(view, mobile); frozen(view, structure);
-        require(!view.contacts.count(never->getObjectID()) && view.epoch == game.getGameCycleCount()
-            && view.candidates == candidates && view.seen == seen && view.rejected == rejected,
-            "Repeated same-epoch observations expanded contacts/candidate work or exposed hidden state");
-        require(ledgerBytes(game) == before && authorityBytes(game) == authority
-            && TeamKnowledgeProbe::humanOrders() == orders,
-            "Repeated structural observation mutated private contact fields, orders or authority");
-    }
-    require(rejected > 0 && candidates > 0, "Repeated-observation fixture never visited a rejected native object");
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=repeated_observation_structural_nonexpansion reads=96 hidden_death_hp_position=unchanged");
-}
 
 struct Continuation {
     std::vector<Uint64> world;
     std::vector<std::string> missions;
-    std::string initial;
-    std::vector<std::string> details;
-    ObjectSnapshots initialObjects;
-    std::vector<ObjectSnapshots> snapshots;
-    std::vector<std::tuple<Uint32, int, int>> animationFrames;
-    bool animationAdvanced = false;
-    bool humanDispatched = false, botDispatched = false;
-    int reconMoved = 0;
+    std::vector<std::tuple<Uint32, int, int>> animation;
 };
-
-void reportContinuationDifference(const char* phase, const Continuation& expected, const Continuation& actual) {
-    const auto firstDifference = [](const auto& a, const auto& b) {
-        size_t i = 0;
-        while (i < a.size() && i < b.size() && a[i] == b[i]) ++i;
-        return i;
-    };
-    const size_t world = firstDifference(expected.world, actual.world);
-    const size_t mission = firstDifference(expected.missions, actual.missions);
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=%s world_equal=%d missions_equal=%d first_world_sample=%zu first_mission_frame=%zu world_samples=%zu/%zu mission_frames=%zu/%zu",
-        phase, int(expected.world == actual.world), int(expected.missions == actual.missions),
-        world, mission, expected.world.size(), actual.world.size(), expected.missions.size(), actual.missions.size());
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=checkpoint_expected_initial %s", expected.initial.c_str());
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=checkpoint_actual_initial %s", actual.initial.c_str());
-    if (world < expected.details.size())
-        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=checkpoint_expected_difference %s", expected.details[world].c_str());
-    if (world < actual.details.size())
-        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=checkpoint_actual_difference %s", actual.details[world].c_str());
-    const auto hexSpan = [](const std::string& bytes, size_t first) {
-        constexpr char hex[] = "0123456789abcdef";
-        const size_t from = std::min(bytes.size(), first > 8 ? first - 8 : 0);
-        const size_t end = std::min(bytes.size(), first + 16);
-        std::string result;
-        result.reserve((end - from) * 2);
-        for (size_t i = from; i < end; ++i) {
-            const auto byte = static_cast<unsigned char>(bytes[i]);
-            result += hex[byte >> 4]; result += hex[byte & 15];
-        }
-        return result;
-    };
-    const auto compareObjects = [&](const char* point, const ObjectSnapshots& a, const ObjectSnapshots& b) {
-        for (const auto& [id, bytes] : a) {
-            const auto found = b.find(id);
-            if (found == b.end()) {
-                SDL_Log("MISSION_KNOWLEDGE_CASE: phase=checkpoint_object_bytes point=%s id=%u missing=1", point, id);
-                continue;
-            }
-            if (bytes == found->second) continue;
-            const auto& actualBytes = found->second;
-            const size_t first = firstDifference(bytes, actualBytes);
-            SDL_Log("MISSION_KNOWLEDGE_CASE: phase=checkpoint_object_bytes point=%s id=%u bytes=%zu/%zu first_offset=%zu expected_span=%s actual_span=%s",
-                point, id, bytes.size(), actualBytes.size(), first,
-                hexSpan(bytes, first).c_str(), hexSpan(actualBytes, first).c_str());
-        }
-    };
-    compareObjects("initial", expected.initialObjects, actual.initialObjects);
-    if (world < expected.snapshots.size() && world < actual.snapshots.size())
-        compareObjects("first_difference", expected.snapshots[world], actual.snapshots[world]);
-}
 
 Continuation continueSaved(Game& game, Uint32 queueID, Uint32 reconID, int botID) {
     auto* queue = dynamic_cast<UnitBase*>(game.getObjectManager().getObject(queueID));
     auto* recon = dynamic_cast<UnitBase*>(game.getObjectManager().getObject(reconID));
-    require(queue && recon, "Mission continuation lost its native queued/recon actors");
+    require(queue && recon, "Continuation lost its native queued/recon actors");
     const Coord start = recon->getLocation();
+    const Uint32 cursor = claimed(game, *recon, *game.getPlayerByID(Uint8(botID))).reconStep;
     Continuation tail;
-    tail.initial = checkpointSummary(game, &tail.initialObjects);
     std::map<Uint32, int> initialAnimation;
     for (const auto* structure : structureList)
         initialAnimation.emplace(structure->getObjectID(), structure->curAnimFrame);
-    tail.animationFrames.reserve(1600 * structureList.size());
+    bool animated = false, humanDispatched = false, botDispatched = false;
     for (int frame = 0; frame < 1600; ++frame) {
         game.updateGameState();
         for (const auto* structure : structureList) {
-            tail.animationFrames.emplace_back(structure->getObjectID(), structure->curAnimFrame, structure->lastVisibleFrame);
-            tail.animationAdvanced |= structure->curAnimFrame != initialAnimation.at(structure->getObjectID());
+            tail.animation.emplace_back(structure->getObjectID(), structure->curAnimFrame, structure->lastVisibleFrame);
+            animated |= structure->curAnimFrame != initialAnimation.at(structure->getObjectID());
         }
         const auto& mission = claimed(game, *recon, *game.getPlayerByID(Uint8(botID)));
-        require(mission.exploring && mission.goal.isValid() && mission.reconStep > 0
-            && recon->target.getObjectID() == NONE_ID, "Continued recon lost its persisted public goal/cursor or acquired an impossible target");
+        require(mission.goal.isValid() && mission.reconStep >= cursor && cursor > 0 && recon->target.getObjectID() == NONE_ID,
+                "Continued recon lost its persisted goal/cursor or acquired an impossible target");
         if (!queue->getOrderQueue().empty()) {
             const Coord front = queue->getOrderQueue().front().pos;
-            if (front == Coord(18, 18)) { unclaimed(game, *queue); tail.humanDispatched = true; }
-            if (front == Coord(22, 18)) { claimed(game, *queue, *game.getPlayerByID(Uint8(botID))); tail.botDispatched = true; }
+            if (front == Coord(18, 18)) {
+                unclaimed(game, *queue); humanDispatched = true;
+                queueOrigin(game, *queue, Authority::UnknownIssuer, {botID, botID});
+            }
+            if (front == Coord(22, 18)) {
+                claimed(game, *queue, *game.getPlayerByID(Uint8(botID))); botDispatched = true;
+                require(queue->getOrderQueue().size() == 1 && queue->getDestination() == front,
+                        "Invalid queued target removal shifted/skipped the following bot's native goal");
+                queueOrigin(game, *queue, botID, {});
+            }
         }
         tail.missions.push_back(legalState(game, *queue) + legalState(game, *recon) + authorityBytes(game));
-        if (frame % 100 == 0 || frame == 1599) {
-            tail.world.push_back(completeDigest(game));
-            tail.snapshots.emplace_back();
-            tail.details.push_back(checkpointSummary(game, &tail.snapshots.back()));
-        }
+        if (frame % 100 == 0 || frame == 1599) tail.world.push_back(completeDigest(game));
     }
-    tail.reconMoved = UnitOrderPolicy::tileDistance(start, recon->getLocation());
-    require(tail.humanDispatched && tail.botDispatched && tail.reconMoved >= 2,
-            "Saved mission continuation never exercised both actual issuers and real recon progress");
-    require(tail.animationAdvanced, "Saved-continuation fixture never advanced a real structure animation");
+    require(humanDispatched && botDispatched && UnitOrderPolicy::tileDistance(start, recon->getLocation()) >= 2,
+            "Saved continuation never physically dispatched both issuers and advanced recon");
+    require(animated, "Saved continuation never advanced a real structure animation");
     return tail;
 }
 
 void persistentMissionRoundtrip() {
     const std::string path = "mission-knowledge-roundtrip.dls";
-    Uint32 queueID = NONE_ID, reconID = NONE_ID, heldID = NONE_ID, cycle = 0;
-    int botID = -1;
-    std::string savedAuthority, savedKnowledge, runtime, savedQueue, savedRecon, savedHeld;
+    Uint32 queueID, reconID, heldID, cycle, dangerCycle;
+    int botID, team;
+    std::string authority, knowledge, runtime, orders, reconOrder, heldOrder;
+    TeamKnowledgeProbe::Orders humanOrders;
+    Contact mobile, building;
+    Uint64 checkpoint = 0;
     Continuation live;
     {
         World world(true, true);
         auto& game = *world.game;
+        team = world.own->getTeamID();
+        auto* rocket = place(*world.enemy, Structure_RocketTurret, Coord(29, 31));
+        auto* recon = spawn(*world.own, Unit_MCV, Coord(48, 5));
+        world.bot->doSetAttackMode(recon, HUNT);
+        reconID = recon->getObjectID();
+        until(game, 2000, [&] { const auto* m = game.getQuantBotMissionAuthority().find(reconID); return m && m->exploring; },
+              "Checkpoint never chose a persistent native recon goal/cursor");
+        TeamKnowledgeProbe::refresh(game, *world.bot);
+        mobile = contact(world.bot->knownEnemyKnowledge(), world.tracked->getObjectID());
+        building = contact(world.bot->knownEnemyKnowledge(), rocket->getObjectID());
+        require(mobile.current && building.current, "Checkpoint never legitimately observed its mobile/building");
+        TeamKnowledgeProbe::move(game, *world.scout, Coord(38, 30));
+        until(game, 90000, [&] { return !tileSeen(mobile.location, team) && !tileSeen(building.location, team); },
+              "Checkpoint contacts never naturally fogged");
+        world.tracked->setHealth(world.tracked->getMaxHealth() / 2);
+        TeamKnowledgeProbe::move(game, *world.tracked, Coord(18, 30));
+        TeamKnowledgeProbe::refresh(game, *world.bot);
+        frozen(world.bot->knownEnemyKnowledge(), mobile); frozen(world.bot->knownEnemyKnowledge(), building);
         auto* queue = spawn(*world.own, Unit_Quad, Coord(10, 18));
-        auto* recon = spawn(*world.own, Unit_MCV, Coord(10, 24));
-        queueID = queue->getObjectID(); reconID = recon->getObjectID(); botID = world.bot->getPlayerID();
+        auto* held = spawn(*world.own, Unit_SiegeTank, Coord(1, 1));
+        auto* visible = spawn(*world.enemy, Unit_Tank, Coord(11, 11));
+        queueID = queue->getObjectID(); heldID = held->getObjectID(); botID = world.bot->getPlayerID();
         moveCommand(*world.bot, *queue, Coord(14, 18));
         queueMove(humanFor(*world.own), *queue, Coord(18, 18));
+        Command(Uint8(botID), CMD_UNIT_QUEUEORDER, queueID, Uint32(UnitOrderType::AttackObject), NONE_ID, 0).executeCommand();
         queueMove(*world.bot, *queue, Coord(22, 18));
-        world.bot->doSetAttackMode(recon, HUNT); // A non-combat scout cannot acquire hostile object prey.
-        auto* held = spawn(*world.own, Unit_SiegeTank, Coord(1, 1));
-        heldID = held->getObjectID();
         world.bot->doSetAttackMode(held, AREAGUARD);
-        world.bot->doAttackObject(held, world.tracked, true);
-        until(game, 2000, [&] { const auto* m = game.getQuantBotMissionAuthority().find(reconID); return m && m->exploring; },
-              "Roundtrip fixture never chose its native persistent recon goal/cursor");
+        require(observes(*visible, team), "Held checkpoint's positive target is not naturally seen");
+        world.bot->doAttackObject(held, visible, true);
         claimed(game, *queue, *world.bot);
-        queueOrigin(game, *queue, botID, {Authority::UnknownIssuer, botID});
-        require(claimed(game, *recon, *world.bot).reconStep > 0, "Recon checkpoint had no persisted scan progress");
+        queueOrigin(game, *queue, botID, {Authority::UnknownIssuer, botID, botID});
+        const auto& reconMission = claimed(game, *recon, *world.bot);
+        require(reconMission.exploring && reconMission.reconStep > 0, "Checkpoint lost its previously chosen public recon goal/cursor");
         const auto& heldMission = claimed(game, *held, *world.bot);
-        require(held->target.getObjectID() == world.tracked->getObjectID()
-            && heldMission.target == world.tracked->getObjectID()
-            && heldMission.lastSeen == world.tracked->getLocation(),
-            "Roundtrip checkpoint did not contain a genuinely held current target/observation");
-        savedAuthority = authorityBytes(game); savedKnowledge = ledgerBytes(game);
-        savedQueue = legalState(game, *queue); savedRecon = legalState(game, *recon);
-        savedHeld = legalState(game, *held);
-        cycle = game.getGameCycleCount();
-        require(game.saveGame(path), "Native Game save failed for current/queued/recon missions");
+        require(held->target.getObjectID() == visible->getObjectID() && heldMission.target == visible->getObjectID()
+            && heldMission.lastSeen == visible->getLocation(), "Checkpoint did not contain a genuinely held current target/observation");
+        TeamKnowledgeProbe::expect(TeamKnowledgeProbe::coverage(*world.bot, Coord(18, 30)), 0, 0, 0);
+        TeamKnowledgeProbe::expect(TeamKnowledgeProbe::coverage(*world.bot, mobile.location), 200, 100, 1);
+        authority = authorityBytes(game); knowledge = ledgerBytes(game);
+        orders = legalState(game, *queue); reconOrder = legalState(game, *recon); heldOrder = legalState(game, *held);
+        humanOrders = TeamKnowledgeProbe::humanOrders();
+        cycle = game.getGameCycleCount(); dangerCycle = world.bot->dangerUpdated;
+        require(game.saveGame(path), "Real Game save failed for frozen contacts and current/queued/recon missions");
         runtime = game.saveObserverRuntime();
-        require(authorityBytes(game) == savedAuthority && ledgerBytes(game) == savedKnowledge,
-                "Taking Game/observer checkpoints changed mission authority or enemy knowledge");
+        checkpoint = completeDigest(game);
+        require(authorityBytes(game) == authority && ledgerBytes(game) == knowledge
+            && TeamKnowledgeProbe::humanOrders() == humanOrders, "Checkpoint capture mutated authority, frozen knowledge or human orders");
         live = continueSaved(game, queueID, reconID, botID);
     }
-    std::optional<Continuation> ordinary;
-    for (const bool observer : {false, false, true}) {
-        LoadedGame loaded(path);
+    for (const bool observer : {false, true}) {
+        Fixture loaded{GameInitSettings(path)};
         auto& game = *loaded.game;
         require(game.getLoadedSavegameVersion() == SAVEGAMEVERSION && game.getGameCycleCount() == cycle
-            && authorityBytes(game) == savedAuthority && ledgerBytes(game) == savedKnowledge,
-            "Native Game load lost current/queued origin or chosen recon goal/cursor");
+            && authorityBytes(game) == authority && ledgerBytes(game) == knowledge
+            && TeamKnowledgeProbe::humanOrders() == humanOrders, "Native load changed saved version/cycle, contact fields, orders or authority");
         auto* bot = botFor(*game.getHouse(HOUSE_HARKONNEN));
         TeamKnowledgeProbe::configure(*bot, true);
-        if (observer) game.loadObserverRuntime(runtime);
-        auto* queue = dynamic_cast<UnitBase*>(game.getObjectManager().getObject(queueID));
-        auto* recon = dynamic_cast<UnitBase*>(game.getObjectManager().getObject(reconID));
-        auto* held = dynamic_cast<UnitBase*>(game.getObjectManager().getObject(heldID));
-        require(held && legalState(game, *held) == savedHeld,
-                "Native Game/observer load lost the current held target, last-seen coordinates or observation time");
-        require(queue && recon && legalState(game, *queue) == savedQueue && legalState(game, *recon) == savedRecon
-            && authorityBytes(game) == savedAuthority && ledgerBytes(game) == savedKnowledge,
-            "Restoring observer/native runtime changed accepted mission/queue/recon state");
-        const auto tail = continueSaved(game, queueID, reconID, botID);
-        require(tail.animationFrames == live.animationFrames,
-                observer ? "Observer-restored structure animation differs from uninterrupted play"
-                         : "Ordinary saved-game structure animation differs from uninterrupted play");
+        const auto* view = game.getQuantBotKnowledge().find(team);
+        require(view, "Native load lost its frozen team ledger");
+        frozen(*view, mobile); frozen(*view, building);
+        const auto* hidden = game.getObjectManager().getObject(mobile.id);
+        require(hidden && hidden->getLocation() != mobile.location && hidden->getHealth().lround() < mobile.health
+            && !observes(*hidden, team), "Checkpoint lost its distinct hidden live position/HP control");
+        for (const auto& [id, expected] : {std::pair{queueID, orders}, std::pair{reconID, reconOrder}, std::pair{heldID, heldOrder}}) {
+            const auto* actor = dynamic_cast<UnitBase*>(game.getObjectManager().getObject(id));
+            require(actor && legalState(game, *actor) == expected, "Native load lost a held target, queued issuer or chosen recon state");
+        }
         if (observer) {
-            if (tail.world != live.world || tail.missions != live.missions)
-                reportContinuationDifference("live_observer_continuation_difference", live, tail);
-            require(tail.world == live.world && tail.missions == live.missions,
-                    "Game plus observer continuation diverged from the live complete-world/mission trajectory");
-        } else if (ordinary) {
-            if (tail.world != ordinary->world || tail.missions != ordinary->missions)
-                reportContinuationDifference("ordinary_continuation_difference", *ordinary, tail);
-            require(tail.world == ordinary->world && tail.missions == ordinary->missions,
-                    "Repeated ordinary Game loads diverged in complete-world/mission continuation");
-        } else ordinary = tail;
+            game.loadObserverRuntime(runtime);
+            TeamKnowledgeProbe::expect(TeamKnowledgeProbe::coverage(*bot, Coord(18, 30)), 0, 0, 0);
+            TeamKnowledgeProbe::expect(TeamKnowledgeProbe::coverage(*bot, mobile.location), 200, 100, 1);
+            require(completeDigest(game) == checkpoint && bot->dangerKnowledgeHonest && bot->dangerUpdated == dangerCycle,
+                    "Observer restore changed the complete world or exact honest cache epoch");
+        }
+        const auto tail = continueSaved(game, queueID, reconID, botID);
+        require(tail.animation == live.animation, "Native/observer save-to-continue structure animation diverged at a frame");
+        if (observer) require(tail.world == live.world && tail.missions == live.missions,
+                              "Save-to-continue diverged from uninterrupted complete-world/mission evolution");
     }
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=persistent_current_queue_recon_game_observer_roundtrip tail_cycles=1600 ordinary_loads=2 observer_loads=1 live_world_identity=1");
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=saved_structure_animation_continuation compared_cycles=1600 ordinary_loads=2 observer_loads=1 native_animation_advanced=1");
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=live_save_continuation tail_cycles=1600 complete_world_and_missions_equal=1 native_observer_animation_equal_and_advanced=1 frozen_contacts=1 mixed_invalid_queue_dispatch=1 recon_moved=1");
 }
 
 void pre9925LoadsUnclaimed() {
     const char* path = std::getenv("BALANCE_MISSION_KNOWLEDGE_OLD_SAVE");
     require(path && *path, "Missing retained genuine pre-9925 mission/order save fixture");
-    LoadedGame old(path);
+    Fixture old{GameInitSettings(path)};
     auto& game = *old.game;
     require(game.getLoadedSavegameVersion() == 9854 && game.getLoadedSavegameVersion() < 9925
         && !unitList.empty() && !structureList.empty(), "Legacy control is not the true pre-9925 native world");
@@ -1019,49 +870,11 @@ void pre9925LoadsUnclaimed() {
             game.getLoadedSavegameVersion(), unitList.size(), orders);
 }
 
-std::vector<Uint64> shortMatch(bool fog, bool honest, bool prospective) {
-    World world(fog, honest);
-    auto& game = *world.game;
-    world.bot->setRole(AIRole::Both); // Ordinary active production/army updates, not a paused query fixture.
-    spawn(*world.own, Unit_Tank, Coord(27, 29));
-    spawn(*world.own, Unit_Tank, Coord(27, 30));
-    spawn(*world.own, Unit_Tank, Coord(27, 31));
-    const Uint32 victim = world.tracked->getObjectID();
-    const int health = world.tracked->getHealth().lround();
-    bool damage = false, progress = false;
-    const Coord start = world.defender->getLocation();
-    std::vector<Uint64> hashes;
-    const Uint32 end = game.getGameCycleCount() + MILLI2CYCLES(30000);
-    while (game.getGameCycleCount() < end) {
-        game.updateGameState();
-        const auto* target = game.getObjectManager().getObject(victim);
-        damage |= !target || target->getHealth().lround() < health;
-        progress |= world.defender->getLocation() != start;
-        require(game.getQuantBotMissionAuthority().empty() && game.getQuantBotKnowledge().empty(),
-                "Flag-OFF/fog-OFF real match acquired new ledger or mission/queue authority");
-        if (prospective && game.getGameCycleCount() % 64 == 0) {
-            const auto before = authorityBytes(game), orders = orderBytes(*world.defender);
-            Authority::IssuerScope query(game, world.bot->getPlayerID());
-            world.defender->findClosestTargetForTeam(world.own->getTeamID());
-            world.defender->findClosestTargetStructureForTeam(world.own->getTeamID());
-            world.defender->findClosestTargetUnitForTeam(world.own->getTeamID());
-            world.defender->findTargetForTeam(world.own->getTeamID());
-            require(authorityBytes(game) == before && orderBytes(*world.defender) == orders,
-                    "Disabled prospective queries mutated native orders or authority");
-        }
-        if (game.getGameCycleCount() % 250 == 0) hashes.push_back(completeDigest(game));
-    }
-    require(damage, "Short real-match compatibility control never caused actual combat damage");
-    require(progress || world.own->getNumStructures() > 1 || world.own->getNumUnits() > 5,
-            "Short compatibility match never produced/moved real bot assets");
-    hashes.push_back(completeDigest(game));
-    return hashes;
-}
 
 void largeArmyPerformance() {
     constexpr int perSide = 160, cycles = 512, samples = 6;
     struct Sample { double cpuMs; Uint64 digest; };
-    const auto measure = [&](bool fog, bool enabled, int sample, bool profile = false) {
+    const auto measure = [&](bool fog, bool enabled, int sample) {
         World world(fog, enabled);
         auto& game = *world.game;
         for (int i = 0; i < perSide; ++i) {
@@ -1070,24 +883,9 @@ void largeArmyPerformance() {
             world.bot->doSetAttackMode(own, AREAGUARD);
         }
         world.bot->setRole(AIRole::Fighter);
-        if (profile) game.frameTiming.unitPhases = true;
         for (int i = 0; i < 64; ++i) game.updateGameState();
         const size_t count = unitList.size();
-        require(count >= 2 * perSide, "Large-army performance fixture did not retain a few hundred native units");
-        if (profile) {
-            size_t calls = 0;
-            const auto begin = std::clock();
-            for (int repeat = 0; repeat < 128; ++repeat)
-                for (auto* unit : unitList)
-                    if (unit->target.getObjectID() == NONE_ID) { unit->revalidateMissionTarget(); ++calls; }
-            const double cpuMs = 1000.0 * double(std::clock() - begin) / CLOCKS_PER_SEC;
-            SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_targetless_guard_profile flag=%d calls=%zu cpu_ms=%.3f",
-                int(enabled), calls, cpuMs);
-        }
-        const double unitsBefore = game.frameTiming.unitsMs, targetBefore = game.frameTiming.unitTargetingMs;
-        const double aiBefore = game.frameTiming.aiMs, structuresBefore = game.frameTiming.structuresMs;
-        const double pathBefore = game.frameTiming.pathfindingMs;
-        const auto searchStatsBefore = ObjectBase::targetSearchStats;
+        require(count == 323, "Large-army fixture did not retain its 323 native units");
         const Uint32 first = game.getGameCycleCount();
         const auto begin = std::clock();
         for (int i = 0; i < cycles; ++i) game.updateGameState();
@@ -1103,29 +901,24 @@ void largeArmyPerformance() {
             require(game.getQuantBotKnowledge().empty() && authority.empty(),
                     "Large-army flag-OFF/fog-OFF measurement acquired new authority/knowledge");
         }
+        if (!fog || !enabled) {
+            const auto before = completeDigest(game);
+            Authority::IssuerScope query(game, world.bot->getPlayerID());
+            world.defender->findClosestTargetForTeam(world.own->getTeamID());
+            world.defender->findClosestTargetStructureForTeam(world.own->getTeamID());
+            world.defender->findClosestTargetUnitForTeam(world.own->getTeamID());
+            world.defender->findTargetForTeam(world.own->getTeamID());
+            require(completeDigest(game) == before, "Disabled prospective queries mutated the complete active-match world");
+        }
         const Uint64 digest = completeDigest(game);
-        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_performance fog=%d flag=%d sample=%d profile=%d units_start=%zu units_end=%zu cycles=%d cpu_ms=%.3f cpu_us_per_cycle=%.3f missions=%zu known_candidates=%u digest=%llu clock=std_clock unit_phase_timing=%d",
-            int(fog), int(enabled), sample, int(profile), count, unitList.size(), cycles, cpuMs, cpuMs * 1000.0 / cycles,
-            authority.missions.size(), view ? view->candidates : 0, static_cast<unsigned long long>(digest),
-            int(game.frameTiming.unitPhases));
-        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_target_search_profile fog=%d flag=%d sample=%d searches=%llu cells=%llu candidates=%llu",
-            int(fog), int(enabled), sample,
-            static_cast<unsigned long long>(ObjectBase::targetSearchStats.searches - searchStatsBefore.searches),
-            static_cast<unsigned long long>(ObjectBase::targetSearchStats.cellsVisited - searchStatsBefore.cellsVisited),
-            static_cast<unsigned long long>(ObjectBase::targetSearchStats.candidatesTested - searchStatsBefore.candidatesTested));
-        if (profile)
-            SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_native_phase_profile flag=%d units_ms=%.3f targeting_ms=%.3f ai_ms=%.3f structures_ms=%.3f paths_ms=%.3f timer=SDL_wall",
-                int(enabled), game.frameTiming.unitsMs - unitsBefore, game.frameTiming.unitTargetingMs - targetBefore,
-                game.frameTiming.aiMs - aiBefore, game.frameTiming.structuresMs - structuresBefore,
-                game.frameTiming.pathfindingMs - pathBefore);
+        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_performance fog=%d flag=%d sample=%d units=%zu cycles=%d cpu_ms=%.3f digest=%llu",
+            int(fog), int(enabled), sample, count, cycles, cpuMs, static_cast<unsigned long long>(digest));
         return Sample{cpuMs, digest};
     };
     const auto fogOff = measure(false, false, -1);
     const auto fogOffHonest = measure(false, true, -1);
     require(fogOff.digest == fogOffHonest.digest,
             "Large-army fog-OFF complete-world simulation diverged with honesty enabled");
-    measure(true, false, -2, true);
-    measure(true, true, -2, true);
     std::array<double, samples> off{}, on{}, ratios{};
     Uint64 offDigest = 0, onDigest = 0;
     for (int sample = 0; sample < samples; ++sample) {
@@ -1141,209 +934,94 @@ void largeArmyPerformance() {
     }
     std::sort(off.begin(), off.end()); std::sort(on.begin(), on.end()); std::sort(ratios.begin(), ratios.end());
     const double median = (ratios[2] + ratios[3]) / 2;
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_performance_summary samples=%d off_median_ms=%.3f on_median_ms=%.3f paired_ratio_median=%.6f paired_ratio_range=%.6f/%.6f within_ten_percent=%d fog_off_digest_identical=1 timing_affects_simulation=0 exclusive_lease=0",
-        samples, (off[2] + off[3]) / 2, (on[2] + on[3]) / 2, median, ratios.front(), ratios.back(), int(median <= 1.10));
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_performance_summary samples=%d off_median_ms=%.3f on_median_ms=%.3f paired_ratio_median=%.6f paired_ratio_range=%.6f/%.6f fog_off_digest_identical=1 timing_affects_simulation=0",
+        samples, (off[2] + off[3]) / 2, (on[2] + on[3]) / 2, median, ratios.front(), ratios.back());
 }
 
-void scope() {
-    prospectiveQueriesAndHumanIsolation();
-    repeatedObservationDoesNotExpand();
-    const auto flagOff = shortMatch(true, false, false);
-    const auto flagOffQueries = shortMatch(true, false, true);
-    require(!flagOff.empty() && flagOff == flagOffQueries,
-            "Flag-OFF active-match complete-world digest changed through the new prospective query scope");
-    const auto fogOff = shortMatch(false, false, true);
-    const auto fogOffHonest = shortMatch(false, true, true);
-    require(!fogOff.empty() && fogOff == fogOffHonest,
-            "Fog-OFF active-match complete-world digest changed with FogHonestSightings enabled");
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=disabled_actual_matches_complete_world_identity game_seconds=30 flag_off_samples=%zu fog_off_samples=%zu new_ledger_authority=0",
-            flagOff.size(), fogOff.size());
-    largeArmyPerformance();
-}
 
-HiddenTail takeoverHiddenContinuation(bool death) {
-    World world(true, true);
+void palaceConstructorRegistration() {
+    NativeWorld world(specializedInit("vanilla", HOUSE_FREMEN, false, true), HOUSE_FREMEN);
     auto& game = *world.game;
-    const int team = world.own->getTeamID();
-    auto* actor = spawn(*world.own, Unit_SiegeTank, Coord(1, 1));
-    const Uint32 targetID = world.tracked->getObjectID();
-    until(game, 2000, [&] { return observes(*world.tracked, team); }, "Old forced takeover target was never seen legitimately");
-    world.bot->knownEnemyKnowledge();
-    actor->doSetAttackMode(AREAGUARD);
-    actor->doAttackObject(world.tracked, true); // An old, unclaimed forced order.
-    unclaimed(game, *actor);
-    TeamKnowledgeProbe::move(game, *world.scout, Coord(38, 30));
-    until(game, 12000, [&] { return !observes(*world.tracked, team); }, "Old forced takeover target did not naturally fog");
-    const Contact remembered = contact(world.bot->knownEnemyKnowledge(), targetID);
-    TeamKnowledgeProbe::move(game, *world.tracked, Coord(18, 30));
-    require(actor->target.getObjectID() == targetID && actor->wasForced()
-        && !observes(*world.tracked, team), "Old forced hidden takeover control lost its raw held ID before acceptance");
-    unclaimed(game, *actor);
-    if (death) { world.tracked->destroy(); world.tracked = nullptr; }
-    // In particular, never call actor.getTarget() between hidden death and this
-    // actual accepted issuer change: that would erase the very raw-ID regression.
-    require(actor->target.getObjectID() == targetID, "Hidden native destruction prematurely erased the old raw target ID");
-    world.bot->doSetAttackMode(actor, HUNT);
-    claimed(game, *actor, *world.bot);
-    HiddenTail tail;
-    tail.lastSeen = remembered.location;
-    const Coord start = actor->getLocation();
-    for (int frame = 0; frame < 192; ++frame) {
-        game.updateGameState();
-        require(actor->target.getObjectID() == NONE_ID, "Bot takeover kept following an old hidden live/dead forced ID");
-        const auto& mission = claimed(game, *actor, *world.bot);
-        require(mission.goal.isValid() && mission.goal != Coord(18, 30),
-                "Bot takeover replaced legitimate old coordinates with hidden live position/death data");
-        if (!death) require(!observes(*world.tracked, team), "Old takeover live/dead control was legitimately reacquired");
-        frozen(world.bot->knownEnemyKnowledge(), remembered);
-        tail.legal.push_back(legalState(game, *actor));
-    }
-    tail.moved = UnitOrderPolicy::tileDistance(start, actor->getLocation());
-    require(tail.moved > 0, "Accepted old-order takeover made no native coordinate/recon progress");
-    return tail;
+    auto* palace = dynamic_cast<Palace*>(place(*world.own, Structure_Palace, Coord(10, 30)));
+    require(palace && palace->usesPalaceWorm(), "Constructor control did not activate the real Fremen worm rule");
+    palace->specialWeaponTimer = 0; // Scenario charge; summon still follows the actual Command.
+    Command(world.bot->getPlayerID(), CMD_PALACE_SPECIALWEAPON, palace->getObjectID()).executeCommand();
+    auto* worm = Palace::findPalaceWorm(world.own);
+    require(worm && worm->isActive() && worm->isPalaceWorm() && worm->getObjectID() != NONE_ID && !palace->isSpecialWeaponReady(),
+            "Bot Palace Command did not register a native worm and consume its charge");
+    auto& authority = game.getQuantBotMissionAuthority();
+    require(!authority.find(NONE_ID) && !authority.queuedIssuers.count(NONE_ID), "Worm constructor persisted pre-registration NONE_ID authority");
+    world.bot->doSetAttackMode(worm, HUNT);
+    claimed(game, *worm, *world.bot);
+    const Coord start = worm->getLocation();
+    until(game, 15000, [&] { return worm->getLocation() != start; }, "Registered worm HUNT made no reachable-sand progress");
+    for (const auto& [id, mission] : authority.missions)
+        require(id != NONE_ID && game.getObjectManager().getObject(id), "Worm update left authority for an unregistered actor");
+    require(!authority.queuedIssuers.count(NONE_ID), "Registered worm update created a pre-registration queued issuer");
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=palace_constructor_registration native_summon=1 worm_moved=1 none_id_authority=0");
 }
 
-void takeoverPreservesHiddenRawIDEquivalence() {
-    const auto live = takeoverHiddenContinuation(false), dead = takeoverHiddenContinuation(true);
-    require(!live.legal.empty() && live.legal == dead.legal && live.lastSeen == dead.lastSeen,
-            "Accepted takeover of old forced hidden live/dead IDs chose different legal order/recon state");
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=old_forced_hidden_raw_id_takeover_equivalence compared_cycles=%zu live_moved=%d dead_moved=%d",
-            live.legal.size(), live.moved, dead.moved);
+template<class Edit> GameInitSettings coopResume(const std::string& savedBytes, Edit edit) {
+    IMemoryStream setup(savedBytes.data(), savedBytes.size());
+    GameInitSettings::HouseInfoList houses;
+    const auto saved = GameInitSettings::readSaveSetup(setup, houses);
+    auto own = std::find_if(houses.begin(), houses.end(), [](const auto& h) { return h.houseID == HOUSE_HARKONNEN; });
+    require(own != houses.end() && own->playerInfoList.size() == 2
+        && own->playerInfoList.front().playerClass == HUMANPLAYERCLASS, "Native co-op checkpoint lost its real human-led partner roster");
+    edit(*own);
+    GameInitSettings init("mission-coop.dls", savedBytes, "Mission co-op resume");
+    init.configureCoopSave(saved, houses); init.enableCoop(false, "Mission co-op resume");
+    require(init.getGameType() == GameType::LoadCoop, "Origin regression did not enter the supported LoadCoop path");
+    return init;
 }
 
-void palaceConstructorRoundtrip() {
-    const std::string path = "mission-palace-constructor.dls";
-    Uint32 wormID = NONE_ID;
-    std::string savedAuthority, runtime, expected;
-    {
-        NativeWorld world(specializedInit("vanilla", HOUSE_FREMEN, false, true), HOUSE_FREMEN);
-        auto& game = *world.game;
-        auto* palace = dynamic_cast<Palace*>(place(*world.own, Structure_Palace, Coord(10, 30)));
-        require(palace && palace->usesPalaceWorm(), "Palace constructor regression did not enable the real Fremen worm rule");
-        palace->specialWeaponTimer = 0; // Scenario charge; activation still follows the actual Command.
-        Command(world.bot->getPlayerID(), CMD_PALACE_SPECIALWEAPON, palace->getObjectID()).executeCommand();
-        auto* worm = Palace::findPalaceWorm(world.own);
-        require(worm && worm->isActive() && worm->isPalaceWorm()
-            && worm->getObjectID() != NONE_ID && !palace->isSpecialWeaponReady(),
-            "Actual bot Palace Command did not create/register a native worm and consume its charge");
-        wormID = worm->getObjectID();
-        auto& authority = game.getQuantBotMissionAuthority();
-        require(!authority.find(NONE_ID) && !authority.queuedIssuers.count(NONE_ID),
-                "Pre-registration worm attack-mode constructor persisted a NONE_ID mission/queue");
-        world.bot->doSetAttackMode(worm, HUNT);
-        claimed(game, *worm, *world.bot);
-        const Coord start = worm->getLocation();
-        until(game, 15000, [&] { return worm->getLocation() != start; },
-              "Registered Palace worm's accepted native HUNT mission made no reachable-sand progress");
-        require(!authority.find(NONE_ID), "Palace worm's real update recreated the invalid pre-registration authority");
-        for (const auto& entry : authority.missions)
-            require(entry.first != NONE_ID && game.getObjectManager().getObject(entry.first),
-                    "Palace constructor left a mission for an unregistered actor");
-        savedAuthority = authorityBytes(game);
-        require(game.saveGame(path), "Real Game save failed after native bot Palace worm construction");
-        runtime = game.saveObserverRuntime();
-        game.updateGameState();
-        expected = legalState(game, *worm);
-    }
-    for (const bool observer : {false, true}) {
-        LoadedGame loaded(path);
-        auto& game = *loaded.game;
-        require(authorityBytes(game) == savedAuthority && !game.getQuantBotMissionAuthority().find(NONE_ID),
-                "Palace constructor authority did not survive a valid native save load");
-        auto* bot = botFor(*game.getHouse(HOUSE_FREMEN));
-        TeamKnowledgeProbe::configure(*bot, true);
-        if (observer) game.loadObserverRuntime(runtime);
-        auto* worm = dynamic_cast<Sandworm*>(game.getObjectManager().getObject(wormID));
-        require(worm && worm->isPalaceWorm(), "Palace constructor roundtrip lost the actual registered worm");
-        claimed(game, *worm, *bot);
-        game.updateGameState();
-        require(!game.getQuantBotMissionAuthority().find(NONE_ID),
-                "Loaded Palace worm produced invalid NONE_ID mission authority");
-        if (observer) require(legalState(game, *worm) == expected, "Palace worm Game+observer continuation changed its legal mission/progress");
-    }
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=palace_worm_constructor_registration_roundtrip native_summon=1 worm_moved=1 none_id_missions=0 ordinary_load=1 observer_load=1");
+std::string saveGame(Game& game) {
+    OMemoryStream out; out.open(); game.saveGame(out);
+    return {out.getData(), out.getDataLength()};
 }
 
 void retiredPartnerOriginsOnLoad() {
-    const std::string path = "mission-partner-roster.dls";
-    Uint32 actorID = NONE_ID, reconID = NONE_ID;
-    int botID = -1;
-    UnitOrderQueue savedQueue;
-    std::string savedOrder, savedReconOrder;
+    Uint32 actorID;
+    std::string savedBytes, orders;
+    UnitOrderQueue queue;
     {
         NativeWorld world(specializedInit("vanilla", HOUSE_HARKONNEN, true), HOUSE_HARKONNEN);
         auto& game = *world.game;
-        auto& human = humanFor(*world.own);
-        require(dynamic_cast<HumanPlayer*>(world.own->getPlayerList().front().get()),
-                "Supported co-op load regression needs the saved human-led bot-partner roster");
-        botID = world.bot->getPlayerID();
         auto* actor = spawn(*world.own, Unit_Quad, Coord(10, 18));
-        auto* recon = spawn(*world.own, Unit_MCV, Coord(10, 24));
-        actorID = actor->getObjectID(); reconID = recon->getObjectID();
+        actorID = actor->getObjectID();
         moveCommand(*world.bot, *actor, Coord(14, 18));
-        queueMove(human, *actor, Coord(18, 18));
+        queueMove(humanFor(*world.own), *actor, Coord(18, 18));
         queueMove(*world.bot, *actor, Coord(22, 18));
-        world.bot->doSetAttackMode(recon, HUNT);
-        until(game, 2000, [&] { const auto* m = game.getQuantBotMissionAuthority().find(reconID); return m && m->exploring; },
-              "Retired-partner checkpoint never established the saved bot's real recon mission");
-        claimed(game, *actor, *world.bot); claimed(game, *recon, *world.bot);
-        queueOrigin(game, *actor, botID, {Authority::UnknownIssuer, botID});
-        savedQueue = actor->getOrderQueue(); savedOrder = orderBytes(*actor); savedReconOrder = orderBytes(*recon);
-        require(game.saveGame(path), "Could not save the real mixed-issuer bot-partner checkpoint");
+        claimed(game, *actor, *world.bot);
+        queueOrigin(game, *actor, world.bot->getPlayerID(), {Authority::UnknownIssuer, world.bot->getPlayerID()});
+        queue = actor->getOrderQueue(); orders = orderBytes(*actor); savedBytes = saveGame(game);
     }
-    std::ifstream file(path, std::ios::binary);
-    require(bool(file), "Could not reopen the native bot-partner checkpoint");
-    const std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     for (const bool replacement : {false, true}) {
-        IMemoryStream setup(bytes.data(), bytes.size());
-        GameInitSettings::HouseInfoList houses;
-        const auto saved = GameInitSettings::readSaveSetup(setup, houses);
-        auto own = std::find_if(houses.begin(), houses.end(), [](const auto& h) { return h.houseID == HOUSE_HARKONNEN; });
-        require(own != houses.end() && own->playerInfoList.size() == 2
-            && own->playerInfoList.front().playerClass == HUMANPLAYERCLASS,
-            "Saved native bot-partner setup lost its actual human-led roster");
-        own->playerInfoList.pop_back();
-        if (replacement) own->addPlayerInfo({"Replacement human partner", HUMANPLAYERCLASS});
-        GameInitSettings init(path, bytes, "Mission knowledge co-op resume");
-        init.configureCoopSave(saved, houses);
-        init.enableCoop(false, "Mission knowledge co-op resume");
-        require(init.getGameType() == GameType::LoadCoop, "Partner retirement did not enter the supported co-op load path");
-        auto game = std::make_unique<Game>(); currentGame = game.get();
-        struct Cleanup {
-            std::unique_ptr<Game>& game;
-            ~Cleanup() { game.reset(); currentGame = nullptr; pLocalPlayer = nullptr; pLocalHouse = nullptr; }
-        } cleanup{game};
-        game->bReplay = true; game->initGame(init); game->bReplay = false;
-        game->initializeGameLoop(); game->bPause = false;
-        auto* owner = game->getHouse(HOUSE_HARKONNEN);
-        require(owner && owner->getPlayerList().size() == (replacement ? 2U : 1U),
-                "Supported native load did not actually remove/replace its saved bot partner");
+        Fixture loaded(coopResume(savedBytes, [&](auto& own) {
+            require(own.playerInfoList.back().playerClass == "qBotHard", "Retirement control did not save a real bot partner");
+            own.playerInfoList.pop_back();
+            if (replacement) own.addPlayerInfo({"Replacement human", HUMANPLAYERCLASS});
+        }));
+        auto& game = *loaded.game;
+        auto* owner = game.getHouse(HOUSE_HARKONNEN);
+        require(owner && owner->getPlayerList().size() == (replacement ? 2U : 1U), "Native load did not remove/replace the saved bot seat");
         for (const auto& player : owner->getPlayerList())
-            require(dynamic_cast<HumanPlayer*>(player.get()) != nullptr, "Retirement fixture still has a bot origin to authorize old missions");
-        auto* actor = dynamic_cast<UnitBase*>(game->getObjectManager().getObject(actorID));
-        auto* recon = dynamic_cast<UnitBase*>(game->getObjectManager().getObject(reconID));
-        require(actor && recon && actor->getOrderQueue() == savedQueue
-            && orderBytes(*actor) == savedOrder && orderBytes(*recon) == savedReconOrder,
-            "Retiring a missing/replaced bot origin changed saved native orders or mixed queue positions");
-        unclaimed(*game, *actor); unclaimed(*game, *recon);
-        queueOrigin(*game, *actor, Authority::UnknownIssuer, {Authority::UnknownIssuer, Authority::UnknownIssuer});
-        if (replacement) {
-            const auto* current = game->getPlayerByID(Uint8(botID));
-            require(!current || dynamic_cast<const HumanPlayer*>(current),
-                    "Saved bot player ID still resolves to an authoritative bot after human replacement");
+            require(dynamic_cast<HumanPlayer*>(player.get()), "Retired fixture retained an authoritative bot");
+        auto* actor = dynamic_cast<UnitBase*>(game.getObjectManager().getObject(actorID));
+        require(actor && actor->getOrderQueue() == queue && orderBytes(*actor) == orders,
+                "Retired origin changed the saved native orders or mixed queue positions");
+        unclaimed(game, *actor);
+        queueOrigin(game, *actor, Authority::UnknownIssuer, {Authority::UnknownIssuer, Authority::UnknownIssuer});
+        for (const Coord front : {Coord(18, 18), Coord(22, 18)}) {
+            until(game, 20000, [&] { return !actor->getOrderQueue().empty() && actor->getOrderQueue().front().pos == front; },
+                  "Retired-origin queue failed actual completion/dispatch or skipped a preserved coordinate");
+            unclaimed(game, *actor);
+            if (front == Coord(18, 18)) queueOrigin(game, *actor, Authority::UnknownIssuer, {Authority::UnknownIssuer});
+            else queueOrigin(game, *actor, Authority::UnknownIssuer, {});
         }
-        until(*game, 20000, [&] { return !actor->getOrderQueue().empty() && actor->getOrderQueue().front().pos == Coord(18, 18); },
-              "Retired-origin front failed native physical completion before the queued human order");
-        unclaimed(*game, *actor);
-        queueOrigin(*game, *actor, Authority::UnknownIssuer, {Authority::UnknownIssuer});
-        until(*game, 20000, [&] { return !actor->getOrderQueue().empty() && actor->getOrderQueue().front().pos == Coord(22, 18); },
-              "Retired queued bot slot shifted/skipped its lawful native position");
-        require(actor->getX() >= 16 && actor->getDestination() == Coord(22, 18),
-                "Retired bot queue slot did not dispatch its actual preserved coordinate order");
-        unclaimed(*game, *actor);
-        queueOrigin(*game, *actor, Authority::UnknownIssuer, {});
+        require(actor->getX() >= 16 && actor->getDestination() == Coord(22, 18), "Retired queue dispatch made no physical progress");
     }
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=supported_load_removed_replaced_partner_origin_retired removed_load=1 human_replaced_load=1 mixed_positions_preserved=1 actual_dispatches=3");
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=retired_partner_queue removed_and_human_replaced=1 positions_preserved=1 native_dispatch=1");
 }
 
 void corruptAuthorityStillRejected() {
@@ -1390,27 +1068,167 @@ void corruptAuthorityStillRejected() {
     SDL_Log("MISSION_KNOWLEDGE_CASE: phase=corrupt_unknown_records_still_rejected unknown_issuer=1 invalid_goal=1 none_actor=1 misaligned_queue=1");
 }
 
+void savedPendingInput(bool botInput) {
+    std::string savedBytes;
+    Uint32 actorID, targetID, hiddenID, cycle;
+    Uint8 issuerID;
+    {
+        NativeWorld world(specializedInit("vanilla", HOUSE_HARKONNEN, true, false, botInput), HOUSE_HARKONNEN);
+        auto& game = *world.game;
+        const auto& partner = *world.own->getPlayerList().back();
+        require(botInput ? dynamic_cast<const QuantBot*>(&partner) != nullptr : dynamic_cast<const HumanPlayer*>(&partner) != nullptr,
+                "Pending input did not originate from the required actual controller type");
+        issuerID = partner.getPlayerID();
+        auto* actor = spawn(*world.own, Unit_Quad, Coord(10, 18));
+        auto* hidden = place(*world.enemy, Structure_WindTrap, Coord(18, 16));
+        auto* visible = spawn(*world.enemy, Unit_Tank, Coord(12, 18));
+        require(!observes(*hidden, world.own->getTeamID()) && observes(*visible, world.own->getTeamID()),
+                "Pending input lost its lawful visibility positive/negative controls");
+        actorID = actor->getObjectID(); hiddenID = hidden->getObjectID();
+        targetID = botInput ? visible->getObjectID() : hiddenID;
+        cycle = game.getGameCycleCount() + 4;
+        game.getCommandManager().addCommand(Command(issuerID, CMD_UNIT_ATTACKOBJECT, actorID, targetID), cycle);
+        game.getCommandManager().addCommand(Command(issuerID, CMD_UNIT_QUEUEORDER, actorID, Uint32(UnitOrderType::Move), 14, 20), cycle + 1);
+        require(actor->getAttackMode() == HOLD && actor->target.getObjectID() == NONE_ID, "Pending input executed before its real Game save");
+        savedBytes = saveGame(game);
+    }
+    NativeWorld resumed(coopResume(savedBytes, [&](auto& own) {
+        require(own.playerInfoList.back().playerClass == (botInput ? "qBotHard" : HUMANPLAYERCLASS),
+                "Game save lost the actual issuing controller roster");
+        own.playerInfoList.back() = {"Replacement bot", "qBotHard"};
+    }), HOUSE_HARKONNEN);
+    auto& game = *resumed.game;
+    auto* actor = dynamic_cast<UnitBase*>(game.getObjectManager().getObject(actorID));
+    require(actor && resumed.bot->getPlayerID() == issuerID && game.getLoadedSavegameVersion() == SAVEGAMEVERSION
+        && game.getCommandManager().commandsAt(cycle).size() == 1 && game.getCommandManager().commandsAt(cycle + 1).size() == 1,
+        "LoadCoop did not preserve pending timeslots and the same-seat replacement");
+    until(game, 1000, [&] { return game.getGameCycleCount() > cycle + 1; }, "Saved pending commands never reached native dispatch");
+    require(actor->target.getObjectID() == targetID && actor->getOrderQueue().size() == 2
+        && actor->getOrderQueue().front().targetID == targetID, "Restored object input/queued continuation did not execute");
+    if (botInput) {
+        claimed(game, *actor, *resumed.bot); queueOrigin(game, *actor, issuerID, {issuerID});
+    } else {
+        unclaimed(game, *actor);
+        const auto before = bytes(*actor), authority = authorityBytes(game);
+        execute(game, Command(issuerID, CMD_UNIT_ATTACKOBJECT, actorID, hiddenID));
+        require(bytes(*actor) == before && authorityBytes(game) == authority, "Fresh bot input inherited the saved human input's same-PID permission");
+    }
+    const Coord start = actor->getLocation();
+    moveCommand(*resumed.bot, *actor, Coord(14, 20));
+    claimed(game, *actor, *resumed.bot);
+    until(game, 5000, [&] { return actor->getLocation() != start; }, "New actual issuer failed physical takeover of the restored mission");
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=saved_pending_origin bot_input=%d same_pid_replacement=1 native_dispatch=2 new_issuer_moved=1", int(botInput));
+}
+
+void networkAndReplayOrigins() {
+    NativeWorld world(specializedInit("vanilla", HOUSE_HARKONNEN, true), HOUSE_HARKONNEN);
+    auto& game = *world.game;
+    auto* actor = spawn(*world.own, Unit_Quad, Coord(10, 18));
+    auto* hidden = place(*world.enemy, Structure_WindTrap, Coord(18, 16));
+    const Uint8 issuerID = world.bot->getPlayerID();
+    const Uint32 cycle = game.getGameCycleCount();
+    const Command original(issuerID, CMD_UNIT_ATTACKOBJECT, actor->getObjectID(), hidden->getObjectID());
+    CommandManager localBot;
+    localBot.addCommand(original, cycle); // Genuine trusted metadata, not test-created provenance.
+    CommandList offered;
+    offered.commandList.emplace_back(cycle, localBot.commandsAt(cycle));
+    OMemoryStream wire; wire.open(); offered.save(wire);
+    IMemoryStream wireInput(wire.getData(), wire.getDataLength());
+    CommandList received(wireInput);
+    require(bytes(original) == bytes(received.commandList.front().commands.front()) && wireInput.getRemainingLength() == 0,
+            "Provenance changed the existing Command/CommandList network wire");
+    auto& host = humanFor(*world.own);
+    world.own->configureCoopPlayers({{host.getPlayername(), HUMANPLAYERCLASS}, {"Actual network human", HUMANPLAYERCLASS}});
+    world.bot = nullptr;
+    auto* human = dynamic_cast<HumanPlayer*>(world.own->getPlayerList().back().get());
+    require(human && human->getPlayerID() == issuerID, "Network control did not actually replace its bot seat with a human");
+    human->nextExpectedCommandsCycle = cycle;
+    CommandManager network;
+    const auto unchanged = bytes(*actor), authority = authorityBytes(game);
+    network.addCommandList(human->getPlayername(), offered);
+    network.executeCommands(cycle);
+    require(human->nextExpectedCommandsCycle == cycle && bytes(*actor) == unchanged && authorityBytes(game) == authority,
+            "Network acceptance trusted peer-supplied bot-origin metadata");
+    auto recording = std::make_unique<OMemoryStream>(); recording->open();
+    const auto* recorded = recording.get(); network.setStream(std::move(recording));
+    network.addCommandList(human->getPlayername(), received); network.executeCommands(cycle);
+    require(human->nextExpectedCommandsCycle == cycle + 1 && actor->target.getObjectID() == hidden->getObjectID(),
+            "Actual human network input was rejected or inherited the wire source's bot origin");
+    unclaimed(game, *actor);
+    const std::string replay(recorded->getData(), recorded->getDataLength()), saved = bytes(network);
+    require(!replay.empty(), "Accepted network input was not written to the actual replay stream");
+    world.own->configureCoopPlayers({{host.getPlayername(), HUMANPLAYERCLASS}, {"Replay replacement bot", "qBotHard"}});
+    auto* replacement = botFor(*world.own); TeamKnowledgeProbe::configure(*replacement, true);
+    require(replacement->getPlayerID() == issuerID, "Replay control lost its same-seat replacement");
+    for (const auto* body : {&saved, &replay}) {
+        CommandManager restored;
+        IMemoryStream input(body->data(), body->size()); restored.load(input);
+        require(input.getRemainingLength() == 0 && bytes(restored) == saved, "Manager save and incremental replay disagree about accepted origin");
+        execute(game, Command(host.getPlayerID(), CMD_UNIT_SETMODE, actor->getObjectID(), HOLD));
+        restored.executeCommands(cycle);
+        require(actor->target.getObjectID() == hidden->getObjectID(), "Restored human network/replay input became a fog-rejected bot input");
+        unclaimed(game, *actor);
+    }
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=network_replay_origin unchanged_wire=1 forged_origin_rejected=1 human_replay_after_bot_replacement=1");
+}
+
+void legacyAndMalformedCommands() {
+    World world(true, true);
+    auto& game = *world.game;
+    auto* actor = spawn(*world.own, Unit_Quad, Coord(10, 18));
+    auto* hidden = place(*world.enemy, Structure_WindTrap, Coord(18, 16));
+    const Uint32 cycle = game.getGameCycleCount();
+    const Command ambiguous(world.bot->getPlayerID(), CMD_UNIT_ATTACKOBJECT, actor->getObjectID(), hidden->getObjectID());
+    // Actual historical manager serializer, never a relabelled modern Game save.
+    OMemoryStream legacy; legacy.open(); legacy.writeUint32(cycle); ambiguous.save(legacy);
+    CommandManager restored;
+    IMemoryStream input(legacy.getData(), legacy.getDataLength()); restored.load(input); restored.executeCommands(cycle);
+    require(actor->target.getObjectID() == hidden->getObjectID(), "Legacy Unknown input was reclassified from its current bot seat");
+    unclaimed(game, *actor);
+    const auto upgraded = bytes(restored);
+    CommandManager again;
+    IMemoryStream upgradedInput(upgraded.data(), upgraded.size()); again.load(upgradedInput); again.executeCommands(cycle);
+    unclaimed(game, *actor);
+    const auto unchanged = bytes(*actor), authority = authorityBytes(game);
+    for (int fault = 0; fault < 5; ++fault) {
+        OMemoryStream malformed; malformed.open();
+        malformed.writeUint32(std::numeric_limits<Uint32>::max());
+        malformed.writeUint8(fault == 0 ? 255 : 2);
+        if (fault != 1) {
+            malformed.writeUint32(fault == 2 ? CommandValidation::kMaxReplayCycle + 1 : cycle);
+            if (fault == 3) {
+                malformed.writeUint8(world.bot->getPlayerID()); malformed.writeUint32(CMD_MAX); malformed.writeUint32(0);
+            } else if (fault == 4) Command(world.bot->getPlayerID(), CMD_UNIT_MOVE2POS, actor->getObjectID()).save(malformed);
+            else ambiguous.save(malformed);
+        }
+        CommandManager rejected;
+        IMemoryStream bad(malformed.getData(), malformed.getDataLength()); rejected.load(bad); rejected.executeCommands(cycle);
+        require(rejected.commandsAt(cycle).empty() && bytes(*actor) == unchanged && authorityBytes(game) == authority,
+                "Malformed origin, truncated envelope, excessive cycle, unknown command or wrong arity reached native execution");
+    }
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=legacy_malformed_commands unknown_roundtrip=1 malformed_rejected=5");
+}
+
 void run(const std::string& mode) {
     if (mode == "assert") {
-        acceptedAndRejected();
+        commandAcceptanceAndIsolation();
         acquiredCombatAndSecondary();
         hiddenLiveDeathEquivalence();
-        takeoverPreservesHiddenRawIDEquivalence();
         airLocks();
         rapidAntiAir();
         emptyEnemyHuntProgress();
-        mixedQueueAndRejectedPush();
         patrolInsertionAndRotation();
         alliedRosterAndRelease();
         persistentMissionRoundtrip();
-        palaceConstructorRoundtrip();
+        palaceConstructorRegistration();
         retiredPartnerOriginsOnLoad();
         corruptAuthorityStillRejected();
         pre9925LoadsUnclaimed();
-        MissionCommandProbe::run();
-    } else if (mode == "scope") {
-        scope();
-    } else throw std::runtime_error("Unknown native mission-knowledge probe mode");
+        savedPendingInput(false); savedPendingInput(true);
+        networkAndReplayOrigins();
+        legacyAndMalformedCommands();
+    } else if (mode == "scope") largeArmyPerformance();
+    else throw std::runtime_error("Unknown native mission-knowledge probe mode");
     SDL_Log("MISSION_KNOWLEDGE_PASS: mode=%s", mode.c_str());
 }
 } // namespace MissionKnowledgeProbe

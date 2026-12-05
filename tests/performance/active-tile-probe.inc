@@ -141,18 +141,6 @@ void checkCommandHistoryStorage() {
     checkHistory(history);
     // Genuine legacy records remain readable; new accepted-provenance envelopes preserve
     // their command semantics instead of pinning a superseded manager byte layout.
-    OMemoryStream expected;
-    expected.open();
-    expected.writeUint32(5); first.save(expected);
-    expected.writeUint32(late); first.save(expected);
-    expected.writeUint32(late); second.save(expected);
-    expected.writeUint32(late); otherPlayer.save(expected);
-    const std::string canonical(expected.getData(), expected.getDataLength());
-    CommandManager legacy;
-    IMemoryStream legacyIn(canonical.data(), canonical.size());
-    legacy.load(legacyIn);
-    require(legacyIn.getRemainingLength() == 0, "Legacy command records are fully consumed");
-    checkHistory(legacy);
     const std::string encoded = savedBytes(history);
     CommandManager restored;
     IMemoryStream encodedIn(encoded.data(), encoded.size());

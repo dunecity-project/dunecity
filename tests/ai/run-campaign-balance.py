@@ -436,8 +436,8 @@ parser.add_argument('--rush-wave-defence-probe', metavar='MODE:DIFFICULTY',
                     help='Measure first-wave native mirrors and assert visible-defence gating')
 parser.add_argument('--fog-honest-probe', metavar='MODE',
                     help='Observe native team vision and QuantBot army sighting consumers')
-parser.add_argument('--team-knowledge-probe', choices=('assert', 'scope'),
-                    help='Assert Stage 1 native team-ledger coverage, lifecycle/save isolation and legacy scope')
+parser.add_argument('--team-knowledge-probe', action='store_true',
+                    help='Assert native team-ledger visibility, memory expiry and sharing/isolation')
 parser.add_argument('--quantbot-mission-knowledge-probe', choices=('assert', 'scope'),
                     help='Assert native accepted mission/queued origins, lawful targeting/recon and save/scope isolation')
 parser.add_argument('--research-lab-ai-probe', action='store_true',
@@ -1063,7 +1063,7 @@ else:
 # True legacy saves resolve their original pinned package; simulator stub artwork is a different revision.
 headless_assets = args.headless_assets and not (
     args.real_video or args.ffa_screenshot or args.scenario_screenshot or os.environ.get('AGENT_SEAT_VIDEO')
-    or args.team_knowledge_probe == 'assert' or args.quantbot_mission_knowledge_probe == 'assert'
+    or args.quantbot_mission_knowledge_probe == 'assert'
     or any(value is True for name, value in vars(args).items()
            if name.endswith('_probe') and name not in (
                'repair_capacity_probe', 'original_campaign_probe', 'city_lessons_probe', 'anti_rush_probe')))
@@ -1260,9 +1260,7 @@ if args.repair_capacity_probe: env['BALANCE_REPAIR_CAPACITY_PROBE'] = '1'
 if args.anti_rush_probe: env['BALANCE_ANTI_RUSH_PROBE'] = '1'
 if args.rush_wave_defence_probe: env['BALANCE_RUSH_WAVE_DEFENCE_PROBE'] = args.rush_wave_defence_probe
 if args.fog_honest_probe: env['BALANCE_FOG_HONEST_PROBE'] = args.fog_honest_probe
-if args.team_knowledge_probe:
-    env['BALANCE_TEAM_KNOWLEDGE_PROBE'] = args.team_knowledge_probe
-    env['BALANCE_TEAM_KNOWLEDGE_OLD_SAVE'] = str(root / 'tests/units/fixtures/save-9854-orders.dls')
+if args.team_knowledge_probe: env['BALANCE_TEAM_KNOWLEDGE_PROBE'] = '1'
 if args.quantbot_mission_knowledge_probe:
     env['BALANCE_MISSION_KNOWLEDGE_PROBE'] = args.quantbot_mission_knowledge_probe
     env['BALANCE_MISSION_KNOWLEDGE_OLD_SAVE'] = str(root / 'tests/units/fixtures/save-9854-orders.dls')

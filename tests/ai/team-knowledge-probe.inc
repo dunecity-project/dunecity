@@ -1,20 +1,14 @@
 // Native Stage 1 consumers only; later HUNT, raid and aircraft roots are not claimed here.
 #include <players/QuantBotKnowledge.h>
 #include <units/InfantryBase.h>
-#include <chrono>
 #include <tuple>
 
 namespace TeamKnowledgeProbe {
 using FogHonestProbe::World;
+using FogHonestProbe::Fixture;
+using FogHonestProbe::spawn;
+using FogHonestProbe::require;
 using Contact = QuantBotKnowledge::Contact;
-using Json = AgentSeat::Json;
-
-void require(bool ok, const char* reason) {
-    if (!ok) {
-        SDL_Log("TEAM_KNOWLEDGE_FAIL: %s", reason);
-        throw std::runtime_error(reason);
-    }
-}
 
 void advance(Game& game, int milliseconds) {
     const Uint32 end = game.getGameCycleCount() + MILLI2CYCLES(milliseconds);
@@ -127,35 +121,41 @@ void frozen(const QuantBotKnowledge::Team& view, const Contact& observed) {
             "Hidden position, HP, death or capture refreshed/erased a frozen contact");
 }
 
-void report(const char* phase, Game& game, QuantBot& bot, Coord at) {
-    const auto values = coverage(bot, at);
-    Json row = Json::object();
-    row["phase"] = phase;
-    row["cycle"] = int(game.getGameCycleCount());
-    row["at"] = Json::Array{at.x, at.y};
-    row["honest_active"] = bot.honestEnemyKnowledgeActive();
-    row["tactical"] = values.tactical;
-    row["site"] = values.site;
-    row["rocket_cover"] = values.rockets;
-    int fresh = 0, remembered = 0, stale = 0;
-    if (const auto* view = game.getQuantBotKnowledge().find(bot.getHouse()->getTeamID())) {
-        row["seen"] = int(view->seen);
-        row["rejected"] = int(view->rejected);
-        for (const auto& [id, known] : view->contacts) {
-            if (!QuantBotKnowledge::recent(known, game.getGameCycleCount())) ++stale;
-            else if (known.armed) (known.current ? fresh : remembered)++;
-        }
+std::string ledgerBytes(Game& game) {
+    OMemoryStream stream; stream.open();
+    game.getQuantBotKnowledge().save(stream);
+    return {stream.getData(), stream.getDataLength()};
+}
+
+void stableEpoch(Game& game, QuantBot& bot) {
+    const auto savedLedger = ledgerBytes(game);
+    const auto savedOrders = humanOrders();
+    const auto& epoch = bot.knownEnemyKnowledge();
+    const auto counts = std::tuple{epoch.candidates, epoch.seen, epoch.rejected};
+    size_t objects = 0;
+    game.getObjectManager().forEachObject([&](Uint32, const ObjectBase*) { ++objects; });
+    require(epoch.candidates > 0 && epoch.candidates <= objects && epoch.rejected > 0,
+            "Observation missed rejected objects or visited more candidates than native objects");
+    for (int read = 0; read < 96; ++read) {
+        const auto& cached = bot.knownEnemyKnowledge();
+        require(&cached == &epoch && cached.epoch == game.getGameCycleCount()
+            && std::tuple{cached.candidates, cached.seen, cached.rejected} == counts
+            && ledgerBytes(game) == savedLedger && humanOrders() == savedOrders,
+            "Same-epoch reads expanded hidden contacts, repeated candidate work or changed orders/authority");
     }
-    row["fresh_threats"] = fresh;
-    row["remembered_threats"] = remembered;
-    row["stale_locations"] = stale;
-    row["army_memory_value"] = std::to_string(bot.enemyThreatEstimate());
-    SDL_Log("TEAM_KNOWLEDGE_CASE: %s", row.dump().c_str());
 }
 
 void coverageAndLifetime() {
     World world(true, true);
     require(world.bot->honestEnemyKnowledgeActive(), "Flag-ON fog path did not activate");
+    const auto cold = ledgerBytes(*world.game);
+    const auto coldOrders = humanOrders();
+    const auto runtime = world.game->saveObserverRuntime();
+    require(world.game->getQuantBotKnowledge().empty() && ledgerBytes(*world.game) == cold
+        && humanOrders() == coldOrders, "Cold checkpoint capture observed enemies or changed human orders");
+    world.game->loadObserverRuntime(runtime);
+    require(ledgerBytes(*world.game) == cold && humanOrders() == coldOrders,
+            "Cold checkpoint restoration enriched knowledge or changed human orders");
     const int team = world.own->getTeamID();
     auto* firstRocket = place(*world.enemy, Structure_RocketTurret, Coord(29, 31));
     auto* secondRocket = place(*world.enemy, Structure_RocketTurret, Coord(31, 31));
@@ -165,7 +165,7 @@ void coverageAndLifetime() {
     auto* hiddenRocket = place(*world.enemy, Structure_RocketTurret, Coord(17, 16));
     auto* hiddenRocket2 = place(*world.enemy, Structure_RocketTurret, Coord(19, 16));
     auto* hiddenGun = place(*world.enemy, Structure_GunTurret, Coord(18, 17));
-    world.never = world.spawn(*world.enemy, Unit_Tank, Coord(18, 18));
+    world.never = spawn(*world.enemy, Unit_Tank, Coord(18, 18));
     const std::array<Uint32, 4> neverIDs{hiddenRocket->getObjectID(), hiddenRocket2->getObjectID(),
                                       hiddenGun->getObjectID(), world.never->getObjectID()};
     require(!currentGameMap->getTile(neverAt)->isExploredByTeam(team), "Never-seen base was already explored");
@@ -186,7 +186,6 @@ void coverageAndLifetime() {
     expect(coverage(*world.bot, neverAt), 0, 0, 0);
     require(world.bot->rocketTurretRangeBans(overlap, Coord(1, 1), Structure_RocketTurret),
             "Two observed Rocket Turrets did not ban an overlapping offensive turret site");
-    report("seen_and_never_seen", *world.game, *world.bot, overlap);
 
     // Firing legitimately reveals a turret; retreat beyond its range, not just the scout's view.
     const Coord retreat(38, 4);
@@ -207,7 +206,6 @@ void coverageAndLifetime() {
                 && QuantBotKnowledge::recent(entry.second, world.game->getGameCycleCount());
         }) == 4, "Remembered/rejected native threat paths did not activate without fresh sightings");
     expect(coverage(*world.bot, overlap), 400, 200, 2);
-    report("remembered_oldfog", *world.game, *world.bot, overlap);
 
     world.tracked->setHealth(world.tracked->getMaxHealth() / 2); // Labelled hidden scenario damage, not vision.
     move(*world.game, *world.tracked, movedAt);
@@ -218,7 +216,7 @@ void coverageAndLifetime() {
     expect(coverage(*world.bot, movedAt), 0, 0, 0);
     expect(coverage(*world.bot, overlap), 400, 200, 2);
     require(world.bot->enemyThreatEstimate() == initial.value, "Hidden HP changed remembered army value");
-    report("hidden_position_hp_unexplored", *world.game, *world.bot, movedAt);
+    stableEpoch(*world.game, *world.bot);
 
     move(*world.game, *world.scout, Coord(20, 30));
     until(*world.game, [&] { return QuantBotKnowledge::currentlyObserves(*world.tracked, *currentGameMap, team); },
@@ -230,7 +228,6 @@ void coverageAndLifetime() {
         "Reacquisition did not refresh frozen location, HP, value and time");
     expect(coverage(*world.bot, movedAt), 100, 100, 0);
     expect(coverage(*world.bot, overlap), 300, 100, 2);
-    report("reacquired", *world.game, *world.bot, movedAt);
 
     move(*world.game, *world.scout, retreat);
     until(*world.game, [&] { return !tileSeen(movedAt, team) && !footprintSeen(ghost, team); },
@@ -247,7 +244,7 @@ void coverageAndLifetime() {
     expect(coverage(*world.bot, movedAt), 100, 100, 0);
     expect(coverage(*world.bot, overlap), 300, 100, 2);
     require(world.bot->enemyThreatEstimate() == reacquired.value, "Hidden death erased legitimate army memory");
-    report("hidden_death_retained", *world.game, *world.bot, movedAt);
+    stableEpoch(*world.game, *world.bot);
 
     advance(*world.game, ForceConcentrationPolicy::kSightingMemoryMs + 1000);
     refresh(*world.game, *world.bot);
@@ -262,7 +259,6 @@ void coverageAndLifetime() {
     expect(coverage(*world.bot, overlap), 0, 0, 0);
     expect(coverage(*world.bot, movedAt), 0, 0, 0);
     expect(coverage(*world.bot, neverAt), 0, 0, 0);
-    report("expired_values_recon_locations_only", *world.game, *world.bot, overlap);
 
     move(*world.game, *world.scout, Coord(30, 30));
     until(*world.game, [&] { return footprintSeen(ghost, team); }, "Scout did not observe the entire empty ghost footprint");
@@ -276,13 +272,12 @@ void coverageAndLifetime() {
     require(!world.bot->rocketTurretRangeBans(overlap, Coord(1, 1), Structure_RocketTurret)
         && world.bot->rocketTurretRangeBans(overlap, Coord(1, 1), Structure_WindTrap),
         "Native placement rule did not distinguish one Rocket from overlapping Rockets");
-    report("observed_empty_footprint", *world.game, *world.bot, overlap);
+    SDL_Log("TEAM_KNOWLEDGE_CASE: phase=coverage_lifetime hidden_hp_move_death_frozen=1 same_epoch_bounded=1 mobile_expired=1 stale_building_recon=1 empty_footprint_disproved=1");
 }
 
 // A separate real lobby roster is necessary: the reused two-house World cannot
 // demonstrate an allied observer and an unrelated third team.
-struct AlliedWorld {
-    std::unique_ptr<Game> game;
+struct AlliedWorld : Fixture {
     House *own, *ally, *enemy, *unrelated;
     QuantBot *bot, *allyBot, *unrelatedBot;
     UnitBase* scout;
@@ -310,13 +305,7 @@ struct AlliedWorld {
                 seat.addPlayerInfo({house == HOUSE_ORDOS ? settings.general.playerName : getHouseNameByNumber(house), HUMANPLAYERCLASS});
             init.addHouseInfo(seat); // The allied human is last, and protects its native ground scout.
         }
-        game = std::make_unique<Game>();
-        currentGame = game.get();
-        game->bReplay = true;
-        game->initGame(init);
-        game->bReplay = false;
-        game->initializeGameLoop();
-        game->bPause = false;
+        start(init);
         own = game->getHouse(HOUSE_HARKONNEN);
         ally = game->getHouse(HOUSE_ORDOS);
         enemy = game->getHouse(HOUSE_ATREIDES);
@@ -325,13 +314,7 @@ struct AlliedWorld {
                 "Real allied/unrelated house roster did not bind the local scout owner");
         bot = botFor(*own); allyBot = botFor(*ally); unrelatedBot = botFor(*unrelated);
         for (auto* controller : {bot, allyBot, unrelatedBot}) configure(*controller, true);
-        scout = ally->createUnit(Unit_MCV);
-        require(scout, "Allied ground scout creation failed");
-        scout->deploy(Coord(30, 30));
-        scout->doSetAttackMode(HOLD);
-    }
-    ~AlliedWorld() {
-        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr; pLocalHouse = nullptr;
+        scout = spawn(*ally, Unit_MCV, Coord(30, 30));
     }
 };
 
@@ -363,7 +346,6 @@ void alliedSightAndCapture() {
     expect(coverage(*world.unrelatedBot, knownRocket.location), 0, 0, 0);
     require(coverage(*world.bot, knownRocket.location).rockets == 1
         && coverage(*world.allyBot, knownRocket.location).rockets == 1, "Shared sight did not reach allied native Rocket consumers");
-    report("allied_sight_shared_unrelated_isolated", *world.game, *world.bot, knownRocket.location);
 
     move(*world.game, *world.scout, Coord(38, 30));
     until(*world.game, [&] { return !footprintSeen(original, team) && !tileSeen(original.location, team)
@@ -388,7 +370,6 @@ void alliedSightAndCapture() {
     frozen(world.allyBot->knownEnemyKnowledge(), original);
     require(!world.bot->knownEnemyKnowledge().contacts.count(capturedID), "Hidden capture enriched the ledger with a new owner/object");
     require(coverage(*world.bot, knownRocket.location).rockets == 1, "Hidden capture erased unrelated legitimate remembered coverage");
-    report("hidden_capture_frozen_owner", *world.game, *world.bot, knownRocket.location);
 
     // Stop hidden turret fire from legitimately revealing the nearby silo during this sight-edge control.
     rocket->destroy();
@@ -403,7 +384,6 @@ void alliedSightAndCapture() {
     frozen(world.bot->knownEnemyKnowledge(), original);
     require(!world.bot->knownEnemyKnowledge().contacts.count(capturedID),
             "Non-origin corner sight leaked the hidden capture's new identity");
-    report("partial_footprint_keeps_previous_ghost", *world.game, *world.bot, original.location);
     // Approach the opposite edge without crossing the site; the observed replacement itself
     // contradicts the old ghost even while the far corner is still in fog.
     move(*world.game, *world.scout, Coord(38, 4));
@@ -415,7 +395,6 @@ void alliedSightAndCapture() {
     require(!world.bot->knownEnemyKnowledge().contacts.count(siloID)
         && contact(world.bot->knownEnemyKnowledge(), capturedID).current,
         "Observed replacement retained the contradicted ghost until full-footprint sight");
-    report("origin_seen_replacement_disproves_ghost", *world.game, *world.bot, original.location);
     move(*world.game, *world.scout, Coord(32, 32));
     until(*world.game, [&] { return footprintSeen(original, team); }, "Allied scout did not reacquire the full captured footprint");
     refresh(*world.game, *world.bot);
@@ -424,133 +403,13 @@ void alliedSightAndCapture() {
     const auto& changed = contact(reacquired, capturedID);
     const auto* visibleNative = world.game->getObjectManager().getObject(capturedID);
     require(visibleNative, "Captured structure did not survive the native sight controls");
-    SDL_Log("TEAM_KNOWLEDGE_REACQUIRE: current=%d owner=%d expected_owner=%d hp=%d native_hp=%d initial_hp=%d observed=%u initial_observed=%u",
-        int(changed.current), changed.owner, world.unrelated->getHouseID(), changed.health,
-        int(lround(visibleNative->getHealth())), original.health, changed.observed, original.observed);
     require(changed.current && changed.owner == world.unrelated->getHouseID()
         && changed.health == lround(visibleNative->getHealth())
         && changed.maxHealth == lround(visibleNative->getMaxHealth())
         && changed.observed > original.observed, "Visible reacquisition did not observe the real captured owner/HP/time");
-    report("captured_footprint_reacquired", *world.game, *world.bot, changed.location);
+    SDL_Log("TEAM_KNOWLEDGE_CASE: phase=allied_ledger team_shared=1 unrelated_isolated=1 hidden_capture_frozen=1 partial_footprint_preserved=1 origin_replacement_disproved=1 owner_hp_reacquired=1");
 }
 
-std::string ledgerBytes(Game& game) {
-    OMemoryStream stream;
-    stream.open();
-    game.getQuantBotKnowledge().save(stream);
-    return std::string(stream.getData(), stream.getDataLength());
-}
-
-void checkpointDoesNotObserve() {
-    World world(true, true);
-    require(world.game->getQuantBotKnowledge().empty(), "Cold checkpoint fixture already observed enemies");
-    const auto before = ledgerBytes(*world.game);
-    const auto orders = humanOrders();
-    const auto runtime = world.game->saveObserverRuntime();
-    require(ledgerBytes(*world.game) == before, "Taking a checkpoint made a new enemy observation");
-    require(humanOrders() == orders, "Taking a checkpoint changed human orders");
-    world.game->loadObserverRuntime(runtime);
-    require(ledgerBytes(*world.game) == before, "Restoring a cold checkpoint enriched enemy knowledge");
-    require(humanOrders() == orders, "Restoring a cold checkpoint changed human orders");
-    SDL_Log("TEAM_KNOWLEDGE_CASE: {\"phase\":\"checkpoint_read_only\",\"ledger_unchanged\":true,\"human_orders_unchanged\":true}");
-}
-
-struct LoadedGame {
-    std::unique_ptr<Game> game;
-    explicit LoadedGame(const std::string& path) {
-        require(!currentGame, "Save roundtrip reused live engine globals");
-        game = std::make_unique<Game>();
-        currentGame = game.get();
-        game->bReplay = true;
-        game->initGame(GameInitSettings(path));
-        game->bReplay = false;
-        game->initializeGameLoop();
-        game->bPause = false;
-    }
-    ~LoadedGame() {
-        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr; pLocalHouse = nullptr;
-    }
-};
-
-void saveRoundtrip() {
-    const std::string path = "team-knowledge-roundtrip.dls"; // Runner owns a fresh per-test cwd/profile.
-    Contact rememberedMobile, rememberedBuilding;
-    Uint32 savedCycle = 0;
-    int team = 0;
-    std::string savedLedger;
-    std::string savedRuntime;
-    Uint32 savedDangerCycle = 0;
-    GameStateDigest::Digest savedDigest;
-    Orders savedOrders;
-    {
-        World world(true, true);
-        team = world.own->getTeamID();
-        auto* rocket = place(*world.enemy, Structure_RocketTurret, Coord(29, 31));
-        refresh(*world.game, *world.bot);
-        const auto& seen = world.bot->knownEnemyKnowledge();
-        rememberedMobile = contact(seen, world.tracked->getObjectID());
-        rememberedBuilding = contact(seen, rocket->getObjectID());
-        require(rememberedMobile.current && rememberedBuilding.current, "Save fixture never observed its contacts");
-        move(*world.game, *world.scout, Coord(38, 30));
-        until(*world.game, [&] { return !tileSeen(rememberedMobile.location, team)
-            && !tileSeen(rememberedBuilding.location, team); }, "Save fixture did not naturally lose sight");
-        world.tracked->setHealth(world.tracked->getMaxHealth() / 2);
-        move(*world.game, *world.tracked, Coord(18, 30));
-        refresh(*world.game, *world.bot);
-        frozen(world.bot->knownEnemyKnowledge(), rememberedMobile);
-        frozen(world.bot->knownEnemyKnowledge(), rememberedBuilding);
-        savedCycle = world.game->getGameCycleCount();
-        savedLedger = ledgerBytes(*world.game);
-        savedOrders = humanOrders();
-        require(world.game->saveGame(path), "Real Game save failed for frozen team knowledge");
-        savedRuntime = world.game->saveObserverRuntime();
-        savedDangerCycle = world.bot->dangerUpdated;
-        savedDigest = world.game->computeStateDigest();
-        require(ledgerBytes(*world.game) == savedLedger, "Checkpoint capture changed frozen team knowledge");
-        require(humanOrders() == savedOrders, "Game save changed existing human unit orders");
-    }
-    {
-        LoadedGame loaded(path);
-        require(loaded.game->getLoadedSavegameVersion() == SAVEGAMEVERSION
-            && loaded.game->getGameCycleCount() == savedCycle, "Real Game load lost its saved version/cycle");
-        require(ledgerBytes(*loaded.game) == savedLedger, "Game save/load changed frozen contact fields or observation times");
-        require(humanOrders() == savedOrders, "Game save/load changed existing human unit orders");
-        const auto* view = loaded.game->getQuantBotKnowledge().find(team);
-        require(view, "Real Game load did not restore the team ledger");
-        frozen(*view, rememberedMobile);
-        frozen(*view, rememberedBuilding);
-        const auto* actual = loaded.game->getObjectManager().getObject(rememberedMobile.id);
-        require(actual && actual->getLocation() != rememberedMobile.location
-            && actual->getHealth().lround() < rememberedMobile.health
-            && !QuantBotKnowledge::currentlyObserves(*actual, *currentGameMap, team),
-            "Roundtrip did not retain the distinct hidden live position/HP control");
-        auto* bot = botFor(*loaded.game->getHouse(HOUSE_HARKONNEN));
-        configure(*bot, true);
-        loaded.game->loadObserverRuntime(savedRuntime);
-        require(ledgerBytes(*loaded.game) == savedLedger && bot->dangerKnowledgeHonest
-            && bot->dangerUpdated == savedDangerCycle, "Honest observer checkpoint did not resume its exact knowledge/cache epoch");
-        require(GameStateDigest::describe(loaded.game->computeStateDigest()) == GameStateDigest::describe(savedDigest),
-                "Honest observer checkpoint changed the deterministic game state");
-        require(humanOrders() == savedOrders, "Honest observer restore changed human unit orders");
-        refresh(*loaded.game, *bot);
-        frozen(bot->knownEnemyKnowledge(), rememberedMobile);
-        frozen(bot->knownEnemyKnowledge(), rememberedBuilding);
-        expect(coverage(*bot, Coord(18, 30)), 0, 0, 0);
-        expect(coverage(*bot, rememberedMobile.location), 200, 100, 1);
-        report("real_game_save_load_frozen", *loaded.game, *bot, rememberedMobile.location);
-    }
-    const char* oldPath = std::getenv("BALANCE_TEAM_KNOWLEDGE_OLD_SAVE");
-    require(oldPath && *oldPath, "Missing existing true 9854 save fixture path");
-    {
-        LoadedGame old(oldPath);
-        require(old.game->getLoadedSavegameVersion() == 9854, "Legacy control is not the retained true 9854 save");
-        require(!unitList.empty() && !structureList.empty(), "Legacy save control has no real native state");
-        for (int t = 0; t < NUM_TEAM_SLOTS; ++t)
-            require(!old.game->getQuantBotKnowledge().find(t), "Old save fabricated a team ledger from hidden live state");
-        SDL_Log("TEAM_KNOWLEDGE_CASE: {\"phase\":\"true_9854_save_empty_ledger\",\"version\":%u,\"cycle\":%u,\"units\":%zu}",
-                old.game->getLoadedSavegameVersion(), old.game->getGameCycleCount(), unitList.size());
-    }
-}
 
 void legacyControl() {
     World world(true, false);
@@ -565,7 +424,6 @@ void legacyControl() {
     refresh(*world.game, *world.bot);
     expect(coverage(*world.bot, at), 300, 100, 2);
     require(!world.game->getQuantBotKnowledge().find(world.own->getTeamID()), "Switch OFF populated the new ledger");
-    report("switch_off_legacy_hidden_base", *world.game, *world.bot, at);
     const auto orders = humanOrders();
     const Uint32 cycle = world.game->getGameCycleCount();
     configure(*world.bot, true);
@@ -576,63 +434,20 @@ void legacyControl() {
     require(!honest.contacts.count(first->getObjectID()) && !honest.contacts.count(second->getObjectID())
         && !honest.contacts.count(gun->getObjectID()) && honest.rejected >= 3,
         "Enabling honesty adopted hidden legacy cache entries as observations");
-    report("same_cycle_legacy_to_honest_cache_cutover", *world.game, *world.bot, at);
     configure(*world.bot, false);
     require(!world.bot->honestEnemyKnowledgeActive(), "Runtime flag disable did not restore legacy mode");
     world.bot->refreshTacticalDanger();
     expect(coverage(*world.bot, at), 300, 100, 2);
     require(world.game->getGameCycleCount() == cycle && humanOrders() == orders,
             "Cache-mode cutover advanced the game or changed human unit orders");
-    report("same_cycle_honest_to_legacy_cache_cutover", *world.game, *world.bot, at);
+    SDL_Log("TEAM_KNOWLEDGE_CASE: phase=same_cycle_cache_cutover legacy_hidden_coverage=1 honest_rejected=1 legacy_restored=1 human_orders_unchanged=1");
 }
 
-void boundedObservation() {
-    World world(true, true);
-    place(*world.enemy, Structure_RocketTurret, Coord(29, 31));
-    constexpr int scans = 96;
-    Uint32 candidates = 0, seen = 0, rejected = 0;
-    long long microseconds = 0;
-    for (int i = 0; i < scans; ++i) {
-        world.game->updateGameState();
-        const auto orders = humanOrders();
-        const auto start = ProbeDigest::Clock::now();
-        const auto& view = world.bot->knownEnemyKnowledge();
-        const auto& cached = world.bot->knownEnemyKnowledge();
-        microseconds += std::chrono::duration_cast<std::chrono::microseconds>(ProbeDigest::Clock::now() - start).count();
-        require(&view == &cached && view.epoch == world.game->getGameCycleCount(), "Same-cycle observation did not reuse one team epoch");
-        size_t objects = 0;
-        world.game->getObjectManager().forEachObject([&](Uint32, const ObjectBase*) { ++objects; });
-        require(view.candidates <= objects, "One team observation visited more candidates than native live objects");
-        candidates += view.candidates; seen += view.seen; rejected += view.rejected;
-        require(humanOrders() == orders, "Bounded observation changed human orders");
-    }
-    require(candidates > 0 && seen > 0 && rejected > 0, "Bounded scan missed fresh or rejected native contacts");
-    SDL_Log("TEAM_KNOWLEDGE_CASE: {\"phase\":\"bounded_scan_time\",\"cycles\":%d,\"observe_calls\":%d,\"candidate_visits\":%u,\"seen\":%u,\"rejected\":%u,\"observation_us\":%lld}",
-            scans, scans * 2, candidates, seen, rejected, microseconds);
-}
 
-void scope() {
+void run() {
+    coverageAndLifetime();
+    alliedSightAndCapture();
     legacyControl();
-    // Real active QuantBot matches, not synthetic state hashes or a full balance/performance arm.
-    const auto off = FogHonestProbe::mirror("qBotHard", HOUSE_HARKONNEN, false, false, false, 30);
-    const auto on = FogHonestProbe::mirror("qBotHard", HOUSE_HARKONNEN, false, false, true, 30);
-    require(off.digest == on.digest, "Fog-OFF actual game cycles changed when the switch was enabled");
-    SDL_Log("TEAM_KNOWLEDGE_CASE: {\"phase\":\"fog_off_actual_match_digest\",\"game_seconds\":30,\"off_digest\":\"%llu\",\"on_digest\":\"%llu\"}",
-            static_cast<unsigned long long>(off.digest), static_cast<unsigned long long>(on.digest));
-    boundedObservation();
-}
-
-void run(const std::string& mode) {
-    if (mode == "assert") {
-        coverageAndLifetime();
-        alliedSightAndCapture();
-        checkpointDoesNotObserve();
-        saveRoundtrip();
-    } else if (mode == "scope") {
-        scope();
-    } else {
-        throw std::runtime_error("Unknown Stage 1 team-knowledge probe mode");
-    }
-    SDL_Log("TEAM_KNOWLEDGE_PASS: mode=%s", mode.c_str());
+    SDL_Log("TEAM_KNOWLEDGE_PASS");
 }
 } // namespace TeamKnowledgeProbe

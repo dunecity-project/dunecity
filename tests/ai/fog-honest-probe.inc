@@ -3,8 +3,34 @@ namespace FogHonestProbe {
 using TechProductionProbe::require;
 using Json = AgentSeat::Json;
 
-struct World {
+struct Fixture {
     std::unique_ptr<Game> game;
+    Fixture() = default;
+    explicit Fixture(const GameInitSettings& init) { start(init); }
+    void start(const GameInitSettings& init) {
+        require(!currentGame, "Native fixtures cannot share engine globals");
+        game = std::make_unique<Game>();
+        currentGame = game.get();
+        game->bReplay = true;
+        game->initGame(init);
+        game->bReplay = false;
+        game->initializeGameLoop();
+        game->bPause = false;
+    }
+    ~Fixture() {
+        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr; pLocalHouse = nullptr;
+    }
+};
+
+UnitBase* spawn(House& house, Uint32 item, Coord at) {
+    auto* unit = house.createUnit(item);
+    require(unit, "Fog fixture unit creation failed");
+    unit->deploy(at);
+    unit->doSetAttackMode(HOLD);
+    return unit;
+}
+
+struct World : Fixture {
     House* own = nullptr;
     House* enemy = nullptr;
     QuantBot* bot = nullptr;
@@ -33,13 +59,7 @@ struct World {
         opponent.addPlayerInfo({"Passive enemy", HUMANPLAYERCLASS});
         init.addHouseInfo(opponent);
         init.addHouseInfo(observer); // Offline INI loading selects the last real human as local.
-        game = std::make_unique<Game>();
-        currentGame = game.get();
-        game->bReplay = true;
-        game->initGame(init);
-        game->bReplay = false;
-        game->initializeGameLoop();
-        game->bPause = false;
+        start(init);
         own = game->getHouse(HOUSE_HARKONNEN);
         enemy = game->getHouse(HOUSE_ATREIDES);
         for (const auto& player : own->getPlayerList())
@@ -57,16 +77,6 @@ struct World {
         defender = spawn(*own, Unit_Quad, Coord(8, 11));
         tracked = spawn(*enemy, Unit_Tank, Coord(30, 31));
         require(bot->ownGroundArmyValue() > 0, "Missing calibrated own combat strength");
-    }
-    ~World() {
-        game.reset(); currentGame = nullptr; pLocalPlayer = nullptr; pLocalHouse = nullptr;
-    }
-    UnitBase* spawn(House& house, Uint32 item, Coord at) {
-        auto* unit = house.createUnit(item);
-        require(unit, "Fog fixture unit creation failed");
-        unit->deploy(at);
-        unit->doSetAttackMode(HOLD);
-        return unit;
     }
     bool sees(const UnitBase& unit) const {
         const auto* tile = currentGameMap->getTile(unit.getLocation());
@@ -184,7 +194,7 @@ std::uint64_t diagnose(bool fog, bool enabled = false) {
     const Coord neverAt(18, 16);
     if (fog) require(!currentGameMap->getTile(neverAt)->isExploredByTeam(world.own->getTeamID()),
                      "Never-seen spawn was already explored");
-    world.never = world.spawn(*world.enemy, Unit_Tank, neverAt);
+    world.never = spawn(*world.enemy, Unit_Tank, neverAt);
     world.advance(1000);
     if (fog) require(!world.sees(*world.never), "Never-seen enemy became observed");
     world.sample("never_seen", *world.never);
@@ -215,7 +225,7 @@ void edgeCases(bool enabled) {
     const Coord neverAt(18, 16);
     require(!currentGameMap->getTile(neverAt)->isExploredByTeam(world.own->getTeamID()),
             "Cold-start enemy tile was already explored");
-    world.never = world.spawn(*world.enemy, Unit_Tank, neverAt);
+    world.never = spawn(*world.enemy, Unit_Tank, neverAt);
     const auto cold = world.sample("early_unexplored", *world.never);
     if (enabled) {
         require(!world.bot->outnumberedByObservedArmy() && !world.sighting(*world.never),
@@ -224,7 +234,7 @@ void edgeCases(bool enabled) {
                 && cold.at("hostile_units").integer() == 1,
                 "Cold-start survey included an unobserved enemy");
     }
-    auto* aircraft = world.spawn(*world.enemy, Unit_Ornithopter, Coord(61, 30));
+    auto* aircraft = spawn(*world.enemy, Unit_Ornithopter, Coord(61, 30));
     aircraft->doMove2Pos(63, 30, true);
     world.until([&] { return !currentGameMap->tileExists(aircraft->getLocation()); },
                 "Native aircraft did not circle beyond its valid edge destination");

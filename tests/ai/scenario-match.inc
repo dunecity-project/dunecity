@@ -339,13 +339,13 @@ inline std::string run(Game& game, Uint32 end, bool campaign, int trackedHouse, 
         for (auto it = triggers.begin(); it != triggers.end() && (*it)->getCycleNumber() == now; ++it) ++fired;
         game.updateGameState();
         FirstRefineryProbe::observe(game);
-        FogPromotionObserver::observe(game);
         watchObject(game, trackedHouse);
         EliminationMatch::crushCount.observe();
         DuneCityAudit::observe(game);
         const Uint32 cycle = game.getGameCycleCount();
         if (cycle % minute == 0) {
             EliminationMatch::sample(game);
+            FogPromotionObserver::observe(game);
             measureSorties(houses, tracks);
             screenshot(game, trackedHouse, static_cast<int>(cycle / minute));
         }
@@ -359,7 +359,7 @@ inline std::string run(Game& game, Uint32 end, bool campaign, int trackedHouse, 
         if (campaign ? game.finished : (winner = EliminationMatch::survivingTeam(game)) != 0) break;
     }
     EliminationMatch::sample(game);
-    FogPromotionObserver::finish(game);
+    FogPromotionObserver::observe(game, true);
     const Uint32 cycle = game.getGameCycleCount();
     const auto* city = game.getCitySimulation();
     for (const House* house : houses) {
