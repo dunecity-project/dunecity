@@ -878,6 +878,11 @@ RushThirdRefinery=0
 # First transport waits for 2,400 completed army value, without the upgrade delay's six-minute bypass.
 # Only starts with working factories, a refinery, no High-Tech and no starting army.
 RushTransportDelay=0
+# Default OFF, MCV-only Dune City starts, Custom Medium/Hard/Brutal; never campaigns.
+# Protect early army spending and recovery, retain home defenders, and size the first wave to surplus.
+RushMcvArmySpending=0
+RushMcvGarrison=0
+RushMcvFirstWave=0
 # Army observations require explored, currently unfogged team tiles. No effect with fog off.
 FogHonestSightings=0
 # Launchers back off two extra tiles (0 = old spacing, bounded to 0..2).

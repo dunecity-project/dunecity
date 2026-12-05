@@ -289,6 +289,32 @@ class McvCollectionEdges(unittest.TestCase):
         spec.loader.exec_module(module)
         return module
 
+    def test_air_enabled_mcv_switches_keep_explicit_off_and_on_profiles(self):
+        driver = self.driver()
+        script = (driver.ROOT / 'scripts/air-dev-install.sh').read_text()
+        dev = driver.shlex.split(driver.re.search(r'DEV_SWITCHES=\((.*?)\)', script, driver.re.S).group(1))
+        self.assertTrue(set(driver.SWITCHES).issubset(dev))
+        baseline = set(dev) - set(driver.SWITCHES)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            probe = root / 'probe'
+            probe.write_bytes(b'profile-only fixture, never executed')
+            runtime = root / 'runtime.json'
+            runtime.write_text(json.dumps(dict(probe=str(probe), probe_sha256=driver.sha(probe))))
+            args = SimpleNamespace(results=root / 'results', runtime=runtime)
+            with patch.object(driver, 'MAPS', ()):
+                driver.prepare(args)
+            recorded = json.loads((args.results / 'inputs.json').read_text())['air_switches']
+            self.assertEqual(set(recorded), baseline)
+            self.assertTrue(set(recorded).isdisjoint(driver.SWITCHES))
+            for arm in ('off', 'on'):
+                profile = driver.configparser.ConfigParser()
+                profile.optionxform = str
+                profile.read(args.results / 'inputs' / (arm + '.ini'))
+                expected = dict.fromkeys(baseline, '1')
+                expected.update(dict.fromkeys(driver.SWITCHES, str(int(arm == 'on'))))
+                self.assertEqual(dict(profile['Force Concentration']), expected)
+
     def test_explicit_runtime_selects_every_child_output_directory(self):
         driver = self.driver()
         with tempfile.TemporaryDirectory() as directory:

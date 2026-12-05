@@ -102,8 +102,10 @@ def prepare(args):
     inputs.mkdir(exist_ok=True)
     script = (ROOT / 'scripts/air-dev-install.sh').read_text()
     names = shlex.split(re.search(r'DEV_SWITCHES=\((.*?)\)', script, re.S).group(1), comments=True)
+    # The Air now enables these too; keep each research arm's explicit values unique.
+    names = [name for name in names if name not in SWITCHES]
     if not names or set(names) & set(SWITCHES):
-        raise AssertionError('MCV experiments must not be added to the Air DEV_SWITCHES')
+        raise AssertionError('MCV baseline must contain only the other Air DEV_SWITCHES')
     for arm in ('off', 'on'):
         profile = '[Force Concentration]\n' + ''.join(name + '=1\n' for name in names)
         profile += ''.join(name + '=' + str(int(arm == 'on')) + '\n' for name in SWITCHES)
