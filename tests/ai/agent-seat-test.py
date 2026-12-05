@@ -372,7 +372,20 @@ def main():
     subprocess.run([sys.executable, str(ROOT / 'tests/ai/agent-seat-report-test.py')], check=True)
     args.results.mkdir(parents=True, exist_ok=True)
     results = Path(tempfile.mkdtemp(prefix='run-', dir=args.results))
-    probe_args = ['--prebuilt-probe', str(args.prebuilt_probe)] if args.prebuilt_probe else []
+    if not args.prebuilt_probe:
+        # Compilation/cache preparation is not native protocol progress. Do it once,
+        # under the existing whole-test deadline, before opening any timed Game pipe.
+        print('AGENT_SEAT_PREPARING_PROBE', flush=True)
+        preparation = subprocess.run(
+            [sys.executable, str(ROOT / 'tests/ai/run-campaign-balance.py'),
+             '--build-dir', str(args.build_dir), '--output-dir', str(results / 'prepare'),
+             '--build-only', '--headless-assets', '--agent-seat', 'builder', '--mod', 'vanilla'],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        (results / 'prepare.log').write_text(preparation.stdout)
+        preparation.check_returncode()
+        args.prebuilt_probe = Path(preparation.stdout.splitlines()[-1])
+        print('AGENT_SEAT_PREPARED ' + str(args.prebuilt_probe), flush=True)
+    probe_args = ['--prebuilt-probe', str(args.prebuilt_probe)]
     summary = dict(builder=builder_case(args.build_dir, results, probe_args),
                    control=control_case(args.build_dir, results, probe_args),
                    repair=repair_case(args.build_dir, results, probe_args),
