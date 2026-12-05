@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""Submit one exact-source release-readiness wave; never publish or change admission.
+
+The configured native registry is a planning input, not a test pass. Configure the
+frozen candidate normally first (retaining build-int's cache/options). All four
+execution scopes are then submitted together; queue resource locks still serialize
+Mini preparation, calibrated performance and packaging where necessary.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+SHA = re.compile(r'[0-9a-f]{40}\Z')
+JOB = re.compile(r'^(\d{8}T\d{6}-[A-Za-z0-9_.-]+)\s*$')
+PRINT_LOCK = threading.Lock()
+
+
+def save(path, value):
+    temporary = path.with_suffix(path.suffix + '.tmp')
+    temporary.write_text(json.dumps(value, indent=2, sort_keys=True) + '\n')
+    temporary.replace(path)
+
+
+def git(cwd, *args):
+    return subprocess.check_output(['git', '-C', str(cwd), *args], text=True).strip()
+
+
+def exact_source(cwd, sha):
+    if not SHA.fullmatch(sha) or git(cwd, 'rev-parse', 'HEAD') != sha:
+        raise ValueError('Candidate checkout must be at the full committed --sha')
+    if git(cwd, 'status', '--porcelain', '--untracked-files=normal'):
+        raise ValueError('Candidate checkout must be clean')
+
+
+def prerequisite(path, sha, kind, cwd, build=None):
+    receipt = json.loads(path.read_text())
+    tested = sha
+    inputs = []
+    if kind == 'configure':
+        command = receipt.get('command', [])
+        tested = receipt.get('head', '')
+        valid = (SHA.fullmatch(tested) and receipt.get('exit_code') == 0
+                 and receipt.get('source_changed_during_run') is False
+                 and receipt.get('source_checkout') == str(cwd)
+                 and command and Path(command[0]).name == 'cmake'
+                 and '--build' not in command and '-B' in command)
+        if valid and tested != sha:
+            graph = subprocess.check_output(['ninja', '-C', str(build), '-t', 'query', 'build.ninja'], text=True)
+            tracked = set(git(cwd, 'ls-files').splitlines())
+            for line in graph.splitlines():
+                dependency = Path(line.strip().removeprefix('| '))
+                if dependency.is_absolute() and dependency.is_relative_to(cwd):
+                    relative = str(dependency.relative_to(cwd))
+                    if relative in tracked:
+                        inputs.append(relative)
+            valid = bool(inputs) and subprocess.run(
+                ['git', '-C', str(cwd), 'diff', '--quiet', tested, sha, '--', *inputs]).returncode == 0
+        elapsed = round(receipt['ended'] - receipt['started'], 2) if valid else None
+    else:
+        valid = (receipt.get('tip_inclusive') == sha and receipt.get('verdict') == 'CLEAR'
+                 and receipt.get('provider_validation_calls') is False)
+        elapsed = None
+    if not valid:
+        raise ValueError('{} receipt is not green for the candidate inputs'.format(kind))
+    return dict(check=kind, sourceCommit=tested, candidateSourceCommit=sha, status='PASS', jobs=[], seconds=elapsed,
+                evidence=str(path), reused=True, equivalentConfigureInputs=inputs)
+
+
+def partition(plan):
+    spec = importlib.util.spec_from_file_location('release_ready_aws', ROOT / 'scripts/qualification-aws.py')
+    aws = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(aws)
+    games, quick = [], []
+    for test in plan['tests']:
+        props = aws.properties(test)
+        labels = set(props.get('LABELS', []))
+        if {'headless', 'nightly'}.issubset(labels) and not labels.intersection({'network', 'gui'}):
+            if test['name'] == 'perf_regression':
+                continue
+            (games if aws.plays_a_game(props) else quick).append(test['name'])
+    if not games or not quick:
+        raise ValueError('Configured plan must contain both quick checks and AWS games')
+    return aws.regex(quick), aws.regex(games), len(quick), len(games)
+
+
+def junit_failures(path):
+    root = ET.parse(path).getroot()
+    cases = list(root.iter('testcase'))
+    if not cases:
+        raise ValueError('Empty CTest report is not a pass')
+    return [case.attrib['name'] for case in cases
+            if any(case.find(tag) is not None for tag in ('failure', 'error', 'skipped'))]
+
+
+def workspace(owner, *command):
+    return ['agent-workspace', 'run', '--project', 'dunecity', '--owner', owner,
+            '--tests', '--wait', '--', *map(str, command)]
+
+
+def execute(scope, directory, sha):
+    """A refusal or failure is one result, not permission to omit other scopes."""
+    row = dict(check=scope['name'], sourceCommit=sha, status='FAIL', jobs=[],
+               command=scope['command'], started=time.time())
+    path = directory / (scope['name'] + '.json')
+    save(path, row)
+    try:
+        with (directory / (scope['name'] + '.log')).open('w') as log:
+            process = subprocess.Popen(scope['command'], stdout=subprocess.PIPE,
+                                       stderr=subprocess.STDOUT, text=True)
+            for line in process.stdout:
+                log.write(line)
+                log.flush()
+                match = JOB.fullmatch(line.strip())
+                if match and match[1] not in row['jobs']:
+                    row['jobs'].append(match[1])
+                    save(path, row)
+                    with PRINT_LOCK:
+                        print('ACCEPTED {} {}'.format(scope['name'], match[1]), flush=True)
+            code = process.wait()
+            if not row['jobs']:
+                raise ValueError('No durable queue receipt; inspect scope log (exit {})'.format(code))
+            # Pinned CTest's workspace wrapper already waited and reported. A
+            # local queue submission is acceptance only, even with --wait outside.
+            if scope.get('local_result'):
+                waited = subprocess.run(['dunecity-queue', 'wait', *row['jobs']],
+                                        stdout=log, stderr=subprocess.STDOUT)
+                reported = subprocess.run(['dunecity-queue', 'status', '--verbose'],
+                                          stdout=log, stderr=subprocess.STDOUT)
+                result = json.loads(Path(scope['local_result']).read_text())
+                if result['sourceCommit'] != sha:
+                    raise ValueError('Local result source mismatch')
+                row['details'] = result['checks']
+                code = code or waited.returncode or reported.returncode or result['exit_code']
+            else:
+                row['failures'] = []
+                for job in row['jobs']:
+                    xml = directory / (job + '.xml')
+                    report = subprocess.run(['dunecity-queue', 'report', job, '--junit', str(xml)],
+                                            stdout=log, stderr=subprocess.STDOUT)
+                    row['failures'].extend(junit_failures(xml))
+                    code = code or report.returncode
+                if row['failures']:
+                    code = code or 1
+            row.update(exit_code=code, status='PASS' if code == 0 else 'FAIL')
+    except (OSError, ValueError, KeyError, ET.ParseError) as error:
+        row.update(exit_code=1, error=str(error))
+    row.update(finished=time.time())
+    row['seconds'] = round(row['finished'] - row['started'], 2)
+    save(path, row)
+    return row
+
+
+def run_wave(scopes, directory, sha, runner=execute):
+    # Submit every independent scope before observing any result. No fail-fast.
+    with ThreadPoolExecutor(max_workers=len(scopes)) as pool:
+        futures = [pool.submit(runner, scope, directory, sha) for scope in scopes]
+        return [future.result() for future in futures]
+
+
+def table(rows):
+    lines = ['| Check | Result | Seconds | Queue receipt / failures |',
+             '|---|---|---:|---|']
+    for row in rows:
+        evidence = ', '.join(row.get('jobs', [])) or row.get('evidence', '')
+        failures = row.get('failures', []) + [r['name'] for r in row.get('details', []) if r['exit_code']]
+        if failures:
+            evidence += '; FAILED: ' + ', '.join(failures)
+        if row.get('error'):
+            evidence += '; ' + row['error'].replace('|', '/')
+        lines.append('| {} | {} | {} | {} |'.format(row['check'], row['status'],
+                     row.get('seconds') if row.get('seconds') is not None else '-', evidence))
+    return '\n'.join(lines)
+
+
+def local(args):
+    checks = []
+    result = args.directory / 'mac-package-cold-seat-result.json'
+    def check(name, command, env=None):
+        started = time.time()
+        code = subprocess.run(command, cwd=args.cwd, env=env).returncode
+        checks.append(dict(name=name, exit_code=code, seconds=round(time.time() - started, 2)))
+        save(result, dict(sourceCommit=args.sha, checks=checks,
+                          exit_code=int(any(r['exit_code'] for r in checks))))
+        return code
+    exact_source(args.cwd, args.sha)
+    build = args.cwd / 'build'
+    if build.exists():
+        raise ValueError('Mac reproduction requires its own fresh static-toolchain tree')
+    env = dict(os.environ, GITHUB_WORKSPACE=str(args.cwd), RUNNER_TEMP=str(args.directory / 'mac-temp'),
+               GITHUB_RUN_ID=str(time.time_ns()), GITHUB_RUN_ATTEMPT='1',
+               RUNNER_ENVIRONMENT='github-hosted', DUNECITY_RELEASE_BUILD='OFF',
+               PACKAGE_BUILD='true', DUNECITY_MAC_DEFER_DMG='true', TEST_TIER='integration',
+               MACOS_SKIN_PROBE='false', VCPKG_ROOT=str(args.vcpkg_root),
+               CCACHE_MAXSIZE='2G', CCACHE_DIR=str(Path.home() / '.cache/dunecity-release-ready/ccache'),
+               VCPKG_BINARY_SOURCES='clear;files,' + str(Path.home() / '.cache/vcpkg/archives') + ',readwrite')
+    Path(env['RUNNER_TEMP']).mkdir()
+    check('unsigned-macos-package-and-pointer-export',
+          workspace(args.owner, 'bash', args.cwd / 'scripts/macos-ci-lane.sh'), env)
+    # This is our fresh private build only, never a queue-owned/shared probe cache.
+    # Clear it even when bounded integration prepared another gameplay probe.
+    cache = build / 'balance-probe-cache'
+    if cache.exists():
+        shutil.rmtree(cache)
+    if (build / 'build.ninja').is_file():
+        check('cold-agent-seat-tests', workspace(args.owner, 'ctest', '--test-dir', build,
+              '--output-on-failure', '--no-tests=error', '-j1',
+              '-R', '^agent_(builder_seat|seat_(versus|observer_parity|observer_builder))$',
+              '--output-junit', args.directory / 'cold-agent-seat.xml'), env)
+    else:
+        checks.append(dict(name='cold-agent-seat-tests', exit_code=1, seconds=0,
+                           reason='Static Mac configure did not produce a runnable tree'))
+    exact_source(args.cwd, args.sha)
+    save(result, dict(sourceCommit=args.sha, checks=checks,
+                      exit_code=int(any(r['exit_code'] for r in checks))))
+    return int(any(r['exit_code'] for r in checks))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--sha', required=True)
+    parser.add_argument('--configure-receipt', type=Path, help='Retained full real configure receipt at --sha')
+    parser.add_argument('--credential-receipt', type=Path, help='Retained exact-candidate credential CLEAR receipt')
+    parser.add_argument('--cwd', type=Path, default=ROOT)
+    parser.add_argument('--build-dir', type=Path)
+    parser.add_argument('--directory', type=Path, required=True, help='New compact evidence directory, outside source')
+    parser.add_argument('--owner', required=True)
+    parser.add_argument('--vcpkg-root', type=Path, required=True)
+    parser.add_argument('--aws-machines', nargs='+', choices=('aws', 'aws-mel2', 'aws-mel4'),
+                        default=['aws', 'aws-mel2', 'aws-mel4'])
+    parser.add_argument('--mini-only', action='store_true', help='Report AWS HELD, never a combined green')
+    parser.add_argument('--priority', type=int, default=110)
+    parser.add_argument('--local', action='store_true', help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    args.cwd = args.cwd.resolve()
+    args.directory = args.directory.resolve()
+    if args.local:
+        return local(args)
+    exact_source(args.cwd, args.sha)
+    if shutil.disk_usage(args.cwd).free < 60 * 10**9:
+        parser.error('Mini must have at least 60 GB free before this wave')
+    if not (args.vcpkg_root / 'scripts/buildsystems/vcpkg.cmake').is_file():
+        parser.error('--vcpkg-root must name the existing approved static Mac toolchain')
+    build = (args.build_dir or args.cwd / 'build-int').resolve()
+    if not args.configure_receipt or not args.credential_receipt:
+        parser.error('Retain --configure-receipt and --credential-receipt for this exact candidate first')
+    prerequisites = [prerequisite(args.configure_receipt, args.sha, 'configure', args.cwd, build),
+                     prerequisite(args.credential_receipt, args.sha, 'credential-scan', args.cwd)]
+    # Read the real registry configured by the integrator for this frozen HEAD.
+    # Never infer tests/labels by parsing CMake text or reuse yesterday's name list.
+    cache = (build / 'CMakeCache.txt').read_text()
+    if 'CMAKE_HOME_DIRECTORY:INTERNAL=' + str(args.cwd) not in cache.splitlines():
+        parser.error('Native registry build directory belongs to a different checkout')
+    plan = json.loads(subprocess.check_output(['ctest', '--test-dir', str(build), '--show-only=json-v1'], text=True))
+    exact_source(args.cwd, args.sha)
+    quick, games, quick_count, game_count = partition(plan)
+    args.directory.mkdir(parents=True, exist_ok=False)
+    save(args.directory / 'plan.json', dict(sourceCommit=args.sha, nativeBuild=str(build), tests=plan['tests']))
+    # A leased snapshot is necessary because this static SDK producer differs
+    # from the normal Homebrew native tree. Never repoint or copy CMake caches.
+    scratch = subprocess.check_output(['agent-scratch', 'new', '--project', 'dunecity', '--owner', args.owner,
+                                       '--purpose', 'release-ready-macos', '--pid', str(os.getpid())], text=True).strip()
+    snapshot = Path(scratch) / 'source'
+    for command in (['git', 'clone', '--shared', '--no-checkout', str(args.cwd), str(snapshot)],
+                    ['git', '-C', str(snapshot), 'checkout', '--detach', args.sha]):
+        subprocess.run(['agent-workspace', 'run', '--project', 'dunecity', '--owner', args.owner,
+                        '--git', '--wait', '--', *command], check=True)
+    local_result = args.directory / 'mac-package-cold-seat-result.json'
+    tag = 'release-ready-' + args.sha[:10]
+    scopes = []
+    for name, machines, regex in [('mini-quick', ['mini'], quick),
+                                  ('mini-perf', ['mini'], '^perf_regression$'),
+                                  ('aws-selection', args.aws_machines, games)]:
+        if name == 'aws-selection' and args.mini_only:
+            continue
+        command = workspace(args.owner, 'dunecity-queue', 'ctest', '--cwd', args.cwd, '--rev', args.sha,
+                            '--owner', args.owner, '--tag', tag + '-' + name, '--purpose', 'verification',
+                            '--priority', args.priority, '--no-diagnostic-retry', '--machines', *machines,
+                            '-R', regex, '-L', 'nightly', '-LE', 'network')
+        scopes.append(dict(name=name, command=command))
+    command = workspace(args.owner, 'dunecity-queue', 'submit', '--local', '--cwd', snapshot,
+                        '--owner', args.owner, '--tag', tag + '-mac-package-cold-seat', '--purpose', 'mac',
+                        '--priority', args.priority, '--slots', '4', '--', sys.executable,
+                        snapshot / 'scripts/release-ready.py', '--local', '--cwd', snapshot,
+                        '--sha', args.sha, '--owner', args.owner, '--directory', args.directory,
+                        '--vcpkg-root', args.vcpkg_root)
+    scopes.append(dict(name='mac-package-cold-seat', command=command, local_result=str(local_result)))
+    save(args.directory / 'submission.json', dict(sourceCommit=args.sha, owner=args.owner,
+         quickTests=quick_count, awsTests=game_count, scratch=scratch, scopes=scopes))
+    rows = run_wave(scopes, args.directory, args.sha)
+    if args.mini_only:
+        rows.append(dict(check='aws-selection', sourceCommit=args.sha, status='HELD', jobs=[],
+                         error='AWS not authorized for this invocation'))
+    rows.extend(prerequisites)
+    green = all(row['status'] == 'PASS' for row in rows)
+    save(args.directory / 'receipt.json', dict(schema=1, sourceCommit=args.sha, green=green, checks=rows))
+    rendered = table(rows)
+    (args.directory / 'table.txt').write_text(rendered + '\n')
+    print(rendered, flush=True)
+    print('Combined gate {} for {}'.format('GREEN' if green else 'NOT GREEN', args.sha), flush=True)
+    # Never delete failed evidence. Successful package/probe scratch is disposable.
+    subprocess.run(['agent-scratch', 'finish', *([] if green else ['--failed']), scratch], check=True)
+    return 0 if green else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
