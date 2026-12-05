@@ -368,7 +368,11 @@ def main():
     reject_aliased_paths(save, output, report_path)
     profile = work / 'profile'
     staged_output = profile / 'maps/singleplayer' / output.name
+    staged_sidecar = Path(str(staged_output) + '.workshop.ini')
+    output_sidecar = Path(str(output) + '.workshop.ini')
     reject_aliased_paths(save, staged_output, report_path)
+    reject_aliased_paths(save, staged_sidecar, report_path)
+    reject_aliased_paths(save, output_sidecar, report_path)
     if output.exists() and not arguments.force:
         raise SystemExit('Refusing to overwrite ' + str(output) + '; pass --force or pick another path.')
     if not arguments.selftest and not save.is_file():
@@ -385,8 +389,6 @@ def main():
     # The editor only writes user maps. Export through this tool's isolated user
     # profile, then publish the completed scenario and its matching revision.
     staged_output.parent.mkdir(parents=True, exist_ok=True)
-    staged_sidecar = Path(str(staged_output) + '.workshop.ini')
-    output_sidecar = Path(str(output) + '.workshop.ini')
     if staged_output != output:
         if output_sidecar.exists():
             shutil.copyfile(output_sidecar, staged_sidecar)

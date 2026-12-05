@@ -41,6 +41,36 @@ class InputPreservationTests(unittest.TestCase):
             save.write_bytes(SENTINEL)
             self.assertRefused(root, save, '--output', str(root / 'scenario.ini'))
 
+    def test_revision_sidecar_aliases_cannot_replace_input_or_report(self):
+        for staged in (False, True):
+            for target_name in ('match.dls', 'report.json'):
+                for symlink in (False, True):
+                    with self.subTest(staged=staged, target=target_name, symlink=symlink):
+                        with tempfile.TemporaryDirectory() as directory:
+                            root = Path(directory)
+                            save = root / 'match.dls'
+                            save.write_bytes(SENTINEL)
+                            report = root / 'report.json'
+                            report.write_bytes(b'previous export report')
+                            output = root / 'scenario.ini'
+                            sidecar = Path(str(output) + '.workshop.ini')
+                            sidecar.write_bytes(b'previous export revision')
+                            if staged:
+                                sidecar = root / 'scratch/profile/maps/singleplayer/scenario.ini.workshop.ini'
+                                sidecar.parent.mkdir(parents=True)
+                            else:
+                                sidecar.unlink()
+                            target = root / target_name
+                            try:
+                                if symlink:
+                                    sidecar.symlink_to(target)
+                                else:
+                                    os.link(target, sidecar)
+                            except (OSError, NotImplementedError) as error:
+                                self.skipTest('This filesystem cannot create the alias: ' + str(error))
+                            self.assertRefused(root, save, '--output', str(output), '--report', str(report))
+                            self.assertEqual(report.read_bytes(), b'previous export report')
+
     def test_hardlink_alias_of_the_save_is_refused(self):
         # A hardlink resolves to its own name, so only filesystem identity
         # distinguishes it from the save it shares an inode with.
