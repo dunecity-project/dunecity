@@ -90,6 +90,27 @@ class PreparationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             prep.gate.prerequisite(target / 'configure.json', sha, 'configure', self.repo)
 
+    def test_cli_refuses_unguarded_preparation_before_creating_evidence(self):
+        (self.repo / 'base').write_text('safe')
+        sha = self.commit('base')
+        prefix = self.seed(sha)
+        target = self.root / 'unguarded'
+        environment = {key: value for key, value in prep.os.environ.items()
+                       if key not in {'AGENT_WORKSPACE_PROJECT', 'AGENT_WORKSPACE_OWNER'}}
+        command = [sys.executable, str(ROOT / 'scripts/release-ready-prepare.py'), '--cwd', str(self.repo),
+                   '--sha', sha, '--owner', 'fixture', '--directory', str(target), '--gitleaks', str(self.binary),
+                   '--baseline-receipt', str(self.baseline), '--baseline-sha256', prefix]
+        result = subprocess.run(command, env=environment, text=True, capture_output=True)
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn('Queue the whole preparer', result.stderr)
+        self.assertFalse(target.exists())
+        environment.update(AGENT_WORKSPACE_PROJECT='dunecity', AGENT_WORKSPACE_OWNER='fixture')
+        admitted = subprocess.run(command, env=environment, text=True, capture_output=True)
+        self.assertEqual(1, admitted.returncode, admitted.stdout + admitted.stderr)
+        self.assertNotIn('Queue the whole preparer', admitted.stderr)
+        rows = json.loads((target / 'prerequisites.json').read_text())['checks']
+        self.assertEqual(['FAIL', 'FAIL'], [row['status'] for row in rows])
+
 
 if __name__ == '__main__':
     unittest.main()

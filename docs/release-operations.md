@@ -292,7 +292,9 @@ must remain explicit; do not invent a new tag merely to prove automation.
   plans and locally labelled unsigned reproductions are rejected, with no
   automatic test fallback. Official signing, package and live checks remain
   separate. No workflow binding or service is enabled by this code change.
-- Model-free per-HEAD preparation is `scripts/release-ready-prepare.py --cwd CHECKOUT
+- Model-free per-HEAD preparation is a local queue payload under
+  `agent-workspace run --project dunecity --owner OWNER --tests --wait --`:
+  `python3 scripts/release-ready-prepare.py --cwd CHECKOUT
   --sha FULL_SHA --owner OWNER --directory OUT --gitleaks PINNED_BINARY
   --baseline-receipt CLEAR_PREFIX --baseline-sha256 PREFIX_DIGEST`. It performs a
   real configure of that checkout's existing `build-int` and the pinned offline

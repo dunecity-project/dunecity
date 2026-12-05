@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -199,14 +200,13 @@ def configure(repo, sha, owner, build, directory, run=subprocess.run):
     require('CMAKE_HOME_DIRECTORY:INTERNAL=' + str(repo) in (build / 'CMakeCache.txt').read_text().splitlines(),
             'Real configure must reuse this checkout\'s existing native CMake tree, never a copied cache')
     command = ['cmake', '-S', str(repo), '-B', str(build)]
-    wrapper = gate.workspace(owner, *command)
     started = time.time()
     with (directory / 'configure.log').open('w') as log:
-        code = run(wrapper, stdout=log, stderr=subprocess.STDOUT).returncode
+        code = run(command, cwd=repo, stdout=log, stderr=subprocess.STDOUT).returncode
     if code == 0:
         gate.exact_source(repo, sha)
     receipt = dict(project='dunecity', owner=owner, head=sha, command=command,
-                   wrapperCommand=wrapper, exit_code=code, wrapperExitCode=code,
+                   exit_code=code,
                    source_changed_during_run=False if code == 0 else None,
                    source_checkout=str(repo), started=started, ended=time.time(), artifact_records=[])
     gate.save(directory / 'configure.json', receipt)
@@ -255,6 +255,9 @@ def main():
     parser.add_argument('--budget-gb', type=float, default=2)
     args = parser.parse_args()
     repo = args.cwd.resolve()
+    require(os.environ.get('AGENT_WORKSPACE_PROJECT') == 'dunecity'
+            and os.environ.get('AGENT_WORKSPACE_OWNER') == args.owner,
+            'Queue the whole preparer under agent-workspace run --tests --wait')
     require(args.budget_gb >= 0 and shutil.disk_usage(repo).free >= (60 + args.budget_gb) * 10**9,
             'Mini needs 60 GB free plus the declared prerequisite growth budget')
     return 0 if prepare(repo, args.sha, args.owner, (args.build_dir or repo / 'build-int').resolve(),
