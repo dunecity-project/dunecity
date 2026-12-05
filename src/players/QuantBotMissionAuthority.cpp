@@ -39,6 +39,11 @@ bool matchesOwner(const QuantBotMissionAuthority::Mission& mission, const Object
     return actor.getOwner() && mission.owner == actor.getOwner()->getHouseID();
 }
 
+bool allowsCurrentTarget(const ObjectBase& target, int team) {
+    return (target.getOwner() && target.getOwner()->getTeamID() == team)
+        || QuantBotKnowledge::currentlyObserves(target, *currentGameMap, team);
+}
+
 bool sameMission(const QuantBotMissionAuthority::Mission& a, const QuantBotMissionAuthority::Mission& b) {
     return a.issuer == b.issuer && a.owner == b.owner && a.target == b.target && a.goal == b.goal
         && a.lastSeen == b.lastSeen && a.observed == b.observed && a.goalSince == b.goalSince
@@ -70,6 +75,18 @@ QuantBotMissionAuthority::IssuerScope::~IssuerScope() {
     if (authority) authority->currentIssuer = previous;
 }
 
+QuantBotMissionAuthority::TargetQueryScope::TargetQueryScope(Game& game, const ObjectBase& actor, int explicitTeam)
+    : authority(game.getQuantBotMissionAuthority()), previous(authority.currentQuery),
+      actor(&actor), owner(actor.getOwner()), issuer(authority.currentIssuer), revision(authority.change),
+      explicitTeam(explicitTeam), implicitScoped(authority.scopes(game, actor)),
+      explicitScoped(explicitTeam < 0 ? implicitScoped : authority.scopes(game, actor, explicitTeam)) {
+    authority.currentQuery = this;
+}
+
+QuantBotMissionAuthority::TargetQueryScope::~TargetQueryScope() {
+    authority.currentQuery = previous;
+}
+
 const QuantBot* QuantBotMissionAuthority::enabledIssuer(Game& game, int issuer) const {
     if (!game.getGameInitSettings().getGameOptions().fogOfWar) return nullptr;
     const auto* bot = dynamic_cast<const QuantBot*>(registeredIssuer(game, issuer));
@@ -85,7 +102,15 @@ int QuantBotMissionAuthority::issuerFor(Game& game, const ObjectBase& actor) con
 }
 
 bool QuantBotMissionAuthority::scopes(Game& game, const ObjectBase& actor, int explicitTeam) const {
-    if (!game.getGameInitSettings().getGameOptions().fogOfWar) return false;
+    if (!game.getGameInitSettings().getGameOptions().fogOfWar || currentIssuer == UnknownIssuer
+        || (currentIssuer == NoScope && missions.empty())) return false;
+    // Virtual canAttack() calls re-enter this gate after the query's candidate filter.
+    // A takeover, owner change or mission mutation invalidates the lexical resolution.
+    if (currentQuery && currentQuery->actor == &actor && currentQuery->owner == actor.getOwner()
+        && currentQuery->issuer == currentIssuer && currentQuery->revision == change) {
+        if (explicitTeam < 0) return currentQuery->implicitScoped;
+        if (explicitTeam == currentQuery->explicitTeam) return currentQuery->explicitScoped;
+    }
     if (explicitTeam >= 0) {
         const auto* bot = enabledIssuer(game, currentIssuer);
         if (bot && bot->getHouse() && bot->getHouse()->getTeamID() == explicitTeam) return true;
@@ -102,10 +127,12 @@ bool QuantBotMissionAuthority::controls(Game& game, const ObjectBase& actor) con
 
 bool QuantBotMissionAuthority::allowsTarget(Game& game, const ObjectBase& actor,
                                            const ObjectBase& target, int explicitTeam) const {
-    if (!scopes(game, actor, explicitTeam)) return true;
-    const int team = explicitTeam >= 0 ? explicitTeam : actor.getOwner()->getTeamID();
+    const auto* owner = actor.getOwner();
+    const int team = explicitTeam >= 0 ? explicitTeam : owner ? owner->getTeamID() : -1;
+    // Friendly roster reads are public, so they need no issuer/mission lookup at all.
     if (target.getOwner() && target.getOwner()->getTeamID() == team) return true;
-    return QuantBotKnowledge::currentlyObserves(target, *currentGameMap, team);
+    return !scopes(game, actor, explicitTeam)
+        || QuantBotKnowledge::currentlyObserves(target, *currentGameMap, team);
 }
 
 const QuantBotMissionAuthority::Mission* QuantBotMissionAuthority::find(Uint32 actor) const {
@@ -130,7 +157,7 @@ void QuantBotMissionAuthority::accepted(Game& game, ObjectBase& actor) {
     next.goalSince = game.getGameCycleCount();
     if (currentGameMap->tileExists(actor.getDestination())) next.goal = actor.getDestination();
     if (const auto* target = game.getObjectManager().getObject(actor.target.getObjectID());
-        target && allowsTarget(game, actor, *target)) {
+        target && allowsCurrentTarget(*target, actor.getOwner()->getTeamID())) {
         next.target = target->getObjectID();
         next.lastSeen = target->getLocation();
         next.observed = game.getGameCycleCount();
@@ -147,9 +174,10 @@ void QuantBotMissionAuthority::accepted(Game& game, ObjectBase& actor) {
 
 void QuantBotMissionAuthority::rememberTarget(Game& game, const ObjectBase& actor, const ObjectBase& target) {
     const auto found = missions.find(actor.getObjectID());
-    if (found == missions.end() || !matchesOwner(found->second, actor)
-        || found->second.issuer != issuerFor(game, actor) || !allowsTarget(game, actor, target)
-        || !controls(game, actor)) return;
+    if (found == missions.end() || !matchesOwner(found->second, actor)) return;
+    const int issuer = issuerFor(game, actor);
+    if (found->second.issuer != issuer || !enabledIssuer(game, issuer) || !mayIssue(game, issuer, actor)
+        || !allowsCurrentTarget(target, actor.getOwner()->getTeamID())) return;
     auto& mission = found->second;
     const Uint32 now = game.getGameCycleCount();
     const Coord at = target.getLocation();

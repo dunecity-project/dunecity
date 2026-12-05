@@ -61,8 +61,8 @@ public:
     StructureBase& operator=(StructureBase &&) = delete;
 
     void save(OutputStream& stream) const override;
-    void saveObserverRuntime(OutputStream& stream) const;
-    void loadObserverRuntime(InputStream& stream);
+    void saveAnimationRuntime(OutputStream& stream) const;
+    void loadAnimationRuntime(InputStream& stream);
 
     void assignToMap(const Coord& pos) override;
     void blitToScreen() override;

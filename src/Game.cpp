@@ -5468,6 +5468,30 @@ int Game::whatNext()
 }
 
 
+namespace {
+
+void saveStructureAnimations(OutputStream& stream) {
+    stream.writeUint32(structureList.size());
+    for(const auto* structure : structureList) {
+        stream.writeUint32(structure->getObjectID());
+        structure->saveAnimationRuntime(stream);
+    }
+}
+
+void loadStructureAnimations(InputStream& stream, ObjectManager& objects) {
+    const auto count=stream.readUint32();
+    if(count!=structureList.size()) throw std::runtime_error("Invalid structure animation count");
+    std::set<Uint32> seen;
+    for(Uint32 i=0;i<count;++i) {
+        const auto id=stream.readUint32();
+        auto* structure=dynamic_cast<StructureBase*>(objects.getObject(id));
+        if(!structure || !seen.insert(id).second) throw std::runtime_error("Invalid structure animation object");
+        structure->loadAnimationRuntime(stream);
+    }
+}
+
+} // namespace
+
 bool Game::loadSaveGame(const std::string& filename) {
     IFileStream fs;
 
@@ -6007,7 +6031,10 @@ bool Game::loadSaveGame(InputStream& stream) {
     // load triggers
     logLoadStage("triggers");
     triggerManager.load(stream);
-    if (savegameVersion >= SAVEGAMEVERSION_QUANTBOT_KNOWLEDGE) quantBotKnowledge.load(stream, *this, *currentGameMap);
+    if (savegameVersion >= SAVEGAMEVERSION_QUANTBOT_KNOWLEDGE) {
+        quantBotKnowledge.load(stream, *this, *currentGameMap);
+        loadStructureAnimations(stream, objectManager);
+    }
 
     // CommandManager is at the very end of the file. DO NOT CHANGE THIS!
     logLoadStage("command history");
@@ -6197,6 +6224,7 @@ void Game::saveGame(OutputStream& fs) {
     // save triggers
     triggerManager.save(fs);
     quantBotKnowledge.save(fs);
+    saveStructureAnimations(fs);
 
     // CommandManager is at the very end of the file. DO NOT CHANGE THIS!
     cmdManager.save(fs);
@@ -9141,11 +9169,7 @@ std::string Game::saveObserverRuntime() const {
     }
     out.writeUint32(unitList.size());
     for(const auto* unit : unitList) { out.writeUint32(unit->getObjectID()); unit->saveObserverRuntime(out); }
-    out.writeUint32(structureList.size());
-    for(const auto* structure : structureList) {
-        out.writeUint32(structure->getObjectID());
-        structure->saveObserverRuntime(out);
-    }
+    saveStructureAnimations(out);
     std::vector<const QuantBot*> bots;
     for(const auto& h : house) if(h) for(const auto& p : h->getPlayerList())
         if(const auto* bot=dynamic_cast<const QuantBot*>(p.get())) bots.push_back(bot);
@@ -9231,17 +9255,7 @@ void Game::loadObserverRuntime(const std::string& bytes) {
         if(!unit || !seen.insert(id).second) throw std::runtime_error("Invalid spectator unit");
         unit->loadObserverRuntime(in);
     }
-    if(runtimeVersion>=11) {
-        const auto structures=in.readUint32();
-        if(structures!=structureList.size()) throw std::runtime_error("Invalid spectator structures");
-        std::set<Uint32> seenStructures;
-        for(Uint32 i=0;i<structures;++i) {
-            const auto id=in.readUint32();
-            auto* structure=dynamic_cast<StructureBase*>(objectManager.getObject(id));
-            if(!structure || !seenStructures.insert(id).second) throw std::runtime_error("Invalid spectator structure");
-            structure->loadObserverRuntime(in);
-        }
-    }
+    if(runtimeVersion>=11) loadStructureAnimations(in, objectManager);
     const auto bots=in.readUint32(); if(bots>NUM_HOUSES*2) throw std::runtime_error("Too many spectator controllers");
     std::set<Uint8> seenBots;
     for(Uint32 i=0;i<bots;++i) {

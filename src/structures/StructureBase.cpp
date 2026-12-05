@@ -225,7 +225,7 @@ void StructureBase::save(OutputStream& stream) const {
     stream.writeSint32(productionHouseID_);
 }
 
-void StructureBase::saveObserverRuntime(OutputStream& stream) const {
+void StructureBase::saveAnimationRuntime(OutputStream& stream) const {
     stream.writeSint32(firstAnimFrame);
     stream.writeSint32(lastAnimFrame);
     stream.writeSint32(curAnimFrame);
@@ -233,7 +233,7 @@ void StructureBase::saveObserverRuntime(OutputStream& stream) const {
     stream.writeSint32(justPlacedTimer);
 }
 
-void StructureBase::loadObserverRuntime(InputStream& stream) {
+void StructureBase::loadAnimationRuntime(InputStream& stream) {
     firstAnimFrame = stream.readSint32();
     lastAnimFrame = stream.readSint32();
     curAnimFrame = stream.readSint32();

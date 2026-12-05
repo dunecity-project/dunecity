@@ -2735,11 +2735,12 @@ void UnitBase::setTarget(const ObjectBase* newTarget) {
 
 void UnitBase::revalidateMissionTarget() {
     if(currentGame == nullptr) return;
-    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
-    auto& authority = currentGame->getQuantBotMissionAuthority();
-    if(!authority.controls(*currentGame, *this)) return;
     const Uint32 rawID = target.getObjectID();
     if(rawID == NONE_ID) return;
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    auto& authority = currentGame->getQuantBotMissionAuthority();
+    QuantBotMissionAuthority::TargetQueryScope query(*currentGame, *this);
+    if(!authority.controls(*currentGame, *this)) return;
     const ObjectBase* candidate = currentGame->getObjectManager().getObject(rawID);
     if(candidate != nullptr && allowsMissionTarget(*candidate)) {
         authority.rememberTarget(*currentGame, *this, *candidate);

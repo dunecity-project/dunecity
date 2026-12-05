@@ -522,11 +522,12 @@ bool ObjectBase::missionTargetSearchScoped(int explicitTeam) const {
 
 void ObjectBase::revalidateMissionTarget() {
     if(currentGame == nullptr) return;
-    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
-    auto& authority = currentGame->getQuantBotMissionAuthority();
-    if(!authority.controls(*currentGame, *this)) return;
     const Uint32 rawID = target.getObjectID();
     if(rawID == NONE_ID) return;
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    auto& authority = currentGame->getQuantBotMissionAuthority();
+    QuantBotMissionAuthority::TargetQueryScope query(*currentGame, *this);
+    if(!authority.controls(*currentGame, *this)) return;
     // ObjectPointer resolution erases a dead ID. Keep it until loss-of-sight fallback is chosen.
     const ObjectBase* candidate = currentGame->getObjectManager().getObject(rawID);
     if(candidate != nullptr && allowsMissionTarget(*candidate)) {
@@ -988,6 +989,7 @@ const StructureBase* ObjectBase::findClosestTargetStructure() const {
 }
 
 const StructureBase* ObjectBase::findClosestTargetStructureForTeam(int team) const {
+    QuantBotMissionAuthority::TargetQueryScope query(*currentGame, *this, team);
     const StructureBase *pClosestStructure = nullptr;
     auto closestDistance = FixPt_MAX;
     for(const StructureBase* pStructure : structureList) {
@@ -1014,6 +1016,7 @@ const UnitBase* ObjectBase::findClosestTargetUnit() const {
 }
 
 const UnitBase* ObjectBase::findClosestTargetUnitForTeam(int team) const {
+    QuantBotMissionAuthority::TargetQueryScope query(*currentGame, *this, team);
     const UnitBase *pClosestUnit = nullptr;
     auto closestDistance = FixPt_MAX;
     for(const UnitBase* pUnit : unitList) {
@@ -1037,6 +1040,7 @@ const ObjectBase* ObjectBase::findClosestTarget() const {
 
 const ObjectBase* ObjectBase::findClosestTargetForTeam(int team) const {
     ++targetSearchStats.searches;
+    QuantBotMissionAuthority::TargetQueryScope query(*currentGame, *this, team);
     if(const SpatialGrid* grid = currentGame->getSpatialGrid()) {
         bool terrainRejected=false;
         if(const ObjectBase* target = findTargetViaGrid(*this, *grid, 0, true, team, &terrainRejected)) {
@@ -1086,6 +1090,7 @@ const ObjectBase* ObjectBase::findTargetForTeam(int team) const {
         checkRange = getViewRange();
     }
 
+    QuantBotMissionAuthority::TargetQueryScope query(*currentGame, *this, team);
     // Special handling for Ornithopter: check if this is an Ornithopter and if so,
     // skip the spatial grid to let Ornithopter::findTarget() handle QuantBot-style scoring
     if(!isOrnithopterUnit(getItemID())) {

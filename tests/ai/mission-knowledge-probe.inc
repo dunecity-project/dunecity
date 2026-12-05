@@ -11,6 +11,7 @@
 #include <sstream>
 #include <algorithm>
 #include <array>
+#include <tuple>
 
 namespace MissionKnowledgeProbe {
 using FogHonestProbe::World;
@@ -824,6 +825,8 @@ struct Continuation {
     std::vector<std::string> details;
     ObjectSnapshots initialObjects;
     std::vector<ObjectSnapshots> snapshots;
+    std::vector<std::tuple<Uint32, int, int>> animationFrames;
+    bool animationAdvanced = false;
     bool humanDispatched = false, botDispatched = false;
     int reconMoved = 0;
 };
@@ -884,8 +887,16 @@ Continuation continueSaved(Game& game, Uint32 queueID, Uint32 reconID, int botID
     const Coord start = recon->getLocation();
     Continuation tail;
     tail.initial = checkpointSummary(game, &tail.initialObjects);
+    std::map<Uint32, int> initialAnimation;
+    for (const auto* structure : structureList)
+        initialAnimation.emplace(structure->getObjectID(), structure->curAnimFrame);
+    tail.animationFrames.reserve(1600 * structureList.size());
     for (int frame = 0; frame < 1600; ++frame) {
         game.updateGameState();
+        for (const auto* structure : structureList) {
+            tail.animationFrames.emplace_back(structure->getObjectID(), structure->curAnimFrame, structure->lastVisibleFrame);
+            tail.animationAdvanced |= structure->curAnimFrame != initialAnimation.at(structure->getObjectID());
+        }
         const auto& mission = claimed(game, *recon, *game.getPlayerByID(Uint8(botID)));
         require(mission.exploring && mission.goal.isValid() && mission.reconStep > 0
             && recon->target.getObjectID() == NONE_ID, "Continued recon lost its persisted public goal/cursor or acquired an impossible target");
@@ -904,6 +915,7 @@ Continuation continueSaved(Game& game, Uint32 queueID, Uint32 reconID, int botID
     tail.reconMoved = UnitOrderPolicy::tileDistance(start, recon->getLocation());
     require(tail.humanDispatched && tail.botDispatched && tail.reconMoved >= 2,
             "Saved mission continuation never exercised both actual issuers and real recon progress");
+    require(tail.animationAdvanced, "Saved-continuation fixture never advanced a real structure animation");
     return tail;
 }
 
@@ -966,6 +978,9 @@ void persistentMissionRoundtrip() {
             && authorityBytes(game) == savedAuthority && ledgerBytes(game) == savedKnowledge,
             "Restoring observer/native runtime changed accepted mission/queue/recon state");
         const auto tail = continueSaved(game, queueID, reconID, botID);
+        require(tail.animationFrames == live.animationFrames,
+                observer ? "Observer-restored structure animation differs from uninterrupted play"
+                         : "Ordinary saved-game structure animation differs from uninterrupted play");
         if (observer) {
             if (tail.world != live.world || tail.missions != live.missions)
                 reportContinuationDifference("live_observer_continuation_difference", live, tail);
@@ -979,6 +994,7 @@ void persistentMissionRoundtrip() {
         } else ordinary = tail;
     }
     SDL_Log("MISSION_KNOWLEDGE_CASE: phase=persistent_current_queue_recon_game_observer_roundtrip tail_cycles=1600 ordinary_loads=2 observer_loads=1 live_world_identity=1");
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=saved_structure_animation_continuation compared_cycles=1600 ordinary_loads=2 observer_loads=1 native_animation_advanced=1");
 }
 
 void pre9925LoadsUnclaimed() {

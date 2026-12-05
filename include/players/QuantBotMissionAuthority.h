@@ -7,6 +7,7 @@
 #include <map>
 
 class Game;
+class House;
 class ObjectBase;
 class UnitBase;
 class QuantBot;
@@ -29,6 +30,26 @@ public:
     private:
         QuantBotMissionAuthority* authority;
         int previous;
+    };
+
+    /// Resolve provenance once for one synchronous query, never cache target visibility.
+    class TargetQueryScope {
+    public:
+        TargetQueryScope(Game& game, const ObjectBase& actor, int explicitTeam = -1);
+        ~TargetQueryScope();
+        TargetQueryScope(const TargetQueryScope&) = delete;
+        TargetQueryScope& operator=(const TargetQueryScope&) = delete;
+    private:
+        friend class QuantBotMissionAuthority;
+        QuantBotMissionAuthority& authority;
+        const TargetQueryScope* previous;
+        const ObjectBase* actor;
+        const House* owner;
+        int issuer;
+        Uint64 revision;
+        int explicitTeam;
+        bool implicitScoped;
+        bool explicitScoped;
     };
 
     struct Mission {
@@ -73,6 +94,7 @@ private:
     const QuantBot* enabledIssuer(Game& game, int issuer) const;
     int issuerFor(Game& game, const ObjectBase& actor) const;
     int currentIssuer = NoScope;
+    const TargetQueryScope* currentQuery = nullptr;
     std::map<Uint32, Mission> missions;
     struct Queue {
         int owner = -1;
