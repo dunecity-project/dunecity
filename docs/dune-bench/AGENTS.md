@@ -1,12 +1,14 @@
 # Run Dune Bench: an end-to-end agent quick-start
 
+New here? [Set up your own harness](https://dunelegacy.com/dune-bench-harness.html) starts with a free working script, without an AI account or API key.
+
 **Goal:** fetch the exact public DuneCity source, build its headless runtime, play two setup cells, then run a versioned benchmark. Measure your **harness + model + effort**, not just the model. Read this entire file before spending on model calls. Follow the commands in one Bash session.
 
 Version1.0: vanilla, fog off; QuantBot commands armies/harvesters, the agent owns building/production. Simulation pauses during model calls. Smoke is not ranked. `standard` is the default leaderboard tier; core is the legacy eight-cell column. City/fog and authored-map admission limitations are in SUITE.md/CITY-GAP.md, not supported private toggles.
 
 ## 1. Dependencies
 
-Python3.9+, Git, Node20+ with npm, CMake, Ninja and a C++17 toolchain are needed. The game data is already in the repository. No original-game download or display server is needed.
+Python3.9+, Git, Node20+ with npm, CMake3.15+, Ninja and a C++17 toolchain are needed. The game data is already in the repository. No original-game download or display server is needed.
 
 ### macOS (Apple silicon)
 
@@ -127,14 +129,9 @@ Declare `--billing subscription`, `pay_per_use` or `unreported` honestly. Direct
 
 ## 5. Run a versioned tier
 
-| Tier | Cells | Estimated model calls | Indicative M4 API cost |
-|---|---:|---:|---:|
-| smoke | 2 | 2–12 | USD0.01–0.15 |
-| core | 8 | 140–2,200 | USD1–5 |
-| standard | 40 | 700–11,300 | USD7–40 |
-| full | 144 | 2,500–41,000 | USD27–135 |
+Read game counts, estimated calls and historical M4 costs from the `tiers` object in the [versioned manifest](../../benchmarks/dune-bench/1.0.0.json). The [website tier table](https://dunelegacy.com/dune-bench-harness.html#tiers) is generated from that manifest, rather than a copied set of planning ranges.
 
-These are broad planning estimates scaled from pre-release games, not caps or provider quotes; long games, correction and a different harness/model can exceed them. The original M4 standard-map median was33.5 calls/game, about USD0.25/game in the earlier sample. The manifest/SUITE.md retain the exact admitted counts and measured evidence. Native controls have no model charges. Check account availability and choose a tier before starting.
+Call and dollar ranges are broad historical estimates, not spending caps or provider quotes. Longer games, corrections and other harnesses or models can exceed them. Native controls have no model charges. Check your account and choose a tier before starting.
 
 ```bash
 python3 tools/dune-bench/run.py --suite dune-bench --tier standard \
