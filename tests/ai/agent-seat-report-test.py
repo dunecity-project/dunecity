@@ -293,7 +293,7 @@ class McvCollectionEdges(unittest.TestCase):
         driver = self.driver()
         script = (driver.ROOT / 'scripts/air-dev-install.sh').read_text()
         dev = driver.shlex.split(driver.re.search(r'DEV_SWITCHES=\((.*?)\)', script, driver.re.S).group(1))
-        self.assertTrue(set(driver.SWITCHES).issubset(dev))
+        self.assertTrue(set(driver.SWITCHES).isdisjoint(dev))
         baseline = set(dev) - set(driver.SWITCHES)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
