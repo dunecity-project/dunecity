@@ -795,3 +795,43 @@ TEST_CASE("Dune2R downloader resumes and verifies a live asset", "[Dune2RAssets]
     std::filesystem::remove_all(root);
     std::filesystem::remove(remoteCopy);
 }
+
+TEST_CASE("Dune2R release art seed preserves the desktop installer catalog", "[dune2r-assets]") {
+    CatalogFixture fixture;
+    const auto root = fixture.root / "Dune2R";
+    std::filesystem::create_directory(root);
+    const auto baseline = root / "asset-catalog.ini";
+    std::filesystem::copy_file(fixture.root / "asset-catalog.ini", baseline);
+
+    const auto bundled = Dune2RAssetManager(fixture.root.string());
+    REQUIRE(bundled.getCatalogVersion() == 1795918201);
+    const auto updated = Dune2RAssetManager(root.string());
+    REQUIRE(updated.getCatalogVersion() == 1795918203);
+    CHECK(updated.getRevision() == "ae8c269b3bb5ae33f7c93c7ad28a74d6c59862a3");
+    CHECK(updated.getRequiredPackIDs() == bundled.getRequiredPackIDs());
+    const auto& packs = updated.getPacks();
+    const auto dev = std::find_if(packs.begin(), packs.end(), [](const Dune2RAssetPack& pack) {
+        return pack.id == "harkonnendevastator";
+    });
+    REQUIRE(dev != packs.end());
+    CHECK(dev->files.size() == 52);
+    CHECK(std::count_if(dev->files.begin(), dev->files.end(), [](const Dune2RAssetFile& file) {
+        return file.relativePath.rfind("layers/", 0) == 0;
+    }) == 34);
+    CHECK(std::none_of(packs.begin(), packs.end(), [](const Dune2RAssetPack& pack) {
+        return pack.id == "ordostank";
+    }));
+    std::ifstream stillBaseline(baseline);
+    CHECK(std::string(std::istreambuf_iterator<char>(stillBaseline), {}) == fixture.contents);
+
+    const auto online = root / "asset-catalog-online.ini";
+    { std::ofstream output(online); output << withCatalogVersion(fixture.contents, 1795918203); }
+    CHECK(Dune2RAssetManager(root.string()).getRevision() == updated.getRevision());
+    { std::ofstream output(online); output << withCatalogVersion(fixture.contents, 1795918204); }
+    CHECK(Dune2RAssetManager(root.string()).getCatalogVersion() == 1795918204);
+
+    const auto snapshot = fixture.root / ("ws-" + std::string(64, '7'));
+    std::filesystem::create_directory(snapshot);
+    std::filesystem::copy_file(baseline, snapshot / "asset-catalog.ini");
+    CHECK(Dune2RAssetManager(snapshot.string()).getCatalogVersion() == bundled.getCatalogVersion());
+}
