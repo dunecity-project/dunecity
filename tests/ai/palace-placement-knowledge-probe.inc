@@ -10,6 +10,8 @@ GameInitSettings scenario(const char* mod, bool fog) {
     auto map = TechProductionProbe::mapText(HOUSE_HARKONNEN);
     map.replace(map.find("000=") + 4, 8, "~~~~~~~~"); // Authored spice, not a private scope override.
     map.replace(map.find("020=") + 4, 64, std::string(64, '-')); // A real separate colony formation.
+    map.insert(map.find("[STRUCTURES]"), "[ordos]\nCredits=100000\nBrain=Team3\n");
+    map += "ID002=ordos,Const Yard,256," + std::to_string(56 + 8 * 64) + "\n";
     init.setScenarioData(map);
     auto options = init.getGameOptions();
     options.fogOfWar = fog; options.startWithExploredMap = !fog; options.concreteRequired = false;
@@ -27,6 +29,7 @@ struct PalaceWorld : MissionKnowledgeProbe::NativeWorld {
         config->force.fogHonestSightings = honest; config->force.palaceValueTarget = 1;
         config->force.palaceWaveTiming = 0; config->force.airliftColonists = true; bot->configOverride = config;
         require(bot->palaceExperimentScope(), "Palace fixture did not naturally satisfy its public experiment scope");
+        require(game->getHouse(HOUSE_ORDOS), "Palace fixture did not instantiate its named third house");
     }
 };
 Coord launch(PalaceWorld& w, Palace& palace, Coord explicitAim = Coord::Invalid()) {
