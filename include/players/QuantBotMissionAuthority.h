@@ -32,6 +32,17 @@ public:
         int previous;
     };
 
+    class HumanOrderScope {
+    public:
+        HumanOrderScope(Game& game, bool active);
+        ~HumanOrderScope();
+        HumanOrderScope(const HumanOrderScope&) = delete;
+        HumanOrderScope& operator=(const HumanOrderScope&) = delete;
+    private:
+        QuantBotMissionAuthority& authority;
+        bool previous;
+    };
+
     /// Resolve provenance once for one synchronous query, never cache target visibility.
     class TargetQueryScope {
     public:
@@ -95,7 +106,9 @@ private:
     friend class IssuerScope;
     const QuantBot* enabledIssuer(Game& game, int issuer) const;
     int issuerFor(Game& game, const ObjectBase& actor) const;
+    void noteAcceptedHumanOrder(const ObjectBase& actor);
     int currentIssuer = NoScope;
+    bool currentHumanOrder = false;
     const TargetQueryScope* currentQuery = nullptr;
     std::map<Uint32, Mission> missions;
     struct Queue {

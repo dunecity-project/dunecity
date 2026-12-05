@@ -167,8 +167,7 @@ void Command::executeCommand() const {
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame,
         origin == InputOrigin::QuantBot ? int(playerID) : QuantBotMissionAuthority::UnknownIssuer);
 
-    // This path is replayed on every peer. AI do* helpers bypass it, so these
-    // leases distinguish actual player control from old forced AI movement.
+    // A rejected unit command must not reserve the unit away from the partner bot.
     const bool unitOrder=commandID==CMD_UNIT_MOVE2POS || commandID==CMD_UNIT_MOVE2OBJECT
         || commandID==CMD_UNIT_ATTACKPOS || commandID==CMD_UNIT_ATTACKOBJECT
         || commandID==CMD_UNIT_SETMODE || commandID==CMD_UNIT_SENDTOREPAIR
@@ -176,13 +175,7 @@ void Command::executeCommand() const {
         || commandID==CMD_UNIT_ATTACKMOVE || commandID==CMD_UNIT_PATROL || commandID==CMD_UNIT_QUEUEORDER
         || commandID==CMD_UNIT_FORMATION_MOVE || commandID==CMD_UNIT_FORMATION_HUNT;
     const bool human = origin == InputOrigin::Human;
-    const auto* authorizedPlayer = currentGame->getPlayerByID(playerID);
-    if (unitOrder && human && !parameter.empty()) {
-        const auto* unit=dynamic_cast<const UnitBase*>(currentGame->getObjectManager().getObject(parameter[0]));
-        if(unit && authorizedPlayer && currentGame->canPlayerControlHouse(authorizedPlayer->getHouse(), unit->getOwner()))
-            for (const auto& player:unit->getOwner()->getPlayerList())
-                if (auto* bot=dynamic_cast<QuantBot*>(player.get())) bot->onHumanUnitOrder(unit->getObjectID());
-    }
+    const QuantBotMissionAuthority::HumanOrderScope humanOrder(*currentGame, human && unitOrder);
 
     // Only accepted human orders reset the stall clock, and this executes on every peer.
     // AI helpers deliberately leave repeated identical routing intents on the same clock.

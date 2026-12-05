@@ -67,6 +67,15 @@ bool validStoredCoord(const Map& map, Coord at) {
 
 } // namespace
 
+QuantBotMissionAuthority::HumanOrderScope::HumanOrderScope(Game& game, bool active)
+    : authority(game.getQuantBotMissionAuthority()), previous(authority.currentHumanOrder) {
+    authority.currentHumanOrder = active;
+}
+
+QuantBotMissionAuthority::HumanOrderScope::~HumanOrderScope() {
+    authority.currentHumanOrder = previous;
+}
+
 QuantBotMissionAuthority::IssuerScope::IssuerScope(Game& game, int issuer)
     : authority(&game.getQuantBotMissionAuthority()), previous(authority->currentIssuer) {
     authority->currentIssuer = issuer;
@@ -146,12 +155,20 @@ const QuantBotMissionAuthority::Mission* QuantBotMissionAuthority::find(Uint32 a
     return found == missions.end() ? nullptr : &found->second;
 }
 
+void QuantBotMissionAuthority::noteAcceptedHumanOrder(const ObjectBase& actor) {
+    if (!currentHumanOrder || currentIssuer != UnknownIssuer) return;
+    if (const auto* unit = dynamic_cast<const UnitBase*>(&actor))
+        for (const auto& player : unit->getOwner()->getPlayerList())
+            if (auto* bot = dynamic_cast<QuantBot*>(player.get())) bot->onHumanUnitOrder(unit->getObjectID());
+}
+
 void QuantBotMissionAuthority::accepted(Game& game, ObjectBase& actor) {
     // Native resumes/retaliation cannot claim a legacy order or replace its actual issuer.
     if (currentIssuer == NoScope) return;
     if (currentIssuer != UnknownIssuer && !mayIssue(game, currentIssuer, actor)) return;
     const Uint32 id = actor.getObjectID();
     if (id == NONE_ID || game.getObjectManager().getObject(id) != &actor) return;
+    noteAcceptedHumanOrder(actor);
     if (!enabledIssuer(game, currentIssuer)) {
         if (missions.erase(id)) ++change;
         return;
@@ -317,6 +334,7 @@ void QuantBotMissionAuthority::queueInserted(Game& game, const UnitBase& actor,
         throw std::logic_error("Invalid QuantBot queue insertion");
     const Uint32 id = actor.getObjectID();
     if (id == NONE_ID || game.getObjectManager().getObject(id) != &actor) return;
+    noteAcceptedHumanOrder(actor);
     auto found = queuedIssuers.find(id);
     const auto* mission = find(id);
     if (found == queuedIssuers.end() && !(mission && matchesOwner(*mission, actor)) && !controls(game, actor))
