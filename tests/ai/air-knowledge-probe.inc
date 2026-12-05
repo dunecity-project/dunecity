@@ -10,13 +10,9 @@ using TeamKnowledgeProbe::contact;
 using MissionKnowledgeProbe::observes;
 using MissionKnowledgeProbe::until;
 
-UnitBase* ralliedAircraft(World& w, Coord at = Coord(8, 14)) {
-    auto* air = spawn(*w.own, Unit_Ornithopter, at);
-    const Coord rally = at + Coord(2, 0);
-    w.bot->doMove2Pos(air, rally.x, rally.y, false);
-    until(*w.game, 5000, [&] { return air->getLocation() == rally; },
-          "Eligible aircraft never completed its actual accepted bot rally");
-    MissionKnowledgeProbe::claimed(*w.game, *air, *w.bot);
+UnitBase* ralliedAircraft(World& w, Coord at = Coord(24, 20), UnitBase* air = nullptr) {
+    if (!air) air = spawn(*w.own, Unit_Ornithopter, at);
+    MissionKnowledgeProbe::completedBotMove(*w.game, *w.bot, *air, at + Coord(8, 0));
     require(w.bot->defenceOrdersAllowed(air), "Rallied aircraft retained a queued or Human order");
     return air;
 }
@@ -121,8 +117,24 @@ void rememberedLauncher() {
     launcher->destroy(); launcher = nullptr;
     strike(w);
     require(MissionKnowledgeProbe::orderBytes(*air) == held, "Hidden launcher death erased remembered safety cover");
+    ralliedAircraft(w, Coord(24, 20), air);
     require(air->isActive() && currentGameMap->tileExists(air->getLocation()), "Recon control aircraft left the world before wing assembly");
-    for (int i = 0; i < 3; ++i) ralliedAircraft(w, air->getLocation() + Coord(i, 0));
+    const Coord join = air->getLocation();
+    const std::array<Coord, 8> forward = {Coord(4, 0), Coord(4, -4), Coord(0, -4), Coord(-4, -4),
+        Coord(-4, 0), Coord(-4, 4), Coord(0, 4), Coord(4, 4)};
+    std::array<UnitBase*, 3> escorts;
+    for (int i = 0; i < 3; ++i) {
+        escorts[i] = spawn(*w.own, Unit_Ornithopter, join + Coord(i, 0));
+        const Coord goal = escorts[i]->getLocation() + forward[escorts[i]->getAngle()];
+        w.bot->doMove2Pos(escorts[i], goal.x, goal.y, false);
+    }
+    until(*w.game, 5000, [&] { return std::all_of(escorts.begin(), escorts.end(),
+        [](const auto* escort) { return blockDistance(escort->getLocation(), escort->getGuardPoint()) <= 2; }); },
+        "Escort wing never completed its simultaneous accepted native rallies");
+    for (const auto* escort : escorts) {
+        MissionKnowledgeProbe::claimed(*w.game, *escort, *w.bot);
+        require(w.bot->defenceOrdersAllowed(escort), "Wing assembly retained a Human or queued flight");
+    }
     strike(w);
     require(air->target.getObjectID() == NONE_ID && air->getDestination() == remembered.location,
         ("Affordable wing did not recon the remembered launcher; target=" + std::to_string(air->target.getObjectID())
@@ -154,6 +166,9 @@ void rememberedBuilding() {
     require(aim.isValid() && aim != unknown->getLocation() && air->target.getObjectID() == NONE_ID,
             "Air/Death Hand planner used unknown buildings or ignored observed fixed AA");
     move(*w.game, *w.scout, Coord(38, 4));
+    // AA fire reveals the turret; take the control flight around the outside of its reach.
+    for (const Coord at : {Coord(3, 3), Coord(60, 3), Coord(60, 60)})
+        MissionKnowledgeProbe::completedBotMove(*w.game, *w.bot, *air, at);
     until(*w.game, 30000, [&] { return !observes(*rocket, team) && !observes(*target, team); }, "Buildings did not naturally enter fog");
     rocket->destroy(); rocket = nullptr;
     target->destroy(); target = nullptr;
@@ -169,6 +184,7 @@ void rememberedBuilding() {
         "Observed empty footprints did not disprove both remembered AA and the economic decoy");
     auto* positive = spawn(*w.enemy, Unit_Tank, Coord(31, 30));
     until(*w.game, 2000, [&] { return observes(*positive, team); }, "Disproved-AA release control has no naturally observed prey");
+    ralliedAircraft(w, Coord(24, 20), air);
     require(air->isActive() && currentGameMap->tileExists(air->getLocation()), "Disproved-AA release control has no live on-map aircraft");
     strike(w);
     require(air->target.getObjectID() != NONE_ID && observes(*air->getTarget(), team),
@@ -182,9 +198,7 @@ void antiAirAndLegacy() {
         auto* base = place(*w.own, Structure_ConstructionYard, Coord(27, 27));
         auto* defender = spawn(*w.own, Unit_Launcher, Coord(26, 30));
         w.bot->doSetAttackMode(defender, STOP);
-        w.bot->doMove2Pos(defender, 26, 29, false);
-        until(*w.game, 5000, [&] { return defender->getLocation() == Coord(26, 29); },
-              "AA control never completed its actual accepted bot rally");
+        MissionKnowledgeProbe::completedBotMove(*w.game, *w.bot, *defender, Coord(26, 29));
         auto* air = spawn(*w.enemy, Unit_Ornithopter, Coord(30, 32));
         air->doSetAttackMode(STOP);
         const Uint32 id = air->getObjectID();

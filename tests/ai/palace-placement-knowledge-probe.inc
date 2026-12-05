@@ -138,7 +138,8 @@ void placement() {
             require(w.bot->doUpgrade(supplier), "Native colony supplier upgrade was refused");
             until(*w.game, 180000, [&] { return !supplier->isUpgrading(); }, "Paid colony supplier upgrade did not finish");
         }
-        auto* mcv = static_cast<MCV*>(spawn(*w.own, Unit_MCV, colony)); const Uint32 mission = mcv->getObjectID();
+        auto* mcv = static_cast<MCV*>(spawn(*w.own, Unit_MCV, colony - Coord(1, 0))); const Uint32 mission = mcv->getObjectID();
+        MissionKnowledgeProbe::completedBotMove(*w.game, *w.bot, *mcv, colony);
         require(w.bot->prepareColonistTrip(mcv, colony), "Native colonist preparation did not claim the separate formation trip");
         w.bot->build(0);
         require(supplier->getProductionQueueSize() == 1 && supplier->getCurrentProducedItem() == Structure_RocketTurret, "Colony planner did not queue real paid turret material");

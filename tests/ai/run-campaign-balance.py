@@ -447,16 +447,12 @@ parser.add_argument('--air-knowledge-probe', action='store_true',
                     help='Assert knowledge-bound air coverage and choices through native dispatch')
 parser.add_argument('--palace-placement-knowledge-probe', action='store_true',
                     help='Assert origin-aware Palace goals and knowledge-only colony placement planning')
-parser.add_argument('--damage-knowledge-probe', action='store_true',
-                    help='Assert contact-bound damage and defence through native dispatch')
-parser.add_argument('--build-knowledge-probe', action='store_true',
-                    help='Assert knowledge-only counter production, placement and park sources')
-parser.add_argument('--city-knowledge-probe', action='store_true',
-                    help='Assert knowledge-bound captures, bloom decisions and Palace worm orders')
+parser.add_argument('--combat-knowledge-probe', action='store_true',
+                    help='Assert knowledge-bound combat, defence and native wave progress')
+parser.add_argument('--economy-knowledge-probe', action='store_true',
+                    help='Assert knowledge-bound paid production, placement and city actions')
 parser.add_argument('--support-knowledge-probe', action='store_true',
                     help='Assert earned city fields, safe native worker control and unseen-threat equality')
-parser.add_argument('--objective-knowledge-probe', action='store_true',
-                    help='Assert observed offensive objectives, bounded recon and grouped no-enemy scouting')
 parser.add_argument('--research-lab-ai-probe', action='store_true',
                     help='Verify tech-1 QuantBot lab legality, paid placement and Normal research '
                          'completion with hashed progression off/on, Builder and Defend controls')
@@ -1299,11 +1295,9 @@ if args.quantbot_mission_knowledge_probe:
 if args.harvester_knowledge_probe: env['BALANCE_HARVESTER_KNOWLEDGE_PROBE'] = '1'
 if args.air_knowledge_probe: env['BALANCE_AIR_KNOWLEDGE_PROBE'] = '1'
 if args.palace_placement_knowledge_probe: env['BALANCE_PALACE_PLACEMENT_KNOWLEDGE_PROBE'] = '1'
-if args.damage_knowledge_probe: env['BALANCE_DAMAGE_KNOWLEDGE_PROBE'] = '1'
-if args.build_knowledge_probe: env['BALANCE_BUILD_KNOWLEDGE_PROBE'] = '1'
-if args.city_knowledge_probe: env['BALANCE_CITY_KNOWLEDGE_PROBE'] = '1'
+if args.combat_knowledge_probe: env['BALANCE_COMBAT_KNOWLEDGE_PROBE'] = '1'
+if args.economy_knowledge_probe: env['BALANCE_ECONOMY_KNOWLEDGE_PROBE'] = '1'
 if args.support_knowledge_probe: env['BALANCE_SUPPORT_KNOWLEDGE_PROBE'] = '1'
-if args.objective_knowledge_probe: env['BALANCE_OBJECTIVE_KNOWLEDGE_PROBE'] = '1'
 if args.infantry_lanes_probe: env['BALANCE_INFANTRY_LANES_PROBE'] = '1'
 if args.strict_squads_probe: env['BALANCE_STRICT_SQUADS_PROBE'] = '1'
 if args.garrison_military_cap_probe: env['BALANCE_GARRISON_MILITARY_CAP_PROBE'] = '1'
@@ -1437,11 +1431,9 @@ if args.quantbot_mission_knowledge_probe:
 for enabled, prefix in ((args.harvester_knowledge_probe, 'HARVESTER_KNOWLEDGE'),
                         (args.air_knowledge_probe, 'AIR_KNOWLEDGE'),
                         (args.palace_placement_knowledge_probe, 'PALACE_PLACEMENT_KNOWLEDGE'),
-                        (args.damage_knowledge_probe, 'DAMAGE_KNOWLEDGE'),
-                        (args.build_knowledge_probe, 'BUILD_KNOWLEDGE'),
-                        (args.city_knowledge_probe, 'CITY_KNOWLEDGE'),
-                        (args.support_knowledge_probe, 'SUPPORT_KNOWLEDGE'),
-                        (args.objective_knowledge_probe, 'OBJECTIVE_KNOWLEDGE')):
+                        (args.combat_knowledge_probe, 'COMBAT_KNOWLEDGE'),
+                        (args.economy_knowledge_probe, 'ECONOMY_KNOWLEDGE'),
+                        (args.support_knowledge_probe, 'SUPPORT_KNOWLEDGE')):
     if not enabled:
         continue
     passed = [line for line in run_lines if prefix + '_PASS:' in line]

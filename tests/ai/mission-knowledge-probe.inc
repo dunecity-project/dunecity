@@ -149,6 +149,23 @@ void moveCommand(const Player& player, const UnitBase& actor, Coord at) {
     Command(player.getPlayerID(), CMD_UNIT_MOVE2POS, actor.getObjectID(), Uint32(at.x), Uint32(at.y), 1).executeCommand();
 }
 
+void completedBotMove(Game& game, QuantBot& bot, UnitBase& actor, Coord at) {
+    const Coord start = actor.getLocation();
+    const Uint32 id = actor.getObjectID();
+    require(start.isValid() && start != at,
+        "Bot rally requires a deployed actor and an actual displacement");
+    const bool flying = actor.isAFlyingUnit();
+    bot.doMove2Pos(&actor, at.x, at.y, !flying);
+    until(game, 90000, [&] {
+        require(game.getObjectManager().getObject(id) == &actor, "Native bot rally actor left the world");
+        const Coord now = actor.getLocation();
+        // Native aircraft arrive within two tiles; ground units reach the exact tile.
+        const bool arrived = flying ? blockDistance(now, at) <= 2 : now == at;
+        return now != start && !actor.wasForced() && arrived && (flying || !actor.isMoving());
+    }, "Accepted bot rally did not complete its native movement");
+    if (bot.honestEnemyKnowledgeActive()) claimed(game, actor, bot);
+}
+
 void queueMove(const Player& player, const UnitBase& actor, Coord at) {
     Command(player.getPlayerID(), CMD_UNIT_QUEUEORDER, actor.getObjectID(),
         Uint32(UnitOrderType::Move), Uint32(at.x), Uint32(at.y)).executeCommand();
@@ -303,6 +320,11 @@ void commandAcceptanceAndIsolation() {
             "Human carryall command never established both booking sides");
     for (const auto command : {CMD_UNIT_MOVE2OBJECT, CMD_UNIT_ATTACKOBJECT})
         unchanged(*passenger, [&] { execute(game, Command(botID, command, passenger->getObjectID(), hiddenID)); }, carrier);
+    // The Human releases its service before a new bot input controls the carrier.
+    moveCommand(human, *passenger, Coord(14, 24));
+    require(!passenger->isAwaitingPickup() && carrier->getTarget() != passenger,
+        "Actual Human movement did not release both sides of its transport booking");
+    completedBotMove(game, *world.bot, *carrier, Coord(6, 20));
     world.bot->doMove2Pos(passenger, 14, 24, true);
     require(world.bot->doRequestCarryallDrop(passenger) && passenger->getCarrier() == carrier,
             "Accepted bot request never established a native transport continuation");
@@ -705,12 +727,22 @@ void alliedRosterAndRelease() {
         && !game.getQuantBotMissionAuthority().queuedIssuers.count(soldierID),
         "Completed native capture failed its owner/old-object/current-and-queue authority release");
     SDL_Log("MISSION_KNOWLEDGE_CASE: phase=allied_public_roster_capture_death legitimate_follow_moved=1 conversion_released=1 death_released=1 native_capture_completed=1");
+}
+
+void captureAtFire() {
+    auto init = specializedInit("vanilla", HOUSE_HARKONNEN, false);
+    auto options = init.getGameOptions(); options.immortalHumanPlayer = false; init.setGameOptions(options);
+    NativeWorld world(init, HOUSE_HARKONNEN);
+    auto& game = *world.game;
+    const int team = world.own->getTeamID();
 
     // A real gas shot keeps its accepted issuer after an actual Human takeover of the gun.
-    auto* deviator = spawn(*world.own, Unit_Deviator, Coord(38, 34));
     auto* prey = spawn(*world.enemy, Unit_Tank, Coord(42, 34));
-    until(game, 2000, [&] { return observes(*prey, team); }, "Gas capture prey never entered legitimate native sight");
+    prey->doSetAttackMode(STOP);
     for (int attempt = 0; attempt < 32 && prey->getOwner() != world.own; ++attempt) {
+        // A failed native chance never reclaims the previous Human-stopped gun.
+        auto* deviator = spawn(*world.own, Unit_Deviator, Coord(38 + attempt % 4, 31 + attempt / 4));
+        until(game, 2000, [&] { return observes(*prey, team); }, "Gas capture prey never entered legitimate native sight");
         world.bot->doAttackObject(deviator, prey, true);
         Bullet* shot = nullptr;
         until(game, 5000, [&] {
@@ -722,7 +754,7 @@ void alliedRosterAndRelease() {
         }, "Accepted bot Deviator attack never fired a native conversion rocket");
         require(shot->captureOrigin.bot && shot->captureOrigin.issuer == world.bot->getPlayerID(),
                 "Native conversion shot did not snapshot its accepted at-fire controller");
-        execute(game, Command(humanFor(*world.own).getPlayerID(), CMD_UNIT_SETMODE, deviator->getObjectID(), HOLD));
+        execute(game, Command(humanFor(*world.own).getPlayerID(), CMD_UNIT_SETMODE, deviator->getObjectID(), STOP));
         unclaimed(game, *deviator);
         until(game, 5000, [&] { return std::find(bulletList.begin(), bulletList.end(), shot) == bulletList.end(); },
               "Native gas rocket never completed its unchanged flight/impact");
@@ -1402,6 +1434,7 @@ void run(const std::string& mode) {
         emptyEnemyHuntProgress();
         patrolInsertionAndRotation();
         alliedRosterAndRelease();
+        captureAtFire();
         persistentMissionRoundtrip();
         palaceConstructorRegistration();
         acceptedProductionOrigins();

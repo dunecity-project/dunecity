@@ -35,7 +35,8 @@ struct RaidWorld : Fixture {
         bot->configOverride = config;
         for (int i = 0; i < 4; ++i) {
             raiders[i] = spawn(*own, Unit_Quad, Coord(8 + i, 15));
-            rally(*raiders[i], Coord(8 + i, 17));
+            MissionKnowledgeProbe::completedBotMove(*game, *bot, *raiders[i], Coord(8 + i, 17));
+            require(bot->defenceOrdersAllowed(raiders[i]), "Raid rally retained Human/queued control");
         }
         scout = spawn(*own, Unit_Devastator, scoutAt);
         require(!bot->isAlliedWithHuman() && game->gameType == GameType::CustomGame,
@@ -45,13 +46,6 @@ struct RaidWorld : Fixture {
         bot->setRole(AIRole::Both); const auto plan = bot->planHarvesterRaid(); bot->setRole(AIRole::Off); return plan;
     }
     void orders() { bot->setRole(AIRole::Both); bot->checkAllUnits(); bot->setRole(AIRole::Off); }
-    void rally(UnitBase& unit, Coord at) {
-        bot->doMove2Pos(&unit, at.x, at.y, false);
-        MissionKnowledgeProbe::until(*game, 10000, [&] { return unit.getLocation() == at; },
-            "Raid control never completed its actual accepted bot rally");
-        claimed(*game, unit, *bot);
-        require(bot->defenceOrdersAllowed(&unit), "Raid rally retained Human/queued control");
-    }
     void hold(UnitBase& unit) {
         bot->doMove2Pos(&unit, unit.getX(), unit.getY(), false); bot->doSetAttackMode(&unit, HOLD);
     }
@@ -110,13 +104,28 @@ void airliftRaid() {
     world.config->force.airliftHarvesterDrop = true; world.config->force.harvesterRaid = false;
     world.config->force.airliftRaidGroup = 3; // One planned passenger is genuinely taken over before dispatch.
     auto* worker = spawn(*world.enemy, Unit_Harvester, Coord(45, 46));
+    place(*world.own, Structure_WindTrap, Coord(8, 12));
+    std::array<BuilderBase*, 2> factories;
+    for (int i = 0; i < 2; ++i)
+        factories[i] = static_cast<BuilderBase*>(place(*world.own, Structure_HighTechFactory, Coord(8 + i * 4, 4 + i * 4)));
+    const auto buyCarryalls = [&] {
+        const int before = world.own->getNumItems(Unit_Carryall);
+        for (auto* factory : factories) {
+            world.bot->doProduceItem(factory, Unit_Carryall);
+            require(world.own->hasPower() && factory->getProductionQueueSize() == 1,
+                "Funded native raid fleet production lacked power, tech or an accepted purchase");
+        }
+        MissionKnowledgeProbe::until(*world.game, 90000,
+            [&] { return world.own->getNumItems(Unit_Carryall) == before + 2; },
+            "Parallel paid native Carryalls never deployed");
+        for (const auto* unit : unitList) if (unit->getOwner() == world.own && unit->getItemID() == Unit_Carryall) {
+            claimed(*world.game, *unit, *world.bot);
+            require(world.bot->defenceOrdersAllowed(unit), "Paid Carryall retained a Human or queued order");
+        }
+    };
+    buyCarryalls();
     place(*world.enemy, Structure_Wall, Coord(44, 45));
     auto* rocket = place(*world.enemy, Structure_RocketTurret, Coord(43, 47));
-    for (int i = 0; i < 2; ++i) {
-        auto* carrier = static_cast<Carryall*>(spawn(*world.own, Unit_Carryall, Coord(8 + i * 2, 12)));
-        carrier->setOwned(true); carrier->setDropOfferer(false);
-        world.rally(*carrier, Coord(8 + i * 2, 14));
-    }
     world.refresh();
     require(observes(*rocket, world.own->getTeamID()), "Airlift AA positive control was not observed");
     move(*world.game, *world.scout, Coord(54, 38)); world.refresh();
@@ -135,6 +144,7 @@ void airliftRaid() {
     require(std::find(world.bot->airliftRaid.pending.begin(), world.bot->airliftRaid.pending.end(),
         world.raiders[0]->getObjectID()) != world.bot->airliftRaid.pending.end(),
         "Pending takeover control was never admitted to the real raid");
+    buyCarryalls(); // Fresh paid service aircraft are ready together, rather than midway through a loiter return.
     world.own->addPlayer(std::make_unique<HumanPlayer>(world.own, "Raid takeover"));
     auto& human = MissionKnowledgeProbe::humanFor(*world.own);
     auto* pending = world.raiders[0];
@@ -184,16 +194,13 @@ void airliftRaid() {
 
 Coord safetyChoice(bool visible, bool absent) {
     RaidWorld world(Coord(19, 26));
-    auto* worker = static_cast<Harvester*>(spawn(*world.own, Unit_Harvester, Coord(8, 26)));
-    const Coord rally(9, 26);
-    MissionKnowledgeProbe::moveCommand(*world.bot, *worker, rally);
-    MissionKnowledgeProbe::until(*world.game, 10000, [&] { return worker->getLocation() == rally; },
-        "Harvester safety positive never completed its real accepted bot rally");
     for (int x : {20, 21}) {
         currentGameMap->getTile(x, 28)->setType(Terrain_Sand); currentGameMap->getTile(x, 28)->setSpice(100);
     }
-    require(world.bot->knownSpiceAmount(Coord(20, 28)) == 100
-        && world.bot->knownSpiceAmount(Coord(21, 28)) == 100, "Safety resources were not legitimately observed");
+    MissionKnowledgeProbe::until(*world.game, 5000, [&] {
+        return world.bot->knownSpiceAmount(Coord(20, 28)) == 100
+            && world.bot->knownSpiceAmount(Coord(21, 28)) == 100;
+    }, "Safety resources were not legitimately observed");
     if (!visible) {
         move(*world.game, *world.scout, Coord(45, 45));
         MissionKnowledgeProbe::until(*world.game, 30000, [&] {
@@ -204,7 +211,12 @@ Coord safetyChoice(bool visible, bool absent) {
     world.refresh();
     require(observes(*enemy, world.own->getTeamID()) == visible, "Safety threat control has the wrong natural vision");
     if (absent) { enemy->destroy(); world.refresh(); }
+    auto* worker = static_cast<Harvester*>(spawn(*world.own, Unit_Harvester, Coord(8, 26)));
+    world.bot->setRole(AIRole::Both);
+    world.bot->doSetAttackMode(worker, HARVEST);
+    MissionKnowledgeProbe::claimed(*world.game, *worker, *world.bot);
     require(world.bot->manageHarvesterSafety(worker), "Harvester safety never issued a real field/dispersal decision");
+    world.bot->setRole(AIRole::Off);
     const Coord goal = world.bot->harvesterSafety.at(worker->getObjectID()).plannedDestination;
     require(worker->getDestination() == goal && goal.isValid(), "Safety decision never reached the native move");
     return goal;
