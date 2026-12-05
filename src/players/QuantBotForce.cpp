@@ -637,8 +637,10 @@ bool QuantBot::currentlyObserves(const ObjectBase* object, int team) const {
     if (!object->isVisible(team)) return false;
     if (!botConfig().force.fogHonestSightings
         || !currentGame->getGameInitSettings().getGameOptions().fogOfWar) return true;
-    const auto* tile = currentGameMap->getTile(object->getLocation());
-    return tile && tile->isExploredByTeam(team) && !tile->isFoggedByTeam(team);
+    const Coord at = object->getLocation();
+    if (!currentGameMap->tileExists(at)) return false; // Aircraft can circle beyond the map edge.
+    const auto* tile = currentGameMap->getTile(at);
+    return tile->isExploredByTeam(team) && !tile->isFoggedByTeam(team);
 }
 
 bool QuantBot::outnumberedByObservedArmy() const {

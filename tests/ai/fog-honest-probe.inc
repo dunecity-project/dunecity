@@ -196,6 +196,40 @@ std::uint64_t diagnose(bool fog, bool enabled = false) {
     return ProbeDigest::deep(*world.game);
 }
 
+void edgeCases(bool enabled) {
+    World world(true, enabled);
+    world.tracked->setHealth(world.tracked->getMaxHealth() / 2);
+    const Coord neverAt(18, 16);
+    require(!currentGameMap->getTile(neverAt)->isExploredByTeam(world.own->getTeamID()),
+            "Cold-start enemy tile was already explored");
+    world.never = world.spawn(*world.enemy, Unit_Tank, neverAt);
+    const auto cold = world.sample("early_unexplored", *world.never);
+    if (enabled) {
+        require(!world.bot->outnumberedByObservedArmy()
+                && world.bot->enemySightings.count(world.never->getObjectID()) == 0,
+                "Unexplored tiles were treated as seen before the fog clock aged");
+        require(world.bot->surveyArmy(world.never).frontAnchor == world.tracked->getLocation()
+                && cold.at("hostile_units").integer() == 1,
+                "Cold-start survey included an unobserved enemy");
+    }
+    auto* aircraft = world.spawn(*world.enemy, Unit_Ornithopter, Coord(61, 30));
+    aircraft->doMove2Pos(63, 30, true);
+    world.until([&] { return !currentGameMap->tileExists(aircraft->getLocation()); },
+                "Native aircraft did not circle beyond its valid edge destination");
+    require(aircraft->isActive() && aircraft->getHealth() > 0, "Off-map aircraft was not active");
+    const auto survey = world.bot->surveyArmy(aircraft);
+    Json row = Json::object();
+    row["phase"] = "off_map_aircraft";
+    row["fog_honest_switch"] = enabled;
+    row["at"] = Json::Array{aircraft->getX(), aircraft->getY()};
+    row["object_visible"] = aircraft->isVisible(world.own->getTeamID());
+    row["front"] = Json::Array{survey.frontAnchor.x, survey.frontAnchor.y};
+    row["hostile_air_power"] = std::to_string(survey.hostileFront.air);
+    if (enabled) require(survey.frontAnchor != aircraft->getLocation() && survey.hostileFront.air == 0,
+                          "Off-map aircraft was counted as currently observed");
+    SDL_Log("FOG_HONEST_CASE: %s", row.dump().c_str());
+}
+
 RushWaveDefenceProbe::Result mirror(const char* playerClass, HOUSETYPE seat, bool swapped,
                                    bool fog, bool enabled, int seconds) {
     auto& logger = AITelemetry::log();
@@ -264,6 +298,8 @@ void run(const std::string& cases) {
         row["off_digest"] = std::to_string(off);
         row["on_digest"] = std::to_string(on);
         SDL_Log("FOG_HONEST_CASE: %s", row.dump().c_str());
+        edgeCases(false);
+        edgeCases(true);
     } else if (mode == "scope") {
         scope();
     } else {
