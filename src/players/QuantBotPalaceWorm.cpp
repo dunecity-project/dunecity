@@ -132,8 +132,7 @@ Coord QuantBot::palaceWormBloomSite(const Sandworm* worm) const {
 void QuantBot::managePalaceWorm(const Sandworm* worm) {
     if(!worm->isPalaceWorm() || !worm->isActive() || worm->isEating() || worm->hasBloomOrder()) return;
     const bool honest = honestEnemyKnowledgeActive();
-    if(honest && (humanControls(worm) || (!defenceOrdersAllowed(worm)
-        && (worm->wasForced() || worm->isMoving() || worm->hasATarget() || !worm->getOrderQueue().empty())))) return;
+    if(honest && !defenceOrdersAllowed(worm)) return;
     const int team = getHouse()->getTeamID();
     const int level = botConfig().force.palaceWorm;
     const Sint32 cyclesLeft = worm->getPalaceWormCyclesLeft();

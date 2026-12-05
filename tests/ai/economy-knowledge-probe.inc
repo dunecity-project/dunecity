@@ -280,19 +280,41 @@ void blooms() {
     }
 }
 void worm() {
-    NativeWorld w(specializedInit("vanilla",HOUSE_FREMEN,false,true),HOUSE_FREMEN);
-    auto config=std::make_shared<QuantBotConfig>(w.bot->botConfig()); config->force.palaceWorm=2; w.bot->configOverride=config;
-    auto* palace=dynamic_cast<Palace*>(place(*w.own,Structure_Palace,Coord(10,30)));
-    require(palace && palace->usesPalaceWorm(),"Native Fremen Palace worm rule disabled");
-    until(*w.game,(palace->getMaxSpecialWeaponTimer()+1)*GAMESPEED_DEFAULT,[&] { return palace->isSpecialWeaponReady(); },"Native Palace never charged");
-    spawn(*w.own,Unit_MCV,Coord(40,30)); auto* prey=spawn(*w.enemy,Unit_Tank,Coord(40,32));
-    Command(w.bot->getPlayerID(),CMD_PALACE_SPECIALWEAPON,palace->getObjectID()).executeCommand();
-    auto* summoned=Palace::findPalaceWorm(w.own); require(summoned && summoned->isPalaceWorm(),"Native Palace Command summoned no worm");
-    w.bot->doSetAttackMode(summoned,HUNT); claimed(*w.game,*summoned,*w.bot);
-    until(*w.game,2000,[&] { return observes(*prey,w.own->getTeamID()); },"Palace prey was never seen");
-    w.bot->managePalaceWorm(summoned); require(summoned->getTarget()==prey,"Palace worm received no fresh prey order");
-    until(*w.game,60000,[&] { return summoned->getKills()>0; },"Native Palace worm never ate legitimate prey");
-    SDL_Log("ECONOMY_KNOWLEDGE_CASE: phase=worm native_charge_summon_hunt_meal=1");
+    for (const int arm : {0,1,2}) { // Bot ON, Human ON, Human OFF (released lease behaviour).
+        NativeWorld w(specializedInit("vanilla",HOUSE_FREMEN,false,true),HOUSE_FREMEN);
+        const bool human=arm!=0, honest=arm!=2;
+        auto config=std::make_shared<QuantBotConfig>(w.bot->botConfig());
+        config->force.palaceWorm=2; config->force.fogHonestSightings=honest; w.bot->configOverride=config;
+        auto* palace=dynamic_cast<Palace*>(place(*w.own,Structure_Palace,Coord(10,30)));
+        require(palace && palace->usesPalaceWorm(),"Native Fremen Palace worm rule disabled");
+        until(*w.game,(palace->getMaxSpecialWeaponTimer()+1)*GAMESPEED_DEFAULT,[&] { return palace->isSpecialWeaponReady(); },"Native Palace never charged");
+        const int issuer=human ? humanFor(*w.own).getPlayerID() : w.bot->getPlayerID();
+        Command(issuer,CMD_PALACE_SPECIALWEAPON,palace->getObjectID()).executeCommand();
+        auto* summoned=Palace::findPalaceWorm(w.own);
+        require(summoned && summoned->isPalaceWorm(),"Native Palace Command summoned no worm");
+        if (human) {
+            Command(issuer,CMD_UNIT_SETMODE,summoned->getObjectID(),STOP).executeCommand();
+            advance(*w.game,120100);
+            require(summoned->isActive() && !w.bot->humanControls(summoned) && !summoned->wasForced()
+                && !summoned->isMoving() && !summoned->hasATarget() && summoned->getOrderQueue().empty()
+                && !w.bot->defenceOrdersAllowed(summoned),"Human worm did not reach native idle lease expiry");
+        } else {
+            // createPalaceWorm's native GUARD accepts the real summon issuer; no test-side claim.
+            require(w.bot->defenceOrdersAllowed(summoned),"Bot summon lost its accepted native mission");
+        }
+        spawn(*w.own,Unit_MCV,Coord(40,30)); auto* prey=spawn(*w.enemy,Unit_Tank,Coord(40,32));
+        until(*w.game,2000,[&] { return observes(*prey,w.own->getTeamID()); },"Palace prey was never seen");
+        const auto order=orderBytes(*summoned), authority=authorityBytes(*w.game);
+        w.bot->managePalaceWorm(summoned);
+        if (human && honest) {
+            require(orderBytes(*summoned)==order && authorityBytes(*w.game)==authority
+                && !w.bot->defenceOrdersAllowed(summoned),"Expired Human lease handed the worm to the bot");
+        } else {
+            require(summoned->getTarget()==prey,"Bot summon or OFF legacy worm lost its prey order");
+            until(*w.game,60000,[&] { return summoned->getKills()>0; },"Native Palace worm never ate legitimate prey");
+        }
+        SDL_Log("ECONOMY_KNOWLEDGE_CASE: phase=worm human=%d honest=%d native_charge_summon=1 lease_expired=%d",int(human),int(honest),int(human));
+    }
 }
 void legacy() {
     for (const bool fog : {false,true}) {
