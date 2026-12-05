@@ -872,7 +872,7 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --mod dunecity --level 9 --partner-difficulty hard --minutes 1
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/plane-spam-probe)
         set_tests_properties(plane_spam_probe PROPERTIES TIMEOUT 300 PROCESSORS 2)
-        dunecity_add_test(headless integration NAME agent_builder_seat COMMAND ${Python3_EXECUTABLE}
+        dunecity_add_test(headless nightly NAME agent_builder_seat COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-test.py
             --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/agent-builder-seat)
         set_tests_properties(agent_builder_seat PROPERTIES TIMEOUT 300 PROCESSORS 2)
@@ -896,15 +896,15 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
         dunecity_add_test(headless integration NAME dune_bench_versus_export COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tools/dune-bench-versus/test_export.py)
         set_tests_properties(dune_bench_versus_export PROPERTIES TIMEOUT 30 PROCESSORS 1)
-        dunecity_add_test(headless integration NAME agent_seat_versus COMMAND ${Python3_EXECUTABLE}
+        dunecity_add_test(headless nightly NAME agent_seat_versus COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-versus-test.py
             --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/agent-seat-versus)
         set_tests_properties(agent_seat_versus PROPERTIES TIMEOUT 300 PROCESSORS 2)
-        dunecity_add_test(headless integration NAME agent_seat_observer_parity COMMAND ${Python3_EXECUTABLE}
+        dunecity_add_test(headless nightly NAME agent_seat_observer_parity COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-observer-test.py
             --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/agent-seat-observer-parity)
         set_tests_properties(agent_seat_observer_parity PROPERTIES TIMEOUT 300 PROCESSORS 2)
-        dunecity_add_test(headless integration NAME agent_seat_observer_builder COMMAND ${Python3_EXECUTABLE}
+        dunecity_add_test(headless nightly NAME agent_seat_observer_builder COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-observer-test.py --compare-builder
             --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/agent-seat-observer-builder)
         set_tests_properties(agent_seat_observer_builder PROPERTIES TIMEOUT 300 PROCESSORS 2)
