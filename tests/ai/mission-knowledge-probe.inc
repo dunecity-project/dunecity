@@ -685,10 +685,13 @@ void alliedRosterAndRelease() {
     require(!game.getObjectManager().getObject(deadID) && !game.getQuantBotMissionAuthority().find(deadID)
         && !game.getQuantBotMissionAuthority().queuedIssuers.count(deadID), "Native death retained current/queued mission authority");
 
-    // Keep the one-HP capture target away from the fixture's live tank combat.
+    // Keep the capture target outside the fixture's unrelated live tank combat.
     const Coord captureAt(40, 40);
     auto* silo = place(*world.enemy, Structure_Silo, captureAt);
-    silo->setHealth(1); // Native capture threshold; no owner/ID/visibility edits.
+    // Legacy CAPTURE can fire while approaching. Give its red-health target
+    // enough HP to survive that real approach instead of a one-HP arrival stub.
+    silo->setHealth(silo->getMaxHealth() / 5);
+    require(silo->getHealthColor() == COLOR_RED, "Physical capture fixture is not within the native red-health threshold");
     auto* soldier = spawn(*world.own, Unit_Soldier, Coord(captureAt.x, captureAt.y - 2));
     // Ground sight comes from a real allied vehicle, not a vision bit write.
     spawn(*world.ally, Unit_MCV, Coord(captureAt.x - 2, captureAt.y));
