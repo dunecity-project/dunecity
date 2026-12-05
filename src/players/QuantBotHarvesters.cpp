@@ -37,6 +37,15 @@ const std::vector<int>& QuantBot::cityHarvestTrueDanger() {
             for (int x = std::max(0,at.x-radius); x <= std::min(mapW-1,at.x+size.x-1+radius); ++x)
                 cityHarvestDanger[static_cast<size_t>(y)*mapW+x] += 100;
     };
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            if (!contact.armed || !QuantBotKnowledge::retained(contact, now)
+                || (!contact.structure && contact.item == Unit_Sandworm)
+                || !QuantBotKnowledge::hostile(contact, *currentGame, ownTeam)) continue;
+            stamp(contact.location, contact.size);
+        }
+        return cityHarvestDanger;
+    }
     // One full-knowledge stamp per live armed object, never a visibility or path query.
     for (const auto* unit : getUnitList()) {
         if (!hostile(unit) || (!unit->isAGroundUnit() && !unit->isAFlyingUnit())) continue;
@@ -52,6 +61,7 @@ const std::vector<int>& QuantBot::cityHarvestTrueDanger() {
 
 bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache* spiceCache) {
     const bool cityFieldChoice = botConfig().force.cityHarvestFieldChoice && citySpiceFfaScope(4);
+    const bool honest = honestEnemyKnowledgeActive();
     if (cityFieldChoice && (harvester->getOwner()!=getHouse() || !harvester->isActive()
         || unitRole(harvester, {UnitRole::Human, UnitRole::Repair, UnitRole::Defence,
             UnitRole::Wave, UnitRole::Escort, UnitRole::ColonyGuard}) != UnitRole::Free))
@@ -140,7 +150,7 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
         for (int house = 0; house < NUM_HOUSES; ++house) {
             const House* enemy = getHouse(house);
             if (!enemy || enemy->isNatives() || enemy->getTeamID() == getHouse()->getTeamID()) continue;
-            const Coord centre = findBaseCentre(house);
+            const Coord centre = honest ? knownEnemyKnowledge().baseCentre(house) : findBaseCentre(house);
             if (centre.isValid()) enemyBases[enemyBaseCount++] = centre;
         }
     }
@@ -193,6 +203,29 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
     auto spiceRouteSafe = [&](Coord end) {
         return routeSafe(end) && TacticalSafetyPolicy::spiceCorridor(origin.x,origin.y,end.x,end.y,
             [&](int x,int y) { return getMap().getTile(x,y)->isMountain(); }, generatedCivWars || cityFieldChoice);
+    };
+    auto fieldPassable = [&](Coord at) {
+        if (!honest) return harvester->canPass(at.x, at.y);
+        if (!getMap().tileExists(at)) return false;
+        const auto* tile = getMap().getTile(at);
+        if (tile->isMountain()) return false;
+        const auto& knowledge = knownEnemyKnowledge();
+        if (knowledge.hasKnownBuildingAt(at)) return false;
+        const int team = getHouse()->getTeamID();
+        for (const Uint32 id : tile->getNonInfantryGroundObjectList()) {
+            if (id == harvester->getObjectID()) return true;
+            const auto* object = getObject(id);
+            if (!object) continue;
+            if (object->getOwner() && object->getOwner()->getTeamID() == team)
+                return harvester->canPass(at.x, at.y); // Our service bay/vehicle, not a hostile occupancy query.
+            if (currentlyObserves(object, team)) return false;
+        }
+        // Tracked workers can crush hostile infantry, but not allied infantry.
+        for (const Uint32 id : tile->getInfantryList()) {
+            const auto* object = getObject(id);
+            if (object && object->getOwner() && object->getOwner()->getTeamID() == team) return false;
+        }
+        return true;
     };
     // Ask for help before the first missile lands. Use the cached visible
     // launcher list, and one nearest threat per check; incident debounce and
@@ -315,8 +348,8 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
         // 1 = spice on a plain tile (no mountain, no ground object: canPass() is true for
         // every unit there), 2 = spice on any other tile, whose canPass() stays a live
         // per-harvester call.
-        auto spiceKind = [](const Tile* tile) -> uint8_t {
-            return !tile->hasSpice() ? 0 : !tile->isMountain() && !tile->hasAGroundObject() ? 1 : 2;
+        auto spiceKind = [&](const Tile* tile) -> uint8_t {
+            return !tile->hasSpice() ? 0 : !tile->isMountain() && (honest || !tile->hasAGroundObject()) ? 1 : 2;
         };
         if (const Uint64* spiceBits = &getMap() == currentGameMap ? currentGameMap->spiceTileBits() : nullptr) {
             // Map::spiceTileBits() marks exactly the tiles whose hasSpice() holds, by tile
@@ -399,7 +432,7 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
         const size_t cell = static_cast<size_t>(candidate.y)*mapW+candidate.x;
         if (share && (share->owner[cell]!=1 && share->owner[cell]!=2)) continue;
         if ((dangerCells && dangerCells[cell]>0) || (!remembered.empty() && remembered[cell])
-            || (!spice.plain[i] && !harvester->canPass(candidate.x,candidate.y))) continue;
+            || ((honest || !spice.plain[i]) && !fieldPassable(candidate))) continue;
         if (!homeField(candidate)) { ++rejectedHomeFields; continue; }
         ++safeFields;
         scores.push_back(share ? share->ownDistance[cell]*3 + (share->owner[cell]==2 ? 18 : 0)
@@ -455,7 +488,7 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
         }
     }
 
-    const char* fieldChoiceReason = threatened ? "true_threat" : "unsafe_field";
+    const char* fieldChoiceReason = threatened ? (honest ? "known_threat" : "true_threat") : "unsafe_field";
     if (cityFieldChoice && !threatened && !harvester->isReturning() && foundSpice) {
         const bool currentSafe = ownField(destination) && danger(destination)==0
             && memoryPenalty(destination)==0 && spiceRouteSafe(destination);
@@ -488,7 +521,7 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
         for (int y = std::max(0,origin.y-20); y <= std::min(mapH-1,origin.y+20); ++y)
             for (int x = std::max(0,origin.x-20); x <= std::min(mapW-1,origin.x+20); ++x) {
                 const Coord candidate(x,y);
-                if (danger(candidate)>0 || !harvester->canPass(x,y)) continue;
+                if (danger(candidate)>0 || !fieldPassable(candidate)) continue;
                 const int score = distance(origin,candidate)*3 + crowdPenalty(candidate);
                 if (score < bestScore && routeSafe(candidate)) { bestScore=score; best=candidate; }
             }
@@ -527,17 +560,37 @@ void QuantBot::updateHarvesterStrikeTelemetry(bool final) {
     AITelemetry::PerformanceScope perfScope("ai.updateHarvesterStrikeTelemetry", getGameCycleCount(), getHouse()->getHouseID());
     if (!AITelemetry::log().enabled()) { harvesterStrikeTraces.clear(); return; }
     const Uint32 now=getGameCycleCount();
+    const bool honest = honestEnemyKnowledgeActive();
+    const auto* knowledge = honest ? &knownEnemyKnowledge() : nullptr;
     for (auto it=harvesterStrikeTraces.begin(); it!=harvesterStrikeTraces.end();) {
         auto& raid=*it;
         const auto* target=currentGame->getObjectManager().getObject(raid.target);
-        const bool visible=target && target->isVisible(getHouse()->getTeamID());
+        const QuantBotKnowledge::Contact* known = nullptr;
+        if (knowledge) {
+            const auto found = knowledge->contacts.find(raid.target);
+            if (found != knowledge->contacts.end()) known = &found->second;
+        }
+        const bool visible = target && (honest ? currentlyObserves(target, getHouse()->getTeamID())
+                                              : target->isVisible(getHouse()->getTeamID()));
         if (visible) raid.lastVisible=now;
         // A strike may outlive the initial forced attack command. Only abandon
         // a visible harvester when it moves under meaningful protection; a
         // harmless command expiry must reissue the same target instead.
-        int targetDefence = 0;
+        int64_t targetDefence = 0;
         bool protectedByTurret = false;
-        if (visible && target && target->isActive()) {
+        if (honest && known) {
+            const auto* owner = currentGame->getHouse(known->owner);
+            for (const auto& [id, defender] : knowledge->contacts) {
+                if (!defender.armed || !QuantBotKnowledge::retained(defender, now)
+                    || currentGame->getHouse(defender.owner)->getTeamID() != owner->getTeamID()) continue;
+                const Coord closest(std::clamp(known->location.x, defender.location.x, defender.location.x + defender.size.x - 1),
+                                    std::clamp(known->location.y, defender.location.y, defender.location.y + defender.size.y - 1));
+                if (blockDistance(known->location, closest)
+                    > (defender.structure ? defender.range + 3 : std::max(6, defender.range + 2))) continue;
+                if (defender.structure) { protectedByTurret = true; break; }
+                targetDefence += defender.value;
+            }
+        } else if (!honest && visible && target && target->isActive()) {
             for (const auto* building : getStructureList()) {
                 if (building->getOwner()->getTeamID() != target->getOwner()->getTeamID()
                     || !building->isVisible(getHouse()->getTeamID()) || !building->canAttack()) continue;
@@ -568,10 +621,18 @@ void QuantBot::updateHarvesterStrikeTelemetry(bool final) {
             else if (changedOwner) ++captured;
             else {
                 ++alive;
-                const auto* currentTarget=unit->getTarget();
-                stillAssigned |= currentTarget && currentTarget->getObjectID()==raid.target;
-                engaged |= currentTarget && unit->isActive()
-                    && blockDistance(unit->getLocation(),currentTarget->getLocation())<=unit->getWeaponRange();
+                if (honest) {
+                    const auto* mission = currentGame->getQuantBotMissionAuthority().find(unit->getObjectID());
+                    const bool assigned = mission && mission->target == raid.target;
+                    stillAssigned |= assigned;
+                    engaged |= assigned && visible && unit->isActive()
+                        && blockDistance(unit->getLocation(), target->getLocation()) <= unit->getWeaponRange();
+                } else {
+                    const auto* currentTarget=unit->getTarget();
+                    stillAssigned |= currentTarget && currentTarget->getObjectID()==raid.target;
+                    engaged |= currentTarget && unit->isActive()
+                        && blockDistance(unit->getLocation(),currentTarget->getLocation())<=unit->getWeaponRange();
+                }
             }
             damage+=member.reward.damageMilli; bonus+=member.reward.killBonusMilli;
             members.set(std::to_string(member.id),AITelemetry::Record().set("item",member.item)
@@ -584,19 +645,21 @@ void QuantBot::updateHarvesterStrikeTelemetry(bool final) {
         raid.sampled=now;
         const char* outcome=nullptr;
         if (raid.targetKilledByStrike) outcome="target_killed_by_strike";
-        else if (!target || target->getHealth()<=0) outcome="target_removed";
-        else if (target->getOwner()->getTeamID()==getHouse()->getTeamID()) outcome="target_captured";
+        else if (!honest && (!target || target->getHealth()<=0)) outcome="target_removed";
+        else if (target && (!honest || visible)
+            && target->getOwner()->getTeamID()==getHouse()->getTeamID()) outcome="target_captured";
         else if (alive==0) outcome="force_lost_or_captured";
         else if (!visible && now-raid.lastVisible>=MILLI2CYCLES(15000)) outcome="target_lost_contact";
         else if (visible && !target->isActive()) outcome="target_transport_or_inactive";
-        else if (targetDefended) outcome="target_entered_defended_area";
-        else if (!stillAssigned && now-raid.start>=MILLI2CYCLES(5000)) outcome="attackers_unavailable_target_survived";
-        else if (now-raid.start>=MILLI2CYCLES(120000)) outcome="timeout_target_survived";
+        else if (targetDefended) outcome=honest ? "known_defended_area" : "target_entered_defended_area";
+        else if (!stillAssigned && now-raid.start>=MILLI2CYCLES(5000))
+            outcome=honest ? "attackers_unavailable" : "attackers_unavailable_target_survived";
+        else if (now-raid.start>=MILLI2CYCLES(120000)) outcome=honest ? "timeout" : "timeout_target_survived";
         if (!outcome && final) outcome="game_ended_while_active";
         if (outcome || now-raid.logged>=MILLI2CYCLES(5000)) {
             traceDecision(outcome ? "harvester_strike_outcome" : "harvester_strike_progress",AITelemetry::Record()
                 .set("raid_id",raid.id).set("target",raid.target).set("outcome",outcome ? outcome : "active")
-                .set("target_visible",visible).set("target_present",target!=nullptr)
+                .set("target_visible",visible).set(honest ? "target_known" : "target_present",honest ? known != nullptr : target != nullptr)
                 .set("elapsed_cycles",now-raid.start).set("transit_cycles",raid.transitCycles)
                 .set("engagement_cycles",raid.engagementCycles).set("survivors",alive).set("losses",lost)
                 .set("captured",captured).set("lost_value",lostValue).set("damage_value_milli",damage)

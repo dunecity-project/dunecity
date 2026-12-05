@@ -4446,6 +4446,85 @@ QuantBot::HarvesterRaidPlan QuantBot::planHarvesterRaid() const {
         plan.count = std::min(plan.count + 1, plan.required);
     }
     if (plan.count == 0) return plan;
+    if (honestEnemyKnowledgeActive()) {
+        const auto& knowledge = knownEnemyKnowledge();
+        const Uint32 now = getGameCycleCount();
+        auto eligible = [&](const QuantBotKnowledge::Contact& contact) {
+            return QuantBotKnowledge::retained(contact, now)
+                && QuantBotKnowledge::hostile(contact, *currentGame, myTeam)
+                && !currentGame->getHouse(contact.owner)->isNatives();
+        };
+        // Known economic investment and counts are a proxy, not an estimate of
+        // private income, cargo, tax receipts or unseen economic membership.
+        int richest = -1;
+        if (botConfig().force.harvesterRaidLevel == 1) {
+            std::array<int64_t, NUM_HOUSES> investment{};
+            std::array<int, NUM_HOUSES> economicCount{};
+            for (const auto& [id, contact] : knowledge.contacts)
+                if (eligible(contact) && (contact.item == Unit_Harvester || contact.item == Structure_Refinery)) {
+                    investment[contact.owner] += contact.value;
+                    ++economicCount[contact.owner];
+                }
+            for (int h = 0; h < NUM_HOUSES; ++h)
+                if (economicCount[h] && (richest < 0 || investment[h] > investment[richest]
+                    || (investment[h] == investment[richest] && economicCount[h] > economicCount[richest])))
+                    richest = h;
+            if (richest < 0) return plan;
+        }
+        Coord centre(0, 0);
+        for (int i = 0; i < plan.count; ++i) centre += plan.members[i]->getLocation();
+        centre = Coord(centre.x / plan.count, centre.y / plan.count);
+        auto closest = [](const QuantBotKnowledge::Contact& contact, Coord from) {
+            return Coord(std::clamp(from.x, contact.location.x, contact.location.x + contact.size.x - 1),
+                         std::clamp(from.y, contact.location.y, contact.location.y + contact.size.y - 1));
+        };
+        auto protectedWorker = [&](const QuantBotKnowledge::Contact& worker) {
+            const int team = currentGame->getHouse(worker.owner)->getTeamID();
+            for (const auto& [id, defender] : knowledge.contacts) {
+                if (!eligible(defender) || !defender.armed
+                    || currentGame->getHouse(defender.owner)->getTeamID() != team) continue;
+                if (tiles(worker.location, closest(defender, worker.location))
+                    <= (defender.structure ? defender.range + 2 : std::max(8, defender.range + 2))) return true;
+            }
+            return false;
+        };
+        auto reachable = [&](const UnitBase* unit, const QuantBotKnowledge::Contact& target) {
+            // The native terrain test's geometry, applied to the remembered
+            // footprint rather than resolving the target's current position.
+            const Coord from = unit->getLocation(), goal = closest(target, from);
+            if (!getMap().tileExists(goal)) return false;
+            const int range = unit->getWeaponRange();
+            if (blockDistance(from, goal) <= range) return true;
+            const int region = getMap().vehicleTerrainRegion(from);
+            if (!region) return false;
+            if (getMap().vehicleTerrainRegion(goal) == region) return true;
+            for (int y = std::max(0, target.location.y - range);
+                 y < std::min(getMap().getSizeY(), target.location.y + target.size.y + range); ++y)
+                for (int x = std::max(0, target.location.x - range);
+                     x < std::min(getMap().getSizeX(), target.location.x + target.size.x + range); ++x)
+                    if (getMap().vehicleTerrainRegion(Coord(x, y)) == region
+                        && blockDistance(Coord(x, y), closest(target, Coord(x, y))) <= range) return true;
+            return false;
+        };
+        int bestDistance = std::numeric_limits<int>::max();
+        auto consider = [&](const QuantBotKnowledge::Contact& target) {
+            if (!eligible(target) || (richest >= 0 && target.owner != richest)) return;
+            const int distance = tiles(centre, closest(target, centre));
+            if (distance > bestDistance || (distance == bestDistance && plan.target.id != NONE_ID
+                && target.id >= plan.target.id)) return;
+            if (botConfig().force.harvesterRaidLevel == 2 && protectedWorker(target)) return;
+            for (int i = 0; i < plan.count; ++i)
+                if (!reachable(plan.members[i], target)) return;
+            plan.target = target;
+            bestDistance = distance;
+        };
+        for (const auto& [id, contact] : knowledge.contacts)
+            if (!contact.structure && contact.item == Unit_Harvester) consider(contact);
+        if (plan.target.id == NONE_ID && richest >= 0)
+            for (const auto& [id, contact] : knowledge.contacts)
+                if (contact.structure && contact.item == Structure_Refinery) consider(contact);
+        return plan;
+    }
     const House* richest = nullptr;
     FixPoint richestIncome = 0;
     if (botConfig().force.harvesterRaidLevel == 1) {
@@ -4491,20 +4570,22 @@ QuantBot::HarvesterRaidPlan QuantBot::planHarvesterRaid() const {
             || target->getOwner()->getTeamID() == myTeam || target->getHealth() <= 0
             || !target->isActive() || (richest && target->getOwner() != richest)) return;
         const int distance = tiles(centre, target->getClosestPoint(centre));
-        if (distance > bestDistance || (distance == bestDistance && plan.target
-            && target->getObjectID() >= plan.target->getObjectID())) return;
+        if (distance > bestDistance || (distance == bestDistance && plan.target.id != NONE_ID
+            && target->getObjectID() >= plan.target.id)) return;
         if (botConfig().force.harvesterRaidLevel == 2
             && protectedWorker(static_cast<const UnitBase*>(target))) return;
         for (int i = 0; i < plan.count; ++i)
             if (!groundAttackReachable(plan.members[i], target)) return;
-        plan.target = target;
+        plan.target.id = target->getObjectID();
+        plan.target.item = target->getItemID();
+        plan.target.owner = target->getOwner()->getHouseID();
         bestDistance = distance;
     };
     for (const auto* unit : getUnitList())
         if (unit->getItemID() == Unit_Harvester) consider(unit);
     // Only the income-leader arm attacks refinery buildings, and only when no
     // reachable active worker of that house is outside a bay/carryall.
-    if (!plan.target && richest)
+    if (plan.target.id == NONE_ID && richest)
         for (const auto* structure : getStructureList())
             if (structure->getItemID() == Structure_Refinery) consider(structure);
     return plan;
@@ -5364,21 +5445,24 @@ void QuantBot::retreatAllUnits() {
             if (harvesterRaid.ready() && harvesterRaid.contains(pUnit) && pUnit->getAttackMode() != RETREAT
                 && unitRole(pUnit, {UnitRole::Repair, UnitRole::BaseDefence, UnitRole::LiveDefence,
                                    UnitRole::Defence}) == UnitRole::Free) {
-                const auto* target = harvesterRaid.target;
-                // Engine weapons still require visibility. Full-map knowledge
-                // directs the approach, not an illegal shot at an unseen unit.
-                if (target->isVisible(getHouse()->getTeamID())) {
+                const bool honest = honestEnemyKnowledgeActive();
+                const auto* target = getObject(harvesterRaid.target.id);
+                // Only a fresh sighting authorizes an object attack. Otherwise
+                // the remembered footprint directs a move/reconnaissance trip.
+                if (target && (honest ? currentlyObserves(target, getHouse()->getTeamID())
+                                      : target->isVisible(getHouse()->getTeamID()))) {
                     if (pUnit->getTarget() != target || !pUnit->wasForced()) {
                         doSetAttackMode(pUnit, AREAGUARD);
                         doAttackObject(pUnit, target, true);
                         ++forceStats.raidOrders;
                         traceDecision("harvester_raid_order", AITelemetry::Record()
-                            .set("unit", pUnit->getObjectID()).set("target", target->getObjectID())
-                            .set("target_house", target->getOwner()->getHouseID()).set("target_item", target->getItemID())
+                            .set("unit", pUnit->getObjectID()).set("target", harvesterRaid.target.id)
+                            .set("target_house", harvesterRaid.target.owner).set("target_item", harvesterRaid.target.item)
                             .set("level", config.force.harvesterRaidLevel).set("members", harvesterRaid.count));
                     }
                 } else {
-                    const Coord destination = target->getClosestPoint(pUnit->getLocation());
+                    const Coord destination = honest ? harvesterRaid.targetPoint(pUnit->getLocation())
+                        : target->getClosestPoint(pUnit->getLocation());
                     if (pUnit->getDestination() != destination || !pUnit->wasForced()) {
                         doSetAttackMode(pUnit, AREAGUARD);
                         doMove2Pos(pUnit, destination.x, destination.y, true);

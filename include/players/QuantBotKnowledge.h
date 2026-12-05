@@ -41,6 +41,11 @@ public:
         Uint32 seen = 0;
         Uint32 rejected = 0;
 
+        bool hasKnownBuildingAt(Coord at) const {
+            return buildingTiles.find({at.y, at.x}) != buildingTiles.end();
+        }
+        Coord baseCentre(int owner) const;
+
     private:
         friend class QuantBotKnowledge;
         std::map<std::pair<int, int>, Uint32> buildingTiles;
@@ -48,6 +53,9 @@ public:
 
     static bool currentlyObserves(const ObjectBase& object, const Map& map, int team);
     static bool recent(const Contact& contact, Uint32 now);
+    static bool retained(const Contact& contact, Uint32 now) {
+        return contact.structure || recent(contact, now);
+    }
     static bool hostile(const Contact& contact, const Game& game, int team);
 
     /// Called only by enabled fog-ON controller paths, at their existing observation passes.
