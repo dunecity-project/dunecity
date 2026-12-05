@@ -1,6 +1,5 @@
 // Native Palace commands and paid colony placement; no vision, contact or authority writes.
 #include <structures/ConstructionYard.h>
-#include <players/QuantBotBuildPass.h>
 namespace PalacePlacementKnowledgeProbe {
 using namespace TeamKnowledgeProbe;
 using MissionKnowledgeProbe::observes;
@@ -141,10 +140,8 @@ void placement() {
         }
         auto* mcv = static_cast<MCV*>(spawn(*w.own, Unit_MCV, colony)); const Uint32 mission = mcv->getObjectID();
         require(w.bot->prepareColonistTrip(mcv, colony), "Native colonist preparation did not claim the separate formation trip");
-        QuantBot::BuildPass pass(0); pass.money = w.own->getCredits(); pass.citySimEnabled = w.game->isCitySimEnabled(); for (int item = 0; item < Num_ItemID; ++item) pass.itemCount[item] = w.own->getNumItems(item);
-        QuantBot::BuilderTurn turn(pass.money); turn.pStructure = supplier; turn.pBuilder = supplier;
-        w.bot->beginBuilderTurn(pass, turn);
-        require(w.bot->buildColonistTurret(pass, turn) && supplier->getProductionQueueSize() == 1, "Colony planner did not queue real paid turret material");
+        w.bot->build(0);
+        require(supplier->getProductionQueueSize() == 1 && supplier->getCurrentProducedItem() == Structure_RocketTurret, "Colony planner did not queue real paid turret material");
         until(*w.game, 180000, [&] { return supplier->isWaitingToPlace(); }, "Native colony material never finished");
         Command(w.bot->getPlayerID(), CMD_MCV_DEPLOY, mission).executeCommand();
         require(!w.game->getObjectManager().getObject(mission) && w.own->getNumItems(Structure_ConstructionYard) == 2, "Real colony MCV deployment failed");
@@ -155,7 +152,8 @@ void placement() {
         move(*w.game, *blocker, absent);
         require(!observes(*blocker, w.own->getTeamID()) && w.bot->colonistTurretSite(colony, supplier->getObjectID()) == absent, "Hidden occupancy changed preselection");
         const int before = w.own->getNumItems(Structure_RocketTurret);
-        require(w.bot->buildColonistTurret(pass, turn) && supplier->isWaitingToPlace()
+        w.bot->build(0);
+        require(supplier->isWaitingToPlace()
             && w.own->getNumItems(Structure_RocketTurret) == before, "Hidden-blocked placement bypassed real native physics");
         if (observed) {
             spawn(*w.own, Unit_MCV, absent + Coord(0, 2));
@@ -163,7 +161,8 @@ void placement() {
             require(w.bot->colonistTurretSite(colony, supplier->getObjectID()) != absent, "Observed blocker did not change construction selection");
         } else { blocker->destroy(); require(w.bot->colonistTurretSite(colony, supplier->getObjectID()) == absent, "Hidden-live/absent blockers chose different known sites"); }
         const Coord selected = w.bot->colonistTurretSite(colony, supplier->getObjectID());
-        require(w.bot->buildColonistTurret(pass, turn) && !supplier->isWaitingToPlace()
+        w.bot->build(0);
+        require(!supplier->isWaitingToPlace()
             && w.own->getNumItems(Structure_RocketTurret) == before + 1, "Valid unblocked known site never built its real paid turret");
         const auto* built = currentGameMap->getTile(selected)->getObject(); require(built && built->getOwner() == w.own && built->getItemID() == Structure_RocketTurret, "Native turret appeared somewhere other than the known selected site");
         SDL_Log("PALACE_PLACEMENT_KNOWLEDGE_CASE: phase=placement observed=%d hidden_attempt_failed=1 real_turret_built=1", int(observed));
