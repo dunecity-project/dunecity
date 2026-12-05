@@ -218,9 +218,9 @@ and every recorded evidence hash. Interrupted or invalid receipts and their game
 artifacts are preserved; the next attempt uses a fresh subdirectory. Cancellation
 signals the worker so `Game.close()` cleans its owned native process group.
 
-## Platform verification status
+## Reference provenance and public-tag qualification
 
-**Free native qualification verified; model and publication gates remain held.**
+**Earlier free native preparation and integrity observations are retained below.**
 On 2026-12-05, clean clones of source
 `3f716306e9c97b6a8b5f30d22cec8036718fc2c3` followed AGENTS.md's bootstrap and
 preparation commands using immutable local pin/repository overrides.
@@ -238,19 +238,41 @@ are retained in `evidence://macos-acceptance/observer-3f716306/` and
 `evidence://linux-acceptance/observer-3f716306/`; these are evidence-root labels,
 not public-download claims.
 
-The subsequent results-home/exporter/model-selection changes have scoped Python
-qualification, not a relabelled native build. Neither MiniMax-M4 observer smoke
-nor the observer core comparison was attempted while provider credits were
-exhausted. The public-source download path has not been exercised. Publication
-requires the approved clean source, freshly recorded controls/fixtures and the
-held model checks; historical human-seat results do not substitute for them.
+Do not relabel those observations as a later build. The compact control index and
+its complete external records identify the native source actually recorded.
+Public-tag acceptance is a separate clean HTTPS clone on Linux and macOS,
+headless preparation, smoke/core native controls compared with the recorded
+outcome/end-cycle/digest, and an end-to-end two-game Haiku low-effort subscription
+smoke. Qualification receipts name the actual tag/source, runtime hashes and
+model/harness configuration; historical human-seat rows cannot substitute.
 
-The queue's generic `submit` accepts registered `tests/ai` batch harnesses with
-`schedule`, `play`, and `build_probe`; it does not accept this arbitrary preparation
-CLI as a new driver. The supported route is the integration owner's exact-SHA
-headless CTest registration through `dunecity-queue ctest --rev FULL_SHA --machines
-aws -R EXACT_REGISTERED_TEST --purpose verification --priority 120`, submitted
-inside `agent-workspace run --tests --wait`, then followed outside the mutex with
-`dunecity-queue wait JOB` and `dunecity-queue report JOB --follow`. Preserve worker
-holds unless the cluster owner explicitly authorizes that existing lane. Queue
-acceptance alone is not a verified Linux result.
+On managed hosts, `tests/ai/dune-bench-controls.py` is the registered queue adapter
+for native references. Its `--prepare-only` unit exports a real sealed runtime and
+its exact admission paths before collector/observer games. The operator registers
+that probe under existing shared limits, then the same source's `--tier all`
+records146 controls plus the ordinary/observer fixture. Queue-owned ordinary
+preparation parity is separate from those controls. Full evidence is transported
+as checksummed flat records and validated by read-only finalization.
+
+From the configured managed checkout, with `AGENT_OWNER` set to the real
+framework/session/agent identity:
+
+```sh
+OWNER=${AGENT_OWNER:?Set AGENT_OWNER to your real framework:session:agent identity}
+SOURCE_SHA=$(git rev-parse HEAD)
+agent-workspace run --project dunecity --owner "$OWNER" --tests --wait -- \
+  dunecity-queue submit --cwd "$PWD" --rev "$SOURCE_SHA" --machines mini \
+    --purpose verification --priority 120 --tag dune-bench-prepare -- \
+    python3 tests/ai/dune-bench-controls.py --source-sha "$SOURCE_SHA" \
+      --prepare-only --results "$PWD/../dune-bench-native-preparation"
+# After the keeper authorizes the exported exact probe and shared policy/lock:
+agent-workspace run --project dunecity --owner "$OWNER" --tests --wait -- \
+  dunecity-queue submit --cwd "$PWD" --rev "$SOURCE_SHA" --machines mini \
+    --purpose verification --priority 120 --tag dune-bench-controls -- \
+    python3 tests/ai/dune-bench-controls.py --source-sha "$SOURCE_SHA" \
+      --tier all --results "$PWD/../dune-bench-native-controls"
+```
+
+Consume `dunecity-queue wait JOB` and `dunecity-queue status --verbose`; CTest jobs
+instead use their actual `report JOB --follow`. Acceptance alone is not a pass.
+Preserve worker holds, runtime identities, shared locks and all owner/global caps.

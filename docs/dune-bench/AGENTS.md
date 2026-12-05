@@ -102,15 +102,11 @@ On a shared machine, obtain a resource allocation from its operator. Build once 
 
 Reference adapters: `minimax`, `omp`, `claude`, `codex`; a third-party harness uses `command` (PROTOCOL.md). Install/authenticate coding-agent CLIs separately; the benchmark does not alter accounts or install engines. There is no automatic model fallback or post-game reviewer.
 
-For the direct MiniMax reference run, obtain your own API key from your account. Read it silently into the environment; never put it in a command line, source file, submission or public log:
+For the subscription reference run, install/authenticate Claude Code with your own account and confirm that the requested model is included. No MiniMax/API key is needed:
 
 ```bash
-if [ -z "${MINIMAX_API_KEY:-}" ]; then
-  read -r -s -p 'MiniMax API key: ' MINIMAX_API_KEY; printf '\n'
-fi
-export MINIMAX_API_KEY
 python3 tools/dune-bench/run.py --suite dune-bench --tier smoke \
-  --engine minimax --model MiniMax-M4 --effort low \
+  --engine claude --model claude-haiku-5-5 --effort low --billing subscription \
   --runtime "$PWD/../dune-bench-runtime" \
   --results "$PWD/../dune-bench-smoke"
 ```
@@ -125,7 +121,7 @@ python3 tools/dune-bench/run.py --tier smoke --engine omp \
   --runtime "$PWD/../dune-bench-runtime" --results "$PWD/../dune-bench-smoke-omp"
 ```
 
-Keep API credentials available for each new/resumed paid run. Direct MiniMax removes its key before starting native game/reviewer subprocesses. Its spend ledger records actual token/cache charges, not a spending authorization or a price guarantee.
+For an optional direct MiniMax run on your own funded account, read your API key silently into `MINIMAX_API_KEY`; never put it in a command line, source file, submission or public log. Select `--engine minimax --model MiniMax-M4` explicitly and use a different results directory. Keep credentials available for each new/resumed paid run. Direct MiniMax removes its key before native game/reviewer subprocesses; its ledger records actual charges, not spending authorization or a price guarantee. No reference run silently substitutes a paid model.
 
 Declare `--billing subscription`, `pay_per_use` or `unreported` honestly. Direct MiniMax defaults to `pay_per_use`; other adapters default to `unreported`, not an assumption about your account. Subscription/unreported cash cost is null. Token-price estimates in raw provider receipts are not cash charges.
 
@@ -142,7 +138,7 @@ These are broad planning estimates scaled from pre-release games, not caps or pr
 
 ```bash
 python3 tools/dune-bench/run.py --suite dune-bench --tier standard \
-  --engine minimax --model MiniMax-M4 --effort low \
+  --engine claude --model claude-haiku-5-5 --effort low --billing subscription \
   --runtime "$PWD/../dune-bench-runtime" \
   --results "$PWD/../dune-bench-standard"
 ```

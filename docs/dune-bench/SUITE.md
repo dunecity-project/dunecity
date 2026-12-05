@@ -5,15 +5,45 @@ The executable cell list is [1.0.0.json](../../benchmarks/dune-bench/1.0.0.json)
 index: cell outcome, end digest, cycle, and the URL/SHA-256 of each complete native
 reference document. Full observations, original evidence hashes, build identities,
 research and historical results belong to the [website repository](https://github.com/VR48/dunelegacy.com)
-under `bench-results/`, not to the game source tree. Historical winners are
+under repository-relative `website/bench-results/`, not to the game source tree. Historical winners are
 references, not assertions that a newer game must reproduce those winners. No
 gameplay, protocol or save rule is changed by this migration.
 
-**Publication is pending.** The indexed146 observations and integrity fixtures
-retain private historical provenance. The website URLs in this guide reserve the
-agreed layout; they do not claim that files have been uploaded. Clean approved
-source must re-record all146 controls and fixtures before public qualification.
-There are no public historical source/collector reproduction tags.
+**Reference provenance is build-specific.** The compact index's status and full
+records identify the actual native recording source, binary and data. Later
+documentation/index commits do not relabel it. Public-tag Linux/macOS acceptance
+and subscription-model smoke are separate exercised receipts, not inferred from
+an index or reserved URL. Historical observations do not substitute for them.
+
+## Canonical native reference build
+
+All146 cells and the ordinary/observer integrity pair were recorded without model
+calls on native source `a3f1003ac81bc9b52c6e95e357b23b36a070dac9`,
+game1.0.882dev, observer route, FirstRefineryBridge0 and MCV0.
+The completed147-unit queue collection has no failed attempts. The recording
+source tag is `dune-bench-1.0.0-controls-source`; the public suite/index release
+tag is `dune-bench-1.0.0`. Tag availability must be checked on the public repository;
+these names do not claim that a push or public-clone acceptance has happened.
+
+| Tier | QuantBot wins | Losses | Time limits |
+|---|---:|---:|---:|
+| smoke (unranked) | 0 | 0 | 2 |
+| core | 5 | 3 | 0 |
+| standard | 20 | 20 | 0 |
+| full | 70 | 65 | 9 |
+
+The matched fixture agrees atcycles0/1875/3750:
+`e3aee8b3321e5e45` / `aa31663d5938c318` / `6bea0ec7c5529f3a`.
+Its complete [integrity record](https://dunelegacy.com/bench-results/controls/dune-bench/1.0.0/integrity.json)
+retains native authority and capability observations; it is one bounded fixture,
+not proof of every state/map or remote attestation. BinarySHA-256:
+`7f71a2307a2171a50afa5968d2951f1a05a42dca2630488fa247dbddea2bc109`;
+dataSHA-256:
+`fea857ed0e55a5050d447ff082891c31ac5397c534838a5dfc9fe2124b60426f`.
+Every cell's exact outcome, end cycle and digest is in the compact index. New
+game builds still record their own matched controls; they do not borrow these
+identities. Later notes/index commits leave the native recording source unchanged.
+
 
 ## Tiers and exact settings
 
@@ -366,7 +396,7 @@ physical(12,12)1/4 versus(48,47)4/4; generated128/8301 is(12,13)1/4 versus
 
 A reply failure of any kind (empty completion or malformed/invalid decision) gets exactly one correction/retry. A second failure resolves the cell as `reply_failure`. The correction uses the same paused state without duplicate native orders or advances. The first resolved attempt counts; infrastructure cut-offs are retained, censored and replayed, never treated as strategic losses. A simulation time limit is not a win.
 
-All1.0 cells select the real houseless observer route. Its preset-`none` yardstick is the ordinary all-AI game, without an idle human sharing the controlled house. The old human route lowered controlled-side win rates on some Construction-Yard maps; those triple-audit records diagnose the old setup, not an intrinsic terrain defect. Admission was re-applied to the all-AI observations. The retained private observer references are distinct from the clean-source recording still required for public qualification.
+All1.0 cells select the real houseless observer route. Its preset-`none` yardstick is the ordinary all-AI game, without an idle human sharing the controlled house. The old human route lowered controlled-side win rates on some Construction-Yard maps; those triple-audit records diagnose the old setup, not an intrinsic terrain defect. Admission was re-applied to the all-AI observations. Current native references and the historical route audit keep their own source/build identities.
 
 Published human-seat5311 rows remain explicitly pre-release, with `seat_route: human` in both harness and integrity metadata. Observer results use `seat_route: observer`. Do not silently pool the routes or retroactively relabel historical controls.
 
@@ -383,8 +413,8 @@ Evidence locations use named roots and relative paths, or
 Original absolute locations are omitted entirely, including from provenance.
 Sanitized copied-document/configuration digests are distinct from original-source
 digests; the transfer inventory records both without retaining original paths.
-Old raw evidence and historical source identities remain private. Archive
-publication and clean-source re-recording require their separate approvals.
+Raw node-local evidence is not the sanitized public payload. Historical archives
+retain their research/pre-release labels and never replace current native references.
 
 Historical original probe SHA-256:
 `bced51a4af5610b3bf68b6fe8fdf6ead68e5d4eb4badf2393f31559585e75b2e`.
@@ -408,7 +438,7 @@ The full ordinary/seat/all-AI diagnostic records must be considered separately.
 Matching digests demonstrate matched execution, not cryptographic proof against
 a dishonest submission.
 
-The retained **private Mac observer** fixture uses game1.0.881dev, probe
+The historical **Mac observer** fixture uses game1.0.881dev, probe
 `5ae462ed0a022324f467e4dd4f917a90abf387f92608e496e0de01b403ae3102`,
 data`896c1651aa9fe965039bf887f20c664dcf95b216b2930928bdc096d02c8c80d4`.
 Its exact historical native source identity is retained in the external record.
@@ -420,8 +450,8 @@ planning enabled and QuantBot AI-plan access disabled. Its control JSON SHA-256 
 An independent Linux run of that exact Atreides43 fixture matches the same three
 Mac checkpoints, receipt SHA-256
 `3d4660f508dd254412333dd26b5fbaf12ddd996762cc4d60191603c9219d7a9b`.
-This is bounded historical cross-platform evidence, not clean-source qualification
-of all146 controls or all states/maps.
+This is bounded historical cross-platform evidence, not qualification of a newer
+native source, all146 controls or all states/maps.
 The separate fresh Linux Harkonnen42 ready-base and authored-CY pairs match at
 cycle3750: `14127742912745668097` and `12528189963206549848`, respectively.
 Exact native authority, capability observations and evidence hashes are retained.

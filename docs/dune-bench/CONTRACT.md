@@ -6,7 +6,7 @@ Suite identity: `dune-bench`, initially `1.0.0`. This document is the integratio
 
 Repository: https://github.com/dunecity-project/dunecity (GPL-2.0).
 
-After this change is integrated and published, the page can fetch these paths from `https://raw.githubusercontent.com/dunecity-project/dunecity/main/`:
+The versioned page links use `https://raw.githubusercontent.com/dunecity-project/dunecity/dune-bench-1.0.0/` (or the confirmed full commit SHA), not moving public `main`:
 
 - `benchmarks/dune-bench/1.0.0.json` — immutable suite manifest.
 - `benchmarks/dune-bench/1.0.0-controls.json` — compact checksummed native-reference index, not the full result collection.
@@ -23,7 +23,7 @@ Use a full source SHA rather than `main` when reproducing a run. The public page
 
 ## Result ownership and URL contract
 
-Full results and evidence belong to **https://github.com/VR48/dunelegacy.com**, under `bench-results/`, not the game repository. The game keeps the runner, schemas, suite documentation, executable manifest, compact control index and native recording tool.
+Full results and evidence belong to **https://github.com/VR48/dunelegacy.com**, under repository-relative `website/bench-results/`, served as `/bench-results/`, not the game repository. The game keeps the runner, schemas, suite documentation, executable manifest, compact control index and native recording tool.
 
 Reserved website URLs:
 
@@ -32,9 +32,11 @@ Reserved website URLs:
 - `https://dunelegacy.com/bench-results/history/20261204/` — the 17 historical envelopes and their preserved relative evidence tree.
 - `https://dunelegacy.com/bench-results/archives/20261205/` — retained research, recording requests and old full collections.
 
-These paths define an integration layout, **not an upload or availability claim**. The current references are retained private observations. Archive publication, privacy approval and clean-source recording of all146 controls and integrity fixtures remain pending; private historical source/collector identities are not public reproduction tags.
+These paths define the publication layout, **not an upload or availability claim**. The index's status and each full record distinguish current native references from historical research. Published qualification receipts must name the actual public tag/source and exercised platform/model. A later notes/index commit never relabels the native recording source; old source/collector identities are provenance, not invented reproduction tags.
 
 The compact index has root fields `schema_version`, `suite_id`, `suite_version`, `seat_route`, `status`, `description`, `controls`. `controls` is an array of `{cell_id, outcome, digest, cycle, sha256, url}`. Each `sha256` hashes the exact UTF-8 bytes of the complete sanitized document at `url`, including its trailing newline. Original external native-control, score, log, receipt, source and build digests stay separately identified in that document; they are never relabelled as hashes of sanitized copies.
+
+Fresh complete control records retain root outcome/cycle/digest/cell identity, a `recording` block for native source/binary/data/compiler/preparer identities, the sanitized original collector document in `native_control`, and separately labelled `original_evidence` hashes. `cell` is the input actually recorded; its earlier `expected_control` is input provenance, not an alternative result. The sibling `integrity.json` retains the matched ordinary/observer fixture and original-versus-public hashes.
 
 The suite's `control_reference.path` locates the local compact index, `sha256` pins its bytes and `url` names its reserved website copy. Per-cell outcomes/IDs and tier membership are unchanged by externalizing the full data. New runs still record matched native controls on their own exact build/data; historical references never qualify a different source.
 
