@@ -143,29 +143,38 @@ void placement() {
         w.bot->build(0);
         require(supplier->getProductionQueueSize() == 1 && supplier->getCurrentProducedItem() == Structure_RocketTurret, "Colony planner did not queue real paid turret material");
         until(*w.game, 180000, [&] { return supplier->isWaitingToPlace(); }, "Native colony material never finished");
-        Command(w.bot->getPlayerID(), CMD_MCV_DEPLOY, mission).executeCommand();
-        require(!w.game->getObjectManager().getObject(mission) && w.own->getNumItems(Structure_ConstructionYard) == 2, "Real colony MCV deployment failed");
-        w.bot->colonistDeployed(mission, colony); // Observe the actual completed native deployment.
+        // Definitions.h:426 / Map.cpp:686 give reach 2; Saboteur.cpp:149-158 reveals within 2.
+        // An unseen blocker beside the settled yard is unreachable: compare planning before settlement.
+        move(*w.game, *mcv, Coord(40, 40));
+        until(*w.game, 30000, [&] { return !tileSeen(colony, w.own->getTeamID()); }, "Future colony did not naturally fog over");
         const Coord absent = w.bot->colonistTurretSite(colony, supplier->getObjectID()); require(absent.isValid(), "Colony planner found no known build site");
         auto* blocker = spawn(*w.enemy, Unit_Saboteur, Coord(20, 20));
         advance(*w.game, 32); // Let the real cloak update outside either owned formation's sight.
         move(*w.game, *blocker, absent);
+        blocker->doSetAttackMode(STOP);
         require(!observes(*blocker, w.own->getTeamID()) && w.bot->colonistTurretSite(colony, supplier->getObjectID()) == absent, "Hidden occupancy changed preselection");
+        if (!observed) {
+            blocker->destroy();
+            require(w.bot->colonistTurretSite(colony, supplier->getObjectID()) == absent, "Hidden-live/absent blockers chose different known sites");
+        }
+        move(*w.game, *mcv, colony);
+        Command(w.bot->getPlayerID(), CMD_MCV_DEPLOY, mission).executeCommand();
+        require(!w.game->getObjectManager().getObject(mission) && w.own->getNumItems(Structure_ConstructionYard) == 2, "Real colony MCV deployment failed");
+        w.bot->colonistDeployed(mission, colony);
         const int before = w.own->getNumItems(Structure_RocketTurret);
-        w.bot->build(0);
-        require(supplier->isWaitingToPlace()
-            && w.own->getNumItems(Structure_RocketTurret) == before, "Hidden-blocked placement bypassed real native physics");
         if (observed) {
-            spawn(*w.own, Unit_MCV, absent + Coord(0, 2));
             until(*w.game, 2000, [&] { return observes(*blocker, w.own->getTeamID()); }, "Native proximity did not reveal the occupied-site control");
+            require(!w.bot->doPlaceStructure(supplier, absent.x, absent.y)
+                && supplier->isWaitingToPlace() && w.own->getNumItems(Structure_RocketTurret) == before,
+                "Genuinely blocked native placement consumed material or claimed success");
             require(w.bot->colonistTurretSite(colony, supplier->getObjectID()) != absent, "Observed blocker did not change construction selection");
-        } else { blocker->destroy(); require(w.bot->colonistTurretSite(colony, supplier->getObjectID()) == absent, "Hidden-live/absent blockers chose different known sites"); }
+        }
         const Coord selected = w.bot->colonistTurretSite(colony, supplier->getObjectID());
         w.bot->build(0);
         require(!supplier->isWaitingToPlace()
             && w.own->getNumItems(Structure_RocketTurret) == before + 1, "Valid unblocked known site never built its real paid turret");
         const auto* built = currentGameMap->getTile(selected)->getObject(); require(built && built->getOwner() == w.own && built->getItemID() == Structure_RocketTurret, "Native turret appeared somewhere other than the known selected site");
-        SDL_Log("PALACE_PLACEMENT_KNOWLEDGE_CASE: phase=placement observed=%d hidden_attempt_failed=1 real_turret_built=1", int(observed));
+        SDL_Log("PALACE_PLACEMENT_KNOWLEDGE_CASE: phase=placement observed=%d planning_hidden_equal=1 blocked_rejected=%d real_turret_built=1", int(observed), int(observed));
     }
 }
 void legacy() {
