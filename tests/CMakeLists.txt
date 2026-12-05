@@ -872,10 +872,19 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --mod dunecity --level 9 --partner-difficulty hard --minutes 1
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/plane-spam-probe)
         set_tests_properties(plane_spam_probe PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        set(AGENT_SEAT_FIXTURE_DIR ${CMAKE_BINARY_DIR}/agent-seat-probe-fixture)
+        dunecity_add_test(headless nightly NAME agent_seat_probe_prepare COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-test.py --prepare-only
+            --fixture-dir ${AGENT_SEAT_FIXTURE_DIR}
+            --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/agent-seat-probe-prepare)
+        set_tests_properties(agent_seat_probe_prepare PROPERTIES TIMEOUT 600 PROCESSORS 2
+            FIXTURES_SETUP agent_seat_probe)
         dunecity_add_test(headless nightly NAME agent_builder_seat COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-test.py
-            --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/agent-builder-seat)
-        set_tests_properties(agent_builder_seat PROPERTIES TIMEOUT 300 PROCESSORS 2)
+            --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/agent-builder-seat
+            --fixture-dir ${AGENT_SEAT_FIXTURE_DIR})
+        set_tests_properties(agent_builder_seat PROPERTIES TIMEOUT 300 PROCESSORS 2
+            FIXTURES_REQUIRED agent_seat_probe)
         foreach(agent_seat_unit IN ITEMS trace playbook admission report minimax watch replay)
             dunecity_add_test(headless integration NAME agent_seat_${agent_seat_unit}_unit COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/ai/agent-seat-${agent_seat_unit}-test.py)

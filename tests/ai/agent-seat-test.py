@@ -346,10 +346,27 @@ def standing_decision(state):
     return dict(game_id=state['game_id'], turn_id=state['turn_id'], orders=orders, standing_plan=plans)
 
 
+def prepare_probe(build, results):
+    print('AGENT_SEAT_PREPARING_PROBE', flush=True)
+    preparation = subprocess.run(
+        [sys.executable, str(ROOT / 'tests/ai/run-campaign-balance.py'),
+         '--build-dir', str(build), '--output-dir', str(results / 'prepare'),
+         '--build-only', '--headless-assets', '--agent-seat', 'builder', '--mod', 'vanilla'],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    (results / 'prepare.log').write_text(preparation.stdout)
+    preparation.check_returncode()
+    probe = Path(preparation.stdout.splitlines()[-1])
+    print('AGENT_SEAT_PREPARED ' + str(probe), flush=True)
+    return probe
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build-dir', type=Path)
-    parser.add_argument('--prebuilt-probe', type=Path)
+    probe = parser.add_mutually_exclusive_group()
+    probe.add_argument('--prebuilt-probe', type=Path)
+    probe.add_argument('--fixture-dir', type=Path, help='Prepared native fixture; runtime never builds a missing fixture')
+    parser.add_argument('--prepare-only', action='store_true', help='Prepare and publish the native fixture without running cases')
     parser.add_argument('--results', type=Path)
     parser.add_argument('--decide', action='store_true')
     parser.add_argument('--decide-standing', action='store_true')
@@ -369,22 +386,25 @@ def main():
         return 0
     if not args.build_dir or not args.results:
         parser.error('--build-dir and --results required')
-    subprocess.run([sys.executable, str(ROOT / 'tests/ai/agent-seat-report-test.py')], check=True)
+    if args.prepare_only and not args.fixture_dir:
+        parser.error('--prepare-only requires --fixture-dir')
+    if not args.prepare_only:
+        subprocess.run([sys.executable, str(ROOT / 'tests/ai/agent-seat-report-test.py')], check=True)
     args.results.mkdir(parents=True, exist_ok=True)
     results = Path(tempfile.mkdtemp(prefix='run-', dir=args.results))
-    if not args.prebuilt_probe:
-        # Compilation/cache preparation is not native protocol progress. Do it once,
-        # under the existing whole-test deadline, before opening any timed Game pipe.
-        print('AGENT_SEAT_PREPARING_PROBE', flush=True)
-        preparation = subprocess.run(
-            [sys.executable, str(ROOT / 'tests/ai/run-campaign-balance.py'),
-             '--build-dir', str(args.build_dir), '--output-dir', str(results / 'prepare'),
-             '--build-only', '--headless-assets', '--agent-seat', 'builder', '--mod', 'vanilla'],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        (results / 'prepare.log').write_text(preparation.stdout)
-        preparation.check_returncode()
-        args.prebuilt_probe = Path(preparation.stdout.splitlines()[-1])
-        print('AGENT_SEAT_PREPARED ' + str(args.prebuilt_probe), flush=True)
+    if args.fixture_dir and not args.prepare_only:
+        args.prebuilt_probe = Path(json.loads((args.fixture_dir / 'probe.json').read_text())['probe'])
+    elif not args.prebuilt_probe:
+        args.prebuilt_probe = prepare_probe(args.build_dir, results)
+    if args.prepare_only:
+        args.fixture_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode='w', dir=args.fixture_dir, prefix='.probe-', delete=False) as manifest:
+            json.dump(dict(probe=str(args.prebuilt_probe)), manifest)
+            manifest.write('\n')
+        Path(manifest.name).replace(args.fixture_dir / 'probe.json')
+        print('AGENT_SEAT_FIXTURE_READY ' + str(args.fixture_dir / 'probe.json'), flush=True)
+        return 0
+    print('AGENT_SEAT_RUNTIME_PHASE', flush=True)
     probe_args = ['--prebuilt-probe', str(args.prebuilt_probe)]
     summary = dict(builder=builder_case(args.build_dir, results, probe_args),
                    control=control_case(args.build_dir, results, probe_args),
@@ -395,6 +415,7 @@ def main():
     # Exercise the outside process loop, not just the client: one deterministic child per turn.
     loop = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'), '--build-dir', str(args.build_dir), *probe_args,
             '--results', str(results / 'loop'), '--minutes', '1', '--max-turns', '4', '--seconds', '2',
+            '--min-decision-wall-seconds', '0',
             '--command', shlex.join([sys.executable, str(Path(__file__).resolve()), '--decide'])]
     with (results / 'loop.log').open('w') as log:
         subprocess.run(loop, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
@@ -415,6 +436,7 @@ def main():
     standing = [sys.executable, str(ROOT / 'tests/ai/agent-seat-loop.py'), '--build-dir', str(args.build_dir), *probe_args,
                 '--results', str(results / 'standing'), '--minutes', '3', '--seconds', '120',
                 '--min-decision-seconds', '120', '--max-turns', '16', '--strategy', 'standing',
+                '--min-decision-wall-seconds', '0',
                 '--skirmish', 'size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1',
                 '--command', shlex.join([sys.executable, str(Path(__file__).resolve()), '--decide-standing'])]
     with (results / 'standing.log').open('w') as log:
