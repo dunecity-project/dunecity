@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -691,7 +692,8 @@ def headless_qualification(directory, decisions=None):
     if (not names or len(set(names)) != len(names)
             or any(not {'headless', 'nightly'}.issubset(values) or 'gui' in values for values in labels)):
         raise ValueError('Hosted qualification must select nonempty headless nightly coverage')
-    cases = list(ET.parse(directory / HEADLESS_RESULTS).getroot().iter('testcase'))
+    xml = ET.parse(directory / HEADLESS_RESULTS).getroot()
+    cases = list(xml.iter('testcase'))
     if (sorted(item.get('name') for item in cases) != sorted(names)
             or any(item.get('status', 'run') not in ('run', 'passed', 'fail') for item in cases)
             or any(child.tag == 'skipped' for item in cases for child in item.iter())):
@@ -723,6 +725,11 @@ def headless_qualification(directory, decisions=None):
     if linux:
         job, commit = next(iter(linux.values()))
         result['linux'] = dict(queueJob=job, sourceCommit=commit, machines=['aws', 'aws-mel2'], tests=sorted(linux))
+    reuse = next((item.get('value') for item in xml.findall('./properties/property')
+                  if item.get('name') == 'combined_gate_reuse'), None)
+    if reuse is not None:
+        helper = runpy.run_path(str(ROOT / 'scripts/qualification-reuse.py'))
+        result['combinedGateReuse'] = helper['verify_summary'](json.loads(reuse))
     return result
 
 
@@ -825,6 +832,8 @@ def verify_headless_qualification(paths, sha, authenticate=True):
         raise ValueError('Hosted headless qualification receipt does not match its frozen test results')
     if receipt['qualification'].get('linux', {}).get('sourceCommit', sha) != sha:
         raise ValueError('AWS test games ran a different source than the candidate')
+    if receipt['qualification'].get('combinedGateReuse', {}).get('sourceCommit', sha) != sha:
+        raise ValueError('Reused native gate belongs to a different candidate')
 
 
 def qualification_runs():
@@ -996,7 +1005,7 @@ def record_build(args):
                       qualificationWorkflow=QUALIFY_WORKFLOW,
                       qualificationGateSha256={name: digest(ROOT / name) for name in
                                                ('scripts/release-automation.py', 'scripts/macos-ci-lane.sh',
-                                                'scripts/qualification-aws.py', EXCEPTIONS)},
+                                                'scripts/qualification-aws.py', 'scripts/qualification-reuse.py', EXCEPTIONS)},
                       packageBuild=os.environ.get('PACKAGE_BUILD', 'false') == 'true',
                       qualifyingRunId=os.environ.get('GITHUB_RUN_ID'),
                       qualifyingRunAttempt=os.environ.get('GITHUB_RUN_ATTEMPT'))

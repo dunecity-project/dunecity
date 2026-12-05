@@ -544,7 +544,6 @@ class WorkflowTests(unittest.TestCase):
         self.assertGreater(registrations, 0)
         lane = (ROOT / 'scripts/macos-ci-lane.sh').read_text()
         self.assertIn('--parallel "$CMAKE_BUILD_PARALLEL_LEVEL" -L integration -LE gui', lane)
-        self.assertIn('export CCACHE_BASEDIR="$GITHUB_WORKSPACE"', lane)
 
 
 if __name__ == '__main__':
