@@ -282,8 +282,12 @@ must remain explicit; do not invent a new tag merely to prove automation.
   `DUNECITY_QUALIFICATION_GATE_ROOT` to the retained per-SHA gate root. It imports
   the identical SHA's complete Mini quick/performance and AWS native results
   through the canonical queue, never rerunning those cases. Every attempt needs
-  immutable native CTest build/toolchain provenance; old jobs without it cannot
-  be backfilled from current preparation records. Evidence expires 24 hours after
+  immutable native CTest build/toolchain provenance and the operator-approved
+  SDK/host profile frozen at queue admission. Worker node/unit/config bytes,
+  CMake recipe and compiler selection must match that profile. This retains
+  installed-toolchain trust and records actual compiler hashes; it does not
+  create an independent compiler-hash allowlist. Old jobs cannot be backfilled
+  from current preparation records. Evidence expires 24 hours after
   canonical queue admission. Stale source, duplicate/missing cases, incomplete
   plans and locally labelled unsigned reproductions are rejected, with no
   automatic test fallback. Official signing, package and live checks remain

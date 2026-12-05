@@ -10,7 +10,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import pwd
 import re
 import stat
 import subprocess
@@ -42,6 +41,7 @@ def properties(element):
 
 
 def operator_queue():
+    import pwd
     user = pwd.getpwuid(os.getuid())
     home = Path(user.pw_dir).resolve()
     state = home / '.local/state/dunecity-queue'
@@ -70,7 +70,23 @@ def load_job(job, directory):
     return json.loads(metadata), path
 
 
-def provenance(case, job, sha, scope, machines):
+def execution_profiles(value, machines):
+    require(isinstance(value, dict) and set(value) == set(machines),
+            'Missing frozen operator-approved execution profiles')
+    for profile in value.values():
+        require(isinstance(profile, dict)
+                and set(profile) == {'schema', 'files', 'build_options', 'compiler_policy'}
+                and profile['schema'] == 'native-ctest-profile/1'
+                and profile['compiler_policy'] == 'recipe-installed-toolchain/1'
+                and isinstance(profile['build_options'], str) and DIGEST.fullmatch(profile['build_options'])
+                and isinstance(profile['files'], dict)
+                and set(profile['files']) == {'node.py', 'cluster_unit.py', 'config.json'}
+                and all(isinstance(value, str) and DIGEST.fullmatch(value)
+                        for value in profile['files'].values()), 'Unapproved native execution recipe')
+    return value
+
+
+def provenance(case, job, sha, scope, profiles):
     facts = properties(case)
     history = [part.rsplit(':', 1) for part in facts.get('attempts', '').split(';') if part]
     require(history and all(len(part) == 2 and part[1] == 'Passed' for part in history),
@@ -88,9 +104,9 @@ def provenance(case, job, sha, scope, machines):
               'platform', 'toolchain', 'build_options'}
     for record, (machine, _) in zip(records, history):
         require(isinstance(record, dict)
-                and set(record) == {'attempt', 'machine', 'started', 'finished', 'status', 'identity'},
+                and set(record) == {'attempt', 'machine', 'started', 'finished', 'status', 'identity', 'profile'},
                 'Unexpected native attempt metadata')
-        require(record.get('machine') == machine and machine in machines
+        require(record.get('machine') == machine and machine in profiles
                 and record.get('status') == 'Passed'
                 and isinstance(record.get('attempt'), str) and record['attempt'].startswith(job + '.')
                 and record['attempt'] not in seen, 'Native attempt binding differs or is duplicated')
@@ -106,6 +122,9 @@ def provenance(case, job, sha, scope, machines):
                 and set(identity['toolchain']) == {'CMAKE_C_COMPILER', 'CMAKE_CXX_COMPILER'}
                 and all(isinstance(value, str) and DIGEST.fullmatch(value)
                         for value in identity['toolchain'].values()), 'Incomplete frozen native build identity')
+        require(record['profile'] == profiles[machine]
+                and identity['build_options'] == profiles[machine]['build_options'],
+                'Native execution profile differs from the frozen approved recipe')
         platform = identity['platform']
         require(isinstance(platform, str)
                 and re.fullmatch(r'(linux|darwin)-[A-Za-z0-9_]+', platform)
@@ -141,6 +160,7 @@ def validate_job(metadata, xml, expected, sha, owner, scope, now):
             and len(machines) == len(set(machines))
             and (set(machines).issubset({'aws', 'aws-mel2', 'aws-mel4'}) if scope == 'aws-selection'
                  else machines == ['mini']), 'Frozen authoritative native plan differs')
+    profiles = execution_profiles(native.get('expected_profiles'), machines)
     cases = list(suite.iter('testcase'))
     names = [case.get('name') for case in cases]
     require(len(expected) == len(set(expected)) and sorted(names) == sorted(expected),
@@ -150,9 +170,10 @@ def validate_job(metadata, xml, expected, sha, owner, scope, now):
         require(case.get('status') == 'run'
                 and not any(child.tag in {'failure', 'error', 'skipped'} for child in case.iter()),
                 'Native case is failed, skipped or incomplete: ' + case.get('name', ''))
-        identities.update(provenance(case, job, sha, scope, machines))
+        identities.update(provenance(case, job, sha, scope, profiles))
     return cases, dict(job=job, sourceCommit=sha, scope=scope, submitted=admitted,
-                       finished=native['finished'], resultsSha256=digest(xml), identities=identities)
+                       finished=native['finished'], resultsSha256=digest(xml),
+                       expectedProfiles=profiles, identities=identities)
 
 
 def verify_summary(summary, sha=None, now=None):

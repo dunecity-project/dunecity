@@ -50,8 +50,12 @@ class QualificationReuseTests(unittest.TestCase):
             job, machine = 'job-' + scope, 'aws' if scope == 'aws-selection' else 'mini'
             next(row for row in self.receipt['checks'] if row['check'] == scope)['jobs'] = [job]
             metadata = dict(id=job, source=self.sha, owner=self.owner, state='done', terminal=True, submitted=self.now - 100)
+            profile = dict(schema='native-ctest-profile/1', compiler_policy='recipe-installed-toolchain/1',
+                           build_options='4' * 64, files={'node.py': '7' * 64, 'cluster_unit.py': '8' * 64,
+                                                        'config.json': '9' * 64})
             native = dict(schema='native-ctest-job/1', kind='native-ctest', job=job, source=self.sha,
                           commit=self.sha, submitted=metadata['submitted'], finished=self.now - 50, state='done',
+                          expected_profiles={machine: profile},
                           plan=dict(tests=selected, machines=[machine], diagnostic_retry=False,
                                     filters=dict(R=None, E=None, L='nightly', LE='network')))
             suite = ET.Element('testsuite', name='dunecity-queue')
@@ -68,7 +72,7 @@ class QualificationReuseTests(unittest.TestCase):
                                 toolchain=dict(CMAKE_C_COMPILER='5' * 64, CMAKE_CXX_COMPILER='6' * 64))
                 proof = dict(schema='native-ctest-provenance/1', kind='native-ctest', job=job, test=name,
                              complete=True, attempts=[dict(attempt=job + '.' + str(index), machine=machine,
-                             started=self.now - 90, finished=self.now - 60, status='Passed', identity=identity)])
+                             started=self.now - 90, finished=self.now - 60, status='Passed', identity=identity, profile=profile)])
                 for key, value in dict(machine=machine, attempts=machine + ':Passed', native_provenance=json.dumps(proof)).items():
                     ET.SubElement(props, 'property', name=key, value=value)
             path = self.build / (job + '.xml')
@@ -113,7 +117,8 @@ class QualificationReuseTests(unittest.TestCase):
 
     def test_unusable_evidence_never_becomes_qualification(self):
         for defect in ('stale-sha', 'stale-job', 'incomplete-plan', 'canonical-plan', 'duplicate-case',
-                       'missing-case', 'local-label', 'partial', 'legacy', 'old', 'wrong-build', 'skipped', 'retry'):
+                       'missing-case', 'local-label', 'partial', 'legacy', 'old', 'wrong-build', 'skipped', 'retry',
+                       'missing-profile', 'profile-mismatch', 'build-options-mismatch'):
             with self.subTest(defect=defect):
                 self.fixture()
                 metadata, path = self.jobs['job-aws-selection']
@@ -135,6 +140,9 @@ class QualificationReuseTests(unittest.TestCase):
                 elif defect == 'wrong-build': proof['attempts'][0]['identity']['commit'] = 'b' * 40
                 elif defect == 'skipped': ET.SubElement(case, 'skipped')
                 elif defect == 'retry': case.find("./properties/property[@name='attempts']").set('value', 'aws:Failed;aws:Passed')
+                elif defect == 'missing-profile': native.pop('expected_profiles')
+                elif defect == 'profile-mismatch': proof['attempts'][0]['profile']['files']['node.py'] = '0' * 64
+                elif defect == 'build-options-mismatch': proof['attempts'][0]['identity']['build_options'] = '0' * 64
                 native_prop.set('value', json.dumps(native))
                 proof_prop.set('value', json.dumps(proof))
                 ET.ElementTree(suite).write(path)
@@ -150,7 +158,9 @@ class QualificationReuseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'identity differs'):
             reuse.verify_summary(summary, 'b' * 40, now=self.now)
 
+    @unittest.skipIf(reuse.os.name == 'nt', 'Canonical Mini operator transport is POSIX-only')
     def test_caller_state_and_home_cannot_redirect_canonical_evidence(self):
+        import pwd
         self.fixture()
         home = self.build / 'operator'
         launcher = home / '.local/bin/dunecity-queue'
@@ -165,7 +175,7 @@ class QualificationReuseTests(unittest.TestCase):
                           'if sys.argv[1]==\"aws-window\": print(json.dumps({\"source\":\"canonical\"}))\n'
                           'else: pathlib.Path(sys.argv[-1]).write_text(\"<canonical/>\")\n')
         user = SimpleNamespace(pw_dir=str(home), pw_name='unit-operator')
-        with patch.object(reuse.pwd, 'getpwuid', return_value=user):
+        with patch.object(pwd, 'getpwuid', return_value=user):
             with patch.dict(reuse.os.environ, dict(DUNECITY_QUEUE_STATE=str(self.gate)), clear=True):
                 with self.assertRaisesRegex(ValueError, 'noncanonical queue-state'):
                     reuse.load_job('job', self.build)
