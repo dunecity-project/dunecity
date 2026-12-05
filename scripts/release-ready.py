@@ -217,8 +217,8 @@ def local(args):
                RUNNER_ENVIRONMENT='self-hosted', DUNECITY_RELEASE_BUILD='OFF',
                PACKAGE_BUILD='true', DUNECITY_MAC_DEFER_DMG='true', TEST_TIER='integration',
                MACOS_SKIN_PROBE='false', VCPKG_ROOT=str(args.vcpkg_root),
-               CCACHE_MAXSIZE='2G', CCACHE_DIR=str(Path.home() / '.cache/dunecity-release-ready/ccache'),
-               VCPKG_BINARY_SOURCES='clear;files,' + str(Path.home() / '.cache/vcpkg/archives') + ',readwrite')
+               CCACHE_MAXSIZE='2G', CCACHE_DIR=str(Path.home() / '.cache/dunecity-qualification/ccache'),
+               VCPKG_BINARY_SOURCES='clear;files,' + str(Path.home() / '.cache/dunecity-qualification/vcpkg/archives') + ',readwrite')
     Path(env['RUNNER_TEMP']).mkdir()
     check('unsigned-macos-package-and-pointer-export',
           workspace(args.owner, 'agent-workspace', 'performance-lock', '--project', 'dunecity',

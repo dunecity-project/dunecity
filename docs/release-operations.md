@@ -104,10 +104,14 @@ orchestrator. These rules change execution order, not the required channel gates
 ### Execute independent work concurrently
 
 Start PR CI and independent native-platform checks together with readiness work.
-Before a production qualification window, acquire the queue's durable production
-reservation and pause new research admission. Let owned active work drain, retain
-artifact pins, and use the reservation's explicit release token for release work.
-Never override another owner's reservation or cancel unrelated jobs. Keep
+Before starting a real production reservation, pause new Mini research admission
+through the queue's supported controls, notify its owners and cancel all accepted
+Mini research through acknowledged queue cancellation. This includes study/probe
+batches admitted as verification or Mac work. Retain their evidence and wait for
+their owned processes to be reaped before admitting the production lane; never
+kill arbitrary process groups or override another owner's reservation. Ordinary
+staging checks and gate proofs preserve accepted research unless separately
+authorized. Retain artifact pins and use the exact reservation token for release work. Keep
 Mini-only GUI, signing/packaging and simulator phases on one ordered lane.
 Fan suitable pinned AI games out to reachable Linux/AWS hosts after the canary.
 No Pro/PC availability assumption; unavailable platform coverage is held, not passed.
@@ -258,6 +262,21 @@ must remain explicit; do not invent a new tag merely to prove automation.
   `perf_regression` and the Mini quick (non-game) part of that selection. Push
   only when all of it is green. A bounded `integration` pass alone is not enough
   for a public staging branch push.
+- Combined early readiness (Main, 2026-12-05): use `scripts/release-ready.py` on
+  the frozen combined committed HEAD, not after each individual repair. Submit
+  Mini quick, Mini `perf_regression`, the unsigned static-SDL Mac package/pointer
+  export reproduction and the full AWS selection together; collect every failure
+  before reporting one table to the introducing owners and Main. Exercise the
+  real agent-seat tests from a cold private probe cache. Retain the real configure
+  and exact-candidate credential CLEAR receipts; queue acceptance is not a pass.
+  Local unsigned reproduction cannot stand in for hosted or official qualification.
+  Enable the supervised changed-HEAD service only after its first 883 proof and
+  integrator review. Coalesce to the newest eligible committed HEAD at most once
+  an hour, priority 110 below targeted 120 and above research 10. Limit AWS to six
+  runs per UTC day (about US$2.40/day at the measured three-worker price); AwsSeat
+  owns each bounded hold lift and restoration. Mini/Mac checks still run for every
+  eligible HEAD when AWS quota is exhausted; AWS is then **HELD**, never green.
+  The first proof uses priority 10 and preserves already accepted MCV work.
 - When the `pc` cluster host is available, the same gate builds the exact candidate
   there with MSVC (`--machines pc`, one cheap test so the queue prepares the full
   tree) and needs it green (Main, 2026-11-30, after Windows-only compilation errors).
@@ -364,6 +383,23 @@ qualify. Changes unrelated to a blocked release join the next batch. Source chan
 new candidate; never move a published tag or relabel old test evidence. This first
 implementation reuses exact source SHAs only. Documentation can ship separately
 without changing the frozen game candidate; cross-SHA equivalence is not automated.
+
+A release may start only from a HEAD whose combined early gate, required platform
+CI and authenticated exact-source qualification are green. The release reruns
+nothing already covered on that exact SHA with the same harness, assets,
+configuration, toolchain and platform; retain the original receipts. Official
+identity, signing/notarization, actual packaged-runtime and live-channel checks
+remain distinct mandatory inputs.
+
+The local gate does not yet replace the trusted `qualify-release.yml` producer.
+For 883, keep the current pre-push and post-push qualification/publication path
+unless a separate reviewed trust-path change has landed and been activated.
+The approved target is one trusted staging event starting hosted CI and the queue
+wave together, with the qualifier authenticating existing complete exact-SHA
+plan/JUnit evidence rather than resubmitting tests. That separate change must
+reject stale-source, incomplete, duplicate and locally labelled evidence before
+it can remove either current qualification edge.
+
 
 The staging build's **requested** event starts **Qualify release candidate** once,
 in parallel with platform CI, after this workflow is deployed on default `main`.
