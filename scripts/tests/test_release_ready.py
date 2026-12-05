@@ -362,6 +362,7 @@ if name == 'codesign' and '-dv' in args:
                 command.append(mode)
             done = subprocess.run(command, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             commands = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+            self.mac_commands = commands
             timing = source / 'build/Testing/Temporary/macos-lane-timings.tsv'
             phases = [tuple(command[:2]) for command in commands if command[0] not in ('sw_vers', 'xcode-select')]
             environment = log.with_suffix('.environment.json')
@@ -386,6 +387,42 @@ if name == 'codesign' and '-dv' in args:
             done, commands, _ = self.mac_lane(mode)
             self.assertEqual(0, done.returncode, done.stdout)
             self.assertEqual(expected, commands)
+
+    def test_official_build_keeps_required_behaviour_and_order(self):
+        done, _, _ = self.mac_lane('build', stable='ON')
+        self.assertEqual(0, done.returncode, done.stdout)
+        expected = [
+            ('cmake', '-S'), ('python3', 'tests/menu/pointer_artifact.py'),
+            ('cmake', '--build'), ('python3', 'scripts/check-build-deps.py'),
+            ('ctest', '-L', 'integration', '-LE', 'gui'),
+            ('ctest', '-L', 'headless', '-L', 'network'),
+            ('dunecity', '--check-relay-support'), ('ctest', '-R', '^perf_regression$'),
+            ('python3', 'tests/skins/run-skin-probe.py'),
+            ('python3', 'scripts/check-build-deps.py'), ('cmake', '--install'),
+            ('python3', 'scripts/unlock-macos-signing.py'),
+            ('python3', 'scripts/package-signed-macos.py'), ('ditto', '-x'),
+            ('codesign', '--verify'), ('codesign', '-dv'), ('xcrun', 'stapler', 'validate'),
+            ('verify-dmg',), ('python3', 'tests/menu/run-menu-probe.py', '--prepare-only'),
+            ('python3', 'tests/menu/run-menu-probe.py', '--pointer-mapping'),
+        ]
+        required_heads = {step[:2] for step in expected}
+        actual = []
+        for command in self.mac_commands:
+            head = tuple(command[:2])
+            if command[0] == 'ctest':
+                selectors = tuple(value for index, flag in enumerate(command[:-1])
+                                  if flag in ('-L', '-LE', '-R') for value in (flag, command[index + 1]))
+                actual.append(('ctest', *selectors))
+            elif command[0] == 'verify-dmg':
+                actual.append(('verify-dmg',))
+            elif head == ('xcrun', 'stapler'):
+                actual.append(tuple(command[:3]))
+            elif head == ('python3', 'tests/menu/run-menu-probe.py'):
+                actual.append((*head, '--prepare-only' if '--prepare-only' in command else '--pointer-mapping'))
+            elif head in required_heads:
+                actual.append(head)
+        # Compare executed behaviour, not incidental timing/receipt wrapper calls.
+        self.assertEqual(expected, actual)
 
     def test_existing_qualification_command_sequence_is_unchanged(self):
         done, commands, _ = self.mac_lane('release-headless-qualification')
