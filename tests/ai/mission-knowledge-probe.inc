@@ -13,6 +13,8 @@
 #include <array>
 #include <tuple>
 
+namespace MissionCommandProbe { void run(); }
+
 namespace MissionKnowledgeProbe {
 using FogHonestProbe::World;
 using Authority = QuantBotMissionAuthority;
@@ -1405,6 +1407,7 @@ void run(const std::string& mode) {
         retiredPartnerOriginsOnLoad();
         corruptAuthorityStillRejected();
         pre9925LoadsUnclaimed();
+        MissionCommandProbe::run();
     } else if (mode == "scope") {
         scope();
     } else throw std::runtime_error("Unknown native mission-knowledge probe mode");

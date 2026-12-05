@@ -28,6 +28,12 @@
 #include <algorithm>
 #include <limits>
 
+namespace {
+// An impossible accepted cycle tags the 9925 save/replay extension. Legacy records remain
+// readable as Unknown; the shared Command/CommandList network serialization is unchanged.
+constexpr Uint32 kOriginRecord = std::numeric_limits<Uint32>::max();
+}
+
 
 CommandManager::CommandManager() {
     pStream = nullptr;
@@ -55,22 +61,27 @@ void CommandManager::addCommand(const Command& cmd) {
     if(!bReadOnly) currentGame->rememberOrderHeading(cmd);
 }
 
+void CommandManager::saveCommand(OutputStream& stream, const Command& command, Uint32 cycle, Command::InputOrigin origin) {
+    stream.writeUint32(kOriginRecord);
+    stream.writeUint8(static_cast<Uint8>(origin));
+    stream.writeUint32(cycle);
+    command.save(stream);
+}
+
 void CommandManager::save(OutputStream& stream) const {
     for(const auto& [cycle, commands] : timeslot) {
         for(const Command& command : commands) {
-            stream.writeUint32(cycle);
-            command.save(stream);
+            saveCommand(stream, command, cycle, command.inputOrigin);
         }
     }
 }
 
 void CommandManager::load(InputStream& stream) {
     // A replay or savegame is a local file, but it is still untrusted input: it may have been
-    // downloaded, and auto.rpl is routinely truncated by a crash. The record format has no
-    // header or terminator, so this keeps the historical "read until end of file" behaviour
-    // while bounding what a file can make this allocate and refusing records that would throw
-    // later, inside the simulation loop. A malformed tail stops the load with a warning
-    // instead of being silently accepted as a clean end.
+    // downloaded, and auto.rpl is routinely truncated by a crash. Records still run to EOF;
+    // 9925 records additionally tag their accepted input origin before the legacy payload.
+    // Bounding both cycle and count prevents pathological allocation. Never re-accept a
+    // restored record through the current roster: legacy records have Unknown provenance.
     std::size_t loadedCommands = 0;
     bool bCleanEnd = false;
 
@@ -83,6 +94,16 @@ void CommandManager::load(InputStream& stream) {
                 // End of file exactly at a record boundary: this is the normal termination.
                 bCleanEnd = true;
                 break;
+            }
+
+            auto origin = Command::InputOrigin::Unknown;
+            if(cycle == kOriginRecord) {
+                const Uint8 rawOrigin = stream.readUint8();
+                if(rawOrigin > static_cast<Uint8>(Command::InputOrigin::QuantBot)) {
+                    throw InputStream::error("CommandManager: invalid accepted input origin");
+                }
+                origin = static_cast<Command::InputOrigin>(rawOrigin);
+                cycle = stream.readUint32();
             }
 
             if(cycle > CommandValidation::kMaxReplayCycle) {
@@ -108,7 +129,7 @@ void CommandManager::load(InputStream& stream) {
                 break;
             }
 
-            addCommand(command, cycle);
+            insertCommand(command, cycle, origin);
             loadedCommands++;
         }
     } catch (InputStream::exception&) {
@@ -235,6 +256,11 @@ void CommandManager::addCommandList(const std::string& playername, const Command
                 rejectionReason = "command issued for another player";
                 break;
             }
+            if(command.inputOrigin != Command::InputOrigin::Unaccepted
+               && command.inputOrigin != Command::InputOrigin::Human) {
+                rejectionReason = "peer supplied non-human input origin";
+                break;
+            }
 
             // An unknown command id or a wrong parameter count makes executeCommand() throw
             // out of the simulation loop, which takes down every peer that accepted it.
@@ -276,7 +302,7 @@ void CommandManager::addCommandList(const std::string& playername, const Command
         }
 
         for(const Command& command : commandListEntry.commands) {
-            addCommand(command, commandListEntry.cycle);
+            insertCommand(command, commandListEntry.cycle, Command::InputOrigin::Human);
         }
 
         expectedCycle = CommandValidation::nextCycleAfter(commandListEntry.cycle);
@@ -286,6 +312,10 @@ void CommandManager::addCommandList(const std::string& playername, const Command
 }
 
 void CommandManager::addCommand(const Command& cmd, Uint32 CycleNumber) {
+    insertCommand(cmd, CycleNumber, cmd.resolvedInputOrigin());
+}
+
+void CommandManager::insertCommand(const Command& cmd, Uint32 CycleNumber, Command::InputOrigin origin) {
     if(bReadOnly == false) {
 
         if(CycleNumber == std::numeric_limits<Uint32>::max()) {
@@ -297,6 +327,7 @@ void CommandManager::addCommand(const Command& cmd, Uint32 CycleNumber) {
 
         auto& commands = timeslot[CycleNumber];
         commands.push_back(cmd);
+        commands.back().inputOrigin = origin;
         std::stable_sort(commands.begin(), commands.end(),
                          [](const Command& cmd1, const Command& cmd2) {
                              return cmd1.getPlayerID() < cmd2.getPlayerID();
@@ -312,8 +343,7 @@ void CommandManager::addCommand(const Command& cmd, Uint32 CycleNumber) {
         }
 
         if(pStream != nullptr) {
-            pStream->writeUint32(CycleNumber);
-            cmd.save(*pStream);
+            saveCommand(*pStream, cmd, CycleNumber, origin);
         }
     }
 }

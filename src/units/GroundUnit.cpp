@@ -245,6 +245,9 @@ void GroundUnit::doMove2Pos(int xPos, int yPos, bool bForced) {
 }
 
 void GroundUnit::doMove2Object(const ObjectBase* pTargetObject) {
+    // The base implementation rejects these before accepting an order. Keep that same gate
+    // ahead of this override's transport cancellation, including direct native Player calls.
+    if(pTargetObject == nullptr || pTargetObject == this || !allowsMissionTarget(*pTargetObject)) return;
     // doMove2Object is always treated as a forced move (see UnitBase::doMove2Object).
     if(UnitMovementPolicy::shouldCancelPickupOnMove(awaitingPickup, attackMode, true)) {
         cancelCarryallPickup();

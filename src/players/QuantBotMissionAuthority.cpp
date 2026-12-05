@@ -24,6 +24,12 @@ namespace {
 constexpr Uint32 kMaxActors = 65536;
 constexpr Uint32 kMemoryCycles = Uint32(MILLI2CYCLES(ForceConcentrationPolicy::kSightingMemoryMs));
 
+bool validStoredIssuer(int issuer) {
+    // House::addPlayer uses a one-based index in the low nibble of a registered controller ID.
+    return issuer >= 0 && issuer < Player::OBSERVER_PLAYER_ID
+        && (issuer & 0xF) != 0 && (issuer >> 4) < NUM_HOUSES;
+}
+
 const Player* registeredIssuer(const Game& game, int issuer) {
     return issuer >= 0 && issuer < Player::OBSERVER_PLAYER_ID
         ? game.getPlayerByID(Uint8(issuer)) : nullptr;
@@ -483,7 +489,7 @@ void QuantBotMissionAuthority::load(InputStream& stream, Game& game) {
         const auto* actor = game.getObjectManager().getObject(id);
         if (id == NONE_ID || !actor || (!actor->isAUnit() && !actor->isAStructure())
             || mission.owner < 0 || mission.owner >= NUM_HOUSES || !matchesOwner(mission, *actor)
-            || mission.issuer < 0 || mission.issuer >= Player::OBSERVER_PLAYER_ID
+            || !validStoredIssuer(mission.issuer)
             || !validStoredCoord(map, mission.goal)
             || !validStoredCoord(map, mission.lastSeen)
             || (mission.target == NONE_ID ? mission.lastSeen != Coord::Invalid() : !map.tileExists(mission.lastSeen))
@@ -515,8 +521,7 @@ void QuantBotMissionAuthority::load(InputStream& stream, Game& game) {
             || count > UnitOrderQueue::kMaxOrders || count + Uint32(queue.active) == 0
             || count + Uint32(queue.active) != actor->getOrderQueue().size()
             || (!queue.active && queue.activeIssuer != UnknownIssuer)
-            || (queue.activeIssuer != UnknownIssuer
-                && (queue.activeIssuer < 0 || queue.activeIssuer >= Player::OBSERVER_PLAYER_ID)))
+            || (queue.activeIssuer != UnknownIssuer && !validStoredIssuer(queue.activeIssuer)))
             throw std::runtime_error("Invalid QuantBot queued actor");
         const auto restoredIssuer = [&](int issuer) {
             // Schema1 did not distinguish human IDs from AI IDs in mixed queues.
@@ -532,7 +537,7 @@ void QuantBotMissionAuthority::load(InputStream& stream, Game& game) {
         stream.requireReadableElements(count, 4);
         for (Uint32 j = 0; j < count; ++j) {
             const int issuer = stream.readSint32();
-            if (issuer != UnknownIssuer && (issuer < 0 || issuer >= Player::OBSERVER_PLAYER_ID))
+            if (issuer != UnknownIssuer && !validStoredIssuer(issuer))
                 throw std::runtime_error("Invalid QuantBot queued issuer");
             queue.pending.push_back(restoredIssuer(issuer));
         }

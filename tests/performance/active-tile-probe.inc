@@ -124,8 +124,23 @@ void checkCommandHistoryStorage() {
         manager.save(out);
         return std::string(out.getData(), out.getDataLength());
     };
-    // The legacy save format is cycle + Command, in ascending cycle order
-    // and stable player-id order within a cycle, even after out-of-order input.
+    const auto sameCommand = [](const Command& left, const Command& right) {
+        return left.getPlayerID() == right.getPlayerID() && left.getCommandID() == right.getCommandID()
+            && left.parameter == right.parameter;
+    };
+    const auto checkHistory = [&](const CommandManager& loaded) {
+        require(loaded.timeslot.size() == 2 && loaded.commandsAt(5).size() == 1
+                && loaded.commandsAt(late).size() == 3,
+                "Save and replay consumers retain only the occupied cycles and every command");
+        require(sameCommand(loaded.commandsAt(5)[0], first)
+                && sameCommand(loaded.commandsAt(late)[0], first)
+                && sameCommand(loaded.commandsAt(late)[1], second)
+                && sameCommand(loaded.commandsAt(late)[2], otherPlayer),
+                "Save and replay consumers preserve ascending cycles and stable player order");
+    };
+    checkHistory(history);
+    // Genuine legacy records remain readable; new accepted-provenance envelopes preserve
+    // their command semantics instead of pinning a superseded manager byte layout.
     OMemoryStream expected;
     expected.open();
     expected.writeUint32(5); first.save(expected);
@@ -133,21 +148,34 @@ void checkCommandHistoryStorage() {
     expected.writeUint32(late); second.save(expected);
     expected.writeUint32(late); otherPlayer.save(expected);
     const std::string canonical(expected.getData(), expected.getDataLength());
-    require(savedBytes(history) == canonical, "Sparse history preserves exact legacy save bytes and command order");
+    CommandManager legacy;
+    IMemoryStream legacyIn(canonical.data(), canonical.size());
+    legacy.load(legacyIn);
+    require(legacyIn.getRemainingLength() == 0, "Legacy command records are fully consumed");
+    checkHistory(legacy);
+    const std::string encoded = savedBytes(history);
+    CommandManager restored;
+    IMemoryStream encodedIn(encoded.data(), encoded.size());
+    restored.load(encodedIn);
+    require(encodedIn.getRemainingLength() == 0 && savedBytes(restored) == encoded,
+            "Accepted command provenance and payload roundtrip without drift");
+    checkHistory(restored);
     OMemoryStream expectedRecording;
     expectedRecording.open();
     expectedRecording.writeUint32(late); otherPlayer.save(expectedRecording);
     expectedRecording.writeUint32(5); first.save(expectedRecording);
     expectedRecording.writeUint32(late); first.save(expectedRecording);
     expectedRecording.writeUint32(late); second.save(expectedRecording);
-    require(std::string(recorded->getData(), recorded->getDataLength())
-                == std::string(expectedRecording.getData(), expectedRecording.getDataLength()),
-            "Replay recording keeps the original insertion-order wire bytes");
-    CommandManager replay;
-    IMemoryStream in(canonical.data(), canonical.size());
-    replay.load(in);
-    require(in.getRemainingLength() == 0 && savedBytes(replay) == canonical,
-            "Legacy command records load and re-save without a format change");
+    CommandManager legacyRecording;
+    IMemoryStream oldRecordingIn(expectedRecording.getData(), expectedRecording.getDataLength());
+    legacyRecording.load(oldRecordingIn);
+    require(oldRecordingIn.getRemainingLength() == 0, "Legacy insertion-order replay is fully consumed");
+    checkHistory(legacyRecording);
+    CommandManager recordingReplay;
+    IMemoryStream recordingIn(recorded->getData(), recorded->getDataLength());
+    recordingReplay.load(recordingIn);
+    require(recordingIn.getRemainingLength() == 0, "New insertion-order replay is fully consumed");
+    checkHistory(recordingReplay);
     history.discardCommandsFrom(late);
     require(history.timeslot.size() == 1 && history.commandsAt(late).empty()
                 && history.commandsAt(5).size() == 1,

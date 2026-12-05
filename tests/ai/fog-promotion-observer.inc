@@ -5,6 +5,7 @@
 #include <dunecity/CityConstants.h>
 #include <dunecity/CitySimulation.h>
 #include <players/QuantBot.h>
+#include <players/QuantBotMissionAuthority.h>
 #include <units/UnitBase.h>
 
 #include <algorithm>
@@ -28,6 +29,7 @@ struct Track {
     Uint32 firstLaunch = 0, lastLaunch = 0;
     int waves = 0;
     int maxPopulation = 0;
+    int missionSamples = 0, maxScopedMissions = 0, maxScopedLocks = 0;
 };
 
 inline std::array<Track, NUM_HOUSES>& tracks() {
@@ -52,10 +54,29 @@ inline void city(Game& game, const char* phase) {
             initialized ? simulation->getCityYear() : -1, initialized ? simulation->getCityDay() : -1, zones);
 }
 
+inline void sampleMissions(Game& game) {
+    std::array<int, NUM_HOUSES> counts{}, locks{};
+    for (const auto& [id, mission] : game.getQuantBotMissionAuthority().missions) {
+        const auto* actor = game.getObjectManager().getObject(id);
+        if (!actor || !actor->isAUnit() || actor->getOwner()->getHouseID() != mission.owner) continue;
+        ++counts[mission.owner];
+        locks[mission.owner] += actor->target.getObjectID() != NONE_ID;
+    }
+    for (int h = 0; h < NUM_HOUSES; ++h) {
+        const auto* house = game.getHouse(h);
+        if (!house || house->getPlayerList().empty()) continue;
+        auto& track = tracks()[h];
+        ++track.missionSamples;
+        track.maxScopedMissions = std::max(track.maxScopedMissions, counts[h]);
+        track.maxScopedLocks = std::max(track.maxScopedLocks, locks[h]);
+    }
+}
+
 /// Called before the first cycle and after every cycle of ScenarioMatch::run.
 inline void observe(Game& game) {
     if (!enabled()) return;
     const Uint32 cycle = game.getGameCycleCount();
+    if (cycle % MILLI2CYCLES(60000) == 0) sampleMissions(game);
     for (int h = 0; h < NUM_HOUSES; ++h) {
         const House* house = game.getHouse(h);
         if (!house || house->getPlayerList().empty()) continue;
@@ -102,15 +123,17 @@ inline void observe(Game& game) {
 /// Called once after the last cycle of ScenarioMatch::run.
 inline void finish(Game& game) {
     if (!enabled()) return;
+    sampleMissions(game);
     for (int h = 0; h < NUM_HOUSES; ++h) {
         const House* house = game.getHouse(h);
         if (!house || house->getPlayerList().empty()) continue;
         Track& track = tracks()[h];
         track.maxPopulation = std::max(track.maxPopulation, population(game, h));
         SDL_Log("FOG_PROMOTION_END: house=%d cycle=%u harvested=%d credits=%d waves=%d first_launch=%u "
-                "population=%d max_population=%d",
+                "population=%d max_population=%d mission_samples=%d mission_peak=%d mission_held_peak=%d",
                 h, game.getGameCycleCount(), house->getHarvestedSpice().lround(), house->getCredits(), track.waves,
-                track.firstLaunch, population(game, h), track.maxPopulation);
+                track.firstLaunch, population(game, h), track.maxPopulation,
+                track.missionSamples, track.maxScopedMissions, track.maxScopedLocks);
     }
     city(game, "end");
 }

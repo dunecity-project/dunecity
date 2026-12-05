@@ -271,6 +271,8 @@ class Promotion:
             fog_honest=game['trace']['fog'].get(house, dict(events=0, rejected=0, sites={})),
             tactical_knowledge=game['trace']['knowledge'].get(house, dict(samples=0, rejected_queries=0,
                 fresh_threat_samples=0, remembered_threat_samples=0, known_base_samples=0)),
+            native_authority=dict(samples=int(end.get('mission_samples', 0)),
+                peak_missions=int(end.get('mission_peak', 0)), peak_held_locks=int(end.get('mission_held_peak', 0))),
             deferrals=counts(reason for _, reason in deferrals),
             prelaunch_deferrals=counts(reason for cycle, reason in deferrals if launch is None or cycle < launch))
 
@@ -317,6 +319,11 @@ class Promotion:
             expect(knowledge.get(candidate, {}).get('samples', 0) > 0, 'ON fog game never used the honest tactical root')
         else:
             expect(candidate not in knowledge, 'honest tactical root ran outside its switch/fog scope')
+        candidate_missions = int(game['ends'].get(candidate, {}).get('mission_peak', 0))
+        opponent_missions = int(game['ends'].get(opponent, {}).get('mission_peak', 0))
+        expect(opponent_missions == 0, 'opponent acquired honest native mission authority with its switch off')
+        expect(candidate_missions > 0 if fog and arm else candidate_missions == 0,
+               'honest native missions never activated in ON fog play or activated outside switch/fog scope')
         expect(result.get('mode') == 'match' and result.get('outcome') in ('decided', 'time_limit')
                and game['final_digest'] is not None, f'no complete match result: {result}')
         if result.get('outcome') == 'time_limit':

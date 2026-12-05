@@ -109,9 +109,9 @@ void TankBase::idleAction() {
 void TankBase::revalidateMissionTarget() {
     QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     TrackedUnit::revalidateMissionTarget();
-    if(!missionTargetSearchScoped()) return;
     const Uint32 rawID = closeTarget.getObjectID();
     if(rawID == NONE_ID) return;
+    if(!missionTargetSearchScoped()) return;
     const ObjectBase* candidate = currentGame->getObjectManager().getObject(rawID);
     if(candidate == nullptr || !allowsMissionTarget(*candidate)) {
         closeTarget.pointTo(NONE_ID);

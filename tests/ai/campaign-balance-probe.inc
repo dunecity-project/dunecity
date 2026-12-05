@@ -99,6 +99,7 @@
 #include "fog-honest-probe.inc"
 #include "team-knowledge-probe.inc"
 #include "mission-knowledge-probe.inc"
+#include "mission-command-probe.inc"
 #include "repair-capacity-probe.inc"
 #include "infantry-lanes-probe.inc"
 #include "strict-squads-probe.inc"
