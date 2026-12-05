@@ -142,7 +142,8 @@ void placement() {
         auto* mcv = static_cast<MCV*>(spawn(*w.own, Unit_MCV, colony)); const Uint32 mission = mcv->getObjectID();
         require(w.bot->prepareColonistTrip(mcv, colony), "Native colonist preparation did not claim the separate formation trip");
         QuantBot::BuildPass pass(0); pass.money = w.own->getCredits(); pass.citySimEnabled = w.game->isCitySimEnabled(); for (int item = 0; item < Num_ItemID; ++item) pass.itemCount[item] = w.own->getNumItems(item);
-        QuantBot::BuilderTurn turn(pass.money); turn.pBuilder = supplier;
+        QuantBot::BuilderTurn turn(pass.money); turn.pStructure = supplier; turn.pBuilder = supplier;
+        w.bot->beginBuilderTurn(pass, turn);
         require(w.bot->buildColonistTurret(pass, turn) && supplier->getProductionQueueSize() == 1, "Colony planner did not queue real paid turret material");
         until(*w.game, 180000, [&] { return supplier->isWaitingToPlace(); }, "Native colony material never finished");
         Command(w.bot->getPlayerID(), CMD_MCV_DEPLOY, mission).executeCommand();
