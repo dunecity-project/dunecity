@@ -69,6 +69,8 @@ public:
     bool controls(Game& game, const ObjectBase& actor) const;
     bool allowsTarget(Game& game, const ObjectBase& actor, const ObjectBase& target, int explicitTeam = -1) const;
     const Mission* find(Uint32 actor) const;
+    /// Lexical command issuer only: never resolves/inherits a previously accepted actor mission.
+    int scopedIssuer() const { return currentIssuer; }
     void accepted(Game& game, ObjectBase& actor);
     void rememberTarget(Game& game, const ObjectBase& actor, const ObjectBase& target);
     Coord fallbackGoal(Game& game, const ObjectBase& actor, Uint32 target = NONE_ID);

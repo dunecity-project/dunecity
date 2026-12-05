@@ -984,7 +984,11 @@ Coord QuantBot::colonistTurretSite(Coord yard,Uint32 supplier) const {
         if (!getMap().tileExists(at) || (x>=yard.x && x<yard.x+2 && y>=yard.y && y<yard.y+2)) continue;
         if (rocketTurretRangeBans(at,Coord(1,1),Structure_RocketTurret,rocketCover.get())) continue;
         const auto* tile=getMap().getTile(at);
-        if (!tile->isRock() || tile->isMountain() || tile->hasCityZone()
+        const int owner = tile->getOwner();
+        const bool knownLand = !knowledge || (owner >= 0 && owner < NUM_HOUSES && getHouse(owner)
+                && getHouse(owner)->getTeamID() == getHouse()->getTeamID())
+            || (tile->isExploredByTeam(getHouse()->getTeamID()) && !tile->isFoggedByTeam(getHouse()->getTeamID()));
+        if (!tile->isRock() || tile->isMountain() || (knownLand && tile->hasCityZone())
             || (knowledge ? knownGroundOccupied(getMap(), at, *knowledge, getHouse()->getTeamID())
                           : tile->hasAGroundObject())) continue;
         bool reserved=false;
@@ -994,7 +998,8 @@ Coord QuantBot::colonistTurretSite(Coord yard,Uint32 supplier) const {
         int enemyGap=std::numeric_limits<int>::max();
         if (knowledge) {
             for (const auto& [id, enemy] : knowledge->contacts)
-                if (enemy.structure && QuantBotKnowledge::hostile(enemy, *currentGame, getHouse()->getTeamID()))
+                if (enemy.structure && QuantBotKnowledge::retained(enemy, getGameCycleCount())
+                    && QuantBotKnowledge::hostile(enemy, *currentGame, getHouse()->getTeamID()))
                     enemyGap = std::min(enemyGap, blockDistance(at, contactPoint(enemy, at)).lround());
         } else for (const auto* enemy:getStructureList())
             if (enemy->getOwner() && enemy->getOwner()->getTeamID()!=getHouse()->getTeamID() && enemy->getHealth()>0)
@@ -1151,10 +1156,29 @@ bool QuantBot::buildColonistTurret(BuildPass& pass,BuilderTurn& turn) {
             && (!getHouse()->hasPower() || !hasPowerBufferForTurret(pass))) return true;
         Coord at=Coord::Invalid();
         if (const auto reserved=reservedStructures.find(job.objective);reserved!=reservedStructures.end()) at=reserved->second.location;
-        if (!at.isValid() || !getMap().okayToPlaceStructure(at.x,at.y,1,1,false,getHouse(),false,Structure_RocketTurret))
-            at=colonistTurretSite(job.drop,job.objective);
-        if (!at.isValid() || !getMap().okayToPlaceStructure(at.x,at.y,1,1,false,getHouse(),false,Structure_RocketTurret)
-            || rocketTurretRangeBans(at,Coord(1,1),Structure_RocketTurret)) return true;
+        if (honestEnemyKnowledgeActive()) {
+            const auto& knowledge = knownEnemyKnowledge();
+            const int team = getHouse()->getTeamID();
+            const auto knownPlaceable = [&](Coord site) {
+                if (!getMap().tileExists(site)) return false;
+                const auto* tile = getMap().getTile(site);
+                const int owner = tile->getOwner();
+                const bool knownLand = (owner >= 0 && owner < NUM_HOUSES && getHouse(owner)
+                        && getHouse(owner)->getTeamID() == team)
+                    || (tile->isExploredByTeam(team) && !tile->isFoggedByTeam(team));
+                return tile->isRock() && !tile->isMountain() && !(knownLand && tile->hasCityZone())
+                    && !knownGroundOccupied(getMap(), site, knowledge, team)
+                    && getMap().isWithinBuildRange(site.x, site.y, getHouse());
+            };
+            if (!knownPlaceable(at)) at=colonistTurretSite(job.drop,job.objective);
+            if (!knownPlaceable(at) || rocketTurretRangeBans(at,Coord(1,1),Structure_RocketTurret)) return true;
+            // Submit this known site once. Only the native placement attempt may reject hidden occupancy.
+        } else {
+            if (!at.isValid() || !getMap().okayToPlaceStructure(at.x,at.y,1,1,false,getHouse(),false,Structure_RocketTurret))
+                at=colonistTurretSite(job.drop,job.objective);
+            if (!at.isValid() || !getMap().okayToPlaceStructure(at.x,at.y,1,1,false,getHouse(),false,Structure_RocketTurret)
+                || rocketTurretRangeBans(at,Coord(1,1),Structure_RocketTurret)) return true;
+        }
         const auto held=heldWithoutSiteSince.find(job.objective);
         const int holdingSeconds=held==heldWithoutSiteSince.end() ? 0 : int((now-held->second)*GAMESPEED_DEFAULT/1000);
         if (doPlaceStructure(static_cast<const ConstructionYard*>(turn.pBuilder),at.x,at.y)) {

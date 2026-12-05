@@ -52,26 +52,32 @@ bool palaceTimingHeld(const House* house) {
             return true;
     return false;
 }
-const ObjectBase* palaceControllerTarget(const House* house) {
-    for (const auto& player : house->getPlayerList())
-        if (const auto* bot = dynamic_cast<const QuantBot*>(player.get()))
-            if (const auto* target = bot->palaceValueTarget()) return target;
-    return nullptr;
+QuantBot::PalaceGoal palaceControllerTarget(const House* house) {
+    const int issuer = currentGame->getQuantBotMissionAuthority().scopedIssuer();
+    const auto* player = issuer >= 0 && issuer < Player::OBSERVER_PLAYER_ID
+        ? currentGame->getPlayerByID(Uint8(issuer)) : nullptr;
+    if (const auto* bot = dynamic_cast<const QuantBot*>(player);
+        bot && bot->honestEnemyKnowledgeActive() && currentGame->canPlayerControlHouse(bot->getHouse(), house))
+        return bot->palaceValueTarget();
+    // No accepted QuantBot command: preserve the configured legacy summon policy, without claiming authority.
+    for (const auto& controller : house->getPlayerList())
+        if (const auto* bot = dynamic_cast<const QuantBot*>(controller.get()))
+            if (const auto goal = bot->palaceValueTarget(false); goal.id != NONE_ID) return goal;
+    return {};
 }
-void directPalaceSummon(UnitBase* unit, const ObjectBase* target) {
-    if (!target || !unit->allowsMissionTarget(*target)) return;
-    // An honest summon follows coordinates only after a legitimately visible objective.
-    const Coord goal = target->getClosestPoint(unit->getLocation());
+void directPalaceSummon(UnitBase* unit, const QuantBot::PalaceGoal& target) {
+    if (target.id == NONE_ID) return;
+    const Coord goal = target.closestPoint(unit->getLocation());
     unit->doHuntToward(goal.x, goal.y);
 }
-void recordPalaceSpawn(const Palace* palace, UnitBase* unit, const ObjectBase* target) {
+void recordPalaceSpawn(const Palace* palace, UnitBase* unit, Uint32 target) {
     if (!AITelemetry::log().enabled()) return;
     AITelemetry::log().write(currentGame->getGameCycleCount(), palace->getOwner()->getHouseID(), -1,
         "palace_unit_spawned", AITelemetry::Record().set("palace", palace->getObjectID())
             .set("unit", unit->getObjectID()).set("item", unit->getItemID())
             .set("x", unit->getX()).set("y", unit->getY())
             .set("destination_x", unit->getDestination().x).set("destination_y", unit->getDestination().y)
-            .set("target", target ? target->getObjectID() : NONE_ID));
+            .set("target", target));
 }
 }
 
@@ -462,7 +468,7 @@ bool Palace::callFremen() {
     if(count < 1000) {
 
         int spawned = 0;
-        const auto* valuedTarget = palaceControllerTarget(getOwner());
+        const auto valuedTarget = palaceControllerTarget(getOwner());
         for(int numFremen = 0; numFremen < 15; numFremen++) {
             if(currentGame->randomGen.rand(0, 5) == 0) {
                 continue;
@@ -503,7 +509,7 @@ bool Palace::callFremen() {
                 }
             }
             directPalaceSummon(pFremen, valuedTarget);
-            recordPalaceSpawn(this, pFremen, valuedTarget ? valuedTarget : pFremen->getTarget());
+            recordPalaceSpawn(this, pFremen, valuedTarget.id != NONE_ID ? valuedTarget.id : pFremen->target.getObjectID());
         }
 
         return spawned > 0;
@@ -560,7 +566,7 @@ bool Palace::summonPalaceWorm() {
         // Every other player hears the worm sign, as a wild worm's prey does.
         soundPlayer->playVoice(WarningWormSign, currentGame->getInterfaceHouseID());
     }
-    recordPalaceSpawn(this, worm, nullptr);
+    recordPalaceSpawn(this, worm, NONE_ID);
     return true;
 }
 
@@ -601,9 +607,9 @@ bool Palace::spawnSaboteur() {
         currentGame->addToNewsTicker(_("@DUNE.ENG|79#Saboteur is approaching"));
         soundPlayer->playVoice(SaboteurApproaching, currentGame->getInterfaceHouseID());
     }
-    const auto* valuedTarget = palaceControllerTarget(getOwner());
+    const auto valuedTarget = palaceControllerTarget(getOwner());
     directPalaceSummon(saboteur, valuedTarget);
-    recordPalaceSpawn(this, saboteur, valuedTarget ? valuedTarget : saboteur->getTarget());
+    recordPalaceSpawn(this, saboteur, valuedTarget.id != NONE_ID ? valuedTarget.id : saboteur->target.getObjectID());
 
     return true;
 }
@@ -637,7 +643,7 @@ bool Palace::callLightVehicles() {
     const int quadCount = currentGame->randomGen.rand(0, 2);
     int spawned = 0;
     bool unitLimitReached = false;
-    const auto* valuedTarget = palaceControllerTarget(getOwner());
+    const auto valuedTarget = palaceControllerTarget(getOwner());
 
     const auto spawnVehicle = [&](int itemID) {
         if(getOwner()->isUnitLimitReached(itemID)) {
@@ -666,7 +672,7 @@ bool Palace::callLightVehicles() {
             newUnit->setGuardPoint(deployPos);
             newUnit->doSetAttackMode(HUNT);
             directPalaceSummon(newUnit, valuedTarget);
-            recordPalaceSpawn(this, newUnit, valuedTarget ? valuedTarget : newUnit->getTarget());
+            recordPalaceSpawn(this, newUnit, valuedTarget.id != NONE_ID ? valuedTarget.id : newUnit->target.getObjectID());
             spawned++;
             return;
         }
@@ -690,7 +696,7 @@ bool Palace::callLightVehicles() {
 bool Palace::callOrnithopterStrike() {
     int spawned = 0;
     bool unitLimitReached = false;
-    const auto* valuedTarget = palaceControllerTarget(getOwner());
+    const auto valuedTarget = palaceControllerTarget(getOwner());
 
     for(int i = 0; i < 3; ++i) {
         if(getOwner()->isUnitLimitReached(Unit_Ornithopter)) {
@@ -714,7 +720,7 @@ bool Palace::callOrnithopterStrike() {
         ornithopter->setGuardPoint(deployPos);
         ornithopter->doSetAttackMode(HUNT);
         directPalaceSummon(ornithopter, valuedTarget);
-        recordPalaceSpawn(this, ornithopter, valuedTarget ? valuedTarget : ornithopter->getTarget());
+        recordPalaceSpawn(this, ornithopter, valuedTarget.id != NONE_ID ? valuedTarget.id : ornithopter->target.getObjectID());
         ++spawned;
     }
 

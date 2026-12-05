@@ -146,7 +146,17 @@ public:
     /// Palace experiments are confined to original spice-bearing Custom maps.
     bool palaceExperimentScope() const;
     bool palaceWeaponDue() const;
-    const ObjectBase* palaceValueTarget() const;
+    struct PalaceGoal {
+        Uint32 id = NONE_ID, item = 0;
+        Coord location = Coord::Invalid(), size = Coord(1, 1);
+        int64_t value = 0;
+        Coord closestPoint(Coord from) const {
+            return Coord(std::clamp(from.x, location.x, location.x + size.x - 1),
+                         std::clamp(from.y, location.y, location.y + size.y - 1));
+        }
+    };
+    /// Native human/Unknown/unclaimed spells explicitly retain the legacy live-value policy.
+    PalaceGoal palaceValueTarget(bool useKnowledge = true) const;
     /// The Fremen Palace worm's orders each pass (src/players/QuantBotPalaceWorm.cpp).
     void managePalaceWorm(const class Sandworm* worm);
     /// Where the worm bursts for spice: near a refinery, most plain sand, away from enemies.

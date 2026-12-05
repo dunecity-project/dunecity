@@ -99,7 +99,11 @@ void rememberedLauncher() {
     for (int i = 0; i < 3; ++i) spawn(*w.own, Unit_Ornithopter, air->getLocation() + Coord(i, 0));
     strike(w);
     require(air->target.getObjectID() == NONE_ID && air->getDestination() == remembered.location,
-            "Affordable wing did not recon the remembered launcher first without a hidden lock");
+        ("Affordable wing did not recon the remembered launcher; target=" + std::to_string(air->target.getObjectID())
+            + " goal=" + std::to_string(air->getDestination().x) + "," + std::to_string(air->getDestination().y)
+            + " remembered=" + std::to_string(remembered.location.x) + "," + std::to_string(remembered.location.y)
+            + " position=" + std::to_string(air->getX()) + "," + std::to_string(air->getY())
+            + " forced=" + std::to_string(air->wasForced())).c_str());
     const Coord flight = air->getLocation();
     until(*w.game, 10000, [&] { return air->getLocation() != flight; }, "Remembered sortie never made native flight progress");
     advance(*w.game, ForceConcentrationPolicy::kSightingMemoryMs + 1000);
