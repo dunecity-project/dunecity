@@ -45,8 +45,7 @@ struct OtherOrders {
 
 void localDamage() {
     for (const bool worker : {false, true}) {
-        NativeWorld w(init(), HOUSE_HARKONNEN); auto& game = *w.game; auto& bot = *w.bot;
-        auto options = game.getGameInitSettings().getGameOptions(); options.immortalHumanPlayer = false; game.gameInitSettings.setGameOptions(options);
+        NativeWorld w(init(false, 0, false), HOUSE_HARKONNEN); auto& game = *w.game; auto& bot = *w.bot;
         auto* base = place(*w.own, Structure_WindTrap, Coord(9, 18));
         auto* victim = worker ? static_cast<ObjectBase*>(spawn(*w.own, Unit_Harvester, Coord(10, 20))) : base;
         auto* source = spawn(*w.enemy, Unit_Tank, Coord(50, 50));
@@ -89,13 +88,13 @@ void knownDefence() {
             auto* support = spawn(*w.own, core ? Unit_Quad : Unit_Launcher, core ? Coord(10 + i, 14) : Coord(4, 26));
             completedBotMove(game, bot, *support, support->getLocation() + Coord(0, 1));
         }
-        Carryall* produced = nullptr; UnitBase *human = nullptr, *unknown = nullptr;
+        Carryall* produced = nullptr;
         if (lift) {
             for (const auto [item, at] : {std::pair{Structure_WindTrap, Coord(8, 16)}, std::pair{Structure_WindTrap, Coord(12, 16)}, std::pair{Structure_Refinery, Coord(8, 20)}, std::pair{Structure_Radar, Coord(14, 8)}}) place(*w.own, item, at);
             auto* factory = static_cast<BuilderBase*>(place(*w.own, Structure_HighTechFactory, Coord(8, 26))); const auto credits = w.own->getCredits();
             bot.setRole(AIRole::Both); bot.doProduceItem(factory, Unit_Carryall); bot.setRole(AIRole::Off);
             until(game, 180000, [&] {
-                for (const auto* unit : unitList) if (unit->getOwner() == w.own && unit->getItemID() == Unit_Carryall && unit != human && unit != unknown) {
+                for (const auto* unit : unitList) if (unit->getOwner() == w.own && unit->getItemID() == Unit_Carryall) {
                     auto* candidate = static_cast<Carryall*>(game.getObjectManager().getObject(unit->getObjectID()));
                     if (candidate->isOwnedCarrier() && !candidate->isDropOfferer()) produced = candidate;
                 }
@@ -125,14 +124,11 @@ void knownDefence() {
         move(game, *scout, core ? Coord(50, 4) : Coord(38, 4));
         until(game, 30000, [&] { return !observes(*source, w.own->getTeamID()); }, "Defence contact did not naturally enter fog");
         if (!core) {
+            if (lift) completedBotMove(game, bot, *produced,
+                produced->getLocation() == Coord(20, 20) ? Coord(21, 20) : Coord(20, 20));
             bot.setRole(AIRole::Fighter);
             if (lift) {
-                bot.setRole(AIRole::Off);
-                const Coord regroup = produced->getLocation() == Coord(20, 20) ? Coord(21, 20) : Coord(20, 20);
-                completedBotMove(game, bot, *produced, regroup);
-                bot.setRole(AIRole::Fighter);
-                human = spawn(*w.own, Unit_Carryall, Coord(5, 26)); unknown = spawn(*w.own, Unit_Carryall, Coord(6, 26));
-                OtherOrders others(game, *w.own, human, unknown, Coord(45, 5));
+                OtherOrders others(game, *w.own, spawn(*w.own, Unit_Carryall, Coord(5, 26)), spawn(*w.own, Unit_Carryall, Coord(6, 26)), Coord(45, 5));
                 require(bot.airliftDefender(actor, saved.id, true)
                     && static_cast<GroundUnit*>(actor)->getCarrier() == produced
                     && claimed(game, *produced, bot).target == actor->getObjectID(),
@@ -143,13 +139,12 @@ void knownDefence() {
             require(actor->target.getObjectID() == NONE_ID && (muster ? bot.musterOf(actor->getObjectID()) != nullptr : lift || bot.activeDefenceAssignment(actor)), "Remembered defence lost admission or acquired a hidden lock");
         }
         const Coord start = actor->getLocation();
+        if (!core && !lift) until(game, 10000, [&] { return actor->getLocation() != start; }, "Remembered defence/muster made no native progress");
         if (muster) {
-            until(game, 10000, [&] { return actor->getLocation() != start; }, "Muster made no native progress");
             until(game, ForceConcentrationPolicy::kMusterMaxMs + 1000, [&] { bot.updateMusters(); return !bot.musterOf(actor->getObjectID()); }, "Native muster never released");
             require(bot.defenceAssignments.at(actor->getObjectID()) == base->getObjectID() && bot.activeDefenceAssignment(actor), "Released muster lost its legitimate local base guard");
         } else {
             if (!core && !lift) {
-                until(game, 10000, [&] { return actor->getLocation() != start; }, "Remembered defence made no native progress");
                 bot.upkeepKnownDefence(); const auto before = orderBytes(*actor); source->setHealth(source->getMaxHealth() / 2); bot.upkeepKnownDefence();
                 require(!observes(*source, w.own->getTeamID()) && bot.activeDefenceAssignment(actor) && orderBytes(*actor) == before, "Hidden HP changed defence upkeep/admission");
                 move(game, *source, Coord(38, 38)); bot.upkeepKnownDefence(); frozen(bot.knownEnemyKnowledge(), saved);

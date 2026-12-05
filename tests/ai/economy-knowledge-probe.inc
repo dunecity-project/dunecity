@@ -146,10 +146,9 @@ void refinery() {
             && (positive ? found->second.spice>0 : found->second.spice==0);
     };
     until(*w.game,20000,[&] { return recorded(near,true); },"Near field was never naturally recorded");
-    for (const Coord at : {far+Coord(0,-2),Coord(30,4)}) {
-        completedBotMove(*w.game,*w.bot,*scout,at);
-        if (at.x==far.x) until(*w.game,20000,[&] { return recorded(far,true); },"Far field was never naturally recorded");
-    }
+    completedBotMove(*w.game,*w.bot,*scout,far+Coord(0,-2));
+    until(*w.game,20000,[&] { return recorded(far,true); },"Far field was never naturally recorded");
+    completedBotMove(*w.game,*w.bot,*scout,Coord(30,4));
     until(*w.game,30000,[&] { return !tileSeen(near,team) && !tileSeen(far,team); },"Resource controls never fogged");
     auto choice=[&] { w.bot->resetBuildPass(); return w.bot->findPlaceLocation(Structure_Refinery); };
     require(cy->isAvailableToBuild(Structure_Refinery)
@@ -273,9 +272,9 @@ void blooms() {
             require(w.game->saveGame(path),"Native bloom save failed"); live=fire(*w.game,*w.bot,shooterID);
         }
         {
-            Fixture loaded{GameInitSettings(path)}; require(ledgerBytes(*loaded.game)==memory,"Native load changed bloom/spice observations");
-            auto* bot=botFor(*loaded.game->getHouse(HOUSE_HARKONNEN)); TeamKnowledgeProbe::configure(*bot,true); enable(*bot);
-            require(fire(*loaded.game,*bot,shooterID)==live,"Save continuation changed bloom order/timing/survivor/yield");
+            NativeWorld loaded(GameInitSettings(path),HOUSE_HARKONNEN); require(ledgerBytes(*loaded.game)==memory,"Native load changed bloom/spice observations");
+            enable(*loaded.bot);
+            require(fire(*loaded.game,*loaded.bot,shooterID)==live,"Save continuation changed bloom order/timing/survivor/yield");
         }
         SDL_Log("ECONOMY_KNOWLEDGE_CASE: phase=bloom hidden_spice=%d remembered_zero=1 native_burst=1 save_continue_equal=1",int(spice));
     }
