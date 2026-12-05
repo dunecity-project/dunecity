@@ -643,7 +643,7 @@ QuantBotConfig::QuantBotConfig() {
     force.strikeStagingGrowth = 1.5f;
     force.strikeStagingHoldMinutes = 3;
     force.firstRefineryBridge = true;
-    force.firstMcvSiteRecovery = false;
+    force.firstMcvSiteRecovery = true;
     force.simpleTechSavings = false;
     force.rushArmySpending = false;
     force.rushUpgradeDelay = false;

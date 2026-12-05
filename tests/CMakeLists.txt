@@ -977,10 +977,12 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
                 --results ${CMAKE_BINARY_DIR}/first-opening-replay-${replay_shard})
             set_tests_properties(quantbot_first_opening_replay_${replay_shard} PROPERTIES TIMEOUT 300 PROCESSORS 2)
         endforeach()
-        dunecity_add_test(headless research NAME quantbot_first_opening_default_census COMMAND ${Python3_EXECUTABLE}
-            ${CMAKE_SOURCE_DIR}/tests/ai/opening-census.py --accept-defaults
-            --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/first-opening-default-census)
-        set_tests_properties(quantbot_first_opening_default_census PROPERTIES TIMEOUT 900 PROCESSORS 2)
+        foreach(census_shard RANGE 0 3)
+            dunecity_add_test(headless research NAME quantbot_first_opening_default_census_${census_shard} COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/ai/opening-census.py --accept-defaults --shard ${census_shard} --shards 4
+                --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/first-opening-default-census-${census_shard})
+            set_tests_properties(quantbot_first_opening_default_census_${census_shard} PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        endforeach()
         dunecity_add_test(headless research NAME quantbot_first_opening_default_controls COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ai/first-opening-promotion.py --cases default-controls
             --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/first-opening-default-controls)

@@ -147,7 +147,7 @@ def main():
                     assert set(result['houses']) == set(result['configs']), 'An occupied QuantBot house was not measured'
                     assert all(house['players'] == 'qBot' + difficulty.title() for house in result['houses'].values())
                     bridge, recovery = {'off': (0, 0), 'both': (1, 1), 'bridge': (1, 0),
-                                        'mcv': (0, 1), 'default': (1, 0)}[arm]
+                                        'mcv': (0, 1), 'default': (1, 1)}[arm]
                     refinery.assert_switches(result, bridge, recovery)
                 failed = False
                 return result

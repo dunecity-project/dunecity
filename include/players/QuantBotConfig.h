@@ -1010,7 +1010,7 @@ struct QuantBotConfig {
         int strikeStagingHoldMinutes;
         /// Default ON: rescue a first refinery stranded beyond construction range at low cash.
         bool firstRefineryBridge;
-        /// Default OFF: avoid an occupied origin when choosing the first MCV yard site.
+        /// Default ON: retarget a stalled first MCV past its own stationary blocker.
         bool firstMcvSiteRecovery;
         /// Stateless existing-composition/technology experiment, default OFF.
         /// Current paired outcome audits reject adoption; see HANDOVER.

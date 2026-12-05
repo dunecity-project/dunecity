@@ -1,6 +1,6 @@
 # Unreleased — AI and multiplayer candidate
 
-- AI no longer gets stuck without a Refinery on small starting rock.
+- AI no longer gets stuck without a Refinery on small starting rock or when its opening MCV is blocked by its own units.
 - Enables the tested w151 tactical profile together with its mountain-map convergence and open-map opening-readiness safeguards. Unreviewed campaign experiments remain excluded.
 - Private development build remains **1.0.864dev**; multiplayer protocol advances to **122**, so every peer must use the matching candidate. Save format remains **9884**; original profiles and saves are preserved.
 - Public rooms, including spectator entries, are offered only to the exact matching game version. Invite and stale-list joins still explain version mismatches without weakening content checks.
