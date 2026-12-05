@@ -685,11 +685,13 @@ void alliedRosterAndRelease() {
     require(!game.getObjectManager().getObject(deadID) && !game.getQuantBotMissionAuthority().find(deadID)
         && !game.getQuantBotMissionAuthority().queuedIssuers.count(deadID), "Native death retained current/queued mission authority");
 
-    auto* silo = place(*world.enemy, Structure_Silo, Coord(31, 31));
+    // Keep the one-HP capture target away from the fixture's live tank combat.
+    const Coord captureAt(40, 40);
+    auto* silo = place(*world.enemy, Structure_Silo, captureAt);
     silo->setHealth(1); // Native capture threshold; no owner/ID/visibility edits.
-    auto* soldier = spawn(*world.own, Unit_Soldier, Coord(31, 29));
+    auto* soldier = spawn(*world.own, Unit_Soldier, Coord(captureAt.x, captureAt.y - 2));
     const Uint32 soldierID = soldier->getObjectID(), siloID = silo->getObjectID();
-    until(game, 2000, [&] { return observes(*silo, team); }, "Native capture target was never observed by the allied scout");
+    until(game, 2000, [&] { return observes(*silo, team); }, "Native capture target was never observed legitimately");
     Command(world.bot->getPlayerID(), CMD_INFANTRY_CAPTURE, soldierID, siloID).executeCommand();
     require(soldier->getAttackMode() == CAPTURE && claimed(game, *soldier, *world.bot).target == siloID,
             "Actual bot capture Command did not establish the accepted capture mission");
@@ -702,7 +704,7 @@ void alliedRosterAndRelease() {
             int(remaining->getAttackMode()), remaining->target.getObjectID(),
             remaining->getLocation().x, remaining->getLocation().y,
             remaining->getDestination().x, remaining->getDestination().y,
-            int(remaining->canPass(31, 31)), int(structure != nullptr),
+            int(remaining->canPass(captureAt.x, captureAt.y)), int(structure != nullptr),
             structure ? structure->getHealth().lround() : -1,
             structure ? int(observes(*structure, team)) : -1,
             structure ? int(structure->isVisible(team)) : -1);
@@ -710,7 +712,7 @@ void alliedRosterAndRelease() {
     require(!game.getObjectManager().getObject(soldierID), "Real infantry movement never completed the native capture");
     bool changedOwner = false;
     for (const auto* structure : structureList)
-        changedOwner |= structure->getLocation() == Coord(31, 31) && structure->getOwner() == world.own
+        changedOwner |= structure->getLocation() == captureAt && structure->getOwner() == world.own
             && structure->getItemID() == Structure_Silo && structure->getObjectID() != siloID;
     require(changedOwner && !game.getObjectManager().getObject(siloID)
         && !game.getQuantBotMissionAuthority().find(soldierID)
