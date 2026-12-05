@@ -44,6 +44,7 @@
 #include <players/CampaignAIPlayer.h>
 #include <players/OriginalCampaignPolicy.h>
 #include <players/QuantBotMissionAuthority.h>
+#include <players/QuantBotKnowledge.h>
 
 #include <misc/draw_util.h>
 
@@ -2353,7 +2354,17 @@ void UnitBase::setGuardPoint(int newX, int newY) {
         guardPoint.y = newY;
 
         if(isHarvesterLikeUnit(getItemID()) && guardPoint.isValid()) {
-            if(currentGameMap->getTile(newX, newY)->hasSpice()) {
+            bool hasSpice;
+            if (currentGame->getQuantBotMissionAuthority().scopes(*currentGame, *this)) {
+                const auto* view = currentGame->getQuantBotKnowledge().find(owner->getTeamID());
+                if (!view) return;
+                const auto amount = view->spiceAmount(guardPoint, currentGame->getGameCycleCount());
+                if (!amount) return; // Unknown terrain cannot change an accepted controller intent.
+                hasSpice = *amount > 0;
+            } else {
+                hasSpice = currentGameMap->getTile(newX, newY)->hasSpice();
+            }
+            if(hasSpice) {
                 if(attackMode == STOP) {
                     attackMode = GUARD;
                 }

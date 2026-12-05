@@ -739,10 +739,12 @@ void captureAtFire() {
     // A real gas shot keeps its accepted issuer after an actual Human takeover of the gun.
     auto* prey = spawn(*world.enemy, Unit_Tank, Coord(42, 34));
     prey->doSetAttackMode(STOP);
+    auto* scout = spawn(*world.own, Unit_MCV, Coord(43, 32));
+    completedBotMove(game, *world.bot, *scout, Coord(43, 33));
+    until(game, 20000, [&] { return observes(*prey, team); }, "Gas capture prey never entered legitimate native sight");
     for (int attempt = 0; attempt < 32 && prey->getOwner() != world.own; ++attempt) {
         // A failed native chance never reclaims the previous Human-stopped gun.
         auto* deviator = spawn(*world.own, Unit_Deviator, Coord(38 + attempt % 4, 31 + attempt / 4));
-        until(game, 2000, [&] { return observes(*prey, team); }, "Gas capture prey never entered legitimate native sight");
         world.bot->doAttackObject(deviator, prey, true);
         Bullet* shot = nullptr;
         until(game, 5000, [&] {
