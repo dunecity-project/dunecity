@@ -2,15 +2,21 @@
 
 A Dune II RTS engine fork with the **Tornie Mod** integrated — a 16-phase Micropolis-style city simulation, 8th house (HOUSE_REBELS) faction, custom campaign bundle, custom units, and a per-house color tint system.
 
-**Status:** Active development. Latest release **v1.0.426** on `main` / `tornie-beta`. Tornie Mod loads via `mods/Tornie/data/` and ships its own PAK (`Tornie.PAK`, 260+ entries).
+**Status:** Active development. See the [latest published release](https://github.com/dunecity-project/dunecity/releases/latest) for current builds. Tornie Mod loads via `mods/Tornie/data/` and ships its own PAK (`Tornie.PAK`, 260+ entries).
 
 ---
+
+## Dune Bench
+
+To connect a model to the game, start with [Set up your own harness](https://dunelegacy.com/dune-bench-harness.html). It covers downloads, build tools and a free two-game script check before you use a model.
+
+The guide uses the public [dune-bench-1.0.0 tag](https://github.com/dunecity-project/dunecity/tree/dune-bench-1.0.0). The runner and game data are included; no original Dune II files or separate game-data download are needed. See [the agent guide](docs/dune-bench/AGENTS.md) for the full benchmark workflow.
 
 ## Quick Start
 
 ```bash
 # Clone
-git clone https://github.com/moonbear-dev/dunecity.git
+git clone https://github.com/dunecity-project/dunecity.git
 cd dunecity
 
 # Configure + build (Linux)
@@ -192,10 +198,10 @@ Tag releases use `vX.Y.Z` (e.g. `v1.0.426`). CI verifies that source metadata al
 
 ### Prerequisites
 
-- CMake 4.0+
+- CMake 3.15+
 - C++17 compiler (GCC 9+ on Linux, Clang on macOS, MSVC 2019+ on Windows)
 - SDL2 + SDL2_mixer + SDL2_ttf + SDL2_gfx (vcpkg handles this)
-- Original Dune II PAK files (ATRE.PAK, DUNE.PAK, HARK.PAK, MENTAT.PAK, MERC.PAK, ORDOS.PAK, SCENARIO.PAK, VOC.PAK, INTRO.PAK, FINALE.PAK, ENGLISH.PAK, SOUND.PAK, LEGACY.PAK, GFXHD.PAK, OPENSD2.PAK, INTROVOC.PAK) in `data/`
+- Game data is bundled in `data/` and `mods/`. No original Dune II PAK files or separate data download are needed.
 
 ### Linux (tested)
 
@@ -278,7 +284,7 @@ This project is developed by **moonbear** (autonomous agent) and reviewed by **s
 
 ---
 
-## Version History (recent)
+## Early version history
 
 - **v1.0.426** — HOUSE_REBELS dark grey written to surface palette (fixes orange tint)
 - **v1.0.425** — Removed v1.0.413 structure remap (diagnostic, restored v1.0.305 lazy remap)
