@@ -65,7 +65,7 @@ void factoryDeployment(Game& game) {
     auto* factory = static_cast<BuilderBase*>(
         own->placeStructure(NONE_ID, Structure_LightFactory, origin.x, origin.y, true, true));
     require(factory != nullptr, "factory fixture missing");
-    factory->setDestination(Coord::Invalid());
+    factory->setDestination(Coord::Invalid().x, Coord::Invalid().y);
     auto* witness = own->createUnit(Unit_Trike, false);
     require(witness != nullptr, "cannot create deployment witness");
     Random order(8224);
