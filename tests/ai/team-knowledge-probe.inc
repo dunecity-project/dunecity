@@ -414,6 +414,20 @@ std::string ledgerBytes(Game& game) {
     return std::string(stream.getData(), stream.getDataLength());
 }
 
+void checkpointDoesNotObserve() {
+    World world(true, true);
+    require(world.game->getQuantBotKnowledge().empty(), "Cold checkpoint fixture already observed enemies");
+    const auto before = ledgerBytes(*world.game);
+    const auto orders = humanOrders();
+    const auto runtime = world.game->saveObserverRuntime();
+    require(ledgerBytes(*world.game) == before, "Taking a checkpoint made a new enemy observation");
+    require(humanOrders() == orders, "Taking a checkpoint changed human orders");
+    world.game->loadObserverRuntime(runtime);
+    require(ledgerBytes(*world.game) == before, "Restoring a cold checkpoint enriched enemy knowledge");
+    require(humanOrders() == orders, "Restoring a cold checkpoint changed human orders");
+    SDL_Log("TEAM_KNOWLEDGE_CASE: {\"phase\":\"checkpoint_read_only\",\"ledger_unchanged\":true,\"human_orders_unchanged\":true}");
+}
+
 struct LoadedGame {
     std::unique_ptr<Game> game;
     explicit LoadedGame(const std::string& path) {
@@ -437,6 +451,9 @@ void saveRoundtrip() {
     Uint32 savedCycle = 0;
     int team = 0;
     std::string savedLedger;
+    std::string savedRuntime;
+    Uint32 savedDangerCycle = 0;
+    GameStateDigest::Digest savedDigest;
     Orders savedOrders;
     {
         World world(true, true);
@@ -459,6 +476,10 @@ void saveRoundtrip() {
         savedLedger = ledgerBytes(*world.game);
         savedOrders = humanOrders();
         require(world.game->saveGame(path), "Real Game save failed for frozen team knowledge");
+        savedRuntime = world.game->saveObserverRuntime();
+        savedDangerCycle = world.bot->dangerUpdated;
+        savedDigest = world.game->computeStateDigest();
+        require(ledgerBytes(*world.game) == savedLedger, "Checkpoint capture changed frozen team knowledge");
         require(humanOrders() == savedOrders, "Game save changed existing human unit orders");
     }
     {
@@ -478,10 +499,15 @@ void saveRoundtrip() {
             "Roundtrip did not retain the distinct hidden live position/HP control");
         auto* bot = botFor(*loaded.game->getHouse(HOUSE_HARKONNEN));
         configure(*bot, true);
+        loaded.game->loadObserverRuntime(savedRuntime);
+        require(ledgerBytes(*loaded.game) == savedLedger && bot->dangerKnowledgeHonest
+            && bot->dangerUpdated == savedDangerCycle, "Honest observer checkpoint did not resume its exact knowledge/cache epoch");
+        require(GameStateDigest::describe(loaded.game->computeStateDigest()) == GameStateDigest::describe(savedDigest),
+                "Honest observer checkpoint changed the deterministic game state");
+        require(humanOrders() == savedOrders, "Honest observer restore changed human unit orders");
         refresh(*loaded.game, *bot);
         frozen(bot->knownEnemyKnowledge(), rememberedMobile);
         frozen(bot->knownEnemyKnowledge(), rememberedBuilding);
-        require(ledgerBytes(*loaded.game) == savedLedger, "Post-load hidden observation enriched frozen knowledge");
         expect(coverage(*bot, Coord(18, 30)), 0, 0, 0);
         expect(coverage(*bot, rememberedMobile.location), 200, 100, 1);
         report("real_game_save_load_frozen", *loaded.game, *bot, rememberedMobile.location);
@@ -573,6 +599,7 @@ void run(const std::string& mode) {
     if (mode == "assert") {
         coverageAndLifetime();
         alliedSightAndCapture();
+        checkpointDoesNotObserve();
         saveRoundtrip();
     } else if (mode == "scope") {
         scope();

@@ -579,7 +579,12 @@ void QuantBot::saveObserverRuntime(OutputStream& s) const {
     s.writeUint32(tacticalDanger.size()); for(auto v : tacticalDanger) s.writeUint32(v);
     s.writeUint32(harvesterDanger.size()); for(auto v : harvesterDanger) s.writeUint32(v);
     s.writeUint32(lossDanger.size()); for(auto v : lossDanger) s.writeUint32(v);
-    s.writeUint32(factoryClearance().size()); for(auto v : factoryClearance()) s.writeUint32(v);
+    // A checkpoint may materialize this pure cache, but must not observe the world or change modes.
+    if (factoryEnemyClearanceStale) {
+        TacticalSafetyPolicy::enemyClearanceInto(tacticalDanger, getMap().getSizeX(), getMap().getSizeY(), factoryEnemyClearance);
+        factoryEnemyClearanceStale = false;
+    }
+    s.writeUint32(factoryEnemyClearance.size()); for(auto v : factoryEnemyClearance) s.writeUint32(v);
     s.writeUint32(visibleHarvestLaunchers.size()); for(auto v : visibleHarvestLaunchers) s.writeUint32(v);
     s.writeUint32(visibleEnemyBases.size()); for(auto v : visibleEnemyBases) coord(v);
     s.writeUint32(builderPlaceLocations.size()); for(const auto& e : builderPlaceLocations) { s.writeUint32(e.first); s.writeUint32(e.second.size()); for(auto v : e.second) coord(v); }
@@ -726,7 +731,7 @@ void QuantBot::loadObserverRuntime(InputStream& s, bool hasKnowledgeProvenance) 
         visibleEnemyBases.clear();
         visibleHarvestLaunchers.clear();
         factoryEnemyClearance.clear();
-        factoryEnemyClearanceStale = true;
+        factoryEnemyClearanceStale = false;
         siteDangerCache.grid.reset();
         rocketCoverCache.grid.reset();
     }
