@@ -8,15 +8,18 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+import pwd
 import re
+import stat
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-QUEUE = Path.home() / '.local/bin/dunecity-queue'
+LAUNCHER = b'#!/bin/sh\nexec /usr/bin/python3 "$HOME/.local/share/dunecity-runner/queue.py" "$@"\n'
 MAX_AGE = 24 * 60 * 60
 PROPERTY = 'combined_gate_reuse'
 PROVENANCE = 'native_provenance'
@@ -38,12 +41,32 @@ def properties(element):
     return {item.get('name'): item.get('value') for item in element.findall('./properties/property')}
 
 
+def operator_queue():
+    user = pwd.getpwuid(os.getuid())
+    home = Path(user.pw_dir).resolve()
+    state = home / '.local/state/dunecity-queue'
+    override = os.environ.get('DUNECITY_QUEUE_STATE')
+    require(override is None or Path(override).expanduser().resolve() == state.resolve(),
+            'Refusing noncanonical queue-state environment')
+    launcher = (home / '.local/bin/dunecity-queue').resolve(strict=True)
+    info = launcher.stat()
+    require(launcher.is_relative_to(home) and stat.S_ISREG(info.st_mode)
+            and info.st_uid == os.getuid() and not info.st_mode & 0o022
+            and launcher.read_bytes() == LAUNCHER, 'Untrusted operator queue launcher')
+    # No inherited SDK overrides, Python search paths or shell startup hooks.
+    env = dict(HOME=str(home), USER=user.pw_name, LOGNAME=user.pw_name,
+               PATH='/usr/bin:/bin:/usr/sbin:/sbin', LANG='C.UTF-8',
+               PYTHONNOUSERSITE='1', DUNECITY_QUEUE_STATE=str(state))
+    return launcher, env
+
+
 def load_job(job, directory):
     """Caller-supplied JSON is a job hint, not authority for source, age or results."""
-    metadata = subprocess.check_output([str(QUEUE), 'aws-window', 'job', job], text=True)
+    launcher, env = operator_queue()
+    metadata = subprocess.check_output([str(launcher), 'aws-window', 'job', job], text=True, env=env)
     path = directory / (job + '.xml')
-    subprocess.run([str(QUEUE), 'report', job, '--junit', str(path)],
-                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
+    subprocess.run([str(launcher), 'report', job, '--junit', str(path)],
+                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True, env=env)
     return json.loads(metadata), path
 
 

@@ -1,11 +1,13 @@
 import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -147,6 +149,30 @@ class QualificationReuseTests(unittest.TestCase):
             reuse.verify_summary(summary, self.sha, now=self.now + reuse.MAX_AGE)
         with self.assertRaisesRegex(ValueError, 'identity differs'):
             reuse.verify_summary(summary, 'b' * 40, now=self.now)
+
+    def test_caller_state_and_home_cannot_redirect_canonical_evidence(self):
+        self.fixture()
+        home = self.build / 'operator'
+        launcher = home / '.local/bin/dunecity-queue'
+        script = home / '.local/share/dunecity-runner/queue.py'
+        launcher.parent.mkdir(parents=True)
+        script.parent.mkdir(parents=True)
+        launcher.write_bytes(reuse.LAUNCHER)
+        launcher.chmod(0o700)
+        script.write_text('import json,os,pathlib,sys\n'
+                          'assert \"PYTHONPATH\" not in os.environ\n'
+                          'assert os.environ[\"DUNECITY_QUEUE_STATE\"] == os.environ[\"HOME\"]+\"/.local/state/dunecity-queue\"\n'
+                          'if sys.argv[1]==\"aws-window\": print(json.dumps({\"source\":\"canonical\"}))\n'
+                          'else: pathlib.Path(sys.argv[-1]).write_text(\"<canonical/>\")\n')
+        user = SimpleNamespace(pw_dir=str(home), pw_name='unit-operator')
+        with patch.object(reuse.pwd, 'getpwuid', return_value=user):
+            with patch.dict(reuse.os.environ, dict(DUNECITY_QUEUE_STATE=str(self.gate)), clear=True):
+                with self.assertRaisesRegex(ValueError, 'noncanonical queue-state'):
+                    reuse.load_job('job', self.build)
+            with patch.dict(reuse.os.environ, dict(HOME=str(self.gate), PYTHONPATH=str(self.gate)), clear=True):
+                metadata, xml = reuse.load_job('job', self.build)
+                self.assertEqual('canonical', metadata['source'])
+                self.assertEqual('<canonical/>', xml.read_text())
 
 
 if __name__ == '__main__':
