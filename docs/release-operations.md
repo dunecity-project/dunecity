@@ -292,6 +292,16 @@ must remain explicit; do not invent a new tag merely to prove automation.
   plans and locally labelled unsigned reproductions are rejected, with no
   automatic test fallback. Official signing, package and live checks remain
   separate. No workflow binding or service is enabled by this code change.
+- Model-free per-HEAD preparation is `scripts/release-ready-prepare.py --cwd CHECKOUT
+  --sha FULL_SHA --owner OWNER --directory OUT --gitleaks PINNED_BINARY
+  --baseline-receipt CLEAR_PREFIX --baseline-sha256 PREFIX_DIGEST`. It performs a
+  real configure of that checkout's existing `build-int` and the pinned offline
+  history/full-blob credential scan together. `OUT/configure.json` and
+  `OUT/credential-clear.json` are the entry point's prerequisite inputs; any red
+  remains red. The trusted prefix must be an ancestor with the exact supplied
+  digest; it is never guessed from another branch. Evidence and scanner controls
+  stay outside source, with no raw secret logs/blob exports or provider calls.
+  This explicit command does not enable a watcher, AWS admission or publication.
 - When the `pc` cluster host is available, the same gate builds the exact candidate
   there with MSVC (`--machines pc`, one cheap test so the queue prepares the full
   tree) and needs it green (Main, 2026-11-30, after Windows-only compilation errors).
