@@ -140,28 +140,117 @@ def workspace(owner, *command):
             '--tests', '--wait', '--', *map(str, command)]
 
 
+def aws_window(scope, directory, sha, job, accepted):
+    """Own the opt-in SDK waiter without blocking other scope submissions."""
+    config = scope['aws_window']
+    path = directory / ('aws-window-' + job + '.json')
+    log_path = path.with_suffix('.log')
+    command = ['dunecity-queue', 'aws-window', 'run', '--job', job, '--sha', sha,
+               '--owner', config['owner'], '--receipt', str(directory / 'aws-selection.json'),
+               '--submission', str(directory / 'submission.json')]
+    if config['cheap']:
+        command.append('--cheap')
+    started = time.time()
+    result = dict(schema=1, scope='aws-window-client', sourceCommit=sha, job=job,
+                  status='RUNNING', command=command, started=started,
+                  acceptedToSupervisorSeconds=round(started - accepted, 6), log=str(log_path))
+    save(path, result)
+    with log_path.open('w') as log:
+        try:
+            code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT).returncode
+        except OSError as error:
+            code = 127
+            result['error'] = str(error)
+        result['exit_code'] = code
+        def query():
+            try:
+                state = json.loads(subprocess.check_output(
+                    ['dunecity-queue', 'aws-window', 'job', job], text=True, stderr=log))
+                if not isinstance(state, dict) or not isinstance(state.get('terminal'), bool):
+                    raise ValueError('SDK returned no authoritative terminal state')
+                return state
+            except (OSError, subprocess.CalledProcessError, ValueError) as error:
+                result.setdefault('queryErrors', []).append(str(error))
+                save(path, result)
+                return None
+        # Never infer job state from the SDK exit or our queue client's PID.
+        state = query()
+        result['jobStateAtSupervisorExit'] = state
+        if state is None or not state['terminal']:
+            # Canonical cancel reads state under its writer lock: terminal jobs
+            # are unchanged even if the SDK reader is unavailable or races completion.
+            cancelled = subprocess.run(['dunecity-queue', 'cancel', job],
+                                       stdout=log, stderr=subprocess.STDOUT)
+            waited = subprocess.run(['dunecity-queue', 'wait', job],
+                                    stdout=log, stderr=subprocess.STDOUT)
+            acknowledged = query()
+            # Canonical wait returns 0/1 only after terminal acknowledgement;
+            # 2 means missing job. Do not invent a final state when query failed.
+            terminal = (acknowledged['terminal'] if acknowledged is not None
+                        else waited.returncode in (0, 1))
+            result.update(status='HELD', cancelExitCode=cancelled.returncode,
+                          waitExitCode=waited.returncode, cancellationAcknowledged=terminal,
+                          finalJobState=acknowledged, reconciliationRequired=not terminal,
+                          error='AWS window exited {}; owned reconciliation {}'.format(
+                              code, 'acknowledged' if terminal else 'NOT acknowledged'))
+        else:
+            result['status'] = 'PASS' if code == 0 else 'FAIL'
+            if code:
+                result['error'] = 'AWS window exited {} with job {}'.format(code, state['state'])
+        if result.get('queryErrors'):
+            result['error'] += '; authoritative query failed: ' + '; '.join(result['queryErrors'])
+    result.update(finished=time.time())
+    save(path, result)
+    return result
+
+
 def execute(scope, directory, sha):
     """A refusal or failure is one result, not permission to omit other scopes."""
     row = dict(check=scope['name'], sourceCommit=sha, status='FAIL', jobs=[],
                command=scope['command'], started=time.time())
     path = directory / (scope['name'] + '.json')
     save(path, row)
+    window_pool = None
+    window_futures = []
     try:
         with (directory / (scope['name'] + '.log')).open('w') as log:
-            process = subprocess.Popen(scope['command'], stdout=subprocess.PIPE,
-                                       stderr=subprocess.STDOUT, text=True)
-            for line in process.stdout:
-                log.write(line)
-                log.flush()
-                match = JOB.fullmatch(line.strip())
-                if match and match[1] not in row['jobs']:
-                    row['jobs'].append(match[1])
-                    save(path, row)
-                    with PRINT_LOCK:
-                        print('ACCEPTED {} {}'.format(scope['name'], match[1]), flush=True)
-            code = process.wait()
+            if scope.get('aws_window'):
+                row.update(status='HELD', coverageComplete=False)
+                for action in ('run', 'job'):
+                    subprocess.run(['dunecity-queue', 'aws-window', action, '--help'],
+                                   stdout=log, stderr=subprocess.STDOUT, check=True)
+                row['status'] = 'FAIL'
+                row.pop('coverageComplete')
+            with subprocess.Popen(scope['command'], stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True) as process:
+                for line in process.stdout:
+                    log.write(line)
+                    log.flush()
+                    match = JOB.fullmatch(line.strip())
+                    if match and match[1] not in row['jobs']:
+                        row['jobs'].append(match[1])
+                        row['acceptedAt'] = time.time()
+                        save(path, row)
+                        if scope.get('aws_window'):
+                            if window_pool is None:
+                                window_pool = ThreadPoolExecutor(max_workers=1)
+                            window_futures.append(window_pool.submit(
+                                aws_window, scope, directory, sha, match[1], row['acceptedAt']))
+                        with PRINT_LOCK:
+                            print('ACCEPTED {} {}'.format(scope['name'], match[1]), flush=True)
+                code = process.wait()
             if not row['jobs']:
                 raise ValueError('No durable queue receipt; inspect scope log (exit {})'.format(code))
+            windows = [future.result() for future in window_futures]
+            held = any(window['status'] == 'HELD' for window in windows)
+            if windows:
+                row['awsWindows'] = windows
+                failed = [window for window in windows if window['status'] != 'PASS']
+                if failed:
+                    code = code or failed[0]['exit_code'] or 1
+                    row['error'] = '; '.join(window['error'] for window in failed)
+                if held:
+                    row['coverageComplete'] = False
             # Pinned CTest's workspace wrapper already waited and reported. A
             # local queue submission is acceptance only, even with --wait outside.
             if scope.get('local_result'):
@@ -178,13 +267,24 @@ def execute(scope, directory, sha):
                     xml = directory / (job + '.xml')
                     report = subprocess.run(['dunecity-queue', 'report', job, '--junit', str(xml)],
                                             stdout=log, stderr=subprocess.STDOUT)
-                    row['failures'].extend(junit_failures(xml, scope['tests']))
+                    if held:
+                        # An acknowledged resource refusal is never qualified.
+                        # Preserve actual partial failures without claiming the
+                        # unexecuted frozen cases passed.
+                        cases = ET.parse(xml).getroot().iter('testcase')
+                        row['failures'].extend(case.attrib['name'] for case in cases
+                            if any(case.find(tag) is not None for tag in ('failure', 'error', 'skipped')))
+                    else:
+                        row['failures'].extend(junit_failures(xml, scope['tests']))
                     code = code or report.returncode
                 if row['failures']:
                     code = code or 1
-            row.update(exit_code=code, status='PASS' if code == 0 else 'FAIL')
-    except (OSError, ValueError, KeyError, ET.ParseError) as error:
+            row.update(exit_code=code, status='HELD' if held else 'PASS' if code == 0 else 'FAIL')
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, ET.ParseError) as error:
         row.update(exit_code=1, error=str(error))
+    finally:
+        if window_pool is not None:
+            window_pool.shutdown(wait=True)
     row.update(finished=time.time())
     row['seconds'] = round(row['finished'] - row['started'], 2)
     save(path, row)
@@ -282,6 +382,8 @@ def main(argv=None):
     parser.add_argument('--aws-machines', nargs='+', choices=('aws', 'aws-mel2', 'aws-mel4'),
                         default=['aws', 'aws-mel2', 'aws-mel4'])
     parser.add_argument('--mini-only', action='store_true', help='Report AWS HELD, never a combined green')
+    parser.add_argument('--aws-window', action='store_true',
+                        help='Opt in to the reviewed bounded AWS-window SDK (default OFF)')
     parser.add_argument('--priority', type=int, default=110)
     parser.add_argument('--budget-gb', type=float, default=8, help='Peak growth budget above the 60 GB reserve')
     parser.add_argument('--local', action='store_true', help=argparse.SUPPRESS)
@@ -333,6 +435,8 @@ def main(argv=None):
                             '-R', regex, '-L', 'nightly', '-LE', 'network')
         scopes.append(dict(name=name, command=command,
                            tests=[test['name'] for test in plan['tests'] if re.fullmatch(regex, test['name'])]))
+        if name == 'aws-selection' and args.aws_window:
+            scopes[-1]['aws_window'] = dict(owner=args.owner, cheap=args.aws_machines == ['aws'])
     command = workspace(args.owner, 'dunecity-queue', 'submit', '--local', '--cwd', snapshot,
                         '--owner', args.owner, '--tag', tag + '-mac-package-cold-seat', '--purpose', 'mac',
                         '--priority', args.priority, '--slots', '4', '--', sys.executable,
@@ -341,7 +445,8 @@ def main(argv=None):
                         '--vcpkg-root', args.vcpkg_root)
     scopes.append(dict(name='mac-package-cold-seat', command=command, local_result=str(local_result)))
     save(args.directory / 'submission.json', dict(sourceCommit=args.sha, owner=args.owner,
-         quickTests=quick_count, awsTests=game_count, scratch=scratch, scopes=scopes))
+         quickTests=quick_count, awsTests=game_count, scratch=scratch, scopes=scopes,
+         managedAwsWindow=args.aws_window))
     rows = run_wave(scopes, args.directory, args.sha)
     if args.mini_only:
         rows.append(dict(check='aws-selection', sourceCommit=args.sha, status='HELD', jobs=[],
