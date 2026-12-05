@@ -202,6 +202,7 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
     int nearestThreat=std::numeric_limits<int>::max();
     for (Uint32 id:visibleHarvestLaunchers) {
         const auto* enemy=getObject(id);
+        if (enemy && honestEnemyKnowledgeActive() && !currentlyObserves(enemy, getHouse()->getTeamID())) continue;
         if (!enemy || enemy->getHealth()<=0 || !enemy->canAttack(harvester)
             || (!preserve && !enemy->isVisible(getHouse()->getTeamID()))
             || enemy->getOwner()->getTeamID()==getHouse()->getTeamID()) continue;

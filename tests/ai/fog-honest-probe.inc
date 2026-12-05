@@ -82,13 +82,29 @@ struct World {
         const Uint32 end = game->getGameCycleCount() + MILLI2CYCLES(milliseconds);
         while (game->getGameCycleCount() < end) game->updateGameState();
     }
+    std::optional<QuantBot::Sighting> sighting(const UnitBase& unit) const {
+        if (honest && fog) {
+            const auto& contacts = bot->knownEnemyKnowledge().contacts;
+            const auto it = contacts.find(unit.getObjectID());
+            if (it != contacts.end() && it->second.groundFighter)
+                return QuantBot::Sighting{it->second.value, it->second.observed};
+            return std::nullopt;
+        }
+        const auto it = bot->enemySightings.find(unit.getObjectID());
+        return it == bot->enemySightings.end() ? std::nullopt : std::optional<QuantBot::Sighting>(it->second);
+    }
+    size_t memoryCount() const {
+        if (!honest || !fog) return bot->enemySightings.size();
+        const auto& contacts = bot->knownEnemyKnowledge().contacts;
+        return std::count_if(contacts.begin(), contacts.end(), [](const auto& entry) { return entry.second.groundFighter; });
+    }
     Json memory(const UnitBase& unit) const {
         Json result = Json::object();
-        const auto it = bot->enemySightings.find(unit.getObjectID());
-        result["exists"] = it != bot->enemySightings.end();
-        if (it != bot->enemySightings.end()) {
-            result["value"] = std::to_string(it->second.value);
-            result["cycle"] = int(it->second.cycle);
+        const auto found = sighting(unit);
+        result["exists"] = bool(found);
+        if (found) {
+            result["value"] = std::to_string(found->value);
+            result["cycle"] = int(found->cycle);
         }
         return result;
     }
@@ -138,12 +154,11 @@ std::uint64_t diagnose(bool fog, bool enabled = false) {
     require(world.bot->surveyArmy(world.tracked).frontAnchor == world.tracked->getLocation()
             && seen.at("hostile_units").integer() == 1,
             "Visible enemy did not enter both production survey paths");
-    const auto remembered = world.bot->enemySightings.at(world.tracked->getObjectID());
+    const auto remembered = world.sighting(*world.tracked).value();
     const auto frozenMemory = [&] {
         if (!enabled || !fog) return;
-        const auto found = world.bot->enemySightings.find(world.tracked->getObjectID());
-        require(found != world.bot->enemySightings.end()
-                && found->second.value == remembered.value && found->second.cycle == remembered.cycle,
+        const auto found = world.sighting(*world.tracked);
+        require(found && found->value == remembered.value && found->cycle == remembered.cycle,
                 "Unseen movement/health refreshed the remembered observation");
     };
     world.scout->doMove2Pos(38, 30, true);
@@ -174,23 +189,21 @@ std::uint64_t diagnose(bool fog, bool enabled = false) {
     if (fog) require(!world.sees(*world.never), "Never-seen enemy became observed");
     world.sample("never_seen", *world.never);
     frozenMemory();
-    if (enabled && fog) require(world.bot->enemySightings.count(world.never->getObjectID()) == 0,
-                                "Never-seen enemy entered remembered sightings");
+    if (enabled && fog) require(!world.sighting(*world.never), "Never-seen enemy entered remembered sightings");
     world.advance(ForceConcentrationPolicy::kSightingMemoryMs + 1000);
     if (fog) require(!world.sees(*world.tracked) && !world.sees(*world.never), "Memory-age control regained sight");
     world.sample("after_memory_age", *world.tracked);
     world.sample("never_seen_after_memory_age", *world.never);
-    if (enabled && fog) require(world.bot->enemySightings.empty(), "Unseen memory did not age out at the native deadline");
+    if (enabled && fog) require(world.memoryCount() == 0, "Unseen memory did not age out at the native deadline");
     world.scout->doMove2Pos(20, 30, true);
     world.until([&] { return world.sees(*world.tracked); }, "Scout did not naturally reacquire the enemy");
     const auto reacquired = world.sample("reacquired", *world.tracked);
-    require(world.bot->enemySightings.at(world.tracked->getObjectID()).value < remembered.value,
+    require(world.sighting(*world.tracked)->value < remembered.value,
             "Legitimate reacquisition did not observe the changed health");
     if (enabled && fog) {
-        require(world.bot->enemySightings.at(world.tracked->getObjectID()).cycle > remembered.cycle,
+        require(world.sighting(*world.tracked)->cycle > remembered.cycle,
                 "Legitimate reacquisition did not refresh time");
-        require(reacquired.at("hostile_units").integer() == 1
-                && world.bot->enemySightings.count(world.never->getObjectID()) == 0,
+        require(reacquired.at("hostile_units").integer() == 1 && !world.sighting(*world.never),
                 "Reacquisition also revealed the still-unseen enemy");
     }
     return ProbeDigest::deep(*world.game);
@@ -205,8 +218,7 @@ void edgeCases(bool enabled) {
     world.never = world.spawn(*world.enemy, Unit_Tank, neverAt);
     const auto cold = world.sample("early_unexplored", *world.never);
     if (enabled) {
-        require(!world.bot->outnumberedByObservedArmy()
-                && world.bot->enemySightings.count(world.never->getObjectID()) == 0,
+        require(!world.bot->outnumberedByObservedArmy() && !world.sighting(*world.never),
                 "Unexplored tiles were treated as seen before the fog clock aged");
         require(world.bot->surveyArmy(world.never).frontAnchor == world.tracked->getLocation()
                 && cold.at("hostile_units").integer() == 1,

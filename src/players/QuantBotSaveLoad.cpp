@@ -632,9 +632,10 @@ void QuantBot::saveObserverRuntime(OutputStream& s) const {
     }
     s.writeUint32(orderedBuildings.size());
     for(const auto& e : orderedBuildings) { s.writeUint32(e.first); s.writeUint32(e.second.item); s.writeUint32(e.second.cycle); }
+    s.writeBool(dangerKnowledgeHonest);
 }
 
-void QuantBot::loadObserverRuntime(InputStream& s) {
+void QuantBot::loadObserverRuntime(InputStream& s, bool hasKnowledgeProvenance) {
     const auto count=[&]() { auto n=s.readUint32(); if(n>262144) throw std::runtime_error("Oversized spectator AI state"); return n; };
     const auto coord=[&]() { Coord v; v.x=s.readSint32(); v.y=s.readSint32(); return v; };
     lastPoliceBudgetReviewCycle=s.readUint32();
@@ -716,4 +717,17 @@ void QuantBot::loadObserverRuntime(InputStream& s) {
     }
     // The plot cache is rebuilt from the restored yards on first use.
     housePlansCycle=std::numeric_limits<Uint32>::max();
+    dangerKnowledgeHonest = hasKnowledgeProvenance && s.readBool();
+    if (honestEnemyKnowledgeActive() && !dangerKnowledgeHonest) {
+        // Only legacy/omniscient supplemental caches need rebuilding; honest checkpoints resume exactly.
+        dangerUpdated = std::numeric_limits<Uint32>::max();
+        tacticalDanger.clear();
+        harvesterDanger.clear();
+        visibleEnemyBases.clear();
+        visibleHarvestLaunchers.clear();
+        factoryEnemyClearance.clear();
+        factoryEnemyClearanceStale = true;
+        siteDangerCache.grid.reset();
+        rocketCoverCache.grid.reset();
+    }
 }

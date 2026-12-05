@@ -5523,6 +5523,7 @@ bool Game::loadSaveGame(InputStream& stream) {
     
     // Store version for backward-compatible loading
     this->loadedSavegameVersion = savegameVersion;
+    quantBotKnowledge.clear();
 
     std::string duneVersion = stream.readString();
 
@@ -6001,6 +6002,7 @@ bool Game::loadSaveGame(InputStream& stream) {
     // load triggers
     logLoadStage("triggers");
     triggerManager.load(stream);
+    if (savegameVersion >= SAVEGAMEVERSION_QUANTBOT_KNOWLEDGE) quantBotKnowledge.load(stream, *currentGameMap);
 
     // CommandManager is at the very end of the file. DO NOT CHANGE THIS!
     logLoadStage("command history");
@@ -6189,6 +6191,7 @@ void Game::saveGame(OutputStream& fs) {
 
     // save triggers
     triggerManager.save(fs);
+    quantBotKnowledge.save(fs);
 
     // CommandManager is at the very end of the file. DO NOT CHANGE THIS!
     cmdManager.save(fs);
@@ -8691,6 +8694,7 @@ GameStateDigest::Digest Game::computeStateDigest() const {
             houses.mixUint8(pHouse->isTechResearchPaused() ? 1 : 0);
         }
     }
+    if (!quantBotKnowledge.empty()) houses.mixInt64(static_cast<std::int64_t>(quantBotKnowledge.stateHash()));
     digest.houseHash = houses.value();
 
     // An installment upgrade can pause on a sub-credit payment that changes no displayed
@@ -9094,7 +9098,8 @@ std::string Game::saveObserverRuntime() const {
     // Version 8 preserves the lower-difficulty aircraft sortie permissions and
     // recent asset-attack contacts in QuantBot's supplemental runtime.
     // Version 9 preserves sustained repair-capacity pressure across observer joins.
-    out.writeUint32(9); out.writeUint32(gameCycleCount);
+    // Version 10 records whether a bot's restored danger caches came from honest observations.
+    out.writeUint32(10); out.writeUint32(gameCycleCount);
     out.writeUint32(negotiatedBudget); out.writeUint32(cmdManager.getNetworkCycleBuffer());
     out.writeUint32(currentGameMap->getPathingRevision());
     out.writeUint32(carryOverTokens);
@@ -9150,7 +9155,7 @@ std::string Game::saveObserverRuntime() const {
 void Game::loadObserverRuntime(const std::string& bytes) {
     IMemoryStream in(bytes.data(),bytes.size());
     const auto runtimeVersion=in.readUint32();
-    if((runtimeVersion!=9) || in.readUint32()!=gameCycleCount) throw std::runtime_error("Invalid spectator checkpoint cycle");
+    if((runtimeVersion!=9 && runtimeVersion!=10) || in.readUint32()!=gameCycleCount) throw std::runtime_error("Invalid spectator checkpoint cycle");
     // The checkpoint replaces this instance's unit set, so the derived carrier index describes
     // units that may no longer exist. Rebuilt on first use after this.
     invalidateCarryallCandidateIds();
@@ -9219,7 +9224,7 @@ void Game::loadObserverRuntime(const std::string& bytes) {
     for(Uint32 i=0;i<bots;++i) {
         const auto id=in.readUint8(); auto* bot=dynamic_cast<QuantBot*>(getPlayerByID(id));
         if(!bot || !seenBots.insert(id).second) throw std::runtime_error("Invalid spectator AI");
-        bot->loadObserverRuntime(in);
+        bot->loadObserverRuntime(in, runtimeVersion>=10);
     }
     for(const auto& h : house) {
         if(in.readBool() != (h != nullptr)) throw std::runtime_error("Invalid spectator house state");

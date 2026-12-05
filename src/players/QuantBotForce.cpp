@@ -633,17 +633,35 @@ void QuantBot::vanillaReactiveSurvey(QuantBotVanillaPolicy::Observation& receipt
     if (weakest >= 0) *firstTeam = teams[weakest].id;
 }
 
+bool QuantBot::honestEnemyKnowledgeActive() const {
+    return botConfig().force.fogHonestSightings
+        && currentGame->getGameInitSettings().getGameOptions().fogOfWar;
+}
+
+const QuantBotKnowledge::Team& QuantBot::knownEnemyKnowledge() const {
+    if (dangerKnowledgeHonest != honestEnemyKnowledgeActive()) refreshTacticalDanger();
+    return currentGame->getQuantBotKnowledge().observe(*currentGame, getMap(), getHouse()->getTeamID());
+}
+
 bool QuantBot::currentlyObserves(const ObjectBase* object, int team) const {
-    if (!object->isVisible(team)) return false;
-    if (!botConfig().force.fogHonestSightings
-        || !currentGame->getGameInitSettings().getGameOptions().fogOfWar) return true;
-    const Coord at = object->getLocation();
-    if (!currentGameMap->tileExists(at)) return false; // Aircraft can circle beyond the map edge.
-    const auto* tile = currentGameMap->getTile(at);
-    return tile->isExploredByTeam(team) && !tile->isFoggedByTeam(team);
+    if (!honestEnemyKnowledgeActive()) return object->isVisible(team);
+    return QuantBotKnowledge::currentlyObserves(*object, getMap(), team);
 }
 
 bool QuantBot::outnumberedByObservedArmy() const {
+    if (honestEnemyKnowledgeActive()) {
+        const auto& knowledge = knownEnemyKnowledge();
+        std::map<int, int64_t> hostile;
+        for (const auto& [id, contact] : knowledge.contacts)
+            if (contact.current && contact.groundFighter
+                && QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID()))
+                hostile[currentGame->getHouse(contact.owner)->getTeamID()] += contact.value;
+        int64_t strongest = 0;
+        for (const auto& [team, value] : hostile) strongest = std::max(strongest, value);
+        if (knowledge.rejected) traceDecision("fog_honest_sightings", AITelemetry::Record()
+            .set("site", "observed_army").set("rejected", knowledge.rejected).set("known_value", strongest));
+        return Force::outnumbered(ownGroundArmyValue(), strongest);
+    }
     // Against the strongest enemy team in view, not every enemy summed (see enemyThreatEstimate).
     const int myTeam = getHouse()->getTeamID();
     int64_t own = 0;
@@ -669,6 +687,13 @@ bool QuantBot::outnumberedByObservedArmy() const {
 }
 
 void QuantBot::updateEnemySightings() {
+    if (honestEnemyKnowledgeActive()) {
+        const auto& knowledge = knownEnemyKnowledge();
+        if (knowledge.rejected) traceDecision("fog_honest_sightings", AITelemetry::Record()
+            .set("site", "sighting_refresh").set("rejected", knowledge.rejected)
+            .set("remembered_units", knowledge.contacts.size()));
+        return;
+    }
     const int myTeam = getHouse()->getTeamID();
     const Uint32 now = getGameCycleCount();
     int rejected = 0;
@@ -694,6 +719,16 @@ void QuantBot::updateEnemySightings() {
 }
 
 int64_t QuantBot::enemyThreatEstimate() const {
+    if (honestEnemyKnowledgeActive()) {
+        std::map<int, int64_t> teams;
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+            if (contact.groundFighter && QuantBotKnowledge::recent(contact, getGameCycleCount())
+                && QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID()))
+                teams[currentGame->getHouse(contact.owner)->getTeamID()] += contact.value;
+        int64_t strongest = 0;
+        for (const auto& [team, value] : teams) strongest = std::max(strongest, value);
+        return strongest;
+    }
     // The remembered army of the strongest single enemy team. In a 1v1 or against one alliance
     // that is every remembered fighter; in a free-for-all the other houses fight each other as
     // much as us, and summing them made every house permanently "outnumbered" (three equal
@@ -1603,11 +1638,20 @@ int QuantBot::finishTargetTeam(const UnitBase* lead) const {
             team.distance = team.structures == 1 ? distance : std::min(team.distance, distance);
         }
     }
-    for (const auto& [id, sighting] : enemySightings)
-        if (const auto* unit = getObject(id); unit && unit->getOwner()) {
-            const auto found = teams.find(unit->getOwner()->getTeamID());
-            if (found != teams.end()) found->second.army += sighting.value;
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            if (!contact.groundFighter || !QuantBotKnowledge::recent(contact, getGameCycleCount())
+                || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
+            const auto found = teams.find(currentGame->getHouse(contact.owner)->getTeamID());
+            if (found != teams.end()) found->second.army += contact.value;
         }
+    } else {
+        for (const auto& [id, sighting] : enemySightings)
+            if (const auto* unit = getObject(id); unit && unit->getOwner()) {
+                const auto found = teams.find(unit->getOwner()->getTeamID());
+                if (found != teams.end()) found->second.army += sighting.value;
+            }
+    }
     const Force::TeamStrength* weakest = nullptr;
     for (const auto& [id, team] : teams) {
         const bool prefer = weakest
@@ -2092,6 +2136,7 @@ void QuantBot::loadDefenceMemory(InputStream& stream) {
         for (Uint32 m = 0; m < members; ++m) muster.members.insert(stream.readUint32());
         musters.push_back(std::move(muster));
     }
+    if (honestEnemyKnowledgeActive()) enemySightings.clear();
     estimateCycle = perimeterCycle = std::numeric_limits<Uint32>::max();
 }
 

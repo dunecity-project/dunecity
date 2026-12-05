@@ -46,6 +46,7 @@
 #include <structures/PlacementReservationPolicy.h>
 
 #include <DataTypes.h>
+#include <players/QuantBotKnowledge.h>
 #include <memory>
 
 #include <stdarg.h>
@@ -205,6 +206,9 @@ public:
         \return the house with id houseID
     */
     House* getHouse(int houseID) {
+        return house[houseID].get();
+    }
+    const House* getHouse(int houseID) const {
         return house[houseID].get();
     }
 
@@ -391,6 +395,7 @@ public:
     ObjectBase* loadObject(InputStream& stream, Uint32 objectID);
 
     inline ObjectManager& getObjectManager() { return objectManager; };
+    QuantBotKnowledge& getQuantBotKnowledge() { return quantBotKnowledge; }
     inline GameInterface& getGameInterface() { return *pInterface; };
     DuneCity::CitySimulation* getCitySimulation() { return citySimulation_.get(); }
     bool isCitySimEnabled() const { return citySimEnabled_; }
@@ -1333,6 +1338,7 @@ private:
     DuneCity::CityOverlayMode currentCityOverlay_ = DuneCity::CityOverlayMode::None; ///< Current city data overlay mode
 
     ObjectManager       objectManager;          ///< This manages all the object and maps object ids to the actual objects
+    QuantBotKnowledge   quantBotKnowledge;      ///< Team observations, never shared between matches.
 
     CommandManager      cmdManager;             ///< This is the manager for all the game commands (e.g. moving a unit)
 

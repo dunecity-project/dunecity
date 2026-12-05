@@ -317,6 +317,7 @@ target_sources(dunecity
         players/QuantBotBlob.cpp
         players/QuantBotAirlift.cpp
         players/QuantBotForce.cpp
+        players/QuantBotKnowledge.cpp
         players/QuantBotStyle.cpp
         players/QuantBotStrategy.cpp
         players/QuantBotAir.cpp

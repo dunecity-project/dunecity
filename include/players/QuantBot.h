@@ -33,6 +33,7 @@
 class Harvester;
 class ZoneStructure;
 #include <players/QuantBotConfig.h>
+#include <players/QuantBotKnowledge.h>
 #include <players/QuantBotCityCampaignPolicy.h>
 #include <players/CampaignDifficultyPolicy.h>
 #include <players/EasiestPolicy.h>
@@ -99,7 +100,7 @@ public:
     /// A block saved by that version is the current block without exactly these bytes.
     void saveTailsAfter(OutputStream& stream, Uint32 version) const;
     void saveObserverRuntime(OutputStream& stream) const;
-    void loadObserverRuntime(InputStream& stream);
+    void loadObserverRuntime(InputStream& stream, bool hasKnowledgeProvenance = true);
     /// Read-only receipt from the last normal build pass; inspecting it never runs AI planning.
     const QuantBotVanillaPolicy::Observation& vanillaBoomObservation() const { return vanillaBoomReceipt; }
     bool isStorageOverflowRecovering() const { return storageOverflowRecovery; }
@@ -981,7 +982,7 @@ private:
     std::vector<PlannedStructure> cityProductionPlots;
     bool planningCityProductionPlots = false;
     struct RecentStructureLoss { Coord location; Coord size; Uint32 cycle; Uint32 item; };
-    std::vector<int> tacticalDanger, harvesterDanger, lossDanger;
+    mutable std::vector<int> tacticalDanger, harvesterDanger, lossDanger;
     /// TacticalSafetyPolicy::enemyClearance(tacticalDanger): read through factoryClearance().
     /// refreshTacticalDanger() only marks it stale; the two map-sized passes run when a
     /// placement (or the save) reads it. tacticalDanger changes only in that refresh and
@@ -989,13 +990,14 @@ private:
     mutable std::vector<int> factoryEnemyClearance;
     mutable bool factoryEnemyClearanceStale = false;
     const std::vector<int>& factoryClearance() const;
-    std::vector<Coord> visibleEnemyBases;
-    std::vector<Uint32> visibleHarvestLaunchers;
+    mutable std::vector<Coord> visibleEnemyBases;
+    mutable std::vector<Uint32> visibleHarvestLaunchers;
     struct GroundTurretContact { Coord at; int value; int weaponRange; };
     // Refilled by the build's shared visible-unit survey before every use.
     // Transient scratch, not an inter-pass cache or supplemental save field.
     std::vector<GroundTurretContact> visibleGroundTurretThreats;
-    Uint32 dangerUpdated = std::numeric_limits<Uint32>::max();
+    mutable Uint32 dangerUpdated = std::numeric_limits<Uint32>::max();
+    mutable bool dangerKnowledgeHonest = false;
     /// A finished building no safe site could take: the yard (builder ID) and the cycle it was
     /// first held for want of one. After kHeldThreatGrace the yard searches with
     /// placementToleratesThreat, so a base inside enemy turret range (Stefan's acantplace.dls:
@@ -1044,12 +1046,12 @@ private:
     /// Probe-only: the enemy spacing before protocol 141, as BuildUpToEnemy=false gives it.
     bool oldEnemySpacing = false;
     bool usesOldEnemySpacing() const { return oldEnemySpacing || !botConfig().force.buildUpToEnemy; }
-    Uint32 lastSafetyTrace = std::numeric_limits<Uint32>::max();
+    mutable Uint32 lastSafetyTrace = std::numeric_limits<Uint32>::max();
     struct HarvesterSafety { Uint32 nextCheck = 0, retreatUntil = 0; Coord lastLocation = Coord::Invalid(), plannedDestination = Coord::Invalid(); bool controlled = false; };
-    std::map<Uint32, HarvesterSafety> harvesterSafety;
+    mutable std::map<Uint32, HarvesterSafety> harvesterSafety;
     struct UnsafeField { Coord location; Uint32 cycle; };
-    std::vector<UnsafeField> unsafeFields;
-    void refreshTacticalDanger();
+    mutable std::vector<UnsafeField> unsafeFields;
+    void refreshTacticalDanger() const;
     int dangerAt(Coord pos, Coord size = Coord(1, 1), bool losses = false) const;
     /// A building site's view of enemy fire (game rule, every AI; TacticalSafetyPolicy.h, "Rocket Turret
     /// range"). `danger` is tacticalDanger without observed enemy Rocket Turrets: tacticalDanger, except on
@@ -1662,8 +1664,9 @@ private:
     bool outnumberedByObservedArmy() const;
     /// Object visibility also encodes deployment/cloaking, not current tile sight.
     bool currentlyObserves(const ObjectBase* object, int team) const;
-    /// The remembered enemy army: every enemy mobile ground fighter seen within the last
-    /// kSightingMemoryMs that still exists, at its health-weighted value when last seen.
+    bool honestEnemyKnowledgeActive() const;
+    const QuantBotKnowledge::Team& knownEnemyKnowledge() const;
+    /// Legacy OFF-path army memory. Honest mode reads the shared team ledger instead.
     struct Sighting { int64_t value = 0; Uint32 cycle = 0; };
     std::map<Uint32, Sighting> enemySightings;
     /// Records the visible enemy fighters and forgets the dead and the long unseen (unit pass).
