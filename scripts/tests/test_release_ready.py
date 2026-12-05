@@ -19,6 +19,133 @@ spec.loader.exec_module(gate)
 
 
 class ReleaseReadyTests(unittest.TestCase):
+    def window_scope(self, mode, *, managed=True, cheap=False, other_failure=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tool = root / 'dunecity-queue'
+            tool.write_text('#!' + sys.executable + '\n' + r'''import json, os, pathlib, sys, time
+root = pathlib.Path(os.environ['RELEASE_READY_WINDOW_TEST_ROOT'])
+config = json.loads((root / 'config.json').read_text())
+args = sys.argv[1:]
+job = '20261205T000001-release-ready-unit-123abc'
+state_path = root / 'job.json'
+def save(state):
+    state_path.write_text(json.dumps(dict(id=job, source=config['sha'],
+        owner=config['owner'], **state)))
+def state():
+    return json.loads(state_path.read_text())
+if args[0] == 'ctest':
+    save(dict(state='active', terminal=False))
+    print(job, flush=True)
+    print(job, flush=True)
+    if config['mode'] == 'manual':
+        save(dict(state='done', terminal=True))
+    else:
+        deadline = time.monotonic() + 5
+        while not (root / 'release-client').exists():
+            if time.monotonic() >= deadline:
+                save(dict(state='failed', terminal=True))
+                raise SystemExit(1)
+            time.sleep(0.01)
+    raise SystemExit(0 if state()['state'] == 'done' else 1)
+if args[:2] == ['aws-window', 'run']:
+    receipt = json.loads(pathlib.Path(args[args.index('--receipt') + 1]).read_text())
+    frozen = json.loads(pathlib.Path(args[args.index('--submission') + 1]).read_text())
+    assert receipt['jobs'] == [job] and 'finished' not in receipt
+    assert receipt['sourceCommit'] == frozen['sourceCommit'] == config['sha']
+    assert frozen['owner'] == config['owner']
+    assert ('--cheap' in args) == config['cheap']
+    with (root / 'window-calls').open('a') as stream:
+        stream.write('admitted\n')
+    if config['mode'] in ('refuse', 'early-zero'):
+        raise SystemExit(2 if config['mode'] == 'refuse' else 0)
+    assert not state()['terminal'], 'window started after the queue client finished'
+    save(dict(state='failed' if config['mode'] == 'terminal-red' else 'done', terminal=True))
+    raise SystemExit(1 if config['mode'] == 'terminal-red' else 0)
+if args[:2] == ['aws-window', 'job']:
+    current = state()
+    if current['terminal']:
+        (root / 'release-client').touch()
+    print(json.dumps(current))
+    raise SystemExit(0)
+if args[0] == 'cancel':
+    if state()['terminal']:
+        (root / 'cancelled-terminal-job').touch()
+    else:
+        save(dict(state='cancelling', terminal=False))
+        (root / 'cancel-requested').touch()
+    raise SystemExit(0)
+if args[0] == 'wait':
+    assert (root / 'cancel-requested').exists()
+    save(dict(state='cancelled', terminal=True))
+    (root / 'cancel-acknowledged').touch()
+    (root / 'release-client').touch()
+    raise SystemExit(1)
+if args[0] == 'report':
+    current = state()
+    body = '' if current['state'] == 'cancelled' else (
+        '<testcase name="seat"><failure/></testcase>' if current['state'] == 'failed'
+        else '<testcase name="seat"/>')
+    pathlib.Path(args[args.index('--junit') + 1]).write_text('<testsuite>' + body + '</testsuite>')
+    raise SystemExit(0 if current['state'] == 'done' else 1)
+raise SystemExit('unexpected fake command: ' + repr(args))
+''')
+            tool.chmod(0o755)
+            config = dict(mode=mode, sha='a' * 40, owner='omp:window:main', cheap=cheap)
+            (root / 'config.json').write_text(json.dumps(config))
+            scope = dict(name='aws-selection', command=[str(tool), 'ctest'], tests=['seat'])
+            if managed:
+                scope['aws_window'] = dict(owner=config['owner'], cheap=cheap)
+            gate.save(root / 'submission.json', dict(sourceCommit=config['sha'],
+                      owner=config['owner'], scopes=[scope]))
+            scopes = [scope]
+            if other_failure:
+                scopes.append(dict(name='mini-quick', command=['/missing/queue']))
+            with patch.dict(os.environ, dict(PATH=str(root) + os.pathsep + os.environ['PATH'],
+                            RELEASE_READY_WINDOW_TEST_ROOT=str(root))):
+                rows = gate.run_wave(scopes, root, config['sha'])
+            facts = dict(calls=(root / 'window-calls').read_text().splitlines()
+                         if (root / 'window-calls').exists() else [],
+                         cancelled=(root / 'cancel-requested').exists(),
+                         acknowledged=(root / 'cancel-acknowledged').exists(),
+                         terminalCancelled=(root / 'cancelled-terminal-job').exists())
+            return rows, facts
+
+    def test_manual_default_does_not_start_the_window_sdk(self):
+        rows, facts = self.window_scope('manual', managed=False)
+        self.assertEqual('PASS', rows[0]['status'])
+        self.assertEqual([], facts['calls'])
+        self.assertFalse(facts['cancelled'])
+
+    def test_window_unblocks_waiter_after_durable_acceptance_once(self):
+        for cheap in (False, True):
+            with self.subTest(cheap=cheap):
+                rows, facts = self.window_scope('success', cheap=cheap)
+                self.assertEqual('PASS', rows[0]['status'])
+                self.assertEqual(['admitted'], facts['calls'])
+                self.assertFalse(facts['terminalCancelled'])
+
+    def test_window_refusal_is_acknowledged_held_and_other_reds_survive(self):
+        rows, facts = self.window_scope('refuse', other_failure=True)
+        self.assertEqual(['HELD', 'FAIL'], [row['status'] for row in rows])
+        self.assertFalse(rows[0]['coverageComplete'])
+        self.assertTrue(facts['cancelled'])
+        self.assertTrue(facts['acknowledged'])
+        self.assertFalse(facts['terminalCancelled'])
+        self.assertFalse(all(row['status'] == 'PASS' for row in rows))
+
+    def test_early_zero_exit_cannot_leave_an_active_job_or_turn_green(self):
+        rows, facts = self.window_scope('early-zero')
+        self.assertEqual('HELD', rows[0]['status'])
+        self.assertTrue(facts['acknowledged'])
+
+    def test_terminal_test_red_is_not_cancelled_or_mislabelled_held(self):
+        rows, facts = self.window_scope('terminal-red')
+        self.assertEqual('FAIL', rows[0]['status'])
+        self.assertEqual(['seat'], rows[0]['failures'])
+        self.assertFalse(facts['cancelled'])
+        self.assertFalse(facts['terminalCancelled'])
+
     def test_independent_scopes_start_before_any_result_is_collected(self):
         scopes = [dict(name=name) for name in ('quick', 'perf', 'package', 'aws')]
         admitted = threading.Barrier(len(scopes), timeout=3)
