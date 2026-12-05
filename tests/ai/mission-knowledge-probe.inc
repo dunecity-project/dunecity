@@ -8,6 +8,7 @@
 #include <structures/Palace.h>
 #include <units/SandWorm.h>
 #include <ctime>
+#include <sstream>
 
 namespace MissionKnowledgeProbe {
 using FogHonestProbe::World;
@@ -206,6 +207,54 @@ Uint64 completeDigest(Game& game) {
     for (size_t i = 0; i < out.getDataLength(); ++i)
         hash.mixUint8(static_cast<unsigned char>(out.getData()[i]));
     return hash.value();
+}
+
+std::string checkpointSummary(Game& game) {
+    std::ostringstream summary;
+    summary << "cycle=" << game.getGameCycleCount()
+        << " deep=" << ProbeDigest::deep(game)
+        << " state=" << GameStateDigest::describe(game.computeStateDigest())
+        << " local_house=" << (pLocalHouse ? pLocalHouse->getHouseID() : -1)
+        << " local_player=" << (pLocalPlayer ? int(pLocalPlayer->getPlayerID()) : -1)
+        << " immortality=" << game.localHumanImmortalityApplies()
+        << " game_type=" << int(game.getGameInitSettings().getGameType());
+    const auto append = [&](const std::string& name, const auto& serialize) {
+        OMemoryStream bytes; bytes.open(); serialize(bytes);
+        GameStateDigest::Hasher hash;
+        for (size_t i = 0; i < bytes.getDataLength(); ++i)
+            hash.mixUint8(static_cast<unsigned char>(bytes.getData()[i]));
+        summary << ' ' << name << '=' << hash.value();
+    };
+    append("map", [&](auto& out) { currentGameMap->save(out); });
+    for (int h = 0; h < NUM_HOUSES; ++h) {
+        if (const auto* house = game.getHouse(h)) {
+            append("house" + std::to_string(h), [&](auto& out) { house->save(out); });
+            summary << " house_ai" << h << '=' << house->isAI();
+        }
+    }
+    append("objects", [&](auto& out) { game.getObjectManager().save(out); });
+    game.getObjectManager().forEachObject([&](Uint32 id, const ObjectBase* object) {
+        append("object" + std::to_string(id), [&](auto& out) { object->save(out); });
+        if (object->isAUnit()) {
+            const auto* unit = static_cast<const UnitBase*>(object);
+            append("unit_runtime" + std::to_string(id), [&](auto& out) { unit->saveObserverRuntime(out); });
+            summary << " actor" << id << '=' << unit->getX() << ',' << unit->getY()
+                << '/' << int(unit->getAttackMode()) << '/' << unit->target.getObjectID()
+                << '/' << unit->getDestination().x << ',' << unit->getDestination().y;
+        }
+    });
+    append("projectiles", [&](auto& out) {
+        out.writeUint32(Uint32(bulletList.size()));
+        for (const auto* bullet : bulletList) bullet->save(out);
+        out.writeUint32(Uint32(game.getExplosionList().size()));
+        for (const auto* explosion : game.getExplosionList()) explosion->save(out);
+        out.writeUint32(game.nextDeviationEpisodeID);
+    });
+    append("commands", [&](auto& out) { game.getCommandManager().save(out); });
+    append("knowledge", [&](auto& out) { out.writeString(ledgerBytes(game)); });
+    append("authority", [&](auto& out) { out.writeString(authorityBytes(game)); });
+    append("runtime", [&](auto& out) { out.writeString(game.saveObserverRuntime()); });
+    return summary.str();
 }
 
 void acceptedAndRejected() {
@@ -764,9 +813,30 @@ void repeatedObservationDoesNotExpand() {
 struct Continuation {
     std::vector<Uint64> world;
     std::vector<std::string> missions;
+    std::string initial;
+    std::vector<std::string> details;
     bool humanDispatched = false, botDispatched = false;
     int reconMoved = 0;
 };
+
+void reportContinuationDifference(const char* phase, const Continuation& expected, const Continuation& actual) {
+    const auto firstDifference = [](const auto& a, const auto& b) {
+        size_t i = 0;
+        while (i < a.size() && i < b.size() && a[i] == b[i]) ++i;
+        return i;
+    };
+    const size_t world = firstDifference(expected.world, actual.world);
+    const size_t mission = firstDifference(expected.missions, actual.missions);
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=%s world_equal=%d missions_equal=%d first_world_sample=%zu first_mission_frame=%zu world_samples=%zu/%zu mission_frames=%zu/%zu",
+        phase, int(expected.world == actual.world), int(expected.missions == actual.missions),
+        world, mission, expected.world.size(), actual.world.size(), expected.missions.size(), actual.missions.size());
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=checkpoint_expected_initial %s", expected.initial.c_str());
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=checkpoint_actual_initial %s", actual.initial.c_str());
+    if (world < expected.details.size())
+        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=checkpoint_expected_difference %s", expected.details[world].c_str());
+    if (world < actual.details.size())
+        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=checkpoint_actual_difference %s", actual.details[world].c_str());
+}
 
 Continuation continueSaved(Game& game, Uint32 queueID, Uint32 reconID, int botID) {
     auto* queue = dynamic_cast<UnitBase*>(game.getObjectManager().getObject(queueID));
@@ -774,6 +844,7 @@ Continuation continueSaved(Game& game, Uint32 queueID, Uint32 reconID, int botID
     require(queue && recon, "Mission continuation lost its native queued/recon actors");
     const Coord start = recon->getLocation();
     Continuation tail;
+    tail.initial = checkpointSummary(game);
     for (int frame = 0; frame < 1600; ++frame) {
         game.updateGameState();
         const auto& mission = claimed(game, *recon, *game.getPlayerByID(Uint8(botID)));
@@ -785,7 +856,10 @@ Continuation continueSaved(Game& game, Uint32 queueID, Uint32 reconID, int botID
             if (front == Coord(22, 18)) { claimed(game, *queue, *game.getPlayerByID(Uint8(botID))); tail.botDispatched = true; }
         }
         tail.missions.push_back(legalState(game, *queue) + legalState(game, *recon) + authorityBytes(game));
-        if (frame % 100 == 0 || frame == 1599) tail.world.push_back(completeDigest(game));
+        if (frame % 100 == 0 || frame == 1599) {
+            tail.world.push_back(completeDigest(game));
+            tail.details.push_back(checkpointSummary(game));
+        }
     }
     tail.reconMoved = UnitOrderPolicy::tileDistance(start, recon->getLocation());
     require(tail.humanDispatched && tail.botDispatched && tail.reconMoved >= 2,
@@ -853,9 +927,13 @@ void persistentMissionRoundtrip() {
             "Restoring observer/native runtime changed accepted mission/queue/recon state");
         const auto tail = continueSaved(game, queueID, reconID, botID);
         if (observer) {
+            if (tail.world != live.world || tail.missions != live.missions)
+                reportContinuationDifference("live_observer_continuation_difference", live, tail);
             require(tail.world == live.world && tail.missions == live.missions,
                     "Game plus observer continuation diverged from the live complete-world/mission trajectory");
         } else if (ordinary) {
+            if (tail.world != ordinary->world || tail.missions != ordinary->missions)
+                reportContinuationDifference("ordinary_continuation_difference", *ordinary, tail);
             require(tail.world == ordinary->world && tail.missions == ordinary->missions,
                     "Repeated ordinary Game loads diverged in complete-world/mission continuation");
         } else ordinary = tail;
