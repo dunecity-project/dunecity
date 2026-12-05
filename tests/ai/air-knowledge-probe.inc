@@ -74,6 +74,7 @@ void intentAndConfirmedHit() {
 
 void rememberedLauncher() {
     World w(true, true);
+    place(*w.own, Structure_WindTrap, Coord(8, 12)); // An inland return point keeps the native loitering flight on-map.
     const int team = w.own->getTeamID();
     auto* launcher = spawn(*w.enemy, Unit_Launcher, Coord(30, 32));
     auto* air = spawn(*w.own, Unit_Ornithopter, Coord(8, 14));
@@ -96,6 +97,7 @@ void rememberedLauncher() {
     launcher->destroy(); launcher = nullptr;
     strike(w);
     require(MissionKnowledgeProbe::orderBytes(*air) == held, "Hidden launcher death erased remembered safety cover");
+    require(air->isActive() && currentGameMap->tileExists(air->getLocation()), "Recon control aircraft left the world before wing assembly");
     for (int i = 0; i < 3; ++i) spawn(*w.own, Unit_Ornithopter, air->getLocation() + Coord(i, 0));
     strike(w);
     require(air->target.getObjectID() == NONE_ID && air->getDestination() == remembered.location,
@@ -115,6 +117,7 @@ void rememberedLauncher() {
 
 void rememberedBuilding() {
     World w(true, true);
+    place(*w.own, Structure_WindTrap, Coord(8, 12));
     const int team = w.own->getTeamID();
     auto* rocket = place(*w.enemy, Structure_RocketTurret, Coord(29, 31));
     auto* target = place(*w.enemy, Structure_WindTrap, Coord(31, 31));
