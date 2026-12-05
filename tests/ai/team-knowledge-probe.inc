@@ -448,6 +448,6 @@ void run() {
     coverageAndLifetime();
     alliedSightAndCapture();
     legacyControl();
-    SDL_Log("TEAM_KNOWLEDGE_PASS");
+    SDL_Log("TEAM_KNOWLEDGE_PASS:");
 }
 } // namespace TeamKnowledgeProbe

@@ -789,6 +789,9 @@ void persistentMissionRoundtrip() {
         auto* queue = spawn(*world.own, Unit_Quad, Coord(10, 18));
         auto* held = spawn(*world.own, Unit_SiegeTank, Coord(1, 1));
         auto* visible = spawn(*world.enemy, Unit_Tank, Coord(11, 11));
+        spawn(*world.own, Unit_MCV, Coord(9, 11));
+        until(game, 2000, [&] { return observes(*visible, team); },
+              "Held checkpoint scout never revealed the positive target through native vision");
         queueID = queue->getObjectID(); heldID = held->getObjectID(); botID = world.bot->getPlayerID();
         moveCommand(*world.bot, *queue, Coord(14, 18));
         queueMove(humanFor(*world.own), *queue, Coord(18, 18));
