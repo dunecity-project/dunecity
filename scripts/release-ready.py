@@ -162,28 +162,43 @@ def aws_window(scope, directory, sha, job, accepted):
             code = 127
             result['error'] = str(error)
         result['exit_code'] = code
-        # The SDK may finish before our queue client's final report. Its PID is
-        # not the job state, and cancelling a terminal job would be a false red.
-        state = json.loads(subprocess.check_output(
-            ['dunecity-queue', 'aws-window', 'job', job], text=True, stderr=log))
+        def query():
+            try:
+                state = json.loads(subprocess.check_output(
+                    ['dunecity-queue', 'aws-window', 'job', job], text=True, stderr=log))
+                if not isinstance(state, dict) or not isinstance(state.get('terminal'), bool):
+                    raise ValueError('SDK returned no authoritative terminal state')
+                return state
+            except (OSError, subprocess.CalledProcessError, ValueError) as error:
+                result.setdefault('queryErrors', []).append(str(error))
+                save(path, result)
+                return None
+        # Never infer job state from the SDK exit or our queue client's PID.
+        state = query()
         result['jobStateAtSupervisorExit'] = state
-        if not state['terminal']:
+        if state is None or not state['terminal']:
+            # Canonical cancel reads state under its writer lock: terminal jobs
+            # are unchanged even if the SDK reader is unavailable or races completion.
             cancelled = subprocess.run(['dunecity-queue', 'cancel', job],
                                        stdout=log, stderr=subprocess.STDOUT)
             waited = subprocess.run(['dunecity-queue', 'wait', job],
                                     stdout=log, stderr=subprocess.STDOUT)
-            acknowledged = json.loads(subprocess.check_output(
-                ['dunecity-queue', 'aws-window', 'job', job], text=True, stderr=log))
-            if not acknowledged['terminal']:
-                raise ValueError('AWS cancellation has not been acknowledged: ' + job)
+            acknowledged = query()
+            # Canonical wait returns 0/1 only after terminal acknowledgement;
+            # 2 means missing job. Do not invent a final state when query failed.
+            terminal = (acknowledged['terminal'] if acknowledged is not None
+                        else waited.returncode in (0, 1))
             result.update(status='HELD', cancelExitCode=cancelled.returncode,
-                          waitExitCode=waited.returncode, cancellationAcknowledged=True,
-                          finalJobState=acknowledged,
-                          error='AWS window exited {} while job was active; cancelled and acknowledged'.format(code))
+                          waitExitCode=waited.returncode, cancellationAcknowledged=terminal,
+                          finalJobState=acknowledged, reconciliationRequired=not terminal,
+                          error='AWS window exited {}; owned reconciliation {}'.format(
+                              code, 'acknowledged' if terminal else 'NOT acknowledged'))
         else:
             result['status'] = 'PASS' if code == 0 else 'FAIL'
             if code:
                 result['error'] = 'AWS window exited {} with job {}'.format(code, state['state'])
+        if result.get('queryErrors'):
+            result['error'] += '; authoritative query failed: ' + '; '.join(result['queryErrors'])
     result.update(finished=time.time())
     save(path, result)
     return result
@@ -199,6 +214,13 @@ def execute(scope, directory, sha):
     window_futures = []
     try:
         with (directory / (scope['name'] + '.log')).open('w') as log:
+            if scope.get('aws_window'):
+                row.update(status='HELD', coverageComplete=False)
+                for action in ('run', 'job'):
+                    subprocess.run(['dunecity-queue', 'aws-window', action, '--help'],
+                                   stdout=log, stderr=subprocess.STDOUT, check=True)
+                row['status'] = 'FAIL'
+                row.pop('coverageComplete')
             with subprocess.Popen(scope['command'], stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, text=True) as process:
                 for line in process.stdout:
@@ -258,7 +280,7 @@ def execute(scope, directory, sha):
                 if row['failures']:
                     code = code or 1
             row.update(exit_code=code, status='HELD' if held else 'PASS' if code == 0 else 'FAIL')
-    except (OSError, ValueError, KeyError, ET.ParseError) as error:
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, ET.ParseError) as error:
         row.update(exit_code=1, error=str(error))
     finally:
         if window_pool is not None:

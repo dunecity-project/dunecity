@@ -34,6 +34,8 @@ def save(state):
         owner=config['owner'], **state)))
 def state():
     return json.loads(state_path.read_text())
+if args[0] == 'aws-window' and args[-1] == '--help':
+    raise SystemExit(2 if config['mode'] == 'unsupported' else 0)
 if args[0] == 'ctest':
     save(dict(state='active', terminal=False))
     print(job, flush=True)
@@ -57,12 +59,17 @@ if args[:2] == ['aws-window', 'run']:
     assert ('--cheap' in args) == config['cheap']
     with (root / 'window-calls').open('a') as stream:
         stream.write('admitted\n')
-    if config['mode'] in ('refuse', 'early-zero'):
-        raise SystemExit(2 if config['mode'] == 'refuse' else 0)
+    if config['mode'] in ('refuse', 'early-zero', 'query-first', 'query-ack'):
+        raise SystemExit(0 if config['mode'] == 'early-zero' else 2)
     assert not state()['terminal'], 'window started after the queue client finished'
     save(dict(state='failed' if config['mode'] == 'terminal-red' else 'done', terminal=True))
     raise SystemExit(1 if config['mode'] == 'terminal-red' else 0)
 if args[:2] == ['aws-window', 'job']:
+    counter = root / 'queries'
+    count = int(counter.read_text()) + 1 if counter.exists() else 1
+    counter.write_text(str(count))
+    if (config['mode'], count) in (('query-first', 1), ('query-ack', 2)):
+        raise SystemExit('authoritative reader unavailable')
     current = state()
     if current['terminal']:
         (root / 'release-client').touch()
@@ -101,14 +108,15 @@ raise SystemExit('unexpected fake command: ' + repr(args))
             scopes = [scope]
             if other_failure:
                 scopes.append(dict(name='mini-quick', command=['/missing/queue']))
-            with patch.dict(os.environ, dict(PATH=str(root) + os.pathsep + os.environ['PATH'],
-                            RELEASE_READY_WINDOW_TEST_ROOT=str(root))):
+            path = str(root / 'absent') if mode == 'unavailable' else str(root) + os.pathsep + os.environ['PATH']
+            with patch.dict(os.environ, dict(PATH=path, RELEASE_READY_WINDOW_TEST_ROOT=str(root))):
                 rows = gate.run_wave(scopes, root, config['sha'])
             facts = dict(calls=(root / 'window-calls').read_text().splitlines()
                          if (root / 'window-calls').exists() else [],
                          cancelled=(root / 'cancel-requested').exists(),
                          acknowledged=(root / 'cancel-acknowledged').exists(),
-                         terminalCancelled=(root / 'cancelled-terminal-job').exists())
+                         terminalCancelled=(root / 'cancelled-terminal-job').exists(),
+                         admitted=(root / 'job.json').exists())
             return rows, facts
 
     def test_manual_default_does_not_start_the_window_sdk(self):
@@ -145,6 +153,27 @@ raise SystemExit('unexpected fake command: ' + repr(args))
         self.assertEqual(['seat'], rows[0]['failures'])
         self.assertFalse(facts['cancelled'])
         self.assertFalse(facts['terminalCancelled'])
+
+    def test_unsupported_sdk_never_admits_a_job_and_keeps_other_reds(self):
+        for mode in ('unsupported', 'unavailable'):
+            with self.subTest(mode=mode):
+                rows, facts = self.window_scope(mode, other_failure=True)
+                self.assertEqual(['HELD', 'FAIL'], [row['status'] for row in rows])
+                self.assertEqual([], rows[0]['jobs'])
+                self.assertFalse(facts['admitted'])
+                self.assertFalse(rows[0]['coverageComplete'])
+
+    def test_each_query_failure_reconciles_owned_job_and_keeps_other_reds(self):
+        for mode in ('query-first', 'query-ack'):
+            with self.subTest(mode=mode):
+                rows, facts = self.window_scope(mode, other_failure=True)
+                self.assertEqual(['HELD', 'FAIL'], [row['status'] for row in rows])
+                self.assertTrue(facts['cancelled'] and facts['acknowledged'])
+                window = rows[0]['awsWindows'][0]
+                self.assertTrue(window['cancellationAcknowledged'])
+                self.assertEqual(1, len(window['queryErrors']))
+                self.assertIn('authoritative query failed', rows[0]['error'])
+                self.assertFalse(rows[0]['coverageComplete'])
 
     def test_independent_scopes_start_before_any_result_is_collected(self):
         scopes = [dict(name=name) for name in ('quick', 'perf', 'package', 'aws')]
