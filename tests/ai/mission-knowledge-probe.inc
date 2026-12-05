@@ -690,6 +690,8 @@ void alliedRosterAndRelease() {
     auto* silo = place(*world.enemy, Structure_Silo, captureAt);
     silo->setHealth(1); // Native capture threshold; no owner/ID/visibility edits.
     auto* soldier = spawn(*world.own, Unit_Soldier, Coord(captureAt.x, captureAt.y - 2));
+    // Ground sight comes from a real allied vehicle, not a vision bit write.
+    spawn(*world.ally, Unit_MCV, Coord(captureAt.x - 2, captureAt.y));
     const Uint32 soldierID = soldier->getObjectID(), siloID = silo->getObjectID();
     until(game, 2000, [&] { return observes(*silo, team); }, "Native capture target was never observed legitimately");
     Command(world.bot->getPlayerID(), CMD_INFANTRY_CAPTURE, soldierID, siloID).executeCommand();
