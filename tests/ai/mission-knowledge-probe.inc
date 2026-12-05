@@ -411,6 +411,9 @@ void airLocks() {
     const Uint32 seenID = world.tracked->getObjectID();
     const Contact seen = contact(world.bot->knownEnemyKnowledge(), seenID);
     auto* aircraft = spawn(*world.own, Unit_Ornithopter, Coord(29, 30));
+    // A real autonomous sortie uses HUNT. HOLD releases the target when a
+    // native fly-by briefly leaves weapon range, even with a forced attack.
+    world.bot->doSetAttackMode(aircraft, HUNT);
     world.bot->doAttackObject(aircraft, world.tracked, true);
     claimed(game, *aircraft, *world.bot);
     require(aircraft->target.getObjectID() == seenID, "Accepted aircraft attack never held the observed target");
