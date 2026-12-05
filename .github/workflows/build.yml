@@ -212,6 +212,8 @@ jobs:
           python3 -m unittest discover -s scripts/tests -p test_checkout_content.py
           python3 -m unittest discover -s scripts/tests -p test_release_automation.py
           python3 -m unittest discover -s scripts/tests -p test_release_delivery.py
+          python3 -m unittest discover -s scripts/tests -p test_release_ready.py
+          python3 -m unittest discover -s scripts/tests -p test_release_pipeline.py
           python3 -m unittest discover -s scripts/tests -p test_qualification_routing.py
           python3 -m unittest discover -s scripts/tests -p test_headless_parallel.py
           python3 -m unittest discover -s scripts/tests -p test_ios_staging.py
@@ -822,6 +824,7 @@ jobs:
             bash "$GITHUB_WORKSPACE/scripts/macos-ci-lane.sh" || STATUS=$?
           if [ ! -f build/Testing/Temporary/macos-lane-timings.tsv ]; then
             OUT="$RUNNER_TEMP/dunecity-pointer-mapping-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            mkdir -p "$OUT"
             printf 'admission\t%s\t%s\n' "$(( $(date +%s) - DUNECITY_MAC_ADMISSION_STARTED ))" "$STATUS" > "$OUT/admission.tsv"
           fi
           exit "$STATUS"
