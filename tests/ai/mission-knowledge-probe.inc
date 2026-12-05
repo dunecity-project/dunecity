@@ -503,6 +503,19 @@ void emptyEnemyHuntProgress() {
     });
     for (const auto id : remove)
         if (auto* object = game.getObjectManager().getObject(id)) object->destroy();
+    // Native building destruction can create Soldier survivors after the
+    // original object list was collected. Remove those new units as a separate
+    // fixture phase, rather than treating their legitimate acquisition as a leak.
+    remove.clear();
+    for (const auto* unit : unitList)
+        if (unit->getOwner() == world.enemy) remove.push_back(unit->getObjectID());
+    for (const auto id : remove)
+        if (auto* object = game.getObjectManager().getObject(id)) object->destroy();
+    bool enemiesRemain = false;
+    game.getObjectManager().forEachObject([&](Uint32, const ObjectBase* object) {
+        enemiesRemain |= object->getOwner() == world.enemy;
+    });
+    require(!enemiesRemain, "Empty-HUNT fixture retained native destruction survivors");
     world.tracked = nullptr;
     auto* hunter = spawn(*world.own, Unit_Quad, Coord(12, 18));
     require(currentGameMap->vehicleTerrainRegion(hunter->getLocation()) != 0,
