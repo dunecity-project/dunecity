@@ -498,19 +498,32 @@ bool QuantBot::palaceExperimentScope() const {
         && currentGame->getGameInitSettings().getInitialSpiceTilePermille() > 0;
 }
 
-bool QuantBot::palaceWeaponDue() const {
+bool QuantBot::palaceWeaponDue(bool useKnowledge) const {
     const int level = botConfig().force.palaceWaveTiming;
     if (level == 0 || !palaceExperimentScope()) return true;
     int hunters = 0, engaged = 0;
+    const auto* knowledge = useKnowledge && honestEnemyKnowledgeActive() ? &knownEnemyKnowledge() : nullptr;
     for (const auto* unit : getUnitList()) {
         if (unit->getOwner() != getHouse() || unit->getHealth() <= 0 || !unit->isActive()
             || !unit->isAGroundUnit() || !unit->canAttack() || !unit->isRespondable()
             || unit->getAttackMode() != HUNT || unit->getItemID() == Unit_Saboteur) continue;
         ++hunters;
-        const auto* target = unit->getTarget();
-        if (target && target->getOwner() && target->getOwner()->getTeamID() != getHouse()->getTeamID()
-            && blockDistance(unit->getLocation(), target->getLocation()) <= unit->getWeaponRange()+5)
-            ++engaged;
+        if (knowledge) {
+            const auto* mission = currentGame->getQuantBotMissionAuthority().find(unit->getObjectID());
+            const auto target = mission && mission->issuer == getPlayerID()
+                && mission->owner == getHouse()->getHouseID()
+                ? knowledge->contacts.find(mission->target) : knowledge->contacts.end();
+            if (target != knowledge->contacts.end()
+                && QuantBotKnowledge::retained(target->second, getGameCycleCount())
+                && QuantBotKnowledge::hostile(target->second, *currentGame, getHouse()->getTeamID())
+                && blockDistance(unit->getLocation(), target->second.location) <= unit->getWeaponRange()+5)
+                ++engaged;
+        } else {
+            const auto* target = unit->getTarget();
+            if (target && target->getOwner() && target->getOwner()->getTeamID() != getHouse()->getTeamID()
+                && blockDistance(unit->getLocation(), target->getLocation()) <= unit->getWeaponRange()+5)
+                ++engaged;
+        }
     }
     // A bounded, world-derived release window avoids a saved timing cache and never
     // strands a ready Palace when no viable army can depart.
@@ -535,10 +548,15 @@ QuantBot::PalaceGoal QuantBot::palaceValueTarget(bool useKnowledge) const {
     const auto append = [&](const ObjectBase* object) {
         if (!object->getOwner() || (honest && object->getOwner()->getTeamID() != team)) return;
         if (object->getOwner()->isNatives() || !object->isActive() || object->getHealth() <= 0
-            || !eligible(object->getItemID(), object->isAStructure(), object->canAttack())) return;
+            || object->isAFlyingUnit()) return;
+        const auto item = object->getItemID();
+        const bool economy = item == Structure_Refinery || QuantBotInternal::harvesterItem(item)
+            || item == Structure_HeavyFactory || item == Structure_LightFactory
+            || item == Structure_HighTechFactory || item == Structure_ConstructionYard;
+        if (!economy && (level == 1 || !object->isAUnit() || !object->canAttack())) return;
         const int value = currentGame->objectData.data[object->getItemID()][object->getProductionHouseID()].price;
         const auto* structure = dynamic_cast<const StructureBase*>(object);
-        if (value > 0) assets.push_back({{object->getObjectID(), object->getItemID(), object->getLocation(),
+        if (value > 0) assets.push_back({{object->getObjectID(), Uint32(object->getItemID()), object->getLocation(),
             structure ? Coord(structure->getStructureSizeX(), structure->getStructureSizeY()) : Coord(1, 1), value},
             object->getOwner()->getTeamID() != team});
     };

@@ -143,9 +143,11 @@ public:
     /// Observes the real cargo landing, not the chosen order.
     void noteRepairReturnLanding(const UnitBase* unit);
     void onScriptedReinforcement(const UnitBase* unit);
+    /// Shared native boundaries reuse this exact switch and fog scope.
+    bool honestEnemyKnowledgeActive() const;
     /// Palace experiments are confined to original spice-bearing Custom maps.
     bool palaceExperimentScope() const;
-    bool palaceWeaponDue() const;
+    bool palaceWeaponDue(bool useKnowledge = true) const;
     struct PalaceGoal {
         Uint32 id = NONE_ID, item = 0;
         Coord location = Coord::Invalid(), size = Coord(1, 1);
@@ -1678,7 +1680,6 @@ private:
     bool outnumberedByObservedArmy() const;
     /// Object visibility also encodes deployment/cloaking, not current tile sight.
     bool currentlyObserves(const ObjectBase* object, int team) const;
-    bool honestEnemyKnowledgeActive() const;
     friend class QuantBotMissionAuthority;
     const QuantBotKnowledge::Team& knownEnemyKnowledge() const;
     /// Legacy OFF-path army memory. Honest mode reads the shared team ledger instead.

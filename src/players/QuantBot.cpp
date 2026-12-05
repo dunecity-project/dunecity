@@ -1664,6 +1664,11 @@ void QuantBot::onCombatReward(Uint32 attacker, Uint32 target, const CombatReward
 void QuantBot::finishTelemetry() { updateHarvesterStrikeTelemetry(true); }
 
 Coord QuantBot::findBaseCentre(int houseID) const {
+    if (honestEnemyKnowledgeActive()) {
+        const auto* owner = getHouse(houseID);
+        if (owner && owner->getTeamID() != getHouse()->getTeamID())
+            return knownEnemyKnowledge().baseCentre(houseID);
+    }
 	int buildingCount = 0;
 	int totalX = 0;
 	int totalY = 0;

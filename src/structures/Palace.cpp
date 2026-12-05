@@ -46,18 +46,23 @@
 #define PALACE_DEATHHAND_WEAPONDAMAGE       DynastyProjectile::deathHandDamage
 
 namespace {
+const QuantBot* palaceHonestIssuer(const House* house) {
+    const int issuer = currentGame->getQuantBotMissionAuthority().scopedIssuer();
+    const auto* player = issuer >= 0 && issuer < Player::OBSERVER_PLAYER_ID
+        ? currentGame->getPlayerByID(Uint8(issuer)) : nullptr;
+    const auto* bot = dynamic_cast<const QuantBot*>(player);
+    return bot && bot->honestEnemyKnowledgeActive() && currentGame->canPlayerControlHouse(bot->getHouse(), house)
+        ? bot : nullptr;
+}
 bool palaceTimingHeld(const House* house) {
+    if (const auto* bot = palaceHonestIssuer(house)) return !bot->palaceWeaponDue();
     for (const auto& player : house->getPlayerList())
-        if (const auto* bot = dynamic_cast<const QuantBot*>(player.get()); bot && !bot->palaceWeaponDue())
+        if (const auto* bot = dynamic_cast<const QuantBot*>(player.get()); bot && !bot->palaceWeaponDue(false))
             return true;
     return false;
 }
 QuantBot::PalaceGoal palaceControllerTarget(const House* house) {
-    const int issuer = currentGame->getQuantBotMissionAuthority().scopedIssuer();
-    const auto* player = issuer >= 0 && issuer < Player::OBSERVER_PLAYER_ID
-        ? currentGame->getPlayerByID(Uint8(issuer)) : nullptr;
-    if (const auto* bot = dynamic_cast<const QuantBot*>(player);
-        bot && bot->honestEnemyKnowledgeActive() && currentGame->canPlayerControlHouse(bot->getHouse(), house))
+    if (const auto* bot = palaceHonestIssuer(house))
         return bot->palaceValueTarget();
     // No accepted QuantBot command: preserve the configured legacy summon policy, without claiming authority.
     for (const auto& controller : house->getPlayerList())
@@ -69,6 +74,11 @@ void directPalaceSummon(UnitBase* unit, const QuantBot::PalaceGoal& target) {
     if (target.id == NONE_ID) return;
     const Coord goal = target.closestPoint(unit->getLocation());
     unit->doHuntToward(goal.x, goal.y);
+}
+Uint32 palaceSpawnTarget(const UnitBase* unit, const QuantBot::PalaceGoal& goal) {
+    if (goal.id != NONE_ID) return goal.id;
+    const auto* target = unit->getTarget();
+    return target ? target->getObjectID() : NONE_ID;
 }
 void recordPalaceSpawn(const Palace* palace, UnitBase* unit, Uint32 target) {
     if (!AITelemetry::log().enabled()) return;
@@ -509,7 +519,7 @@ bool Palace::callFremen() {
                 }
             }
             directPalaceSummon(pFremen, valuedTarget);
-            recordPalaceSpawn(this, pFremen, valuedTarget.id != NONE_ID ? valuedTarget.id : pFremen->target.getObjectID());
+            recordPalaceSpawn(this, pFremen, palaceSpawnTarget(pFremen, valuedTarget));
         }
 
         return spawned > 0;
@@ -609,7 +619,7 @@ bool Palace::spawnSaboteur() {
     }
     const auto valuedTarget = palaceControllerTarget(getOwner());
     directPalaceSummon(saboteur, valuedTarget);
-    recordPalaceSpawn(this, saboteur, valuedTarget.id != NONE_ID ? valuedTarget.id : saboteur->target.getObjectID());
+    recordPalaceSpawn(this, saboteur, palaceSpawnTarget(saboteur, valuedTarget));
 
     return true;
 }
@@ -672,7 +682,7 @@ bool Palace::callLightVehicles() {
             newUnit->setGuardPoint(deployPos);
             newUnit->doSetAttackMode(HUNT);
             directPalaceSummon(newUnit, valuedTarget);
-            recordPalaceSpawn(this, newUnit, valuedTarget.id != NONE_ID ? valuedTarget.id : newUnit->target.getObjectID());
+            recordPalaceSpawn(this, newUnit, palaceSpawnTarget(newUnit, valuedTarget));
             spawned++;
             return;
         }
@@ -720,7 +730,7 @@ bool Palace::callOrnithopterStrike() {
         ornithopter->setGuardPoint(deployPos);
         ornithopter->doSetAttackMode(HUNT);
         directPalaceSummon(ornithopter, valuedTarget);
-        recordPalaceSpawn(this, ornithopter, valuedTarget.id != NONE_ID ? valuedTarget.id : ornithopter->target.getObjectID());
+        recordPalaceSpawn(this, ornithopter, palaceSpawnTarget(ornithopter, valuedTarget));
         ++spawned;
     }
 

@@ -1,6 +1,5 @@
 #include "QuantBotInternal.h"
 #include <players/QuantBotKnowledge.h>
-#include <algorithm>
 #include <stdexcept>
 
 bool QuantBotKnowledge::currentlyObserves(const ObjectBase& object, const Map& map, int team) {
@@ -19,21 +18,14 @@ bool QuantBotKnowledge::hostile(const Contact& contact, const Game& game, int te
 }
 
 Coord QuantBotKnowledge::Team::baseCentre(int owner) const {
-    Coord low = Coord::Invalid(), high = Coord::Invalid();
+    int count = 0, x = 0, y = 0;
     for (const auto& [id, contact] : contacts) {
-        if (!contact.structure || contact.owner != owner) continue;
-        const Coord far = contact.location + contact.size - Coord(1, 1);
-        if (low.isInvalid()) {
-            low = contact.location;
-            high = far;
-        } else {
-            low.x = std::min(low.x, contact.location.x);
-            low.y = std::min(low.y, contact.location.y);
-            high.x = std::max(high.x, far.x);
-            high.y = std::max(high.y, far.y);
-        }
+        if (!contact.structure || contact.owner != owner || contact.size.x == 1) continue;
+        ++count;
+        x += contact.location.x;
+        y += contact.location.y;
     }
-    return low.isInvalid() ? Coord::Invalid() : Coord((low.x + high.x) / 2, (low.y + high.y) / 2);
+    return count ? Coord(x / count, y / count) : Coord::Invalid();
 }
 
 void QuantBotKnowledge::forget(Team& view, Uint32 id) {

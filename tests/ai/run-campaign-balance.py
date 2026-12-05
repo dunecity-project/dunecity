@@ -444,6 +444,8 @@ parser.add_argument('--harvester-knowledge-probe', action='store_true',
                     help='Assert knowledge-bound harvester and airlift raid choices through native dispatch')
 parser.add_argument('--air-knowledge-probe', action='store_true',
                     help='Assert knowledge-bound air coverage and choices through native dispatch')
+parser.add_argument('--palace-placement-knowledge-probe', action='store_true',
+                    help='Assert origin-aware Palace goals and knowledge-only colony placement planning')
 parser.add_argument('--research-lab-ai-probe', action='store_true',
                     help='Verify tech-1 QuantBot lab legality, paid placement and Normal research '
                          'completion with hashed progression off/on, Builder and Defend controls')
@@ -1270,6 +1272,7 @@ if args.quantbot_mission_knowledge_probe:
     env['BALANCE_MISSION_KNOWLEDGE_OLD_SAVE'] = str(root / 'tests/units/fixtures/save-9854-orders.dls')
 if args.harvester_knowledge_probe: env['BALANCE_HARVESTER_KNOWLEDGE_PROBE'] = '1'
 if args.air_knowledge_probe: env['BALANCE_AIR_KNOWLEDGE_PROBE'] = '1'
+if args.palace_placement_knowledge_probe: env['BALANCE_PALACE_PLACEMENT_KNOWLEDGE_PROBE'] = '1'
 if args.infantry_lanes_probe: env['BALANCE_INFANTRY_LANES_PROBE'] = '1'
 if args.strict_squads_probe: env['BALANCE_STRICT_SQUADS_PROBE'] = '1'
 if args.garrison_military_cap_probe: env['BALANCE_GARRISON_MILITARY_CAP_PROBE'] = '1'
@@ -1395,7 +1398,8 @@ if args.quantbot_mission_knowledge_probe:
         ('MISSION_KNOWLEDGE_CASE:', 'MISSION_KNOWLEDGE_PASS:'))], sep='\n')
     sys.exit(0)
 for enabled, prefix in ((args.harvester_knowledge_probe, 'HARVESTER_KNOWLEDGE'),
-                        (args.air_knowledge_probe, 'AIR_KNOWLEDGE')):
+                        (args.air_knowledge_probe, 'AIR_KNOWLEDGE'),
+                        (args.palace_placement_knowledge_probe, 'PALACE_PLACEMENT_KNOWLEDGE')):
     if not enabled:
         continue
     passed = [line for line in run_lines if prefix + '_PASS:' in line]
