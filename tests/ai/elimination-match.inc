@@ -154,9 +154,9 @@ inline void sample(Game& game, bool final = false) {
                 || item == Structure_WOR || item == Structure_HighTechFactory) ++factories;
         }
         SDL_Log("ELIMINATION_SAMPLE: minute=%d cycle=%u house=%d team=%d alive=%d credits=%d army_value=%d army_units=%d "
-                "harvesters=%d structures=%d factories=%d kill_value=%d loss_value=%d crush_kills=%d",
+                "mcvs=%d harvesters=%d structures=%d factories=%d kill_value=%d loss_value=%d crush_kills=%d",
                 minute, game.getGameCycleCount(), house->getHouseID(), house->getTeamID(), int(house->isAlive()),
-                house->getCredits(), armyValue, armyUnits, harvesters, structures, factories,
+                house->getCredits(), armyValue, armyUnits, house->getNumItems(Unit_MCV), harvesters, structures, factories,
                 house->getKillValue(), house->getLossValue(), crushCount.of(house->getHouseID()));
         // The composition at 10, 20, 30... game minutes and at the end (docs/ai-play-styles.md, section 8).
         if (final || (minute > 0 && minute % 10 == 0)) sampleMix(game, house, minute, final);

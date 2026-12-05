@@ -12,6 +12,7 @@
 #include <units/MCV.h>
 #include <players/CombatReward.h>
 #include <players/QuantBotBuildPolicy.h>
+#include <players/HumanPlayer.h>
 #include <array>
 #include <cmath>
 #include <cctype>
@@ -194,7 +195,8 @@ inline bool observerMode() {
 }
 inline std::string presetFromEnv(const char* key) {
     const std::string preset=std::getenv(key) ? std::getenv(key) : "none";
-    if(preset!="builder" && preset!="none") throw std::runtime_error(std::string(key)+" must be builder or none");
+    if(preset!="builder" && preset!="none" && preset!="scripted-rusher")
+        throw std::runtime_error(std::string(key)+" must be builder, none or scripted-rusher");
     return preset;
 }
 inline HOUSETYPE opponentHouse(int house) {
@@ -314,6 +316,8 @@ class Session : private SeatAudit {
     std::string gameID, preset;
     unsigned turn=0, placed=0;
     bool ended=false;
+    bool scriptedRusher=false;
+    Uint32 lastScriptedSample=UINT32_MAX;
     using File=std::unique_ptr<FILE,decltype(&std::fclose)>;
     File input{nullptr,&std::fclose}, output{nullptr,&std::fclose};
     std::ofstream log;
@@ -385,7 +389,54 @@ class Session : private SeatAudit {
     std::map<std::pair<Uint32,Uint32>,Uint32> blockedSince;
     int64_t metricTrips=0, metricTripCycles=0;
     static Json point(Coord p) { return Json::Array{p.x,p.y}; }
+    // Research-only army control. Unlike remembered buildings, an attack target
+    // must have an actually visible, explored footprint at this native cycle.
+    bool scriptVisible(const ObjectBase* object) const {
+        if(!object->isActive() || !object->isVisible(house.getTeamID())) return false;
+        const Coord origin=object->getLocation();
+        const Coord size=object->isAStructure() ? getStructureSize(object->getItemID()) : Coord(1,1);
+        for(int y=0;y<size.y;++y) for(int x=0;x<size.x;++x) {
+            if(!currentGameMap->tileExists(origin.x+x,origin.y+y)) continue;
+            const auto* tile=currentGameMap->getTile(origin.x+x,origin.y+y);
+            if(tile->isExploredByHouse(house.getHouseID()) && !tile->isFoggedByHouse(house.getHouseID()))
+                return true;
+        }
+        return false;
+    }
+    Json scriptedState() const {
+        Json result=Json::object(), units=Json::array(), enemies=Json::array(), frontier=Json::array();
+        for(const auto* unit:unitList) {
+            if(unit->getOwner()==&house && unit->isActive()) {
+                Json own=row(unit);
+                own["military"]=militaryItem(unit->getItemID()) && unit->canAttack();
+                own["value"]=game.objectData.data[unit->getItemID()][unit->getProductionHouseID()].price;
+                own["moving"]=unit->isMoving();
+                units.push(std::move(own));
+            } else if(unit->getOwner() && unit->getOwner()->getTeamID()!=house.getTeamID() && scriptVisible(unit)) {
+                enemies.push(row(unit));
+            }
+        }
+        static constexpr std::array<std::pair<int,int>,4> steps{{{1,0},{-1,0},{0,1},{0,-1}}};
+        for(int y=0;y<currentGameMap->getSizeY();++y) for(int x=0;x<currentGameMap->getSizeX();++x) {
+            const auto* tile=currentGameMap->getTile(x,y);
+            if(!tile->isExploredByHouse(house.getHouseID()) || tile->isFoggedByHouse(house.getHouseID()) || tile->isBlocked())
+                continue;
+            for(const auto& [dx,dy]:steps) {
+                if(!currentGameMap->tileExists(x+dx,y+dy)) continue;
+                const auto* adjacent=currentGameMap->getTile(x+dx,y+dy);
+                if(!adjacent->isExploredByHouse(house.getHouseID()) || adjacent->isFoggedByHouse(house.getHouseID())) {
+                    Json site=Json::object(); site["at"]=point(Coord(x,y)); site["rock"]=tile->isRock();
+                    frontier.push(std::move(site)); break;
+                }
+            }
+        }
+        result["research_only"]=true;
+        result["units"]=std::move(units); result["enemy_units"]=std::move(enemies);
+        result["visible_frontier"]=std::move(frontier);
+        return result;
+    }
     bool visible(const ObjectBase* object) const {
+        if(scriptedRusher) return scriptVisible(object);
         return !game.getGameInitSettings().getGameOptions().fogOfWar || object->isVisible(house.getTeamID());
     }
     Json row(const ObjectBase* object) const {
@@ -577,6 +628,12 @@ class Session : private SeatAudit {
         for(const auto& a:damageAlerts.items()) alerts.push(a);
         damageAlerts=Json::array();
         const Uint32 cycle=game.getGameCycleCount();
+        // Read-only measurement of both sides, to run.log only. Hidden observer
+        // counters are never included in the scripted player's JSON input.
+        if(scriptedRusher && cycle%MILLI2CYCLES(60000)==0 && lastScriptedSample!=cycle) {
+            lastScriptedSample=cycle;
+            EliminationMatch::sample(game);
+        }
         for(const auto* s:structureList) if(s->getOwner()==&house) {
             Uint32 id=s->getObjectID();
             auto old=seen.find(id);
@@ -729,6 +786,7 @@ class Session : private SeatAudit {
         Json ownership=Json::object();
         for(const char* group:{"construction.items","construction.placement","production.queues","research"}) ownership[group]=agentBuild ? "agent" : "quantbot";
         for(const char* group:{"economy.harvester_movement","army.control","defence"}) ownership[group]="quantbot";
+        if(scriptedRusher) ownership["army.control"]="test-script";
         commander["ownership"]=ownership; commander["build_orders"]=quantbotBuildOrders; commander["blocked_build_orders"]=blockedBuildOrders;
         if(partner) {
             commander["posture"]=int(partner->armyPosture); commander["attack_timer_cycles"]=partner->attackTimer;
@@ -737,6 +795,7 @@ class Session : private SeatAudit {
         }
             commander["readiness"]=readiness();
         s["partner"]=commander;
+        if(scriptedRusher) s["scripted_rusher"]=scriptedState();
         Json buildings=Json::array(), builders=Json::array(), enemies=Json::array(), harvesters=Json::array(), refineries=Json::array();
         Json ownArmy=Json::object(), enemyArmy=Json::object(), losses=Json::object();
         Json mcvs=Json::array(), enemyMcvs=Json::array();
@@ -813,7 +872,11 @@ class Session : private SeatAudit {
                 o["supports_repeat"]=builder->supportsRepeat(item.itemID); o["repeating"]=builder->isRepeating(item.itemID);
                 Json requires=Json::array(); for(size_t i=0;i<data.prerequisiteStructuresSet.size();++i) if(data.prerequisiteStructuresSet[i]) requires.push(int(i));
                 o["prerequisites"]=requires;
-                if(yard) o["sites"]=sites(yard,item.itemID); options.push(std::move(o));
+                if(yard) {
+                    o["sites"]=sites(yard,item.itemID);
+                    if(scriptedRusher) o["size"]=point(getStructureSize(item.itemID));
+                }
+                options.push(std::move(o));
             }
             r["options"]=options; builders.push(std::move(r));
         }
@@ -972,6 +1035,35 @@ class Session : private SeatAudit {
                     throw std::runtime_error("engine refused MCV deployment");
                 ++placed; r["ok"]=true; return r;
             }
+            if(op=="move" || op=="attack" || op=="hold") {
+                if(!scriptedRusher) throw std::runtime_error("unit control requires the distinct research-only scripted-rusher preset");
+                const int id=o.at("unit").integer();
+                auto* unit=id<0 ? nullptr : dynamic_cast<UnitBase*>(game.getObjectManager().getObject(Uint32(id)));
+                if(!unit || unit->getOwner()!=&house || !unit->isActive())
+                    throw std::runtime_error("not an active owned unit");
+                if(op=="move") {
+                    const auto& xy=o.at("at").items();
+                    if(xy.size()!=2) throw std::runtime_error("at needs x,y");
+                    const Coord at(xy[0].integer(),xy[1].integer());
+                    if(!currentGameMap->tileExists(at.x,at.y))
+                        throw std::runtime_error("move target is outside the native map");
+                    const auto* tile=currentGameMap->getTile(at.x,at.y);
+                    if(!tile->isExploredByHouse(house.getHouseID()) || tile->isFoggedByHouse(house.getHouseID()))
+                        throw std::runtime_error("move target must be currently visible and explored");
+                    Command(issuerID(),CMD_UNIT_MOVE2POS,unit->getObjectID(),Uint32(at.x),Uint32(at.y),1u).executeCommand();
+                } else if(op=="attack") {
+                    const int targetID=o.at("target").integer();
+                    const auto* target=targetID<0 ? nullptr : game.getObjectManager().getObject(Uint32(targetID));
+                    if(!target || !target->getOwner() || target->getOwner()->getTeamID()==house.getTeamID() || !scriptVisible(target))
+                        throw std::runtime_error("attack needs a currently visible and explored enemy target");
+                    if(!unit->canAttack(target)) throw std::runtime_error("unit cannot attack that target");
+                    Command(issuerID(),CMD_UNIT_ATTACKOBJECT,unit->getObjectID(),target->getObjectID()).executeCommand();
+                } else {
+                    if(!unit->canAttack()) throw std::runtime_error("hold requires an armed unit");
+                    Command(issuerID(),CMD_UNIT_SETMODE,unit->getObjectID(),Uint32(HOLD)).executeCommand();
+                }
+                r["ok"]=true; return r;
+            }
             int objectID=o.at("builder").integer();
             if(objectID<0) throw std::runtime_error("invalid builder id");
             auto* b=dynamic_cast<StructureBase*>(game.getObjectManager().getObject(Uint32(objectID)));
@@ -1089,8 +1181,12 @@ public:
         }
         for(const auto& p:house.getPlayerList()) if(auto* bot=dynamic_cast<QuantBot*>(p.get())) partner=bot;
         if(!partner) throw std::runtime_error("agent seat needs its QuantBot partner");
-        agentBuild=preset=="builder";
+        scriptedRusher=preset=="scripted-rusher";
+        agentBuild=preset=="builder" || scriptedRusher;
         if(const char* floor=std::getenv("AGENT_SEAT_CREDIT_FLOOR")) creditFloor=std::max(0,std::stoi(floor));
+        if(scriptedRusher && (secondary || observer || !dynamic_cast<HumanPlayer*>(pLocalPlayer)
+                || creditFloor!=0 || !game.getGameInitSettings().getGameOptions().fogOfWar))
+            throw std::runtime_error("scripted-rusher requires the primary human seat, fog and zero credit floor; never a canonical observer/versus preset");
         beginMetrics();
         for(int i=ItemID_FirstID;i<Num_ItemID;++i) {
             lossBaseline[i]=initialLosses[i]=house.getNumLostItems(i);

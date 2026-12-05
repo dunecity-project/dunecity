@@ -437,12 +437,13 @@ bool QuantBot::buildCustomYard(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
     // Duel plans spend the opening grant differently, after real power/air
     // emergencies but before optional city growth, imports and repair support.
     const int duelPlan = duelOpeningPlan();
-    if (duelPlan && yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
+    const bool mcvOpeningFactory = botConfig().force.rushMcvArmySpending && mcvRushStart() && customWave.launched == 0;
+    if ((duelPlan || mcvOpeningFactory) && yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && getAIRefineryBays() > 0) {
         const int house = getHouse()->getHouseID();
         const auto& data = currentGame->objectData.data;
         Uint32 goal = NONE_ID;
-        if (duelPlan == 1 && pass.itemCount[Structure_Refinery] < 2) {
+        if (!mcvOpeningFactory && duelPlan == 1 && pass.itemCount[Structure_Refinery] < 2) {
             const int cost = buildingCapitalCost(pass, Structure_Refinery);
             const int share = duelReachableSpiceShare(turn.pBuilder);
             // Two processing bays must each have at least two purchase prices
@@ -450,7 +451,7 @@ bool QuantBot::buildCustomYard(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
             if (cost > 0 && int64_t(share) >= int64_t(cost) * 4) goal = Structure_Refinery;
             traceDecision("duel_opening_spice", AITelemetry::Record()
                 .set("share", share).set("price", cost).set("goal", goal == Structure_Refinery ? 2 : 1));
-        } else if (duelPlan == 2 && pass.itemCount[Structure_LightFactory] == 0) {
+        } else if ((duelPlan == 2 || mcvOpeningFactory) && pass.itemCount[Structure_LightFactory] == 0) {
             goal = Structure_LightFactory;
         } else if (duelPlan == 3 && pass.itemCount[Structure_HeavyFactory] == 0) {
             goal = Structure_HeavyFactory;
@@ -2319,6 +2320,10 @@ void QuantBot::chooseYardCityOpening(BuildPass& pass, BuilderTurn& turn, YardTur
         && pass.itemCount[Structure_HeavyFactory] == 0
         && (pass.itemCount[Structure_ZoneResidential] > 0 || pass.ownResValve<=0)) {
         for (Uint32 candidate : {Structure_HeavyFactory, Structure_Radar, Structure_LightFactory}) {
+            // A committed light factory already supplies the MCV opening.
+            // Do not reserve its military cash for optional heavy tech first.
+            if (pass.rushMcvArmySpending && candidate != Structure_LightFactory
+                && !(candidate == Structure_Radar && pass.mcvVisibleThreat > 0)) continue;
             if (pass.itemCount[candidate] > 0 || !campaignAvailableToBuild(turn.pBuilder,candidate)
                 || !findPlaceLocation(candidate).isValid()) continue;
             yardTurn.skipRemainingStructureLogic = true;

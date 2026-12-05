@@ -1029,6 +1029,10 @@ struct QuantBotConfig {
         /// First High-Tech/Carryall waits for 2,400 surviving completed army value;
         /// no six-minute bypass. Initial working-factory/no-army starts only.
         bool rushTransportDelay;
+        /// Independent DuneCity Medium+ MCV-only opening experiments, default OFF.
+        bool rushMcvArmySpending; ///< Earmark the first two 1,050-value cohorts; preserve real recovery.
+        bool rushMcvGarrison; ///< Keep the first cohort at the CY instead of four separate early raids.
+        bool rushMcvFirstWave; ///< Only the first main wave may use an affordable 900-value force.
         /// Require current team tile vision for army observations; no-op without fog.
         bool fogHonestSightings;
         /// Extra tiles in a launcher spacing step and its Hunt stand-off (0 = legacy).

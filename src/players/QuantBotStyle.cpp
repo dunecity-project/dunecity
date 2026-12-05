@@ -292,15 +292,19 @@ bool QuantBot::lightFirstOpening() const {
 }
 
 int QuantBot::minWaveUnits() const {
-    if (style().active()) return style().minWaveUnits;
-    const auto* tempo = strategyTempo();
-    return tempo ? tempo->minWaveUnits : PlayStyle{}.minWaveUnits;
+    const auto& opening = style();
+    const bool styled = opening.active();
+    const auto* tempo = styled ? nullptr : strategyTempo();
+    const int units = styled ? opening.minWaveUnits : tempo ? tempo->minWaveUnits : PlayStyle{}.minWaveUnits;
+    return mcvRushFirstWaveActive() ? std::min(units, 3) : units;
 }
 
 int QuantBot::minWaveValue() const {
-    if (style().active()) return style().minWaveValue;
-    const auto* tempo = strategyTempo();
-    return tempo ? tempo->minWaveValue : PlayStyle{}.minWaveValue;
+    const auto& opening = style();
+    const bool styled = opening.active();
+    const auto* tempo = styled ? nullptr : strategyTempo();
+    const int value = styled ? opening.minWaveValue : tempo ? tempo->minWaveValue : PlayStyle{}.minWaveValue;
+    return mcvRushFirstWaveActive() ? std::min(value, 900) : value;
 }
 
 UnitMixPolicy::Weights QuantBot::enemyCounterPrior() const {
@@ -354,6 +358,7 @@ UnitMixPolicy::Mix QuantBot::styledUnitMix(const UnitMixPolicy::Mix& mix, const 
 
 bool QuantBot::duelOpeningRaider(const UnitBase* unit) const {
     if (duelOpeningPlan() != 2 || getGameCycleCount() < Uint32(MILLI2CYCLES(4 * 60000))) return false;
+    if (botConfig().force.rushMcvGarrison && mcvRushStart()) return false;
     const auto eligible = [&](const UnitBase* candidate) {
         return candidate && candidate->getOwner() == getHouse() && candidate->getHealth() > 0
             && candidate->isActive() && candidate->isRespondable() && candidate->isAGroundUnit()

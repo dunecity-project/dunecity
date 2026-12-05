@@ -1679,7 +1679,7 @@ private:
     /// unit-list pass.
     bool outnumberedByObservedArmy() const;
     /// Object visibility also encodes deployment/cloaking, not current tile sight.
-    bool currentlyObserves(const ObjectBase* object, int team) const;
+    bool currentlyObserves(const ObjectBase* object, int team, bool requireCurrent = false) const;
     friend class QuantBotMissionAuthority;
     const QuantBotKnowledge::Team& knownEnemyKnowledge() const;
     /// Legacy OFF-path army memory. Honest mode reads the shared team ledger instead.
@@ -2966,6 +2966,14 @@ private:
     Uint32 pendingDirectedCycle = std::numeric_limits<Uint32>::max();
     /// Net-income buckets, a legal next technology and its bounded savings plan.
     bool simpleTechPolicyActive() const;
+    bool mcvRushStart() const;
+    bool mcvRushFirstWaveActive() const;
+    bool mcvRushGarrisonActive() const;
+    Coord mcvRushHome() const;
+    int mcvRushVisibleThreatValue() const;
+    int mcvRushHomeUnitValue(const UnitBase* unit, Coord home) const;
+    int mcvRushHomeArmyValue() const;
+    void maintainMcvHomeGuard();
     bool rushReadyFactoryStart() const;
     bool rushThirdRefineryActive(const BuildPass& pass) const;
     bool rushThirdRefineryHold(const BuildPass& pass) const;

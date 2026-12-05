@@ -2,6 +2,14 @@
 """Decision-period accounting, logistics exclusions, order outcomes and fog withholding."""
 from copy import deepcopy
 import unittest
+import contextlib
+import importlib.util
+import io
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+from unittest.mock import patch
 from agent_seat_report import ManagementReport, compact_state, fighting
 
 
@@ -271,6 +279,66 @@ class ReportDeltas(unittest.TestCase):
         text, metrics = fighting(after, before)
         after['partner']['ownership']['army.control'] = 'agent'
         self.assertEqual(fighting(after, before), (text, metrics))
+
+
+class McvCollectionEdges(unittest.TestCase):
+    @staticmethod
+    def driver():
+        spec = importlib.util.spec_from_file_location('mcv_report_edges', Path(__file__).with_name('mcv-rush-cases.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_explicit_runtime_selects_every_child_output_directory(self):
+        driver = self.driver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = root / 'runtime.json'
+            runtime.write_text(json.dumps({'source': 'native-pin-not-script-head'}))
+            args = SimpleNamespace(root=root, results=root / 'native-pin-not-script-head',
+                                   source_pin='native-pin-not-script-head', runtime=runtime, build_dir=root / 'build')
+            def child(command, **unused):
+                # No game: model only the real CLI's source-pin/output routing.
+                pin = json.loads(Path(command[command.index('--runtime') + 1]).read_text())['source'] \
+                    if '--runtime' in command else 'script-head'
+                index = int(command[command.index('--cell') + 1])
+                output = root / pin / 'screen' / driver.cell_spec(index)['id'] / 'rows.json'
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text('[]')
+                return SimpleNamespace(returncode=0)
+            with patch.object(driver, 'prepare'), patch.object(driver.subprocess, 'run', side_effect=child) as run, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                driver.screen(args)
+            self.assertEqual(run.call_count, 12)
+            self.assertTrue(all((args.results / 'screen' / driver.cell_spec(i)['id'] / 'rows.json').is_file()
+                                for i in range(12)))
+            self.assertFalse((root / 'script-head').exists())
+
+    def test_pre12_victory_is_incomparable_not_a_future_cy_loss(self):
+        driver = self.driver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for index in range(12):
+                case = driver.cell_spec(index)
+                rows = []
+                for comparison in ('ordinary', 'pressure6', 'pressure10'):
+                    for arm in ('off', 'on'):
+                        censored = index == 0 and comparison == 'pressure6' and arm == 'on'
+                        quantbot = dict(army_value_at_minutes={'5': 1500}, first_main_wave={'seconds': 400},
+                            income_at_minutes={'10': {'gross_received': 1000}},
+                            survival_at_minutes={'8': {'construction_yards': 1},
+                                                 '12': None if censored else {'construction_yards': 1}})
+                        rows.append(dict(case=case, comparison=comparison, arm=arm, quantbot=quantbot,
+                            quantbot_win=censored, opponent_early_wave_activated=True,
+                            opponent_wave_recipe_fulfilled=True))
+                output = root / 'screen' / case['id'] / 'rows.json'
+                output.parent.mkdir(parents=True)
+                output.write_text(json.dumps(rows))
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    self.assertRaisesRegex(AssertionError, 'incomparable censored'):
+                driver.report(SimpleNamespace(results=root))
+            failures = json.loads((root / 'screen-report.json').read_text())['failures']
+            self.assertFalse(any('did not prevent' in failure for failure in failures))
 
 
 if __name__ == '__main__':

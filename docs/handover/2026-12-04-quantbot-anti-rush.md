@@ -2,11 +2,25 @@
 
 ## Decision and limits
 
-Keep every experimental AI switch **0 by default**. None belongs in `DEV_SWITCHES` or game options. This selected, single-map study is development evidence, not promotion qualification.
+Keep every experimental AI switch **0 by default**. None belongs in `DEV_SWITCHES` or game options. The historical ready-base tables are selected single-map evidence; the separate four-map DuneCity opening study below is diagnostic, not promotion qualification.
 
-The best **free ordinary-play** recipe in this sample is S+D+W+G plus corrected R:12/12 wins, versus11/12 for S+D+W+G and10/12 for the old two-extra-refinery R. This is not an M4 result or a promotion. Current-set cadence-v2 M4 is5/12; F is4/12. No R M4 attempt completed cleanly before the provider failure, and T M4 has not run. Keep every switch default0; retain R for dev testing, leave T and F off pending stronger evidence.
+The best **historical vanilla ready-base free ordinary-play** recipe in this sample is S+D+W+G plus corrected R:12/12 wins, versus11/12 for S+D+W+G and10/12 for the old two-extra-refinery R. This is not an M4 result, an Air recommendation or a promotion. Current-set cadence-v2 M4 is5/12; F is4/12. No R M4 attempt completed cleanly before the provider failure, and T M4 has not run. Keep every switch default0; retain R for dev testing, leave T and F off pending stronger evidence.
 
 S=RushArmySpending; D=RushUpgradeDelay; W=RushFirstWave; G=RushStartKitGuard; F=RushWaveDefenceCheck; R=RushThirdRefinery; T=RushTransportDelay. “Current set” means S+D+W+G. Every result is from the treated QuantBot's perspective. Times are simulation minutes, not provider latency; army@4 is the latest observation at or before minute4, with missing/partial observations retained.
+
+## Current MCV-only acceptance contract
+
+The Air installation track is stopped. The complete opening study measures **one MCV and nothing built**, with Stefan's19 Air dev switches as baseline, DuneCity, Medium/Hard/Brutal, both houses and physical slots on Penny Revised, Tuono-Orac, Marlin and Ergun-Sahij. CY-only and the legally packed Medium ready-base kit remain comparisons, not substitutes. All paid model calls remain closed.
+
+The baseline now contains144 ordinary games/288 house observations,384 scripted-pressure games and96 ready-base compatibility games, with completed games reused rather than replayed. Separate10- and14-unit, two-cohort canaries prove actual native member movement; the14-unit first cohort is too late to qualify as the early-rush control. Scripted opponents are diagnostic controls, never canonical benchmark scores.
+
+The candidates are three separate **default0, non-DEV AI toggles**: `RushMcvArmySpending`, `RushMcvGarrison`, `RushMcvFirstWave`. The first earmarks a2100-value opening when the first military factory is committed; it preserves real income, power, civic and worker recovery, including investing the protected replacement quote in the already-wanted second refinery. The second suppresses the separate four-raider opening, holds fresh dispatch until minute6 and keeps at least1050 health-weighted combat value at the CY after the first wave, replenishing against legitimately seen approaching troops. Existing real home defenders are credited once; enabling it does not implicitly enable experimental R's reserve share. The third lets the first wave use the affordable force above that guard, with at least three real units and no additional fixed900 floor; existing visibility/front safety and later-wave requirements remain. Scope is the actual own MCV-only initial kit, DuneCity Medium+, never CY/ready/fortress/pre-armed starts or lower/other modes. There is no game-option, save or protocol change to these AI switches.
+
+Native opening, first-wave, scope and scripted-rush-survival cases must be permanent CTest entries for the MCV-only start. Prove paid production and an actual first departure before counting strength scores. Pass bar: army@5 at least about1,000; an ordinary first main wave by6–8 minutes; materially better **CY-alive** survival@8/12 versus the6-unit rusher, then the8–12-unit rusher; ordinary income@10 at least about90% of OFF; no worse ordinary dev19 mirror win rate on all four maps. Report army@3/5/8, first-combat and first-wave timing/value, turrets, income@5/10, actual CY/harvester losses, censored observations and escalated-wave timings. Run one combined comparison per candidate, not per-fix strength reruns. Run the targeted queue gate including all three `quantbot_air-defense_*`, obtain `dunecity-queue wait` plus the matching report, and send Main the results before any Integrator-13 handoff. Broad promotion controls below remain mandatory, not run and not waived.
+
+Main approved one lean72-game candidate comparison:12 matched Latin cells, four maps × three tiers, with both houses and both starts represented twice per tier. Each cell has OFF/OFF and all-three-ON/OFF ordinary games, OFF/ON six-unit-pressure games and OFF/ON ten-unit/two-cohort-pressure games. The ordinary limit is30minutes; pressure limits12/20. The survival requirement is to prevent at least half the **fresh OFF CY12 losses without a CY8 regression**. This is not the full48-cell map × tier × house × start product.
+
+The approved finance revision starts earmarking when the first factory is committed, admits the existing plan's second refinery/free worker through the budget instead of trapping its protected recovery quote, and defers optional Heavy Factory/Outpost bootstrap. It does not force a refinery or admit a third through that exception; genuinely visible defence prerequisites remain available. Garrison and wave thresholds are unchanged.
 
 ## Switch contracts and observed native effects
 
@@ -20,6 +34,9 @@ S=RushArmySpending; D=RushUpgradeDelay; W=RushFirstWave; G=RushStartKitGuard; F=
 |R RushThirdRefinery|One early refinery with full foundations/full health; no optional fourth committed below2400 actual surviving army within its own ready-base scope; mandatory worker recovery preserved|Native first refinery/free worker/parallel military and four-minute cap proof pass. Corrected R12/12 ordinary wins versus old two-extra R10/12; M4 unverified. Keep for dev testing, default0.|
 |T RushTransportDelay|Defer first High-Tech/paid Carryall until actual surviving army2400, without a six-minute escape; own ready-base scope|Five named High-Tech cases and Brutal Atreides paid Carryall pass. Native current+T11/12 equals current11/12, with incremental holds7/12; M4 unverified. Leave off; no promotion claim.|
 | RushArmyGather | Private default-0 candidate for gathering/holding early units under their own live defences. It is not landed, is not combined with F here, and has no paid confirmation in this study. | Leave private/OFF; Main instructed not to land it. Owner's legacy mirrors7W/4L/1limit OFF versus7W/5L ON are not promotion evidence. |
+| RushMcvArmySpending | Literal MCV-only DuneCity opening; fund the first force, preserve recovery and real civic/power needs, permit the already-wanted second refinery. | Experimental/default0; native paid-production proof passes; ordinary army5 rises about2–3x without income collapse. Not independently strength-tested or Air-qualified. |
+| RushMcvGarrison | Keep1050 real home value after dispatch, more for currently seen threats; real defenders count once, with no implicit R share. | Experimental/default0; native home8 proof passes. Defensive strength remains unmeasured because incomplete pressure arms are void. Not Air-qualified. |
+| RushMcvFirstWave | First main wave only; dispatch safely available surplus with at least three real units, keeping normal visibility/front safety and later-wave gates. | Experimental/default0;11/12 revised ordinary waves are within6–8min, one at8.87. No promotion or Air qualification. |
 
 W's separate native Swarm proof sends the **first** already-legal2000-value force at2:10 instead of3:22. It does not change a later/ordinary wave. Native int64 assertions also retain the unchanged later-wave requirement at3,000,000,000.
 
@@ -53,7 +70,7 @@ F held in Medium2/4, Hard2/4, Brutal3/4:7/12 actual hold games, so this is not a
 
 ### Refinery attempts: provider voids, never wins
 
-Main stopped paid work on MiniMaxHTTP402 `insufficient_balance_error`. There were **zero clean R completions before exhaustion**. All twelve attempts are void, including four Brutal attempts stopped at simulation second0. None is a format forfeit, native defeat or QuantBot win. There are no remaining own paid launches/live games. Replays require main's explicit balance-restored instruction, with new retained attempt identities.
+Main stopped paid work on MiniMaxHTTP402 `insufficient_balance_error`: zero R attempts completed cleanly, and all twelve attempts remain provider voids, never results. Stefan subsequently decided **no top-up: MiniMax testing is permanently finished**. The twelve R replacements, T, private Gather and all-together paid arms are **not run, cancelled by Stefan**. No paid launch or automatic resume remains owed.
 
 | Difficulty | Clean completed | Provider voids | Void game seconds, same four-cell order |
 |---|---|---|---|
@@ -61,7 +78,7 @@ Main stopped paid work on MiniMaxHTTP402 `insufficient_balance_error`. There wer
 | Hard |0/4|4/4|484.240,213.344,258.256,361.648|
 | Brutal |0/4|4/4|0,0,0,0|
 
-T, Gather and all-together paid arms are unmeasured. No missing/void cell has been silently removed from a successful denominator.
+T, Gather and all-together paid arms are **not run, cancelled by Stefan**, as are the twelve R replacements. The earlier twelve R provider failures remain failure evidence, not wins, losses or format forfeits. No void cell has been removed from a successful denominator.
 
 ## Why the Hard opening still fails
 
@@ -199,7 +216,173 @@ Native metrics below use the same four-cell order as the M4 table: **QuantBot At
 
 Full records are in `canonical-bounded-84-summary.json` and `canonical-bounded-aee61-84/rows.json` under the anti-rush output folder. They preserve each cell's exact army sample, first wave, real accepted refinery orders, hold evidence and native-controller/terminal proof.
 
-**Still unverified:** corrected R versus M4, T versus M4, a paid all-landed-fixes arm, and the new best R recipe without G. The historical with/without-G W combinations above are separate evidence, not substitute new-R games. The provider pause remains in force; all12 old R paid attempts are void, not QuantBot wins. The private Gather candidate remains unlanded and F remains off; neither is silently included in “all”.
+**Unverified, not owed:** R/T/Gather/all-together M4 confirmation is **not run, cancelled by Stefan**, with no top-up or automatic resume. The new best R recipe without G remains unmeasured. Historical W with/without-G measurements do not substitute for it. Private Gather stays unlanded; F/T stay off. The Air installation proposal was stopped after the combined dev-set measurements below; no new rush switch was installed.
+
+## Air dev compatibility: rejected, not installed
+
+Stefan briefly authorised an Air-only proposal to add `RushArmySpending`, `RushUpgradeDelay`, `RushFirstWave`, `RushStartKitGuard`, `RushThirdRefinery` to the existing19 dev switches. Candidate081e6a26c92b8a02abba786b192a37f2e0b95b91 remains **unlanded evidence**. Its installer tests passed14/14 and all three air-defence tests passed, but the actual full-set comparison failed the requested compatibility rule. Nothing went to the Air; shipped defaults remain0 and the live dev selection remains the original19.
+
+These were twelve free actual DuneCity ready-base/no-army games per arm, source081e6, generated64/7301, both houses and starts, Medium/Hard/Brutal. Entries are treated wins/current19 wins/draws:
+
+| Addition to current19 | Medium | Hard | Brutal | Total |
+|---|---|---|---|---|
+|S+D+W+G+R|1/2/1|1/2/1|1/2/1|3/6/3|
+|S+D+W+G|1/2/1|1/2/1|1/2/1|3/6/3|
+|S+D|2/2/0|1/2/1|1/2/1|4/6/2|
+
+No combination has treated wins at least equal to current19 wins over all twelve. Thus **none qualified for installation**. The first arm's R strength is additionally NOT TESTED: site/inputs ran12/12, but zero refinery orders or placements occurred in the first60seconds. The fixture was genuinely ready-made: each initial native state has army0, one Yard, two Refineries, one Harvester and one Heavy Factory; G stood down0/12. This is not an MCV-only or bare-Yard result.
+
+**R owner and minimal reconciliation, not implemented:** none of EconomyFirst/AiPlanBuilding/AiParallelYards/AiRockExpansion directly vetoes an accepted refinery order. `src/players/QuantBotBuild.cpp:5458–5461` selects `chooseCityEconomy` in city mode, bypassing the non-city refinery branch at5501–5530 where R assigns its opening kind and20000 priority. The retained first city plan gives a legal Refinery1389 versus a paid Harvester5000 and selects the worker. A minimal R-only reconciliation would apply the same profitable one-extra priority to the city refinery candidate while preserving concrete, worker recovery and other switches. No other switch was patched to force R to fire.
+
+Stefan then identified the actual primary target as **one MCV, no structures and no starting army**. Construction-Yard-only and Medium built-base/no-army remain comparison starts. The old ready-base switches are not an unbuilt-start fix: G excludes those initial kits. Step1 now measures the existing dev19 and shipped defaults on four admitted authored terrains before any AI behaviour extension. The generator already supports `base=none,army=0`; `scenario-matrix.py` contains MCV cases and CTest registers `quantbot_mcv_deployment`, but those facts are not a claimed two-player DuneCity early-rush survival result.
+
+## MCV-primary Step1: completed baseline and pressure matrix
+
+All144 ordinary games,384 scripted-pressure games and96 ready-base compatibility games are complete. The1.0.882 research interruption was drained and later resumed with Main's permission; it is not an outstanding matrix. Base survival below means **Construction Yard alive**, not merely a surviving house with an MCV or factory.
+
+The four terrains are Habbanya-Penny Revised, Tuono-Orac, Habbanya-Marlin and Ergun-Sahij from `SUITE-1.1-CANDIDATES.md`. They were admitted by the earlier vanilla map audit, **not newly qualified for DuneCity**. Both houses, both physical starts and Medium/Hard/Brutal are represented. All runs use DuneCity, fog on, explored off,2000credits and full foundations. Native cycle-zero evidence verifies all24 map/start-house combinations: C is exactly one MCV/no structures/no army; A is one founded Yard/no units; B is15 Medium-kit structures/one free Harvester/no army. B preserves the generator's composition on legal original rock, but uses compact placement to fit these authored maps: **it is not the original generated7301 base geometry**.
+
+The frozen private native is `fe13555bb4c04982e6514f31079ddcd0fb6c360f`, probe SHA256 `3d3b2f04df2bfa72e7c699a03149e52f2c125f625014ded38148f083f3ba6baf`. Preparation was queue `20261205T122843-mcv-scripted-observed-native-prep-4a0eef`; the normal published cache and immutable copied runtime were reused. This research transport is not part of production1.0.882. The canonical ordinary observer/collector was unchanged. All144 ordinary games completed; they yield288 house observations. Native style acknowledgements prove the dev19 selection, and none of72 dev19/plain paired terminal digests is identical. Enabling the exact-minute audit preserves every checkpoint of its first matched canary.
+
+### Primary C: MCV-only ordinary opening
+
+Each row has eight observations per selection: four maps × both physical starts. Values are medians. Army columns are physical live unit value at exact3/5/8minutes. Income is cumulative delivered spice plus city receipts at5/10minutes, excluding starting credits; per-minute differences are retained in the full rows. A game ending before10minutes has no invented10-minute observation.
+
+| Tier / house | Dev19 army3/5/8 | Plain army3/5/8 | Dev19 income5/10 | Plain income5/10 |
+|---|---|---|---|---|
+|Medium Harkonnen|200/680/675|200/675/645|1616.5/2451|1616.5/2833|
+|Medium Atreides|150/600/540|150/600/465|1737.5/3133.5|1631/2646.5|
+|Hard Harkonnen|200/605/480|200/640/655|1616.5/2391|1616.5/2300|
+|Hard Atreides|150/600/675|150/600/510|1737.5/3005.5|1627.5/2222|
+|Brutal Harkonnen|200/605/480|200/640/655|1616.5/2391|1616.5/2300|
+|Brutal Atreides|150/600/675|150/600/510|1737.5/3005.5|1627.5/2222|
+
+In all six tier/house groups, both selections have median first completed factory combat unit at1.75minutes and the first **separate order in an up-to-four-unit reconnaissance opening** at4.00minutes/value150. That order is not a main wave or the total scouting force. No main wave launches in any of the48 dev19 or48 plain MCV observations before12minutes. Median gun/rocket counts at5minutes are0/0. The dev set is therefore **not the sole explanation** for the absent early main offensive; these controls do not isolate EconomyFirst from the other18 switches.
+
+### A/B comparison starts, ordinary opening
+
+Each row pools16 house/start observations. The full records retain the house/map split. Main waves are actual recorded whole-army dispatches before the12-minute terminal point, not one-unit scouting.
+
+| Start / selection / tier | Army3/5/8 | Income5/10 | Main waves |
+|---|---|---|---|
+|CY / dev19 / Medium|150/600/495|1517.5/2514.5|0/16|
+|CY / plain / Medium|150/600/425|1499.5/2656|0/16|
+|CY / dev19 / Hard|150/575/515|1517.5/2557.5|0/16|
+|CY / plain / Hard|150/600/380|1499.5/2247.5|1/16|
+|CY / dev19 / Brutal|150/575/515|1517.5/2557.5|0/16|
+|CY / plain / Brutal|150/600/380|1499.5/2247.5|1/16|
+|Built / dev19 / Medium|600/540/340|4681.5/13957.5|0/16|
+|Built / plain / Medium|600/600/400|4637/14852|0/16|
+|Built / dev19 / Hard|600/600/15|5601/14071|1/16|
+|Built / plain / Hard|675/675/165|5493.5/15441|11/16|
+|Built / dev19 / Brutal|600/600/590|4674.5/16125|5/16|
+|Built / plain / Brutal|675/720/690|5181/16412|7/16|
+
+CY first completed combat is median1.79minutes, observed in15/16 cells per row. Built-base completion is0.20minutes,16/16. Both starts first scout at about4.00minutes; the built-base pooled raid value is175. Median minute5 gun/rocket counts are0/0 for CY,2/2 for the built base.
+
+### Test-side early rusher: activation and actual CY survival
+
+The approved private `scripted-rusher` declares `army.control=test-script`, has no credit floor and makes zero model calls. It develops the MCV, paves production and targets currently visible enemies; all-house observer counters never guide its orders. This is **not canonical benchmark evidence**. All384 games record declared4–8-member cohorts by minute5, but the old six-unit validator checked count/time, not full native movement: those384 are not uniformly movement-qualified controls. The nominal MCV dispatch is900–1200value, median3.270minutes, range2.83–4.73; CY range2.83–4.95; built-base range0.54–0.80/value1200–1500. The actual CY destruction/survival observations below remain recorded facts.
+
+Each primary row has16 games, four maps × both houses × both starts. A12-minute ongoing game is not a QuantBot win or strategic draw.
+
+| MCV selection / tier | CY alive8 | CY alive12 | Win/loss/ongoing | Median12-minute losses: other units/buildings/harvesters |
+|---|---:|---:|---|---|
+|dev19 / Medium|13/16|8/16|0/0/16|2.5/2/1|
+|plain / Medium|13/16|9/16|0/0/16|5.5/1.5/0|
+|dev19 / Hard|13/16|9/16|0/0/16|2/2/0|
+|plain / Hard|14/16|11/16|0/0/16|2/1.5/0|
+|dev19 / Brutal|14/16|10/16|0/0/16|2/1.5/0|
+|plain / Brutal|14/16|11/16|0/0/16|1/0.5/0|
+
+The dev19 MCV house remains alive in48/48 games, but **its CY is destroyed in21/48**; all21 missing yards have zero-health native destruction records. CY survival is40/48 at8 and27/48 at12, versus41/48 and31/48 for shipped defaults. The earlier partial statement that MCV “already survives every rush” confused house survival with base survival and is withdrawn.
+
+| Comparison start / selection | CY alive8 | CY alive12, observed | Win/loss/ongoing |
+|---|---:|---:|---|
+|CY / dev19|38/48|29/46|0/2/46|
+|CY / plain|39/48|33/46|0/2/46|
+|Built / dev19|48/48|48/48|0/0/48|
+|Built / plain|48/48|48/48|0/0/48|
+|Built / dev19+S/D/W/G|47/48|47/48|0/0/48|
+|Built / dev19+S/D|47/48|47/48|0/0/48|
+
+Each CY selection has two earlier native defeats, so no future12-minute snapshot is invented; those four defeats are Penny-Revised/Harkonnen/normal, Medium or Hard. Loss records exclude healthy MCV deployment/free Carryall departures, but include real worm/bloom casualties rather than pretending every loss was inflicted by the rusher.
+
+The separate ten-unit/two-cohort canary departs at5.594/8.850minutes with1500/1500value; all ten distinct members move in each cohort. The14-unit canary departs at8.454/13.901 with2800/2750value: movement is real, but the first departure is too late for the early-rush activation bar. Both games remain ongoing at20minutes with the target CY alive; neither is a strategic win or a four-map survival result.
+
+### B ordinary compatibility with the dev set
+
+Uninterrupted all-AI games run to actual victory or30minutes. The final native SD/Harkonnen/Ergun-Medium-swapped loss at25.6592minutes was recovered through the unchanged native-log and observer validators after driver bookkeeping was interrupted; it was **not replayed**.
+
+| Addition / tier | Completed | Treated wins | Current19 wins | Ongoing at30 | Treated median income10 |
+|---|---:|---:|---:|---:|---:|
+|S/D/W/G / Medium|16/16|1|3|12|9158|
+|S/D/W/G / Hard|16/16|0|1|15|8727|
+|S/D/W/G / Brutal|16/16|0|1|15|8778|
+|S/D / Medium|16/16|1|3|12|9158|
+|S/D / Hard|16/16|0|1|15|8727|
+|S/D / Brutal|16/16|0|1|15|8778|
+
+Both complete arms are1win/5losses/42ongoing over48; neither meets the not-worse-than-current-dev rule or qualifies for installation. The earlier R city-capital conflict remains as documented above; no other switch was patched to force R to commit.
+
+The native opening/behaviour/scope and authority cases now pass, including all three Air-defence cases. Both72-game comparisons below actually completed. The strength acceptance bar has not passed: the revised run retains one late ordinary wave and a Medium win regression; incomplete pressure is void, not defensive evidence.
+
+Completed evidence under `mcv-step1-20261205/`: `completed-step1-results.json`; `resume-882live-20261205T155517/scripted-rusher-all384-completed.json`; `ordinary-all96-completed-metrics.json` in that same resume directory; and `mcv-dev19-cy-destruction-native-provenance.json`. The old STOPPED/resume inventory is historical. Two interrupted attempts remain evidence, not scores.
+
+### First MCV candidate: real activation, failed Atreides funding
+
+The completed native worlds at685f867a9e are functional diagnostics, **not queue-green scores**: their Python collector demanded the old marker and the other-mode fixture tried loading absent Dune2R assets from a DuneCity-only profile. Both fixture causes were corrected without weakening an assertion; each excluded mode now uses its normal asset publisher.
+
+| All-three-ON native case | Army3/5/8 | First main wave minute/value | Actual home value retained |
+|---|---|---|---:|
+|Medium Harkonnen|1000/2100/1900|6.160/1000|1100|
+|Hard Harkonnen|1000/2100/1900|6.160/950|1150|
+|Brutal Harkonnen|1000/2100/1900|6.160/950|1150|
+|Medium Atreides|450/1200/1800|9.401/900|1050|
+|Hard Atreides|450/1200/1800|9.401/900|1050|
+|Brutal Atreides|0/750/1500|none by10|—|
+
+The Hard-Harkonnen counterfactuals are causal: A off leaves army5=650; H off dispatches1000 at2.693 with0 home reserve; W off has2100 by5 but no main wave by10. The recovery case physically destroys every worker at4minutes, recovers an active worker and later dispatches at7.760 with1160 home value.
+
+Atreides' factory is full-health350/350 and finishes78.72seconds, earlier than Harkonnen's82.67. It is not a late or damaged factory. With only one worker, the protected full replacement-refinery quote withholds496credits while A also rejects the already-wanted second refinery. Medium/Brutal LF idle samples during3–8minutes are6/10 and8/10; wallets456–842 and504–800. Harkonnen already has two refineries/workers and no extra496 floor. Brutal additionally orders an optional400-credit Outpost at57.264, before the old completed-factory activation. The approved single finance revision atcda07f69e4 fixes those priorities; its measurements are not yet results.
+
+Brutal Atreides' first trike is born and destroyed in the **same cycle8224**,131.584seconds, at47,56: the apparent131.580/131.584 interval was rounding. It deploys onto a spice bloom, which changes terrain7 to5; `UnitBase::deploy` triggers it and sets the AI unit health to0. `Map::findDeploySpot` admits passable blooms. This is a separate existing unsafe-egress finding, not an economy loss or test cleanup; the engine was not patched and the case was not excluded. Full provenance is `native-trike-spice-bloom-finding.json`.
+
+The old small native fixture inherited `concreteRequired=0` despite full-health sampled factories; the corrected fixture explicitly requires concrete, matching the declared ordinary/pressure games. Garrison1050, first-wave900/three-unit and6–8-minute assertions remain unchanged. No72-game strength result is counted before native activation and scope pass.
+
+### Completed first72 and approved single revision
+
+The first72 at `20261205T212759-mcv72-independent-strength-f70629` completed all games but passed9/17 leaf checks. Army5 OFF→ON medians were575→1650 Medium,515→1545 Hard and675→1450 Brutal; paired income10 ratios were1.022,1.207,1.217. Ordinary wins were1→0,1→2,0→0. Only5/12 first waves met6–8min. The6-unit recipes activated11/12 per arm, and the10-unit recipes10/12 OFF,8/12 ON: their raw survival counts do not qualify defence.
+
+Seven approved unscored8-minute replays reproduced every scored checkpoint. All seven late cases were held by readiness/home reserve, not target/path: an implicit experimental R share plus a separate900 floor over-reserved the funded force. The one Marlin10-unit ON loss was not a second-cohort surprise: own1000 leaves6.16, the first enemy1500 leaves6.59 and kills the unguarded CY around10.5, before the second cohort leaves10.66. The old home-guard predicate retired at first dispatch.
+
+The single approved revision retains a real health-weighted1050 home force after dispatch, credits existing home defenders once, removes implicit R activation and lets at least three affordable surplus units form the first wave. It also restores original house seeds42/43, pins and natively acknowledges script-side support, and makes incomplete pressure arms void. Existing assertions remain; native home8 is an additional assertion.
+
+### Revised72: experimental, not Air-qualified
+
+`20261205T230607-mcv72-revised-single-1925cb`, source `2430bda835dcda26ffba174b162eb4da0d908245`, completed72/72 and passed20/22 leaf checks after actual wait+report. The three behaviour counterfactuals, scope/authority, anti-rush/config and Air3 pass. The two failed checks are one real ordinary-wave miss and the aggregate report; no harness exception prevented scoring.
+
+| Tier | Army3/5/8 OFF→ON medians | ON first-wave min/value, four Latin cells | Income10 paired ON/OFF | Ordinary wins OFF→ON /4 |
+|---|---|---|---:|---:|
+|Medium|150/550/625→475/1575/1725|6.43/500,8.87/450,6.16/600,6.20/900|1.026|1→0|
+|Hard|175/600/365→450/1475/1690|6.20/1050,6.16/750,6.20/900,6.16/650|1.730|0→1|
+|Brutal|325/690/510→475/1495/1825|6.16/1200,6.20/750,6.16/850,6.20/950|1.526|0→0|
+
+Timely waves improve5/12→11/12. Total ordinary wins are1/12 OFF and1/12 ON on the restored-seed comparison: too few to establish strength, with the Medium1→0 still a declared bar miss. Tuono Medium Atreides waits until8.868:6.20–8min traces retain750–1200 from the candidate pool and leave only150–300, fewer than three units, while other actual home defenders are credited. Its total army3/5/8 is450/1500/1800. This is the real home/available-unit gate, not the removed900 floor or a target/path error.
+
+| Tier | Six-unit raw CY8/CY12 OFF→ON; full recipes /4 | Ten-unit raw CY8/CY12 OFF→ON; full recipes /4 |
+|---|---|---|
+|Medium|3/3→4/3;3→3|4/4→4/4;3→3|
+|Hard|4/3→4/3c;2→3|4/4→4/4;3→3|
+|Brutal|4/4→4/2c;3→4|4/4→4/3;2→2|
+
+`c` means one missing12-minute snapshot: Hard six-unit ON won before12; Brutal six-unit ON lost before12. Neither is an invented future survival/loss observation. Complete recipes are only8/12 OFF and10/12 ON for six units,8/12 both arms for ten units. **These pressure arms are VOID; no defensive benefit or harm is credited.** All72 decision archives and controller traces are preserved outside disposable profiles in `mcv-step1-20261205/revised-native-traces-2430bda835/`.
+
+Review corrected two report/caller defects without replaying strength games: explicit pinned runtime now reaches every collector child, and missing child outputs fail collection. Censored CY endpoints now fail closed as incomparable, never as inferred future yard losses. Every member of a newly qualified cohort must have a distinct native departure; count/time alone is insufficient. The already-void72 pressure arms remain void.
+
+Main approved landing the three switches and permanent MCV cases **as experimental/default0, NOT in DEV_SWITCHES, NOT qualified for the Air**. Diagnostic-only smoke/trace/replay commands and CTest registration are removed before handoff. A separately approved defence-only48-game comparison must first prove deterministic complete pressure12/12 in both arms; it is not an ordinary-strength rerun. Broad promotion controls remain mandatory and unrun.
+
+
 
 ## Native gates and immutable provenance
 
@@ -218,6 +401,7 @@ Only terminal queue wait plus the matching CTest report counts. No failure/asser
 | Initial bounded-R6c0ae174d6 |20261205T062549-anti-rush-refinery-bound-native-b5f84a,7/7 but **review-rejected** for completed-army qualification; no strength game counted|
 | Completed-force R17622703d5 |20261205T065825-anti-rush-refinery-completed-snapshot-4e4542,7/7; actual completed-order evidence,2399+queued600 hold,2400 release, recovery/OFF and24 excluded pairs|
 | Landed R+T+Bench aee61b2cb2 |20261205T070244-refinery-completed-private-joined-0172e3,7/7; both trailing flags, all named T cases,24 excluded pairs and Air3 retained|
+| MCV experimental c00aef5dfd, diagnostic commands removed |20261205T235717-mcv-experimental-native-handoff-6c846d,9/9 after actual wait+report: three native behaviours, scope/authority, anti-rush/config and Air3. This is experimental source qualification, not a strength/Air promotion.|
 
 The first fresh F/R Mini runtime594 was prepared by sanctioned queue job20261205T034547-quant-antirush-mini-prep-594639e8-72ab68, then froze the probe, dereferenced resources and normally published cache payload. No CMake cache was copied/repointed and no reader lock was manufactured/patched. The discarded copied764 image was never admitted. Fresh48 parity passed via20261205T040528-quant-antirush-parity594-ack-0feda9; its first receipt-reader schema failure remains recorded, with five completed native cells reused rather than replayed.
 
@@ -236,10 +420,10 @@ USD, recorded across this study's ledgers, including failed/void attempts; not t
 |aws-minimax-spend.json|3.7202506|
 |**Total**|**22.2145400**|
 
-There is no spending cap. F12 cost1.2103969; void R attempts0.3441909. The original24 cadence-v2 attempts cost2.1656628 (median0.084694, max0.196905). The old commander ledger's only game above1.50 was Medium OFF42H at1.6022813:247calls,168rejected orders,23.62game-minutes on the old wake/cadence harness. New comparisons retain cadence-v2. Two inherited missing-usage receipts and stale reservations remain unreconciled, so recorded spend is not asserted to equal a complete invoice. Never expose/store the provider credential.
+MiniMax testing is permanently finished by Stefan's decision; no additional spend is authorised. Historical F12 cost1.2103969; void R attempts0.3441909. The original24 cadence-v2 attempts cost2.1656628 (median0.084694, max0.196905). The old commander ledger's only game above1.50 was Medium OFF42H at1.6022813:247calls,168rejected orders,23.62game-minutes on the old wake/cadence harness. Two inherited missing-usage receipts and stale reservations remain unreconciled, so recorded spend is not asserted to equal a complete invoice. Never expose/store the provider credential.
 
 **Mandatory promotion controls NOT RUN and NOT WAIVED:** vanilla and Dune2R all-against-Atreides; full scenario/mode/difficulty/team/start-kit matrix; FFA army deployment; quiet-Mini performance; controls26 (13maps,seeds10801/11810,at least75% native wins); AAA2 and campaign66 alongside it; Outpost120game-minutes, not a60-minute draw; paired95%score interval above zero and no Fortress/Brutal/weak regression.
 
-No general best combination is established. Ready-base protected-scope and native activation do not replace ordinary-play or broad promotion controls. Paid R/T/Gather/all-together measurements remain held by the provider outage/main pause, not waived.
+No general best combination is established. Scope and activation do not replace ordinary-play or broad promotion controls. Uncompleted paid arms are **not run, cancelled by Stefan**, not results or waived controls. The Air installation track remains stopped. Main reviewed the complete MCV-primary baseline and approved the one-revision72-game candidate comparison; that approval is not a native pass, strength result or permission to promote a default.
 
 Evidence root: `/Users/stefan/Documents/projects/outputs/quantbot-anti-rush-20261204/`. Primary receipts: `runtime-594639e8.json`, `controls60-mini-594-receipt.json`, `transport-named-native-proof.json`, `aws-cadence-v2-baseline-published-with-losses.json`, `fr594-f-v2-rows.json`, `fr594-f-v2-report.txt`, `fr594-r-v2-voids.json`, `hard-prewave-attrition-old-v2.json`, `mirror-48-aggregate.json`, guarded replay artifacts and the three spend ledgers. `STATE.md` records the live phase; it is not a qualification receipt.

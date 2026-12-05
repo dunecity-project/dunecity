@@ -294,8 +294,8 @@ parser.add_argument('--free-for-all', action='store_true', help='Give each custo
 parser.add_argument('--capture-mib', type=int, default=1024, help='Diagnostic capture allowance; shipped default is unchanged')
 parser.add_argument('--wall-timeout', type=int, default=1800, help='Maximum wall seconds for the simulation')
 parser.add_argument('--level', type=int, choices=range(1,10), default=4)
-parser.add_argument('--agent-seat', choices=('builder', 'none'),
-                    help='Private external-agent builder seat (JSONL pipes, tests/ai/agent_seat.py)')
+parser.add_argument('--agent-seat', choices=('builder', 'none', 'scripted-rusher'),
+                    help='Private external-agent seat; scripted-rusher is research-only, never canonical builder/none evidence')
 parser.add_argument('--mod', default='vanilla', help='Installed mod folder (validated by the real ModManager)')
 parser.add_argument('--house', choices=house_names, default='harkonnen')
 parser.add_argument('--roster', help='Explicit custom-map house:team slots in lobby order, comma-separated')
@@ -1415,6 +1415,16 @@ if args.rush_wave_defence_probe:
         ('RUSH_WAVE_CASE:', 'RUSH_WAVE_PASS:'))], sep='\n')
     sys.exit(0)
 if args.anti_rush_probe:
+    mcv_group = os.environ.get('BALANCE_MCV_RUSH_PROBE')
+    if mcv_group:
+        marker = 'MCV_RUSH_NATIVE_PASS: group=' + mcv_group
+        passed = [line for line in run_lines if line.strip().endswith(marker)]
+        if len(passed) != 1:
+            raise RuntimeError('Native MCV ' + mcv_group + ' assertions did not finish exactly once')
+        for line in run_lines:
+            if 'MCV_RUSH_CASE:' in line or line.strip().endswith(marker):
+                print(line)
+        sys.exit(0)
     passed = [line for line in run_lines if 'ANTI_RUSH_PASS:' in line]
     if len(passed) != 1:
         raise RuntimeError('Anti-rush real-path activation/completion assertions did not finish exactly once')
