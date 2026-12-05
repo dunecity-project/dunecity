@@ -197,6 +197,18 @@ bool QuantBot::rushStartKitAllowsOpening() const {
     return !botConfig().force.rushStartKitGuard || rushReadyFactoryStart();
 }
 
+bool QuantBot::mcvRushStart() const {
+    if (!currentGame || gameMode != GameMode::Custom || campaignPolicyApplies() || builderOnly()
+        || !currentGame->isCitySimEnabled() || !ModManager::instance().isDuneCityContentActive()
+        || ModManager::instance().isTornieFamilyContentActive()
+        || (difficulty != Difficulty::Medium && difficulty != Difficulty::Hard && difficulty != Difficulty::Brutal)
+        || initialMilitaryValue != 0 || initialItemCount[Unit_MCV] != 1) return false;
+    for (int item = ItemID_FirstID; item < Num_ItemID; ++item)
+        if (item != Unit_MCV && initialItemCount[item] != 0) return false;
+    return true;
+}
+
+
 bool QuantBot::rushOpeningActive(int completedArmyValue) const {
     const auto& f = botConfig().force;
     return (f.rushArmySpending || f.rushUpgradeDelay)
@@ -843,6 +855,7 @@ void QuantBot::build(int militaryValue) {
     AITelemetry::PerformanceScope phaseScope("ai.build.evaluate",getGameCycleCount(),getHouse()->getHouseID());
     BuildPass pass(militaryValue);
     resetBuildPass();
+    maintainMcvHomeGuard();
     planBuildInventory(pass);
     planBuildBudget(pass);
     planCityState(pass);
@@ -1375,6 +1388,23 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
         const auto& f = botConfig().force;
         pass.rushArmySpending = f.rushArmySpending;
         pass.rushUpgradeDelay = f.rushUpgradeDelay;
+    }
+    if (botConfig().force.rushMcvArmySpending && mcvRushStart()
+        && getHouse()->getNumItems(Structure_ConstructionYard) > 0
+        && getAIRefineryBays() > 0 && getAIHarvesterCount() > 0
+        && (pass.itemCount[Structure_HeavyFactory] > 0 || pass.itemCount[Structure_LightFactory] > 0)
+        && !getHouse()->isGroundUnitLimitReached()) {
+        // The measured incoming cohort is worth about 1,050: fund one at home
+        // and one affordable first wave. No game-clock expiry before a late factory.
+        pass.mcvVisibleThreat = mcvRushVisibleThreatValue();
+        const int opening = customWave.launched == 0
+            ? std::max(0, std::max(2100, 1050 + pass.mcvVisibleThreat) - pass.completedMilitaryValue) : 0;
+        const int defenders = botConfig().force.rushMcvGarrison && pass.mcvVisibleThreat > 0
+            ? std::max(0, pass.mcvVisibleThreat - mcvRushHomeArmyValue()) : 0;
+        pass.mcvArmyReserve = std::max(opening, defenders);
+        pass.mcvArmyTarget = pass.completedMilitaryValue + pass.mcvArmyReserve;
+        pass.rushMcvArmySpending = pass.mcvArmyReserve > 0;
+        pass.rushArmySpending |= pass.rushMcvArmySpending;
     }
     // Capture completed force before the planning pass adds queued military.
     pass.rushTransportDelay = rushTransportDelayActive(pass.militaryValue);
@@ -5033,6 +5063,31 @@ bool QuantBot::incomeTechAdmits(BuildPass& pass, Uint32 item, int cost, bool upg
 }
 
 bool QuantBot::spendingAdmits(BuildPass& pass, Uint32 item, int cost, bool upgrade) {
+    if (pass.mcvArmyReserve > 0 && cost > 0 && pass.money - cost < pass.mcvArmyReserve) {
+        // Earmark real credits, not a fictitious enlarged wallet. Existing
+        // worker-loss recovery sees no earmark until a real income source is back.
+        const bool groundArmy = !upgrade && QuantBotBuildPolicy::militaryItem(item) && item != Unit_Ornithopter;
+        const bool essential = !upgrade && (item == Structure_Slab1 || item == Structure_Slab4
+            || ((item == Structure_WindTrap || item == Structure_NuclearPlant)
+                && (!getHouse()->hasPower() || getHouse()->getProducedPower()
+                    < getHouse()->getPowerRequirement() + pass.committedPowerDemand))
+            || (DuneCity::isCityZoneStructure(item) && cityBootstrapNeeded(pass))
+            || (item == Structure_PoliceStation && pass.dangerousCrimeProperties > 0)
+            || (item == Structure_Silo && storageOverflowRecovery)
+            || (item == Structure_Refinery && pass.itemCount[Structure_Refinery] < 2)
+            // The existing city plan may invest the protected recovery quote
+            // in its second refinery/free worker; this does not order one or
+            // admit a third. Queued buildings already count in itemCount.
+            || (item < Num_ItemID && pass.emergencyCivic[item] && item != Structure_Scoutpost)
+            || (pass.mcvVisibleThreat > 0 && (item == Structure_GunTurret || item == Structure_RocketTurret
+                || item == Structure_Scoutpost)));
+        if (!groundArmy && !essential) {
+            if (pass.emitStatsLog) traceDecision("rush_mcv_army_budget", AITelemetry::Record()
+                .set("item", item).set("cost", cost).set("credits", pass.money)
+                .set("earmarked", pass.mcvArmyReserve).set("army_target", pass.mcvArmyTarget));
+            return false;
+        }
+    }
     if (pass.cityBoomSpiceGate && !upgrade) {
         if (item == Unit_Harvester && pass.itemCount[Unit_Harvester] >= pass.cityBoomWorkerCap) return false;
         if (item == Structure_Refinery && (pass.itemCount[Structure_Refinery] >= pass.cityBoomBayCap

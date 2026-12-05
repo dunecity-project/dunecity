@@ -643,8 +643,10 @@ const QuantBotKnowledge::Team& QuantBot::knownEnemyKnowledge() const {
     return currentGame->getQuantBotKnowledge().observe(*currentGame, getMap(), getHouse()->getTeamID());
 }
 
-bool QuantBot::currentlyObserves(const ObjectBase* object, int team) const {
-    if (!honestEnemyKnowledgeActive()) return object->isVisible(team);
+bool QuantBot::currentlyObserves(const ObjectBase* object, int team, bool requireCurrent) const {
+    if (!honestEnemyKnowledgeActive()
+        && (!requireCurrent || !currentGame->getGameInitSettings().getGameOptions().fogOfWar))
+        return object->isVisible(team);
     return QuantBotKnowledge::currentlyObserves(*object, getMap(), team);
 }
 
@@ -960,7 +962,7 @@ bool QuantBot::teamAttackReady() const {
                 if (availableUnits < bot->minWaveUnits()
                     || availableValue < std::max<int64_t>(bot->minWaveValue(), freshRequired)) return false;
             }
-            if (!exhausted && !bot->fighterOnly() && !bot->lightFirstOpening() && house->getTechLevel() > 4
+            if (!exhausted && !bot->fighterOnly() && !bot->lightFirstOpening() && !bot->mcvRushFirstWaveActive() && house->getTechLevel() > 4
                 && (bot->difficulty != Difficulty::Medium || bot->initialItemCount[Structure_RepairYard] > 0)
                 && house->getNumItems(Structure_RepairYard) == 0) return false;
             break;
@@ -1051,29 +1053,44 @@ int64_t QuantBot::groundValueOf(const std::vector<Uint32>& ids) const {
 
 std::vector<Uint32> QuantBot::homeReserve(const std::vector<Uint32>& ids) const {
     std::vector<Uint32> kept;
-    int share = Force::reserveShareBps(ownGroundArmyValue(), enemyThreatEstimate());
-    if (botConfig().force.vanillaFfaReserve && vanillaMultiEnemyGame()) share = std::max(share, 2500);
-    if (share <= 0) return kept;
-    const Coord home = protectedRally.isValid() ? protectedRally : findBaseCentre(getHouse()->getHouseID());
+    if (ids.empty()) return kept;
+    const bool ffaReserve = botConfig().force.vanillaFfaReserve && vanillaMultiEnemyGame();
+    int share = forceVariant(kForceReserve) || ffaReserve
+        ? Force::reserveShareBps(ownGroundArmyValue(), enemyThreatEstimate()) : 0;
+    if (ffaReserve) share = std::max(share, 2500);
+    const int mcvMinimum = mcvRushGarrisonActive() ? std::max(1050, mcvRushVisibleThreatValue()) : 0;
+    if (share <= 0 && mcvMinimum <= 0) return kept;
+    const Coord home = mcvMinimum > 0 ? mcvRushHome()
+        : protectedRally.isValid() ? protectedRally : findBaseCentre(getHouse()->getHouseID());
     if (home.isInvalid()) return kept;
-    struct Entry { Uint32 id; int distance; int64_t value; };
+    struct Entry { Uint32 id; int distance; int64_t value; int mcvValue; };
     std::vector<Entry> entries;
+    entries.reserve(ids.size());
     int64_t total = 0;
+    int candidateHomeValue = 0;
     for (const Uint32 id : ids) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
         if (!unit || unit->getHealth() <= 0) continue;
         const int64_t value = healthValue(unit);
-        entries.push_back({id, tiles(unit->getLocation(), home), value});
+        const int homeValue = mcvMinimum > 0 ? mcvRushHomeUnitValue(unit, home) : 0;
+        const int mcvValue = mcvMinimum <= 0 ? 0 : homeValue > 0 ? homeValue
+            : (FixPoint(currentGame->objectData.data[unit->getItemID()][unit->getProductionHouseID()].price)
+                * unit->getHealth() / unit->getMaxHealth()).lround();
+        entries.push_back({id, tiles(unit->getLocation(), home), value, mcvValue});
+        candidateHomeValue += homeValue;
         total += value;
     }
     std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
         return a.distance != b.distance ? a.distance < b.distance : a.id < b.id;
     });
     int64_t value = 0;
+    // A real defender outside this candidate pool must not be reserved twice.
+    int64_t mcvValue = mcvMinimum > 0 ? std::max(0, mcvRushHomeArmyValue() - candidateHomeValue) : 0;
     for (const auto& entry : entries) {
-        if (value * 10000 >= total * share) break;
+        if (value * 10000 >= total * share && mcvValue >= mcvMinimum) break;
         kept.push_back(entry.id);
         value += entry.value;
+        mcvValue += entry.mcvValue;
     }
     return kept;
 }

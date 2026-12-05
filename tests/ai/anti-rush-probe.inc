@@ -30,23 +30,31 @@ struct Result {
     int highTechBuilt = 0;
     int refineryOrders = 0, fourthRefineryOrderArmy = -1;
     std::uint64_t digest = 0;
+    std::array<int, 3> mcvArmyAt{}, mcvHomeAt{};
+    int mcvHomeAtLaunch = 0, mcvRecoveredWorkers = 0;
+    Uint32 mcvWorkerLoss = 0;
+    bool mcvScope = false;
 };
 
 Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180, int army = 0,
             const char* base = "medium", bool firstWave = false, bool guard = true, bool baseTempo = false,
-            bool thirdRefinery = false, bool transportDelay = false) {
+            bool thirdRefinery = false, bool transportDelay = false, int mcvMask = 0,
+            const char* mod = "vanilla", bool loseMcvWorker = false) {
     require(!currentGame, "Anti-rush worlds cannot overlap engine globals");
-    require(ModManager::instance().setActiveMod("vanilla"), "Anti-rush vanilla fixture missing");
+    require(ModManager::instance().setActiveMod(mod), "Anti-rush requested mod missing");
+    const bool mcvFixture = std::getenv("BALANCE_MCV_RUSH_PROBE") != nullptr;
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
-    options.fogOfWar = false;
-    options.startWithExploredMap = true;
+    options.fogOfWar = mcvFixture;
+    options.startWithExploredMap = !mcvFixture;
     options.immortalHumanPlayer = true;
     options.instantBuild = false;
-    options.researchLab = false;
+    if (!mcvFixture) options.researchLab = false;
+    if (mcvFixture) options.concreteRequired = true;
     options.maximumNumberOfHarvestersOverride = 0;
     options.maximumNumberOfUnitsOverride = 0;
     const auto skirmish = ScenarioMatch::parseSkirmish(std::string("size=64,base=") + base + ",army=" + std::to_string(army)
-        + ",city=0,seed=7301,tech=9,credits=3000,symmetric=1", 2);
+        + (mcvFixture ? ",city=0,seed=42,tech=8,credits=2000,symmetric=1"
+                      : ",city=0,seed=7301,tech=9,credits=3000,symmetric=1"), 2);
     auto init = ScenarioMatch::makeSkirmishInit(skirmish, options);
     init.randomSeed = side == HOUSE_HARKONNEN ? 42 : 43;
     init.setMultiplePlayersPerHouse(false);
@@ -75,7 +83,12 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
         if (auto* candidate = dynamic_cast<QuantBot*>(player.get())) bot = candidate;
     const bool fortress = std::string_view(base) == "fortress";
     const bool bareYard = std::string_view(base) == "cy";
-    if (bareYard)
+    const bool mcvOnly = std::string_view(base) == "none";
+    if (mcvOnly)
+        require(bot && owner->getNumItems(Unit_MCV) == 1 && owner->getNumStructures() == 0
+            && (army == 0 ? bot->militaryUnitValue() == 0 : bot->militaryUnitValue() > 0),
+            "MCV-only fixture did not start with one MCV and the declared army");
+    else if (bareYard)
         require(bot && owner->getNumItems(Structure_ConstructionYard) == 1
             && owner->getNumItems(Structure_Refinery) == 0 && !owner->hasHeavyFactory()
             && owner->getNumItems(Structure_LightFactory) == 0, "Bare-yard fixture contains working factories");
@@ -89,6 +102,13 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     config->force.rushStartKitGuard = guard;
     config->force.rushThirdRefinery = thirdRefinery;
     config->force.rushTransportDelay = transportDelay;
+    if (mcvFixture) {
+        const char* baseline = std::getenv("BALANCE_MCV_RUSH_BASELINE");
+        require(baseline && config->applyOverrides(baseline), "MCV fixture needs the actual Air dev baseline");
+        config->force.rushMcvArmySpending = (mcvMask & 1) != 0;
+        config->force.rushMcvGarrison = (mcvMask & 2) != 0;
+        config->force.rushMcvFirstWave = (mcvMask & 4) != 0;
+    }
     if (baseTempo) {
         require(!bot->strategyPicked, "Readiness fixture must choose its tempo before the first AI update");
         config->strategy.random = false;
@@ -114,6 +134,35 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     while (bot->initialMilitaryValue < 0 && game->getGameCycleCount() < MILLI2CYCLES(3000))
         game->updateGameState();
     require(bot->initialMilitaryValue >= 0, "Native controller did not capture its starting kit");
+    if (mcvFixture) {
+        const bool eligible = std::string_view(mod) == "dunecity" && mcvOnly && army == 0
+            && std::string_view(playerClass) != "qBotEasy";
+        require(bot->mcvRushStart() == eligible, "MCV scope did not match the real native starting kit/mode/tier");
+        require(bot->mcvRushFirstWaveActive() == (eligible && (mcvMask & 4)),
+            "MCV first-wave switch is not independently gated");
+        if (eligible && (mcvMask & 4)) {
+            require(bot->rushFirstWaveReadiness(800) == 800, "MCV commander delayed a smaller native wave");
+            require(bot->rushFirstWaveReadiness(int64_t{3000000000}) == 900,
+                "MCV commander narrowed readiness before relaxing its first gate");
+            const auto launched = bot->customWave.launched;
+            const bool guardWasActive = bot->mcvRushGarrisonActive();
+            bot->customWave.launched = 1;
+            require(!bot->mcvRushFirstWaveActive()
+                && bot->rushFirstWaveReadiness(int64_t{3000000000}) == int64_t{3000000000},
+                "MCV commander changed a later wave");
+            require(bot->mcvRushGarrisonActive() == guardWasActive,
+                "The MCV home guard retired when the first wave left");
+            bot->customWave.launched = launched;
+            const auto cycle = game->gameCycleCount;
+            game->gameCycleCount = MILLI2CYCLES(10 * 60000);
+            require(bot->mcvRushFirstWaveActive(), "MCV opening expired before a late factory could fund its force");
+            game->gameCycleCount = cycle;
+            const auto mode = bot->gameMode;
+            bot->gameMode = QuantBot::GameMode::Campaign;
+            require(!bot->mcvRushStart(), "MCV opening acted in a campaign");
+            bot->gameMode = mode;
+        }
+    }
     if (transportDelay && !bareYard && !fortress && army == 0 && std::string(playerClass) != "qBotEasy") {
         require(bot->rushTransportDelayActive(2399) && !bot->rushTransportDelayActive(2400),
             "Transport gate must release at the completed-army threshold, never queued value");
@@ -181,10 +230,37 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     std::map<Uint32, Coord> departure;
     std::set<Uint32> marched;
     const Uint32 end = MILLI2CYCLES(seconds * 1000);
+    std::set<Uint32> removedMcvWorkers;
     while (game->getGameCycleCount() < end && !game->finished) {
         const bool restricted = arm == 1 && bot->rushOpeningActive(bot->militaryUnitValue())
             && bot->getAIHarvesterCount() >= 2;
         game->updateGameState();
+        if (mcvFixture) {
+            const Uint32 now = game->getGameCycleCount();
+            for (size_t sample = 0; sample < result.mcvArmyAt.size(); ++sample)
+                if (now == Uint32(MILLI2CYCLES((sample == 0 ? 3 : sample == 1 ? 5 : 8) * 60000))) {
+                    result.mcvArmyAt[sample] = bot->militaryUnitValue();
+                    result.mcvHomeAt[sample] = bot->mcvRushHomeArmyValue();
+                }
+            if (loseMcvWorker && !result.mcvWorkerLoss && now >= Uint32(MILLI2CYCLES(4 * 60000))) {
+                std::vector<UnitBase*> workers;
+                bool inactive = false;
+                for (auto* unit : unitList)
+                    if (unit->getOwner() == owner && unit->getItemID() == Unit_Harvester) {
+                        workers.push_back(unit);
+                        inactive |= !unit->isActive();
+                    }
+                // Use real native destruction only after all workers leave their
+                // bays/transports; never edit a count or inject recovery money.
+                if (!workers.empty() && !inactive) {
+                    result.mcvWorkerLoss = now;
+                    for (auto* worker : workers) {
+                        removedMcvWorkers.insert(worker->getObjectID());
+                        worker->destroy();
+                    }
+                }
+            }
+        }
         if (thirdRefinery)
             for (const auto* unit : unitList)
                 if (unit->getOwner() == owner && unit->getItemID() == Unit_Harvester
@@ -218,6 +294,7 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
                     ++result.firstWaveMembers;
                     result.firstWaveValue += currentGame->objectData.data[unit->getItemID()][unit->getProductionHouseID()].price;
                 }
+            if (mcvFixture) result.mcvHomeAtLaunch = bot->mcvRushHomeArmyValue();
         }
         if (game->getGameCycleCount() % 64 == 0)
             for (const auto& [id, origin] : departure)
@@ -244,6 +321,11 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     result.emptyArmyOpening = bot->rushOpeningActive(0);
     result.marched = int(marched.size());
     result.digest = ProbeDigest::deep(*game);
+    result.mcvScope = mcvFixture && bot->mcvRushStart();
+    if (result.mcvWorkerLoss)
+        for (const auto* worker : unitList)
+            if (worker->getOwner() == owner && worker->getItemID() == Unit_Harvester && worker->isActive()
+                && !removedMcvWorkers.count(worker->getObjectID())) ++result.mcvRecoveredWorkers;
     result.completedRefineries = owner->getNumBuiltItems(Structure_Refinery) - builtRefineriesBefore;
     int factoryWorkerBirths = 0;
     result.highTechBuilt = owner->getNumBuiltItems(Structure_HighTechFactory) - initialHighTechBuilt;
@@ -303,10 +385,65 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
     SDL_Log("THIRD_REFINERY_BOUND: class=%s house=%d on=%d seconds=%d orders=%d fourth_order_completed_army=%d holds=%d",
         playerClass, side, int(thirdRefinery), seconds, result.refineryOrders,
         result.fourthRefineryOrderArmy, fired("rush_third_refinery_hold"));
+    if (mcvFixture)
+        SDL_Log("MCV_RUSH_CASE: class=%s house=%d mod=%s mask=%d base=%s army=%d scope=%d recovery=%d "
+                "army3=%d army5=%d army8=%d home5=%d home8=%d home_launch=%d wave_cycle=%u wave_value=%d wave_units=%d "
+                "marched=%d spend=%d hold=%d wave=%d duel=%d military_built=%d worker_loss=%u recovered_workers=%d digest=%llu",
+            playerClass, side, mod, mcvMask, base, army, int(result.mcvScope), int(loseMcvWorker),
+            result.mcvArmyAt[0], result.mcvArmyAt[1], result.mcvArmyAt[2], result.mcvHomeAt[1], result.mcvHomeAt[2],
+            result.mcvHomeAtLaunch, result.firstWaveCycle, result.firstWaveValue, result.firstWaveMembers,
+            result.marched, fired("rush_mcv_army_spending"), fired("rush_mcv_garrison"),
+            fired("rush_mcv_first_wave"), fired("duel_opening_raid"), result.militaryBuilt, result.mcvWorkerLoss,
+            result.mcvRecoveredWorkers, static_cast<unsigned long long>(result.digest));
     return result;
 }
 
+inline Result mcvPlay(const char* difficulty, HOUSETYPE house, int mask, int seconds = 600,
+                      const char* base = "none", int army = 0, const char* mod = "dunecity",
+                      bool loseWorker = false) {
+    return play(difficulty, house, -1, seconds, army, base, false, false, false, false, false, mask, mod, loseWorker);
+}
+
+inline void runMcv(std::string_view mode) {
+    if (mode == "opening") {
+        // One shared set of real worlds feeds all three independent behaviour
+        // assertions. Counterfactual arms are functional evidence, not scores.
+        for (const auto* difficulty : {"qBotMedium", "qBotHard", "qBotBrutal"})
+            for (const auto house : {HOUSE_HARKONNEN, HOUSE_ATREIDES})
+                mcvPlay(difficulty, house, 7);
+        for (const int mask : {0, 6, 5, 3}) mcvPlay("qBotHard", HOUSE_HARKONNEN, mask);
+        mcvPlay("qBotHard", HOUSE_HARKONNEN, 7, 600, "none", 0, "dunecity", true);
+    } else if (mode == "scope-city") {
+        for (const auto house : {HOUSE_HARKONNEN, HOUSE_ATREIDES}) {
+            for (const auto& kit : std::array<std::pair<const char*, int>, 4>{{
+                    {"cy", 0}, {"medium", 0}, {"fortress", 0}, {"none", 1}}}) {
+                const auto off = mcvPlay("qBotHard", house, 0, 30, kit.first, kit.second);
+                for (const int mask : {1, 2, 4, 7}) {
+                    const auto on = mcvPlay("qBotHard", house, mask, 30, kit.first, kit.second);
+                    require(on.digest == off.digest, "An MCV switch changed an excluded starting-kit world");
+                    require(on.fired.count("rush_mcv_army_spending") == 0
+                        && on.fired.count("rush_mcv_garrison") == 0 && on.fired.count("rush_mcv_first_wave") == 0,
+                        "An MCV activation escaped its literal initial-kit scope");
+                }
+            }
+            const auto easyOff = mcvPlay("qBotEasy", house, 0, 30);
+            const auto easyOn = mcvPlay("qBotEasy", house, 7, 30);
+            require(easyOn.digest == easyOff.digest, "MCV experiments changed a tier below Medium");
+        }
+    } else {
+        require(mode == "scope-vanilla" || mode == "scope-Dune2R", "Unknown native MCV probe group");
+        const char* mod = mode == "scope-vanilla" ? "vanilla" : "Dune2R";
+        for (const auto house : {HOUSE_HARKONNEN, HOUSE_ATREIDES}) {
+            const auto off = mcvPlay("qBotHard", house, 0, 30, "none", 0, mod);
+            const auto on = mcvPlay("qBotHard", house, 7, 30, "none", 0, mod);
+            require(on.digest == off.digest, "MCV experiments changed another game mode");
+        }
+    }
+    SDL_Log("MCV_RUSH_NATIVE_PASS: group=%s", std::string(mode).c_str());
+}
+
 inline void run() {
+    if (const char* mode = std::getenv("BALANCE_MCV_RUSH_PROBE")) { runMcv(mode); return; }
     for (const auto* difficulty : {"qBotHard", "qBotBrutal", "qBotMedium"})
         for (const auto house : {HOUSE_HARKONNEN, HOUSE_ATREIDES}) {
             const auto off = play(difficulty, house, -1);

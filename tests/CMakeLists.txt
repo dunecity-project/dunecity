@@ -927,6 +927,42 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
         set_tests_properties(quantbot_anti_rush PROPERTIES TIMEOUT 180 PROCESSORS 2)
         dunecity_add_test(headless integration NAME quantbot_anti_rush_config COMMAND dunelegacy_tests "[anti-rush]")
         set_tests_properties(quantbot_anti_rush_config PROPERTIES TIMEOUT 30)
+        if(UNIX) # The existing native-control/admission collector uses POSIX locks.
+            set(_mcv_rush_case ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ai/mcv-rush-cases.py
+                --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/mcv-rush)
+            dunecity_add_test(headless nightly NAME quantbot_mcv_start_fixture COMMAND ${_mcv_rush_case} --mode prepare)
+            set_tests_properties(quantbot_mcv_start_fixture PROPERTIES TIMEOUT 600 PROCESSORS 2
+                LABELS "headless;nightly;ai;mcv-start" FIXTURES_SETUP mcv_runtime)
+            dunecity_add_test(headless nightly NAME quantbot_mcv_opening_collect COMMAND ${_mcv_rush_case} --mode opening)
+            set_tests_properties(quantbot_mcv_opening_collect PROPERTIES TIMEOUT 600 PROCESSORS 2
+                LABELS "headless;nightly;ai;mcv-start" FIXTURES_REQUIRED mcv_runtime FIXTURES_SETUP mcv_opening)
+            foreach(_mcv_kind IN ITEMS army garrison wave)
+                if(_mcv_kind STREQUAL "army")
+                    set(_mcv_name quantbot_mcv_army_spending)
+                elseif(_mcv_kind STREQUAL "garrison")
+                    set(_mcv_name quantbot_mcv_garrison)
+                else()
+                    set(_mcv_name quantbot_mcv_first_wave)
+                endif()
+                dunecity_add_test(headless nightly NAME ${_mcv_name} COMMAND ${_mcv_rush_case} --mode ${_mcv_kind})
+                set_tests_properties(${_mcv_name} PROPERTIES TIMEOUT 30
+                    LABELS "headless;nightly;ai;mcv-start" FIXTURES_REQUIRED mcv_opening FIXTURES_SETUP mcv_qualified)
+            endforeach()
+            dunecity_add_test(headless nightly NAME quantbot_mcv_start_scope COMMAND ${_mcv_rush_case} --mode scope)
+            set_tests_properties(quantbot_mcv_start_scope PROPERTIES TIMEOUT 600 PROCESSORS 2
+                LABELS "headless;nightly;ai;mcv-start" FIXTURES_REQUIRED mcv_runtime FIXTURES_SETUP mcv_scope)
+            dunecity_add_test(headless research NAME quantbot_mcv_rush_screen COMMAND ${_mcv_rush_case} --mode screen)
+            set_tests_properties(quantbot_mcv_rush_screen PROPERTIES TIMEOUT 3600 PROCESSORS 2
+                LABELS "headless;research;ai;mcv-start" FIXTURES_REQUIRED mcv_qualified FIXTURES_SETUP mcv_screen)
+            foreach(_mcv_cell RANGE 0 11)
+                dunecity_add_test(headless research NAME quantbot_mcv_start_cell_${_mcv_cell} COMMAND ${_mcv_rush_case} --mode cell-check --cell ${_mcv_cell})
+                set_tests_properties(quantbot_mcv_start_cell_${_mcv_cell} PROPERTIES TIMEOUT 30
+                    LABELS "headless;research;ai;mcv-start" FIXTURES_REQUIRED mcv_screen)
+            endforeach()
+            dunecity_add_test(headless research NAME quantbot_mcv_rush_report COMMAND ${_mcv_rush_case} --mode report)
+            set_tests_properties(quantbot_mcv_rush_report PROPERTIES TIMEOUT 30
+                LABELS "headless;research;ai;mcv-start" FIXTURES_REQUIRED mcv_screen)
+        endif()
         foreach(wave_difficulty IN ITEMS medium hard brutal)
             dunecity_add_test(headless research NAME quantbot_rush_wave_baseline_${wave_difficulty} COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --rush-wave-defence-probe baseline:${wave_difficulty}

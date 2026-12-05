@@ -1179,7 +1179,80 @@ int QuantBot::campaignRequiredArmy(int configuredThreshold) const {
     return required;
 }
 
+bool QuantBot::mcvRushFirstWaveActive() const {
+    return botConfig().force.rushMcvFirstWave && mcvRushStart() && customWave.launched == 0;
+}
+
+bool QuantBot::mcvRushGarrisonActive() const {
+    return botConfig().force.rushMcvGarrison && mcvRushStart()
+        && getHouse()->getNumItems(Structure_ConstructionYard) > 0;
+}
+
+Coord QuantBot::mcvRushHome() const {
+    const StructureBase* yard = nullptr;
+    for (const auto* building : getStructureList())
+        if (building->getOwner() == getHouse() && building->getItemID() == Structure_ConstructionYard
+            && (!yard || building->getObjectID() < yard->getObjectID())) yard = building;
+    return yard ? yard->getLocation() : Coord::Invalid();
+}
+
+int QuantBot::mcvRushVisibleThreatValue() const {
+    const Coord home = mcvRushHome();
+    if (home.isInvalid()) return 0;
+    const int team = getHouse()->getTeamID();
+    int value = 0;
+    for (const auto* unit : getUnitList()) {
+        if (!currentlyObserves(unit, team, true)) continue;
+        if (unit->getOwner()->getTeamID() == team || unit->getOwner()->isNatives()) continue;
+        if (unit->getHealth() <= 0 || !unit->isActive() || !unit->isAGroundUnit() || !unit->canAttack()
+            || blockDistance(home, unit->getLocation()) > 16) continue;
+        value += currentGame->objectData.data[unit->getItemID()][unit->getProductionHouseID()].price;
+    }
+    return value;
+}
+
+int QuantBot::mcvRushHomeUnitValue(const UnitBase* unit, Coord home) const {
+    if (!orderableCombatUnit(unit) || !unit->isAGroundUnit()
+        || blockDistance(home, unit->getLocation()) > 16
+        || unitRole(unit, {UnitRole::Human, UnitRole::Repair, UnitRole::Wave, UnitRole::Escort}) != UnitRole::Free)
+        return 0;
+    return (FixPoint(currentGame->objectData.data[unit->getItemID()][unit->getProductionHouseID()].price)
+        * unit->getHealth() / unit->getMaxHealth()).lround();
+}
+
+int QuantBot::mcvRushHomeArmyValue() const {
+    const Coord home = mcvRushHome();
+    if (home.isInvalid()) return 0;
+    int value = 0;
+    for (const auto* unit : getUnitList()) value += mcvRushHomeUnitValue(unit, home);
+    return value;
+}
+
+void QuantBot::maintainMcvHomeGuard() {
+    if (!mcvRushGarrisonActive()) return;
+    const Coord home = mcvRushHome();
+    std::vector<Uint32> available;
+    for (const auto* unit : getUnitList())
+        if (orderableCombatUnit(unit) && unit->isAGroundUnit()
+            && unitRole(unit, {UnitRole::Human, UnitRole::Repair, UnitRole::Wave,
+                UnitRole::LiveDefence, UnitRole::Escort}) == UnitRole::Free)
+            available.push_back(unit->getObjectID());
+    // Reuse the dispatch reservation; native defenders actually at home count
+    // towards it. A departure never retires this guard or borrows its soldiers.
+    for (const auto id : homeReserve(available)) {
+        const auto* unit = static_cast<const UnitBase*>(getObject(id));
+        if (blockDistance(unit->getLocation(), home) <= 8) {
+            if (unit->getGuardPoint().isInvalid() || blockDistance(unit->getGuardPoint(), home) > 8)
+                const_cast<UnitBase*>(unit)->setGuardPoint(unit->getLocation());
+            if (unit->getAttackMode() != AREAGUARD) doSetAttackMode(unit, AREAGUARD);
+        } else {
+            withdrawUnit(unit, home, 8, nullptr, nullptr);
+        }
+    }
+}
+
 bool QuantBot::rushFirstWaveActive() const {
+    if (mcvRushFirstWaveActive()) return true;
     return currentGame && botConfig().force.rushFirstWave
         && gameMode == GameMode::Custom && !campaignPolicyApplies() && !builderOnly()
         && (difficulty == Difficulty::Medium || difficulty == Difficulty::Hard || difficulty == Difficulty::Brutal)
@@ -1187,6 +1260,7 @@ bool QuantBot::rushFirstWaveActive() const {
 }
 
 int64_t QuantBot::rushFirstWaveReadiness(int64_t required) const {
+    if (mcvRushFirstWaveActive()) return std::min<int64_t>(required, 900);
     return rushFirstWaveActive() ? std::min<int64_t>(required, 2400) : required;
 }
 
@@ -1434,6 +1508,14 @@ void QuantBot::attack(int militaryValue) {
     if (exhausted) releaseExhaustedArmyRepairs();
 
     if (!isCampaignEnemy()) tryLaunchOrnithopterStrike(diffSettings, config);
+    if (mcvRushGarrisonActive() && getGameCycleCount() < MILLI2CYCLES(6 * 60000)) {
+        attackTimer = std::min(attackTimer, static_cast<Sint32>(MILLI2CYCLES(15000)));
+        traceDecision("attack_deferred", AITelemetry::Record().set("reason", "rush_mcv_garrison")
+            .set("military", militaryValue).set("home_cohort_value", 1050));
+        traceDecision("rush_mcv_garrison", AITelemetry::Record()
+            .set("military", militaryValue).set("home_cohort_value", 1050));
+        return;
+    }
 
 	// Main attack loop - check military strength threshold
 	// Campaign mode: Use difficulty-specific threshold from config
@@ -1498,7 +1580,7 @@ void QuantBot::attack(int militaryValue) {
 	// Campaign attacks must remain possible after losing a repair yard, or on
     // scenarios where it cannot be built. Repair remains useful, not mandatory.
     // A Fighter cannot build one, so it never waits for one either.
-	if (!campaign && !exhausted && !fighterOnly() && !lightFirstOpening() && (difficulty!=Difficulty::Medium || initialItemCount[Structure_RepairYard]>0) && getHouse()->getNumItems(Structure_RepairYard) == 0 && getHouse()->getTechLevel() > 4) {
+	if (!campaign && !exhausted && !fighterOnly() && !lightFirstOpening() && !mcvRushFirstWaveActive() && (difficulty!=Difficulty::Medium || initialItemCount[Structure_RepairYard]>0) && getHouse()->getNumItems(Structure_RepairYard) == 0 && getHouse()->getTechLevel() > 4) {
 		traceDecision("attack_deferred", AITelemetry::Record().set("reason", "repair_prerequisite"));
 		logDebug("Don't attack. Wait until you have a repair yard.");
 		return;
@@ -1723,7 +1805,8 @@ void QuantBot::launchGroundHunt() {
     const bool limited = isCampaignEnemy();
     const bool custom = !campaignPolicyApplies();
     const bool firstWave = rushFirstWaveActive();
-    const int firstWaveMinimum = rushFirstWaveReadiness(minWaveValue());
+    const bool mcvFirstWave = mcvRushFirstWaveActive();
+    const int firstWaveMinimum = mcvFirstWave ? 0 : rushFirstWaveReadiness(minWaveValue());
     int legacyFirstWaveReadiness = 0;
     if (limited && !campaignCanLaunch()) return;
     const auto profile = limited ? campaignProfile()
@@ -1936,6 +2019,10 @@ void QuantBot::launchGroundHunt() {
                 requiredReady=int(ForceConcentrationPolicy::scaledReadiness(requiredReady,percent));
             legacyFirstWaveReadiness = requiredReady;
             requiredReady = rushFirstWaveReadiness(requiredReady);
+            // The MCV opening uses the paid force available above its real home
+            // guard, not another fixed-value floor. The real-unit minimum and
+            // all subsequent visibility/front-safety checks still apply.
+            if (mcvFirstWave) requiredReady = std::min(requiredReady, availableValue);
             int availableUnits=0;
             for (const auto& candidate : candidates) if (candidate.value>0) ++availableUnits;
             // A viable main wave, not a patrol: the established minimum is six
@@ -2066,6 +2153,7 @@ void QuantBot::launchGroundHunt() {
                     const Uint32 held=ArmyPosturePolicy::elapsed(now,bundleGateSince);
                     strikeStart=std::max(0,requiredReady);
                     strikeGoal=strikeSizeNow(strikeStart,strikeTop);
+                    if (mcvFirstWave) strikeGoal = std::min<int64_t>(strikeGoal, firstWaveMinimum);
                     strikeLeave=ForceConcentrationPolicy::strikeRelease(availableValue,strikeGoal,army,militaryValueLimit,
                         held>=Uint32(MILLI2CYCLES(botConfig().force.strikeStagingHoldMinutes*60000)));
                     if (strikeLeave==ForceConcentrationPolicy::kStrikeHold) {
@@ -2116,10 +2204,10 @@ void QuantBot::launchGroundHunt() {
             // identical dispatch list.
             selected.reserve(candidates.size());
             for (const auto& candidate : candidates) selected.push_back(candidate.id);
-            // Home reserve (R, test-only): while the remembered enemy army exceeds ours, the
-            // share it exceeds it by stays home - the units nearest the protected rally.
-            if (!exhausted && (forceVariant(kForceReserve)
-                || (botConfig().force.vanillaFfaReserve && vanillaMultiEnemyGame()))) {
+            // Experimental R retains its explicit share; the MCV guard is a
+            // separate real home requirement, not implicit activation of R.
+            if (mcvRushGarrisonActive() || (!exhausted && (forceVariant(kForceReserve)
+                || (botConfig().force.vanillaFfaReserve && vanillaMultiEnemyGame())))) {
                 const auto kept=homeReserve(selected);
                 if (!kept.empty()) {
                     int keptValue=0, leftUnits=0, leftValue=0;
@@ -2127,7 +2215,7 @@ void QuantBot::launchGroundHunt() {
                         if (std::find(kept.begin(),kept.end(),candidate.id)!=kept.end()) keptValue+=candidate.value;
                         else { ++leftUnits; leftValue+=candidate.value; }
                     }
-                    if (leftUnits<minWaveUnits() || leftValue<minWaveValue()) {
+                    if (leftUnits<minWaveUnits() || (!mcvFirstWave && leftValue<minWaveValue())) {
                         attackTimer=std::min(attackTimer,static_cast<Sint32>(MILLI2CYCLES(15000)));
                         traceDecision("attack_deferred",AITelemetry::Record().set("reason","home_reserve")
                             .set("kept_value",keptValue).set("left_value",leftValue));
@@ -2137,6 +2225,19 @@ void QuantBot::launchGroundHunt() {
                         return std::find(kept.begin(),kept.end(),id)!=kept.end();
                     }),selected.end());
                     forceStats.reserveKept+=int(kept.size());
+                }
+                if (mcvRushGarrisonActive()) {
+                    const Coord home = mcvRushHome();
+                    int remainingHome = mcvRushHomeArmyValue();
+                    for (const auto id : selected)
+                        remainingHome -= mcvRushHomeUnitValue(static_cast<const UnitBase*>(getObject(id)), home);
+                    const int requiredHome = std::max(1050, mcvRushVisibleThreatValue());
+                    if (remainingHome < requiredHome) {
+                        attackTimer = std::min(attackTimer, static_cast<Sint32>(MILLI2CYCLES(15000)));
+                        traceDecision("attack_deferred", AITelemetry::Record().set("reason", "mcv_home_assembly")
+                            .set("remaining_home", remainingHome).set("required_home", requiredHome));
+                        return;
+                    }
                 }
             }
         }
@@ -2335,8 +2436,10 @@ void QuantBot::launchGroundHunt() {
                 for (const auto* unit : hunters)
                     if (!lead || (lead->isInfantry() && !unit->isInfantry())) lead=unit;
                 objective=observedFront ? observedFront : customWaveObjective(lead);
-                if (!objective) objective = honestEnemyKnowledgeActive()
+                if (!objective) objective = (honestEnemyKnowledgeActive() || mcvFirstWave)
                     ? lead->findClosestTargetForTeam(getHouse()->getTeamID()) : lead->findClosestTarget();
+                if (mcvFirstWave && objective
+                    && !currentlyObserves(objective, getHouse()->getTeamID(), true)) objective = nullptr;
                 // A worm or crime trooper (the Natives) is no wave objective: plain Hunt then.
                 if (objective && objective->getOwner() && objective->getOwner()->isNatives()) objective=nullptr;
             }
@@ -2453,7 +2556,8 @@ void QuantBot::launchGroundHunt() {
         return details;
     };
     if (firstWave && count > 0)
-        traceDecision("rush_first_wave", AITelemetry::Record().set("members", count).set("value", value)
+        traceDecision(mcvFirstWave ? "rush_mcv_first_wave" : "rush_first_wave",
+            AITelemetry::Record().set("members", count).set("value", value)
             .set("available_value", availableValue).set("legacy_required", legacyFirstWaveReadiness)
             .set("gate_relaxed", availableValue < legacyFirstWaveReadiness || availableValue < minWaveValue())
             .set("required_ready", requiredReady).set("legacy_minimum", minWaveValue())
@@ -3275,6 +3379,7 @@ const ObjectBase* QuantBot::customWaveObjective(const UnitBase* unit) const {
     const int onlyHouse = botConfig().force.campaignHelperSingleTarget && campaignEconomySupport()
         ? campaignHelperTargetHouse(unit) : -1;
     for (const auto* building : getStructureList()) {
+        if (mcvRushFirstWaveActive() && !currentlyObserves(building, getHouse()->getTeamID(), true)) continue;
         if (!building->getOwner() || building->getOwner()->getTeamID() == getHouse()->getTeamID()
             || building->getHealth() <= 0 || !building->isVisible(getHouse()->getTeamID())) continue;
         if (onlyHouse >= 0 && building->getOwner()->getHouseID() != onlyHouse) continue;

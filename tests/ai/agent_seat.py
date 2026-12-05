@@ -236,10 +236,12 @@ class Game:
                  partner_difficulty='hard', enemy_difficulty='easy', swap_starts=False,
                  scenario_sides=None, enemy_style=None, observer=False, versus=False,
                  opponent_preset='builder', compact_log=False):
-        if preset not in ('builder', 'none'):
-            raise ValueError('MVP presets: builder or none')
+        if preset not in ('builder', 'none', 'scripted-rusher'):
+            raise ValueError('Preset must be builder, none or research-only scripted-rusher')
         if opponent_preset not in ('builder', 'none'):
             raise ValueError('Opponent preset must be builder or none')
+        if preset == 'scripted-rusher' and (observer or versus or not fog or credit_floor != 0):
+            raise ValueError('Research-only scripted-rusher requires fog, zero credit floor and a primary non-observer/non-versus seat')
         if versus:
             if not (skirmish or custom_map) or scenario_sides:
                 raise ValueError('Versus requires a two-house skirmish or custom map without a roster override')
@@ -436,7 +438,7 @@ class VersusGame(Game):
 def arguments(parser):
     parser.add_argument('--build-dir', type=Path, default=ROOT / 'build-int')
     parser.add_argument('--results', type=Path, required=True)
-    parser.add_argument('--preset', choices=('builder', 'none'), default='builder')
+    parser.add_argument('--preset', choices=('builder', 'none', 'scripted-rusher'), default='builder')
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--minutes', type=int, default=5)
     parser.add_argument('--mod', default='vanilla')
