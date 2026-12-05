@@ -415,8 +415,23 @@ void airLocks() {
     claimed(game, *aircraft, *world.bot);
     require(aircraft->target.getObjectID() == seenID, "Accepted aircraft attack never held the observed target");
     const int health = world.tracked->getHealth().lround();
-    until(game, 4000, [&] { return world.tracked->getHealth().lround() < health; },
-          "Accepted aircraft lock never caused real native combat damage");
+    const Uint32 stop = game.getGameCycleCount() + MILLI2CYCLES(4000);
+    int shots = 0;
+    while (world.tracked->getHealth().lround() >= health && game.getGameCycleCount() < stop) {
+        const Sint32 before = aircraft->primaryWeaponTimer;
+        game.updateGameState();
+        shots += aircraft->primaryWeaponTimer > before;
+    }
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=aircraft_visible_native_damage_probe mode=%d shots=%d health=%d/%d target=%u seen=%d visible=%d permitted=%d can_attack=%d at=%d,%d destination=%d,%d angle=%d weapon_range=%d weapon_damage=%d",
+        int(aircraft->getAttackMode()), shots, world.tracked->getHealth().lround(), health,
+        aircraft->target.getObjectID(), int(observes(*world.tracked, team)),
+        int(world.tracked->isVisible(team)), int(aircraft->allowsMissionTarget(*world.tracked)),
+        int(aircraft->canAttack(world.tracked)), aircraft->getLocation().x, aircraft->getLocation().y,
+        aircraft->getDestination().x, aircraft->getDestination().y,
+        int(aircraft->getCurrentAttackAngle()), aircraft->getWeaponRange(),
+        game.objectData.data[aircraft->getItemID()][aircraft->getProductionHouseID()].weapondamage);
+    require(world.tracked->getHealth().lround() < health,
+            "Accepted aircraft lock never caused real native combat damage");
     // Remove the firing aircraft before the ground scout leaves; a pursuing
     // aircraft's own current sight would otherwise be legitimate reacquisition.
     aircraft->destroy(); aircraft = nullptr;
@@ -897,7 +912,7 @@ void largeArmyPerformance() {
                     "Large-army flag-OFF/fog-OFF measurement acquired new authority/knowledge");
         }
         const Uint64 digest = completeDigest(game);
-        SDL_Log("MISSION_KNOWLEDGE_PERF: fog=%d flag=%d units_start=%zu units_end=%zu cycles=%d cpu_ms=%.3f cpu_us_per_cycle=%.3f missions=%zu known_candidates=%u digest=%llu clock=std_clock",
+        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_performance fog=%d flag=%d units_start=%zu units_end=%zu cycles=%d cpu_ms=%.3f cpu_us_per_cycle=%.3f missions=%zu known_candidates=%u digest=%llu clock=std_clock",
             int(fog), int(enabled), count, unitList.size(), cycles, cpuMs, cpuMs * 1000.0 / cycles,
             authority.missions.size(), view ? view->candidates : 0, static_cast<unsigned long long>(digest));
         return Sample{cpuMs, digest, count};
@@ -908,7 +923,7 @@ void largeArmyPerformance() {
             "Large-army fog-OFF complete-world simulation diverged with honesty enabled");
     const auto fogOnLegacy = measure(true, false);
     const auto fogOnHonest = measure(true, true);
-    SDL_Log("MISSION_KNOWLEDGE_PERF_PAIR: fog_off_cpu_ms=%.3f/%.3f fog_on_cpu_ms=%.3f/%.3f fog_off_digest_identical=1 game_seconds=8.192 timing_affects_simulation=0",
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_performance_pair fog_off_cpu_ms=%.3f/%.3f fog_on_cpu_ms=%.3f/%.3f fog_off_digest_identical=1 game_seconds=8.192 timing_affects_simulation=0",
         fogOff.cpuMs, fogOffHonest.cpuMs, fogOnLegacy.cpuMs, fogOnHonest.cpuMs);
 }
 
