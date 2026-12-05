@@ -1167,7 +1167,76 @@ Updated 2026-12-05. Empirical lessons are not rules.
 - Completed run summaries/paired curves distinguish strategic loss,timeout,model format failure and infrastructure censorship. The eight Sol control-review import errors were recovered from existing scores;no native replay. A malformed review gets one correction then an honest skipped receipt rather than killing the batch. Both complete frozen evaluations had144completed reviews and0skipped;the finalSonnet comparison has64completed reviews.
 - The original raw-record recall trial was not relabelled learning success. Decisions consumed bounded curated text,never raw memory episodes. The seven sourced starting-situation briefs and three completed-comparison findings are separately retained in `dunecity-play` as `kind:analyst-finding`,not `curated-playbook` or `verified-data`. Receipts:`analyst-briefs-20261204/memory-receipts.json`,`heldout-learning/observed-findings-memory.json`,`learning-final/analyst-findings-memory.json`.
 - 3-player Narrows was an invalid1v2setup,withdrawn rather than counted as a loss;no further3-player cells. Authored-map asymmetries,FaceOff’s enemy-economy confound and old/new cadence splits remain explicitly scoped above. An all-AI faction matchup is not a same-house mirror;paired houses/starts are essential.
-- Provider balance HTTP402voids are not model losses or QuantBot victories. Two late excluded M3replicas were censored,with accrued charges retained;canonicalM3ranking stays2/8. Global void accounting is owned by AwsSeat. Six disjoint ledgers contain360billing records and$100.06306670game-token estimates;the separate$0.003probe upper bound is not an invoice. No further paid requests/probes/replays were made after Main’s provider STOP.
-- Still unverified:analyst-brief robustness on new seeds/maps;statistical/general causal superiority;fog-on play;larger competitive arenas outside these fixtures;any improvement of model weights. The MP4 encoder was not rerun. Earlier unfinished M4training tracks are not claimed complete. Main explicitly ended learning after the finalSonnet16cells;these limits do not authorise automatic reruns.
+- Provider balance HTTP402voids are not model losses or QuantBot victories. Two late excluded M3replicas were censored,with accrued charges retained;canonicalM3ranking stays2/8. Global void accounting is owned by AwsSeat. Six disjoint ledgers contain360billing records and$100.06306670game-token estimates;the separate$0.003probe upper bound is not an invoice. Stefan has PERMANENTLY CLOSED MiniMax:no newpaidrequests,probes,credential/balance polling,conditional resume or worker wake. The final confirmation below uses subscriptions only.
+- Still unverified:broader analyst-context robustness across seeds/maps;statistical/general causal superiority;fog-on play;larger competitive arenas outside these fixtures;any improvement of model weights. The two-fresh-seed confirmation below is the only authorized extension after the earlier finalSonnet16cells,not permission for future batches. The MP4 encoder was not rerun. Earlier unfinished M4training tracks are not claimed complete.
 - Completed learning services exit without successor batches. No game rules changed,no public push/deploy was performed. Native/runtime/evidence copies and the shared admission JSON+lock remain retained for active readers;ending this study does not remove their global pool.
 
+
+## Preregistered Sonnet fortress confirmation — CONFIRMED
+
+Sonnet 5.5 low, subscription only. The fixed decision rule was **brief wins − OFF wins ≥ 4/32**. Observed difference: **+4/32**. This is fixed-context coaching, not weight training or an updated playbook. It is not a ranked model result.
+
+The combined-context gain meets the preregistered threshold **exactly**, not a statistical-significance threshold: **8/32 versus 4/32**. It is entirely in fortress/no-army (**8/16 versus 4/16**, matching the control’s 8/16). With the 10,000-credit starting army, both model arms are **0/16**, versus control **7/16**: that problem remains unsolved. Overall Sonic Tank counts rise **20 → 229** and pooled exchange **0.409 → 0.566**, while mean income falls **540.06 → 442.49/min** and games are longer, not faster. This is a composition/exchange association, not an isolated causal proof. No subgroup changes the fixed verdict.
+
+The 16 original fortress cells (two starting kits × Hard/Brutal × Harkonnen/Atreides × both starts) each use fresh RNG seeds **2026120501 and 2026120502**, unused in the earlier own game metadata. Each arm has 32 games, paired by exact cell and RNG seed. The same free plain-QuantBot control is reused by both arms: 32 controls, not 64. Map is the same generated symmetric 64×64, map seed 7301, tech 9, city off, 3,000 credits; fortress with army=0 or army=4 (10,000-credit starting army), 45-minute elimination cap. Commander and enemy are the same selected QuantBot difficulty. Native source 16ee97bc8c6ecd46b4e21178b9e02096bd4cf7d3 / C5 probe; cadence-v2, 60-second decisions, standing plans, detail 6 and management reports, unchanged from the earlier comparison. Own Mini ceiling 2; shared pool 5; tests priority and 2 GiB memory reserve. No AWS or MiniMax call.
+
+The **brief** arm reproduces the original combined treatment: the exact historical per-cell frozen curated input plus the unchanged analyst bundle. OFF receives neither. No live advice, curator review, Hindsight lesson update or new tactical guidance is used. Thus this confirms or rejects the original combined-context gain, not an isolated analyst-only causal effect. The playbook store hash is unchanged: True.
+
+Preregistered protocol: `/Users/stefan/Documents/projects/outputs/agent-seat-skirmish-20261204/sonnet-brief-confirmation-20261205/protocol.json`, SHA256 `5d71fb0ac57c837f4a34e3b2c72033cd68a5968bbb212a2d7edbd7452f4fd3f2`. Native scores, compressed traces and model decisions: the adjacent `games/` tree. Exact cells, input/advice hashes and historical provenance are in the protocol; all scored rows are in `rows.json`. Experimental no-curation/quota-pause entry SHA256 `bf566dfce96bd7f1dc625cce906825c1aa1be5925b80bcaa8b4a436e5b8f49a1`; only operational availability/review handling differs from the prior fb72 Python loop, not prompts, cadence or native rules. Four offline quota-pause checks passed before any real game. No native build was needed.
+
+Brief bundle SHA256s remain byte-identical:
+- No army: `fdd590406eca38ce812f35f42de2b7bc7bde8dce6aefcbf3fd4ebb5f4d428524` (2,341 bytes).
+- With army: `9483a9d589e61e72482d9472a2eec0fd4b3c647d4545466d12c8678f6da537cb` (2,372 bytes).
+
+| Fortress kit | Arm | Wins/n | Mean min | Income/min | Army built | Army lost | Exchange mean | Exchange pooled | Sonic Tanks built | Calls | Format failures |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| ALL | off | 4/32 | 15.50 | 540.06 | 7953.12 | 14851.88 | 0.626 | 0.409 | 20 | 932 | 0 |
+| ALL | brief | 8/32 | 16.39 | 442.49 | 7798.44 | 13612.50 | 0.910 | 0.566 | 229 | 838 | 0 |
+| ALL | control | 15/32 | 18.08 | 1429.03 | 17371.88 | 16949.06 | 1.366 | 0.887 | 51 | 0 | 0 |
+| fortress-army0 | off | 4/16 | 18.06 | 710.75 | 11115.62 | 11891.25 | 0.885 | 0.466 | 20 | 499 | 0 |
+| fortress-army0 | brief | 8/16 | 19.86 | 547.75 | 11190.62 | 9847.50 | 1.415 | 0.843 | 174 | 443 | 0 |
+| fortress-army0 | control | 8/16 | 17.08 | 1290.03 | 15621.88 | 8595.62 | 1.600 | 0.939 | 22 | 0 | 0 |
+| fortress-army10000 | off | 0/16 | 12.95 | 369.37 | 4790.62 | 17812.50 | 0.366 | 0.366 | 0 | 433 | 0 |
+| fortress-army10000 | brief | 0/16 | 12.91 | 337.24 | 4406.25 | 17377.50 | 0.405 | 0.410 | 55 | 395 | 0 |
+| fortress-army10000 | control | 7/16 | 19.08 | 1568.02 | 19121.88 | 25302.50 | 1.132 | 0.862 | 29 | 0 | 0 |
+
+Means/exchange exclude infrastructure and format-aborted partial games; format failures still cost their planned cell. Sonic totals and decisions include format-aborted partial games. Exchange pooled is summed killed value / summed lost value. Sonic counters are the native scorecard built counters (only Atreides can build them; each model arm has the same 16 Atreides cells). Calls are the native harness agent-decision counter. Subgroups never override the preregistered overall decision rule.
+
+| Kit | Difficulty | Seed | House | Start | OFF outcome/min | OFF income | OFF exchange | OFF Sonics | Brief outcome/min | Brief income | Brief exchange | Brief Sonics | Control outcome/min |
+|---|---|---:|---|---|---|---:|---:|---:|---|---:|---:|---:|---|
+| fortress-army0 | brutal | 2026120501 | harkonnen | normal | lost/18.90 | 502.00 | 0.400 | 0 | won/26.71 | 763.20 | 2.482 | 0 | won/15.34 |
+| fortress-army0 | brutal | 2026120502 | harkonnen | normal | won/16.75 | 1148.16 | 2.848 | 0 | lost/26.39 | 586.85 | 0.598 | 0 | won/21.86 |
+| fortress-army0 | brutal | 2026120501 | harkonnen | swapped | lost/14.49 | 614.83 | 0.278 | 0 | lost/13.70 | 231.85 | 0.193 | 0 | lost/14.34 |
+| fortress-army0 | brutal | 2026120502 | harkonnen | swapped | lost/15.72 | 165.04 | 0.340 | 0 | lost/14.32 | 75.02 | 0.087 | 0 | lost/14.08 |
+| fortress-army0 | brutal | 2026120501 | atreides | normal | won/18.40 | 1261.98 | 1.791 | 0 | won/20.56 | 813.99 | 1.608 | 27 | won/14.73 |
+| fortress-army0 | brutal | 2026120502 | atreides | normal | won/14.29 | 876.34 | 3.626 | 0 | won/12.24 | 688.44 | 5.333 | 14 | won/14.14 |
+| fortress-army0 | brutal | 2026120501 | atreides | swapped | lost/14.93 | 616.16 | 0.082 | 0 | won/21.26 | 820.56 | 1.659 | 16 | lost/13.63 |
+| fortress-army0 | brutal | 2026120502 | atreides | swapped | lost/20.44 | 753.73 | 0.174 | 0 | won/37.14 | 792.23 | 1.237 | 39 | lost/18.30 |
+| fortress-army0 | hard | 2026120501 | harkonnen | normal | won/18.26 | 933.58 | 2.590 | 0 | lost/20.69 | 486.77 | 0.275 | 0 | won/19.93 |
+| fortress-army0 | hard | 2026120502 | harkonnen | normal | lost/19.82 | 521.18 | 0.443 | 0 | lost/17.07 | 451.62 | 0.339 | 0 | won/22.53 |
+| fortress-army0 | hard | 2026120501 | harkonnen | swapped | lost/14.73 | 503.84 | 0.192 | 0 | lost/13.98 | 203.29 | 0.243 | 0 | lost/15.24 |
+| fortress-army0 | hard | 2026120502 | harkonnen | swapped | lost/13.88 | 282.53 | 0.216 | 0 | lost/13.67 | 304.91 | 0.218 | 0 | lost/18.09 |
+| fortress-army0 | hard | 2026120501 | atreides | normal | lost/21.66 | 728.96 | 0.272 | 0 | lost/23.33 | 440.89 | 0.293 | 16 | won/16.36 |
+| fortress-army0 | hard | 2026120502 | atreides | normal | lost/23.31 | 1012.34 | 0.225 | 0 | won/14.05 | 883.52 | 3.051 | 20 | won/19.23 |
+| fortress-army0 | hard | 2026120501 | atreides | swapped | lost/21.32 | 764.62 | 0.444 | 20 | won/19.47 | 584.47 | 2.946 | 17 | lost/19.12 |
+| fortress-army0 | hard | 2026120502 | atreides | swapped | lost/22.06 | 686.73 | 0.243 | 0 | won/23.22 | 636.34 | 2.069 | 25 | lost/16.30 |
+| fortress-army10000 | brutal | 2026120501 | harkonnen | normal | lost/8.01 | 176.13 | 0.221 | 0 | lost/10.45 | 149.11 | 0.259 | 0 | won/18.80 |
+| fortress-army10000 | brutal | 2026120502 | harkonnen | normal | lost/11.79 | 417.48 | 0.385 | 0 | lost/11.99 | 266.01 | 0.430 | 0 | won/23.23 |
+| fortress-army10000 | brutal | 2026120501 | harkonnen | swapped | lost/14.51 | 391.95 | 0.491 | 0 | lost/13.89 | 308.77 | 0.519 | 0 | won/22.99 |
+| fortress-army10000 | brutal | 2026120502 | harkonnen | swapped | lost/11.61 | 221.88 | 0.448 | 0 | lost/14.93 | 487.88 | 0.564 | 0 | lost/24.79 |
+| fortress-army10000 | brutal | 2026120501 | atreides | normal | lost/13.81 | 584.15 | 0.288 | 0 | lost/12.40 | 368.22 | 0.318 | 3 | lost/38.10 |
+| fortress-army10000 | brutal | 2026120502 | atreides | normal | lost/11.95 | 209.27 | 0.368 | 0 | lost/10.97 | 337.01 | 0.303 | 4 | won/14.72 |
+| fortress-army10000 | brutal | 2026120501 | atreides | swapped | lost/19.50 | 900.31 | 0.366 | 0 | lost/13.87 | 463.71 | 0.381 | 10 | lost/17.11 |
+| fortress-army10000 | brutal | 2026120502 | atreides | swapped | lost/15.87 | 475.98 | 0.423 | 0 | lost/13.78 | 559.69 | 0.357 | 7 | lost/21.98 |
+| fortress-army10000 | hard | 2026120501 | harkonnen | normal | lost/7.51 | 1.33 | 0.216 | 0 | lost/8.03 | 88.80 | 0.273 | 0 | lost/10.38 |
+| fortress-army10000 | hard | 2026120502 | harkonnen | normal | lost/10.82 | 304.50 | 0.365 | 0 | lost/9.80 | 252.27 | 0.318 | 0 | lost/14.52 |
+| fortress-army10000 | hard | 2026120501 | harkonnen | swapped | lost/14.55 | 437.54 | 0.358 | 0 | lost/16.53 | 360.90 | 0.580 | 0 | won/15.77 |
+| fortress-army10000 | hard | 2026120502 | harkonnen | swapped | lost/15.23 | 163.10 | 0.698 | 0 | lost/11.90 | 297.32 | 0.419 | 0 | lost/20.56 |
+| fortress-army10000 | hard | 2026120501 | atreides | normal | lost/11.20 | 438.25 | 0.261 | 0 | lost/14.57 | 337.87 | 0.411 | 8 | lost/17.30 |
+| fortress-army10000 | hard | 2026120502 | atreides | normal | lost/11.17 | 314.35 | 0.256 | 0 | lost/11.23 | 259.32 | 0.305 | 4 | lost/18.39 |
+| fortress-army10000 | hard | 2026120501 | atreides | swapped | lost/15.40 | 389.83 | 0.361 | 0 | lost/12.60 | 425.17 | 0.397 | 7 | won/11.23 |
+| fortress-army10000 | hard | 2026120502 | atreides | swapped | lost/14.21 | 483.80 | 0.358 | 0 | lost/19.59 | 433.77 | 0.638 | 12 | won/15.40 |
+
+Paired outcomes: brief-only wins 6, OFF-only wins 2, both win 2, neither wins 22. All model-format failures cost their original cell and were not replayed. Provider/infrastructure attempts, if any, are separately censored with original evidence retained, never counted as model losses. Rate-limit evidence pauses the batch without hard retry or automatic resume.
+
+Limits: this is a two-RNG-block replication on the same map and two starting situations, not independent map generalization or proof that automated curation learned. Composition and exchange are observations, not isolated causal mechanisms. No further learning batch or model substitution is authorized. MiniMax is permanently closed; no balance/top-up watcher, credential polling, fallback or worker wake remains. The handover update is documentation only; earlier scoped unit/native acceptance receipts above remain the verification record.
