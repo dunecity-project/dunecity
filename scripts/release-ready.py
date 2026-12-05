@@ -199,24 +199,24 @@ def execute(scope, directory, sha):
     window_futures = []
     try:
         with (directory / (scope['name'] + '.log')).open('w') as log:
-            process = subprocess.Popen(scope['command'], stdout=subprocess.PIPE,
-                                       stderr=subprocess.STDOUT, text=True)
-            for line in process.stdout:
-                log.write(line)
-                log.flush()
-                match = JOB.fullmatch(line.strip())
-                if match and match[1] not in row['jobs']:
-                    row['jobs'].append(match[1])
-                    row['acceptedAt'] = time.time()
-                    save(path, row)
-                    if scope.get('aws_window'):
-                        if window_pool is None:
-                            window_pool = ThreadPoolExecutor(max_workers=1)
-                        window_futures.append(window_pool.submit(
-                            aws_window, scope, directory, sha, match[1], row['acceptedAt']))
-                    with PRINT_LOCK:
-                        print('ACCEPTED {} {}'.format(scope['name'], match[1]), flush=True)
-            code = process.wait()
+            with subprocess.Popen(scope['command'], stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True) as process:
+                for line in process.stdout:
+                    log.write(line)
+                    log.flush()
+                    match = JOB.fullmatch(line.strip())
+                    if match and match[1] not in row['jobs']:
+                        row['jobs'].append(match[1])
+                        row['acceptedAt'] = time.time()
+                        save(path, row)
+                        if scope.get('aws_window'):
+                            if window_pool is None:
+                                window_pool = ThreadPoolExecutor(max_workers=1)
+                            window_futures.append(window_pool.submit(
+                                aws_window, scope, directory, sha, match[1], row['acceptedAt']))
+                        with PRINT_LOCK:
+                            print('ACCEPTED {} {}'.format(scope['name'], match[1]), flush=True)
+                code = process.wait()
             if not row['jobs']:
                 raise ValueError('No durable queue receipt; inspect scope log (exit {})'.format(code))
             windows = [future.result() for future in window_futures]
