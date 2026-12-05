@@ -225,6 +225,22 @@ void StructureBase::save(OutputStream& stream) const {
     stream.writeSint32(productionHouseID_);
 }
 
+void StructureBase::saveObserverRuntime(OutputStream& stream) const {
+    stream.writeSint32(firstAnimFrame);
+    stream.writeSint32(lastAnimFrame);
+    stream.writeSint32(curAnimFrame);
+    stream.writeSint32(animationCounter);
+    stream.writeSint32(justPlacedTimer);
+}
+
+void StructureBase::loadObserverRuntime(InputStream& stream) {
+    firstAnimFrame = stream.readSint32();
+    lastAnimFrame = stream.readSint32();
+    curAnimFrame = stream.readSint32();
+    animationCounter = stream.readSint32();
+    justPlacedTimer = stream.readSint32();
+}
+
 void StructureBase::assignToMap(const Coord& pos) {
     bool bFoundNonConcreteTile = false;
 

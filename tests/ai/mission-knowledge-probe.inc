@@ -1069,6 +1069,7 @@ void largeArmyPerformance() {
         const double unitsBefore = game.frameTiming.unitsMs, targetBefore = game.frameTiming.unitTargetingMs;
         const double aiBefore = game.frameTiming.aiMs, structuresBefore = game.frameTiming.structuresMs;
         const double pathBefore = game.frameTiming.pathfindingMs;
+        const auto searchStatsBefore = ObjectBase::targetSearchStats;
         const Uint32 first = game.getGameCycleCount();
         const auto begin = std::clock();
         for (int i = 0; i < cycles; ++i) game.updateGameState();
@@ -1089,6 +1090,11 @@ void largeArmyPerformance() {
             int(fog), int(enabled), sample, int(profile), count, unitList.size(), cycles, cpuMs, cpuMs * 1000.0 / cycles,
             authority.missions.size(), view ? view->candidates : 0, static_cast<unsigned long long>(digest),
             int(game.frameTiming.unitPhases));
+        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_target_search_profile fog=%d flag=%d sample=%d searches=%llu cells=%llu candidates=%llu",
+            int(fog), int(enabled), sample,
+            static_cast<unsigned long long>(ObjectBase::targetSearchStats.searches - searchStatsBefore.searches),
+            static_cast<unsigned long long>(ObjectBase::targetSearchStats.cellsVisited - searchStatsBefore.cellsVisited),
+            static_cast<unsigned long long>(ObjectBase::targetSearchStats.candidatesTested - searchStatsBefore.candidatesTested));
         if (profile)
             SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_native_phase_profile flag=%d units_ms=%.3f targeting_ms=%.3f ai_ms=%.3f structures_ms=%.3f paths_ms=%.3f timer=SDL_wall",
                 int(enabled), game.frameTiming.unitsMs - unitsBefore, game.frameTiming.unitTargetingMs - targetBefore,

@@ -9104,7 +9104,9 @@ std::string Game::saveObserverRuntime() const {
     // recent asset-attack contacts in QuantBot's supplemental runtime.
     // Version 9 preserves sustained repair-capacity pressure across observer joins.
     // Version 10 records whether a bot's restored danger caches came from honest observations.
-    out.writeUint32(10); out.writeUint32(gameCycleCount);
+    // Version 11 preserves structure animation phase and bounds, which update
+    // the saved last-visible frame even when no render occurs.
+    out.writeUint32(11); out.writeUint32(gameCycleCount);
     out.writeUint32(negotiatedBudget); out.writeUint32(cmdManager.getNetworkCycleBuffer());
     out.writeUint32(currentGameMap->getPathingRevision());
     out.writeUint32(carryOverTokens);
@@ -9139,6 +9141,11 @@ std::string Game::saveObserverRuntime() const {
     }
     out.writeUint32(unitList.size());
     for(const auto* unit : unitList) { out.writeUint32(unit->getObjectID()); unit->saveObserverRuntime(out); }
+    out.writeUint32(structureList.size());
+    for(const auto* structure : structureList) {
+        out.writeUint32(structure->getObjectID());
+        structure->saveObserverRuntime(out);
+    }
     std::vector<const QuantBot*> bots;
     for(const auto& h : house) if(h) for(const auto& p : h->getPlayerList())
         if(const auto* bot=dynamic_cast<const QuantBot*>(p.get())) bots.push_back(bot);
@@ -9160,7 +9167,7 @@ std::string Game::saveObserverRuntime() const {
 void Game::loadObserverRuntime(const std::string& bytes) {
     IMemoryStream in(bytes.data(),bytes.size());
     const auto runtimeVersion=in.readUint32();
-    if((runtimeVersion!=9 && runtimeVersion!=10) || in.readUint32()!=gameCycleCount) throw std::runtime_error("Invalid spectator checkpoint cycle");
+    if((runtimeVersion<9 || runtimeVersion>11) || in.readUint32()!=gameCycleCount) throw std::runtime_error("Invalid spectator checkpoint cycle");
     // The checkpoint replaces this instance's unit set, so the derived carrier index describes
     // units that may no longer exist. Rebuilt on first use after this.
     invalidateCarryallCandidateIds();
@@ -9223,6 +9230,17 @@ void Game::loadObserverRuntime(const std::string& bytes) {
         const auto id=in.readUint32(); auto* unit=dynamic_cast<UnitBase*>(objectManager.getObject(id));
         if(!unit || !seen.insert(id).second) throw std::runtime_error("Invalid spectator unit");
         unit->loadObserverRuntime(in);
+    }
+    if(runtimeVersion>=11) {
+        const auto structures=in.readUint32();
+        if(structures!=structureList.size()) throw std::runtime_error("Invalid spectator structures");
+        std::set<Uint32> seenStructures;
+        for(Uint32 i=0;i<structures;++i) {
+            const auto id=in.readUint32();
+            auto* structure=dynamic_cast<StructureBase*>(objectManager.getObject(id));
+            if(!structure || !seenStructures.insert(id).second) throw std::runtime_error("Invalid spectator structure");
+            structure->loadObserverRuntime(in);
+        }
     }
     const auto bots=in.readUint32(); if(bots>NUM_HOUSES*2) throw std::runtime_error("Too many spectator controllers");
     std::set<Uint8> seenBots;
