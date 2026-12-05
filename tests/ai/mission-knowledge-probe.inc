@@ -7,6 +7,7 @@
 #include <units/Ornithopter.h>
 #include <structures/Palace.h>
 #include <units/SandWorm.h>
+#include <ctime>
 
 namespace MissionKnowledgeProbe {
 using FogHonestProbe::World;
@@ -196,8 +197,8 @@ Uint64 completeDigest(Game& game) {
     game.getObjectManager().save(out);
     out.writeUint32(Uint32(bulletList.size()));
     for (const auto* bullet : bulletList) bullet->save(out);
-    out.writeUint32(Uint32(explosionList.size()));
-    for (const auto* explosion : explosionList) explosion->save(out);
+    out.writeUint32(Uint32(game.getExplosionList().size()));
+    for (const auto* explosion : game.getExplosionList()) explosion->save(out);
     out.writeUint32(game.nextDeviationEpisodeID);
     game.getCommandManager().save(out);
     out.writeString(ledgerBytes(game));
@@ -865,6 +866,52 @@ std::vector<Uint64> shortMatch(bool fog, bool honest, bool prospective) {
     return hashes;
 }
 
+void largeArmyPerformance() {
+    constexpr int perSide = 160, cycles = 512;
+    struct Sample { double cpuMs; Uint64 digest; size_t units; };
+    const auto measure = [&](bool fog, bool enabled) {
+        World world(fog, enabled);
+        auto& game = *world.game;
+        for (int i = 0; i < perSide; ++i) {
+            auto* own = spawn(*world.own, Unit_Tank, Coord(4 + i % 16, 14 + i / 16));
+            spawn(*world.enemy, Unit_Tank, Coord(43 + i % 16, 37 + i / 16));
+            world.bot->doSetAttackMode(own, AREAGUARD);
+        }
+        world.bot->setRole(AIRole::Fighter);
+        for (int i = 0; i < 64; ++i) game.updateGameState();
+        const size_t count = unitList.size();
+        require(count >= 2 * perSide, "Large-army performance fixture did not retain a few hundred native units");
+        const Uint32 first = game.getGameCycleCount();
+        const auto begin = std::clock();
+        for (int i = 0; i < cycles; ++i) game.updateGameState();
+        const double cpuMs = 1000.0 * double(std::clock() - begin) / CLOCKS_PER_SEC;
+        require(game.getGameCycleCount() == first + cycles,
+                "Large-army fixed-step performance window stopped advancing");
+        const auto& authority = game.getQuantBotMissionAuthority();
+        const auto* view = game.getQuantBotKnowledge().find(world.own->getTeamID());
+        if (fog && enabled) {
+            require(view && view->candidates >= perSide && authority.missions.size() >= perSide,
+                    "Large-army measurement did not exercise honest observations and authenticated native missions");
+        } else {
+            require(game.getQuantBotKnowledge().empty() && authority.empty(),
+                    "Large-army flag-OFF/fog-OFF measurement acquired new authority/knowledge");
+        }
+        const Uint64 digest = completeDigest(game);
+        SDL_Log("MISSION_KNOWLEDGE_PERF: fog=%d flag=%d units_start=%zu units_end=%zu cycles=%d cpu_ms=%.3f cpu_us_per_cycle=%.3f missions=%zu known_candidates=%u digest=%llu clock=std_clock",
+            int(fog), int(enabled), count, unitList.size(), cycles, cpuMs, cpuMs * 1000.0 / cycles,
+            authority.missions.size(), view ? view->candidates : 0, static_cast<unsigned long long>(digest));
+        return Sample{cpuMs, digest, count};
+    };
+    const auto fogOff = measure(false, false);
+    const auto fogOffHonest = measure(false, true);
+    require(fogOff.digest == fogOffHonest.digest,
+            "Large-army fog-OFF complete-world simulation diverged with honesty enabled");
+    const auto fogOnLegacy = measure(true, false);
+    const auto fogOnHonest = measure(true, true);
+    SDL_Log("MISSION_KNOWLEDGE_PERF_PAIR: fog_off_cpu_ms=%.3f/%.3f fog_on_cpu_ms=%.3f/%.3f fog_off_digest_identical=1 game_seconds=8.192 timing_affects_simulation=0",
+        fogOff.cpuMs, fogOffHonest.cpuMs, fogOnLegacy.cpuMs, fogOnHonest.cpuMs);
+}
+
 void scope() {
     prospectiveQueriesAndHumanIsolation();
     repeatedObservationDoesNotExpand();
@@ -878,6 +925,7 @@ void scope() {
             "Fog-OFF active-match complete-world digest changed with FogHonestSightings enabled");
     SDL_Log("MISSION_KNOWLEDGE_CASE: phase=disabled_actual_matches_complete_world_identity game_seconds=30 flag_off_samples=%zu fog_off_samples=%zu new_ledger_authority=0",
             flagOff.size(), fogOff.size());
+    largeArmyPerformance();
 }
 
 HiddenTail takeoverHiddenContinuation(bool death) {
