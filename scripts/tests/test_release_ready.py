@@ -315,6 +315,8 @@ if name == 'sw_vers':
 if name == 'xcode-select':
     print('/unit-sdk')
 if name == 'cmake':
+    pathlib.Path(os.environ['COMMAND_LOG']).with_suffix('.environment.json').write_text(
+        json.dumps(dict(cwd=os.getcwd(), cacheBase=os.environ.get('CCACHE_BASEDIR'))))
     binary = pathlib.Path('build/bin/dunecity.app/Contents/MacOS/dunecity')
     binary.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(__file__, binary)
@@ -362,7 +364,17 @@ if name == 'codesign' and '-dv' in args:
             commands = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
             timing = source / 'build/Testing/Temporary/macos-lane-timings.tsv'
             phases = [tuple(command[:2]) for command in commands if command[0] not in ('sw_vers', 'xcode-select')]
+            environment = log.with_suffix('.environment.json')
+            self.cache_environment = json.loads(environment.read_text()) if environment.exists() else {}
             return done, phases, timing.read_text() if timing.exists() else ''
+
+    def test_cache_base_follows_actual_checkout_hosted_and_local(self):
+        for mode in ('build', 'release-ready'):
+            with self.subTest(mode=mode):
+                done, _, _ = self.mac_lane(mode)
+                self.assertEqual(0, done.returncode, done.stdout)
+                self.assertEqual(Path(self.cache_environment['cwd']).resolve(),
+                                 Path(self.cache_environment['cacheBase']).resolve())
 
     def test_existing_default_build_command_sequence_is_unchanged(self):
         expected = [('brew', 'list'), ('npm', 'ci'), ('cmake', '-S'),

@@ -127,12 +127,20 @@ if [ "$MODE" = release-headless-qualification ] && [ "${RUNNER_ENVIRONMENT:-}" =
     && [ "${DUNECITY_QUALIFY_GAMES_ON_AWS:-}" = 1 ]; then
     AWS_GAMES=true
 fi
+REUSE_GATE=false
+if [ "$MODE" = release-headless-qualification ] && [ -n "${DUNECITY_QUALIFICATION_GATE_ROOT:-}" ]; then
+    if [ "${RUNNER_ENVIRONMENT:-}" != self-hosted ]; then
+        echo '::error::Native gate reuse requires the trusted Mini queue authority'
+        exit 2
+    fi
+    REUSE_GATE=true
+fi
 if [ "$MODE" = release-headless-qualification ]; then
     # Tests register at configure time (no build-time discovery), so the plan is final here.
     # PHP-backed network coverage remains mandatory in the stable Mini lane.
     # Both backends use the same qualification inventory and receipt recipe.
     ctest --test-dir build --show-only=json-v1 -L headless -L nightly -LE network > build/macos-headless-plan.json
-    if [ "$AWS_GAMES" = true ]; then
+    if [ "$AWS_GAMES" = true ] && [ "$REUSE_GATE" = false ]; then
         # Test games go to the AWS workers now and run while the Mini compiles; the Mini keeps
         # the quick tests that start no game (scripts/qualification-aws.py).
         MAC_TESTS=$(python3 scripts/qualification-aws.py split --build build --sha "$DUNECITY_CANDIDATE_SOURCE" \
@@ -149,6 +157,13 @@ fi
 run_phase compile cmake --build build --config Release --parallel "$CMAKE_BUILD_PARALLEL_LEVEL"
 run_phase dependency-audit python3 scripts/check-build-deps.py build
 if [ "$MODE" = release-headless-qualification ]; then
+    if [ "$REUSE_GATE" = true ]; then
+        run_phase authenticate-native-gate python3 scripts/qualification-reuse.py --build build \
+            --state "$AWS_STATE" --sha "$DUNECITY_CANDIDATE_SOURCE" \
+            --gate-directory "$DUNECITY_QUALIFICATION_GATE_ROOT/$DUNECITY_CANDIDATE_SOURCE"
+        build/bin/dunecity.app/Contents/MacOS/dunecity --check-relay-support
+        exit 0
+    fi
     ctest_status=0
     if [ "$AWS_GAMES" = true ]; then
         echo "Headless qualification: quick tests on the Mini, test games on AWS"

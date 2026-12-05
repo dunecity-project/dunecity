@@ -21,6 +21,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import time
@@ -133,6 +134,9 @@ def prepare(sha, run=subprocess.run, env=os.environ):
         raise ValueError('AWS preparation needs the candidate full SHA')
     owner = 'github:{}:{}:qualify'.format(env['GITHUB_RUN_ID'], env['GITHUB_RUN_ATTEMPT'])
     state = dict(sha=sha, owner=owner, jobs={}, pin=None)
+    if env.get('DUNECITY_QUALIFICATION_GATE_ROOT'):
+        state['reuseRequested'] = True
+        return state
     for machine in MACHINES:
         job, why = queue(run, ['dunecity-queue', 'ctest', '--cwd', env['GITHUB_WORKSPACE'], '--rev', sha,
                                '--machines', machine, '--priority', str(PRIORITY), '--purpose', 'verification',
@@ -207,6 +211,18 @@ def merge(build, state):
 
 
 def finish(build, state, timeout, run=subprocess.run, clock=time.monotonic):
+    if state.get('reusedGate'):
+        reuse = runpy.run_path(str(ROOT / 'scripts/qualification-reuse.py'))
+        frozen = state['reusedGate']
+        if (frozen.get('sourceCommit') != state['sha']
+                or frozen.get('planSha256') != reuse['digest'](build / PLAN)
+                or frozen.get('resultsSha256') != reuse['digest'](build / RESULTS)):
+            raise ValueError('Reused qualification plan/results/source changed after authentication')
+        checked = run([sys.executable, str(ROOT / 'scripts/release-automation.py'), 'check-headless',
+                       '--directory', str(build), '--ctest-status', '0'])
+        if checked.returncode != 0:
+            raise ValueError('Authenticated gate evidence is no longer eligible')
+        return
     if not state.get('job'):
         raise ValueError('No AWS job was submitted for this attempt')
     started = clock()

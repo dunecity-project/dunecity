@@ -277,6 +277,21 @@ must remain explicit; do not invent a new tag merely to prove automation.
   owns each bounded hold lift and restoration. Mini/Mac checks still run for every
   eligible HEAD when AWS quota is exhausted; AWS is then **HELD**, never green.
   The first proof uses priority 10 and preserves already accepted MCV work.
+- Native result reuse is separately opt-in and OFF by default. After review and
+  Main's activation, the trusted Mini qualifier may set
+  `DUNECITY_QUALIFICATION_GATE_ROOT` to the retained per-SHA gate root. It imports
+  the identical SHA's complete Mini quick/performance and AWS native results
+  through the canonical queue, never rerunning those cases. Every attempt needs
+  immutable native CTest build/toolchain provenance and the operator-approved
+  SDK/host profile frozen at queue admission. Worker node/unit/config bytes,
+  CMake recipe and compiler selection must match that profile. This retains
+  installed-toolchain trust and records actual compiler hashes; it does not
+  create an independent compiler-hash allowlist. Old jobs cannot be backfilled
+  from current preparation records. Evidence expires 24 hours after
+  canonical queue admission. Stale source, duplicate/missing cases, incomplete
+  plans and locally labelled unsigned reproductions are rejected, with no
+  automatic test fallback. Official signing, package and live checks remain
+  separate. No workflow binding or service is enabled by this code change.
 - When the `pc` cluster host is available, the same gate builds the exact candidate
   there with MSVC (`--machines pc`, one cheap test so the queue prepares the full
   tree) and needs it green (Main, 2026-11-30, after Windows-only compilation errors).
