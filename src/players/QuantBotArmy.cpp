@@ -2612,14 +2612,20 @@ QuantBot::ArmySurvey QuantBot::surveyArmy(const ObjectBase* plannedFront) {
     const auto& data = currentGame->objectData.data;
     const int myTeam = getHouse()->getTeamID();
     const bool preserve = retreatPreserveActive();
+    const bool strictSight = botConfig().force.fogHonestSightings
+        && currentGame->getGameInitSettings().getGameOptions().fogOfWar;
+    int frontRejected = 0, populationRejected = 0;
+    const auto frontCurrentlyObserved = [&](const ObjectBase* object) {
+        const bool observed = currentlyObserves(object, myTeam);
+        if (!observed && object->isVisible(myTeam)) ++frontRejected;
+        return observed;
+    };
 
-    // Front anchor: the shared wave objective if we still see it, otherwise the
-    // nearest enemy base this house has actually observed. refreshTacticalDanger
-    // maintains visibleEnemyBases from isVisible() checks only, on its own
-    // two-second cadence, so no extra scan and no omniscience.
+    // Every front-anchor fallback uses the same observation predicate, including
+    // customWaveObjective: an object's visible bit alone does not establish sight.
     if (const auto* objective = plannedFront ? plannedFront : getObject(customWave.front)) {
         if (objective->getOwner() && objective->getOwner()->getTeamID() != myTeam
-            && objective->isVisible(myTeam) && objective->getHealth() > 0)
+            && frontCurrentlyObserved(objective) && objective->getHealth() > 0)
             survey.frontAnchor = objective->getLocation();
     }
     if (survey.frontAnchor.isInvalid()) {
@@ -2629,7 +2635,7 @@ QuantBot::ArmySurvey QuantBot::surveyArmy(const ObjectBase* plannedFront) {
                 || unitRole(unit, {UnitRole::Repair}) != UnitRole::Free || unit->hasATarget()) continue;
             if (!lead || (lead->isInfantry() && !unit->isInfantry())) lead=unit;
         }
-        if (const auto* objective=customWaveObjective(lead))
+        if (const auto* objective=customWaveObjective(lead); objective && frontCurrentlyObserved(objective))
             survey.frontAnchor=objective->getLocation();
     }
     if (survey.frontAnchor.isInvalid()) {
@@ -2641,7 +2647,7 @@ QuantBot::ArmySurvey QuantBot::surveyArmy(const ObjectBase* plannedFront) {
             // Crime troopers (the Natives) are no enemy army to face.
             if (!unit->getOwner() || unit->getOwner()->getTeamID()==myTeam || unit->getOwner()->isNatives()
                 || !unit->isActive() || unit->getHealth()<=0 || !unit->canAttack()
-                || !mobileCombatItem(unit->getItemID()) || !unit->isVisible(myTeam)) continue;
+                || !mobileCombatItem(unit->getItemID()) || !frontCurrentlyObserved(unit)) continue;
             const int d=base.isValid() ? blockDistance(base,unit->getLocation()).lround() : 0;
             if (d<closest) { closest=d; survey.frontAnchor=unit->getLocation(); }
         }
@@ -2723,8 +2729,9 @@ QuantBot::ArmySurvey QuantBot::surveyArmy(const ObjectBase* plannedFront) {
             // Observation only: active, visible to our team, able to fight, and
             // never a neutral worm or ambient aircraft.
             if (!combat || !unit->isActive()) continue;
-            const bool observed = unit->isVisible(myTeam);
-            if (!observed && !preserve) continue;
+            const bool observed = currentlyObserves(unit, myTeam);
+            if (!observed && unit->isVisible(myTeam)) ++populationRejected;
+            if (!observed && (!preserve || strictSight)) continue;
             const Coord at = unit->getLocation();
             // Crime troopers (the Natives) are no enemy front or army to weigh a wave against;
             // only their raid on a core asset below still counts, as base defence.
@@ -2905,6 +2912,12 @@ QuantBot::ArmySurvey QuantBot::surveyArmy(const ObjectBase* plannedFront) {
             survey.coreAt = worst->at;
         }
     }
+    if (frontRejected) traceDecision("fog_honest_sightings", AITelemetry::Record()
+        .set("site", "survey_front").set("rejected", frontRejected)
+        .set("front_observed", int(survey.frontObserved)));
+    if (populationRejected) traceDecision("fog_honest_sightings", AITelemetry::Record()
+        .set("site", "survey_population").set("rejected", populationRejected)
+        .set("known_power", survey.hostileFront.ground));
     return survey;
 }
 

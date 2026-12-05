@@ -96,6 +96,7 @@
 #include "tech-production-probe.inc"
 #include "anti-rush-probe.inc"
 #include "rush-wave-defence-probe.inc"
+#include "fog-honest-probe.inc"
 #include "repair-capacity-probe.inc"
 #include "infantry-lanes-probe.inc"
 #include "strict-squads-probe.inc"
@@ -213,6 +214,10 @@ int runCampaignBalanceProbe() {
     }
     if (const char* cases = std::getenv("BALANCE_RUSH_WAVE_DEFENCE_PROBE")) {
         RushWaveDefenceProbe::run(cases);
+        return MENU_QUIT_DEFAULT;
+    }
+    if (const char* mode = std::getenv("BALANCE_FOG_HONEST_PROBE")) {
+        FogHonestProbe::run(mode);
         return MENU_QUIT_DEFAULT;
     }
     if(std::getenv("BALANCE_RESEARCH_LAB_AI_PROBE")) {

@@ -20,7 +20,8 @@ struct Result {
 
 Result play(const char* playerClass, HOUSETYPE seatHouse, bool swapped, int seconds = 1800,
             const char* base = "medium", int army = 0, bool enabled = false, int turretWeight = 400,
-            bool firstWave = true, bool enemyAi = true, int margin = 125, bool fog = false) {
+            bool firstWave = true, bool enemyAi = true, int margin = 125, bool fog = false,
+            bool honestSightings = false) {
     require(!currentGame, "Wave-defence worlds cannot overlap engine globals");
     require(ModManager::instance().setActiveMod("vanilla"), "Wave-defence vanilla fixture missing");
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
@@ -68,6 +69,7 @@ Result play(const char* playerClass, HOUSETYPE seatHouse, bool swapped, int seco
                 config->force.rushWaveDefenceCheck = house == side && enabled;
                 config->force.rushWaveDefenceMarginPercent = margin;
                 config->force.rushWaveDefenceTurretWeightPercent = turretWeight;
+                config->force.fogHonestSightings = house == side && honestSightings;
                 candidate->configOverride = config;
                 if (house == side) bot = candidate;
             }
@@ -91,6 +93,7 @@ Result play(const char* playerClass, HOUSETYPE seatHouse, bool swapped, int seco
     row["first_wave_switch"] = firstWave;
     row["enemy_ai"] = enemyAi;
     row["fog"] = fog;
+    row["fog_honest_switch"] = honestSightings;
     std::set<Uint32> cohort;
     std::map<Uint32, Coord> origins;
     std::set<Uint32> marched;
@@ -98,10 +101,16 @@ Result play(const char* playerClass, HOUSETYPE seatHouse, bool swapped, int seco
     std::vector<HomeEngagement> homeEngagements;
     Json launchTargets = Json::array(), visibleTurrets = Json::array();
     int winner = 0;
+    int income4 = 0;
+    Uint32 income4Cycle = 0;
     const Uint32 end = MILLI2CYCLES(seconds * 1000);
     while (game->getGameCycleCount() < end && (winner = EliminationMatch::survivingTeam(*game)) == 0) {
         game->updateGameState();
         const Uint32 now = game->getGameCycleCount();
+        if (!income4Cycle && now >= MILLI2CYCLES(240000)) {
+            income4 = bot->getHouse()->getHarvestedSpice().lround();
+            income4Cycle = now;
+        }
         if (now == MILLI2CYCLES(3000)) {
             require(bot->initialMilitaryValue >= 0, "The real first updates did not capture the starting kit");
             if (enabled && (std::string(base) != "medium" || army > 0 || !firstWave))
@@ -162,6 +171,9 @@ Result play(const char* playerClass, HOUSETYPE seatHouse, bool swapped, int seco
                 if (const auto* unit = bot->getObject(id); unit && unit->isActive()
                     && blockDistance(origin, unit->getLocation()).lround() >= 6) marched.insert(id);
     }
+    row["spice_income_4min"] = income4Cycle ? Json(income4) : Json();
+    row["income_4min_seconds"] = income4Cycle * .016;
+    row["spice_income_total"] = bot->getHouse()->getHarvestedSpice().lround();
     result.digest = ProbeDigest::deep(*game);
     logger.stream.flush();
     std::ifstream input(logger.path());

@@ -434,6 +434,8 @@ parser.add_argument('--anti-rush-probe', action='store_true',
                     help='Assert Medium+ opening switch activation, paid completions and inert boundaries')
 parser.add_argument('--rush-wave-defence-probe', metavar='MODE:DIFFICULTY',
                     help='Measure first-wave native mirrors and assert visible-defence gating')
+parser.add_argument('--fog-honest-probe', metavar='MODE',
+                    help='Observe native team vision and QuantBot army sighting consumers')
 parser.add_argument('--research-lab-ai-probe', action='store_true',
                     help='Verify tech-1 QuantBot lab legality, paid placement and Normal research '
                          'completion with hashed progression off/on, Builder and Defend controls')
@@ -1251,6 +1253,7 @@ if args.original_campaign_rules is not None: env['BALANCE_ORIGINAL_CAMPAIGN_RULE
 if args.repair_capacity_probe: env['BALANCE_REPAIR_CAPACITY_PROBE'] = '1'
 if args.anti_rush_probe: env['BALANCE_ANTI_RUSH_PROBE'] = '1'
 if args.rush_wave_defence_probe: env['BALANCE_RUSH_WAVE_DEFENCE_PROBE'] = args.rush_wave_defence_probe
+if args.fog_honest_probe: env['BALANCE_FOG_HONEST_PROBE'] = args.fog_honest_probe
 if args.infantry_lanes_probe: env['BALANCE_INFANTRY_LANES_PROBE'] = '1'
 if args.strict_squads_probe: env['BALANCE_STRICT_SQUADS_PROBE'] = '1'
 if args.garrison_military_cap_probe: env['BALANCE_GARRISON_MILITARY_CAP_PROBE'] = '1'
@@ -1352,6 +1355,13 @@ if env.get('BALANCE_FIRST_OPENING_REPLAY'):
         raise RuntimeError('Opening checkpoint continuation assertions did not finish exactly once')
     print(*[line for line in run_lines if 'FIRST_OPENING_REPLAY_' in line
             and 'FIRST_OPENING_REPLAY_DIGEST:' not in line], sep='\n')
+    sys.exit(0)
+if args.fog_honest_probe:
+    passed = [line for line in run_lines if 'FOG_HONEST_PASS:' in line]
+    if len(passed) != 1:
+        raise RuntimeError('Fog-honesty native observations did not finish exactly once')
+    print(*[line for line in run_lines if any(marker in line for marker in
+        ('FOG_HONEST_CASE:', 'FOG_HONEST_PASS:'))], sep='\n')
     sys.exit(0)
 if args.rush_wave_defence_probe:
     passed = [line for line in run_lines if 'RUSH_WAVE_PASS:' in line]
