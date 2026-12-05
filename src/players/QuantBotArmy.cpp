@@ -1253,7 +1253,8 @@ bool QuantBot::rushWaveDefenceAllowsLaunch(const std::vector<Uint32>& selected, 
     approaches[0] = approach(objective);
     // The recorded front is only an observation anchor. Plain Hunt can initially
     // select something else; inspect that legitimately visible approach too.
-    const ObjectBase* nativeTarget = lead->findClosestTarget();
+    const ObjectBase* nativeTarget = honestEnemyKnowledgeActive()
+        ? lead->findClosestTargetForTeam(team) : lead->findClosestTarget();
     if (!observed(nativeTarget)) nativeTarget = nullptr;
     approaches[1] = approach(nativeTarget);
     std::vector<const StructureBase*> turrets;
@@ -2334,7 +2335,8 @@ void QuantBot::launchGroundHunt() {
                 for (const auto* unit : hunters)
                     if (!lead || (lead->isInfantry() && !unit->isInfantry())) lead=unit;
                 objective=observedFront ? observedFront : customWaveObjective(lead);
-                if (!objective) objective=lead->findClosestTarget();
+                if (!objective) objective = honestEnemyKnowledgeActive()
+                    ? lead->findClosestTargetForTeam(getHouse()->getTeamID()) : lead->findClosestTarget();
                 // A worm or crime trooper (the Natives) is no wave objective: plain Hunt then.
                 if (objective && objective->getOwner() && objective->getOwner()->isNatives()) objective=nullptr;
             }

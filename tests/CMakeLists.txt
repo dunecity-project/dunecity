@@ -955,6 +955,18 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
                 --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/fog-honest-${fog_cases})
             set_tests_properties(quantbot_fog_honest_${fog_cases} PROPERTIES TIMEOUT 300 PROCESSORS 2)
         endforeach()
+        dunecity_add_test(headless nightly NAME quantbot_team_knowledge_assert COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --team-knowledge-probe
+            --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/team-knowledge-assert)
+        set_tests_properties(quantbot_team_knowledge_assert PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        foreach(mission_knowledge_cases IN ITEMS assert scope)
+            dunecity_add_test(headless nightly NAME quantbot_mission_knowledge_${mission_knowledge_cases} COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --quantbot-mission-knowledge-probe=${mission_knowledge_cases}
+                --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
+                --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/mission-knowledge-${mission_knowledge_cases})
+            set_tests_properties(quantbot_mission_knowledge_${mission_knowledge_cases} PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        endforeach()
         foreach(fog_difficulty IN ITEMS medium hard brutal)
             foreach(fog_arm IN ITEMS baseline treated)
                 dunecity_add_test(headless research NAME quantbot_fog_honest_${fog_arm}_${fog_difficulty} COMMAND ${Python3_EXECUTABLE}
@@ -962,6 +974,28 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
                     --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
                     --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/fog-honest-${fog_arm}-${fog_difficulty})
                 set_tests_properties(quantbot_fog_honest_${fog_arm}_${fog_difficulty} PROPERTIES TIMEOUT 300 PROCESSORS 2)
+            endforeach()
+        endforeach()
+        # FogHonestSightings promotion evidence: ordinary mirrors on the four fair authored maps,
+        # one test per map, mode, difficulty and candidate house (both starts, fog ON and OFF).
+        # Explicit research runs, not another broad nightly/release gate.
+        dunecity_add_test(headless research NAME quantbot_fog_promotion_smoke COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/fog-promotion.py --smoke
+            --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/fog-promotion-smoke)
+        set_tests_properties(quantbot_fog_promotion_smoke PROPERTIES TIMEOUT 1200 PROCESSORS 2)
+        foreach(fog_map IN ITEMS bottle-neck habbanya-sanjeev ergun-sahij habbanya-penny-revised)
+            string(REPLACE "-" "_" fog_map_name ${fog_map})
+            foreach(fog_mode IN ITEMS vanilla dunecity)
+                foreach(fog_difficulty IN ITEMS medium hard brutal)
+                    foreach(fog_house IN ITEMS harkonnen atreides)
+                        set(fog_case ${fog_map_name}_${fog_mode}_${fog_difficulty}_${fog_house})
+                        dunecity_add_test(headless research NAME quantbot_fog_promotion_${fog_case} COMMAND ${Python3_EXECUTABLE}
+                            ${CMAKE_SOURCE_DIR}/tests/ai/fog-promotion.py --map ${fog_map} --mode ${fog_mode}
+                            --difficulty ${fog_difficulty} --candidate ${fog_house}
+                            --build-dir ${CMAKE_BINARY_DIR} --results ${CMAKE_BINARY_DIR}/fog-promotion-${fog_case})
+                        set_tests_properties(quantbot_fog_promotion_${fog_case} PROPERTIES TIMEOUT 7200 PROCESSORS 2)
+                    endforeach()
+                endforeach()
             endforeach()
         endforeach()
         foreach(refinery_cases IN ITEMS rescue controls)

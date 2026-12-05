@@ -3490,13 +3490,24 @@ void QuantBot::planUnitMix(BuildPass& pass) {
         + (ModManager::instance().isTornieFamilyContentActive() ? 5 * pass.itemCount[Unit_Troopers5] : 0);
     int hostileArmourValue = 0;
     if (pass.trooperSupport) {
-        for (const auto& [id, sighting] : enemySightings) {
-            const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
-            if (!unit || !unit->isAGroundUnit() || unit->isInfantry() || !unit->canAttack()
-                || QuantBotBuildPolicy::isLightRaider(unit->getItemID())
-                || unit->getItemID() == Unit_Sandworm) continue;
-            hostileArmourValue = int(std::min<int64_t>(std::numeric_limits<int>::max(),
-                int64_t(hostileArmourValue) + sighting.value));
+        if (honestEnemyKnowledgeActive()) {
+            for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+                if (!contact.groundFighter || isInfantryUnit(contact.item)
+                    || QuantBotBuildPolicy::isLightRaider(contact.item) || contact.item == Unit_Sandworm
+                    || !QuantBotKnowledge::recent(contact, getGameCycleCount())
+                    || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
+                hostileArmourValue = int(std::min<int64_t>(std::numeric_limits<int>::max(),
+                    int64_t(hostileArmourValue) + contact.value));
+            }
+        } else {
+            for (const auto& [id, sighting] : enemySightings) {
+                const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+                if (!unit || !unit->isAGroundUnit() || unit->isInfantry() || !unit->canAttack()
+                    || QuantBotBuildPolicy::isLightRaider(unit->getItemID())
+                    || unit->getItemID() == Unit_Sandworm) continue;
+                hostileArmourValue = int(std::min<int64_t>(std::numeric_limits<int>::max(),
+                    int64_t(hostileArmourValue) + sighting.value));
+            }
         }
         pass.trooperTarget = QuantBotBuildPolicy::trooperSupportTarget(pass.hostileAircraft, hostileArmourValue);
         // The explicit Infantry strategy keeps its existing percentage/budget

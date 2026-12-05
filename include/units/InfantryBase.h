@@ -71,6 +71,7 @@ public:
 
     bool canPass(int xPos, int yPos) const override;
     const ObjectBase* findTarget() const override;
+    const ObjectBase* findTargetForTeam(int team) const override;
 
     inline int getTilePosition() const { return tilePosition; }
 

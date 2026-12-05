@@ -138,6 +138,9 @@ public:
     void executeCommands(Uint32 CycleNumber) const;
 
 private:
+    // Save/replay records carry accepted provenance; CommandList's wire records do not.
+    static void saveCommand(OutputStream& stream, const Command& command, Uint32 cycle, Command::InputOrigin origin);
+    void insertCommand(const Command& command, Uint32 cycle, Command::InputOrigin origin);
     // Only occupied cycles have storage. Ordered keys retain the replay's
     // ascending-cycle serialization; each cycle retains its stable player order.
     std::map<Uint32, std::vector<Command>> timeslot;

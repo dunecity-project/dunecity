@@ -27,6 +27,7 @@
 #include <mod/ModManager.h>
 
 #include <players/HumanPlayer.h>
+#include <players/QuantBotMissionAuthority.h>
 
 namespace {
 const FixPoint kRocketTurretFireTolerance = 15.0_fix / 45.0_fix; // ~15 degrees in turret-angle units
@@ -75,6 +76,7 @@ void TurretBase::save(OutputStream& stream) const {
 }
 
 void TurretBase::updateStructureSpecificStuff() {
+    revalidateMissionTarget();
     if(target && (target.getObjPointer() != nullptr)) {
         // A building our side starts capturing is dropped unless a player ordered the attack.
         if(!canAttack(target.getObjPointer()) || !targetInWeaponRange()
@@ -198,13 +200,14 @@ void TurretBase::doAttackObject(Uint32 targetObjectID) {
 }
 
 void TurretBase::doAttackObject(const ObjectBase* pObject) {
-    if(pObject == nullptr) {
+    if(pObject == nullptr || !allowsMissionTarget(*pObject)) {
         return;
     }
 
     setDestination(INVALID_POS,INVALID_POS);
     setTarget(pObject);
     setForced(true);
+    currentGame->getQuantBotMissionAuthority().accepted(*currentGame, *this);
 }
 
 bool TurretBase::targetAllowed(const ObjectBase* object) {

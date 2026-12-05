@@ -65,6 +65,7 @@ void RocketTurret::init() {
 RocketTurret::~RocketTurret() = default;
 
 void RocketTurret::updateStructureSpecificStuff() {
+    revalidateMissionTarget();
     if( ( DuneCity::rocketTurretPowered(currentGame->getGameInitSettings().getGameOptions().rocketTurretsNeedPower, getOwner()->getProducedPower(), getOwner()->getPowerRequirement()) )
         || ( ((isCampaignGameType(currentGame->gameType)) || ((currentGame->gameType == GameType::Skirmish || currentGame->gameType == GameType::SkirmishCoop))) && getOwner()->isAI() && getOwner()->isPowerRequired()
              // The DuneCity campaign plays its Custom city maps' rules: every turret needs power.
@@ -81,7 +82,7 @@ void RocketTurret::updateStructureSpecificStuff() {
 }
 
 bool RocketTurret::canAttack(const ObjectBase* object) const {
-    if((object != nullptr) && targetAllowed(object)
+    if((object != nullptr) && allowsMissionTarget(*object) && targetAllowed(object)
         && ((object->getOwner()->getTeamID() != owner->getTeamID()) || object->isWildSandworm())
         && (isOrnithopterUnit(object->getItemID()) || object->isVisible(getOwner()->getTeamID()))
         && canMeetCityPlane(object)) {
@@ -105,8 +106,12 @@ bool RocketTurret::canMeetCityPlane(const ObjectBase* object) const {
 }
 
 const ObjectBase* RocketTurret::findTarget() const {
+    return findTargetForTeam(-1);
+}
+
+const ObjectBase* RocketTurret::findTargetForTeam(int team) const {
     if(attackMode == STOP) return nullptr;
-    const auto* best = TurretBase::findTarget();
+    const auto* best = TurretBase::findTargetForTeam(team);
     const Coord center = getCenterPoint();
     int bestDistance = best ? DynastyProjectile::distance(center*4, best->getCenterPoint()*4) : 0x7fffffff;
     // Script_Structure_FindTarget explicitly sees ornithopters at triple range,
@@ -114,7 +119,8 @@ const ObjectBase* RocketTurret::findTarget() const {
     // City Plane Defence: the city airplane is seen as far as an Ornithopter is.
     const bool cityPlanes = currentGame->getGameInitSettings().getGameOptions().cityPlaneDefence;
     for(const auto* unit : unitList) {
-        if(!(isOrnithopterUnit(unit->getItemID()) || (cityPlanes && unit->getItemID() == Unit_AmbientAirplane))
+        if(!allowsMissionTarget(*unit, team)
+           || !(isOrnithopterUnit(unit->getItemID()) || (cityPlanes && unit->getItemID() == Unit_AmbientAirplane))
            || unit->getHealth() <= 0 || !unit->isActive() || !canAttack(unit)) continue;
         const int distance = DynastyProjectile::distance(center*4, unit->getCenterPoint()*4);
         const int factor = unit->getItemID() == Unit_AmbientAirplane ? AmbientAirplane::turretReachFactor() : 3;
@@ -131,7 +137,7 @@ const ObjectBase* RocketTurret::cityPlaneInReach() const {
     const AmbientAirplane* best = nullptr;
     int bestDistance = getWeaponRange()*AmbientAirplane::turretReachFactor()*TILESIZE*4 + 1;
     for(const AmbientAirplane* plane : AmbientAirplane::all()) {
-        if(plane->getHealth() <= 0 || !plane->isActive()) continue;
+        if(!allowsMissionTarget(*plane) || plane->getHealth() <= 0 || !plane->isActive()) continue;
         const int distance = DynastyProjectile::distance(center*4, plane->getCenterPoint()*4);
         // The registry has no fixed order: equal distances go to the lower object ID.
         if(distance > bestDistance || (distance == bestDistance && best != nullptr
@@ -158,6 +164,7 @@ int RocketTurret::closeCannonReloadTime() const {
 }
 
 void RocketTurret::attack() {
+    revalidateMissionTarget();
     if((weaponTimer == 0) && (target.getObjPointer() != nullptr)) {
         Coord centerPoint = getCenterPoint();
         ObjectBase* pObject = target.getObjPointer();

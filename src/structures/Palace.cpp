@@ -59,10 +59,8 @@ const ObjectBase* palaceControllerTarget(const House* house) {
     return nullptr;
 }
 void directPalaceSummon(UnitBase* unit, const ObjectBase* target) {
-    if (!target) return;
-    // A held invisible target is immediately dropped by engageTarget(). The
-    // existing saved hunt route walks toward this cluster through fog, taking
-    // local contacts normally (including Saboteur occupied-tile acquisition).
+    if (!target || !unit->allowsMissionTarget(*target)) return;
+    // An honest summon follows coordinates only after a legitimately visible objective.
     const Coord goal = target->getClosestPoint(unit->getLocation());
     unit->doHuntToward(goal.x, goal.y);
 }

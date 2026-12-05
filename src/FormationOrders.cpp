@@ -23,6 +23,7 @@
 #include <Map.h>
 #include <Tile.h>
 #include <units/UnitBase.h>
+#include <players/QuantBotMissionAuthority.h>
 
 #include <map>
 #include <set>
@@ -134,12 +135,14 @@ void join(const std::vector<UnitBase*>& units, Uint32 groupID, const std::vector
 }
 
 void breakHunt(Uint32 groupID, const ObjectBase* enemy) {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     if(groupID == 0) return;
     std::vector<UnitBase*> members;
     for(UnitBase* unit : unitList)
         if(unit->getFormationGroup() == groupID) members.push_back(unit);
     for(UnitBase* unit : members) {
         const bool hunter = unit->isFormationHuntToward();
+        unit->revalidateMissionTarget();
         unit->leaveFormation();
         // The rigid march is over: whoever is not already fighting goes for the contact.
         unit->engageFormationContact(enemy, hunter);
@@ -293,11 +296,14 @@ void stepAsideForFormUp() {
 } // namespace
 
 void update() {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     // Hunting formations first: the first member in unit-list order that has made contact
     // breaks its whole group, identically on every peer and after a load.
     std::map<Uint32, Uint32> contacts;    // group id -> the enemy met
-    for(const UnitBase* unit : unitList) {
-        if(!unit->isInFormation() || !unit->isFormationHunt() || contacts.count(unit->getFormationGroup())) continue;
+    for(UnitBase* unit : unitList) {
+        if(!unit->isInFormation()) continue;
+        unit->revalidateMissionTarget();
+        if(!unit->isFormationHunt() || contacts.count(unit->getFormationGroup())) continue;
         if(const ObjectBase* enemy = unit->formationContact()) contacts[unit->getFormationGroup()] = enemy->getObjectID();
     }
     for(const auto& [groupID, enemyID] : contacts)

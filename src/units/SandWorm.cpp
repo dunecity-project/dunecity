@@ -34,6 +34,7 @@
 #include <structures/StructureBase.h>
 #include <units/PalaceWormRules.h>
 #include <players/AIDecisionLog.h>
+#include <players/QuantBotMissionAuthority.h>
 #include <FileClasses/TextManager.h>
 
 #include <cstring>
@@ -272,18 +273,22 @@ void Sandworm::noteBloomCancelled(const char* order) {
 // turn cancelled the trip each time the worm was hit, and the AI gave the order again every pass
 // (self-play: 22.7 bloom orders for 7.0 bursts per Fremen house-game).
 void Sandworm::doMove2Pos(int xPos, int yPos, bool bForced) {
+    if(missionTargetSearchScoped() && !currentGameMap->tileExists(xPos, yPos)) return;
     if(takingDamage && bloomTarget.isValid()) return;
     noteBloomCancelled("move");
     GroundUnit::doMove2Pos(xPos, yPos, bForced);
 }
 
 void Sandworm::doAttackObject(const ObjectBase* pTargetObject, bool bForced) {
+    if(pTargetObject != nullptr && !allowsMissionTarget(*pTargetObject)) return;
+    if(missionTargetSearchScoped() && pTargetObject == this) return;
     if(takingDamage && bloomTarget.isValid()) return;
     noteBloomCancelled("attack_object");
     GroundUnit::doAttackObject(pTargetObject, bForced);
 }
 
 void Sandworm::doAttackPos(int xPos, int yPos, bool bForced) {
+    if(missionTargetSearchScoped() && !currentGameMap->tileExists(xPos, yPos)) return;
     if(takingDamage && bloomTarget.isValid()) return;
     noteBloomCancelled("attack_position");
     GroundUnit::doAttackPos(xPos, yPos, bForced);
@@ -306,6 +311,7 @@ void Sandworm::assignToMap(const Coord& pos) {
 }
 
 bool Sandworm::attack() {
+    revalidateMissionTarget();
     if(primaryWeaponTimer == 0) {
         if(target) {
             // Check if target is an immortal human-controlled unit
@@ -428,6 +434,7 @@ void Sandworm::checkPos() {
 }
 
 void Sandworm::engageTarget() {
+    revalidateMissionTarget();
     if(isEating()) {
         return;
     }
@@ -531,6 +538,7 @@ bool Sandworm::sleepOrDie() {
 }
 
 void Sandworm::setTarget(const ObjectBase* newTarget) {
+    if(newTarget != nullptr && !allowsMissionTarget(*newTarget)) return;
     GroundUnit::setTarget(newTarget);
 
     // Preplaced worms load before the spectator view has a local house. Keep
@@ -549,6 +557,8 @@ void Sandworm::setTarget(const ObjectBase* newTarget) {
 
 void Sandworm::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
                                const DeviationReward::Provenance& provenance) {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    revalidateMissionTarget();
     if(palaceWorm) {
         // Its owner's orders stand (no switch to Hunt, no forced chase); a worm in Guard or Hunt
         // that is not on its way to burst turns on an enemy that shot it from the sand.
@@ -558,7 +568,7 @@ void Sandworm::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
         if(damage > 0 && bloomTarget.isInvalid() && !target && (attackMode == GUARD || attackMode == HUNT
            || attackMode == AREAGUARD || attackMode == AMBUSH)) {
             const ObjectBase* pDamager = currentGame->getObjectManager().getObject(damagerID);
-            if(pDamager != nullptr && canAttack(pDamager)) setTarget(pDamager);
+            if(pDamager != nullptr && allowsMissionTarget(*pDamager) && canAttack(pDamager)) setTarget(pDamager);
         }
         return;
     }
@@ -573,7 +583,7 @@ void Sandworm::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
     // Additionally, if we were damaged, directly attack the damager's location if they're on sand
     if(damage > 0) {
         ObjectBase* pDamager = currentGame->getObjectManager().getObject(damagerID);
-        if(pDamager != nullptr && pDamager->isAUnit()) {
+        if(pDamager != nullptr && allowsMissionTarget(*pDamager) && pDamager->isAUnit()) {
             const Coord damagerLoc = pDamager->getLocation();
             if(currentGameMap->tileExists(damagerLoc)) {
                 const Tile* pTile = currentGameMap->getTile(damagerLoc);
@@ -588,6 +598,8 @@ void Sandworm::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
 }
 
 bool Sandworm::update() {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    revalidateMissionTarget();
     // update() runs once per game cycle of a running game, so this counts game time.
     if(palaceWorm && isActive()) {
         if(getHealth() <= getMaxHealth()/2) {
@@ -721,6 +733,7 @@ bool Sandworm::update() {
 
 bool Sandworm::canAttack(const ObjectBase* object) const {
     if((object != nullptr)
+        && allowsMissionTarget(*object)
         // Sleeping/withdrawn worms can still be referenced by AI threat checks but
         // have no map tile. Check our own position before comparing sand regions.
         && currentGameMap->tileExists(location)
@@ -747,6 +760,10 @@ bool Sandworm::canPass(int xPos, int yPos) const {
 }
 
 const ObjectBase* Sandworm::findTarget() const {
+    return findTargetForTeam(-1);
+}
+
+const ObjectBase* Sandworm::findTargetForTeam(int team) const {
     if(isEating() || bloomTarget.isValid()) {
         return nullptr;
     }
@@ -790,7 +807,7 @@ const ObjectBase* Sandworm::findTarget() const {
             return 0;
         }
 
-        if(pUnit->isMoving() || pUnit->hasATarget()) {
+        if(pUnit->isMoving() || (!missionTargetSearchScoped(team) && pUnit->hasATarget())) {
             basePriority *= 4;
         }
 
@@ -813,14 +830,9 @@ const ObjectBase* Sandworm::findTarget() const {
         if(pUnit == nullptr || pUnit == this) {
             continue;
         }
-        if(!canAttack(pUnit)) {
+        if(!allowsMissionTarget(*pUnit, team) || !canAttack(pUnit)) {
             continue;
         }
-        // NOTE: Fog-of-war check removed - sandworms should detect all valid targets
-        // in range regardless of player visibility. Fog-of-war only affects UI/player
-        // knowledge, not unit behavior. Including it breaks multiplayer determinism
-        // (each client would filter differently) and prevents worms from attacking
-        // unscouted enemies in single-player.
 
         const FixPoint fpDistance = blockDistance(location, pUnit->getLocation());
         if(fpDistance > maxDistanceTiles) {
@@ -843,7 +855,7 @@ const ObjectBase* Sandworm::findTarget() const {
         return nullptr;
     }
 
-    return ObjectBase::findTarget();
+    return ObjectBase::findTargetForTeam(team);
 }
 
 int Sandworm::getCurrentAttackAngle() const {

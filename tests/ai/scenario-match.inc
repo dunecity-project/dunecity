@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "first-refinery-probe.inc"
+#include "fog-promotion-observer.inc"
 
 namespace ScenarioMatch {
 
@@ -329,6 +330,7 @@ inline std::string run(Game& game, Uint32 end, bool campaign, int trackedHouse, 
     for (const House* house : houses) tracks[house->getHouseID()].start = startOf(house);
     EliminationMatch::sample(game);
     FirstRefineryProbe::observe(game);
+    FogPromotionObserver::observe(game);
     while (game.getGameCycleCount() < end) {
         ProbeDigest::periodic(game);
         const Uint32 now = game.getGameCycleCount();
@@ -343,6 +345,7 @@ inline std::string run(Game& game, Uint32 end, bool campaign, int trackedHouse, 
         const Uint32 cycle = game.getGameCycleCount();
         if (cycle % minute == 0) {
             EliminationMatch::sample(game);
+            FogPromotionObserver::observe(game);
             measureSorties(houses, tracks);
             screenshot(game, trackedHouse, static_cast<int>(cycle / minute));
         }
@@ -356,6 +359,7 @@ inline std::string run(Game& game, Uint32 end, bool campaign, int trackedHouse, 
         if (campaign ? game.finished : (winner = EliminationMatch::survivingTeam(game)) != 0) break;
     }
     EliminationMatch::sample(game);
+    FogPromotionObserver::observe(game, true);
     const Uint32 cycle = game.getGameCycleCount();
     const auto* city = game.getCitySimulation();
     for (const House* house : houses) {

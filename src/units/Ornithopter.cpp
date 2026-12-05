@@ -108,6 +108,7 @@ const QuantBot* Ornithopter::autonomousController() const {
 
 bool Ornithopter::isVetoedAutonomousPrey(const ObjectBase* candidate) const {
     if(candidate == nullptr) return false;
+    if(!allowsMissionTarget(*candidate)) return true;
     const bool worker = isHarvesterLikeObject(candidate);
     if(worker && !isHumanControlledHouse(owner)) return true;
     const QuantBot* bot = autonomousController();
@@ -120,6 +121,7 @@ bool Ornithopter::isVetoedAutonomousPrey(const ObjectBase* candidate) const {
 }
 
 void Ornithopter::dropVetoedAutonomousPrey() {
+    revalidateMissionTarget();
     if(target && isVetoedAutonomousPrey(target.getObjPointer())) {
         releaseTarget();
     }
@@ -146,7 +148,7 @@ void Ornithopter::checkPos() {
 }
 
 bool Ornithopter::canAttack(const ObjectBase* object) const {
-    if ((object != nullptr) && !object->isAFlyingUnit()
+    if ((object != nullptr) && allowsMissionTarget(*object) && !object->isAFlyingUnit()
         && ((object->getOwner()->getTeamID() != owner->getTeamID()) || object->isWildSandworm())
         && object->isVisible(getOwner()->getTeamID()))
         return true;
@@ -164,6 +166,7 @@ void Ornithopter::doAttackPos(int xPos, int yPos, bool forced) {
 }
 
 void Ornithopter::doAttackObject(const ObjectBase* object, bool forced) {
+    if(object == nullptr || !allowsMissionTarget(*object)) return;
     AirUnit::doAttackObject(object, forced);
     if(ModManager::instance().isTornieFamilyContentActive() && forced
        && isHumanControlledHouse(owner) && canAttack(object)) {
@@ -204,6 +207,7 @@ FixPoint Ornithopter::getDestinationAngle() const {
 }
 
 bool Ornithopter::attack() {
+    revalidateMissionTarget();
     // Last line of the worker veto: no shot is fired at a harvester an
     // autonomously flown aircraft should never have been holding, even for the
     // single cycle between acquiring it and the next position update.
@@ -221,9 +225,13 @@ bool Ornithopter::attack() {
 }
 
 const ObjectBase* Ornithopter::findTarget() const {
+    return findTargetForTeam(-1);
+}
+
+const ObjectBase* Ornithopter::findTargetForTeam(int team) const {
     const ATTACKMODE mode = getAttackMode();
     if(mode != HUNT || !isHumanControlledHouse(owner)) {
-        return ObjectBase::findTarget();
+        return ObjectBase::findTargetForTeam(team);
     }
 
     const QuantBotConfig& config = getQuantBotConfig();
@@ -234,8 +242,8 @@ const ObjectBase* Ornithopter::findTarget() const {
     const ObjectBase* bestTarget = nullptr;
     double bestScore = -1.0;
 
-    auto evaluateCandidate = [&](const ObjectBase* candidate, const QuantBotConfig::TargetPriority& priority) {
-        if(candidate == nullptr || !candidate->isActive()) {
+    auto evaluateCandidate = [&](const ObjectBase* candidate) {
+        if(candidate == nullptr || !allowsMissionTarget(*candidate, team) || !candidate->isActive()) {
             return;
         }
 
@@ -259,6 +267,9 @@ const ObjectBase* Ornithopter::findTarget() const {
             return;
         }
 
+        const auto& priority = candidate->isAStructure()
+            ? config.getStructurePriority(candidate->getItemID())
+            : config.getUnitPriority(candidate->getItemID());
         const int weight = priority.build + priority.target;
         if(weight <= 0) {
             return;
@@ -274,19 +285,16 @@ const ObjectBase* Ornithopter::findTarget() const {
     };
 
     for(const StructureBase* pStructure : structureList) {
-        evaluateCandidate(pStructure, config.getStructurePriority(pStructure->getItemID()));
+        evaluateCandidate(pStructure);
     }
 
     for(const UnitBase* pUnit : unitList) {
-        if(pUnit->getOwner() == owner) {
-            continue;
-        }
-        evaluateCandidate(pUnit, config.getUnitPriority(pUnit->getItemID()));
+        evaluateCandidate(pUnit);
     }
 
     if(bestTarget != nullptr) {
         return bestTarget;
     }
 
-    return ObjectBase::findTarget();
+    return ObjectBase::findTargetForTeam(team);
 }

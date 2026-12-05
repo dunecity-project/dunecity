@@ -436,6 +436,10 @@ parser.add_argument('--rush-wave-defence-probe', metavar='MODE:DIFFICULTY',
                     help='Measure first-wave native mirrors and assert visible-defence gating')
 parser.add_argument('--fog-honest-probe', metavar='MODE',
                     help='Observe native team vision and QuantBot army sighting consumers')
+parser.add_argument('--team-knowledge-probe', action='store_true',
+                    help='Assert native team-ledger visibility, memory expiry and sharing/isolation')
+parser.add_argument('--quantbot-mission-knowledge-probe', choices=('assert', 'scope'),
+                    help='Assert native accepted mission/queued origins, lawful targeting/recon and save/scope isolation')
 parser.add_argument('--research-lab-ai-probe', action='store_true',
                     help='Verify tech-1 QuantBot lab legality, paid placement and Normal research '
                          'completion with hashed progression off/on, Builder and Defend controls')
@@ -1056,8 +1060,10 @@ else:
 # A batch's inherited asset mode must never turn a renderer/UI assertion into
 # a null-texture test. The repair-capacity and city-lessons fixtures check
 # simulation, not rendering; their headless CTests explicitly opt in to this mode.
+# True legacy saves resolve their original pinned package; simulator stub artwork is a different revision.
 headless_assets = args.headless_assets and not (
     args.real_video or args.ffa_screenshot or args.scenario_screenshot or os.environ.get('AGENT_SEAT_VIDEO')
+    or args.quantbot_mission_knowledge_probe == 'assert'
     or any(value is True for name, value in vars(args).items()
            if name.endswith('_probe') and name not in (
                'repair_capacity_probe', 'original_campaign_probe', 'city_lessons_probe', 'anti_rush_probe')))
@@ -1254,6 +1260,10 @@ if args.repair_capacity_probe: env['BALANCE_REPAIR_CAPACITY_PROBE'] = '1'
 if args.anti_rush_probe: env['BALANCE_ANTI_RUSH_PROBE'] = '1'
 if args.rush_wave_defence_probe: env['BALANCE_RUSH_WAVE_DEFENCE_PROBE'] = args.rush_wave_defence_probe
 if args.fog_honest_probe: env['BALANCE_FOG_HONEST_PROBE'] = args.fog_honest_probe
+if args.team_knowledge_probe: env['BALANCE_TEAM_KNOWLEDGE_PROBE'] = '1'
+if args.quantbot_mission_knowledge_probe:
+    env['BALANCE_MISSION_KNOWLEDGE_PROBE'] = args.quantbot_mission_knowledge_probe
+    env['BALANCE_MISSION_KNOWLEDGE_OLD_SAVE'] = str(root / 'tests/units/fixtures/save-9854-orders.dls')
 if args.infantry_lanes_probe: env['BALANCE_INFANTRY_LANES_PROBE'] = '1'
 if args.strict_squads_probe: env['BALANCE_STRICT_SQUADS_PROBE'] = '1'
 if args.garrison_military_cap_probe: env['BALANCE_GARRISON_MILITARY_CAP_PROBE'] = '1'
@@ -1362,6 +1372,21 @@ if args.fog_honest_probe:
         raise RuntimeError('Fog-honesty native observations did not finish exactly once')
     print(*[line for line in run_lines if any(marker in line for marker in
         ('FOG_HONEST_CASE:', 'FOG_HONEST_PASS:'))], sep='\n')
+    sys.exit(0)
+if args.team_knowledge_probe:
+    passed = [line for line in run_lines if 'TEAM_KNOWLEDGE_PASS:' in line]
+    if len(passed) != 1 or any('TEAM_KNOWLEDGE_FAIL:' in line for line in run_lines):
+        raise RuntimeError('Stage 1 native team-knowledge assertions did not finish exactly once')
+    print(*[line for line in run_lines if any(marker in line for marker in
+        ('TEAM_KNOWLEDGE_CASE:', 'TEAM_KNOWLEDGE_PASS:'))], sep='\n')
+    sys.exit(0)
+if args.quantbot_mission_knowledge_probe:
+    passed = [line for line in run_lines if 'MISSION_KNOWLEDGE_PASS:' in line]
+    if (len(passed) != 1 or f'mode={args.quantbot_mission_knowledge_probe}' not in passed[0]
+            or any('MISSION_KNOWLEDGE_FAIL:' in line for line in run_lines)):
+        raise RuntimeError('Native mission-knowledge assertions did not finish exactly once in the requested mode')
+    print(*[line for line in run_lines if any(marker in line for marker in
+        ('MISSION_KNOWLEDGE_CASE:', 'MISSION_KNOWLEDGE_PASS:'))], sep='\n')
     sys.exit(0)
 if args.rush_wave_defence_probe:
     passed = [line for line in run_lines if 'RUSH_WAVE_PASS:' in line]

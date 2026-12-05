@@ -747,7 +747,8 @@ bool QuantBot::autonomousAircraftRaids() const {
         isCampaignEnemy(), botConfig().force.campaignMediumAirRaids);
 }
 
-bool QuantBot::aircraftDefenceTarget(const ObjectBase* candidate) const {
+bool QuantBot::aircraftDefenceTarget(const ObjectBase* candidate, bool honest) const {
+    if (honest && candidate && !currentlyObserves(candidate, getHouse()->getTeamID())) return false;
     if(!candidate || candidate->getHealth()<=0 || !candidate->isActive()
         || !candidate->canAttack() || !candidate->getOwner() || getHouse()==nullptr
         || candidate->getOwner()->getTeamID()==getHouse()->getTeamID()) return false;
@@ -757,6 +758,9 @@ bool QuantBot::aircraftDefenceTarget(const ObjectBase* candidate) const {
     const auto recent=assetAttackerContacts.find(candidate->getObjectID());
     if(recent!=assetAttackerContacts.end()
         && getGameCycleCount()-recent->second.cycle < MILLI2CYCLES(kAircraftDefenceGraceMs)) return true;
+    // A seen enemy's orders are still private. In honest missions, confirmed owned-asset hits
+    // authorize defence; an unobserved targeting intention does not.
+    if (honest) return false;
     // Or it is standing over one right now, with that asset as its own target.
     const auto* victim=candidate->getTarget();
     if(!victim || victim->getHealth()<=0 || !victim->isActive()
@@ -769,6 +773,9 @@ bool QuantBot::aircraftDefenceTarget(const ObjectBase* candidate) const {
 }
 
 bool QuantBot::authorizesAircraftTarget(const UnitBase* aircraft, const ObjectBase* candidate) const {
+    const bool honest = aircraft && honestEnemyKnowledgeActive()
+        && currentGame->getQuantBotMissionAuthority().scopes(*currentGame, *aircraft);
+    if (honest && candidate && !currentlyObserves(candidate, getHouse()->getTeamID())) return false;
     if(!aircraft || !candidate || !getHouse() || aircraft->getOwner()!=getHouse()
         || !candidate->getOwner() || candidate->getHealth()<=0 || !candidate->isActive()
         || candidate->getOwner()->getTeamID()==getHouse()->getTeamID()
@@ -779,7 +786,7 @@ bool QuantBot::authorizesAircraftTarget(const UnitBase* aircraft, const ObjectBa
     if(autonomousAircraftRaids()) return true;
     // A past order never authorizes an unrelated unit once its attack ends.
     // Only a current asset attack or the short confirmed-hit grace does.
-    if(aircraftDefenceTarget(candidate)) return true;
+    if(aircraftDefenceTarget(candidate, honest)) return true;
     if(!candidate->isAStructure()) return false;
     // The structure sortie admitted by the shared anti-air check this pass.
     const auto authorized=aircraftTargetAuthority.find(aircraft->getObjectID());

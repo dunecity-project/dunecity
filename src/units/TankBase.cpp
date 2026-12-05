@@ -28,6 +28,7 @@
 #include <SoundPlayer.h>
 
 #include <structures/StructureBase.h>
+#include <players/QuantBotMissionAuthority.h>
 
 #define RANDOMTURRETTURNTIMER 8000    //less of this makes tank turrets randomly turn more
 
@@ -105,7 +106,21 @@ void TankBase::idleAction() {
     }
 }
 
+void TankBase::revalidateMissionTarget() {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    TrackedUnit::revalidateMissionTarget();
+    const Uint32 rawID = closeTarget.getObjectID();
+    if(rawID == NONE_ID) return;
+    if(!missionTargetSearchScoped()) return;
+    const ObjectBase* candidate = currentGame->getObjectManager().getObject(rawID);
+    if(candidate == nullptr || !allowsMissionTarget(*candidate)) {
+        closeTarget.pointTo(NONE_ID);
+        targetAngle = INVALID;
+    }
+}
+
 void TankBase::engageTarget() {
+    revalidateMissionTarget();
 
     TrackedUnit::engageTarget();
 
@@ -160,6 +175,7 @@ void TankBase::engageTarget() {
 }
 
 void TankBase::targeting() {
+    revalidateMissionTarget();
     if(findTargetTimer == 0) {
         if(attackMode != STOP && !closeTarget && !moving && !justStoppedMoving) {
             // find a temporary target

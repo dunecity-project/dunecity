@@ -19,6 +19,7 @@
 #include <ObjectBase.h>
 #include <Achievements/AchievementEvents.h>
 #include <players/QuantBot.h>
+#include <players/QuantBotMissionAuthority.h>
 #include <DynastyProjectile.h>
 
 #include <globals.h>
@@ -221,6 +222,7 @@ void ObjectBase::init() {
 }
 
 ObjectBase::~ObjectBase() {
+    if(currentGame != nullptr) currentGame->getQuantBotMissionAuthority().release(objectID);
     if(gridHandle.owner != nullptr) {
         gridHandle.owner->unregister(gridHandle);
     }
@@ -497,6 +499,7 @@ void ObjectBase::setVisible(int teamID, bool status) {
 }
 
 void ObjectBase::setTarget(const ObjectBase* newTarget) {
+    if(newTarget != nullptr && !allowsMissionTarget(*newTarget)) return;
     target.pointTo(const_cast<ObjectBase*>(newTarget));
 
     // ObjectPointer::operator bool() only reports whether an ID is set. Resolve
@@ -506,6 +509,32 @@ void ObjectBase::setTarget(const ObjectBase* newTarget) {
                      && (pTarget->getOwner()->getTeamID() == owner->getTeamID())
                      && !isWildSandworm()
                      && !pTarget->isWildSandworm();
+    if(pTarget != nullptr) currentGame->getQuantBotMissionAuthority().rememberTarget(*currentGame, *this, *pTarget);
+}
+
+bool ObjectBase::allowsMissionTarget(const ObjectBase& candidate, int explicitTeam) const {
+    return currentGame->getQuantBotMissionAuthority().allowsTarget(*currentGame, *this, candidate, explicitTeam);
+}
+
+bool ObjectBase::missionTargetSearchScoped(int explicitTeam) const {
+    return currentGame->getQuantBotMissionAuthority().scopes(*currentGame, *this, explicitTeam);
+}
+
+void ObjectBase::revalidateMissionTarget() {
+    if(currentGame == nullptr) return;
+    const Uint32 rawID = target.getObjectID();
+    if(rawID == NONE_ID) return;
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    auto& authority = currentGame->getQuantBotMissionAuthority();
+    QuantBotMissionAuthority::TargetQueryScope query(*currentGame, *this);
+    if(!authority.controls(*currentGame, *this)) return;
+    // ObjectPointer resolution erases a dead ID. Keep it until loss-of-sight fallback is chosen.
+    const ObjectBase* candidate = currentGame->getObjectManager().getObject(rawID);
+    if(candidate != nullptr && allowsMissionTarget(*candidate)) {
+        authority.rememberTarget(*currentGame, *this, *candidate);
+    } else {
+        setTarget(nullptr);
+    }
 }
 
 void ObjectBase::unassignFromMap(const Coord& location) const {
@@ -518,6 +547,7 @@ void ObjectBase::unassignFromMap(const Coord& location) const {
 bool ObjectBase::canAttack(const ObjectBase* object) const {
     return canAttack()
         && (object != nullptr)
+        && allowsMissionTarget(*object)
         && (object->isAStructure() || !object->isAFlyingUnit())
         && (((object->getOwner()->getTeamID() != owner->getTeamID()) && object->isVisible(getOwner()->getTeamID())) || object->isWildSandworm());
 }
@@ -670,7 +700,7 @@ const UnitBase* managedRocketHunt(const ObjectBase& seeker) {
     return nullptr;
 }
 
-const ObjectBase* findClosestTargetLegacy(const ObjectBase& seeker) {
+const ObjectBase* findClosestTargetLegacy(const ObjectBase& seeker, int explicitTeam) {
     const Coord seekerLocation = seeker.getLocation();
     if(!seekerLocation.isValid()) {
         return nullptr;
@@ -706,6 +736,7 @@ const ObjectBase* findClosestTargetLegacy(const ObjectBase& seeker) {
             }
 
             ObjectBase* candidate = tile->getObject();
+            if(candidate != nullptr && !seeker.allowsMissionTarget(*candidate, explicitTeam)) return;
             // A remote aircraft is immediately released by the engine, which
             // resets Hunt's destination and cooldown. Let this AI rocket unit find
             // reachable ground prey; keep every aircraft it can actually shoot.
@@ -744,7 +775,7 @@ const ObjectBase* findClosestTargetLegacy(const ObjectBase& seeker) {
     return bestTarget;
 }
 
-const ObjectBase* findTargetLegacy(const ObjectBase& seeker, int checkRange) {
+const ObjectBase* findTargetLegacy(const ObjectBase& seeker, int checkRange, int explicitTeam) {
     const Coord seekerLocation = seeker.getLocation();
     if(!seekerLocation.isValid()) {
         return nullptr;
@@ -782,6 +813,7 @@ const ObjectBase* findTargetLegacy(const ObjectBase& seeker, int checkRange) {
             if(candidate == nullptr) {
                 return;
             }
+            if(!seeker.allowsMissionTarget(*candidate, explicitTeam)) return;
 
             if(!isTileVisibleToSeeker(seeker, checkCoord) && !seeker.targetsWithoutGroundSight(*candidate)) {
                 return;
@@ -813,7 +845,7 @@ const ObjectBase* findTargetLegacy(const ObjectBase& seeker, int checkRange) {
 const ObjectBase* findTargetViaGrid(const ObjectBase& seeker,
                                     const SpatialGrid& grid,
                                     int checkRange,
-                                    bool huntMode, bool* terrainRejected = nullptr) {
+                                    bool huntMode, int explicitTeam, bool* terrainRejected = nullptr) {
     const Coord seekerLocation = seeker.getLocation();
     if(!seekerLocation.isValid()) {
         return nullptr;
@@ -870,6 +902,10 @@ const ObjectBase* findTargetViaGrid(const ObjectBase& seeker,
 
                 const SpatialGridHandle& candidateHandle = candidate->getGridHandle();
                 if(!candidateHandle.matches(entry.key.objectId, entry.key.generation)) {
+                    continue;
+                }
+
+                if(!seeker.allowsMissionTarget(*candidate, explicitTeam)) {
                     continue;
                 }
 
@@ -949,10 +985,15 @@ Coord ObjectBase::getClosestPoint(const Coord& point) const {
 }
 
 const StructureBase* ObjectBase::findClosestTargetStructure() const {
+    return findClosestTargetStructureForTeam(-1);
+}
+
+const StructureBase* ObjectBase::findClosestTargetStructureForTeam(int team) const {
+    QuantBotMissionAuthority::TargetQueryScope query(*currentGame, *this, team);
     const StructureBase *pClosestStructure = nullptr;
     auto closestDistance = FixPt_MAX;
     for(const StructureBase* pStructure : structureList) {
-        if(canAttack(pStructure)) {
+        if(allowsMissionTarget(*pStructure, team) && canAttack(pStructure)) {
             const auto closestPoint = pStructure->getClosestPoint(getLocation());
             auto structureDistance = blockDistance(getLocation(), closestPoint);
 
@@ -971,10 +1012,15 @@ const StructureBase* ObjectBase::findClosestTargetStructure() const {
 }
 
 const UnitBase* ObjectBase::findClosestTargetUnit() const {
+    return findClosestTargetUnitForTeam(-1);
+}
+
+const UnitBase* ObjectBase::findClosestTargetUnitForTeam(int team) const {
+    QuantBotMissionAuthority::TargetQueryScope query(*currentGame, *this, team);
     const UnitBase *pClosestUnit = nullptr;
     auto closestDistance = FixPt_MAX;
     for(const UnitBase* pUnit : unitList) {
-        if(canAttack(pUnit)) {
+        if(allowsMissionTarget(*pUnit, team) && canAttack(pUnit)) {
             const auto closestPoint = pUnit->getClosestPoint(getLocation());
             const auto unitDistance = blockDistance(getLocation(), closestPoint);
 
@@ -989,19 +1035,28 @@ const UnitBase* ObjectBase::findClosestTargetUnit() const {
 }
 
 const ObjectBase* ObjectBase::findClosestTarget() const {
+    return findClosestTargetForTeam(-1);
+}
+
+const ObjectBase* ObjectBase::findClosestTargetForTeam(int team) const {
     ++targetSearchStats.searches;
+    QuantBotMissionAuthority::TargetQueryScope query(*currentGame, *this, team);
     if(const SpatialGrid* grid = currentGame->getSpatialGrid()) {
         bool terrainRejected=false;
-        if(const ObjectBase* target = findTargetViaGrid(*this, *grid, 0, true,&terrainRejected)) {
+        if(const ObjectBase* target = findTargetViaGrid(*this, *grid, 0, true, team, &terrainRejected)) {
             return target;
         }
         if(terrainRejected) return nullptr; // Do not rescan every tile for the same unreachable enemies.
     }
 
-    return findClosestTargetLegacy(*this);
+    return findClosestTargetLegacy(*this, team);
 }
 
 const ObjectBase* ObjectBase::findTarget() const {
+    return findTargetForTeam(-1);
+}
+
+const ObjectBase* ObjectBase::findTargetForTeam(int team) const {
     ++targetSearchStats.searches;
     int checkRange = 0;
     bool huntMode = false;
@@ -1035,19 +1090,20 @@ const ObjectBase* ObjectBase::findTarget() const {
         checkRange = getViewRange();
     }
 
+    QuantBotMissionAuthority::TargetQueryScope query(*currentGame, *this, team);
     // Special handling for Ornithopter: check if this is an Ornithopter and if so,
     // skip the spatial grid to let Ornithopter::findTarget() handle QuantBot-style scoring
     if(!isOrnithopterUnit(getItemID())) {
         if(const SpatialGrid* grid = currentGame->getSpatialGrid()) {
             bool terrainRejected=false;
-            if(const ObjectBase* target = findTargetViaGrid(*this, *grid, checkRange, huntMode,&terrainRejected)) {
+            if(const ObjectBase* target = findTargetViaGrid(*this, *grid, checkRange, huntMode, team, &terrainRejected)) {
                 return target;
             }
             if(terrainRejected) return nullptr;
         }
     }
 
-    return huntMode ? findClosestTargetLegacy(*this) : findTargetLegacy(*this, checkRange);
+    return huntMode ? findClosestTargetLegacy(*this, team) : findTargetLegacy(*this, checkRange, team);
 }
 
 int ObjectBase::getViewRange() const {

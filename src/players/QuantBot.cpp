@@ -341,6 +341,7 @@ void QuantBot::update() {
 
 	// Switched off by its human partner: no orders, no building, no planning.
 	if (switchedOff()) return;
+    QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
 
     // Both co-controllers and separate human-allied houses develop an economy;
     // only opponents use the campaign enemy rebuild/pressure restrictions.
@@ -772,6 +773,7 @@ void QuantBot::update() {
     // posture and building), deterministically from the cycle counter and staggered by house.
     if (const int passes = cityCampaignThinkPasses(); passes > 1
         && (scheduleCycle / AIUPDATEINTERVAL + Uint32(scheduleHouse)) % Uint32(passes) != 0) return;
+    if (honestEnemyKnowledgeActive()) knownEnemyKnowledge();
 
     // The remembered enemy army (docs/formations.md "Round 5"; the defence candidates E, G, A,
     // R and U and the late-game target choices H and Z read it), before anything this pass consults it.
@@ -1007,6 +1009,7 @@ void QuantBot::onHostileStructureDestroyed(Uint32 itemID, Uint32 originalHouseID
 void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID) {
 	// Switched off: no repairs, no defence response (both would be orders).
 	if (switchedOff()) return;
+    QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
 	const ObjectBase* pDamager = getObject(damagerID);
 
 	if (pDamager == nullptr || pDamager->getOwner() == getHouse() || pObject->getItemID() == Unit_Sandworm || pObject->getItemID() == Unit_Saboteur) {
@@ -1213,11 +1216,13 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
 	}
 }
 
-void QuantBot::refreshTacticalDanger() {
+void QuantBot::refreshTacticalDanger() const {
     AITelemetry::PerformanceScope perfScope("ai.refreshTacticalDanger", getGameCycleCount(), getHouse()->getHouseID());
     const Uint32 now = getGameCycleCount();
-    if (dangerUpdated != std::numeric_limits<Uint32>::max()
+    const bool honest = honestEnemyKnowledgeActive();
+    if (dangerKnowledgeHonest == honest && dangerUpdated != std::numeric_limits<Uint32>::max()
         && now - dangerUpdated < MILLI2CYCLES(2000)) return;
+    dangerKnowledgeHonest = honest;
     dangerUpdated = now;
     const int w = getMap().getSizeX(), h = getMap().getSizeY();
     tacticalDanger.assign(w*h, 0);
@@ -1269,8 +1274,37 @@ void QuantBot::refreshTacticalDanger() {
             .set("item",object->getItemID()).set("x",p.x).set("y",p.y).set("radius_tiles",radius)
             .set("harvester_radius_tiles",harvestRadius));
     };
-    for (const auto* unit : getUnitList()) observe(unit,unit->isActive());
-    for (const auto* structure : getStructureList()) observe(structure);
+    if (honestEnemyKnowledgeActive()) {
+        const auto& knowledge = knownEnemyKnowledge();
+        int fresh = 0, remembered = 0;
+        for (const auto& [id, contact] : knowledge.contacts) {
+            if (!QuantBotKnowledge::recent(contact, now)
+                || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
+            if (contact.structure) visibleEnemyBases.push_back(contact.location);
+            if (!contact.armed || contact.item == Structure_Palace) continue;
+            (contact.current ? fresh : remembered)++;
+            const Coord p = contact.location + Coord(contact.size.x/2, contact.size.y/2);
+            const bool reachesRock = TacticalSafetyPolicy::threatReachesRock(contact.item, civWars);
+            const int radius = TacticalSafetyPolicy::tacticalThreatRadius(contact.item, contact.range, civWars);
+            stamp(tacticalDanger, p, radius, 100, reachesRock);
+            const int harvestRadius = preserve ? std::max(4, contact.range + 3)
+                : TacticalSafetyPolicy::harvesterThreatRadius(contact.item, contact.range, civWars);
+            if (contact.current && (contact.item == Unit_Launcher || (preserve && !contact.structure)))
+                visibleHarvestLaunchers.push_back(id);
+            for (int y = std::max(0,p.y-harvestRadius); y <= std::min(h-1,p.y+harvestRadius); ++y)
+                for (int x = std::max(0,p.x-harvestRadius); x <= std::min(w-1,p.x+harvestRadius); ++x)
+                    if ((x-p.x)*(x-p.x)+(y-p.y)*(y-p.y) <= harvestRadius*harvestRadius
+                        && (reachesRock || !getMap().getTile(x,y)->isRock()))
+                        harvesterDanger[y*w+x] += 100;
+        }
+        if (emitSafety) traceDecision("fog_honest_knowledge", AITelemetry::Record()
+            .set("site", "tactical_grid").set("candidates", knowledge.candidates)
+            .set("rejected", knowledge.rejected).set("fresh_threats", fresh)
+            .set("remembered_threats", remembered).set("known_bases", visibleEnemyBases.size()));
+    } else {
+        for (const auto* unit : getUnitList()) observe(unit,unit->isActive());
+        for (const auto* structure : getStructureList()) observe(structure);
+    }
     factoryEnemyClearanceStale = true;
     for (const auto& loss : recentStructureLosses) {
         const Uint32 age = now - loss.cycle;
@@ -1296,6 +1330,7 @@ void QuantBot::refreshTacticalDanger() {
 }
 
 const std::vector<int>& QuantBot::factoryClearance() const {
+    if (dangerKnowledgeHonest != honestEnemyKnowledgeActive()) refreshTacticalDanger();
     if (factoryEnemyClearanceStale) {
         TacticalSafetyPolicy::enemyClearanceInto(tacticalDanger, getMap().getSizeX(), getMap().getSizeY(), factoryEnemyClearance);
         factoryEnemyClearanceStale = false;
@@ -1304,6 +1339,7 @@ const std::vector<int>& QuantBot::factoryClearance() const {
 }
 
 int QuantBot::dangerAt(Coord pos, Coord size, bool losses) const {
+    if (dangerKnowledgeHonest != honestEnemyKnowledgeActive()) refreshTacticalDanger();
     const auto& grid = losses ? lossDanger : tacticalDanger;
     const int w = getMap().getSizeX(), h = getMap().getSizeY();
     if (pos.isInvalid() || grid.size() != static_cast<size_t>(w*h)) return 0;
@@ -1316,6 +1352,7 @@ int QuantBot::dangerAt(Coord pos, Coord size, bool losses) const {
 
 std::shared_ptr<const QuantBot::SiteDanger> QuantBot::buildingSiteDanger() const {
     if (!currentGame) return nullptr;
+    if (dangerKnowledgeHonest != honestEnemyKnowledgeActive()) refreshTacticalDanger();
     const int w = getMap().getSizeX(), h = getMap().getSizeY();
     const size_t tiles = static_cast<size_t>(w) * h;
     const bool civWars = civWarsRules();
@@ -1334,8 +1371,20 @@ std::shared_ptr<const QuantBot::SiteDanger> QuantBot::buildingSiteDanger() const
         stamps.push_back({p.x, p.y, TacticalSafetyPolicy::tacticalThreatRadius(item, object->getWeaponRange(), civWars),
             rocket ? object->getWeaponRange() : 0, TacticalSafetyPolicy::threatReachesRock(item, civWars), rocket});
     };
-    for (const auto* unit : getUnitList()) observe(unit, unit->isActive());
-    for (const auto* structure : getStructureList()) observe(structure, true);
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            if (!contact.armed || contact.item == Structure_Palace
+                || !QuantBotKnowledge::recent(contact, getGameCycleCount())
+                || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
+            const Coord p = contact.location + Coord(contact.size.x/2, contact.size.y/2);
+            const bool rocket = contact.structure && TacticalSafetyPolicy::siteIgnoresAttacker(contact.item);
+            stamps.push_back({p.x, p.y, TacticalSafetyPolicy::tacticalThreatRadius(contact.item, contact.range, civWars),
+                rocket ? contact.range : 0, TacticalSafetyPolicy::threatReachesRock(contact.item, civWars), rocket});
+        }
+    } else {
+        for (const auto* unit : getUnitList()) observe(unit, unit->isActive());
+        for (const auto* structure : getStructureList()) observe(structure, true);
+    }
     // The grids are a pure function of these stamps, tacticalDanger and the map's (fixed) rock, so an
     // unchanged key reuses the last grids exactly.
     auto& cache = siteDangerCache;
@@ -1377,17 +1426,28 @@ std::shared_ptr<const QuantBot::SiteDanger> QuantBot::buildingSiteDanger() const
 
 std::shared_ptr<const QuantBot::SiteDanger> QuantBot::rocketTurretCover() const {
     if (!currentGame) return nullptr;
+    if (dangerKnowledgeHonest != honestEnemyKnowledgeActive()) refreshTacticalDanger();
     const int w = getMap().getSizeX(), h = getMap().getSizeY();
     // The observed enemy Rocket Turrets buildingSiteDanger spares, at the same stamp tile.
     auto& turrets = rocketCoverCache.scratch;
     turrets.clear();
-    for (const auto* structure : getStructureList()) {
-        if (!TacticalSafetyPolicy::siteIgnoresAttacker(structure->getItemID())
-            || !TacticalSafetyPolicy::observedThreat(structure, getHouse()->getTeamID(), true)
-            || !structure->canAttack()) continue;
-        const Coord p = structure->getLocation()
-            + Coord(structure->getStructureSizeX()/2, structure->getStructureSizeY()/2);
-        if (!p.isInvalid()) turrets.push_back({p.x, p.y, structure->getWeaponRange()});
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            if (!contact.structure || !contact.armed || !TacticalSafetyPolicy::siteIgnoresAttacker(contact.item)
+                || !QuantBotKnowledge::recent(contact, getGameCycleCount())
+                || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
+            const Coord p = contact.location + Coord(contact.size.x/2, contact.size.y/2);
+            turrets.push_back({p.x, p.y, contact.range});
+        }
+    } else {
+        for (const auto* structure : getStructureList()) {
+            if (!TacticalSafetyPolicy::siteIgnoresAttacker(structure->getItemID())
+                || !TacticalSafetyPolicy::observedThreat(structure, getHouse()->getTeamID(), true)
+                || !structure->canAttack()) continue;
+            const Coord p = structure->getLocation()
+                + Coord(structure->getStructureSizeX()/2, structure->getStructureSizeY()/2);
+            if (!p.isInvalid()) turrets.push_back({p.x, p.y, structure->getWeaponRange()});
+        }
     }
     auto& cache = rocketCoverCache;
     if (cache.grid && cache.w == w && cache.h == h && cache.turrets == turrets) return cache.grid;

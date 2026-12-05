@@ -155,7 +155,8 @@ const ObjectBase* QuantBot::huntPartyObjective(const BlobParty& party, const Uni
     // The wave's own objective choice (the observed enemy base the strength survey anchors
     // on), else the target engine Hunt itself would pick: the same as the formation waves.
     if (const auto* objective = customWaveObjective(anchor)) return objective;
-    const ObjectBase* target = anchor->findClosestTarget();
+    const ObjectBase* target = honestEnemyKnowledgeActive()
+        ? anchor->findClosestTargetForTeam(myTeam) : anchor->findClosestTarget();
     return target && target->getOwner() && target->getOwner()->isNatives() ? nullptr : target;
 }
 

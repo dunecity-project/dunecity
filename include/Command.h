@@ -192,6 +192,13 @@ public:
     void executeCommand() const;
 
 private:
+    friend class CommandManager;
+    // Local acceptance metadata, deliberately absent from Command's network wire format.
+    // Unaccepted is only for fresh synchronous/native commands; a restored legacy command
+    // is explicitly Unknown and must never acquire the replacement controller's identity.
+    enum class InputOrigin : Uint8 { Unknown, Human, QuantBot, Unaccepted };
+    InputOrigin resolvedInputOrigin() const;
+    InputOrigin inputOrigin = InputOrigin::Unaccepted;
     Uint8   playerID;                   ///< the ID of the player that gave the command
     CMDTYPE commandID;                  ///< the type of command
     std::vector<Uint32> parameter;      ///< the parameters for this command

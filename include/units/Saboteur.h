@@ -57,6 +57,7 @@ public:
         \return the target to sabotage, or nullptr
     */
     const ObjectBase* findTarget() const override;
+    const ObjectBase* findTargetForTeam(int team) const override;
 
     void destroy() override;
 
@@ -103,7 +104,7 @@ private:
     void takeNearerTargetWhenSeen();
     /// The general nearest-target search with the ungarrisoned R/C/I zones left out (passesOver) when the rule
     /// is on. Every automatic choice goes through here; an order its owner gives does not.
-    const ObjectBase* searchOwn() const;
+    const ObjectBase* searchOwn(int team) const;
     /// With the rule on, a zone it chose itself that has lost its garrison is given up for the next
     /// target (or Guard when nothing else is left). True if it gave it up.
     bool dropUngarrisonedZone();

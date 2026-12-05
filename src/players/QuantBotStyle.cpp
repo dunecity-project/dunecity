@@ -306,13 +306,23 @@ int QuantBot::minWaveValue() const {
 UnitMixPolicy::Weights QuantBot::enemyCounterPrior() const {
     // The remembered enemy ground army by class, plus the hostile wing in sight.
     int64_t light = 0, armour = 0, launchers = 0;
-    for (const auto& [id, sighting] : enemySightings) {
-        const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
-        if (!unit) continue;
-        const Uint32 item = unit->getItemID();
-        if (launcherItem(item)) launchers += sighting.value;
-        else if (lightItem(item)) light += sighting.value;
-        else armour += sighting.value;
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            if (!contact.groundFighter || !QuantBotKnowledge::recent(contact, getGameCycleCount())
+                || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
+            if (launcherItem(contact.item)) launchers += contact.value;
+            else if (lightItem(contact.item)) light += contact.value;
+            else armour += contact.value;
+        }
+    } else {
+        for (const auto& [id, sighting] : enemySightings) {
+            const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+            if (!unit) continue;
+            const Uint32 item = unit->getItemID();
+            if (launcherItem(item)) launchers += sighting.value;
+            else if (lightItem(item)) light += sighting.value;
+            else armour += sighting.value;
+        }
     }
     const int64_t air = int64_t(visibleHostileAircraft())
         * std::max(1, currentGame->objectData.data[Unit_Ornithopter][getHouse()->getHouseID()].price);

@@ -45,6 +45,7 @@ public:
     void playAttackSound() override;
 
     const ObjectBase* findTarget() const override;
+    const ObjectBase* findTargetForTeam(int team) const override;
 
     /// Whether this hull must never hold \a candidate as an autonomous target.
     /// Explicit human orders are unaffected, including in shared houses.

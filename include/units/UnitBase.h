@@ -352,6 +352,7 @@ public:
     const std::list<Coord>& getPlannedPath() const { return pathList; }
 
     void setTarget(const ObjectBase* newTarget) override;
+    void revalidateMissionTarget() override;
 
     void setGettingRepaired();
 
@@ -692,6 +693,8 @@ protected:
 
     virtual void releaseTarget();
     virtual void engageTarget();
+    /// Keep an honest empty Hunt moving through remembered coordinates and real recon.
+    bool continueMissionRecon();
     /// Record a genuine Capture cancellation before its target or owner changes.
     void noteZoneCaptureEnded(const ZoneStructure* zone, const char* reason) const;
     /// Registers this unit's Capture target with its house (House::spareForCapture), releasing the
