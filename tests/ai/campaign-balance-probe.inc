@@ -99,6 +99,9 @@
 #include "fog-honest-probe.inc"
 #include "team-knowledge-probe.inc"
 #include "mission-knowledge-probe.inc"
+#include "harvester-knowledge-probe.inc"
+#include "air-knowledge-probe.inc"
+#include "palace-placement-knowledge-probe.inc"
 #include "repair-capacity-probe.inc"
 #include "infantry-lanes-probe.inc"
 #include "strict-squads-probe.inc"
@@ -228,6 +231,18 @@ int runCampaignBalanceProbe() {
     }
     if (const char* mode = std::getenv("BALANCE_MISSION_KNOWLEDGE_PROBE")) {
         MissionKnowledgeProbe::run(mode);
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_HARVESTER_KNOWLEDGE_PROBE")) {
+        HarvesterKnowledgeProbe::run();
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_AIR_KNOWLEDGE_PROBE")) {
+        AirKnowledgeProbe::run();
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_PALACE_PLACEMENT_KNOWLEDGE_PROBE")) {
+        PalacePlacementKnowledgeProbe::run();
         return MENU_QUIT_DEFAULT;
     }
     if(std::getenv("BALANCE_RESEARCH_LAB_AI_PROBE")) {

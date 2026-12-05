@@ -967,6 +967,13 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
                 --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/mission-knowledge-${mission_knowledge_cases})
             set_tests_properties(quantbot_mission_knowledge_${mission_knowledge_cases} PROPERTIES TIMEOUT 300 PROCESSORS 2)
         endforeach()
+        foreach(knowledge_root IN ITEMS harvester air palace-placement)
+            dunecity_add_test(headless nightly NAME quantbot_${knowledge_root}_knowledge_assert COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --${knowledge_root}-knowledge-probe
+                --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
+                --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/${knowledge_root}-knowledge-assert)
+            set_tests_properties(quantbot_${knowledge_root}_knowledge_assert PROPERTIES TIMEOUT 300 PROCESSORS 2)
+        endforeach()
         foreach(fog_difficulty IN ITEMS medium hard brutal)
             foreach(fog_arm IN ITEMS baseline treated)
                 dunecity_add_test(headless research NAME quantbot_fog_honest_${fog_arm}_${fog_difficulty} COMMAND ${Python3_EXECUTABLE}

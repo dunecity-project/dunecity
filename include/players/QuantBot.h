@@ -143,10 +143,22 @@ public:
     /// Observes the real cargo landing, not the chosen order.
     void noteRepairReturnLanding(const UnitBase* unit);
     void onScriptedReinforcement(const UnitBase* unit);
+    /// Shared native boundaries reuse this exact switch and fog scope.
+    bool honestEnemyKnowledgeActive() const;
     /// Palace experiments are confined to original spice-bearing Custom maps.
     bool palaceExperimentScope() const;
-    bool palaceWeaponDue() const;
-    const ObjectBase* palaceValueTarget() const;
+    bool palaceWeaponDue(bool useKnowledge = true) const;
+    struct PalaceGoal {
+        Uint32 id = NONE_ID, item = 0;
+        Coord location = Coord::Invalid(), size = Coord(1, 1);
+        int64_t value = 0;
+        Coord closestPoint(Coord from) const {
+            return Coord(std::clamp(from.x, location.x, location.x + size.x - 1),
+                         std::clamp(from.y, location.y, location.y + size.y - 1));
+        }
+    };
+    /// Native human/Unknown/unclaimed spells explicitly retain the legacy live-value policy.
+    PalaceGoal palaceValueTarget(bool useKnowledge = true) const;
     /// The Fremen Palace worm's orders each pass (src/players/QuantBotPalaceWorm.cpp).
     void managePalaceWorm(const class Sandworm* worm);
     /// Where the worm bursts for spice: near a refinery, most plain sand, away from enemies.
@@ -804,16 +816,20 @@ private:
     Coord findBestDeathHandTarget(int enemyHouseID);
     const UnitBase* findLightRaiderTarget(const UnitBase* raider) const;
     const UnitBase* findThreateningTank(const UnitBase* raider) const;
-    /// Re-derived from simulation objects for each controller pass; never saved.
+    /// Re-derived each controller pass; enemy targets are value snapshots, never held pointers.
     /// An incomplete group stays in the ordinary home reserve until it fills.
     struct HarvesterRaidPlan {
         std::array<const UnitBase*, 4> members{};
-        const ObjectBase* target = nullptr;
+        QuantBotKnowledge::Contact target;
         int count = 0, required = 0;
         bool contains(const UnitBase* unit) const {
-            return target && std::find(members.begin(), members.end(), unit) != members.end();
+            return target.id != NONE_ID && std::find(members.begin(), members.end(), unit) != members.end();
         }
-        bool ready() const { return target && count == required; }
+        bool ready() const { return target.id != NONE_ID && count == required; }
+        Coord targetPoint(Coord from) const {
+            return Coord(std::clamp(from.x, target.location.x, target.location.x + target.size.x - 1),
+                         std::clamp(from.y, target.location.y, target.location.y + target.size.y - 1));
+        }
     };
     HarvesterRaidPlan planHarvesterRaid() const;
     /// SpiceBloomHarvest (docs/ai-scenario-matrix.md, "Spice bloom harvest"; default OFF): an
@@ -1664,7 +1680,6 @@ private:
     bool outnumberedByObservedArmy() const;
     /// Object visibility also encodes deployment/cloaking, not current tile sight.
     bool currentlyObserves(const ObjectBase* object, int team) const;
-    bool honestEnemyKnowledgeActive() const;
     friend class QuantBotMissionAuthority;
     const QuantBotKnowledge::Team& knownEnemyKnowledge() const;
     /// Legacy OFF-path army memory. Honest mode reads the shared team ledger instead.
@@ -1982,7 +1997,8 @@ private:
     bool airliftRetreatByAir(const UnitBase* unit, Coord destination);
     /// AirliftBaseDefence / AirliftHarvesterDefence: fly \a unit to the attacker \a aim.
     bool airliftDefender(const UnitBase* unit, const ObjectBase* aim, bool worker);
-    const ObjectBase* airliftRaidTarget(AirliftKind kind, Coord near, int maxTiles) const;
+    Coord airliftFrontTarget() const;
+    QuantBotKnowledge::Contact airliftRaidTarget(AirliftKind kind, Coord near, int maxTiles) const;
     bool planAirliftRaid();
     void updateAirliftRaid();
     /// A landed raider's next step; false when it is done and the job ends.

@@ -1011,6 +1011,19 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
 	if (switchedOff()) return;
     QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
 	const ObjectBase* pDamager = getObject(damagerID);
+    const bool honest = honestEnemyKnowledgeActive();
+    if (honest && !builderOnly() && damage > 0
+        && pObject->getOwner() == getHouse() && pObject->getHealth() > 0
+        && (pObject->isAStructure() || QuantBotInternal::harvesterItem(pObject->getItemID())
+            || pObject->getItemID() == Unit_RebelHarvester)
+        && !QuantBotInternal::capturedZone(pObject)) {
+        const auto& contacts = knownEnemyKnowledge().contacts;
+        const auto known = contacts.find(damagerID);
+        if (known != contacts.end() && QuantBotKnowledge::retained(known->second, getGameCycleCount())
+            && QuantBotKnowledge::hostile(known->second, *currentGame, getHouse()->getTeamID())
+            && (!pDamager || pDamager->getOwner()->getTeamID() != getHouse()->getTeamID()))
+            assetAttackerContacts[damagerID] = {getGameCycleCount(), pObject->isAStructure()};
+    }
 
 	if (pDamager == nullptr || pDamager->getOwner() == getHouse() || pObject->getItemID() == Unit_Sandworm || pObject->getItemID() == Unit_Saboteur) {
 		return;
@@ -1031,7 +1044,7 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
     // air defence contact for a short grace, so the reload between volleys does
     // not read as the attack having stopped. Bounded: pruned on every air pass.
     // A captured zone is no such building (QuantBotInternal::capturedZone).
-    if (!builderOnly() && !autonomousAircraftRaids() && damage>0
+    if (!honest && !builderOnly() && !autonomousAircraftRaids() && damage>0
         && pObject->getOwner()==getHouse() && pObject->getHealth()>0
         && (pObject->isAStructure() || QuantBotInternal::harvesterItem(pObject->getItemID())
             || pObject->getItemID()==Unit_RebelHarvester)
@@ -1278,7 +1291,7 @@ void QuantBot::refreshTacticalDanger() const {
         const auto& knowledge = knownEnemyKnowledge();
         int fresh = 0, remembered = 0;
         for (const auto& [id, contact] : knowledge.contacts) {
-            if (!QuantBotKnowledge::recent(contact, now)
+            if (!QuantBotKnowledge::retained(contact, now)
                 || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
             if (contact.structure) visibleEnemyBases.push_back(contact.location);
             if (!contact.armed || contact.item == Structure_Palace) continue;
@@ -1374,7 +1387,7 @@ std::shared_ptr<const QuantBot::SiteDanger> QuantBot::buildingSiteDanger() const
     if (honestEnemyKnowledgeActive()) {
         for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
             if (!contact.armed || contact.item == Structure_Palace
-                || !QuantBotKnowledge::recent(contact, getGameCycleCount())
+                || !QuantBotKnowledge::retained(contact, getGameCycleCount())
                 || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
             const Coord p = contact.location + Coord(contact.size.x/2, contact.size.y/2);
             const bool rocket = contact.structure && TacticalSafetyPolicy::siteIgnoresAttacker(contact.item);
@@ -1434,7 +1447,7 @@ std::shared_ptr<const QuantBot::SiteDanger> QuantBot::rocketTurretCover() const 
     if (honestEnemyKnowledgeActive()) {
         for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
             if (!contact.structure || !contact.armed || !TacticalSafetyPolicy::siteIgnoresAttacker(contact.item)
-                || !QuantBotKnowledge::recent(contact, getGameCycleCount())
+                || !QuantBotKnowledge::retained(contact, getGameCycleCount())
                 || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
             const Coord p = contact.location + Coord(contact.size.x/2, contact.size.y/2);
             turrets.push_back({p.x, p.y, contact.range});
@@ -1651,6 +1664,11 @@ void QuantBot::onCombatReward(Uint32 attacker, Uint32 target, const CombatReward
 void QuantBot::finishTelemetry() { updateHarvesterStrikeTelemetry(true); }
 
 Coord QuantBot::findBaseCentre(int houseID) const {
+    if (honestEnemyKnowledgeActive()) {
+        const auto* owner = getHouse(houseID);
+        if (owner && owner->getTeamID() != getHouse()->getTeamID())
+            return knownEnemyKnowledge().baseCentre(houseID);
+    }
 	int buildingCount = 0;
 	int totalX = 0;
 	int totalY = 0;

@@ -256,7 +256,7 @@ void coverageAndLifetime() {
         require(stale.structure && !stale.current && !QuantBotKnowledge::recent(stale, world.game->getGameCycleCount()),
                 "An unobserved stale building location was lost instead of retained for reconnaissance");
     }
-    expect(coverage(*world.bot, overlap), 0, 0, 0);
+    expect(coverage(*world.bot, overlap), 300, 100, 2);
     expect(coverage(*world.bot, movedAt), 0, 0, 0);
     expect(coverage(*world.bot, neverAt), 0, 0, 0);
 

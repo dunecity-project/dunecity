@@ -99,10 +99,18 @@ Coord QuantBot::huntPartyPoint(Coord desired, const UnitBase* anchor, bool safe)
     // Reachable for the party's vehicles: the anchor's terrain region (an infantry anchor on
     // a mountain has none, and then any standable tile will do).
     const int region = getMap().vehicleTerrainRegion(from);
+    const bool honest = honestEnemyKnowledgeActive();
+    const auto* knowledge = honest ? &knownEnemyKnowledge() : nullptr;
     auto usable = [&](Coord p, bool needSafe) {
         if (!getMap().tileExists(p)) return false;
         const auto* tile = getMap().getTile(p);
-        if (tile->isMountain() || tile->hasAStructure() || tile->isSpiceBloom()) return false;
+        if (honest) {
+            if (tile->isMountain() || tile->isSpiceBloom() || knowledge->hasKnownBuildingAt(p)) return false;
+            const auto* structure = tile->getNonInfantryGroundObject();
+            if (structure && structure->isAStructure()
+                && (structure->getOwner()->getTeamID() == getHouse()->getTeamID()
+                    || currentlyObserves(structure, getHouse()->getTeamID()))) return false;
+        } else if (tile->isMountain() || tile->hasAStructure() || tile->isSpiceBloom()) return false;
         if (region != 0 && getMap().vehicleTerrainRegion(p) != region) return false;
         return !needSafe || dangerAt(p) == 0;
     };

@@ -17,6 +17,17 @@ bool QuantBotKnowledge::hostile(const Contact& contact, const Game& game, int te
     return owner && owner->getTeamID() != team;
 }
 
+Coord QuantBotKnowledge::Team::baseCentre(int owner) const {
+    int count = 0, x = 0, y = 0;
+    for (const auto& [id, contact] : contacts) {
+        if (!contact.structure || contact.owner != owner || contact.size.x == 1) continue;
+        ++count;
+        x += contact.location.x;
+        y += contact.location.y;
+    }
+    return count ? Coord(x / count, y / count) : Coord::Invalid();
+}
+
 void QuantBotKnowledge::forget(Team& view, Uint32 id) {
     const auto found = view.contacts.find(id);
     if (found == view.contacts.end()) return;
