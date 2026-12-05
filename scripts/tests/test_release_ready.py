@@ -85,6 +85,45 @@ class ReleaseReadyTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'missing, duplicate or unexpected'):
                     gate.junit_failures(xml, ['export', 'seat'])
 
+    def test_fixture_setup_and_missing_reports_are_part_of_cold_coverage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp)
+            (build / 'CTestTestfile.cmake').write_text(
+                'add_test(cold_setup "ctest" "--version")\n'
+                'set_tests_properties(cold_setup PROPERTIES FIXTURES_SETUP cold_probe)\n'
+                'add_test(seat "ctest" "--version")\n'
+                'set_tests_properties(seat PROPERTIES FIXTURES_REQUIRED cold_probe)\n')
+            xml = build / 'cold.xml'
+            check = dict(name='cold-agent-seat-tests', exit_code=2)
+            gate.record_ctest(check, xml, build, '-R', '^seat$', required=['seat'])
+            self.assertEqual(2, check['exit_code'])
+            self.assertIn('No such file', check['error'])
+
+            xml.write_text('<testsuite><testcase name="seat"/></testsuite>')
+            check = dict(name='cold-agent-seat-tests', exit_code=0)
+            gate.record_ctest(check, xml, build, '-R', '^seat$', required=['seat'])
+            self.assertEqual(1, check['exit_code'])
+            self.assertIn('missing, duplicate or unexpected', check['error'])
+
+            xml.write_text('<testsuite><testcase name="cold_setup"><failure/></testcase>'
+                           '<testcase name="seat"><skipped/></testcase></testsuite>')
+            check = dict(name='cold-agent-seat-tests', exit_code=0)
+            gate.record_ctest(check, xml, build, '-R', '^seat$', required=['seat'])
+            self.assertEqual(1, check['exit_code'])
+            self.assertEqual(['cold_setup', 'seat'], check['failures'])
+
+            xml.write_text('<testsuite><testcase name="cold_setup"/>'
+                           '<testcase name="seat"/></testsuite>')
+            check = dict(name='cold-agent-seat-tests', exit_code=0)
+            gate.record_ctest(check, xml, build, '-R', '^seat$', required=['seat', 'observer'])
+            self.assertEqual(1, check['exit_code'])
+            self.assertIn('missing required cases: observer', check['error'])
+
+            check = dict(name='cold-agent-seat-tests', exit_code=0)
+            gate.record_ctest(check, xml, build, '-R', '^seat$', required=['seat'])
+            self.assertEqual(0, check['exit_code'])
+            self.assertEqual([], check['failures'])
+
     def test_partial_local_checkpoint_is_never_a_terminal_pass(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'local.json'

@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SHA = re.compile(r'[0-9a-f]{40}\Z')
 JOB = re.compile(r'^(\d{8}T\d{6}-[A-Za-z0-9_.-]+)\s*$')
 PRINT_LOCK = threading.Lock()
+COLD_TESTS = ('agent_builder_seat', 'agent_seat_versus',
+              'agent_seat_observer_parity', 'agent_seat_observer_builder')
 
 
 def save(path, value):
@@ -104,6 +106,22 @@ def junit_failures(path, expected):
         raise ValueError('CTest report has missing, duplicate or unexpected cases')
     return [case.attrib['name'] for case in cases
             if any(case.find(tag) is not None for tag in ('failure', 'error', 'skipped'))]
+
+
+def record_ctest(check, report, build, *selection, required=()):
+    """Validate the actual selected plan, including CTest's automatic fixtures."""
+    try:
+        plan = json.loads(subprocess.check_output(
+            ['ctest', '--test-dir', str(build), '--show-only=json-v1', *selection], text=True))
+        expected = {test['name'] for test in plan['tests']}
+        missing = set(required) - expected
+        if missing:
+            raise ValueError('CTest plan is missing required cases: ' + ', '.join(sorted(missing)))
+        check['failures'] = junit_failures(report, expected)
+        if check['failures']:
+            check['exit_code'] = check['exit_code'] or 1
+    except (OSError, ValueError, KeyError, ET.ParseError, subprocess.CalledProcessError) as error:
+        check.update(exit_code=check['exit_code'] or 1, error=str(error))
 
 
 def local_result(path, sha):
@@ -188,6 +206,9 @@ def table(rows):
         failures = row.get('failures', []) + [r['name'] for r in row.get('details', []) if r['exit_code']]
         for detail in row.get('details', []):
             failures.extend(detail.get('failures', []))
+            reason = detail.get('error') or detail.get('reason')
+            if reason:
+                failures.append(detail['name'] + ': ' + reason.replace('|', '/'))
         if failures:
             evidence += '; FAILED: ' + ', '.join(failures)
         if row.get('error'):
@@ -225,32 +246,20 @@ def local(args):
                     '--shared', '--wait', '--', 'bash', args.cwd / 'scripts/macos-ci-lane.sh', 'release-ready'), env)
     integration_xml = build / 'macos-integration-results.xml'
     if integration_xml.is_file():
-        expected = json.loads(subprocess.check_output(
-            ['ctest', '--test-dir', str(build), '--show-only=json-v1', '-L', 'integration', '-LE', 'gui'],
-            text=True))['tests']
-        try:
-            checks[-1]['failures'] = junit_failures(integration_xml, [test['name'] for test in expected])
-            if checks[-1]['failures']:
-                checks[-1]['exit_code'] = checks[-1]['exit_code'] or 1
-        except (ValueError, ET.ParseError) as error:
-            checks[-1].update(exit_code=1, error=str(error))
+        record_ctest(checks[-1], integration_xml, build, '-L', 'integration', '-LE', 'gui')
     # This is our fresh private build only, never a queue-owned/shared probe cache.
     # Clear it even when bounded integration prepared another gameplay probe.
     cache = build / 'balance-probe-cache'
     if cache.exists():
         shutil.rmtree(cache)
     if (build / 'build.ninja').is_file():
+        selection = ('-R', '^(' + '|'.join(COLD_TESTS) + ')$')
         check('cold-agent-seat-tests', workspace(args.owner, 'agent-workspace', 'performance-lock',
               '--project', 'dunecity', '--shared', '--wait', '--', 'ctest', '--test-dir', build,
               '--output-on-failure', '--no-tests=error', '-j1',
-              '-R', '^agent_(builder_seat|seat_(versus|observer_parity|observer_builder))$',
-              '--output-junit', args.directory / 'cold-agent-seat.xml'), env)
-        failures = junit_failures(args.directory / 'cold-agent-seat.xml',
-                                  ['agent_builder_seat', 'agent_seat_versus',
-                                   'agent_seat_observer_parity', 'agent_seat_observer_builder'])
-        checks[-1]['failures'] = failures
-        if failures:
-            checks[-1]['exit_code'] = checks[-1]['exit_code'] or 1
+              *selection, '--output-junit', args.directory / 'cold-agent-seat.xml'), env)
+        record_ctest(checks[-1], args.directory / 'cold-agent-seat.xml', build,
+                     *selection, required=COLD_TESTS)
     else:
         checks.append(dict(name='cold-agent-seat-tests', exit_code=1, seconds=0,
                            reason='Static Mac configure did not produce a runnable tree'))
