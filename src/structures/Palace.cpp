@@ -484,7 +484,11 @@ bool Palace::callFremen() {
                 j = currentGame->randomGen.rand(-1, 1);
             } while (!currentGameMap->getTile(x + i, y + j)->infantryNotFull());
 
-            pFremen->deploy(Coord(x + i,y + j));
+            Coord deployPos(x + i, y + j);
+            if(currentGameMap->getTile(deployPos)->isSpiceBloom()) {
+                deployPos = currentGameMap->findDeploySpot(pFremen, deployPos, currentGame->randomGen);
+            }
+            pFremen->deploy(deployPos);
 
             pFremen->doSetAttackMode(HUNT);
             pFremen->setRespondable(false);
@@ -653,13 +657,16 @@ bool Palace::callLightVehicles() {
         for(int tries = 0; tries < 30; ++tries) {
             const int i = currentGame->randomGen.rand(-1, 1);
             const int j = currentGame->randomGen.rand(-1, 1);
-            const Coord deployPos(x + i, y + j);
+            Coord deployPos(x + i, y + j);
 
             if(currentGameMap->getTile(deployPos)->hasAGroundObject()) {
                 continue;
             }
             if(!newUnit->canPass(deployPos.x, deployPos.y)) {
                 continue;
+            }
+            if(currentGameMap->getTile(deployPos)->isSpiceBloom()) {
+                deployPos = currentGameMap->findDeploySpot(newUnit, deployPos, currentGame->randomGen);
             }
 
             newUnit->deploy(deployPos);

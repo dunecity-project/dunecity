@@ -599,8 +599,8 @@ void lethalGroundReturn(const char* mod) {
         {"health_restored_raw_total", (FixPoint(1) / 8).getRawValue()},
         {"service_paid_raw_total", UNIT_REPAIRCOST.getRawValue()}});
 
-    // Every immediately accessible bay exit is a real bloom. The normal
-    // findDeploySpot consumer chooses the tile and deploy() applies its death.
+    // With no safe return tile anywhere, the normal findDeploySpot fallback
+    // still deploys on a real bloom, and deploy() applies its death.
     const auto origin = world.bay->getLocation();
     const auto size = world.bay->getStructureSize();
     for (int y = origin.y - 1; y <= origin.y + size.y; ++y)
@@ -610,6 +610,9 @@ void lethalGroundReturn(const char* mod) {
                 require(!tile->hasAGroundObject(), "Lethal repair-return exit ring is not genuinely clear");
                 tile->setType(Terrain_SpiceBloom);
             }
+    for(int y = 0; y < currentGameMap->getSizeY(); ++y)
+        for(int x = 0; x < currentGameMap->getSizeX(); ++x)
+            if(unit->canPass(x, y)) currentGameMap->getTile(x, y)->setType(Terrain_SpiceBloom);
     bayStep(world);
     require(world.bay->isFree() && unit->isActive() && !unit->isPickedUp() && unit->getHealth() == 0
         && !currentGameMap->getTile(unit->getLocation())->isSpiceBloom()

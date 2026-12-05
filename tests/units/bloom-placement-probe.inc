@@ -8,6 +8,12 @@
 #include <Tile.h>
 #include <mod/ModManager.h>
 #include <units/UnitBase.h>
+#include <structures/BuilderBase.h>
+#include <structures/Palace.h>
+#include <structures/PoliceStation.h>
+#include <Trigger/ReinforcementTrigger.h>
+#include <dunecity/CitySimulation.h>
+#include <vector>
 #include <algorithm>
 #include <fstream>
 #include <iterator>
@@ -48,6 +54,108 @@ inline void requireNoGhosts(Game& game, const std::string& when) {
             require(unit->isVisible(team), when + ": object " + std::to_string(unit->getObjectID())
                     + " item " + std::to_string(unit->getItemID()) + " is alive but invisible to team "
                     + std::to_string(team));
+    }
+}
+
+void factoryDeployment(Game& game) {
+    auto* own = game.getHouse(HOUSE_ATREIDES);
+    const Coord origin(12, 12);
+    for(int y = 10; y < 18; ++y)
+        for(int x = 10; x < 18; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Rock);
+    auto* factory = static_cast<BuilderBase*>(
+        own->placeStructure(NONE_ID, Structure_LightFactory, origin.x, origin.y, true, true));
+    require(factory != nullptr, "factory fixture missing");
+    factory->setDestination(Coord::Invalid());
+    auto* witness = own->createUnit(Unit_Trike, false);
+    require(witness != nullptr, "cannot create deployment witness");
+    Random order(8224);
+    const Coord first = currentGameMap->findDeploySpot(witness, origin, order, Coord::Invalid(), factory->getStructureSize());
+    witness->cancelDeployment();
+    const auto controlSeed = order.getSeed();
+    auto produce = [&]() {
+        factory->doProduceItem(Unit_Trike);
+        require(factory->getCurrentProducedItem() == Unit_Trike, "factory rejected trike order");
+        factory->productionProgress = factory->getCurrentProductionPrice();
+        factory->deployTimer = 1;
+        const auto firstID = game.getObjectManager().nextFreeObjectID;
+        game.randomGen.setSeed(8224);
+        require(factory->update(), "factory update failed");
+        UnitBase* result = nullptr;
+        for(auto* unit : unitList)
+            if(unit->getObjectID() >= firstID && unit->getItemID() == Unit_Trike) result = unit;
+        require(result && result->isActive() && result->getHealth() > 0, "factory delivered a dead trike");
+        return result;
+    };
+    auto* control = produce();
+    require(control->getLocation() == first && game.randomGen.getSeed() == controlSeed,
+            "no-bloom deployment changed its tile or random state");
+    control->cancelDeployment();
+    auto* bloom = currentGameMap->getTile(first);
+    bloom->setType(Terrain_SpiceBloom);
+    auto* safe = produce();
+    require(safe->getLocation() != first && bloom->isSpiceBloom(),
+            "factory placed a trike on its first-choice bloom or detonated it");
+    require(blockDistance(safe->getLocation(), origin) <= 4, "factory missed its free adjacent tiles");
+    SDL_Log("BLOOM_PLACEMENT_FACTORY: control=%d,%d safe=%d,%d bloom=intact health=%d",
+            first.x, first.y, safe->getX(), safe->getY(), safe->getHealth().lround());
+    bloom->setType(Terrain_SpecialBloom);
+    witness = own->createUnit(Unit_Trike, false);
+    Random bonusOrder(8224);
+    require(currentGameMap->findDeploySpot(witness, origin, bonusOrder, Coord::Invalid(), factory->getStructureSize()) == first,
+            "beneficial special bloom was excluded from deployment");
+    witness->cancelDeployment();
+}
+
+void automaticProducers(Game& game) {
+    auto* own = game.getHouse(HOUSE_ATREIDES);
+    for(int y = 0; y < currentGameMap->getSizeY(); ++y)
+        for(int x = 0; x < currentGameMap->getSizeX(); ++x)
+            currentGameMap->getTile(x, y)->setType(Terrain_Sand);
+    auto* palace = static_cast<Palace*>(own->placeStructure(NONE_ID, Structure_Palace, 25, 12, true, true));
+    auto* police = static_cast<PoliceStation*>(own->placeStructure(NONE_ID, Structure_PoliceStation, 35, 12, true, true));
+    require(palace && police, "automatic producer fixtures missing");
+    require(game.getHouse(HOUSE_HARKONNEN)->placeStructure(NONE_ID, Structure_WindTrap, 3, 12, true, true) != nullptr,
+            "crime opposition fixture missing");
+    DuneCity::CitySimulation city;
+    city.init(currentGameMap->getSizeX(), currentGameMap->getSizeY());
+    const char* names[] = {"edge", "fremen", "vehicles", "police", "crime"};
+    for(int kind = 0; kind < 5; ++kind) {
+        auto spawn = [&]() {
+            const auto firstID = game.getObjectManager().nextFreeObjectID;
+            game.randomGen.setSeed(8224);
+            switch(kind) {
+                case 0: ReinforcementTrigger(HOUSE_ATREIDES, Unit_Trike, Drop_North, false, 1).trigger(); break;
+                case 1: require(palace->callFremen(), "Fremen did not spawn"); break;
+                case 2: require(palace->callLightVehicles(), "vehicles did not spawn"); break;
+                case 3: police->spawnTimer = 0; police->doSpawnVehicles(); break;
+                case 4: city.raiseCrimeTroopers(police, 1); break;
+            }
+            std::vector<UnitBase*> added;
+            for(auto* unit : unitList) if(unit->getObjectID() >= firstID) added.push_back(unit);
+            require(!added.empty(), std::string(names[kind]) + ": producer inactive");
+            return added;
+        };
+        auto control = spawn();
+        const Coord first = control.front()->getLocation();
+        const auto seed = game.randomGen.getSeed();
+        SDL_Log("BLOOM_PLACEMENT_CONTROL: producer=%s first=%d,%d seed=%u count=%zu",
+                names[kind], first.x, first.y, seed, control.size());
+        for(auto* unit : control) unit->cancelDeployment();
+        auto repeat = spawn();
+        require(repeat.front()->getLocation() == first && game.randomGen.getSeed() == seed,
+                std::string(names[kind]) + ": no-bloom control changed");
+        for(auto* unit : repeat) unit->cancelDeployment();
+        auto* bloom = currentGameMap->getTile(first);
+        bloom->setType(Terrain_SpiceBloom);
+        auto safe = spawn();
+        for(auto* unit : safe)
+            require(unit->isActive() && unit->getHealth() > 0 && unit->getLocation() != first,
+                    std::string(names[kind]) + ": new unit died on a bloom");
+        require(bloom->isSpiceBloom(), std::string(names[kind]) + ": production burst the bloom");
+        SDL_Log("BLOOM_PLACEMENT_AUTOMATIC: producer=%s safe=%d,%d bloom=intact count=%zu",
+                names[kind], safe.front()->getX(), safe.front()->getY(), safe.size());
+        for(auto* unit : safe) unit->cancelDeployment();
+        bloom->setType(Terrain_Sand);
     }
 }
 
@@ -122,6 +230,9 @@ int runBloomPlacementProbe() {
         requireNoGhosts(*game, "after the arrival");
     }
     require(game->getObjectManager().getObject(arrivalID) == nullptr, "the bloom's victim was never removed");
+
+    factoryDeployment(*game);
+    automaticProducers(*game);
 
     game.reset();
     currentGame = nullptr;

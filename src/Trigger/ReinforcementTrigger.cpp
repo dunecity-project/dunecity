@@ -132,19 +132,24 @@ void ReinforcementTrigger::trigger()
                     UnitBase* pUnit2Drop = createDropUnit(units2Drop.front());
                     units2Drop.erase(units2Drop.begin());
 
+                    const Coord entryCoord = newCoord;
+                    if(pUnit2Drop->isAGroundUnit() && !isSandwormUnit(pUnit2Drop->getItemID())
+                       && currentGameMap->getTile(newCoord)->isSpiceBloom()) {
+                        newCoord = currentGameMap->findDeploySpot(pUnit2Drop, newCoord, currentGame->randomGen);
+                    }
                     pUnit2Drop->deploy(newCoord);
                     registerAssault(pUnit2Drop);
 
-                    if (newCoord.x == 0) {
+                    if (entryCoord.x == 0) {
                         pUnit2Drop->setAngle(RIGHT);
                         pUnit2Drop->setDestination(newCoord + Coord(1,0));
-                    } else if (newCoord.x == currentGameMap->getSizeX()-1) {
+                    } else if (entryCoord.x == currentGameMap->getSizeX()-1) {
                         pUnit2Drop->setAngle(LEFT);
                         pUnit2Drop->setDestination(newCoord + Coord(-1,0));
-                    } else if (newCoord.y == 0) {
+                    } else if (entryCoord.y == 0) {
                         pUnit2Drop->setAngle(DOWN);
                         pUnit2Drop->setDestination(newCoord + Coord(0,1));
-                    } else if (newCoord.y == currentGameMap->getSizeY()-1) {
+                    } else if (entryCoord.y == currentGameMap->getSizeY()-1) {
                         pUnit2Drop->setAngle(UP);
                         pUnit2Drop->setDestination(newCoord + Coord(0,-1));
                     }
