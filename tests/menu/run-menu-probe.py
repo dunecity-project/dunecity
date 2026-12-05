@@ -23,7 +23,7 @@ from probe_profile import discard_profile_assets, require_free_space, scratch_di
 from probe_profile import (NATIVE_TARGET, native_build_commands, native_probe_binary,  # noqa: E402
                            native_probe_includes, native_probe_relative)
 from probe_process import processes, run, check_output
-from probe_fixture import prepare_fixture
+from probe_fixture import menu_fixture_variant, prepare_fixture
 import pointer_artifact
 processes.install_signal_handlers()
 parser = argparse.ArgumentParser(description="Render real menus and check setup state in an isolated profile.")
@@ -255,8 +255,8 @@ if not args.pointer_artifact:
     fixture_root = args.fixture_dir.resolve() if args.fixture_dir else build / ('editor-library-fixture' if args.editor_library else 'menu-probe-fixture')
     binary = prepare_fixture(root, build, out, fixture_root, native_probe_relative('menu-probe'),
                              commands, production_link, compile_fixture,
-                             variant={'pointer': args.pointer_mapping, 'sdl_only': args.pointer_sdl_only,
-                                      'retina': args.retina_resolution, 'editor_library': args.editor_library}, runtime_app=args.runtime_app,
+                             variant=menu_fixture_variant(args.pointer_mapping, args.pointer_sdl_only, args.retina_resolution,
+                                                          args.editor_library), runtime_app=args.runtime_app,
                              require_prepared=bool(args.fixture_dir and not args.prepare_only))
     if args.export_pointer_artifact:
         proof, receipt_sha256 = pointer_artifact.export_fixture(root, build, out, args.producer_inputs,

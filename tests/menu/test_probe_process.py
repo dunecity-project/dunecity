@@ -21,7 +21,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'performance'))
 from probe_profile import native_performance_lease
 
-from probe_fixture import file_hash, prepare_fixture
+from probe_fixture import file_hash, menu_fixture_variant, prepare_fixture
 from probe_process import ProbeProcesses
 import pointer_artifact as pointer
 
@@ -465,6 +465,34 @@ class FixtureIdentityTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'seal differs'):
                 prepare(True)
             self.assertTrue(current.with_name('build.log').is_file())
+
+    def test_pointer_export_accepts_only_the_prepared_full_pointer_fixture(self):
+        # The stable Mac lane exports the fixture prepared for --pointer-mapping; a scenario
+        # key sealed into every menu variant once made that export reject it.
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)
+            subprocess.run(['git', 'init', '-q', str(source)], check=True)
+            (source / 'main.cpp').write_text('source input\n')
+            build = source / 'build'
+            binary = build / ('bin/dunecity.app/Contents/MacOS/dunecity' if sys.platform == 'darwin' else 'bin/dunecity')
+            binary.parent.mkdir(parents=True)
+            shutil.copy2(sys.executable, binary)
+            (build / 'CMakeCache.txt').write_text('configured toolchain\n')
+            (build / 'build.ninja').write_text('configured commands\n')
+
+            def export_seal_check(variant):
+                probe = prepare_fixture(source, build, build / 'results', build / 'fixtures', 'probe', [], [],
+                                        lambda work: shutil.copy2(sys.executable, work / 'probe'), variant=variant)
+                seal = json.loads((probe.parent / 'manifest.json').read_text())
+                pointer.require_full_pointer_seal(seal, file_hash(probe), seal['identity']['source'])
+
+            export_seal_check(menu_fixture_variant(pointer=True))
+            for variant in (menu_fixture_variant(pointer=True, editor_library=True), menu_fixture_variant(editor_library=True),
+                            menu_fixture_variant(pointer=True, sdl_only=True), menu_fixture_variant(pointer=True, retina=True),
+                            menu_fixture_variant()):
+                with self.subTest(variant=variant), \
+                        self.assertRaisesRegex(RuntimeError, 'not the full sealed pointer fixture'):
+                    export_seal_check(variant)
 
 
 class LinuxProbeReproducibilityTests(unittest.TestCase):

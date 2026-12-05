@@ -238,6 +238,11 @@ def package_executable_hash(package):
         return digest.hexdigest()
 
 
+def require_full_pointer_seal(seal, binary_hash, fingerprint):
+    require(seal['binary'] == binary_hash and seal['identity']['source'] == fingerprint
+            and seal['identity']['variant'] == dict(pointer=True, sdl_only=False, retina=False), 'not the full sealed pointer fixture')
+
+
 def export_fixture(root, build, output, snapshot_path, binary, candidate, package, destination):
     before = read_json(snapshot_path)
     require(before == producer_snapshot(root, build, output), 'source/compiler/static SDK changed across candidate production')
@@ -247,8 +252,7 @@ def export_fixture(root, build, output, snapshot_path, binary, candidate, packag
     require([arg for arg in recipe['link'] if arg.endswith('.a')] == [arg for arg in before['productionLink'] if arg.endswith('.a')]
             and recipe['link'][0] == before['productionLink'][0], 'fixture changed candidate link/compiler inputs')
     seal = read_json(binary.parents[3] / 'manifest.json')
-    require(seal['binary'] == file_hash(binary) and seal['identity']['source'] == before['source']['fingerprint']
-            and seal['identity']['variant'] == dict(pointer=True, sdl_only=False, retina=False), 'not the full sealed pointer fixture')
+    require_full_pointer_seal(seal, file_hash(binary), before['source']['fingerprint'])
     files = bundle_files(candidate)
     require(package_executable_hash(package) == files['Contents/MacOS/dunecity'],
             'candidate Mach-O differs from the actual final package ZIP member')

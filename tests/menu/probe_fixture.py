@@ -112,6 +112,15 @@ def fixture_inputs(build, target, commands, production_link, runtime_app=None):
     return sorted(inputs)
 
 
+def menu_fixture_variant(pointer=False, sdl_only=False, retina=False, editor_library=False):
+    """Sealed menu fixture variant. Scenario-only keys appear only when set, so the full
+    pointer fixture keeps the exact variant pointer_artifact.export_fixture requires."""
+    variant = {'pointer': pointer, 'sdl_only': sdl_only, 'retina': retina}
+    if editor_library:
+        variant['editor_library'] = True
+    return variant
+
+
 def prepare_fixture(root, build, output, directory, executable, commands, production_link, compile_fixture,
                     *, target=NATIVE_TARGET, variant=None,
                     runtime_app=None, require_prepared=False):
