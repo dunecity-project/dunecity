@@ -134,6 +134,7 @@ void rememberedBuilding() {
     rocket->destroy(); rocket = nullptr;
     target->destroy(); target = nullptr;
     advance(*w.game, ForceConcentrationPolicy::kSightingMemoryMs + 1000);
+    air = spawn(*w.own, Unit_Ornithopter, Coord(8, 14));
     strike(w);
     require(air->target.getObjectID() == NONE_ID && contact(w.bot->knownEnemyKnowledge(), rocketID).structure
         && w.bot->findBestDeathHandTarget(w.enemy->getHouseID()) == aim,
@@ -141,6 +142,9 @@ void rememberedBuilding() {
     move(*w.game, *w.scout, Coord(30, 30));
     until(*w.game, 5000, [&] { return !w.bot->knownEnemyKnowledge().contacts.count(rocketID); },
           "Observed empty footprint did not disprove remembered AA");
+    auto* positive = spawn(*w.enemy, Unit_Tank, Coord(31, 30));
+    until(*w.game, 2000, [&] { return observes(*positive, team); }, "Disproved-AA release control has no naturally observed prey");
+    require(air->isActive() && currentGameMap->tileExists(air->getLocation()), "Disproved-AA release control has no live on-map aircraft");
     strike(w);
     require(air->target.getObjectID() != NONE_ID && observes(*air->getTarget(), team),
             "Disproved fixed AA kept the observed positive prey permanently grounded");
