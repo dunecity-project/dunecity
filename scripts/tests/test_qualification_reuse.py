@@ -73,7 +73,8 @@ class QualificationReuseTests(unittest.TestCase):
                                 toolchain=dict(CMAKE_C_COMPILER='5' * 64, CMAKE_CXX_COMPILER='6' * 64))
                 proof = dict(schema='native-ctest-provenance/1', kind='native-ctest', job=job, test=name,
                              complete=True, attempts=[dict(attempt=job + '.' + str(index), machine=machine,
-                             started=self.now - 90, finished=self.now - 60, status='Passed', identity=identity, profile=profile)])
+                             started=self.now - 90, finished=self.now - 60, status='Passed', identity=identity,
+                             profile=profile, error=None if scope == 'mini-perf' else '')])
                 for key, value in dict(machine=machine, attempts=machine + ':Passed', native_provenance=json.dumps(proof)).items():
                     ET.SubElement(props, 'property', name=key, value=value)
             path = self.build / (job + '.xml')
@@ -119,7 +120,8 @@ class QualificationReuseTests(unittest.TestCase):
     def test_unusable_evidence_never_becomes_qualification(self):
         for defect in ('stale-sha', 'stale-job', 'incomplete-plan', 'canonical-plan', 'duplicate-case',
                        'missing-case', 'local-label', 'partial', 'legacy', 'old', 'wrong-build', 'skipped', 'retry',
-                       'missing-profile', 'profile-mismatch', 'build-options-mismatch', 'native-key-mismatch'):
+                       'missing-profile', 'profile-mismatch', 'build-options-mismatch', 'native-key-mismatch',
+                       'attempt-error', 'missing-attempt-error'):
             with self.subTest(defect=defect):
                 self.fixture()
                 metadata, path = self.jobs['job-aws-selection']
@@ -145,6 +147,8 @@ class QualificationReuseTests(unittest.TestCase):
                 elif defect == 'profile-mismatch': proof['attempts'][0]['profile']['files']['node.py'] = '0' * 64
                 elif defect == 'build-options-mismatch': proof['attempts'][0]['identity']['build_options'] = '0' * 64
                 elif defect == 'native-key-mismatch': proof['attempts'][0]['identity']['native_key'] = '0' * 64
+                elif defect == 'attempt-error': proof['attempts'][0]['error'] = 'Native fixture metadata failed'
+                elif defect == 'missing-attempt-error': proof['attempts'][0].pop('error')
                 native_prop.set('value', json.dumps(native))
                 proof_prop.set('value', json.dumps(proof))
                 ET.ElementTree(suite).write(path)

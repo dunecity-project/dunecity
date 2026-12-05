@@ -104,8 +104,9 @@ def provenance(case, job, sha, scope, profiles, native_key):
               'platform', 'toolchain', 'build_options'}
     for record, (machine, _) in zip(records, history):
         require(isinstance(record, dict)
-                and set(record) == {'attempt', 'machine', 'started', 'finished', 'status', 'identity', 'profile'},
+                and set(record) == {'attempt', 'machine', 'started', 'finished', 'status', 'identity', 'profile', 'error'},
                 'Unexpected native attempt metadata')
+        require(record['error'] in (None, ''), 'Native attempt contains an execution error')
         require(record.get('machine') == machine and machine in profiles
                 and record.get('status') == 'Passed'
                 and isinstance(record.get('attempt'), str) and record['attempt'].startswith(job + '.')
