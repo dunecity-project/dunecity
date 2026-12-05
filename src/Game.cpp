@@ -6002,7 +6002,7 @@ bool Game::loadSaveGame(InputStream& stream) {
     // load triggers
     logLoadStage("triggers");
     triggerManager.load(stream);
-    if (savegameVersion >= SAVEGAMEVERSION_QUANTBOT_KNOWLEDGE) quantBotKnowledge.load(stream, *currentGameMap);
+    if (savegameVersion >= SAVEGAMEVERSION_QUANTBOT_KNOWLEDGE) quantBotKnowledge.load(stream, *this, *currentGameMap);
 
     // CommandManager is at the very end of the file. DO NOT CHANGE THIS!
     logLoadStage("command history");

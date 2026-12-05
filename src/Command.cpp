@@ -29,6 +29,7 @@
 #include <Map.h>
 #include <players/HumanPlayer.h>
 #include <players/QuantBot.h>
+#include <players/QuantBotMissionAuthority.h>
 #include <structures/PoliceStation.h>
 
 #include <misc/exceptions.h>
@@ -151,6 +152,9 @@ void Command::executeCommand() const {
     if(playerID == Player::OBSERVER_PLAYER_ID) {
         return;
     }
+
+    // Provenance is committed only by the native accepted/queue hooks, not by the lease notice.
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, playerID);
 
     // This path is replayed on every peer. AI do* helpers bypass it, so these
     // leases distinguish actual player control from old forced AI movement.

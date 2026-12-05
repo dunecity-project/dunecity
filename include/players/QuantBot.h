@@ -345,7 +345,7 @@ private:
     /// A contact that is itself attacking a live asset of ours, or hit one
     /// within the grace below. The grace is what stops a reload being read as
     /// the end of an attack.
-    bool aircraftDefenceTarget(const ObjectBase* candidate) const;
+    bool aircraftDefenceTarget(const ObjectBase* candidate, bool honest) const;
     static constexpr int kAircraftDefenceGraceMs = 3000;
     void launchGroundHunt();
     CampaignDifficultyPolicy::Wave campaignWave;
@@ -1665,6 +1665,7 @@ private:
     /// Object visibility also encodes deployment/cloaking, not current tile sight.
     bool currentlyObserves(const ObjectBase* object, int team) const;
     bool honestEnemyKnowledgeActive() const;
+    friend class QuantBotMissionAuthority;
     const QuantBotKnowledge::Team& knownEnemyKnowledge() const;
     /// Legacy OFF-path army memory. Honest mode reads the shared team ledger instead.
     struct Sighting { int64_t value = 0; Uint32 cycle = 0; };

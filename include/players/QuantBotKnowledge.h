@@ -2,6 +2,7 @@
 #define QUANTBOT_KNOWLEDGE_H
 
 #include <DataTypes.h>
+#include <players/QuantBotMissionAuthority.h>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -51,17 +52,19 @@ public:
 
     /// Called only by enabled fog-ON controller paths, at their existing observation passes.
     const Team& observe(Game& game, const Map& map, int team);
-    bool empty() const { return teams.empty(); }
+    bool empty() const { return teams.empty() && missionAuthority_.empty(); }
     Uint64 stateHash() const;
     const Team* find(int team) const;
+    QuantBotMissionAuthority& missionAuthority() { return missionAuthority_; }
     void clear();
     void save(OutputStream& stream) const;
-    void load(InputStream& stream, const Map& map);
+    void load(InputStream& stream, Game& game, const Map& map);
 
 private:
     static void forget(Team& view, Uint32 id);
     static void observeFootprint(Team& view, Uint32 id, Coord location, Coord size, bool retain);
     std::map<int, Team> teams;
+    QuantBotMissionAuthority missionAuthority_;
     mutable bool digestDirty = true;
     mutable Uint64 digestValue = 0;
 };

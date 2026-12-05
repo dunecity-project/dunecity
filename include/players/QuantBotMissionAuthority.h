@@ -1,0 +1,89 @@
+#ifndef QUANTBOT_MISSION_AUTHORITY_H
+#define QUANTBOT_MISSION_AUTHORITY_H
+
+#include <DataTypes.h>
+#include <cstddef>
+#include <deque>
+#include <map>
+
+class Game;
+class ObjectBase;
+class UnitBase;
+class QuantBot;
+class InputStream;
+class OutputStream;
+
+/// Actual command provenance, not inferred from a house, mode or human reservation lease.
+class QuantBotMissionAuthority {
+public:
+    static constexpr int NoScope = -2;
+    static constexpr int UnknownIssuer = -1;
+
+    class IssuerScope {
+    public:
+        IssuerScope(Game& game, int issuer);
+        IssuerScope(IssuerScope&& other) noexcept;
+        ~IssuerScope();
+        IssuerScope(const IssuerScope&) = delete;
+        IssuerScope& operator=(const IssuerScope&) = delete;
+    private:
+        QuantBotMissionAuthority* authority;
+        int previous;
+    };
+
+    struct Mission {
+        int issuer = UnknownIssuer;
+        int owner = -1;
+        Uint32 target = NONE_ID;
+        Coord goal = Coord::Invalid();
+        Coord lastSeen = Coord::Invalid();
+        Uint32 observed = 0;
+        Uint32 goalSince = 0;
+        Uint32 reconStep = 0;
+        bool exploring = false;
+    };
+
+    /// An explicit team scopes a read-only query, not ownership of the queried actor.
+    bool scopes(Game& game, const ObjectBase& actor, int explicitTeam = -1) const;
+    bool controls(Game& game, const ObjectBase& actor) const;
+    bool allowsTarget(Game& game, const ObjectBase& actor, const ObjectBase& target, int explicitTeam = -1) const;
+    const Mission* find(Uint32 actor) const;
+    void accepted(Game& game, ObjectBase& actor);
+    void rememberTarget(Game& game, const ObjectBase& actor, const ObjectBase& target);
+    Coord fallbackGoal(Game& game, const ObjectBase& actor, Uint32 target = NONE_ID);
+
+    /// Hooks run after a successful push, on actual dispatch, and when the native queue is cleared.
+    void queued(Game& game, const UnitBase& actor, std::size_t sizeAfterPush);
+    void queueInserted(Game& game, const UnitBase& actor, std::size_t index, std::size_t sizeAfterPush);
+    /// Called after native removal/rotation; patrol returns the completed issuer to the back.
+    void queueAdvanced(Game& game, const UnitBase& actor, bool patrol);
+    IssuerScope dispatchQueued(Game& game, const UnitBase& actor);
+    void clearQueued(Uint32 actor);
+    void release(Uint32 actor);
+    void clear();
+
+    bool empty() const;
+    Uint64 revision() const;
+    Uint64 stateHash() const;
+    void save(OutputStream& stream) const;
+    void load(InputStream& stream, Game& game);
+
+private:
+    friend class IssuerScope;
+    const QuantBot* enabledIssuer(Game& game, int issuer) const;
+    int issuerFor(Game& game, const ObjectBase& actor) const;
+    int currentIssuer = NoScope;
+    std::map<Uint32, Mission> missions;
+    struct Queue {
+        int owner = -1;
+        std::deque<int> pending;
+        int activeIssuer = UnknownIssuer;
+        bool active = false;
+    };
+    std::map<Uint32, Queue> queuedIssuers;
+    Uint64 change = 0;
+    mutable Uint64 hashedChange = Uint64(-1);
+    mutable Uint64 hashValue = 0;
+};
+
+#endif

@@ -124,10 +124,10 @@ const QuantBotKnowledge::Team* QuantBotKnowledge::find(int team) const {
     return it == teams.end() ? nullptr : &it->second;
 }
 
-void QuantBotKnowledge::clear() { teams.clear(); digestDirty = true; }
+void QuantBotKnowledge::clear() { teams.clear(); missionAuthority_.clear(); digestDirty = true; }
 
 void QuantBotKnowledge::save(OutputStream& stream) const {
-    stream.writeUint32(1); // Project block schema, independently readable within the one save-version extension.
+    stream.writeUint32(2); // One project extension: observations, then accepted-order provenance.
     stream.writeUint32(Uint32(teams.size()));
     for (const auto& [team, view] : teams) {
         stream.writeSint32(team);
@@ -151,11 +151,13 @@ void QuantBotKnowledge::save(OutputStream& stream) const {
             stream.writeBool(contact.groundFighter);
         }
     }
+    missionAuthority_.save(stream);
 }
 
-void QuantBotKnowledge::load(InputStream& stream, const Map& map) {
+void QuantBotKnowledge::load(InputStream& stream, Game& game, const Map& map) {
     clear();
-    if (stream.readUint32() != 1) throw std::runtime_error("Unsupported QuantBot knowledge schema");
+    const Uint32 schema = stream.readUint32();
+    if (schema != 1 && schema != 2) throw std::runtime_error("Unsupported QuantBot knowledge schema");
     const Uint32 teamCount = stream.readUint32();
     if (teamCount > NUM_HOUSES) throw std::runtime_error("Invalid QuantBot knowledge teams");
     stream.requireReadableElements(teamCount, 12);
@@ -206,29 +208,35 @@ void QuantBotKnowledge::load(InputStream& stream, const Map& map) {
                             throw std::runtime_error("Contradictory QuantBot building memories");
         }
     }
+    if (schema >= 2) missionAuthority_.load(stream, game);
 }
 
 Uint64 QuantBotKnowledge::stateHash() const {
-    if (!digestDirty) return digestValue;
-    GameStateDigest::Hasher digest;
-    digest.mixUint32(Uint32(teams.size()));
-    for (const auto& [team, view] : teams) {
-        digest.mixInt32(team);
-        digest.mixUint32(view.epoch);
-        digest.mixUint32(Uint32(view.contacts.size()));
-        for (const auto& [id, contact] : view.contacts) {
-            digest.mixUint32(id);
-            digest.mixUint32(contact.item);
-            digest.mixInt32(contact.owner);
-            digest.mixInt32(contact.location.x); digest.mixInt32(contact.location.y);
-            digest.mixInt32(contact.size.x); digest.mixInt32(contact.size.y);
-            digest.mixInt64(contact.value);
-            digest.mixInt32(contact.health); digest.mixInt32(contact.maxHealth);
-            digest.mixInt32(contact.range); digest.mixUint32(contact.observed);
-            digest.mixUint8(contact.structure); digest.mixUint8(contact.armed); digest.mixUint8(contact.groundFighter);
+    if (digestDirty) {
+        GameStateDigest::Hasher digest;
+        digest.mixUint32(Uint32(teams.size()));
+        for (const auto& [team, view] : teams) {
+            digest.mixInt32(team);
+            digest.mixUint32(view.epoch);
+            digest.mixUint32(Uint32(view.contacts.size()));
+            for (const auto& [id, contact] : view.contacts) {
+                digest.mixUint32(id);
+                digest.mixUint32(contact.item);
+                digest.mixInt32(contact.owner);
+                digest.mixInt32(contact.location.x); digest.mixInt32(contact.location.y);
+                digest.mixInt32(contact.size.x); digest.mixInt32(contact.size.y);
+                digest.mixInt64(contact.value);
+                digest.mixInt32(contact.health); digest.mixInt32(contact.maxHealth);
+                digest.mixInt32(contact.range); digest.mixUint32(contact.observed);
+                digest.mixUint8(contact.structure); digest.mixUint8(contact.armed); digest.mixUint8(contact.groundFighter);
+            }
         }
+        digestValue = digest.value();
+        digestDirty = false;
     }
-    digestValue = digest.value();
-    digestDirty = false;
-    return digestValue;
+    if (missionAuthority_.empty()) return digestValue;
+    GameStateDigest::Hasher combined;
+    combined.mixUint64(digestValue);
+    combined.mixUint64(missionAuthority_.stateHash());
+    return combined.value();
 }
