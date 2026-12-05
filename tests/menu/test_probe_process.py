@@ -743,6 +743,23 @@ class PointerArtifactTests(unittest.TestCase):
             with self.subTest(arguments=arguments), self.assertRaises(RuntimeError):
                 self.validate(**arguments)
 
+    def test_publication_retry_preserves_the_failed_package_producer_attempt(self):
+        resumed = dict(self.manifest, runAttempt=3, macosProducerRunId=123, macosProducerRunAttempt=1)
+        self.assertEqual(self.validate(manifest=resumed), self.sdk['version'])
+        for values in (dict(macosProducerRunId=124), dict(macosProducerRunAttempt=4),
+                       dict(macosProducerRunAttempt=0), dict(macosProducerRunAttempt=2)):
+            with self.subTest(values=values), self.assertRaises(RuntimeError):
+                self.validate(manifest=dict(resumed, **values))
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            archive = self.envelope(folder)
+            manifest = folder/'publication-inputs.json'
+            self.seal_manifest(archive, manifest)
+            self.manifest.update(runAttempt=3, macosProducerRunId=123, macosProducerRunAttempt=1)
+            manifest.write_bytes(pointer.encoded(self.manifest))
+            self.assertEqual(pointer.authenticate_artifact(
+                archive, manifest, file_hash(manifest), self.source['commit'])[1]['id'], 17)
+
     def test_archive_recipe_abi_and_upstream_hashes_are_required(self):
         first = next(iter(self.sdk['archives']))
         variants = []

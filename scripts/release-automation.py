@@ -10,6 +10,7 @@ Recovery never invokes a compiler:
 import argparse
 import base64
 import datetime as dt
+from contextlib import contextmanager
 import hashlib
 import io
 import json
@@ -56,6 +57,13 @@ IOS_CRON = '23 4 * * 1'
 BUILD_WORKFLOW = '.github/workflows/build.yml'
 CI_JOBS = frozenset(('test-linux', 'relay-tests', 'signaling-tests', 'build-emscripten',
                      'build-windows', 'build-linux', 'build-macos'))
+BROWSER_COMPRESSED = ('dunecity.data', 'dunecity.wasm', 'dunecity.js',
+                      'p2p-direct.js', 'shell.js', 'shell.css')
+UPDATE_PLATFORMS = {'windows-x64': ('build-windows', 'Windows-x64.exe'),
+                    'linux-x86_64': ('build-linux', 'Linux-x86_64.AppImage'),
+                    'macos-arm64': ('build-macos', 'macOS.zip')}
+MAC_IDENTITY = 'Developer ID Application: Stefan van der Wel (34X7AYJZ93)'
+MAC_RESUME = 'macos-resume.json'
 
 
 def run(*args):
@@ -485,6 +493,17 @@ def plan(args):
     values = dict(sha=sha, run=True, package=stable or probes, stable=stable,
                   staging=False, ios=False, ios_dispatch=False, tier='integration', macos_run='', windows_run='',
                   tag=ref[10:] if stable else '', reason='integration CI')
+    if inputs.get('dependency_cache_sha'):
+        if (name != 'workflow_dispatch' or ref != 'refs/heads/main' or probes
+                or inputs.get('staging_sha') or str(inputs.get('ios_staging')).lower() == 'true'):
+            raise ValueError('Dependency warming runs alone on default-branch scope and publishes nothing')
+        source = full_sha(inputs['dependency_cache_sha'])
+        if api(f'repos/{repository()}/commits/{source}')['sha'] != source:
+            raise ValueError('Cache source is not an immutable repository commit')
+        values.update(sha=source, package=False, reason='Default-branch dependency/compiler cache warming')
+        write_json(args.output, values)
+        emit(values)
+        return
     if str(inputs.get('ios_staging', '')).lower() == 'true' or (name == 'schedule' and event.get('schedule') == IOS_CRON):
         if probes:
             raise ValueError('Internal iOS staging cannot be combined with another validation probe')
@@ -629,6 +648,291 @@ def reservation_token(args):
         raise SystemExit('Mini release admission blocked: authoritative reservation status is unreadable') from error
     print(release_token(state, args.sha, run('git', 'rev-parse', 'HEAD')))
 
+
+@contextmanager
+def mac_phase(name, timing_file=None):
+    started, status = time.monotonic(), 0
+    try:
+        yield
+    except BaseException:
+        status = 1
+        raise
+    finally:
+        elapsed = time.monotonic() - started
+        path = timing_file or os.environ.get('DUNECITY_MAC_TIMING_FILE')
+        if path:
+            with Path(path).open('a') as stream:
+                stream.write(f'{name}\t{elapsed:.3f}\t{status}\n')
+        print(f'Mac lane phase {name}: {elapsed:.3f}s, exit {status}', flush=True)
+
+
+def precompress_browser(args):
+    build = json.loads((args.directory / 'build.json').read_text())
+    full_sha(build['sourceCommit'])
+    files = {}
+    for name in BROWSER_COMPRESSED:
+        encoded = args.directory / (name + '.br')
+        source_hash = hashlib.sha256()
+        # Stream split data into Brotli; never join/copy the large asset in memory.
+        with encoded.open('xb') as output:
+            process = subprocess.Popen(['brotli', '--quality=11', '--stdout'], stdin=subprocess.PIPE,
+                                       stdout=output)
+            try:
+                for part in build.get('split', {}).get(name, [name]):
+                    if Path(part).name != part:
+                        raise ValueError('Unsafe precompression input path')
+                    with (args.directory / part).open('rb') as stream:
+                        for block in iter(lambda: stream.read(1 << 20), b''):
+                            source_hash.update(block)
+                            process.stdin.write(block)
+                process.stdin.close()
+                if process.wait() != 0:
+                    raise ValueError('Brotli compression failed: ' + name)
+            except BaseException:
+                process.stdin.close()
+                process.kill()
+                process.wait()
+                raise
+        if source_hash.hexdigest() != build['sha256'][name]:
+            raise ValueError('Browser source changed during precompression: ' + name)
+        files[name] = dict(sourceSha256=source_hash.hexdigest(), encodedSha256=digest(encoded))
+    write_json(args.directory / 'browser-precompressed.json',
+               dict(schema=1, recipe='brotli-q11-v1', sourceCommit=build['sourceCommit'], files=files))
+
+
+def freeze_update_input(args):
+    if os.environ.get('DUNECITY_RELEASE_BUILD') != 'ON':
+        raise ValueError('Update input must be an official package, never a dev cache build')
+    suffix = UPDATE_PLATFORMS[args.platform][1]
+    version = os.environ['GITHUB_REF_NAME'].removeprefix('v')
+    name = f'DuneCity-{version}-{suffix}'
+    package = args.directory / name
+    if package.is_symlink() or not package.is_file() or not package.stat().st_size:
+        raise ValueError('Missing required update-signing input: ' + name)
+    args.output.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(package, args.output / name)
+    write_json(args.output / 'input.json', dict(schema=1, sourceCommit=full_sha(run('git', 'rev-parse', 'HEAD')),
+               runId=os.environ['GITHUB_RUN_ID'], runAttempt=os.environ['GITHUB_RUN_ATTEMPT'],
+               platform=args.platform, filename=name, sha256=digest(package)))
+
+
+def validate_update_inputs(args):
+    sha = full_sha(run('git', 'rev-parse', 'HEAD'))
+    run_id = os.environ['GITHUB_RUN_ID']
+    version = os.environ['GITHUB_REF_NAME'].removeprefix('v')
+    for platform, (job_name, suffix) in UPDATE_PLATFORMS.items():
+        root = args.directory / ('DuneCity-Update-input-' + platform)
+        receipt = json.loads((root / 'input.json').read_text())
+        name = f'DuneCity-{version}-{suffix}'
+        package = root / name
+        attempt = int(receipt['runAttempt'])
+        producer = api(f'repos/{repository()}/actions/runs/{run_id}/attempts/{attempt}')
+        jobs = api(f'repos/{repository()}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100')['jobs']
+        if (receipt.get('schema') != 1 or receipt.get('sourceCommit') != sha
+                or receipt.get('runId') != run_id or receipt.get('platform') != platform
+                or receipt.get('filename') != name or attempt < 1
+                or attempt > int(os.environ['GITHUB_RUN_ATTEMPT'])
+                or producer['path'] != BUILD_WORKFLOW or producer['event'] != 'push'
+                or producer['head_sha'] != sha or producer['head_branch'] != 'v' + version
+                or sum(job['name'] == job_name and job['conclusion'] == 'success' for job in jobs) != 1
+                or package.is_symlink() or not package.is_file() or package.stat().st_size == 0
+                or receipt.get('sha256') != digest(package)):
+            raise ValueError('Update-signing input source/run/attempt/digest mismatch: ' + platform)
+
+
+def actions_archive(metadata, destination):
+    if (metadata.get('expired') is not False
+            or not re.fullmatch(r'sha256:[0-9a-f]{64}', metadata.get('digest', ''))):
+        raise ValueError('Missing immutable Actions artifact digest')
+    with destination.open('xb') as output:
+        subprocess.run(['gh', 'api', f'repos/{repository()}/actions/artifacts/{metadata["id"]}/zip'],
+                       stdout=output, check=True)
+    if (destination.stat().st_size != metadata['size_in_bytes']
+            or 'sha256:' + digest(destination) != metadata['digest']):
+        raise ValueError('Actions artifact digest/size mismatch')
+    return destination
+
+
+def unpack_actions(raw, directory):
+    directory.mkdir(parents=True, exist_ok=False)
+    with zipfile.ZipFile(raw) as archive:
+        seen = set()
+        for entry in archive.infolist():
+            path = Path(entry.filename)
+            if (path.is_absolute() or '..' in path.parts or entry.is_dir()
+                    or path in seen or (entry.external_attr >> 16) & 0o170000 == 0o120000):
+                raise ValueError('Unsafe Actions artifact member')
+            seen.add(path)
+            target = directory / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(entry) as source, target.open('xb') as output:
+                shutil.copyfileobj(source, output, length=1 << 20)
+
+
+def macos_package_paths(directory):
+    names = {MAC_RESUME, 'macos-signing.json', 'build-inputs-macos-arm64.json', 'pointer-fixture.tar.gz'}
+    paths = {}
+    candidates = (path for pattern in ('*-macOS.zip', '*-macOS.dmg', *names,
+                                       'pointer-diagnostic-*/pointer-fixture.tar.gz')
+                  for path in Path(directory).glob(pattern))
+    for path in candidates:
+        if not path.is_file():
+            continue
+        if path.name in paths:
+            raise ValueError('Duplicate Mac checkpoint input: ' + path.name)
+        paths[path.name] = path
+    return paths
+
+
+def macos_checkpoint(directory, sha, run_id):
+    paths = macos_package_paths(directory)
+    receipt = json.loads(paths[MAC_RESUME].read_text())
+    attempt = receipt['producerAttempt']
+    version = re.search(r'project\(DuneCity VERSION ([0-9.]+)', (ROOT / 'CMakeLists.txt').read_text())[1]
+    required = {f'DuneCity-{version}-macOS.{extension}' for extension in ('zip', 'dmg')}
+    required |= {'macos-signing.json', 'build-inputs-macos-arm64.json', 'pointer-fixture.tar.gz'}
+    if (receipt.get('schema') != 1 or receipt.get('phase') != 'pointer-pending'
+            or receipt.get('sourceCommit') != sha or str(receipt.get('runId')) != str(run_id)
+            or not isinstance(attempt, int) or attempt < 1
+            or set(receipt.get('sha256', {})) != required
+            or receipt.get('recipeSha256') != {name: digest(ROOT / name) for name in
+                (BUILD_WORKFLOW, 'scripts/macos-ci-lane.sh', 'scripts/package-signed-macos.py',
+                 'tests/menu/pointer_artifact.py')}):
+        raise ValueError('Mac resume checkpoint source/attempt/recipe mismatch')
+    for name, checksum in receipt['sha256'].items():
+        if name not in paths or paths[name].is_symlink() or digest(paths[name]) != checksum:
+            raise ValueError('Mac resume checkpoint package/evidence digest mismatch: ' + name)
+    signing = json.loads(paths['macos-signing.json'].read_text())
+    build = json.loads(paths['build-inputs-macos-arm64.json'].read_text())
+    if (signing.get('sourceCommit') != sha or signing.get('identity') != MAC_IDENTITY
+            or build.get('platform') != 'macos-arm64' or build.get('runnerEnvironment') != 'self-hosted'
+            or build.get('runnerArchitecture') != 'ARM64'
+            or str(signing.get('runId')) != str(run_id) or signing.get('runAttempt') != attempt
+            or build.get('sourceCommit') != sha or build.get('releaseBuild') != 'ON'
+            or build.get('configuration', {}).get('DUNECITY_RELEASE_BUILD:BOOL') != 'ON'
+            or build.get('sourceRunId') != str(run_id) or build.get('sourceRunAttempt') != str(attempt)
+            or {key.split(':')[0] for key in build.get('toolchainFileSha256', {})}
+                != {'CMAKE_C_COMPILER', 'CMAKE_CXX_COMPILER', 'CMAKE_TOOLCHAIN_FILE'}
+            or any(signing['sha256'].get(name) != receipt['sha256'][name] for name in required if name.endswith(('.zip', '.dmg')))):
+        raise ValueError('Mac resume signing/toolchain/producer provenance mismatch')
+    with tarfile.open(paths['pointer-fixture.tar.gz']) as archive:
+        members = archive.getmembers()
+        if (sorted(item.name for item in members) != ['menu-probe', 'receipt.json']
+                or not all(item.isfile() for item in members)
+                or sum(item.size for item in members) > 128 * 1024 * 1024):
+            raise ValueError('Unsafe Mac resume producer fixture')
+        pointer = json.load(archive.extractfile('receipt.json'))
+    context = pointer['inputs']['context']
+    if (pointer['producer']['runId'] != str(run_id) or pointer['producer']['runAttempt'] != str(attempt)
+            or pointer['source']['commit'] != sha
+            or pointer['candidate']['packageSha256'] != receipt['sha256'][pointer['candidate']['package']]
+            or any(context.get(build['configuration'].get(key)) != checksum
+                   for key, checksum in build['toolchainFileSha256'].items())):
+        raise ValueError('Mac resume toolchain/package differs from its producer SDK/SDL fixture')
+    return receipt, paths
+
+
+def record_macos_resume(args):
+    # Only a late gate can leave this marker; earlier failures cannot authorize reuse.
+    if not (args.directory / 'macos-pointer-pending').is_file():
+        return
+    paths = macos_package_paths(args.directory)
+    names = {name for name in paths if name.endswith(('-macOS.zip', '-macOS.dmg'))}
+    names |= {'macos-signing.json', 'build-inputs-macos-arm64.json', 'pointer-fixture.tar.gz'}
+    receipt = dict(schema=1, phase='pointer-pending', sourceCommit=full_sha(run('git', 'rev-parse', 'HEAD')),
+                   runId=os.environ['GITHUB_RUN_ID'], producerAttempt=int(os.environ['GITHUB_RUN_ATTEMPT']),
+                   sha256={name: digest(paths[name]) for name in names},
+                   recipeSha256={name: digest(ROOT / name) for name in
+                       (BUILD_WORKFLOW, 'scripts/macos-ci-lane.sh', 'scripts/package-signed-macos.py',
+                        'tests/menu/pointer_artifact.py')})
+    write_json(args.directory / MAC_RESUME, receipt)
+    macos_checkpoint(args.directory, receipt['sourceCommit'], receipt['runId'])
+
+
+def restore_macos_resume(args):
+    current = int(os.environ['GITHUB_RUN_ATTEMPT'])
+    if current == 1:
+        emit(dict(resumed=False))
+        return
+    run_id, sha = os.environ['GITHUB_RUN_ID'], full_sha(os.environ['GITHUB_SHA'])
+    producer = api(f'repos/{repository()}/actions/runs/{run_id}')
+    if (producer['path'] != BUILD_WORKFLOW or producer['event'] != 'push'
+            or producer['head_sha'] != sha or not STABLE.fullmatch(producer['head_branch'])
+            or resolve_tag(producer['head_branch']) != sha):
+        raise ValueError('Mac recovery requires the same immutable stable producer')
+    artifacts = api(f'repos/{repository()}/actions/runs/{run_id}/artifacts?per_page=100')['artifacts']
+    candidates = [item for item in artifacts if re.fullmatch(r'DuneCity-macOS-failed-packages-[1-9][0-9]*', item['name'])
+                  and int(item['name'].rsplit('-', 1)[1]) < current]
+    if not candidates:
+        emit(dict(resumed=False))
+        return
+    selected = max(candidates, key=lambda item: int(item['name'].rsplit('-', 1)[1]))
+    raw = actions_archive(selected, args.directory.with_suffix('.zip'))
+    unpack_actions(raw, args.directory)
+    if MAC_RESUME not in asset_paths(args.directory):
+        emit(dict(resumed=False))
+        return
+    receipt, paths = macos_checkpoint(args.directory, sha, run_id)
+    attempt = receipt['producerAttempt']
+    jobs = api(f'repos/{repository()}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100')['jobs']
+    if (attempt >= current or sum(job['name'] == 'build-macos' and job['conclusion'] == 'failure'
+                                 for job in jobs) != 1):
+        raise ValueError('Mac checkpoint is not from the failed producing attempt')
+    name = f'DuneCity-macOS-pointer-fixture-{sha}-{attempt}'
+    matches = [item for item in artifacts if item['name'] == name]
+    if len(matches) != 1:
+        raise ValueError('Mac resume requires the exact retained producer SDK/SDL fixture')
+    raw = actions_archive(matches[0], args.directory / 'pointer-actions.zip')
+    with zipfile.ZipFile(raw) as archive:
+        if archive.namelist() != ['pointer-fixture.tar.gz']:
+            raise ValueError('Mac checkpoint has an unsafe pointer artifact envelope')
+        h = hashlib.sha256()
+        with archive.open('pointer-fixture.tar.gz') as stream:
+            for block in iter(lambda: stream.read(1 << 20), b''):
+                h.update(block)
+        if h.hexdigest() != receipt['sha256']['pointer-fixture.tar.gz']:
+            raise ValueError('Mac checkpoint differs from its authenticated pointer fixture')
+    write_json(args.directory / 'pointer-publication.json',
+               dict(schema=1, sourceCommit=sha, producerSourceCommit=sha, producerWorkflowPath=BUILD_WORKFLOW,
+                    repository=repository(), runId=int(run_id), runAttempt=attempt,
+                    artifacts=matches, sha256=receipt['sha256']))
+    emit(dict(resumed=True))
+
+
+def complete_macos_resume(args):
+    sha, run_id = full_sha(os.environ['GITHUB_SHA']), os.environ['GITHUB_RUN_ID']
+    receipt, paths = macos_checkpoint(args.directory, sha, run_id)
+    with tempfile.TemporaryDirectory(prefix='dunecity-mac-resume-', dir=os.environ['RUNNER_TEMP']) as temporary:
+        root = Path(temporary)
+        app = root / 'dunecity.app'
+        package = next(path for name, path in paths.items() if name.endswith('-macOS.zip'))
+        dmg = next(path for name, path in paths.items() if name.endswith('-macOS.dmg'))
+        with mac_phase('resume-package-verification'):
+            subprocess.run(['ditto', '-x', '-k', str(package), str(root)], check=True)
+            for path in (app, dmg):
+                subprocess.run(['codesign', '--verify', '--strict', '--deep', str(path)], check=True)
+                identity = subprocess.run(['codesign', '-dv', '--verbose=4', str(path)], check=True,
+                                          capture_output=True, text=True).stderr.splitlines()
+                if 'Authority=' + MAC_IDENTITY not in identity or 'TeamIdentifier=34X7AYJZ93' not in identity:
+                    raise ValueError('Resumed package has a foreign Developer ID')
+                subprocess.run(['xcrun', 'stapler', 'validate', str(path)], check=True)
+            subprocess.run(['spctl', '--assess', '--type', 'execute', str(app)], check=True)
+            subprocess.run(['spctl', '--assess', '--type', 'open', '--context',
+                            'context:primary-signature', str(dmg)], check=True)
+            subprocess.run(['bash', 'scripts/verify-macos-dmg.sh', str(dmg)], check=True)
+        args.output.mkdir(parents=True, exist_ok=True)
+        for name in (*receipt['sha256'], MAC_RESUME):
+            shutil.copyfile(paths[name], args.output / name)
+        manifest = args.directory / 'pointer-publication.json'
+        with mac_phase('pointer-gate'):
+            subprocess.run([sys.executable, 'tests/menu/run-menu-probe.py', '--pointer-mapping',
+                            '--runtime-app', str(app), '--pointer-artifact', str(args.directory / 'pointer-actions.zip'),
+                            '--publication-manifest', str(manifest), '--publication-manifest-sha256', digest(manifest),
+                            '--candidate-source', sha, '--output-dir', str(args.pointer_output)], check=True,
+                           env=dict(os.environ, DUNECITY_NATIVE_POINTER_TEST='1'))
+            gate = json.loads((args.pointer_output / 'gate-status.json').read_text())
+            if gate.get('status') != 'passed' or gate.get('releaseGateSatisfied') is not True:
+                raise ValueError('Resumed pointer gate did not produce full native coverage')
 
 def qualification_image_version():
     if os.environ.get('RUNNER_ENVIRONMENT') == 'self-hosted':
@@ -995,10 +1299,10 @@ def record_build(args):
         toolchainFileSha256={key: digest(value) for key, value in metadata.items()
                              if key.startswith(('CMAKE_C_COMPILER:', 'CMAKE_CXX_COMPILER:', 'CMAKE_TOOLCHAIN_FILE:'))
                              and Path(value).is_file()})
-    if args.platform == 'windows-x64':
+    if args.platform in ('windows-x64', 'macos-arm64'):
         result.update(sourceRunId=os.environ.get('GITHUB_RUN_ID'),
                       sourceRunAttempt=os.environ.get('GITHUB_RUN_ATTEMPT'),
-                      packageSha256={path.name: digest(path) for extension in ('*.exe', '*.zip')
+                      packageSha256={path.name: digest(path) for extension in ('*.exe', '*.zip', '*.dmg')
                                      for path in args.build_root.glob(extension)})
     if args.platform == 'macos-arm64-headless-qualification':
         result.update(qualification=headless_qualification(args.build_root, exception_policy(result['sourceCommit'])),
@@ -1094,6 +1398,8 @@ def make_manifest(args):
                     artifacts=[{key: item.get(key) for key in ('id', 'name', 'digest', 'size_in_bytes', 'expired')}
                                for item in artifacts],
                     sha256={name: digest(path) for name, path in sorted(paths.items())})
+    if args.stable and signing.get('runAttempt'):
+        manifest.update(macosProducerRunId=int(signing['runId']), macosProducerRunAttempt=signing['runAttempt'])
     if not args.stable:
         qualified = qualification_for(sha)
         manifest.update(qualificationRunId=qualified['id'], qualificationRunAttempt=qualified['run_attempt'],
@@ -1713,6 +2019,7 @@ def resume(args):
                         or (source['display_title'].startswith('iOS internal staging ') and STAGING_TAG.fullmatch(source['head_branch'])))):
             raise ValueError('Recovery run is not a trusted stable/staging package producer')
         subprocess.run(['gh', 'run', 'rerun', args.run_id, '--failed', '--repo', repository()], check=True)
+        print('Only failed jobs requested; a retained late Mac pointer checkpoint resumes exact signed/stapled bytes.')
         return
     if args.channel == 'deploy':
         if not args.run_id or not args.run_id.isdigit():
@@ -1771,6 +2078,12 @@ def main():
     p = commands.add_parser('record-build'); p.add_argument('--platform', required=True); p.add_argument('--build-root', type=Path, required=True); p.add_argument('--output', type=Path, required=True); p.set_defaults(func=record_build)
     p = commands.add_parser('validate-windows-reuse'); p.add_argument('--sha', required=True); p.add_argument('--run-id', required=True, type=int); p.add_argument('--directory', type=Path, required=True); p.set_defaults(func=validate_windows_reuse)
     p = commands.add_parser('reservation-token'); p.add_argument('--sha', required=True); p.set_defaults(func=reservation_token)
+    p = commands.add_parser('precompress-browser'); p.add_argument('--directory', type=Path, required=True); p.set_defaults(func=precompress_browser)
+    p = commands.add_parser('freeze-update-input'); p.add_argument('--platform', choices=UPDATE_PLATFORMS, required=True); p.add_argument('--directory', type=Path, required=True); p.add_argument('--output', type=Path, required=True); p.set_defaults(func=freeze_update_input)
+    p = commands.add_parser('validate-update-inputs'); p.add_argument('--directory', type=Path, required=True); p.set_defaults(func=validate_update_inputs)
+    p = commands.add_parser('record-macos-resume'); p.add_argument('--directory', type=Path, required=True); p.set_defaults(func=record_macos_resume)
+    p = commands.add_parser('restore-macos-resume'); p.add_argument('--directory', type=Path, required=True); p.set_defaults(func=restore_macos_resume)
+    p = commands.add_parser('complete-macos-resume'); p.add_argument('--directory', type=Path, required=True); p.add_argument('--output', type=Path, required=True); p.add_argument('--pointer-output', type=Path, required=True); p.set_defaults(func=complete_macos_resume)
     p = commands.add_parser('ios-build-number'); p.add_argument('--run-number', required=True); p.add_argument('--attempt', required=True); p.set_defaults(func=lambda a: print(ios_build_number(a.run_number, a.attempt)))
     p = commands.add_parser('ios-inputs'); p.add_argument('--tag', required=True); p.add_argument('--sha', required=True); p.add_argument('--output', type=Path, required=True); p.set_defaults(func=ios_inputs)
     p = commands.add_parser('validate-ios-build-number'); p.add_argument('build_number', type=validate_ios_build_number); p.set_defaults(func=lambda a: print(a.build_number))

@@ -51,6 +51,10 @@ on:
         description: 'Run the nightly test tier now; publish nothing.'
         type: boolean
         default: false
+      dependency_cache_sha:
+        description: 'Warm Windows/Linux dependency and compiler caches for this full SHA in main scope; no packages or publication.'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -96,7 +100,7 @@ jobs:
   relay-tests:
     # A Windows cache probe validates the Windows job in isolation.
     needs: [select-inputs]
-    if: needs.select-inputs.outputs.run == 'true' && inputs.windows_cache_probe != true && inputs.linux_audio_probe != true && inputs.android_package_probe != true && inputs.macos_skin_probe != true
+    if: needs.select-inputs.outputs.run == 'true' && inputs.dependency_cache_sha == '' && inputs.windows_cache_probe != true && inputs.linux_audio_probe != true && inputs.android_package_probe != true && inputs.macos_skin_probe != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -118,7 +122,7 @@ jobs:
   # Exercise the real PHP introduction service; this job never deploys it.
   signaling-tests:
     needs: [select-inputs]
-    if: needs.select-inputs.outputs.run == 'true' && inputs.windows_cache_probe != true && inputs.linux_audio_probe != true && inputs.android_package_probe != true && inputs.macos_skin_probe != true
+    if: needs.select-inputs.outputs.run == 'true' && inputs.dependency_cache_sha == '' && inputs.windows_cache_probe != true && inputs.linux_audio_probe != true && inputs.android_package_probe != true && inputs.macos_skin_probe != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -166,7 +170,7 @@ jobs:
     needs: [select-inputs, verify-version]
     # !cancelled(), not always(): a running job whose condition is always() ignores cancellation.
     if: |
-      !cancelled() && needs.select-inputs.outputs.run == 'true' && inputs.windows_cache_probe != true && inputs.linux_audio_probe != true && inputs.android_package_probe != true && inputs.macos_skin_probe != true &&
+      !cancelled() && needs.select-inputs.outputs.run == 'true' && inputs.dependency_cache_sha == '' && inputs.windows_cache_probe != true && inputs.linux_audio_probe != true && inputs.android_package_probe != true && inputs.macos_skin_probe != true &&
       (needs.verify-version.result == 'success' || needs.verify-version.result == 'skipped')
     steps:
       - uses: actions/checkout@v7
@@ -262,7 +266,7 @@ jobs:
       contents: read
     needs: [select-inputs, verify-version]
     if: |
-      !cancelled() && needs.select-inputs.outputs.run == 'true' && inputs.windows_cache_probe != true && inputs.linux_audio_probe != true && inputs.android_package_probe != true && inputs.macos_skin_probe != true &&
+      !cancelled() && needs.select-inputs.outputs.run == 'true' && inputs.dependency_cache_sha == '' && inputs.windows_cache_probe != true && inputs.linux_audio_probe != true && inputs.android_package_probe != true && inputs.macos_skin_probe != true &&
       (needs.select-inputs.outputs.tier != 'nightly' || needs.select-inputs.outputs.package == 'true') &&
       (needs.verify-version.result == 'success' || needs.verify-version.result == 'skipped')
     steps:
@@ -290,7 +294,7 @@ jobs:
       - name: Install build deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y git python3
+          sudo apt-get install -y git python3 brotli
 
       - name: Check browser build safety
         run: |
@@ -353,6 +357,7 @@ jobs:
           PLAY_ROOT="$RUNNER_TEMP/$(test "$WEB_CHANNEL" = staging && echo play-staging || echo play)"
           python3 scripts/package-web.py --build-root build/emscripten --play-root "$PLAY_ROOT" \
             --channel "$WEB_CHANNEL" --signaling-origin https://dunelegacy.com
+          python3 scripts/release-automation.py precompress-browser --directory "$PLAY_ROOT"
           mkdir -p browser-package
           python3 scripts/release-automation.py record-build --platform emscripten \
             --build-root build/emscripten --output browser-package/build-inputs-emscripten.json
@@ -656,6 +661,16 @@ jobs:
             build/*.exe
             build/build-inputs-windows-x64.json
           if-no-files-found: error
+      - name: Freeze only the official Windows update input
+        if: success() && needs.select-inputs.outputs.stable == 'true'
+        run: python scripts/release-automation.py freeze-update-input --platform windows-x64 --directory build --output "$env:RUNNER_TEMP/update-input-windows"
+      - uses: actions/upload-artifact@v7
+        if: success() && needs.select-inputs.outputs.stable == 'true'
+        with:
+          name: DuneCity-Update-input-windows-x64
+          overwrite: true
+          path: ${{ runner.temp }}/update-input-windows/*
+          if-no-files-found: error
 
   release-headless-qualification:
     # Production consumes frozen pre-production evidence; it never reruns the broad suite.
@@ -690,7 +705,7 @@ jobs:
     runs-on: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && fromJSON('["self-hosted","macOS","ARM64","dunecity-builder"]') || 'macos-15' }}
     needs: [select-inputs, verify-version, release-headless-qualification]
     if: |
-      !cancelled() && needs.select-inputs.outputs.run == 'true' &&
+      !cancelled() && needs.select-inputs.outputs.run == 'true' && inputs.dependency_cache_sha == '' &&
       inputs.windows_cache_probe != true && inputs.linux_audio_probe != true &&
       inputs.android_package_probe != true &&
       (needs.verify-version.result == 'success' || needs.verify-version.result == 'skipped') &&
@@ -743,38 +758,48 @@ jobs:
           TOKEN=$(python3 scripts/release-automation.py reservation-token --sha "$RELEASE_SHA")
           echo "::add-mask::$TOKEN"
           echo "DUNECITY_RESERVATION=$TOKEN" >> "$GITHUB_ENV"
+      - name: Recover a late failed pointer gate from its immutable signed packages
+        if: needs.select-inputs.outputs.stable == 'true'
+        id: macos-resume
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/release-automation.py restore-macos-resume \
+            --directory "$RUNNER_TEMP/dunecity-mac-resume-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - name: Select the Mac recovery mode
+        run: echo "DUNECITY_MAC_RESUMED=${{ steps.macos-resume.outputs.resumed || 'false' }}" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
-        if: needs.select-inputs.outputs.macos_run == ''
+        if: needs.select-inputs.outputs.macos_run == '' && steps.macos-resume.outputs.resumed != 'true'
         with:
           node-version: '22'
       - name: Require the declared Mac architecture
-        if: needs.select-inputs.outputs.macos_run == ''
+        if: needs.select-inputs.outputs.macos_run == '' && steps.macos-resume.outputs.resumed != 'true'
         run: test "$(uname -m)" = arm64
       - name: Fingerprint Mac dependencies without the application version
-        if: needs.select-inputs.outputs.macos_run == ''
+        if: needs.select-inputs.outputs.macos_run == '' && steps.macos-resume.outputs.resumed != 'true'
         id: macos-dependencies
         run: echo "key=$(python3 scripts/vcpkg-dependency-key.py)" >> "$GITHUB_OUTPUT"
       - name: Restore compiled Mac objects
-        if: needs.select-inputs.outputs.macos_run == ''
+        if: needs.select-inputs.outputs.macos_run == '' && steps.macos-resume.outputs.resumed != 'true'
         uses: hendrikmuhs/ccache-action@v1
         with:
           key: macos-arm64-deps-v1-${{ steps.macos-dependencies.outputs.key }}
           restore-keys: macos-arm64
           max-size: 2G
       - name: Setup vcpkg
-        if: needs.select-inputs.outputs.macos_run == ''
+        if: needs.select-inputs.outputs.macos_run == '' && steps.macos-resume.outputs.resumed != 'true'
         uses: lukka/run-vcpkg@v11
         with:
           vcpkgJsonGlob: 'vcpkg.json'
       - name: Restore dependency binaries
-        if: needs.select-inputs.outputs.macos_run == ''
+        if: needs.select-inputs.outputs.macos_run == '' && steps.macos-resume.outputs.resumed != 'true'
         uses: actions/cache@v6
         with:
           path: ~/.cache/vcpkg/archives
           key: vcpkg-macos-arm64-deps-v1-${{ steps.macos-dependencies.outputs.key }}
           restore-keys: vcpkg-macos-arm64-
       - name: Enable portable dependency cache
-        if: needs.select-inputs.outputs.macos_run == ''
+        if: needs.select-inputs.outputs.macos_run == '' && steps.macos-resume.outputs.resumed != 'true'
         run: |
           mkdir -p "$HOME/.cache/vcpkg/archives"
           echo "VCPKG_BINARY_SOURCES=clear;files,$HOME/.cache/vcpkg/archives,readwrite" >> "$GITHUB_ENV"
@@ -787,11 +812,19 @@ jobs:
           RELEASE_SHA: ${{ needs.select-inputs.outputs.sha }}
         run: |
           OWNER="github:${GITHUB_RUN_ID}:${GITHUB_RUN_ATTEMPT}:macos"
+          DUNECITY_MAC_ADMISSION_STARTED=$(date +%s)
+          export DUNECITY_MAC_ADMISSION_STARTED
+          STATUS=0
           agent-workspace run --project dunecity --owner "$OWNER" --tests --wait -- \
             dunecity-queue reservation run --cwd "$GITHUB_WORKSPACE" --rev "$RELEASE_SHA" \
             --owner "$OWNER" --repository "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID" \
             --lane macos-build --purpose release --reservation "$DUNECITY_RESERVATION" -- \
-            bash "$GITHUB_WORKSPACE/scripts/macos-ci-lane.sh"
+            bash "$GITHUB_WORKSPACE/scripts/macos-ci-lane.sh" || STATUS=$?
+          if [ ! -f build/Testing/Temporary/macos-lane-timings.tsv ]; then
+            OUT="$RUNNER_TEMP/dunecity-pointer-mapping-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            printf 'admission\t%s\t%s\n' "$(( $(date +%s) - DUNECITY_MAC_ADMISSION_STARTED ))" "$STATUS" > "$OUT/admission.tsv"
+          fi
+          exit "$STATUS"
       - name: Retain producer-bound static SDL pointer fixture separately
         if: always() && env.PACKAGE_BUILD == 'true' && hashFiles(format('build/pointer-diagnostic-{0}-{1}/pointer-fixture.tar.gz', github.run_id, github.run_attempt)) != ''
         uses: actions/upload-artifact@v7
@@ -809,6 +842,8 @@ jobs:
             ${{ runner.temp }}/dunecity-pointer-mapping-${{ github.run_id }}-${{ github.run_attempt }}/
             ${{ runner.temp }}/dunecity-skin-probe-${{ github.run_id }}-${{ github.run_attempt }}/
             ${{ runner.temp }}/dunecity-mac-signed-${{ github.run_id }}-${{ github.run_attempt }}/*.json
+            ${{ runner.temp }}/dunecity-mac-signed-${{ github.run_id }}-${{ github.run_attempt }}/*.tsv
+            build/Testing/Temporary/macos-lane-timings.tsv
           if-no-files-found: warn
           retention-days: 30
       # A failed probe prints only its launcher's traceback; the game's own log says why.
@@ -825,8 +860,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Record Mac package inputs
-        if: always() && env.PACKAGE_BUILD == 'true' && needs.select-inputs.outputs.macos_run == '' && hashFiles('build/CMakeCache.txt') != ''
+        if: always() && env.PACKAGE_BUILD == 'true' && needs.select-inputs.outputs.macos_run == '' && steps.macos-resume.outputs.resumed != 'true' && hashFiles('build/CMakeCache.txt') != ''
         run: python3 scripts/release-automation.py record-build --platform macos-arm64 --build-root build --output build/build-inputs-macos-arm64.json
+      - name: Seal only completed signing with a pending native pointer gate
+        if: failure() && needs.select-inputs.outputs.stable == 'true' && steps.macos-resume.outputs.resumed != 'true'
+        run: python3 scripts/release-automation.py record-macos-resume --directory build
       # Retain the collection API name for frozen consumers, even when its DMG is deferred.
       - name: Upload Mac package inputs
         if: success() && env.PACKAGE_BUILD == 'true'
@@ -842,6 +880,16 @@ jobs:
             build/macos-dmg-deferred.json
           if-no-files-found: error
           retention-days: 30
+      - name: Freeze only the official Mac update input
+        if: success() && needs.select-inputs.outputs.stable == 'true'
+        run: python3 scripts/release-automation.py freeze-update-input --platform macos-arm64 --directory build --output "$RUNNER_TEMP/update-input-macos"
+      - uses: actions/upload-artifact@v7
+        if: success() && needs.select-inputs.outputs.stable == 'true'
+        with:
+          name: DuneCity-Update-input-macos-arm64
+          overwrite: true
+          path: ${{ runner.temp }}/update-input-macos/*
+          if-no-files-found: error
       - name: Explain early integration artifact qualification
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/integrate/feature-batch'
         run: |
@@ -858,6 +906,9 @@ jobs:
             build/macos-signing.json
             build/build-inputs-macos-arm64.json
             build/macos-dmg-deferred.json
+            build/macos-resume.json
+            build/pointer-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}/pointer-fixture.tar.gz
+            build/pointer-fixture.tar.gz
           if-no-files-found: warn
           retention-days: 30
 
@@ -877,10 +928,17 @@ jobs:
           ref: ${{ needs.select-inputs.outputs.sha }}
           persist-credentials: false
 
+      - name: Fingerprint Linux dependencies without the application version
+        id: linux-dependencies
+        run: |
+          echo "key=$(python3 scripts/vcpkg-dependency-key.py)" >> "$GITHUB_OUTPUT"
+          printf 'CCACHE_BASEDIR=%s\nCCACHE_COMPILERCHECK=content\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1
         with:
-          key: linux-${{ hashFiles('vcpkg.json') }}
+          key: linux-release-deps-v1-${{ steps.linux-dependencies.outputs.key }}
+          max-size: 2G
 
       # vcpkg builds several autotools-based ports from source on Linux
       # (libxcrypt, sdl2-mixer's flac/opus/etc.) and needs the GNU build
@@ -905,7 +963,7 @@ jobs:
           path: ~/.cache/vcpkg/archives
           # SDL auto-detects GL/GLX headers. Do not restore older SDL archives
           # built without the graphics development packages above.
-          key: vcpkg-linux-x64-graphics-v2-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-linux-x64-graphics-v2-${{ steps.linux-dependencies.outputs.key }}
           restore-keys: |
             vcpkg-linux-x64-graphics-v2-
 
@@ -939,7 +997,10 @@ jobs:
       - name: Build
         # Limit to 2 parallel jobs — ubuntu-latest has 4 cores but only 7GB
         # RAM, and 4 concurrent g++ -O2 processes on large TUs exceed that.
-        run: cmake --build build --config Release --parallel 2
+        run: |
+          ccache --zero-stats
+          cmake --build build --config Release --parallel 2
+          ccache --show-stats
 
       - name: Verify secure relay support
         run: build/bin/dunecity --check-relay-support
@@ -1085,6 +1146,16 @@ jobs:
 
           if-no-files-found: error
           retention-days: 30
+      - name: Freeze only the official Linux update input
+        if: success() && needs.select-inputs.outputs.stable == 'true'
+        run: python3 scripts/release-automation.py freeze-update-input --platform linux-x86_64 --directory build --output "$RUNNER_TEMP/update-input-linux"
+      - uses: actions/upload-artifact@v7
+        if: success() && needs.select-inputs.outputs.stable == 'true'
+        with:
+          name: DuneCity-Update-input-linux-x86_64
+          overwrite: true
+          path: ${{ runner.temp }}/update-input-linux/*
+          if-no-files-found: error
       - name: Preserve failed Linux package/runtime evidence
         if: failure() && needs.select-inputs.outputs.package == 'true'
         uses: actions/upload-artifact@v7
@@ -1323,11 +1394,17 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.select-inputs.outputs.sha }}
           persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout: |
+            scripts
+            cmake/update-public-key.txt
+          sparse-checkout-cone-mode: false
       - name: Require the same source-bound production reservation
         env:
           RELEASE_SHA: ${{ needs.select-inputs.outputs.sha }}
@@ -1338,10 +1415,14 @@ jobs:
       - name: Download update inputs concurrently outside the source checkout
         uses: actions/download-artifact@v8
         with:
-          pattern: '{DuneCity-Windows-Installer,DuneCity-Linux-Packages,DuneCity-macOS-DMG}'
+          pattern: '{DuneCity-Update-input-windows-x64,DuneCity-Update-input-linux-x86_64,DuneCity-Update-input-macos-arm64}'
           path: ${{ runner.temp }}/dunecity-update-input-${{ github.run_id }}-${{ github.run_attempt }}
           merge-multiple: false
           digest-mismatch: error
+      - name: Require all three exact successful producer inputs before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release-automation.py validate-update-inputs --directory "$RUNNER_TEMP/dunecity-update-input-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
       - name: Prepare update-signing Python
         run: |
           python3 -m venv "$RUNNER_TEMP/dunecity-update-signing-python"
@@ -1379,8 +1460,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # All tags and history: the website's release history page is built from them.
-          fetch-depth: 0
           ref: ${{ needs.select-inputs.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v7
@@ -1444,53 +1523,6 @@ jobs:
           RELEASE_SHA: ${{ needs.select-inputs.outputs.sha }}
         run: python3 scripts/release-automation.py publish --directory dist --sha "$RELEASE_SHA" --tag "$RELEASE_TAG"
 
-      - name: Update dunelegacy.com website
-        env:
-          WEBSITE_DEPLOY_KEY: ${{ secrets.WEBSITE_DEPLOY_KEY }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          # Strip leading 'v' to get bare version number (e.g. v1.0.5 -> 1.0.5)
-          VERSION="${TAG#v}"
-
-          if [ -z "$WEBSITE_DEPLOY_KEY" ]; then
-            echo "WEBSITE_DEPLOY_KEY is not configured" >&2
-            exit 1
-          fi
-
-          # Authenticate to dunelegacy.com with an SSH deploy key (write-enabled).
-          # Deploy keys don't expire — unlike the old WEBSITE_DEPLOY_TOKEN PAT,
-          # which lapsed and silently broke this step.
-          mkdir -p ~/.ssh
-          printf '%s\n' "$WEBSITE_DEPLOY_KEY" > ~/.ssh/website_deploy
-          chmod 600 ~/.ssh/website_deploy
-          export GIT_SSH_COMMAND="ssh -i ~/.ssh/website_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-
-          git clone git@github.com:VR48/dunelegacy.com.git website-repo
-          cd website-repo
-
-          # Guard: don't let a stale older run overwrite a newer version.
-          CURRENT=$(sed -n 's/.*softwareVersion": "\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' website/index.html | head -1)
-          if [ -n "$CURRENT" ] && [ "$(printf '%s\n%s\n' "$CURRENT" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]; then
-            echo "Website already at $CURRENT, skipping update to $VERSION (older)"
-            exit 0
-          fi
-
-          # Update visible desktop labels as well as URLs. Mobile/history stay separate.
-          python3 "$GITHUB_WORKSPACE/scripts/update-website-release.py" --version "$VERSION" --website website
-
-          # Release history page (website/changelog.html): every published release with its
-          # releases/desktop notes, or its commit summaries when it has none.
-          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq '.[] | select(.draft == false and .prerelease == false) | {tag: .tag_name, published: .published_at}' \
-            > "$RUNNER_TEMP/releases.jsonl"
-          python3 scripts/build-changelog.py --game-repo "$GITHUB_WORKSPACE" --releases "$RUNNER_TEMP/releases.jsonl"
-
-          git config user.email "ci@dunelegacy.com"
-          git config user.name "DuneCity CI"
-          git add website/index.html website/dune-city.html website/changelog.html
-          git diff --cached --quiet || git commit -m "release: bump website to Dune City ${VERSION}"
-          git push
 
   request-ios-staging:
     needs: [select-inputs]

@@ -5,16 +5,38 @@ The input app is copied before mutation. Credentials stay in the named Keychain
 profile. An unsigned or unaccepted package is never reported as a final output.
 """
 import argparse
+from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import plistlib
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def run(*args):
     subprocess.run([str(a) for a in args], check=True)
+
+
+@contextmanager
+def phase(name, output):
+    started, status = time.monotonic(), 0
+    try:
+        yield
+    except BaseException:
+        status = 1
+        raise
+    finally:
+        elapsed = time.monotonic() - started
+        paths = {str(output / 'macos-package-timings.tsv')}
+        if os.environ.get('DUNECITY_MAC_TIMING_FILE'):
+            paths.add(os.environ['DUNECITY_MAC_TIMING_FILE'])
+        for path in paths:
+            with Path(path).open('a') as stream:
+                stream.write(f'{name}\t{elapsed:.3f}\t{status}\n')
+        print(f'Mac package phase {name}: {elapsed:.3f}s, exit {status}', flush=True)
 
 
 def notarize(path, profile, keychain, evidence):
@@ -64,35 +86,42 @@ def main():
                     if any(line.startswith("\t") and line.strip().startswith(("/Users/", "/opt/homebrew/", "/usr/local/")) for line in linked):
                         raise ValueError("App contains non-portable libraries: " + str(p))
                     binaries.append(p)
-        sign = ["codesign", "--force", "--sign", args.identity, "--keychain", args.signing_keychain,
-                "--options", "runtime", "--timestamp", "--preserve-metadata=entitlements"]
-        for p in sorted(binaries, key=lambda p: len(p.parts), reverse=True): run(*sign, p)
-        bundles = [p for p in app.rglob("*") if p.is_dir() and not p.is_symlink() and p.suffix in (".app", ".xpc", ".framework")]
-        for p in sorted(bundles, key=lambda p: len(p.parts), reverse=True): run(*sign, p)
-        run(*sign, app)
-        run("codesign", "--verify", "--deep", "--strict", app)
+        with phase('signing', args.output):
+            sign = ["codesign", "--force", "--sign", args.identity, "--keychain", args.signing_keychain,
+                    "--options", "runtime", "--timestamp", "--preserve-metadata=entitlements"]
+            for p in sorted(binaries, key=lambda p: len(p.parts), reverse=True): run(*sign, p)
+            bundles = [p for p in app.rglob("*") if p.is_dir() and not p.is_symlink() and p.suffix in (".app", ".xpc", ".framework")]
+            for p in sorted(bundles, key=lambda p: len(p.parts), reverse=True): run(*sign, p)
+            run(*sign, app)
+            run("codesign", "--verify", "--deep", "--strict", app)
         upload = root / "submission.zip"
         run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, upload)
-        notarize(upload, args.notary_profile, args.notary_keychain, args.output / "app-notarization.json")
-        run("xcrun", "stapler", "staple", app)
-        run("xcrun", "stapler", "validate", app)
-        # First launch only after the ticket is written. Launching code Apple has
-        # already notarized (a rerun of the same source) can put the bundle under
-        # macOS App Management; the runner's stapler was then refused the write in
-        # the third 1.0.868 attempt. Nothing below writes into the bundle.
-        run(sys.executable, Path(__file__).with_name("verify-macos-runtime.py"), app)
-        run("spctl", "--assess", "--type", "execute", "--verbose=2", app)
+        with phase('app-notarization', args.output):
+            notarize(upload, args.notary_profile, args.notary_keychain, args.output / "app-notarization.json")
+        with phase('app-stapling', args.output):
+            run("xcrun", "stapler", "staple", app)
+            run("xcrun", "stapler", "validate", app)
+        # First launch follows stapling: launching accepted code first can put
+        # its bundle under App Management and prevent the runner writing a ticket.
+        with phase('signed-app-runtime', args.output):
+            run(sys.executable, Path(__file__).with_name("verify-macos-runtime.py"), app)
+            run("spctl", "--assess", "--type", "execute", "--verbose=2", app)
         # Both final containers carry the already stapled app.
         run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, zip_path)
         (stage / "Applications").symlink_to("/Applications")
         pending_dmg = root / dmg_path.name
-        run("hdiutil", "create", "-volname", f"Dune City {version}", "-srcfolder", stage, "-format", "UDZO", pending_dmg)
-        run("codesign", "--force", "--sign", args.identity, "--keychain", args.signing_keychain, "--timestamp", pending_dmg)
-        notarize(pending_dmg, args.notary_profile, args.notary_keychain, args.output / "dmg-notarization.json")
-        run("xcrun", "stapler", "staple", pending_dmg)
-        run("xcrun", "stapler", "validate", pending_dmg)
-        run("codesign", "--verify", "--strict", pending_dmg)
-        run("spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose=2", pending_dmg)
+        with phase('dmg-creation', args.output):
+            run("hdiutil", "create", "-volname", f"Dune City {version}", "-srcfolder", stage, "-format", "UDZO", pending_dmg)
+        with phase('dmg-signing', args.output):
+            run("codesign", "--force", "--sign", args.identity, "--keychain", args.signing_keychain, "--timestamp", pending_dmg)
+        with phase('dmg-notarization', args.output):
+            notarize(pending_dmg, args.notary_profile, args.notary_keychain, args.output / "dmg-notarization.json")
+        with phase('dmg-stapling', args.output):
+            run("xcrun", "stapler", "staple", pending_dmg)
+            run("xcrun", "stapler", "validate", pending_dmg)
+        with phase('dmg-verification', args.output):
+            run("codesign", "--verify", "--strict", pending_dmg)
+            run("spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose=2", pending_dmg)
         pending_dmg.rename(dmg_path)
     print(f"Verified signed and notarized packages: {zip_path} and {dmg_path}")
 

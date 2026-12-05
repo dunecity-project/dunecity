@@ -94,7 +94,7 @@ class MacPackagingTests(unittest.TestCase):
         self.log = self.root / 'commands.jsonl'
         self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ['PATH'],
                         RUNNER_TEMP=str(self.temp), GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='2',
-                        RUNNER_ENVIRONMENT='github-hosted', STABLE='OFF', PACKAGE_BUILD='true',
+                        RUNNER_ENVIRONMENT='github-hosted', STABLE='OFF', PACKAGE_BUILD='true', MODE='build', RUN_KEY='123-2',
                         DUNECITY_MAC_DEFER_DMG='true', FIXTURE_LOG=str(self.log), FIXTURE_SOURCE=SOURCE,
                         POINTER_OUT=str(self.temp / 'pointer'), SIGNED_OUT=str(self.temp / 'signed'),
                         PYTHONDONTWRITEBYTECODE='1')

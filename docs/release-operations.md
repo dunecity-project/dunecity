@@ -716,15 +716,13 @@ environment and every untested surface in the report.
    exact-SHA qualification receipt, signed-package verification, the producer-context
    native pointer fixture and automated browser/network gameplay. Never substitute
    a developer build for an official-package gate.
-4. The release job updates version/download links in the separate website repo's
-   `website/index.html` and `website/dune-city.html`, using `WEBSITE_DEPLOY_KEY`.
-   It also rebuilds the release history page `website/changelog.html` ("What's new")
-   with that repo's `scripts/build-changelog.py`: each published release shows its
-   `releases/desktop/X.Y.Z.md` notes (plus notes of untagged versions it includes),
-   else filtered commit summaries. Write a notes file for every release you want
-   described properly. Watch **Deploy to Droplet** there and check the live pages.
-   Release prose ("New in X.Y.Z" on both pages) is not rewritten by version
-   replacement; review it explicitly.
+4. **Publish browser build** prepares the website release copy, current desktop
+   labels and URLs, release history and already-built browser package together.
+   It uses the exact game source and `releases/desktop/X.Y.Z.md` notes, preserving
+   mobile versions and history. An isolated preview must pass automated browser
+   gameplay before one frozen stable website commit is pushed. The desktop
+   publisher no longer pushes a separate version-only website commit.
+   Watch **Deploy to Droplet** and verify the live pages separately.
 5. A successful stable-tag build triggers **Sync SourceForge release** in
    `.github/workflows/sourceforge.yml`. Verify its success separately. It copies
    the user-facing packages without rebuilding (seven from 1.0.731), adds README and SHA256SUMS,
@@ -757,22 +755,25 @@ SourceForge backfills never advance current download defaults or source branches
 Documentation-only pushes may use `[skip ci]`; game changes may not skip their
 required CI.
 
-`resume build` reruns a failed Mac lane from the same source, which signs and
-notarizes again. Before it, centre the Mini's pointer and do not move it during
-the lane: the packaged pointer gate reads the real pointer where it rests (see
-the consumer notes below). A rerun after Apple has accepted the app can also
-fail at stapling under the runner's App Management restriction. Observed once,
-in the third attempt of `v1.0.868`: packaging launched the signed app before
-stapling, that launch was of already notarized code, and `stapler staple`
-exited 73 (kernel `System Policy: stapler deny file-write-create
-…/Contents/CodeResources`; TCC `kTCCServiceSystemPolicyAppBundles`, responsible
-binary the runner's `node`, no prompt). The same two steps passed from a
-terminal session, whose host app holds that permission. From 1.0.869 the launch
-follows the staple; runner validation of that order is the 1.0.869 release.
-Never change the Mini's privacy grants to work around this; that decision is
-Stefan's. The `release` job accepts only the `DuneCity-macOS-DMG` artifact of a
-successful Mac lane; `DuneCity-macOS-failed-packages-N` is evidence and has no
-consumer.
+`resume build` requests only failed jobs. A late native pointer failure now retains
+`macos-resume.json`, the exact signed/stapled ZIP and DMG, signing/build receipts
+and the producer-built static SDL pointer diagnostic. A retry of that same run
+authenticates both Actions artifact digests and the original failed attempt.
+It checks the source, package hashes, Developer ID, staples, SDK/SDL recipes and
+producer toolchain before running the full native pointer consumer. It does not
+compile, sign or submit either package to Apple again.
+
+Earlier failures without a sealed pointer checkpoint still take the normal build
+path. Missing, expired, tampered or mismatched checkpoint evidence fails closed;
+it cannot silently select another package. The successful Mac lane alone uploads
+`DuneCity-macOS-DMG` for publication. Failed-package evidence never publishes
+directly. Publication records the original Mac producer attempt separately from
+the successful retry.
+
+Mac lane timings retain admission, configure/dependencies, compilation, tests,
+signing, app/DMG notarisation, stapling and the pointer gate separately, including
+failed phase durations. Do not change Mini privacy grants to repair a runner
+restriction. App stapling must precede its first launch.
 
 ## SourceForge presentation and web hosting
 
@@ -802,19 +803,21 @@ private keys, API tokens, raw secrets or browser session data into docs or memor
 
 ## Play Online browser releases
 
-Play Online has its own Emscripten package. Updating desktop download links does
-not update `website/play/`. Starting with 1.0.654, **Publish browser build**
-(`.github/workflows/web.yml`) follows successful stable desktop release builds,
-builds the latest published tag with Emscripten 4.0.14, packages it with
-`scripts/package-web.py`, validates the website policy/hashes, and pushes the
-website deploy. It refuses to overwrite a newer browser version. Check this run
-and the website deployment separately from desktop and SourceForge publishing.
+Play Online has its own Emscripten package. **Publish browser build**
+(`.github/workflows/web.yml`) selects the already-built immutable package from
+the successful stable desktop publication. It never recompiles the tag.
+`build.yml` packages it with `scripts/package-web.py` and precompresses the six
+browser assets with Brotli quality 11 while Mac work runs independently.
+The website consumer checks security, source, recipe and both source/encoded
+hashes before preparing preview gameplay and the combined stable website commit.
+It refuses to overwrite a newer browser version. Verify browser and website
+deployment separately from desktop and SourceForge publishing.
 
 GitHub rejects files over 100 MB, and from 1.0.863 (Tornie-family mods) `dunecity.data`
 exceeds that. `package-web.py` then commits it as ordered 64 MiB parts
 (`dunecity.data.part-000`, ...) listed under `split` in `build.json`, whose `sha256` stays the
-hash of the whole file. The website's `deploy/play_parts.py` joins the parts before CI
-compression and in the server's staged web root, so browsers still download one file;
+hash of the whole file. Game CI streams the parts into Brotli without joining them
+in memory. The website's `deploy/play_parts.py` joins them in the staged web root.
 `check-web-security.py` hashes the parts in order. The live site serves only the joined
 `dunecity.data`: the part URLs return 404 by design. Check the joined file against
 `build.json`'s hash.
@@ -831,18 +834,16 @@ python3 ../dunelegacy.com/deploy/check-web-security.py
 node --test scripts/tests/test-web-shell.cjs
 ```
 
-A completed successful stable-tag build also provides a reusable
-`DuneCity-Emscripten` artifact. For an authorized release, download that exact
-run's artifact into a staging `bin/` directory, verify its source commit against
-the tag, run `scripts/check-web-mods.py` with the staging parent as `--build-root`,
-and package it using the matching tagged source. Include the matching
-`package-p2p-service.py` output, validate website security and hashes, then
-fetch/rebase the website changes and push. Recheck that GitHub latest still
-matches the intended tag and refuse to downgrade a newer browser version.
-Cancel only the redundant automatic browser rebuild for that release before
-it publishes; do not cancel the stable release or SourceForge jobs. Record
-both CI and website deployment IDs and perform the same live checks below.
-This path was verified for 1.0.679 using build 34760679530 and website d38c374.
+
+The `DuneCity-browser.tar.gz` package includes `browser-precompressed.json` and
+six root `.br` files: `dunecity.data`, `dunecity.wasm`, `dunecity.js`,
+`p2p-direct.js`, `shell.js` and `shell.css`, each with `.br` appended.
+The manifest has `schema: 1`, `recipe: "brotli-q11-v1"`, the full `sourceCommit`
+and `files[name].sourceSha256` / `encodedSha256`. Source hashes must equal
+`build.json.sha256`; compressed assets are not added to its runtime inventory.
+The archive digest is frozen in `publication-inputs.json`. The website verifies
+all six compressed hashes and decoded bytes before using them. Recovery uses
+this exact package and never replaces published binaries or browser archives.
 
 Windows `package-web.ps1` uses the same packager (Python 3 required). The manifest
 records version, source commit, artifact hashes and packaging time. Every script,
@@ -1181,3 +1182,17 @@ on the clean rebuild. It still validates the relay and packages the installers,
 but does not publish a release. Check the first build's sccache statistics on a
 second run to verify persisted cache reuse across fresh runners. Normal builds
 perform only one compile and print cache statistics.
+
+Linux compiler and dependency caches also use `vcpkg-dependency-key.py`, never the
+application version. Before the first tag on a new cache namespace, install the
+reviewed workflow on `main` and dispatch it on `main` with
+`dependency_cache_sha=FULL_CANDIDATE_SHA`. This runs only Windows and Linux with
+dev identity and no package/publication jobs. Their dependency and compiler
+caches are saved in default-branch scope, which tags can read. Check the cache
+entries' `ref=refs/heads/main`, successful jobs and compiler statistics before
+calling the namespace warm. An integration-only cache does not qualify.
+
+The first-use transitions remain separate evidence: main-scope warming,
+official tag cache hits, reduced Mini feed transfer, retained-package native
+pointer recovery and producer-to-website precompression reuse. Unit tests and
+workflow approval do not establish those live results.

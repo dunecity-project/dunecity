@@ -290,13 +290,23 @@ def export_fixture(root, build, output, snapshot_path, binary, candidate, packag
     return receipt, file_hash(receipt_path)
 
 
+def macos_producer(manifest):
+    run_id = manifest.get('macosProducerRunId', manifest['runId'])
+    attempt = manifest.get('macosProducerRunAttempt', manifest['runAttempt'])
+    require(str(run_id) == str(manifest['runId']) and str(attempt).isdigit()
+            and 0 < int(attempt) <= int(manifest['runAttempt']),
+            'Mac fixture producer is outside the frozen publication run/attempt')
+    return run_id, attempt
+
+
 def authenticate_artifact(archive, manifest_path, manifest_sha256, source_commit):
     require(checksum(manifest_sha256) and file_hash(manifest_path) == manifest_sha256,
             'publication manifest differs from its external pin')
     manifest = read_json(manifest_path)
     require(checksum(source_commit, 40) and manifest['schema'] == 1 and manifest['sourceCommit'] == source_commit
             and manifest['producerWorkflowPath'] == '.github/workflows/build.yml', 'wrong-source or untrusted publication manifest')
-    name = 'DuneCity-macOS-pointer-fixture-%s-%s' % (source_commit, manifest['runAttempt'])
+    _, attempt = macos_producer(manifest)
+    name = 'DuneCity-macOS-pointer-fixture-%s-%s' % (source_commit, attempt)
     matches = [item for item in manifest['artifacts'] if item['name'] == name]
     require(len(matches) == 1, 'named producing snapshot has no unique pointer diagnostic; coverage remains blocked')
     artifact = matches[0]
@@ -340,9 +350,10 @@ def validate_receipt(receipt, manifest, source, candidate_files, binary_hash):
             and receipt['actualPackageExecutable'] is False and receipt['source'] == source
             and source['commit'] == manifest['sourceCommit'], 'fixture/source/coverage identity mismatch')
     producer = receipt['producer']
+    run_id, attempt = macos_producer(manifest)
     require(producer['repository'] == manifest['repository']
-            and str(producer['runId']) == str(manifest['runId'])
-            and str(producer['runAttempt']) == str(manifest['runAttempt'])
+            and str(producer['runId']) == str(run_id)
+            and str(producer['runAttempt']) == str(attempt)
             and producer['sourceCommit'] == manifest['producerSourceCommit']
             and producer['workflowCommit'] == manifest['producerSourceCommit']
             and producer['workflowRef'].startswith(manifest['repository'] + '/.github/workflows/build.yml@')

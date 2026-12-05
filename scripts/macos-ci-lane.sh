@@ -28,10 +28,10 @@ if [ "${1:-build}" = feeds ]; then
     VERSION="${UPDATE_TAG#v}"
     KEY_DIR="$HOME/Library/Application Support/DuneCity Signing/updates"
     BASE="https://github.com/${UPDATE_REPO}/releases/download/${UPDATE_TAG}"
-    for SPEC in "macos-arm64:DuneCity-macOS-DMG:DuneCity-${VERSION}-macOS.zip" "windows-x64:DuneCity-Windows-Installer:DuneCity-${VERSION}-Windows-x64.exe" "linux-x86_64:DuneCity-Linux-Packages:DuneCity-${VERSION}-Linux-x86_64.AppImage"; do
-        IFS=: read -r PLATFORM FOLDER FILE <<< "$SPEC"
+    for SPEC in "macos-arm64:DuneCity-${VERSION}-macOS.zip" "windows-x64:DuneCity-${VERSION}-Windows-x64.exe" "linux-x86_64:DuneCity-${VERSION}-Linux-x86_64.AppImage"; do
+        IFS=: read -r PLATFORM FILE <<< "$SPEC"
         "$RUNNER_TEMP/dunecity-update-signing-python/bin/python" scripts/prepare-desktop-updates.py --version "$VERSION" --platform "$PLATFORM" \
-            --archive "$INPUT/$FOLDER/$FILE" --base-url "$BASE" \
+            --archive "$INPUT/DuneCity-Update-input-$PLATFORM/$FILE" --base-url "$BASE" \
             --key-file "$KEY_DIR/update-ed25519.pem" --password-file "$KEY_DIR/update-key-password" \
             --output "$OUTPUT"
     done
@@ -78,6 +78,10 @@ fi
 TIMING_FILE="$LANE_WORKSPACE/build/Testing/Temporary/macos-lane-timings.tsv"
 mkdir -p "$(dirname "$TIMING_FILE")"
 printf 'phase\tseconds\texit_code\n' > "$TIMING_FILE"
+export DUNECITY_MAC_TIMING_FILE="$TIMING_FILE"
+if [ -n "${DUNECITY_MAC_ADMISSION_STARTED:-}" ]; then
+    printf 'admission\t%s\t0\n' "$(( $(date +%s) - DUNECITY_MAC_ADMISSION_STARTED ))" >> "$TIMING_FILE"
+fi
 run_phase() {
     local phase="$1" started elapsed status=0
     shift
@@ -101,6 +105,12 @@ POINTER_OUT="$RUNNER_TEMP/dunecity-pointer-mapping-${RUN_KEY}"
 SIGNED_OUT="$RUNNER_TEMP/dunecity-mac-signed-${RUN_KEY}"
 mkdir -p "$POINTER_OUT"
 printf '{"status":"not-run","reason":"packaged pointer gate has not started"}\n' > "$POINTER_OUT/gate-status.json"
+if [ "${DUNECITY_MAC_RESUMED:-false}" = true ]; then
+    [ "$STABLE" = ON ] || { echo '::error::Signed resume requires official identity'; exit 2; }
+    python3 scripts/release-automation.py complete-macos-resume \
+        --directory "$RUNNER_TEMP/dunecity-mac-resume-$RUN_KEY" --output build --pointer-output "$POINTER_OUT"
+    exit 0
+fi
 echo "Host: $(hostname); macOS $(sw_vers -productVersion); Xcode $(xcode-select -p)"
 echo "Free disk: $(df -h / | awk 'NR==2 {print $4}')"
 command -v brew >/dev/null || { echo '::error::Mac runner requires Homebrew'; exit 1; }
@@ -201,7 +211,7 @@ fi
 if [ "$STABLE" = ON ]; then
     command -v php >/dev/null || [ -x /opt/homebrew/bin/php ] || {
         echo '::error::Stable Mini lane requires PHP for the headless network tests'; exit 1; }
-    ctest --test-dir build --output-on-failure --no-tests=error -L headless -L network \
+    run_phase network-tests ctest --test-dir build --output-on-failure --no-tests=error -L headless -L network \
         --output-junit "$POINTER_OUT/macos-network-results.xml"
     if grep -q '<skipped' "$POINTER_OUT/macos-network-results.xml"; then
         echo '::error::A headless network test was skipped on the Mini'; exit 1
@@ -211,14 +221,14 @@ if [ "${TEST_TIER:-integration}" = nightly ]; then
     # Headless nightly is owned by qualify-release.yml; this lane owns GUI nightly.
     # perf_regression's budgets are calibrated on the Mini, which runs it below; on
     # hosted runners it failed on machine speed (16 and 17 November nightlies).
-    ctest --test-dir build --output-on-failure --no-tests=error --parallel 2 -L nightly -L gui \
+    run_phase nightly-gui-tests ctest --test-dir build --output-on-failure --no-tests=error --parallel 2 -L nightly -L gui \
         -E '^perf_regression$'
 fi
 build/bin/dunecity.app/Contents/MacOS/dunecity --check-relay-support
 if [ "$STABLE" = ON ] || [ "${MACOS_SKIN_PROBE:-false}" = true ]; then
     # Calibrated GUI performance stays on Mini; bulk headless nightly runs hosted.
-    ctest --test-dir build --output-on-failure --no-tests=error -R '^perf_regression$'
-    python3 tests/skins/run-skin-probe.py --build-dir build \
+    run_phase performance-tests ctest --test-dir build --output-on-failure --no-tests=error -R '^perf_regression$'
+    run_phase skin-tests python3 tests/skins/run-skin-probe.py --build-dir build \
         --output-dir "$RUNNER_TEMP/dunecity-skin-probe-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
     python3 scripts/check-build-deps.py build
 fi
@@ -253,12 +263,19 @@ if [ "$STABLE" = ON ]; then
     xcrun stapler validate "$RUNNER_TEMP/dunecity-mac-signed-check/dunecity.app"
     python3 - <<'PY'
 import hashlib, json, os, pathlib, subprocess
+def digest(path):
+    h = hashlib.sha256()
+    with path.open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            h.update(block)
+    return h.hexdigest()
 paths = list(pathlib.Path('build').glob('*-macOS.zip')) + list(pathlib.Path('build').glob('*-macOS.dmg'))
 pathlib.Path('build/macos-signing.json').write_text(json.dumps({
     'sourceCommit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
     'identity': 'Developer ID Application: Stefan van der Wel (34X7AYJZ93)',
     'runId': os.environ['GITHUB_RUN_ID'],
-    'sha256': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths},
+    'sha256': {p.name: digest(p) for p in paths},
+    'runAttempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
 }, indent=2) + '\n')
 PY
 else
@@ -278,6 +295,11 @@ if [ "$STABLE" != ON ]; then
     python3 tests/menu/run-menu-probe.py "${POINTER_ARGS[@]}" --prepare-only
 fi
 if [ "$STABLE" = ON ]; then
+    run_phase signed-dmg-verification bash scripts/verify-macos-dmg.sh "build/DuneCity-${VERSION}-macOS.dmg"
+    # Prepare/export before checking console availability, so even an unavailable
+    # desktop preserves the exact producer-built SDK/SDL fixture for recovery.
+    run_phase pointer-preparation python3 tests/menu/run-menu-probe.py "${POINTER_ARGS[@]}" --prepare-only
+    touch build/macos-pointer-pending
     # Keep environment coverage distinct from a game assertion. Own-window NSEvents
     # do not require global event-posting permission, but record that permission.
     export POINTER_OUT
@@ -303,7 +325,7 @@ if not ready:
     raise SystemExit('Packaged GUI coverage BLOCKED: no owned console desktop/display; see environment.json')
 PY
     set +e
-    DUNECITY_NATIVE_POINTER_TEST=1 python3 tests/menu/run-menu-probe.py "${POINTER_ARGS[@]}" > "$POINTER_OUT/wrapper.log" 2>&1
+    run_phase pointer-gate env DUNECITY_NATIVE_POINTER_TEST=1 python3 tests/menu/run-menu-probe.py "${POINTER_ARGS[@]}" > "$POINTER_OUT/wrapper.log" 2>&1
     STATUS=$?
     set -e
     cat "$POINTER_OUT/wrapper.log"
@@ -323,6 +345,7 @@ PY
         for log in "$POINTER_OUT"/run-*.log; do [ ! -f "$log" ] || cat "$log"; done
         exit "$STATUS"
     fi
+    rm -f build/macos-pointer-pending
 fi
 if [ "$DEFER_DMG" = true ]; then
     # Publish only after the real ZIP and producer-bound pointer export succeeded.
@@ -347,6 +370,6 @@ pending.write_text(json.dumps(dict(schema=1, sourceCommit=source, version=versio
 pending.replace(marker)
 PY
 else
-    bash scripts/verify-macos-dmg.sh build/DuneCity-*-macOS.dmg
+    if [ "$STABLE" != ON ]; then bash scripts/verify-macos-dmg.sh build/DuneCity-*-macOS.dmg; fi
 fi
 if [ "$MODE" = release-ready ]; then exit "$INTEGRATION_STATUS"; fi

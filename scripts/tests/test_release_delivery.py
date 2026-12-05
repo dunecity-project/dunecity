@@ -78,9 +78,9 @@ class FeedWorkspaceTests(unittest.TestCase):
                        # HOME is isolated from production keys; retain this test
                        # interpreter's already-importable dependency locations.
                        PYTHONPATH=os.pathsep.join(path for path in sys.path if path))
-            artifacts = [('DuneCity-macOS-DMG', 'DuneCity-1.0.867-macOS.zip'),
-                         ('DuneCity-Windows-Installer', 'DuneCity-1.0.867-Windows-x64.exe'),
-                         ('DuneCity-Linux-Packages', 'DuneCity-1.0.867-Linux-x86_64.AppImage')]
+            artifacts = [('DuneCity-Update-input-macos-arm64', 'DuneCity-1.0.867-macOS.zip'),
+                         ('DuneCity-Update-input-windows-x64', 'DuneCity-1.0.867-Windows-x64.exe'),
+                         ('DuneCity-Update-input-linux-x86_64', 'DuneCity-1.0.867-Linux-x86_64.AppImage')]
             for folder, name in artifacts:
                 archive = temp / 'dunecity-update-input-123-2' / folder / name
                 archive.parent.mkdir(parents=True)

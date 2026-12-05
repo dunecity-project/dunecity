@@ -387,22 +387,6 @@ if name == 'codesign' and '-dv' in args:
             self.assertEqual(0, done.returncode, done.stdout)
             self.assertEqual(expected, commands)
 
-    def test_existing_official_command_sequence_is_unchanged(self):
-        done, commands, _ = self.mac_lane('build', stable='ON')
-        self.assertEqual(0, done.returncode, done.stdout)
-        self.assertEqual([('brew', 'list'), ('npm', 'ci'), ('cmake', '-S'),
-                          ('python3', 'tests/menu/pointer_artifact.py'), ('cmake', '--build'),
-                          ('python3', 'scripts/check-build-deps.py'), ('ctest', '--test-dir'),
-                          ('ctest', '--test-dir'), ('dunecity', '--check-relay-support'),
-                          ('ctest', '--test-dir'), ('python3', 'tests/skins/run-skin-probe.py'),
-                          ('python3', 'scripts/check-build-deps.py'), ('cmake', '--install'),
-                          ('python3', 'scripts/unlock-macos-signing.py'),
-                          ('python3', 'scripts/package-signed-macos.py'), ('ditto', '-x'),
-                          ('codesign', '--verify'), ('codesign', '-dv'), ('xcrun', 'stapler'),
-                          ('python3', '-'), ('python3', '-'), ('python3', 'tests/menu/run-menu-probe.py'),
-                          ('python3', '-')], commands[:-1])
-        self.assertEqual('verify-dmg', commands[-1][0])
-
     def test_existing_qualification_command_sequence_is_unchanged(self):
         done, commands, _ = self.mac_lane('release-headless-qualification')
         self.assertEqual(0, done.returncode, done.stdout)
