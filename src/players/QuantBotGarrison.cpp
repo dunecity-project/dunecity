@@ -103,7 +103,7 @@ ZoneStructure* zoneOnTile(const Map& map, int x, int y) {
 
 /// A soldier can only enter from a tile beside the zone (diagonals too): one in a city block
 /// packed on every side never gets there and was ordered at it again every pass.
-bool hasOpenSide(const Map& map, const ZoneStructure* zone) {
+bool hasOpenSide(const Map& map, const ZoneStructure* zone, const QuantBot* occupancy = nullptr) {
     const Coord at = zone->getLocation();
     const Coord size = zone->getStructureSize();
     for (int y = at.y - 1; y <= at.y + size.y; ++y) {
@@ -111,6 +111,11 @@ bool hasOpenSide(const Map& map, const ZoneStructure* zone) {
             if (x >= at.x && x < at.x + size.x && y >= at.y && y < at.y + size.y) continue;
             if (!map.tileExists(x, y)) continue;
             const Tile* tile = map.getTile(x, y);
+            if (occupancy) {
+                // Known buildings and own/freshly seen vehicles block; hidden infantry stays uncertain.
+                if (!occupancy->planningHasStructure(tile) && !occupancy->planningNonInfantryGroundObject(tile)) return true;
+                continue;
+            }
             if (!tile->hasANonInfantryGroundObject() && tile->infantryNotFull()) return true;
         }
     }
@@ -180,12 +185,17 @@ bool mayEnterOrCapture(const ZoneStructure* zone, const UnitBase* unit) {
 } // namespace
 
 bool QuantBot::spareForZoneGarrison(const UnitBase* unit) const {
+    if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) return false;
     if (unit->getOwner() != getHouse() || !unit->isActive() || !unit->isRespondable()
         || unit->getHealth() * 2 < unit->getMaxHealth() || unit->getAttackMode() == CAPTURE
         || unit->isAttackMoving() || unit->getAttackPos().isValid()
         || unit->getGarrisonRelocationTarget() != NONE_ID
         || unitRole(unit, {UnitRole::Human, UnitRole::Repair, UnitRole::Escort, UnitRole::ColonyGuard,
                            UnitRole::Defence, UnitRole::Wave}) != UnitRole::Free) return false;
+    if (honestEnemyKnowledgeActive()) {
+        const auto* mission = currentGame->getQuantBotMissionAuthority().find(unit->getObjectID());
+        return !defenceContact(mission->target);
+    }
     const auto* target = unit->getTarget();
     return target == nullptr || target->getOwner()->getTeamID() == getHouse()->getTeamID();
 }
@@ -208,7 +218,7 @@ const UnitBase* QuantBot::rushZoneGarrison(const ZoneStructure* zone) {
     if (builderOnly() || !ZoneStructure::garrisonsEnabled()
         || (!wantsGarrisonTactic(force.zoneGarrison) && !wantsGarrisonTactic(force.zoneGarrisonReinforce))
         || zone->getOwner() != getHouse() || zone->getHealth() <= 0
-        || zone->getGarrisonCapacity() <= 0 || !hasOpenSide(getMap(), zone)) return nullptr;
+        || zone->getGarrisonCapacity() <= 0 || !hasOpenSide(getMap(), zone, planningOccupancy())) return nullptr;
     for (const Uint32 id : zone->getGarrison()) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
         if (unit && unit->getHealth() > 0 && unit->getItemID() == Unit_Trooper) return nullptr;
@@ -240,7 +250,8 @@ const UnitBase* QuantBot::rushZoneGarrison(const ZoneStructure* zone) {
                 [](const auto& player) { return dynamic_cast<const HumanPlayer*>(player.get()) != nullptr; })
             || std::any_of(zone->getGarrison().begin(), zone->getGarrison().end(), [&](Uint32 occupant) {
                 const auto* unit = dynamic_cast<const UnitBase*>(getObject(occupant));
-                return !unit || unit->getOwner() != getHouse();
+                return !unit || unit->getOwner() != getHouse()
+                    || (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit));
             })) return nullptr;
         // GarrisonHold (Stefan: "dont give up a level 3 density garrison. others u can give up").
         // A shelter rushed here is threatened within kThreatRadius, well inside GarrisonHoldRadius.
@@ -280,6 +291,23 @@ void QuantBot::updateZoneGarrisons() {
     const int team = house->getTeamID();
     const Map& map = getMap();
     const Uint32 now = getGameCycleCount();
+    const bool honest = honestEnemyKnowledgeActive();
+    const auto* knowledge = honest ? &knownEnemyKnowledge() : nullptr;
+    std::vector<const QuantBotKnowledge::Contact*> knownFighters, knownHostileUnits, knownHostileBuildings, rememberedTargets;
+    // UnitBase::canCaptureStructures by public item type.
+    const auto capturer = [](Uint32 item) {
+        return item == Unit_Soldier || item == Unit_Trooper
+            || (ModManager::instance().isTornieFamilyContentActive() && item == Unit_FlameTrooper);
+    };
+    if (knowledge)
+        for (const auto& [id, c] : knowledge->contacts) {
+            if (!QuantBotKnowledge::retained(c, now) || !QuantBotKnowledge::hostile(c, *currentGame, team)) continue;
+            if (c.structure) knownHostileBuildings.push_back(&c);
+            else if (!isSandwormUnit(c.item)) {
+                knownHostileUnits.push_back(&c);
+                if (c.armed || capturer(c.item)) knownFighters.push_back(&c);
+            }
+        }
     const bool frontEnabled = wantsGarrisonTactic(force.zoneFrontGarrison);
     // GarrisonGrowRelease never acts for a house shared with a human player, who owns its orders.
     const bool growActive = force.garrisonGrowRelease
@@ -313,17 +341,70 @@ void QuantBot::updateZoneGarrisons() {
     int healthyTroopers = 0, captureTroopers = 0;
     std::array<Uint32, kCaptureTrooperReserve> captureDestinations{};
     for (const UnitBase* unit : getUnitList()) {
+        if (honest && unit->getOwner() != house) continue;
         if (unit->getOwner() == house && unit->getItemID() == Unit_Trooper
             && unit->getHealth() * 2 >= unit->getMaxHealth()) ++healthyTroopers;
+        if (honest && unit->getOwner()->getTeamID() != team) continue;
         if (!unit->isActive() || unit->getHealth() <= 0) continue;
         if (unit->getOwner() == house) {
             if (!garrisonSoldier(unit) || !unit->isRespondable()) continue;
+            if (honest && humanControls(unit)) continue;
             if (unit->getGarrisonRelocationTarget() != NONE_ID) {
                 ++pending[unit->getGarrisonRelocationTarget()];
                 continue; // Building-owned physical relocation must not be retargeted by the front.
             }
-            if (unit->getAttackMode() == CAPTURE) {
+            const bool capture = unit->getAttackMode() == CAPTURE;
+            if (honest) {
+                // Only an actual bot-issued mission belongs to this controller: a capture of a
+                // remembered zone (read by ID, so native revalidation cannot hide it) or a walk to a
+                // remembered zone's origin tile (InfantryBeachhead and the recon below). A walk whose
+                // zone is seen again is free for the capture flows; human/Unknown orders are not ours.
+                const bool ours = defenceOrdersAllowed(unit);
+                if (capture && !ours) continue;
+                const auto* mission = ours ? currentGame->getQuantBotMissionAuthority().find(unit->getObjectID()) : nullptr;
+                const QuantBotKnowledge::Contact* c = nullptr;
+                if (mission && capture) {
+                    const auto found = knowledge->contacts.find(mission->target);
+                    if (found != knowledge->contacts.end() && QuantBotKnowledge::hostile(found->second, *currentGame, team))
+                        c = &found->second;
+                } else if (mission && mission->target == NONE_ID) {
+                    for (const auto* known : knownHostileBuildings)
+                        if (isZoneStructure(known->item) && known->location == mission->goal) c = known;
+                }
+                const auto* live = c ? getObject(c->id) : nullptr;
+                const auto* seen = live && currentlyObserves(live, team) ? dynamic_cast<const ZoneStructure*>(live) : nullptr;
+                if (c && (capture || !seen)) {
+                    // Sandbags show the holder only in fresh sight (ZoneStructure::blitToScreen).
+                    const House* holder = seen ? seen->getGarrisonHouse() : nullptr;
+                    const Coord from = unit->getLocation();
+                    const Coord goal(std::clamp(from.x, c->location.x, c->location.x + c->size.x - 1),
+                                     std::clamp(from.y, c->location.y, c->location.y + c->size.y - 1));
+                    const int distance = tenths(blockDistance(from, goal));
+                    auto [it, fresh] = zoneGarrisonProgress_.try_emplace(unit->getObjectID(), now, distance);
+                    if (fresh || distance < it->second.second) it->second = {now, distance};
+                    const char* end = holder != nullptr && holder->getTeamID() != team ? "held_by_other"
+                        : now - it->second.first >= Uint32(MILLI2CYCLES(kNoProgressSeconds * 1000)) ? "no_progress" : nullptr;
+                    if (end == nullptr) {
+                        ++pending[c->id];
+                        onTheirWay.push_back(unit->getObjectID());
+                        if (unit->getItemID() == Unit_Trooper) {
+                            if (captureTroopers < kCaptureTrooperReserve) captureDestinations[captureTroopers] = c->id;
+                            ++captureTroopers;
+                        }
+                        continue;
+                    }
+                    logLine("order_ended", unit, seen, end);
+                    noteBeachheadCrewEnded(unit->getObjectID(), end);
+                    zoneGarrisonProgress_.erase(unit->getObjectID());
+                    if (capture) doSetAttackMode(unit, AREAGUARD);
+                    else doMove2Pos(unit, unit->getX(), unit->getY(), false);
+                    continue;
+                }
+            }
+            if (capture) {
                 const auto* zone = dynamic_cast<const ZoneStructure*>(unit->getTarget());
+                // A forgotten or unseen enemy target is not read through the live pointer.
+                if (honest && zone && zone->getOwner()->getTeamID() != team && !currentlyObserves(zone, team)) zone = nullptr;
                 const House* holder = zone != nullptr ? zone->getGarrisonHouse() : nullptr;
                 const char* end = zone == nullptr ? "no_zone"
                     : holder != nullptr && holder->getTeamID() != team ? "held_by_other" : nullptr;
@@ -361,6 +442,25 @@ void QuantBot::updateZoneGarrisons() {
         if (std::find(onTheirWay.begin(), onTheirWay.end(), it->first) == onTheirWay.end()) it = zoneGarrisonProgress_.erase(it);
         else ++it;
     }
+    const auto enemyNear = [&](const ZoneStructure* zone, int radius) {
+        if (honest)
+            return std::any_of(knownFighters.begin(), knownFighters.end(), [&](const auto* c) {
+                return withinZoneRadius(zone, c->location, radius);
+            });
+        return std::any_of(enemies.begin(), enemies.end(), [&](const UnitBase* enemy) {
+            return withinZoneRadius(zone, enemy->getLocation(), radius);
+        });
+    };
+    const auto mayTake = [&](const ZoneStructure* zone, const UnitBase* unit) {
+        if (honest && zone->getOwner()->getTeamID() != team) {
+            // Every hostile candidate is freshly observed: sandbags/helmets and the civic portrait
+            // are public; relocation bookings and occupant orders/power are not. The submitted
+            // native capture decides actual admission.
+            return unit->canCaptureStructures() && zone->getGarrisonSize() == 0
+                && zone->getCivicOverlay() != ZoneStructure::CivicOverlay::Hospital;
+        }
+        return mayEnterOrCapture(zone, unit);
+    };
 
     // Later front transfers retain first claim on their released crews, not capture duty.
     const size_t fieldPoolSize = soldiers.size();
@@ -377,9 +477,7 @@ void QuantBot::updateZoneGarrisons() {
         const auto incoming = pending.find(zone->getObjectID());
         int unitGuarded = -1, turretGuarded = -1;
         if (inRaidRange && (incoming == pending.end() || incoming->second == 0)) {
-            unitGuarded = int(std::any_of(enemies.begin(), enemies.end(), [&](const UnitBase* enemy) {
-                return withinZoneRadius(zone, enemy->getLocation(), kRaidGuardRadius);
-            }));
+            unitGuarded = int(enemyNear(zone, kRaidGuardRadius));
             if (!unitGuarded)
                 turretGuarded = int(std::any_of(enemyTurrets.begin(), enemyTurrets.end(), [&](Coord turret) {
                     return withinZoneRadius(zone, turret, kRaidTurretRadius);
@@ -433,7 +531,7 @@ void QuantBot::updateZoneGarrisons() {
             if (!withinZoneBounds(zone, at, radius)) continue;
             const FixPoint distance = blockDistance(at, zone->getClosestPoint(at));
             if (distance > radius || distance >= bestDistance) continue;
-            if (!available(soldier) || !mayEnterOrCapture(zone, soldier)) continue;
+            if (!available(soldier) || !mayTake(zone, soldier)) continue;
             best = soldier;
             bestDistance = distance;
         }
@@ -470,6 +568,10 @@ void QuantBot::updateZoneGarrisons() {
                 }
                 if (mapped) points += enemy->isInfantry() && enemy->canCaptureStructures() ? 3 : 1;
             }
+            if (honest)
+                for (const auto* c : knownFighters)
+                    if (withinZoneRadius(zone, c->location, kThreatRadius))
+                        points += capturer(c->item) ? 3 : 1;
             if (points == 0) continue;
             threat[zone->getObjectID()] = points;
             zones[zone->getObjectID()] = zone;
@@ -495,6 +597,7 @@ void QuantBot::updateZoneGarrisons() {
     std::vector<const ZoneStructure*> targets;
     std::vector<const StructureBase*> hostileBuildings; // GarrisonGrowRelease contact, GarrisonHold nearness
     for (const StructureBase* structure : getStructureList()) {
+        if (honest) continue;
         if (structure->getOwner()->getTeamID() == team || !structure->isVisible(team)) continue;
         if (hostilesNeeded) hostileBuildings.push_back(structure);
         enemyBuildings.push_back(structure->getLocation());
@@ -509,11 +612,43 @@ void QuantBot::updateZoneGarrisons() {
             || zone->getCivicOverlay() == ZoneStructure::CivicOverlay::Hospital || !hasOpenSide(map, zone)) continue;
         targets.push_back(zone);
     }
+    if (honest)
+        for (const auto* c : knownHostileBuildings) {
+            enemyBuildings.push_back(c->location);
+            if (c->item == Structure_GunTurret || c->item == Structure_RocketTurret) {
+                enemyTurrets.push_back(c->location);
+                continue;
+            }
+            if (!isZoneStructure(c->item)) continue;
+            const auto* live = getObject(c->id);
+            if (!live || !currentlyObserves(live, team)) {
+                // No fresh crew/capacity knowledge is kept in the ledger: this is one uncertain
+                // public-type capture opportunity, reached by recon rather than a hidden lock.
+                rememberedTargets.push_back(c);
+                continue;
+            }
+            const auto* zone = dynamic_cast<const ZoneStructure*>(live);
+            if (zone && zone->getHealth() > 0 && zone->getGarrisonSize() == 0
+                && zone->getCivicOverlay() != ZoneStructure::CivicOverlay::Hospital
+                && hasOpenSide(map, zone, planningOccupancy())) targets.push_back(zone);
+        }
+    const auto knownHostileNear = [&](const ZoneStructure* zone, int radius) {
+        if (std::any_of(knownHostileUnits.begin(), knownHostileUnits.end(), [&](const auto* c) {
+                return withinZoneRadius(zone, c->location, radius);
+            })) return true;
+        const Coord a = zone->getLocation(), size = zone->getStructureSize();
+        return std::any_of(knownHostileBuildings.begin(), knownHostileBuildings.end(), [&](const auto* c) {
+            const int dx = std::max({0, c->location.x - (a.x + size.x - 1), a.x - (c->location.x + c->size.x - 1)});
+            const int dy = std::max({0, c->location.y - (a.y + size.y - 1), a.y - (c->location.y + c->size.y - 1)});
+            return dx <= radius && dy <= radius && blockDistance(Coord(0, 0), Coord(dx, dy)) <= radius;
+        });
+    };
 
     // GarrisonGrowRelease: every lot the house built itself that it holds or rests keeps an
     // uninterrupted quiet clock; contact stops it. Any visible hostile unit counts, harmless ones too
     // (a Harvester or Carryall is the enemy near). A captured lot is never tracked.
     auto growContact = [&](const ZoneStructure* zone) {
+        if (honest) return zoneGarrisonAttacks_.count(zone->getObjectID()) != 0 || knownHostileNear(zone, kGrowContactRadius);
         return zoneGarrisonAttacks_.count(zone->getObjectID()) != 0
             || std::any_of(hostileUnits.begin(), hostileUnits.end(), [&](const UnitBase* unit) {
                    return withinZoneRadius(zone, unit->getLocation(), kGrowContactRadius);
@@ -525,6 +660,7 @@ void QuantBot::updateZoneGarrisons() {
     // GarrisonHold holds a lot only near the enemy: a visible hostile unit or building within RADIUS
     // of the lot's footprint.
     auto holdNear = [&](const ZoneStructure* zone, int radius) {
+        if (honest) return knownHostileNear(zone, radius);
         return std::any_of(hostileUnits.begin(), hostileUnits.end(), [&](const UnitBase* unit) {
                    return withinZoneRadius(zone, unit->getLocation(), radius);
                })
@@ -642,7 +778,7 @@ void QuantBot::updateZoneGarrisons() {
     };
     frontKnown = frontEnabled && !enemyBuildings.empty();
     for (const auto& [distance, zone] : front)
-        if (zone->getHealth() > 0 && hasOpenSide(map, zone)
+        if (zone->getHealth() > 0 && hasOpenSide(map, zone, planningOccupancy())
             && zone->getGarrisonSize() + pending[zone->getObjectID()] == 0) ++emptyFront;
 
     // An own-zone order follows a moved front too. Existing occupants preserve captured
@@ -660,9 +796,7 @@ void QuantBot::updateZoneGarrisons() {
                         const auto* unit = dynamic_cast<const UnitBase*>(getObject(occupant));
                         return unit && unit->getOwner() == house && unit->getItemID() == Unit_Soldier;
                     })) continue; // A Soldier relieving a captured rear Trooper preserves that ownership.
-            const bool threatened = std::any_of(enemies.begin(), enemies.end(), [&](const UnitBase* enemy) {
-                return blockDistance(enemy->getLocation(), zone->getClosestPoint(enemy->getLocation())) <= kReleaseRadius;
-            });
+            const bool threatened = enemyNear(zone, kReleaseRadius);
             if (threatened) continue;
             logLine("order_ended", soldier, zone, "front_moved");
             --pending[zone->getObjectID()];
@@ -767,9 +901,7 @@ void QuantBot::updateZoneGarrisons() {
             const bool growKeeps = growActive && builtHere && !foreign && density >= kGrowTopDensity && !holdFar;
             const bool upgrade = frontEnabled && isFront && soldiersInside > 1;
             if (foreign || (isFront && !upgrade)) continue;
-            const bool threatened = std::any_of(enemies.begin(), enemies.end(), [&](const UnitBase* enemy) {
-                return withinZoneRadius(zone, enemy->getLocation(), kReleaseRadius);
-            });
+            const bool threatened = enemyNear(zone, kReleaseRadius);
             if (threatened) continue;
             const int keep = captured || upgrade ? 1 : 0;
             if (zone->getGarrisonSize() <= keep) {
@@ -841,7 +973,7 @@ void QuantBot::updateZoneGarrisons() {
         for (const auto& [negPoints, id] : ranked) {
             if (orders >= kMaxOrdersPerPass) break;
             ZoneStructure* zone = zones[id];
-            if (!hasOpenSide(map, zone)) continue;
+            if (!hasOpenSide(map, zone, planningOccupancy())) continue;
             const int want = std::min(zone->getGarrisonCapacity(), (-negPoints + 1) / 2);
             int have = zone->getGarrisonSize() + pending[id];
             while (have < want && orders < kMaxOrdersPerPass) {
@@ -858,7 +990,7 @@ void QuantBot::updateZoneGarrisons() {
         for (const auto& [id, crew] : zoneGrowResting_) {
             if (orders >= kMaxOrdersPerPass) break;
             const auto* zone = dynamic_cast<const ZoneStructure*>(getObject(id));
-            if (!zone || zone->getHealth() <= 0 || !hasOpenSide(map, zone) || !growContact(zone)) continue;
+            if (!zone || zone->getHealth() <= 0 || !hasOpenSide(map, zone, planningOccupancy()) || !growContact(zone)) continue;
             // Stefan: "density 3 = 5, density 2 = 3, density 1 = 1, density 0 (houses) = 0": the crew
             // comes back only to the places the resting lot has now.
             const int want = std::min(static_cast<int>(crew), zone->getGarrisonCapacity());
@@ -878,7 +1010,7 @@ void QuantBot::updateZoneGarrisons() {
         for (const auto& [negPoints, id] : ranked) {
             if (orders >= kMaxOrdersPerPass) break;
             ZoneStructure* zone = zones[id];
-            if (!zone->isGarrisoned() || zone->getGarrisonHouse() != house || !hasOpenSide(map, zone)) continue;
+            if (!zone->isGarrisoned() || zone->getGarrisonHouse() != house || !hasOpenSide(map, zone, planningOccupancy())) continue;
             int have = zone->getGarrisonSize() + pending[id];
             while (have < zone->getGarrisonCapacity() && orders < kMaxOrdersPerPass) {
                 const UnitBase* best = nearest(zone, kReinforceRadius, true);
@@ -897,7 +1029,8 @@ void QuantBot::updateZoneGarrisons() {
     const bool captureChain = wantsGarrisonTactic(force.zoneCaptureChain);
     const bool captureEnabled = captureTake || captureRaid || captureChain;
     const int captureTarget = frontEnabled && captureEnabled
-        ? std::min({kCaptureTrooperReserve, std::max(1, healthyTroopers / 5), static_cast<int>(targets.size())}) : 0;
+        ? std::min({kCaptureTrooperReserve, std::max(1, healthyTroopers / 5),
+            static_cast<int>(targets.size() + rememberedTargets.size())}) : 0;
     const int captureReach = captureChain ? kChainResponderRadius : captureRaid ? kRaidRadius : kOffenceRadius;
     while (captureTroopers < captureTarget && orders < kMaxOrdersPerPass) {
         const UnitBase* best = nullptr;
@@ -920,9 +1053,8 @@ void QuantBot::updateZoneGarrisons() {
             if (captureTake && distance <= kOffenceRadius) {
                 why = "take";
             } else if (captureRaid && distance <= kRaidRadius) {
-                const bool guarded = std::any_of(enemies.begin(), enemies.end(), [&](const UnitBase* enemy) {
-                    return withinZoneRadius(target, enemy->getLocation(), kRaidGuardRadius);
-                }) || std::any_of(enemyTurrets.begin(), enemyTurrets.end(), [&](Coord turret) {
+                const bool guarded = enemyNear(target, kRaidGuardRadius)
+                    || std::any_of(enemyTurrets.begin(), enemyTurrets.end(), [&](Coord turret) {
                     return withinZoneRadius(target, turret, kRaidTurretRadius);
                 });
                 if (!guarded) why = "raid";
@@ -939,6 +1071,49 @@ void QuantBot::updateZoneGarrisons() {
             ++captureTroopers;
         }
     }
+    if (honest && !rememberedTargets.empty()
+        && (captureEnabled || wantsGarrisonTactic(force.zoneCaptureLevy))) {
+        // One uncertain place per retained public zone type. Recon reserves its crew before the
+        // front fills other places; native capture is submitted only after fresh reacquisition.
+        const int reach = wantsGarrisonTactic(force.zoneCaptureLevy) ? kLevyRadius : captureReach;
+        for (const auto* c : rememberedTargets) {
+            if (orders >= kMaxOrdersPerPass) break;
+            if (pending[c->id] > 0) continue;
+            const UnitBase* best = nullptr;
+            FixPoint distance = FixPt_MAX;
+            if (!captureTake && !captureChain && !wantsGarrisonTactic(force.zoneCaptureLevy)) {
+                const auto near = [&](Coord at, int radius) {
+                    const Coord p(std::clamp(at.x, c->location.x, c->location.x + c->size.x - 1),
+                                  std::clamp(at.y, c->location.y, c->location.y + c->size.y - 1));
+                    return blockDistance(at, p) <= radius;
+                };
+                if (std::any_of(knownFighters.begin(), knownFighters.end(), [&](const auto* enemy) {
+                        return near(enemy->location, kRaidGuardRadius);
+                    }) || std::any_of(enemyTurrets.begin(), enemyTurrets.end(), [&](Coord at) {
+                        return near(at, kRaidTurretRadius);
+                    })) continue;
+            }
+            for (const auto* unit : soldiers) {
+                // With the front on, a Trooper walks only as part of the capture reserve.
+                if (!available(unit) || !unit->canCaptureStructures()
+                    || (frontEnabled && unit->getItemID() == Unit_Trooper && captureTroopers >= captureTarget)) continue;
+                const Coord from = unit->getLocation();
+                const Coord at(std::clamp(from.x, c->location.x, c->location.x + c->size.x - 1),
+                               std::clamp(from.y, c->location.y, c->location.y + c->size.y - 1));
+                const auto d = blockDistance(from, at);
+                if (d <= reach && (d < distance || (d == distance && unit->getObjectID() < best->getObjectID()))) {
+                    best = unit; distance = d;
+                }
+            }
+            if (!best) continue;
+            // The remembered origin tile names the walk, so later passes keep it as on its way.
+            doMove2Pos(best, c->location.x, c->location.y, true);
+            used.push_back(best->getObjectID()); ++pending[c->id]; ++orders;
+            if (best->getItemID() == Unit_Trooper) ++captureTroopers;
+            traceDecision("zone_garrison_recon", AITelemetry::Record().set("unit", best->getObjectID())
+                .set("zone", c->id).set("x", c->location.x).set("y", c->location.y).set("uncertain_capacity", 1));
+        }
+    }
 
     // Cover every empty front lot before filling a second place anywhere. Troopers have first
     // claim; one Soldier is the fallback, leaving the remaining places for newly trained Troopers.
@@ -947,7 +1122,7 @@ void QuantBot::updateZoneGarrisons() {
     for (int level = 1; level <= DuneCity::ZoneGarrison::kMaxCapacity && orders < kMaxOrdersPerPass; ++level) {
         for (const auto& [distance, zone] : front) {
             if (orders >= kMaxOrdersPerPass) break;
-            if (zone->getHealth() <= 0 || !hasOpenSide(map, zone) || level > zone->getGarrisonCapacity()) continue;
+            if (zone->getHealth() <= 0 || !hasOpenSide(map, zone, planningOccupancy()) || level > zone->getGarrisonCapacity()) continue;
             const int have = zone->getGarrisonSize() + pending[zone->getObjectID()];
             if (have >= level) continue;
             if (growRests(zone)) {
@@ -966,7 +1141,7 @@ void QuantBot::updateZoneGarrisons() {
     if (frontEnabled && !front.empty() && !house->isGroundUnitLimitReached()) {
         int frontVacancies = 0, availableTroopers = 0, queuedTroopers = 0;
         for (const auto& [distance, zone] : front) {
-            if (zone->getHealth() <= 0 || !hasOpenSide(map, zone)) continue;
+            if (zone->getHealth() <= 0 || !hasOpenSide(map, zone, planningOccupancy())) continue;
             if (growRests(zone)) {
                 noteGrowKept(2, zone);
                 continue;
@@ -1027,7 +1202,7 @@ void QuantBot::updateZoneGarrisons() {
                 occupied += int(zone->isGarrisoned());
                 pendingFront += pending[zone->getObjectID()];
                 if (zone->getHealth() < zone->getMaxHealth()) ++damaged;
-                if (!hasOpenSide(map, zone)) ++blocked;
+                if (!hasOpenSide(map, zone, planningOccupancy())) ++blocked;
                 else { ++accessible; capacity += zone->getGarrisonCapacity(); }
             }
             for (const Uint32 id : zone->getGarrison()) {
@@ -1080,6 +1255,18 @@ void QuantBot::updateZoneGarrisons() {
             const Coord at = soldier->getLocation();
             const ZoneStructure* best = nullptr;
             FixPoint bestDistance = FixPt_MAX;
+            if (honest) {
+                for (const auto* zone : targets) {
+                    if (pending[zone->getObjectID()] > 0 || !mayTake(zone, soldier)) continue;
+                    const auto distance = blockDistance(at, zone->getClosestPoint(at));
+                    if (distance <= kOffenceRadius && (distance < bestDistance
+                        || (distance == bestDistance && zone->getObjectID() < best->getObjectID()))) {
+                        best = zone; bestDistance = distance;
+                    }
+                }
+                if (best) order(soldier, best, "take");
+                continue;
+            }
             for (int y = at.y - kOffenceRadius; y <= at.y + kOffenceRadius; ++y) {
                 for (int x = at.x - kOffenceRadius; x <= at.x + kOffenceRadius; ++x) {
                     const ZoneStructure* zone = zoneOnTile(map, x, y);
@@ -1111,7 +1298,7 @@ void QuantBot::updateZoneGarrisons() {
                 const Coord at = soldier->getLocation();
                 if (!withinZoneBounds(zone, at, radius)) continue;
                 const FixPoint distance = blockDistance(at, zone->getClosestPoint(at));
-                if (distance > radius || !available(soldier) || !mayEnterOrCapture(zone, soldier)) continue;
+                if (distance > radius || !available(soldier) || !mayTake(zone, soldier)) continue;
                 pairs.push_back({distance, zone->getObjectID(), soldier->getObjectID(), zone, soldier});
             }
         }
@@ -1163,11 +1350,7 @@ void QuantBot::updateZoneGarrisons() {
     if (wantsGarrisonTactic(force.zoneCaptureRaid)) {
         std::vector<const ZoneStructure*> unguarded;
         for (const ZoneStructure* zone : targets) {
-            bool guarded = false;
-            for (const UnitBase* enemy : enemies) {
-                const Coord at = enemy->getLocation();
-                if (withinZoneRadius(zone, at, kRaidGuardRadius)) { guarded = true; break; }
-            }
+            bool guarded = enemyNear(zone, kRaidGuardRadius);
             for (const Coord& turret : enemyTurrets) {
                 if (guarded) break;
                 guarded = withinZoneRadius(zone, turret, kRaidTurretRadius);
@@ -1179,7 +1362,7 @@ void QuantBot::updateZoneGarrisons() {
 
     // Levy: keep kLevySoldiers Soldiers in training at the Barracks while enemy zones are there
     // to take, and walk every free Soldier into the nearest one.
-    if (wantsGarrisonTactic(force.zoneCaptureLevy) && !targets.empty()) {
+    if (wantsGarrisonTactic(force.zoneCaptureLevy) && (!targets.empty() || !rememberedTargets.empty())) {
         int levy = 0;
         for (const UnitBase* unit : getUnitList()) {
             if (unit->getOwner() == house && unit->getItemID() == Unit_Soldier && unit->getHealth() > 0) ++levy;

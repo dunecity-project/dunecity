@@ -833,10 +833,22 @@ bool QuantBot::queueFoundedStructure(BuildPass& pass, BuilderTurn& turn, Uint32 
     return true;
 }
 
-// An enemy house that fields aircraft, or that can build Ornithopters from a
-// standing High Tech Factory at its own tech level.
+// Observed aircraft or known potential factory capacity in honest mode; the
+// latter deliberately assumes public nominal capability, not private tech.
 bool QuantBot::enemyAirCapable() const {
     if (!currentGame) return false;
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            const auto* owner = getHouse(contact.owner);
+            if (!owner || owner->isNatives() || !owner->isAlive()
+                || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())
+                || !QuantBotKnowledge::retained(contact, getGameCycleCount())) continue;
+            if (QuantBotInternal::ornithopterItem(contact.item)
+                || (contact.item == Structure_HighTechFactory
+                    && currentGame->objectData.data[Unit_Ornithopter][contact.owner].enabled)) return true;
+        }
+        return false;
+    }
     for (int h = 0; h < NUM_HOUSES; ++h) {
         const House* house = getHouse(h);
         if (!house || house->isNatives() || !house->isAlive()

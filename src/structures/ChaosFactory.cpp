@@ -261,6 +261,7 @@ void ChaosFactory::cancelUnfinishedOrders() {
         refundProductionProgress();
     }
     currentProductionQueue.clear();
+    productionQueueChanged();
     for(BuildItem& item : buildList) {
         item.num = 0;
     }

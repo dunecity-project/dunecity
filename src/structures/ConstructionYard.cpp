@@ -361,6 +361,7 @@ bool ConstructionYard::doCancelReservation(Uint32 reservationID) {
     if(!result.found) {
         return false;
     }
+    productionQueueChanged();
 
     for(BuildItem& buildItem : buildList) {
         if(buildItem.itemID == result.itemID && buildItem.num > 0) {
@@ -508,6 +509,9 @@ void ConstructionYard::takeSharedQueueWork() {
     moved.reservationID = nextReservationID;
     nextReservationID = PlacementReservation::nextReservationID(nextReservationID);
     currentProductionQueue.push_back(moved);
+    donor->productionQueueChanged();
+    currentGame->getQuantBotMissionAuthority().productionChanged(*this,
+        moved.origin.issuer != QuantBotMissionAuthority::UnknownIssuer);
     clearProductionProgress();
     currentProducedItem = moved.itemID;
     reservedPlacementWaitCycles = 0;

@@ -145,6 +145,16 @@ public:
     void onScriptedReinforcement(const UnitBase* unit);
     /// Shared native boundaries reuse this exact switch and fog scope.
     bool honestEnemyKnowledgeActive() const;
+    /// Read-only AI planning view. Native placement remains the execution authority.
+    const QuantBot* planningOccupancy() const { return honestEnemyKnowledgeActive() ? this : nullptr; }
+    bool planningHasStructure(const Tile* tile) const;
+    bool planningHasGroundObject(const Tile* tile) const;
+    bool planningHasCityZone(const Tile* tile) const;
+    const ObjectBase* planningGroundObject(const Tile* tile) const;
+    const ObjectBase* planningNonInfantryGroundObject(const Tile* tile) const;
+    bool planningRefineryAt(const Tile* tile, Coord& at, Coord& size) const;
+    bool planningOkayToPlaceStructure(int x, int y, int w, int h, bool tilesRequired,
+        const House* house, bool ignoreUnits = false, int item = -1) const;
     /// Palace experiments are confined to original spice-bearing Custom maps.
     bool palaceExperimentScope() const;
     bool palaceWeaponDue(bool useKnowledge = true) const;
@@ -288,6 +298,9 @@ public:
     bool customRulesGame() const;
     int campaignHarvesterCeiling() const; // -1 outside policy; zero forbids new workers
     void doProduceItem(const BuilderBase* builder, Uint32 itemID, bool allowEmergencySingle = false) const;
+    /// FogHonestSightings resources: fresh team sight or a shared snapshot at most five minutes old.
+    /// Unknown (including outside the active scope) is distinct from a legitimately seen zero.
+    std::optional<int> knownSpiceAmount(Coord at) const;
 
     void onObjectWasBuilt(const ObjectBase* pObject) override;
     void onDecrementStructures(int itemID, const Coord& location) override;
@@ -337,6 +350,7 @@ private:
     int militaryValueLimit = 0;
     int harvesterLimit = 4;
     int lastCalculatedSpice = 0;
+    bool refreshSpiceEstimate();
     bool campaignAIAttackFlag = false;
     // Legacy squad fields retained for save compatibility; released on first update.
     Uint32 groundSquadPhase = 0, groundSquadStarted = 0, groundSquadNextControl = 0;
@@ -380,8 +394,8 @@ private:
     int campaignRequiredArmy(int configuredThreshold) const;
     bool campaignCombatUnit(const UnitBase* unit) const;
     bool reserveDamagedUnitForRepair(const UnitBase* unit) const;
-    bool campaignLocalContact(const ObjectBase* target) const;
-    bool campaignDefensiveContact(const UnitBase* unit, const ObjectBase* target) const;
+    bool campaignLocalContact(Uint32 targetID) const;
+    bool campaignDefensiveContact(const UnitBase* unit, Uint32 targetID) const;
     bool campaignControlsUnit(const UnitBase* unit);
     bool scoutCampaignFront(const UnitBase* unit);
     void updateCampaignWave();
@@ -468,6 +482,15 @@ private:
 
     void scrambleUnitsAndDefend(const ObjectBase* pIntruder, bool clearingSpice = false,
                                 const ObjectBase* protectedAsset = nullptr);
+    bool defenceOrdersAllowed(const UnitBase* unit) const;
+    const QuantBotKnowledge::Contact* defenceContact(Uint32 id) const;
+    const ObjectBase* observedDefenceTarget(const QuantBotKnowledge::Contact& contact) const;
+    const ObjectBase* threatenedDefenceAsset(const QuantBotKnowledge::Contact& contact, bool allied = false) const;
+    bool localDefenceRequestActive(const UnitBase* unit) const;
+    void scrambleKnownContact(Uint32 id, bool clearingSpice = false, const ObjectBase* protectedAsset = nullptr);
+    void upkeepKnownDefence();
+    Coord defenceSlot(const UnitBase* unit, Coord centre, int radius, std::set<int64_t>& reserved) const;
+    static constexpr int kLocalDamageResponseMs = 30000;
 
     /// Aircraft attacking any building we own — the main base or an outlying
     /// colony — are answered by the units that can actually shoot them down.
@@ -488,7 +511,7 @@ private:
     Coord findAntiAirFiringPosition(const UnitBase* unit, const ObjectBase* victim) const;
     /// Is this rescue still live — the aircraft still attacking something of
     /// ours, or still inside this defender's weapon range?
-    bool airAttackContinues(const UnitBase* defender, const ObjectBase* aircraft) const;
+    bool airAttackContinues(const UnitBase* defender, Uint32 aircraftID) const;
     /// How far a defender will travel to reach an attacked building, and how
     /// many answer one aircraft. Both bound the work this pass can create.
     static constexpr int kAirRescueRadius = 40;
@@ -939,6 +962,7 @@ private:
     /// SingleTarget: the nearest visible live building of \a house that \a unit can reach.
     const StructureBase* campaignHelperTargetStructure(const UnitBase* unit, int house) const;
     void kiteAwayFromThreat(const UnitBase* pUnit, const ObjectBase* pThreat, int desiredRange);
+    void kiteAwayFromThreat(const UnitBase* unit, Coord threatLocation, Uint32 threatID, int desiredRange);
 
     // `emergencyOnBase` reports whether the reported attacker was hitting one of
     // our buildings rather than a worker in the field; a base emergency outranks
@@ -1189,6 +1213,7 @@ private:
     /// nothing and get a fresh scan.
     struct SpiceFieldCache {
         bool valid = false;
+        bool surveyComplete = false;
         std::vector<Coord> tiles;
         std::vector<uint8_t> plain;   // parallel to tiles
         uint64_t builds = 0, hits = 0, invalidations = 0;
@@ -1682,6 +1707,16 @@ private:
     bool currentlyObserves(const ObjectBase* object, int team, bool requireCurrent = false) const;
     friend class QuantBotMissionAuthority;
     const QuantBotKnowledge::Team& knownEnemyKnowledge() const;
+    static Coord knownObjectivePoint(const QuantBotKnowledge::Contact& contact, Coord from);
+    bool knownObjectiveReachable(const UnitBase* unit, const QuantBotKnowledge::Contact& contact) const;
+    bool armyPlanningPassable(const UnitBase* unit, Coord at) const;
+    bool planningSpiceBloom(Coord at) const;
+    bool armyPlanningRoad(Coord at) const;
+    const ObjectBase* observedArmyTarget(const UnitBase* unit) const;
+    const QuantBotKnowledge::Contact* knownOffensiveObjective(const UnitBase* unit, int team = -1,
+                                                              int house = -1, int group = -1) const;
+    const QuantBotKnowledge::Contact* alliedOffensiveContact(bool synchronised) const;
+    bool advanceKnownObjective(const UnitBase* unit, const QuantBotKnowledge::Contact* contact, bool forced = false);
     /// Legacy OFF-path army memory. Honest mode reads the shared team ledger instead.
     struct Sighting { int64_t value = 0; Uint32 cycle = 0; };
     std::map<Uint32, Sighting> enemySightings;
@@ -1988,6 +2023,7 @@ private:
     int airliftFreeCarryalls() const;
     Coord airliftHome();
     bool orderAirlift(const UnitBase* unit, Coord drop, AirliftKind kind, Uint32 objective = NONE_ID);
+    bool airliftOrdersAllowed(const UnitBase* unit) const;
     /// A live, standing vehicle of ours that no Carryall or Repair Yard has a claim on.
     bool airliftable(const UnitBase* unit) const;
     bool squadRetreatActive() const;
@@ -1995,8 +2031,8 @@ private:
     bool airliftHarvesterDropActive() const;
     /// SquadRetreatAirlift: a withdrawal to \a destination by Carryall instead of on the ground.
     bool airliftRetreatByAir(const UnitBase* unit, Coord destination);
-    /// AirliftBaseDefence / AirliftHarvesterDefence: fly \a unit to the attacker \a aim.
-    bool airliftDefender(const UnitBase* unit, const ObjectBase* aim, bool worker);
+    /// AirliftBaseDefence / AirliftHarvesterDefence: fly to the known attacker \a objective.
+    bool airliftDefender(const UnitBase* unit, Uint32 objective, bool worker);
     Coord airliftFrontTarget() const;
     QuantBotKnowledge::Contact airliftRaidTarget(AirliftKind kind, Coord near, int maxTiles) const;
     bool planAirliftRaid();
@@ -2062,6 +2098,7 @@ private:
     void updateHuntParties();
     /// A member was hit: a gathering, marching or reforming party releases into the fight.
     void huntPartyMemberHit(const UnitBase* unit, const ObjectBase* damager);
+    void huntPartyMemberHit(const UnitBase* unit, Uint32 damagerID);
     /// Ends a party; \a hunt gives its idle members engine Hunt (as None would have).
     void dissolveHuntParty(BlobParty& party, bool hunt, const char* reason);
     void releaseHuntParty(BlobParty& party, Coord contact, const char* reason);
@@ -2227,6 +2264,7 @@ private:
     /// launcher's band, never its whole range: an outranged enemy at the edge of
     /// that range is a target, not a threat.
     int launcherEscapeRange(const UnitBase* launcher, const ObjectBase* threat) const;
+    int launcherEscapeRange(const UnitBase* launcher, const QuantBotKnowledge::Contact& threat) const;
     /// The enemy a hunting launcher has to step away from this pass (the escape's own
     /// choice: \a knownThreat if it qualifies, else the nearest qualifying enemy in a bounded
     /// tile box, lowest id on ties), or nullptr when the escape does not apply. \a desiredRange
@@ -2240,6 +2278,7 @@ private:
     /// true when this pass belongs to the escape.
     bool escapeCloseThreatWhileHunting(const UnitBase* launcher,
                                        const ObjectBase* knownThreat = nullptr);
+    bool escapeKnownThreatWhileHunting(const UnitBase* launcher, Uint32 knownThreatID = NONE_ID);
     /// One of this house's colonies: a core building, the core buildings
     /// clustered with it and the living emplacements that actually reach it.
     /// Derived once per search from the structure list, so "colony" means a real
@@ -2697,6 +2736,7 @@ private:
     bool findPollutionRelocation(Uint32& zoneID, Coord& site, int& harm, int& newHarm);
     int parkSourceLotGain(const DuneCity::ParkTerrainPolicy& terrain, int cx, int cy, int strength,
                           Coord skip = Coord::Invalid()) const;
+    DuneCity::ParkTerrainPolicy knownParkTerrain() const;
     DuneCity::ParkTerrainPolicy plannedParkTerrain() const;
     bool parkKeepsPassage(int x, int y) const;
     bool turretClustersActive() const;

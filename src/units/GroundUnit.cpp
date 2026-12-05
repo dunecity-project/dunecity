@@ -209,7 +209,9 @@ void GroundUnit::cancelCarryallPickup() {
         // Release both sides immediately. Otherwise cancelling and rebooking in the same
         // cycle leaves the first aircraft targeting a passenger promised to another aircraft.
         auto* carryall = dynamic_cast<Carryall*>(currentGame->getObjectManager().getObject(bookedCarrier));
-        if(carryall != nullptr && carryall->getTarget() == this) {
+        if(carryall != nullptr
+            && currentGame->getQuantBotMissionAuthority().mayReleaseCarrierBooking(*currentGame, *this, *carryall)
+            && carryall->getTarget() == this) {
             carryall->setTarget(nullptr);
         }
         bookCarrier(nullptr);
@@ -231,7 +233,9 @@ void GroundUnit::releaseReplacementPickup(const UnitBase* keepCarrier) {
     }
 
     auto* other = dynamic_cast<Carryall*>(currentGame->getObjectManager().getObject(bookedCarrier));
-    if(other != nullptr && other->getTarget() == this) {
+    if(other != nullptr
+        && currentGame->getQuantBotMissionAuthority().mayReleaseCarrierBooking(*currentGame, *this, *other)
+        && other->getTarget() == this) {
         other->setTarget(nullptr);
     }
     bookCarrier(nullptr);
@@ -275,6 +279,7 @@ Carryall* GroundUnit::findFreeCarrier() const {
             continue;  // Already leaving the map.
         }
 
+        if(!currentGame->getQuantBotMissionAuthority().canBookCarrier(*currentGame, *this, *unit)) continue;
         auto* carryall = static_cast<Carryall*>(unit);
         if(carryall->isBooked()) {
             continue;
@@ -330,6 +335,7 @@ bool GroundUnit::requestCarryall() {
             carryall->setTarget(this);
             carryall->clearPath();
             bookCarrier(carryall);
+            currentGame->getQuantBotMissionAuthority().acceptedCarrierBooking(*currentGame, *this, *carryall);
 
             //setDestination(&location);    //stop moving, and wait for carryall to arrive
 
@@ -361,6 +367,7 @@ bool GroundUnit::requestCarryallRescue() {
     carryall->setTarget(this);
     carryall->clearPath();
     bookCarrier(carryall);
+    currentGame->getQuantBotMissionAuthority().acceptedCarrierBooking(*currentGame, *this, *carryall);
     // Only now that a carrier is actually on its way does this become a transport wait, which is
     // the state Carryall::pickupTarget() and checkPos() already understand.
     doSetAttackMode(CARRYALLREQUESTED);

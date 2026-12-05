@@ -10,6 +10,17 @@ using TeamKnowledgeProbe::contact;
 using MissionKnowledgeProbe::observes;
 using MissionKnowledgeProbe::until;
 
+UnitBase* ralliedAircraft(World& w, Coord at = Coord(8, 14)) {
+    auto* air = spawn(*w.own, Unit_Ornithopter, at);
+    const Coord rally = at + Coord(2, 0);
+    w.bot->doMove2Pos(air, rally.x, rally.y, false);
+    until(*w.game, 5000, [&] { return air->getLocation() == rally; },
+          "Eligible aircraft never completed its actual accepted bot rally");
+    MissionKnowledgeProbe::claimed(*w.game, *air, *w.bot);
+    require(w.bot->defenceOrdersAllowed(air), "Rallied aircraft retained a queued or Human order");
+    return air;
+}
+
 void strike(World& w) {
     const auto& config = w.bot->botConfig();
     w.bot->tryLaunchOrnithopterStrike(config.getSettings(int(w.bot->difficulty)), config);
@@ -19,14 +30,26 @@ void visibleSortie() {
     World w(true, true);
     const int team = w.own->getTeamID();
     auto* unknown = spawn(*w.enemy, Unit_Tank, Coord(18, 16));
-    auto* air = spawn(*w.own, Unit_Ornithopter, Coord(8, 14));
+    auto* air = ralliedAircraft(w);
     const Coord start = air->getLocation();
     const Uint32 prey = w.tracked->getObjectID();
     until(*w.game, 2000, [&] { return observes(*w.tracked, team); }, "Sortie positive control never became visible");
     require(!observes(*unknown, team), "Unknown sortie control was already observed");
+    auto* unclaimed = spawn(*w.own, Unit_Ornithopter, Coord(8, 16));
+    auto* queued = spawn(*w.own, Unit_Ornithopter, Coord(8, 18));
+    MissionKnowledgeProbe::moveCommand(*w.bot, *queued, Coord(14, 18));
+    MissionKnowledgeProbe::queueMove(*w.bot, *queued, Coord(16, 18));
+    MissionKnowledgeProbe::unclaimed(*w.game, *unclaimed);
+    MissionKnowledgeProbe::claimed(*w.game, *queued, *w.bot);
+    require(queued->getOrderQueue().size() == 2, "Queued aircraft control has no accepted native route");
+    const auto unknownOrders = MissionKnowledgeProbe::orderBytes(*unclaimed);
+    const auto queuedOrders = MissionKnowledgeProbe::orderBytes(*queued);
     strike(w);
     require(air->target.getObjectID() == prey && air->getAttackMode() == STOP && air->wasForced(),
             "Actual chooser failed to dispatch an explicit sortie at observed prey");
+    require(MissionKnowledgeProbe::orderBytes(*unclaimed) == unknownOrders
+        && MissionKnowledgeProbe::orderBytes(*queued) == queuedOrders,
+        "Air chooser replaced an Unknown aircraft or its accepted queued flight");
     auto* nearer = spawn(*w.enemy, Unit_Tank, Coord(29, 30));
     advance(*w.game, 32);
     require(observes(*nearer, team), "Held-sortie competing prey was not visible");
@@ -37,18 +60,19 @@ void visibleSortie() {
           "Chooser-dispatched aircraft never damaged its actual native prey");
     require(air->getLocation() != start && !w.bot->knownEnemyKnowledge().contacts.count(unknown->getObjectID()),
             "Sortie never flew or included unknown prey");
-    w.bot->onHumanUnitOrder(air->getObjectID());
+    MissionKnowledgeProbe::moveCommand(MissionKnowledgeProbe::humanFor(*w.own), *air, air->getLocation() + Coord(2, 0));
+    MissionKnowledgeProbe::unclaimed(*w.game, *air);
     const auto human = MissionKnowledgeProbe::orderBytes(*air);
     strike(w);
     require(MissionKnowledgeProbe::orderBytes(*air) == human, "Air planner replaced a human aircraft order");
-    SDL_Log("AIR_KNOWLEDGE_CASE: phase=visible_sortie unknown_excluded=1 held=1 flight_damage=1 human_preserved=1");
+    SDL_Log("AIR_KNOWLEDGE_CASE: phase=visible_sortie unknown_excluded=1 unknown_queued_orders_preserved=1 held=1 flight_damage=1 human_preserved=1");
 }
 
 void intentAndConfirmedHit() {
     World w(true, true);
     w.bot->difficulty = QuantBot::Difficulty::Easy;
     auto* base = place(*w.own, Structure_ConstructionYard, Coord(27, 27));
-    auto* air = spawn(*w.own, Unit_Ornithopter, Coord(8, 14));
+    auto* air = ralliedAircraft(w);
     until(*w.game, 2000, [&] { return observes(*w.tracked, w.own->getTeamID()); }, "Intent control was not seen");
     w.tracked->doAttackObject(base, true);
     strike(w);
@@ -77,7 +101,7 @@ void rememberedLauncher() {
     place(*w.own, Structure_WindTrap, Coord(8, 12)); // An inland return point keeps the native loitering flight on-map.
     const int team = w.own->getTeamID();
     auto* launcher = spawn(*w.enemy, Unit_Launcher, Coord(30, 32));
-    auto* air = spawn(*w.own, Unit_Ornithopter, Coord(8, 14));
+    auto* air = ralliedAircraft(w);
     until(*w.game, 2000, [&] { return observes(*launcher, team); }, "Launcher positive control was never seen");
     strike(w);
     require(air->target.getObjectID() == NONE_ID, "A lone aircraft entered observed launcher cover");
@@ -98,7 +122,7 @@ void rememberedLauncher() {
     strike(w);
     require(MissionKnowledgeProbe::orderBytes(*air) == held, "Hidden launcher death erased remembered safety cover");
     require(air->isActive() && currentGameMap->tileExists(air->getLocation()), "Recon control aircraft left the world before wing assembly");
-    for (int i = 0; i < 3; ++i) spawn(*w.own, Unit_Ornithopter, air->getLocation() + Coord(i, 0));
+    for (int i = 0; i < 3; ++i) ralliedAircraft(w, air->getLocation() + Coord(i, 0));
     strike(w);
     require(air->target.getObjectID() == NONE_ID && air->getDestination() == remembered.location,
         ("Affordable wing did not recon the remembered launcher; target=" + std::to_string(air->target.getObjectID())
@@ -122,7 +146,7 @@ void rememberedBuilding() {
     auto* rocket = place(*w.enemy, Structure_RocketTurret, Coord(29, 31));
     auto* target = place(*w.enemy, Structure_WindTrap, Coord(31, 31));
     auto* unknown = place(*w.enemy, Structure_WindTrap, Coord(17, 16));
-    auto* air = spawn(*w.own, Unit_Ornithopter, Coord(8, 14));
+    auto* air = ralliedAircraft(w);
     until(*w.game, 2000, [&] { return observes(*rocket, team) && observes(*target, team); }, "Building positive controls were not seen");
     strike(w);
     const Uint32 rocketID = rocket->getObjectID(), targetID = target->getObjectID();
@@ -134,7 +158,7 @@ void rememberedBuilding() {
     rocket->destroy(); rocket = nullptr;
     target->destroy(); target = nullptr;
     advance(*w.game, ForceConcentrationPolicy::kSightingMemoryMs + 1000);
-    air = spawn(*w.own, Unit_Ornithopter, Coord(8, 14));
+    air = ralliedAircraft(w);
     strike(w);
     require(air->target.getObjectID() == NONE_ID && contact(w.bot->knownEnemyKnowledge(), rocketID).structure
         && w.bot->findBestDeathHandTarget(w.enemy->getHouseID()) == aim,
@@ -157,8 +181,11 @@ void antiAirAndLegacy() {
         World w(true, true);
         auto* base = place(*w.own, Structure_ConstructionYard, Coord(27, 27));
         auto* defender = spawn(*w.own, Unit_Launcher, Coord(26, 30));
-        auto* air = spawn(*w.enemy, Unit_Ornithopter, Coord(30, 32));
         w.bot->doSetAttackMode(defender, STOP);
+        w.bot->doMove2Pos(defender, 26, 29, false);
+        until(*w.game, 5000, [&] { return defender->getLocation() == Coord(26, 29); },
+              "AA control never completed its actual accepted bot rally");
+        auto* air = spawn(*w.enemy, Unit_Ornithopter, Coord(30, 32));
         air->doSetAttackMode(STOP);
         const Uint32 id = air->getObjectID();
         until(*w.game, 2000, [&] { return observes(*air, w.own->getTeamID()); }, "AA aircraft was not seen");

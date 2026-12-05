@@ -777,7 +777,9 @@ void UnitBase::destroy() {
     delete this;
 }
 
-void UnitBase::deviate(House* newOwner, Uint32 deviatorObjectID) {
+void UnitBase::deviate(House* newOwner, Uint32 deviatorObjectID,
+                       const QuantBotMissionAuthority::Origin& captureOrigin) {
+    const bool ownershipChanged = owner != newOwner;
     QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     revalidateMissionTarget();
     const bool family = ModManager::instance().isTornieFamilyContentActive();
@@ -786,6 +788,7 @@ void UnitBase::deviate(House* newOwner, Uint32 deviatorObjectID) {
     leaveFormation();
     if(newOwner->getHouseID() == originalHouseID) {
         quitDeviation();
+        if(ownershipChanged) currentGame->getQuantBotMissionAuthority().created(*currentGame, *this, captureOrigin);
         return;
     } else {
         removeFromSelectionLists();
@@ -833,6 +836,8 @@ void UnitBase::deviate(House* newOwner, Uint32 deviatorObjectID) {
     }
     deviationEpisode.deviatorObjectID = deviatorObjectID;
     DeviationReward::recordCapture(*this, deviationEpisode, refresh);
+    // Never ask the (possibly dead, recaptured or Human-controlled) shooter at impact.
+    if(ownershipChanged) currentGame->getQuantBotMissionAuthority().created(*currentGame, *this, captureOrigin);
 }
 
 void UnitBase::transferOwnership(House* newOwner) {

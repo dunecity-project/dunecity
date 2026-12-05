@@ -48,7 +48,7 @@ if not WINDOWS:
 
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / 'tests/performance'))
-from probe_profile import copy_revisions, discard_profile_assets, headless_mod_reader, native_performance_lease, prune_runs, remove_tree, shared_headless_mods  # noqa: E402
+from probe_profile import copy_revisions, discard_profile_assets, headless_mod_reader, native_performance_lease, prune_runs, remove_tree, restore_fixture_revisions, shared_headless_mods  # noqa: E402
 
 
 def run_strategy_processes(command, runs, workers, timeout, *, pass_fds=()):
@@ -439,7 +439,7 @@ parser.add_argument('--fog-honest-probe', metavar='MODE',
                     help='Observe native team vision and QuantBot army sighting consumers')
 parser.add_argument('--team-knowledge-probe', action='store_true',
                     help='Assert native team-ledger visibility, memory expiry and sharing/isolation')
-parser.add_argument('--quantbot-mission-knowledge-probe', choices=('assert', 'scope'),
+parser.add_argument('--quantbot-mission-knowledge-probe', choices=('assert', 'scope', 'starting'),
                     help='Assert native accepted mission/queued origins, lawful targeting/recon and save/scope isolation')
 parser.add_argument('--harvester-knowledge-probe', action='store_true',
                     help='Assert knowledge-bound harvester and airlift raid choices through native dispatch')
@@ -447,6 +447,16 @@ parser.add_argument('--air-knowledge-probe', action='store_true',
                     help='Assert knowledge-bound air coverage and choices through native dispatch')
 parser.add_argument('--palace-placement-knowledge-probe', action='store_true',
                     help='Assert origin-aware Palace goals and knowledge-only colony placement planning')
+parser.add_argument('--damage-knowledge-probe', action='store_true',
+                    help='Assert contact-bound damage and defence through native dispatch')
+parser.add_argument('--build-knowledge-probe', action='store_true',
+                    help='Assert knowledge-only counter production, placement and park sources')
+parser.add_argument('--city-knowledge-probe', action='store_true',
+                    help='Assert knowledge-bound captures, bloom decisions and Palace worm orders')
+parser.add_argument('--support-knowledge-probe', action='store_true',
+                    help='Assert earned city fields, safe native worker control and unseen-threat equality')
+parser.add_argument('--objective-knowledge-probe', action='store_true',
+                    help='Assert observed offensive objectives, bounded recon and grouped no-enemy scouting')
 parser.add_argument('--research-lab-ai-probe', action='store_true',
                     help='Verify tech-1 QuantBot lab legality, paid placement and Normal research '
                          'completion with hashed progression off/on, Builder and Defend controls')
@@ -797,6 +807,16 @@ if args.vanilla_quantbot_config:
     profile_config = out / 'profile/config'
     profile_config.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(args.vanilla_quantbot_config, profile_config / 'QuantBot Config.ini')
+if args.quantbot_mission_knowledge_probe == 'starting':
+    profile_config = out / 'profile/config'
+    profile_config.mkdir(parents=True, exist_ok=True)
+    path = profile_config / 'QuantBot Config.ini'
+    rules = configparser.ConfigParser(strict=False, interpolation=None)
+    rules.optionxform = str
+    rules.read(path if path.exists() else root / 'config/QuantBot Config.ini.default')
+    rules['Force Concentration']['FogHonestSightings'] = '1'
+    with path.open('w', encoding='utf-8') as stream:
+        rules.write(stream)
 if not args.keep_profile_assets:
     # Success or failure, the profile's regenerated bulk is never evidence; logs, saves,
     # replays and the AI decision log stay.
@@ -1272,9 +1292,18 @@ if args.team_knowledge_probe: env['BALANCE_TEAM_KNOWLEDGE_PROBE'] = '1'
 if args.quantbot_mission_knowledge_probe:
     env['BALANCE_MISSION_KNOWLEDGE_PROBE'] = args.quantbot_mission_knowledge_probe
     env['BALANCE_MISSION_KNOWLEDGE_OLD_SAVE'] = str(root / 'tests/units/fixtures/save-9854-orders.dls')
+    if args.quantbot_mission_knowledge_probe == 'assert':
+        earlier = root / 'tests/units/fixtures/save-9925-schema2-orders.dls'
+        restore_fixture_revisions(out/'profile', [earlier])
+        env['BALANCE_MISSION_KNOWLEDGE_SCHEMA2_SAVE'] = str(earlier)
 if args.harvester_knowledge_probe: env['BALANCE_HARVESTER_KNOWLEDGE_PROBE'] = '1'
 if args.air_knowledge_probe: env['BALANCE_AIR_KNOWLEDGE_PROBE'] = '1'
 if args.palace_placement_knowledge_probe: env['BALANCE_PALACE_PLACEMENT_KNOWLEDGE_PROBE'] = '1'
+if args.damage_knowledge_probe: env['BALANCE_DAMAGE_KNOWLEDGE_PROBE'] = '1'
+if args.build_knowledge_probe: env['BALANCE_BUILD_KNOWLEDGE_PROBE'] = '1'
+if args.city_knowledge_probe: env['BALANCE_CITY_KNOWLEDGE_PROBE'] = '1'
+if args.support_knowledge_probe: env['BALANCE_SUPPORT_KNOWLEDGE_PROBE'] = '1'
+if args.objective_knowledge_probe: env['BALANCE_OBJECTIVE_KNOWLEDGE_PROBE'] = '1'
 if args.infantry_lanes_probe: env['BALANCE_INFANTRY_LANES_PROBE'] = '1'
 if args.strict_squads_probe: env['BALANCE_STRICT_SQUADS_PROBE'] = '1'
 if args.garrison_military_cap_probe: env['BALANCE_GARRISON_MILITARY_CAP_PROBE'] = '1'
@@ -1407,7 +1436,12 @@ if args.quantbot_mission_knowledge_probe:
     sys.exit(0)
 for enabled, prefix in ((args.harvester_knowledge_probe, 'HARVESTER_KNOWLEDGE'),
                         (args.air_knowledge_probe, 'AIR_KNOWLEDGE'),
-                        (args.palace_placement_knowledge_probe, 'PALACE_PLACEMENT_KNOWLEDGE')):
+                        (args.palace_placement_knowledge_probe, 'PALACE_PLACEMENT_KNOWLEDGE'),
+                        (args.damage_knowledge_probe, 'DAMAGE_KNOWLEDGE'),
+                        (args.build_knowledge_probe, 'BUILD_KNOWLEDGE'),
+                        (args.city_knowledge_probe, 'CITY_KNOWLEDGE'),
+                        (args.support_knowledge_probe, 'SUPPORT_KNOWLEDGE'),
+                        (args.objective_knowledge_probe, 'OBJECTIVE_KNOWLEDGE')):
     if not enabled:
         continue
     passed = [line for line in run_lines if prefix + '_PASS:' in line]

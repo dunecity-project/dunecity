@@ -705,6 +705,31 @@ void alliedRosterAndRelease() {
         && !game.getQuantBotMissionAuthority().queuedIssuers.count(soldierID),
         "Completed native capture failed its owner/old-object/current-and-queue authority release");
     SDL_Log("MISSION_KNOWLEDGE_CASE: phase=allied_public_roster_capture_death legitimate_follow_moved=1 conversion_released=1 death_released=1 native_capture_completed=1");
+
+    // A real gas shot keeps its accepted issuer after an actual Human takeover of the gun.
+    auto* deviator = spawn(*world.own, Unit_Deviator, Coord(38, 34));
+    auto* prey = spawn(*world.enemy, Unit_Tank, Coord(42, 34));
+    until(game, 2000, [&] { return observes(*prey, team); }, "Gas capture prey never entered legitimate native sight");
+    for (int attempt = 0; attempt < 32 && prey->getOwner() != world.own; ++attempt) {
+        world.bot->doAttackObject(deviator, prey, true);
+        Bullet* shot = nullptr;
+        until(game, 5000, [&] {
+            for (auto* bullet : bulletList)
+                if (bullet->getBulletID() == Bullet_DRocket && bullet->shooterID == deviator->getObjectID()) {
+                    shot = bullet; return true;
+                }
+            return false;
+        }, "Accepted bot Deviator attack never fired a native conversion rocket");
+        require(shot->captureOrigin.bot && shot->captureOrigin.issuer == world.bot->getPlayerID(),
+                "Native conversion shot did not snapshot its accepted at-fire controller");
+        execute(game, Command(humanFor(*world.own).getPlayerID(), CMD_UNIT_SETMODE, deviator->getObjectID(), HOLD));
+        unclaimed(game, *deviator);
+        until(game, 5000, [&] { return std::find(bulletList.begin(), bulletList.end(), shot) == bulletList.end(); },
+              "Native gas rocket never completed its unchanged flight/impact");
+    }
+    require(prey->getOwner() == world.own, "Real gas eligibility/chance/impact never converted the native prey");
+    claimed(game, *prey, *world.bot);
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=capture_at_fire actual_shot_and_conversion=1 human_takeover_before_impact=1");
 }
 
 
@@ -853,24 +878,29 @@ void persistentMissionRoundtrip() {
     SDL_Log("MISSION_KNOWLEDGE_CASE: phase=live_save_continuation tail_cycles=1600 complete_world_and_missions_equal=1 native_observer_animation_equal_and_advanced=1 frozen_contacts=1 mixed_invalid_queue_dispatch=1 recon_moved=1");
 }
 
-void pre9925LoadsUnclaimed() {
-    const char* path = std::getenv("BALANCE_MISSION_KNOWLEDGE_OLD_SAVE");
-    require(path && *path, "Missing retained genuine pre-9925 mission/order save fixture");
-    Fixture old{GameInitSettings(path)};
-    auto& game = *old.game;
-    require(game.getLoadedSavegameVersion() == 9854 && game.getLoadedSavegameVersion() < 9925
-        && !unitList.empty() && !structureList.empty(), "Legacy control is not the true pre-9925 native world");
-    require(game.getQuantBotMissionAuthority().empty(), "Pre-9925 Game load invented current/queued authority");
-    int orders = 0;
-    for (const auto* actor : unitList) {
-        unclaimed(game, *actor);
-        orders += actor->target.getObjectID() != NONE_ID || !actor->getOrderQueue().empty()
-            || (actor->getDestination().isValid() && actor->getDestination() != actor->getLocation());
+void earlierSavesLoadUnclaimed() {
+    // The second fixture is the committed 9854 fixture natively resaved by schema-2 writer 8e6e7346c8.
+    for (const auto& [key, version] : {
+        std::pair{"BALANCE_MISSION_KNOWLEDGE_OLD_SAVE", Uint32(9854)},
+        std::pair{"BALANCE_MISSION_KNOWLEDGE_SCHEMA2_SAVE", Uint32(9925)}}) {
+        const char* path = std::getenv(key);
+        require(path && *path, "Missing retained genuine earlier mission/order save fixture");
+        Fixture old{GameInitSettings(path)};
+        auto& game = *old.game;
+        require(game.getLoadedSavegameVersion() == version && !unitList.empty() && !structureList.empty(),
+                "Earlier-save control is not its genuine native world");
+        require(game.getQuantBotMissionAuthority().empty(), "Earlier Game load invented current/queued authority");
+        int orders = 0;
+        for (const auto* actor : unitList) {
+            unclaimed(game, *actor);
+            orders += actor->target.getObjectID() != NONE_ID || !actor->getOrderQueue().empty()
+                || (actor->getDestination().isValid() && actor->getDestination() != actor->getLocation());
+        }
+        if (version < 9925) require(orders > 0, "Pre-9925 legacy control contains no real existing orders");
+        require(game.getQuantBotKnowledge().empty(), "Earlier save fabricated enemy knowledge from hidden native objects");
+        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=earlier_save_unclaimed version=%u units=%zu existing_orders=%d",
+                game.getLoadedSavegameVersion(), unitList.size(), orders);
     }
-    require(orders > 0, "Pre-9925 legacy control contains no real existing orders");
-    require(game.getQuantBotKnowledge().empty(), "Pre-9925 save fabricated enemy knowledge from hidden native objects");
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=true_pre9925_save_unclaimed version=%u units=%zu existing_orders=%d",
-            game.getLoadedSavegameVersion(), unitList.size(), orders);
 }
 
 
@@ -981,6 +1011,90 @@ template<class Edit> GameInitSettings coopResume(const std::string& savedBytes, 
 std::string saveGame(Game& game) {
     OMemoryStream out; out.open(); game.saveGame(out);
     return {out.getData(), out.getDataLength()};
+}
+
+void acceptedProductionOrigins() {
+    std::string checkpoint, origins, idleCheckpoint;
+    Uint32 factoryID, aiWorkerID, humanWorkerID;
+    {
+        NativeWorld world(specializedInit("vanilla", HOUSE_HARKONNEN, true), HOUSE_HARKONNEN);
+        auto& game = *world.game;
+        place(*world.own, Structure_WindTrap, Coord(8, 12));
+        place(*world.own, Structure_WindTrap, Coord(11, 12));
+        place(*world.own, Structure_Refinery, Coord(8, 15));
+        auto* factory = static_cast<BuilderBase*>(place(*world.own, Structure_HeavyFactory, Coord(11, 8)));
+        factoryID = factory->getObjectID();
+        const auto* offer = factory->getBuildItem(Unit_Harvester);
+        require(offer && world.own->hasPower() && world.own->getCredits() >= 2 * offer->price
+            && factory->isActive() && factory->isAvailableToBuild(Unit_Harvester)
+            && !factory->isUnitLimitReached(Unit_Harvester) && world.own->getNumItems(Unit_Harvester) == 0,
+            "Native production proof lacks power, funds, tech/prerequisites, capacity or an empty worker baseline");
+        world.bot->doProduceItem(factory, Unit_Harvester);
+        execute(game, Command(humanFor(*world.own).getPlayerID(), CMD_BUILDER_PRODUCEITEM, factoryID, Unit_Harvester, 0));
+        require(factory->getProductionQueueSize() == 2, "Real bot/Human purchase inputs did not both enter the native factory queue");
+        const auto first = factory->getProductionQueue().begin(), second = std::next(first);
+        require(first->origin.bot && first->origin.issuer == world.bot->getPlayerID()
+            && !second->origin.bot && second->origin.issuer == humanFor(*world.own).getPlayerID(),
+            "Accepted production entries lost their actual distinct controllers before completion");
+        until(game, 2000, [&] { return factory->getProductionProgress() > 0; }, "Funded native factory never paid into its pending order");
+        origins = authorityBytes(game);
+        checkpoint = saveGame(game);
+    }
+    {
+        NativeWorld resumed(coopResume(checkpoint, [](auto&) {}), HOUSE_HARKONNEN);
+        auto& game = *resumed.game;
+        auto* factory = dynamic_cast<BuilderBase*>(game.getObjectManager().getObject(factoryID));
+        require(factory && factory->getProductionQueueSize() == 2 && authorityBytes(game) == origins,
+                "Pending native factory save/load lost the mixed accepted production origins");
+        until(game, 90000, [&] { return resumed.own->getNumItems(Unit_Harvester) == 1; },
+              "Normal funded HeavyFactory completion never deployed its AI-bought worker");
+        UnitBase* aiWorker = nullptr;
+        for (auto* unit : unitList)
+            if (unit->getOwner() == resumed.own && unit->getItemID() == Unit_Harvester) aiWorker = unit;
+        require(aiWorker && aiWorker->isActive(), "AI-bought worker was not genuinely deployed");
+        claimed(game, *aiWorker, *resumed.bot);
+        until(game, 90000, [&] { return factory->getProductionQueueSize() == 0; },
+              "Normal HeavyFactory completion never dispatched the Human-bought order");
+        UnitBase* humanWorker = nullptr;
+        for (auto* unit : unitList)
+            if (unit != aiWorker && unit->getOwner() == resumed.own && unit->getItemID() == Unit_Harvester) humanWorker = unit;
+        require(humanWorker && humanWorker->isActive(), "Human-bought worker was not genuinely deployed");
+        unclaimed(game, *humanWorker);
+        claimed(game, *aiWorker, *resumed.bot);
+        aiWorkerID = aiWorker->getObjectID(); humanWorkerID = humanWorker->getObjectID();
+        idleCheckpoint = saveGame(game); // No queued order or recorded rally remains.
+
+        resumed.bot->doProduceItem(factory, Unit_Harvester);
+        const Coord rally(17, 11);
+        execute(game, Command(humanFor(*resumed.own).getPlayerID(), CMD_STRUCTURE_SETDEPLOYPOSITION,
+            factoryID, Uint32(rally.x), Uint32(rally.y)));
+        until(game, 90000, [&] { return factory->getProductionQueueSize() == 0; }, "Human-rallied native production never completed");
+        UnitBase* rallied = nullptr;
+        for (auto* unit : unitList)
+            if (unit != aiWorker && unit != humanWorker && unit->getOwner() == resumed.own && unit->getItemID() == Unit_Harvester) rallied = unit;
+        require(rallied && rallied->isActive() && rallied->getDestination() == rally,
+                "Actual Human factory rally was not applied to the subsequently deployed worker");
+        unclaimed(game, *rallied);
+    }
+    {
+        NativeWorld resumed(coopResume(idleCheckpoint, [](auto&) {}), HOUSE_HARKONNEN);
+        auto& game = *resumed.game;
+        auto* factory = dynamic_cast<BuilderBase*>(game.getObjectManager().getObject(factoryID));
+        require(factory && factory->getProductionQueueSize() == 0 && resumed.own->hasPower()
+            && factory->isAvailableToBuild(Unit_Harvester) && !factory->isUnitLimitReached(Unit_Harvester),
+            "Idle factory checkpoint lost its genuine native production eligibility");
+        resumed.bot->doProduceItem(factory, Unit_Harvester);
+        require(factory->getProductionQueueSize() == 1, "Later actual bot purchase did not enter the restored idle factory");
+        until(game, 90000, [&] { return factory->getProductionQueueSize() == 0; },
+              "Restored idle factory never completed its later bot purchase");
+        UnitBase* worker = nullptr;
+        for (auto* unit : unitList)
+            if (unit->getOwner() == resumed.own && unit->getItemID() == Unit_Harvester
+                && unit->getObjectID() != aiWorkerID && unit->getObjectID() != humanWorkerID) worker = unit;
+        require(worker && worker->isActive(), "Later bot purchase did not deploy a real worker after the idle checkpoint");
+        claimed(game, *worker, *resumed.bot);
+    }
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=accepted_production pending_save_load=1 idle_save_later_bot_purchase=1 funded_native_ai_worker_controlled=1 human_worker_unclaimed=1 human_rally_preserved=1");
 }
 
 void retiredPartnerOriginsOnLoad() {
@@ -1212,6 +1326,70 @@ void legacyAndMalformedCommands() {
     SDL_Log("MISSION_KNOWLEDGE_CASE: phase=legacy_malformed_commands unknown_roundtrip=1 malformed_rejected=5");
 }
 
+void startingControllerOrigins() {
+    for (int controllers = 0; controllers < 3; ++controllers) {
+        require(!currentGame && ModManager::instance().setActiveMod("vanilla"),
+            "Starting-control fixture could not activate vanilla");
+        auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+        options.fogOfWar = true; options.startWithExploredMap = false;
+        options.researchLab = false; options.instantBuild = false;
+        options.immortalHumanPlayer = false;
+        auto map = TechProductionProbe::mapText(HOUSE_HARKONNEN);
+        // Author visible supply: this tests control, not later no-information scouting.
+        map[map.find("009=") + 4 + 10] = '~';
+        map.erase(map.find("[STRUCTURES]"));
+        map += "[STRUCTURES]\nID001=Atreides,Const Yard,256,3512\n"
+            "ID002=Harkonnen,Refinery,256,780\n[UNITS]\n"
+            "ID100=Harkonnen,MCV,256,520,64,Area Guard\n"
+            "ID101=Harkonnen,Tank,256,1300,64,Area Guard\n";
+        const bool aiOnly = controllers == 0;
+        GameInitSettings init("starting-controller.ini", map, true, options);
+        init.randomSeed = 42; init.setMultiplePlayersPerHouse(true);
+        init.setHouseID(aiOnly ? HOUSE_ATREIDES : HOUSE_HARKONNEN);
+        GameInitSettings::HouseInfo own(HOUSE_HARKONNEN, 1), enemy(HOUSE_ATREIDES, 2);
+        if (controllers != 1) own.addPlayerInfo({"Starting controller", "qBotHard"});
+        if (!aiOnly) own.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+        enemy.addPlayerInfo({aiOnly ? settings.general.playerName : "Passive opponent", HUMANPLAYERCLASS});
+        init.addHouseInfo(own); init.addHouseInfo(enemy);
+        NativeWorld world(init, HOUSE_HARKONNEN);
+        auto& game = *world.game;
+        std::vector<Uint32> initial;
+        UnitBase* tank = nullptr;
+        int controlled = 0;
+        for (const auto* unit : unitList) {
+            if (unit->getOwner() != world.own) continue;
+            initial.push_back(unit->getObjectID());
+            if (unit->getItemID() == Unit_Tank) tank = const_cast<UnitBase*>(unit);
+            const auto* mission = game.getQuantBotMissionAuthority().find(unit->getObjectID());
+            if (world.bot && mission && mission->issuer == world.bot->getPlayerID()) ++controlled;
+        }
+        require(tank && world.own->getNumItems(Unit_MCV) == 1
+            && world.own->getNumItems(Unit_Harvester) > 0
+            && world.own->getNumItems(Structure_ConstructionYard) == 0,
+            "Starting-control scene lost its real MCV/army/free-worker kit");
+        const Coord tankStart = tank->getLocation();
+        const Uint32 tankID = tank->getObjectID();
+        if (world.bot) world.bot->setRole(AIRole::Both);
+        advance(game, 120000);
+        const auto* remainingTank = game.getObjectManager().getObject(tankID);
+        const bool moved = remainingTank && remainingTank->getLocation() != tankStart;
+        const bool deployed = world.own->getNumItems(Structure_ConstructionYard) > 0;
+        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=starting_controller controllers=%d initial_units=%zu controlled_at_setup=%d mcv_deployed=%d tank_moved=%d",
+            controllers, initial.size(), controlled, int(deployed), int(moved));
+        if (aiOnly) {
+            require(controlled == int(initial.size()) && deployed && moved,
+                "AI-only starting units lost genuine setup provenance or native control");
+        } else {
+            require(controlled == 0, "A human-controlled house was assigned bot setup origins");
+            for (Uint32 id : initial) {
+                const auto* mission = game.getQuantBotMissionAuthority().find(id);
+                require(!mission || mission->issuer == QuantBotMissionAuthority::UnknownIssuer,
+                    "A human house's starting unit received an invented controller origin");
+            }
+        }
+    }
+}
+
 void run(const std::string& mode) {
     if (mode == "assert") {
         commandAcceptanceAndIsolation();
@@ -1224,13 +1402,15 @@ void run(const std::string& mode) {
         alliedRosterAndRelease();
         persistentMissionRoundtrip();
         palaceConstructorRegistration();
+        acceptedProductionOrigins();
         retiredPartnerOriginsOnLoad();
         corruptAuthorityStillRejected();
-        pre9925LoadsUnclaimed();
+        earlierSavesLoadUnclaimed();
         savedPendingInput(false); savedPendingInput(true);
         networkAndReplayOrigins();
         legacyAndMalformedCommands();
     } else if (mode == "scope") largeArmyPerformance();
+    else if (mode == "starting") startingControllerOrigins();
     else throw std::runtime_error("Unknown native mission-knowledge probe mode");
     SDL_Log("MISSION_KNOWLEDGE_PASS: mode=%s", mode.c_str());
 }

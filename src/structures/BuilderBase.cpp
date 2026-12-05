@@ -176,6 +176,7 @@ void ProductionQueueItem::save(OutputStream& stream) const {
 }
 
 void ProductionQueueItem::load(InputStream& stream) {
+    origin = {};
     itemID = stream.readUint32();
     price = stream.readUint32();
     startingCreditsPaid = savegameHasCreditProvenance() ? stream.readFixPoint() : FixPoint(0);
@@ -245,6 +246,9 @@ BuilderBase::BuilderBase(InputStream& stream) : StructureBase(stream) {
         upgradeProgressFromStartingCredits = stream.readFixPoint();
     if(currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_HUMAN_STUCK_BUILD)
         stuckPlacementWaitCycles = stream.readUint32();
+    // An old native rally/default has no authenticated controller. Schema3 can restore its
+    // recorded origin (including the known absence of an explicit rally) after native load.
+    hasRallyOrigin = true;
 }
 
 void BuilderBase::init() {
@@ -330,6 +334,7 @@ void BuilderBase::removeItem(std::list<BuildItem>& buildItemList, std::list<Buil
             ++iter;
             buildItemList.erase(iter2);
             repeatItems.set(itemID, false);     // nothing left to repeat
+            repeatOrigins.erase(itemID);
 
             // is this item currently produced?
             if(currentProducedItem == itemID) {
@@ -352,6 +357,7 @@ void BuilderBase::removeItem(std::list<BuildItem>& buildItemList, std::list<Buil
             }
 
             produceNextAvailableItem();
+            productionQueueChanged();
         }
     }
 }
@@ -382,12 +388,17 @@ void BuilderBase::setOwner(House *no) {
         upgradeProgressFromStartingCredits = 0;
         for(auto& order : currentProductionQueue) {
             order.startingCreditsPaid = 0;
+            order.origin = {};
             // The plots were planned by the previous owner; the new one never saw them.
             order.reservationID = 0;
             order.reservationFailed = false;
         }
         reservedPlacementWaitCycles = 0;
         stuckPlacementWaitCycles = 0;
+        repeatOrigins.clear();
+        rallyOrigin = {};
+        hasRallyOrigin = false;
+        currentGame->getQuantBotMissionAuthority().release(objectID);
     }
     this->owner = no;
 }
@@ -905,6 +916,9 @@ void BuilderBase::takeSharedFactoryQueueWork() {
     selectedEntry->price = item->price;
     currentProductionQueue.splice(currentProductionQueue.end(), donor->currentProductionQueue, selectedEntry);
     clearProductionProgress();
+    donor->productionQueueChanged();
+    currentGame->getQuantBotMissionAuthority().productionChanged(*this,
+        currentProductionQueue.front().origin.issuer != QuantBotMissionAuthority::UnknownIssuer);
     currentProducedItem = product;
 }
 
@@ -921,7 +935,10 @@ bool BuilderBase::update() {
             int finishedItemID = currentProducedItem;
             const Uint32 builtItemID = currentProducedItem;
             const int builtPrice = int(getCurrentProductionPrice());
+            const auto origin = getProductionOrigin();
             removeBuiltItemFromProductionQueue();
+            // Deployment/defaults are native continuations, not newly accepted controller inputs.
+            const QuantBotMissionAuthority::IssuerScope nativeDefaults(*currentGame, QuantBotMissionAuthority::NoScope);
 
             int num2Place = 1;
 
@@ -949,12 +966,14 @@ bool BuilderBase::update() {
 
                 if(newUnit != nullptr) {
                     Coord unitDestination;
+                    bool usesRally = true;
                     if( getOwner()->isAI()
                         && ((isCarryallUnit(newUnit->getItemID()))
                             || isHarvesterLikeUnit(newUnit->getItemID())
                             || (newUnit->getItemID() == Unit_MCV))) {
                         // Don't want harvesters going to the rally point
                         unitDestination = location;
+                        usesRally = false;
                     } else {
                         unitDestination = destination;
                     }
@@ -987,6 +1006,8 @@ bool BuilderBase::update() {
                         newUnit->setDestination(unitDestination);
                         newUnit->setAngle(destinationDrawnAngle(newUnit->getLocation(), newUnit->getDestination()));
                     }
+                    currentGame->getQuantBotMissionAuthority().created(*currentGame, *newUnit,
+                        deploymentOrigin(origin, usesRally));
 
                     // inform owner of its new unit
                     newUnit->getOwner()->informWasBuilt(newUnit);
@@ -1012,6 +1033,12 @@ bool BuilderBase::update() {
             // Repeat production: one more copy joins the back of the queue. It waits for
             // credits, the unit limit and on-hold exactly like any other queued item.
             if(repeatItems.requeueAfterCompletion(builtItemID, isAvailableToBuild(builtItemID))) {
+                auto& authority = currentGame->getQuantBotMissionAuthority();
+                const auto repeat = repeatOrigins.find(builtItemID);
+                const QuantBotMissionAuthority::Origin repeated = repeat == repeatOrigins.end()
+                    ? QuantBotMissionAuthority::Origin{} : repeat->second;
+                const QuantBotMissionAuthority::IssuerScope issuer(*currentGame,
+                    authority.dispatchOrigin(*currentGame, *this, repeated));
                 doProduceItem(builtItemID, false);
             }
         }
@@ -1075,6 +1102,7 @@ void BuilderBase::removeBuiltItemFromProductionQueue() {
         currentProductionQueue.pop_front();
     }
     produceNextAvailableItem();
+    productionQueueChanged();
 }
 
 void BuilderBase::handleUpgradeClick() {
@@ -1108,6 +1136,27 @@ void BuilderBase::handleSetOnHoldClick(bool OnHold) {
 void BuilderBase::handleSetRepeatClick(Uint32 itemID, bool enabled) {
     currentGame->getCommandManager().addCommand(Command(pLocalPlayer->getPlayerID(), CMD_BUILDER_SETREPEAT, objectID, itemID, (Uint32) enabled));
 }
+void BuilderBase::doSetDeployPosition(int xPos, int yPos) {
+    StructureBase::doSetDeployPosition(xPos, yPos);
+    if(!currentGameMap->tileExists(xPos, yPos)) return;
+    auto& authority = currentGame->getQuantBotMissionAuthority();
+    rallyOrigin = authority.productionOrigin(*currentGame, *this);
+    // Unknown is an explicit event too: it must override an earlier bot rally.
+    hasRallyOrigin = true;
+    authority.productionChanged(*this, rallyOrigin.issuer != QuantBotMissionAuthority::UnknownIssuer);
+}
+
+void BuilderBase::noteProductionOrder() {
+    auto& authority = currentGame->getQuantBotMissionAuthority();
+    auto& order = currentProductionQueue.back();
+    order.origin = authority.productionOrigin(*currentGame, *this);
+    authority.productionChanged(*this, order.origin.issuer != QuantBotMissionAuthority::UnknownIssuer);
+}
+
+void BuilderBase::productionQueueChanged() {
+    currentGame->getQuantBotMissionAuthority().productionChanged(*this);
+}
+
 
 bool BuilderBase::supportsRepeat(Uint32 itemID) const {
     return ProductionRepeat::itemSupportsRepeat(static_cast<int>(this->itemID), static_cast<int>(itemID))
@@ -1117,12 +1166,19 @@ bool BuilderBase::supportsRepeat(Uint32 itemID) const {
 void BuilderBase::doSetRepeat(Uint32 itemID, bool enabled) {
     if(!enabled) {
         repeatItems.set(itemID, false);
+        repeatOrigins.erase(itemID);
+        productionQueueChanged();
         return;
     }
     if(!supportsRepeat(itemID)) {
         return;
     }
     repeatItems.set(itemID, true);
+    auto& authority = currentGame->getQuantBotMissionAuthority();
+    const auto origin = authority.productionOrigin(*currentGame, *this);
+    if(origin.issuer == QuantBotMissionAuthority::UnknownIssuer) repeatOrigins.erase(itemID);
+    else repeatOrigins[itemID] = origin;
+    authority.productionChanged(*this, origin.issuer != QuantBotMissionAuthority::UnknownIssuer);
     const BuildItem* pBuildItem = getBuildItem(itemID);
     if(pBuildItem != nullptr && pBuildItem->num == 0) {
         doProduceItem(itemID, false);
@@ -1153,6 +1209,7 @@ void BuilderBase::doProduceItem(Uint32 itemID, bool multipleMode) {
 
                 buildItem.num++;
                 currentProductionQueue.emplace_back(itemID, buildItem.price );
+                noteProductionOrder();
                 if(const int men = DuneCity::InfantrySquad::orderSize(itemID); men > 0) {
                     // docs/infantry-squads.md: every foot-soldier order, the price paid and whether this
                     // builder offered the three-man squad at the time (the SquadOrders assertions read it).
@@ -1181,6 +1238,8 @@ void BuilderBase::doProduceItem(Uint32 itemID, bool multipleMode) {
 void BuilderBase::doCancelItem(Uint32 itemID, bool multipleMode) {
     // Cancelling an item also ends its repeat; otherwise the loop would refill it.
     repeatItems.set(itemID, false);
+    repeatOrigins.erase(itemID);
+    productionQueueChanged();
     for(BuildItem& buildItem : buildList) {
         if(buildItem.itemID == itemID) {
             for(int i = 0; i < (multipleMode ? 5 : 1); i++) {
@@ -1202,6 +1261,7 @@ void BuilderBase::doCancelItem(Uint32 itemID, bool multipleMode) {
                             bCancelCurrentItem = false;
                         }
                         currentProductionQueue.erase(std::next(queueItemIter).base());
+                        productionQueueChanged();
                     }
 
                     if(bCancelCurrentItem) {

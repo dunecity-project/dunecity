@@ -62,12 +62,145 @@ int garrisonCrewValue(const ObjectBase* contact) {
             crew += liveValue(unit);
     return crew;
 }
+
+bool knownTerrainAttackReachable(const QuantBotKnowledge::Contact& seeker, const ObjectBase& target, const Map& map) {
+    if (isFlyingUnit(seeker.item) || isInfantryUnit(seeker.item) || seeker.item == Unit_Sandworm) return true;
+    const Coord from = seeker.location, goal = target.getClosestPoint(from);
+    if (!map.tileExists(from) || !map.tileExists(goal)) return false;
+    if (blockDistance(from, goal) <= seeker.range) return true;
+    const int region = map.vehicleTerrainRegion(from);
+    if (!region) return false;
+    if (map.vehicleTerrainRegion(goal) == region) return true;
+    const Coord origin = target.getLocation();
+    const Coord size = target.isAStructure() ? static_cast<const StructureBase&>(target).getStructureSize() : Coord(1, 1);
+    for (int y = std::max(0, origin.y - seeker.range); y < std::min(map.getSizeY(), origin.y + size.y + seeker.range); ++y)
+        for (int x = std::max(0, origin.x - seeker.range); x < std::min(map.getSizeX(), origin.x + size.x + seeker.range); ++x)
+            if (map.vehicleTerrainRegion(Coord(x, y)) == region
+                && blockDistance(Coord(x, y), target.getClosestPoint(Coord(x, y))) <= seeker.range) return true;
+    return false;
+}
 } // namespace
+
+Coord QuantBot::knownObjectivePoint(const QuantBotKnowledge::Contact& contact, Coord from) {
+    return Coord(std::clamp(from.x, contact.location.x, contact.location.x + contact.size.x - 1),
+                 std::clamp(from.y, contact.location.y, contact.location.y + contact.size.y - 1));
+}
+
+bool QuantBot::knownObjectiveReachable(const UnitBase* unit, const QuantBotKnowledge::Contact& contact) const {
+    if (!unit || !unit->isAGroundUnit() || unit->isInfantry()) return true;
+    const Coord from = unit->getLocation(), goal = knownObjectivePoint(contact, from);
+    if (!getMap().tileExists(from) || !getMap().tileExists(goal)) return false;
+    const int range = unit->getWeaponRange();
+    if (blockDistance(from, goal) <= range) return true;
+    const int region = getMap().vehicleTerrainRegion(from);
+    if (!region) return false;
+    if (getMap().vehicleTerrainRegion(goal) == region) return true;
+    for (int y = std::max(0, contact.location.y - range);
+         y < std::min(getMap().getSizeY(), contact.location.y + contact.size.y + range); ++y)
+        for (int x = std::max(0, contact.location.x - range);
+             x < std::min(getMap().getSizeX(), contact.location.x + contact.size.x + range); ++x)
+            if (getMap().vehicleTerrainRegion(Coord(x, y)) == region
+                && blockDistance(Coord(x, y), knownObjectivePoint(contact, Coord(x, y))) <= range) return true;
+    return false;
+}
+
+bool QuantBot::armyPlanningPassable(const UnitBase* unit, Coord at) const {
+    if (!honestEnemyKnowledgeActive()) return unit->canPass(at.x, at.y);
+    if (!getMap().tileExists(at)) return false;
+    const auto* tile = getMap().getTile(at);
+    return unit->isAFlyingUnit() || ((!tile->isMountain() || unit->isInfantry())
+        && !planningHasStructure(tile) && (at == unit->getLocation() || !planningHasGroundObject(tile)));
+}
+bool QuantBot::planningSpiceBloom(Coord at) const {
+    if (!honestEnemyKnowledgeActive()) return getMap().getTile(at)->isSpiceBloom();
+    const auto& blooms=knownEnemyKnowledge().observedBlooms();
+    const auto found=blooms.find({at.y,at.x});
+    return found!=blooms.end() && !found->second;
+}
+
+bool QuantBot::armyPlanningRoad(Coord at) const {
+    const auto* tile=getMap().getTile(at);
+    if (!honestEnemyKnowledgeActive()) return tile->isRoad();
+    const int owner=tile->getOwner();
+    const bool allied=owner>=0 && owner<NUM_HOUSES && getHouse(owner)
+        && getHouse(owner)->getTeamID()==getHouse()->getTeamID();
+    return (allied || (tile->isExploredByTeam(getHouse()->getTeamID())
+        && !tile->isFoggedByTeam(getHouse()->getTeamID()))) && tile->isRoad();
+}
+
+
+const ObjectBase* QuantBot::observedArmyTarget(const UnitBase* unit) const {
+    const auto* target = unit ? unit->getTarget() : nullptr;
+    return target && currentlyObserves(target, getHouse()->getTeamID()) ? target : nullptr;
+}
+
+const QuantBotKnowledge::Contact* QuantBot::knownOffensiveObjective(const UnitBase* unit, int team,
+                                                                   int house, int group) const {
+    const QuantBotKnowledge::Contact* chosen = nullptr;
+    int64_t best = std::numeric_limits<int64_t>::max();
+    for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+        if (!QuantBotKnowledge::retained(contact, getGameCycleCount())
+            || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
+        const auto* owner = getHouse(contact.owner);
+        if (!owner || owner->isNatives() || (team >= 0 && owner->getTeamID() != team)
+            || (house >= 0 && contact.owner != house)) continue;
+        if (contact.structure) {
+            switch (contact.item) {
+                case Structure_Wall: case Structure_Slab1: case Structure_Slab4: case Structure_Road:
+                case Structure_PowerLine: case Structure_Park: continue;
+                default: break;
+            }
+        } else if (!contact.groundFighter) continue;
+        int64_t score = unit ? blockDistance(unit->getLocation(), contact.location).lround() : id;
+        if (group >= 0) {
+            score *= 10;
+            if (difficulty >= Difficulty::Hard && group > 0
+                && (contact.item == Structure_Refinery || contact.item == Structure_HeavyFactory)) score -= 100;
+            if (difficulty == Difficulty::Brutal && group > 0)
+                score += (contact.owner + getHouse()->getHouseID() + group) % 3 * 30;
+        } else if (contact.item == Structure_Refinery || contact.item == Structure_HeavyFactory
+            || contact.item == Structure_ConstructionYard) score -= 20;
+        if (!contact.structure) score += 1000000;
+        if (score>=best || !knownObjectiveReachable(unit,contact)) continue;
+        best=score; chosen=&contact;
+    }
+    return chosen;
+}
+
+bool QuantBot::advanceKnownObjective(const UnitBase* unit, const QuantBotKnowledge::Contact* contact, bool forced) {
+    if (!defenceOrdersAllowed(unit) || !unit->isActive() || !unit->isRespondable()) return false;
+    if (contact) {
+        if (const auto* target = observedDefenceTarget(*contact); target && unit->canAttack(target)) {
+            if (unit->getTarget() != target || unit->wasForced() != forced) doAttackObject(unit, target, forced);
+            return true;
+        }
+    }
+    // Do not restart native recon or reset its persistent cursor on every idle pass.
+    if (unit->getAttackMode()==HUNT && !unit->isHuntingToward() && !unit->wasForced()) return true;
+    if (contact && knownObjectiveReachable(unit,*contact)) {
+        const Coord goal=contact->location;
+        const auto* tile=getMap().getTile(goal);
+        const auto* mission=currentGame->getQuantBotMissionAuthority().find(unit->getObjectID());
+        const bool same=mission && mission->goal==goal;
+        const bool failed=same && (getGameCycleCount()-mission->goalSince>=Uint32(MILLI2CYCLES(300000))
+            || (!unit->isMoving() && !unit->hasPendingPathRequest() && unit->getDestination()!=goal));
+        if (!failed && blockDistance(unit->getLocation(),goal)>1
+            && (!tile->isExploredByTeam(getHouse()->getTeamID()) || tile->isFoggedByTeam(getHouse()->getTeamID()))) {
+            if (unit->getDestination()!=goal || !unit->isHuntingToward()) doHuntToward(unit,goal.x,goal.y);
+            return true;
+        }
+    }
+    // Reached, disproved, failed or unknown: the accepted native Hunt owns bounded exploration.
+    if (unit->isHuntingToward()) doSetAttackMode(unit,GUARD); // Cancel this bot's stale coordinate leg.
+    if (unit->getAttackMode()!=HUNT || unit->isHuntingToward() || unit->wasForced()) doSetAttackMode(unit,HUNT);
+    return true;
+}
 
 bool QuantBot::reconsiderRepairReturn(UnitBase* unit, Coord yard, bool carried) {
     if (!botConfig().force.repairReturnCheck || !getHouse()->isAI() || switchedOff()
         || !unit || unit->getOwner() != getHouse() || unit->getHealth() < unit->getMaxHealth()
         || !unit->getGuardPoint().isValid()) return false;
+    if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) return false;
     constexpr int radius = 8;
     const Coord previous = unit->getGuardPoint();
     const int team = getHouse()->getTeamID();
@@ -78,7 +211,18 @@ bool QuantBot::reconsiderRepairReturn(UnitBase* unit, Coord yard, bool carried) 
     };
     int64_t friendly = unit->canAttack() && mobileCombatItem(unit->getItemID()) ? power(unit) : 0;
     int64_t hostile = 0;
+    const bool honest = honestEnemyKnowledgeActive();
+    if (honest) for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+        if (!QuantBotKnowledge::retained(contact, getGameCycleCount()) || !contact.armed
+            || !QuantBotKnowledge::hostile(contact, *currentGame, team)
+            || blockDistance(previous, knownObjectivePoint(contact, previous)) > radius) continue;
+        if (contact.structure && blockDistance(previous, knownObjectivePoint(contact, previous)) > contact.range) continue;
+        hostile += contact.structure
+            ? CombatPowerPolicy::turretPower(data[contact.item][contact.owner].price, contact.health, contact.maxHealth)
+            : CombatPowerPolicy::unitPower(data[contact.item][contact.owner].price, contact.health, contact.maxHealth);
+    }
     for (const auto* other : getUnitList()) {
+        if (honest && other->getOwner()->getTeamID() != team) continue;
         if (other == unit || !other->isActive() || other->getHealth() <= 0 || !other->getOwner()
             || !other->canAttack() || !mobileCombatItem(other->getItemID())
             || blockDistance(previous, other->getLocation()) > radius) continue;
@@ -86,6 +230,7 @@ bool QuantBot::reconsiderRepairReturn(UnitBase* unit, Coord yard, bool carried) 
         else hostile += power(other);
     }
     for (const auto* turret : getStructureList()) {
+        if (honest && turret->getOwner()->getTeamID() != team) continue;
         if (!turret->isActive() || turret->getHealth() <= 0 || !turret->getOwner()
             || (turret->getItemID() != Structure_GunTurret && turret->getItemID() != Structure_RocketTurret)
             || blockDistance(previous, turret->getClosestPoint(previous)) > radius
@@ -138,17 +283,22 @@ QuantBot::CoreDefenceSurvey QuantBot::surveyVanillaCoreDefence() const {
     const int myTeam = getHouse()->getTeamID();
     const int house = getHouse()->getHouseID();
     const auto& data = currentGame->objectData.data;
-    // The true live state, read once per pass: no visibility filter, fog memory,
-    // saved estimate or per-unit path search takes part.
+    const bool honest = honestEnemyKnowledgeActive();
+    std::vector<const QuantBotKnowledge::Contact*> knownEnemies;
+    if (honest) for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+        if (!contact.structure && contact.armed && mobileCombatItem(contact.item)
+            && QuantBotKnowledge::retained(contact, getGameCycleCount())
+            && QuantBotKnowledge::hostile(contact, *currentGame, myTeam)) knownEnemies.push_back(&contact);
     std::vector<std::pair<const UnitBase*, int>> enemies;
     for (const auto* unit : getUnitList()) {
+        if (honest && unit->getOwner() != getHouse()) continue;
         if (!unit->isActive() || unit->getHealth() <= 0 || !unit->getOwner() || !unit->canAttack()
             || !mobileCombatItem(unit->getItemID())) continue;
         if (unit->getOwner() == getHouse()) {
             if (unit->isAGroundUnit()) { survey.ownValue += liveValue(unit); ++survey.ownUnits; }
         } else if (unit->getOwner()->getTeamID() != myTeam) enemies.emplace_back(unit, liveValue(unit));
     }
-    if (enemies.empty()) return survey;
+    if (enemies.empty() && knownEnemies.empty()) return survey;
     const bool rocketsDark = currentGame->getGameInitSettings().getGameOptions().rocketTurretsNeedPower
         && getHouse()->getProducedPower() < getHouse()->getPowerRequirement();
     for (const auto* asset : getStructureList()) {
@@ -161,29 +311,34 @@ QuantBot::CoreDefenceSurvey QuantBot::surveyVanillaCoreDefence() const {
         };
         std::array<Team, NUM_HOUSES> teams{};
         size_t teamCount = 0;
-        for (const auto& [enemy, value] : enemies) {
-            const int distance = blockDistance(enemy->getLocation(),
-                asset->getClosestPoint(enemy->getLocation())).lround();
-            // The cheap band first, then real attack ability and the engine's cached
-            // terrain components (aircraft and infantry are never terrain-bound).
-            if (!Policy::inThreatBand(distance, enemy->getWeaponRange()) || !enemy->canAttack(asset)
-                || !getMap().terrainAttackReachable(*enemy, *asset)) continue;
-            const int teamID = enemy->getOwner()->getTeamID();
+        const auto record = [&](int teamID, bool air, Uint32 id, int distance, int value) {
             size_t t = 0;
             while (t < teamCount && teams[t].id != teamID) ++t;
             if (t == teamCount) {
-                if (teamCount == teams.size()) continue;
+                if (teamCount == teams.size()) return;
                 teams[teamCount++].id = teamID;
             }
             auto& team = teams[t];
-            const bool air = enemy->isAFlyingUnit();
+            // Team/geometry/value were resolved from one legitimate snapshot above.
             (air ? team.air : team.ground) += value;
             int& nearest = air ? team.airDistance : team.groundDistance;
             Uint32& contact = air ? team.airContact : team.groundContact;
-            if (distance < nearest || (distance == nearest && enemy->getObjectID() < contact)) {
+            if (distance < nearest || (distance == nearest && id < contact)) {
                 nearest = distance;
-                contact = enemy->getObjectID();
+                contact = id;
             }
+        };
+        if (honest) for (const auto* enemy : knownEnemies) {
+            const int distance = blockDistance(enemy->location, asset->getClosestPoint(enemy->location)).lround();
+            if (!Policy::inThreatBand(distance, enemy->range) || !knownTerrainAttackReachable(*enemy, *asset, getMap())) continue;
+            const auto* owner = currentGame->getHouse(static_cast<HOUSETYPE>(enemy->owner));
+            record(owner->getTeamID(), isFlyingUnit(enemy->item), enemy->id, distance,
+                int(std::clamp<int64_t>(enemy->value, 1, std::numeric_limits<int>::max())));
+        } else for (const auto& [enemy, value] : enemies) {
+            const int distance = blockDistance(enemy->getLocation(), asset->getClosestPoint(enemy->getLocation())).lround();
+            if (!Policy::inThreatBand(distance, enemy->getWeaponRange()) || !enemy->canAttack(asset)
+                || !getMap().terrainAttackReachable(*enemy, *asset)) continue;
+            record(enemy->getOwner()->getTeamID(), enemy->isAFlyingUnit(), enemy->getObjectID(), distance, value);
         }
         const Team* strongest = nullptr;
         for (size_t t = 0; t < teamCount; ++t) {
@@ -199,8 +354,10 @@ QuantBot::CoreDefenceSurvey QuantBot::surveyVanillaCoreDefence() const {
         core.airThreat = strongest->air;
         core.groundContact = strongest->groundContact;
         core.airContact = strongest->airContact;
-        if (const auto* lead = getObject(core.groundThreat >= core.airThreat ? core.groundContact : core.airContact))
-            core.approach = lead->getLocation();
+        const Uint32 leadID = core.groundThreat >= core.airThreat ? core.groundContact : core.airContact;
+        if (honest) {
+            if (const auto* lead = defenceContact(leadID)) core.approach = lead->location;
+        } else if (const auto* lead = getObject(leadID)) core.approach = lead->getLocation();
         // Usable cover: standing (rockets only while powered) and reserved emplacements
         // whose own reach includes the core's centre.
         const auto cover = [&](Uint32 item, Coord at) {
@@ -227,13 +384,21 @@ bool QuantBot::vanillaCoreGuardAssignment(const UnitBase* unit) const {
         || customWave.members.count(unit->getObjectID())) return false;
     const auto it = defenceAssignments.find(unit->getObjectID());
     if (it == defenceAssignments.end()) return false;
+    if (honestEnemyKnowledgeActive() && (!defenceOrdersAllowed(unit) || defenceContact(it->second))) return false;
     const auto* core = getObject(it->second);
-    return core && core->isAStructure() && core->getOwner() == getHouse() && core->getHealth() > 0
-        && vanillaDefenceCore(core->getItemID());
+    return core && core->getOwner() == getHouse() && core->isAStructure() && core->getHealth() > 0
+        && vanillaDefenceCore(core->getItemID()) && (!honestEnemyKnowledgeActive()
+            || QuantBotInternal::footprintDistance(unit->getGuardPoint(), core->getLocation(),
+                static_cast<const StructureBase*>(core)->getStructureSize()) > 0);
 }
 
 void QuantBot::holdVanillaCoreDefence(const CoreDefenceSurvey& survey) {
     namespace Policy = QuantBotCoreDefencePolicy;
+    const bool honest = honestEnemyKnowledgeActive();
+    const auto blocked = [&](Coord at) {
+        const auto* tile = getMap().getTile(at);
+        return honest ? planningHasStructure(tile) : tile->hasAStructure();
+    };
     struct Candidate { const UnitBase* unit; int value; Uint32 core; };
     std::vector<Candidate> candidates;
     if (!survey.cores.empty()) for (const auto* unit : getUnitList()) {
@@ -243,6 +408,7 @@ void QuantBot::holdVanillaCoreDefence(const CoreDefenceSurvey& survey) {
             || forceHeld(unit->getObjectID()) || huntPartyOf(unit->getObjectID())
             || unitRole(unit, {UnitRole::Human, UnitRole::Repair, UnitRole::Escort, UnitRole::ColonyGuard})
                 != UnitRole::Free) continue;
+        if (honest && !defenceOrdersAllowed(unit)) continue;
         const bool posted = vanillaCoreGuardAssignment(unit);
         // A new post never takes a live emergency or rescue, a wave member, a forced
         // transit, a fight in progress or an engine Hunt: only the idle home reserve.
@@ -272,14 +438,16 @@ void QuantBot::holdVanillaCoreDefence(const CoreDefenceSurvey& survey) {
                 const Coord at(x, y);
                 if (!getMap().tileExists(at)) continue;
                 const auto* tile = getMap().getTile(at);
-                if (!tile->hasAStructure() && !tile->isSpiceBloom() && !onPlannedSite(at)
+                if (!blocked(at) && !(honest ? planningSpiceBloom(at) : tile->isSpiceBloom()) && !onPlannedSite(at)
                     && blockDistance(at, asset->getClosestPoint(at)).lround() <= Policy::kGuardRadius)
                     slots.push_back(at);
             }
         for (const bool air : {false, true}) {
-            const auto* contact = getObject(air ? core.airContact : core.groundContact);
+            const Uint32 contactID = air ? core.airContact : core.groundContact;
+            const auto* known = honest ? defenceContact(contactID) : nullptr;
+            const auto* contact = honest ? nullptr : getObject(contactID);
             int goal = Policy::guardGoal(air ? core.airThreat : core.groundThreat, bps);
-            if (!contact || goal <= 0) continue;
+            if ((honest ? !known : !contact) || goal <= 0) continue;
             // Guards already holding this core first, then the nearest; ids break ties.
             for (size_t i = 0; i < order.size(); ++i) order[i] = i;
             std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
@@ -295,12 +463,14 @@ void QuantBot::holdVanillaCoreDefence(const CoreDefenceSurvey& survey) {
                 const auto* unit = candidate.unit;
                 const Uint32 id = unit->getObjectID();
                 const bool here = candidate.core == core.id;
-                if (kept.count(id) || candidate.value > valueLeft || !unit->canAttack(contact)
-                    || (!here && orders <= 0)) continue;
+                if (kept.count(id) || candidate.value > valueLeft || (!here && orders <= 0)) continue;
+                if (honest ? (air && !availableAirDefender(unit, nullptr)) : !unit->canAttack(contact)) continue;
                 const int region = unit->isInfantry() ? 0 : getMap().vehicleTerrainRegion(unit->getLocation());
                 const auto standable = [&](Coord p) {
-                    return !taken.count(key(p)) && (p == unit->getLocation() || unit->canPass(p.x, p.y))
-                        && (unit->isInfantry() || (region != 0 && getMap().vehicleTerrainRegion(p) == region));
+                    if (taken.count(key(p))) return false;
+                    const bool passable = p == unit->getLocation() || (honest
+                        ? !blocked(p) && (unit->isInfantry() || !getMap().getTile(p)->isMountain()) : unit->canPass(p.x, p.y));
+                    return passable && (unit->isInfantry() || (region != 0 && getMap().vehicleTerrainRegion(p) == region));
                 };
                 // A guard keeps its post across passes and save/load while it stays legal;
                 // a new post faces the approach, then stays close to the unit.
@@ -364,8 +534,343 @@ void QuantBot::holdVanillaCoreDefence(const CoreDefenceSurvey& survey) {
 }
 
 
+bool QuantBot::defenceOrdersAllowed(const UnitBase* unit) const {
+    if (!unit || unit->getOwner() != getHouse() || humanControls(unit) || !unit->getOrderQueue().empty()) return false;
+    const auto* mission = currentGame->getQuantBotMissionAuthority().find(unit->getObjectID());
+    return mission && mission->issuer == getPlayerID() && mission->owner == getHouse()->getHouseID();
+}
+
+const QuantBotKnowledge::Contact* QuantBot::defenceContact(Uint32 id) const {
+    const auto& contacts = knownEnemyKnowledge().contacts;
+    const auto found = contacts.find(id);
+    return found != contacts.end() && QuantBotKnowledge::retained(found->second, getGameCycleCount())
+        && QuantBotKnowledge::hostile(found->second, *currentGame, getHouse()->getTeamID()) ? &found->second : nullptr;
+}
+
+const ObjectBase* QuantBot::observedDefenceTarget(const QuantBotKnowledge::Contact& contact) const {
+    const auto* object = getObject(contact.id);
+    return object && QuantBotKnowledge::currentlyObserves(*object, getMap(), getHouse()->getTeamID())
+        ? object : nullptr;
+}
+
+const ObjectBase* QuantBot::threatenedDefenceAsset(const QuantBotKnowledge::Contact& contact, bool allied) const {
+    if (!contact.armed || contact.item == Unit_Sandworm || contact.item == Structure_Palace) return nullptr;
+    const ObjectBase* nearest = nullptr;
+    FixPoint distance = contact.range + 2;
+    const auto consider = [&](const ObjectBase* asset) {
+        if (allied ? !alliedDefenceBuilding(asset) : asset->getOwner() != getHouse()) return;
+        if (asset->getHealth() <= 0 || !asset->isActive()) return;
+        const auto tiles = blockDistance(contact.location, asset->getClosestPoint(contact.location));
+        if (tiles > distance || (nearest && tiles == distance && asset->getObjectID() > nearest->getObjectID())) return;
+        nearest = asset; distance = tiles;
+    };
+    for (const auto* asset : getStructureList()) consider(asset);
+    if (!allied) for (const auto* worker : getUnitList())
+        if (worker->getOwner() == getHouse() && (QuantBotInternal::harvesterItem(worker->getItemID())
+            || worker->getItemID() == Unit_RebelHarvester)) consider(worker);
+    return nearest;
+}
+
+bool QuantBot::localDefenceRequestActive(const UnitBase* unit) const {
+    if (!unit || !unit->getGuardPoint().isValid()) return false;
+    const auto assigned = defenceAssignments.find(unit->getObjectID());
+    if (assigned == defenceAssignments.end() || defenceContact(assigned->second)) return false;
+    // Public roster first: only an own/allied asset's lifetime is read, never a hostile pointer's.
+    const auto* asset = getObject(assigned->second);
+    const auto* owner = asset ? asset->getOwner() : nullptr;
+    if (!owner || (owner != getHouse() && (owner->getTeamID() != getHouse()->getTeamID() || !alliedDefenceBuilding(asset)))
+        || asset->getHealth() <= 0) return false;
+    const Coord anchor = unit->getGuardPoint();
+    const Uint32 key = ((anchor.y / 8) * ((getMap().getSizeX() + 7) / 8) + anchor.x / 8) * 2;
+    const auto request = defenceResponseCycles.find(key);
+    return request != defenceResponseCycles.end()
+        && getGameCycleCount() - request->second <= Uint32(MILLI2CYCLES(kLocalDamageResponseMs));
+}
+
+void QuantBot::scrambleKnownContact(Uint32 id, bool clearingSpice, const ObjectBase* protectedAsset) {
+    if (builderOnly()) return;
+    const auto* contact = defenceContact(id);
+    if (contact && (contact->item == Structure_Palace || contact->item == Unit_Sandworm)) return;
+    const auto* asset = protectedAsset;
+    if (asset && (asset->getOwner() != getHouse() && !alliedDefenceBuilding(asset))) asset = nullptr;
+    if (asset && asset->getHealth() <= 0) asset = nullptr;
+    if (!asset && contact && !clearingSpice) asset = threatenedDefenceAsset(*contact);
+    // A hit does not relocate an old contact to the victim or authorize a remote chase.
+    if (asset && contact && blockDistance(contact->location, asset->getClosestPoint(contact->location))
+        > std::max(kBaseScrambleContactTiles, contact->range + 3)) contact = nullptr;
+    if ((!contact && !asset) || (isCampaignEnemy() && !asset && !campaignLocalContact(id))) return;
+    const bool air = contact && isFlyingUnit(contact->item);
+    const bool allied = asset && alliedDefenceBuilding(asset);
+    const bool whole = contact && asset && asset->isAStructure() && (wholeArmyBaseDefence() || allied
+        || (asset->getItemID() == Structure_Refinery && botConfig().force.campaignRefineryDefence
+            && campaignEconomySupport()));
+    const Coord anchor = !contact || whole ? asset->getLocation() : contact->location;
+    if (!getMap().tileExists(anchor)) return;
+    const Uint32 now = getGameCycleCount();
+    const Uint32 key = ((anchor.y / 8) * ((getMap().getSizeX() + 7) / 8) + anchor.x / 8) * 2 + (air ? 1 : 0);
+    const auto previous = defenceResponseCycles.find(key);
+    const bool debounced = previous != defenceResponseCycles.end()
+        && now - previous->second < Uint32(MILLI2CYCLES(clearingSpice ? 5000 : 2000));
+    if (debounced && contact) return;
+    defenceResponseCycles[key] = now;
+    if (debounced) return;
+    if (asset && asset->getOwner() == getHouse() && !clearingSpice
+        && (asset->isAStructure() || QuantBotInternal::harvesterItem(asset->getItemID())
+            || asset->getItemID() == Unit_RebelHarvester) && !QuantBotInternal::capturedZone(asset) && contact) {
+        const auto& config = botConfig();
+        tryLaunchOrnithopterStrike(config.getSettings(int(difficulty)), config,
+            observedDefenceTarget(*contact), asset->isAStructure());
+    }
+    if (air && asset && asset->isAStructure()) {
+        if (!allied) defendStructuresFromAircraft();
+        return;
+    }
+    int64_t observedThreat = 0;
+    int committed = 0;
+    const bool worker = asset && (QuantBotInternal::harvesterItem(asset->getItemID()) || asset->getItemID() == Unit_RebelHarvester);
+    const int workerCoverage = worker && !air && campaignEconomySupport()
+        ? TacticalSafetyPolicy::campaignWorkerRescueCoverage(botConfig().force.campaignSizedWorkerRescue) : 0;
+    const bool sized = contact && !air && (whole ? forceVariant(kForceSizedDefence)
+        : worker && (forceVariant(kForceSizedDefence) || workerCoverage > 0));
+    const bool pool = contact && whole && !allied && forceVariant(kForcePool);
+    const bool recall = contact && whole && !allied && forceVariant(kForceRecall);
+    const bool muster = contact && whole && !allied && (forceVariant(kForceMuster) || sized);
+    const int threatTiles = sized || pool ? ForceConcentrationPolicy::kPoolThreatTiles : 8;
+    if (contact) for (const auto& [enemyID, enemy] : knownEnemyKnowledge().contacts)
+        if (enemy.armed && isFlyingUnit(enemy.item) == air
+            && QuantBotKnowledge::retained(enemy, now)
+            && QuantBotKnowledge::hostile(enemy, *currentGame, getHouse()->getTeamID())
+            && (!enemy.structure || enemyID == contact->id || clearingSpice)
+            && (whole ? blockDistance(enemy.location, asset->getClosestPoint(enemy.location))
+                : blockDistance(contact->location, enemy.location)) <= threatTiles)
+            observedThreat = std::min<int64_t>(std::numeric_limits<int>::max(), observedThreat + std::max<int64_t>(1, enemy.value));
+    const int threat = contact ? int(std::max<int64_t>(1, observedThreat)) : 0;
+    const int band = !contact ? kEmergencyBandMin : clearingSpice ? 18
+        : sized || pool ? kEmergencyBandMax : emergencyResponseRadius(threat);
+    const int64_t allyCap = allied ? ownGroundArmyValue() * botConfig().force.teamDefenceSharePercent / 100 : 0;
+    int64_t allyCommitted = 0;
+    std::vector<SimpleArmyPolicy::Responder> candidates;
+    for (const auto* unit : getUnitList()) {
+        if (unit->getOwner() != getHouse() || !unit->isActive() || unit->getHealth() <= 0
+            || !unit->isAGroundUnit() || !mobileCombatItem(unit->getItemID()) || !unit->canAttack()
+            || !unit->isRespondable() || !defenceOrdersAllowed(unit) || unit->getAttackMode() == RETREAT
+            || static_cast<const GroundUnit*>(unit)->isAwaitingPickup()
+            || unitRole(unit, {UnitRole::Repair}) != UnitRole::Free) continue;
+        if (air && !availableAirDefender(unit, nullptr)) continue;
+        if (!musters.empty()) if (const auto* own = musterOf(unit->getObjectID())) {
+            if (asset && own->building == asset->getObjectID()) committed += liveValue(unit);
+            continue;
+        }
+        const int distance = blockDistance(unit->getLocation(), anchor).lround();
+        const auto assigned = defenceAssignments.find(unit->getObjectID());
+        if (allied && assigned != defenceAssignments.end() && alliedDefenceBuilding(getObject(assigned->second)))
+            allyCommitted += liveValue(unit);
+        if (activeDefenceAssignment(unit)) {
+            if (blockDistance(unit->getGuardPoint(), anchor) <= 8) committed += liveValue(unit);
+            continue;
+        }
+        if ((distance > band && !recall) || (whole && unit->wasForced())) continue;
+        if (contact && !air && campaignEconomySupport() && botConfig().force.campaignHelperDefenceLeash > 0) {
+            const int tiles = campaignHelperStructureDistance(contact->location);
+            if (tiles != std::numeric_limits<int>::max() && tiles > botConfig().force.campaignHelperDefenceLeash
+                && unit->getAttackMode() != HUNT) continue;
+        }
+        const auto* mission = currentGame->getQuantBotMissionAuthority().find(unit->getObjectID());
+        const auto* fighting = mission ? defenceContact(mission->target) : nullptr;
+        if (fighting && contact && isFlyingUnit(fighting->item) == air
+            && blockDistance(fighting->location, contact->location) <= 8) {
+            committed += liveValue(unit); continue;
+        }
+        if (!asset && fighting
+            && blockDistance(unit->getLocation(), fighting->location) <= unit->getWeaponRange()) continue;
+        candidates.push_back({unit->getObjectID(), liveValue(unit), distance});
+    }
+    int64_t support = 0;
+    if (contact && asset && !allied && !air && massHoldActive() && (whole || (!sized && workerCoverage == 0))) {
+        int64_t reachable = 0;
+        std::vector<Uint32> inReach;
+        for (const auto& candidate : candidates)
+            if (candidate.distance <= ForceConcentrationPolicy::kSizedBandTiles) {
+                reachable += candidate.value;
+                inReach.push_back(candidate.id);
+            }
+        support = asset->isAStructure() ? turretSupportNear(asset) : 0;
+        if (int64_t(committed) + support >= ForceConcentrationPolicy::sizedRequired(threat)
+            || !ForceConcentrationPolicy::answerable(threat, int64_t(committed) + support, reachable)) {
+            if (whole && int64_t(committed) + support < ForceConcentrationPolicy::sizedRequired(threat))
+                gatherHeldMass(inReach);
+            ++forceStats.massHolds;
+            return;
+        }
+    }
+    std::vector<Uint32> response;
+    if (allied) {
+        std::stable_sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
+            return std::tie(a.distance, a.id) < std::tie(b.distance, b.id);
+        });
+        for (const auto& candidate : candidates) response.push_back(candidate.id);
+    } else if (!contact) {
+        // An unidentified hit buys one local responder, not an invented army estimate.
+        if (committed == 0 && !candidates.empty()) {
+            const auto nearest = std::min_element(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
+                return std::tie(a.distance, a.id) < std::tie(b.distance, b.id);
+            });
+            response.push_back(nearest->id);
+        }
+    } else if (sized) {
+        std::vector<ForceConcentrationPolicy::SizedResponder> responders;
+        int64_t reachable = 0;
+        for (const auto& candidate : candidates) {
+            const bool bundled = standsInBundle(static_cast<const UnitBase*>(getObject(candidate.id)));
+            responders.push_back({candidate.id, candidate.value, candidate.distance, bundled});
+            if (bundled || candidate.distance <= ForceConcentrationPolicy::kSizedBandTiles) reachable += candidate.value;
+        }
+        const int64_t required = workerCoverage > 0
+            ? ForceConcentrationPolicy::scaledReadiness(threat, workerCoverage) : ForceConcentrationPolicy::sizedRequired(threat);
+        if (!whole && !ForceConcentrationPolicy::answerable(workerCoverage > 0 ? required : threat, committed, reachable)) {
+            ++forceStats.declinedResponses;
+            return;
+        }
+        response = ForceConcentrationPolicy::sizedPool(required, committed + (whole ? support : 0),
+            std::move(responders), ForceConcentrationPolicy::kSizedBandTiles);
+        forceStats.sizedResponses += int(response.size());
+    } else if (pool || recall || muster) {
+        std::vector<ForceConcentrationPolicy::Responder> responders;
+        for (const auto& candidate : candidates) responders.push_back({candidate.id, candidate.value, candidate.distance});
+        response = ForceConcentrationPolicy::pool(pool ? ForceConcentrationPolicy::poolRequired(threat)
+            : SimpleArmyPolicy::responseValue(threat), committed + support, std::move(responders), band, recall);
+        forceStats.pooled += int(response.size());
+        for (const auto& candidate : candidates)
+            if (candidate.distance > band && std::find(response.begin(), response.end(), candidate.id) != response.end())
+                ++forceStats.recalled;
+    } else {
+        response = clearingSpice ? SimpleArmyPolicy::clearingForce(threat, committed, candidates, band)
+            : SimpleArmyPolicy::reinforcements(threat, int(committed + (whole ? support : 0)), candidates);
+        if (asset && !whole) for (const auto& candidate : candidates)
+            if (std::find(response.begin(), response.end(), candidate.id) == response.end()) response.push_back(candidate.id);
+    }
+    std::vector<Uint32> musterIds;
+    for (const Uint32 responder : response) {
+        const auto* unit = static_cast<const UnitBase*>(getObject(responder));
+        if (allied && allyCommitted + liveValue(unit) > allyCap) continue;
+        if (!airliftJobs.empty() && airliftJobs.count(responder)) continue;
+        if (allied) allyCommitted += liveValue(unit);
+        if (muster && blockDistance(unit->getLocation(), asset->getClosestPoint(unit->getLocation()))
+            > ForceConcentrationPolicy::kMusterFromTiles) {
+            musterIds.push_back(responder);
+            continue;
+        }
+        groundSquad.erase(responder);
+        const auto* aim = contact;
+        const auto* target = aim ? observedDefenceTarget(*aim) : nullptr;
+        if (contact && !air && botConfig().force.campaignHelperFocusFire && campaignEconomySupport())
+            if (const auto* priority = campaignHelperPriorityTarget(unit, campaignHelperPriorityRank(contact->item))) {
+                aim = defenceContact(priority->getObjectID());
+                target = priority;
+            }
+        if (aim && !whole && (clearingSpice || asset)
+            && airliftDefender(unit, aim->id, clearingSpice || worker)) continue;
+        if (whole) {
+            const Coord at = asset->getClosestPoint(unit->getLocation());
+            doHuntToward(unit, at.x, at.y);
+            const_cast<UnitBase*>(unit)->setGuardPoint(anchor);
+            defenceAssignments[responder] = asset->getObjectID();
+            continue;
+        }
+        doSetAttackMode(unit, AREAGUARD);
+        if (target && unit->canAttack(target)) doAttackObject(unit, target, !unit->isInAttackRange(target));
+        else doMove2Pos(unit, anchor.x, anchor.y, blockDistance(unit->getLocation(), anchor) > unit->getWeaponRange());
+        const_cast<UnitBase*>(unit)->setGuardPoint(anchor);
+        defenceAssignments[responder] = !aim || allied ? asset->getObjectID() : aim->id;
+    }
+    if (!musterIds.empty()) startMuster(asset, musterIds);
+    if (!response.empty()) traceDecision("defence_response", AITelemetry::Record().set("target", contact ? contact->id : Uint32(NONE_ID))
+        .set("x", anchor.x).set("y", anchor.y).set("threat_value", threat)
+        .set("dispatched", int(response.size())).set("reason", contact ? "known_contact" : "owned_hit_local"));
+}
+
+Coord QuantBot::defenceSlot(const UnitBase* unit, Coord centre, int radius, std::set<int64_t>& reserved) const {
+    if (!honestEnemyKnowledgeActive()) return huntPartySlot(unit, centre, radius, reserved);
+    if (!unit || centre.isInvalid()) return Coord::Invalid();
+    const int r = std::max(1, radius);
+    const int region = unit->isInfantry() ? 0 : getMap().vehicleTerrainRegion(unit->getLocation());
+    const auto key = [&](Coord p) { return int64_t(p.y) * getMap().getSizeX() + p.x; };
+    const auto usable = [&](int dx, int dy) {
+        const Coord p = centre + Coord(dx, dy);
+        if (!getMap().tileExists(p) || blockDistance(centre, p) > r || reserved.count(key(p)) || onPlannedSite(p)) return false;
+        const auto* tile = getMap().getTile(p);
+        if (planningSpiceBloom(p) || (!unit->isInfantry() && tile->isMountain())) return false;
+        if (!unit->isInfantry() && (region == 0 || getMap().vehicleTerrainRegion(p) != region)) return false;
+        return p == unit->getLocation() || !planningHasGroundObject(tile);
+    };
+    Coord slot = Coord::Invalid();
+    if (const auto offset = SimpleArmyPolicy::rallyOffset(unit->getObjectID(), r, usable))
+        slot = centre + Coord(offset->first, offset->second);
+    for (int ring = 0; ring <= r && slot.isInvalid(); ++ring)
+        for (int dy = -ring; dy <= ring && slot.isInvalid(); ++dy)
+            for (int dx = -ring; dx <= ring && slot.isInvalid(); ++dx)
+                if (std::max(std::abs(dx), std::abs(dy)) == ring && usable(dx, dy)) slot = centre + Coord(dx, dy);
+    if (slot.isValid()) reserved.insert(key(slot));
+    return slot;
+}
+
+void QuantBot::upkeepKnownDefence() {
+    for (auto it = defenceAssignments.begin(); it != defenceAssignments.end();) {
+        const auto* unit = dynamic_cast<const UnitBase*>(getObject(it->first));
+        if (!unit || !defenceOrdersAllowed(unit)) { it = defenceAssignments.erase(it); continue; }
+        const auto* contact = defenceContact(it->second);
+        const bool air = contact && isFlyingUnit(contact->item);
+        const bool local = !contact && localDefenceRequestActive(unit);
+        const bool post = !contact && vanillaCoreGuardAssignment(unit);
+        const bool continues = unit->isActive() && unit->getHealth() > 0 && unit->getAttackMode() != RETREAT
+            && unitRole(unit, {UnitRole::Repair}) == UnitRole::Free
+            && (local || post || (contact && (air ? airAttackContinues(unit, contact->id)
+                : campaignDefensiveContact(unit, contact->id))));
+        if (!continues) {
+            if (unit->isActive() && unit->getHealth() > 0 && unit->getAttackMode() == AREAGUARD
+                && unitRole(unit, {UnitRole::Repair}) == UnitRole::Free) {
+                doMove2Pos(unit, unit->getX(), unit->getY(), false);
+                const_cast<UnitBase*>(unit)->setGuardPoint(unit->getLocation());
+                if ((unitRole(unit, {UnitRole::Wave}) == UnitRole::Wave
+                        || campaignWave.members.count(unit->getObjectID()) || scriptedAssaults.count(unit->getObjectID()))
+                    && !ArmyPosturePolicy::holdsReinforcementsAtHome(armyPosture) && !localSquadWithdraw)
+                    doSetAttackMode(unit, HUNT);
+            }
+            it = defenceAssignments.erase(it);
+            continue;
+        }
+        if (post) { ++it; continue; }
+        if (local && unit->getAttackMode() == HUNT) { ++it; continue; }
+        const Coord anchor = unit->getGuardPoint();
+        const auto* target = contact ? observedDefenceTarget(*contact) : nullptr;
+        if (target && unit->canAttack(target)) {
+            if (unit->getTarget() != target || !unit->isInAttackRange(target))
+                doAttackObject(unit, target, !unit->isInAttackRange(target));
+            else const_cast<UnitBase*>(unit)->setForced(false);
+        } else {
+            Coord goal = local ? anchor : contact->location;
+            if (air) {
+                const auto* asset = threatenedDefenceAsset(*contact);
+                goal = asset ? findAntiAirFiringPosition(unit, asset) : unit->getLocation();
+            }
+            const bool travelling = goal.isValid() && blockDistance(unit->getLocation(), goal) > (air ? 1 : unit->getWeaponRange());
+            if (!travelling) goal = unit->getLocation();
+            const auto* mission = currentGame->getQuantBotMissionAuthority().find(unit->getObjectID());
+            if (goal.isValid() && (unit->getDestination() != goal || unit->wasForced() != travelling
+                || (mission && mission->target != NONE_ID)))
+                doMove2Pos(unit, goal.x, goal.y, travelling);
+        }
+        const_cast<UnitBase*>(unit)->setGuardPoint(anchor);
+        ++it;
+    }
+}
+
 void QuantBot::scrambleUnitsAndDefend(const ObjectBase* intruder, bool clearingSpice, const ObjectBase* protectedAsset) {
     AITelemetry::PerformanceScope perfScope("ai.scrambleUnitsAndDefend", getGameCycleCount(), getHouse()->getHouseID());
+    if (honestEnemyKnowledgeActive()) {
+        scrambleKnownContact(intruder ? intruder->getObjectID() : Uint32(NONE_ID), clearingSpice, protectedAsset);
+        return;
+    }
     if (builderOnly() || !intruder || intruder->getHealth() <= 0
         || intruder->getOwner()->getTeamID() == getHouse()->getTeamID()) return;
     // Garrison fire: the shooter is hidden inside its zone (off the map, inactive, invisible), so no
@@ -381,7 +886,7 @@ void QuantBot::scrambleUnitsAndDefend(const ObjectBase* intruder, bool clearingS
     const bool baseAttack = !clearingSpice && victim && victim->isAStructure()
         && victim->getOwner() == getHouse();
     if (!getMap().tileExists(contact)) return;
-    if (isCampaignEnemy() && !campaignLocalContact(intruder)) return;
+    if (isCampaignEnemy() && !campaignLocalContact(intruder->getObjectID())) return;
     // Debounce volleys by local district, independently for air and ground.
     // This state is saved: neither rendering speed nor telemetry affects orders.
     const Uint32 key = ((contact.y / 8) * ((getMap().getSizeX()+7)/8) + contact.x/8) * 2
@@ -519,7 +1024,7 @@ void QuantBot::scrambleUnitsAndDefend(const ObjectBase* intruder, bool clearingS
         const auto assignment=defenceAssignments.find(unit->getObjectID());
         if (assignment!=defenceAssignments.end()) {
             const auto* assigned=getObject(assignment->second);
-            if (assigned && assigned->isAFlyingUnit() && airAttackContinues(unit,assigned)) continue;
+            if (assigned && assigned->isAFlyingUnit() && airAttackContinues(unit,assigned->getObjectID())) continue;
         }
         if (assignment!=defenceAssignments.end() && target && target->isAUnit()) {
             const auto* victim=static_cast<const UnitBase*>(target)->getTarget();
@@ -642,7 +1147,7 @@ void QuantBot::scrambleUnitsAndDefend(const ObjectBase* intruder, bool clearingS
         const bool defendingWorker = clearingSpice || (protectedAsset && !protectedAsset->isAStructure());
         const bool defendingBase = !defendingWorker
             && (baseAttack || assetEmergency || (protectedAsset && protectedAsset->isAStructure()));
-        if ((defendingWorker || defendingBase) && airliftDefender(unit, aim, defendingWorker)) {
+        if ((defendingWorker || defendingBase) && airliftDefender(unit, aim->getObjectID(), defendingWorker)) {
             ++dispatched;
             continue;
         }
@@ -702,6 +1207,11 @@ bool QuantBot::wholeArmyBaseDefence() const {
 }
 
 bool QuantBot::attackingOwnedBuilding(const ObjectBase* contact) const {
+    if (honestEnemyKnowledgeActive()) {
+        const auto* known = contact ? defenceContact(contact->getObjectID()) : nullptr;
+        const auto* asset = known ? threatenedDefenceAsset(*known) : nullptr;
+        return asset && asset->isAStructure();
+    }
     // Is this contact, right now, shooting at a building we own? One live
     // hostile attacker, one target that is our structure, and close enough to
     // actually be hitting it. An attacker that died, that stopped, that has
@@ -723,6 +1233,8 @@ bool QuantBot::baseDefenceAssignment(const UnitBase* unit) const {
     // assignment records a hostile contact. The upkeep in checkAllUnits() ends
     // the scramble once the unit is neither walking there nor fighting.
     if (!unit) return false;
+    if (honestEnemyKnowledgeActive())
+        return defenceOrdersAllowed(unit) && localDefenceRequestActive(unit);
     if (vanillaCoreGuardAssignment(unit)) return false; // Standing posts yield to real emergencies.
     const auto assignment=defenceAssignments.find(unit->getObjectID());
     if (assignment==defenceAssignments.end()) return false;
@@ -743,6 +1255,26 @@ bool QuantBot::alliedDefenceBuilding(const ObjectBase* building) const {
 void QuantBot::helpAttackedAlly() {
     const int share = botConfig().force.teamDefenceSharePercent;
     if (!share || !teamCoordinationGame()) return;
+    if (honestEnemyKnowledgeActive()) {
+        const QuantBotKnowledge::Contact* lead = nullptr;
+        const ObjectBase* building = nullptr;
+        std::map<Uint32, int64_t> threats;
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            if (!contact.groundFighter || !contact.armed || !QuantBotKnowledge::retained(contact, getGameCycleCount())
+                || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
+            if (const auto* asset = threatenedDefenceAsset(contact, true)) threats[asset->getObjectID()] += contact.value;
+        }
+        int64_t largest = 0;
+        for (const auto& [id, value] : threats)
+            if (value > largest) { largest = value; building = getObject(id); }
+        if (!building) return;
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+            if (contact.groundFighter && contact.armed && QuantBotKnowledge::retained(contact, getGameCycleCount())
+                && QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())
+                && threatenedDefenceAsset(contact, true) == building) { lead = &contact; break; }
+        if (lead) scrambleKnownContact(lead->id, false, building);
+        return;
+    }
     const auto hpValue = [](const UnitBase* unit) {
         return CombatPowerPolicy::unitValue(
             currentGame->objectData.data[unit->getItemID()][unit->getProductionHouseID()].price,
@@ -820,6 +1352,10 @@ void QuantBot::helpAttackedAlly() {
 void QuantBot::scrambleWholeArmyToDefend(const ObjectBase* intruder, const ObjectBase* building) {
     AITelemetry::PerformanceScope perfScope("ai.scrambleWholeArmyToDefend",
         getGameCycleCount(), getHouse()->getHouseID());
+    if (honestEnemyKnowledgeActive()) {
+        scrambleKnownContact(intruder ? intruder->getObjectID() : Uint32(NONE_ID), false, building);
+        return;
+    }
     if (!intruder || intruder->getHealth()<=0 || !intruder->getOwner()
         || intruder->getOwner()->getTeamID()==getHouse()->getTeamID()
         || !building || building->getHealth()<=0) return;
@@ -883,7 +1419,7 @@ void QuantBot::scrambleWholeArmyToDefend(const ObjectBase* intruder, const Objec
         const auto assignment=defenceAssignments.find(id);
         if (assignment!=defenceAssignments.end()) {
             const auto* assigned=getObject(assignment->second);
-            if (assigned && assigned->isAFlyingUnit() && airAttackContinues(unit,assigned)) {
+            if (assigned && assigned->isAFlyingUnit() && airAttackContinues(unit,assigned->getObjectID())) {
                 ++held; continue;
             }
         }
@@ -1064,6 +1600,31 @@ bool QuantBot::exhaustedArmyEconomy() const {
                 && DuneCity::isCityZoneStructure(structure->getItemID())) return false;
     }
 
+    if (honestEnemyKnowledgeActive()) {
+        bool collector=false,carried=false;
+        std::vector<int> regions;
+        for (const auto* unit : getUnitList())
+            if (unit->getOwner()==getHouse() && unit->getHealth()>0 && isHarvesterLikeObject(unit)) {
+                collector=true;
+                carried=getHouse()->hasCarryalls();
+                if (!carried) regions.push_back(getMap().vehicleTerrainRegion(unit->getLocation()));
+            }
+        // No collector and no affordable/ready production above: this is an own-income fact,
+        // not a claim that an unobserved map is empty.
+        if (!collector) { exhaustedEconomyResult=true; return true; }
+        std::sort(regions.begin(),regions.end());
+        size_t surveyed=0;
+        for (const auto& [at, record] : knownEnemyKnowledge().terrain) {
+            if (!QuantBotKnowledge::recent(record,now)) continue;
+            ++surveyed;
+            if (record.spice<=0) continue;
+            const int region=getMap().vehicleTerrainRegion(Coord(at.second,at.first));
+            if (region!=0 && (carried || std::binary_search(regions.begin(),regions.end(),region))) return false;
+        }
+        if (surveyed!=size_t(getMap().getSizeX())*getMap().getSizeY()) return false;
+        exhaustedEconomyResult=true;
+        return true;
+    }
     // Reuse the resource snapshot already refreshed by update(). A zero total
     // proves no reachable field; a nonzero total also checks terrain connectivity
     // rather than treating spice on an isolated island as future income.
@@ -1087,7 +1648,7 @@ bool QuantBot::exhaustedArmyEconomy() const {
             for (int y = 0; y < currentGameMap->getSizeY(); ++y)
                 for (int x = 0; x < currentGameMap->getSizeX(); ++x) {
                     const auto* tile = currentGameMap->getTile(x, y);
-                    if (!tile->hasSpice() || tile->getSpice() <= 0) continue;
+                    if (!tile->hasSpice() || tile->getSpice()<=0) continue;
                     const int region = currentGameMap->vehicleTerrainRegion(Coord(x, y));
                     if (region != 0 && (carried || std::binary_search(regions.begin(), regions.end(), region)))
                         return false;
@@ -1098,6 +1659,7 @@ bool QuantBot::exhaustedArmyEconomy() const {
 }
 
 bool QuantBot::declinesUnfundedRepair(const UnitBase* unit) const {
+    if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) return false;
     if (!exhaustedArmyEconomy() || !campaignCombatUnit(unit)
         || unitRole(unit, {UnitRole::Human, UnitRole::Defence, UnitRole::BaseDefence,
             UnitRole::LiveDefence, UnitRole::Escort, UnitRole::ColonyGuard}) != UnitRole::Free) return false;
@@ -1121,7 +1683,7 @@ void QuantBot::releaseExhaustedArmyRepairs() {
     }
     for (const auto* unit : getUnitList()) {
         if (!unit->isActive() || !declinesUnfundedRepair(unit)) continue;
-        const auto* target = unit->getTarget();
+        const auto* target = honestEnemyKnowledgeActive() ? observedArmyTarget(unit) : unit->getTarget();
         if (target && target->getOwner() == getHouse() && target->getItemID() == Structure_RepairYard) {
             const_cast<UnitBase*>(unit)->cancelCarryallPickup();
             doSetAttackMode(unit, GUARD); // Clears the target and the yard's booking.
@@ -1142,12 +1704,15 @@ int QuantBot::campaignRequiredArmy(int configuredThreshold) const {
         for (int h=0; h<NUM_HOUSES; ++h) {
             const House* house = getHouse(h);
             // The Natives are always "alive" but are no opposing house.
-            if (!house || house->isNatives() || !house->isAlive() || house->getTeamID()==getHouse()->getTeamID()) continue;
+            if (!house || house->isNatives() || (!honestEnemyKnowledgeActive() && !house->isAlive())
+                || house->getTeamID()==getHouse()->getTeamID()) continue;
             int value = 0;
             for (Uint32 item = Unit_FirstID; item <= (ModManager::instance().isTornieFamilyContentActive() ? ItemID_LastID : Unit_LastID); ++item)
                 if (QuantBotBuildPolicy::militaryItem(item) && item != Unit_Frigate
                     && !isAmbientUnit(item))
-                    value += house->getNumItems(item) * currentGame->objectData.data[item][h].price;
+                    value += (honestEnemyKnowledgeActive()
+                        ? knownEnemyKnowledge().itemCount(h, item, getGameCycleCount()) : house->getNumItems(item))
+                        * currentGame->objectData.data[item][h].price;
             int slot = h;
             if (adaptive) {
                 for (int ally = 0; ally < h; ++ally)
@@ -1168,8 +1733,19 @@ int QuantBot::campaignRequiredArmy(int configuredThreshold) const {
     // cash balance or a few cheap survivors must not keep the game idle.
     // Dispatch still enforces home reserves, opening and enemy wave limits.
     // Delay this fallback beyond the initial spice scan and opening phase.
-    if (getGameCycleCount() >= MILLI2CYCLES(15 * 60000) && lastCalculatedSpice == 0)
-        required = 0;
+    if (getGameCycleCount() >= MILLI2CYCLES(15 * 60000) && lastCalculatedSpice == 0) {
+        bool depleted=true;
+        if (honestEnemyKnowledgeActive()) {
+            size_t surveyed=0;
+            for (const auto& [at, record] : knownEnemyKnowledge().terrain)
+                if (QuantBotKnowledge::recent(record,getGameCycleCount())) {
+                    ++surveyed;
+                    if (record.spice>0) depleted=false;
+                }
+            depleted=depleted && surveyed==size_t(getMap().getSizeX())*getMap().getSizeY();
+        }
+        if (depleted) required=0;
+    }
     // CampaignHelperReadinessCap (default 0 = off): a support house stops waiting once its
     // army reaches this value, whatever the enemy alliance holds.
     if (const int cap = botConfig().force.campaignHelperReadinessCap; cap > 0 && campaignEconomySupport())
@@ -1305,6 +1881,7 @@ bool QuantBot::rushWaveDefenceAllowsLaunch(const std::vector<Uint32>& selected, 
     };
     const bool fog = currentGame->getGameInitSettings().getGameOptions().fogOfWar;
     auto observed = [&](const ObjectBase* contact) {
+        if (honestEnemyKnowledgeActive()) return contact && currentlyObserves(contact, team);
         if (!contact || !contact->isVisible(team)) return false;
         if (!fog) return true;
         // Object visibility is also a cloak/ownership flag; it is not proof
@@ -1334,6 +1911,7 @@ bool QuantBot::rushWaveDefenceAllowsLaunch(const std::vector<Uint32>& selected, 
     std::vector<const StructureBase*> turrets;
     for (const auto* turret : getStructureList())
         if (turret->getOwner()->getTeamID() != team && !turret->getOwner()->isNatives()
+            && (!honestEnemyKnowledgeActive() || currentlyObserves(turret, team))
             && turret->isActive() && turret->getHealth() > 0 && observed(turret)
             && (turret->getItemID() == Structure_RocketTurret || turret->getItemID() == Structure_GunTurret))
             turrets.push_back(turret);
@@ -1376,6 +1954,7 @@ bool QuantBot::rushWaveDefenceAllowsLaunch(const std::vector<Uint32>& selected, 
     int mobileUnits = 0;
     for (const auto* unit : getUnitList())
         if (unit->getOwner()->getTeamID() != team && !unit->getOwner()->isNatives()
+            && (!honestEnemyKnowledgeActive() || currentlyObserves(unit, team))
             && unit->isActive() && unit->getHealth() > 0 && unit->canAttack()
             && mobileCombatItem(unit->getItemID()) && observed(unit)
             && (distanceToApproach(unit->getLocation(), approaches[0]) <= 12
@@ -1562,7 +2141,8 @@ void QuantBot::attack(int militaryValue) {
     if (pendingDirected.watch) attackTimer = std::min(attackTimer, static_cast<Sint32>(MILLI2CYCLES(15000)));
     // JoinAllyWaves (team play): an allied QuantBot's wave that has just left is joined by
     // whatever viable wave we have, whatever our own readiness.
-    if (!exhausted && militaryValue < requiredMilitary && !allyWaveObjective() && !counterAttack
+    if (!exhausted && militaryValue < requiredMilitary
+        && !(honestEnemyKnowledgeActive() ? alliedOffensiveContact(false) != nullptr : allyWaveObjective() != nullptr) && !counterAttack
         && !pendingDirected.bypass) {
         // Recheck readiness promptly; do not miss a short-lived strength window.
         if (rushFirstWaveActive() && attackTimer > MILLI2CYCLES(15000))
@@ -1696,6 +2276,17 @@ bool QuantBot::huntingLauncher(const UnitBase* unit) const {
         && (unit->getItemID()==Unit_Launcher || unit->getItemID()==Unit_EliteLauncher);
 }
 
+int QuantBot::launcherEscapeRange(const UnitBase* launcher, const QuantBotKnowledge::Contact& threat) const {
+    // Fresh observation only, as the legacy visibility gate: no dodging a remembered ghost.
+    if (!threat.current || threat.structure || isFlyingUnit(threat.item) || !threat.armed) return 0;
+    const int weaponRange = currentGame->objectData.data[launcher->getItemID()][getHouse()->getHouseID()].weaponrange;
+    if (weaponRange <= 2) return 0;
+    const int reach = std::max(1, threat.range);
+    const int closeBand = std::min(reach + 1, weaponRange / 2 + 1);
+    if (blockDistance(launcher->getLocation(), threat.location).lround() > closeBand) return 0;
+    return std::clamp(reach + 2 + botConfig().force.launcherKiteExtraDistance, closeBand + 1, weaponRange);
+}
+
 int QuantBot::launcherEscapeRange(const UnitBase* launcher, const ObjectBase* threat) const {
     if (!launcher || !threat || !currentGame || !threat->isAUnit()) return 0;
     const auto* hostile = static_cast<const UnitBase*>(threat);
@@ -1781,7 +2372,37 @@ const ObjectBase* QuantBot::closeThreatWhileHunting(const UnitBase* launcher, co
     return threat;
 }
 
+bool QuantBot::escapeKnownThreatWhileHunting(const UnitBase* launcher, Uint32 knownThreatID) {
+    if (!huntingLauncher(launcher) || !launcher->isActive() || !launcher->isRespondable()
+        || !defenceOrdersAllowed(launcher) || static_cast<const GroundUnit*>(launcher)->isAwaitingPickup()) return false;
+    const UnitRole role = unitRole(launcher, {UnitRole::Repair, UnitRole::BaseDefence, UnitRole::LiveDefence});
+    if (role == UnitRole::Repair || role == UnitRole::LiveDefence) return false;
+    const QuantBotKnowledge::Contact* best = nullptr;
+    int range = 0;
+    FixPoint nearest = FixPt_MAX;
+    const auto consider = [&](const QuantBotKnowledge::Contact& contact) {
+        const int desired = launcherEscapeRange(launcher, contact);
+        if (!desired) return;
+        const auto distance = blockDistance(launcher->getLocation(), contact.location);
+        if (!best || distance < nearest || (distance == nearest && contact.id < best->id)) {
+            best = &contact; nearest = distance; range = desired;
+        }
+    };
+    if (knownThreatID != NONE_ID) {
+        if (const auto* contact = defenceContact(knownThreatID)) consider(*contact);
+    } else for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+        if (QuantBotKnowledge::retained(contact, getGameCycleCount())
+            && QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) consider(contact);
+    if (!best) return false;
+    const Coord anchor = launcher->getGuardPoint();
+    kiteAwayFromThreat(launcher, best->location, best->id, range);
+    if (role == UnitRole::BaseDefence) const_cast<UnitBase*>(launcher)->setGuardPoint(anchor);
+    return true;
+}
+
 bool QuantBot::escapeCloseThreatWhileHunting(const UnitBase* launcher, const ObjectBase* knownThreat) {
+    if (honestEnemyKnowledgeActive())
+        return escapeKnownThreatWhileHunting(launcher, knownThreat ? knownThreat->getObjectID() : Uint32(NONE_ID));
     int desiredRange = 0;
     const ObjectBase* threat = closeThreatWhileHunting(launcher, knownThreat, &desiredRange);
     if (!threat) return false;
@@ -1801,6 +2422,7 @@ int QuantBot::waveFormationShape() const {
 
 void QuantBot::launchGroundHunt() {
     if (builderOnly()) return;
+    const bool honest = honestEnemyKnowledgeActive();
     const HarvesterRaidPlan harvesterRaid = planHarvesterRaid();
     const bool limited = isCampaignEnemy();
     const bool custom = !campaignPolicyApplies();
@@ -1844,6 +2466,7 @@ void QuantBot::launchGroundHunt() {
     const bool synchronisedTeam = wholeArmy && teamAttackCoordinator();
     const ObjectBase* allyFront = synchronisedTeam ? teamAttackObjective()
         : wholeArmy ? allyWaveObjective() : nullptr;
+    const auto* knownAlly = honest && wholeArmy ? alliedOffensiveContact(synchronisedTeam) : nullptr;
     std::vector<Uint32> existingHunters;
     std::vector<SimpleArmyPolicy::Responder> candidates;
     // Launcher accounting for the dispatch audit. launchGroundHunt() has never
@@ -1856,6 +2479,7 @@ void QuantBot::launchGroundHunt() {
         return unit->getItemID()==Unit_Launcher || unit->getItemID()==Unit_EliteLauncher;
     };
     for (const auto* unit : getUnitList()) {
+        if (honest && !defenceOrdersAllowed(unit)) continue;
         if (unit->getOwner()==getHouse() && launcherItem(unit)
             && (unit->getHealth()<=0 || !unit->isActive() || !unit->isRespondable()
                 || unitRole(unit, {UnitRole::Human}) != UnitRole::Free)) ++launchersUnavailable;
@@ -1903,8 +2527,10 @@ void QuantBot::launchGroundHunt() {
             // garrisons (a capture order at a zone, as Player's garrisonBound keeps it) and the
             // holders of a defence role stay on their jobs, and their value is not counted as ready.
             if (strikePool) {
+                const auto* garrison = unit->getAttackMode()==CAPTURE && ZoneStructure::garrisonsEnabled()
+                    ? (honest ? observedArmyTarget(unit) : unit->getTarget()) : nullptr;
                 const bool garrisonBound=unit->getAttackMode()==CAPTURE && ZoneStructure::garrisonsEnabled()
-                    && dynamic_cast<const ZoneStructure*>(unit->getTarget())!=nullptr;
+                    && dynamic_cast<const ZoneStructure*>(garrison)!=nullptr;
                 if (garrisonBound || unitRole(unit, {UnitRole::Defence, UnitRole::BaseDefence}) != UnitRole::Free) {
                     if (launcherItem(unit) && !garrisonBound) ++launchersHeldByDefence;
                     continue;
@@ -2029,7 +2655,8 @@ void QuantBot::launchGroundHunt() {
             // units and three thousand credits of value (a test-only play style may change it).
             const bool viable = exhausted ? availableUnits > 0
                 : availableUnits >= minWaveUnits() && availableValue >= firstWaveMinimum;
-            if ((!exhausted && !directed.bypass && availableValue<requiredReady && (!allyFront || synchronisedTeam))
+            if ((!exhausted && !directed.bypass && availableValue<requiredReady
+                    && (!(honest ? knownAlly != nullptr : allyFront != nullptr) || synchronisedTeam))
                 || !viable) {
                 // A wave that is no longer ready stops waiting for the bundle: its next
                 // readiness starts a fresh 60 s wait rather than inheriting an old one.
@@ -2061,7 +2688,17 @@ void QuantBot::launchGroundHunt() {
                 }
                 const ObjectBase* objective=forceVariant(kForceFinishWeakest) ? finishObjective(lead,finishTargetTeam(lead))
                                                                             : customWaveObjective(lead);
-                const int turrets=knownTurretsNear(objective);
+                const auto* known = honest ? knownOffensiveObjective(lead,
+                    forceVariant(kForceFinishWeakest) ? finishTargetTeam(lead) : -1) : nullptr;
+                int turrets=knownTurretsNear(objective);
+                if (known) {
+                    turrets = 0;
+                    for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+                        if (contact.structure && contact.armed
+                            && QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())
+                            && blockDistance(known->location, contact.location)
+                                <= ForceConcentrationPolicy::kFortifiedRadiusTiles) ++turrets;
+                }
                 const int64_t needed=ForceConcentrationPolicy::fortifiedReady(requiredReady,militaryValueLimit,turrets);
                 const bool overdue=ArmyPosturePolicy::elapsed(getGameCycleCount(),customWave.launched)
                     >=Uint32(MILLI2CYCLES(ForceConcentrationPolicy::kFortifiedMaxHoldMs));
@@ -2085,7 +2722,16 @@ void QuantBot::launchGroundHunt() {
                 }
                 const ObjectBase* objective=finishObjective(lead,finishTargetTeam(lead));
                 if (!objective) objective=customWaveObjective(lead);
-                const int turrets=knownTurretsNear(objective);
+                const auto* known = honest ? knownOffensiveObjective(lead, finishTargetTeam(lead)) : nullptr;
+                int turrets=knownTurretsNear(objective);
+                if (known) {
+                    turrets = 0;
+                    for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+                        if (contact.structure && contact.armed
+                            && QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())
+                            && blockDistance(known->location, contact.location)
+                                <= ForceConcentrationPolicy::kFortifiedRadiusTiles) ++turrets;
+                }
                 const int64_t needed=ForceConcentrationPolicy::assaultReady(requiredReady,militaryValueLimit,turrets);
                 const bool overdue=ArmyPosturePolicy::elapsed(getGameCycleCount(),customWave.launched)
                     >=Uint32(MILLI2CYCLES(ForceConcentrationPolicy::kAssaultMaxHoldMs));
@@ -2125,7 +2771,8 @@ void QuantBot::launchGroundHunt() {
             // StrikeStagingHoldMinutes since it was first ready (bundleGateSince, saved, which only a
             // launch resets) the pool leaves with whatever it has. Pooled units keep no role: base
             // defence takes them as it takes the bundled reserve.
-            const bool staging=!exhausted && !directed.bypass && (!allyFront || synchronisedTeam) && strikeStaging();
+            const bool staging=!exhausted && !directed.bypass
+                && (!(honest ? knownAlly != nullptr : allyFront != nullptr) || synchronisedTeam) && strikeStaging();
             if (staging) {
                 const Uint32 now=getGameCycleCount();
                 const int army=militaryUnitValue();
@@ -2179,7 +2826,9 @@ void QuantBot::launchGroundHunt() {
             }
             // Launch from the bundle (W, on by default): a ready wave leaves once most of it
             // stands in the bundle - only while there is one and bundling owns the reserve.
-            if (!staging && !exhausted && !directed.bypass && (!allyFront || synchronisedTeam) && forceVariant(kForceBundle) && forceVariant(kForceBundleGate) && !reserveHeldHome()
+            if (!staging && !exhausted && !directed.bypass
+                && (!(honest ? knownAlly != nullptr : allyFront != nullptr) || synchronisedTeam)
+                && forceVariant(kForceBundle) && forceVariant(kForceBundleGate) && !reserveHeldHome()
                 && (bundlePoint.isValid() || bundleCentre.isValid())) {
                 std::vector<Uint32> ids;
                 ids.reserve(candidates.size());
@@ -2264,6 +2913,7 @@ void QuantBot::launchGroundHunt() {
     // the thing that walked a dispatched wave back into its own base.
     const bool trackedCustomWave=(wholeArmy || recoveryActive()) && !limited && !selected.empty();
     const ObjectBase* observedFront=nullptr;
+    const QuantBotKnowledge::Contact* knownFront = nullptr;
     bool continuedFront = false;
     if (trackedCustomWave) {
         if (recoveryActive() && ArmyPosturePolicy::suppressesOffensiveDispatch(armyPosture)) return;
@@ -2284,6 +2934,24 @@ void QuantBot::launchGroundHunt() {
             const auto* unit=dynamic_cast<const UnitBase*>(getObject(id));
             if (unit && (!lead || (lead->isInfantry() && !unit->isInfantry()))) lead=unit;
         }
+        if (honest) {
+            if (ffaSingleFront && !knownAlly) {
+                const auto* previous = defenceContact(customWave.front);
+                if (previous && knownObjectiveReachable(lead, *previous) && !customWave.members.empty()) {
+                    knownFront = previous;
+                    continuedFront = true;
+                }
+            }
+            if (!knownFront) knownFront = knownAlly ? knownAlly
+                : knownOffensiveObjective(lead, vultureTeam >= 0 ? vultureTeam : directed.team >= 0 ? directed.team
+                    : ffaTargeting || forceVariant(kForceFinishWeakest) || forceVariant(kForceMassAssault)
+                        || (forceVariant(kForceFinishLeading) && finishLeading()) ? finishTargetTeam(lead) : -1,
+                    botConfig().force.campaignHelperSingleTarget && campaignEconomySupport()
+                        ? campaignHelperTargetHouse(lead) : -1);
+            if (!knownFront && vultureTeam >= 0) return;
+            if (!knownFront) knownFront = knownOffensiveObjective(lead);
+            observedFront = knownFront ? observedDefenceTarget(*knownFront) : nullptr;
+        } else {
         if (vultureTeam >= 0) {
             observedFront = vultureObjective(lead, vultureTeam);
             // Do not silently send the patient army to an unrelated rival.
@@ -2317,6 +2985,7 @@ void QuantBot::launchGroundHunt() {
             observedFront=allyFront ? allyFront : ffaTargeting ? finishObjective(lead,finishTargetTeam(lead))
                                                             : customWaveObjective(lead);
         if (ffaTargeting && !observedFront) observedFront=customWaveObjective(lead);
+        }
         const ArmySurvey planned=surveyArmy(observedFront);
         const auto gate=offensiveDispatchGate(planned);
         if (recoveryActive() && !exhausted && gate.defer && !directed.bypass) {
@@ -2342,7 +3011,8 @@ void QuantBot::launchGroundHunt() {
         // withdrawal, the commitment accounting and the sortie clock now see
         // one army rather than a dispatched wave plus untracked stragglers.
         customWave.members.insert(existingHunters.begin(),existingHunters.end());
-        customWave.front=observedFront ? observedFront->getObjectID() : NONE_ID;
+        customWave.front=honest ? (knownFront ? knownFront->id : Uint32(NONE_ID))
+            : observedFront ? observedFront->getObjectID() : NONE_ID;
         if (*directed.kind) traceDecision("directed_wave",AITelemetry::Record().set("kind",directed.kind)
             .set("team",directed.team).set("bypass",directed.bypass).set("members",int(selected.size()))
             .set("own",directed.own).set("leader",directed.leader).set("others",directed.others)
@@ -2358,21 +3028,20 @@ void QuantBot::launchGroundHunt() {
     const bool formationWave=waveShape!=QuantBotConfig::kWaveFormationNone;
     const bool partyWave=trackedCustomWave && wholeArmy && huntParties();
     // Test-only two-angle attack (S / T): the ground members split in two groups.
-    const bool splitWave=trackedCustomWave && wholeArmy && !partyWave && observedFront
+    const bool splitWave=trackedCustomWave && wholeArmy && !partyWave && (observedFront || knownFront)
         && (forceVariant(kForceSplit) || forceVariant(kForceFlank));
     std::vector<const UnitBase*> splitUnits;
     std::vector<const UnitBase*> partyUnits;
     // The Hard/Brutal campaign flank detour: a point beside the half-way mark, 8 tiles
     // off the line from 'start' to the objective; invalid when the trip is short or the
     // point cannot be stood on.
-    auto flankApproach=[&](Coord start, const ObjectBase* objective, const UnitBase* walker) {
-        const Coord end=objective->getLocation();
+    auto flankApproach=[&](Coord start, Coord end, const UnitBase* walker) {
         const int dx=end.x-start.x, dy=end.y-start.y;
         const int length=std::max({1,std::abs(dx),std::abs(dy)});
         const int side=difficulty==Difficulty::Brutal && getHouse()->getHouseID()%2 ? -1 : 1;
         const Coord approach((start.x+end.x)/2-side*dy*8/length,
                              (start.y+end.y)/2+side*dx*8/length);
-        if (length>12 && getMap().tileExists(approach) && walker->canPass(approach.x,approach.y)) return approach;
+        if (length>12 && getMap().tileExists(approach) && armyPlanningPassable(walker,approach)) return approach;
         return Coord::Invalid();
     };
     std::vector<const UnitBase*> hunters;                      // engine-Hunt ground members
@@ -2388,6 +3057,17 @@ void QuantBot::launchGroundHunt() {
         if (!unit) continue;
         doSetAttackMode(unit,GUARD);
         if (limited && unit->isAGroundUnit()) {
+            if (honest) {
+                const auto* objective = knownOffensiveObjective(unit, -1, -1, count % 2);
+                if (count == 0) campaignWave.front = objective ? objective->id : Uint32(NONE_ID);
+                if (objective && formationWave) {
+                    (difficulty >= Difficulty::Hard && count % 2 ? flankers : assaults)[objective->id].push_back(unit);
+                } else if (objective && difficulty >= Difficulty::Hard && count % 2) {
+                    const Coord approach = flankApproach(unit->getLocation(), objective->location, unit);
+                    if (approach.isValid()) doMove2Pos(unit, approach.x, approach.y, true);
+                    else advanceKnownObjective(unit, objective, true);
+                } else advanceKnownObjective(unit, objective, true);
+            } else {
             if (!front || difficulty>=Difficulty::Hard) front=campaignObjective(unit,count%2);
             if (count==0) campaignWave.front=front ? front->getObjectID() : NONE_ID;
             if (front) {
@@ -2396,18 +3076,20 @@ void QuantBot::launchGroundHunt() {
                 if (formationWave) {
                     (flank ? flankers : assaults)[front->getObjectID()].push_back(unit);
                 } else {
-                    const Coord approach=flank ? flankApproach(unit->getLocation(),front,unit) : Coord::Invalid();
+                    const Coord approach=flank ? flankApproach(unit->getLocation(),front->getLocation(),unit) : Coord::Invalid();
                     if (approach.isValid()) doMove2Pos(unit,approach.x,approach.y,true);
                     else doAttackObject(unit,front,true);
                 }
             }
             else if (formationWave) hunters.push_back(unit);
             else doSetAttackMode(unit,HUNT);
+            }
         } else if (unit->isAGroundUnit()) {
             if (formationWave) hunters.push_back(unit);
             else if (partyWave) partyUnits.push_back(unit);
             else if (splitWave) splitUnits.push_back(unit);
             else if (finishWave) finishers.push_back(unit);
+            else if (honest) advanceKnownObjective(unit, knownFront);
             else doSetAttackMode(unit,HUNT);
         }
         if (launcherItem(unit)) ++launcherDispatched;
@@ -2443,21 +3125,33 @@ void QuantBot::launchGroundHunt() {
                 // A worm or crime trooper (the Natives) is no wave objective: plain Hunt then.
                 if (objective && objective->getOwner() && objective->getOwner()->isNatives()) objective=nullptr;
             }
+            const auto* remembered = honest ? knownFront : nullptr;
+            if (honest && !remembered && n >= FormationOrders::kMinAIGroup)
+                remembered = knownOffensiveObjective(hunters.front());
+            if (remembered) {
+                const Coord goal = knownObjectivePoint(*remembered, centre);
+                doFormationHuntToward(hunters, goal.x, goal.y, waveShape);
+                formationMembers += n;
+            } else
             if (objective) {
                 const Coord goal=objective->getClosestPoint(centre);
                 doFormationHuntToward(hunters,goal.x,goal.y,waveShape);
                 formationMembers+=n;
             } else {
-                for (const auto* unit : hunters) doSetAttackMode(unit,HUNT);
+                for (const auto* unit : hunters)
+                    if (honest) advanceKnownObjective(unit, nullptr); else doSetAttackMode(unit,HUNT);
             }
         }
         for (auto& [id,units] : flankers) {
             // The flank detour is one formation leg from the group's centre; once there the
             // members are idle and campaignControlsUnit() sends them at the objective.
-            const auto* objective=getObject(id);
+            const auto* known = honest ? defenceContact(id) : nullptr;
+            const auto* objective=honest ? (known ? observedDefenceTarget(*known) : nullptr) : getObject(id);
+            const Coord end = known ? known->location : objective ? objective->getLocation() : Coord::Invalid();
+            if (end.isInvalid()) continue;
             Coord centre;
             const int n=marching(units,centre);
-            const Coord approach=n>=FormationOrders::kMinAIGroup ? flankApproach(centre,objective,units.front())
+            const Coord approach=n>=FormationOrders::kMinAIGroup ? flankApproach(centre,end,units.front())
                                                                   : Coord::Invalid();
             if (approach.isValid()) {
                 doFormationMove(units,approach.x,approach.y,true,waveShape);
@@ -2465,21 +3159,25 @@ void QuantBot::launchGroundHunt() {
                 continue;
             }
             for (const auto* unit : units) {
-                const Coord own=flankApproach(unit->getLocation(),objective,unit);
+                const Coord own=flankApproach(unit->getLocation(),end,unit);
                 if (own.isValid()) doMove2Pos(unit,own.x,own.y,true);
+                else if (honest) advanceKnownObjective(unit,known,true);
                 else doAttackObject(unit,objective,true);
             }
         }
         for (auto& [id,units] : assaults) {
-            const auto* objective=getObject(id);
+            const auto* known = honest ? defenceContact(id) : nullptr;
+            const auto* objective=honest ? (known ? observedDefenceTarget(*known) : nullptr) : getObject(id);
+            if (!known && !objective) continue;
             Coord centre;
             const int n=marching(units,centre);
             if (n>=FormationOrders::kMinAIGroup) {
-                const Coord goal=objective->getClosestPoint(centre);
+                const Coord goal=known ? knownObjectivePoint(*known,centre) : objective->getClosestPoint(centre);
                 doFormationHuntToward(units,goal.x,goal.y,waveShape);
                 formationMembers+=n;
             } else {
-                for (const auto* unit : units) doAttackObject(unit,objective,true);
+                for (const auto* unit : units)
+                    if (honest) advanceKnownObjective(unit,known,true); else doAttackObject(unit,objective,true);
             }
         }
     }
@@ -2494,8 +3192,13 @@ void QuantBot::launchGroundHunt() {
         const ObjectBase* objective=allyFront ? allyFront : ffaDirected ? observedFront
                                                                       : finishObjective(lead,finishTeam);
         if (!objective && massAssault) objective=observedFront;
+        if (honest) {
+            if (!knownFront) knownFront = knownOffensiveObjective(lead,finishTeam);
+            if (knownFront) finishTeam = getHouse(knownFront->owner)->getTeamID();
+        }
         const Coord point=objective ? objective->getClosestPoint(lead->getLocation()) : Coord::Invalid();
         for (const auto* unit : finishers) {
+            if (honest) { advanceKnownObjective(unit,knownFront); continue; }
             if (!objective) { doSetAttackMode(unit,HUNT); continue; }
             const Coord goal=massAssault ? point : objective->getClosestPoint(unit->getLocation());
             doHuntToward(unit,goal.x,goal.y);
@@ -2631,7 +3334,7 @@ bool QuantBot::preserveCombatUnit(const UnitBase* unit, int& orderBudget, int ra
     if (!repair && unitRole(unit, {UnitRole::BaseDefence, UnitRole::LiveDefence,
             UnitRole::Defence, UnitRole::Escort, UnitRole::ColonyGuard}) != UnitRole::Free) return false;
     if (!repair && !ArmyPosturePolicy::holdsReinforcementsAtHome(armyPosture)) return false;
-    const auto* target = unit->getTarget();
+    const auto* target = honestEnemyKnowledgeActive() ? observedArmyTarget(unit) : unit->getTarget();
     if (target && target->getOwner() == getHouse() && target->getItemID() == Structure_RepairYard
         && unit->getHealth() < unit->getMaxHealth()) return true;
     if (orderBudget <= 0) return true;
@@ -2639,7 +3342,7 @@ bool QuantBot::preserveCombatUnit(const UnitBase* unit, int& orderBudget, int ra
         // The engine chooses an actually free bay and books its ordinary trip.
         // A busy yard is not an excuse to keep a damaged vehicle in the fight.
         doRepair(unit);
-        target = unit->getTarget();
+        target = honestEnemyKnowledgeActive() ? observedArmyTarget(unit) : unit->getTarget();
         if (target && target->getOwner() == getHouse() && target->getItemID() == Structure_RepairYard) {
             --orderBudget;
             return true;
@@ -2688,6 +3391,13 @@ bool QuantBot::activeDefenceAssignment(const UnitBase* unit) const {
     if (!unit) return false;
     const auto assignment=defenceAssignments.find(unit->getObjectID());
     if (assignment==defenceAssignments.end()) return false;
+    if (honestEnemyKnowledgeActive()) {
+        if (!defenceOrdersAllowed(unit)) return false;
+        if (const auto* contact = defenceContact(assignment->second))
+            return isFlyingUnit(contact->item) ? airAttackContinues(unit, contact->id)
+                : campaignDefensiveContact(unit, contact->id);
+        return localDefenceRequestActive(unit) || vanillaCoreGuardAssignment(unit);
+    }
     // A unit scrambled to one of our buildings is on that job until the upkeep
     // in checkAllUnits() releases it; the recall and the ordinary rally must
     // not claim it on the way.
@@ -2698,12 +3408,13 @@ bool QuantBot::activeDefenceAssignment(const UnitBase* unit) const {
         || target->getOwner()->getTeamID()==getHouse()->getTeamID()) return false;
     // Use the same contact lifetime as the defence scan, including ended air
     // attacks and ground contacts that have left their anchored district.
-    return target->isAFlyingUnit() ? airAttackContinues(unit,target)
-        : campaignDefensiveContact(unit,target);
+    return target->isAFlyingUnit() ? airAttackContinues(unit,target->getObjectID())
+        : campaignDefensiveContact(unit,target->getObjectID());
 }
 
 bool QuantBot::orderableCombatUnit(const UnitBase* unit) const {
     if (!unit || unit->getOwner() != getHouse() || unit->getHealth() <= 0) return false;
+    if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) return false;
     // Inactive means inside a carryall or a repair/refinery bay. Those units are
     // neither deployable strength nor available for an order.
     if (!unit->isActive() || !unit->isRespondable()) return false;
@@ -2729,7 +3440,12 @@ QuantBot::ArmySurvey QuantBot::surveyArmy(const ObjectBase* plannedFront) {
 
     // Every front-anchor fallback uses the same observation predicate, including
     // customWaveObjective: an object's visible bit alone does not establish sight.
-    if (const auto* objective = plannedFront ? plannedFront : getObject(customWave.front)) {
+    const bool honest = honestEnemyKnowledgeActive();
+    if (honest) {
+        const auto* known = plannedFront ? defenceContact(plannedFront->getObjectID()) : defenceContact(customWave.front);
+        if (!known) known = knownOffensiveObjective(nullptr);
+        if (known) survey.frontAnchor = known->location;
+    } else if (const auto* objective = plannedFront ? plannedFront : getObject(customWave.front)) {
         if (objective->getOwner() && objective->getOwner()->getTeamID() != myTeam
             && frontCurrentlyObserved(objective) && objective->getHealth() > 0)
             survey.frontAnchor = objective->getLocation();
@@ -2750,6 +3466,7 @@ QuantBot::ArmySurvey QuantBot::surveyArmy(const ObjectBase* plannedFront) {
         // A visible army is sufficient intelligence even when its base is
         // still hidden. Never require a building sighting to notice that force.
         for (const auto* unit : getUnitList()) {
+            if (honest && !currentlyObserves(unit,myTeam)) continue;
             // Crime troopers (the Natives) are no enemy army to face.
             if (!unit->getOwner() || unit->getOwner()->getTeamID()==myTeam || unit->getOwner()->isNatives()
                 || !unit->isActive() || unit->getHealth()<=0 || !unit->canAttack()
@@ -2790,7 +3507,7 @@ QuantBot::ArmySurvey QuantBot::surveyArmy(const ObjectBase* plannedFront) {
         if (!orderableCombatUnit(fighter) || !fighter->isAGroundUnit()
             || unitRole(fighter, {UnitRole::Repair, UnitRole::LiveDefence,
                 UnitRole::Escort, UnitRole::ColonyGuard}) != UnitRole::Free) continue;
-        const auto* target = fighter->getTarget();
+        const auto* target = honest ? observedArmyTarget(fighter) : fighter->getTarget();
         if (target && target->getOwner() && target->getOwner()->getTeamID() != myTeam
             && !target->getOwner()->isNatives() && target->getHealth() > 0 && target->isActive()
             && blockDistance(fighter->getLocation(), target->getClosestPoint(fighter->getLocation())).lround() <= kSquadRadius
@@ -2818,7 +3535,29 @@ QuantBot::ArmySurvey QuantBot::surveyArmy(const ObjectBase* plannedFront) {
         return attackedCores.back();
     };
 
+    if (honest) for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+        if (!contact.armed || contact.structure || !QuantBotKnowledge::retained(contact,getGameCycleCount())
+            || !QuantBotKnowledge::hostile(contact,*currentGame,myTeam)) continue;
+        const bool flying = !contact.groundFighter;
+        const bool natives = getHouse(contact.owner)->isNatives();
+        const auto power = CombatPowerPolicy::unitPower(data[contact.item][contact.owner].price,
+            contact.health,contact.maxHealth);
+        const bool air = CombatPowerPolicy::airCapableItem(int(contact.item));
+        if (!natives && survey.frontObserved && blockDistance(survey.frontAnchor,contact.location).lround() <= kFrontRadius) {
+            if (flying) survey.hostileFront.addAir(power,air); else survey.hostileFront.addGround(power,air);
+        }
+        if (!natives && squadCentre.isValid() && blockDistance(squadCentre,contact.location).lround() <= kSquadRadius) {
+            if (flying) survey.squadHostile.addAir(power,air); else survey.squadHostile.addGround(power,air);
+        }
+        if (const auto* victim = threatenedDefenceAsset(contact); victim && victim->getOwner() == getHouse()
+            && victim->isAStructure() && RocketTurretPolicy::coreAsset(victim->getItemID())) {
+            auto& core = coreEntry(victim->getLocation());
+            core.threat += power;
+            if (victim->getHealth()*2 <= victim->getMaxHealth()) core.wounded = true;
+        }
+    }
     for (const auto* unit : getUnitList()) {
+        if (honest && unit->getOwner()->getTeamID() != myTeam) continue;
         if (!unit || !unit->getOwner() || unit->getHealth() <= 0) continue;
         const Uint32 item = unit->getItemID();
         const bool combat = mobileCombatItem(item) && unit->canAttack();
@@ -2942,6 +3681,7 @@ QuantBot::ArmySurvey QuantBot::surveyArmy(const ObjectBase* plannedFront) {
     {
         const int radius = std::max(1, data[Structure_RocketTurret][getHouse()->getHouseID()].weaponrange - 1);
         for (const auto* structure : getStructureList()) {
+            if (honest && structure->getOwner()->getTeamID() != myTeam) continue;
             if (structure->getHealth() <= 0) continue;
             const Uint32 item = structure->getItemID();
             if (item != Structure_RocketTurret && item != Structure_GunTurret) continue;
@@ -2974,6 +3714,14 @@ QuantBot::ArmySurvey QuantBot::surveyArmy(const ObjectBase* plannedFront) {
                     core.holding += turret;
         }
     }
+    if (honest && preserve && squadCentre.isValid())
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+            if (contact.structure && contact.armed
+                && QuantBotKnowledge::hostile(contact,*currentGame,myTeam)
+                && !getHouse(contact.owner)->isNatives()
+                && blockDistance(knownObjectivePoint(contact,squadCentre),squadCentre).lround() <= contact.range)
+                survey.squadHostile.addGround(CombatPowerPolicy::turretPower(data[contact.item][contact.owner].price,
+                    contact.health,contact.maxHealth),CombatPowerPolicy::airCapableItem(int(contact.item)));
     // Our own mobile troops standing near an attacked core asset are the rest of
     // its local holding strength - again per asset, so troops massed at one
     // colony never count as the defence of another.
@@ -3248,6 +3996,45 @@ void QuantBot::updateCustomWave() {
     // the rest of the match. Provisional: four minutes of game time.
     const Uint32 sortieCycles = static_cast<Uint32>(MILLI2CYCLES(240000));
     const bool hadWave = !customWave.members.empty();
+    if (honestEnemyKnowledgeActive()) {
+        const auto* front = defenceContact(customWave.front);
+        const bool lostFront=!front && customWave.front!=NONE_ID;
+        if (!front) customWave.front = NONE_ID;
+        const bool home = ArmyPosturePolicy::holdsReinforcementsAtHome(armyPosture) || localSquadWithdraw;
+        for (auto it = customWave.members.begin(); it != customWave.members.end();) {
+            const auto* unit = dynamic_cast<const UnitBase*>(getObject(*it));
+            if (!unit || !defenceOrdersAllowed(unit) || unit->getHealth() <= 0
+                || !mobileCombatItem(unit->getItemID())
+                || unitRole(unit,{UnitRole::Human,UnitRole::Repair}) != UnitRole::Free) {
+                it = customWave.members.erase(it); continue;
+            }
+            const bool party = huntPartyOf(*it) || (!splits.empty() && splitOf(*it));
+            if (lostFront && !party && !home && unit->isActive() && unit->isRespondable()
+                && unit->isHuntingToward() && !unit->hasATarget()
+                && unitRole(unit,{UnitRole::Defence})==UnitRole::Free) advanceKnownObjective(unit,nullptr);
+            const bool expired = customWave.launched != 0 && now - customWave.launched >= sortieCycles;
+            if (!party && !home && !expired && unit->isActive() && unit->isRespondable()
+                && !unit->hasATarget() && !unit->isMoving() && !unit->hasPendingPathRequest()
+                && unitRole(unit,{UnitRole::Defence}) == UnitRole::Free) {
+                const auto* objective = front;
+                if (!objective && forceVariant(kForcePressOn)) objective = knownOffensiveObjective(unit,
+                    forceVariant(kForceFinishWeakest) ? finishTargetTeam(unit) : -1);
+                if (advanceKnownObjective(unit,objective)) {
+                    if (forceVariant(kForcePressOn)) ++forceStats.pressOnOrders;
+                    ++it; continue;
+                }
+            }
+            if (!party && !home && (expired || (unit->isActive() && unit->getAttackMode() != HUNT
+                && !unit->hasATarget() && !unit->isMoving() && !unit->wasForced()
+                && unitRole(unit,{UnitRole::Defence}) == UnitRole::Free))) {
+                it = customWave.members.erase(it); continue;
+            }
+            ++it;
+        }
+        if (hadWave || !customWave.members.empty()) customWave.lastActive = now;
+        updateStrike();
+        return;
+    }
     const auto* front=getObject(customWave.front);
     const bool usableGroundFront=front && front->getHealth()>0 && front->isActive()
         && !front->isAFlyingUnit() && front->getOwner()
@@ -3366,10 +4153,20 @@ bool QuantBot::groundAttackReachable(const UnitBase* unit, const ObjectBase* tar
     // reachable instead of each having its own idea.
     if (!unit || !target) return false;
     if (!unit->isAGroundUnit()) return true;      // Aircraft ignore terrain.
+    if (honestEnemyKnowledgeActive() && target->getOwner()->getTeamID()!=getHouse()->getTeamID()) {
+        const auto* contact=defenceContact(target->getObjectID());
+        return contact && knownObjectiveReachable(unit,*contact);
+    }
     return getMap().terrainAttackReachable(*unit, *target);
 }
 
 const ObjectBase* QuantBot::customWaveObjective(const UnitBase* unit) const {
+    if (honestEnemyKnowledgeActive()) {
+        const int house = botConfig().force.campaignHelperSingleTarget && campaignEconomySupport()
+            ? campaignHelperTargetHouse(unit) : -1;
+        const auto* contact = knownOffensiveObjective(unit,-1,house);
+        return contact ? observedDefenceTarget(*contact) : nullptr;
+    }
     // Observed, ground-reachable enemy structures anchor the strength survey.
     // This intelligence never becomes a unit movement or target order.
     const ObjectBase* chosen = nullptr;
@@ -3565,8 +4362,8 @@ Coord QuantBot::offensiveStagingLocation() const {
         const auto* tile = getMap().getTile(p);
         // Roads are the colony's exits. Standing on one blocks the traffic the
         // city simulation and the army both need, so staging never claims them.
-        return !tile->isMountain() && !tile->hasAStructure() && !tile->isSpiceBloom()
-            && !tile->isRoad() && dangerAt(p) == 0;
+        return !tile->isMountain() && !(honestEnemyKnowledgeActive() ? planningHasStructure(tile) : tile->hasAStructure()) && !planningSpiceBloom(p)
+            && !armyPlanningRoad(p) && dangerAt(p) == 0;
     };
     const int footprint = colonyFootprintRadius(anchor);
     offensiveColonyFootprint = footprint;
@@ -3623,7 +4420,7 @@ bool QuantBot::offensiveAssemblySlot(Coord at) const {
         || localSquadWithdraw || garrisoned()) return true;
     offensiveStagingLocation();
     if (!exteriorStagingAvailable) return true; // No exterior: sheltered fallback.
-    return getMap().tileExists(at) && !getMap().getTile(at)->isRoad()
+    return getMap().tileExists(at) && !armyPlanningRoad(at)
         && blockDistance(offensiveColonyAnchor,at).lround()>offensiveColonyFootprint;
 }
 
@@ -3643,8 +4440,9 @@ Coord QuantBot::findProtectedRallyLocation() {
     const bool currentUnsafe = protectedRally.isValid()
         && (!getMap().tileExists(protectedRally) || !safe(protectedRally)
             || getMap().getTile(protectedRally)->isMountain()
-            || getMap().getTile(protectedRally)->hasAStructure()
-            || getMap().getTile(protectedRally)->isSpiceBloom());
+            || (honestEnemyKnowledgeActive() ? planningHasStructure(getMap().getTile(protectedRally))
+                                            : getMap().getTile(protectedRally)->hasAStructure())
+            || planningSpiceBloom(protectedRally));
     if (!currentUnsafe && protectedRallyCycle != std::numeric_limits<Uint32>::max()
         && now >= protectedRallyCycle && now - protectedRallyCycle < static_cast<Uint32>(MILLI2CYCLES(30000)))
         return protectedRally;
@@ -3667,7 +4465,7 @@ Coord QuantBot::findProtectedRallyLocation() {
     auto usable = [&](Coord p) {
         if (!getMap().tileExists(p)) return false;
         const auto* tile = getMap().getTile(p);
-        return !tile->isMountain() && !tile->hasAStructure() && !tile->isSpiceBloom() && safe(p);
+        return !tile->isMountain() && !(honestEnemyKnowledgeActive() ? planningHasStructure(tile) : tile->hasAStructure()) && !planningSpiceBloom(p) && safe(p);
     };
     // The search window has to be able to hold the force that will gather in it.
     const int window = std::max(8, assemblyRadius(assemblyForceSize()));
@@ -3819,7 +4617,8 @@ int QuantBot::armyAssemblyRadius() const {
 bool QuantBot::assemblySlotOpen(Coord p) const {
     if (!getMap().tileExists(p)) return false;
     const auto* tile = getMap().getTile(p);
-    if (tile->isMountain() || tile->hasAStructure() || tile->isSpiceBloom() || onPlannedSite(p)) return false;
+    if (tile->isMountain() || (honestEnemyKnowledgeActive() ? planningHasStructure(tile) : tile->hasAStructure())
+        || planningSpiceBloom(p) || onPlannedSite(p)) return false;
     return offensiveAssemblySlot(p) && dangerAt(p) == 0;
 }
 
@@ -3845,6 +4644,7 @@ std::vector<Coord> QuantBot::assemblySlots(Coord anchor, int radius) const {
 bool QuantBot::withdrawUnit(const UnitBase* unit, Coord anchor, int radius,
                             const std::vector<Coord>* slots, std::set<int64_t>* reserved) {
     if (!unit || anchor.isInvalid()) return false;
+    if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) return false;
     // On a Carryall order already: a second order would cancel the pickup.
     if (!airliftJobs.empty() && airliftJobs.count(unit->getObjectID())) return false;
     const int arrival = std::max(1, radius);
@@ -3867,8 +4667,8 @@ bool QuantBot::withdrawUnit(const UnitBase* unit, Coord anchor, int radius,
         const Coord p = anchor + Coord(dx, dy);
         return getMap().tileExists(p) && blockDistance(anchor, p).lround() <= arrival
             && (!reserved || !reserved->count(key(p)))
-            && !getMap().getTile(p)->isSpiceBloom() && !onPlannedSite(p)
-            && unit->canPass(p.x, p.y) && dangerAt(p) == 0
+            && !planningSpiceBloom(p) && !onPlannedSite(p)
+            && armyPlanningPassable(unit,p) && dangerAt(p) == 0
             && (!preserve || harvesterDanger.size() != static_cast<size_t>(mapArea)
                 || harvesterDanger[static_cast<size_t>(key(p))] == 0);
     };
@@ -4029,7 +4829,7 @@ void QuantBot::applyArmyPosture(int& orderBudget) {
             const int64_t k = tileKey(p);
             if (taken.count(k) || reserved.count(k)
                 || blockDistance(rally, p).lround() > std::max(1, radius)
-                || getMap().getTile(p)->isSpiceBloom() || onPlannedSite(p) || !unit->canPass(p.x, p.y) || dangerAt(p) != 0) continue;
+                || planningSpiceBloom(p) || onPlannedSite(p) || !armyPlanningPassable(unit,p) || dangerAt(p) != 0) continue;
             doMove2Pos(unit, p.x, p.y, true);
             if (--taken[tileKey(current)] == 0) taken.erase(tileKey(current));
             ++taken[k];
@@ -4084,6 +4884,8 @@ const std::map<Uint32,Coord>& QuantBot::colonyGuardPosts() const {
     std::vector<int64_t> hostile(colonies.size(), 0), holding(colonies.size(), 0);
     int orderableGround = 0;
     for (const auto* unit : getUnitList()) {
+        if (honestEnemyKnowledgeActive() && unit->getOwner()->getTeamID() != myTeam
+            && !currentlyObserves(unit,myTeam)) continue;
         if (!unit || !unit->getOwner() || unit->getHealth() <= 0 || !unit->isActive()) continue;
         const Uint32 item = unit->getItemID();
         if (!mobileCombatItem(item) || !unit->canAttack()) continue;
@@ -4222,6 +5024,7 @@ void QuantBot::releaseLegacyGroundSquad() {
     if (!groundSquadPhase && groundSquad.empty()) return;
     for (const auto id:groundSquad) {
         const auto* unit=dynamic_cast<const UnitBase*>(getObject(id));
+        if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) continue;
         if (!unit || unit->getOwner()!=getHouse() || unitRole(unit, {UnitRole::Human}) != UnitRole::Free
             || unit->getItemID()==Unit_Saboteur) continue;
         doSetAttackMode(unit,GUARD);
@@ -4250,7 +5053,8 @@ Coord QuantBot::findSquadRallyLocation() {
     const UnitBase* closest=nullptr;
     int distance=std::numeric_limits<int>::max();
     for (const auto* unit:getUnitList()) {
-        if (!unit->isActive() || !unit->canAttack() || unit->isAFlyingUnit()
+        if ((honestEnemyKnowledgeActive() && !currentlyObserves(unit,getHouse()->getTeamID()))
+            || !unit->isActive() || !unit->canAttack() || unit->isAFlyingUnit()
             // Worms and crime troopers (the Natives) are not the side the enemy comes from.
             || unit->getOwner()->getTeamID()==getHouse()->getTeamID() || unit->getOwner()->isNatives()
             || !unit->isVisible(getHouse()->getTeamID())) continue;
@@ -4265,7 +5069,8 @@ Coord QuantBot::findSquadRallyLocation() {
         centre+=Coord(delta.x*3/scale,delta.y*3/scale);
     }
     auto usable=[&](Coord p) { return getMap().tileExists(p) && !getMap().getTile(p)->isMountain()
-        && !getMap().getTile(p)->hasAStructure() && dangerAt(p)==0; };
+        && !(honestEnemyKnowledgeActive() ? planningHasStructure(getMap().getTile(p))
+                                        : getMap().getTile(p)->hasAStructure()) && dangerAt(p)==0; };
     if (squadRallyLocation.isValid() && blockDistance(centre,squadRallyLocation)<=5 && usable(squadRallyLocation))
         return squadRallyLocation;
     Coord best=Coord::Invalid(); int bestScore=std::numeric_limits<int>::max();
@@ -4297,6 +5102,7 @@ Coord QuantBot::openingForwardOffset(Coord anchor) const {
     Coord towards=Coord::Invalid();
     int closest=std::numeric_limits<int>::max();
     auto consider=[&](const ObjectBase* object) {
+        if (honestEnemyKnowledgeActive() && (!object || !currentlyObserves(object,getHouse()->getTeamID()))) return;
         if (!object || !object->getOwner() || !object->isActive()
             || object->getItemID()==Unit_Sandworm || object->getOwner()->isNatives()
             || object->getOwner()->getTeamID()==getHouse()->getTeamID()
@@ -4343,11 +5149,13 @@ void QuantBot::applyOpeningSpaceDispersal() {
     // knowledge the AI has not earned.
     std::vector<Coord> worms;
     for (const auto* unit:getUnitList())
-        if (unit->isActive() && unit->getItemID()==Unit_Sandworm
+        if ((!honestEnemyKnowledgeActive() || currentlyObserves(unit,getHouse()->getTeamID()))
+            && unit->isActive() && unit->getItemID()==Unit_Sandworm
             && unit->isVisible(getHouse()->getTeamID())) worms.push_back(unit->getLocation());
 
     std::vector<const UnitBase*> movers;
     for (const auto* unit:getUnitList()) {
+        if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) continue;
         if (unit->getOwner()!=getHouse() || !unit->isActive() || !unit->isRespondable()
             || !unit->isAGroundUnit() || unit->isAFlyingUnit() || !unit->canAttack()) continue;
         const Uint32 item=unit->getItemID();
@@ -4390,7 +5198,7 @@ void QuantBot::applyOpeningSpaceDispersal() {
                 const Coord p=at+step;
                 if (!inWindow(p) || component[slot(p)] || !getMap().tileExists(p)) continue;
                 const auto* tile=getMap().getTile(p);
-                if (tile->isMountain() || tile->hasAStructure()) continue;
+                if (tile->isMountain() || (honestEnemyKnowledgeActive() ? planningHasStructure(tile) : tile->hasAStructure())) continue;
                 component[slot(p)]=label; frontier.push_back(p);
             }
         }
@@ -4406,9 +5214,11 @@ void QuantBot::applyOpeningSpaceDispersal() {
             if (!getMap().tileExists(p) || !inWindow(p) || !component[slot(p)]) continue;
             const auto* tile=getMap().getTile(p);
             // Free open ground only: rock is what is being freed, spice belongs
+            if (honestEnemyKnowledgeActive() && (!tile->isExploredByTeam(getHouse()->getTeamID())
+                || tile->isFoggedByTeam(getHouse()->getTeamID()))) continue;
             // to the harvesters and a bloom kills whoever parks on it.
             if (tile->isRock() || tile->isSpice() || tile->isSpiceBloom() || tile->isRoad()
-                || tile->hasAnObject()) continue;
+                || (honestEnemyKnowledgeActive() ? planningHasGroundObject(tile) : tile->hasAnObject())) continue;
             if (dangerAt(p)>0) continue;
             bool wormNear=false;
             for (const Coord worm:worms)
@@ -4430,7 +5240,7 @@ void QuantBot::applyOpeningSpaceDispersal() {
         int bestScore=std::numeric_limits<int>::max();
         for (const auto& site:sites) {
             if (component[slot(site.location)]!=reachable) continue;
-            if (taken.count(slot(site.location)) || !unit->canPass(site.location.x,site.location.y)) continue;
+            if (taken.count(slot(site.location)) || !armyPlanningPassable(unit,site.location)) continue;
             const int walk=blockDistance(from,site.location).lround();
             if (walk>kOpeningStepMax+kOpeningStepMin) continue;
             const int score=site.score*2+walk;
@@ -4490,6 +5300,7 @@ const UnitBase* QuantBot::findLightRaiderTarget(const UnitBase* raider) const {
     const UnitBase* best = nullptr;
     FixPoint bestDistance = FixPt_MAX;
     for (const UnitBase* candidate : getUnitList()) {
+        if (honestEnemyKnowledgeActive() && !currentlyObserves(candidate,getHouse()->getTeamID())) continue;
         if (!candidate || !candidate->isActive() || !candidate->isVisible(getHouse()->getTeamID())
             || !QuantBotBuildPolicy::isLightRaiderPreferredTarget(candidate->getItemID())
             || !raider->canAttack(candidate)) continue;
@@ -4508,10 +5319,11 @@ const UnitBase* QuantBot::findThreateningTank(const UnitBase* raider) const {
     const UnitBase* threat = nullptr;
     FixPoint threatDistance = FixPt_MAX;
     for (const UnitBase* candidate : getUnitList()) {
+        if (honestEnemyKnowledgeActive() && !currentlyObserves(candidate,getHouse()->getTeamID())) continue;
         if (!candidate || !candidate->isActive()
             || !QuantBotBuildPolicy::isArmoredTank(candidate->getItemID())
             || candidate->getOwner()->getTeamID() == getHouse()->getTeamID()
-            || candidate->getTarget() != raider) continue;
+            || (!honestEnemyKnowledgeActive() && candidate->getTarget() != raider)) continue;
         const FixPoint distance = blockDistance(raider->getLocation(), candidate->getLocation());
         if (distance <= candidate->getWeaponRange() && distance < threatDistance) {
             threat = candidate;
@@ -4539,7 +5351,7 @@ QuantBot::HarvesterRaidPlan QuantBot::planHarvesterRaid() const {
             || unitRole(unit, {UnitRole::Repair, UnitRole::BaseDefence, UnitRole::LiveDefence,
                               UnitRole::Defence, UnitRole::Wave, UnitRole::Escort,
                               UnitRole::ColonyGuard}) != UnitRole::Free) continue;
-        const auto* service = unit->getTarget();
+        const auto* service = honestEnemyKnowledgeActive() ? observedArmyTarget(unit) : unit->getTarget();
         if (service && service->getItemID() == Structure_RepairYard && service->getOwner()
             && service->getOwner()->getTeamID() == myTeam) continue;
         int slot = 0;
@@ -4699,6 +5511,15 @@ QuantBot::HarvesterRaidPlan QuantBot::planHarvesterRaid() const {
 
 
 Coord QuantBot::findSquadCenter(int houseID, bool preferHunting) {
+    if (honestEnemyKnowledgeActive() && getHouse(houseID)
+        && getHouse(houseID)->getTeamID()!=getHouse()->getTeamID()) {
+        int count=0,x=0,y=0;
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+            if (contact.owner==houseID && contact.groundFighter && QuantBotKnowledge::retained(contact,getGameCycleCount())) {
+                ++count; x+=contact.location.x; y+=contact.location.y;
+            }
+        return count ? Coord(x/count,y/count) : Coord::Invalid();
+    }
     int count=0, x=0, y=0, huntingCount=0, huntingX=0, huntingY=0, homeCount=0, homeX=0, homeY=0;
     for (const auto* unit : getUnitList()) {
         if (!unit || !unit->getOwner() || unit->getOwner()->getHouseID()!=houseID
@@ -4730,8 +5551,16 @@ Coord QuantBot::findSquadCenter(int houseID, bool preferHunting) {
  * @param desiredRange The desired distance to maintain from threat (typically weapon range)
  */
 void QuantBot::kiteAwayFromThreat(const UnitBase* pUnit, const ObjectBase* pThreat, int desiredRange) {
+    if (!pUnit || !pThreat) return;
+    if (honestEnemyKnowledgeActive()) {
+        if (const auto* contact = defenceContact(pThreat->getObjectID()))
+            kiteAwayFromThreat(pUnit, contact->location, contact->id, desiredRange);
+    } else kiteAwayFromThreat(pUnit, pThreat->getLocation(), pThreat->getObjectID(), desiredRange);
+}
+
+void QuantBot::kiteAwayFromThreat(const UnitBase* pUnit, Coord threatLocation, Uint32 threatID, int desiredRange) {
 	// Safety checks
-	if (!pUnit || !pThreat || !pUnit->isRespondable() || !currentGameMap) {
+	if (!pUnit || !pUnit->isRespondable() || !currentGameMap) {
 		return;
 	}
 
@@ -4747,7 +5576,6 @@ void QuantBot::kiteAwayFromThreat(const UnitBase* pUnit, const ObjectBase* pThre
 
 	if (pUnit->isMoving() && unitDestination.isValid() && unitDestination != unitLocation) {
 		// Unit is already moving - check if it's moving away from the threat
-		Coord threatLocation = pThreat->getLocation();
 		FixPoint distDestToThreat = blockDistance(unitDestination, threatLocation);
 		FixPoint distCurrentToThreat = blockDistance(unitLocation, threatLocation);
 
@@ -4757,7 +5585,6 @@ void QuantBot::kiteAwayFromThreat(const UnitBase* pUnit, const ObjectBase* pThre
 		}
 	}
 
-	Coord threatLocation = pThreat->getLocation();
 
 	// Calculate current distance to threat
 	FixPoint distToThreat = blockDistance(unitLocation, threatLocation);
@@ -4840,11 +5667,11 @@ void QuantBot::kiteAwayFromThreat(const UnitBase* pUnit, const ObjectBase* pThre
     if (attackMode == HUNT) doSetAttackMode(pUnit, HUNT);
     // A unit can reissue this exact retreat each AI tick. One record per
     // unit/threat encounter is enough to explain the tactical decision.
-    const uint64_t kiteSignature = (uint64_t(pThreat->getObjectID()) << 16)
+    const uint64_t kiteSignature = (uint64_t(threatID) << 16)
         | static_cast<uint64_t>(desiredRange & 0xffff);
     if (lastKiteTrace[pUnit->getObjectID()] != kiteSignature) {
         traceDecision("combat_kite", AITelemetry::Record().set("unit", pUnit->getObjectID())
-            .set("target", pThreat->getObjectID()).set("distance", distToThreat.lround())
+            .set("target", threatID).set("distance", distToThreat.lround())
             .set("desired_range", desiredRange).set("x", targetX).set("y", targetY));
         lastKiteTrace[pUnit->getObjectID()] = kiteSignature;
     }
@@ -4865,6 +5692,7 @@ bool QuantBot::campaignRockHoldApplies(const UnitBase* unit, bool recall) const 
 }
 
 bool QuantBot::holdOnCampaignRock(const UnitBase* unit, Coord anchor, int radius, int* orderBudget, bool forced) {
+    if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) return false;
     const int reach = std::max(radius, kRockHoldReach);
     const auto holds = [&](Coord p) {
         return getMap().tileExists(p) && getMap().getTile(p)->isRock() && !getMap().getTile(p)->isMountain()
@@ -4881,7 +5709,7 @@ bool QuantBot::holdOnCampaignRock(const UnitBase* unit, Coord anchor, int radius
     int bestScore = std::numeric_limits<int>::max();
     for (int dy=-reach; dy<=reach; ++dy) for (int dx=-reach; dx<=reach; ++dx) {
         const Coord p = anchor+Coord(dx,dy);
-        if (!holds(p) || p==unit->getLocation() || !unit->canPass(p.x,p.y) || dangerAt(p)!=0 || onPlannedSite(p)) continue;
+        if (!holds(p) || p==unit->getLocation() || !armyPlanningPassable(unit,p) || dangerAt(p)!=0 || onPlannedSite(p)) continue;
         // Nearest free rock first; the object ID spreads troops ordered in the same pass.
         const int score = blockDistance(unit->getLocation(),p).lround()*4 + std::max(std::abs(dx),std::abs(dy))
             + static_cast<int>((static_cast<Uint32>(p.x*31+p.y*17)+unit->getObjectID())%4);
@@ -4925,18 +5753,26 @@ bool QuantBot::campaignHelperLeash(const UnitBase* unit, int radius, int& orderB
         || unit->getAttackMode()==HUNT || unit->getAttackMode()==RETREAT
         || customWave.members.count(unit->getObjectID())
         || unitRole(unit, {UnitRole::Human, UnitRole::Repair}) != UnitRole::Free) return false;
+    const bool honest = honestEnemyKnowledgeActive();
+    if (honest && !defenceOrdersAllowed(unit)) return false;
     const int leash = botConfig().force.campaignHelperDefenceLeash;
     const int unitDistance = campaignHelperStructureDistance(unit->getLocation());
     // No building left to hold: the leash has nothing to measure from and must not pin the troops.
     if (unitDistance == std::numeric_limits<int>::max()) return false;
     const bool unitOut = unitDistance > leash;
-    const auto* target = unit->getTarget();
-    const bool hostile = target && target->getHealth()>0 && target->getOwner()
+    const auto* mission = honest ? currentGame->getQuantBotMissionAuthority().find(unit->getObjectID()) : nullptr;
+    const auto assigned = defenceAssignments.find(unit->getObjectID());
+    const auto* known = honest ? defenceContact(assigned != defenceAssignments.end() ? assigned->second
+        : mission ? mission->target : Uint32(NONE_ID)) : nullptr;
+    const auto* target = honest ? nullptr : unit->getTarget();
+    const bool hostile = honest ? known != nullptr : target && target->getHealth()>0 && target->getOwner()
         && target->getOwner()->getTeamID()!=getHouse()->getTeamID();
-    const bool worm = hostile && target->getItemID()==Unit_Sandworm;
+    const bool worm = hostile && (honest ? known->item : target->getItemID()) == Unit_Sandworm;
     // Whatever stands inside weapon range may be shot without moving.
-    const bool targetOut = hostile && !worm && !unit->isInWeaponRange(target)
-        && campaignHelperStructureDistance(target->getLocation()) > leash;
+    const bool targetOut = hostile && !worm && (honest
+        ? blockDistance(unit->getLocation(), known->location) > unit->getWeaponRange()
+            && campaignHelperStructureDistance(known->location) > leash
+        : !unit->isInWeaponRange(target) && campaignHelperStructureDistance(target->getLocation()) > leash);
     if (!unitOut && !worm && !targetOut) return false;
     const Coord anchor = campaignHelperLeashAnchor();
     // Already walking home: no new order.
@@ -4958,7 +5794,7 @@ bool QuantBot::campaignHelperLeash(const UnitBase* unit, int radius, int& orderB
     }
     --orderBudget;
     traceDecision("helper_leash", AITelemetry::Record().set("unit", unit->getObjectID())
-        .set("target", hostile ? target->getObjectID() : NONE_ID)
+        .set("target", hostile ? (honest ? known->id : target->getObjectID()) : Uint32(NONE_ID))
         .set("worm", worm).set("unit_tiles", unitDistance).set("leash", leash)
         .set("anchor_x", anchor.isValid() ? anchor.x : -1).set("anchor_y", anchor.isValid() ? anchor.y : -1));
     return ordered;
@@ -4989,6 +5825,13 @@ Coord QuantBot::campaignHelperFrontPost() const {
             const int d = blockDistance(centre, at).lround();
             if (d < best) { best = d; nearest = at; }
         };
+        if (honestEnemyKnowledgeActive()) {
+            for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+                if ((contact.structure || contact.groundFighter)
+                    && QuantBotKnowledge::retained(contact,now)
+                    && QuantBotKnowledge::hostile(contact,*currentGame,team)
+                    && !getHouse(contact.owner)->isNatives()) consider(knownObjectivePoint(contact,centre));
+        } else {
         for (const auto* enemy : getUnitList())
             if (enemy->getOwner() && enemy->getOwner()->getTeamID()!=team && !enemy->getOwner()->isNatives()
                 && enemy->getHealth()>0 && enemy->isActive() && enemy->isAGroundUnit() && enemy->canAttack()
@@ -5000,6 +5843,7 @@ Coord QuantBot::campaignHelperFrontPost() const {
             for (const auto* building : getStructureList())
                 if (building->getOwner() && building->getOwner()->getTeamID()!=team && !building->getOwner()->isNatives()
                     && building->getHealth()>0) consider(building->getClosestPoint(centre));
+        }
         if (nearest.isInvalid()) nearest = Coord(getMap().getSizeX()/2, getMap().getSizeY()/2);
         towards = nearest - centre;
     }
@@ -5013,7 +5857,8 @@ Coord QuantBot::campaignHelperFrontPost() const {
         const Coord p = centre + Coord(dx, dy);
         if (!getMap().tileExists(p) || blockDistance(centre, p).lround() > bound) continue;
         const auto* tile = getMap().getTile(p);
-        if (!tile->isRock() || tile->isMountain() || tile->hasAStructure()) continue;
+        if (!tile->isRock() || tile->isMountain()
+            || (honestEnemyKnowledgeActive() ? planningHasStructure(tile) : tile->hasAStructure())) continue;
         const int score = (p.x-goal.x)*(p.x-goal.x) + (p.y-goal.y)*(p.y-goal.y);
         if (score < bestScore) { bestScore = score; helperFrontPost = p; }
     }
@@ -5030,6 +5875,20 @@ int QuantBot::campaignHelperPriorityRank(Uint32 itemID) {
 }
 
 const UnitBase* QuantBot::campaignHelperPriorityTarget(const UnitBase* unit, int aboveRank) const {
+    if (honestEnemyKnowledgeActive()) {
+        const QuantBotKnowledge::Contact* best = nullptr;
+        int bestRank = 0;
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            const int rank = campaignHelperPriorityRank(contact.item);
+            if (contact.structure || isFlyingUnit(contact.item) || rank <= aboveRank || rank < bestRank
+                || !QuantBotKnowledge::retained(contact, getGameCycleCount())
+                || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())
+                || blockDistance(unit->getLocation(), contact.location) > unit->getWeaponRange() + 4) continue;
+            if (best && rank == bestRank && std::tie(contact.health, contact.id) > std::tie(best->health, best->id)) continue;
+            best = &contact; bestRank = rank;
+        }
+        return best ? dynamic_cast<const UnitBase*>(observedDefenceTarget(*best)) : nullptr;
+    }
     const int team = getHouse()->getTeamID();
     const int reach = unit->getWeaponRange() + 4;
     const UnitBase* best = nullptr;
@@ -5075,7 +5934,16 @@ bool QuantBot::campaignHelperCounterAttackReady(int militaryValue, int requiredM
         }
     if (!recentDefence) return false;
     const int team = getHouse()->getTeamID();
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+            if (contact.groundFighter && QuantBotKnowledge::retained(contact,now)
+                && QuantBotKnowledge::hostile(contact,*currentGame,team))
+                for (const auto* structure : getStructureList())
+                    if (structure->getOwner()==getHouse() && structure->getHealth()>0
+                        && blockDistance(contact.location,structure->getClosestPoint(contact.location)).lround()<=14) return false;
+    }
     for (const auto* unit : getUnitList()) {
+        if (honestEnemyKnowledgeActive() && unit->getOwner()!=getHouse()) continue;
         if (!unit->getOwner() || unit->getHealth()<=0 || !unit->isActive() || !unit->isAGroundUnit()) continue;
         // A ground wave of ours is already out: its troops hunt.
         if (unit->getOwner()==getHouse()) {
@@ -5096,7 +5964,14 @@ int QuantBot::campaignHelperTargetHouse(const UnitBase* unit) const {
     const int team = getHouse()->getTeamID();
     std::array<int64_t, NUM_HOUSES> value{};
     std::array<bool, NUM_HOUSES> reachable{};
-    for (const auto* building : getStructureList()) {
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+            if (contact.structure && QuantBotKnowledge::hostile(contact,*currentGame,team)
+                && !getHouse(contact.owner)->isNatives()) {
+                value[contact.owner] += contact.value;
+                if (knownObjectiveReachable(unit,contact)) reachable[contact.owner] = true;
+            }
+    } else for (const auto* building : getStructureList()) {
         const House* owner = building->getOwner();
         if (!owner || owner->getTeamID()==team || owner->isNatives() || building->getHealth()<=0
             || !building->isVisible(team)) continue;
@@ -5113,6 +5988,10 @@ int QuantBot::campaignHelperTargetHouse(const UnitBase* unit) const {
 }
 
 const StructureBase* QuantBot::campaignHelperTargetStructure(const UnitBase* unit, int house) const {
+    if (honestEnemyKnowledgeActive()) {
+        const auto* contact = knownOffensiveObjective(unit,-1,house);
+        return contact ? dynamic_cast<const StructureBase*>(observedDefenceTarget(*contact)) : nullptr;
+    }
     const StructureBase* chosen = nullptr;
     int best = std::numeric_limits<int>::max();
     for (const auto* building : getStructureList()) {
@@ -5128,6 +6007,7 @@ const StructureBase* QuantBot::campaignHelperTargetStructure(const UnitBase* uni
 }
 
 void QuantBot::moveToOptimalSquadPosition(const UnitBase* unit, FixPoint radius, int* orderBudget) {
+    if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) return;
     if (!unit || unit->getItemID()==Unit_Saboteur || !unit->isRespondable() || unit->hasATarget()
         || unitRole(unit, {UnitRole::Human, UnitRole::Defence}) != UnitRole::Free
         || unit->wasForced() || unit->isMoving() || unit->getAttackMode()==HUNT) return;
@@ -5210,7 +6090,7 @@ void QuantBot::moveToOptimalSquadPosition(const UnitBase* unit, FixPoint radius,
     if (*orderBudget<=0 || currentGame->getPathRequestQueueSize()>150) return;
     const auto offset=SimpleArmyPolicy::rallyOffset(unit->getObjectID(),radius.lround(),[&](int x,int y) {
         const Coord p=regroup+Coord(x,y);
-        return getMap().tileExists(p) && unit->canPass(p.x,p.y) && dangerAt(p)==0 && !onPlannedSite(p)
+        return getMap().tileExists(p) && armyPlanningPassable(unit,p) && dangerAt(p)==0 && !onPlannedSite(p)
             && (!recoveryHold || offensiveAssemblySlot(p))
             && (!frontPost.isValid() || getMap().getTile(p)->isRock());
     });
@@ -5239,6 +6119,7 @@ void QuantBot::retreatAllUnits() {
 	// If no base exists yet, there is no retreat location
 	if (squadRallyLocation.isValid() && squadRetreatLocation.isValid()) {
 		for (const UnitBase* pUnit : getUnitList()) {
+            if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(pUnit)) continue;
 			if (pUnit->getOwner() == getHouse()
 				&& pUnit->getItemID() != Unit_Carryall
 				&& pUnit->getItemID() != Unit_Sandworm
@@ -5285,6 +6166,13 @@ void QuantBot::retreatAllUnits() {
         const QuantBotConfig::DifficultySettings& diffSettings = config.getSettings(static_cast<int>(difficulty));
         // Recheck active base attacks before regrouping, including units already
         // moving away. Damage callbacks alone miss newly arrived defenders.
+        if (honestEnemyKnowledgeActive()) {
+            for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+                if (!isFlyingUnit(contact.item) && contact.armed
+                    && QuantBotKnowledge::retained(contact, getGameCycleCount())
+                    && QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID()))
+                    if (const auto* asset = threatenedDefenceAsset(contact)) scrambleKnownContact(id, false, asset);
+        } else {
         for (const auto* intruder : getUnitList()) {
             if (!intruder->isActive() || !intruder->isVisible(getHouse()->getTeamID())
                 || intruder->getOwner()->getTeamID()==getHouse()->getTeamID()) continue;
@@ -5310,6 +6198,7 @@ void QuantBot::retreatAllUnits() {
             if (intruder->isVisible(getHouse()->getTeamID()) && attackingOwnedBuilding(intruder)
                 && (wholeArmyBaseDefence() || intruder->getTarget()->getItemID() == Structure_Refinery))
                 scrambleUnitsAndDefend(intruder);
+        }
         // Aircraft on any building we own, main base or outlying colony, on the
         // same cadence and before regrouping can claim the launchers again.
         defendStructuresFromAircraft();
@@ -5333,6 +6222,8 @@ void QuantBot::retreatAllUnits() {
             buildingContested[building->getObjectID()]=any;
             return any;
         };
+        if (honestEnemyKnowledgeActive()) upkeepKnownDefence();
+        else {
         for (auto it=defenceAssignments.begin();it!=defenceAssignments.end();) {
             const auto* unit=dynamic_cast<const UnitBase*>(getObject(it->first));
             const auto* target=getObject(it->second);
@@ -5380,8 +6271,8 @@ void QuantBot::retreatAllUnits() {
                 || !target || target->getHealth()<=0 || !target->isActive()
                 || target->getOwner()->getTeamID()==getHouse()->getTeamID()
                 || unitRole(unit, {UnitRole::Repair}) != UnitRole::Free || unit->getAttackMode()==RETREAT
-                || (airborne ? !airAttackContinues(unit,target)
-                    : unit->getAttackMode()==HUNT || !campaignDefensiveContact(unit,target))) {
+                || (airborne ? !airAttackContinues(unit,target->getObjectID())
+                    : unit->getAttackMode()==HUNT || !campaignDefensiveContact(unit,target->getObjectID()))) {
                 // A Hunt unit holding a hostile contact is a scramble recorded by
                 // an earlier version; it is released to ordinary Hunt as well.
                 if (unit && unit->getOwner()==getHouse() && unitRole(unit, {UnitRole::Human}) == UnitRole::Free
@@ -5428,6 +6319,7 @@ void QuantBot::retreatAllUnits() {
                     ++it;
                 }
             }
+        }
         }
         if (config.force.vanillaCoreDefence) holdVanillaCoreDefence(surveyVanillaCoreDefence());
         releaseExhaustedArmyRepairs();
@@ -5506,6 +6398,8 @@ void QuantBot::retreatAllUnits() {
             if (pUnit == nullptr) {
                 continue;
             }
+            if (honestEnemyKnowledgeActive()
+                && (pUnit->getOwner()!=getHouse() || !defenceOrdersAllowed(pUnit))) continue;
 
             // Palace saboteurs already hunt autonomously. No tactical or army
             // controller may replace their orders, including forced orders.
@@ -5583,7 +6477,11 @@ void QuantBot::retreatAllUnits() {
                 && pUnit->isRespondable() && rallyOrdersRemaining>0 && campaignCombatUnit(pUnit)
                 && campaignHelperOrderSlot(pUnit, 2000)
                 && unitRole(pUnit, {UnitRole::Human, UnitRole::Repair}) == UnitRole::Free) {
-                const auto* target = pUnit->getTarget();
+                const bool honest = honestEnemyKnowledgeActive();
+                if (honest && !defenceOrdersAllowed(pUnit)) continue;
+                const auto* mission = honest ? currentGame->getQuantBotMissionAuthority().find(pUnit->getObjectID()) : nullptr;
+                const auto* known = mission ? defenceContact(mission->target) : nullptr;
+                const auto* target = honest ? (known ? observedDefenceTarget(*known) : nullptr) : pUnit->getTarget();
                 if (target && target->isAUnit() && !target->isAFlyingUnit() && target->getHealth()>0
                     && target->getOwner() && target->getOwner()->getTeamID()!=getHouse()->getTeamID())
                     if (const auto* victim = campaignHelperPriorityTarget(pUnit,
@@ -5591,9 +6489,13 @@ void QuantBot::retreatAllUnits() {
                         doAttackObject(pUnit, victim, !pUnit->isInWeaponRange(victim));
                         // A defender keeps the contact it was sent to; the new victim becomes it.
                         if (const auto assigned = defenceAssignments.find(pUnit->getObjectID());
-                            assigned != defenceAssignments.end())
-                            if (const auto* contact = getObject(assigned->second); contact && contact->isAUnit())
+                            assigned != defenceAssignments.end()) {
+                            if (honest) {
+                                if (const auto* contact = defenceContact(assigned->second); contact && !contact->structure)
+                                    assigned->second = victim->getObjectID();
+                            } else if (const auto* contact = getObject(assigned->second); contact && contact->isAUnit())
                                 assigned->second = victim->getObjectID();
+                        }
                         --rallyOrdersRemaining;
                         traceDecision("helper_focus_fire", AITelemetry::Record().set("unit", pUnit->getObjectID())
                             .set("target", victim->getObjectID()).set("target_item", victim->getItemID())
@@ -5609,21 +6511,27 @@ void QuantBot::retreatAllUnits() {
                 && pUnit->isAGroundUnit() && pUnit->isActive() && pUnit->isRespondable() && rallyOrdersRemaining>0
                 && campaignCombatUnit(pUnit) && campaignHelperOrderSlot(pUnit, 5000)
                 && unitRole(pUnit, {UnitRole::Human, UnitRole::Repair}) == UnitRole::Free) {
-                const auto* target = pUnit->getTarget();
+                const bool honest = honestEnemyKnowledgeActive();
+                const auto* target = honest ? observedArmyTarget(pUnit) : pUnit->getTarget();
                 const int team = getHouse()->getTeamID();
                 const int house = target && target->isAStructure() && target->getOwner()
                     && target->getOwner()->getTeamID()!=team ? campaignHelperTargetHouse(pUnit) : -1;
                 if (house >= 0 && target->getOwner()->getHouseID()!=house) {
                     bool engaged = false;
                     for (const auto* enemy : getUnitList()) {
+                        if (honest && !currentlyObserves(enemy,team)) continue;
                         if (!enemy->getOwner() || enemy->getOwner()->getTeamID()==team || enemy->getHealth()<=0
                             || !enemy->isActive()) continue;
-                        if ((enemy->isVisible(team) && pUnit->isInWeaponRange(enemy)) || enemy->getTarget()==pUnit) {
+                        if ((enemy->isVisible(team) && pUnit->isInWeaponRange(enemy))
+                            || (honest ? enemy->canAttack() && enemy->isInWeaponRange(pUnit) : enemy->getTarget()==pUnit)) {
                             engaged = true;
                             break;
                         }
                     }
-                    if (!engaged)
+                    if (!engaged && honest) {
+                        const auto* goal = knownOffensiveObjective(pUnit,-1,house);
+                        if (goal && advanceKnownObjective(pUnit,goal)) { --rallyOrdersRemaining; continue; }
+                    } else if (!engaged)
                         if (const auto* goal = campaignHelperTargetStructure(pUnit, house)) {
                             const Coord at = goal->getClosestPoint(pUnit->getLocation());
                             traceDecision("helper_single_target", AITelemetry::Record().set("unit", pUnit->getObjectID())
@@ -5650,7 +6558,7 @@ void QuantBot::retreatAllUnits() {
             // strategic-role early return. Guard orders already leave targets alone.
             if (!builderOnly() && pUnit->getOwner() == getHouse()
                 && (pUnit->getItemID() == Unit_Launcher || pUnit->getItemID() == Unit_Deviator)) {
-                const auto* target = pUnit->getTarget();
+                const auto* target = honestEnemyKnowledgeActive() ? observedArmyTarget(pUnit) : pUnit->getTarget();
                 const int range = currentGame->objectData.data[pUnit->getItemID()][getHouse()->getHouseID()].weaponrange;
                 if (target && target->canAttack(pUnit) && QuantBotBuildPolicy::needsKiting(
                         blockDistance(pUnit->getLocation(), target->getLocation()).lround(), range,
@@ -5685,7 +6593,8 @@ void QuantBot::retreatAllUnits() {
                         doSetAttackMode(pUnit, AREAGUARD);
                     kiteAwayFromThreat(pUnit, tank, tank->getWeaponRange() + 2);
                     traceDecision("light_raider_evade", AITelemetry::Record().set("unit", pUnit->getObjectID())
-                        .set("threat", tank->getObjectID()).set("reason", "tank_targeting_in_range")
+                        .set("threat", tank->getObjectID()).set("reason", honestEnemyKnowledgeActive()
+                            ? "observed_tank_in_range" : "tank_targeting_in_range")
                         .set("distance", blockDistance(pUnit->getLocation(), tank->getLocation()).lround())
                         .set("desired_range", tank->getWeaponRange() + 2));
                     continue;
@@ -5706,8 +6615,9 @@ void QuantBot::retreatAllUnits() {
             // is called back to the rock instead of following the worm onto the sand.
             // The switch is tested first: getTarget() resolves the unit's target pointer and
             // clears one whose object is gone, which must not happen while the switch is off.
-            if (pUnit->getOwner() == getHouse() && campaignRockHoldApplies(pUnit, true) && pUnit->getTarget()
-                && pUnit->getTarget()->getItemID() == Unit_Sandworm
+            const auto* rockTarget = pUnit->getOwner()==getHouse() && campaignRockHoldApplies(pUnit,true)
+                ? (honestEnemyKnowledgeActive() ? observedArmyTarget(pUnit) : pUnit->getTarget()) : nullptr;
+            if (rockTarget && rockTarget->getItemID() == Unit_Sandworm
                 && pUnit->isRespondable() && pUnit->isActive() && pUnit->canAttack()
                 && !QuantBotInternal::harvesterItem(pUnit->getItemID()) && pUnit->getItemID() != Unit_Saboteur
                 && unitRole(pUnit, {UnitRole::Human, UnitRole::Repair}) == UnitRole::Free) {

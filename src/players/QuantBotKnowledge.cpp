@@ -28,6 +28,40 @@ Coord QuantBotKnowledge::Team::baseCentre(int owner) const {
     return count ? Coord(x / count, y / count) : Coord::Invalid();
 }
 
+int QuantBotKnowledge::Team::itemCount(int owner, Uint32 item, Uint32 now) const {
+    int count = 0;
+    for (const auto& [id, contact] : contacts)
+        count += contact.owner == owner && contact.item == item && QuantBotKnowledge::retained(contact, now);
+    return count;
+}
+
+const QuantBotKnowledge::Contact* QuantBotKnowledge::Team::buildingAt(Coord at) const {
+    const auto tile = buildingTiles.find({at.y, at.x});
+    if (tile == buildingTiles.end()) return nullptr;
+    const auto found = contacts.find(tile->second);
+    return found == contacts.end() ? nullptr : &found->second;
+}
+
+bool QuantBotKnowledge::recent(const TerrainObservation& sight, Uint32 now) {
+    return now - sight.observed <= Uint32(MILLI2CYCLES(kTerrainMemoryMs));
+}
+
+std::optional<int> QuantBotKnowledge::Team::spiceAmount(Coord at, Uint32 now) const {
+    const auto found = terrain.find({at.y, at.x});
+    if (found == terrain.end() || !QuantBotKnowledge::recent(found->second, now)) return std::nullopt;
+    return found->second.spice;
+}
+
+std::optional<int> QuantBot::knownSpiceAmount(Coord at) const {
+    if (!honestEnemyKnowledgeActive() || !getMap().tileExists(at)) return std::nullopt;
+    const auto& view = knownEnemyKnowledge();
+    const auto* tile = getMap().getTile(at);
+    // A fresh query is legitimate now, not permission to refresh a fogged snapshot later.
+    if (tile->isExploredByTeam(getHouse()->getTeamID()) && !tile->isFoggedByTeam(getHouse()->getTeamID()))
+        return tile->getSpice().lround();
+    return view.spiceAmount(at, getGameCycleCount());
+}
+
 void QuantBotKnowledge::forget(Team& view, Uint32 id) {
     const auto found = view.contacts.find(id);
     if (found == view.contacts.end()) return;
@@ -49,6 +83,32 @@ void QuantBotKnowledge::observeFootprint(Team& view, Uint32 id, Coord location, 
         }
 }
 
+void QuantBotKnowledge::observeTerrain(Team& view, const Map& map, int team, Uint32 now) {
+    const Uint32 period = now / kTerrainRefreshCycles;
+    if (view.terrainPeriod == period) return;
+    view.terrainPeriod = period;
+    const Uint32 tileCount = Uint32(map.getSizeX()) * Uint32(map.getSizeY());
+    // Deterministic, persisted sweep: no map-sized allocation or per-frame terrain walk.
+    // Both refresh and expiry removal visit at most this many tile coordinates per team/pass.
+    for (Uint32 n = 0; n < std::min(tileCount, kTerrainTilesPerPass); ++n) {
+        const Coord at(int(view.terrainCursor % Uint32(map.getSizeX())),
+                       int(view.terrainCursor / Uint32(map.getSizeX())));
+        if (++view.terrainCursor == tileCount) view.terrainCursor = 0;
+        const auto key = std::make_pair(at.y, at.x);
+        const auto* tile = map.getTile(at);
+        if (tile->isExploredByTeam(team) && !tile->isFoggedByTeam(team)) {
+            auto& sight = view.terrain[key];
+            sight = {tile->getSpice().lround(), now, tile->isSpiceBloom(), tile->isSpecialBloom()};
+            if (sight.bloom || sight.specialBloom) view.bloomTiles[key] = sight.specialBloom;
+            else view.bloomTiles.erase(key);
+        } else {
+            const auto old = view.terrain.find(key);
+            if (old != view.terrain.end() && !old->second.bloom && !old->second.specialBloom
+                && !recent(old->second, now)) view.terrain.erase(old);
+        }
+    }
+}
+
 const QuantBotKnowledge::Team& QuantBotKnowledge::observe(Game& game, const Map& map, int team) {
     auto& view = teams[team];
     const Uint32 now = game.getGameCycleCount();
@@ -57,6 +117,7 @@ const QuantBotKnowledge::Team& QuantBotKnowledge::observe(Game& game, const Map&
     view.epoch = now;
     view.candidates = view.seen = view.rejected = 0;
     for (auto& entry : view.contacts) entry.second.current = false;
+    observeTerrain(view, map, team, now);
     game.getObjectManager().forEachObject([&](Uint32 id, const ObjectBase* object) {
         if (!object->getOwner() || (!object->isAUnit() && !object->isAStructure())) return;
         if (object->getOwner()->getTeamID() == team) {
@@ -138,7 +199,7 @@ const QuantBotKnowledge::Team* QuantBotKnowledge::find(int team) const {
 void QuantBotKnowledge::clear() { teams.clear(); missionAuthority_.clear(); digestDirty = true; }
 
 void QuantBotKnowledge::save(OutputStream& stream) const {
-    stream.writeUint32(2); // One project extension: observations, then accepted-order provenance.
+    stream.writeUint32(3); // Project schema only; schema 2 had contacts and accepted-order provenance.
     stream.writeUint32(Uint32(teams.size()));
     for (const auto& [team, view] : teams) {
         stream.writeSint32(team);
@@ -161,6 +222,17 @@ void QuantBotKnowledge::save(OutputStream& stream) const {
             stream.writeBool(contact.armed);
             stream.writeBool(contact.groundFighter);
         }
+        stream.writeUint32(view.terrainPeriod);
+        stream.writeUint32(view.terrainCursor);
+        stream.writeUint32(Uint32(view.terrain.size()));
+        for (const auto& [at, sight] : view.terrain) {
+            stream.writeSint32(at.first);
+            stream.writeSint32(at.second);
+            stream.writeSint32(sight.spice);
+            stream.writeUint32(sight.observed);
+            stream.writeBool(sight.bloom);
+            stream.writeBool(sight.specialBloom);
+        }
     }
     missionAuthority_.save(stream);
 }
@@ -168,7 +240,7 @@ void QuantBotKnowledge::save(OutputStream& stream) const {
 void QuantBotKnowledge::load(InputStream& stream, Game& game, const Map& map) {
     clear();
     const Uint32 schema = stream.readUint32();
-    if (schema != 1 && schema != 2) throw std::runtime_error("Unsupported QuantBot knowledge schema");
+    if (schema < 1 || schema > 3) throw std::runtime_error("Unsupported QuantBot knowledge schema");
     const Uint32 teamCount = stream.readUint32();
     if (teamCount > NUM_HOUSES) throw std::runtime_error("Invalid QuantBot knowledge teams");
     stream.requireReadableElements(teamCount, 12);
@@ -218,6 +290,27 @@ void QuantBotKnowledge::load(InputStream& stream, Game& game, const Map& map) {
                                                        contact.id).second)
                             throw std::runtime_error("Contradictory QuantBot building memories");
         }
+        if (schema >= 3) {
+            view.terrainPeriod = stream.readUint32();
+            view.terrainCursor = stream.readUint32();
+            const Uint32 terrainCount = stream.readUint32();
+            const Uint64 tileCount = Uint64(map.getSizeX()) * Uint64(map.getSizeY());
+            if (view.terrainCursor >= tileCount || terrainCount > tileCount)
+                throw std::runtime_error("Invalid QuantBot terrain observation count/cursor");
+            stream.requireReadableElements(terrainCount, 18);
+            for (Uint32 i = 0; i < terrainCount; ++i) {
+                const int y = stream.readSint32(), x = stream.readSint32();
+                TerrainObservation sight;
+                sight.spice = stream.readSint32();
+                sight.observed = stream.readUint32();
+                sight.bloom = stream.readBool();
+                sight.specialBloom = stream.readBool();
+                if (!map.tileExists(x, y) || sight.spice < 0 || (sight.bloom && sight.specialBloom)
+                    || !view.terrain.emplace(std::make_pair(y, x), sight).second)
+                    throw std::runtime_error("Invalid QuantBot terrain observation");
+                if (sight.bloom || sight.specialBloom) view.bloomTiles.emplace(std::make_pair(y, x), sight.specialBloom);
+            }
+        }
     }
     if (schema >= 2) missionAuthority_.load(stream, game);
 }
@@ -240,6 +333,14 @@ Uint64 QuantBotKnowledge::stateHash() const {
                 digest.mixInt32(contact.health); digest.mixInt32(contact.maxHealth);
                 digest.mixInt32(contact.range); digest.mixUint32(contact.observed);
                 digest.mixUint8(contact.structure); digest.mixUint8(contact.armed); digest.mixUint8(contact.groundFighter);
+            }
+            digest.mixUint32(view.terrainPeriod);
+            digest.mixUint32(view.terrainCursor);
+            digest.mixUint32(Uint32(view.terrain.size()));
+            for (const auto& [at, sight] : view.terrain) {
+                digest.mixInt32(at.first); digest.mixInt32(at.second);
+                digest.mixInt32(sight.spice); digest.mixUint32(sight.observed);
+                digest.mixUint8(sight.bloom); digest.mixUint8(sight.specialBloom);
             }
         }
         digestValue = digest.value();

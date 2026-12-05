@@ -103,6 +103,11 @@
 #include "harvester-knowledge-probe.inc"
 #include "air-knowledge-probe.inc"
 #include "palace-placement-knowledge-probe.inc"
+#include "damage-knowledge-probe.inc"
+#include "build-knowledge-probe.inc"
+#include "city-knowledge-probe.inc"
+#include "support-knowledge-probe.inc"
+#include "objective-knowledge-probe.inc"
 #include "repair-capacity-probe.inc"
 #include "infantry-lanes-probe.inc"
 #include "strict-squads-probe.inc"
@@ -248,6 +253,26 @@ int runCampaignBalanceProbe() {
     }
     if (std::getenv("BALANCE_PALACE_PLACEMENT_KNOWLEDGE_PROBE")) {
         PalacePlacementKnowledgeProbe::run();
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_DAMAGE_KNOWLEDGE_PROBE")) {
+        DamageKnowledgeProbe::run();
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_BUILD_KNOWLEDGE_PROBE")) {
+        BuildKnowledgeProbe::run();
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_CITY_KNOWLEDGE_PROBE")) {
+        CityKnowledgeProbe::run();
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_SUPPORT_KNOWLEDGE_PROBE")) {
+        SupportKnowledgeProbe::run();
+        return MENU_QUIT_DEFAULT;
+    }
+    if (std::getenv("BALANCE_OBJECTIVE_KNOWLEDGE_PROBE")) {
+        ObjectiveKnowledgeProbe::run();
         return MENU_QUIT_DEFAULT;
     }
     if(std::getenv("BALANCE_RESEARCH_LAB_AI_PROBE")) {

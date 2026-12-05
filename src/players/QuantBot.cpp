@@ -307,6 +307,43 @@ bool QuantBot::permitsPoliceReinforcement(int unitValue) const {
     return value < militaryValueLimit && value + unitValue <= militaryValueLimit;
 }
 
+bool QuantBot::refreshSpiceEstimate() {
+    lastCalculatedSpice = 0;
+    campaignMapHasSpice = false;
+    if (honestEnemyKnowledgeActive()) {
+        const Uint32 now = getGameCycleCount();
+        size_t knownTiles = 0;
+        for (const auto& [at, sight] : knownEnemyKnowledge().terrain) {
+            if (!QuantBotKnowledge::recent(sight, now)) continue;
+            ++knownTiles;
+            lastCalculatedSpice += sight.spice;
+            campaignMapHasSpice |= sight.spice > 0;
+        }
+        const size_t tiles = static_cast<size_t>(getMap().getSizeX()) * getMap().getSizeY();
+        const bool complete = knownTiles == tiles;
+        campaignMapHasSpice |= !complete; // An incomplete survey cannot prove exhaustion.
+        if (AITelemetry::log().enabled())
+            traceDecision("spice_knowledge", AITelemetry::Record().set("known_tiles", knownTiles)
+                .set("total_tiles", tiles).set("survey_complete", complete).set("known_spice", lastCalculatedSpice));
+        return complete;
+    }
+    if (currentGameMap) {
+        const int mapSizeX = currentGameMap->getSizeX(), mapSizeY = currentGameMap->getSizeY();
+        for (int x = 0; x < mapSizeX; ++x) {
+            for (int y = 0; y < mapSizeY; ++y) {
+                if (currentGameMap->tileExists(x, y)) {
+                    Tile* pTile = currentGameMap->getTile(x, y);
+                    if (pTile && pTile->hasSpice()) {
+                        campaignMapHasSpice = true;
+                        lastCalculatedSpice += pTile->getSpice().lround();
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
 void QuantBot::update() {
 	// Safety check: if our house is null (e.g., during game cleanup), don't update
 	if (getHouse() == nullptr) {
@@ -366,6 +403,19 @@ void QuantBot::update() {
     pickStrategy();
 
     if (campaignCityEconomy() && !campaignBaselineCaptured && initialMilitaryValue>=0) noteCampaignOriginalState(true);
+
+    // Reuse the saved fleet bound between resource surveys, not an unsaved
+    // completeness/sighting cache that could change decisions after loading.
+    const bool honestResources = honestEnemyKnowledgeActive();
+    int resourceCapacity = harvesterLimit;
+    auto refreshResources = [&]() {
+        const bool complete = refreshSpiceEstimate();
+        if (honestResources) {
+            const int observed = std::max(1, lastCalculatedSpice / 2000);
+            resourceCapacity = complete ? observed : std::max(harvesterLimit, observed);
+        }
+        return complete;
+    };
 
 	if (initialMilitaryValue < 0) {
 		// Run once after objects exist, including a new partner added to a
@@ -513,6 +563,7 @@ void QuantBot::update() {
 					squadRallyLocation.x, squadRallyLocation.y);
 
 				int unitsMoved = 0;
+                const bool honest = honestEnemyKnowledgeActive();
 				for (const UnitBase* pUnit : getUnitList()) {
 					if (pUnit->getOwner() == getHouse()
 						&& pUnit->getItemID() != Unit_Carryall
@@ -522,6 +573,8 @@ void QuantBot::update() {
 						&& pUnit->getItemID() != Unit_Frigate
                         && pUnit->getItemID() != Unit_Saboteur) {
 
+                        // Scenario/loaded Unknown orders are not a bot-owned rally.
+                        if (honest && !defenceOrdersAllowed(pUnit)) continue;
 						doMove2Pos(pUnit, squadRallyLocation.x, squadRallyLocation.y, true);
 						unitsMoved++;
 					}
@@ -612,28 +665,11 @@ void QuantBot::update() {
 
 		}
 
-		// Calculate total spice remaining on map and adjust harvester limit for both modes
-		lastCalculatedSpice = 0;
-        campaignMapHasSpice = false;
-		if (currentGameMap) {
-			const int mapSizeX = currentGameMap->getSizeX();
-			const int mapSizeY = currentGameMap->getSizeY();
-
-			for (int x = 0; x < mapSizeX; x++) {
-				for (int y = 0; y < mapSizeY; y++) {
-					if (currentGameMap->tileExists(x, y)) {
-						Tile* pTile = currentGameMap->getTile(x, y);
-						if (pTile && pTile->hasSpice()) {
-                            campaignMapHasSpice = true;
-							lastCalculatedSpice += pTile->getSpice().lround();
-						}
-					}
-				}
-			}
-		}
+        // F1 totals only retained observations; F0 keeps its original map sweep.
+        const bool spiceSurveyComplete = refreshResources();
 
 		// Apply spice-based harvester limit only for Custom mode
-		if (gameMode == GameMode::Custom) {
+		if (gameMode == GameMode::Custom && (!honestResources || spiceSurveyComplete)) {
 			// Don't build more harvesters if total spice < 2000 * harvester count
 			int maxHarvestersForSpice = lastCalculatedSpice / 2000;
 			if (maxHarvestersForSpice < harvesterLimit) {
@@ -642,32 +678,19 @@ void QuantBot::update() {
 			}
 		}
 
-		logDebug("Initial spice calculation: %d spice remaining on map", lastCalculatedSpice);
-        if (campaignCityEconomy()) campaignBaseline.allowance=std::min(campaignBaseline.allowance,std::max(1,lastCalculatedSpice/2000));
+        if (honestEnemyKnowledgeActive())
+            logDebug("Initial known spice calculation: %d spice; survey=%s", lastCalculatedSpice,
+                spiceSurveyComplete ? "complete" : "incomplete");
+        else logDebug("Initial spice calculation: %d spice remaining on map", lastCalculatedSpice);
+        if (campaignCityEconomy() && spiceSurveyComplete)
+            campaignBaseline.allowance=std::min(campaignBaseline.allowance,std::max(1,lastCalculatedSpice/2000));
 
 	}
 
-	// Recalculate spice periodically (not every cycle — full map scan is O(N) on 65K+ tiles).
+    // Refresh retained terrain periodically in F1; keep the original map sweep otherwise.
 	// Stagger by house ID so multiple AI players don't spike on the same frame.
 	if ((getGameCycleCount() + getHouse()->getHouseID() * 100) % 500 == 0) {
-		lastCalculatedSpice = 0;
-        campaignMapHasSpice = false;
-		if (currentGameMap) {
-			const int mapSizeX = currentGameMap->getSizeX();
-			const int mapSizeY = currentGameMap->getSizeY();
-
-			for (int x = 0; x < mapSizeX; x++) {
-				for (int y = 0; y < mapSizeY; y++) {
-					if (currentGameMap->tileExists(x, y)) {
-						Tile* pTile = currentGameMap->getTile(x, y);
-						if (pTile && pTile->hasSpice()) {
-                            campaignMapHasSpice = true;
-							lastCalculatedSpice += pTile->getSpice().lround();
-						}
-					}
-				}
-			}
-		}
+        refreshResources();
 	}
 
     if (campaignCityEconomy()) {
@@ -680,9 +703,11 @@ void QuantBot::update() {
 	const QuantBotConfig& config = botConfig();
 	const QuantBotConfig::DifficultySettings& diffSettings = config.getSettings(static_cast<int>(difficulty));
 
-    // No lobby ceiling (unchecked or 0) means no engine ceiling. Start with the remaining
-    // resource budget, then let the house's economy/throughput planner choose its fleet.
-    int baseHarvesterLimit = std::max(1,lastCalculatedSpice / 2000);
+    // A partial survey may fund more workers, but cannot shrink the last fleet
+    // bound. Complete surveys retain the original resource-ceiling policy.
+    const int spiceCapacity = honestResources ? resourceCapacity
+        : std::max(1, lastCalculatedSpice / 2000);
+    int baseHarvesterLimit = spiceCapacity;
 
     if (isCampaignEnemy() && difficulty!=Difficulty::Brutal) {
         // Game Options supplies an engine ceiling, not permission for an Easy
@@ -721,9 +746,8 @@ void QuantBot::update() {
     if (const int configured = configuredCustomHarvesterLimit(); configured > 0)
         baseHarvesterLimit = std::min(baseHarvesterLimit, configured);
 	// Apply spice-based reduction for all modes and difficulties
-	int maxHarvestersForSpice = lastCalculatedSpice / 2000;
 	int oldLimit = harvesterLimit;
-	harvesterLimit = std::min(baseHarvesterLimit, std::max(1, maxHarvestersForSpice));
+	harvesterLimit = std::min(baseHarvesterLimit, spiceCapacity);
     if (campaignCityEconomy()) harvesterLimit=std::min(harvesterLimit,campaignHarvesterTarget());
     if (campaignCombatBudgetActive()) harvesterLimit=std::min(harvesterLimit,4);
 
@@ -1010,20 +1034,121 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
 	// Switched off: no repairs, no defence response (both would be orders).
 	if (switchedOff()) return;
     QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
-	const ObjectBase* pDamager = getObject(damagerID);
-    const bool honest = honestEnemyKnowledgeActive();
-    if (honest && !builderOnly() && damage > 0
-        && pObject->getOwner() == getHouse() && pObject->getHealth() > 0
-        && (pObject->isAStructure() || QuantBotInternal::harvesterItem(pObject->getItemID())
-            || pObject->getItemID() == Unit_RebelHarvester)
-        && !QuantBotInternal::capturedZone(pObject)) {
-        const auto& contacts = knownEnemyKnowledge().contacts;
-        const auto known = contacts.find(damagerID);
-        if (known != contacts.end() && QuantBotKnowledge::retained(known->second, getGameCycleCount())
-            && QuantBotKnowledge::hostile(known->second, *currentGame, getHouse()->getTeamID())
-            && (!pDamager || pDamager->getOwner()->getTeamID() != getHouse()->getTeamID()))
+    if (honestEnemyKnowledgeActive()) {
+        if (damage <= 0 || pObject->getOwner() != getHouse()
+            || pObject->getItemID() == Unit_Sandworm || pObject->getItemID() == Unit_Saboteur) return;
+        // Friendly fire is public roster knowledge and never calls a defence response.
+        const auto* source = getObject(damagerID);
+        const auto* sourceOwner = source ? source->getOwner() : nullptr;
+        if (sourceOwner == getHouse()) return;
+        const bool hostile = !sourceOwner || sourceOwner->getTeamID() != getHouse()->getTeamID();
+        if (pObject->isAUnit()) huntPartyMemberHit(static_cast<const UnitBase*>(pObject), damagerID);
+        if (pObject->getHealth() <= 0) return;
+        // A hit is public, but source identity/geometry comes only from the ledger.
+        const auto* contact = hostile ? defenceContact(damagerID) : nullptr;
+        const bool worker = QuantBotInternal::harvesterItem(pObject->getItemID())
+            || pObject->getItemID() == Unit_RebelHarvester;
+        if (!builderOnly() && !autonomousAircraftRaids() && contact && (pObject->isAStructure() || worker)
+            && !QuantBotInternal::capturedZone(pObject)
+            && blockDistance(contact->location, pObject->getClosestPoint(contact->location))
+                <= std::max(kBaseScrambleContactTiles, contact->range + 3))
             assetAttackerContacts[damagerID] = {getGameCycleCount(), pObject->isAStructure()};
+        const bool fremen = pObject->getOwner()->getHouseID() == HOUSE_ATREIDES
+            && pObject->getItemID() == Unit_Trooper && currentGame->techLevel > 7;
+        if (gameMode == GameMode::Campaign && contact && !fremen) {
+            const auto* owner = currentGame->getHouse(static_cast<HOUSETYPE>(contact->owner));
+            if (owner && !owner->isAI() && !owner->isNatives()) campaignAIAttackFlag = true;
+        }
+        if (pObject->isAStructure()) {
+            if (!fighterOnly()) doRepair(pObject);
+            if (hostile && !builderOnly() && ZoneStructure::garrisonsEnabled()
+                && (wantsGarrisonTactic(botConfig().force.zoneGarrison)
+                    || wantsGarrisonTactic(botConfig().force.zoneGarrisonReinforce)))
+                if (const auto* zone = dynamic_cast<const ZoneStructure*>(pObject)) {
+                    zoneGarrisonAttacks_[zone->getObjectID()] = getGameCycleCount();
+                    rushZoneGarrison(zone);
+                }
+            if (hostile) scrambleKnownContact(damagerID, false, pObject);
+            return;
+        }
+        if (builderOnly() || !pObject->isAGroundUnit()) return;
+        const auto* ground = static_cast<const GroundUnit*>(pObject);
+        if (ground->isAwaitingPickup()) return;
+        const bool harvester = QuantBotInternal::harvesterItem(ground->getItemID());
+        // Protect the harvester even when its own human/unknown mission is untouchable.
+        if (hostile && harvester && ground->isActive()) scrambleKnownContact(damagerID, false, pObject);
+        if (!defenceOrdersAllowed(ground)) return;
+        if (retreatPreserveActive()) {
+            int budget = 1;
+            if (preserveCombatUnit(ground, budget, assemblyRadius(getHouse()->getNumUnits()))) return;
+        }
+        const bool hunting = engineHuntAttack(ground);
+        if (!hunting && ground->wasForced() && !harvester && ground->getItemID() != Unit_MCV
+            && !DuneCity::HospitalCare::tripOf(ground))
+            doMove2Pos(ground, ground->getX(), ground->getY(), false);
+        if (hostile && isCampaignEnemy() && campaignCombatUnit(ground) && ground->getAttackMode() != RETREAT
+            && unitRole(ground, {UnitRole::Repair}) == UnitRole::Free)
+            scrambleKnownContact(damagerID, false, ground);
+        if (harvester) {
+            if (ground->isActive()) {
+                const auto* pHarvester = static_cast<const Harvester*>(ground);
+                auto& safety = harvesterSafety[pHarvester->getObjectID()];
+                safety.nextCheck = 0;
+                safety.retreatUntil = getGameCycleCount() + MILLI2CYCLES(30000);
+                bool recorded = false;
+                for (auto& field : unsafeFields)
+                    if (blockDistance(field.location, pHarvester->getLocation()) <= 3) {
+                        field.cycle = getGameCycleCount(); recorded = true; break;
+                    }
+                if (!recorded) unsafeFields.push_back({pHarvester->getLocation(), getGameCycleCount()});
+                dangerUpdated = std::numeric_limits<Uint32>::max();
+                refreshTacticalDanger();
+                manageHarvesterSafety(pHarvester);
+            }
+        } else if (ground->getItemID() == Unit_MCV) {
+            if (auto it = cityLessons.mcvTracks.find(ground->getObjectID()); it != cityLessons.mcvTracks.end()) {
+                it->second.hitBy = contact ? int(contact->item) : -1;
+                it->second.hitCycle = getGameCycleCount();
+            }
+            // A colonist under fire: its escort turns on an attacker it currently sees.
+            if (const auto* target = contact ? observedDefenceTarget(*contact) : nullptr)
+                for (const auto& [id, colonist] : colonistEscorts()) {
+                    const auto* escort = colonist == ground->getObjectID() ? dynamic_cast<const UnitBase*>(getObject(id)) : nullptr;
+                    if (defenceOrdersAllowed(escort) && escort->canAttack(target) && escort->getTarget() != target)
+                        doAttackObject(escort, target, false);
+                }
+        } else if (hunting && (ground->getItemID() == Unit_Launcher || ground->getItemID() == Unit_EliteLauncher)) {
+            if (contact) escapeKnownThreatWhileHunting(ground, contact->id);
+        } else if (!hunting && contact && (ground->getItemID() == Unit_Launcher || ground->getItemID() == Unit_Deviator)) {
+            doSetAttackMode(ground, AREAGUARD);
+            kiteAwayFromThreat(ground, contact->location, contact->id,
+                currentGame->objectData.data[ground->getItemID()][getHouse()->getHouseID()].weaponrange);
+        } else if (!hunting && contact && QuantBotBuildPolicy::isLightRaider(ground->getItemID())
+            && QuantBotBuildPolicy::isArmoredTank(contact->item)) {
+            doSetAttackMode(ground, AREAGUARD);
+            kiteAwayFromThreat(ground, contact->location, contact->id, contact->range + 2);
+            traceDecision("light_raider_evade", AITelemetry::Record().set("unit", ground->getObjectID())
+                .set("threat", contact->id).set("reason", "tank_hit").set("desired_range", contact->range + 2));
+        }
+        // Below 80% a vehicle repairs or rotates back, except against a known turret.
+        if ((difficulty != Difficulty::Easy || (campaignPolicyApplies() && gameMode == GameMode::Custom))
+            && ground->getHealth() / ground->getMaxHealth() < 0.80_fix && !ground->isInfantry() && ground->isVisible()
+            && (!contact || (contact->item != Structure_GunTurret && contact->item != Structure_RocketTurret))) {
+            if (getHouse()->hasRepairYard() && ground->getHealth() / ground->getMaxHealth() < 0.6_fix
+                && !(gameMode == GameMode::Campaign && difficulty == Difficulty::Easy) && ground->isEligibleForRepair()
+                && !((blobVariantOverride & kBlobKeepDamaged) && huntPartyOf(ground->getObjectID())
+                    && huntPartyOf(ground->getObjectID())->phase != BlobWavePolicy::Phase::Fight)) {
+                if (huntPartyOf(ground->getObjectID())) ++blobStats.repairs;
+                doRepair(ground);
+            } else if (!hunting && !huntPartyOf(ground->getObjectID()) && !forceHeld(ground->getObjectID())
+                && ground->getItemID() != Unit_Devastator && ground->getItemID() != Unit_SiegeTank) {
+                doSetAttackMode(ground, AREAGUARD);
+                moveToOptimalSquadPosition(ground, 6);
+            }
+        }
+        return;
     }
+    const ObjectBase* pDamager = getObject(damagerID);
 
 	if (pDamager == nullptr || pDamager->getOwner() == getHouse() || pObject->getItemID() == Unit_Sandworm || pObject->getItemID() == Unit_Saboteur) {
 		return;
@@ -1044,7 +1169,7 @@ void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID)
     // air defence contact for a short grace, so the reload between volleys does
     // not read as the attack having stopped. Bounded: pruned on every air pass.
     // A captured zone is no such building (QuantBotInternal::capturedZone).
-    if (!honest && !builderOnly() && !autonomousAircraftRaids() && damage>0
+    if (!builderOnly() && !autonomousAircraftRaids() && damage>0
         && pObject->getOwner()==getHouse() && pObject->getHealth()>0
         && (pObject->isAStructure() || QuantBotInternal::harvesterItem(pObject->getItemID())
             || pObject->getItemID()==Unit_RebelHarvester)
@@ -1645,6 +1770,9 @@ void QuantBot::resetLearningForMeasuredScoring() {
 void QuantBot::onCombatReward(Uint32 attacker, Uint32 target, const CombatReward::Totals& reward) {
     if (AITelemetry::log().enabled()) {
         const auto* source = getObject(attacker);
+        if (honestEnemyKnowledgeActive() && source
+            && (!source->getOwner() || source->getOwner()->getTeamID() != getHouse()->getTeamID())
+            && !currentlyObserves(source, getHouse()->getTeamID())) source = nullptr;
         traceDecision("special_weapon_reward", AITelemetry::Record().set("attacker", attacker)
             .set("target", target).set("item", source ? int(source->getItemID()) : -1)
             .set("damage_milli", reward.damageMilli).set("hp_milli", reward.hpRemovedMilli)

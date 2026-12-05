@@ -14,11 +14,15 @@ class QuantBot;
 class InputStream;
 class OutputStream;
 
+class BuilderBase;
+class Bullet;
 /// Actual command provenance, not inferred from a house, mode or human reservation lease.
 class QuantBotMissionAuthority {
 public:
     static constexpr int NoScope = -2;
     static constexpr int UnknownIssuer = -1;
+
+    struct Origin;
 
     class IssuerScope {
     public:
@@ -30,6 +34,7 @@ public:
     private:
         QuantBotMissionAuthority* authority;
         int previous;
+        const Origin* previousInput;
     };
 
     class HumanOrderScope {
@@ -75,6 +80,33 @@ public:
         bool exploring = false;
     };
 
+    /// A real accepted input; the controller kind prevents a reused human seat becoming AI.
+    struct Origin {
+        int issuer = UnknownIssuer;
+        bool bot = false;
+    };
+
+    /// Accepted input identity only; never changes Human/Unknown targeting authority.
+    class InputOriginScope {
+    public:
+        InputOriginScope(Game& game, const Origin& origin);
+        ~InputOriginScope();
+        InputOriginScope(const InputOriginScope&) = delete;
+        InputOriginScope& operator=(const InputOriginScope&) = delete;
+    private:
+        QuantBotMissionAuthority& authority;
+        Origin origin;
+        const Origin* previous;
+    };
+
+    Origin productionOrigin(Game& game, const ObjectBase& producer) const;
+    Origin firedOrigin(Game& game, const ObjectBase& shooter) const;
+    int dispatchOrigin(Game& game, const ObjectBase& actor, const Origin& origin) const;
+    void created(Game& game, ObjectBase& actor, const Origin& origin);
+    void productionChanged(BuilderBase& producer, bool knownInput = false);
+    Uint32 fired(Bullet& effect);
+    void effectEnded(Uint32 effect);
+
     /// An explicit team scopes a read-only query, not ownership of the queried actor.
     bool scopes(Game& game, const ObjectBase& actor, int explicitTeam = -1) const;
     bool controls(Game& game, const ObjectBase& actor) const;
@@ -83,6 +115,9 @@ public:
     /// Lexical command issuer only: never resolves/inherits a previously accepted actor mission.
     int scopedIssuer() const { return currentIssuer; }
     void accepted(Game& game, ObjectBase& actor);
+    bool canBookCarrier(Game& game, const UnitBase& passenger, const UnitBase& carrier) const;
+    void acceptedCarrierBooking(Game& game, const UnitBase& passenger, UnitBase& carrier);
+    bool mayReleaseCarrierBooking(Game& game, const UnitBase& passenger, const UnitBase& carrier) const;
     void rememberTarget(Game& game, const ObjectBase& actor, const ObjectBase& target);
     Coord fallbackGoal(Game& game, const ObjectBase& actor, Uint32 target = NONE_ID);
 
@@ -109,6 +144,7 @@ private:
     void noteAcceptedHumanOrder(const ObjectBase& actor);
     int currentIssuer = NoScope;
     bool currentHumanOrder = false;
+    const Origin* currentInputOrigin = nullptr;
     const TargetQueryScope* currentQuery = nullptr;
     std::map<Uint32, Mission> missions;
     struct Queue {
@@ -118,6 +154,13 @@ private:
         bool active = false;
     };
     std::map<Uint32, Queue> queuedIssuers;
+    // Native queue/bullet bodies stay byte-compatible with earlier private 9925 saves.
+    // These event-maintained indexes persist their runtime origins in this project block.
+    std::map<Uint32, BuilderBase*> productionBuilders;
+    std::map<Uint32, Bullet*> effects;
+    Uint32 nextEffect = 1;
+    mutable bool originHashDirty = true;
+    mutable Uint64 originHashValue = 0;
     Uint64 change = 0;
     mutable Uint64 hashedChange = Uint64(-1);
     mutable Uint64 hashValue = 0;

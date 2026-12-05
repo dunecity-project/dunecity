@@ -21,6 +21,7 @@
 #include <ObjectBase.h>
 #include <units/UnitOrderQueue.h>
 #include <FormationOrders.h>
+#include <players/QuantBotMissionAuthority.h>
 
 #include <House.h>
 
@@ -89,7 +90,8 @@ public:
         \param  newOwner            the house taking control; the original house ends the deviation
         \param  deviatorObjectID    the Deviator that fired, kept for diagnostics only
     */
-    void deviate(House* newOwner, Uint32 deviatorObjectID = NONE_ID);
+    void deviate(House* newOwner, Uint32 deviatorObjectID = NONE_ID,
+                 const QuantBotMissionAuthority::Origin& captureOrigin = QuantBotMissionAuthority::Origin());
 
     void drawSelectionBox() override;
     void drawOtherPlayerSelectionBox() override;

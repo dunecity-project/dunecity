@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <optional>
 #include <utility>
 
 class Game;
@@ -34,8 +35,20 @@ public:
         bool current = false; // Derived at the observation epoch; not persisted.
     };
 
+    struct TerrainObservation {
+        int spice = 0; // A present zero is known empty; an absent/expired entry is unknown.
+        Uint32 observed = 0;
+        bool bloom = false;
+        bool specialBloom = false;
+    };
+    static constexpr Uint32 kTerrainMemoryMs = 300000;
+    static constexpr Uint32 kTerrainRefreshCycles = 200;
+    static constexpr Uint32 kTerrainTilesPerPass = 2048;
+    static bool recent(const TerrainObservation& sight, Uint32 now);
+
     struct Team {
         std::map<Uint32, Contact> contacts;
+        std::map<std::pair<int, int>, TerrainObservation> terrain; // Sparse observations, ordered {y, x}.
         Uint32 epoch = std::numeric_limits<Uint32>::max();
         Uint32 candidates = 0;
         Uint32 seen = 0;
@@ -45,10 +58,19 @@ public:
             return buildingTiles.find({at.y, at.x}) != buildingTiles.end();
         }
         Coord baseCentre(int owner) const;
+        /// Last legitimate observations, not a live household census.
+        int itemCount(int owner, Uint32 item, Uint32 now) const;
+        const Contact* buildingAt(Coord at) const;
+        std::optional<int> spiceAmount(Coord at, Uint32 now) const;
+        /// Last seen blooms survive fog/expiry until a later legitimate tile observation disproves them.
+        const std::map<std::pair<int, int>, bool>& observedBlooms() const { return bloomTiles; }
 
     private:
         friend class QuantBotKnowledge;
         std::map<std::pair<int, int>, Uint32> buildingTiles;
+        std::map<std::pair<int, int>, bool> bloomTiles; // Derived index, y then x; value: special bloom.
+        Uint32 terrainPeriod = NONE_ID;
+        Uint32 terrainCursor = 0;
     };
 
     static bool currentlyObserves(const ObjectBase& object, const Map& map, int team);
@@ -71,6 +93,7 @@ public:
 private:
     static void forget(Team& view, Uint32 id);
     static void observeFootprint(Team& view, Uint32 id, Coord location, Coord size, bool retain);
+    static void observeTerrain(Team& view, const Map& map, int team, Uint32 now);
     std::map<int, Team> teams;
     QuantBotMissionAuthority missionAuthority_;
     mutable bool digestDirty = true;

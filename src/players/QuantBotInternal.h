@@ -121,11 +121,13 @@ bool mobileCombatItem(Uint32 item);
 // Desired-overlap tier for city defence; defined in QuantBotPlacement.cpp.
 int rocketCoverageTier(QuantBot::Difficulty difficulty);
 // Road impact of a city lot; defined in QuantBotPlacement.cpp.
-CityPlacementPolicy::RoadImpact cityRoadImpact(const Map& map, int x, int y, int w, int h, Uint32 item);
+CityPlacementPolicy::RoadImpact cityRoadImpact(const Map& map, int x, int y, int w, int h, Uint32 item,
+                                              const QuantBot* occupancy = nullptr);
 // Would a lot take away the last open side of a neighbouring zone? Defined in
 // QuantBotPlacement.cpp.
 bool wouldLandlockNeighbouringZone(const Map& map, int houseID, int x, int y, int w, int h,
-                                   const std::vector<Uint32>* clearedZones = nullptr);
+                                   const std::vector<Uint32>* clearedZones = nullptr,
+                                   const QuantBot* occupancy = nullptr);
 // TurretClusters (default off): the core buildings a turret cluster forms around, in the order
 // they are fortified (lower first); -1 for every other item.
 inline int clusterCoreRank(Uint32 item) {

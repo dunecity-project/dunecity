@@ -272,6 +272,7 @@ QuantBotBuildPolicy::FleetRatioLevel QuantBot::fleetRatioTreatment() const {
 void QuantBot::planFleetResourceBudget(BuildPass& pass) {
     pass.fleetRatios = economicFleetRatioActive();
     if (!pass.fleetRatios) return;
+    const bool honest = honestEnemyKnowledgeActive();
     // Recompute from current deterministic state. Mobile traffic does not erase
     // a field's long-term accessibility; mountains and structure footprints do.
     const int width = getMap().getSizeX(), height = getMap().getSizeY();
@@ -284,7 +285,7 @@ void QuantBot::planFleetResourceBudget(BuildPass& pass) {
         if (fleetSurveySeen[index]) return;
         fleetSurveySeen[index] = 1;
         const auto* tile = getMap().getTile(x, y);
-        if (!tile->isMountain() && !tile->hasAStructure()) fleetSurveyQueue.push_back(index);
+        if (!tile->isMountain() && !planningHasStructure(tile)) fleetSurveyQueue.push_back(index);
     };
     for (const auto* structure : getStructureList()) {
         if (structure->getOwner() != getHouse() || structure->getHealth() <= 0
@@ -306,8 +307,11 @@ void QuantBot::planFleetResourceBudget(BuildPass& pass) {
         while (cursor < layerEnd) {
             const int index = fleetSurveyQueue[cursor++], x = index % width, y = index / width;
             const auto* tile = getMap().getTile(x, y);
-            if (tile->hasSpice()) {
-                available += tile->getSpice().lround();
+            const int spice = honest ? knownSpiceAmount(Coord(x, y)).value_or(0)
+                : tile->hasSpice() ? tile->getSpice().lround() : 0;
+            // Unknown contributes no promised income, not evidence of an exhausted field.
+            if (honest ? spice > 0 : tile->hasSpice()) {
+                available += spice;
                 if (pass.fleetNearestSpiceDistance < 0) pass.fleetNearestSpiceDistance = distance;
             }
             for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx)
@@ -392,7 +396,7 @@ void QuantBot::planRepairCapacity(BuildPass& pass, std::set<Uint32>& repairQueue
         access.survey(at.x, at.y, size.x, size.y, [&](int x, int y) {
             if (!getMap().tileExists(x, y)) return false;
             const auto* tile = getMap().getTile(x, y);
-            return !tile->isMountain() && !tile->hasAStructure();
+            return !tile->isMountain() && !planningHasStructure(tile);
         });
         int usable = 0, busy = 0, waiting = 0;
         for (const auto* other : getStructureList()) {
@@ -794,6 +798,13 @@ void QuantBot::buyCityAirplanes(BuildPass& pass) {
         if (!airport->canBuyAirplane() || pass.money < price + reserve) continue;
         if (!checked) {
             checked = true;
+            if (honestEnemyKnowledgeActive()) {
+                for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+                    if (contact.structure && QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) {
+                        enemyBuilding = true;
+                        break;
+                    }
+            } else
             for (const StructureBase* other : getStructureList()) {
                 if (other->getHealth() > 0 && other->getOwner()->getTeamID() != getHouse()->getTeamID()) {
                     enemyBuilding = true;
@@ -1448,7 +1459,14 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
     // Under city sim this is exactly mapSpiceHarvesterTarget below, because
     // vanillaEconomy is false there; the city divisor is also the stricter one.
     pass.spiceCompetitors = 0;
-    for (int h = 0; h < NUM_HOUSES; ++h)  // the Natives harvest nothing
+    if (honestEnemyKnowledgeActive()) {
+        // Public living roster is the uncertain competition proxy, never a
+        // private test of which rival still has a building or an MCV.
+        for (int h = 0; h < NUM_HOUSES; ++h)
+            if (const auto* house = getHouse(h); house && !house->isNatives()
+                && (house->getTeamID() == getHouse()->getTeamID() ? house->getNumStructures() > 0 : house->isAlive()))
+                ++pass.spiceCompetitors;
+    } else for (int h = 0; h < NUM_HOUSES; ++h)  // the Natives harvest nothing
         if (getHouse(h) && !getHouse(h)->isNatives() && getHouse(h)->getNumStructures() > 0) ++pass.spiceCompetitors;
     planFleetResourceBudget(pass);
     pass.citySpiceWorkerTarget = QuantBotBuildPolicy::desiredSpiceHarvesters(
@@ -2066,6 +2084,7 @@ void QuantBot::planStrategicReserve(BuildPass& pass) {
 void QuantBot::planSpiceEconomy(BuildPass& pass) {
     int houseID = getHouse()->getHouseID();
     auto& data = currentGame->objectData.data;
+    const bool honest = honestEnemyKnowledgeActive();
     fieldExpansion = surveyFieldExpansion();
     if (pass.itemCount[Structure_Refinery] > getHouse()->getNumItems(Structure_Refinery)) {
         fieldExpansion.refinery = Coord::Invalid();
@@ -2091,67 +2110,89 @@ void QuantBot::planSpiceEconomy(BuildPass& pass) {
     const bool spiceGate = force.vanillaBoomSpiceGate
         && (force.vanillaHarvesterBoom || force.vanillaRefineryBoom) && vanillaBoomGame();
     QuantBotVanillaPolicy::SpiceCaps spiceCap;
+    bool spiceCapKnown = false;
     if (spiceGate) {
-        // Build-pass scratch only: live simulation state, not fog memory, saved state or a survey cache.
-        // A structure claims once per terrain region occupied by its footprint, not once per tile.
-        struct Anchor { const StructureBase* structure; int region; bool own; };
+        // Build-pass scratch: exact allied anchors and frozen known hostile
+        // footprints in honest mode. A structure claims once per region.
+        struct Anchor { Coord at, size; int region; bool own; };
         std::vector<Anchor> anchors;
         anchors.reserve(getStructureList().size());
         bool ownReachable = false;
-        for (const auto* structure : getStructureList()) {
-            const auto item = structure->getItemID();
-            if ((item != Structure_ConstructionYard && item != Structure_Refinery) || structure->getHealth() <= 0)
-                continue;
-            const bool own = structure->getOwner() == getHouse();
-            const Coord origin = structure->getLocation(), size = structure->getStructureSize();
+        auto addAnchor = [&](Coord origin, Coord size, bool own) {
             const auto first = anchors.size();
             for (int y = origin.y; y < origin.y + size.y; ++y)
                 for (int x = origin.x; x < origin.x + size.x; ++x) {
                     const int region = getMap().vehicleTerrainRegion(Coord(x, y));
                     if (!region || std::any_of(anchors.begin() + first, anchors.end(),
                         [region](const Anchor& anchor) { return anchor.region == region; })) continue;
-                    anchors.push_back({structure, region, own});
+                    anchors.push_back({origin, size, region, own});
                     ownReachable |= own;
                 }
+        };
+        for (const auto* structure : getStructureList()) {
+            if (honest && (!structure->getOwner()
+                || structure->getOwner()->getTeamID() != getHouse()->getTeamID())) continue;
+            const auto item = structure->getItemID();
+            if ((item != Structure_ConstructionYard && item != Structure_Refinery) || structure->getHealth() <= 0)
+                continue;
+            addAnchor(structure->getLocation(), structure->getStructureSize(), structure->getOwner() == getHouse());
         }
+        if (honest) for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+            if (contact.structure && (contact.item == Structure_ConstructionYard || contact.item == Structure_Refinery)
+                && QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID()))
+                addAnchor(contact.location, contact.size, false);
         int64_t share = 0;
-        if (ownReachable) for (int y = 0; y < getMap().getSizeY(); ++y)
-            for (int x = 0; x < getMap().getSizeX(); ++x) {
-                const auto spice = getMap().getTile(x, y)->getSpice().lround();
-                if (spice <= 0) continue;
-                const Coord at(x, y);
-                const int region = getMap().vehicleTerrainRegion(at);
-                if (!region) continue;
-                int64_t best = std::numeric_limits<int64_t>::max();
-                int nearest = 0, ownNearest = 0;
-                for (const auto& anchor : anchors) {
-                    if (anchor.region != region) continue;
-                    const Coord point = anchor.structure->getClosestPoint(at);
-                    const int64_t dx = int64_t(x) - point.x, dy = int64_t(y) - point.y;
-                    const int64_t distance = dx * dx + dy * dy;
-                    if (distance < best) {
-                        best = distance;
-                        nearest = 1;
-                        ownNearest = anchor.own;
-                    } else if (distance == best) {
-                        ++nearest;
-                        ownNearest += anchor.own;
-                    }
+        auto addSpice = [&](Coord at, int spice) {
+            if (!ownReachable || spice <= 0) return;
+            const int region = getMap().vehicleTerrainRegion(at);
+            if (!region) return;
+            int64_t best = std::numeric_limits<int64_t>::max();
+            int nearest = 0, ownNearest = 0;
+            for (const auto& anchor : anchors) {
+                if (anchor.region != region) continue;
+                const Coord point(std::clamp(at.x, anchor.at.x, anchor.at.x + anchor.size.x - 1),
+                                  std::clamp(at.y, anchor.at.y, anchor.at.y + anchor.size.y - 1));
+                const int64_t dx = int64_t(at.x) - point.x, dy = int64_t(at.y) - point.y;
+                const int64_t distance = dx * dx + dy * dy;
+                if (distance < best) {
+                    best = distance;
+                    nearest = 1;
+                    ownNearest = anchor.own;
+                } else if (distance == best) {
+                    ++nearest;
+                    ownNearest += anchor.own;
                 }
-                share += QuantBotVanillaPolicy::spiceTileShare(spice, nearest, ownNearest);
             }
+            share += QuantBotVanillaPolicy::spiceTileShare(spice, nearest, ownNearest);
+        };
+        if (honest) {
+            size_t knownTiles = 0;
+            for (const auto& [at, record] : knownEnemyKnowledge().terrain) {
+                if (!QuantBotKnowledge::recent(record, getGameCycleCount())) continue;
+                ++knownTiles;
+                addSpice(Coord(at.second, at.first), knownSpiceAmount(Coord(at.second, at.first)).value_or(0));
+            }
+            spiceCapKnown = knownTiles == size_t(getMap().getSizeX()) * getMap().getSizeY();
+        } else {
+            spiceCapKnown = true;
+            if (ownReachable) for (int y = 0; y < getMap().getSizeY(); ++y)
+                for (int x = 0; x < getMap().getSizeX(); ++x)
+                    addSpice(Coord(x, y), getMap().getTile(x, y)->getSpice().lround());
+        }
         spiceCap = QuantBotVanillaPolicy::spiceCaps(share, force.vanillaBoomSpicePerRefinery);
         const int currentWorkers = getAIHarvesterCount();
-        pass.vanillaPlan = QuantBotVanillaPolicy::spiceGatedPlan(pass.vanillaPlan, spiceCap,
-            getHouse()->getNumItems(Structure_Refinery), currentWorkers);
+        // A partial share is a lower-bound income estimate, never a capacity ceiling.
+        if (spiceCapKnown)
+            pass.vanillaPlan = QuantBotVanillaPolicy::spiceGatedPlan(pass.vanillaPlan, spiceCap,
+                getHouse()->getNumItems(Structure_Refinery), currentWorkers);
         vanillaBoomReceipt.plan = pass.vanillaPlan;
         vanillaBoomReceipt.reachableSpiceShare = share;
-        vanillaBoomReceipt.refineryCap = spiceCap.refineries;
-        vanillaBoomReceipt.harvesterCap = spiceCap.workers;
+        vanillaBoomReceipt.refineryCap = spiceCapKnown ? spiceCap.refineries : -1;
+        vanillaBoomReceipt.harvesterCap = spiceCapKnown ? spiceCap.workers : -1;
         vanillaBoomReceipt.currentWorkers = currentWorkers;
     }
     if (pass.vanillaPlan != QuantBotVanillaPolicy::Plan::None) {
-        const int sustainable = std::min(harvesterLimit, pass.spiceShare / 2000);
+        const int sustainable = honest ? harvesterLimit : std::min(harvesterLimit, pass.spiceShare / 2000);
         const int workerPrice = std::max(1, data[Unit_Harvester][houseID].price);
         const int64_t economicGap = std::max<int64_t>(0,
             vanillaBoomReceipt.leaderEconomy * force.vanillaReactiveEconomyRatioBps / 10000
@@ -2160,8 +2201,8 @@ void QuantBot::planSpiceEconomy(BuildPass& pass) {
             + int(std::min<int64_t>(harvesterLimit, (economicGap + workerPrice - 1) / workerPrice)));
         pass.vanillaBoomTargets = QuantBotVanillaPolicy::targets(pass.vanillaPlan,
             force.vanillaHarvesterBoomWorkers, force.vanillaRefineryBoomRefineries, reactiveWorkers, sustainable);
-        if (spiceGate && (pass.vanillaPlan == QuantBotVanillaPolicy::Plan::Refinery
-                          || pass.vanillaPlan == QuantBotVanillaPolicy::Plan::Harvester))
+        if (spiceGate && spiceCapKnown && (pass.vanillaPlan == QuantBotVanillaPolicy::Plan::Refinery
+                                          || pass.vanillaPlan == QuantBotVanillaPolicy::Plan::Harvester))
             pass.vanillaBoomTargets = QuantBotVanillaPolicy::capSpiceTargets(pass.vanillaBoomTargets, spiceCap);
         pass.spiceHarvesterTarget = pass.mapSpiceHarvesterTarget = pass.fundedHarvesterTarget
             = pass.vanillaBoomTargets.workers;
@@ -2876,7 +2917,8 @@ void QuantBot::forecastSpiceTrip(BuildPass& pass, Coord site) {
     Coord field = Coord::Invalid();
     for (int dy=-32;dy<=32;dy+=2) for (int dx=-32;dx<=32;dx+=2) {
         const Coord p(site.x+dx,site.y+dy);
-        if (!getMap().tileExists(p.x,p.y) || !getMap().getTile(p.x,p.y)->hasSpice()) continue;
+        if (!getMap().tileExists(p.x,p.y) || (honestEnemyKnowledgeActive()
+            ? knownSpiceAmount(p).value_or(0) <= 0 : !getMap().getTile(p.x,p.y)->hasSpice())) continue;
         const int d=std::abs(dx)+std::abs(dy);
         if (d<distance) {distance=d;field=p;}
     }
@@ -3285,6 +3327,22 @@ void QuantBot::traceBuildState(BuildPass& pass) {
         for (int h = 0; h < NUM_HOUSES; ++h) {
             const auto* house = currentGame->getHouse(h);
             if (!house || house->isNatives()) continue;  // no opponent: worms and crime troopers only
+            if (honestEnemyKnowledgeActive() && house->getTeamID() != getHouse()->getTeamID()) {
+                const auto& known = knownEnemyKnowledge();
+                int64_t investment = 0;
+                for (const auto& [id, contact] : known.contacts)
+                    if (contact.owner == h && !contact.structure
+                        && QuantBotKnowledge::retained(contact, getGameCycleCount())
+                        && QuantBotInternal::mobileCombatItem(contact.item)) investment += contact.value;
+                opponents.set(std::to_string(h), AITelemetry::Record()
+                    .set("team", house->getTeamID()).set("alive", house->isAlive())
+                    .set("known_military_investment", investment).set("military_basis", "retained_observations")
+                    .set("known_harvesters", known.itemCount(h, Unit_Harvester, getGameCycleCount()))
+                    .set("known_refineries", known.itemCount(h, Structure_Refinery, getGameCycleCount()))
+                    .set("known_heavy_factories", known.itemCount(h, Structure_HeavyFactory, getGameCycleCount()))
+                    .set("known_construction_yards", known.itemCount(h, Structure_ConstructionYard, getGameCycleCount())));
+                continue;
+            }
             int survivingMilitary = 0;
             for (Uint32 type=Unit_FirstID; type<=Unit_LastID; ++type)
                 if (type != Unit_Carryall && type != Unit_Harvester && type != Unit_MCV && type != Unit_Sandworm)
@@ -3703,10 +3761,9 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     // End of adaptive unit prioritisation algorithm
 }
 
-// VanillaArmyCounters (docs/ai-play-styles.md): the native mix re-weighted toward the units
-// that answer the live army of the strongest terrain-reachable hostile team
-// (players/QuantBotArmyCounterPolicy.h). Every live unit is read from the simulation, not
-// sightings or telemetry, so each peer computes the same mix.
+// VanillaArmyCounters: native mix re-weighted toward the strongest reachable
+// team. Honest mode uses retained observed investment and public nominal item
+// specifications, not a current census, hidden HP or private research.
 UnitMixPolicy::Mix QuantBot::vanillaArmyCounterMix(const BuildPass& pass, const UnitMixPolicy::Mix& native) const {
     namespace Counter = QuantBotArmyCounterPolicy;
     const int blendBps = botConfig().force.vanillaArmyCounterBlendBps;
@@ -3720,6 +3777,7 @@ UnitMixPolicy::Mix QuantBot::vanillaArmyCounterMix(const BuildPass& pass, const 
     Counter::Candidates candidates{};
     bool anyCandidate = false;
     for (const auto* structure : getStructureList()) {
+        if (honestEnemyKnowledgeActive() && structure->getOwner() != getHouse()) continue;
         const Uint32 factory = structure->getItemID();
         if (structure->getOwner() != getHouse() || structure->getHealth() <= 0 || !structure->isActive()
             || (factory != Structure_LightFactory && factory != Structure_HeavyFactory
@@ -3782,18 +3840,60 @@ UnitMixPolicy::Mix QuantBot::vanillaArmyCounterMix(const BuildPass& pass, const 
 
     // The strongest team by reachable live value, then that team's composition.
     Counter::Teams<size_t(NUM_HOUSES)> teams;
+    Counter::Composition<32> force;
+    int team = -1;
+    if (honestEnemyKnowledgeActive()) {
+        auto knownArmy = [&](const QuantBotKnowledge::Contact& c) {
+            const auto* owner = getHouse(c.owner);
+            return !c.structure && c.armed && owner && !owner->isNatives()
+                && QuantBotKnowledge::hostile(c, *currentGame, myTeam)
+                && QuantBotKnowledge::retained(c, getGameCycleCount())
+                && QuantBotInternal::mobileCombatItem(c.item) && Counter::armyType(int(c.item));
+        };
+        auto knownReachable = [&](const QuantBotKnowledge::Contact& c) {
+            if (isFlyingUnit(c.item) || isInfantryUnit(c.item)) return true;
+            const int region = map.vehicleTerrainRegion(c.location);
+            if (region)
+                for (size_t i = 0; i < reaches; ++i)
+                    if (reach[i].region == region && reach[i].range == c.range) return reach[i].reachable;
+            bool result = false;
+            for (const auto* asset : getStructureList()) {
+                if (!core(asset)) continue;
+                if (blockDistance(c.location, asset->getClosestPoint(c.location)) <= c.range) { result = true; break; }
+                const Coord at = asset->getLocation(), size = asset->getStructureSize();
+                for (int y = std::max(0, at.y-c.range); !result && y < std::min(map.getSizeY(), at.y+size.y+c.range); ++y)
+                    for (int x = std::max(0, at.x-c.range); x < std::min(map.getSizeX(), at.x+size.x+c.range); ++x)
+                        if (region && map.vehicleTerrainRegion(Coord(x,y)) == region
+                            && blockDistance(Coord(x,y), asset->getClosestPoint(Coord(x,y))) <= c.range) { result = true; break; }
+                if (result) break;
+            }
+            if (region && reaches < reach.size()) reach[reaches++] = {region,c.range,result};
+            return result;
+        };
+        const auto& known = knownEnemyKnowledge();
+        for (const auto& [id, c] : known.contacts)
+            if (knownArmy(c) && knownReachable(c)) teams.add(getHouse(c.owner)->getTeamID(), int(c.item), c.value);
+        team = teams.strongest();
+        if (team < 0) return native;
+        for (const auto& [id, c] : known.contacts) {
+            if (!knownArmy(c) || getHouse(c.owner)->getTeamID() != team || !knownReachable(c)) continue;
+            const auto& spec = data[c.item][c.owner];
+            force.add({int(c.item), spec.price, spec.hitpoints, spec.weapondamage, spec.weaponreloadtime,
+                isFlyingUnit(c.item)}, c.value);
+        }
+    } else {
     for (const auto* unit : getUnitList())
         if (hostileArmy(unit) && reachable(unit))
             teams.add(unit->getOwner()->getTeamID(), int(unit->getItemID()), value(unit));
-    const int team = teams.strongest();
+    team = teams.strongest();
     if (team < 0) return native;
-    Counter::Composition<32> force;
     for (const auto* unit : getUnitList()) {
         if (!hostileArmy(unit) || unit->getOwner()->getTeamID() != team || !reachable(unit)) continue;
         const Uint32 item = unit->getItemID();
         const auto& spec = data[item][unit->getProductionHouseID()];
         force.add({int(item), spec.price, spec.hitpoints, spec.weapondamage, spec.weaponreloadtime,
             isFlyingUnit(item)}, value(unit));
+    }
     }
 
     const bool originalDamage = getGameInitSettings().getGameOptions().originalUnitDamage;
@@ -3806,6 +3906,7 @@ UnitMixPolicy::Mix QuantBot::vanillaArmyCounterMix(const BuildPass& pass, const 
                 .set("candidate", Counter::judged(candidates[i])).set("answer_value", target.value[i])
                 .set("native_bps", native[i]).set("counter_bps", mix[i]));
         traceDecision("vanilla_army_counter", AITelemetry::Record().set("team", team)
+            .set("basis", honestEnemyKnowledgeActive() ? "retained_observed_investment" : "live_reachable_army")
             .set("team_value", force.total).set("unanswered_value", target.unanswered)
             .set("blend_bps", blendBps).set("original_unit_damage", originalDamage).set("slots", slots));
     }
@@ -3952,6 +4053,18 @@ void QuantBot::planCapitalForecast(BuildPass& pass) {
     bool groundEconomyThreat = false;
 
     pass.defendingEconomy = false;
+    if (honestEnemyKnowledgeActive()) {
+        // Proximity to an owned asset is an explicit threat proxy. Enemy
+        // target/destination/attack-mode fields are never evidence.
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            if (!QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())
+                || !QuantBotKnowledge::retained(contact, getGameCycleCount())
+                || !threatenedDefenceAsset(contact)) continue;
+            pass.defendingEconomy = true;
+            if (vanillaFfaGrowth && !isFlyingUnit(contact.item) && !getHouse(contact.owner)->isNatives())
+                groundEconomyThreat = true;
+        }
+    } else
     for (const auto* unit:getUnitList()) {
         if (!unit->isActive() || !unit->isVisible(getHouse()->getTeamID())
             || unit->getOwner()->getTeamID()==getHouse()->getTeamID()) continue;
@@ -4177,8 +4290,10 @@ void QuantBot::planCapitalForecast(BuildPass& pass) {
         std::array<int64_t, NUM_HOUSES> army{};
         const Coord base = getHouse()->getCenterOfMainBase();
         bool localThreat = pass.defendingEconomy;
+        const bool honest = honestEnemyKnowledgeActive();
         for (const auto* unit : getUnitList()) {
             const auto* owner = unit->getOwner();
+            if (honest && (!owner || owner->getTeamID() != getHouse()->getTeamID())) continue;
             if (!owner || owner->isNatives() || !unit->isActive() || unit->getHealth() <= 0
                 || !unit->canAttack() || !QuantBotInternal::mobileCombatItem(unit->getItemID())) continue;
             const int64_t value = CombatPowerPolicy::unitPower(
@@ -4191,12 +4306,22 @@ void QuantBot::planCapitalForecast(BuildPass& pass) {
                 if (base.isValid() && blockDistance(base, unit->getLocation()) <= 20) localThreat = true;
             }
         }
+        if (honest) for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            if (contact.structure || !contact.armed || getHouse(contact.owner)->isNatives()
+                || !QuantBotInternal::mobileCombatItem(contact.item)
+                || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())
+                || !QuantBotKnowledge::retained(contact, getGameCycleCount())) continue;
+            army[contact.owner] += CombatPowerPolicy::unitPower(data[contact.item][contact.owner].price,
+                contact.health, contact.maxHealth);
+            if (base.isValid() && blockDistance(base, contact.location) <= 20) localThreat = true;
+        }
         for (const int64_t value : army) pass.techLargestRival = std::max(pass.techLargestRival, value);
         pass.techRivalsSafe = QuantBotBuildPolicy::incomeTechnologySafe(
             pass.techOwnArmy, pass.techLargestRival, localThreat);
         if (pass.emitStatsLog && AITelemetry::log().enabled())
             traceDecision("income_tech_state", AITelemetry::Record()
                 .set("level", pass.techIncomeLevel).set("income_per_minute", pass.techIncomePerMinute)
+                .set("rival_basis", honest ? "retained_observed_power" : "live_army")
                 .set("own_army", pass.techOwnArmy).set("largest_rival", pass.techLargestRival)
                 .set("local_threat", localThreat).set("rivals_safe", pass.techRivalsSafe));
     }
@@ -4352,12 +4477,12 @@ QuantBotFoundationPolicy::Plan QuantBot::foundationPlan(const BuilderBase* build
             state.exists=true;
             state.prepared=tile->hasPreparedFoundation();
             state.road=tile->isRoad();
-            const auto* occupant=tile->getNonInfantryGroundObject();
+            const auto* occupant=planningNonInfantryGroundObject(tile);
             const bool cleared=occupant && std::find(clearedZones.begin(),clearedZones.end(),
                 occupant->getObjectID())!=clearedZones.end();
             // Our own traffic does not stop paving (the footprint rule).
             state.paveable=tile->isRock() && !tile->isMountain()
-                && (!tileBlocksOwnPlacement(tile) || cleared) && (!tile->hasCityZone() || cleared);
+                && (!tileBlocksOwnPlacement(tile) || cleared) && (!planningHasCityZone(tile) || cleared);
             state.inBuildRange=getMap().isWithinBuildRange(x,y,getHouse());
             return state;
         });
@@ -4643,6 +4768,22 @@ void QuantBot::planDefenceCoverage(BuildPass& pass) {
     visibleGroundTurretThreats.clear();
     const bool collectGround=botConfig().force.threatTurrets && gameMode==GameMode::Custom
         && difficulty>=Difficulty::Hard;
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            if (contact.structure || !contact.armed
+                || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())
+                || !QuantBotKnowledge::retained(contact, getGameCycleCount())) continue;
+            if (collectGround && !isFlyingUnit(contact.item) && contact.item != Unit_Saboteur
+                && QuantBotBuildPolicy::militaryItem(contact.item))
+                visibleGroundTurretThreats.push_back({contact.location, int(std::max<int64_t>(100, contact.value)),
+                    std::max(1, contact.range)});
+            if (pass.airEngaged || !isFlyingUnit(contact.item)) continue;
+            for (const auto* asset : getStructureList())
+                if (asset->getOwner() == getHouse() && asset->getHealth() > 0
+                    && blockDistance(contact.location, asset->getClosestPoint(contact.location))
+                        <= std::max(1, contact.range) + 8) { pass.airEngaged = true; break; }
+        }
+    } else
     for (const auto* unit:getUnitList()) {
         if (pass.airEngaged && !collectGround) break;
         if (!unit->isActive() || unit->getHealth()<=0 || !unit->canAttack() || !unit->getOwner()
@@ -5186,9 +5327,11 @@ void QuantBot::planTechSavings(BuildPass& pass) {
                 && unit->isAGroundUnit() && unit->canAttack()
                 && QuantBotInternal::mobileCombatItem(unit->getItemID());
         };
+        const bool honest = honestEnemyKnowledgeActive();
         auto localDeficit = [&](Coord at) {
             int64_t hostile = 0, holding = 0;
             for (const auto* unit : getUnitList()) {
+                if (honest && (!unit->getOwner() || unit->getOwner()->getTeamID() != team)) continue;
                 if (!groundCombat(unit)
                     || blockDistance(at, unit->getLocation()) > ForceConcentrationPolicy::kPoolThreatTiles) continue;
                 const int64_t power = CombatPowerPolicy::unitPower(
@@ -5200,6 +5343,12 @@ void QuantBot::planTechSavings(BuildPass& pass) {
                     && unit->getAttackMode() != RETREAT
                     && unitRole(unit, {UnitRole::Repair}) == UnitRole::Free) holding += power;
             }
+            if (honest) for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+                if (contact.groundFighter && QuantBotKnowledge::hostile(contact, *currentGame, team)
+                    && QuantBotKnowledge::retained(contact, getGameCycleCount())
+                    && blockDistance(at, contact.location) <= ForceConcentrationPolicy::kPoolThreatTiles)
+                    hostile += CombatPowerPolicy::unitPower(data[contact.item][contact.owner].price,
+                        contact.health, contact.maxHealth);
             const int64_t required = ForceConcentrationPolicy::sizedRequired(hostile);
             if (hostile <= 0 || holding >= required) return false;
             for (const auto* turret : getStructureList()) {
@@ -5216,8 +5365,15 @@ void QuantBot::planTechSavings(BuildPass& pass) {
         // The same per-asset local strength and 1.5x ground response used by
         // defence, not a house-wide army or an aircraft elsewhere over the base.
         if (pass.groundThreatAsset.isValid()) pass.militaryEmergency = localDeficit(pass.groundThreatAsset);
+        if (honest && !pass.militaryEmergency)
+            for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+                if (!contact.groundFighter || !QuantBotKnowledge::hostile(contact, *currentGame, team)
+                    || !QuantBotKnowledge::retained(contact, getGameCycleCount())) continue;
+                const auto* asset = threatenedDefenceAsset(contact);
+                if (asset && localDeficit(asset->getLocation())) { pass.militaryEmergency = true; break; }
+            }
         const ObjectBase* previousAsset = nullptr;
-        if (!pass.militaryEmergency) for (const auto* unit : getUnitList()) {
+        if (!honest && !pass.militaryEmergency) for (const auto* unit : getUnitList()) {
             if (!groundCombat(unit) || unit->getOwner()->getTeamID() == team || !unit->isVisible(team)) continue;
             const auto* asset = unit->getTarget();
             if (!asset || asset == previousAsset || asset->getOwner() != getHouse() || asset->getHealth() <= 0
@@ -6732,11 +6888,11 @@ std::vector<std::pair<int,int>> QuantBot::cityRoadRepairSites() {
     return CityRoadRepairPolicy::candidates(buildings,[&](int x,int y) {
         if (!getMap().tileExists(x,y) || planned.count({x,y})) return false;
         const Tile* tile=getMap().getTile(x,y);
-        return !tile->isRoadConnection() && !tile->hasCityZone() && !tile->hasAGroundObject()
+        return !tile->isRoadConnection() && !planningHasCityZone(tile) && !planningHasGroundObject(tile)
             && tile->isRock() && !tile->isMountain()
             && !overlapsReservedStructure(x,y,1,1)
-            && (getHouse()->isAI() || !RefineryPlacement::sandFrontageAt(getMap(), x, y))
-            && getMap().okayToPlaceStructure(x,y,1,1,false,getHouse(),false,Structure_Road);
+            && (getHouse()->isAI() || !RefineryPlacement::sandFrontageAt(getMap(), x, y, planningOccupancy()))
+            && planningOkayToPlaceStructure(x,y,1,1,false,getHouse(),false,Structure_Road);
     },[&](int x,int y) {
         return getMap().tileExists(x,y) && getMap().getTile(x,y)->isRoadConnection();
     });
@@ -6873,9 +7029,9 @@ void QuantBot::manageCityBuilding() {
             Tile* tile = currentGameMap->getTile(road.x, road.y);
             if (tile->isRoadConnection()) continue;
             // AiPlanBuilding: a planned plot keeps its ground for its building, as a structure does.
-            if (tile->hasCityZone() || tile->hasAStructure() || !tile->isRock() || tile->isMountain()
+            if (planningHasCityZone(tile) || planningHasStructure(tile) || !tile->isRock() || tile->isMountain()
                 || overlapsHousePlan(road.x, road.y, 1, 1)) break;
-            if (tile->hasAGroundObject() && tile->getDestroyedStructureTile() == DestroyedStructure_None) break;
+            if (planningHasGroundObject(tile) && tile->getDestroyedStructureTile() == DestroyedStructure_None) break;
             if (!scheduledRoads.emplace(road.x, road.y).second) continue;
             currentGame->getCommandManager().addCommand(Command(getPlayerID(), CMD_CITY_TOOL,
                 static_cast<Uint32>(road.x), static_cast<Uint32>(road.y),
@@ -6912,11 +7068,11 @@ void QuantBot::manageCityBuilding() {
 
             Tile* tile = currentGameMap->getTile(tx, ty);
             // Skip tiles that already have road, zone, structure, or aren't buildable
-            if (tile->isRoad() || tile->hasCityZone() || tile->hasAStructure()) continue;
+            if (tile->isRoad() || planningHasCityZone(tile) || planningHasStructure(tile)) continue;
             if (scheduledRoads.count({tx, ty}) != 0) continue;
             if (!tile->isRock() || tile->isMountain()) continue;
             // Allow rubble tiles (destroyed structures) — road clears the rubble
-            if (tile->hasAGroundObject() && tile->getDestroyedStructureTile() == DestroyedStructure_None) continue;
+            if (planningHasGroundObject(tile) && tile->getDestroyedStructureTile() == DestroyedStructure_None) continue;
             // AiPlanBuilding: no road on a planned plot; its building is coming.
             if (overlapsHousePlan(tx, ty, 1, 1)) continue;
 
@@ -6928,8 +7084,8 @@ void QuantBot::manageCityBuilding() {
                 if (nx < 0 || nx >= currentGameMap->getSizeX() || ny < 0 || ny >= currentGameMap->getSizeY()) continue;
                 if (!currentGameMap->tileExists(nx, ny)) continue;
                 const Tile* nb = currentGameMap->getTile(nx, ny);
-                if (nb->hasCityZone() || nb->hasAStructure()) nearStructure = true;
-                if (nb->isRoad() || nb->hasCityZone() || nb->hasAStructure()) nearRoadOrStructure = true;
+                if (planningHasCityZone(nb) || planningHasStructure(nb)) nearStructure = true;
+                if (nb->isRoad() || planningHasCityZone(nb) || planningHasStructure(nb)) nearRoadOrStructure = true;
             }
 
             // Place road if tile is next to a structure AND connects to

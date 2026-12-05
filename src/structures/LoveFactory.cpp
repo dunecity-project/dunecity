@@ -180,6 +180,7 @@ void LoveFactory::doProduceItem(Uint32 deliveryID, bool multipleMode) {
         // a cancellation refunds it to the pool that funded it.
         const auto payment = getOwner()->payCredits(item->price);
         currentProductionQueue.emplace_back(deliveryID, item->price, payment.fromStarting);
+        noteProductionOrder();
         getOwner()->getChoam().setNumAvailable(deliveryID, deliveryStock - 1);
     }
 }
@@ -215,6 +216,7 @@ void LoveFactory::doCancelItem(Uint32 deliveryID, bool multipleMode) {
         getOwner()->getChoam().setNumAvailable(
             deliveryID, deliveryStock < LOVE_FACTORY_MAX_STOCK ? deliveryStock + 1 : LOVE_FACTORY_MAX_STOCK);
         currentProductionQueue.erase(mostExpensive);
+        productionQueueChanged();
     }
 }
 

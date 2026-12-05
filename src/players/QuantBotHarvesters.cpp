@@ -62,6 +62,8 @@ const std::vector<int>& QuantBot::cityHarvestTrueDanger() {
 bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache* spiceCache) {
     const bool cityFieldChoice = botConfig().force.cityHarvestFieldChoice && citySpiceFfaScope(4);
     const bool honest = honestEnemyKnowledgeActive();
+    // A safety pass is not a new issuer: preserve Human/Unknown jobs and queues.
+    if (honest && !defenceOrdersAllowed(harvester)) return true;
     if (cityFieldChoice && (harvester->getOwner()!=getHouse() || !harvester->isActive()
         || unitRole(harvester, {UnitRole::Human, UnitRole::Repair, UnitRole::Defence,
             UnitRole::Wave, UnitRole::Escort, UnitRole::ColonyGuard}) != UnitRole::Free))
@@ -129,6 +131,11 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
     AITelemetry::PerformanceScope safetyScope("ai.harvesterSafety",
         getGameCycleCount(), getHouse()->getHouseID());
     const Coord origin = harvester->getLocation(), destination = harvester->getDestination();
+    const auto* heldMission = honest && state.controlled && harvester->getAttackMode()==STOP
+        ? currentGame->getQuantBotMissionAuthority().find(harvester->getObjectID()) : nullptr;
+    const bool safetyHold = heldMission && heldMission->target==NONE_ID
+        && (state.plannedDestination.isValid() ? heldMission->goal==state.plannedDestination
+                                               : heldMission->goal==destination);
     auto distance = [](Coord a, Coord b) { return std::max(std::abs(a.x-b.x),std::abs(a.y-b.y)); };
     const int mapW = getMap().getSizeX(), mapH = getMap().getSizeY();
     const std::vector<int>* trueDanger = cityFieldChoice ? &cityHarvestTrueDanger() : nullptr;
@@ -235,12 +242,14 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
     int nearestThreat=std::numeric_limits<int>::max();
     for (Uint32 id:visibleHarvestLaunchers) {
         const auto* enemy=getObject(id);
-        if (enemy && honestEnemyKnowledgeActive() && !currentlyObserves(enemy, getHouse()->getTeamID())) continue;
+        const auto* known = honest ? defenceContact(id) : nullptr;
+        if (honest && (!enemy || !known || !currentlyObserves(enemy, getHouse()->getTeamID()))) continue;
         if (!enemy || enemy->getHealth()<=0 || !enemy->canAttack(harvester)
             || (!preserve && !enemy->isVisible(getHouse()->getTeamID()))
             || enemy->getOwner()->getTeamID()==getHouse()->getTeamID()) continue;
-        const int radius = preserve ? std::max(4, enemy->getWeaponRange() + 3)
-            : TacticalSafetyPolicy::harvesterThreatRadius(enemy->getItemID(),enemy->getWeaponRange());
+        const int reach = honest ? known->range : enemy->getWeaponRange();
+        const int radius = preserve ? std::max(4, reach + 3)
+            : TacticalSafetyPolicy::harvesterThreatRadius(enemy->getItemID(),reach);
         const int fromHarvester=distance(origin,enemy->getLocation());
         const int fromJob=destination.isValid() ? distance(destination,enemy->getLocation()) : fromHarvester;
         if (std::min(fromHarvester,fromJob)>radius || fromHarvester>radius+6) continue;
@@ -278,7 +287,10 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
     auto ownField = [&](Coord p) {
         if (!share || !getMap().tileExists(p)) return false;
         const uint8_t owner = share->owner[static_cast<size_t>(p.y)*mapW+p.x];
-        return (owner==1 || owner==2) && getMap().getTile(p)->hasSpice();
+        if (owner!=1 && owner!=2) return false;
+        if (!honest) return getMap().getTile(p)->hasSpice();
+        const auto amount = knownSpiceAmount(p);
+        return amount && *amount > 0;
     };
     bool newCityTrip = newHarvester;
     if (cityFieldChoice && !harvester->isReturning() && harvester->getAmountOfSpice()==0
@@ -335,9 +347,9 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
     // of a harvester. Everything that genuinely varies per harvester or changes as
     // earlier harvesters are ordered — danger, remembered unsafe fields, passability
     // of occupied tiles, routes, peers and their plannedDestination reservations —
-    // is still evaluated per candidate below. The list is built in the same y-then-x
-    // order the scan used, and holds exactly the tiles the scan's hasSpice() test
-    // admitted, so the candidates, their order and the safeFields count are unchanged.
+    // is still evaluated per candidate below. F0 keeps the exact original y-then-x
+    // spice order; F1 takes retained shared terrain observations in that same
+    // order, without consulting hidden live spice membership.
     SpiceFieldCache localSpice;
     SpiceFieldCache& spice = spiceCache ? *spiceCache : localSpice;
     if (!spice.valid) {
@@ -351,7 +363,18 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
         auto spiceKind = [&](const Tile* tile) -> uint8_t {
             return !tile->hasSpice() ? 0 : !tile->isMountain() && (honest || !tile->hasAGroundObject()) ? 1 : 2;
         };
-        if (const Uint64* spiceBits = &getMap() == currentGameMap ? currentGameMap->spiceTileBits() : nullptr) {
+        if (honest) {
+            size_t knownTiles = 0;
+            for (const auto& [at, sight] : knownEnemyKnowledge().terrain) {
+                if (!QuantBotKnowledge::recent(sight, now)) continue;
+                ++knownTiles;
+                if (sight.spice <= 0) continue;
+                const Coord candidate(at.second, at.first);
+                spice.tiles.push_back(candidate);
+                spice.plain.push_back(!getMap().getTile(candidate)->isMountain());
+            }
+            spice.surveyComplete = knownTiles == static_cast<size_t>(mapW) * mapH;
+        } else if (const Uint64* spiceBits = &getMap() == currentGameMap ? currentGameMap->spiceTileBits() : nullptr) {
             // Map::spiceTileBits() marks exactly the tiles whose hasSpice() holds, by tile
             // index (column by column), so only those tiles are read, in storage order. A
             // counting sort by row then lists them in the scan's y-then-x order.
@@ -487,6 +510,19 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
             return true;
         }
     }
+    // An incomplete survey cannot prove exhaustion. Keep native harvest jobs
+    // searching, and release only this controller's matching prior safety STOP.
+    if (honest && spice.tiles.empty() && !spice.surveyComplete && !threatened
+        && !harvester->isReturning() && (harvester->getAttackMode()==HARVEST || safetyHold)
+        && danger(destination)==0 && danger(harvester->getGuardPoint())==0
+        && memoryPenalty(origin)==0 && memoryPenalty(destination)==0 && memoryPenalty(harvester->getGuardPoint())==0
+        && (destination.isInvalid() || routeSafe(destination))) {
+        if (safetyHold) doSetAttackMode(harvester, HARVEST);
+        state.controlled = false;
+        state.plannedDestination = Coord::Invalid();
+        state.retreatUntil = 0;
+        return false;
+    }
 
     const char* fieldChoiceReason = threatened ? (honest ? "known_threat" : "true_threat") : "unsafe_field";
     if (cityFieldChoice && !threatened && !harvester->isReturning() && foundSpice) {
@@ -509,10 +545,16 @@ bool QuantBot::manageHarvesterSafety(const Harvester* harvester, SpiceFieldCache
             state.retreatUntil = 0;
             return false;
         }
+        auto unavailableField = [&]() {
+            if (honest) {
+                const auto amount = knownSpiceAmount(destination);
+                return !amount ? "unknown_field" : *amount > 0 ? "contested_field" : "depleted_field";
+            }
+            return getMap().tileExists(destination) && getMap().getTile(destination)->hasSpice()
+                ? "contested_field" : "depleted_field";
+        };
         fieldChoiceReason = newCityTrip ? "new_trip" : !ownField(destination)
-            ? (getMap().tileExists(destination) && getMap().getTile(destination)->hasSpice()
-                ? "contested_field" : "depleted_field")
-            : shorter ? "shorter_trip" : "unsafe_field";
+            ? unavailableField() : shorter ? "shorter_trip" : "unsafe_field";
     }
 
     // If no safe spice corridor exists, disperse to the nearest safe open tile.
@@ -615,7 +657,12 @@ void QuantBot::updateHarvesterStrikeTelemetry(bool final) {
         AITelemetry::Record members;
         for (const auto& member : raid.members) {
             const auto* unit=dynamic_cast<const UnitBase*>(currentGame->getObjectManager().getObject(member.id));
-            const bool dead=!unit || unit->getHealth()<=0;
+            // A former member hidden after capture is unavailable to us, not a
+            // live enemy whose later HP/death may change the strike's outcome.
+            const bool memberKnown = !honest || (unit && ((unit->getOwner()
+                && unit->getOwner()->getTeamID() == getHouse()->getTeamID())
+                || currentlyObserves(unit, getHouse()->getTeamID())));
+            const bool dead=!unit || !memberKnown || unit->getHealth()<=0;
             const bool changedOwner=unit && !dead && unit->getOwner()!=getHouse();
             if (dead) { ++lost; lostValue+=member.price; }
             else if (changedOwner) ++captured;

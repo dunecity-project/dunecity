@@ -281,6 +281,15 @@ void QuantBot::logEconomyState(const BuildPass& pass) {
         if (currentGame->getObjectManager().getObject(it->first) != nullptr) { ++it; continue; }
         const auto& tr = it->second;
         int enemyGap = -1;
+        if (honestEnemyKnowledgeActive()) {
+            for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+                if (!contact.structure || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
+                const Coord point(std::clamp(tr.last.x, contact.location.x, contact.location.x+contact.size.x-1),
+                                  std::clamp(tr.last.y, contact.location.y, contact.location.y+contact.size.y-1));
+                const int gap = blockDistance(tr.last, point).lround();
+                if (enemyGap < 0 || gap < enemyGap) enemyGap = gap;
+            }
+        } else
         for (const auto* structure : getStructureList()) {
             if (!structure->getOwner() || structure->getHealth() <= 0
                 || structure->getOwner()->getTeamID() == getHouse()->getTeamID()) continue;
@@ -486,7 +495,16 @@ bool QuantBot::planFrontPalace(BuildPass& pass) {
     // Distance to the nearest enemy building (Chebyshev, capped beyond the band).
     std::vector<uint8_t> seed(size_t(w) * h, 0);
     std::vector<Coord> turrets;
+    const bool honest = honestEnemyKnowledgeActive();
+    if (honest) for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+        if (!contact.structure || contact.item == Structure_Wall
+            || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
+        for (int y = contact.location.y; y < contact.location.y+contact.size.y; ++y)
+            for (int x = contact.location.x; x < contact.location.x+contact.size.x; ++x)
+                if (x >= 0 && y >= 0 && x < w && y < h) seed[size_t(y)*w+x] = 1;
+    }
     for (const auto* structure : getStructureList()) {
+        if (honest && structure->getOwner() != getHouse()) continue;
         if (structure->getHealth() <= 0) continue;
         const House* owner = structure->getOwner();
         if (owner == getHouse()) {

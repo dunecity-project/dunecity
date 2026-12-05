@@ -20,6 +20,8 @@
 #include <players/Player.h>
 #include <players/HumanPlayer.h>
 #include <players/QuantBotMissionAuthority.h>
+#include <players/QuantBotKnowledge.h>
+#include <dunecity/CityConstants.h>
 
 #include <cstring>
 #include <map>
@@ -168,16 +170,38 @@ namespace {
 /// pulling soldiers away on their way in" (self-play before: 3,421 orders for 663 entries in a game).
 /// Every refused order is logged (once a soldier per 30 s) so the measured games count them.
 bool garrisonBound(const UnitBase* unit, const char* order, const char* caller) {
-    if(unit->getAttackMode() != CAPTURE || !ZoneStructure::garrisonsEnabled()
-       || dynamic_cast<const ZoneStructure*>(unit->getTarget()) == nullptr) return false;
-    if(caller != nullptr && std::strcmp(caller, "updateZoneGarrisons") == 0) return false;
+    if(!ZoneStructure::garrisonsEnabled()) return false;
+    const auto* target = unit->getAttackMode() == CAPTURE
+        ? dynamic_cast<const ZoneStructure*>(unit->getTarget()) : nullptr;
+    Uint32 zone = target ? target->getObjectID() : NONE_ID;
+    bool rememberedWalk = false;
+    if(zone == NONE_ID) {
+        const auto& authority = currentGame->getQuantBotMissionAuthority();
+        const auto* mission = authority.find(unit->getObjectID());
+        if(mission && mission->owner == unit->getOwner()->getHouseID()
+           && mission->target == NONE_ID && mission->goal != unit->getLocation()
+           && authority.scopes(*currentGame, *unit)) {
+            const auto* team = currentGame->getQuantBotKnowledge().find(unit->getOwner()->getTeamID());
+            const auto* known = team ? team->buildingAt(mission->goal) : nullptr;
+            const auto* live = known ? currentGame->getObjectManager().getObject(known->id) : nullptr;
+            if(known && known->location == mission->goal && DuneCity::isCityZoneStructure(known->item)
+               && QuantBotKnowledge::hostile(*known, *currentGame, unit->getOwner()->getTeamID())
+               && (!live || !QuantBotKnowledge::currentlyObserves(*live, *currentGameMap, unit->getOwner()->getTeamID()))) {
+                zone = known->id;
+                rememberedWalk = true;
+            }
+        }
+    }
+    if(zone == NONE_ID) return false;
+    if(caller != nullptr && (std::strcmp(caller, "updateZoneGarrisons") == 0
+       || (rememberedWalk && std::strcmp(caller, "updateInfantryBeachhead") == 0))) return false;
     static std::map<Uint32, Uint32> lastLogged;
     const Uint32 cycle = currentGame->getGameCycleCount();
     auto& last = lastLogged[unit->getObjectID()];
     if(last == 0 || cycle < last || cycle - last >= MILLI2CYCLES(30000)) {
         last = cycle;
         SDL_Log("ZONE_GARRISON: event=redirect_refused house=%d unit=%u zone=%u order=%s by=%s cycle=%u",
-                unit->getOwner()->getHouseID(), unit->getObjectID(), unit->getTarget()->getObjectID(), order,
+                unit->getOwner()->getHouseID(), unit->getObjectID(), zone, order,
                 caller != nullptr ? caller : "?", cycle);
     }
     return true;

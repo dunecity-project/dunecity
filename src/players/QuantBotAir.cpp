@@ -140,6 +140,7 @@ bool QuantBot::availableAirDefender(const UnitBase* unit, const UnitBase* aircra
     const bool honest = honestEnemyKnowledgeActive();
     if (!unit || (!honest && !aircraft) || unit->getOwner()!=getHouse() || !unit->isActive()
         || !unit->isRespondable() || unit->isAFlyingUnit()) return false;
+    if (honest && !defenceOrdersAllowed(unit)) return false;
     const Uint32 item=unit->getItemID();
     if (item==Unit_Saboteur || isHarvesterLikeUnit(item)
         || item==Unit_MCV || item==Unit_Carryall || item==Unit_Frigate
@@ -171,11 +172,11 @@ Coord QuantBot::findAntiAirFiringPosition(const UnitBase* unit, const ObjectBase
         ? static_cast<const StructureBase*>(victim)->getStructureSize() : Coord(1, 1), nullptr);
 }
 
-bool QuantBot::airAttackContinues(const UnitBase* defender, const ObjectBase* aircraft) const {
+bool QuantBot::airAttackContinues(const UnitBase* defender, Uint32 aircraftID) const {
     if (honestEnemyKnowledgeActive()) {
-        if (!defender || !aircraft) return false;
+        if (!defender) return false;
         const auto& contacts = knownEnemyKnowledge().contacts;
-        const auto found = contacts.find(aircraft->getObjectID());
+        const auto found = contacts.find(aircraftID);
         if (found == contacts.end() || !isFlyingUnit(found->second.item)
             || !QuantBotKnowledge::hostile(found->second, *currentGame, getHouse()->getTeamID())
             || !QuantBotKnowledge::recent(found->second, getGameCycleCount())) return false;
@@ -189,6 +190,7 @@ bool QuantBot::airAttackContinues(const UnitBase* defender, const ObjectBase* ai
                 return true;
         return false;
     }
+    const auto* aircraft = getObject(aircraftID);
     if (!defender || !aircraft || aircraft->getHealth()<=0 || !aircraft->isActive()
         || !aircraft->getOwner() || aircraft->getOwner()->getTeamID()==getHouse()->getTeamID()
         || !aircraft->isVisible(getHouse()->getTeamID())) return false;
@@ -256,7 +258,7 @@ void QuantBot::defendStructuresFromAircraft() {
         const auto* target=unit->getTarget();
         if (!target || !target->isAStructure() || target->getOwner()!=getHouse()
             || target->getHealth()<=0 || !target->isActive()) continue;
-        if (isCampaignEnemy() && !campaignLocalContact(unit)) continue;
+        if (isCampaignEnemy() && !campaignLocalContact(unit->getObjectID())) continue;
         attacks.push_back({{unit},static_cast<const StructureBase*>(target)});
     }
     if (attacks.empty()) return;
@@ -310,7 +312,7 @@ void QuantBot::defendStructuresFromAircraft() {
                 } else {
                     const auto* other=getObject(assigned->second);
                     if (assigned->second!=aircraftID && other && other->isAUnit() && other->isAFlyingUnit()
-                        && airAttackContinues(unit,other)) continue;
+                        && airAttackContinues(unit,other->getObjectID())) continue;
                 }
             }
             const int distance=blockDistance(unit->getLocation(),contact).lround();
@@ -492,7 +494,8 @@ bool QuantBot::tryLaunchOrnithopterStrike(const QuantBotConfig::DifficultySettin
     for(const auto* unit:getUnitList())
         if(unit->getOwner()==getHouse() && QuantBotInternal::ornithopterItem(unit->getItemID())
             && unit->isActive() && unit->getHealth()>0
-            && unit->isRespondable() && unitRole(unit, {UnitRole::Human}) == UnitRole::Free) aircraft.push_back(unit);
+            && unit->isRespondable() && (!honest || defenceOrdersAllowed(unit))
+            && unitRole(unit, {UnitRole::Human}) == UnitRole::Free) aircraft.push_back(unit);
     ornithopterStrikeTeam.reset(); // Old saved mass-Hunt missions no longer grant permission to attack.
     // Only this pass authorizes a structure sortie. A withdrawn or unavailable
     // aircraft must not retain permission from a previous sortie.
@@ -683,7 +686,7 @@ bool QuantBot::tryLaunchOrnithopterStrike(const QuantBotConfig::DifficultySettin
                 || !AirStrikePolicy::opportunisticBaseStructure(object->getItemID())) return;
             strictCover=true;
         }
-        if (isCampaignEnemy() && rank==AirStrikePolicy::DefenseRank && !campaignLocalContact(object)) return;
+        if (isCampaignEnemy() && rank==AirStrikePolicy::DefenseRank && !campaignLocalContact(object->getObjectID())) return;
         if(rank>0) candidates.push_back({{object},size,std::max(1,priority.build+priority.target),
             rank,strictCover});
     };

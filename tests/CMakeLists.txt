@@ -1008,14 +1008,14 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
             --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/team-knowledge-assert)
         set_tests_properties(quantbot_team_knowledge_assert PROPERTIES TIMEOUT 300 PROCESSORS 2)
-        foreach(mission_knowledge_cases IN ITEMS assert scope)
+        foreach(mission_knowledge_cases IN ITEMS assert scope starting)
             dunecity_add_test(headless nightly NAME quantbot_mission_knowledge_${mission_knowledge_cases} COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --quantbot-mission-knowledge-probe=${mission_knowledge_cases}
                 --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
                 --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/mission-knowledge-${mission_knowledge_cases})
             set_tests_properties(quantbot_mission_knowledge_${mission_knowledge_cases} PROPERTIES TIMEOUT 300 PROCESSORS 2)
         endforeach()
-        foreach(knowledge_root IN ITEMS harvester air palace-placement)
+        foreach(knowledge_root IN ITEMS harvester air palace-placement damage build city support objective)
             dunecity_add_test(headless nightly NAME quantbot_${knowledge_root}_knowledge_assert COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --${knowledge_root}-knowledge-probe
                 --repeatable --headless-assets --mod vanilla --level 9 --minutes 1

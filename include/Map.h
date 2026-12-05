@@ -25,6 +25,7 @@
 #include <misc/exceptions.h>
 #include <misc/Random.h>
 #include <players/DeviationReward.h>
+#include <players/QuantBotMissionAuthority.h>
 
 #include <cstdio>
 #include <utility>
@@ -63,7 +64,8 @@ public:
                             the shot was fired. Leave unknown to decide from the live damager.
     */
     void damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Uint32 bulletID, FixPoint damage, int damageRadius, bool air, bool affectTerrain = true, Uint32 interceptedAirUnit = NONE_ID,
-                const DeviationReward::Provenance& provenance = DeviationReward::Provenance());
+                const DeviationReward::Provenance& provenance = DeviationReward::Provenance(),
+                const QuantBotMissionAuthority::Origin& captureOrigin = QuantBotMissionAuthority::Origin());
     static Coord getMapPos(int angle, const Coord& source);
     /// Removes objectID from every tile list that holds it. Visits only the tiles of
     /// objectTiles instead of all sizeX*sizeY: the same tiles change, in the same order.

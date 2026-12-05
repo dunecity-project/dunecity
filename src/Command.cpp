@@ -166,6 +166,12 @@ void Command::executeCommand() const {
     const InputOrigin origin = resolvedInputOrigin();
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame,
         origin == InputOrigin::QuantBot ? int(playerID) : QuantBotMissionAuthority::UnknownIssuer);
+    // Producer/effect bookkeeping needs the accepted Human PID/type without giving
+    // Human or legacy input a QuantBot targeting scope, including after seat replacement.
+    const QuantBotMissionAuthority::InputOriginScope input(*currentGame,
+        origin == InputOrigin::Human || origin == InputOrigin::QuantBot
+            ? QuantBotMissionAuthority::Origin{int(playerID), origin == InputOrigin::QuantBot}
+            : QuantBotMissionAuthority::Origin{});
 
     // A rejected unit command must not reserve the unit away from the partner bot.
     const bool unitOrder=commandID==CMD_UNIT_MOVE2POS || commandID==CMD_UNIT_MOVE2OBJECT

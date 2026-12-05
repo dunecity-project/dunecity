@@ -37,10 +37,18 @@ int QuantBot::getCityPopulationLimit(int mapArea) const {
     const auto* sim = currentGame->getCitySimulation();
     if(hardCityMatch && sim && sim->isInitialized()) {
         int largestOther = 0;
-        for(int h=0; h<DuneCity::kMaxCityHouses; ++h)
-            if(h != getHouse()->getHouseID() && currentGame->getHouse(static_cast<HOUSETYPE>(h)))
-                largestOther = std::max(largestOther,
-                    QuantBotCityPolicy::displayPopulation(sim->getHouseState(h).getTotalPop()));
+        for(int h=0; h<DuneCity::kMaxCityHouses; ++h) {
+            const auto* house=getHouse(h);
+            if (h==getHouse()->getHouseID() || !house) continue;
+            if (honestEnemyKnowledgeActive() && house->getTeamID()!=getHouse()->getTeamID()) {
+                // Known tier-one residential capacity is a proxy; rival population/zone levels are private.
+                int capacity=0;
+                for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+                    if (contact.structure && contact.owner==h) capacity+=DuneCity::getZonePopulation(contact.item,1);
+                largestOther=std::max(largestOther,QuantBotCityPolicy::displayPopulation(capacity));
+            } else largestOther=std::max(largestOther,
+                QuantBotCityPolicy::displayPopulation(sim->getHouseState(h).getTotalPop()));
+        }
         limit = QuantBotCityPolicy::withLargestRival(limit, largestOther);
     }
     return std::max(0, limit);
@@ -315,6 +323,7 @@ CampaignDifficultyPolicy::Profile QuantBot::campaignProfile() const {
             int bases=0;
             for(int h=0;h<NUM_HOUSES;++h) {
                 const auto* house=getHouse(h);
+                if (honestEnemyKnowledgeActive() && house && house->getTeamID()!=getHouse()->getTeamID()) continue;
                 if(house && !house->isNatives() && house->isAlive()
                    && house->getTeamID()==getHouse()->getTeamID()
                    && house->getNumStructures()>house->getNumItems(Structure_Wall)+house->getNumItems(Structure_Park)) ++bases;
@@ -349,7 +358,7 @@ bool QuantBot::reserveDamagedUnitForRepair(const UnitBase* unit) const {
     if (retreatPreserveActive() && !fighterOnly() && unit->isAGroundUnit() && !unit->isInfantry()
         && QuantBotInternal::mobileCombatItem(unit->getItemID()) && getHouse()->hasRepairYard()
         && !declinesUnfundedRepair(unit)) {
-        const auto* target = unit->getTarget();
+        const auto* target = honestEnemyKnowledgeActive() ? observedArmyTarget(unit) : unit->getTarget();
         // A repair trip owns the unit until full health, not just until it
         // crosses the entry threshold. Both target and health are saved state.
         if (unit->getHealth() * 5 < unit->getMaxHealth() * 4
@@ -387,7 +396,21 @@ bool QuantBot::campaignCanLaunch() const {
         && (!campaignProfile().limitedWave || attackTimer <= 0);
 }
 
-bool QuantBot::campaignLocalContact(const ObjectBase* target) const {
+bool QuantBot::campaignLocalContact(Uint32 targetID) const {
+    if (honestEnemyKnowledgeActive()) {
+        const auto* contact = defenceContact(targetID);
+        if (!contact) return false;
+        const int radius = std::max(difficulty <= Difficulty::Medium ? 7 : 10, contact->range + 2);
+        for (const auto* building : getStructureList())
+            if (building->getOwner() == getHouse() && building->getHealth() > 0
+                && blockDistance(contact->location, building->getClosestPoint(contact->location)) <= radius) return true;
+        for (const auto* worker : getUnitList())
+            if (worker->getOwner() == getHouse() && QuantBotInternal::harvesterItem(worker->getItemID())
+                && worker->isActive() && blockDistance(contact->location, worker->getLocation())
+                    <= std::max(4, contact->range + 2)) return true;
+        return false;
+    }
+    const auto* target = getObject(targetID);
     if (!target || target->getHealth()<=0 || !target->isActive()) return false;
     // Artillery can fire from beyond the old seven-tile perimeter. Include its
     // firing range so a base cannot be shelled without its defenders responding.
@@ -403,9 +426,22 @@ bool QuantBot::campaignLocalContact(const ObjectBase* target) const {
     return false;
 }
 
-bool QuantBot::campaignDefensiveContact(const UnitBase* unit, const ObjectBase* target) const {
+bool QuantBot::campaignDefensiveContact(const UnitBase* unit, Uint32 targetID) const {
+    if (honestEnemyKnowledgeActive()) {
+        if (!unit) return false;
+        if (localDefenceRequestActive(unit)) return true;
+        const auto assigned = defenceAssignments.find(unit->getObjectID());
+        if (targetID == NONE_ID && assigned != defenceAssignments.end()) targetID = assigned->second;
+        const auto* contact = defenceContact(targetID);
+        if (!contact) return false;
+        if (campaignLocalContact(targetID)) return true;
+        return assigned != defenceAssignments.end() && assigned->second == targetID
+            && blockDistance(contact->location, unit->getGuardPoint())
+                <= std::max(unit->getWeaponRange(), contact->range) + 2;
+    }
+    const auto* target = getObject(targetID);
     if (!target || target->getHealth()<=0 || !target->isActive()) return false;
-    if (campaignLocalContact(target)) return true;
+    if (campaignLocalContact(targetID)) return true;
     // A lone defender also fights back when shot outside the base perimeter.
     // Anchor this response to where it was hit, rather than authorizing a chase
     // across the map. Existing assignment/guard-point state survives save/load.
@@ -426,6 +462,7 @@ void QuantBot::onScriptedReinforcement(const UnitBase* unit) {
 }
 
 void QuantBot::holdCampaignUnit(const UnitBase* unit) {
+    if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) return;
     if (!campaignCombatUnit(unit) || !unit->isActive() || !unit->isRespondable() || unit->getAttackMode()==RETREAT) return;
     const StructureBase* home=nullptr; int distance=INT32_MAX;
     for (const auto* building : getStructureList()) {
@@ -505,8 +542,13 @@ void QuantBot::updateCampaignWave() {
     // Easy/Medium retain their saved break between waves. Hard/Brutal use
     // readiness alone after the opening signal.
     if (now>=campaignWave.opening && !profile.limitedWave) attackTimer=0;
+    const bool lostFront=honestEnemyKnowledgeActive() && campaignWave.front!=NONE_ID && !defenceContact(campaignWave.front);
+    if (lostFront) campaignWave.front=NONE_ID;
     for(auto it=scriptedAssaults.begin();it!=scriptedAssaults.end();) {
         const auto* unit=dynamic_cast<const UnitBase*>(getObject(*it));
+        if (unit && honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) {
+            it=scriptedAssaults.erase(it); continue;
+        }
         if (!campaignCombatUnit(unit)) it=scriptedAssaults.erase(it);
         else if (unitRole(unit, {UnitRole::Repair}) != UnitRole::Free || unit->getAttackMode()==RETREAT) {
             holdCampaignUnit(unit);it=scriptedAssaults.erase(it);
@@ -515,7 +557,13 @@ void QuantBot::updateCampaignWave() {
     const bool hadWave=!campaignWave.members.empty();
     for (auto it=campaignWave.members.begin();it!=campaignWave.members.end();) {
         const auto* unit=dynamic_cast<const UnitBase*>(getObject(*it));
+        if (unit && honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) {
+            it=campaignWave.members.erase(it); continue;
+        }
         if (!campaignCombatUnit(unit)) {it=campaignWave.members.erase(it);continue;}
+        if (lostFront && unit->isActive() && unit->isRespondable() && unit->isHuntingToward()
+            && !unit->hasATarget() && unitRole(unit,{UnitRole::Repair,UnitRole::Defence})==UnitRole::Free)
+            advanceKnownObjective(unit,nullptr);
         if (unitRole(unit, {UnitRole::Repair}) != UnitRole::Free || unit->getAttackMode()==RETREAT
             || (unit->isActive() && !unit->hasATarget() && !unit->isMoving()
                 && now-campaignWave.launched>=MILLI2CYCLES(profile.sortieMs))) {
@@ -528,16 +576,22 @@ void QuantBot::updateCampaignWave() {
         traceDecision("campaign_wave_end",AITelemetry::Record().set("next_attack_in_cycles",std::max(0,attackTimer)));
     }
     for (const auto* unit : getUnitList()) if (campaignCombatUnit(unit) && unit->isActive()
+        && (!honestEnemyKnowledgeActive() || defenceOrdersAllowed(unit))
         && !campaignWave.members.count(unit->getObjectID())
         && !scriptedAssaults.count(unit->getObjectID())) {
         // Authored offensive arrivals are registered at the trigger. Only
         // unassigned troops and autonomous defensive pursuit are held here.
-        if (unit->getAttackMode()==HUNT || (unit->hasATarget() && !campaignDefensiveContact(unit,unit->getTarget())))
+        const auto* target=honestEnemyKnowledgeActive() ? observedArmyTarget(unit) : unit->getTarget();
+        if (unit->getAttackMode()==HUNT || (target && !campaignDefensiveContact(unit,target->getObjectID())))
             holdCampaignUnit(unit);
     }
 }
 
 const ObjectBase* QuantBot::campaignObjective(const UnitBase* unit, int group) const {
+    if (honestEnemyKnowledgeActive()) {
+        const auto* contact=knownOffensiveObjective(unit,-1,-1,group);
+        return contact ? observedDefenceTarget(*contact) : nullptr;
+    }
     const ObjectBase* chosen=nullptr; int best=INT32_MAX;
     for (const auto* building : getStructureList()) {
         if (building->getOwner()->getTeamID()==getHouse()->getTeamID() || building->getHealth()<=0
@@ -559,6 +613,10 @@ bool QuantBot::scoutCampaignFront(const UnitBase* unit) {
     if (!unit->isAGroundUnit() || !unit->isActive() || !unit->isRespondable()
         || unit->isMoving() || unit->hasATarget() || unit->getAttackMode()==RETREAT
         || unitRole(unit, {UnitRole::Human, UnitRole::Repair}) != UnitRole::Free) return false;
+    if (honestEnemyKnowledgeActive()) {
+        if (!defenceOrdersAllowed(unit)) return false;
+        return advanceKnownObjective(unit,knownOffensiveObjective(unit,-1,-1,0));
+    }
     Coord destination=Coord::Invalid();int best=-1;
     for (int y=0;y<getMap().getSizeY();++y) for (int x=0;x<getMap().getSizeX();++x) {
         if (getMap().getTile(x,y)->isExploredByTeam(getHouse()->getTeamID()) || !unit->canPass(x,y)) continue;
@@ -575,6 +633,7 @@ bool QuantBot::scoutCampaignFront(const UnitBase* unit) {
 
 bool QuantBot::campaignControlsUnit(const UnitBase* unit) {
     if (!campaignCombatUnit(unit)) return false;
+    if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) return false;
     if (!isCampaignEnemy()) {
         // Only an already dispatched helper attacker can scout. Home guards,
         // economy-only support and manual orders keep their existing roles.
@@ -582,6 +641,11 @@ bool QuantBot::campaignControlsUnit(const UnitBase* unit) {
             && unit->isActive() && unit->isRespondable()
             && unitRole(unit, {UnitRole::Human, UnitRole::Repair}) == UnitRole::Free && unit->getAttackMode()==HUNT
             && !unit->isMoving() && !unit->hasATarget()) {
+            if (honestEnemyKnowledgeActive()) {
+                const int house=botConfig().force.campaignHelperSingleTarget && campaignEconomySupport()
+                    ? campaignHelperTargetHouse(unit) : -1;
+                return advanceKnownObjective(unit,knownOffensiveObjective(unit,-1,house,0));
+            }
             // CampaignHelperSingleTarget (default off): the house the wave is finishing first.
             const ObjectBase* objective = nullptr;
             if (botConfig().force.campaignHelperSingleTarget && campaignEconomySupport())
@@ -597,7 +661,8 @@ bool QuantBot::campaignControlsUnit(const UnitBase* unit) {
         return false;
     }
     if (!campaignWave.members.count(unit->getObjectID()) && !scriptedAssaults.count(unit->getObjectID())) {
-        if (!campaignDefensiveContact(unit,unit->getTarget())) {holdCampaignUnit(unit);return true;}
+        const auto* target = honestEnemyKnowledgeActive() ? observedArmyTarget(unit) : unit->getTarget();
+        if (!campaignDefensiveContact(unit,target ? target->getObjectID() : Uint32(NONE_ID))) {holdCampaignUnit(unit);return true;}
         return false; // Defenders retain combat micro.
     }
     if (!unit->isActive() || !unit->isRespondable() || unitRole(unit, {UnitRole::Repair}) != UnitRole::Free) return true;
@@ -607,6 +672,13 @@ bool QuantBot::campaignControlsUnit(const UnitBase* unit) {
         const auto& members=scriptedAssaults.count(unit->getObjectID()) ? scriptedAssaults : campaignWave.members;
         const auto index=std::distance(members.begin(),members.find(unit->getObjectID()));
         const int group=difficulty>=Difficulty::Hard ? index%2 : 0;
+        if (honestEnemyKnowledgeActive()) {
+            const auto* objective=group==0 ? defenceContact(campaignWave.front) : nullptr;
+            if (!objective) objective=knownOffensiveObjective(unit,-1,-1,group);
+            if (group==0) campaignWave.front=objective ? objective->id : Uint32(NONE_ID);
+            advanceKnownObjective(unit,objective,true);
+            return true;
+        }
         const auto* objective = group==0 ? getObject(campaignWave.front) : nullptr;
         if (!objective || objective->getHealth()<=0 || objective->getOwner()->getTeamID()==getHouse()->getTeamID()) {
             objective=campaignObjective(unit,group);

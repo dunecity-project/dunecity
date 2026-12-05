@@ -35,6 +35,7 @@ namespace {
 const StructureBase* ownZoneAt(const Map& map, int houseID, int x, int y) {
 	if (!map.tileExists(x, y)) return nullptr;
 	const ObjectBase* pObject = map.getTile(x, y)->getNonInfantryGroundObject();
+    if (pObject && (!pObject->getOwner() || pObject->getOwner()->getHouseID() != houseID)) return nullptr;
 	if (pObject == nullptr || !pObject->isAStructure()) return nullptr;
 	const auto* pStructure = static_cast<const StructureBase*>(pObject);
 	if (!DuneCity::isCityZoneStructure(pStructure->getItemID())) return nullptr;
@@ -62,7 +63,7 @@ int residentialInfillSides(const Map& map,int house,int x,int y,int w,int h) {
 }
 
 // Prefer filling a four-zone block, but only where its perimeter can carry roads.
-int fourZoneBlockBonus(const Map& map, int house, int x, int y) {
+int fourZoneBlockBonus(const Map& map, int house, int x, int y, const QuantBot* occupancy = nullptr) {
     int best=0;
     for (int oy : {0,2}) for (int ox : {0,2}) {
         const int bx=x-ox, by=y-oy;
@@ -75,13 +76,14 @@ int fourZoneBlockBonus(const Map& map, int house, int x, int y) {
             if (zone && zone->getLocation()==Coord(zx,zy)) { ++neighbours; continue; }
             for (int dy=0; dy<2; ++dy) for (int dx=0; dx<2; ++dx) {
                 const auto* tile=map.getTile(zx+dx,zy+dy);
-                if (!tile || tile->hasAStructure() || !DuneCity::isCityZoneTerrain(tile->getType())) valid=false;
+                if (!tile || (occupancy ? occupancy->planningHasStructure(tile) : tile->hasAStructure())
+                    || !DuneCity::isCityZoneTerrain(tile->getType())) valid=false;
             }
         }
         for (int dy=-1; dy<=4 && valid; ++dy) for (int dx=-1; dx<=4 && valid; ++dx) {
             if (dx>=0 && dx<4 && dy>=0 && dy<4) continue;
             const auto* tile=map.getTile(bx+dx,by+dy);
-            if (!tile || (!tile->isRoadConnection() && (tile->hasAStructure()
+            if (!tile || (!tile->isRoadConnection() && ((occupancy ? occupancy->planningHasStructure(tile) : tile->hasAStructure())
                 || !DuneCity::isCityBuildableTerrain(tile->getType())))) valid=false;
         }
         if (valid) best=std::max(best,neighbours*90);
@@ -91,13 +93,14 @@ int fourZoneBlockBonus(const Map& map, int house, int x, int y) {
 
 // True when the tile could carry a road or already does, ignoring tiles that
 // the candidate footprint (x, y, w, h) is about to cover.
-bool tileKeepsFrontage(const Map& map, int tx, int ty, int x, int y, int w, int h) {
+bool tileKeepsFrontage(const Map& map, int tx, int ty, int x, int y, int w, int h, const QuantBot* occupancy = nullptr) {
 	if (!map.tileExists(tx, ty)) return false;
 	if (tx >= x && tx < x + w && ty >= y && ty < y + h) return false;
 	const Tile* t = map.getTile(tx, ty);
 	if (t->isRoad() || t->isParkRoad()) return true;
-	return !t->hasAStructure() && !t->hasCityZone() && !t->isMountain()
-		&& !t->hasAGroundObject() && DuneCity::isCityZoneTerrain(t->getType());
+    return !(occupancy ? occupancy->planningHasStructure(t) : t->hasAStructure())
+        && !(occupancy ? occupancy->planningHasCityZone(t) : t->hasCityZone()) && !t->isMountain()
+        && !(occupancy ? occupancy->planningHasGroundObject(t) : t->hasAGroundObject()) && DuneCity::isCityZoneTerrain(t->getType());
 }
 
 // Is there one of our zones directly beside this lot, or one road tile away,
@@ -159,7 +162,8 @@ constexpr int kDeathHandSpreadTiles = 2 * (128 / TILESIZE);
 } // namespace
 
 namespace QuantBotInternal {
-CityPlacementPolicy::RoadImpact cityRoadImpact(const Map& map, int x, int y, int w, int h, Uint32 item) {
+CityPlacementPolicy::RoadImpact cityRoadImpact(const Map& map, int x, int y, int w, int h, Uint32 item,
+                                              const QuantBot* occupancy) {
     if (!currentGame || !currentGame->isCitySimEnabled() || item == Structure_Slab1
         || item == Structure_Slab4 || item == Structure_Road) return {};
     return CityPlacementPolicy::assessRoadsOnMap(map.getSizeX(), map.getSizeY(), x, y, w, h,
@@ -167,7 +171,8 @@ CityPlacementPolicy::RoadImpact cityRoadImpact(const Map& map, int x, int y, int
         [&](int tx, int ty) { return map.tileExists(tx, ty) && map.getTile(tx, ty)->isRoadConnection(); },
         [&](int tx, int ty) {
             const auto* tile=map.getTile(tx,ty);
-            return tile && !tile->hasAGroundObject() && DuneCity::isCityBuildableTerrain(tile->getType());
+            return tile && !(occupancy ? occupancy->planningHasGroundObject(tile) : tile->hasAGroundObject())
+                && DuneCity::isCityBuildableTerrain(tile->getType());
         });
 }
 
@@ -177,19 +182,20 @@ CityPlacementPolicy::RoadImpact cityRoadImpact(const Map& map, int x, int y, int
 // be landlocked by it and their tiles become open frontage for the lots around
 // them.
 bool wouldLandlockNeighbouringZone(const Map& map, int houseID, int x, int y, int w, int h,
-                                   const std::vector<Uint32>* clearedZones) {
+                                   const std::vector<Uint32>* clearedZones, const QuantBot* occupancy) {
 	std::set<Uint32> checked;
 	auto isCleared = [&](Uint32 id) {
 		return clearedZones && std::find(clearedZones->begin(), clearedZones->end(), id) != clearedZones->end();
 	};
 	auto keepsFrontage = [&](int tx, int ty) {
 		if (clearedZones && map.tileExists(tx, ty)) {
-			const ObjectBase* pObject = map.getTile(tx, ty)->getNonInfantryGroundObject();
+            const ObjectBase* pObject = occupancy ? occupancy->planningNonInfantryGroundObject(map.getTile(tx, ty))
+                : map.getTile(tx, ty)->getNonInfantryGroundObject();
 			if (pObject != nullptr && isCleared(pObject->getObjectID())
 			    && !(tx >= x && tx < x + w && ty >= y && ty < y + h))
 				return true;
 		}
-		return tileKeepsFrontage(map, tx, ty, x, y, w, h);
+        return tileKeepsFrontage(map, tx, ty, x, y, w, h, occupancy);
 	};
 	auto sealsNeighbour = [&](int nx, int ny) {
 		const StructureBase* pZone = ownZoneAt(map, houseID, nx, ny);
@@ -309,7 +315,7 @@ bool QuantBot::overlapsReservedStructure(int x, int y, int width, int height) co
                 plan.location.x, plan.location.y, size.x, size.y)) return true;
         if (RefineryPlacement::refinery(plan.item)) {
             const unsigned sides = RefineryPlacement::sandSides(getMap(),
-                plan.location.x, plan.location.y, size.x, size.y);
+                plan.location.x, plan.location.y, size.x, size.y, planningOccupancy());
             if (RefineryPlacement::overlapsSandSide(sides, plan.location.x, plan.location.y,
                     size.x, size.y, x, y, width, height)) return true;
         }
@@ -317,6 +323,85 @@ bool QuantBot::overlapsReservedStructure(int x, int y, int width, int height) co
     // AiPlanBuilding: the house's plans (ours, and a sharing player's) are taken, the planning
     // yard's own included; every zone, road and building search keeps off them.
     return overlapsHousePlan(x, y, width, height);
+}
+
+const ObjectBase* QuantBot::planningNonInfantryGroundObject(const Tile* tile) const {
+    const auto* object = tile->getNonInfantryGroundObject();
+    if (!honestEnemyKnowledgeActive() || !object) return object;
+    const auto* owner = object->getOwner();
+    return (owner && owner->getTeamID() == getHouse()->getTeamID())
+        || QuantBotKnowledge::currentlyObserves(*object, getMap(), getHouse()->getTeamID()) ? object : nullptr;
+}
+
+const ObjectBase* QuantBot::planningGroundObject(const Tile* tile) const {
+    if (!honestEnemyKnowledgeActive()) return tile->getGroundObject();
+    if (const auto* object = planningNonInfantryGroundObject(tile)) return object;
+    for (const Uint32 id : tile->getInfantryList()) {
+        const auto* object = getObject(id);
+        if (object && ((object->getOwner() && object->getOwner()->getTeamID() == getHouse()->getTeamID())
+            || QuantBotKnowledge::currentlyObserves(*object, getMap(), getHouse()->getTeamID()))) return object;
+    }
+    return nullptr;
+}
+
+bool QuantBot::planningHasStructure(const Tile* tile) const {
+    if (!honestEnemyKnowledgeActive()) return tile->hasAStructure();
+    if (knownEnemyKnowledge().hasKnownBuildingAt(tile->getLocation())) return true;
+    const auto* object = planningNonInfantryGroundObject(tile);
+    return object && object->isAStructure();
+}
+
+bool QuantBot::planningHasGroundObject(const Tile* tile) const {
+    if (!honestEnemyKnowledgeActive()) return tile->hasAGroundObject();
+    // Hidden mobile occupancy is uncertain, not a fresh planning oracle. Its
+    // retained threat still contributes through the tactical/coverage grids.
+    return knownEnemyKnowledge().hasKnownBuildingAt(tile->getLocation()) || planningGroundObject(tile);
+}
+
+bool QuantBot::planningHasCityZone(const Tile* tile) const {
+    if (!honestEnemyKnowledgeActive()) return tile->hasCityZone();
+    if (const auto* contact = knownEnemyKnowledge().buildingAt(tile->getLocation()))
+        return DuneCity::isCityZoneStructure(contact->item);
+    const auto* object = planningNonInfantryGroundObject(tile);
+    return object && object->getOwner() && object->getOwner()->getTeamID() == getHouse()->getTeamID()
+        && tile->hasCityZone();
+}
+
+bool QuantBot::planningRefineryAt(const Tile* tile, Coord& at, Coord& size) const {
+    if (honestEnemyKnowledgeActive())
+        if (const auto* contact = knownEnemyKnowledge().buildingAt(tile->getLocation())) {
+            if (!RefineryPlacement::refinery(contact->item)) return false;
+            at = contact->location; size = contact->size;
+            return true;
+        }
+    const auto* object = planningNonInfantryGroundObject(tile);
+    if (!object || !object->isAStructure() || !RefineryPlacement::refinery(object->getItemID())) return false;
+    at = object->getLocation(); size = static_cast<const StructureBase*>(object)->getStructureSize();
+    return true;
+}
+
+bool QuantBot::planningOkayToPlaceStructure(int x, int y, int w, int h, bool tilesRequired,
+                                           const House* house, bool ignoreUnits, int item) const {
+    if (!honestEnemyKnowledgeActive())
+        return item < 0 ? getMap().okayToPlaceStructure(x,y,w,h,tilesRequired,house,ignoreUnits)
+            : getMap().okayToPlaceStructure(x,y,w,h,tilesRequired,house,ignoreUnits,item);
+    if (item == Structure_Road && house && house->isAI()
+        && RefineryPlacement::sandFrontageAt(getMap(), x, y, this)) return false;
+    const bool city = item >= 0 && DuneCity::isCityOnlyStructure(item);
+    const bool zone = city && DuneCity::isCityZoneStructure(item);
+    bool within = false, anchored = false;
+    for (int tx=x; tx<x+w; ++tx) for (int ty=y; ty<y+h; ++ty) {
+        if (!getMap().tileExists(tx,ty)) return false;
+        const auto* tile = getMap().getTile(tx,ty);
+        if (planningHasCityZone(tile)) return false;
+        const bool terrain = city ? (zone ? DuneCity::isCityZoneTerrain(tile->getType())
+            : DuneCity::isCityBuildableTerrain(tile->getType())) : tile->isRock();
+        if (!terrain || (!city && tilesRequired && !tile->hasPreparedFoundation())
+            || (!ignoreUnits && (tile->isMountain() || planningHasGroundObject(tile)))) return false;
+        anchored |= city && DuneCity::isCityBuildableTerrain(tile->getType());
+        if (!within && (!house || getMap().isWithinBuildRange(tx,ty,house))) within = true;
+    }
+    return within && (!zone || anchored);
 }
 
 bool QuantBot::ownUnitCannotLeave(const UnitBase* unit) const {
@@ -328,13 +413,18 @@ bool QuantBot::ownUnitCannotLeave(const UnitBase* unit) const {
 }
 
 bool QuantBot::tileBlocksOwnPlacement(const Tile* tile, const UnitBase* ignoredUnit) const {
-    if (tile->isMountain() || tile->hasAStructure()) return true;
-    if (tile->hasANonInfantryGroundObject()) {
-        const auto* unit = dynamic_cast<const UnitBase*>(tile->getNonInfantryGroundObject());
+    if (tile->isMountain() || planningHasStructure(tile)) return true;
+    const bool honest = honestEnemyKnowledgeActive();
+    const auto* object = planningNonInfantryGroundObject(tile);
+    if (honest ? object != nullptr : tile->hasANonInfantryGroundObject()) {
+        const auto* unit = dynamic_cast<const UnitBase*>(object);
         if (!unit || (unit != ignoredUnit && (unit->getOwner() != getHouse() || ownUnitCannotLeave(unit)))) return true;
     }
     for (const Uint32 id : tile->getInfantryList()) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+        if (honest && unit && (!unit->getOwner()
+            || unit->getOwner()->getTeamID() != getHouse()->getTeamID())
+            && !QuantBotKnowledge::currentlyObserves(*unit,getMap(),getHouse()->getTeamID())) continue;
         if (!unit || (unit != ignoredUnit && (unit->getOwner() != getHouse() || ownUnitCannotLeave(unit)))) return true;
     }
     return false;
@@ -343,7 +433,7 @@ bool QuantBot::tileBlocksOwnPlacement(const Tile* tile, const UnitBase* ignoredU
 bool QuantBot::placeableAmongOwnUnits(int x, int y, int width, int height, Uint32 item) const {
     // The engine check with units ignored (which also skips its structure test), then the
     // footprint itself: no mountain or structure, and nobody but our own leaving traffic.
-    if (!getMap().okayToPlaceStructure(x, y, width, height, false,
+    if (!planningOkayToPlaceStructure(x, y, width, height, false,
             item == Structure_ConstructionYard ? nullptr : getHouse(), true, item)) return false;
     for (int ty = y; ty < y + height; ++ty)
         for (int tx = x; tx < x + width; ++tx)
@@ -462,14 +552,14 @@ bool QuantBot::preservesGroundAccess(Uint32 item, Coord pos, const std::vector<U
     const auto size=getStructureSize(item);
     const bool city = currentGame && currentGame->isCitySimEnabled();
     const unsigned newSandSides = city && RefineryPlacement::refinery(item)
-        ? RefineryPlacement::sandSides(getMap(), pos.x, pos.y, size.x, size.y) : 0;
+        ? RefineryPlacement::sandSides(getMap(), pos.x, pos.y, size.x, size.y, planningOccupancy()) : 0;
     auto keepsRefineryCityFrontage = [&](Coord at, Coord extent) {
         return !city || RefineryPlacement::cityFrontage(getMap(), at.x, at.y, extent.x, extent.y,
-            RefineryPlacement::sandSides(getMap(), at.x, at.y, extent.x, extent.y),
+            RefineryPlacement::sandSides(getMap(), at.x, at.y, extent.x, extent.y, planningOccupancy()),
             [&](int tx, int ty) {
                 return !(tx >= pos.x && tx < pos.x + size.x && ty >= pos.y && ty < pos.y + size.y)
                     && !RefineryPlacement::overlapsSandSide(newSandSides, pos.x, pos.y, size.x, size.y, tx, ty, 1, 1);
-            });
+            }, planningOccupancy());
     };
     // A lot this placement is about to demolish is already gone as far as local
     // passage is concerned: the building only stands once the ground is clear.
@@ -483,7 +573,7 @@ bool QuantBot::preservesGroundAccess(Uint32 item, Coord pos, const std::vector<U
         if (!getMap().tileExists(x,y)) return false;
         const auto* tile=getMap().getTile(x,y);
         if (tile->isMountain()) return false;
-        if (tile->hasAStructure() && !cleared(tile->getNonInfantryGroundObject())) return false;
+        if (planningHasStructure(tile) && !cleared(planningNonInfantryGroundObject(tile))) return false;
         for (const auto& entry:plannedStructures()) {
             if (entry.first==planningBuilder || !blocksGroundAccess(entry.second.item)) continue;
             const auto p=entry.second.location, extent=getStructureSize(entry.second.item);
@@ -507,12 +597,25 @@ bool QuantBot::preservesGroundAccess(Uint32 item, Coord pos, const std::vector<U
     for (int y=pos.y-1;y<=pos.y+size.y;++y) for (int x=pos.x-1;x<=pos.x+size.x;++x) {
         if (x>=pos.x && x<pos.x+size.x && y>=pos.y && y<pos.y+size.y) continue;
         if (!getMap().tileExists(x,y)) continue;
-        const auto* object=getMap().getTile(x,y)->getNonInfantryGroundObject();
+        if (honestEnemyKnowledgeActive()) {
+            if (const auto* contact = knownEnemyKnowledge().buildingAt(Coord(x,y))) {
+                if (!needsGroundExit(contact->item) || !checked.insert(contact->id).second) continue;
+                if (RefineryPlacement::refinery(contact->item)) {
+                    const Coord at = contact->location, extent = contact->size;
+                    const unsigned sides = RefineryPlacement::sandSides(getMap(),at.x,at.y,extent.x,extent.y, this);
+                    if (RefineryPlacement::overlapsSandSide(sides,at.x,at.y,extent.x,extent.y,
+                            pos.x,pos.y,size.x,size.y) || !keepsRefineryCityFrontage(at,extent)) return false;
+                }
+                if (!keepsExit(contact->location,contact->size)) return false;
+                continue;
+            }
+        }
+        const auto* object=planningNonInfantryGroundObject(getMap().getTile(x,y));
         if (!object || !object->isAStructure() || !needsGroundExit(object->getItemID())
             || !checked.insert(object->getObjectID()).second) continue;
         if (RefineryPlacement::refinery(object->getItemID())) {
             const Coord at = object->getLocation(), extent = getStructureSize(object->getItemID());
-            const unsigned sides = RefineryPlacement::sandSides(getMap(), at.x, at.y, extent.x, extent.y);
+            const unsigned sides = RefineryPlacement::sandSides(getMap(), at.x, at.y, extent.x, extent.y, planningOccupancy());
             if (RefineryPlacement::overlapsSandSide(sides, at.x, at.y, extent.x, extent.y,
                     pos.x, pos.y, size.x, size.y)) return false;
             if (!keepsRefineryCityFrontage(at, extent)) return false;
@@ -543,7 +646,7 @@ bool QuantBot::openingPairPreservesAccess(Coord yardOrigin, Uint32 refineryItem,
     auto refineryCovers = [&](int x, int y) { return inside(x, y, refineryOrigin, refinerySize); };
     auto covered = [&](int x, int y) { return yardCovers(x, y) || refineryCovers(x, y); };
     const unsigned sandSides = RefineryPlacement::roadFreeSandSides(map,
-        refineryOrigin.x, refineryOrigin.y, refinerySize.x, refinerySize.y);
+        refineryOrigin.x, refineryOrigin.y, refinerySize.x, refinerySize.y, planningOccupancy());
     if (!sandSides || RefineryPlacement::overlapsSandSide(sandSides, refineryOrigin.x, refineryOrigin.y,
             refinerySize.x, refinerySize.y, yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y)) return false;
     auto newSandEdge = [&](int x, int y) {
@@ -560,7 +663,7 @@ bool QuantBot::openingPairPreservesAccess(Coord yardOrigin, Uint32 refineryItem,
     auto passable = [&](int x, int y) {
         if (!map.tileExists(x, y) || plannedBlock(x, y)) return false;
         const auto* tile = map.getTile(x, y);
-        return !tile->isMountain() && !tile->hasAStructure();
+        return !tile->isMountain() && !planningHasStructure(tile);
     };
     // The real transition is map -> CY -> CY+refinery. Apply the same local
     // passage policy to its second step with the first footprint already shut.
@@ -576,11 +679,11 @@ bool QuantBot::openingPairPreservesAccess(Coord yardOrigin, Uint32 refineryItem,
         return false;
     };
     auto protectedSand = [&](int x, int y) {
-        if (RefineryPlacement::sandFrontageAt(map, x, y)) return true;
+        if (RefineryPlacement::sandFrontageAt(map, x, y, planningOccupancy())) return true;
         for (const auto& entry : plans) {
             if (!RefineryPlacement::refinery(entry.second.item)) continue;
             const Coord at = entry.second.location, size = getStructureSize(entry.second.item);
-            const unsigned sides = RefineryPlacement::sandSides(map, at.x, at.y, size.x, size.y);
+            const unsigned sides = RefineryPlacement::sandSides(map, at.x, at.y, size.x, size.y, planningOccupancy());
             if (RefineryPlacement::overlapsSandSide(sides, at.x, at.y, size.x, size.y, x, y, 1, 1)) return true;
         }
         return false;
@@ -601,7 +704,7 @@ bool QuantBot::openingPairPreservesAccess(Coord yardOrigin, Uint32 refineryItem,
     auto keepsZoneFrontage = [&](Coord at, Coord size) {
         auto usable = [&](int x, int y) {
             return frontageAvailable(x, y)
-                && tileKeepsFrontage(map, x, y, yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y);
+                && tileKeepsFrontage(map, x, y, yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y, planningOccupancy());
         };
         for (int x = at.x; x < at.x + size.x; ++x)
             if (usable(x, at.y - 1) || usable(x, at.y + size.y)) return true;
@@ -617,13 +720,13 @@ bool QuantBot::openingPairPreservesAccess(Coord yardOrigin, Uint32 refineryItem,
         // Reuse the producer whitelist, but check its exits after BOTH cuts.
         if (touched && needsGroundExit(item) && !keepsExit(at, size)) return false;
         if (RefineryPlacement::refinery(item)) {
-            const unsigned sides = RefineryPlacement::sandSides(map, at.x, at.y, size.x, size.y);
+            const unsigned sides = RefineryPlacement::sandSides(map, at.x, at.y, size.x, size.y, planningOccupancy());
             if (RefineryPlacement::overlapsSandSide(sides, at.x, at.y, size.x, size.y,
                     yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y)
                 || RefineryPlacement::overlapsSandSide(sides, at.x, at.y, size.x, size.y,
                     refineryOrigin.x, refineryOrigin.y, refinerySize.x, refinerySize.y)) return false;
             if (city && ringChanged(at, size, false)
-                && !RefineryPlacement::cityFrontage(map, at.x, at.y, size.x, size.y, sides, frontageAvailable)) return false;
+                && !RefineryPlacement::cityFrontage(map, at.x, at.y, size.x, size.y, sides, frontageAvailable, planningOccupancy())) return false;
         }
         return !city || !own || !DuneCity::isCityZoneStructure(item) || !ringChanged(at, size, true)
             || keepsZoneFrontage(at, size);
@@ -639,21 +742,28 @@ bool QuantBot::openingPairPreservesAccess(Coord yardOrigin, Uint32 refineryItem,
     const int y1 = std::min(map.getSizeY() - 1,
         std::max(yardOrigin.y + yardSize.y, refineryOrigin.y + refinerySize.y) + 1);
     for (int x = x0; x <= x1; ++x) for (int y = y0; y <= y1; ++y) {
-        const auto* object = map.getTile(x, y)->getNonInfantryGroundObject();
+        const auto* object = planningNonInfantryGroundObject(map.getTile(x, y));
         if (!object || !object->isAStructure()) continue;
+        // Observed hostile buildings enter once, below, as their known snapshots.
+        if (honestEnemyKnowledgeActive()
+            && (!object->getOwner() || object->getOwner()->getTeamID() != getHouse()->getTeamID())) continue;
         const auto* structure = static_cast<const StructureBase*>(object);
         if (std::find(neighbours.begin(), neighbours.end(), structure) == neighbours.end()) neighbours.push_back(structure);
     }
     for (const auto* neighbour : neighbours)
         if (!keepsNeighbour(neighbour->getItemID(), neighbour->getLocation(), neighbour->getStructureSize(),
                 neighbour->getOwner() == getHouse())) return false;
+    if (honestEnemyKnowledgeActive()) for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+        if (contact.structure && CityPlacementPolicy::overlaps(x0,y0,x1-x0+1,y1-y0+1,
+                contact.location.x,contact.location.y,contact.size.x,contact.size.y)
+            && !keepsNeighbour(contact.item,contact.location,contact.size,false)) return false;
     for (const auto& entry : plans) {
         if (entry.first == planningBuilder) continue;
         if (!keepsNeighbour(entry.second.item, entry.second.location, getStructureSize(entry.second.item), true)) return false;
     }
     if (!city) return true;
     if (!RefineryPlacement::cityFrontage(map, refineryOrigin.x, refineryOrigin.y,
-            refinerySize.x, refinerySize.y, sandSides, frontageAvailable)) return false;
+            refinerySize.x, refinerySize.y, sandSides, frontageAvailable, planningOccupancy())) return false;
     auto inRing = [&](int x, int y, Coord at, Coord size) {
         return x >= at.x - 1 && x <= at.x + size.x && y >= at.y - 1 && y <= at.y + size.y
             && !inside(x, y, at, size);
@@ -661,7 +771,7 @@ bool QuantBot::openingPairPreservesAccess(Coord yardOrigin, Uint32 refineryItem,
     auto canPave = [&](int x, int y) {
         if (!map.tileExists(x, y) || protectedSand(x, y)) return false;
         const auto* tile = map.getTile(x, y);
-        return !tile->hasAGroundObject() && DuneCity::isCityBuildableTerrain(tile->getType());
+        return !planningHasGroundObject(tile) && DuneCity::isCityBuildableTerrain(tile->getType());
     };
     // The caller ruled out CY auto-roads on the future sand strip. Simulate
     // the real first transition: that refinery is not yet standing/reserved.
@@ -702,8 +812,8 @@ bool QuantBot::redevelopmentZones(Uint32 item, Coord pos, std::vector<Uint32>& z
         const auto* tile = getMap().getTile(x,y);
         if (!tile || !tile->isRock()) return false;
         range = range || getMap().isWithinBuildRange(x,y,getHouse());
-        const auto* object = tile->getNonInfantryGroundObject();
-        if (!object) { if (tile->isBlocked() || tile->hasCityZone()) return false; continue; }
+        const auto* object = planningNonInfantryGroundObject(tile);
+        if (!object) { if (tile->isMountain() || planningHasGroundObject(tile) || planningHasCityZone(tile)) return false; continue; }
         const auto* zone = dynamic_cast<const ZoneStructure*>(object);
         // Only a lot it built is cleared (StructureBase::mayBeRemovedBy): a captured one stands.
         if (!zone || !zone->mayBeRemovedBy(getHouse())) return false;
@@ -780,7 +890,7 @@ Coord QuantBot::findPalaceDistrictSite(Uint32 item, int minLots, bool lowValueLo
             // before reading its tiles or checking every landmark.
             if (!anchors.anyWithin(x, y, BUILDRANGE)) continue;
             const auto* tile = getMap().getTile(x, y);
-            if (tile->hasAStructure() || tile->isRoad() || !DuneCity::isCityZoneTerrain(tile->getType())) continue;
+            if (planningHasStructure(tile) || tile->isRoad() || !DuneCity::isCityZoneTerrain(tile->getType())) continue;
             bool reached = false;
             for (const Coord c : palaces) reached = reached || std::max(std::abs(c.x - x), std::abs(c.y - y)) <= reach;
             if (!reached) room[size_t(y + 1) * (w + 1) + x + 1] = 1;
@@ -818,7 +928,7 @@ Coord QuantBot::findPalaceDistrictSite(Uint32 item, int minLots, bool lowValueLo
                               || !TacticalSafetyPolicy::reactorPlacementAllowed(item, reactorClearance(item, pos))))
             || overlapsReservedStructure(c.x, c.y, size.x, size.y) || nearRecentStructureLoss(c.x, c.y, size.x, size.y)
             || dangerAt(pos, size) > 0 || !preservesGroundAccess(item, pos, lessonSearch && redevelop ? &cleared : nullptr)
-            || !cityRoadImpact(getMap(), c.x, c.y, size.x, size.y, item).preservesConnections) continue;
+            || !cityRoadImpact(getMap(), c.x, c.y, size.x, size.y, item, planningOccupancy()).preservesConnections) continue;
         // Each demolished lot costs kPalaceClearLotCost; with PalaceDenseClearing a denser lot costs its
         // whole tax (density x land value over the landmark's +40), and such a site must still net
         // the district minimum.
@@ -863,7 +973,7 @@ Coord QuantBot::findRedevelopmentSite(Uint32 item) {
             std::vector<Uint32> zones;
             if (!redevelopmentZones(item,pos,zones) || overlapsReservedStructure(x,y,size.x,size.y)
                 || nearRecentStructureLoss(x,y,size.x,size.y) || dangerAt(pos,size)>0
-                || (blastChecked && !clearsBlastSites(blastSites,pos,size)) || !preservesGroundAccess(item,pos) || !cityRoadImpact(getMap(),x,y,size.x,size.y,item).preservesConnections) continue;
+                || (blastChecked && !clearsBlastSites(blastSites,pos,size)) || !preservesGroundAccess(item,pos) || !cityRoadImpact(getMap(),x,y,size.x,size.y,item, planningOccupancy()).preservesConnections) continue;
             int score=static_cast<int>(zones.size())*100;
             for (Uint32 id : zones) {
                 const auto* zone=static_cast<const ZoneStructure*>(currentGame->getObjectManager().getObject(id));
@@ -927,6 +1037,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
 	int newSizeX = getStructureSize(itemID).x;
 	int newSizeY = getStructureSize(itemID).y;
     const bool refineryPlacement = RefineryPlacement::refinery(itemID);
+    const bool honest = honestEnemyKnowledgeActive();
     int sandRejected = 0;
     int64_t bestSpiceDistance = DuneCity::kOctileFar;
     unsigned bestSandSides = 0;
@@ -1113,9 +1224,10 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
             for (int x = 0; x < mapW; ++x) {
                 const auto owner = share.owner[static_cast<size_t>(y) * mapW + x];
                 if (owner == 1 || owner == 2) {
-                    const int64_t amount = getMap().getTile(x, y)->getSpice().lround();
+                    const int64_t amount = honest ? knownSpiceAmount(Coord(x, y)).value_or(0)
+                        : getMap().getTile(x, y)->getSpice().lround();
                     row += owner == 1 ? amount * 2 : amount;
-                    nearestOwnSpice.add(x, y);
+                    if (!honest || amount > 0) nearestOwnSpice.add(x, y);
                 }
                 ownSpicePrefix[static_cast<size_t>(y + 1) * ownSpiceStride + x + 1]
                     = ownSpicePrefix[static_cast<size_t>(y) * ownSpiceStride + x + 1] + row;
@@ -1142,22 +1254,27 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
 	std::vector<Coord> spiceTiles;
     int spStartX = 0, spStartY = 0, spEndX = -1, spEndY = -1;
     if (refineryPlacement) {
-        // Every house uses the nearest real spice field, including a distant field
-        // beyond the first search box. Terrain/side access is unconditional.
+        // Every house uses its nearest known field, including beyond the first
+        // search box. Terrain/side access is unconditional.
         spStartX = spStartY = 0;
         spEndX = mapW - 1;
         spEndY = mapH - 1;
-        // Map::spiceTileBits() is clear exactly where hasSpice() is false, so a clear bit
-        // skips the tile without reading it; the same tiles in the same order.
-        const Uint64* spiceBits = &getMap() == currentGameMap ? currentGameMap->spiceTileBits() : nullptr;
-		for (int sx = spStartX; sx <= spEndX; sx++) {
-			for (int sy = spStartY; sy <= spEndY; sy++) {
-                if (spiceBits && getMap().tileExists(sx, sy) && !Map::tileBit(spiceBits, getMap().tileIndex(sx, sy))) continue;
-				if (getMap().tileExists(sx, sy) && getMap().getTile(sx, sy)->hasSpice()) {
-					spiceTiles.emplace_back(sx, sy);
-				}
-			}
-		}
+        if (honest) {
+            for (const auto& [at, record] : knownEnemyKnowledge().terrain)
+                if (QuantBotKnowledge::recent(record, getGameCycleCount())
+                    && knownSpiceAmount(Coord(at.second, at.first)).value_or(0) > 0)
+                    spiceTiles.emplace_back(at.second, at.first);
+        } else {
+            // Legacy bitset skips exactly the tiles whose live hasSpice() is false.
+            const Uint64* spiceBits = &getMap() == currentGameMap ? currentGameMap->spiceTileBits() : nullptr;
+            for (int sx = spStartX; sx <= spEndX; sx++) {
+                for (int sy = spStartY; sy <= spEndY; sy++) {
+                    if (spiceBits && getMap().tileExists(sx, sy) && !Map::tileBit(spiceBits, getMap().tileIndex(sx, sy))) continue;
+                    if (getMap().tileExists(sx, sy) && getMap().getTile(sx, sy)->hasSpice())
+                        spiceTiles.emplace_back(sx, sy);
+                }
+            }
+        }
 	}
     // The refinery score below wants min over spiceTiles of lround(blockDistance(origin, spice)),
     // which is lround of the smallest blockDistance (lround is monotone). octilePasses() yields
@@ -1224,13 +1341,20 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
     std::vector<uint16_t> enemyBuildingDistance;
     if (enemyProximity) {
         std::vector<uint8_t> seed(static_cast<size_t>(mapW) * mapH, 0);
-        for (const auto* structure : getStructureList()) {
-            if (!structure->getOwner() || structure->getHealth() <= 0 || structure->getItemID() == Structure_Wall
-                || structure->getOwner()->getTeamID() == getHouse()->getTeamID()) continue;
-            const Coord at = structure->getLocation(), size = structure->getStructureSize();
+        auto stamp = [&](Coord at, Coord size) {
             for (int y = std::max(0, at.y); y < std::min(mapH, at.y + size.y); ++y)
                 for (int x = std::max(0, at.x); x < std::min(mapW, at.x + size.x); ++x)
                     seed[static_cast<size_t>(y) * mapW + x] = 1;
+        };
+        if (honestEnemyKnowledgeActive()) {
+            for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+                if (contact.structure && contact.item != Structure_Wall
+                    && QuantBotKnowledge::hostile(contact,*currentGame,getHouse()->getTeamID()))
+                    stamp(contact.location, contact.size);
+        } else for (const auto* structure : getStructureList()) {
+            if (!structure->getOwner() || structure->getHealth() <= 0 || structure->getItemID() == Structure_Wall
+                || structure->getOwner()->getTeamID() == getHouse()->getTeamID()) continue;
+            stamp(structure->getLocation(), structure->getStructureSize());
         }
         enemyBuildingDistance = TurretFrontPolicy::chebyshevDistance(seed, mapW, mapH,
             TacticalSafetyPolicy::kEnemyProximityTiles + 1);
@@ -1249,6 +1373,14 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
     // site meets it: a spaced site always outranks an unspaced one, the search passes go on
     // looking for one, and when there is none the ordinary choice stands.
     auto enemyDeathHand = [&] {
+        if (honestEnemyKnowledgeActive()) {
+            // Any known hostile Palace is conservatively treated as potential
+            // missile capacity; private captured technology/cooldowns are unknown.
+            for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+                if (contact.item == Structure_Palace
+                    && QuantBotKnowledge::hostile(contact,*currentGame,getHouse()->getTeamID())) return true;
+            return false;
+        }
         for (const auto* structure : getStructureList()) {
             if (structure->getItemID() != Structure_Palace || structure->getOwner() == nullptr
                 || structure->getOwner()->getTeamID() == getHouse()->getTeamID()) continue;
@@ -1302,7 +1434,12 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
             if (distance < nearestThreat) { nearestThreat = distance; threat = at; }
         };
         for (const Coord enemy : visibleEnemyBases) considerThreat(enemy);
-        if (threat.isInvalid())
+        if (threat.isInvalid() && honestEnemyKnowledgeActive()) {
+            for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+                if (!contact.structure && contact.item != Unit_Sandworm
+                    && QuantBotKnowledge::hostile(contact,*currentGame,getHouse()->getTeamID())
+                    && QuantBotKnowledge::retained(contact,getGameCycleCount())) considerThreat(contact.location);
+        } else if (threat.isInvalid())
             for (const auto* unit : getUnitList())
                 if (unit->getOwner() && unit->getOwner()->getTeamID() != getHouse()->getTeamID()
                     && unit->isActive() && unit->getHealth() > 0 && unit->getItemID() != Unit_Sandworm
@@ -1394,9 +1531,9 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
                 // A zone may spill onto sand, but slabs cannot. When foundations
                 // are enabled, choose a footprint that can actually be prepared.
                 if (cityZonePlacement && getGameInitSettings().getGameOptions().concreteRequired
-                    && !getMap().okayToPlaceStructure(placeLocationX,placeLocationY,newSizeX,newSizeY,false,getHouse(),true)) continue;
+                    && !planningOkayToPlaceStructure(placeLocationX,placeLocationY,newSizeX,newSizeY,false,getHouse(),true)) continue;
                 const unsigned sandSides = refineryPlacement
-                    ? RefineryPlacement::roadFreeSandSides(getMap(), placeLocationX, placeLocationY, newSizeX, newSizeY) : 0;
+                    ? RefineryPlacement::roadFreeSandSides(getMap(), placeLocationX, placeLocationY, newSizeX, newSizeY, planningOccupancy()) : 0;
                 if (refineryPlacement && !sandSides && !rushRefineryInterior) { ++sandRejected; continue; }
                 if (refineryPlacement) {
                     bool edgeReserved = false;
@@ -1461,12 +1598,12 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
                     if (siteThreat > 0) ++threatRejected;
                     if (!TacticalSafetyPolicy::reactorPlacementAllowed(itemID, clearsReactorAt(placeLocationX, placeLocationY))) { ++blastRejected; continue; }
                 }
-                const auto roads = cityRoadImpact(getMap(), placeLocationX, placeLocationY, newSizeX, newSizeY, itemID);
+                const auto roads = cityRoadImpact(getMap(), placeLocationX, placeLocationY, newSizeX, newSizeY, itemID, planningOccupancy());
                 if (!relaxRoading && !roads.preservesConnections) { ++roadRejected; continue; }
                 if (!relaxRoading && currentGame && currentGame->isCitySimEnabled()
-                    && wouldLandlockNeighbouringZone(getMap(), houseID, placeLocationX, placeLocationY, newSizeX, newSizeY)) { ++neighbourRejected; continue; }
+                    && wouldLandlockNeighbouringZone(getMap(), houseID, placeLocationX, placeLocationY, newSizeX, newSizeY, nullptr, planningOccupancy())) { ++neighbourRejected; continue; }
 				int locationScore = 0;
-                const int blockBonus = cityZonePlacement ? fourZoneBlockBonus(getMap(),houseID,placeLocationX,placeLocationY) : 0;
+                const int blockBonus = cityZonePlacement ? fourZoneBlockBonus(getMap(),houseID,placeLocationX,placeLocationY, planningOccupancy()) : 0;
                 locationScore += roads.junctionBonus + roads.redundantRoadsCovered * 40;
 				int placeLocationEndX = placeLocationX + newSizeX;
 				int placeLocationEndY = placeLocationY + newSizeY;
@@ -1493,7 +1630,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
 			for (int i = placeLocationX - 1; i <= placeLocationEndX; i++) {
 				for (int j = placeLocationY - 1; j <= placeLocationEndY; j++) {
 					if (getMap().tileExists(i, j) && (getMap().getSizeX() > i) && (0 <= i) && (getMap().getSizeY() > j) && (0 <= j)) {
-					if (getMap().getTile(i, j)->hasAStructure()) {
+                    if (planningHasStructure(getMap().getTile(i, j))) {
 						// Favor being near our buildings. An enemy building next door costs
 						// nothing since protocol 141 (it was -10 a tile): a base may grow
 						// right up to the enemy's, as a player's may.
@@ -1532,7 +1669,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
 						// Favor non-rock tiles (open buildable terrain)
 						locationScore += 4;
 					}
-				else if (getMap().getTile(i, j)->hasAGroundObject()) {
+                else if (planningHasGroundObject(getMap().getTile(i, j))) {
 					if (getMap().getTile(i, j)->getOwner() != getHouse()->getHouseID()) {
 						// Avoid building next to enemy units
 						locationScore -= 100;
@@ -1647,8 +1784,13 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
 					}
 					if (getMap().tileExists(adjX, adjY)) {
 						const Tile* pTile = getMap().getTile(adjX, adjY);
-						if (pTile->isSand()) {
-							if (pTile->hasSpice() && (!cityRefineryLogistics
+                        // Sand/spice share a substrate: hidden depletion must not
+                        // change its access bonus through a live terrain-type change.
+                        const bool sand = honest ? !pTile->isRock() && !pTile->isDunes()
+                            && !planningSpiceBloom(Coord(adjX, adjY)) : pTile->isSand();
+                        if (sand) {
+                            const bool spice = honest ? knownSpiceAmount(Coord(adjX, adjY)).value_or(0) > 0 : pTile->hasSpice();
+                            if (spice && (!cityRefineryLogistics
                                 || ownSpiceShare->owner[static_cast<size_t>(adjY) * mapW + adjX] == 1
                                 || ownSpiceShare->owner[static_cast<size_t>(adjY) * mapW + adjX] == 2)) {
 								locationScore += 6; // Double bonus for sand with spice
@@ -1671,7 +1813,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
             // Refinery industry still needs one city-side frontage. Sand-side
             // access is for harvesters, and never counts as a road requirement.
             if (!RefineryPlacement::cityFrontage(getMap(), placeLocationX, placeLocationY, newSizeX, newSizeY,
-                    sandSides, [&](int tx, int ty) { return !overlapsReservedStructure(tx, ty, 1, 1); })) {
+                    sandSides, [&](int tx, int ty) { return !overlapsReservedStructure(tx, ty, 1, 1); }, planningOccupancy())) {
                 ++roadRejected; continue;
             }
         }
@@ -1716,8 +1858,8 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
 						if (!getMap().tileExists(si, sj)) continue;
 						const Tile* t = getMap().getTile(si, sj);
 						if (t->isRoad()) sideHasRoad = true;
-						else if (t->hasAStructure() || t->hasCityZone()) sideTouchesStruct = true;
-						else if (t->isRock() && !t->isMountain() && !t->hasAGroundObject()) sideHasOpen = true;
+                        else if (planningHasStructure(t) || planningHasCityZone(t)) sideTouchesStruct = true;
+                        else if (t->isRock() && !t->isMountain() && !planningHasGroundObject(t)) sideHasOpen = true;
 					}
 				}
 				if (sideHasRoad) sidesWithRoad++;
@@ -1731,7 +1873,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
 			if (!relaxRoading && sidesWithRoad == 0 && sidesWithOpen == 0) {
 				continue;  // landlocked — skip
 			}
-			if (cityZonePlacement && wouldLandlockNeighbouringZone(getMap(), houseID, placeLocationX, placeLocationY, newSizeX, newSizeY)) {
+			if (cityZonePlacement && wouldLandlockNeighbouringZone(getMap(), houseID, placeLocationX, placeLocationY, newSizeX, newSizeY, nullptr, planningOccupancy())) {
 				continue;  // would take a neighbour's last road frontage
 			}
 			locationScore += sidesWithRoad * 25;
@@ -1933,7 +2075,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
                                     && y >= placeLocationY && y < placeLocationY+newSizeY) continue;
                                 if (!getMap().tileExists(x,y)) continue;
                                 const auto* tile = getMap().getTile(x,y);
-                                if (!tile->hasAStructure() && (tile->isSand() || tile->isDunes())) ++sand;
+                                if (!planningHasStructure(tile) && (tile->isSand() || tile->isDunes())) ++sand;
                             }
                         const int meanPollution = pollution/(newSizeX*newSizeY);
                         const int meanTraffic = traffic/(newSizeX*newSizeY);
@@ -2133,7 +2275,7 @@ Coord QuantBot::firstRefineryBridgeSlab(const BuilderBase* builder, int budget, 
     for (int y = 0; y < height; ++y) for (int x = 0; x < width; ++x) {
         if (!known(x, y)) continue;
         const Tile* tile = map.getTile(x, y);
-        if (!tile->isRock() || tile->isMountain() || tile->isRoad() || tile->hasCityZone()
+        if (!tile->isRock() || tile->isMountain() || tile->isRoad() || planningHasCityZone(tile)
             || tileBlocksOwnPlacement(tile) || overlapsReservedStructure(x, y, 1, 1)
             || rocketTurretRangeBans(Coord(x, y), Coord(1, 1), Structure_Slab1)
             || siteDangerAt(Coord(x, y), Coord(1, 1), Structure_Slab1) > 0) continue;
@@ -2175,7 +2317,7 @@ Coord QuantBot::firstRefineryBridgeSlab(const BuilderBase* builder, int budget, 
                 ringKnown = ringKnown && seen;
                 if (!seen) continue;
                 const Tile* tile = map.getTile(tx, ty);
-                if (tile->hasAStructure() || tile->hasCityZone() || tile->isRoad()
+                if (planningHasStructure(tile) || planningHasCityZone(tile) || tile->isRoad()
                     || !(tile->isSand() || tile->isDunes() || tile->hasSpice())) continue;
                 if (tx >= x && tx < x + size.x) {
                     if (ty == y - 1) knownSandSides |= 1;
@@ -2186,15 +2328,15 @@ Coord QuantBot::firstRefineryBridgeSlab(const BuilderBase* builder, int budget, 
                     if (tx == x + size.x) knownSandSides |= 8;
                 }
             }
-        if (!footprintKnown || !map.okayToPlaceStructure(x, y, size.x, size.y, false, nullptr, true, Structure_Refinery)
-            || map.okayToPlaceStructure(x, y, size.x, size.y, false, getHouse(), true, Structure_Refinery)) continue;
+        if (!footprintKnown || !planningOkayToPlaceStructure(x, y, size.x, size.y, false, nullptr, true, Structure_Refinery)
+            || planningOkayToPlaceStructure(x, y, size.x, size.y, false, getHouse(), true, Structure_Refinery)) continue;
         bool clear = true;
         for (int ty = y; ty < y + size.y && clear; ++ty)
             for (int tx = x; tx < x + size.x; ++tx)
                 if (tileBlocksOwnPlacement(map.getTile(tx, ty))) { clear = false; break; }
         if (!clear) continue;
         const unsigned sides = ringKnown
-            ? RefineryPlacement::roadFreeSandSides(map, x, y, size.x, size.y) : knownSandSides;
+            ? RefineryPlacement::roadFreeSandSides(map, x, y, size.x, size.y, planningOccupancy()) : knownSandSides;
         if (!sides || overlapsReservedStructure(x, y, size.x, size.y)
             || (ringKnown && !preservesGroundAccess(Structure_Refinery, Coord(x, y)))
             || nearRecentStructureLoss(x, y, size.x, size.y)
@@ -2232,7 +2374,7 @@ Coord QuantBot::firstRefineryBridgeSlab(const BuilderBase* builder, int budget, 
                     state.prepared = tile->hasPreparedFoundation();
                     state.road = tile->isRoad();
                     state.paveable = tile->isRock() && !tile->isMountain()
-                        && !tileBlocksOwnPlacement(tile) && !tile->hasCityZone();
+                        && !tileBlocksOwnPlacement(tile) && !planningHasCityZone(tile);
                     state.inBuildRange = map.isWithinBuildRange(tx, ty, getHouse())
                         || (std::abs(tx - endpoint % width) <= range && std::abs(ty - endpoint / width) <= range);
                     return state;
@@ -2313,7 +2455,7 @@ Coord QuantBot::findSlabPlaceLocation(Uint32 itemID) {
             for (int i = x; i < x + slabSizeX && placeable; i++)
                 for (int j = y; j < y + slabSizeY; j++) {
                     const Tile* tile = map.getTile(i, j);
-                    if (tile->hasCityZone() || !tile->isRock() || tile->isBlocked()) {
+                    if (planningHasCityZone(tile) || !tile->isRock() || tile->isMountain() || planningHasGroundObject(tile)) {
                         placeable = false;
                         break;
                     }
@@ -2494,9 +2636,9 @@ Coord QuantBot::findThreatTurretPlaceLocation(Coord asset, Coord approach) {
                 || (!placeableAmongOwnUnits(x,y,1,1,item) || rocketTurretRangeBans(Coord(x,y),Coord(1,1),item,rocketCover.get()))
                 || overlapsReservedStructure(x,y,1,1)
                 || !preservesGroundAccess(item,at)
-                || !cityRoadImpact(getMap(),x,y,1,1,item).preservesConnections
+                || !cityRoadImpact(getMap(),x,y,1,1,item, planningOccupancy()).preservesConnections
                 || (currentGame->isCitySimEnabled()
-                    && wouldLandlockNeighbouringZone(getMap(),getHouse()->getHouseID(),x,y,1,1))) continue;
+                    && wouldLandlockNeighbouringZone(getMap(),getHouse()->getHouseID(),x,y,1,1, nullptr, planningOccupancy()))) continue;
             int nearest=-1,cluster=0;
             for (const Coord turret:turrets) {
                 const int d=std::max(std::abs(turret.x-x),std::abs(turret.y-y));
@@ -2509,7 +2651,7 @@ Coord QuantBot::findThreatTurretPlaceLocation(Coord asset, Coord approach) {
             for (int dy=-1;dy<=1;++dy) for (int dx=-1;dx<=1;++dx) {
                 if ((!dx && !dy) || !getMap().tileExists(x+dx,y+dy)) continue;
                 const auto* tile=getMap().getTile(x+dx,y+dy);
-                if (!tile->isMountain() && !tile->hasAStructure()) ++exits;
+                if (!tile->isMountain() && !planningHasStructure(tile)) ++exits;
             }
             if (!FrontBatteryPolicy::keepsCorridor(exits)) continue;
             int64_t firingValue=0,exposure=0;
@@ -2552,10 +2694,19 @@ Coord QuantBot::findVanillaCoreTurretPlaceLocation(Uint32 item, const CoreDefenc
         if (entry.first!=planningBuilder
             && (entry.second.item==Structure_RocketTurret || entry.second.item==Structure_GunTurret))
             turrets.push_back(entry.second.location);
-    // Return fire from the true live attackers (no visibility filter): a turret
-    // started inside their guns dies before it stands.
+    // Return fire from retained observed attackers in honest mode.
     struct Contact { Coord at; int reach; int64_t value; };
     std::vector<Contact> contacts;
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            if (contact.structure || !contact.armed
+                || !QuantBotKnowledge::hostile(contact,*currentGame,getHouse()->getTeamID())
+                || !QuantBotKnowledge::retained(contact,getGameCycleCount())) continue;
+            const int reach = std::max(0,contact.range)+1;
+            if (blockDistance(contact.location,core.at).lround() <= range+reach)
+                contacts.push_back({contact.location,reach,std::max<int64_t>(1,contact.value)});
+        }
+    } else
     for (const auto* unit:getUnitList()) {
         if (!unit->isActive() || unit->getHealth()<=0 || !unit->getOwner() || !unit->canAttack()
             || unit->getOwner()->getTeamID()==getHouse()->getTeamID()) continue;
@@ -2575,7 +2726,7 @@ Coord QuantBot::findVanillaCoreTurretPlaceLocation(Uint32 item, const CoreDefenc
                 || (!placeableAmongOwnUnits(x,y,1,1,item) || rocketTurretRangeBans(Coord(x,y),Coord(1,1),item,rocketCover.get()))
                 || overlapsReservedStructure(x,y,1,1)
                 || !preservesGroundAccess(item,at)
-                || !cityRoadImpact(getMap(),x,y,1,1,item).preservesConnections) continue;
+                || !cityRoadImpact(getMap(),x,y,1,1,item, planningOccupancy()).preservesConnections) continue;
             int nearest=-1,cluster=0;
             for (const Coord turret:turrets) {
                 const int d=std::max(std::abs(turret.x-x),std::abs(turret.y-y));
@@ -2588,7 +2739,7 @@ Coord QuantBot::findVanillaCoreTurretPlaceLocation(Uint32 item, const CoreDefenc
             for (int dy=-1;dy<=1;++dy) for (int dx=-1;dx<=1;++dx) {
                 if ((!dx && !dy) || !getMap().tileExists(x+dx,y+dy)) continue;
                 const auto* tile=getMap().getTile(x+dx,y+dy);
-                if (!tile->isMountain() && !tile->hasAStructure()) ++exits;
+                if (!tile->isMountain() && !planningHasStructure(tile)) ++exits;
             }
             if (!FrontBatteryPolicy::keepsCorridor(exits)) continue;
             int64_t exposure=0;
@@ -2634,9 +2785,9 @@ Coord QuantBot::findCoveredDefencePlaceLocation(Uint32 item, Coord home) {
                 if ((!placeableAmongOwnUnits(x,y,size.x,size.y,item) || rocketTurretRangeBans(Coord(x,y),Coord(size.x,size.y),item,rocketCover.get()))
                     || overlapsReservedStructure(x,y,size.x,size.y)
                     || !preservesGroundAccess(item,at)
-                    || !cityRoadImpact(getMap(),x,y,size.x,size.y,item).preservesConnections
+                    || !cityRoadImpact(getMap(),x,y,size.x,size.y,item, planningOccupancy()).preservesConnections
                     || (currentGame->isCitySimEnabled()
-                        && wouldLandlockNeighbouringZone(getMap(),getHouse()->getHouseID(),x,y,size.x,size.y))) continue;
+                        && wouldLandlockNeighbouringZone(getMap(),getHouse()->getHouseID(),x,y,size.x,size.y, nullptr, planningOccupancy()))) continue;
                 int cover=0;
                 for (size_t j=0;j<count;++j) cover+=blockDistance(at,turrets[j])<=range;
                 if (!cover) continue;
@@ -2687,6 +2838,13 @@ Coord QuantBot::findTurretPlaceLocation(Uint32 itemID) {
 	// If no squad rally, find closest enemy structure
 	if (!enemyDirection.isValid()) {
 		FixPoint closestEnemyDistance = FixPt_MAX;
+        if (honestEnemyKnowledgeActive()) {
+            for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+                if (!contact.structure || !QuantBotKnowledge::hostile(contact,*currentGame,getHouse()->getTeamID())) continue;
+                const auto distance = blockDistance(baseCenter, contact.location);
+                if (distance < closestEnemyDistance) { closestEnemyDistance = distance; enemyDirection = contact.location; }
+            }
+        } else
 		for (const StructureBase* pStructure : getStructureList()) {
 			if (pStructure && pStructure->getOwner() && pStructure->getOwner()->getTeamID() != getHouse()->getTeamID()) {
 				FixPoint distance = blockDistance(baseCenter, pStructure->getLocation());
@@ -2722,7 +2880,7 @@ Coord QuantBot::findTurretPlaceLocation(Uint32 itemID) {
 
                 if (overlapsReservedStructure(x, y, newSizeX, newSizeY)
                     || !preservesGroundAccess(itemID,Coord(x,y))) continue;
-                const auto roads = cityRoadImpact(getMap(), x, y, newSizeX, newSizeY, itemID);
+                const auto roads = cityRoadImpact(getMap(), x, y, newSizeX, newSizeY, itemID, planningOccupancy());
                 if (!roads.preservesConnections) continue;
                 if (battery) {
                     // In city mode an emplacement must not strand a zone, the
@@ -2731,7 +2889,7 @@ Coord QuantBot::findTurretPlaceLocation(Uint32 itemID) {
                     // than inheriting it.
                     if (currentGame->isCitySimEnabled()
                         && wouldLandlockNeighbouringZone(getMap(), getHouse()->getHouseID(),
-                               x, y, newSizeX, newSizeY)) continue;
+                               x, y, newSizeX, newSizeY, nullptr, planningOccupancy())) continue;
                     // Spacing, local density, mutual support and a movement
                     // corridor. GroundAccessPolicy already protects local
                     // connectivity and factory exits, and it deliberately
@@ -2753,7 +2911,7 @@ Coord QuantBot::findTurretPlaceLocation(Uint32 itemID) {
                         if (!dx && !dy) continue;
                         if (!getMap().tileExists(x + dx, y + dy)) continue;
                         const Tile* tile = getMap().getTile(x + dx, y + dy);
-                        if (!tile->isMountain() && !tile->hasAStructure()) ++passable;
+                        if (!tile->isMountain() && !planningHasStructure(tile)) ++passable;
                     }
                     if (!FrontBatteryPolicy::keepsCorridor(passable)) continue;
                     // Keep a share of the goal for the flank and the rear, so a
@@ -2890,9 +3048,9 @@ Coord QuantBot::findPerimeterTurretLocation() {
             if (!Force::onPerimeterBand(along, across, p.depth)) continue;
             if ((!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret) || rocketTurretRangeBans(Coord(x,y),Coord(1,1),Structure_RocketTurret,rocketCover.get()))) continue;
             if (overlapsReservedStructure(x, y, 1, 1) || !preservesGroundAccess(Structure_RocketTurret, Coord(x, y))) continue;
-            if (!cityRoadImpact(getMap(), x, y, 1, 1, Structure_RocketTurret).preservesConnections) continue;
+            if (!cityRoadImpact(getMap(), x, y, 1, 1, Structure_RocketTurret, planningOccupancy()).preservesConnections) continue;
             if (currentGame->isCitySimEnabled()
-                && wouldLandlockNeighbouringZone(getMap(), getHouse()->getHouseID(), x, y, 1, 1)) continue;
+                && wouldLandlockNeighbouringZone(getMap(), getHouse()->getHouseID(), x, y, 1, 1, nullptr, planningOccupancy())) continue;
             int nearest = -1;
             for (const Coord turret : turrets) {
                 const int d = std::max(std::abs(turret.x - x), std::abs(turret.y - y));
@@ -2903,7 +3061,7 @@ Coord QuantBot::findPerimeterTurretLocation() {
             for (int oy = -1; oy <= 1; ++oy) for (int ox = -1; ox <= 1; ++ox) {
                 if ((!ox && !oy) || !getMap().tileExists(x + ox, y + oy)) continue;
                 const Tile* tile = getMap().getTile(x + ox, y + oy);
-                if (!tile->isMountain() && !tile->hasAStructure()) ++passable;
+                if (!tile->isMountain() && !planningHasStructure(tile)) ++passable;
             }
             if (!FrontBatteryPolicy::keepsCorridor(passable)) continue;
             const int room = nearest < 0 ? 5 : std::min(nearest, 5);
@@ -2964,14 +3122,14 @@ Coord QuantBot::findClusterTurretLocation(bool palaces) {
                 if (d < 1 || d > reach) continue;
                 if ((!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret) || rocketTurretRangeBans(Coord(x,y),Coord(1,1),Structure_RocketTurret,rocketCover.get()))) continue;
                 if (overlapsReservedStructure(x, y, 1, 1) || !preservesGroundAccess(Structure_RocketTurret, p)) continue;
-                if (!cityRoadImpact(getMap(), x, y, 1, 1, Structure_RocketTurret).preservesConnections) continue;
+                if (!cityRoadImpact(getMap(), x, y, 1, 1, Structure_RocketTurret, planningOccupancy()).preservesConnections) continue;
                 if (currentGame->isCitySimEnabled()
-                    && wouldLandlockNeighbouringZone(getMap(), getHouse()->getHouseID(), x, y, 1, 1)) continue;
+                    && wouldLandlockNeighbouringZone(getMap(), getHouse()->getHouseID(), x, y, 1, 1, nullptr, planningOccupancy())) continue;
                 int passable = 0;
                 for (int oy = -1; oy <= 1; ++oy) for (int ox = -1; ox <= 1; ++ox) {
                     if ((!ox && !oy) || !getMap().tileExists(x + ox, y + oy)) continue;
                     const Tile* tile = getMap().getTile(x + ox, y + oy);
-                    if (!tile->isMountain() && !tile->hasAStructure()) ++passable;
+                    if (!tile->isMountain() && !planningHasStructure(tile)) ++passable;
                 }
                 if (!FrontBatteryPolicy::keepsCorridor(passable)) continue;
                 int nearest = -1;
@@ -3068,14 +3226,14 @@ Coord QuantBot::findAirRaidTurretSite(int* uncovered, bool* nearHit) {
                 if (!Air::spacedEnough(nearest)) continue;
                 if ((!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret) || rocketTurretRangeBans(Coord(x,y),Coord(1,1),Structure_RocketTurret,rocketCover.get()))) continue;
                 if (overlapsReservedStructure(x, y, 1, 1) || !preservesGroundAccess(Structure_RocketTurret, Coord(x, y))) continue;
-                if (!cityRoadImpact(getMap(), x, y, 1, 1, Structure_RocketTurret).preservesConnections) continue;
+                if (!cityRoadImpact(getMap(), x, y, 1, 1, Structure_RocketTurret, planningOccupancy()).preservesConnections) continue;
                 if (currentGame->isCitySimEnabled()
-                    && wouldLandlockNeighbouringZone(getMap(), getHouse()->getHouseID(), x, y, 1, 1)) continue;
+                    && wouldLandlockNeighbouringZone(getMap(), getHouse()->getHouseID(), x, y, 1, 1, nullptr, planningOccupancy())) continue;
                 int passable = 0;
                 for (int oy = -1; oy <= 1; ++oy) for (int ox = -1; ox <= 1; ++ox) {
                     if ((!ox && !oy) || !getMap().tileExists(x + ox, y + oy)) continue;
                     const Tile* tile = getMap().getTile(x + ox, y + oy);
-                    if (!tile->isMountain() && !tile->hasAStructure()) ++passable;
+                    if (!tile->isMountain() && !planningHasStructure(tile)) ++passable;
                 }
                 if (!FrontBatteryPolicy::keepsCorridor(passable)) continue;
                 const int score = Air::siteScore(nearest,
@@ -3138,14 +3296,14 @@ Coord QuantBot::findAirportGuardSite(Uint32* airport, int* ring, int* unguarded)
                 if (!Air::airportGuardSpaced(nearest)) continue;
                 if ((!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret) || rocketTurretRangeBans(Coord(x,y),Coord(1,1),Structure_RocketTurret,rocketCover.get()))) continue;
                 if (overlapsReservedStructure(x, y, 1, 1) || !preservesGroundAccess(Structure_RocketTurret, Coord(x, y))) continue;
-                if (!cityRoadImpact(getMap(), x, y, 1, 1, Structure_RocketTurret).preservesConnections) continue;
+                if (!cityRoadImpact(getMap(), x, y, 1, 1, Structure_RocketTurret, planningOccupancy()).preservesConnections) continue;
                 if (currentGame->isCitySimEnabled()
-                    && wouldLandlockNeighbouringZone(getMap(), getHouse()->getHouseID(), x, y, 1, 1)) continue;
+                    && wouldLandlockNeighbouringZone(getMap(), getHouse()->getHouseID(), x, y, 1, 1, nullptr, planningOccupancy())) continue;
                 int passable = 0;
                 for (int oy = -1; oy <= 1; ++oy) for (int ox = -1; ox <= 1; ++ox) {
                     if ((!ox && !oy) || !getMap().tileExists(x + ox, y + oy)) continue;
                     const Tile* tile = getMap().getTile(x + ox, y + oy);
-                    if (!tile->isMountain() && !tile->hasAStructure()) ++passable;
+                    if (!tile->isMountain() && !planningHasStructure(tile)) ++passable;
                 }
                 if (!FrontBatteryPolicy::keepsCorridor(passable)) continue;
                 const int score = Air::airportGuardSiteScore(nearest, d);
@@ -3281,7 +3439,8 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
     // map stripe both chose fringe sites and forgot savings on the next pass.
     scan.begin = 0; scan.end = w*h;
 
-    auto plannedTerrain = sim->getParkTerrain();
+    const auto terrain = knownParkTerrain();
+    auto plannedTerrain = terrain;
     for (const auto& entry : planned) {
         if (entry.first == planningBuilder || !DuneCity::usesParkTerrain(entry.second.item)) continue;
         const auto& plan = entry.second;
@@ -3295,12 +3454,21 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
         int item, value, crime, baseCrime, coverage, population, nextPopulation, demand, pollution, threat;
     };
     std::vector<Property> properties;
-    std::vector<const UnitBase*> threats;
+    struct ServiceThreat { Coord at; int64_t value; };
+    std::vector<ServiceThreat> threats;
+    const bool honest = honestEnemyKnowledgeActive();
+    if (honest) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+            if (!contact.structure && contact.armed
+                && QuantBotKnowledge::hostile(contact,*currentGame,getHouse()->getTeamID())
+                && QuantBotKnowledge::retained(contact,getGameCycleCount()))
+                threats.push_back({contact.location,contact.value});
+    } else
     for (const auto* unit : getUnitList()) {
         if (unit->getOwner() && unit->getOwner()->getTeamID() != getHouse()->getTeamID()
             && unit->getHealth() > 0 && (servicePlan || unit->isVisible(getHouse()->getTeamID()))
             && data[unit->getItemID()][unit->getOwner()->getHouseID()].weapondamage > 0)
-            threats.push_back(unit);
+            threats.push_back({unit->getLocation(),data[unit->getItemID()][unit->getOwner()->getHouseID()].price});
     }
     std::vector<Coord> turretSites, stationSites;
     for (const auto* structure : getStructureList()) {
@@ -3322,10 +3490,18 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
     };
     for (const auto* structure:getStructureList()) {
         const auto* owner=structure->getOwner();
+        if (honest && (!owner || owner->getTeamID() != getHouse()->getTeamID())) continue;
         if (!owner || structure->getHealth()<=0) continue;
         addSource(structure->getItemID(),structure->getLocation(),structure->getStructureSize(),
             sim->getHouseState(owner->getHouseID()).policeFundingPercent,
             owner->getProducedPower()>=owner->getPowerRequirement());
+    }
+    if (honest) for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+        if (!contact.structure || !QuantBotKnowledge::hostile(contact,*currentGame,getHouse()->getTeamID())) continue;
+        // Public nominal capacity: full funding, power and road access. Hidden
+        // budgets, blackouts and newly built/removed roads cannot refresh it.
+        DuneCity::addPoliceCoverage(plannedPolice,w,h,contact.location.x+(contact.size.x-1)/2,
+            contact.location.y+(contact.size.y-1)/2,DuneCity::getPoliceCoverage(contact.item));
     }
     for (const auto& entry:planned) {
         if (entry.first==planningBuilder) continue;
@@ -3348,7 +3524,7 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
         int coverage = plannedPolice.worldGet(p.x,p.y);
         const int landBlockSize = sim->getLandValueMap().getBlockSize();
         int plannedValue = plannedTerrain.landValueContribution(p.x,p.y,landBlockSize)
-            - sim->getParkTerrain().landValueContribution(p.x,p.y,landBlockSize);
+            - terrain.landValueContribution(p.x,p.y,landBlockSize);
         for (const auto& entry : planned) {
             if (entry.first == planningBuilder) continue;
             const auto& plan = entry.second;
@@ -3360,10 +3536,9 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
         const int crime = std::clamp(base - coverage, 0, 250);
         int threat = 0;
         if (RocketTurretPolicy::defenseWeight(item)) {
-            for (const auto* unit : threats) {
-                const Coord u = unit->getLocation();
-                const int distance = std::max(std::abs(p.x-u.x),std::abs(p.y-u.y));
-                if (distance <= 12) threat += data[unit->getItemID()][unit->getOwner()->getHouseID()].price * (13-distance)/13;
+            for (const auto& hostile : threats) {
+                const int distance = std::max(std::abs(p.x-hostile.at.x),std::abs(p.y-hostile.at.y));
+                if (distance <= 12) threat += int(hostile.value * (13-distance)/13);
             }
             threat = std::min(threat, data[item][house].price) * RocketTurretPolicy::defenseWeight(item) / 4;
             for (const Coord t : turretSites) {
@@ -3429,9 +3604,9 @@ bool QuantBot::selectCityServiceInvestment(const BuilderBase* builder, int money
                 || !placeableAmongOwnUnits(x,y,size.x,size.y,item)
                 || rocketTurretRangeBans(Coord(x,y),size,item,rocketCover.get())
                 || !preservesGroundAccess(item,Coord(x,y))) continue;
-            const auto road = cityRoadImpact(getMap(),x,y,size.x,size.y,item);
+            const auto road = cityRoadImpact(getMap(),x,y,size.x,size.y,item, planningOccupancy());
             if (!road.preservesConnections || (item == Structure_RocketTurret && road.junctionBonus <= 0)
-                || wouldLandlockNeighbouringZone(getMap(),house,x,y,size.x,size.y)) continue;
+                || wouldLandlockNeighbouringZone(getMap(),house,x,y,size.x,size.y, nullptr, planningOccupancy())) continue;
             ++scoredSites;
             Value value;
             value.buildCost = data[item][house].price;
@@ -3613,7 +3788,7 @@ Coord QuantBot::findCityTurretPlaceLocation(Uint32 itemID, int* defenseScore, in
         key == NONE_ID ? 1 : cityReadyYardCount);
     scan.begin = 0; scan.end = w*h; // Compare all owned districts before buying coverage.
     const auto planned = plannedStructures();
-    auto plannedTerrain = citySim->getParkTerrain();
+    auto plannedTerrain = knownParkTerrain();
     for (const auto& entry : planned) {
         if (entry.first == planningBuilder || !DuneCity::usesParkTerrain(entry.second.item)) continue;
         const auto& plan = entry.second;
@@ -3721,9 +3896,9 @@ Coord QuantBot::findCityTurretPlaceLocation(Uint32 itemID, int* defenseScore, in
         if (!candidates[y*w+x] || overlapsReservedStructure(x, y, 1, 1)) continue;
         if ((!placeableAmongOwnUnits(x, y, 1, 1, itemID) || rocketTurretRangeBans(Coord(x,y),Coord(1,1),itemID,rocketCover.get()))) continue;
         if (!preservesGroundAccess(itemID,Coord(x,y))) continue;
-        const auto roads = cityRoadImpact(getMap(), x, y, 1, 1, itemID);
+        const auto roads = cityRoadImpact(getMap(), x, y, 1, 1, itemID, planningOccupancy());
         if (!roads.preservesConnections
-            || wouldLandlockNeighbouringZone(getMap(), getHouse()->getHouseID(), x, y, 1, 1)) continue;
+            || wouldLandlockNeighbouringZone(getMap(), getHouse()->getHouseID(), x, y, 1, 1, nullptr, planningOccupancy())) continue;
         RocketTurretPolicy::Score score;
         score.junction = roads.junctionBonus;
         int candidateCrimeBenefit = 0, candidateCrimeHotspot = 0;
@@ -3852,7 +4027,7 @@ bool QuantBot::batteryClearanceZones(Coord pos, std::vector<Uint32>& zones, Coor
     // essential buildings, anything foreign and anything that is not a zone at
     // all fall out here, because nothing else is a ZoneStructure of ours. A lot it
     // captured is not its to clear either (StructureBase::mayBeRemovedBy).
-    const ObjectBase* object = tile->getNonInfantryGroundObject();
+    const ObjectBase* object = planningNonInfantryGroundObject(tile);
     const auto* zone = dynamic_cast<const ZoneStructure*>(object);
     if (!zone || !zone->mayBeRemovedBy(getHouse()) || zone->getHealth() <= 0) return false;
     if (!DuneCity::isCityZoneStructure(zone->getItemID())) return false;
@@ -3881,8 +4056,13 @@ bool QuantBot::batteryClearanceZones(Coord pos, std::vector<Uint32>& zones, Coor
     for (int y = lot.y; y < lot.y + extent.y; ++y) for (int x = lot.x; x < lot.x + extent.x; ++x) {
         if (!getMap().tileExists(x, y)) return false;
         const Tile* lotTile = getMap().getTile(x, y);
-        if (lotTile->hasInfantry()) return false;
-        const ObjectBase* occupant = lotTile->getNonInfantryGroundObject();
+        if (!honestEnemyKnowledgeActive() && lotTile->hasInfantry()) return false;
+        if (honestEnemyKnowledgeActive()) for (const Uint32 id : lotTile->getInfantryList()) {
+            const auto* infantry = getObject(id);
+            if (infantry && ((infantry->getOwner() && infantry->getOwner()->getTeamID() == getHouse()->getTeamID())
+                || QuantBotKnowledge::currentlyObserves(*infantry,getMap(),getHouse()->getTeamID()))) return false;
+        }
+        const ObjectBase* occupant = planningNonInfantryGroundObject(lotTile);
         if (occupant != nullptr && occupant != object) return false;
     }
     if (overlapsReservedStructure(lot.x, lot.y, extent.x, extent.y)) return false;
@@ -3974,8 +4154,8 @@ Coord QuantBot::findBatteryClearanceSite(Coord requiredSite) {
             // range, on rock, not landlocking a neighbouring lot, keeping the
             // roads, local ground access and factory exits.
             if (overlapsReservedStructure(x, y, 1, 1)) continue;
-            if (wouldLandlockNeighbouringZone(getMap(), houseID, x, y, 1, 1, &lots)) continue;
-            if (!cityRoadImpact(getMap(), x, y, 1, 1, Structure_RocketTurret).preservesConnections) continue;
+            if (wouldLandlockNeighbouringZone(getMap(), houseID, x, y, 1, 1, &lots, planningOccupancy())) continue;
+            if (!cityRoadImpact(getMap(), x, y, 1, 1, Structure_RocketTurret, planningOccupancy()).preservesConnections) continue;
             if (!preservesGroundAccess(Structure_RocketTurret, site, &lots)) continue;
             // Battery geometry, identical to the free-ground search.
             int nearest = -1, inCluster = 0;
@@ -3996,7 +4176,7 @@ Coord QuantBot::findBatteryClearanceSite(Coord requiredSite) {
                 const Tile* neighbour = getMap().getTile(x + dx, y + dy);
                 const bool freed = dx + x >= lot.x && dx + x < lot.x + extent.x
                     && dy + y >= lot.y && dy + y < lot.y + extent.y;
-                if (!neighbour->isMountain() && (freed || !neighbour->hasAStructure())) ++passable;
+                if (!neighbour->isMountain() && (freed || !planningHasStructure(neighbour))) ++passable;
             }
             if (!FrontBatteryPolicy::keepsCorridor(passable)) continue;
             ++cleared;
@@ -4191,6 +4371,7 @@ bool QuantBot::commitBatteryClearance(const BuilderBase* builder, Uint32 itemToB
 Coord QuantBot::findPlaceLocationSimple(Uint32 itemID) {
 	int newSizeX = getStructureSize(itemID).x;
 	int newSizeY = getStructureSize(itemID).y;
+    const bool honest = honestEnemyKnowledgeActive();
 
 	squadRallyLocation = findSquadRallyLocation();
 
@@ -4203,7 +4384,7 @@ Coord QuantBot::findPlaceLocationSimple(Uint32 itemID) {
 			// First check if this location is valid for building (own units are traffic)
 			if (placeableAmongOwnUnits(x, y, newSizeX, newSizeY, itemID)) {
                 if (DuneCity::isCityZoneStructure(itemID) && getGameInitSettings().getGameOptions().concreteRequired
-                    && !getMap().okayToPlaceStructure(x,y,newSizeX,newSizeY,false,getHouse(),true)) continue;
+                    && !planningOkayToPlaceStructure(x,y,newSizeX,newSizeY,false,getHouse(),true)) continue;
                 if (!preservesGroundAccess(itemID,Coord(x,y))) continue;
 
 				FixPoint score = 0;
@@ -4239,7 +4420,9 @@ Coord QuantBot::findPlaceLocationSimple(Uint32 itemID) {
 					FixPoint closestSpiceDistance = FixPt_MAX;
 					for (int spiceX = 0; spiceX < getMap().getSizeX(); spiceX++) {
 						for (int spiceY = 0; spiceY < getMap().getSizeY(); spiceY++) {
-							if (getMap().tileExists(spiceX, spiceY) && getMap().getTile(spiceX, spiceY)->hasSpice()) {
+                            if (getMap().tileExists(spiceX, spiceY) && (honest
+                                ? knownSpiceAmount(Coord(spiceX, spiceY)).value_or(0) > 0
+                                : getMap().getTile(spiceX, spiceY)->hasSpice())) {
 								FixPoint spiceDistance = blockDistance(Coord(x, y), Coord(spiceX, spiceY));
 								if (spiceDistance < closestSpiceDistance) {
 									closestSpiceDistance = spiceDistance;
