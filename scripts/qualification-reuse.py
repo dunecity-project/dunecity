@@ -86,7 +86,7 @@ def execution_profiles(value, machines):
     return value
 
 
-def provenance(case, job, sha, scope, profiles):
+def provenance(case, job, sha, scope, profiles, native_key):
     facts = properties(case)
     history = [part.rsplit(':', 1) for part in facts.get('attempts', '').split(';') if part]
     require(history and all(len(part) == 2 and part[1] == 'Passed' for part in history),
@@ -123,7 +123,8 @@ def provenance(case, job, sha, scope, profiles):
                 and all(isinstance(value, str) and DIGEST.fullmatch(value)
                         for value in identity['toolchain'].values()), 'Incomplete frozen native build identity')
         require(record['profile'] == profiles[machine]
-                and identity['build_options'] == profiles[machine]['build_options'],
+                and identity['build_options'] == profiles[machine]['build_options']
+                and identity['native_key'] == native_key,
                 'Native execution profile differs from the frozen approved recipe')
         platform = identity['platform']
         require(isinstance(platform, str)
@@ -161,6 +162,9 @@ def validate_job(metadata, xml, expected, sha, owner, scope, now):
             and (set(machines).issubset({'aws', 'aws-mel2', 'aws-mel4'}) if scope == 'aws-selection'
                  else machines == ['mini']), 'Frozen authoritative native plan differs')
     profiles = execution_profiles(native.get('expected_profiles'), machines)
+    native_key = native.get('native_key')
+    require(isinstance(native_key, str) and DIGEST.fullmatch(native_key),
+            'Missing source-approved native build key')
     cases = list(suite.iter('testcase'))
     names = [case.get('name') for case in cases]
     require(len(expected) == len(set(expected)) and sorted(names) == sorted(expected),
@@ -170,10 +174,10 @@ def validate_job(metadata, xml, expected, sha, owner, scope, now):
         require(case.get('status') == 'run'
                 and not any(child.tag in {'failure', 'error', 'skipped'} for child in case.iter()),
                 'Native case is failed, skipped or incomplete: ' + case.get('name', ''))
-        identities.update(provenance(case, job, sha, scope, profiles))
+        identities.update(provenance(case, job, sha, scope, profiles, native_key))
     return cases, dict(job=job, sourceCommit=sha, scope=scope, submitted=admitted,
                        finished=native['finished'], resultsSha256=digest(xml),
-                       expectedProfiles=profiles, identities=identities)
+                       nativeKey=native_key, expectedProfiles=profiles, identities=identities)
 
 
 def verify_summary(summary, sha=None, now=None):

@@ -55,6 +55,7 @@ class QualificationReuseTests(unittest.TestCase):
                                                         'config.json': '9' * 64})
             native = dict(schema='native-ctest-job/1', kind='native-ctest', job=job, source=self.sha,
                           commit=self.sha, submitted=metadata['submitted'], finished=self.now - 50, state='done',
+                          native_key='1' * 64,
                           expected_profiles={machine: profile},
                           plan=dict(tests=selected, machines=[machine], diagnostic_retry=False,
                                     filters=dict(R=None, E=None, L='nightly', LE='network')))
@@ -118,7 +119,7 @@ class QualificationReuseTests(unittest.TestCase):
     def test_unusable_evidence_never_becomes_qualification(self):
         for defect in ('stale-sha', 'stale-job', 'incomplete-plan', 'canonical-plan', 'duplicate-case',
                        'missing-case', 'local-label', 'partial', 'legacy', 'old', 'wrong-build', 'skipped', 'retry',
-                       'missing-profile', 'profile-mismatch', 'build-options-mismatch'):
+                       'missing-profile', 'profile-mismatch', 'build-options-mismatch', 'native-key-mismatch'):
             with self.subTest(defect=defect):
                 self.fixture()
                 metadata, path = self.jobs['job-aws-selection']
@@ -143,6 +144,7 @@ class QualificationReuseTests(unittest.TestCase):
                 elif defect == 'missing-profile': native.pop('expected_profiles')
                 elif defect == 'profile-mismatch': proof['attempts'][0]['profile']['files']['node.py'] = '0' * 64
                 elif defect == 'build-options-mismatch': proof['attempts'][0]['identity']['build_options'] = '0' * 64
+                elif defect == 'native-key-mismatch': proof['attempts'][0]['identity']['native_key'] = '0' * 64
                 native_prop.set('value', json.dumps(native))
                 proof_prop.set('value', json.dumps(proof))
                 ET.ElementTree(suite).write(path)
