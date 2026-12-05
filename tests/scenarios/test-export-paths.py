@@ -33,6 +33,14 @@ class InputPreservationTests(unittest.TestCase):
                               ['--output', str(root/'same.ini'), '--report', str(root/'same.ini')]):
                 self.assertRefused(root, save, *arguments)
 
+    def test_staged_output_cannot_replace_the_input_save(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            save = root / 'scratch/profile/maps/singleplayer/scenario.ini'
+            save.parent.mkdir(parents=True)
+            save.write_bytes(SENTINEL)
+            self.assertRefused(root, save, '--output', str(root / 'scenario.ini'))
+
     def test_hardlink_alias_of_the_save_is_refused(self):
         # A hardlink resolves to its own name, so only filesystem identity
         # distinguishes it from the save it shares an inode with.

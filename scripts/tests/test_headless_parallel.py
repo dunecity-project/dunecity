@@ -26,6 +26,7 @@ EXCLUSIVE = {
     'dunelegacy_gpu_tests': 'real GPU renderer',
     'native_pointer_mapping_probe': 'real window and Cocoa input',
     'mouse_controls_probe': 'real window and Cocoa input',
+    'editor_map_library_native': 'real window and Cocoa input',
     'perf_regression': 'budgets calibrated on a quiet machine',
     'quantbot_all_against_atreides': 'runs several games at once (--jobs)',
     'quantbot_all_against_atreides_dune2r': 'runs several games at once (--jobs)',
