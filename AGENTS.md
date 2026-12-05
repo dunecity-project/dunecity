@@ -121,9 +121,13 @@ binary outside ctest.
   then hand its SHA, job/results and green timestamp to the integrator. The integrator cherry-picks through
   `agent-workspace run --git`; the autodeployer incrementally builds and immediately delivers each
   successful build to the Air, never holding it for another feature or extensive testing.
-  Before pushing, require owners' targeted greens, bounded `-L integration -LE gui` on the combined
-  source and applicable Mini `perf_regression`. Broad nightly `-L nightly -LE gui` and four AI gates
-  run once after push on that exact SHA on AWS; reds block qualification/packages/releases.
+  Before a public staging branch push, require owners' targeted greens, the qualifier's full
+  nightly/headless non-network AWS selection, its Mini quick/non-game part and applicable Mini
+  `perf_regression` on the exact combined candidate. Main's 2026-11-29/30 runbook rule supersedes
+  the smaller 2026-11-28 gate: bounded `-L integration -LE gui` alone is not enough.
+  The automatic exact-SHA AWS qualifier still runs after push; its results and green platform CI
+  gate qualification/packages/releases. See `docs/release-operations.md` for unavailable-PC coverage
+  and separately authorized source-only benchmark tags; neither exception waives staging or release gates.
   Preserve failures, fix forward (or locally revert game-breaking changes), and immediately
   rebuild/redeploy each accepted fix. Dormant experimental failures remain explicitly unqualified.
 - **Dev builds on Stefan's Air come before full testing.** The always-on service watches committed HEAD,

@@ -257,12 +257,18 @@ must remain explicit; do not invent a new tag merely to prove automation.
   qualifier uses) on the exact candidate SHA through the queue, plus Mini
   `perf_regression` and the Mini quick (non-game) part of that selection. Push
   only when all of it is green. A bounded `integration` pass alone is not enough
-  for a public push.
-- The same gate also builds the exact candidate on the `pc` cluster host (MSVC,
-  `--machines pc`, one cheap test so the queue prepares the full tree) and needs
-  it green (Main, 2026-11-30, after 257's struct member `near`, an empty macro in
-  the Windows headers, compiled on the Mac and Linux but failed MSVC). GitHub CI's
-  Windows build would catch it only after the push.
+  for a public staging branch push.
+- When the `pc` cluster host is available, the same gate builds the exact candidate
+  there with MSVC (`--machines pc`, one cheap test so the queue prepares the full
+  tree) and needs it green (Main, 2026-11-30, after Windows-only compilation errors).
+  If `pc` is unavailable, record **MSVC pre-push build not covered**; it is not a
+  prerequisite and a Mac/Linux receipt is not substitute coverage (Main, 2026-12-05).
+  The actual Windows CI build must still be green before qualified publication or release.
+- Source-only benchmark tags can be published separately with Main's explicit approval
+  only after reviewing their actual workflow `on:` filters and confirming that the tag
+  names trigger no build, qualification, package or publication lane (Main, 2026-12-05).
+  Use new immutable tags, never move existing ones. This does not waive the public
+  staging branch gate or any package/release qualification.
 - `integration` is the bounded ordinary change gate; `nightly` retains broad
   regression coverage and collects every result without stop-on-first-failure;
   `release-smoke` checks the actual packaged candidate. Capability labels
