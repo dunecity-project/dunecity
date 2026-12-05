@@ -646,14 +646,18 @@ void alliedRosterAndRelease() {
     auto* actor = spawn(*world.own, Unit_Quad, Coord(10, 18));
     auto* own = spawn(*world.own, Unit_MCV, Coord(14, 18));
     auto* allied = spawn(*world.ally, Unit_MCV, Coord(18, 18));
-    auto* unseen = spawn(*world.enemy, Unit_Tank, Coord(18, 16));
+    auto* unseen = spawn(*world.enemy, Unit_Tank, Coord(60, 30));
     require(game.getHouse(HOUSE_ORDOS) == world.ally && world.ally->getTeamID() == team
         && world.enemy->getTeamID() != team && world.unrelated->getTeamID() != team,
         "Mission roster control did not retain public own/allied/enemy teams");
+    require(!observes(*unseen, team),
+            "Mission roster negative control is legitimately visible to an own/allied scout");
     {
         Authority::IssuerScope query(game, world.bot->getPlayerID());
-        require(actor->allowsMissionTarget(*own, team) && actor->allowsMissionTarget(*allied, team)
-            && !actor->allowsMissionTarget(*unseen, team), "Mission scope confused legitimate own/allied objects with a public hostile roster");
+        require(actor->allowsMissionTarget(*own, team), "Mission honesty filtered a legitimate own object");
+        require(actor->allowsMissionTarget(*allied, team), "Mission honesty filtered a legitimate allied object");
+        require(!actor->allowsMissionTarget(*unseen, team),
+                "Public hostile-house roster was mistaken for legitimate enemy-object sight");
     }
     unclaimed(game, *actor);
     world.bot->doMove2Object(actor, own);
