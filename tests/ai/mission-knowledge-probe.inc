@@ -9,6 +9,8 @@
 #include <units/SandWorm.h>
 #include <ctime>
 #include <sstream>
+#include <algorithm>
+#include <array>
 
 namespace MissionKnowledgeProbe {
 using FogHonestProbe::World;
@@ -209,7 +211,9 @@ Uint64 completeDigest(Game& game) {
     return hash.value();
 }
 
-std::string checkpointSummary(Game& game) {
+using ObjectSnapshots = std::map<Uint32, std::string>;
+
+std::string checkpointSummary(Game& game, ObjectSnapshots* objects = nullptr) {
     std::ostringstream summary;
     summary << "cycle=" << game.getGameCycleCount()
         << " deep=" << ProbeDigest::deep(game)
@@ -218,11 +222,12 @@ std::string checkpointSummary(Game& game) {
         << " local_player=" << (pLocalPlayer ? int(pLocalPlayer->getPlayerID()) : -1)
         << " immortality=" << game.localHumanImmortalityApplies()
         << " game_type=" << int(game.getGameInitSettings().getGameType());
-    const auto append = [&](const std::string& name, const auto& serialize) {
+    const auto append = [&](const std::string& name, const auto& serialize, std::string* body = nullptr) {
         OMemoryStream bytes; bytes.open(); serialize(bytes);
         GameStateDigest::Hasher hash;
         for (size_t i = 0; i < bytes.getDataLength(); ++i)
             hash.mixUint8(static_cast<unsigned char>(bytes.getData()[i]));
+        if (body) body->assign(bytes.getData(), bytes.getDataLength());
         summary << ' ' << name << '=' << hash.value();
     };
     append("map", [&](auto& out) { currentGameMap->save(out); });
@@ -234,7 +239,9 @@ std::string checkpointSummary(Game& game) {
     }
     append("objects", [&](auto& out) { game.getObjectManager().save(out); });
     game.getObjectManager().forEachObject([&](Uint32 id, const ObjectBase* object) {
-        append("object" + std::to_string(id), [&](auto& out) { object->save(out); });
+        append("object" + std::to_string(id), [&](auto& out) { object->save(out); },
+            objects ? &(*objects)[id] : nullptr);
+        summary << " item" << id << '=' << object->getItemID();
         if (object->isAUnit()) {
             const auto* unit = static_cast<const UnitBase*>(object);
             append("unit_runtime" + std::to_string(id), [&](auto& out) { unit->saveObserverRuntime(out); });
@@ -815,6 +822,8 @@ struct Continuation {
     std::vector<std::string> missions;
     std::string initial;
     std::vector<std::string> details;
+    ObjectSnapshots initialObjects;
+    std::vector<ObjectSnapshots> snapshots;
     bool humanDispatched = false, botDispatched = false;
     int reconMoved = 0;
 };
@@ -836,6 +845,36 @@ void reportContinuationDifference(const char* phase, const Continuation& expecte
         SDL_Log("MISSION_KNOWLEDGE_CASE: phase=checkpoint_expected_difference %s", expected.details[world].c_str());
     if (world < actual.details.size())
         SDL_Log("MISSION_KNOWLEDGE_CASE: phase=checkpoint_actual_difference %s", actual.details[world].c_str());
+    const auto hexSpan = [](const std::string& bytes, size_t first) {
+        constexpr char hex[] = "0123456789abcdef";
+        const size_t from = std::min(bytes.size(), first > 8 ? first - 8 : 0);
+        const size_t end = std::min(bytes.size(), first + 16);
+        std::string result;
+        result.reserve((end - from) * 2);
+        for (size_t i = from; i < end; ++i) {
+            const auto byte = static_cast<unsigned char>(bytes[i]);
+            result += hex[byte >> 4]; result += hex[byte & 15];
+        }
+        return result;
+    };
+    const auto compareObjects = [&](const char* point, const ObjectSnapshots& a, const ObjectSnapshots& b) {
+        for (const auto& [id, bytes] : a) {
+            const auto found = b.find(id);
+            if (found == b.end()) {
+                SDL_Log("MISSION_KNOWLEDGE_CASE: phase=checkpoint_object_bytes point=%s id=%u missing=1", point, id);
+                continue;
+            }
+            if (bytes == found->second) continue;
+            const auto& actualBytes = found->second;
+            const size_t first = firstDifference(bytes, actualBytes);
+            SDL_Log("MISSION_KNOWLEDGE_CASE: phase=checkpoint_object_bytes point=%s id=%u bytes=%zu/%zu first_offset=%zu expected_span=%s actual_span=%s",
+                point, id, bytes.size(), actualBytes.size(), first,
+                hexSpan(bytes, first).c_str(), hexSpan(actualBytes, first).c_str());
+        }
+    };
+    compareObjects("initial", expected.initialObjects, actual.initialObjects);
+    if (world < expected.snapshots.size() && world < actual.snapshots.size())
+        compareObjects("first_difference", expected.snapshots[world], actual.snapshots[world]);
 }
 
 Continuation continueSaved(Game& game, Uint32 queueID, Uint32 reconID, int botID) {
@@ -844,7 +883,7 @@ Continuation continueSaved(Game& game, Uint32 queueID, Uint32 reconID, int botID
     require(queue && recon, "Mission continuation lost its native queued/recon actors");
     const Coord start = recon->getLocation();
     Continuation tail;
-    tail.initial = checkpointSummary(game);
+    tail.initial = checkpointSummary(game, &tail.initialObjects);
     for (int frame = 0; frame < 1600; ++frame) {
         game.updateGameState();
         const auto& mission = claimed(game, *recon, *game.getPlayerByID(Uint8(botID)));
@@ -858,7 +897,8 @@ Continuation continueSaved(Game& game, Uint32 queueID, Uint32 reconID, int botID
         tail.missions.push_back(legalState(game, *queue) + legalState(game, *recon) + authorityBytes(game));
         if (frame % 100 == 0 || frame == 1599) {
             tail.world.push_back(completeDigest(game));
-            tail.details.push_back(checkpointSummary(game));
+            tail.snapshots.emplace_back();
+            tail.details.push_back(checkpointSummary(game, &tail.snapshots.back()));
         }
     }
     tail.reconMoved = UnitOrderPolicy::tileDistance(start, recon->getLocation());
@@ -1001,9 +1041,9 @@ std::vector<Uint64> shortMatch(bool fog, bool honest, bool prospective) {
 }
 
 void largeArmyPerformance() {
-    constexpr int perSide = 160, cycles = 512;
-    struct Sample { double cpuMs; Uint64 digest; size_t units; };
-    const auto measure = [&](bool fog, bool enabled) {
+    constexpr int perSide = 160, cycles = 512, samples = 6;
+    struct Sample { double cpuMs; Uint64 digest; };
+    const auto measure = [&](bool fog, bool enabled, int sample, bool profile = false) {
         World world(fog, enabled);
         auto& game = *world.game;
         for (int i = 0; i < perSide; ++i) {
@@ -1012,9 +1052,23 @@ void largeArmyPerformance() {
             world.bot->doSetAttackMode(own, AREAGUARD);
         }
         world.bot->setRole(AIRole::Fighter);
+        if (profile) game.frameTiming.unitPhases = true;
         for (int i = 0; i < 64; ++i) game.updateGameState();
         const size_t count = unitList.size();
         require(count >= 2 * perSide, "Large-army performance fixture did not retain a few hundred native units");
+        if (profile) {
+            size_t calls = 0;
+            const auto begin = std::clock();
+            for (int repeat = 0; repeat < 128; ++repeat)
+                for (auto* unit : unitList)
+                    if (unit->target.getObjectID() == NONE_ID) { unit->revalidateMissionTarget(); ++calls; }
+            const double cpuMs = 1000.0 * double(std::clock() - begin) / CLOCKS_PER_SEC;
+            SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_targetless_guard_profile flag=%d calls=%zu cpu_ms=%.3f",
+                int(enabled), calls, cpuMs);
+        }
+        const double unitsBefore = game.frameTiming.unitsMs, targetBefore = game.frameTiming.unitTargetingMs;
+        const double aiBefore = game.frameTiming.aiMs, structuresBefore = game.frameTiming.structuresMs;
+        const double pathBefore = game.frameTiming.pathfindingMs;
         const Uint32 first = game.getGameCycleCount();
         const auto begin = std::clock();
         for (int i = 0; i < cycles; ++i) game.updateGameState();
@@ -1031,19 +1085,40 @@ void largeArmyPerformance() {
                     "Large-army flag-OFF/fog-OFF measurement acquired new authority/knowledge");
         }
         const Uint64 digest = completeDigest(game);
-        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_performance fog=%d flag=%d units_start=%zu units_end=%zu cycles=%d cpu_ms=%.3f cpu_us_per_cycle=%.3f missions=%zu known_candidates=%u digest=%llu clock=std_clock",
-            int(fog), int(enabled), count, unitList.size(), cycles, cpuMs, cpuMs * 1000.0 / cycles,
-            authority.missions.size(), view ? view->candidates : 0, static_cast<unsigned long long>(digest));
-        return Sample{cpuMs, digest, count};
+        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_performance fog=%d flag=%d sample=%d profile=%d units_start=%zu units_end=%zu cycles=%d cpu_ms=%.3f cpu_us_per_cycle=%.3f missions=%zu known_candidates=%u digest=%llu clock=std_clock unit_phase_timing=%d",
+            int(fog), int(enabled), sample, int(profile), count, unitList.size(), cycles, cpuMs, cpuMs * 1000.0 / cycles,
+            authority.missions.size(), view ? view->candidates : 0, static_cast<unsigned long long>(digest),
+            int(game.frameTiming.unitPhases));
+        if (profile)
+            SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_native_phase_profile flag=%d units_ms=%.3f targeting_ms=%.3f ai_ms=%.3f structures_ms=%.3f paths_ms=%.3f timer=SDL_wall",
+                int(enabled), game.frameTiming.unitsMs - unitsBefore, game.frameTiming.unitTargetingMs - targetBefore,
+                game.frameTiming.aiMs - aiBefore, game.frameTiming.structuresMs - structuresBefore,
+                game.frameTiming.pathfindingMs - pathBefore);
+        return Sample{cpuMs, digest};
     };
-    const auto fogOff = measure(false, false);
-    const auto fogOffHonest = measure(false, true);
+    const auto fogOff = measure(false, false, -1);
+    const auto fogOffHonest = measure(false, true, -1);
     require(fogOff.digest == fogOffHonest.digest,
             "Large-army fog-OFF complete-world simulation diverged with honesty enabled");
-    const auto fogOnLegacy = measure(true, false);
-    const auto fogOnHonest = measure(true, true);
-    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_performance_pair fog_off_cpu_ms=%.3f/%.3f fog_on_cpu_ms=%.3f/%.3f fog_off_digest_identical=1 game_seconds=8.192 timing_affects_simulation=0",
-        fogOff.cpuMs, fogOffHonest.cpuMs, fogOnLegacy.cpuMs, fogOnHonest.cpuMs);
+    measure(true, false, -2, true);
+    measure(true, true, -2, true);
+    std::array<double, samples> off{}, on{}, ratios{};
+    Uint64 offDigest = 0, onDigest = 0;
+    for (int sample = 0; sample < samples; ++sample) {
+        Sample legacy{}, honest{};
+        if (sample & 1) { honest = measure(true, true, sample); legacy = measure(true, false, sample); }
+        else { legacy = measure(true, false, sample); honest = measure(true, true, sample); }
+        if (sample == 0) { offDigest = legacy.digest; onDigest = honest.digest; }
+        require(legacy.digest == offDigest && honest.digest == onDigest,
+                "Fixed-step repeated performance samples changed the complete-world simulation");
+        off[sample] = legacy.cpuMs; on[sample] = honest.cpuMs; ratios[sample] = honest.cpuMs / legacy.cpuMs;
+        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_performance_pair sample=%d order=%s fog_on_cpu_ms=%.3f/%.3f ratio=%.6f game_seconds=8.192",
+            sample, sample & 1 ? "ON_OFF" : "OFF_ON", legacy.cpuMs, honest.cpuMs, ratios[sample]);
+    }
+    std::sort(off.begin(), off.end()); std::sort(on.begin(), on.end()); std::sort(ratios.begin(), ratios.end());
+    const double median = (ratios[2] + ratios[3]) / 2;
+    SDL_Log("MISSION_KNOWLEDGE_CASE: phase=large_army_performance_summary samples=%d off_median_ms=%.3f on_median_ms=%.3f paired_ratio_median=%.6f paired_ratio_range=%.6f/%.6f within_ten_percent=%d fog_off_digest_identical=1 timing_affects_simulation=0 exclusive_lease=0",
+        samples, (off[2] + off[3]) / 2, (on[2] + on[3]) / 2, median, ratios.front(), ratios.back(), int(median <= 1.10));
 }
 
 void scope() {
