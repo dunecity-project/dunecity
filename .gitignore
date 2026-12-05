@@ -27,6 +27,7 @@ docs/*
 !docs/dune-bench/
 !docs/workshop.md
 !docs/test-budget.md
+!docs/test-selection.md
 !docs/workshop-validation-738.md
 !docs/index.html
 !docs/guide.html
