@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checkpoint continuation and combined-switch ordinary opening acceptance."""
+"""Checkpoint continuation, combined-switch openings and shipped-default digest controls."""
 import argparse
 import hashlib
 import importlib.util
@@ -29,7 +29,7 @@ def main():
     parser.add_argument('--build-dir', required=True, type=Path)
     parser.add_argument('--results', required=True, type=Path)
     parser.add_argument('--prebuilt-probe', type=Path)
-    parser.add_argument('--cases', required=True, choices=('replay', 'combined'))
+    parser.add_argument('--cases', required=True, choices=('replay', 'combined', 'default-controls'))
     parser.add_argument('--shard', type=int, default=0)
     parser.add_argument('--shards', type=int, default=1)
     args = parser.parse_args()
@@ -38,7 +38,13 @@ def main():
     require_free_space()
     args.results.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix='run-', dir=args.results))
-    maps, excluded = census.shipped_maps(maximum_players=None if args.cases == 'replay' else 2)
+    if args.cases == 'default-controls':
+        maps, excluded = [], []
+        cases = [(dict(path=setup, mod='vanilla', generic=True), difficulty, reverse)
+                 for setup in ('ready', 'fortress') for difficulty in ('hard', 'brutal')
+                 for reverse in (False, True)]
+    else:
+        maps, excluded = census.shipped_maps(maximum_players=None if args.cases == 'replay' else 2)
     if args.cases == 'replay':
         # expanded.py imports RESCUED to identify new starts; do not expand that contract.
         replay_starts = {**RESCUED, **mcv.STALL_STARTS}
@@ -46,7 +52,7 @@ def main():
         assert not missing, f'Replay maps missing from the packaged census: {sorted(missing)}'
         cases = [(row, 'hard', False, start) for row in maps if row['path'] in replay_starts
                  for start in replay_starts[row['path']]]
-    else:
+    elif args.cases == 'combined':
         assert len(maps) == 53, 'Packaged two-player inventory changed; review the control scope'
         cases = [(row, difficulty, reverse) for row in maps for difficulty in ('hard', 'brutal')
                  for reverse in ((False, True) if row['generic'] else (False,))]
@@ -86,16 +92,20 @@ def main():
                        '--scenario-sides', roster, '--local-spectator', '--house', order[0],
                        '--seed', '42', '--minutes', '4', '--wall-timeout', '90',
                        '--mod', row['mod'], '--concrete-required']
-            if row['path'] == 'ready':
-                command += ['--skirmish', 'size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1']
+            if row['path'] in ('ready', 'fortress'):
+                base = 'medium' if row['path'] == 'ready' else 'fortress'
+                command += ['--skirmish', f'size=64,base={base},army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1']
             else:
                 command += ['--custom-map', str(ROOT / row['path'])]
             env = {key: value for key, value in os.environ.items() if not key.startswith('AGENT_SEAT_')}
             for key in ('BALANCE_HOUSE_STYLES', 'BALANCE_SCENARIO_STYLE', 'BALANCE_GENOME_PHASE_DIR',
-                        'BALANCE_GAME_OPTIONS', 'BALANCE_FIRST_OPENING_REPLAY'):
+                        'BALANCE_GAME_OPTIONS', 'BALANCE_FIRST_OPENING_REPLAY', 'BALANCE_HELPER_STYLE',
+                        'DUNECITY_QUANTBOT_OVERLAY'):
                 env.pop(key, None)
             env['BALANCE_FIRST_REFINERY_OBSERVER'] = '1'
-            if arm != 'off':
+            if arm == 'off':
+                env['BALANCE_SCENARIO_STYLE'] = 'first-opening-off'
+            elif arm != 'default':
                 style = {'both': 'first-opening-both', 'bridge': 'first-refinery-bridge',
                          'mcv': 'first-mcv-site-recovery'}[arm]
                 if replay_house is None:
@@ -136,6 +146,9 @@ def main():
                     assert set(result['opening']) == expected_ids, 'Declared start did not receive its controller'
                     assert set(result['houses']) == set(result['configs']), 'An occupied QuantBot house was not measured'
                     assert all(house['players'] == 'qBot' + difficulty.title() for house in result['houses'].values())
+                    bridge, recovery = {'off': (0, 0), 'both': (1, 1), 'bridge': (1, 0),
+                                        'mcv': (0, 1), 'default': (1, 1)}[arm]
+                    refinery.assert_switches(result, bridge, recovery)
                 failed = False
                 return result
             finally:
@@ -170,6 +183,24 @@ def main():
                     record.update(start=start, house=house, switch=arm, replay=resumed['markers'], phases=resumed['phases'],
                                   digest_samples=resumed['digest_samples'],
                                   digest_chain_sha256=resumed['digest_chain_sha256'], verdict='PASS')
+                elif args.cases == 'default-controls':
+                    off = play(number, case, 'off')
+                    games.append(off)
+                    default = play(number, case, 'default')
+                    games.append(default)
+                    record.update(off=mcv.metrics(off), default=mcv.metrics(default),
+                                  checkpoints=len(off['digests']), digests_equal=off['digests'] == default['digests'],
+                                  events={arm: dict(bridge=game['activations'], mcv=game['site_recovery'])
+                                          for arm, game in (('off', off), ('default', default))})
+                    assert off['configs'].keys() == default['configs'].keys(), 'Occupied QuantBot houses changed'
+                    assert all(off['configs'][h] != default['configs'][h] for h in off['configs']), 'Default bridge switch was not loaded'
+                    for game in (off, default):
+                        assert game['digests'][0][0] == 0 and game['digests'][-1][0] == 4 * refinery.CYCLES_PER_MINUTE, 'Default control did not cover four game minutes'
+                        assert not game['activations'] and not game['site_recovery'], 'Ready-base control activated an opening rescue'
+                        assert set(game['first']) == set(game['configs']) and all(
+                            first['cycle'] == 0 for first in game['first'].values()), 'Generated control did not start with ready refineries'
+                    assert off['digests'] == default['digests'], 'Shipped defaults changed the complete ready-base native digest series'
+                    record['verdict'] = 'inactive-identical'
                 else:
                     off, both = play(number, case, 'off'), play(number, case, 'both')
                     games.extend((off, both))

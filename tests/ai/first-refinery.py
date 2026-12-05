@@ -81,14 +81,26 @@ def read_result(directory, expected_houses=2):
                 openings=openings, audits=audits,
                 activations=activations, placements=placements, rejections=rejections)
 
+def assert_switches(game, bridge, mcv, targets=None):
+    """Check effective runtime switches, including explicit-OFF untargeted bots."""
+    selected = set(game['configs']) if targets is None else set(targets)
+    assert game['configs'] and selected <= game['configs'].keys(), 'Missing targeted QuantBot configuration'
+    for house in game['configs']:
+        initial = next(row for row in game['openings'][house] if row['cycle'] == 0)
+        expected = (bridge, mcv) if house in selected else (0, 0)
+        assert (initial['bridge'], initial['mcv']) == expected, f'Wrong opening switches for house {house}: {initial}'
+
+
 def retained_metrics(game):
     """Put acceptance evidence in the durable CTest log as well as node-local JSON."""
     winner = int(game['result']['winner_team'])
     houses = {}
     for house, row in game['houses'].items():
         first = game['first'].get(house)
+        initial = next(sample for sample in game['openings'][house] if sample['cycle'] == 0)
         houses[house] = dict(
             start=row['start'],
+            opening_switches=dict(bridge=initial['bridge'], mcv=initial['mcv']),
             refinery_seconds=None if first is None else first['cycle'] * 0.016,
             foundation_degrades=None if first is None else first['foundation_degrades'],
             income4=game['income'].get(house, {}).get(4 * CYCLES_PER_MINUTE),
@@ -193,18 +205,20 @@ def main():
             command += ['--skirmish', 'size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1']
         else:
             command += ['--custom-map', str(MAPS[map_name])]
-        env = dict(os.environ, BALANCE_FIRST_REFINERY_OBSERVER='1')
-        env.pop('BALANCE_HOUSE_STYLES', None)
-        if args.cases == 'signatures':
-            # Do not inherit an external seat, fog preset or game-options override.
-            for key in tuple(env):
-                if key.startswith('AGENT_SEAT_') or key in ('BALANCE_GAME_OPTIONS', 'BALANCE_SCENARIO_STYLE'):
-                    env.pop(key)
+        env = {key: value for key, value in os.environ.items() if not key.startswith('AGENT_SEAT_')}
+        for key in ('BALANCE_HOUSE_STYLES', 'BALANCE_SCENARIO_STYLE', 'BALANCE_GENOME_PHASE_DIR',
+                    'BALANCE_GAME_OPTIONS', 'BALANCE_FIRST_OPENING_REPLAY', 'BALANCE_HELPER_STYLE',
+                    'DUNECITY_QUANTBOT_OVERLAY'):
+            env.pop(key, None)
+        env['BALANCE_FIRST_REFINERY_OBSERVER'] = '1'
+        # Apply OFF globally first; a targeted ON house must not enable its peers.
+        env['BALANCE_SCENARIO_STYLE'] = 'first-opening-off'
         if targets:
             env['BALANCE_HOUSE_STYLES'] = ','.join(f'{house}={style}' for house in targets)
         with (scratch / (label + '.log')).open('w') as log:
             subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
         row = read_result(directory)
+        assert_switches(row, 1, 0, targets)
         row.update(case=case, arm=arm, targets=targets)
         return row
 
@@ -218,6 +232,9 @@ def main():
                    (next(h for h, row in off['houses'].items() if row['start'] == north_start),)
                    if north_start and case[1] != 'medium' else tuple(off['houses']))
         on = play(case, 'on', targets)
+        assert off['configs'].keys() == on['configs'].keys(), 'Occupied QuantBot houses changed'
+        assert all(off['configs'][h] == on['configs'][h] for h in off['configs'] if h not in targets), 'Untargeted house configuration changed'
+        assert set(on['activations']) <= set(targets), 'Untargeted house activated the bridge'
         if args.cases == 'signatures':
             outcomes = signature_outcomes(off, on, targets)
             proof = dict(case=case, verdict='audit-complete', outcomes=outcomes,
