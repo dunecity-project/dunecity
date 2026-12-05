@@ -1127,6 +1127,11 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
                 set_tests_properties(quantbot_${ai_probe}_${ai_mod} PROPERTIES TIMEOUT 180 PROCESSORS 2)
             endforeach()
         endforeach()
+        dunecity_add_test(headless nightly NAME harvester_human_stop COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/ai/run-campaign-balance.py --human-harvester-stop-probe
+            --repeatable --headless-assets --mod vanilla --level 9 --minutes 1
+            --build-dir ${CMAKE_BINARY_DIR} --output-dir ${CMAKE_BINARY_DIR}/human-harvester-stop)
+        set_tests_properties(harvester_human_stop PROPERTIES TIMEOUT 180 PROCESSORS 2)
         # Genuine tech-1 city/classic economies, the registered difficulty and
         # Builder variants, plus Defend and negative legality/funding controls.
         foreach(lab_mod IN ITEMS vanilla dunecity)

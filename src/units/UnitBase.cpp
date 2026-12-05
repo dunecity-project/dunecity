@@ -1194,7 +1194,8 @@ bool UnitBase::moveDynastyStep() {
         bumpyOffsetX=0; bumpyOffsetY=0;
         moving=false; justStoppedMoving=true; dynastyStepEnd=0;
         oldLocation.invalidate();
-        if(forced && location==destination && !target) {
+        // A Human harvester Stop keeps its saved intent after finishing the current step.
+        if(forced && location==destination && !target && (attackMode!=STOP || getItemID()!=Unit_Harvester)) {
             setForced(false);
             if(getAttackMode()==CARRYALLREQUESTED) doSetAttackMode(GUARD);
         }
@@ -1283,7 +1284,7 @@ void UnitBase::move() {
 
             if ((fromDistanceX >= TILESIZE) || (fromDistanceY >= TILESIZE)) {
 
-                if(forced && (location == destination) && !target) {
+                if(forced && (location == destination) && !target && (attackMode != STOP || getItemID() != Unit_Harvester)) {
                     setForced(false);
                     if(getAttackMode() == CARRYALLREQUESTED) {
                         doSetAttackMode(GUARD);
@@ -2121,6 +2122,8 @@ void UnitBase::doSetAttackMode(ATTACKMODE newAttackMode) {
         } else {
             doMove2Pos(location, false);
         }
+        // setGuardPoint derives a harvester mode from terrain; an explicit Stop still wins.
+        if(newAttackMode == STOP) attackMode = STOP;
     }
     
     // When setting HUNT mode, immediately trigger target search

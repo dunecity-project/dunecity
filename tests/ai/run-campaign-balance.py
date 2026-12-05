@@ -367,6 +367,7 @@ parser.add_argument('--preplace-probe', action='store_true',
 parser.add_argument('--sidebar-grid-probe', action='store_true',
                     help='Sidebar build grid: yard, factory and Starport lists rendered at --viewport (PNG screenshots)')
 parser.add_argument('--harvester-safety-probe', action='store_true')
+parser.add_argument('--human-harvester-stop-probe', action='store_true')
 parser.add_argument('--city-placement-probe', action='store_true')
 parser.add_argument('--opening-economy-probe', action='store_true')
 parser.add_argument('--starport-probe', action='store_true', help='Exercise reserved cash with above-normal Starport prices')
@@ -1133,6 +1134,7 @@ if args.load_save:
 if args.shared_spending_probe: env['BALANCE_SHARED_SPENDING_PROBE'] = '1'
 if args.achievements_probe: env['BALANCE_ACHIEVEMENTS_PROBE'] = '1'
 if args.harvester_safety_probe: env['BALANCE_HARVESTER_SAFETY_PROBE'] = '1'
+if args.human_harvester_stop_probe: env['BALANCE_HUMAN_HARVESTER_STOP_PROBE'] = '1'
 if args.sourceforge_probe: env['BALANCE_SOURCEFORGE_PROBE'] = '1'
 if args.preplace_probe:
     env['BALANCE_PREPLACE_PROBE'] = '1'
@@ -1367,6 +1369,12 @@ else:
 if cache_reader is not None:
     cache_reader.close()
 run_lines = (out/'run.log').read_text(errors='replace').splitlines()
+if args.human_harvester_stop_probe:
+    passed = [line for line in run_lines if 'HUMAN_HARVESTER_STOP_PASS:' in line]
+    if len(passed) != 1:
+        raise RuntimeError('Missing or repeated native Human Stop result')
+    print(*[line for line in run_lines if 'HUMAN_HARVESTER_STOP_' in line], sep='\n')
+    sys.exit(0)
 if env.get('BALANCE_FIRST_OPENING_REPLAY'):
     passed = [line for line in run_lines if 'FIRST_OPENING_REPLAY_RESULT:' in line
               and line.endswith('result=pass')]

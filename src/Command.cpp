@@ -396,11 +396,17 @@ case CMD_INFANTRY_CAPTURE: {
             if(!CommandAuthorization::isValidAttackMode(parameter[1])) {
                 return;
             }
+            const bool releasingHumanStop = human && pUnit->getItemID() == Unit_Harvester
+                && pUnit->getAttackMode() == STOP && pUnit->wasForced();
             // Stop, Hold and every other mode change end the order queue.
             pUnit->clearOrderQueue();
             pUnit->leaveFormation();
             pUnit->doSetAttackMode((ATTACKMODE) parameter[1]);
-            if(human) pUnit->noteExplicitPlayerOrder();
+            if(human) {
+                pUnit->noteExplicitPlayerOrder();
+                if(parameter[1] == STOP && pUnit->getItemID() == Unit_Harvester) pUnit->setForced(true);
+                else if(releasingHumanStop) pUnit->setForced(false);
+            }
         } break;
 
         case CMD_DEVASTATOR_STARTDEVASTATE: {
