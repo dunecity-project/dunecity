@@ -394,7 +394,8 @@ Result play(const char* playerClass, HOUSETYPE side, int arm, int seconds = 180,
             result.mcvHomeAtLaunch, result.firstWaveCycle, result.firstWaveValue, result.firstWaveMembers,
             result.marched, fired("rush_mcv_army_spending"), fired("rush_mcv_garrison"),
             fired("rush_mcv_first_wave"), fired("duel_opening_raid"), result.militaryBuilt, result.mcvWorkerLoss,
-            result.mcvRecoveredWorkers, static_cast<unsigned long long>(result.digest));
+            result.mcvRecoveredWorkers,
+            static_cast<unsigned long long>(result.digest));
     return result;
 }
 

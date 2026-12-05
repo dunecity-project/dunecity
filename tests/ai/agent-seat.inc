@@ -318,6 +318,9 @@ class Session : private SeatAudit {
     bool ended=false;
     bool scriptedRusher=false;
     Uint32 lastScriptedSample=UINT32_MAX;
+    int scriptedCohortUnits=0;
+    Coord scriptedCohortOrigin=Coord::Invalid();
+    Json scriptedCohortGrants=Json::array();
     using File=std::unique_ptr<FILE,decltype(&std::fclose)>;
     File input{nullptr,&std::fclose}, output{nullptr,&std::fclose};
     std::ofstream log;
@@ -433,6 +436,22 @@ class Session : private SeatAudit {
         result["research_only"]=true;
         result["units"]=std::move(units); result["enemy_units"]=std::move(enemies);
         result["visible_frontier"]=std::move(frontier);
+        if(scriptedCohortUnits) {
+            unsigned controllers=0, livePlayers=0;
+            for(const auto& info:game.getGameInitSettings().getHouseInfoList()) {
+                controllers+=unsigned(info.playerInfoList.size());
+                if(const auto* owner=game.getHouse(info.houseID)) livePlayers+=unsigned(owner->getPlayerList().size());
+            }
+            if(controllers!=2 || livePlayers!=2)
+                throw std::runtime_error("fixed pressure needs exactly two real registered controllers");
+            result["controller_count"]=controllers; result["live_player_count"]=livePlayers;
+            result["non_cohort_army"]="ordinary native AI";
+            Json spec=Json::object(); spec["units"]=scriptedCohortUnits;
+            spec["source"]="test-fixture-grant; never canonical evidence";
+            spec["seconds"]=scriptedCohortUnits==6 ? Json::Array{200} : Json::Array{330,390};
+            result["fixture_cohort_spec"]=std::move(spec);
+            result["fixture_grants"]=scriptedCohortGrants;
+        }
         return result;
     }
     bool visible(const ObjectBase* object) const {
@@ -958,7 +977,7 @@ class Session : private SeatAudit {
         return s;
     }
     Uint8 issuerID() const {
-        return observer ? partner->getPlayerID() : pLocalPlayer->getPlayerID();
+        return observer || scriptedCohortUnits ? partner->getPlayerID() : pLocalPlayer->getPlayerID();
     }
     void command(CMDTYPE type, Uint32 id) { Command(issuerID(),type,id).executeCommand(); }
     Json editPlans(ConstructionYard* yard,const Json& o) {
@@ -1017,12 +1036,61 @@ class Session : private SeatAudit {
         }
         return result;
     }
+    void grantScriptedCohort(int wave) {
+        if(!scriptedRusher || !scriptedCohortUnits)
+            throw std::runtime_error("cohort grants require the explicitly configured research-only test-script fixture");
+        const int limit=scriptedCohortUnits==6 ? 1 : 2;
+        if(wave<0 || wave>=limit || wave!=int(scriptedCohortGrants.items().size()))
+            throw std::runtime_error("cohort grant is out of sequence");
+        const int seconds=scriptedCohortUnits==6 ? 200 : wave==0 ? 330 : 390;
+        if(game.getGameCycleCount()<Uint32(MILLI2CYCLES(seconds*1000)))
+            throw std::runtime_error("cohort is not due");
+        const int item=house.getHouseID()==HOUSE_HARKONNEN ? Unit_Quad : Unit_Trike;
+        std::array<Coord,10> positions;
+        Json grant=Json::object(), ids=Json::array();
+        int value=0;
+        for(int i=0;i<scriptedCohortUnits;++i) {
+            auto* unit=house.createUnit(item,true);
+            Coord at=Coord::Invalid();
+            // Research-only scenario setup beside the actor's original MCV.
+            // No enemy position is consulted; prefer rock and never a bloom.
+            for(int terrain=0;terrain<2 && at.isInvalid();++terrain)
+              for(int radius=0;radius<=8 && at.isInvalid();++radius)
+                for(int dy=-radius;dy<=radius && at.isInvalid();++dy)
+                  for(int dx=-radius;dx<=radius;++dx) {
+                    if(std::max(std::abs(dx),std::abs(dy))!=radius) continue;
+                    const Coord p=scriptedCohortOrigin+Coord(dx,dy);
+                    if(!currentGameMap->tileExists(p.x,p.y)
+                        || std::find(positions.begin(),positions.begin()+i,p)!=positions.begin()+i) continue;
+                    const auto* tile=currentGameMap->getTile(p.x,p.y);
+                    if((terrain==0)!=tile->isRock() || tile->isSpiceBloom() || tile->isSpecialBloom()
+                        || !unit->canPass(p.x,p.y)) continue;
+                    at=p; break;
+                  }
+            if(at.isInvalid()) throw std::runtime_error("fixed cohort fixture has no legal deployment space");
+            positions[i]=at; unit->deploy(at); ids.push(int(unit->getObjectID()));
+            value+=game.objectData.data[item][unit->getProductionHouseID()].price;
+        }
+        grant["wave"]=wave; grant["cycle"]=int(game.getGameCycleCount());
+        grant["units"]=std::move(ids); grant["value"]=value;
+        grant["origin"]=point(scriptedCohortOrigin); scriptedCohortGrants.push(std::move(grant));
+        SDL_Log("TEST_SCRIPT_COHORT: house=%d wave=%d count=%d value=%d cycle=%u origin=%d,%d",
+            house.getHouseID(),wave,scriptedCohortUnits,value,game.getGameCycleCount(),
+            scriptedCohortOrigin.x,scriptedCohortOrigin.y);
+    }
+
     Json order(const Json& o) {
         Json r=Json::object(); r["ok"]=false;
         try {
             if(hasEnded()) throw std::runtime_error("game has ended");
-            if(!agentBuild) throw std::runtime_error("build capabilities belong to QuantBot in none mode");
+            if(!agentBuild && !scriptedCohortUnits) throw std::runtime_error("build capabilities belong to QuantBot in none mode");
             auto op=o.at("op").text();
+            if(scriptedCohortUnits && op!="test_cohort" && op!="move" && op!="attack" && op!="hold")
+                throw std::runtime_error("fixed pressure delegates all economic commands to its native controller");
+            if(op=="test_cohort") {
+                grantScriptedCohort(o.at("wave").integer());
+                r["ok"]=true; return r;
+            }
             if(op=="deploy") {
                 const int id=o.at("unit").integer();
                 auto* mcv=id<0 ? nullptr : dynamic_cast<MCV*>(game.getObjectManager().getObject(Uint32(id)));
@@ -1173,7 +1241,13 @@ public:
         :game(g),house(*g.getHouse(id)),auditRegistration(&house,this),endCycle(end) {
         gameID=std::getenv("AGENT_SEAT_GAME_ID") ? std::getenv("AGENT_SEAT_GAME_ID") : std::to_string(g.getGameInitSettings().getRandomSeed());
         preset=presetFromEnv(secondary ? "AGENT_SEAT_OPPONENT_PRESET" : "AGENT_SEAT_PRESET");
-        if(observer) {
+        scriptedRusher=preset=="scripted-rusher";
+        if(const char* configured=std::getenv("AGENT_SEAT_TEST_COHORT_UNITS")) {
+            if(!scriptedRusher || (std::string(configured)!="6" && std::string(configured)!="10"))
+                throw std::runtime_error("fixed cohorts require the six/ten-unit research-only preset");
+            scriptedCohortUnits=std::stoi(configured);
+        }
+        if(observer || scriptedCohortUnits) {
             if(!game.isObserving() || pLocalHouse || !pLocalPlayer || pLocalPlayer->getHouse())
                 throw std::runtime_error("observer seats need the houseless local observer");
         } else if(!pLocalPlayer || pLocalPlayer->getHouse()!=&house) {
@@ -1181,12 +1255,18 @@ public:
         }
         for(const auto& p:house.getPlayerList()) if(auto* bot=dynamic_cast<QuantBot*>(p.get())) partner=bot;
         if(!partner) throw std::runtime_error("agent seat needs its QuantBot partner");
-        scriptedRusher=preset=="scripted-rusher";
-        agentBuild=preset=="builder" || scriptedRusher;
+        agentBuild=preset=="builder" || (scriptedRusher && !scriptedCohortUnits);
         if(const char* floor=std::getenv("AGENT_SEAT_CREDIT_FLOOR")) creditFloor=std::max(0,std::stoi(floor));
-        if(scriptedRusher && (secondary || observer || !dynamic_cast<HumanPlayer*>(pLocalPlayer)
+        if(scriptedRusher && (secondary || observer || (!scriptedCohortUnits && !dynamic_cast<HumanPlayer*>(pLocalPlayer))
                 || creditFloor!=0 || !game.getGameInitSettings().getGameOptions().fogOfWar))
-            throw std::runtime_error("scripted-rusher requires the primary human seat, fog and zero credit floor; never a canonical observer/versus preset");
+            throw std::runtime_error("scripted-rusher needs its explicit research controller, fog and zero credit floor");
+        if(scriptedCohortUnits) {
+            for(const auto* unit:unitList)
+                if(unit->getItemID()==Unit_MCV && unit->getOwner()==&house)
+                    scriptedCohortOrigin=unit->getLocation();
+            if(scriptedCohortOrigin.isInvalid())
+                throw std::runtime_error("fixed cohort fixture needs the actor's original MCV");
+        }
         beginMetrics();
         for(int i=ItemID_FirstID;i<Num_ItemID;++i) {
             lossBaseline[i]=initialLosses[i]=house.getNumLostItems(i);

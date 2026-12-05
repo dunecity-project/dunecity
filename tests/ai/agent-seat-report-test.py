@@ -296,7 +296,8 @@ class McvCollectionEdges(unittest.TestCase):
             runtime = root / 'runtime.json'
             runtime.write_text(json.dumps({'source': 'native-pin-not-script-head'}))
             args = SimpleNamespace(root=root, results=root / 'native-pin-not-script-head',
-                                   source_pin='native-pin-not-script-head', runtime=runtime, build_dir=root / 'build')
+                                   source_pin='native-pin-not-script-head', runtime=runtime, build_dir=root / 'build',
+                                   cell=None)
             def child(command, **unused):
                 # No game: model only the real CLI's source-pin/output routing.
                 pin = json.loads(Path(command[command.index('--runtime') + 1]).read_text())['source'] \
@@ -322,9 +323,9 @@ class McvCollectionEdges(unittest.TestCase):
                 case = driver.cell_spec(index)
                 rows = []
                 for comparison in ('ordinary', 'pressure6', 'pressure10'):
-                    for arm in ('off', 'on'):
+                    for arm in driver.ARMS:
                         censored = index == 0 and comparison == 'pressure6' and arm == 'on'
-                        quantbot = dict(army_value_at_minutes={'5': 1500}, first_main_wave={'seconds': 400},
+                        quantbot = dict(army_value_at_minutes={'3': 1500, '5': 1500, '8': 1500}, first_main_wave={'seconds': 400},
                             income_at_minutes={'10': {'gross_received': 1000}},
                             survival_at_minutes={'8': {'construction_yards': 1},
                                                  '12': None if censored else {'construction_yards': 1}})
@@ -338,7 +339,51 @@ class McvCollectionEdges(unittest.TestCase):
                     self.assertRaisesRegex(AssertionError, 'incomparable censored'):
                 driver.report(SimpleNamespace(results=root))
             failures = json.loads((root / 'screen-report.json').read_text())['failures']
-            self.assertFalse(any('did not prevent' in failure for failure in failures))
+            self.assertFalse(any('CY12 regressed' in failure for failure in failures))
+
+    def test_six_unit_still_requires_half_loss_reduction_not_ten_plus_ten(self):
+        driver = self.driver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for index in range(12):
+                case = driver.cell_spec(index)
+                rows = []
+                for units in (6, 10):
+                    for arm in driver.ARMS:
+                        quantbot = dict(survival_at_minutes={'8': {'construction_yards': 1},
+                            '12': {'construction_yards': int(index < 10)}})
+                        rows.append(dict(case=case, comparison='pressure' + str(units), arm=arm, quantbot=quantbot,
+                            quantbot_win=False, opponent_early_wave_activated=True, opponent_wave_recipe_fulfilled=True))
+                output = root / 'defence' / case['id'] / 'rows.json'
+                output.parent.mkdir(parents=True)
+                output.write_text(json.dumps(rows))
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    self.assertRaisesRegex(AssertionError, '6-unit:did not prevent half'):
+                driver.report(SimpleNamespace(results=root), pressure_only=True)
+            failures = json.loads((root / 'defence-report.json').read_text())['failures']
+            self.assertEqual(len(failures), 1)
+            self.assertTrue(failures[0].startswith('6-unit:did not prevent half'))
+
+    def test_houseless_script_scores_native_actor_team_not_global_observer_loss(self):
+        controller = self.driver().load_module('mcv_outcome_edges', Path(__file__).with_name('scripted_rusher.py'))
+        terminal = dict(cycle=600, outcome='lost')
+        summary = dict(final=[dict(event='game_summary', cycle=600, data=dict(winner_team=7,
+            houses={'0': dict(team=3, alive=0), '1': dict(team=7, alive=1)}))])
+        self.assertEqual(controller._native_outcome(summary, 1, terminal), 'won')
+        self.assertEqual(controller._native_outcome(summary, 0, terminal), 'lost')
+        data = summary['final'][0]['data']
+        data['winner_team'] = -1  # Native elimination can precede global finalisation.
+        self.assertEqual(controller._native_outcome(summary, 1, terminal), 'won')
+        data['houses'] = {'0': dict(team=7, alive=1), '1': dict(team=3, alive=0)}
+        self.assertEqual(controller._native_outcome(summary, 0, terminal), 'won')
+        self.assertEqual(controller._native_outcome(summary, 1, terminal), 'lost')
+        data['houses']['1']['alive'] = 1
+        self.assertEqual(controller._native_outcome(summary, 0, dict(cycle=600, outcome='time_limit')), 'time_limit')
+        with self.assertRaisesRegex(RuntimeError, 'without native team-elimination evidence'):
+            controller._native_outcome(summary, 0, terminal)
+        with self.assertRaisesRegex(RuntimeError, 'does not match the terminal cycle'):
+            controller._native_outcome(summary, 0, dict(cycle=601, outcome='time_limit'))
+
 
 
 if __name__ == '__main__':

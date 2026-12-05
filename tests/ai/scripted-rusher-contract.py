@@ -95,8 +95,11 @@ def main():
                 raise AssertionError('Canonical builder/none acquired test-script authority')
             mcv = initial['mcvs'][0]
             rejected_without_world_change(game, dict(op='move',unit=mcv['id'],at=mcv['at']))
+            game.advance_cycles(125)
+            rejected_without_world_change(game, dict(op='test_cohort', wave=0))
             finish(game,directory)
-        evidence.append(dict(preset=preset, forbidden_move_rejected=True, native_digest_unchanged=True))
+        evidence.append(dict(preset=preset, forbidden_move_rejected=True, forbidden_cohort_rejected=True,
+                             native_digest_unchanged=True))
     directory = args.results/'scripted-rusher'
     with Game(results=directory, preset='scripted-rusher', **base) as game:
         state = game.state
@@ -105,6 +108,8 @@ def main():
             raise AssertionError('The hidden-target negative fixture starts with visible enemies')
         if state['house'] != 0 or state['partner']['ownership']['army.control'] != 'test-script':
             raise AssertionError('Wrong actual native script side/authority')
+        rejected_without_world_change(game, dict(op='test_cohort', wave=0))
+        state = game.advance_cycles(125)
         scout = next(u for u in state['scripted_rusher']['units'] if u['military'])
         original = list(scout['at'])
         hidden = [state['map'][0]-1-original[0],state['map'][1]-1-original[1]]
