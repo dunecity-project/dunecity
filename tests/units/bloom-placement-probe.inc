@@ -66,9 +66,10 @@ void factoryDeployment(Game& game) {
         own->placeStructure(NONE_ID, Structure_LightFactory, origin.x, origin.y, true, true));
     require(factory != nullptr, "factory fixture missing");
     factory->setDestination(Coord::Invalid().x, Coord::Invalid().y);
+    game.randomGen.setSeed(8224);
     auto* witness = own->createUnit(Unit_Trike, false);
     require(witness != nullptr, "cannot create deployment witness");
-    Random order(8224);
+    Random order = game.randomGen;
     const Coord first = currentGameMap->findDeploySpot(witness, origin, order, Coord::Invalid(), factory->getStructureSize());
     witness->cancelDeployment();
     const auto controlSeed = order.getSeed();
@@ -99,8 +100,9 @@ void factoryDeployment(Game& game) {
     SDL_Log("BLOOM_PLACEMENT_FACTORY: control=%d,%d safe=%d,%d bloom=intact health=%d",
             first.x, first.y, safe->getX(), safe->getY(), safe->getHealth().lround());
     bloom->setType(Terrain_SpecialBloom);
+    game.randomGen.setSeed(8224);
     witness = own->createUnit(Unit_Trike, false);
-    Random bonusOrder(8224);
+    Random bonusOrder = game.randomGen;
     require(currentGameMap->findDeploySpot(witness, origin, bonusOrder, Coord::Invalid(), factory->getStructureSize()) == first,
             "beneficial special bloom was excluded from deployment");
     witness->cancelDeployment();
