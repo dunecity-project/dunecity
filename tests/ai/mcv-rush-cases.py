@@ -2,6 +2,7 @@
 """MCV-only native opening, scope and paired city-rush cases; no model calls."""
 import argparse
 import configparser
+import gzip
 import fcntl
 from functools import wraps
 import hashlib
@@ -18,6 +19,7 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 SWITCHES = ('RushMcvArmySpending', 'RushMcvGarrison', 'RushMcvFirstWave')
+ARMS = ('off', 'on')
 MAPS = (
     ('penny-revised', '2P - 128x128 - 1v1 - Habbanya-Penny Revised.ini'),
     ('tuono-orac', '2P - 128x128 - 1v1 - Tuono-Orac.ini'),
@@ -261,6 +263,113 @@ def cell_spec(index):
                 seed=42 if house == 'harkonnen' else 43, start='MCV')
 
 
+@single_flight
+def pressure_identity(args):
+    runtime = prepare(args)
+    directory = args.results / 'pressure-identity'
+    receipt = directory / 'receipt.json'
+    if receipt.exists():
+        return json.loads(receipt.read_text())
+    if directory.exists():
+        raise RuntimeError('A failed identity attempt is retained; no implicit replay')
+    directory.mkdir()
+    controls = load_module('mcv_identity_controls', ROOT / 'benchmarks/dune-bench/native-controls.py')
+    case = cell_spec(0)
+    fixture, profile, options = (args.results / 'inputs' / name for name in
+                                ('penny-revised-mcv.ini', 'off.ini', 'game-options.ini'))
+    styles_root = Path(runtime['frozen_source']) / 'tests/ai/play-styles'
+    style = os.path.relpath(profile.with_suffix(''), styles_root)
+    from agent_seat import native_launch
+    before = os.environ.copy()
+    try:
+        os.environ.update(BALANCE_GAME_OPTIONS=str(options), BALANCE_DUNECITY_AUDIT='1',
+                          BALANCE_HOUSE_STYLES='0='+style+',1='+style)
+        native = directory / 'ordinary'
+        native.mkdir()
+        ordinary = dict(case, mode='dunecity', game_seed=42, time_limit_seconds=240,
+                        tech=8, credits=2000, map=dict(source=str(fixture), sha256=sha(fixture)))
+        controls.run_plain(ordinary, native, SimpleNamespace(source_root=Path(runtime['frozen_source']),
+            build_dir=Path(runtime['build_dir']), prebuilt_probe=Path(runtime['probe']), timeout=300), native_launch)
+    finally:
+        os.environ.clear()
+        os.environ.update(before)
+    pressure = dict(case, id='identity-pressure6', fixture=str(fixture), fixture_sha256=sha(fixture),
+        style='off', style_file=str(profile), options=str(options), minutes=4, force_units=6,
+        research_only=True, expected_initial=dict(mcvs=1, structures=0, harvesters=0, military_value=0),
+        script_side_style_file=str(profile), script_side_style_sha256=sha(profile), fixed_cohorts=True)
+    manifest = directory / 'manifest.json'
+    save(manifest, dict(controller_sha256=sha(ROOT / 'tests/ai/scripted_rusher.py'), native_audit=True,
+        native_source=runtime['source'], probe_sha256=runtime['probe_sha256'], cases=[pressure]))
+    run([sys.executable, ROOT / 'tests/ai/run-rush-study.py', '--runtime', args.results / 'runtime.json',
+         '--controller', ROOT / 'tests/ai/scripted_rusher.py', '--observer', ROOT / 'tests/ai/rush_measurements.py',
+         '--manifest', manifest, '--style', 'off', '--results', directory / 'pressure'], directory / 'pressure.log')
+    evidence = directory / 'pressure/identity-pressure6'
+    final = json.loads((evidence / 'final-state.json').read_text())
+    until = final['scripted_rusher']['fixture_grants'][0]['cycle']
+    def build_log(game, retained):
+        paths = list((game / 'profile/ai-decisions').glob('*/events.jsonl*')) + list(retained.glob('*.jsonl.gz'))
+        result = []
+        for path in paths:
+            opener = gzip.open if path.suffix == '.gz' else open
+            with opener(path, 'rt') as stream:
+                for line in stream:
+                    event = json.loads(line)
+                    if event.get('house') != 0 or event['cycle'] >= until \
+                            or event['event'] not in ('production_order', 'object_built'):
+                        continue
+                    data = event['data']
+                    result.append([event['cycle'], event['event'],
+                                   {key: data[key] for key in ('builder', 'item', 'accepted', 'rule', 'object', 'x', 'y')
+                                    if key in data}])
+        return result
+    ordinary_log = build_log(directory / 'ordinary/game', directory / 'no-retained-events')
+    pressure_log = build_log(evidence / 'native/game', evidence / 'retained-ai-events')
+    save(directory / 'ordinary-build-log.json', ordinary_log)
+    save(directory / 'pressure-build-log.json', pressure_log)
+    if ordinary_log != pressure_log or not any(69 <= row[0]*.016 <= 72 and row[2].get('item') == 7
+            and row[2].get('rule') == 'duel_opening' for row in pressure_log):
+        raise AssertionError('Pressure changed the OFF target opening before its first native grant')
+    result = dict(native_source=runtime['source'], controllers=final['scripted_rusher']['controller_count'],
+                  live_players=final['scripted_rusher']['live_player_count'], first_grant_cycle=until,
+                  identical_build_log=pressure_log)
+    save(receipt, result)
+    print('MCV_PRESSURE_IDENTITY_PASS two real controllers; identical pre-grant OFF opening', flush=True)
+    return result
+
+
+@single_flight
+def pressure_outcome(args):
+    runtime = prepare(args)
+    directory = args.results / 'pressure-outcome'
+    receipt = directory / 'receipt.json'
+    if receipt.exists():
+        return json.loads(receipt.read_text())
+    if directory.exists():
+        raise RuntimeError('A failed outcome attempt is retained; no implicit replay')
+    directory.mkdir()
+    case = cell_spec(4)
+    fixture = args.results / 'inputs' / (case['map'] + '-mcv.ini')
+    profile = args.results / 'inputs/off.ini'
+    pressure = dict(case, id='outcome-pressure6', fixture=str(fixture), fixture_sha256=sha(fixture),
+        style='off', style_file=str(profile), options=str(args.results / 'inputs/game-options.ini'),
+        minutes=12, force_units=6, fixed_cohorts=True, research_only=True,
+        expected_initial=dict(mcvs=1, structures=0, harvesters=0, military_value=0),
+        script_side_style_file=str(profile), script_side_style_sha256=sha(profile))
+    case_path = directory / 'case.json'
+    save(case_path, pressure)
+    controller = load_module('mcv_outcome_controller', ROOT / 'tests/ai/scripted_rusher.py')
+    result = controller.run(args.results / 'runtime.json', case_path, directory / 'game')
+    terminal = result['terminal']
+    native = json.loads((Path(result['native_directory']) / 'game/summary.json').read_text())
+    expected = controller._native_outcome(native, 1 - result['target_house'],
+        dict(cycle=terminal['cycle'], outcome=terminal['api_outcome']))
+    if expected not in ('won', 'lost') or terminal['rusher_outcome'] != expected:
+        raise AssertionError('Reported script-actor outcome differs from actual native team/survival')
+    save(receipt, result['terminal'])
+    print('MCV_PRESSURE_OUTCOME_PASS', result['terminal'], flush=True)
+    return result['terminal']
+
+
 def assert_literal_mcv(metrics):
     for house in metrics['houses'].values():
         initial = house['initial_native']
@@ -269,10 +378,11 @@ def assert_literal_mcv(metrics):
             raise AssertionError('Actual native cycle0 was not the literal MCV-only start')
 
 
-def screen_cell(args):
+def screen_cell(args, pressure_only=False):
     runtime = prepare(args)
     case = cell_spec(args.cell)
-    directory = args.results / 'screen' / case['id']
+    group = 'defence' if pressure_only else 'ordinary' if getattr(args, 'ordinary_only', False) else 'screen'
+    directory = args.results / group / case['id']
     directory.mkdir(parents=True, exist_ok=True)
     completed = directory / 'rows.json'
     if completed.exists():
@@ -286,7 +396,7 @@ def screen_cell(args):
     options = args.results / 'inputs/game-options.ini'
     target_id = 0 if case['house'] == 'harkonnen' else 1
     rows = []
-    for arm in ('off', 'on'):
+    for arm in (() if pressure_only else ARMS):
         profile = args.results / 'inputs' / (arm + '.ini')
         plain_dir = directory / 'ordinary' / arm
         record = plain_dir / 'measured-result.json'
@@ -319,15 +429,16 @@ def screen_cell(args):
         save(record, row)
         study.compact_evidence(plain_dir)
         rows.append(row)
-    for units, minutes in ((6, 12), (10, 20)):
+    for units, minutes in (() if getattr(args, 'ordinary_only', False) else ((6, 12), (10, 20))):
         pressure = directory / ('pressure' + str(units))
-        for arm in ('off', 'on'):
+        for arm in ARMS:
             pressure_case = dict(case, id='rush-' + case['id'] + '-' + arm + '-' + str(units), fixture=str(fixture),
                 fixture_sha256=sha(fixture), style=arm, style_file=str(args.results / 'inputs' / (arm + '.ini')),
                 options=str(options), minutes=minutes, force_units=units, research_only=True,
                 expected_initial=dict(mcvs=1, structures=0, harvesters=0, military_value=0))
-            support = args.results / 'inputs/script-support.ini'
+            support = args.results / 'inputs/off.ini'
             pressure_case.update(script_side_style_file=str(support), script_side_style_sha256=sha(support))
+            pressure_case['fixed_cohorts'] = True
             if units == 10:
                 pressure_case.update(wave_count=2, activation_spec=dict(minimum_units=8, maximum_units=12,
                     wave_deadlines_seconds=[480, 900]))
@@ -346,39 +457,46 @@ def screen_cell(args):
             assert_literal_mcv(dict(houses=row['all_houses']))
             rows.append(row)
     save(completed, rows)
-    print('MCV_CELL_COMPLETE', args.cell, case['id'], 'six native games; MODEL_CALLS0', flush=True)
+    print('MCV_CELL_COMPLETE', args.cell, case['id'], len(rows), 'native games; MODEL_CALLS0', flush=True)
     return rows
 
 
 @single_flight
-def screen(args):
+def screen(args, pressure_only=False):
     # Two subprocesses at a time, not threads mutating shared launch environment.
     # Collect every declared cell even if another fails; never kill a native game.
     from concurrent.futures import ThreadPoolExecutor
     prepare(args)
-    if all((args.results / 'screen' / cell_spec(index)['id'] / 'rows.json').is_file() for index in range(12)):
+    if pressure_only:
+        pressure_identity(args)
+    ordinary_only = getattr(args, 'ordinary_only', False)
+    group = 'defence' if pressure_only else 'ordinary' if ordinary_only else 'screen'
+    indices = tuple(range(12)) if args.cell is None else (args.cell,)
+    if all((args.results / group / cell_spec(index)['id'] / 'rows.json').is_file() for index in indices):
         return
-    marker = args.results / 'screen-attempt.json'
+    marker = args.results / (group + '-attempt.json')
     if marker.exists():
         raise RuntimeError('Earlier combined attempt is incomplete; preserve it, do not replay failed games')
-    save(marker, dict(source=args.source_pin, cases=[cell_spec(index)['id'] for index in range(12)],
-                      games=72, native_workers=2, model_calls=0))
+    games = len(indices) * len(ARMS) * (2 if pressure_only else 1 if ordinary_only else 3)
+    save(marker, dict(source=args.source_pin, cases=[cell_spec(index)['id'] for index in indices],
+                      games=games, native_workers=min(2, len(indices)), model_calls=0))
     def collect(index):
-        command = [sys.executable, Path(__file__), '--mode', 'cell', '--cell', str(index),
+        mode = 'defence-cell' if pressure_only else 'ordinary-cell' if ordinary_only else 'cell'
+        command = [sys.executable, Path(__file__), '--mode', mode, '--cell', str(index),
                    '--build-dir', args.build_dir, '--results', args.root]
         if args.runtime:
             command.extend(('--runtime', args.runtime))
-        path = args.results / 'screen' / (str(index) + '.launcher.log')
+        path = args.results / group / (str(index) + '.launcher.log')
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open('w') as log:
             return subprocess.run([str(arg) for arg in command], stdout=log, stderr=subprocess.STDOUT).returncode
     with ThreadPoolExecutor(max_workers=2) as pool:
-        codes = list(pool.map(collect, range(12)))
-    failed = [index for index, code in enumerate(codes)
-              if code or not (args.results / 'screen' / cell_spec(index)['id'] / 'rows.json').is_file()]
+        codes = list(pool.map(collect, indices))
+    failed = [index for index, code in zip(indices, codes)
+              if code or not (args.results / group / cell_spec(index)['id'] / 'rows.json').is_file()]
     if failed:
         raise RuntimeError('Incomplete native cells (evidence retained, not scores): ' + str(failed))
-    print('MCV_SCREEN_COLLECTED72 MODEL_CALLS0', flush=True)
+    print('MCV_SCREEN_COLLECTED', games, 'MODEL_CALLS0', flush=True)
 
 
 def check_cell(args):
@@ -400,39 +518,51 @@ def median(values):
     return None if not values else statistics.median(values)
 
 
-def report(args):
+def report(args, pressure_only=False):
     rows = []
     for index in range(12):
-        path = args.results / 'screen' / cell_spec(index)['id'] / 'rows.json'
+        path = args.results / ('defence' if pressure_only else 'screen') / cell_spec(index)['id'] / 'rows.json'
         rows.extend(json.loads(path.read_text()))
     result, failures = [], []
     for tier in TIERS:
-        ordinary = [row for row in rows if row['comparison'] == 'ordinary' and row['case']['difficulty'] == tier]
-        off = {row['case']['id']: row for row in ordinary if row['arm'] == 'off'}
-        on = [row for row in ordinary if row['arm'] == 'on']
-        ratios = []
-        for row in on:
-            before = off[row['case']['id']]['quantbot']['income_at_minutes']['10']
-            after = row['quantbot']['income_at_minutes']['10']
-            if before is not None and after is not None and before['gross_received']:
-                ratios.append(after['gross_received'] / before['gross_received'])
-        summary = dict(difficulty=tier, ordinary_off_wins=sum(row['quantbot_win'] for row in off.values()),
-            ordinary_on_wins=sum(row['quantbot_win'] for row in on), n=4,
-            army5_on=median(row['quantbot']['army_value_at_minutes']['5'] for row in on),
-            paired_income10_ratio=median(ratios), paired_income10_observations=len(ratios), pressure={})
-        if summary['ordinary_on_wins'] < summary['ordinary_off_wins']:
-            failures.append(tier + ':ordinary wins regressed')
-        if summary['army5_on'] is None or summary['army5_on'] < 1000:
-            failures.append(tier + ':army@5 below1000')
-        if summary['paired_income10_ratio'] is None or summary['paired_income10_ratio'] < .9:
-            failures.append(tier + ':income@10 below90%OFF')
-        for row in on:
-            wave = row['quantbot']['first_main_wave']
-            if wave is None or not 360 <= wave['seconds'] <= 480:
-                failures.append(tier + ':' + row['case']['id'] + ':ordinary first wave outside6–8min')
+        summary = dict(difficulty=tier, n=4, pressure={})
+        if not pressure_only:
+            ordinary = [row for row in rows if row['comparison'] == 'ordinary' and row['case']['difficulty'] == tier]
+            samples = {arm: [row for row in ordinary if row['arm'] == arm] for arm in ARMS}
+            income_ratios = {}
+            for reference in ('off',):
+                paired = {row['case']['id']: row for row in samples[reference]}
+                ratios = []
+                for row in samples['on']:
+                    before = paired[row['case']['id']]['quantbot']['income_at_minutes']['10']
+                    after = row['quantbot']['income_at_minutes']['10']
+                    if before is not None and after is not None and before['gross_received']:
+                        ratios.append(after['gross_received'] / before['gross_received'])
+                income_ratios[reference] = dict(ratio=median(ratios), n=len(ratios))
+            summary['ordinary'] = {arm: dict(wins=sum(row['quantbot_win'] for row in sample),
+                army={minute: median(row['quantbot']['army_value_at_minutes'][minute] for row in sample)
+                      for minute in ('3', '5', '8')},
+                waves=[row['quantbot']['first_main_wave'] for row in sample])
+                for arm, sample in samples.items()}
+            summary.update(ordinary_off_wins=summary['ordinary']['off']['wins'],
+                ordinary_on_wins=summary['ordinary']['on']['wins'],
+                army5_on=summary['ordinary']['on']['army']['5'],
+                paired_income10_ratio=income_ratios['off']['ratio'],
+                paired_income10_observations=income_ratios['off']['n'])
+            if summary['ordinary_on_wins'] < summary['ordinary_off_wins']:
+                failures.append(tier + ':ordinary wins regressed')
+            if summary['army5_on'] is None or summary['army5_on'] < 1000:
+                failures.append(tier + ':army@5 below1000')
+            for reference, income in income_ratios.items():
+                if income['ratio'] is None or income['ratio'] < .9:
+                    failures.append(tier + ':income@10 below90%' + reference)
+            for row in samples['on']:
+                wave = row['quantbot']['first_main_wave']
+                if wave is None or not 360 <= wave['seconds'] <= 480:
+                    failures.append(tier + ':' + row['case']['id'] + ':ordinary first wave outside6–8min')
         for units in (6, 10):
             arms = {}
-            for arm in ('off', 'on'):
+            for arm in ARMS:
                 sample = [row for row in rows if row['comparison'] == 'pressure' + str(units)
                           and row['case']['difficulty'] == tier and row['arm'] == arm]
                 arms[arm] = dict(n=len(sample), wins=sum(row['quantbot_win'] for row in sample),
@@ -440,9 +570,9 @@ def report(args):
                     full_recipe=sum(row['opponent_wave_recipe_fulfilled'] for row in sample),
                     cy={}, censored={})
                 for minute in ('8', '12'):
-                    samples = [row['quantbot']['survival_at_minutes'][minute] for row in sample]
-                    arms[arm]['cy'][minute] = sum(value is not None and value['construction_yards'] > 0 for value in samples)
-                    arms[arm]['censored'][minute] = sum(value is None for value in samples)
+                    snapshots = [row['quantbot']['survival_at_minutes'][minute] for row in sample]
+                    arms[arm]['cy'][minute] = sum(value is not None and value['construction_yards'] > 0 for value in snapshots)
+                    arms[arm]['censored'][minute] = sum(value is None for value in snapshots)
                 arms[arm]['valid'] = (arms[arm]['n'] == 4 and arms[arm]['early_first_cohort'] == 4
                                       and arms[arm]['full_recipe'] == 4)
                 if not arms[arm]['valid']:
@@ -451,36 +581,49 @@ def report(args):
             summary['pressure'][str(units)] = arms
         result.append(summary)
     for units in (6, 10):
-        if not all(row['pressure'][str(units)][arm]['valid'] for row in result for arm in ('off', 'on')):
-            continue  # Raw CY observations remain; an incomplete pressure arm earns no defensive score.
-        if any(row['pressure'][str(units)][arm]['censored'][minute]
-               for row in result for arm in ('off', 'on') for minute in ('8', '12')):
-            failures.append(str(units) + '-unit:incomparable censored CY8/CY12 observations')
-            continue  # A pre-endpoint victory or defeat is not a future yard loss.
-        off8 = sum(row['pressure'][str(units)]['off']['cy']['8'] for row in result)
-        on8 = sum(row['pressure'][str(units)]['on']['cy']['8'] for row in result)
-        off12 = sum(row['pressure'][str(units)]['off']['cy']['12'] for row in result)
-        on12 = sum(row['pressure'][str(units)]['on']['cy']['12'] for row in result)
-        if on8 < off8 or 12 - on12 > (12 - off12) // 2:
-            failures.append(str(units) + '-unit:did not prevent half the freshOFF CY12 losses without CY8 regression')
+        for reference in ('off',):
+            compared = (reference, 'on')
+            if not all(row['pressure'][str(units)][arm]['valid'] for row in result for arm in compared):
+                continue
+            if any(row['pressure'][str(units)][arm]['censored'][minute]
+                   for row in result for arm in compared for minute in ('8', '12')):
+                failures.append(str(units) + '-unit:' + reference + ':incomparable censored CY8/CY12 observations')
+                continue
+            # Six-unit pressure keeps the original loss-reduction/CY8 bar.
+            if units == 6:
+                off8 = sum(row['pressure']['6'][reference]['cy']['8'] for row in result)
+                on8 = sum(row['pressure']['6']['on']['cy']['8'] for row in result)
+                off12 = sum(row['pressure']['6'][reference]['cy']['12'] for row in result)
+                on12 = sum(row['pressure']['6']['on']['cy']['12'] for row in result)
+                if on8 < off8 or 12 - on12 > (12 - off12) // 2:
+                    failures.append('6-unit:did not prevent half the freshOFF CY12 losses without CY8 regression')
+                continue
+            # Main revised only 10+10 to no CY8/CY12 regression.
+            for minute in ('8', '12'):
+                before = sum(row['pressure'][str(units)][reference]['cy'][minute] for row in result)
+                after = sum(row['pressure'][str(units)]['on']['cy'][minute] for row in result)
+                if after < before:
+                    failures.append(str(units) + '-unit:CY' + minute + ' regressed against ' + reference)
     output = dict(table=result, failures=failures, rows=rows, model_calls=0, cost_usd=0,
                   pressure_valid=all(row['pressure'][str(units)][arm]['valid']
-                                     for row in result for units in (6, 10) for arm in ('off', 'on')),
+                                     for row in result for units in (6, 10) for arm in ARMS),
                   limitation='12-cell screen, not all48 map/house/start interactions. Censored CY samples are not invented.')
-    save(args.results / 'screen-report.json', output)
+    save(args.results / ('defence-report.json' if pressure_only else 'screen-report.json'), output)
     print(json.dumps(result, indent=2), flush=True)
     if failures:
         raise AssertionError('; '.join(failures))
 
 
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--mode', required=True, choices=('prepare', 'opening', 'scope', 'army', 'garrison', 'wave', 'cell', 'cell-check', 'screen', 'report'))
+    parser.add_argument('--mode', required=True, choices=('prepare', 'opening', 'scope', 'army', 'garrison', 'wave', 'cell', 'cell-check', 'screen', 'report', 'pressure-identity', 'pressure-outcome', 'defence-cell', 'defence-screen', 'defence-report', 'ordinary-cell', 'ordinary-screen'))
     parser.add_argument('--runtime', type=Path, default=os.environ.get('MCV_RUSH_RUNTIME'))
     parser.add_argument('--build-dir', required=True, type=Path)
     parser.add_argument('--results', required=True, type=Path)
     parser.add_argument('--cell', type=int, choices=range(12))
     args = parser.parse_args()
+    args.ordinary_only = args.mode in ('ordinary-cell', 'ordinary-screen')
     args.root = args.results.resolve()
     if args.runtime:
         args.runtime = args.runtime.resolve()
@@ -494,18 +637,22 @@ def main():
         native_group(args, args.mode)
     elif args.mode in ('army', 'garrison', 'wave'):
         check_behaviour(args, args.mode)
-    elif args.mode == 'cell':
+    elif args.mode == 'pressure-identity':
+        pressure_identity(args)
+    elif args.mode == 'pressure-outcome':
+        pressure_outcome(args)
+    elif args.mode in ('cell', 'defence-cell', 'ordinary-cell'):
         if args.cell is None:
             parser.error('--cell is required for a native comparison cell')
-        screen_cell(args)
-    elif args.mode == 'screen':
-        screen(args)
+        screen_cell(args, pressure_only=args.mode == 'defence-cell')
+    elif args.mode in ('screen', 'defence-screen', 'ordinary-screen'):
+        screen(args, pressure_only=args.mode == 'defence-screen')
     elif args.mode == 'cell-check':
         if args.cell is None:
             parser.error('--cell is required for a literal MCV opening check')
         check_cell(args)
     else:
-        report(args)
+        report(args, pressure_only=args.mode == 'defence-report')
     return 0
 
 

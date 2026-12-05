@@ -370,7 +370,9 @@ int runCampaignBalanceProbe() {
     }
     // Use the engine's houseless observer identity. The campaign retains its authored
     // objective house for native mission victory rules, never as the local owner.
-    const bool localSpectator=std::getenv("BALANCE_LOCAL_SPECTATOR")!=nullptr || campaignAiOnly || agentObserver;
+    const bool fixedScriptCohorts = agentPreset=="scripted-rusher" && std::getenv("AGENT_SEAT_TEST_COHORT_UNITS");
+    const bool localSpectator=std::getenv("BALANCE_LOCAL_SPECTATOR")!=nullptr || campaignAiOnly
+        || agentObserver || fixedScriptCohorts;
     init.setLocalSpectator(localSpectator);
     init.setMultiplePlayersPerHouse(!localSpectator);
     std::vector<std::pair<int,int>> roster;

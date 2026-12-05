@@ -962,6 +962,18 @@ if((APPLE OR DUNECITY_LINUX_NATIVE) AND CMAKE_GENERATOR STREQUAL "Ninja")
             dunecity_add_test(headless research NAME quantbot_mcv_rush_report COMMAND ${_mcv_rush_case} --mode report)
             set_tests_properties(quantbot_mcv_rush_report PROPERTIES TIMEOUT 30
                 LABELS "headless;research;ai;mcv-start" FIXTURES_REQUIRED mcv_screen)
+            dunecity_add_test(headless research NAME quantbot_mcv_pressure_identity COMMAND ${_mcv_rush_case} --mode pressure-identity)
+            set_tests_properties(quantbot_mcv_pressure_identity PROPERTIES TIMEOUT 600 PROCESSORS 2
+                LABELS "headless;research;ai;mcv-start" FIXTURES_REQUIRED mcv_runtime FIXTURES_SETUP mcv_pressure_identity)
+            dunecity_add_test(headless research NAME quantbot_mcv_pressure_outcome COMMAND ${_mcv_rush_case} --mode pressure-outcome)
+            set_tests_properties(quantbot_mcv_pressure_outcome PROPERTIES TIMEOUT 600 PROCESSORS 1
+                LABELS "headless;research;ai;mcv-start" FIXTURES_REQUIRED "mcv_runtime;mcv_pressure_identity")
+            dunecity_add_test(headless research NAME quantbot_mcv_defence_screen COMMAND ${_mcv_rush_case} --mode defence-screen)
+            set_tests_properties(quantbot_mcv_defence_screen PROPERTIES TIMEOUT 2400 PROCESSORS 2
+                LABELS "headless;research;ai;mcv-start" FIXTURES_REQUIRED "mcv_qualified;mcv_pressure_identity" FIXTURES_SETUP mcv_defence)
+            dunecity_add_test(headless research NAME quantbot_mcv_defence_report COMMAND ${_mcv_rush_case} --mode defence-report)
+            set_tests_properties(quantbot_mcv_defence_report PROPERTIES TIMEOUT 30
+                LABELS "headless;research;ai;mcv-start" FIXTURES_REQUIRED mcv_defence)
         endif()
         foreach(wave_difficulty IN ITEMS medium hard brutal)
             dunecity_add_test(headless research NAME quantbot_rush_wave_baseline_${wave_difficulty} COMMAND ${Python3_EXECUTABLE}

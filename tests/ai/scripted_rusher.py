@@ -3,12 +3,12 @@
 
 The controller receives only its native player JSON. Both-house minute counters
 are collected separately from run.log AFTER the game; they never guide orders.
-The original six-unit opening is unchanged. Escalated 10/14-unit cases add just
-one fully founded second refinery after the Light Factory and send one or two
-separate, paid-for cohorts. Later recruits gather instead of trickling into an
-earlier cohort. Every departure is witnessed in subsequent native positions.
-The first vehicle scouts visible frontiers. No resources, terrain, health, fog,
-upgrades or game state are injected.
+Legacy cases build and pay for their cohorts. Explicit fixed-cohort cases instead
+use the isolated native test-script fixture: six units at200s, or ten at330/390s,
+beside the rusher's own original MCV. These artificial pressure controls are never
+canonical evidence. Only the declared units are granted: no credits, terrain,
+health, fog or upgrades are changed. Every departure is witnessed in subsequent
+native positions; all attack targets must still be currently visible.
 """
 import argparse
 from dataclasses import dataclass
@@ -30,7 +30,7 @@ class BuildingPlan:
 
 
 class ScriptedRusher:
-    def __init__(self, force_units=6, wave_count=1):
+    def __init__(self, force_units=6, wave_count=1, fixed_cohorts=False):
         # The original study still requires 4–8 in its manifest. The explicitly
         # requested escalation studies 8–12 and 12–16, with a real second cohort.
         if not 4 <= force_units <= 16 or wave_count not in (1, 2):
@@ -38,6 +38,9 @@ class ScriptedRusher:
         self.force_units = force_units
         self.wave_count = wave_count
         self.bounded_waves = force_units > 8 or wave_count > 1
+        if fixed_cohorts and (force_units, wave_count) not in ((6, 1), (10, 2)):
+            raise ValueError('Fixed pressure requires six once or ten twice')
+        self.fixed_cohorts = fixed_cohorts
         self.plan = None
         self.anchor = None
         self.scout = None
@@ -73,25 +76,18 @@ class ScriptedRusher:
                     departed.add(object_id)
             wave['native_departed_units'] = sorted(departed)
 
-    def orders(self, state):
-        view = state['scripted_rusher']
-        if view['research_only'] is not True or state['partner']['ownership']['army.control'] != 'test-script':
-            raise RuntimeError('The distinct native test-script authority is required')
-        self.observe_wave_motion(state)
-        orders = []
+    def construction_orders(self, state, orders):
         buildings = state['buildings']
         yards = [b for b in state['builders'] if b['item'] == 2]
         mcvs = state.get('mcvs', [])
-        if self.anchor is None:
-            self.anchor = list((mcvs or [b for b in buildings if b['item'] == 2])[0]['at'])
+        available = max(0, state['economy']['credits'] - state['committed_credits'])
         if not yards:
             if mcvs and mcvs[0]['can_deploy']:
-                return [dict(op='deploy', unit=mcvs[0]['id'])]
-            if mcvs:
+                orders.append(dict(op='deploy', unit=mcvs[0]['id']))
+            elif mcvs:
                 raise RuntimeError('The measured MCV fixture must have a legal native deployment site')
-            return orders
+            return available
         yard = yards[0]
-        available = max(0, state['economy']['credits'] - state['committed_credits'])
         if self.plan and self.plan.phase == 'building':
             completed = next((b for b in buildings if b['item'] == self.plan.item and b['at'] == self.plan.at), None)
             if completed:
@@ -126,10 +122,40 @@ class ScriptedRusher:
                         available -= w * h * slab['cost']
         if self.plan and self.plan.phase == 'foundations':
             available = max(0, available - self.plan.cost)
+        return available
+
+    def orders(self, state):
+        view = state['scripted_rusher']
+        if view['research_only'] is not True or state['partner']['ownership']['army.control'] != 'test-script':
+            raise RuntimeError('The distinct native test-script authority is required')
+        self.observe_wave_motion(state)
+        orders = []
+        if self.anchor is None:
+            self.anchor = list((state.get('mcvs', []) or [b for b in state['buildings'] if b['item'] == 2])[0]['at'])
+        if self.fixed_cohorts:
+            spec = view['fixture_cohort_spec']
+            if spec['units'] != self.force_units:
+                raise RuntimeError('Native fixed-cohort specification differs from the declared recipe')
+            next_wave = len(view['fixture_grants'])
+            if next_wave < self.wave_count and state['seconds'] >= spec['seconds'][next_wave]:
+                orders.append(dict(op='test_cohort', wave=next_wave))
+        # Fixed cohorts leave construction to the existing native builder rather
+        # than racing its concrete reservations with a second economic planner.
+        available = max(0, state['economy']['credits'] - state['committed_credits']) if self.fixed_cohorts \
+            else self.construction_orders(state, orders)
         troops = [u for u in view['units'] if u['military']]
+        if self.fixed_cohorts:
+            controlled = {unit for grant in view['fixture_grants'] for unit in grant['units']}
+            troops = [unit for unit in troops if unit['id'] in controlled]
         if self.scout is None and troops:
             self.scout = min(u['id'] for u in troops)
         fresh = [unit for unit in troops if unit['id'] not in self.dispatched]
+        if self.fixed_cohorts:
+            grants = view['fixture_grants']
+            wanted = set(grants[len(self.waves)]['units']) if len(self.waves) < len(grants) else set()
+            fresh = [unit for unit in troops if unit['id'] in wanted]
+            if wanted and len(fresh) != self.force_units:
+                raise RuntimeError('A granted cohort was lost before its first native observation; pressure is void')
         if len(self.waves) < self.wave_count and len(fresh) >= self.force_units:
             members = sorted(fresh, key=lambda u: u['id'])[:self.force_units]
             wave = dict(cycle=state['cycle'], seconds=state['seconds'],
@@ -142,12 +168,12 @@ class ScriptedRusher:
                 self.wave = wave
         # Existing ready-base factories may work in parallel. Escalations stop
         # optional training after the declared cohorts; worker recovery remains.
-        for factory in state['builders']:
+        for factory in (() if self.fixed_cohorts else state['builders']):
             if factory['item'] not in (4, 7) or not factory['idle']:
                 continue
             if factory['item'] == 4 and not state['harvesters']:
                 option = self.option(factory, 31)
-            elif self.bounded_waves and len(self.waves) >= self.wave_count:
+            elif self.fixed_cohorts or (self.bounded_waves and len(self.waves) >= self.wave_count):
                 continue
             else:
                 preferred = (36, 43, 42) if factory['item'] == 7 else (41,)
@@ -189,6 +215,27 @@ def save(path, value):
     Path(path).write_text(json.dumps(value, indent=2) + '\n')
 
 
+def _native_outcome(summary, actor_house, terminal):
+    # A fixed-cohort actor is houseless locally: global observer game.won is
+    # not its result. Score the actor's real native team, never that API flag.
+    finals = [row for row in summary['final'] if row['event'] == 'game_summary']
+    if len(finals) != 1 or finals[0]['cycle'] != terminal['cycle']:
+        raise RuntimeError('Native game summary does not match the terminal cycle')
+    data = finals[0]['data']
+    actor_team = data['houses'][str(actor_house)]['team']
+    surviving = {house['team'] for house in data['houses'].values() if house['alive']}
+    winner = data['winner_team']
+    if winner <= 0 and len(surviving) == 1:
+        winner = next(iter(surviving))
+    if winner > 0:
+        return 'won' if winner == actor_team else 'lost'
+    if not surviving:
+        return 'draw'
+    if terminal['outcome'] not in ('time_limit', 'ended'):
+        raise RuntimeError('API claims a result without native team-elimination evidence')
+    return terminal['outcome']
+
+
 def run(runtime_path, case_path, results):
     runtime = json.loads(runtime_path.read_text())
     case = json.loads(case_path.read_text())
@@ -219,19 +266,24 @@ def run(runtime_path, case_path, results):
         mapping[str(rusher_id)] = os.path.relpath(support.with_suffix(''), source/'tests/ai/play-styles')
     if mapping:
         os.environ['BALANCE_HOUSE_STYLES'] = ','.join(key + '=' + value for key, value in mapping.items())
+    fixed_cohorts = bool(case.get('fixed_cohorts'))
+    if fixed_cohorts:
+        os.environ['AGENT_SEAT_TEST_COHORT_UNITS'] = str(case['force_units'])
+    else:
+        os.environ.pop('AGENT_SEAT_TEST_COHORT_UNITS', None)
     sys.path.insert(0, str(source/'tests/ai'))
     from agent_seat import Game
     spec = importlib.util.spec_from_file_location('rusher_native_proof', source/'benchmarks/dune-bench/native-controls.py')
     controls = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(controls)
-    controller = ScriptedRusher(case.get('force_units', 6), case.get('wave_count', 1))
+    controller = ScriptedRusher(case.get('force_units', 6), case.get('wave_count', 1), fixed_cohorts)
     checkpoints = {}
     initial = None
     with Game(Path(runtime['build_dir']), results/'native', preset='scripted-rusher',
               fog=True, credit_floor=0, seed=case['seed'], minutes=case['minutes'],
-              mod='dunecity', house=rusher, partner_difficulty='hard',
+              mod='dunecity', house=rusher, partner_difficulty=case['difficulty'],
               enemy_difficulty=case['difficulty'], swap_starts=bool(case['start_slot']),
-              scenario_sides=target+':1:qBot'+case['difficulty'].title()+','+rusher+':2:qBotHard',
+              scenario_sides=target+':1:qBot'+case['difficulty'].title()+','+rusher+':2:qBot'+case['difficulty'].title(),
               custom_map=case['fixture'], timeout=300,
               extra_args=['--prebuilt-probe', str(probe)], compact_log=True) as game:
         state = initial = game.state
@@ -241,6 +293,9 @@ def run(runtime_path, case_path, results):
                       harvesters=len(initial['harvesters']), military_value=initial['management']['army_value'])
         if actual != expected or initial['fog'] is not True or initial['house'] != rusher_id:
             raise RuntimeError('Wrong actual native start/control: ' + repr(actual))
+        if fixed_cohorts and (initial['scripted_rusher']['controller_count'] != 2
+                             or initial['scripted_rusher']['live_player_count'] != 2):
+            raise RuntimeError('The fixed pressure changed the ordinary two-controller context')
         next_minute = 3750
         with (results/'script-orders.jsonl').open('w') as transcript:
             while not state['done']:
@@ -251,7 +306,8 @@ def run(runtime_path, case_path, results):
                     transcript.flush()
                     if not all(row['ok'] for row in reply['results']):
                         raise RuntimeError('A scripted order was rejected; this game is not a result: ' + repr(reply))
-                state = game.advance_cycles(min(312, next_minute-game.state['cycle']))
+                step = 1 if any(order['op'] == 'test_cohort' for order in orders) else 312
+                state = game.advance_cycles(min(step, next_minute-game.state['cycle']))
                 if state['cycle'] == next_minute:
                     checkpoints[str(next_minute)] = state['digest']
                     next_minute += 3750
@@ -268,7 +324,7 @@ def run(runtime_path, case_path, results):
     # Canonical observer-roster records are intentionally absent in this
     # non-observer mode. Prove the distinct native authority, not a wrong
     # expectation that a human/script preset emits an observer attestation.
-    expected_roles = dict((name, 'agent') for name in
+    expected_roles = dict((name, 'quantbot' if fixed_cohorts else 'agent') for name in
                           ('construction.items', 'construction.placement', 'production.queues', 'research'))
     expected_roles.update({'economy.harvester_movement': 'quantbot',
                            'army.control': 'test-script', 'defence': 'quantbot'})
@@ -282,16 +338,20 @@ def run(runtime_path, case_path, results):
     ack = re.findall(r'HOUSE_STYLE: house=(\d+) style=(\S+) bots=(\d+)', text)
     if sorted(ack) != sorted((house, style, '1') for house, style in mapping.items()):
         raise RuntimeError('Actual baseline per-house style acknowledgement differs')
+    outcome = _native_outcome(json.loads((results/'native/game/summary.json').read_text()), rusher_id, state)
     summary = dict(research_only=True, canonical_benchmark=False, case=case, native_source=runtime['source'],
                    probe_sha256=runtime['probe_sha256'], driver_sha256=digest(__file__), model_calls=0,
                    cost_usd=0, credit_floor=0, initial_native=actual, first_scripted_wave=controller.wave,
                    scripted_waves=controller.waves,
+                   army_source='fixed test-fixture grant' if fixed_cohorts else 'paid native production',
+                   fixture_grants=state['scripted_rusher'].get('fixture_grants', []),
                    founded_buildings=controller.foundations, native_evidence=proof, checkpoints=checkpoints,
-                   terminal=dict(cycle=state['cycle'], seconds=state['seconds'], rusher_outcome=state['outcome'],
+                   terminal=dict(cycle=state['cycle'], seconds=state['seconds'], rusher_outcome=outcome,
+                                 api_outcome=state['outcome'], outcome_source='native_game_summary',
                                  digest=state['digest']), target_house=target_id,
                    native_authority=authority, native_directory=str(results/'native'))
     save(results/'result.json', summary)
-    print('SCRIPTED_RUSH_RESEARCH_COMPLETE', case['id'], state['outcome'], state['seconds'],
+    print('SCRIPTED_RUSH_RESEARCH_COMPLETE', case['id'], outcome, state['seconds'],
           'wave=' + repr(controller.wave), 'MODEL_CALLS0', flush=True)
     return summary
 

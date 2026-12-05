@@ -69,7 +69,7 @@ def read(game_directory, terminal_seconds, *, mode='ordinary', initial_state=Non
     for house in ('0', '1'):
         if 0 not in samples[house]:
             raise RuntimeError('Missing actual native cycle0 start for house'+house)
-    for minute in (3, 5, 8, 10, 12, 16, 20):
+    for minute in (3, 5, 7, 8, 10, 12, 16, 20):
         if minute*60 > terminal_seconds:
             continue
         for house in ('0', '1'):
@@ -81,6 +81,7 @@ def read(game_directory, terminal_seconds, *, mode='ordinary', initial_state=Non
     losses = defaultdict(list)
     unit_items = set(range(27, 48)) | {59}
     interventions = defaultdict(Counter)
+    first_structures = defaultdict(dict)
     selected = {'object_built', 'unit_produced', 'unit_lost', 'ground_hunt',
                 'duel_opening_raid', 'production_order', 'object_destroyed'}
     for path in sorted((game_directory/'profile/ai-decisions').glob('*/events.jsonl*')):
@@ -104,6 +105,8 @@ def read(game_directory, terminal_seconds, *, mode='ordinary', initial_state=Non
                         unit_items.add(item)
                     if 'object' in data:
                         births[int(data['object'])] = (house, item)
+                    if kind == 'object_built' and item in (9, 12) and item not in first_structures[house]:
+                        first_structures[house][item] = dict(cycle=cycle, seconds=cycle*.016, object=data.get('object'))
                     # These are actual completed combat units, not queues, workers,
                     # aircraft transports or an MCV deployment counted as a loss.
                     if 27 <= item <= 47 and item not in NONCOMBAT_CORE:
@@ -141,7 +144,7 @@ def read(game_directory, terminal_seconds, *, mode='ordinary', initial_state=Non
                     attack['item'] = birth[1]
                     attack['value'] = prices.get((house, birth[1]))
         military, turrets, income, survival = {}, {}, {}, {}
-        for minute in (3, 5, 8):
+        for minute in (3, 5, 7, 8):
             sample, audit = samples[house].get(minute), audits[house].get(minute)
             military[str(minute)] = None if sample is None else int(sample['army_value'])
             turrets[str(minute)] = None if audit is None else dict(gun=int(audit['gun']), rocket=int(audit['rocket']))
@@ -171,6 +174,8 @@ def read(game_directory, terminal_seconds, *, mode='ordinary', initial_state=Non
         result[house] = dict(first_completed_combat=first_combat.get(house),
                              first_attack=ordered[0] if ordered else None,
                              first_main_wave=next((row for row in ordered if row.get('whole_army')), None),
+                             first_outpost=first_structures[house].get(9),
+                             first_rocket_turret=first_structures[house].get(12),
                              army_value_at_minutes=military, turrets_at_minutes=turrets,
                              income_at_minutes=income, survival_at_minutes=survival,
                              rush_interventions=dict(interventions[house]),
