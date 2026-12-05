@@ -94,13 +94,27 @@ def partition(plan):
     return aws.regex(quick), aws.regex(games), len(quick), len(games)
 
 
-def junit_failures(path):
+def junit_failures(path, expected):
     root = ET.parse(path).getroot()
     cases = list(root.iter('testcase'))
     if not cases:
         raise ValueError('Empty CTest report is not a pass')
+    names = [case.attrib['name'] for case in cases]
+    if len(names) != len(set(names)) or set(names) != set(expected):
+        raise ValueError('CTest report has missing, duplicate or unexpected cases')
     return [case.attrib['name'] for case in cases
             if any(case.find(tag) is not None for tag in ('failure', 'error', 'skipped'))]
+
+
+def local_result(path, sha):
+    result = json.loads(path.read_text())
+    expected = {'unsigned-macos-package-and-pointer-export', 'cold-agent-seat-tests'}
+    names = [check['name'] for check in result.get('checks', [])]
+    if (result.get('sourceCommit') != sha or result.get('complete') is not True
+            or len(names) != len(expected) or set(names) != expected
+            or result.get('exit_code') != int(any(check['exit_code'] for check in result['checks']))):
+        raise ValueError('Local result is not terminal with the complete planned checks')
+    return result
 
 
 def workspace(owner, *command):
@@ -137,9 +151,7 @@ def execute(scope, directory, sha):
                                         stdout=log, stderr=subprocess.STDOUT)
                 reported = subprocess.run(['dunecity-queue', 'status', '--verbose'],
                                           stdout=log, stderr=subprocess.STDOUT)
-                result = json.loads(Path(scope['local_result']).read_text())
-                if result['sourceCommit'] != sha:
-                    raise ValueError('Local result source mismatch')
+                result = local_result(Path(scope['local_result']), sha)
                 row['details'] = result['checks']
                 code = code or waited.returncode or reported.returncode or result['exit_code']
             else:
@@ -148,7 +160,7 @@ def execute(scope, directory, sha):
                     xml = directory / (job + '.xml')
                     report = subprocess.run(['dunecity-queue', 'report', job, '--junit', str(xml)],
                                             stdout=log, stderr=subprocess.STDOUT)
-                    row['failures'].extend(junit_failures(xml))
+                    row['failures'].extend(junit_failures(xml, scope['tests']))
                     code = code or report.returncode
                 if row['failures']:
                     code = code or 1
@@ -174,6 +186,8 @@ def table(rows):
     for row in rows:
         evidence = ', '.join(row.get('jobs', [])) or row.get('evidence', '')
         failures = row.get('failures', []) + [r['name'] for r in row.get('details', []) if r['exit_code']]
+        for detail in row.get('details', []):
+            failures.extend(detail.get('failures', []))
         if failures:
             evidence += '; FAILED: ' + ', '.join(failures)
         if row.get('error'):
@@ -190,38 +204,58 @@ def local(args):
         started = time.time()
         code = subprocess.run(command, cwd=args.cwd, env=env).returncode
         checks.append(dict(name=name, exit_code=code, seconds=round(time.time() - started, 2)))
-        save(result, dict(sourceCommit=args.sha, checks=checks,
+        save(result, dict(sourceCommit=args.sha, checks=checks, complete=False,
                           exit_code=int(any(r['exit_code'] for r in checks))))
         return code
     exact_source(args.cwd, args.sha)
     build = args.cwd / 'build'
     if build.exists():
         raise ValueError('Mac reproduction requires its own fresh static-toolchain tree')
-    env = dict(os.environ, GITHUB_WORKSPACE=str(args.cwd), RUNNER_TEMP=str(args.directory / 'mac-temp'),
-               GITHUB_RUN_ID=str(time.time_ns()), GITHUB_RUN_ATTEMPT='1',
-               RUNNER_ENVIRONMENT='github-hosted', DUNECITY_RELEASE_BUILD='OFF',
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GITHUB_')}
+    env.update(DUNECITY_REPRODUCTION_WORKSPACE=str(args.cwd), RUNNER_TEMP=str(args.directory / 'mac-temp'),
+               DUNECITY_REPRODUCTION_ID='local-' + args.directory.name, DUNECITY_CANDIDATE_SOURCE=args.sha,
+               RUNNER_ENVIRONMENT='self-hosted', DUNECITY_RELEASE_BUILD='OFF',
                PACKAGE_BUILD='true', DUNECITY_MAC_DEFER_DMG='true', TEST_TIER='integration',
                MACOS_SKIN_PROBE='false', VCPKG_ROOT=str(args.vcpkg_root),
                CCACHE_MAXSIZE='2G', CCACHE_DIR=str(Path.home() / '.cache/dunecity-release-ready/ccache'),
                VCPKG_BINARY_SOURCES='clear;files,' + str(Path.home() / '.cache/vcpkg/archives') + ',readwrite')
     Path(env['RUNNER_TEMP']).mkdir()
     check('unsigned-macos-package-and-pointer-export',
-          workspace(args.owner, 'bash', args.cwd / 'scripts/macos-ci-lane.sh'), env)
+          workspace(args.owner, 'agent-workspace', 'performance-lock', '--project', 'dunecity',
+                    '--shared', '--wait', '--', 'bash', args.cwd / 'scripts/macos-ci-lane.sh', 'release-ready'), env)
+    integration_xml = build / 'macos-integration-results.xml'
+    if integration_xml.is_file():
+        expected = json.loads(subprocess.check_output(
+            ['ctest', '--test-dir', str(build), '--show-only=json-v1', '-L', 'integration', '-LE', 'gui'],
+            text=True))['tests']
+        try:
+            checks[-1]['failures'] = junit_failures(integration_xml, [test['name'] for test in expected])
+            if checks[-1]['failures']:
+                checks[-1]['exit_code'] = checks[-1]['exit_code'] or 1
+        except (ValueError, ET.ParseError) as error:
+            checks[-1].update(exit_code=1, error=str(error))
     # This is our fresh private build only, never a queue-owned/shared probe cache.
     # Clear it even when bounded integration prepared another gameplay probe.
     cache = build / 'balance-probe-cache'
     if cache.exists():
         shutil.rmtree(cache)
     if (build / 'build.ninja').is_file():
-        check('cold-agent-seat-tests', workspace(args.owner, 'ctest', '--test-dir', build,
+        check('cold-agent-seat-tests', workspace(args.owner, 'agent-workspace', 'performance-lock',
+              '--project', 'dunecity', '--shared', '--wait', '--', 'ctest', '--test-dir', build,
               '--output-on-failure', '--no-tests=error', '-j1',
               '-R', '^agent_(builder_seat|seat_(versus|observer_parity|observer_builder))$',
               '--output-junit', args.directory / 'cold-agent-seat.xml'), env)
+        failures = junit_failures(args.directory / 'cold-agent-seat.xml',
+                                  ['agent_builder_seat', 'agent_seat_versus',
+                                   'agent_seat_observer_parity', 'agent_seat_observer_builder'])
+        checks[-1]['failures'] = failures
+        if failures:
+            checks[-1]['exit_code'] = checks[-1]['exit_code'] or 1
     else:
         checks.append(dict(name='cold-agent-seat-tests', exit_code=1, seconds=0,
                            reason='Static Mac configure did not produce a runnable tree'))
     exact_source(args.cwd, args.sha)
-    save(result, dict(sourceCommit=args.sha, checks=checks,
+    save(result, dict(sourceCommit=args.sha, checks=checks, complete=True,
                       exit_code=int(any(r['exit_code'] for r in checks))))
     return int(any(r['exit_code'] for r in checks))
 
@@ -240,6 +274,7 @@ def main(argv=None):
                         default=['aws', 'aws-mel2', 'aws-mel4'])
     parser.add_argument('--mini-only', action='store_true', help='Report AWS HELD, never a combined green')
     parser.add_argument('--priority', type=int, default=110)
+    parser.add_argument('--budget-gb', type=float, default=8, help='Peak growth budget above the 60 GB reserve')
     parser.add_argument('--local', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     args.cwd = args.cwd.resolve()
@@ -247,8 +282,8 @@ def main(argv=None):
     if args.local:
         return local(args)
     exact_source(args.cwd, args.sha)
-    if shutil.disk_usage(args.cwd).free < 60 * 10**9:
-        parser.error('Mini must have at least 60 GB free before this wave')
+    if shutil.disk_usage(args.cwd).free < (60 + args.budget_gb) * 10**9:
+        parser.error('Mini requires 60 GB free plus the package/probe growth budget before this wave')
     if not (args.vcpkg_root / 'scripts/buildsystems/vcpkg.cmake').is_file():
         parser.error('--vcpkg-root must name the existing approved static Mac toolchain')
     build = (args.build_dir or args.cwd / 'build-int').resolve()
@@ -287,7 +322,8 @@ def main(argv=None):
                             '--owner', args.owner, '--tag', tag + '-' + name, '--purpose', 'verification',
                             '--priority', args.priority, '--no-diagnostic-retry', '--machines', *machines,
                             '-R', regex, '-L', 'nightly', '-LE', 'network')
-        scopes.append(dict(name=name, command=command))
+        scopes.append(dict(name=name, command=command,
+                           tests=[test['name'] for test in plan['tests'] if re.fullmatch(regex, test['name'])]))
     command = workspace(args.owner, 'dunecity-queue', 'submit', '--local', '--cwd', snapshot,
                         '--owner', args.owner, '--tag', tag + '-mac-package-cold-seat', '--purpose', 'mac',
                         '--priority', args.priority, '--slots', '4', '--', sys.executable,
@@ -303,11 +339,12 @@ def main(argv=None):
                          error='AWS not authorized for this invocation'))
     rows.extend(prerequisites)
     green = all(row['status'] == 'PASS' for row in rows)
-    save(args.directory / 'receipt.json', dict(schema=1, sourceCommit=args.sha, green=green, checks=rows))
+    save(args.directory / 'receipt.json', dict(schema=1, scope='combined-prepush', sourceCommit=args.sha,
+                                              green=green, checks=rows))
     rendered = table(rows)
     (args.directory / 'table.txt').write_text(rendered + '\n')
     print(rendered, flush=True)
-    print('Combined gate {} for {}'.format('GREEN' if green else 'NOT GREEN', args.sha), flush=True)
+    print('Combined pre-push gate {} for {}'.format('GREEN' if green else 'NOT GREEN', args.sha), flush=True)
     # Never delete failed evidence. Successful package/probe scratch is disposable.
     subprocess.run(['agent-scratch', 'finish', *([] if green else ['--failed']), scratch], check=True)
     return 0 if green else 1

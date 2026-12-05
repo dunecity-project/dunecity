@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """Release-wave regressions: parallel admission, complete reds and honest reports."""
 import importlib.util
+import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('release_ready', ROOT / 'scripts/release-ready.py')
@@ -32,12 +38,12 @@ class ReleaseReadyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             xml = Path(tmp) / 'results.xml'
             xml.write_text('<testsuite><testcase name="export"><failure/></testcase>'
-                           '<testcase name="export"/><testcase name="seat"><skipped/></testcase>'
+                           '<testcase name="seat"><skipped/></testcase>'
                            '<testcase name="other"><error/></testcase></testsuite>')
-            self.assertEqual(['export', 'seat', 'other'], gate.junit_failures(xml))
+            self.assertEqual(['export', 'seat', 'other'], gate.junit_failures(xml, ['export', 'seat', 'other']))
             xml.write_text('<testsuite/>')
             with self.assertRaisesRegex(ValueError, 'Empty'):
-                gate.junit_failures(xml)
+                gate.junit_failures(xml, ['export', 'seat', 'other'])
 
     def test_partition_uses_actual_capability_tier_and_game_properties(self):
         def case(name, labels, **properties):
@@ -69,6 +75,185 @@ class ReleaseReadyTests(unittest.TestCase):
             self.assertEqual('FAIL', row['status'])
             self.assertEqual([], row['jobs'])
             self.assertIn('No such file', row['error'])
+
+    def test_missing_duplicate_and_extra_passes_do_not_qualify(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            xml = Path(tmp) / 'results.xml'
+            for names in (['export'], ['export', 'export'], ['export', 'seat', 'extra']):
+                xml.write_text('<testsuite>' + ''.join('<testcase name="{}"/>'.format(name) for name in names)
+                               + '</testsuite>')
+                with self.assertRaisesRegex(ValueError, 'missing, duplicate or unexpected'):
+                    gate.junit_failures(xml, ['export', 'seat'])
+
+    def test_partial_local_checkpoint_is_never_a_terminal_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'local.json'
+            package = dict(name='unsigned-macos-package-and-pointer-export', exit_code=0)
+            cold = dict(name='cold-agent-seat-tests', exit_code=0)
+            for checks, complete in (([package], False), ([package], True), ([package, cold], False),
+                                     ([package, package], True)):
+                gate.save(path, dict(sourceCommit='a' * 40, checks=checks, complete=complete, exit_code=0))
+                with self.assertRaisesRegex(ValueError, 'not terminal'):
+                    gate.local_result(path, 'a' * 40)
+            gate.save(path, dict(sourceCommit='a' * 40, checks=[package, cold], complete=True, exit_code=0))
+            self.assertEqual(0, gate.local_result(path, 'a' * 40)['exit_code'])
+
+    def mac_lane(self, mode=None, *, stable='OFF', fail=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tools, source, temp = root / 'tools', root / 'source', root / 'temp'
+            tools.mkdir()
+            (source / 'scripts').mkdir(parents=True)
+            temp.mkdir()
+            shutil.copyfile(ROOT / 'scripts/macos-ci-lane.sh', source / 'scripts/macos-ci-lane.sh')
+            (source / 'CMakeLists.txt').write_text('project(DuneCity VERSION 1.0.999 LANGUAGES CXX)\n')
+            (source / 'scripts/verify-macos-dmg.sh').write_text('#!/bin/bash\nverify-dmg "$@"\n')
+            spy = tools / 'spy'
+            spy.write_text('#!' + sys.executable + '\n' + '''import json, os, pathlib, shutil, sys
+name, args = pathlib.Path(sys.argv[0]).name, sys.argv[1:]
+with open(os.environ['COMMAND_LOG'], 'a') as log:
+    log.write(json.dumps([name, *args]) + '\\n')
+if name == 'brew':
+    print('autoconf\\nautoconf-archive\\nautomake\\ncmake\\nlibtool\\npkg-config\\nnasm\\nninja')
+if name == 'sw_vers':
+    print('unit-fixture')
+if name == 'xcode-select':
+    print('/unit-sdk')
+if name == 'cmake':
+    binary = pathlib.Path('build/bin/dunecity.app/Contents/MacOS/dunecity')
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(__file__, binary)
+    binary.chmod(0o755)
+if name == 'ctest':
+    if '--output-junit' in args:
+        path = pathlib.Path(args[args.index('--output-junit') + 1])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('<testsuite/>')
+    if 'integration' in args and os.environ.get('FAIL_INTEGRATION') == '1':
+        sys.exit(8)
+if name == 'python3' and args[:1] == ['scripts/package-signed-macos.py']:
+    output = pathlib.Path(args[args.index('--output') + 1])
+    output.mkdir(parents=True)
+    for extension in ('zip', 'dmg'):
+        (output / ('DuneCity-1.0.999-macOS.' + extension)).write_text('fixture')
+if name == 'codesign' and '-dv' in args:
+    print('Authority=Developer ID Application: Stefan van der Wel (34X7AYJZ93)', file=sys.stderr)
+    print('TeamIdentifier=34X7AYJZ93', file=sys.stderr)
+''')
+            spy.chmod(0o755)
+            for tool in ('brew', 'npm', 'cmake', 'ctest', 'python3', 'ditto', 'codesign', 'xcrun',
+                         'sw_vers', 'xcode-select', 'php', 'verify-dmg'):
+                (tools / tool).symlink_to(spy)
+            log = root / 'commands.jsonl'
+            env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ['PATH'],
+                       GITHUB_WORKSPACE=str(source), RUNNER_TEMP=str(temp), GITHUB_RUN_ID='77',
+                       GITHUB_RUN_ATTEMPT='1', DUNECITY_HEADLESS_MOD_CACHE=str(root / 'cache'),
+                       DUNECITY_REPRODUCTION_WORKSPACE=str(source), DUNECITY_REPRODUCTION_ID='local-unit',
+                       DUNECITY_RELEASE_BUILD=stable, PACKAGE_BUILD='false' if mode == 'release-headless-qualification' else 'true',
+                       DUNECITY_MAC_DEFER_DMG='false' if stable == 'ON' else 'true',
+                       RUNNER_ENVIRONMENT='github-hosted', VCPKG_ROOT='/unit-vcpkg', TEST_TIER='integration',
+                       COMMAND_LOG=str(log), FAIL_INTEGRATION='1' if fail else '0')
+            for key in ('GITHUB_ACTIONS', 'DUNECITY_QUALIFY_GAMES_ON_AWS', 'MACOS_SKIN_PROBE'):
+                env.pop(key, None)
+            if mode == 'release-ready':
+                for key in list(env):
+                    if key.startswith('GITHUB_'):
+                        env.pop(key)
+                env['RUNNER_ENVIRONMENT'] = 'self-hosted'
+            command = ['bash', str(source / 'scripts/macos-ci-lane.sh'), '--leased-headless-cache']
+            if mode:
+                command.append(mode)
+            done = subprocess.run(command, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            commands = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+            timing = source / 'build/Testing/Temporary/macos-lane-timings.tsv'
+            phases = [tuple(command[:2]) for command in commands if command[0] not in ('sw_vers', 'xcode-select')]
+            return done, phases, timing.read_text() if timing.exists() else ''
+
+    def test_existing_default_build_command_sequence_is_unchanged(self):
+        expected = [('brew', 'list'), ('npm', 'ci'), ('cmake', '-S'),
+                    ('python3', 'tests/menu/pointer_artifact.py'), ('cmake', '--build'),
+                    ('python3', 'scripts/check-build-deps.py'), ('ctest', '--test-dir'),
+                    ('dunecity', '--check-relay-support'), ('cmake', '--install'), ('ditto', '-c'),
+                    ('python3', 'tests/menu/run-menu-probe.py'), ('python3', '-')]
+        for mode in (None, 'build'):
+            done, commands, _ = self.mac_lane(mode)
+            self.assertEqual(0, done.returncode, done.stdout)
+            self.assertEqual(expected, commands)
+
+    def test_existing_official_command_sequence_is_unchanged(self):
+        done, commands, _ = self.mac_lane('build', stable='ON')
+        self.assertEqual(0, done.returncode, done.stdout)
+        self.assertEqual([('brew', 'list'), ('npm', 'ci'), ('cmake', '-S'),
+                          ('python3', 'tests/menu/pointer_artifact.py'), ('cmake', '--build'),
+                          ('python3', 'scripts/check-build-deps.py'), ('ctest', '--test-dir'),
+                          ('ctest', '--test-dir'), ('dunecity', '--check-relay-support'),
+                          ('ctest', '--test-dir'), ('python3', 'tests/skins/run-skin-probe.py'),
+                          ('python3', 'scripts/check-build-deps.py'), ('cmake', '--install'),
+                          ('python3', 'scripts/unlock-macos-signing.py'),
+                          ('python3', 'scripts/package-signed-macos.py'), ('ditto', '-x'),
+                          ('codesign', '--verify'), ('codesign', '-dv'), ('xcrun', 'stapler'),
+                          ('python3', '-'), ('python3', '-'), ('python3', 'tests/menu/run-menu-probe.py'),
+                          ('python3', '-')], commands[:-1])
+        self.assertEqual('verify-dmg', commands[-1][0])
+
+    def test_existing_qualification_command_sequence_is_unchanged(self):
+        done, commands, _ = self.mac_lane('release-headless-qualification')
+        self.assertEqual(0, done.returncode, done.stdout)
+        self.assertEqual([('brew', 'list'), ('npm', 'ci'), ('cmake', '-S'), ('ctest', '--test-dir'),
+                          ('cmake', '--build'), ('python3', 'scripts/check-build-deps.py'),
+                          ('ctest', '--test-dir'), ('python3', 'scripts/release-automation.py'),
+                          ('dunecity', '--check-relay-support')], commands)
+
+    def test_unsigned_reproduction_collects_integration_red_and_still_exports(self):
+        done, commands, timing = self.mac_lane('release-ready', fail=True)
+        self.assertEqual(8, done.returncode, done.stdout)
+        self.assertIn(('python3', 'tests/menu/run-menu-probe.py'), commands)
+        self.assertRegex(timing, r'integration\t\d+\t8')
+        legacy, legacy_commands, _ = self.mac_lane('build', fail=True)
+        self.assertEqual(8, legacy.returncode, legacy.stdout)
+        self.assertNotIn(('python3', 'tests/menu/run-menu-probe.py'), legacy_commands)
+
+    def test_reproduction_cannot_enter_official_signing_path(self):
+        done, commands, _ = self.mac_lane('release-ready', stable='ON')
+        self.assertEqual(2, done.returncode, done.stdout)
+        self.assertEqual([], commands)
+
+    def pointer_module(self):
+        sys.path.insert(0, str(ROOT / 'tests/menu'))
+        try:
+            spec = importlib.util.spec_from_file_location('release_ready_pointer', ROOT / 'tests/menu/pointer_artifact.py')
+            artifact = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(artifact)
+            return artifact
+        finally:
+            sys.path.pop(0)
+
+    def test_production_consumer_rejects_local_unsigned_reproduction_identity(self):
+        artifact = self.pointer_module()
+        sha = 'a' * 40
+        with patch.dict(os.environ, dict(DUNECITY_POINTER_REPRODUCTION_ID='local-unit',
+                        DUNECITY_REPRODUCTION_MODE='release-ready', DUNECITY_CANDIDATE_SOURCE=sha,
+                        DUNECITY_RELEASE_BUILD='OFF', PACKAGE_BUILD='true'), clear=True):
+            producer = artifact.producer_identity()
+        source = dict(commit=sha)
+        receipt = dict(schema=1, kind='producer-static-sdl-full-menu-pointer-fixture',
+                       actualPackageExecutable=False, source=source, producer=producer)
+        manifest = dict(sourceCommit=sha, repository=producer['repository'], runId=producer['runId'],
+                        runAttempt=1, producerSourceCommit=sha)
+        with self.assertRaisesRegex(RuntimeError, 'different/untrusted producer'):
+            artifact.validate_receipt(receipt, manifest, source, {}, '')
+
+    def test_real_producer_identity_contract_is_unchanged(self):
+        artifact = self.pointer_module()
+        values = dict(repository='dunecity-project/dunecity', runId='77', runAttempt='1', sourceCommit='a' * 40,
+                      workflowCommit='a' * 40, workflowRef='dunecity-project/dunecity/.github/workflows/build.yml@refs/heads/main')
+        env = dict(zip(('GITHUB_REPOSITORY', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITHUB_SHA',
+                        'GITHUB_WORKFLOW_SHA', 'GITHUB_WORKFLOW_REF'), values.values()))
+        with patch.dict(os.environ, dict(env, GITHUB_ACTIONS='true', GITHUB_JOB='build-macos'), clear=True):
+            actual = artifact.producer_identity()
+        expected = dict(values, checkedOutWorkflowSha256=artifact.file_hash(ROOT / '.github/workflows/build.yml'),
+                        frontendSha256=artifact.file_hash(ROOT / 'scripts/macos-ci-lane.sh'))
+        self.assertEqual(expected, actual)
 
 
 if __name__ == '__main__':

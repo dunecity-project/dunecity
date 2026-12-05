@@ -208,6 +208,19 @@ def producer_snapshot(root, build, output, *, status_output=None):
 
 
 def producer_identity():
+    reproduction = os.environ.get('DUNECITY_POINTER_REPRODUCTION_ID')
+    if reproduction:
+        selected = os.environ.get('DUNECITY_CANDIDATE_SOURCE')
+        require(os.environ.get('DUNECITY_REPRODUCTION_MODE') == 'release-ready'
+                and os.environ.get('GITHUB_ACTIONS') != 'true'
+                and os.environ.get('DUNECITY_RELEASE_BUILD') == 'OFF'
+                and os.environ.get('PACKAGE_BUILD') == 'true' and checksum(selected, 40),
+                'local pointer reproduction requires explicit unsigned source inputs')
+        return dict(kind='local-unsigned-reproduction', repository='local-release-ready',
+                    runId=reproduction, runAttempt='1', sourceCommit=selected, workflowCommit=selected,
+                    workflowRef='local-release-ready/unsigned@' + selected,
+                    checkedOutWorkflowSha256=file_hash(ROOT / '.github/workflows/build.yml'),
+                    frontendSha256=file_hash(ROOT / 'scripts/macos-ci-lane.sh'))
     require(os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('GITHUB_JOB') == 'build-macos',
             'diagnostic export is restricted to the normal Mac producer')
     values = {key: os.environ.get(name) for key, name in dict(repository='GITHUB_REPOSITORY', runId='GITHUB_RUN_ID',

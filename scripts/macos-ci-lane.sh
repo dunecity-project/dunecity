@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Stable callers hold agent-workspace's shared heavy-work gate for this entire command.
 set -euo pipefail
-cd "$GITHUB_WORKSPACE"
+if [ "${1:-}" = release-ready ] || { [ "${1:-}" = --leased-headless-cache ] && [ "${2:-}" = release-ready ]; }; then
+    LANE_WORKSPACE="${DUNECITY_REPRODUCTION_WORKSPACE:?Missing local reproduction workspace}"
+else
+    LANE_WORKSPACE="$GITHUB_WORKSPACE"
+fi
+cd "$LANE_WORKSPACE"
 # Only reached after the approved workflow's atomic workspace/queue admission.
 # A later compile/test failure must never masquerade as an unavailable runner.
 if [ "${1:-}" = release-headless-qualification ] && [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then
@@ -43,7 +48,7 @@ else
         bash "$0" --leased-headless-cache "$@"
 fi
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1
-export CCACHE_BASEDIR="$GITHUB_WORKSPACE"
+export CCACHE_BASEDIR="$LANE_WORKSPACE"
 STABLE="${DUNECITY_RELEASE_BUILD:-OFF}"
 MODE="${1:-build}"
 if [ "$MODE" = release-headless-qualification ] && {
@@ -52,6 +57,17 @@ if [ "$MODE" = release-headless-qualification ] && {
     echo '::error::Headless qualification requires dev identity and PACKAGE_BUILD=false'
     exit 2
 fi
+if [ "$MODE" = release-ready ]; then
+    if [ "$STABLE" != OFF ] || [ "${PACKAGE_BUILD:-false}" != true ] || [ "${GITHUB_ACTIONS:-false}" = true ]; then
+        echo '::error::Release-ready reproduction requires local unsigned package inputs'; exit 2
+    fi
+    RUN_KEY="${DUNECITY_REPRODUCTION_ID:?Missing local reproduction identity}"
+    export DUNECITY_POINTER_REPRODUCTION_ID="$RUN_KEY"
+    export DUNECITY_REPRODUCTION_MODE=release-ready
+    INTEGRATION_STATUS=0
+else
+    RUN_KEY="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+fi
 export CMAKE_BUILD_PARALLEL_LEVEL=2
 if [ "$STABLE" = ON ] || [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then
     export CMAKE_BUILD_PARALLEL_LEVEL=4
@@ -59,7 +75,7 @@ fi
 # Keep phase durations visible even when a command fails. The qualification
 # diagnostics already retain Testing/Temporary; do not call the entire lane
 # "tests" when it also installs dependencies and compiles the game.
-TIMING_FILE="$GITHUB_WORKSPACE/build/Testing/Temporary/macos-lane-timings.tsv"
+TIMING_FILE="$LANE_WORKSPACE/build/Testing/Temporary/macos-lane-timings.tsv"
 mkdir -p "$(dirname "$TIMING_FILE")"
 printf 'phase\tseconds\texit_code\n' > "$TIMING_FILE"
 run_phase() {
@@ -81,8 +97,8 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     printf '\n### Mac lane timings\n\nBuild workers: %s; runner: %s.\n\n| Phase | Elapsed | Exit code |\n| --- | ---: | ---: |\n' \
         "$CMAKE_BUILD_PARALLEL_LEVEL" "${RUNNER_ENVIRONMENT:-unknown}" >> "$GITHUB_STEP_SUMMARY"
 fi
-POINTER_OUT="$RUNNER_TEMP/dunecity-pointer-mapping-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-SIGNED_OUT="$RUNNER_TEMP/dunecity-mac-signed-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+POINTER_OUT="$RUNNER_TEMP/dunecity-pointer-mapping-${RUN_KEY}"
+SIGNED_OUT="$RUNNER_TEMP/dunecity-mac-signed-${RUN_KEY}"
 mkdir -p "$POINTER_OUT"
 printf '{"status":"not-run","reason":"packaged pointer gate has not started"}\n' > "$POINTER_OUT/gate-status.json"
 echo "Host: $(hostname); macOS $(sw_vers -productVersion); Xcode $(xcode-select -p)"
@@ -159,8 +175,14 @@ if [ "$MODE" = release-headless-qualification ]; then
     build/bin/dunecity.app/Contents/MacOS/dunecity --check-relay-support
     exit 0
 fi
-run_phase integration ctest --test-dir build --output-on-failure --no-tests=error \
-    --parallel "$CMAKE_BUILD_PARALLEL_LEVEL" -L integration -LE gui
+if [ "$MODE" = release-ready ]; then
+    run_phase integration ctest --test-dir build --output-on-failure --no-tests=error \
+        --parallel "$CMAKE_BUILD_PARALLEL_LEVEL" -L integration -LE gui \
+        --output-junit "$LANE_WORKSPACE/build/macos-integration-results.xml" || INTEGRATION_STATUS=$?
+else
+    run_phase integration ctest --test-dir build --output-on-failure --no-tests=error \
+        --parallel "$CMAKE_BUILD_PARALLEL_LEVEL" -L integration -LE gui
+fi
 if [ "$STABLE" = ON ]; then
     command -v php >/dev/null || [ -x /opt/homebrew/bin/php ] || {
         echo '::error::Stable Mini lane requires PHP for the headless network tests'; exit 1; }
@@ -191,7 +213,7 @@ rm -f build/*-macOS.dmg build/*-macOS.zip build/macos-signing.json \
     build/macos-dmg-deferred.json build/macos-dmg-deferred.json.tmp
 DEFER_DMG="${DUNECITY_MAC_DEFER_DMG:-false}"
 if [ "$DEFER_DMG" = true ] && {
-    [ "$STABLE" != OFF ] || [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ];
+    [ "$STABLE" != OFF ] || { [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] && [ "$MODE" != release-ready ]; };
 }; then
     echo '::error::DMG deferral requires dev identity on an unsigned hosted runner'
     exit 2
@@ -236,7 +258,7 @@ POINTER_APP="$RUNNER_TEMP/dunecity-mac-install/dunecity.app"
 if [ "$STABLE" = ON ]; then POINTER_APP="$RUNNER_TEMP/dunecity-mac-signed-check/dunecity.app"; fi
 POINTER_ARGS=(--pointer-mapping --build-dir build --runtime-app "$POINTER_APP"
     --producer-inputs build/pointer-producer-inputs.json --package-zip "build/DuneCity-${VERSION}-macOS.zip"
-    --export-pointer-artifact "build/pointer-diagnostic-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --output-dir "$POINTER_OUT")
+    --export-pointer-artifact "build/pointer-diagnostic-${RUN_KEY}" --output-dir "$POINTER_OUT")
 if [ "$STABLE" != ON ]; then
     python3 tests/menu/run-menu-probe.py "${POINTER_ARGS[@]}" --prepare-only
 fi
@@ -312,3 +334,4 @@ PY
 else
     bash scripts/verify-macos-dmg.sh build/DuneCity-*-macOS.dmg
 fi
+if [ "$MODE" = release-ready ]; then exit "$INTEGRATION_STATUS"; fi
