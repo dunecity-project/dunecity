@@ -693,7 +693,21 @@ void alliedRosterAndRelease() {
     Command(world.bot->getPlayerID(), CMD_INFANTRY_CAPTURE, soldierID, siloID).executeCommand();
     require(soldier->getAttackMode() == CAPTURE && claimed(game, *soldier, *world.bot).target == siloID,
             "Actual bot capture Command did not establish the accepted capture mission");
-    until(game, 12000, [&] { return !game.getObjectManager().getObject(soldierID); }, "Real infantry movement never completed the native capture");
+    const Uint32 captureEnd = game.getGameCycleCount() + MILLI2CYCLES(12000);
+    while (game.getObjectManager().getObject(soldierID) && game.getGameCycleCount() < captureEnd)
+        game.updateGameState();
+    if (const auto* remaining = dynamic_cast<const UnitBase*>(game.getObjectManager().getObject(soldierID))) {
+        const auto* structure = game.getObjectManager().getObject(siloID);
+        SDL_Log("MISSION_KNOWLEDGE_CASE: phase=native_capture_diagnostic mode=%d target=%u at=%d,%d destination=%d,%d can_enter=%d structure_exists=%d health=%d seen=%d visible=%d",
+            int(remaining->getAttackMode()), remaining->target.getObjectID(),
+            remaining->getLocation().x, remaining->getLocation().y,
+            remaining->getDestination().x, remaining->getDestination().y,
+            int(remaining->canPass(31, 31)), int(structure != nullptr),
+            structure ? structure->getHealth().lround() : -1,
+            structure ? int(observes(*structure, team)) : -1,
+            structure ? int(structure->isVisible(team)) : -1);
+    }
+    require(!game.getObjectManager().getObject(soldierID), "Real infantry movement never completed the native capture");
     bool changedOwner = false;
     for (const auto* structure : structureList)
         changedOwner |= structure->getLocation() == Coord(31, 31) && structure->getOwner() == world.own
