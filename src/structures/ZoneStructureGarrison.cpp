@@ -557,15 +557,22 @@ const ObjectBase* ZoneStructure::findGarrisonTarget(int range, bool includeBuild
     const bool fireOnBuildings = includeBuildings
         && currentGame->getGameInitSettings().getGameOptions().turretsFireOnBuildings;
     // Each occupant owns its allegiance and visibility, including after deviation ends inside.
+    const auto allowed = [&](const ObjectBase& candidate) {
+        return std::any_of(garrison_.begin(), garrison_.end(), [&](Uint32 id) {
+            const UnitBase* unit = occupantUnit(id);
+            return unit != nullptr && unit->allowsMissionTarget(candidate);
+        });
+    };
     auto consider = [&](const ObjectBase* candidate) {
-        if(candidate == nullptr || !candidate->isActive() || candidate->getHealth() <= 0) return;
+        if(candidate == nullptr || !allowed(*candidate) || !candidate->isActive() || candidate->getHealth() <= 0) return;
         const Coord at = candidate->getClosestPoint(getLocation());
         const FixPoint distance = blockDistance(getClosestPoint(at), at);
         if(distance > range) return;
         bool someoneCan = false;
         for(const Uint32 id : garrison_) {
             const UnitBase* unit = occupantUnit(id);
-            if(unit != nullptr && unit->canAttack(candidate) && distance <= unit->getWeaponRange()) {
+            if(unit != nullptr && unit->allowsMissionTarget(*candidate)
+               && unit->canAttack(candidate) && distance <= unit->getWeaponRange()) {
                 someoneCan = true;
                 break;
             }
@@ -610,7 +617,7 @@ const ObjectBase* ZoneStructure::findGarrisonTarget(int range, bool includeBuild
             for(int x = std::max(0, pos.x - range);
                 x <= std::min(currentGameMap->getSizeX() - 1, pos.x + structureSize.x - 1 + range); ++x) {
                 const ObjectBase* building = currentGameMap->getTile(x, y)->getGroundObject();
-                if(building != nullptr && building->isAStructure()
+                if(building != nullptr && allowed(*building) && building->isAStructure()
                    && building->getClosestPoint(pos) == Coord(x, y) && !side->spareForCapture(building))
                     consider(building);
             }
@@ -639,6 +646,10 @@ void ZoneStructure::updateGarrison() {
 
     const bool fireOnBuildings = currentGame->getGameInitSettings().getGameOptions().turretsFireOnBuildings;
     const ObjectBase* target = currentGame->getObjectManager().getObject(garrisonTargetID_);
+    if(target != nullptr && std::none_of(garrison_.begin(), garrison_.end(), [&](Uint32 id) {
+        const UnitBase* unit = occupantUnit(id);
+        return unit != nullptr && unit->allowsMissionTarget(*target);
+    })) target = nullptr;
     if(target != nullptr) {
         const Coord at = target->getClosestPoint(getLocation());
         if(!target->isActive() || target->getHealth() <= 0
@@ -647,7 +658,7 @@ void ZoneStructure::updateGarrison() {
            || blockDistance(getClosestPoint(at), at) > range
            || std::none_of(garrison_.begin(), garrison_.end(), [&](Uint32 id) {
                   const UnitBase* unit = occupantUnit(id);
-                  return unit != nullptr && unit->canAttack(target);
+                  return unit != nullptr && unit->allowsMissionTarget(*target) && unit->canAttack(target);
               })) {
             target = nullptr;
         }
@@ -690,7 +701,8 @@ void ZoneStructure::updateGarrison() {
     const FixPoint distance = blockDistance(fromTile, target->getClosestPoint(fromTile));
     for(const Uint32 id : garrison_) {
         UnitBase* unit = occupantUnit(id);
-        if(unit->garrisonWeaponReady() && unit->canAttack(target) && distance <= unit->getWeaponRange()
+        if(unit->garrisonWeaponReady() && unit->allowsMissionTarget(*target)
+           && unit->canAttack(target) && distance <= unit->getWeaponRange()
            && unit->fireFromGarrison(target, muzzle, fromTile) && (++garrisonShots_, target->isAFlyingUnit())) {
             ++garrisonAirShots_;
             SDL_Log("ZONE_GARRISON: event=fired_air house=%d unit=%u item=%d zone=%u target=%u target_item=%d cycle=%u",

@@ -33,6 +33,7 @@
 
 #include <players/HumanPlayer.h>
 #include <players/QuantBot.h>
+#include <players/QuantBotMissionAuthority.h>
 
 #include <structures/Refinery.h>
 #include <structures/HarvesterDropoff.h>
@@ -485,6 +486,7 @@ void Harvester::doReturn()
             setGuardPoint(Coord::Invalid());
         }
     }
+    if(isActive()) currentGame->getQuantBotMissionAuthority().accepted(*currentGame, *this);
 }
 
 void Harvester::setAmountOfSpice(FixPoint newSpice)

@@ -54,6 +54,7 @@ public:
     bool update() override;
 
     bool canAttack(const ObjectBase* object) const override;
+    const ObjectBase* findTargetForTeam(int team) const override;
     bool canPass(int xPos, int yPos) const override;
     inline int getSleepTimer() const { return sleepTimer; }
     const Coord& getRespawnOrigin() const { return respawnOrigin; }

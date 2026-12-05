@@ -30,6 +30,7 @@
 #include <mod/ModManager.h>
 
 #include <players/HumanPlayer.h>
+#include <players/QuantBotMissionAuthority.h>
 
 #include <structures/StructureBase.h>
 #include <structures/Refinery.h>
@@ -82,12 +83,16 @@ void InfantryBase::init() {
 InfantryBase::~InfantryBase() = default;
 
 const ObjectBase* InfantryBase::findTarget() const {
+    return findTargetForTeam(-1);
+}
+
+const ObjectBase* InfantryBase::findTargetForTeam(int team) const {
     if(!ModManager::instance().isTornieFamilyContentActive()
-       || attackMode != SABOTAGE || !canCaptureStructures()) return GroundUnit::findTarget();
+       || attackMode != SABOTAGE || !canCaptureStructures()) return GroundUnit::findTargetForTeam(team);
     const StructureBase* closest = nullptr;
     FixPoint distance = FixPt_MAX;
     for(const auto* structure : structureList) {
-        if(!structure->isActive() || !structure->canBeCaptured()
+        if(!allowsMissionTarget(*structure, team) || !structure->isActive() || !structure->canBeCaptured()
            || structure->getOwner()->getTeamID() == owner->getTeamID()
            || !structure->isVisible(owner->getTeamID())) continue;
         const FixPoint candidateDistance = blockDistance(location, structure->getClosestPoint(location));
@@ -101,6 +106,7 @@ const ObjectBase* InfantryBase::findTarget() const {
 }
 
 void InfantryBase::targeting() {
+    revalidateMissionTarget();
     if(garrisonRelocationTarget_ != NONE_ID) {
         const auto* zone = dynamic_cast<const ZoneStructure*>(target.getObjPointer());
         if(!ZoneStructure::garrisonsEnabled() || zone == nullptr
@@ -177,6 +183,7 @@ void InfantryBase::doCaptureStructure(Uint32 targetStructureID) {
 }
 
 void InfantryBase::doCaptureStructure(const StructureBase* pStructure) {
+    if(pStructure == nullptr || !allowsMissionTarget(*pStructure)) return;
     garrisonRelocationTarget_ = NONE_ID;
     // Capture never assaults an occupied zone, even if damage or a different entry point
     // would otherwise permit the order. The player must clear it with an actual Attack.
@@ -200,10 +207,14 @@ void InfantryBase::doCaptureStructure(const StructureBase* pStructure) {
         if(!moving && location.isValid()
            && blockDistance(location, zone->getClosestPoint(location)) <= DuneCity::ZoneGarrison::kEntryDistance
            && (const_cast<ZoneStructure*>(zone)->captureWithoutGarrison(this)
-               || const_cast<ZoneStructure*>(zone)->enterGarrison(this))) return;
+               || const_cast<ZoneStructure*>(zone)->enterGarrison(this))) {
+            currentGame->getQuantBotMissionAuthority().accepted(*currentGame, *this);
+            return;
+        }
         if(own) doMove2Object(zone);
         else doAttackObject(zone, true);
         doSetAttackMode(CAPTURE);
+        currentGame->getQuantBotMissionAuthority().accepted(*currentGame, *this);
         return;
     }
 
@@ -216,6 +227,7 @@ void InfantryBase::doCaptureStructure(const StructureBase* pStructure) {
 
     doAttackObject(pStructure, true);
     doSetAttackMode(CAPTURE);
+    currentGame->getQuantBotMissionAuthority().accepted(*currentGame, *this);
 }
 
 void InfantryBase::assignToMap(const Coord& pos) {
@@ -300,6 +312,7 @@ bool InfantryBase::canPass(int xPos, int yPos) const {
 }
 
 void InfantryBase::checkPos() {
+    revalidateMissionTarget();
     if(garrisonRelocationTarget_ != NONE_ID) {
         const auto* zone = dynamic_cast<const ZoneStructure*>(target.getObjPointer());
         if(zone == nullptr || zone->getObjectID() != garrisonRelocationTarget_

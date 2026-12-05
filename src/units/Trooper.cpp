@@ -87,6 +87,7 @@ void Trooper::setProductionHouseID(int houseID) {
 
 bool Trooper::canAttack(const ObjectBase* object) const {
     if ((object != nullptr)
+        && allowsMissionTarget(*object)
         && ((object->getOwner()->getTeamID() != owner->getTeamID()) || (object->isWildSandworm()))
         && object->isVisible(getOwner()->getTeamID()))
     {
@@ -129,19 +130,22 @@ bool Trooper::firesAtAircraftUnfaced(const ObjectBase& aircraft) const {
 }
 
 const ObjectBase* Trooper::ornithopterInRange() const {
-    // In most cycles of most matches no enemy flies one, and nothing more is done.
-    bool enemyFlies = false;
-    for(int h = 0; h < NUM_HOUSES && !enemyFlies; ++h) {
-        const House* house = currentGame->getHouse(h);
-        enemyFlies = house != nullptr && house->getTeamID() != owner->getTeamID()
-            && house->getNumItems(Unit_Ornithopter) + house->getNumItems(Unit_EliteOrnithopter) > 0;
+    // Enemy production totals are private. Honest missions inspect only this bounded window.
+    if(!missionTargetSearchScoped()) {
+        bool enemyFlies = false;
+        for(int h = 0; h < NUM_HOUSES && !enemyFlies; ++h) {
+            const House* house = currentGame->getHouse(h);
+            enemyFlies = house != nullptr && house->getTeamID() != owner->getTeamID()
+                && house->getNumItems(Unit_Ornithopter) + house->getNumItems(Unit_EliteOrnithopter) > 0;
+        }
+        if(!enemyFlies) return nullptr;
     }
-    if(!enemyFlies) return nullptr;
 
     const ObjectBase* best = nullptr;
     FixPoint bestDistance = FixPt_MAX;
     auto consider = [&](const ObjectBase* candidate) {
-        if(candidate == nullptr || !isOrnithopterUnit(candidate->getItemID()) || candidate->getHealth() <= 0
+        if(candidate == nullptr || !allowsMissionTarget(*candidate)
+           || !isOrnithopterUnit(candidate->getItemID()) || candidate->getHealth() <= 0
            || !canAttack(candidate) || !isInWeaponRange(candidate) || !isInAttackRange(candidate)) return;
         const FixPoint distance = blockDistance(location, candidate->getLocation());
         // The lower object ID decides a tie, so every peer picks the same aircraft.
@@ -169,6 +173,14 @@ const ObjectBase* Trooper::ornithopterInRange() const {
                 }
             }
         }
+    } else if(missionTargetSearchScoped()) {
+        const int range = getWeaponRange();
+        for(int y = std::max(0, location.y - range); y <= std::min(currentGameMap->getSizeY() - 1, location.y + range); ++y) {
+            for(int x = std::max(0, location.x - range); x <= std::min(currentGameMap->getSizeX() - 1, location.x + range); ++x) {
+                for(const Uint32 id : currentGameMap->getTile(x, y)->getAirUnitList())
+                    consider(currentGame->getObjectManager().getObject(id));
+            }
+        }
     } else {
         for(const UnitBase* unit : unitList) consider(unit);
     }
@@ -176,6 +188,7 @@ const ObjectBase* Trooper::ornithopterInRange() const {
 }
 
 void Trooper::targeting() {
+    revalidateMissionTarget();
     // Between its one-a-second searches an idle Trooper still notices an Ornithopter the moment
     // it comes into range. A Trooper with a target or an order to fire at ground keeps it.
     const bool mayFight = attackMode == GUARD || attackMode == AREAGUARD || attackMode == HUNT || attackMode == HOLD;

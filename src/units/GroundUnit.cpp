@@ -26,6 +26,7 @@
 
 #include <players/HumanPlayer.h>
 #include <players/QuantBot.h>
+#include <players/QuantBotMissionAuthority.h>
 
 #include <structures/RepairYard.h>
 #include <dunecity/HospitalCare.h>
@@ -72,6 +73,8 @@ void GroundUnit::assignToMap(const Coord& pos) {
 }
 
 void GroundUnit::checkPos() {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    revalidateMissionTarget();
     auto* pTile = currentGameMap->getTile(location);
     if(!moving && !justStoppedMoving && !isInfantry()) {
         pTile->setTrack(drawnAngle);
@@ -201,6 +204,7 @@ void GroundUnit::doRequestCarryallDrop(int xPos, int yPos) {
 }
 
 void GroundUnit::cancelCarryallPickup() {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     if(awaitingPickup || bookedCarrier != NONE_ID) {
         // Release both sides immediately. Otherwise cancelling and rebooking in the same
         // cycle leaves the first aircraft targeting a passenger promised to another aircraft.

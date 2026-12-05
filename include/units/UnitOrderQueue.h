@@ -189,6 +189,11 @@ public:
         if(done.type == UnitOrderType::Patrol) orders.push_back(done);
     }
 
+    /// A rejected dispatch is discarded, including a patrol leg; it must not rotate forever.
+    void discardFront() {
+        if(!orders.empty()) orders.erase(orders.begin());
+    }
+
     /// Drops front orders \a isValid rejects (a dead target, for instance); never touches a
     /// valid front. Returns how many were dropped.
     template<class Predicate>

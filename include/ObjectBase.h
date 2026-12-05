@@ -136,6 +136,11 @@ public:
     void setObjectID(int newObjectID);
 
     virtual void setTarget(const ObjectBase* newTarget);
+
+    /// Simulation entry point: call before any held-target/path consumer, never from rendering.
+    virtual void revalidateMissionTarget();
+    bool allowsMissionTarget(const ObjectBase& candidate, int explicitTeam = -1) const;
+    bool missionTargetSearchScoped(int explicitTeam = -1) const;
     void setVisible(int teamID, bool status);
 
     /**
@@ -163,6 +168,11 @@ public:
     const UnitBase* findClosestTargetUnit() const;
     const ObjectBase* findClosestTarget() const;
     virtual const ObjectBase* findTarget() const;
+    /// Pre-mission AI queries: apply the team's honest sight before inspecting a candidate.
+    const StructureBase* findClosestTargetStructureForTeam(int team) const;
+    const UnitBase* findClosestTargetUnitForTeam(int team) const;
+    const ObjectBase* findClosestTargetForTeam(int team) const;
+    virtual const ObjectBase* findTargetForTeam(int team) const;
 
     /**
         Target-search workload counters. Process-wide diagnostics only: they are
