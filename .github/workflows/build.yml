@@ -63,7 +63,10 @@ jobs:
       ios: ${{ steps.select.outputs.ios }}
       ios_dispatch: ${{ steps.select.outputs.ios_dispatch }}
       macos_run: ${{ steps.select.outputs.macos_run }}
-      windows_run: ${{ steps.select.outputs.windows_run }}
+      # Only default-branch caches are visible to a new release tag. Configure
+      # there on every desktop schedule, even when staging is current/reusable.
+      warm_windows: ${{ github.event_name == 'schedule' && github.event.schedule == '17 */2 * * *' && github.ref == 'refs/heads/main' }}
+      windows_run: ${{ !(github.event_name == 'schedule' && github.event.schedule == '17 */2 * * *' && github.ref == 'refs/heads/main') && steps.select.outputs.windows_run || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -79,41 +82,13 @@ jobs:
           path: selection.json
           if-no-files-found: error
 
-  verify-version:
-    needs: [select-inputs]
-    if: needs.select-inputs.outputs.run == 'true' && needs.select-inputs.outputs.stable == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.select-inputs.outputs.sha }}
-          persist-credentials: false
-      - name: Setup Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.x'
-      - name: Verify source version matches tag
-        run: |
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          echo "Tag version: $TAG_VERSION"
-          bash scripts/bump-version.sh --check
-          SOURCE_VERSION=$(sed -n 's/^project(DuneCity VERSION \([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' CMakeLists.txt)
-          if [ "$SOURCE_VERSION" != "$TAG_VERSION" ]; then
-            echo "::error::Version mismatch: tag is v${TAG_VERSION} but source metadata says ${SOURCE_VERSION}."
-            echo "::error::Commit the version bump with 'scripts/bump-version.sh ${TAG_VERSION}' before tagging."
-            exit 1
-          fi
-          echo "OK — all source files agree on $SOURCE_VERSION, matches tag v${TAG_VERSION}"
-
   build-emscripten:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-    needs: [select-inputs, verify-version]
-    if: |
-      !cancelled() && needs.select-inputs.outputs.run == 'true' && inputs.dependency_cache_sha == '' && inputs.android_package_probe != true &&
-      (needs.verify-version.result == 'success' || needs.verify-version.result == 'skipped')
+    needs: [select-inputs]
+    if: needs.select-inputs.outputs.run == 'true' && inputs.dependency_cache_sha == '' && inputs.android_package_probe != true
     steps:
       - uses: actions/checkout@v7
         with:
@@ -182,15 +157,15 @@ jobs:
           name: DuneCity-Emscripten
           overwrite: true
           path: browser-package/*
+          compression-level: 0
           if-no-files-found: error
           retention-days: 30
 
   build-windows:
     timeout-minutes: 40
     runs-on: windows-2022
-    # Wait for version check on tag builds; run unconditionally otherwise
-    needs: [select-inputs, verify-version]
-    if: ${{ !cancelled() && needs.select-inputs.outputs.run == 'true' && inputs.android_package_probe != true && (needs.verify-version.result == 'success' || needs.verify-version.result == 'skipped') }}
+    needs: [select-inputs]
+    if: (needs.select-inputs.outputs.run == 'true' || needs.select-inputs.outputs.warm_windows == 'true') && inputs.android_package_probe != true
     env:
       PACKAGE_BUILD: ${{ needs.select-inputs.outputs.package == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/integrate/feature-batch') }}
     steps:
@@ -216,7 +191,7 @@ jobs:
         run: python scripts/release-automation.py validate-windows-reuse --sha "$env:SOURCE_SHA" --run-id "$env:SOURCE_RUN" --directory build
 
       - name: Install NSIS
-        if: needs.select-inputs.outputs.windows_run == ''
+        if: env.PACKAGE_BUILD == 'true' && needs.select-inputs.outputs.windows_run == ''
         run: choco install nsis --no-progress -y
 
       - name: Set Windows dependency cache location
@@ -291,20 +266,26 @@ jobs:
         with:
           vcpkgJsonGlob: 'vcpkg.json'
 
-      - uses: actions/setup-node@v4
+      - name: Cache the pinned p2pkit SDK headers
         if: needs.select-inputs.outputs.windows_run == ''
+        id: windows-p2pkit
+        uses: actions/cache@v6
+        with:
+          path: platform/web/node_modules/p2pkit/emscripten/include
+          key: p2pkit-windows-headers-v1-${{ hashFiles('platform/web/package-lock.json') }}
+
+      - uses: actions/setup-node@v4
+        if: needs.select-inputs.outputs.windows_run == '' && steps.windows-p2pkit.outputs.cache-hit != 'true'
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: platform/web/package-lock.json
 
-      # The p2pkit SDK headers are a configure-time dependency on every
-      # platform (the packet streams and WebRtcTransport alias include them);
-      # headers ship in the git package, so no prepare/build scripts are needed.
+      # Native builds need only headers, not the optional Node WebRTC runtime.
       - name: Install the pinned p2pkit SDK headers
-        if: needs.select-inputs.outputs.windows_run == ''
+        if: needs.select-inputs.outputs.windows_run == '' && steps.windows-p2pkit.outputs.cache-hit != 'true'
         working-directory: platform/web
-        run: npm ci --ignore-scripts
+        run: npm ci --ignore-scripts --omit=dev --omit=optional --no-audit --no-fund
 
       # run-vcpkg still selects the removed x-gha backend and clears the
       # default cache. Use the persisted files provider, as on Linux/macOS.
@@ -338,7 +319,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build
-        if: needs.select-inputs.outputs.windows_run == ''
+        if: needs.select-inputs.outputs.run == 'true' && needs.select-inputs.outputs.windows_run == ''
         # Ninja schedules source files concurrently, unlike MSBuild /m which
         # primarily schedules projects. Bound memory use to four compilers.
         timeout-minutes: 30
@@ -407,11 +388,8 @@ jobs:
     # Integration pushes retain the package immediately; other CI may still be running.
     # Green staging requests copy it rather than compiling this SHA a second time.
     runs-on: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && fromJSON('["self-hosted","macOS","ARM64","dunecity-builder"]') || 'macos-15' }}
-    needs: [select-inputs, verify-version]
-    if: |
-      !cancelled() && needs.select-inputs.outputs.run == 'true' && inputs.dependency_cache_sha == '' &&
-      inputs.android_package_probe != true &&
-      (needs.verify-version.result == 'success' || needs.verify-version.result == 'skipped')
+    needs: [select-inputs]
+    if: needs.select-inputs.outputs.run == 'true' && inputs.dependency_cache_sha == '' && inputs.android_package_probe != true
     timeout-minutes: 60
     permissions:
       contents: read
@@ -560,10 +538,8 @@ jobs:
     # ubuntu-latest runner produced binaries requiring GLIBC_2.38.
     runs-on: ubuntu-22.04
     timeout-minutes: 60
-    needs: [select-inputs, verify-version]
-    if: |
-      !cancelled() && needs.select-inputs.outputs.run == 'true' && inputs.android_package_probe != true &&
-      (needs.verify-version.result == 'success' || needs.verify-version.result == 'skipped')
+    needs: [select-inputs]
+    if: needs.select-inputs.outputs.run == 'true' && inputs.android_package_probe != true
     steps:
       - uses: actions/checkout@v7
         with:
@@ -939,7 +915,7 @@ jobs:
 
   # Publish all binaries and their signed feeds together after every build passes.
   release:
-    needs: [select-inputs, verify-version, build-emscripten, build-windows, build-linux, build-macos, sign-desktop-updates]
+    needs: [select-inputs, build-emscripten, build-windows, build-linux, build-macos, sign-desktop-updates]
     # Missing desktop assets or signing identities block Latest.
     if: success() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.select-inputs.outputs.stable == 'true'
     runs-on: ubuntu-latest
@@ -955,35 +931,25 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
+      - name: Verify source version matches tag
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          echo "Tag version: $TAG_VERSION"
+          bash scripts/bump-version.sh --check
+          SOURCE_VERSION=$(sed -n 's/^project(DuneCity VERSION \([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' CMakeLists.txt)
+          if [ "$SOURCE_VERSION" != "$TAG_VERSION" ]; then
+            echo "::error::Version mismatch: tag is v${TAG_VERSION} but source metadata says ${SOURCE_VERSION}."
+            echo "::error::Commit the version bump with 'scripts/bump-version.sh ${TAG_VERSION}' before tagging."
+            exit 1
+          fi
+          echo "OK — all source files agree on $SOURCE_VERSION, matches tag v${TAG_VERSION}"
 
-      - name: Download Windows artifact
+      - name: Download all frozen packages and signed feeds concurrently
         uses: actions/download-artifact@v8
         with:
-          name: DuneCity-Windows-Installer
-          path: dist/windows
-
-      - name: Download macOS artifact
-        uses: actions/download-artifact@v8
-        with:
-          name: DuneCity-macOS-DMG
-          path: dist/macos
-
-      - name: Download Linux artifact
-        uses: actions/download-artifact@v8
-        with:
-          name: DuneCity-Linux-Packages
-          path: dist/linux
-
-      - name: Download signed update feeds
-        uses: actions/download-artifact@v8
-        with:
-          name: DuneCity-Update-Feeds
-          path: dist/updates
-      - name: Download the already-built browser package
-        uses: actions/download-artifact@v8
-        with:
-          name: DuneCity-Emscripten
-          path: dist/browser
+          pattern: '{DuneCity-Windows-Installer,DuneCity-macOS-DMG,DuneCity-Linux-Packages,DuneCity-Update-Feeds,DuneCity-Emscripten}'
+          path: dist
+          digest-mismatch: error
       - name: Verify all official assets and persist publication inputs
         env:
           GH_TOKEN: ${{ github.token }}

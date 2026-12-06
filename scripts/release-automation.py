@@ -10,6 +10,7 @@ Recovery never invokes a compiler:
 import argparse
 import base64
 import datetime as dt
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 import hashlib
 import json
@@ -583,36 +584,43 @@ def mac_phase(name, timing_file=None):
         print(f'Mac lane phase {name}: {elapsed:.3f}s, exit {status}', flush=True)
 
 
+def precompress_browser_file(task):
+    directory, build, name = task
+    encoded = directory / (name + '.br')
+    source_hash = hashlib.sha256()
+    # Stream split data into Brotli; never join/copy the large asset in memory.
+    with encoded.open('xb') as output:
+        process = subprocess.Popen(['brotli', '--quality=11', '--stdout'], stdin=subprocess.PIPE,
+                                   stdout=output)
+        try:
+            for part in build.get('split', {}).get(name, [name]):
+                if Path(part).name != part:
+                    raise ValueError('Unsafe precompression input path')
+                with (directory / part).open('rb') as stream:
+                    for block in iter(lambda: stream.read(1 << 20), b''):
+                        source_hash.update(block)
+                        process.stdin.write(block)
+            process.stdin.close()
+            if process.wait() != 0:
+                raise ValueError('Brotli compression failed: ' + name)
+        except BaseException:
+            process.stdin.close()
+            process.kill()
+            process.wait()
+            raise
+    if source_hash.hexdigest() != build['sha256'][name]:
+        raise ValueError('Browser source changed during precompression: ' + name)
+    return name, dict(sourceSha256=source_hash.hexdigest(), encodedSha256=digest(encoded))
+
+
 def precompress_browser(args):
     build = json.loads((args.directory / 'build.json').read_text())
     full_sha(build['sourceCommit'])
-    files = {}
-    for name in BROWSER_COMPRESSED:
-        encoded = args.directory / (name + '.br')
-        source_hash = hashlib.sha256()
-        # Stream split data into Brotli; never join/copy the large asset in memory.
-        with encoded.open('xb') as output:
-            process = subprocess.Popen(['brotli', '--quality=11', '--stdout'], stdin=subprocess.PIPE,
-                                       stdout=output)
-            try:
-                for part in build.get('split', {}).get(name, [name]):
-                    if Path(part).name != part:
-                        raise ValueError('Unsafe precompression input path')
-                    with (args.directory / part).open('rb') as stream:
-                        for block in iter(lambda: stream.read(1 << 20), b''):
-                            source_hash.update(block)
-                            process.stdin.write(block)
-                process.stdin.close()
-                if process.wait() != 0:
-                    raise ValueError('Brotli compression failed: ' + name)
-            except BaseException:
-                process.stdin.close()
-                process.kill()
-                process.wait()
-                raise
-        if source_hash.hexdigest() != build['sha256'][name]:
-            raise ValueError('Browser source changed during precompression: ' + name)
-        files[name] = dict(sourceSha256=source_hash.hexdigest(), encodedSha256=digest(encoded))
+    # Each worker owns one output; keep the large data/wasm encoders concurrent
+    # without creating more compressors than the runner has CPUs.
+    with ProcessPoolExecutor(max_workers=min(len(BROWSER_COMPRESSED), os.cpu_count() or 1)) as pool:
+        files = dict(pool.map(precompress_browser_file,
+                              ((args.directory, build, name) for name in BROWSER_COMPRESSED)))
     write_json(args.directory / 'browser-precompressed.json',
                dict(schema=1, recipe='brotli-q11-v1', sourceCommit=build['sourceCommit'], files=files))
 
