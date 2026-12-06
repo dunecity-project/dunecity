@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 
-from common import (ROOT, shown, wld, atomic_json, evidence, first_resolved, game_block, harness_block,
+from common import (ROOT, cell_definition, fighter_difficulty, scenario_sides, shown, suite_versions, wld, atomic_json, evidence, first_resolved, game_block, harness_block,
                     load, lock, money, now, object_digest, sha256, summarize, validate_document,
                     validate_manifest, validate_result)
 
@@ -37,8 +37,12 @@ def configured_build_dir(requested, runtime_path):
 
 def game_arguments(cell):
     args = ['--minutes', str(cell['time_limit_seconds'] // 60), '--seed', str(cell['game_seed']),
-            '--house', cell['house'], '--partner-difficulty', cell['difficulty'],
+            '--house', cell['house'], '--partner-difficulty', fighter_difficulty(cell),
             '--enemy-difficulty', cell['difficulty'], '--mod', 'vanilla', '--no-fog']
+    if scenario_sides(cell):
+        args += ['--scenario-sides', scenario_sides(cell)]
+    if 'game_options' in cell:
+        args += ['--game-options', str((ROOT / cell['game_options']['path']).resolve())]
     if cell['start_slot']:
         args.append('--swap-starts')
     if cell['map']['source'] == 'generated':
@@ -329,6 +333,36 @@ def play_cell(cell, runtime, args, results, environment):
         return None
 
 
+def filled_elsewhere(paths, cells, args):
+    """Cells of this tier that earlier runs of the same harness, model and effort already resolved.
+
+    A cell counts only when its definition is identical in the earlier run's suite version, so a
+    model fills in new tests without replaying old ones. The first resolved run of a cell counts."""
+    wanted = {cell['id']: cell_definition(cell) for cell in cells}
+    found = {}
+    for path in paths:
+        earlier = load(path)
+        suite = earlier['suite']
+        manifest_path = ROOT / 'benchmarks/dune-bench' / (suite['version'] + '.json')
+        if suite['id'] != 'dune-bench' or not manifest_path.is_file() or sha256(manifest_path) != suite['manifest_sha256']:
+            raise ValueError(f'{path}: unknown or changed suite version {suite["version"]}')
+        manifest = load(manifest_path)
+        validate_result(earlier, manifest)
+        harness = earlier['harness']
+        if (harness['model_id'], harness['thinking_effort'], harness['seat_route']) != (args.model, args.effort, 'observer'):
+            raise ValueError(f'{path}: another model, effort or seat route')
+        if args.harness_file and harness['name'] != load(args.harness_file)['name']:
+            raise ValueError(f'{path}: another harness')
+        definitions = {cell['id']: cell_definition(cell) for cell in manifest['cells']}
+        for cell in earlier['cells']:
+            if wanted.get(cell['cell_id']) == definitions.get(cell['cell_id']):
+                row = dict(cell_id=cell['cell_id'], run_id=earlier['run_id'], outcome=cell['outcome'])
+                previous = found.get(cell['cell_id'])
+                if previous is None or earlier['created_at'] < previous[0]:
+                    found[cell['cell_id']] = (earlier['created_at'], row)
+    return [found[cell['id']][1] for cell in cells if cell['id'] in found]
+
+
 def harness_metadata(args, cells):
     configuration = dict(engine=args.engine, model=args.model, effort=args.effort,
                          command=args.command, schedules={cadence: harness_digest(cadence)
@@ -360,8 +394,11 @@ def harness_metadata(args, cells):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--suite', default='dune-bench', help='Suite id or explicit manifest path')
-    parser.add_argument('--suite-version', default='1.0.0')
-    parser.add_argument('--tier', choices=('smoke', 'core', 'standard', 'full'), default='standard')
+    parser.add_argument('--suite-version', default=suite_versions(ROOT / 'benchmarks/dune-bench')[-1],
+                        help='Suite manifest version (default: the newest in benchmarks/dune-bench)')
+    parser.add_argument('--tier', default='standard', help="One of the manifest's tiers")
+    parser.add_argument('--fill-gaps', type=Path, nargs='+', default=[], metavar='RESULT',
+                        help='Earlier result.json files of this harness, model and effort: play only the cells they did not resolve')
     parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax', 'command'), default='minimax')
     parser.add_argument('--model', help='Exact model ID supported by the selected engine; required for play')
     parser.add_argument('--effort', choices=('auto', 'low', 'medium', 'high'), default='low')
@@ -411,7 +448,13 @@ def main():
         print('Model:  ' + wld(cell['outcome'] for cell in checked['cells']))
         print('Native: ' + wld(cell['control']['outcome'] for cell in checked['cells'] if cell['control']['outcome']))
         return 0
+    if args.tier not in manifest['tiers']:
+        parser.error(f"--tier must be one of: {', '.join(manifest['tiers'])}")
     cells = [cell for cell in manifest['cells'] if args.tier in cell['tiers']]
+    filled = filled_elsewhere(args.fill_gaps, cells, args)
+    cells = [cell for cell in cells if cell['id'] not in {row['cell_id'] for row in filled}]
+    if args.fill_gaps:
+        print(f"Filling gaps: {len(filled)} cells already resolved elsewhere, {len(cells)} to play", flush=True)
     metadata = harness_metadata(args, cells)
     if metadata['learns_across_games'] and args.jobs != 1:
         parser.error('Cross-game learning requires serial declared game order (--jobs1)')
@@ -437,6 +480,8 @@ def main():
     identity = dict(suite=dict(id=manifest['suite_id'], version=manifest['suite_version'], manifest_sha256=sha256(manifest_path)),
                     tier=args.tier, game=game_block(runtime),
                     harness=metadata)
+    if filled:
+        identity['filled_elsewhere'] = filled
     with lock(args.results / '.run.lock'):
         checkpoint = args.results / 'run.json'
         if checkpoint.exists():
@@ -450,7 +495,7 @@ def main():
         result = dict(schema_version=1, run_id=recorded['run_id'], created_at=recorded['created_at'],
                       **identity, status='partial', run_before_release=False, self_reported=True,
                       integrity=integrity, cells=[], pending_cells=[cell['id'] for cell in cells], pending_attempts=[],
-                      summary=summarize([], len(cells), args.tier),
+                      summary=summarize([], len(cells), args.tier, gap_fill=bool(filled)),
                       notes=['Self-reported; digests establish matched execution, not remote attestation.',
                              'First resolved attempt scores; infrastructure cut-offs are retained and replayed.',
                              'Historical controls are context only; this run uses exact current binary/data controls.'])
@@ -470,7 +515,8 @@ def main():
             result['status'] = 'partial' if result['pending_cells'] else 'completed'
             if args.tier == 'smoke' and not result['pending_cells'] and not all(row['setup_passed'] for row in result['cells']):
                 result['status'] = 'failed'
-            result['summary'] = summarize(result['cells'], len(cells), args.tier, result['pending_attempts'])
+            result['summary'] = summarize(result['cells'], len(cells), args.tier, result['pending_attempts'],
+                                          gap_fill=bool(filled))
             validate_result(result, manifest)
             atomic_json(args.results / 'result.json', result)
         save()

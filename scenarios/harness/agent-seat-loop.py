@@ -133,6 +133,19 @@ Already accepted native queues/plans are separate and persist until explicitly c
 """
 
 
+def opponents(args):
+    """Enemy houses of an explicit --scenario-sides roster that names its houses."""
+    sides = getattr(args, 'scenario_sides', None)
+    if not sides:
+        return None
+    entries = [entry.split(':') for entry in sides.split(',')]
+    own = next((team for house, team, _ in entries if house == args.house), None)
+    if own is None:
+        return None
+    return [dict(house=house, ai=player.replace('qBot', 'QuantBot ').replace('AIPlayer', 'AI Player '))
+            for house, team, player in entries if team != own]
+
+
 def planning_view(state, args):
     view = observation_view(state, getattr(args, 'observation_detail', 6))
     if getattr(args, 'planning_guidance', 'tuned') == 'baseline':
@@ -144,7 +157,12 @@ def planning_view(state, args):
     view = dict(view)
     deadline = args.minutes * 60
     skirmish = bool(getattr(args, 'skirmish', None) or getattr(args, 'custom_map', None))
-    objective = ('Eliminate the opposing house: destroy its base until the native game declares victory. '
+    roster = opponents(args)
+    objective = ('Eliminate every opposing house: destroy their bases until the native game declares victory. '
+                 f'Income, surviving army and a time_limit are NOT wins. QuantBot {args.partner_difficulty} commands '
+                 "your army; you alone choose this house's builds. match.opponents lists the enemy houses and their AI."
+                 if roster else
+                 'Eliminate the opposing house: destroy its base until the native game declares victory. '
                  'Income, surviving army and a time_limit are NOT wins. QuantBot commands both armies at '
                  "the same selected difficulty; you alone choose this house's builds." if skirmish else
                  'Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.')
@@ -154,6 +172,8 @@ def planning_view(state, args):
         view['match'].update(map=args.skirmish or (args.custom_map.name if args.custom_map else f'campaign-balance/level-{args.level}'),
                              controlled_house=args.house, army_commander_difficulty=args.partner_difficulty,
                              enemy_difficulty=args.enemy_difficulty)
+        if roster:
+            view['match']['opponents'] = roster
     if not skirmish and args.mod == 'vanilla' and args.level == 4:
         view['economy_reference'] = dict(source='single plain QuantBot control, seed 42, fog OFF, 20-minute limit',
                                          won_at_seconds=1091.088, mean_income_per_minute=972.59,
@@ -685,7 +705,9 @@ def main():
                  min_decision_seconds=args.min_decision_seconds,
                  map=(args.skirmish or (args.custom_map.name if args.custom_map else f'campaign-balance/level-{args.level}')),
                  partner_difficulty=args.partner_difficulty, enemy_difficulty=args.enemy_difficulty,
-                 opponent=(f'QuantBot {args.enemy_difficulty}' if args.skirmish or args.custom_map else 'authored campaign-balance opponents'),
+                 opponent=(', '.join(f"{row['house']} {row['ai']}" for row in opponents(args)) if opponents(args) else
+                           f'QuantBot {args.enemy_difficulty}' if args.skirmish or args.custom_map else 'authored campaign-balance opponents'),
+                 game_options=args.game_options.name if args.game_options else None,
                  swap_starts=args.swap_starts, learning=args.learning, enemy_style=args.enemy_style)
     setup['effort'] = args.effort
     setup['harness_revision'] = HARNESS_REVISION

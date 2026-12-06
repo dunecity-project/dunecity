@@ -19,6 +19,38 @@ RESOLVED = frozenset(('won', 'lost', 'time_limit', 'reply_failure'))
 SHOWN = {'won': 'win', 'lost': 'loss', 'time_limit': 'draw', 'reply_failure': 'reply failed'}
 
 
+def fighter_difficulty(cell):
+    """QuantBot difficulty commanding the seat's army; enemies use the cell difficulty unless a roster says otherwise."""
+    return cell.get('fighter_difficulty', cell['difficulty'])
+
+
+def scenario_sides(cell):
+    """house:team:class entries for a cell with an explicit roster (several enemy houses), else None."""
+    if 'roster' not in cell:
+        return None
+    sides = []
+    for side in cell['roster']:
+        if side['controller'] == 'seat':
+            player = 'qBot' + fighter_difficulty(cell).title()
+        elif side['controller'] == 'ai-player':
+            player = 'AIPlayer' + side['difficulty'].title()
+        else:
+            player = 'qBot' + side['difficulty'].title()
+        sides.append(f"{side['house']}:{side['team']}:{player}")
+    return ','.join(sides)
+
+
+def suite_versions(directory):
+    """Suite manifests present in a directory, oldest first (VERSION.json, not VERSION-controls.json)."""
+    found = [path.stem for path in Path(directory).glob('*.json') if re.fullmatch(r'\d+\.\d+\.\d+', path.stem)]
+    return sorted(found, key=lambda version: tuple(map(int, version.split('.'))))
+
+
+def cell_definition(cell):
+    """What a game plays: equal definitions in two suite versions are the same test."""
+    return {key: value for key, value in cell.items() if key not in ('tiers', 'expected_control')}
+
+
 def shown(outcome):
     return SHOWN.get(outcome, str(outcome))
 
@@ -223,6 +255,25 @@ def validate_manifest(manifest):
                 raise ValueError(f'Authored map not found: {source}')
             if sha256(ROOT / source) != cell['map'].get('sha256'):
                 raise ValueError(f'Authored map digest mismatch: {source}')
+        if 'roster' in cell:
+            roster = cell['roster']
+            seats = [side for side in roster if side['controller'] == 'seat']
+            if len(seats) != 1 or seats[0]['house'] != cell['house'] or 'difficulty' in seats[0]:
+                raise ValueError(f"{cell['id']}: a roster has exactly one seat, the cell house, without its own difficulty")
+            if any(side['controller'] != 'seat' and 'difficulty' not in side for side in roster):
+                raise ValueError(f"{cell['id']}: every AI side names its difficulty")
+            if any(side['controller'] == 'ai-player' and side['difficulty'] == 'brutal' for side in roster):
+                raise ValueError(f"{cell['id']}: AI Player has no Brutal difficulty")
+            if len({side['house'] for side in roster}) != len(roster) or len({side['team'] for side in roster}) < 2:
+                raise ValueError(f"{cell['id']}: roster houses must be distinct on at least two teams")
+            if cell['map']['source'] == 'generated' or cell['start_slot']:
+                raise ValueError(f"{cell['id']}: a roster plays an authored map in its own slots")
+        if 'game_options' in cell:
+            options = Path(cell['game_options']['path'])
+            if options.is_absolute() or '..' in options.parts or not (ROOT / options).is_file():
+                raise ValueError(f"{cell['id']}: game options must be a repository file")
+            if sha256(ROOT / options) != cell['game_options']['sha256']:
+                raise ValueError(f'Game options digest mismatch: {options}')
     reference = manifest['control_reference']
     control_path = Path(reference['path'])
     if control_path.is_absolute() or '..' in control_path.parts:
@@ -257,14 +308,15 @@ def first_resolved(attempts):
     return None
 
 
-def summarize(cells, total, tier, pending_attempts=()):
+def summarize(cells, total, tier, pending_attempts=(), gap_fill=False):
     outcomes = [cell['outcome'] for cell in cells]
     attempts = [attempt for cell in cells for attempt in cell['attempts']]
     attempts.extend(attempt for cell in pending_attempts for attempt in cell['attempts'])
     costs = [attempt['cost_usd'] for attempt in attempts]
     controls = [cell['control']['outcome'] for cell in cells if cell['control']['outcome'] is not None]
     count = len(cells)
-    ranked = tier != 'smoke' and count == total
+    # A gap-fill run is ranked only together with the runs it completes (the board's per-model ledger).
+    ranked = tier != 'smoke' and count == total and not gap_fill
     return dict(resolved=count, total=total, wins=outcomes.count('won'), losses=outcomes.count('lost'),
                 time_limits=outcomes.count('time_limit'), reply_failures=outcomes.count('reply_failure'),
                 infrastructure_attempts=sum(attempt['classification'] == 'infrastructure_failure' for attempt in attempts),
@@ -289,7 +341,11 @@ def validate_result(result, manifest):
         if any(result['game'][key] is None for key in (
                 'version', 'source_sha', 'binary_sha256', 'data_sha256')):
             raise ValueError('Canonical results require the actual game build identity')
+    filled = [row['cell_id'] for row in result.get('filled_elsewhere', [])]
     selected = [cell['id'] for cell in manifest['cells'] if result['tier'] in cell['tiers']]
+    if len(filled) != len(set(filled)) or set(filled) - set(selected):
+        raise ValueError('Gap-filled cells must be distinct cells of this tier')
+    selected = [cell for cell in selected if cell not in filled]
     ids = [cell['cell_id'] for cell in result['cells']]
     if len(ids) != len(set(ids)) or set(ids) - set(selected):
         raise ValueError('Result has duplicate or foreign cells')
@@ -316,7 +372,8 @@ def validate_result(result, manifest):
                for group in (result['cells'], result['pending_attempts'])
                for cell in group for attempt in cell['attempts']):
             raise ValueError('Subscription or unreported billing cannot claim a cash cost')
-    if result['summary'] != summarize(result['cells'], len(selected), result['tier'], result['pending_attempts']):
+    if result['summary'] != summarize(result['cells'], len(selected), result['tier'], result['pending_attempts'],
+                                      gap_fill=bool(filled)):
         raise ValueError('Summary is inconsistent with attempts')
     if result['status'] == 'completed' and result['pending_cells']:
         raise ValueError('Completed result has unfinished cells')

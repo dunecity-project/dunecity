@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MODES = ('seat-none', 'all-ai')
 sys.path.insert(0, str(ROOT / 'tools/dune-bench'))
 from prepare import native_roster, observer_roster
+from common import fighter_difficulty, scenario_sides, suite_versions
 
 
 def digest(path):
@@ -32,6 +33,8 @@ def save(path, value):
 
 
 def roster(cell):
+    if scenario_sides(cell):
+        return scenario_sides(cell)
     house = cell['house']
     other = 'atreides' if house == 'harkonnen' else 'harkonnen'
     sides = [f'{house}:1:qBot{cell["difficulty"].title()}',
@@ -121,7 +124,7 @@ def require_observer(outcome, cell, mode):
     controlled = 0 if cell['house'] == 'harkonnen' else 1
     if mode == 'seat-none':
         observer_roster(proof['observer_roster'], house=controlled,
-                        player_class='qBot' + cell['difficulty'].capitalize(),
+                        player_class='qBot' + fighter_difficulty(cell).capitalize(),
                         preset='none', game_id=outcome['game_id'])
     else:
         roster = proof['roster']
@@ -143,9 +146,10 @@ def run_seat(cell, directory, args, Game):
     with Game(args.build_dir, directory, preset='none', seed=cell['game_seed'],
               minutes=cell['time_limit_seconds'] // 60, observer=True,
               mod='vanilla' if cell['mode'] == 'vanilla' else 'dunecity', fog=cell['fog'],
-              house=cell['house'], partner_difficulty=cell['difficulty'],
+              house=cell['house'], partner_difficulty=fighter_difficulty(cell),
               enemy_difficulty=cell['difficulty'], swap_starts=bool(cell['start_slot']),
               scenario_sides=roster_without_swap(cell), skirmish=skirmish, custom_map=custom,
+              game_options=args.source_root / cell['game_options']['path'] if 'game_options' in cell else None,
               timeout=args.timeout, extra_args=['--prebuilt-probe', str(args.prebuilt_probe)]) as game:
         save(directory / 'initial-state.json', game.state)
         capabilities = game.request('get_capabilities')
@@ -247,7 +251,8 @@ def retained_outcome(directory, end_directory, cell_id):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--manifest', type=Path, default=Path(__file__).with_name('1.0.0.json'))
+    parser.add_argument('--manifest', type=Path,
+                        default=Path(__file__).with_name(suite_versions(Path(__file__).parent)[-1] + '.json'))
     parser.add_argument('--cell', action='append', help='Exact cell ID; repeat to choose several')
     parser.add_argument('--modes', default='seat-none', help=','.join(MODES))
     parser.add_argument('--source-root', type=Path, default=ROOT)

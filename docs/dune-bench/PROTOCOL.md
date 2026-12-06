@@ -6,11 +6,11 @@ A harness is a program that receives the supplied turn state and returns a decis
 
 You may change prompts, public-reference tools, memory, planning, standing plans and learning between games. Declare all of them, game order and human assistance. A learning harness must run serially; a non-learning harness may run cells in parallel. You may inspect public game source/docs. You must not inspect process memory, native pipes, hidden state, other games' private trajectories, the live game's raw evidence directory or private output files; those are not tool inputs to your decision maker. Do not modify the binary, data, cells, initial conditions, native permissions, advance/pause rules or QuantBot army/harvester behavior. The command adapter is a protocol boundary, not an OS security sandbox or remote attestation service.
 
-Version1.0 is vanilla with fog off. Enemy information is therefore visible as supplied by the native seat. Fog cannot be enabled as a private harness tweak. See CITY-GAP.md before attempting city/fog work.
+Version1.1 is vanilla with fog off (1.0 cells unchanged). Enemy information is therefore visible as supplied by the native seat. Fog cannot be enabled as a private harness tweak. See CITY-GAP.md before attempting city/fog work.
 
 ## One observer route in version1.0
 
-Every suite1.0 cell uses the real houseless observer route: `Game(observer=True)` / `--observer`, with `AGENT_SEAT_OBSERVER=1` in the native test harness. There is no idle human sharing the controlled house. The model still owns only building/production decisions; QuantBot commands the army and harvesters. This is an explicit benchmark opt-in, not a change to ordinary game defaults.
+Every suite1.0 cell uses the real houseless observer route: `Game(observer=True)` / `--observer`, with `AGENT_SEAT_OBSERVER=1` in the native test harness. There is no idle human sharing the controlled house. The model still owns only building/production decisions; QuantBot commands the army and harvesters. Cells with a `roster` (All against Atreides) have several enemy houses: `match.opponents` lists each enemy house and its AI, and `match.army_commander_difficulty` names the QuantBot commanding your army. This is an explicit benchmark opt-in, not a change to ordinary game defaults.
 
 The native yardstick uses the same observer route with preset `none`, preserving ordinary QuantBot planning defaults. Integrity compares it with an independent detached all-AI game. `harness.seat_route` and `integrity.seat_route` must both say `observer`. Historical human-seat rows say `human` and `run_before_release=true`; never pool them silently with canonical observer results.
 

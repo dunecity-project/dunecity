@@ -38,12 +38,8 @@
       "additionalProperties": false
     },
     "tier": {
-      "enum": [
-        "smoke",
-        "core",
-        "standard",
-        "full"
-      ]
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
     },
     "status": {
       "enum": [
@@ -111,7 +107,10 @@
       "type": "object",
       "properties": {
         "seat_route": {
-          "enum": ["observer", "human"]
+          "enum": [
+            "observer",
+            "human"
+          ]
         },
         "verified": {
           "type": "boolean"
@@ -191,7 +190,10 @@
       "type": "object",
       "properties": {
         "seat_route": {
-          "enum": ["observer", "human"]
+          "enum": [
+            "observer",
+            "human"
+          ]
         },
         "name": {
           "type": "string",
@@ -235,7 +237,11 @@
           "type": "object",
           "properties": {
             "billing": {
-              "enum": ["subscription", "pay_per_use", "unreported"]
+              "enum": [
+                "subscription",
+                "pay_per_use",
+                "unreported"
+              ]
             }
           }
         },
@@ -510,7 +516,10 @@
             "uniqueItems": true
           },
           "setup_passed": {
-            "type": ["boolean", "null"]
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "harness_revision": {
             "type": "string",
@@ -751,6 +760,36 @@
       "items": {
         "type": "string",
         "minLength": 1
+      }
+    },
+    "filled_elsewhere": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cell_id",
+          "run_id",
+          "outcome"
+        ],
+        "properties": {
+          "cell_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "run_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "outcome": {
+            "enum": [
+              "won",
+              "lost",
+              "time_limit",
+              "reply_failure"
+            ]
+          }
+        }
       }
     }
   },

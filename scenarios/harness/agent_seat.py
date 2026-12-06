@@ -235,7 +235,7 @@ class Game:
                  extra_args=(), skirmish=None, custom_map=None, house='harkonnen',
                  partner_difficulty='hard', enemy_difficulty='easy', swap_starts=False,
                  scenario_sides=None, enemy_style=None, observer=False, versus=False,
-                 opponent_preset='builder', compact_log=False):
+                 opponent_preset='builder', compact_log=False, game_options=None):
         if preset not in ('builder', 'none', 'scripted-rusher'):
             raise ValueError('Preset must be builder, none or research-only scripted-rusher')
         if opponent_preset not in ('builder', 'none'):
@@ -286,7 +286,8 @@ class Game:
                             '--agent-seat', preset, '--headless-assets', '--house', house,
                             '--seed', str(seed), '--minutes', str(minutes), '--mod', mod, '--level', str(level),
                             '--partner-difficulty', partner_difficulty, '--enemy-difficulty', enemy_difficulty,
-                            '--wall-timeout', '0', *match_args, *extra_args]
+                            '--wall-timeout', '0', *match_args, *extra_args,
+                            *(('--game-options', str(Path(game_options).resolve())) if game_options else ())]
             native_read, self.write_fd = os.pipe()
             self.read_fd, native_write = os.pipe()
             self.buffer = b''
@@ -459,6 +460,7 @@ def arguments(parser):
     parser.add_argument('--swap-starts', action='store_true', help='Reverse the two map-slot assignments')
     parser.add_argument('--scenario-sides', help='Explicit house:team:class roster, including every named custom-map house')
     parser.add_argument('--enemy-style', help='QuantBot INI play-style overlay on the opposing house only; never on the builder commander')
+    parser.add_argument('--game-options', type=Path, help='Frozen [Game Options] INI applied to the match')
 
 
 def game_from_args(args):
@@ -469,7 +471,8 @@ def game_from_args(args):
                 skirmish=args.skirmish, custom_map=args.custom_map, house=args.house,
                 partner_difficulty=args.partner_difficulty, enemy_difficulty=args.enemy_difficulty,
                 swap_starts=args.swap_starts, scenario_sides=args.scenario_sides,
-                enemy_style=args.enemy_style, observer=args.observer, compact_log=not args.plain_trace)
+                enemy_style=args.enemy_style, observer=args.observer, compact_log=not args.plain_trace,
+                game_options=args.game_options)
 
 
 def main():

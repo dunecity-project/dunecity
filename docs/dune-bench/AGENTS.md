@@ -4,7 +4,7 @@ New here? [Set up your own harness](https://dunelegacy.com/dune-bench-harness.ht
 
 **Goal:** fetch the exact public DuneCity source, build its headless runtime, play two setup cells, then run a versioned benchmark. Measure your **harness + model + effort**, not just the model. Read this entire file before spending on model calls. Follow the commands in one Bash session.
 
-Version1.0: vanilla, fog off; QuantBot commands armies/harvesters, the agent owns building/production. Simulation pauses during model calls. Smoke is not ranked. `standard` is the default leaderboard tier; core is the legacy eight-cell column. City/fog and authored-map admission limitations are in SUITE.md/CITY-GAP.md, not supported private toggles.
+Vanilla, fog off; QuantBot commands armies/harvesters, the agent owns building/production. Each suite version keeps earlier cells unchanged and may add tests as new cells and tiers; the pinned manifest lists them. Simulation pauses during model calls. Smoke is not ranked. `standard` is the default leaderboard tier; core is the legacy eight-cell column. City/fog and authored-map admission limitations are in SUITE.md/CITY-GAP.md, not supported private toggles.
 
 ## 1. Dependencies
 
@@ -72,7 +72,10 @@ if not re.fullmatch(r'[0-9a-f]{40}', source_sha) or not re.fullmatch(r'[0-9a-f]{
 repository = os.environ.get('DUNE_BENCH_REPOSITORY', 'https://github.com/dunecity-project/dunecity.git')
 subprocess.run(['git', 'clone', repository, 'dune-bench-source'], check=True)
 subprocess.run(['git', '-C', 'dune-bench-source', 'checkout', '--detach', source_sha], check=True)
-manifest = pathlib.Path('dune-bench-source/benchmarks/dune-bench/1.0.0.json')
+suite_version = pin.get('suite_version', '1.0.0')
+if not re.fullmatch(r'\d+\.\d+\.\d+', suite_version):
+    raise SystemExit('Invalid published suite version')
+manifest = pathlib.Path(f'dune-bench-source/benchmarks/dune-bench/{suite_version}.json')
 if hashlib.sha256(manifest.read_bytes()).hexdigest() != manifest_sha:
     raise SystemExit('Published manifest digest does not match this checkout')
 print('Pinned source:', source_sha)
@@ -129,7 +132,7 @@ Declare `--billing subscription`, `pay_per_use` or `unreported` honestly. Direct
 
 ## 5. Run a versioned tier
 
-Read game counts, estimated calls and historical M4 costs from the `tiers` object in the [versioned manifest](../../benchmarks/dune-bench/1.0.0.json). The [website tier table](https://dunelegacy.com/dune-bench-harness.html#tiers) is generated from that manifest, rather than a copied set of planning ranges.
+Read game counts, estimated calls and historical M4 costs from the `tiers` object in the pinned manifest (`benchmarks/dune-bench/VERSION.json`, the `suite_version` in the pin). The [website tier table](https://dunelegacy.com/dune-bench-harness.html#tiers) is generated from that manifest, rather than a copied set of planning ranges.
 
 Call and dollar ranges are broad historical estimates, not spending caps or provider quotes. Longer games, corrections and other harnesses or models can exceed them. Native controls have no model charges. Check your account and choose a tier before starting.
 
@@ -140,7 +143,9 @@ python3 tools/dune-bench/run.py --suite dune-bench --tier standard \
   --results "$PWD/../dune-bench-standard"
 ```
 
-Use `--tier core` for the legacy eight cell settings, or `--tier full` for all admitted cells. Canonical1.0 always uses observer seats; published human-seat rows remain pre-release and are not silently pooled. Repeating **the exact same command/result directory** resumes; a changed suite, game or harness identity is rejected. Resolved cells are never replayed. Infrastructure cut-offs/provider overload are retained as censored attempts and retried on the same cell; broken credentials/configuration stop the invocation for correction, not a cascade of paid retries. A reply failure of any kind (empty completion or malformed/invalid decision) gets exactly one correction/retry; a second failure resolves the cell as `reply_failure`. A simulated time limit is not a win. The first resolved attempt counts, not the best attempt. The default is serial; non-learning harnesses may use `--jobs 2` if their machine/provider can support it. Learning across games requires serial declared game order. Do not use concurrency to bypass a host's resource/admission policy.
+Use any tier the manifest lists, for example `--tier core` for the legacy eight cell settings or `--tier full` for all admitted cells; each tier's `description` says what it plays. Canonical1.0 always uses observer seats; published human-seat rows remain pre-release and are not silently pooled. Repeating **the exact same command/result directory** resumes; a changed suite, game or harness identity is rejected. Resolved cells are never replayed. Infrastructure cut-offs/provider overload are retained as censored attempts and retried on the same cell; broken credentials/configuration stop the invocation for correction, not a cascade of paid retries. A reply failure of any kind (empty completion or malformed/invalid decision) gets exactly one correction/retry; a second failure resolves the cell as `reply_failure`. A simulated time limit is not a win. The first resolved attempt counts, not the best attempt. The default is serial; non-learning harnesses may use `--jobs 2` if their machine/provider can support it. Learning across games requires serial declared game order. Do not use concurrency to bypass a host's resource/admission policy.
+
+**Fill the gaps.** New tests are added as new cells in a new suite version; unchanged cells keep their definitions. To add only the new cells to a model you already ran, pass its earlier result files: `--fill-gaps ../dune-bench-standard/result.json [more result.json ...]`. The runner plays only the tier's cells those runs did not resolve (same harness, model and effort; identical cell definition), records the others under `filled_elsewhere`, and the leaderboard combines the runs cell by cell. A gap-fill run alone has no ranked win rate.
 
 Per-cell primary metrics describe the scored first resolved game. All earlier infrastructure attempts remain in evidence; the summary's calls/cost include all retained attempts, including unfinished cells. A missing charge is null, not a free call. Results, native caches and spend ledgers must live outside the checkout so resuming does not dirty build inputs; by default results land in `../dune-bench-results/RUN_ID/`.
 
@@ -160,7 +165,7 @@ Incomplete tiers are marked partial, with pending/censored attempts and **no ran
 python3 tools/dune-bench/run.py --validate-result "$PWD/../dune-bench-standard/result.json"
 ```
 
-The published JSON Schema is `tools/dune-bench/result.schema.json`; independent Draft2020-12 validators can validate it too. The runner needs only the Python standard library. Publish the result's hashed per-game evidence and open a PR to https://github.com/VR48/dunelegacy.com adding the result JSON under `website/bench-results/submissions/` relative to that repository; include the harness repository/version and evidence URL. See SUBMITTING.md. All third-party submissions are self-reported until independently rerun. The leaderboard ranks complete **standard** runs; core is shown as legacy. Always name suite version, game version/source, **harness version**, model and effort.
+The published JSON Schema is `tools/dune-bench/result.schema.json`; independent Draft2020-12 validators can validate it too. The runner needs only the Python standard library. Publish the result's hashed per-game evidence and open a PR to https://github.com/VR48/dunelegacy.com adding the result JSON under `website/bench-results/submissions/` relative to that repository; include the harness repository/version and evidence URL. See SUBMITTING.md. All third-party submissions are self-reported until independently rerun. The leaderboard combines a harness/model/effort's runs cell by cell (the first resolved game of each cell counts) and ranks complete **standard** coverage; core is shown as legacy. Every model row drills down to win / loss / draw per map. Always name suite version, game version/source, **harness version**, model and effort.
 
 The game repository does not store result archives. The local compact native index pins complete per-cell references in the website's `bench-results/` layout; historical controls/research are not current-build qualification. See CONTRACT.md for URL/checksum semantics and publication status. Publish only named-root relative provenance (`evidence://LABEL/relative/path` when a string is needed), never original absolute locations, including in provenance metadata.
 

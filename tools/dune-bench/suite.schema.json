@@ -191,7 +191,50 @@
         "standard",
         "full"
       ],
-      "additionalProperties": false
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cell_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ranked": {
+            "type": "boolean"
+          },
+          "estimated_calls": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "estimated_m4_cost_usd": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": 0
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "required": [
+          "description",
+          "cell_count",
+          "ranked"
+        ],
+        "additionalProperties": false
+      },
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*$"
+      }
     },
     "cells": {
       "type": "array",
@@ -205,12 +248,8 @@
           "tiers": {
             "type": "array",
             "items": {
-              "enum": [
-                "smoke",
-                "core",
-                "standard",
-                "full"
-              ]
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*$"
             },
             "minItems": 1,
             "uniqueItems": true
@@ -386,6 +425,76 @@
               "outcome"
             ],
             "additionalProperties": false
+          },
+          "fighter_difficulty": {
+            "enum": [
+              "medium",
+              "hard",
+              "brutal"
+            ]
+          },
+          "roster": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "house",
+                "team",
+                "controller"
+              ],
+              "properties": {
+                "house": {
+                  "enum": [
+                    "harkonnen",
+                    "atreides",
+                    "ordos",
+                    "fremen",
+                    "sardaukar",
+                    "mercenary"
+                  ]
+                },
+                "team": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "controller": {
+                  "enum": [
+                    "seat",
+                    "ai-player",
+                    "quantbot"
+                  ]
+                },
+                "difficulty": {
+                  "enum": [
+                    "easy",
+                    "medium",
+                    "hard",
+                    "brutal"
+                  ]
+                }
+              }
+            }
+          },
+          "game_options": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "sha256"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
           }
         },
         "required": [

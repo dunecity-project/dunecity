@@ -83,6 +83,11 @@ def main():
                DUNECITY_PATH_WORKERS=str(args.path_workers))
     env.pop('DUNECITY_SHARED_MODS', None)
     env.pop('BALANCE_ARMY_DEPLOYS_REGRESSION_OBSERVER', None)
+    if args.scenario_sides:
+        # Sides may name houses ("atreides:2:qBotBrutal"); the game reads house numbers.
+        sides = [side.split(':', 1) for side in args.scenario_sides.split(',')]
+        args.scenario_sides = ','.join(f'{HOUSES.index(house) if house in HOUSES else house}:{rest}'
+                                       for house, rest in sides)
     for option in ('custom_map', 'scenario_sides', 'roster', 'skirmish', 'game_options'):
         value = getattr(args, option)
         if value is not None:
