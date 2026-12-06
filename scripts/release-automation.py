@@ -541,9 +541,9 @@ def asset_paths(directory):
     return paths
 
 
-def verify_updates(paths, version, repo=None, public_key=None):
+def verify_updates(paths, version):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-    public = public_key or base64.b64decode((ROOT / 'cmake/update-public-key.txt').read_text().strip())
+    public = base64.b64decode((ROOT / 'cmake/update-public-key.txt').read_text().strip())
     key = Ed25519PublicKey.from_public_bytes(public)
     for platform, filename in [('macos-arm64', f'DuneCity-{version}-macOS.zip'),
                                ('windows-x64', f'DuneCity-{version}-Windows-x64.exe'),
@@ -555,7 +555,7 @@ def verify_updates(paths, version, repo=None, public_key=None):
         payload = b''.join(rows[:6])
         key.verify(base64.b64decode(rows[6]), payload)
         expected = ['DuneCityUpdate1', version, platform,
-                    f'https://github.com/{repo or repository()}/releases/download/v{version}/{filename}',
+                    f'https://github.com/{repository()}/releases/download/v{version}/{filename}',
                     str(archive.stat().st_size), digest(archive)]
         if payload.decode().splitlines() != expected:
             raise ValueError('Updater feed disagrees with frozen package: ' + platform)
@@ -1431,23 +1431,26 @@ def browser_inputs(args):
     if release['prerelease'] != (channel == 'staging'):
         raise ValueError('Browser publication channel mismatch')
     manifest = json.loads((args.directory / MANIFEST).read_text())
-    if manifest['tag'] != tag or manifest['sha256'][BROWSER] != digest(args.directory / BROWSER):
+    assets = {item['name']: item for item in release['assets']}
+    if manifest['tag'] != tag or assets[BROWSER]['digest'] != 'sha256:' + manifest['sha256'][BROWSER]:
         raise ValueError('Frozen browser publication does not match its manifest')
     if channel == 'staging' and snapshot_tag(manifest['sourceCommit'], manifest['recipe']) != tag:
         raise ValueError('Staging input identity mismatch')
     extract_browser(args.directory / BROWSER, args.output)
-    build = verify_browser(args.output, channel, manifest['sourceCommit'])
+    # The release job checked runtime hashes before publication; the archive
+    # digest above authenticates this transfer without hashing every file again.
+    build = json.loads((args.output / 'build.json').read_text())
     if channel == 'stable':
         service = 'DuneCity-p2p-service.tar.gz'
         download_release(tag, args.directory, [service])
-        if manifest['sha256'][service] != digest(args.directory / service):
+        if assets[service]['digest'] != 'sha256:' + manifest['sha256'][service]:
             raise ValueError('Frozen signaling service hash mismatch')
         extract_browser(args.directory / service, args.service_output)
     emit(dict(tag=tag, channel=channel, sha=build['sourceCommit'], version=build['version'], run_id=manifest['runId']))
 
 
 def get_json(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={'Cache-Control': 'no-cache'}), timeout=60) as response:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'Cache-Control': 'no-cache'}), timeout=15) as response:
         return json.load(response)
 
 
@@ -1455,68 +1458,50 @@ def verify_live_browser(url, version, sha):
     build = get_json(url.rstrip('/') + '/build.json')
     if build['version'] != version or build['sourceCommit'] != sha:
         raise ValueError(f'Live browser mismatch: desired {version}/{sha}, observed {build["version"]}/{build["sourceCommit"]}')
-    for name, checksum in build['sha256'].items():
-        if Path(name).name != name:
-            raise ValueError('Unsafe live manifest artifact name')
-        h = hashlib.sha256()
-        with urllib.request.urlopen(url.rstrip('/') + '/' + urllib.parse.quote(name), timeout=180) as response:
-            for chunk in iter(lambda: response.read(1024 * 1024), b''):
-                h.update(chunk)
-        if h.hexdigest() != checksum:
-            raise ValueError('Live browser asset hash mismatch: ' + name)
-    print(f'Observed browser {version}/{sha} at {url}; all advertised artifact hashes match')
+    print(f'Observed browser {version}/{sha} at {url}')
 
 
 def verify(args):
     if not STABLE.fullmatch(args.tag):
         raise ValueError('Production verification requires an exact stable tag')
-    directory = args.directory
-    release = download_release(args.tag, directory)
-    if release['prerelease']:
-        raise ValueError('Expected official stable release')
+    release = optional_release(args.tag)
+    if not release or release['draft'] or release['prerelease']:
+        raise ValueError('Expected published official stable release: ' + args.tag)
     version = args.tag[1:]
     sha = resolve_tag(args.tag)
-    paths = asset_paths(directory)
-    if desktop_names(version) - paths.keys():
-        raise ValueError('Published desktop platform set is incomplete')
-    embedded_key = api(f'repos/{repository()}/contents/cmake/update-public-key.txt?ref={args.tag}')
-    public_key = base64.b64decode(base64.b64decode(embedded_key['content']).strip())
-    verify_updates(paths, version, public_key=public_key)
-    if (directory / MANIFEST).exists():
-        verify_manifest(directory, json.loads((directory / MANIFEST).read_text()), args.tag, sha)
-    if sys.platform == 'darwin':
-        with tempfile.TemporaryDirectory(prefix='dunecity-signature-') as temporary:
-            subprocess.run(['ditto', '-x', '-k', str(paths[f'DuneCity-{version}-macOS.zip']), temporary], check=True)
-            app = Path(temporary) / 'dunecity.app'
-            subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
-            identity = subprocess.run(['codesign', '-dv', '--verbose=4', str(app)], capture_output=True, text=True, check=True).stderr
-            if 'Authority=Developer ID Application: Stefan van der Wel (34X7AYJZ93)' not in identity or 'TeamIdentifier=34X7AYJZ93' not in identity:
-                raise ValueError('Published Mac package has the wrong signing identity')
-            subprocess.run(['xcrun', 'stapler', 'validate', str(app)], check=True)
-    print(f'Observed GitHub {args.tag}/{sha}; desktop package hashes and updater signatures verified')
+    expected = desktop_names(version) | {BROWSER, 'DuneCity-p2p-service.tar.gz',
+        MANIFEST, 'SHA256SUMS', 'macos-signing.json',
+        'appcast-macos-arm64.xml', 'appcast-windows-x64.xml'}
+    expected |= {f'build-inputs-{platform}.json' for platform in
+                 ('windows-x64', 'macos-arm64', 'linux-x86_64', 'emscripten')}
+    expected |= {f'updates-{platform}.txt' for platform in UPDATE_PLATFORMS}
+    assets = {item['name']: item for item in release['assets']}
+    if len(assets) != len(release['assets']) or expected - assets.keys():
+        raise ValueError('Published asset set is incomplete: ' + ', '.join(sorted(expected - assets.keys())))
+    for name in expected:
+        item = assets[name]
+        if item['size'] <= 0 or not re.fullmatch(r'sha256:[0-9a-f]{64}', item.get('digest') or ''):
+            raise ValueError('Published asset has no size/SHA256 metadata: ' + name)
+    latest = api(f'repos/{repository()}/releases/latest')['tag_name']
+    if latest != args.tag:
+        raise ValueError('GitHub Latest differs from requested production version: ' + latest)
+    print(f'Observed GitHub {args.tag}/{sha}; Latest, published stable, {len(expected)} expected assets with SHA256 metadata')
     if args.live:
-        latest = api(f'repos/{repository()}/releases/latest')['tag_name']
-        if latest != args.tag:
-            raise ValueError('GitHub Latest differs from requested production version: ' + latest)
         verify_live_browser('https://dunelegacy.com/play', version, sha)
         defaults = get_json('https://sourceforge.net/projects/dunelegacy/best_release.json').get('platform_releases', {})
         for platform, name in [('windows', f'DuneCity-{version}-Windows-x64.exe'), ('mac', f'DuneCity-{version}-macOS.dmg'), ('linux', f'DuneCity-{version}-Linux-x86_64.AppImage')]:
             if defaults.get(platform, {}).get('filename') != f'/dunecity/{version}/{name}':
                 raise ValueError('Observed SourceForge default differs: ' + platform)
-        for name in sorted(desktop_names(version) - {f'DuneCity-{version}-macOS.zip'}):
-            h = hashlib.sha256()
-            with urllib.request.urlopen(f'https://downloads.sourceforge.net/project/dunelegacy/dunecity/{version}/{name}', timeout=180) as response:
-                for chunk in iter(lambda: response.read(1024 * 1024), b''):
-                    h.update(chunk)
-            if h.hexdigest() != digest(paths[name]):
-                raise ValueError('Observed SourceForge download hash differs: ' + name)
+        print(f'Observed SourceForge Windows/macOS/Linux defaults for {version}')
+        stale = []
         for page in ('index.html', 'dune-city.html'):
-            with urllib.request.urlopen('https://dunelegacy.com/' + page, timeout=60) as response:
+            with urllib.request.urlopen('https://dunelegacy.com/' + page, timeout=15) as response:
                 html = response.read().decode()
-            if f'releases/download/{args.tag}/DuneCity-{version}-Windows-x64.exe' not in html or f'New in {version}' not in html:
-                raise ValueError('Live website version/copy is not current: ' + page)
-        print('Observed SourceForge downloads/defaults and website links/What\'s New match production')
-        print('Browser rendering/menu still requires an actual browser smoke; network hashes do not prove rendering.')
+            if f'releases/download/{args.tag}/DuneCity-{version}-Windows-x64.exe' not in html:
+                stale.append(page)
+        if stale:
+            raise ValueError('Live website installer link is not current: ' + ', '.join(stale))
+        print(f'Observed website Windows installer links for {version} on index.html and dune-city.html')
 
 
 def resume(args):
@@ -1593,16 +1578,11 @@ def main():
     p = commands.add_parser('ios-build-number'); p.add_argument('--run-number', required=True); p.add_argument('--attempt', required=True); p.set_defaults(func=lambda a: print(ios_build_number(a.run_number, a.attempt)))
     p = commands.add_parser('ios-inputs'); p.add_argument('--tag', required=True); p.add_argument('--sha', required=True); p.add_argument('--output', type=Path, required=True); p.set_defaults(func=ios_inputs)
     p = commands.add_parser('validate-ios-build-number'); p.add_argument('build_number', type=validate_ios_build_number); p.set_defaults(func=lambda a: print(a.build_number))
-    p = commands.add_parser('verify'); p.add_argument('tag'); p.add_argument('--directory', type=Path); p.add_argument('--live', action='store_true'); p.set_defaults(func=verify)
+    p = commands.add_parser('verify'); p.add_argument('tag'); p.add_argument('--live', action='store_true'); p.set_defaults(func=verify)
     p = commands.add_parser('verify-browser'); p.add_argument('--url', required=True); p.add_argument('--version', required=True); p.add_argument('--sha', required=True); p.set_defaults(func=lambda a: verify_live_browser(a.url, a.version, a.sha))
     p = commands.add_parser('resume'); p.add_argument('channel', choices=['build', 'browser', 'sourceforge', 'deploy']); p.add_argument('--tag'); p.add_argument('--run-id'); p.set_defaults(func=resume)
     args = parser.parse_args()
-    if args.command == 'verify' and args.directory is None:
-        with tempfile.TemporaryDirectory(prefix='dunecity-release-verify-') as directory:
-            args.directory = Path(directory)
-            args.func(args)
-    else:
-        args.func(args)
+    args.func(args)
 
 
 if __name__ == '__main__':

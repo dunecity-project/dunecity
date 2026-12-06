@@ -62,7 +62,7 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - name: Restore and verify the already-built browser package
+      - name: Restore the authenticated already-built browser package
         id: browser
         run: |
           python3 scripts/release-automation.py browser-inputs --tag "$WEB_TAG" \

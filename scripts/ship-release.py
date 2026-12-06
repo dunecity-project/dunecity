@@ -2,7 +2,6 @@
 """Publish a desktop release from the last successfully landed staging commit."""
 import argparse
 import json
-import os
 from pathlib import Path
 import re
 import shlex
@@ -25,8 +24,8 @@ done
 [ -n "$RUN" ] || { echo 'Tagged build did not appear' >&2; exit 1; }
 gh run watch "$RUN" --repo "$REPO" --exit-status
 SINCE=$(gh run view "$RUN" --repo "$REPO" --json createdAt --jq .createdAt)
-for WORKFLOW in web.yml sourceforge.yml; do
-    FOUND=
+watch_publication() {
+    local WORKFLOW=$1 FOUND= ID JOB
     for i in $(seq 1 200); do
         for ID in $(gh run list --repo "$REPO" --workflow "$WORKFLOW" --event workflow_run --limit 200 --json databaseId,createdAt --jq ".[] | select(.createdAt >= \"$SINCE\") | .databaseId"); do
             JOB=$(gh run view "$ID" --repo "$REPO" --json jobs --jq '.jobs[] | select(.name == "select" and .conclusion == "success") | .databaseId')
@@ -41,7 +40,15 @@ for WORKFLOW in web.yml sourceforge.yml; do
         sleep 3
     done
     [ -n "$FOUND" ] || { echo "$WORKFLOW publication for $TAG did not appear" >&2; exit 1; }
-done
+}
+watch_publication web.yml &
+WEB=$!
+watch_publication sourceforge.yml &
+SF=$!
+STATUS=0
+wait "$WEB" || STATUS=1
+wait "$SF" || STATUS=1
+exit "$STATUS"
 '''.strip()
 RELEASE = '''!f() {
 set -eu
@@ -86,10 +93,8 @@ def main():
         parser.error(f'Staging HEAD {sha} is not the last good SHA {good}')
     if not (ROOT / 'releases/desktop' / (args.version + '.md')).is_file():
         parser.error('Write and land the desktop release notes before shipping')
-    owner = os.environ.get('AGENT_WORKSPACE_OWNER', f'release:{os.getpid()}')
     commands = [
-        ['agent-workspace', 'run', '--project', 'dunecity', '--owner', owner, '--git', '--wait', '--',
-         'git', '-c', 'alias.release=' + RELEASE, 'release', sha, args.version],
+        ['git', '-c', 'alias.release=' + RELEASE, 'release', sha, args.version],
         ['bash', '-euc', MONITOR, 'dunecity-release', 'v' + args.version],
         [sys.executable, 'scripts/release-automation.py', 'verify', 'v' + args.version, '--live'],
     ]
