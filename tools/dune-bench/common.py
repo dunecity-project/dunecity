@@ -14,6 +14,20 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS = Path(__file__).resolve().parent
 RESOLVED = frozenset(('won', 'lost', 'time_limit', 'reply_failure'))
+# Players see win / loss / draw. A game that reaches its time limit without an
+# elimination is a draw; result.json keeps the stored outcome `time_limit`.
+SHOWN = {'won': 'win', 'lost': 'loss', 'time_limit': 'draw', 'reply_failure': 'reply failed'}
+
+
+def shown(outcome):
+    return SHOWN.get(outcome, str(outcome))
+
+
+def wld(outcomes):
+    outcomes = list(outcomes)
+    text = f"{outcomes.count('won')} win / {outcomes.count('lost')} loss / {outcomes.count('time_limit')} draw"
+    failed = outcomes.count('reply_failure')
+    return text + (f" / {failed} reply failed" if failed else '')
 
 
 def now():

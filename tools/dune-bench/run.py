@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 
-from common import (ROOT, atomic_json, evidence, first_resolved, game_block, harness_block,
+from common import (ROOT, shown, wld, atomic_json, evidence, first_resolved, game_block, harness_block,
                     load, lock, money, now, object_digest, sha256, summarize, validate_document,
                     validate_manifest, validate_result)
 
@@ -408,6 +408,8 @@ def main():
         if checked['suite']['manifest_sha256'] != sha256(manifest_path):
             raise ValueError('Result does not identify the exact manifest bytes')
         print('VALID ' + str(args.validate_result))
+        print('Model:  ' + wld(cell['outcome'] for cell in checked['cells']))
+        print('Native: ' + wld(cell['control']['outcome'] for cell in checked['cells'] if cell['control']['outcome']))
         return 0
     cells = [cell for cell in manifest['cells'] if args.tier in cell['tiers']]
     metadata = harness_metadata(args, cells)
@@ -487,7 +489,7 @@ def main():
                         raise
                     if row:
                         completed[cell['id']] = row
-                        print(f"{cell['id']:<48} {row['outcome']:<14} {row['simulated_seconds']/60:6.2f}min  calls={row['model_calls']}  native={row['control']['outcome']}", flush=True)
+                        print(f"{cell['id']:<48} {shown(row['outcome']):<14} {row['simulated_seconds']/60:6.2f}min  calls={row['model_calls']}  native={shown(row['control']['outcome'])}", flush=True)
                     else:
                         STOP.set()
                         for pending in futures:
@@ -503,7 +505,8 @@ def main():
                         completed[cell['id']] = row
             save()
         print('\nResult: ' + str(args.results / 'result.json'))
-        print(f"Resolved {result['summary']['resolved']}/{len(cells)}; wins {result['summary']['wins']}; reply-failed cells {result['summary']['reply_failures']}; native wins {result['summary']['control_wins']}/{result['summary']['control_total']}")
+        print(f"Resolved {result['summary']['resolved']}/{len(cells)}: {wld(cell['outcome'] for cell in result['cells'])}")
+        print('Native on the same games: ' + wld(cell['control']['outcome'] for cell in result['cells'] if cell['control']['outcome']))
         if args.tier == 'smoke':
             print('Smoke checks native setup/agent effects only: not a ranked win rate.')
             if result['status'] == 'failed':
