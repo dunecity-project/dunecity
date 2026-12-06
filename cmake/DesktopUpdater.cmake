@@ -69,6 +69,10 @@ elseif(WIN32)
 else()
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
         set(DUNECITY_UPDATE_PLATFORM "linux-arm64")
+    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^riscv64$")
+        # No riscv64 feed is published; the name keeps such a build from
+        # ever accepting the x86-64 AppImage as its update.
+        set(DUNECITY_UPDATE_PLATFORM "linux-riscv64")
     else()
         set(DUNECITY_UPDATE_PLATFORM "linux-x86_64")
     endif()

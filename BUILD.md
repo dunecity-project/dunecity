@@ -324,6 +324,21 @@ cpack -G RPM  # RedHat/Fedora package
 cpack -G TGZ  # Tarball
 ```
 
+### Linux riscv64 (experimental)
+
+A package for RV64GC boards such as the VisionFive 2 (Batocera, Debian, Ubuntu).
+It is cross-built in a container, so the host needs only Docker and npm:
+
+```bash
+scripts/build-riscv64.sh /path/to/output
+```
+
+**Output**: `DuneCity-X.Y.Z-Linux-riscv64.tar.gz` and its `.sha256`. Every
+dependency is linked statically except SDL2, which the board supplies. The
+script runs the binary's video, audio and relay checks under `qemu-user` and
+fails if one does not pass. `.github/workflows/riscv64.yml` runs the same
+script; the package is not part of a release.
+
 ---
 
 ## Troubleshooting

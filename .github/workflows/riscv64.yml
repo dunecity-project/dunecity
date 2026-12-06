@@ -1,0 +1,65 @@
+name: Linux riscv64 (experimental)
+
+# An experimental package for RV64GC boards such as the VisionFive 2. It is
+# built on request and never enters the release, update-feed or website path.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ integrate/feature-batch ]
+    paths:
+      - .github/workflows/riscv64.yml
+      - scripts/build-riscv64.sh
+      - platform/riscv64/**
+      - cmake/toolchains/riscv64-linux-gnu.cmake
+      - cmake/vcpkg-triplets/riscv64-linux-system-sdl.cmake
+
+permissions:
+  contents: read
+
+concurrency:
+  group: riscv64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-riscv64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Fingerprint dependencies without the application version
+        id: dependencies
+        run: echo "key=$(python3 scripts/vcpkg-dependency-key.py)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache dependency archives and compiled objects
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ runner.temp }}/riscv64-work/vcpkg-archives
+            ${{ runner.temp }}/riscv64-work/ccache
+          key: riscv64-v1-${{ steps.dependencies.outputs.key }}-${{ github.run_id }}
+          restore-keys: |
+            riscv64-v1-${{ steps.dependencies.outputs.key }}-
+            riscv64-v1-
+
+      - name: Build, check under emulation and package
+        env:
+          DUNECITY_RISCV64_WORK: ${{ runner.temp }}/riscv64-work
+        run: |
+          mkdir -p "$DUNECITY_RISCV64_WORK"
+          scripts/build-riscv64.sh "$RUNNER_TEMP/riscv64-out"
+          # The container writes as root; the cache step reads as the runner.
+          sudo chown -R "$(id -u):$(id -g)" "$DUNECITY_RISCV64_WORK"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: DuneCity-Linux-riscv64
+          path: ${{ runner.temp }}/riscv64-out/*
+          if-no-files-found: error
+          retention-days: 30
