@@ -111,6 +111,120 @@ class PreparationTests(unittest.TestCase):
         rows = json.loads((target / 'prerequisites.json').read_text())['checks']
         self.assertEqual(['FAIL', 'FAIL'], [row['status'] for row in rows])
 
+    def adjudication_fixture(self):
+        self.binary.write_text('#!' + sys.executable + '\nimport json,os,pathlib,sys\n'
+            'a=sys.argv[1:]; body=sys.stdin.buffer.read() if a[0]=="stdin" else b""\n'
+            'hits=[dict(RuleID="fixture-marker",File="",Commit="",StartLine=i,EndLine=i) '
+            'for i,line in enumerate(body.splitlines(),1) if line==b"CREDENTIAL_SENTINEL"]\n'
+            'pathlib.Path(a[a.index("--report-path")+1]).write_text(json.dumps(hits))\n'
+            'if hits: print("12:34PM WRN leaks found: "+str(len(hits)),file=sys.stderr)\n'
+            'if os.environ.get("FIXTURE_LOG"): print("12:34PM "+os.environ["FIXTURE_LOG"],file=sys.stderr)\n'
+            'sys.exit(23 if hits else 0)\n')
+        self.pin = prep.digest(self.binary)
+        path = self.repo / 'source.txt'
+        path.write_text('CREDENTIAL_SENTINEL\nbase\n')
+        base = self.commit('base')
+        self.prefix = self.seed(base)
+        entries = []
+        for text in ('first', 'second'):
+            path.write_text('CREDENTIAL_SENTINEL\n' + text + '\n')
+            self.sha = self.commit(text)
+            entries.append(dict(rule_id='fixture-marker', path='source.txt',
+                blob=self.git('rev-parse', self.sha + ':source.txt'), line=1,
+                line_sha256=prep.hashlib.sha256(b'CREDENTIAL_SENTINEL').hexdigest(),
+                owner='fixture:reviewer', date='2026-12-06', reason='Approved synthetic false positive'))
+        result = prep.credential_scan(self.repo, self.sha, self.out, self.binary,
+                                      self.baseline, self.prefix, self.pin)
+        self.assertEqual('BLOCKED', result['verdict'])
+        command = json.loads((self.out / 'scanner-execution.json').read_text())[0]['command']
+        self.document = dict(schema=1, base_exclusive=base, tip_inclusive=self.sha,
+            scanner_sha256=self.pin, scan_policy_sha256=prep.scan_policy(
+                self.out, command[2:command.index('--log-opts')]), findings=entries)
+        self.approval = self.root / 'approval.json'
+
+    def approved_scan(self, **kwargs):
+        self.approval.write_text(json.dumps(self.document))
+        return prep.credential_scan(self.repo, self.sha, self.out, self.binary,
+            self.baseline, self.prefix, self.pin, adjudication=self.approval,
+            adjudication_sha256=prep.digest(self.approval), **kwargs)
+
+    def test_two_exact_blob_findings_clear_without_hiding_scanner_evidence_or_source(self):
+        self.adjudication_fixture()
+        result = self.approved_scan()
+        self.assertEqual('CLEAR', result['verdict'])
+        self.assertTrue(result['adjudications_used'])
+        self.assertFalse(result['repository_suppressions_used'])
+        self.assertEqual(2, len(result['adjudicated_findings']))
+        scans = json.loads((self.out / 'scanner-execution.json').read_text())
+        self.assertEqual((23, 2, 1, 1), tuple(scans[1][key] for key in
+                         ('exit_code', 'candidate_count', 'warnings', 'findings_warnings')))
+        for path in self.out.iterdir():
+            self.assertNotIn('CREDENTIAL_SENTINEL', path.read_text())
+
+    def test_every_pinned_finding_field_is_required(self):
+        self.adjudication_fixture()
+        for key, value in dict(rule_id='different', path='other.txt', blob='0' * 40,
+                               line=2, line_sha256='0' * 64).items():
+            with self.subTest(field=key):
+                old = self.document['findings'][0][key]
+                self.document['findings'][0][key] = value
+                self.assertEqual('BLOCKED', self.approved_scan()['verdict'])
+                self.document['findings'][0][key] = old
+
+    def test_unlisted_third_finding_blocks_even_inside_the_approved_range(self):
+        self.adjudication_fixture()
+        (self.repo / 'source.txt').write_text('CREDENTIAL_SENTINEL\nthird\n')
+        self.sha = self.commit('third')
+        self.document['tip_inclusive'] = self.sha
+        self.assertEqual('BLOCKED', self.approved_scan()['verdict'])
+        scans = json.loads((self.out / 'scanner-execution.json').read_text())
+        self.assertEqual(3, scans[1]['candidate_count'])
+
+    def test_approval_digest_location_scanner_and_controls_are_bound(self):
+        self.adjudication_fixture()
+        self.approved_scan()
+        with self.assertRaisesRegex(ValueError, 'file digest differs'):
+            prep.credential_scan(self.repo, self.sha, self.out, self.binary, self.baseline,
+                self.prefix, self.pin, self.approval, '0' * 64)
+        internal = self.repo / 'approval.json'
+        internal.write_bytes(self.approval.read_bytes())
+        with self.assertRaisesRegex(ValueError, 'outside source'):
+            prep.credential_scan(self.repo, self.sha, self.out, self.binary, self.baseline,
+                self.prefix, self.pin, internal, prep.digest(internal))
+        for key in ('scanner_sha256', 'scan_policy_sha256'):
+            with self.subTest(context=key):
+                old = self.document[key]
+                self.document[key] = '0' * 64
+                with self.assertRaisesRegex(ValueError, 'scanner or scan controls differ'):
+                    self.approved_scan()
+                self.document[key] = old
+
+    def test_unrelated_warning_or_error_is_never_adjudicated(self):
+        from unittest.mock import patch
+        self.adjudication_fixture()
+        for message in ('WRN unrelated warning', 'ERR scanner failed'):
+            with self.subTest(message=message), patch.dict(prep.os.environ, FIXTURE_LOG=message):
+                self.assertEqual('BLOCKED', self.approved_scan()['verdict'])
+
+    def test_linked_prefix_requires_the_same_explicit_approval_digest(self):
+        self.adjudication_fixture()
+        result = self.approved_scan()
+        self.baseline = self.root / 'linked.json'
+        self.baseline.write_text(json.dumps(result))
+        self.prefix = prep.digest(self.baseline)
+        (self.repo / 'safe').write_text('safe new delta')
+        self.sha = self.commit('safe extension')
+        with self.assertRaisesRegex(ValueError, 'same explicit adjudication digest'):
+            prep.credential_scan(self.repo, self.sha, self.out, self.binary,
+                                 self.baseline, self.prefix, self.pin)
+        carried = self.approved_scan()
+        self.assertEqual('CLEAR', carried['verdict'])
+        self.assertEqual(prep.digest(self.approval), carried['prior_linked_gate']['adjudication_sha256'])
+        self.assertEqual(result['adjudicated_findings'], carried['adjudicated_findings'])
+        self.document['findings'][0]['reason'] = 'Changed document needs a fresh pre-adjudication baseline'
+        with self.assertRaisesRegex(ValueError, 'same explicit adjudication digest'):
+            self.approved_scan()
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -117,7 +117,106 @@ def pump_blobs(repo, blobs, destination):
         destination.close()
 
 
-def scan_command(command, report, feed=None):
+PIN_FIELDS = ('rule_id', 'path', 'blob', 'line', 'line_sha256')
+HISTORY = ('--full-history -m --diff-merges=separate --no-renames --no-ext-diff --no-textconv '
+           '--no-color --format=medium ')
+
+
+def scan_policy(directory, flags):
+    controls = {name: digest(directory / name) for name in
+                ('default-only.toml', 'empty.gitleaksignore', 'metadata-only.tmpl')}
+    normalized = [Path(arg).name if arg in {str(directory / name) for name in controls} else arg
+                  for arg in flags]
+    return hashlib.sha256(json.dumps(dict(controls=controls, flags=normalized, history=HISTORY),
+                                    sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def load_adjudication(repo, path, expected, base, sha, binary, policy):
+    require(path is not None and re.fullmatch('[0-9a-f]{64}', expected or ''),
+            'Adjudication requires both an external file and its SHA-256')
+    path = path.resolve()
+    require(not any(path.is_relative_to(root.resolve()) for root in (repo, ROOT)),
+            'Adjudication must be outside source trees')
+    raw = path.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == expected, 'Adjudication file digest differs')
+    document = json.loads(raw)
+    require(document.get('schema') == 1 and document.get('base_exclusive') == base
+            and document.get('scanner_sha256') == binary and document.get('scan_policy_sha256') == policy,
+            'Adjudication range, scanner or scan controls differ')
+    tip = document.get('tip_inclusive', '')
+    require(gate.SHA.fullmatch(tip) and ancestor(repo, base, tip) and ancestor(repo, tip, sha),
+            'Adjudication reviewed range is not an ancestor of the candidate')
+    entries = document.get('findings')
+    require(isinstance(entries, list), 'Adjudication findings must be a list')
+    approved = set()
+    for entry in entries:
+        require(isinstance(entry, dict) and set(entry) == set(PIN_FIELDS) | {'owner', 'date', 'reason'},
+                'Adjudication entry has missing or unsupported fields')
+        require(all(isinstance(entry[key], str) and entry[key].strip() for key in
+                    ('rule_id', 'path', 'blob', 'line_sha256', 'owner', 'date', 'reason'))
+                and gate.SHA.fullmatch(entry['blob']) and re.fullmatch('[0-9a-f]{64}', entry['line_sha256'])
+                and type(entry['line']) is int and entry['line'] > 0
+                and not Path(entry['path']).is_absolute() and '..' not in Path(entry['path']).parts
+                and re.fullmatch(r'\d{4}-\d{2}-\d{2}', entry['date']),
+                'Adjudication entry has invalid pinned fields or authority metadata')
+        key = tuple(entry[name] for name in PIN_FIELDS)
+        require(key not in approved, 'Duplicate adjudication entry')
+        approved.add(key)
+    return approved, tip
+
+
+def blob_line_digest(repo, blob, number):
+    # Hash repository bytes without the LF terminator; CR and whitespace remain significant.
+    with subprocess.Popen(['git', '-C', str(repo), 'cat-file', 'blob', blob],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as source:
+        line = b''
+        for _ in range(number):
+            line = source.stdout.readline()
+            if not line:
+                break
+        value = hashlib.sha256(line.removesuffix(b'\n')).hexdigest() if line else None
+        while source.stdout.read(65536):
+            pass
+        source.stderr.read()
+        require(source.wait() == 0, 'Adjudicated source blob is unavailable')
+    return value
+
+
+def adjudicated_findings(repo, delta, directory, approved, tip):
+    used, complete = set(), True
+    reviewed = set(git(repo, 'rev-list', tip).decode().splitlines())
+    hashes = {}
+    for kind, filename in (('history', 'history.metadata.json'), ('blobs', 'full-blobs.metadata.json')):
+        for finding in json.loads((directory / filename).read_text()) if delta['commits'] else []:
+            line = finding.get('StartLine')
+            rule = finding.get('RuleID')
+            pins = []
+            if type(line) is int and line > 0 and finding.get('EndLine') == line and isinstance(rule, str):
+                if kind == 'history':
+                    occurrences = [(item, occurrence) for item in delta['blobs'] for occurrence in item['occurrences']
+                                   if occurrence['commit'] == finding.get('Commit')
+                                   and occurrence['path'] == finding.get('File')]
+                    local = line
+                else:
+                    occurrences = [(item, occurrence) for item in delta['blobs'] for occurrence in item['occurrences']
+                                   if item['stream_start_line'] <= line <= item['stream_end_line']]
+                    local = line - occurrences[0][0]['stream_start_line'] + 1 if occurrences else 0
+                for item, occurrence in occurrences:
+                    if occurrence['commit'] not in reviewed:
+                        pins = []
+                        break
+                    key = (item['blob'], local)
+                    if key not in hashes:
+                        hashes[key] = blob_line_digest(repo, *key)
+                    pins.append((rule, occurrence['path'], item['blob'], local, hashes[key]))
+            if pins and all(pin in approved for pin in pins):
+                used.update(pins)
+            else:
+                complete = False
+    return complete, [dict(zip(PIN_FIELDS, pin)) for pin in sorted(used)]
+
+
+def scan_command(command, report, feed=None, adjudicating=False):
     started = time.time()
     stream = {}
     if feed is None:
@@ -136,6 +235,11 @@ def scan_command(command, report, feed=None):
     candidates = json.loads(report.read_text())
     require(isinstance(candidates, list), 'Scanner metadata report is not a finding list')
     logs = stdout + stderr
+    if adjudicating:
+        count = str(len(candidates)).encode()
+        stream['findings_warnings'] = sum(bool(re.fullmatch(
+            rb'(?:\d{1,2}:\d{2}(?:AM|PM)\s+)?WRN\s+leaks found: ' + count, line.strip()))
+            for line in logs.splitlines()) if candidates else 0
     return dict(command=command, started=started, ended=time.time(), exit_code=code,
                 candidate_count=len(candidates), warnings=len(re.findall(rb'(?:^|\s)WRN\s', logs)),
                 errors=len(re.findall(rb'(?:^|\s)ERR\s', logs)), stdout_bytes=len(stdout),
@@ -143,7 +247,8 @@ def scan_command(command, report, feed=None):
                 raw_scanner_logs_persisted=False, source_written_to_disk=False, **stream)
 
 
-def credential_scan(repo, sha, directory, binary, baseline, baseline_sha256, expected_binary=PIN):
+def credential_scan(repo, sha, directory, binary, baseline, baseline_sha256, expected_binary=PIN,
+                    adjudication=None, adjudication_sha256=None):
     started = time.time()
     require(re.fullmatch('[0-9a-f]{64}', baseline_sha256) and digest(baseline) == baseline_sha256,
             'Credential CLEAR prefix receipt digest differs')
@@ -155,6 +260,10 @@ def credential_scan(repo, sha, directory, binary, baseline, baseline_sha256, exp
     require(gate.SHA.fullmatch(base) and gate.SHA.fullmatch(start) and gate.SHA.fullmatch(sha)
             and ancestor(repo, base, start) and ancestor(repo, start, sha),
             'Credential prefix is not an ancestor of this exact candidate')
+    enabled = adjudication is not None or adjudication_sha256 is not None
+    require(not prior.get('adjudications_used') or enabled
+            and prior.get('adjudication_sha256') == adjudication_sha256,
+            'Adjudicated prefix requires the same explicit adjudication digest')
     require(digest(binary) == expected_binary, 'Pinned Gitleaks binary SHA-256 differs')
     for name, content in (('default-only.toml', CONFIG), ('empty.gitleaksignore', ''), ('metadata-only.tmpl', TEMPLATE)):
         (directory / name).write_text(content)
@@ -162,18 +271,27 @@ def credential_scan(repo, sha, directory, binary, baseline, baseline_sha256, exp
              '--ignore-gitleaks-allow', '--redact=100', '--max-archive-depth=100', '--max-decode-depth=100',
              '--max-target-megabytes=0', '--no-banner', '--no-color', '--log-level=info', '--exit-code=23',
              '--report-format=template', '--report-template', str(directory / 'metadata-only.tmpl')]
+    if enabled:
+        approved, reviewed_tip = load_adjudication(repo, adjudication, adjudication_sha256, base, sha,
+                                                   expected_binary, scan_policy(directory, flags))
     delta = blob_plan(repo, start, sha)
     scans = []
     if delta['commits']:
-        options = ('--full-history -m --diff-merges=separate --no-renames --no-ext-diff --no-textconv '
-                   '--no-color --format=medium ' + start + '..' + sha + ' --')
+        options = HISTORY + start + '..' + sha + ' --'
         report = directory / 'history.metadata.json'
         gitdir = git(repo, 'rev-parse', '--absolute-git-dir').decode().strip()
-        scans.append(scan_command([str(binary), 'git', *flags, '--log-opts', options, '--report-path', str(report), gitdir], report))
+        scans.append(scan_command([str(binary), 'git', *flags, '--log-opts', options, '--report-path', str(report), gitdir],
+                                  report, adjudicating=enabled))
         report = directory / 'full-blobs.metadata.json'
         scans.append(scan_command([str(binary), 'stdin', *flags, '--report-path', str(report)], report,
-                                  feed=lambda destination: pump_blobs(repo, delta['blobs'], destination)))
+                                  feed=lambda destination: pump_blobs(repo, delta['blobs'], destination),
+                                  adjudicating=enabled))
     green = all(scan['exit_code'] == 0 and not (scan['candidate_count'] or scan['warnings'] or scan['errors']) for scan in scans)
+    if enabled:
+        complete, used = adjudicated_findings(repo, delta, directory, approved, reviewed_tip)
+        green = complete and all(scan['exit_code'] == (23 if scan['candidate_count'] else 0)
+                                 and scan['warnings'] == scan['findings_warnings'] <= 1
+                                 and not scan['errors'] for scan in scans)
     segment = dict(range=start + '..' + sha, verdict='CLEAR' if green else 'BLOCKED',
                    commit_count=len(delta['commits']), **delta)
     gate.save(directory / 'blob-manifest.json', delta)
@@ -191,6 +309,12 @@ def credential_scan(repo, sha, directory, binary, baseline, baseline_sha256, exp
                   controlsSha256={name: digest(directory / name) for name in ('default-only.toml', 'empty.gitleaksignore', 'metadata-only.tmpl')},
                   coverage_limits=['Committed repository history and complete added/modified blobs on every parent edge; gitlinks/LFS targets are external objects.',
                                    'Default detector rules with archive/decode depth 100; no provider validation or model calls.'])
+    if enabled:
+        result.update(adjudications_used=True, adjudication_sha256=adjudication_sha256,
+                      scan_policy_sha256=scan_policy(directory, flags), adjudicated_findings=used)
+        if prior.get('adjudications_used'):
+            result['prior_linked_gate']['adjudication_sha256'] = adjudication_sha256
+            result['adjudicated_findings'] = prior['adjudicated_findings'] + used
     gate.save(directory / 'credential-clear.json', result)
     return result
 
@@ -213,12 +337,15 @@ def configure(repo, sha, owner, build, directory, run=subprocess.run):
     return receipt
 
 
-def prepare(repo, sha, owner, build, directory, binary, baseline, baseline_sha256):
+def prepare(repo, sha, owner, build, directory, binary, baseline, baseline_sha256,
+            adjudication=None, adjudication_sha256=None):
     gate.exact_source(repo, sha)
     require(not directory.is_relative_to(repo), 'Prerequisite evidence belongs outside candidate source')
     directory.mkdir(parents=True, exist_ok=False)
     calls = [('configure', lambda: configure(repo, sha, owner, build, directory)),
-             ('credential-scan', lambda: credential_scan(repo, sha, directory, binary, baseline, baseline_sha256))]
+             ('credential-scan', lambda: credential_scan(repo, sha, directory, binary, baseline, baseline_sha256,
+                                                        adjudication=adjudication,
+                                                        adjudication_sha256=adjudication_sha256))]
     rows = []
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [(name, pool.submit(call)) for name, call in calls]
@@ -252,6 +379,8 @@ def main():
     parser.add_argument('--gitleaks', type=Path, required=True)
     parser.add_argument('--baseline-receipt', type=Path, required=True)
     parser.add_argument('--baseline-sha256', required=True)
+    parser.add_argument('--adjudication', type=Path, help='External metadata-only exact-finding approval')
+    parser.add_argument('--adjudication-sha256', help='Explicit approval-file SHA-256; must carry through linked prefixes')
     parser.add_argument('--budget-gb', type=float, default=2)
     args = parser.parse_args()
     repo = args.cwd.resolve()
@@ -262,7 +391,7 @@ def main():
             'Mini needs 60 GB free plus the declared prerequisite growth budget')
     return 0 if prepare(repo, args.sha, args.owner, (args.build_dir or repo / 'build-int').resolve(),
                         args.directory.resolve(), args.gitleaks.resolve(), args.baseline_receipt.resolve(),
-                        args.baseline_sha256) else 1
+                        args.baseline_sha256, args.adjudication, args.adjudication_sha256) else 1
 
 
 if __name__ == '__main__':
