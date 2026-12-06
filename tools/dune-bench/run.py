@@ -333,7 +333,7 @@ def play_cell(cell, runtime, args, results, environment):
         return None
 
 
-def filled_elsewhere(paths, cells, args):
+def filled_elsewhere(paths, cells, harness):
     """Cells of this tier that earlier runs of the same harness, model and effort already resolved.
 
     A cell counts only when its definition is identical in the earlier run's suite version, so a
@@ -348,11 +348,9 @@ def filled_elsewhere(paths, cells, args):
             raise ValueError(f'{path}: unknown or changed suite version {suite["version"]}')
         manifest = load(manifest_path)
         validate_result(earlier, manifest)
-        harness = earlier['harness']
-        if (harness['model_id'], harness['thinking_effort'], harness['seat_route']) != (args.model, args.effort, 'observer'):
-            raise ValueError(f'{path}: another model, effort or seat route')
-        if args.harness_file and harness['name'] != load(args.harness_file)['name']:
-            raise ValueError(f'{path}: another harness')
+        identity = ('name', 'version', 'model_id', 'thinking_effort', 'seat_route')
+        if any(earlier['harness'][key] != harness[key] for key in identity):
+            raise ValueError(f'{path}: another harness, harness version, model, effort or seat route')
         definitions = {cell['id']: cell_definition(cell) for cell in manifest['cells']}
         for cell in earlier['cells']:
             if wanted.get(cell['cell_id']) == definitions.get(cell['cell_id']):
@@ -451,7 +449,7 @@ def main():
     if args.tier not in manifest['tiers']:
         parser.error(f"--tier must be one of: {', '.join(manifest['tiers'])}")
     cells = [cell for cell in manifest['cells'] if args.tier in cell['tiers']]
-    filled = filled_elsewhere(args.fill_gaps, cells, args)
+    filled = filled_elsewhere(args.fill_gaps, cells, harness_metadata(args, cells))
     cells = [cell for cell in cells if cell['id'] not in {row['cell_id'] for row in filled}]
     if args.fill_gaps:
         print(f"Filling gaps: {len(filled)} cells already resolved elsewhere, {len(cells)} to play", flush=True)

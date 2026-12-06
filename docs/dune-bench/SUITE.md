@@ -1,7 +1,8 @@
-# Dune Bench 1.0
+# Dune Bench 1.x
 
-The executable cell list is [1.0.0.json](../../benchmarks/dune-bench/1.0.0.json).
-[1.0.0-controls.json](../../benchmarks/dune-bench/1.0.0-controls.json) is the compact
+The executable cell lists are the versioned manifests in
+[benchmarks/dune-bench/](../../benchmarks/dune-bench/); the newest version is the default.
+Each `X.Y.Z-controls.json` beside its manifest is the compact
 index: cell outcome, end digest, cycle, and the URL/SHA-256 of each complete native
 reference document. Full observations, original evidence hashes, build identities,
 research and historical results belong to the [website repository](https://github.com/VR48/dunelegacy.com)
@@ -25,7 +26,7 @@ source tag is `dune-bench-1.0.0-controls-source`; the public suite/index release
 tag is `dune-bench-1.0.0`. Tag availability must be checked on the public repository;
 these names do not claim that a push or public-clone acceptance has happened.
 
-| Tier | QuantBot wins | Losses | Time limits |
+| Tier | QuantBot wins | Losses | Draws (time limit) |
 |---|---:|---:|---:|
 | smoke (unranked) | 0 | 0 | 2 |
 | core | 5 | 3 | 0 |
@@ -52,7 +53,8 @@ identities. Later notes/index commits leave the native recording source unchange
 | `smoke` | 2 | None | Separate one-minute Medium setup checks, Harkonnen42 and Atreides43 |
 | `core` | 8 | Legacy | Original generated64/7301 Hard/Brutal ladder, unchanged `5311` cadence |
 | `standard` | 40 | Default | Core8 + other generated maps8 + harder starts16 + authored8 |
-| `full` | 144 | Ranked | All48 generated maps +48 harder starts +48 admitted authored cells |
+| `full` | 150 | Ranked | All48 generated maps +48 harder starts +48 admitted authored cells +6 All against Atreides (1.1.0) |
+| `all-against-atreides` | 6 | Ranked | Five-house authored map: the model's Atreides against four AI Player Hard houses (1.1.0) |
 
 A tier is a list of explicit manifest cells, not an implementation-dependent
 Cartesian expansion. Smoke is **not** a shortened core result and contributes no
@@ -168,6 +170,18 @@ The historical Hard Harkonnen0/2 versus Atreides2/2 split is a recorded faction
 sensitivity. It is not a faction mirror or a general skill ranking. Canonical
 observer references are recorded independently; an old human result is never
 retroactively relabelled observer.
+
+### All against Atreides cells: 6 (1.1.0)
+
+The bundled `5P - 128x128 - All against Atreides` map, vanilla, with the frozen game options
+in `benchmarks/dune-bench/options/all-against-atreides.ini` (manifest `game_options`, path and
+SHA-256). The model builds for Atreides (100,000 credits, tech8) and QuantBot Brutal commands
+its army and harvesters (`fighter_difficulty`). Harkonnen, Ordos, Fremen and Sardaukar play as
+AI Player Hard on one team with 500 credits each and their authored bases (`roster`). The six
+seeds are those of the former `quantbot_all_against_atreides` AI regression gate. Win = every
+opposing house eliminated within 50 simulated minutes; a time limit is a draw. The native
+yardstick is the same game with QuantBot Brutal also building, recorded by
+[publish-controls.py](../../benchmarks/dune-bench/publish-controls.py).
 
 ## Authored-map admission and exclusions
 
@@ -394,7 +408,7 @@ physical(12,12)1/4 versus(48,47)4/4; generated128/8301 is(12,13)1/4 versus
 
 ## Scoring and seat route
 
-A reply failure of any kind (empty completion or malformed/invalid decision) gets exactly one correction/retry. A second failure resolves the cell as `reply_failure`. The correction uses the same paused state without duplicate native orders or advances. The first resolved attempt counts; infrastructure cut-offs are retained, censored and replayed, never treated as strategic losses. A simulation time limit is not a win.
+A reply failure of any kind (empty completion or malformed/invalid decision) gets exactly one correction/retry. A second failure resolves the cell as `reply_failure`. The correction uses the same paused state without duplicate native orders or advances. The first resolved attempt counts; infrastructure cut-offs are retained, censored and replayed, never treated as strategic losses. A simulation time limit is not a win; boards show it as a draw.
 
 All1.0 cells select the real houseless observer route. Its preset-`none` yardstick is the ordinary all-AI game, without an idle human sharing the controlled house. The old human route lowered controlled-side win rates on some Construction-Yard maps; those triple-audit records diagnose the old setup, not an intrinsic terrain defect. Admission was re-applied to the all-AI observations. Current native references and the historical route audit keep their own source/build identities.
 
@@ -542,6 +556,11 @@ manifests are immutable; retain the full manifest SHA-256 with each result.
   separate unranked smoke2, source-pinned native evidence and numerical exclusions.
   The discovered human-route handicap was corrected **before** publication; old
   human data stays pre-release, not grandfathered. City/fog are planned-only.
+- **1.1.0:** adds the ranked `all-against-atreides` tier (6 cells, also in full,
+  now150) with per-cell `roster`, `fighter_difficulty` and `game_options`. Every
+  1.0.0 cell is unchanged and keeps its 1.0.0 control record, so results earned on
+  those cells carry over: `run.py --fill-gaps` runs only the cells a model has not
+  resolved, and the website ledger combines runs cell by cell.
 
 City mode needs an audited owned economy/roads/connectivity/workforce state and
 appropriate native management orders. The generator's city selector alone is not
