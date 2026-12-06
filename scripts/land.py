@@ -14,6 +14,22 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 STATE = Path.home() / '.local/state/dunecity-pipeline/last-good.json'
 BRANCH = 'integrate/feature-batch'
+BINARY = ROOT / 'build-int/bin/dunecity.app/Contents/MacOS/dunecity'
+CACHE_TTL_BUDGET_S = 240.0
+
+def load_previous_metrics():
+    try:
+        data = json.loads(STATE.read_text())
+        return data.get('metrics') if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+def fmt_delta(cur, prev, unit='s', scale=1.0):
+    if prev is None:
+        return ''
+    diff = (cur - prev) / scale
+    sign = '+' if diff >= 0 else ''
+    return f' ({sign}{diff:.1f}{unit})'
 
 def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
@@ -60,17 +76,38 @@ def main():
         result.check_returncode()
         if not match:
             raise ValueError('Landing did not report its resulting commit')
-        for failed in (build, scenarios):
-            subprocess.run(failed, cwd=ROOT, check=True)
+        timings = {}
+        for label, cmd in (('build', build), ('scenarios', scenarios)):
+            failed = cmd
+            t0 = time.monotonic()
+            subprocess.run(cmd, cwd=ROOT, check=True)
+            timings[f'{label}_s'] = round(time.monotonic() - t0, 2)
         failed = None
         if git('rev-parse', 'HEAD') != produced:
             raise ValueError('HEAD moved during landing; refusing to record a different revision')
+        prev = load_previous_metrics() or {}
+        total_s = round(timings['build_s'] + timings['scenarios_s'], 2)
+        binary_bytes = BINARY.stat().st_size if BINARY.is_file() else None
+        metrics = {**timings, 'total_s': total_s, 'binary_bytes': binary_bytes}
         STATE.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(mode='w', dir=STATE.parent, delete=False) as stream:
-            json.dump({'sha': produced, 'at': int(time.time())}, stream)
+            json.dump({'sha': produced, 'at': int(time.time()), 'metrics': metrics}, stream)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(stream.name, STATE)
+        bin_part = (f' binary={binary_bytes / (1024 * 1024):.2f}MiB'
+                    f'{fmt_delta(binary_bytes, prev.get("binary_bytes"), "KiB", 1024.0)}'
+                    if binary_bytes is not None else '')
+        print(f'Metrics: build={timings["build_s"]:.1f}s{fmt_delta(timings["build_s"], prev.get("build_s"))} '
+              f'scenarios={timings["scenarios_s"]:.1f}s{fmt_delta(timings["scenarios_s"], prev.get("scenarios_s"))} '
+              f'total={total_s:.1f}s{bin_part}')
+        if total_s > CACHE_TTL_BUDGET_S:
+            print(f'WARNING: landing verify ({total_s:.1f}s) exceeded {CACHE_TTL_BUDGET_S:.0f}s prompt-cache TTL budget',
+                  file=sys.stderr)
+        prev_scen = prev.get('scenarios_s')
+        if prev_scen and timings['scenarios_s'] - prev_scen > max(10.0, prev_scen * 0.25):
+            print(f'WARNING: scenarios regressed {prev_scen:.1f}s -> {timings["scenarios_s"]:.1f}s',
+                  file=sys.stderr)
         print(f'Last good: {produced}')
         return 0
     except (OSError, ValueError, KeyboardInterrupt, subprocess.CalledProcessError) as error:
