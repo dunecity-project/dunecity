@@ -96,13 +96,16 @@ def feature(build, out, include, entry):
 
 
 def saves(build, out):
+    from concurrent.futures import ThreadPoolExecutor
+    import shutil
     binary = build_probe(build, 'save-roundtrip-probe.inc', 'runSaveRoundtripProbe')
-    for source in sorted((ROOT / 'scenarios/data/saves').glob('*.dls.gz')):
+    sources = sorted((ROOT / 'scenarios/data/saves').glob('*.dls.gz'))
+
+    def run_one(source):
         case = out / source.name.removesuffix('.dls.gz')
         case.mkdir()
         save = case / 'historical.dls'
         with gzip.open(source, 'rb') as compressed, save.open('wb') as unpacked:
-            import shutil
             shutil.copyfileobj(compressed, unpacked)
         env = profile_env(case)
         restore_fixture_revisions(case / 'profile', [save])
@@ -113,6 +116,9 @@ def saves(build, out):
             raise AssertionError(f'Historical save did not round-trip: {source.name}')
         discard_profile_assets(case / 'profile')
 
+    with ThreadPoolExecutor(max_workers=min(4, len(sources) or 1)) as pool:
+        for future in [pool.submit(run_one, source) for source in sources]:
+            future.result()
 
 def builder(build, out):
     from agent_seat import Game
