@@ -57,3 +57,18 @@ For an urgent rollback, mark the previous GitHub release Latest with
 `gh release edit vPREVIOUS --latest`, then run `release-automation.py resume`
 for `browser` and `sourceforge`, each with `--tag vPREVIOUS`. This restores the
 website and mirror defaults to that existing release, without rebuilding it.
+
+## Fast Mac / Dune Bench drift
+
+To ship Dune Bench harness or macOS changes without a full cross-platform release:
+
+```sh
+python3 scripts/ship-fast.py --bench --dry-run
+python3 scripts/ship-fast.py --mac --version X.Y.Z --dry-run
+python3 scripts/ship-fast.py --bench --mac --version X.Y.Z --execute
+```
+
+`--bench` pushes staging HEAD and updates `dunelegacy.com/website/dune-bench/source.json`.
+`--mac` builds, signs, notarizes, and publishes `vX.Y.Z-mac` (`--latest=false`) on the
+Mac mini and updates only the macOS download links on `dunelegacy.com`, leaving Windows,
+Linux, Browser, SourceForge, and GitHub `Latest` on the previous full release.

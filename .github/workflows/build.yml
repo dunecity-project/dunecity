@@ -5,7 +5,7 @@ run-name: ${{ (inputs.ios_staging == true || github.event.schedule == '23 4 * * 
 on:
   push:
     branches: [ main, release-*, integrate/feature-batch ]
-    tags: [ 'v*' ]
+    tags: [ 'v*', '!v*-mac' ]
   pull_request:
     branches: [ main ]
   schedule:
