@@ -79,8 +79,9 @@ def main():
         if isinstance(error, subprocess.CalledProcessError) and failed == scenarios and names.is_file():
             print('Failing scenarios:\n' + names.read_text(), file=sys.stderr)
         if produced:
-            restore = '!f() { test "$(git rev-parse HEAD)" = "$1" && git reset --hard "$2"; }; f'
-            if subprocess.run([*wrapper, '-c', 'alias.restore=' + restore, 'restore', produced, before], cwd=ROOT).returncode:
+            # Not named "restore": git ignores an alias that shadows a built-in command.
+            undo = '!f() { test "$(git rev-parse HEAD)" = "$1" && git reset --hard "$2"; }; f'
+            if subprocess.run([*wrapper, '-c', 'alias.land-undo=' + undo, 'land-undo', produced, before], cwd=ROOT).returncode:
                 print('Rollback refused or failed; HEAD is no longer owned by this landing.', file=sys.stderr)
         return 1
 
