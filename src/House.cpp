@@ -558,11 +558,21 @@ bool House::hasRefinery() const {
 }
 
 bool House::isAlive() const {
+    // Walls and parks alone do not keep a house in the game.
+    if(teamID == 0 || isNatives() || numStructures - numItem[Structure_Wall] - numItem[Structure_Park] > 0) return true;
     const int fightingUnits = numUnits - numItem[Unit_Carryall] - numItem[Unit_ChemicalCarryall]
         - getNumHarvesters() - numItem[Unit_Frigate] - numItem[Unit_Sandworm]
         - numItem[Unit_AmbientAirplane] - numItem[Unit_AmbientHelicopter];
-    // Walls and parks alone do not keep a house in the game.
-    return teamID == 0 || isNatives() || numStructures - numItem[Structure_Wall] - numItem[Structure_Park] > 0 || fightingUnits > 0;
+    if(fightingUnits <= 0) return false;
+    // Infantry sheltering in a zone another team owns (a Deviator's capture that ran out
+    // inside) sits in a building the house no longer has: it does not keep the house alive.
+    int sheltered = 0;
+    for(const UnitBase* unit : unitList) {
+        if(unit->getOriginalHouseID() != houseID || unit->isActive() || !unit->isPickedUp()) continue;
+        const ZoneStructure* host = unit->getGarrisonHost();
+        if(host != nullptr && host->getOwner()->getTeamID() != teamID) ++sheltered;
+    }
+    return fightingUnits > sheltered;
 }
 
 bool House::isGroundUnitLimitReached() const {

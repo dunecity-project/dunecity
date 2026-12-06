@@ -243,3 +243,33 @@ int runGarrisonHoldProbe() {
     SDL_Log("SCENARIO_PASS: garrison_release occupants=%zu",ids.size());
     return MENU_QUIT_DEFAULT;
 }
+
+// After Stefan, 2026-12-06 ("game should win if only buildings left for a player have been
+// captured"): a Deviator's capture ran out while the soldier sheltered in the deviating house's
+// zone. That soldier was the beaten house's last unit, so the game must end as a win.
+int runGarrisonCaptureWinProbe() {
+    using namespace GarrisonHoldProbe;
+    require(ModManager::instance().setActiveMod("dunecity"),"Missing dunecity mod");
+    modOptions=ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+    probeConfig=getQuantBotConfig();
+    Fixture f("capture-win",false,true,true);
+    f.game->getCitySimulation()->setCityEffectsEnabled(false);
+    auto* lot=f.addZone(f.enemy,Structure_ZoneResidential,{16,8},3);
+    auto* man=f.spawn(f.own,Unit_Soldier,lot->getLocation()+Coord(-1,0));
+    const Uint32 id=man->getObjectID();
+    man->deviate(f.enemy);
+    UnitBase* mcv=nullptr;
+    for(UnitBase* unit:unitList) if(unit->getOwner()==f.own && unit->getItemID()==Unit_MCV) mcv=unit;
+    require(mcv!=nullptr,"Beaten house has no starting MCV to remove");
+    mcv->setVisible(VIS_ALL,false); // no surviving crew
+    mcv->destroy();
+    f.queue(Command(f.opponent->getPlayerID(),CMD_INFANTRY_CAPTURE,id,lot->getObjectID()));
+    require(f.until(10,[&] { return f.inside(id,lot); }),"Deviated soldier never sheltered in the deviating house's zone");
+    require(f.own->getNumStructures()==0 && !f.game->isGameFinished(),"Game ended before the capture ran out");
+    const bool finished=f.until(150,[&] { return f.game->isGameFinished(); });
+    const auto* trapped=f.unit(id);
+    require(trapped && trapped->getOwner()==f.own && f.inside(id,lot),"Soldier did not revert while sheltered inside");
+    require(finished && f.game->hasWon(),"Beaten house's last soldier, sheltered in a zone it lost, kept the game running");
+    SDL_Log("SCENARIO_PASS: garrison_capture_win cycle=%u",f.game->getGameCycleCount());
+    return MENU_QUIT_DEFAULT;
+}

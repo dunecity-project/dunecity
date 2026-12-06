@@ -48,6 +48,12 @@ add_test(NAME garrison_release
         --output-dir "${CMAKE_BINARY_DIR}/scenario-results/garrison_release")
 set_tests_properties(garrison_release PROPERTIES LABELS scenario TIMEOUT 300)
 
+add_test(NAME garrison_capture_win
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" garrison_capture_win
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/garrison_capture_win")
+set_tests_properties(garrison_capture_win PROPERTIES LABELS scenario TIMEOUT 300)
+
 add_test(NAME ai_planes
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" ai_planes
         --build-dir "${CMAKE_BINARY_DIR}"

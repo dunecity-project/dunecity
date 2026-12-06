@@ -3478,6 +3478,9 @@ void UnitBase::quitDeviation() {
         DeviationReward::recordRelease(*this, deviationEpisode);
         deviationEpisode = DeviationReward::Episode();
     }
+    // A capture that runs out inside a zone of the deviating team can leave the original
+    // house with nothing that counts: decide that now, as a lost unit would.
+    if(!active && pickedUp && !owner->isAlive()) owner->lose();
 }
 
 bool UnitBase::update() {
