@@ -361,6 +361,16 @@ def filled_elsewhere(paths, cells, harness):
     return [found[cell['id']][1] for cell in cells if cell['id'] in found]
 
 
+def own_suite_version(args):
+    """A result is checked, and a run resumed, against the suite version it was started on."""
+    if args.validate_result:
+        return load(args.validate_result)['suite']['version']
+    checkpoint = args.results / 'run.json' if args.results else None
+    if checkpoint and checkpoint.is_file():
+        return load(checkpoint)['identity']['suite']['version']
+    return None
+
+
 def harness_metadata(args, cells):
     configuration = dict(engine=args.engine, model=args.model, effort=args.effort,
                          command=args.command, schedules={cadence: harness_digest(cadence)
@@ -392,8 +402,8 @@ def harness_metadata(args, cells):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--suite', default='dune-bench', help='Suite id or explicit manifest path')
-    parser.add_argument('--suite-version', default=suite_versions(ROOT / 'benchmarks/dune-bench')[-1],
-                        help='Suite manifest version (default: the newest in benchmarks/dune-bench)')
+    parser.add_argument('--suite-version',
+                        help="Suite manifest version (default: the result's or resumed run's own version, else the newest)")
     parser.add_argument('--tier', default='standard', help="One of the manifest's tiers")
     parser.add_argument('--fill-gaps', type=Path, nargs='+', default=[], metavar='RESULT',
                         help='Earlier result.json files of this harness, model and effort: play only the cells they did not resolve')
@@ -433,6 +443,8 @@ def main():
         parser.error('--engine command and --command must be used together')
     if args.billing is None:
         args.billing = 'pay_per_use' if args.engine == 'minimax' else 'unreported'
+    if args.suite_version is None:
+        args.suite_version = own_suite_version(args) or suite_versions(ROOT / 'benchmarks/dune-bench')[-1]
     manifest_path = (ROOT / 'benchmarks/dune-bench' / (args.suite_version + '.json')
                      if args.suite == 'dune-bench' else Path(args.suite).resolve())
     manifest = load(manifest_path)

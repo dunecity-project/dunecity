@@ -1,7 +1,7 @@
 # Dune Bench 1.x
 
 The executable cell lists are the versioned manifests in
-[benchmarks/dune-bench/](../../benchmarks/dune-bench/); the newest version is the default.
+[benchmarks/dune-bench/](../../benchmarks/dune-bench/); the newest version is the default for a new run; validating a result or resuming a run uses its own version.
 Each `X.Y.Z-controls.json` beside its manifest is the compact
 index: cell outcome, end digest, cycle, and the URL/SHA-256 of each complete native
 reference document. Full observations, original evidence hashes, build identities,
