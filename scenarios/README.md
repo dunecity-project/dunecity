@@ -15,6 +15,16 @@ The harness links private entry points against existing production objects;
 it does not add hooks to the shipped game or rebuild the engine.
 `harness/` also contains the runtime used by the public Dune Bench products.
 
+## SIT / functional testing via the Dune Bench harness
+
+Use `scenarios/harness/agent_seat.py` (`Game`) — the same headless player-seat harness used
+for Dune Bench model benchmarking — as the default driver for SIT and functional tests
+(both new `scenarios/` checks and ad-hoc functional checks against `build-int`).
+`Game` starts a real headless game (`mod='dunecity'` or `'vanilla'`, `skirmish`, `custom_map`,
+or campaign `level`), accepts real player orders (`send_orders`), advances simulation
+(`advance` / `advance_cycles`), and returns authoritative state (`get_state`, `end_game`).
+Only add a bespoke C++ `.inc` probe when the seat cannot observe or trigger the mechanic.
+
 When a real bug is found, add one small scenario reproducing its failure.
 Keep one or two hard outcome assertions, not unit-level implementation checks.
 Use committed save/map data only when the scenario needs it.

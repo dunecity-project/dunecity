@@ -21,6 +21,9 @@ One page. If a rule is not here or in a code comment, it does not exist.
   whichever scenario hits it.
 - Found a real bug? Add one scenario that fails without the fix (a guard rail), then fix it.
 - New feature? Write its scenario first if a game can show it. Otherwise Stefan playtests it on the Air.
+- For SIT / functional tests, drive real headless games through the Dune Bench harness
+  (`scenarios/harness/agent_seat.py`, `Game`: `send_orders`, `advance`, `get_state`, `end_game`)
+  instead of writing bespoke C++ probes; only use a C++ `.inc` probe when the seat cannot observe or trigger the mechanic.
 - AI and balance experiments are research. Run them outside this repo's release path and never as a gate.
 
 ## Build on the Mac mini
