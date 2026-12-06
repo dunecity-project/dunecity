@@ -125,7 +125,7 @@ def validate(value, schema, path='$'):
     supported = {'$schema', '$id', 'title', 'description', 'type', 'properties',
                  'required', 'additionalProperties', 'items', 'minItems', 'maxItems',
                  'uniqueItems', 'minimum', 'maximum', 'minLength', 'pattern', 'enum',
-                 'const', 'oneOf', 'format'}
+                 'const', 'oneOf', 'format', 'propertyNames'}
     unknown = set(schema) - supported
     if unknown:
         raise ValueError(f'{path}: unsupported schema keywords {sorted(unknown)}')
@@ -160,10 +160,17 @@ def validate(value, schema, path='$'):
         if missing:
             raise ValueError(f'{path}: missing {sorted(missing)}')
         properties = schema.get('properties', {})
-        if schema.get('additionalProperties') is False and value.keys() - properties.keys():
-            raise ValueError(f'{path}: unknown fields {sorted(value.keys() - properties.keys())}')
+        extra = value.keys() - properties.keys()
+        if schema.get('additionalProperties') is False and extra:
+            raise ValueError(f'{path}: unknown fields {sorted(extra)}')
         for key in value.keys() & properties.keys():
             validate(value[key], properties[key], path + '.' + key)
+        if isinstance(schema.get('additionalProperties'), dict):
+            for key in extra:
+                validate(value[key], schema['additionalProperties'], path + '.' + key)
+        if 'propertyNames' in schema:
+            for key in value:
+                validate(key, schema['propertyNames'], path + ' name ' + repr(key))
     if isinstance(value, list):
         if len(value) < schema.get('minItems', 0) or len(value) > schema.get('maxItems', math.inf):
             raise ValueError(f'{path}: wrong array size')
