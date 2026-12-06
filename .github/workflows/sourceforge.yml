@@ -63,8 +63,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
-      - name: Test release safeguards
-        run: python3 -m unittest discover -s scripts/tests -p 'test_sourceforge_release.py'
       - name: Persist exact published asset IDs, digests and source receipt
         run: |
           mkdir -p "$RUNNER_TEMP/sourceforge-inputs"

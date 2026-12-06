@@ -17,9 +17,9 @@ def main():
         raise SystemExit('usage: harness.py {5311,cadence-v2} [agent-seat-loop arguments]')
     signal.signal(signal.SIGTERM, interrupted)
     cadence = sys.argv.pop(1)
-    sys.path.insert(0, str(ROOT / 'tests/ai'))
+    sys.path.insert(0, str(ROOT / 'scenarios/harness'))
     loop = (Path(__file__).parent / 'reference/5311/agent-seat-loop.py' if cadence == '5311'
-            else ROOT / 'tests/ai/agent-seat-loop.py')
+            else ROOT / 'scenarios/harness/agent-seat-loop.py')
     sys.argv[0] = str(loop)
     runpy.run_path(str(loop), run_name='__main__')
 

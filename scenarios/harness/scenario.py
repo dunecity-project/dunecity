@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""One real-game scenario per invocation, with one or two outcome assertions."""
+import argparse
+import gzip
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+from native_probe import HERE, ROOT, build_probe, profile_env
+from probe_profile import discard_profile_assets, restore_fixture_revisions
+
+CASES = ('classic_4ai_skirmish', 'dunecity_4ai_skirmish', 'determinism_same_seed',
+         'save_roundtrip', 'multiplayer_two_player', 'campaign_start', 'hospital_heals',
+         'garrison_release', 'ai_planes', 'ai_turrets', 'spice_income', 'agent_seat')
+SIDES = ','.join(f'{house}:{house + 1}:qBotHard' for house in range(4))
+
+
+def rows(text, marker):
+    return [dict(re.findall(r'(\w+)=([^\s]+)', line.split(marker + ':', 1)[1]))
+            for line in text.splitlines() if marker + ':' in line]
+
+
+def campaign(build, out, *arguments, audit=False):
+    env = dict(os.environ)
+    if audit:
+        env['BALANCE_DUNECITY_AUDIT'] = '1'
+    subprocess.run([sys.executable, str(HERE / 'run-campaign-balance.py'),
+                    '--build-dir', str(build), '--output-dir', str(out), '--headless-assets',
+                    '--path-workers', '1', '--wall-timeout', '240', *arguments], env=env, check=True)
+    return (out / 'run.log').read_text(errors='replace'), json.loads((out / 'summary.json').read_text())
+
+
+def skirmish(build, out, mod, *, minutes=20):
+    return campaign(build, out, '--scenario', '--mod', mod, '--local-spectator', '--minutes', str(minutes),
+                    '--scenario-sides', SIDES, '--seed', '7301', '--skirmish',
+                    'size=160,base=medium,army=0,city=0,seed=7301,tech=9,credits=10000,symmetric=1', audit=mod == 'dunecity')
+
+
+def four_ai(build, out, mod):
+    text, summary = skirmish(build, out, mod)
+    houses = rows(text, 'SCENARIO_HOUSE')
+    if len(houses) != 4 or {int(house['house']) for house in houses} != set(range(4)):
+        raise AssertionError('The real game did not finish with all four AI houses accounted for')
+    samples = rows(text, 'ELIMINATION_SAMPLE')
+    if mod == 'vanilla':
+        attackers = {int(row['house']) for row in summary['attacks']}
+        failed = []
+        for house in houses:
+            number = int(house['house'])
+            own = [row for row in samples if int(row['house']) == number]
+            built = max(int(row['structures']) for row in own) > int(own[0]['structures'])
+            army = int(house['army_units']) > 0
+            combat = int(house['kill_value']) + int(house['loss_value']) > 0 or number in attackers
+            if not (built and army and combat):
+                failed.append(dict(house=number, built=built, army=army, attacked_or_combat=combat))
+        if failed:
+            raise AssertionError(f'Classic AI did not build, keep units, and attack: {failed}')
+    else:
+        rooms = rows(text, 'QUANTBOT_ROOM')
+        economy = rows(text, 'DUNECITY_ECONOMY')
+        failed = []
+        for house in houses:
+            number = house['house']
+            zones = any(row['house'] == number and int(row['zones']) > 0 for row in rooms)
+            income = any(row['house'] == number and int(row['spice_gross']) + int(row['tax_gross']) > 0 for row in economy)
+            if not (zones and income):
+                failed.append(dict(house=number, zones=zones, income=income))
+        if failed:
+            raise AssertionError(f'DuneCity AI did not zone and earn income: {failed}')
+
+
+def deterministic(build, out):
+    digests = []
+    for number in range(2):
+        text, _ = skirmish(build, out / str(number), 'vanilla', minutes=2)
+        digests.append([row['digest'] for row in rows(text, 'PROBE_DIGEST') if row.get('final') == '1'])
+    if len(digests[0]) != 1 or digests[0] != digests[1]:
+        raise AssertionError(f'Same-seed games have different final state digests: {digests}')
+
+
+def feature(build, out, include, entry):
+    binary = build_probe(build, include, entry)
+    env = profile_env(out, 'dunecity')
+    env.update(SCENARIO_OUT=str(out), BALANCE_SEED='42')
+    with (out / 'run.log').open('w') as log:
+        subprocess.run([str(binary), '--window', '--showlog', '--non-interactive'], cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
+    if 'SCENARIO_PASS:' not in (out / 'run.log').read_text(errors='replace'):
+        raise AssertionError(f'Native scenario did not complete its outcome assertions: {out / "run.log"}')
+    discard_profile_assets(out / 'profile')
+
+
+def saves(build, out):
+    binary = build_probe(build, 'save-roundtrip-probe.inc', 'runSaveRoundtripProbe')
+    for source in sorted((ROOT / 'scenarios/data/saves').glob('*.dls.gz')):
+        case = out / source.name.removesuffix('.dls.gz')
+        case.mkdir()
+        save = case / 'historical.dls'
+        with gzip.open(source, 'rb') as compressed, save.open('wb') as unpacked:
+            import shutil
+            shutil.copyfileobj(compressed, unpacked)
+        env = profile_env(case)
+        restore_fixture_revisions(case / 'profile', [save])
+        env.update(SAVE_PROBE_SAVE=str(save), SAVE_PROBE_OUT=str(case), SAVE_PROBE_LABEL=case.name)
+        with (case / 'run.log').open('w') as log:
+            subprocess.run([str(binary), '--window', '--showlog', '--non-interactive'], cwd=case, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
+        if 'SCENARIO_PASS: save_roundtrip' not in (case / 'run.log').read_text(errors='replace'):
+            raise AssertionError(f'Historical save did not round-trip: {source.name}')
+        discard_profile_assets(case / 'profile')
+
+
+def builder(build, out):
+    from agent_seat import Game
+    from builder_policy import scripted_orders
+    with Game(build, out, minutes=3, seed=42, level=4, timeout=180) as game:
+        while not game.state['done']:
+            game.send_orders(scripted_orders(game.state))
+            game.advance(30)
+        final = game.end_game()
+    if final['activation']['placed_buildings'] <= 0:
+        raise AssertionError('External builder never completed a real planned building')
+    if final['economy']['army_value_built'] <= 0:
+        raise AssertionError('External builder never produced a real combat unit')
+    (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('scenario', choices=CASES)
+    parser.add_argument('--build-dir', type=Path, required=True)
+    parser.add_argument('--output-dir', type=Path, required=True)
+    args = parser.parse_args()
+    build = args.build_dir.resolve()
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    out = Path(tempfile.mkdtemp(prefix='run-', dir=args.output_dir.resolve()))
+    start = time.monotonic()
+    if args.scenario == 'classic_4ai_skirmish':
+        four_ai(build, out, 'vanilla')
+    elif args.scenario == 'dunecity_4ai_skirmish':
+        four_ai(build, out, 'dunecity')
+    elif args.scenario == 'determinism_same_seed':
+        deterministic(build, out)
+    elif args.scenario == 'save_roundtrip':
+        saves(build, out)
+    elif args.scenario == 'multiplayer_two_player':
+        import multiplayer
+        multiplayer.run(build, out)
+    elif args.scenario == 'campaign_start':
+        text, _ = campaign(build, out, '--scenario', '--enemy-ai', 'campaign', '--level', '9', '--minutes', '1')
+        if not rows(text, 'ORIGINAL_CAMPAIGN_ROSTER') or not any(int(row['cycle']) > 0 for row in rows(text, 'SCENARIO_RESULT')):
+            raise AssertionError('Original campaign did not start its native AI and advance the authored mission')
+    elif args.scenario == 'agent_seat':
+        builder(build, out)
+    else:
+        include, entry = {
+            'hospital_heals': ('hospital-care-probe.inc', 'runHospitalCareProbe'),
+            'garrison_release': ('garrison-hold-probe.inc', 'runGarrisonHoldProbe'),
+            'ai_planes': ('plane-spam-probe.inc', 'runPlaneSpamProbe'),
+            'ai_turrets': ('turret-front-probe.inc', 'runTurretFrontProbe'),
+            'spice_income': ('spice-income-probe.inc', 'runSpiceIncomeProbe'),
+        }[args.scenario]
+        feature(build, out, include, entry)
+    elapsed = time.monotonic() - start
+    result = dict(scenario=args.scenario, passed=True, seconds=round(elapsed, 3), output=str(out))
+    (out / 'scenario-result.json').write_text(json.dumps(result) + '\n')
+    print(json.dumps(result), flush=True)
+
+
+if __name__ == '__main__':
+    main()

@@ -17,7 +17,7 @@ QuantBot's builder. It does not claim to measure general RTS skill.
 
 ## Mechanics and authority
 
-Before two-seat support, `tests/ai/agent-seat.inc` had one static `seatHouse`, one
+Before two-seat support, `scenarios/harness/agent-seat.inc` had one static `seatHouse`, one
 set of payment, combat and report counters, and one `Session`. Every order used
 `pLocalPlayer` and required its local human house. Its `game_id`, turn receipts,
 advance loop, pause, alerts and native victory flag all assumed one seat. `agent-seat-hooks.h` is only
@@ -392,7 +392,7 @@ No independent worker starts, cancellations or provider fallback are authorized.
 
 ## Runner and public data integration
 
-`tests/ai/agent-seat-versus.py` reuses the existing loop's provider adapters, planning
+`scenarios/harness/agent-seat-versus.py` reuses the existing loop's provider adapters, planning
 instructions, reports, standing plans and cadence-v2. It adds `--opponent-engine`,
 `--opponent-model`, `--opponent-command`, and separate `--harness` /
 `--opponent-harness` JSON configs, so a model can play a different harness without

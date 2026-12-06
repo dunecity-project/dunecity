@@ -190,7 +190,7 @@ def roster_without_swap(cell):
 
 def run_plain(cell, directory, args, native_launch):
     skirmish, custom = map_arguments(cell, args.source_root)
-    command = [sys.executable, str(args.source_root / 'tests/ai/run-campaign-balance.py'),
+    command = [sys.executable, str(args.source_root / 'scenarios/harness/run-campaign-balance.py'),
                '--build-dir', str(args.build_dir), '--prebuilt-probe', str(args.prebuilt_probe),
                '--output-dir', str(directory / 'game'), '--headless-assets', '--local-spectator',
                '--scenario', '--scenario-sides', roster(cell), '--house', cell['house'],
@@ -288,7 +288,7 @@ def main():
         args.data_sha256 = receipt.get('data_sha256')
     if receipt.get('mod_cache'):
         os.environ['DUNECITY_HEADLESS_MOD_CACHE'] = receipt['mod_cache']
-    sys.path.insert(0, str(args.source_root / 'tests/ai'))
+    sys.path.insert(0, str(args.source_root / 'scenarios/harness'))
     from agent_seat import Game, native_launch
     cells = json.loads(args.manifest.read_text())['cells']
     if args.cell:

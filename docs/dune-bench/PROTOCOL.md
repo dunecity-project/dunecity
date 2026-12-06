@@ -91,7 +91,7 @@ HTTP402 `insufficient_balance_error` is a **provider failure**, never an empty c
 
 Native end acknowledgements are authoritative observations. The shared client drains backend shutdown within its configured native timeout (default180seconds), not the former hard-coded10seconds. A teardown error after that acknowledgement retains the actual final state and is recorded as `native_shutdown_failure` in the per-game score; it cannot turn an already-resolved model game into a best-of replay. A failure before an end acknowledgement remains a separate transport/execution failure.
 
-Native transport details for harness implementers live in `tests/ai/agent_seat.py`: schema1 requests, game/turn IDs, bounded `advance`, one order batch per turn and idempotent identical retries. Public benchmark adapters receive **state and orders only**, not that transport. Native permissions remain outside the model.
+Native transport details for harness implementers live in `scenarios/harness/agent_seat.py`: schema1 requests, game/turn IDs, bounded `advance`, one order batch per turn and idempotent identical retries. Public benchmark adapters receive **state and orders only**, not that transport. Native permissions remain outside the model.
 
 ## Harness metadata
 

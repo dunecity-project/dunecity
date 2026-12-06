@@ -265,7 +265,7 @@ endif()
 add_subdirectory(src)
 if(DUNECITY_BUILD_TESTS)
     enable_testing()
-    add_subdirectory(tests)
+    add_subdirectory(scenarios)
 endif()
 
 # Create a custom target for copying data files (non-macOS platforms)

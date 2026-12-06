@@ -310,11 +310,11 @@ def prepare(root: Path, build_dir: Path, runtime_dir: Path, jobs: int = 4) -> di
         if os.environ.get(name):
             raise ValueError(f"Unset {name}; preparation uses the repository's native Release flags")
     identity = _source_identity(root)
-    preparation_paths = [Path(__file__).resolve(), root / "tests/ai/run-campaign-balance.py",
-                         root / "tests/ai/agent_seat.py", root / "tests/ai/source_provenance.py",
-                         root / "tests/performance/probe_profile.py", root / "scripts/check-build-deps.py",
-                         root / "tests/ai/campaign-balance-probe.inc", root / "tests/ai/agent-seat.inc",
-                         root / "tests/ai/agent-seat-hooks.h", root / "tests/ai/robustlist-iterator-traits.inc"]
+    preparation_paths = [Path(__file__).resolve(), root / "scenarios/harness/run-campaign-balance.py",
+                         root / "scenarios/harness/agent_seat.py", root / "scenarios/harness/source_provenance.py",
+                         root / "scenarios/harness/probe_profile.py", root / "scripts/check-build-deps.py",
+                         root / "scenarios/harness/campaign-balance-probe.inc", root / "scenarios/harness/agent-seat.inc",
+                         root / "scenarios/harness/agent-seat-hooks.h", root / "scenarios/harness/robustlist-iterator-traits.inc"]
     preparation_sources = {path.relative_to(root).as_posix() if path.is_relative_to(root) else "prepare.py": _hash(path)
                            for path in preparation_paths}
     runtime_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -373,14 +373,14 @@ def prepare(root: Path, build_dir: Path, runtime_dir: Path, jobs: int = 4) -> di
             _run(["nice", "-n", "10", *build_command], cwd=root, env=env, log=log)
             _run([sys.executable, root / "scripts/check-build-deps.py", build_dir], cwd=root, env=env, log=log)
             # The current helper owns all private hook generation and linking.
-            # Do not copy its compiler recipe or edit tests/ai/game sources.
+            # Do not copy its compiler recipe or edit scenarios/harness/game sources.
             with tempfile.TemporaryDirectory(prefix="dune-bench-probe-", dir=build_dir) as scratch:
                 output = Path(scratch) / "prepared"
-                helper = [sys.executable, root / "tests/ai/run-campaign-balance.py", "--build-dir", build_dir,
+                helper = [sys.executable, root / "scenarios/harness/run-campaign-balance.py", "--build-dir", build_dir,
                           "--output-dir", output, "--agent-seat", "none", "--headless-assets",
                           "--build-only", "--no-ai-telemetry"]
                 _run(helper, cwd=root, env=dict(env, AGENT_SEAT_OBSERVER="1"), log=log)
-                profile = _module(root / "tests/performance/probe_profile.py", "dune_bench_probe_profile")
+                profile = _module(root / "scenarios/harness/probe_profile.py", "dune_bench_probe_profile")
                 probe = profile.probe_binary(output)
                 if not probe.is_file():
                     raise ValueError("Existing harness did not publish a probe binary")
@@ -538,7 +538,7 @@ def _control_fixture(runtime: dict, root: Path, output: Path) -> dict:
     if output.is_relative_to(root) or output.is_relative_to(Path(runtime["runtime_dir"])):
         raise ValueError("Control evidence must be outside source and immutable runtime")
     output.mkdir(parents=True, exist_ok=False)
-    seat = _module(root / "tests/ai/agent_seat.py", "dune_bench_agent_seat")
+    seat = _module(root / "scenarios/harness/agent_seat.py", "dune_bench_agent_seat")
     samples = {}
     with seat.Game(Path(runtime["build_dir"]), output / "none", preset="none", observer=True,
                    seed=43, minutes=1, skirmish=FIXTURE, house="atreides",

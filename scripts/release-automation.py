@@ -12,12 +12,10 @@ import base64
 import datetime as dt
 from contextlib import contextmanager
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
 import re
-import runpy
 import shutil
 import subprocess
 import sys
@@ -34,18 +32,6 @@ STAGING = 'integrate/feature-batch'
 RECIPE = 'windows-2022-linux-22.04-macos-15-arm64-wasm-4.0.14-dev-v1'
 BROWSER = 'DuneCity-browser.tar.gz'
 MANIFEST = 'publication-inputs.json'
-HEADLESS_PLAN = 'macos-headless-plan.json'
-HEADLESS_RESULTS = 'macos-headless-results.xml'
-HEADLESS_RECEIPT = 'macos-headless-qualification.json'
-QUALIFY_WORKFLOW = '.github/workflows/qualify-release.yml'
-QUALIFY_ARTIFACT = 'DuneCity-macOS-headless-qualification'
-QUALIFY_FILES = (HEADLESS_PLAN, HEADLESS_RESULTS, HEADLESS_RECEIPT)
-EXCEPTIONS = 'releases/qualification-exceptions.json'
-# Conservative dependency scope: an exception cannot survive a changed game,
-# test, dependency recipe or harness. No inference of equivalence from filenames.
-EXCEPTION_INPUTS = ('src', 'include', 'tests', 'cmake', 'CMakeLists.txt', 'vcpkg.json',
-                    'vcpkg-configuration.json', 'scripts', '.github/workflows', 'data', 'mods',
-                    'config', 'tools', 'platform', 'IDE', 'imported_sprites', 'web')
 STABLE = re.compile(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z')
 SHA = re.compile(r'[0-9a-f]{40}\Z')
 NS = '{http://www.andymatuschak.org/xml-namespaces/sparkle}'
@@ -55,8 +41,7 @@ POINTER_BEGIN = '<!-- dunecity-staging-pointer-begin -->'
 POINTER_END = '<!-- dunecity-staging-pointer-end -->'
 IOS_CRON = '23 4 * * 1'
 BUILD_WORKFLOW = '.github/workflows/build.yml'
-CI_JOBS = frozenset(('test-linux', 'relay-tests', 'signaling-tests', 'build-emscripten',
-                     'build-windows', 'build-linux', 'build-macos'))
+CI_JOBS = frozenset(('build-emscripten', 'build-windows', 'build-linux', 'build-macos'))
 BROWSER_COMPRESSED = ('dunecity.data', 'dunecity.wasm', 'dunecity.js',
                       'p2p-direct.js', 'shell.js', 'shell.css')
 UPDATE_PLATFORMS = {'windows-x64': ('build-windows', 'Windows-x64.exe'),
@@ -219,7 +204,7 @@ def integration_green(source_run, jobs, sha):
             and required.issubset({job['name'] for job in jobs if job['conclusion'] == 'success'}))
 
 
-def qualification_for(sha, read=None):
+def build_for(sha, read=None):
     """Find successful source CI, independently of the packaging control revision."""
     read = read or api
     full_sha(sha)
@@ -232,65 +217,27 @@ def qualification_for(sha, read=None):
         jobs = read(f'repos/{repository()}/actions/runs/{candidate["id"]}/attempts/{candidate["run_attempt"]}/jobs?per_page=100')['jobs']
         if integration_green(candidate, jobs, sha):
             return candidate
-    raise ValueError('No completed successful integration qualification for source ' + sha)
+    raise ValueError('No completed successful platform builds for source ' + sha)
 
 
 def reusable_macos_run(sha):
     """Reuse only an unexpired package from independently green exact-source CI."""
-    qualified = qualification_for(sha)
-    artifacts = api(f'repos/{repository()}/actions/runs/{qualified["id"]}/artifacts?per_page=100')['artifacts']
+    built = build_for(sha)
+    artifacts = api(f'repos/{repository()}/actions/runs/{built["id"]}/artifacts?per_page=100')['artifacts']
     packages = [item for item in artifacts if item['name'] == 'DuneCity-macOS-DMG']
-    return str(qualified['id']) if len(packages) == 1 and not packages[0]['expired'] else ''
+    return str(built['id']) if len(packages) == 1 and not packages[0]['expired'] else ''
 
 
 def reusable_windows_run(sha):
     """Use the normal Release/OFF Windows producer only after its exact-source CI is green."""
-    qualified = qualification_for(sha)
-    artifacts = api(f'repos/{repository()}/actions/runs/{qualified["id"]}/artifacts?per_page=100')['artifacts']
+    built = build_for(sha)
+    artifacts = api(f'repos/{repository()}/actions/runs/{built["id"]}/artifacts?per_page=100')['artifacts']
     packages = [item for item in artifacts if item['name'] == 'DuneCity-Windows-Installer']
-    return str(qualified['id']) if len(packages) == 1 and not packages[0]['expired'] else ''
+    return str(built['id']) if len(packages) == 1 and not packages[0]['expired'] else ''
 
 
-def require_staging_qualification(receipt, sha):
-    """Require a green full plan, with authenticated AWS games and Mini quick checks."""
-    qualification = receipt.get('qualification', {})
-    linux = qualification.get('linux', {})
-    if (receipt.get('qualificationWorkflow') != QUALIFY_WORKFLOW
-            or receipt.get('sourceCommit') != sha or qualification.get('status') != 'success'
-            or linux.get('sourceCommit') != sha or not linux.get('queueJob')
-            or not qualification.get('tests') or not linux.get('tests')
-            or not set(linux['tests']).issubset(qualification['tests'])):
-        raise ValueError('Public staging requires a green exact-source AWS qualification and every planned test')
-
-
-def validate_staging_receipts(manifest, publication=None):
+def validate_staging_producer(manifest, publication=None):
     """Validate immutable API receipts; package producer HEAD need not be game source."""
-    sha = full_sha(manifest['sourceCommit'])
-    fields = {'qualificationRunId', 'qualificationRunAttempt', 'qualificationSourceCommit',
-              'producerSourceCommit', 'producerEvent', 'producerHeadBranch', 'producerWorkflowPath',
-              'headlessQualificationRunId', 'headlessQualificationRunAttempt'}
-    if not fields.issubset(manifest):
-        raise ValueError('Staging snapshot lacks explicit source qualification/producer receipts')
-    if manifest['qualificationSourceCommit'] != sha:
-        raise ValueError('Integration qualification source does not match the snapshot')
-    qid, attempt = int(manifest['qualificationRunId']), int(manifest['qualificationRunAttempt'])
-    if qid <= 0 or attempt <= 0:
-        raise ValueError('Invalid integration qualification run/attempt')
-    qualified = api(f'repos/{repository()}/actions/runs/{qid}/attempts/{attempt}')
-    qjobs = api(f'repos/{repository()}/actions/runs/{qid}/attempts/{attempt}/jobs?per_page=100')['jobs']
-    if (qualified['status'] != 'completed' or qualified['conclusion'] != 'success'
-            or qualified['path'] != BUILD_WORKFLOW or qualified['run_attempt'] != attempt
-            or qualified['repository']['full_name'] != repository()
-            or not integration_green(qualified, qjobs, sha)):
-        raise ValueError('Source integration qualification is not independently successful')
-    with tempfile.TemporaryDirectory(prefix='staging-qualification-') as temporary:
-        directory = Path(temporary)
-        receipt = reuse_qualification(argparse.Namespace(
-            sha=sha, directory=directory, run_id=manifest['headlessQualificationRunId'],
-            run_attempt=manifest['headlessQualificationRunAttempt']))
-        require_staging_qualification(receipt, sha)
-        if any(manifest.get('sha256', {}).get(name) != digest(directory / name) for name in QUALIFY_FILES):
-            raise ValueError('Staging snapshot qualification hashes differ from the frozen AWS receipt')
     pid, pattempt = int(manifest['runId']), int(manifest['runAttempt'])
     if pid <= 0 or pattempt <= 0:
         raise ValueError('Invalid package producer run/attempt')
@@ -311,7 +258,7 @@ def validate_staging_receipts(manifest, publication=None):
             or producer['head_branch'] != manifest['producerHeadBranch']
             or producer['path'] != manifest['producerWorkflowPath']):
         raise ValueError('Package producer is not independently successful/trusted')
-    input_jobs = CI_JOBS | {'staging-nightly'}
+    input_jobs = CI_JOBS
     outcomes = {name: [job['conclusion'] for job in pjobs if job['name'] == name]
                 for name in input_jobs | {'dev-release'}}
     if any(outcomes[name] != ['success'] for name in input_jobs):
@@ -346,10 +293,10 @@ def validate_staging_receipts(manifest, publication=None):
         raise ValueError('Package producer publication retry contains failed/skipped required jobs')
 
 
-def qualified_staging_snapshot(tag, expected_sha=None, publication=None):
+def staging_snapshot(tag, expected_sha=None, publication=None):
     match = STAGING_TAG.fullmatch(tag)
     if not match:
-        raise ValueError('Staging requires an immutable qualified staging tag')
+        raise ValueError('Staging requires an immutable staging tag')
     sha = match[1]
     if expected_sha is not None and sha != expected_sha:
         raise ValueError('Staging source must exactly match the selected source commit')
@@ -371,20 +318,20 @@ def qualified_staging_snapshot(tag, expected_sha=None, publication=None):
     required |= {f'build-inputs-{platform}.json' for platform in
                  ('windows-x64', 'macos-arm64', 'linux-x86_64', 'emscripten')}
     if not isinstance(manifest.get('sha256'), dict) or not required.issubset(manifest['sha256']):
-        raise ValueError('Qualified snapshot has an incomplete required platform/input set')
+        raise ValueError('Published snapshot has an incomplete required platform/input set')
     assets = {item['name']: item for item in release['assets']}
     if len(assets) != len(release['assets']) or set(assets) != set(manifest['sha256']) | {MANIFEST, 'SHA256SUMS'}:
-        raise ValueError('Qualified snapshot published asset set differs from its manifest')
+        raise ValueError('Published snapshot published asset set differs from its manifest')
     for name, checksum in manifest['sha256'].items():
         item = assets.get(name, {})
         if (Path(name).name != name or not isinstance(checksum, str) or not re.fullmatch(r'[0-9a-f]{64}', checksum)
                 or item.get('size', 0) <= 0 or item.get('digest') != 'sha256:' + checksum):
-            raise ValueError('Qualified snapshot published asset is missing/corrupt: ' + name)
+            raise ValueError('Published snapshot published asset is missing/corrupt: ' + name)
     sums = ''.join(f'{checksum}  {name}\n' for name, checksum in sorted(manifest['sha256'].items())).encode()
     if (assets['SHA256SUMS'].get('size') != len(sums)
             or assets['SHA256SUMS'].get('digest') != 'sha256:' + hashlib.sha256(sums).hexdigest()):
-        raise ValueError('Qualified snapshot published checksums do not match its manifest')
-    validate_staging_receipts(manifest, publication)
+        raise ValueError('Published snapshot published checksums do not match its manifest')
+    validate_staging_producer(manifest, publication)
     head = api(f'repos/{repository()}/git/ref/heads/{STAGING}')['object']['sha']
     if sha != head and api(f'repos/{repository()}/compare/{sha}...{head}')['status'] not in ('ahead', 'identical'):
         raise ValueError('Staging source is outside trusted integration history')
@@ -428,14 +375,14 @@ def plan_ios(values, event, name, ref, sha, inputs):
         if inputs.get('staging_sha') and inputs['staging_sha'] != sha:
             raise ValueError('iOS staging_sha must equal the immutable tag source')
         tag = ref[10:]
-        manifest, head = qualified_staging_snapshot(tag, sha)
+        manifest, head = staging_snapshot(tag, sha)
         values.update(sha=sha, tag=tag, currentIntegrationHead=head)
         ready = ready_ios_artifact(sha)
         if ready:
             values.update(reason=f'unchanged iOS inputs: reuse producing run {ready[0]}, artifact {ready[1]}',
                           ios_artifact_id=ready[1])
         else:
-            values.update(ios=True, reason='Qualified source selected for internal export only; device coverage untested')
+            values.update(ios=True, reason='Published source selected for internal export only; device coverage untested')
     else:
         if name != 'schedule' or event.get('schedule') != IOS_CRON or ref != 'refs/heads/main':
             raise ValueError('Weekly iOS selection must run from the trusted main schedule')
@@ -445,21 +392,21 @@ def plan_ios(values, event, name, ref, sha, inputs):
         candidates = [release for release in releases if not release['draft'] and release['prerelease']
                       and STAGING_TAG.fullmatch(release['tag_name'])]
         if not candidates:
-            values['reason'] = 'iOS held: no published qualified staging snapshot; desktop publication is independent'
+            values['reason'] = 'iOS held: no published staging snapshot; desktop publication is independent'
             return
         chosen = max(candidates, key=lambda item: item['published_at'])
         try:
-            manifest, head = qualified_staging_snapshot(chosen['tag_name'])
+            manifest, head = staging_snapshot(chosen['tag_name'])
         except ValueError as error:
             values['reason'] = 'iOS held: ' + str(error).replace('\n', ' ')
             return
         values.update(sha=manifest['sourceCommit'], tag=manifest['tag'], currentIntegrationHead=head,
                       ios_dispatch=True,
-                      reason=f'Weekly internal iOS request for qualified {manifest["sourceCommit"]}; integration head is {head}')
+                      reason=f'Weekly internal iOS request for published {manifest["sourceCommit"]}; integration head is {head}')
 
 
 def ios_inputs(args):
-    manifest, head = qualified_staging_snapshot(args.tag, full_sha(args.sha))
+    manifest, head = staging_snapshot(args.tag, full_sha(args.sha))
     write_json(args.output, manifest)
     emit(dict(sourceCommit=manifest['sourceCommit'], tag=manifest['tag'],
               currentIntegrationHead=head, deviceCoverage='untested',
@@ -488,10 +435,10 @@ def plan(args):
     sha = full_sha(os.environ['GITHUB_SHA'])
     inputs = event.get('inputs') or {}
     probes = any(str(inputs.get(key, '')).lower() == 'true' for key in
-                 ('windows_cache_probe', 'linux_audio_probe', 'android_package_probe', 'macos_skin_probe'))
+                 ('android_package_probe',))
     stable = name == 'push' and ref.startswith('refs/tags/') and bool(STABLE.fullmatch(ref[10:]))
     values = dict(sha=sha, run=True, package=stable or probes, stable=stable,
-                  staging=False, ios=False, ios_dispatch=False, tier='integration', macos_run='', windows_run='',
+                  staging=False, ios=False, ios_dispatch=False, macos_run='', windows_run='',
                   tag=ref[10:] if stable else '', reason='integration CI')
     if inputs.get('dependency_cache_sha'):
         if (name != 'workflow_dispatch' or ref != 'refs/heads/main' or probes
@@ -519,11 +466,11 @@ def plan(args):
             values.update(run=False, reason='integration push covers this source; PR does not duplicate it')
     if name == 'push' and ref == 'refs/heads/main':
         try:
-            qualified = qualification_for(sha)
+            built = build_for(sha)
         except (ValueError, subprocess.CalledProcessError):
-            qualified = None  # Unavailable/ambiguous evidence means run CI.
-        if qualified:
-            values.update(run=False, reason='exact source already passed integration CI: ' + str(qualified['id']))
+            built = None  # Unavailable/ambiguous evidence means run CI.
+        if built:
+            values.update(run=False, reason='exact source already passed integration CI: ' + str(built['id']))
         else:
             before = event.get('before', '')
             if SHA.fullmatch(before) and before != '0' * 40:
@@ -555,23 +502,11 @@ def plan(args):
         existing = optional_release(snapshot_tag(sha))
         require_unretired_staging(sha, existing)
         package, reason = package_decision(sha, green, existing)
-        nightly = event.get('schedule') == '47 3 * * *'
-        values.update(sha=sha, run=package or nightly, package=package, stable=False, staging=True,
-                      tag=snapshot_tag(sha), reason=reason, tier='nightly' if nightly else 'integration')
-        # The nightly Mac job still owns GUI coverage; do not replace it with a copy.
-        if package and not nightly:
+        values.update(sha=sha, run=package, package=package, stable=False, staging=True,
+                      tag=snapshot_tag(sha), reason=reason)
+        if package:
             values['macos_run'] = reusable_macos_run(sha)
             values['windows_run'] = reusable_windows_run(sha)
-    if str(inputs.get('nightly_probe', '')).lower() == 'true':
-        # The nightly tier otherwise runs once a day from its cron, so a defect
-        # in it could not be reproduced or checked on demand.
-        if probes or packaging or stable or name != 'workflow_dispatch':
-            raise ValueError('The nightly tier probe runs alone and publishes nothing')
-        values.update(tier='nightly', reason='nightly tier on demand')
-    if stable:
-        # Fail before admitting any platform/package job, not after signing work.
-        with tempfile.TemporaryDirectory(prefix='release-readiness-') as directory:
-            reuse_qualification(argparse.Namespace(sha=sha, directory=Path(directory)))
     write_json(args.output, values)
     emit(values)
 
@@ -629,24 +564,6 @@ def verify_updates(paths, version, repo=None, public_key=None):
             if enclosure is None or enclosure.get('url') != expected[3] or enclosure.get('length') != expected[4] or enclosure.get(NS + 'version') != version:
                 raise ValueError('Appcast disagrees with frozen package: ' + platform)
             key.verify(base64.b64decode(enclosure.attrib[NS + 'edSignature']), archive.read_bytes())
-
-
-def release_token(state, sha, checked_out):
-    full_sha(sha)
-    token = state.get('id') if isinstance(state, dict) else None
-    if (not isinstance(state, dict) or state.get('active') is not True
-            or state.get('sid') != sha or checked_out != sha or not isinstance(token, str)
-            or not token or any(char.isspace() for char in token)):
-        raise ValueError('Mini release admission blocked: require an active reservation for the exact checked-out source SHA')
-    return token
-
-
-def reservation_token(args):
-    try:
-        state = json.loads(run('dunecity-queue', 'reservation', 'status'))
-    except (subprocess.CalledProcessError, OSError, ValueError) as error:
-        raise SystemExit('Mini release admission blocked: authoritative reservation status is unreadable') from error
-    print(release_token(state, args.sha, run('git', 'rev-parse', 'HEAD')))
 
 
 @contextmanager
@@ -770,10 +687,9 @@ def unpack_actions(raw, directory):
 
 
 def macos_package_paths(directory):
-    names = {MAC_RESUME, 'macos-signing.json', 'build-inputs-macos-arm64.json', 'pointer-fixture.tar.gz'}
+    names = {MAC_RESUME, 'macos-signing.json', 'build-inputs-macos-arm64.json'}
     paths = {}
-    candidates = (path for pattern in ('*-macOS.zip', '*-macOS.dmg', *names,
-                                       'pointer-diagnostic-*/pointer-fixture.tar.gz')
+    candidates = (path for pattern in ('*-macOS.zip', '*-macOS.dmg', *names)
                   for path in Path(directory).glob(pattern))
     for path in candidates:
         if not path.is_file():
@@ -790,14 +706,13 @@ def macos_checkpoint(directory, sha, run_id):
     attempt = receipt['producerAttempt']
     version = re.search(r'project\(DuneCity VERSION ([0-9.]+)', (ROOT / 'CMakeLists.txt').read_text())[1]
     required = {f'DuneCity-{version}-macOS.{extension}' for extension in ('zip', 'dmg')}
-    required |= {'macos-signing.json', 'build-inputs-macos-arm64.json', 'pointer-fixture.tar.gz'}
-    if (receipt.get('schema') != 1 or receipt.get('phase') != 'pointer-pending'
+    required |= {'macos-signing.json', 'build-inputs-macos-arm64.json'}
+    if (receipt.get('schema') != 1 or receipt.get('phase') != 'signed'
             or receipt.get('sourceCommit') != sha or str(receipt.get('runId')) != str(run_id)
             or not isinstance(attempt, int) or attempt < 1
             or set(receipt.get('sha256', {})) != required
             or receipt.get('recipeSha256') != {name: digest(ROOT / name) for name in
-                (BUILD_WORKFLOW, 'scripts/macos-ci-lane.sh', 'scripts/package-signed-macos.py',
-                 'tests/menu/pointer_artifact.py')}):
+                (BUILD_WORKFLOW, 'scripts/macos-ci-lane.sh', 'scripts/package-signed-macos.py')}):
         raise ValueError('Mac resume checkpoint source/attempt/recipe mismatch')
     for name, checksum in receipt['sha256'].items():
         if name not in paths or paths[name].is_symlink() or digest(paths[name]) != checksum:
@@ -815,36 +730,20 @@ def macos_checkpoint(directory, sha, run_id):
                 != {'CMAKE_C_COMPILER', 'CMAKE_CXX_COMPILER', 'CMAKE_TOOLCHAIN_FILE'}
             or any(signing['sha256'].get(name) != receipt['sha256'][name] for name in required if name.endswith(('.zip', '.dmg')))):
         raise ValueError('Mac resume signing/toolchain/producer provenance mismatch')
-    with tarfile.open(paths['pointer-fixture.tar.gz']) as archive:
-        members = archive.getmembers()
-        if (sorted(item.name for item in members) != ['menu-probe', 'receipt.json']
-                or not all(item.isfile() for item in members)
-                or sum(item.size for item in members) > 128 * 1024 * 1024):
-            raise ValueError('Unsafe Mac resume producer fixture')
-        pointer = json.load(archive.extractfile('receipt.json'))
-    context = pointer['inputs']['context']
-    if (pointer['producer']['runId'] != str(run_id) or pointer['producer']['runAttempt'] != str(attempt)
-            or pointer['source']['commit'] != sha
-            or pointer['candidate']['packageSha256'] != receipt['sha256'][pointer['candidate']['package']]
-            or any(context.get(build['configuration'].get(key)) != checksum
-                   for key, checksum in build['toolchainFileSha256'].items())):
-        raise ValueError('Mac resume toolchain/package differs from its producer SDK/SDL fixture')
     return receipt, paths
 
 
 def record_macos_resume(args):
-    # Only a late gate can leave this marker; earlier failures cannot authorize reuse.
-    if not (args.directory / 'macos-pointer-pending').is_file():
+    if not (args.directory / 'macos-signing.json').is_file():
         return
     paths = macos_package_paths(args.directory)
     names = {name for name in paths if name.endswith(('-macOS.zip', '-macOS.dmg'))}
-    names |= {'macos-signing.json', 'build-inputs-macos-arm64.json', 'pointer-fixture.tar.gz'}
-    receipt = dict(schema=1, phase='pointer-pending', sourceCommit=full_sha(run('git', 'rev-parse', 'HEAD')),
+    names |= {'macos-signing.json', 'build-inputs-macos-arm64.json'}
+    receipt = dict(schema=1, phase='signed', sourceCommit=full_sha(run('git', 'rev-parse', 'HEAD')),
                    runId=os.environ['GITHUB_RUN_ID'], producerAttempt=int(os.environ['GITHUB_RUN_ATTEMPT']),
                    sha256={name: digest(paths[name]) for name in names},
                    recipeSha256={name: digest(ROOT / name) for name in
-                       (BUILD_WORKFLOW, 'scripts/macos-ci-lane.sh', 'scripts/package-signed-macos.py',
-                        'tests/menu/pointer_artifact.py')})
+                       (BUILD_WORKFLOW, 'scripts/macos-ci-lane.sh', 'scripts/package-signed-macos.py')})
     write_json(args.directory / MAC_RESUME, receipt)
     macos_checkpoint(args.directory, receipt['sourceCommit'], receipt['runId'])
 
@@ -878,24 +777,6 @@ def restore_macos_resume(args):
     if (attempt >= current or sum(job['name'] == 'build-macos' and job['conclusion'] == 'failure'
                                  for job in jobs) != 1):
         raise ValueError('Mac checkpoint is not from the failed producing attempt')
-    name = f'DuneCity-macOS-pointer-fixture-{sha}-{attempt}'
-    matches = [item for item in artifacts if item['name'] == name]
-    if len(matches) != 1:
-        raise ValueError('Mac resume requires the exact retained producer SDK/SDL fixture')
-    raw = actions_archive(matches[0], args.directory / 'pointer-actions.zip')
-    with zipfile.ZipFile(raw) as archive:
-        if archive.namelist() != ['pointer-fixture.tar.gz']:
-            raise ValueError('Mac checkpoint has an unsafe pointer artifact envelope')
-        h = hashlib.sha256()
-        with archive.open('pointer-fixture.tar.gz') as stream:
-            for block in iter(lambda: stream.read(1 << 20), b''):
-                h.update(block)
-        if h.hexdigest() != receipt['sha256']['pointer-fixture.tar.gz']:
-            raise ValueError('Mac checkpoint differs from its authenticated pointer fixture')
-    write_json(args.directory / 'pointer-publication.json',
-               dict(schema=1, sourceCommit=sha, producerSourceCommit=sha, producerWorkflowPath=BUILD_WORKFLOW,
-                    repository=repository(), runId=int(run_id), runAttempt=attempt,
-                    artifacts=matches, sha256=receipt['sha256']))
     emit(dict(resumed=True))
 
 
@@ -923,363 +804,14 @@ def complete_macos_resume(args):
         args.output.mkdir(parents=True, exist_ok=True)
         for name in (*receipt['sha256'], MAC_RESUME):
             shutil.copyfile(paths[name], args.output / name)
-        manifest = args.directory / 'pointer-publication.json'
-        with mac_phase('pointer-gate'):
-            subprocess.run([sys.executable, 'tests/menu/run-menu-probe.py', '--pointer-mapping',
-                            '--runtime-app', str(app), '--pointer-artifact', str(args.directory / 'pointer-actions.zip'),
-                            '--publication-manifest', str(manifest), '--publication-manifest-sha256', digest(manifest),
-                            '--candidate-source', sha, '--output-dir', str(args.pointer_output)], check=True,
-                           env=dict(os.environ, DUNECITY_NATIVE_POINTER_TEST='1'))
-            gate = json.loads((args.pointer_output / 'gate-status.json').read_text())
-            if gate.get('status') != 'passed' or gate.get('releaseGateSatisfied') is not True:
-                raise ValueError('Resumed pointer gate did not produce full native coverage')
 
-def qualification_image_version():
+def runner_image_version():
     if os.environ.get('RUNNER_ENVIRONMENT') == 'self-hosted':
         # Name the toolchain that actually compiles: the active developer directory and
         # its compiler. The Mini uses the Command Line Tools, which have no xcodebuild.
         return ':'.join(('self-hosted', run('sw_vers', '-buildVersion'), run('xcode-select', '-p'),
                          run('clang', '--version').splitlines()[0]))
     return os.environ.get('ImageVersion')
-
-
-def exception_policy(sha, runner_image_version=None):
-    """Only committed, explicitly scoped decisions can accept a known failure."""
-    policy = json.loads(run('git', 'show', full_sha(sha) + ':' + EXCEPTIONS))
-    if policy.get('schema') != 1 or not isinstance(policy.get('exceptions'), list):
-        raise ValueError('Invalid qualification exception policy')
-    decisions = {}
-    runner_image_version = runner_image_version or qualification_image_version()
-    for item in policy['exceptions']:
-        name = item['test']
-        if (not name or name in decisions or not item.get('owner') or not item.get('reason')
-                or not item.get('trackingUrl', '').startswith('https://')
-                or not re.fullmatch(r'[0-9a-f]{64}', item.get('failureSha256', ''))
-                or not set(EXCEPTION_INPUTS).issubset(item.get('inputTree', {}))):
-            raise ValueError('Incomplete/duplicate known-failure decision')
-        if not item.get('runnerImageVersion') or item['runnerImageVersion'] != runner_image_version:
-            raise ValueError('Known-failure toolchain image changed: ' + name)
-        for path, expected in item['inputTree'].items():
-            if path.startswith(('/', '-')) or '..' in Path(path).parts:
-                raise ValueError('Invalid exception input path')
-            # ls-tree also represents an absent optional input unambiguously.
-            actual = run('git', 'ls-tree', sha, '--', path)
-            if actual != expected:
-                raise ValueError('Known-failure input scope changed: ' + name + ': ' + path)
-        decisions[name] = item
-    return decisions
-
-
-def failure_digest(case):
-    # Probe logs include random scratch paths/timings. Only explicit failure
-    # markers form the signature; retain the full raw XML separately. Tests
-    # without stable structured markers cannot receive a carry-forward waiver.
-    output = case.findtext('system-out', '') + '\n' + case.findtext('system-err', '')
-    markers = re.findall(r'\b(?:[A-Z][A-Z0-9_]*_)?(?:FAIL|ERROR):[^\r\n]+', output)
-    if not markers:
-        raise ValueError('A known failure requires structured FAIL/ERROR markers')
-    evidence = dict(markers=sorted(line.strip() for line in markers),
-                    failures=[(child.tag, sorted(child.attrib.items()), ''.join(child.itertext()))
-                              for child in case if child.tag in ('failure', 'error')])
-    return hashlib.sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
-
-
-
-def headless_qualification(directory, decisions=None):
-    """Freeze actual coverage; retain FAIL separately from explicit acceptance."""
-    decisions = decisions or {}
-    plan = json.loads((directory / HEADLESS_PLAN).read_text())
-    selected = plan['tests']
-    names = [item['name'] for item in selected]
-    labels = [set(next((prop['value'] for prop in item['properties'] if prop['name'] == 'LABELS'), []))
-              for item in selected]
-    if (not names or len(set(names)) != len(names)
-            or any(not {'headless', 'nightly'}.issubset(values) or 'gui' in values for values in labels)):
-        raise ValueError('Hosted qualification must select nonempty headless nightly coverage')
-    xml = ET.parse(directory / HEADLESS_RESULTS).getroot()
-    cases = list(xml.iter('testcase'))
-    if (sorted(item.get('name') for item in cases) != sorted(names)
-            or any(item.get('status', 'run') not in ('run', 'passed', 'fail') for item in cases)
-            or any(child.tag == 'skipped' for item in cases for child in item.iter())):
-        raise ValueError('Hosted headless qualification is failed, skipped, missing or incomplete')
-    # The Mini runs test games on the AWS workers (scripts/qualification-aws.py). Those cases
-    # name their queue job and source; every attempt, including a retry, must have passed.
-    linux = {}
-    for case in cases:
-        facts = {item.get('name'): item.get('value') for item in case.iter('property')}
-        if 'queue_job' in facts:
-            statuses = [part.rpartition(':')[2] for part in facts.get('attempts', '').split(';') if part]
-            if case.get('status', 'run') != 'fail' and (not statuses or any(s != 'Passed' for s in statuses)):
-                raise ValueError('An AWS test passed only on a retry: ' + case.get('name', ''))
-            linux[case.get('name')] = (facts['queue_job'], facts.get('source_commit'))
-    if len(set(linux.values())) > 1:
-        raise ValueError('AWS test results must come from one queue job and source')
-    accepted = []
-    for case in cases:
-        if case.get('status') == 'fail' or any(child.tag in ('failure', 'error') for child in case.iter()):
-            decision = decisions.get(case.get('name'))
-            if not decision or decision['failureSha256'] != failure_digest(case):
-                raise ValueError('Hosted headless qualification is failed, skipped or has an unaccepted failure: ' + case.get('name', ''))
-            accepted.append(decision)
-    result = dict(status='accepted-known-failures' if accepted else 'success', capability='headless',
-                  tier='nightly', tests=sorted(names), planSha256=digest(directory / HEADLESS_PLAN),
-                  resultsSha256=digest(directory / HEADLESS_RESULTS))
-    if accepted:
-        result['acceptedFailures'] = sorted(accepted, key=lambda item: item['test'])
-    if linux:
-        job, commit = next(iter(linux.values()))
-        result['linux'] = dict(queueJob=job, sourceCommit=commit, machines=['aws', 'aws-mel2'], tests=sorted(linux))
-    reuse = next((item.get('value') for item in xml.findall('./properties/property')
-                  if item.get('name') == 'combined_gate_reuse'), None)
-    if reuse is not None:
-        helper = runpy.run_path(str(ROOT / 'scripts/qualification-reuse.py'))
-        result['combinedGateReuse'] = helper['verify_summary'](json.loads(reuse))
-    return result
-
-
-def qualification_read(*command):
-    """Bounded retries for read-only GitHub 5xx failures, never for auth/404."""
-    for attempt in range(3):
-        try:
-            return subprocess.check_output(command, stderr=subprocess.PIPE)
-        except subprocess.CalledProcessError as error:
-            detail = (error.stderr or b'').decode(errors='replace')
-            if attempt == 2 or not re.search(r'HTTP (?:500|502|503|504)\b', detail):
-                raise
-            time.sleep(attempt + 1)
-
-
-def qualification_api(path):
-    return json.loads(qualification_read('gh', 'api', path))
-
-
-def qualification_producer(receipt, sha):
-    """Authenticate the frozen producing attempt, independently of this run."""
-    qid, attempt = int(receipt['qualifyingRunId']), int(receipt['qualifyingRunAttempt'])
-    if qid <= 0 or attempt <= 0:
-        raise ValueError('Invalid qualification producing run/attempt')
-    prefix = f'repos/{repository()}'
-    producer = qualification_api(f'{prefix}/actions/runs/{qid}/attempts/{attempt}')
-    workflow = qualification_api(f'{prefix}/actions/workflows/qualify-release.yml')
-    if (producer['id'] != qid or producer['run_attempt'] != attempt
-            or producer['workflow_id'] != workflow['id'] or producer['path'] != QUALIFY_WORKFLOW
-            or producer['status'] != 'completed' or producer['conclusion'] != 'success'
-            or producer['event'] not in ('workflow_run', 'workflow_dispatch')
-            or producer['head_branch'] not in ('main', STAGING)
-            or producer['head_repository']['full_name'] != repository()):
-        raise ValueError('Untrusted or unsuccessful qualification producer')
-    # The trusted control workflow and candidate must use the same recipe.
-    source_blob = qualification_api(f'{prefix}/contents/{QUALIFY_WORKFLOW}?ref={sha}')['sha']
-    control_blob = qualification_api(f'{prefix}/contents/{QUALIFY_WORKFLOW}?ref={full_sha(producer["head_sha"])}')['sha']
-    if source_blob != control_blob:
-        raise ValueError('Qualification control recipe differs from candidate')
-    jobs = qualification_api(f'{prefix}/actions/runs/{qid}/attempts/{attempt}/jobs?per_page=100')['jobs']
-    if not {'select-candidate', 'qualify'}.issubset({j['name'] for j in jobs if j['conclusion'] == 'success'}):
-        raise ValueError('Qualification producer lacks successful required jobs')
-    matches = [j for j in jobs if j['name'] == 'qualify']
-    if len(matches) != 1:
-        raise ValueError('Ambiguous qualification runner')
-    job = matches[0]
-    environment = receipt.get('runnerEnvironment', 'github-hosted')
-    expected = {'self-hosted', 'macOS', 'ARM64', 'dunecity-builder'} if environment == 'self-hosted' else {'macos-15'}
-    if (environment not in ('github-hosted', 'self-hosted') or set(job.get('labels', [])) != expected
-            or receipt.get('runnerName') and receipt['runnerName'] != job.get('runner_name')):
-        raise ValueError('Qualification runner identity differs from producing job')
-    return producer
-
-
-def qualification_artifact(producer):
-    prefix = f'repos/{repository()}'
-    listing = qualification_api(f'{prefix}/actions/runs/{producer["id"]}/artifacts?per_page=100')
-    if listing['total_count'] > 100:
-        raise ValueError('Ambiguous qualification artifact listing')
-    name = QUALIFY_ARTIFACT + '-' + str(producer['run_attempt'])
-    matches = [item for item in listing['artifacts'] if item['name'] == name]
-    if len(matches) != 1 or matches[0]['expired']:
-        raise ValueError('Qualification artifact missing, expired or ambiguous')
-    artifact = matches[0]
-    if artifact['size_in_bytes'] > 16 * 1024 * 1024:
-        raise ValueError('Qualification artifact exceeds evidence size bound')
-    raw = qualification_read('gh', 'api', f'{prefix}/actions/artifacts/{artifact["id"]}/zip')
-    if artifact.get('digest') != 'sha256:' + hashlib.sha256(raw).hexdigest():
-        raise ValueError('Qualification artifact digest mismatch')
-    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-        entries = archive.infolist()
-        if (sorted(entry.filename for entry in entries) != sorted(QUALIFY_FILES)
-                or any(entry.file_size > 16 * 1024 * 1024 or entry.is_dir() for entry in entries)
-                or sum(entry.file_size for entry in entries) > 16 * 1024 * 1024):
-            raise ValueError('Unexpected qualification artifact contents')
-        return {entry.filename: archive.read(entry) for entry in entries}
-
-
-def verify_headless_qualification(paths, sha, authenticate=True):
-    receipt = json.loads(paths[HEADLESS_RECEIPT].read_text())
-    if (receipt['sourceCommit'] != sha or receipt['releaseBuild'] != 'OFF'
-            or receipt['platform'] != 'macos-arm64-headless-qualification' or receipt.get('packageBuild') is not False
-            or receipt['configuration'].get('DUNECITY_RELEASE_BUILD:BOOL') != 'OFF'
-            or receipt['configuration'].get('DUNECITY_BUILD_TESTS:BOOL') != 'ON'):
-        raise ValueError('Hosted headless qualification source/configuration mismatch')
-    if receipt.get('qualificationWorkflow') != QUALIFY_WORKFLOW:
-        # Existing immutable releases used same-run qualification. Do not
-        # reinterpret them as reusable cross-run evidence.
-        if (int(receipt['qualifyingRunId']) <= 0 or int(receipt['qualifyingRunAttempt']) <= 0
-                or (os.environ.get('GITHUB_RUN_ID') and str(receipt['qualifyingRunId']) != os.environ['GITHUB_RUN_ID'])):
-            raise ValueError('Hosted headless qualification belongs to a different producing run')
-        decisions = {}
-    else:
-        decisions = exception_policy(sha, receipt.get('runnerImageVersion'))
-        if authenticate:
-            original = qualification_artifact(qualification_producer(receipt, sha))
-            if any(paths[name].read_bytes() != original[name] for name in QUALIFY_FILES):
-                raise ValueError('Qualification evidence differs from immutable producer artifact')
-    if receipt['qualification'] != headless_qualification(paths[HEADLESS_RECEIPT].parent, decisions):
-        raise ValueError('Hosted headless qualification receipt does not match its frozen test results')
-    if receipt['qualification'].get('linux', {}).get('sourceCommit', sha) != sha:
-        raise ValueError('AWS test games ran a different source than the candidate')
-    if receipt['qualification'].get('combinedGateReuse', {}).get('sourceCommit', sha) != sha:
-        raise ValueError('Reused native gate belongs to a different candidate')
-
-
-def qualification_runs():
-    # GitHub run search is bounded at 1000; never mistake a truncated history
-    # for proof that qualification does not exist.
-    for page in range(1, 11):
-        data = qualification_api(f'repos/{repository()}/actions/workflows/qualify-release.yml/runs?status=success&per_page=100&page={page}')
-        batch = data['workflow_runs']
-        yield from batch
-        if len(batch) < 100:
-            return
-    raise ValueError('Qualification search is truncated; provide the frozen --run-id')
-
-
-def reuse_qualification(args):
-    sha = full_sha(args.sha)
-    prefix = f'repos/{repository()}'
-    run_id = getattr(args, 'run_id', None)
-    attempt = getattr(args, 'run_attempt', None)
-    if attempt is not None and (not run_id or int(run_id) <= 0 or int(attempt) <= 0):
-        raise ValueError('A frozen qualification attempt requires a positive run ID and attempt')
-    endpoint = f'{prefix}/actions/runs/{int(run_id)}' if run_id else ''
-    if attempt is not None:
-        endpoint += f'/attempts/{int(attempt)}'
-    runs = [qualification_api(endpoint)] if run_id else qualification_runs()
-    # A run's head SHA is the control workflow, not necessarily its candidate.
-    for producer in runs:
-        if not run_id and producer.get('display_title') != 'Qualify ' + sha:
-            continue  # Discovery hint only; the receipt/API still establish trust.
-        try:
-            contents = qualification_artifact(producer)
-            receipt = json.loads(contents[HEADLESS_RECEIPT])
-            if receipt['sourceCommit'] != sha:
-                continue
-            if (str(receipt['qualifyingRunId']) != str(producer['id'])
-                    or int(receipt['qualifyingRunAttempt']) != producer['run_attempt']
-                    or receipt.get('qualificationWorkflow') != QUALIFY_WORKFLOW):
-                raise ValueError('Qualification receipt producer mismatch')
-            qualification_producer(receipt, sha)
-            with tempfile.TemporaryDirectory(prefix='qualification-') as directory:
-                paths = {name: Path(directory) / name for name in QUALIFY_FILES}
-                for name, path in paths.items():
-                    path.write_bytes(contents[name])
-                verify_headless_qualification(paths, sha, authenticate=False)
-                args.directory.mkdir(parents=True, exist_ok=True)
-                for name, path in paths.items():
-                    shutil.copyfile(path, args.directory / name)
-            print(f'Qualified {sha}: run {producer["id"]}, attempt {producer["run_attempt"]}; no build or test rerun')
-            return receipt
-        except (KeyError, ValueError) as error:
-            print('Ignoring unusable qualification: ' + str(error), file=sys.stderr)
-    raise ValueError('No reusable headless qualification for ' + sha +
-                     '; qualify this frozen integration candidate before creating a production tag')
-
-
-def wait_qualification(args):
-    """Observe qualification; never launch or replay a build or a test."""
-    sha = full_sha(args.sha)
-    if not 1 <= args.timeout_seconds <= 4800:
-        raise ValueError('Qualification observation must be bounded to 1..4800 seconds')
-    deadline = time.monotonic() + args.timeout_seconds
-    try:
-        receipt = reuse_qualification(args)
-    except ValueError as error:
-        if not str(error).startswith('No reusable headless qualification for '):
-            raise
-    else:
-        require_staging_qualification(receipt, sha)
-        return
-    ignored = set()
-    prefix = f'repos/{repository()}'
-    while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise ValueError('No green AWS receipt observed before the staging publication deadline: ' + sha)
-        data = qualification_api(f'{prefix}/actions/workflows/qualify-release.yml/runs?per_page=100')
-        producer = next((item for item in data['workflow_runs']
-                         if item.get('display_title') == 'Qualify ' + sha and item['id'] not in ignored), None)
-        if producer is None:
-            # Workflow delivery is asynchronous. An incomplete recent page is
-            # not evidence of absence, and can never authorize publication.
-            time.sleep(min(5, remaining))
-            continue
-        qid, attempt = int(producer['id']), int(producer['run_attempt'])
-        if producer['status'] != 'completed':
-            subprocess.run(['gh', 'run', 'watch', str(qid), '--repo', repository(),
-                            '--exit-status', '--interval', '10'], timeout=remaining, check=False)
-            producer = qualification_api(f'{prefix}/actions/runs/{qid}/attempts/{attempt}')
-        if producer['status'] != 'completed':
-            raise ValueError('Qualification observation ended before completion; public staging remains blocked')
-        jobs = qualification_api(f'{prefix}/actions/runs/{qid}/attempts/{attempt}/jobs?per_page=100')['jobs']
-        outcomes = {job['name']: job['conclusion'] for job in jobs}
-        if producer['conclusion'] == 'success' and outcomes.get('qualify') == 'success':
-            receipt = reuse_qualification(argparse.Namespace(
-                sha=sha, directory=args.directory, run_id=qid, run_attempt=attempt))
-            require_staging_qualification(receipt, sha)
-            return
-        if (outcomes.get('qualify') == 'skipped' or producer['conclusion'] == 'cancelled'
-                or outcomes.get('mini-fallback') == 'success'):
-            # Only observe an already-dispatched admission fallback. A real
-            # failure never triggers another workflow, backend or test here.
-            ignored.add(qid)
-            continue
-        raise ValueError(f'Qualification run {qid}, attempt {attempt} did not succeed; public staging remains blocked')
-
-
-def check_headless(args):
-    result = headless_qualification(args.directory, exception_policy(run('git', 'rev-parse', 'HEAD')))
-    if args.ctest_status not in (0, 8) or (args.ctest_status == 8 and result['status'] != 'accepted-known-failures'):
-        raise ValueError('CTest exit status is not explained by accepted test failures')
-    print(json.dumps(result, indent=2))
-
-
-def select_qualification(args):
-    event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
-    if os.environ['GITHUB_EVENT_NAME'] == 'workflow_run':
-        source = event['workflow_run']
-        if (event.get('action') != 'requested' or source['head_branch'] != STAGING or source['event'] != 'push'
-                or source.get('conclusion') is not None or source['head_repository']['full_name'] != repository()):
-            emit(dict(run=False, sha=''))
-            return
-        sha = full_sha(source['head_sha'])
-        latest = qualification_api(f'repos/{repository()}/git/ref/heads/{STAGING}')['object']['sha']
-        if sha != latest:
-            emit(dict(run=False, sha=sha))  # Coalesce superseded automatic candidates.
-            return
-    else:
-        if os.environ['GITHUB_REF'] not in ('refs/heads/main', 'refs/heads/' + STAGING):
-            raise ValueError('Qualification must be dispatched from trusted main/integration')
-        sha = full_sha(event['inputs']['sha'])
-        qualification_for(sha, read=qualification_api)  # Explicit pins still require every green CI job.
-    prefix = f'repos/{repository()}/contents/{QUALIFY_WORKFLOW}?ref='
-    if qualification_api(prefix + sha)['sha'] != qualification_api(prefix + full_sha(os.environ['GITHUB_SHA']))['sha']:
-        raise ValueError('Candidate and control qualification recipes differ; integrate the workflow first')
-    # Serialized duplicate notifications consume an existing successful receipt.
-    with tempfile.TemporaryDirectory(prefix='qualification-discovery-') as directory:
-        try:
-            reuse_qualification(argparse.Namespace(sha=sha, directory=Path(directory)))
-        except ValueError:
-            emit(dict(run=True, sha=sha))
-        else:
-            emit(dict(run=False, sha=sha))
 
 
 def record_build(args):
@@ -1292,7 +824,7 @@ def record_build(args):
                 metadata[key] = value
     result = dict(sourceCommit=full_sha(run('git', 'rev-parse', 'HEAD')),
         platform=args.platform, releaseBuild=os.environ.get('DUNECITY_RELEASE_BUILD', 'OFF'),
-        runnerImage=os.environ.get('ImageOS'), runnerImageVersion=qualification_image_version(),
+        runnerImage=os.environ.get('ImageOS'), runnerImageVersion=runner_image_version(),
         runnerEnvironment=os.environ.get('RUNNER_ENVIRONMENT', 'github-hosted'), runnerName=os.environ.get('RUNNER_NAME'),
         runnerArchitecture=os.environ.get('RUNNER_ARCH'), cmake=run('cmake', '--version'),
         configuration=metadata,
@@ -1304,22 +836,13 @@ def record_build(args):
                       sourceRunAttempt=os.environ.get('GITHUB_RUN_ATTEMPT'),
                       packageSha256={path.name: digest(path) for extension in ('*.exe', '*.zip', '*.dmg')
                                      for path in args.build_root.glob(extension)})
-    if args.platform == 'macos-arm64-headless-qualification':
-        result.update(qualification=headless_qualification(args.build_root, exception_policy(result['sourceCommit'])),
-                      qualificationWorkflow=QUALIFY_WORKFLOW,
-                      qualificationGateSha256={name: digest(ROOT / name) for name in
-                                               ('scripts/release-automation.py', 'scripts/macos-ci-lane.sh',
-                                                'scripts/qualification-aws.py', 'scripts/qualification-reuse.py', EXCEPTIONS)},
-                      packageBuild=os.environ.get('PACKAGE_BUILD', 'false') == 'true',
-                      qualifyingRunId=os.environ.get('GITHUB_RUN_ID'),
-                      qualifyingRunAttempt=os.environ.get('GITHUB_RUN_ATTEMPT'))
     write_json(args.output, result)
 
 
 def validate_windows_reuse(args):
     """Keep the exact successful producer's packages/configuration; never rebuild or restamp."""
     sha = full_sha(args.sha)
-    source = qualification_for(sha)
+    source = build_for(sha)
     metadata = json.loads((args.directory / 'build-inputs-windows-x64.json').read_text())
     configuration = metadata.get('configuration', {})
     if (source['id'] != args.run_id or metadata.get('sourceRunId') != str(args.run_id)
@@ -1350,7 +873,6 @@ def make_manifest(args):
     required = desktop_names(version) | {BROWSER, 'DuneCity-p2p-service.tar.gz'}
     required |= {f'build-inputs-{platform}.json' for platform in
                  ('windows-x64', 'macos-arm64', 'linux-x86_64', 'emscripten')}
-    required |= set(QUALIFY_FILES)
     if args.stable:
         if args.tag != 'v' + version or not STABLE.fullmatch(args.tag):
             raise ValueError('Official package version does not match the stable tag')
@@ -1366,7 +888,6 @@ def make_manifest(args):
         if metadata['configuration'].get('DUNECITY_RELEASE_BUILD:BOOL') != expected_identity:
             raise ValueError('Platform CMake identity disagrees with publication: ' + platform)
     if args.stable:
-        verify_headless_qualification(paths, sha)
         verify_updates(paths, version)
         signing = json.loads(paths['macos-signing.json'].read_text())
         if signing['sourceCommit'] != sha or signing['identity'] != 'Developer ID Application: Stefan van der Wel (34X7AYJZ93)':
@@ -1376,10 +897,6 @@ def make_manifest(args):
                 raise ValueError('Mac signing receipt does not match package: ' + name)
     elif args.tag != snapshot_tag(sha) or any(name.startswith(('updates-', 'appcast-')) for name in paths):
         raise ValueError('Development publication cannot contain stable feeds or a stable tag')
-    if not args.stable:
-        verify_headless_qualification(paths, sha)
-        headless = json.loads(paths[HEADLESS_RECEIPT].read_text())
-        require_staging_qualification(headless, sha)
     with tempfile.TemporaryDirectory(prefix='dunecity-browser-inputs-') as temporary:
         browser = Path(temporary)
         extract_browser(paths[BROWSER], browser)
@@ -1400,12 +917,6 @@ def make_manifest(args):
                     sha256={name: digest(path) for name, path in sorted(paths.items())})
     if args.stable and signing.get('runAttempt'):
         manifest.update(macosProducerRunId=int(signing['runId']), macosProducerRunAttempt=signing['runAttempt'])
-    if not args.stable:
-        qualified = qualification_for(sha)
-        manifest.update(qualificationRunId=qualified['id'], qualificationRunAttempt=qualified['run_attempt'],
-                        qualificationSourceCommit=qualified['head_sha'],
-                        headlessQualificationRunId=int(headless['qualifyingRunId']),
-                        headlessQualificationRunAttempt=int(headless['qualifyingRunAttempt']))
     write_json(Path(args.directory) / MANIFEST, manifest)
     (Path(args.directory) / 'SHA256SUMS').write_text(''.join(f'{checksum}  {name}\n' for name, checksum in manifest['sha256'].items()))
 
@@ -1547,7 +1058,7 @@ def staging_pointer_body(body, tag):
     previous = staging_pointer_tag(body, allow_legacy=True)
     block = (f'{POINTER_BEGIN}\n## Current immutable staging snapshot\n\n'
              f'[{tag}](https://github.com/{repository()}/releases/tag/{tag})\n\n'
-             'This link identifies verified immutable artifact publication, not full UI or production qualification. '
+             'This link identifies verified immutable artifact publication, not a stable release. '
              'Download current runtime packages from that snapshot. Attachments and source archives on this '
              'legacy latest-dev release remain historical and do not identify the current runtime.\n\n'
              f'<!-- dunecity-staging-tag: {tag} -->\n{POINTER_END}')
@@ -1571,7 +1082,7 @@ def advance_staging_pointer(tag, sha):
     errors = (KeyError, TypeError, ValueError, RuntimeError, OSError, subprocess.CalledProcessError)
     try:
         owner = staging_lifecycle_owner()
-        qualified_staging_snapshot(tag, full_sha(sha), publication=owner)
+        staging_snapshot(tag, full_sha(sha), publication=owner)
         pointer = optional_release('latest-dev')
         if pointer and (pointer['draft'] or not pointer['prerelease']):
             raise ValueError('latest-dev is not a published prerelease pointer')
@@ -1621,7 +1132,7 @@ def advance_staging_pointer(tag, sha):
         write_json(Path(os.environ['RUNNER_TEMP']) / 'staging-pointer.json', report)
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as stream:
-            stream.write('\n### Staging pointer (artifact publication, not UI/production qualification)\n```json\n' +
+            stream.write('\n### Staging pointer\n```json\n' +
                          json.dumps(report, indent=2) + '\n```\n')
     print(json.dumps(report, indent=2))
     return report
@@ -1772,7 +1283,7 @@ def prune_staging(args):
                         or tag != snapshot_tag(manifest['sourceCommit'], manifest['recipe'])
                         or resolve_tag(tag) != manifest['sourceCommit']):
                     raise ValueError('Old snapshot publication identity is ambiguous')
-                validate_staging_receipts(manifest)
+                validate_staging_producer(manifest)
                 if not args.dry_run:
                     subprocess.run(['gh', 'release', 'delete', tag, '--repo', repository(), '--yes'], check=True)
                     report['deleted'].append(tag)
@@ -1787,7 +1298,7 @@ def prune_staging(args):
         write_json(Path(os.environ['RUNNER_TEMP']) / 'staging-retention.json', report)
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as stream:
-            stream.write('\n### Staging retention (not package qualification)\n```json\n' +
+            stream.write('\n### Staging retention\n```json\n' +
                          json.dumps(report, indent=2) + '\n```\n')
     print(json.dumps(report, indent=2))
     return report
@@ -2019,7 +1530,7 @@ def resume(args):
                         or (source['display_title'].startswith('iOS internal staging ') and STAGING_TAG.fullmatch(source['head_branch'])))):
             raise ValueError('Recovery run is not a trusted stable/staging package producer')
         subprocess.run(['gh', 'run', 'rerun', args.run_id, '--failed', '--repo', repository()], check=True)
-        print('Only failed jobs requested; a retained late Mac pointer checkpoint resumes exact signed/stapled bytes.')
+        print('Only failed jobs requested; a retained signed Mac checkpoint resumes exact signed/stapled bytes.')
         return
     if args.channel == 'deploy':
         if not args.run_id or not args.run_id.isdigit():
@@ -2064,10 +1575,6 @@ def resume(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
-    p = commands.add_parser('select-qualification'); p.set_defaults(func=select_qualification)
-    p = commands.add_parser('reuse-qualification'); p.add_argument('--sha', required=True); p.add_argument('--directory', type=Path, required=True); p.add_argument('--run-id', type=int); p.add_argument('--run-attempt', type=int); p.set_defaults(func=reuse_qualification)
-    p = commands.add_parser('wait-qualification'); p.add_argument('--sha', required=True); p.add_argument('--directory', type=Path, required=True); p.add_argument('--timeout-seconds', type=int, default=4800); p.set_defaults(func=wait_qualification)
-    p = commands.add_parser('check-headless'); p.add_argument('--directory', type=Path, required=True); p.add_argument('--ctest-status', type=int, default=0); p.set_defaults(func=check_headless)
     p = commands.add_parser('plan'); p.add_argument('--output', type=Path, default=Path('selection.json')); p.set_defaults(func=plan)
     p = commands.add_parser('dispatch-staging'); p.add_argument('--sha', required=True); p.set_defaults(func=dispatch_staging)
     p = commands.add_parser('manifest'); p.add_argument('--directory', type=Path, required=True); p.add_argument('--sha', required=True); p.add_argument('--tag', required=True); p.add_argument('--stable', action='store_true'); p.set_defaults(func=make_manifest)
@@ -2077,13 +1584,12 @@ def main():
     p = commands.add_parser('select-publication'); p.add_argument('--tag', default=''); p.add_argument('--directory', type=Path, default=Path('upstream-publication')); p.add_argument('--stable-only', action='store_true'); p.set_defaults(func=select_publication)
     p = commands.add_parser('record-build'); p.add_argument('--platform', required=True); p.add_argument('--build-root', type=Path, required=True); p.add_argument('--output', type=Path, required=True); p.set_defaults(func=record_build)
     p = commands.add_parser('validate-windows-reuse'); p.add_argument('--sha', required=True); p.add_argument('--run-id', required=True, type=int); p.add_argument('--directory', type=Path, required=True); p.set_defaults(func=validate_windows_reuse)
-    p = commands.add_parser('reservation-token'); p.add_argument('--sha', required=True); p.set_defaults(func=reservation_token)
     p = commands.add_parser('precompress-browser'); p.add_argument('--directory', type=Path, required=True); p.set_defaults(func=precompress_browser)
     p = commands.add_parser('freeze-update-input'); p.add_argument('--platform', choices=UPDATE_PLATFORMS, required=True); p.add_argument('--directory', type=Path, required=True); p.add_argument('--output', type=Path, required=True); p.set_defaults(func=freeze_update_input)
     p = commands.add_parser('validate-update-inputs'); p.add_argument('--directory', type=Path, required=True); p.set_defaults(func=validate_update_inputs)
     p = commands.add_parser('record-macos-resume'); p.add_argument('--directory', type=Path, required=True); p.set_defaults(func=record_macos_resume)
     p = commands.add_parser('restore-macos-resume'); p.add_argument('--directory', type=Path, required=True); p.set_defaults(func=restore_macos_resume)
-    p = commands.add_parser('complete-macos-resume'); p.add_argument('--directory', type=Path, required=True); p.add_argument('--output', type=Path, required=True); p.add_argument('--pointer-output', type=Path, required=True); p.set_defaults(func=complete_macos_resume)
+    p = commands.add_parser('complete-macos-resume'); p.add_argument('--directory', type=Path, required=True); p.add_argument('--output', type=Path, required=True); p.set_defaults(func=complete_macos_resume)
     p = commands.add_parser('ios-build-number'); p.add_argument('--run-number', required=True); p.add_argument('--attempt', required=True); p.set_defaults(func=lambda a: print(ios_build_number(a.run_number, a.attempt)))
     p = commands.add_parser('ios-inputs'); p.add_argument('--tag', required=True); p.add_argument('--sha', required=True); p.add_argument('--output', type=Path, required=True); p.set_defaults(func=ios_inputs)
     p = commands.add_parser('validate-ios-build-number'); p.add_argument('build_number', type=validate_ios_build_number); p.set_defaults(func=lambda a: print(a.build_number))

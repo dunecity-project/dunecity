@@ -18,7 +18,6 @@ permissions:
 concurrency:
   group: publish-browser-${{ startsWith(inputs.tag || github.event.workflow_run.head_branch, 'v') && 'stable' || 'staging' }}
   cancel-in-progress: false
-  queue: max
 
 jobs:
   select:
@@ -53,7 +52,6 @@ jobs:
     concurrency:
       group: ${{ startsWith(needs.select.outputs.tag, 'staging-') && 'dunecity-staging-lifecycle' || format('stable-browser-{0}', github.run_id) }}
       cancel-in-progress: false
-      queue: max
     env:
       GH_TOKEN: ${{ github.token }}
       WEB_TAG: ${{ needs.select.outputs.tag }}

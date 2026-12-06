@@ -4,7 +4,7 @@
 This is a diagnostic tool, not part of the shipped game. It injects
 ``tools/scenarios/save-scenario-export.inc`` into a generated ``main.cpp`` and
 links it against the existing Ninja build, the same way the real-engine probes
-under ``tests/`` do, so the conversion runs through the production save loader
+under ``scenarios/`` do, so the conversion runs through the production save loader
 and the production map-editor writer.
 
 Three engine runs, one process each, so no run inherits another's state:
@@ -38,7 +38,7 @@ import subprocess
 import sys
 
 root = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(root / 'tests/performance'))
+sys.path.insert(0, str(root / 'scenarios/harness'))
 from probe_profile import NATIVE_TARGET, native_build_commands, native_probe_binary, native_probe_includes  # noqa: E402
 NATIVE_INCLUDES = ''.join('#include "' + p.as_posix() + '"\n' for p in native_probe_includes(root))
 from probe_profile import discard_profile_assets, prepare_profile  # noqa: E402
@@ -156,7 +156,7 @@ def build_probe(build, work):
                         'if(false && shouldPlayIntro && (bFirstInit==true))')
     position = main.index('int main(')
     injection = ('#define DUNECITY_SCENARIO_FIXTURE_INC "'
-                 + str(root / 'tests/scenarios/save-scenario-fixture.inc') + '"\n'
+                 + str(root / 'scenarios/harness/save-scenario-fixture.inc') + '"\n'
                  + '#include "' + str(root / 'tools/scenarios/save-scenario-export.inc') + '"\n')
     main = main[:position] + NATIVE_INCLUDES + injection + main[position:]
     source = work / 'scenario-export-main.cpp'

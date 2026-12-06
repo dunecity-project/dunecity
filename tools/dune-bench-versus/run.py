@@ -172,8 +172,8 @@ def verify_control(runtime, directory, *, native_prepare=None):
     # validate a retained native runtime with its ORIGINAL preparer/source root.
     prepare = native_prepare or module(REFERENCE / 'prepare.py', 'versus_reference_prepare')
     integrity = prepare.verify_control(runtime, Path(runtime['source_root']), directory / 'single')
-    sys.path.insert(0, str(ROOT / 'tests/ai'))
-    acceptance = module(ROOT / 'tests/ai/agent-seat-versus-test.py', 'versus_native_acceptance')
+    sys.path.insert(0, str(ROOT / 'scenarios/harness'))
+    acceptance = module(ROOT / 'scenarios/harness/agent-seat-controls.py', 'versus_native_acceptance')
     probe = ['--prebuilt-probe', str(runtime['probe'])]
     original_cache = os.environ.get('DUNECITY_HEADLESS_MOD_CACHE')
     os.environ['DUNECITY_HEADLESS_MOD_CACHE'] = str(runtime['mod_cache'])
@@ -218,9 +218,9 @@ def harness_metadata(args, manifest, side):
         raise ValueError('Versus harness metadata must declare seat_route: observer')
     recorded = dict(configuration, command=command, timing=manifest['timing'], billing=billing(args, side),
                     files={str(path.relative_to(ROOT)): common.sha256(path) for path in
-                           (HERE / 'run.py', ROOT / 'tests/ai/agent-seat-versus.py', ROOT / 'tests/ai/agent-seat-loop.py',
-                            ROOT / 'tests/ai/agent_seat.py', ROOT / 'tests/ai/agent_seat_plans.py',
-                            ROOT / 'tests/ai/agent_seat_report.py', ROOT / 'tests/ai/agent_seat_minimax.py')})
+                           (HERE / 'run.py', ROOT / 'scenarios/harness/agent-seat-versus.py', ROOT / 'scenarios/harness/agent-seat-loop.py',
+                            ROOT / 'scenarios/harness/agent_seat.py', ROOT / 'scenarios/harness/agent_seat_plans.py',
+                            ROOT / 'scenarios/harness/agent_seat_report.py', ROOT / 'scenarios/harness/agent_seat_minimax.py')})
     block = common.harness_block(owned, engine=engine, model_id=model_id, thinking_effort=configuration.get('effort', 'low'),
                                 configuration=recorded, game_order=[cell['id'] for cell in manifest['cells']])
     return configuration, block
@@ -292,7 +292,7 @@ def play(cell, runtime, args, manifest, configurations, env):
         interrupted = directory.exists()
         if not interrupted:
             directory.mkdir()
-            command = [sys.executable, str(ROOT / 'tests/ai/agent-seat-versus.py'),
+            command = [sys.executable, str(ROOT / 'scenarios/harness/agent-seat-versus.py'),
                        '--build-dir', str(runtime['build_dir']), '--prebuilt-probe', str(runtime['probe']),
                        '--build-sha', runtime['source_sha'], '--results', str(directory),
                        '--agent-timeout', str(args.agent_timeout), '--max-turns', '3000',
@@ -378,8 +378,8 @@ _summary_module = module(HERE / 'summary.py', 'versus_points_summary')
 def summarize_results(results, manifest):
     global _summary_core
     if _summary_core is None:
-        sys.path.insert(0, str(ROOT / 'tests/ai'))
-        _summary_core = module(ROOT / 'tests/ai/agent-seat-versus.py', 'versus_complete_block_core')
+        sys.path.insert(0, str(ROOT / 'scenarios/harness'))
+        _summary_core = module(ROOT / 'scenarios/harness/agent-seat-versus.py', 'versus_complete_block_core')
     return _summary_module.summarize(results, manifest, common, _summary_core._complete_seed_blocks,
                                      stratum_id, stratum_setup)
 

@@ -114,7 +114,7 @@ cmake -S SOURCE -B BUILD -G Ninja \
 # With ccache installed, both CMAKE_{C,CXX}_COMPILER_LAUNCHER use its absolute path.
 nice -n 10 cmake --build BUILD --target dunecity --parallel 4
 python3 scripts/check-build-deps.py BUILD
-AGENT_SEAT_OBSERVER=1 python3 tests/ai/run-campaign-balance.py --build-dir BUILD \
+AGENT_SEAT_OBSERVER=1 python3 scenarios/harness/run-campaign-balance.py --build-dir BUILD \
   --output-dir FRESH_PREPARATION_OUTPUT --agent-seat none \
   --headless-assets --build-only --no-ai-telemetry
 ```
@@ -140,7 +140,7 @@ The JSON-compatible return value is also atomically published as
 stderr and `BUILD/dune-bench-prepare.log`.
 
 Use `runtime["build_dir"]` and `runtime["probe"]` with the existing
-`tests/ai/agent_seat.py`/`agent-seat-loop.py`; always pass `--prebuilt-probe` so games
+`scenarios/harness/agent_seat.py`/`agent-seat-loop.py`; always pass `--prebuilt-probe` so games
 never build. `build_dir` is a minimal copied runtime layout, **not** a relocated
 configured CMake tree. `native_build_dir` identifies the original incremental
 build. `source_root` identifies the clean source checkout used by the harness.
@@ -246,7 +246,7 @@ outcome/end-cycle/digest, and an end-to-end two-game Haiku low-effort subscripti
 smoke. Qualification receipts name the actual tag/source, runtime hashes and
 model/harness configuration; historical human-seat rows cannot substitute.
 
-On managed hosts, `tests/ai/dune-bench-controls.py` is the registered queue adapter
+On managed hosts, `scenarios/harness/dune-bench-controls.py` is the registered queue adapter
 for native references. Its `--prepare-only` unit exports a real sealed runtime and
 its exact admission paths before collector/observer games. The operator registers
 that probe under existing shared limits, then the same source's `--tier all`
@@ -263,13 +263,13 @@ SOURCE_SHA=$(git rev-parse HEAD)
 agent-workspace run --project dunecity --owner "$OWNER" --tests --wait -- \
   dunecity-queue submit --cwd "$PWD" --rev "$SOURCE_SHA" --machines mini \
     --purpose verification --priority 120 --tag dune-bench-prepare -- \
-    python3 tests/ai/dune-bench-controls.py --source-sha "$SOURCE_SHA" \
+    python3 scenarios/harness/dune-bench-controls.py --source-sha "$SOURCE_SHA" \
       --prepare-only --results "$PWD/../dune-bench-native-preparation"
 # After the keeper authorizes the exported exact probe and shared policy/lock:
 agent-workspace run --project dunecity --owner "$OWNER" --tests --wait -- \
   dunecity-queue submit --cwd "$PWD" --rev "$SOURCE_SHA" --machines mini \
     --purpose verification --priority 120 --tag dune-bench-controls -- \
-    python3 tests/ai/dune-bench-controls.py --source-sha "$SOURCE_SHA" \
+    python3 scenarios/harness/dune-bench-controls.py --source-sha "$SOURCE_SHA" \
       --tier all --results "$PWD/../dune-bench-native-controls"
 ```
 

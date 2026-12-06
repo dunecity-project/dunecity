@@ -29,7 +29,6 @@ EXTRA_DIST = include \
              buildlocal.sh \
              builddebug.sh \
              buildcrosswin32.sh \
-             runUnitTests.sh \
              dunelegacy.6 \
              dunelegacy.png \
              dunelegacy.svg \

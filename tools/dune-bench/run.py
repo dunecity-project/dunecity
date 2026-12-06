@@ -240,11 +240,11 @@ def control_for(cell, runtime, args, results, environment):
 
 
 def harness_digest(cadence):
-    paths = [HERE / 'harness.py', ROOT / 'tests/ai/agent_seat.py', ROOT / 'tests/ai/agent_seat_plans.py',
-             ROOT / 'tests/ai/agent_seat_report.py', ROOT / 'tests/ai/agent_seat_minimax.py',
-             ROOT / 'tests/ai/agent_seat_minimax_transport.py']
+    paths = [HERE / 'harness.py', ROOT / 'scenarios/harness/agent_seat.py', ROOT / 'scenarios/harness/agent_seat_plans.py',
+             ROOT / 'scenarios/harness/agent_seat_report.py', ROOT / 'scenarios/harness/agent_seat_minimax.py',
+             ROOT / 'scenarios/harness/agent_seat_minimax_transport.py']
     paths += ([HERE / 'reference/5311/agent-seat-loop.py', HERE / 'reference/5311/agent-seat-omp.yml']
-              if cadence == '5311' else [ROOT / 'tests/ai/agent-seat-loop.py', ROOT / 'tests/ai/agent-seat-omp.yml'])
+              if cadence == '5311' else [ROOT / 'scenarios/harness/agent-seat-loop.py', ROOT / 'scenarios/harness/agent-seat-omp.yml'])
     return object_digest({str(path.relative_to(ROOT)): sha256(path) for path in paths})
 
 
