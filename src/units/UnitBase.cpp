@@ -43,6 +43,8 @@
 #include <players/HumanPlayer.h>
 #include <players/CampaignAIPlayer.h>
 #include <players/OriginalCampaignPolicy.h>
+#include <players/QuantBotMissionAuthority.h>
+#include <players/QuantBotKnowledge.h>
 
 #include <misc/draw_util.h>
 
@@ -648,6 +650,7 @@ int UnitBase::getCurrentAttackAngle() const {
 }
 
 void UnitBase::deploy(const Coord& newLocation) {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
 
     if(currentGameMap->tileExists(newLocation)) {
         setLocation(newLocation);
@@ -775,19 +778,25 @@ void UnitBase::destroy() {
     delete this;
 }
 
-void UnitBase::deviate(House* newOwner, Uint32 deviatorObjectID) {
+void UnitBase::deviate(House* newOwner, Uint32 deviatorObjectID,
+                       const QuantBotMissionAuthority::Origin& captureOrigin) {
+    const bool ownershipChanged = owner != newOwner;
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    revalidateMissionTarget();
     const bool family = ModManager::instance().isTornieFamilyContentActive();
     const FixPoint healthRatio = family ? getHealth() / getMaxHealth() : 0;
     // A unit changing hands leaves its old house's formation either way.
     leaveFormation();
     if(newOwner->getHouseID() == originalHouseID) {
         quitDeviation();
+        if(ownershipChanged) currentGame->getQuantBotMissionAuthority().created(*currentGame, *this, captureOrigin);
         return;
     } else {
         removeFromSelectionLists();
         if(attackMode == CAPTURE)
             noteZoneCaptureEnded(dynamic_cast<const ZoneStructure*>(target.getObjPointer()), "owner_changed");
         clearOrderQueue();      // orders from the old owner do not carry over
+        currentGame->getQuantBotMissionAuthority().release(objectID);
         setTarget(nullptr);
         setGuardPoint(location);
         setDestination(location);
@@ -828,10 +837,13 @@ void UnitBase::deviate(House* newOwner, Uint32 deviatorObjectID) {
     }
     deviationEpisode.deviatorObjectID = deviatorObjectID;
     DeviationReward::recordCapture(*this, deviationEpisode, refresh);
+    // Never ask the (possibly dead, recaptured or Human-controlled) shooter at impact.
+    if(ownershipChanged) currentGame->getQuantBotMissionAuthority().created(*currentGame, *this, captureOrigin);
 }
 
 void UnitBase::transferOwnership(House* newOwner) {
     if(newOwner == nullptr || (owner == newOwner && originalHouseID == newOwner->getHouseID())) return;
+    currentGame->getQuantBotMissionAuthority().release(objectID);
     AITelemetry::log().repairReturnAborted(currentGame->getGameCycleCount(), getObjectID(), "owner_changed");
     leaveFormation();
     removeFromSelectionLists();
@@ -909,6 +921,7 @@ void UnitBase::syncCaptureClaim() {
 }
 
 void UnitBase::engageTarget() {
+    revalidateMissionTarget();
     // Permission and occupancy are live: saved/dispatched Capture cannot outlive either.
     // Resolve the zone once; rejected Capture is cancelled, never converted into Attack.
     const auto* captureZone = attackMode == CAPTURE
@@ -1187,7 +1200,8 @@ bool UnitBase::moveDynastyStep() {
         bumpyOffsetX=0; bumpyOffsetY=0;
         moving=false; justStoppedMoving=true; dynastyStepEnd=0;
         oldLocation.invalidate();
-        if(forced && location==destination && !target) {
+        // A Human harvester Stop keeps its saved intent after finishing the current step.
+        if(forced && location==destination && !target && (attackMode!=STOP || getItemID()!=Unit_Harvester)) {
             setForced(false);
             if(getAttackMode()==CARRYALLREQUESTED) doSetAttackMode(GUARD);
         }
@@ -1276,7 +1290,7 @@ void UnitBase::move() {
 
             if ((fromDistanceX >= TILESIZE) || (fromDistanceY >= TILESIZE)) {
 
-                if(forced && (location == destination) && !target) {
+                if(forced && (location == destination) && !target && (attackMode != STOP || getItemID() != Unit_Harvester)) {
                     setForced(false);
                     if(getAttackMode() == CARRYALLREQUESTED) {
                         doSetAttackMode(GUARD);
@@ -1575,9 +1589,11 @@ void UnitBase::handleRequestCarryallDropClick(int xPos, int yPos) {
 
 
 void UnitBase::doMove2Pos(int xPos, int yPos, bool bForced) {
+    const bool validOrder = currentGameMap->tileExists(xPos, yPos);
     huntTowardGoal.invalidate();
     if(attackMode == CAPTURE || attackMode == HUNT
        || (ModManager::instance().isTornieFamilyContentActive() && attackMode == SABOTAGE)) {
+        QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
         doSetAttackMode(GUARD);
     }
 
@@ -1597,6 +1613,7 @@ void UnitBase::doMove2Pos(int xPos, int yPos, bool bForced) {
         setForced(bForced);
         setGuardPoint(location);
     }
+    if(validOrder) currentGame->getQuantBotMissionAuthority().accepted(*currentGame, *this);
 }
 
 void UnitBase::doMove2Pos(const Coord& coord, bool bForced) {
@@ -1612,6 +1629,8 @@ void UnitBase::doHuntToward(int xPos, int yPos) {
     if(currentGameMap->tileExists(xPos, yPos)) huntTowardGoal = Coord(xPos, yPos);
     huntTowardRetries = 0;
     findTargetTimer = 0;
+    if(currentGameMap->tileExists(xPos, yPos))
+        currentGame->getQuantBotMissionAuthority().accepted(*currentGame, *this);
 }
 
 int UnitBase::huntTowardRange() const {
@@ -1646,6 +1665,7 @@ bool UnitBase::isAttackMoving() const {
 }
 
 void UnitBase::leaveHoldForOrder() {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     if(attackMode == HOLD) {
         doSetAttackMode(AREAGUARD);
     }
@@ -1653,6 +1673,7 @@ void UnitBase::leaveHoldForOrder() {
 
 void UnitBase::clearOrderQueue() {
     garrisonRelocationTarget_ = NONE_ID;
+    currentGame->getQuantBotMissionAuthority().clearQueued(objectID);
     orderQueue.clear();
     orderDispatched = false;
     orderWalkRetries = 0;
@@ -1662,6 +1683,10 @@ void UnitBase::clearOrderQueue() {
 void UnitBase::recordPlayerOrder(const UnitOrder& order) {
     garrisonRelocationTarget_ = NONE_ID;
     orderQueue.replace(order);
+    auto& authority = currentGame->getQuantBotMissionAuthority();
+    authority.clearQueued(objectID);
+    authority.queued(*currentGame, *this, 1);
+    auto issuer = authority.dispatchQueued(*currentGame, *this);
     orderDispatched = true;
     orderWalkRetries = 0;
     attackMoveBreakOff.invalidate();
@@ -1672,15 +1697,21 @@ void UnitBase::doIssueOrder(const UnitOrder& order, bool queued) {
         return;
     }
     if(order.type == UnitOrderType::Capture) {
-        if(const auto* zone = dynamic_cast<const ZoneStructure*>(currentGame->getObjectManager().getObject(order.targetID));
+        const auto* object = currentGame->getObjectManager().getObject(order.targetID);
+        if(object != nullptr && !allowsMissionTarget(*object)) return;
+        if(const auto* zone = dynamic_cast<const ZoneStructure*>(object);
            zone != nullptr && (zone->heldAgainst(this)
                || (currentGame->isCitySimEnabled() && !ZoneStructure::garrisonsEnabled()))) return;
     }
+    // Queue acceptance records only its issuer. It does not take over the active mission.
+    auto& authority = currentGame->getQuantBotMissionAuthority();
     if(!queued || orderQueue.empty()) {
         orderQueue.replace(order);
+        authority.clearQueued(objectID);
+        authority.queued(*currentGame, *this, 1);
         dispatchFrontOrder();
-    } else {
-        orderQueue.append(order);   // refused silently once 16 orders are waiting
+    } else if(orderQueue.append(order)) {
+        authority.queued(*currentGame, *this, orderQueue.size());
     }
 }
 
@@ -1688,12 +1719,31 @@ void UnitBase::doIssuePatrol(const Coord& point, bool queued) {
     if(!currentGameMap->tileExists(point)) {
         return;
     }
+    auto& authority = currentGame->getQuantBotMissionAuthority();
     if(!queued || orderQueue.empty()) {
         if(orderQueue.startPatrol(point, location)) {
+            authority.clearQueued(objectID);
+            authority.queued(*currentGame, *this, 1);
+            authority.queued(*currentGame, *this, 2);
             dispatchFrontOrder();
         }
     } else {
-        orderQueue.extendPatrol(point, location);
+        const std::size_t oldSize = orderQueue.size();
+        std::size_t insertAt = oldSize;
+        for(std::size_t i = 1; i < oldSize; ++i) {
+            if(orderQueue[i].type == UnitOrderType::Patrol && orderQueue[i].patrolAnchor) {
+                insertAt = i;
+                break;
+            }
+        }
+        if(orderQueue.extendPatrol(point, location)) {
+            if(orderQueue.size() == oldSize + 2) {
+                authority.queued(*currentGame, *this, oldSize + 1);
+                authority.queued(*currentGame, *this, oldSize + 2);
+            } else {
+                authority.queueInserted(*currentGame, *this, insertAt, orderQueue.size());
+            }
+        }
     }
 }
 
@@ -1706,16 +1756,18 @@ bool UnitBase::isOrderExecutable(const UnitOrder& order) const {
 
         case UnitOrderType::MoveToObject: {
             const ObjectBase* pObject = currentGame->getObjectManager().getObject(order.targetID);
-            return pObject != nullptr && pObject != this;
+            return pObject != nullptr && pObject != this && allowsMissionTarget(*pObject);
         }
 
         case UnitOrderType::AttackObject: {
             const ObjectBase* pObject = currentGame->getObjectManager().getObject(order.targetID);
-            return pObject != nullptr && pObject != this && (canAttack() || isHarvesterLikeUnit(itemID));
+            return pObject != nullptr && pObject != this && allowsMissionTarget(*pObject)
+                && (canAttack() || isHarvesterLikeUnit(itemID));
         }
 
         case UnitOrderType::Capture: {
             const auto* pStructure = dynamic_cast<const StructureBase*>(currentGame->getObjectManager().getObject(order.targetID));
+            if(pStructure == nullptr || !allowsMissionTarget(*pStructure)) return false;
             const auto* zone = dynamic_cast<const ZoneStructure*>(pStructure);
             if(zone != nullptr && zone->heldAgainst(this)) return false;
             if(zone != nullptr && currentGame->isCitySimEnabled()) {
@@ -1753,57 +1805,52 @@ void UnitBase::dispatchFrontOrder() {
     orderDispatched = false;
     orderWalkRetries = 0;
     attackMoveBreakOff.invalidate();
-    orderQueue.skipInvalid([this](const UnitOrder& order) { return isOrderExecutable(order); });
-    if(orderQueue.empty()) {
+    auto& authority = currentGame->getQuantBotMissionAuthority();
+    while(!orderQueue.empty()) {
+        // The queued issuer governs validation too. A queued human takeover is not a bot order.
+        auto issuer = authority.dispatchQueued(*currentGame, *this);
+        const UnitOrder order = orderQueue.front();
+        if(!isOrderExecutable(order)) {
+            orderQueue.discardFront();
+            authority.queueAdvanced(*currentGame, *this, false);
+            continue;
+        }
+        leaveHoldForOrder();
+        if(order.type != UnitOrderType::HarvesterReturn) cancelCarryallPickup();
+
+        switch(order.type) {
+            case UnitOrderType::Move:
+                doMove2Pos(order.pos.x, order.pos.y, true);
+                break;
+            case UnitOrderType::MoveToObject:
+                doMove2Object(order.targetID);
+                break;
+            case UnitOrderType::AttackObject:
+                doAttackObject(order.targetID, true);
+                break;
+            case UnitOrderType::AttackMove:
+            case UnitOrderType::Patrol:
+                if(fightsOnAttackMove()) {
+                    doMove2Pos(order.pos.x, order.pos.y, false);
+                    attackMode = AREAGUARD;
+                } else {
+                    doMove2Pos(order.pos.x, order.pos.y, true);
+                }
+                authority.accepted(*currentGame, *this);
+                break;
+            case UnitOrderType::Capture:
+                static_cast<InfantryBase*>(this)->doCaptureStructure(order.targetID);
+                break;
+            case UnitOrderType::HarvesterReturn:
+                harvesterDoReturn(this);
+                break;
+            case UnitOrderType::Count:
+                break;
+        }
+        orderDispatched = true;
+        noteExplicitPlayerOrder();
         return;
     }
-
-    const UnitOrder order = orderQueue.front();
-    leaveHoldForOrder();
-    if(order.type != UnitOrderType::HarvesterReturn) {
-        cancelCarryallPickup();     // an explicit order replaces any outstanding lift
-    }
-
-    switch(order.type) {
-        case UnitOrderType::Move: {
-            doMove2Pos(order.pos.x, order.pos.y, true);
-        } break;
-
-        case UnitOrderType::MoveToObject: {
-            doMove2Object(order.targetID);
-        } break;
-
-        case UnitOrderType::AttackObject: {
-            doAttackObject(order.targetID, true);
-        } break;
-
-        case UnitOrderType::AttackMove:
-        case UnitOrderType::Patrol: {
-            if(fightsOnAttackMove()) {
-                // An unforced walk in Area Guard: targeting() stops it for enemies met on the
-                // way, and Area Guard is also the mode the unit keeps at the destination.
-                doMove2Pos(order.pos.x, order.pos.y, false);
-                attackMode = AREAGUARD;
-            } else {
-                doMove2Pos(order.pos.x, order.pos.y, true);
-            }
-        } break;
-
-        case UnitOrderType::Capture: {
-            static_cast<InfantryBase*>(this)->doCaptureStructure(order.targetID);
-        } break;
-
-        case UnitOrderType::HarvesterReturn: {
-            harvesterDoReturn(this);
-        } break;
-
-        case UnitOrderType::Count:
-        default:
-            break;
-    }
-
-    orderDispatched = true;
-    noteExplicitPlayerOrder();
 }
 
 void UnitBase::finishFrontOrder() {
@@ -1811,6 +1858,7 @@ void UnitBase::finishFrontOrder() {
     const bool walkedAttackMove = (done == UnitOrderType::AttackMove || done == UnitOrderType::Patrol)
         && fightsOnAttackMove();
     orderQueue.advance();
+    currentGame->getQuantBotMissionAuthority().queueAdvanced(*currentGame, *this, done == UnitOrderType::Patrol);
     orderDispatched = false;
     orderWalkRetries = 0;
     attackMoveBreakOff.invalidate();
@@ -1880,7 +1928,7 @@ void UnitBase::updateOrderQueue() {
         case UnitOrderType::AttackObject:
         case UnitOrderType::Capture: {
             // Done once the target is gone (or captured), or the engine let go of it.
-            if(isOrderExecutable(order) && target.getObjectID() == order.targetID) {
+            if(target.getObjectID() == order.targetID && isOrderExecutable(order)) {
                 return;
             }
         } break;
@@ -1900,13 +1948,15 @@ void UnitBase::updateOrderQueue() {
 }
 
 void UnitBase::doMove2Object(const ObjectBase* pTargetObject) {
-    if(pTargetObject->getObjectID() == getObjectID()) {
+    if(pTargetObject == nullptr || pTargetObject->getObjectID() == getObjectID()
+       || !allowsMissionTarget(*pTargetObject)) {
         return;
     }
     huntTowardGoal.invalidate();
 
     if(attackMode == CAPTURE || attackMode == HUNT
        || (ModManager::instance().isTornieFamilyContentActive() && attackMode == SABOTAGE)) {
+        QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
         doSetAttackMode(GUARD);
     }
 
@@ -1918,6 +1968,7 @@ void UnitBase::doMove2Object(const ObjectBase* pTargetObject) {
 
     clearPath();
     findTargetTimer = 0;
+    currentGame->getQuantBotMissionAuthority().accepted(*currentGame, *this);
 }
 
 void UnitBase::doMove2Object(Uint32 targetObjectID) {
@@ -1937,6 +1988,7 @@ void UnitBase::doAttackPos(int xPos, int yPos, bool bForced) {
     huntTowardGoal.invalidate();
 
     if(attackMode == CAPTURE || (ModManager::instance().isTornieFamilyContentActive() && attackMode == SABOTAGE)) {
+        QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
         doSetAttackMode(GUARD);
     }
 
@@ -1948,15 +2000,18 @@ void UnitBase::doAttackPos(int xPos, int yPos, bool bForced) {
 
     clearPath();
     findTargetTimer = 0;
+    currentGame->getQuantBotMissionAuthority().accepted(*currentGame, *this);
 }
 
 void UnitBase::doAttackObject(const ObjectBase* pTargetObject, bool bForced) {
-    if(pTargetObject->getObjectID() == getObjectID() || (!canAttack() && !isHarvesterLikeUnit(getItemID()))) {
+    if(pTargetObject == nullptr || pTargetObject->getObjectID() == getObjectID()
+       || (!canAttack() && !isHarvesterLikeUnit(getItemID())) || !allowsMissionTarget(*pTargetObject)) {
         return;
     }
     huntTowardGoal.invalidate();
 
     if(attackMode == CAPTURE || (ModManager::instance().isTornieFamilyContentActive() && attackMode == SABOTAGE)) {
+        QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
         doSetAttackMode(GUARD);
     }
 
@@ -1974,6 +2029,7 @@ void UnitBase::doAttackObject(const ObjectBase* pTargetObject, bool bForced) {
 
     clearPath();
     findTargetTimer = 0;
+    currentGame->getQuantBotMissionAuthority().accepted(*currentGame, *this);
 }
 
 void UnitBase::doAttackObject(Uint32 TargetObjectID, bool bForced) {
@@ -1987,6 +2043,7 @@ void UnitBase::doAttackObject(Uint32 TargetObjectID, bool bForced) {
 }
 
 void UnitBase::doAutoAttackObject(const ObjectBase* object, bool bForced) {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     doAttackObject(object, bForced);
     if(!canCaptureStructures()) return;
     if(attackMode != HUNT) {
@@ -1999,6 +2056,8 @@ void UnitBase::doAutoAttackObject(const ObjectBase* object, bool bForced) {
 }
 
 bool UnitBase::tryCaptureZoneTarget() {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    revalidateMissionTarget();
     if(!ZoneStructure::garrisonsEnabled() || !canCaptureStructures()
        || attackMode == CAPTURE || attackMode == CARRYALLREQUESTED || bFollow
        || location.isInvalid()) return false;
@@ -2037,6 +2096,7 @@ bool UnitBase::tryCaptureZoneTarget() {
 }
 
 void UnitBase::doSetAttackMode(ATTACKMODE newAttackMode) {
+    if(newAttackMode < 0 || newAttackMode >= ATTACKMODE_MAX) return;
     garrisonRelocationTarget_ = NONE_ID;
     if(ModManager::instance().isTornieFamilyContentActive()) {
         if(newAttackMode == SABOTAGE && !canCaptureStructures()) return;
@@ -2048,12 +2108,11 @@ void UnitBase::doSetAttackMode(ATTACKMODE newAttackMode) {
             findTargetTimer = 0;
         }
     }
-    if((newAttackMode >= 0) && (newAttackMode < ATTACKMODE_MAX)) {
-        attackMode = newAttackMode;
-    }
+    attackMode = newAttackMode;
     huntTowardGoal.invalidate();
 
     if(attackMode == STOP) {
+        QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
         // Stop means stop, including an outstanding transport booking: previously the implied
         // doMove2Pos below was unforced, so shouldCancelPickupOnMove() kept the booking and the
         // carryall still arrived, lifted the unit and put it back down where it stood.
@@ -2063,11 +2122,14 @@ void UnitBase::doSetAttackMode(ATTACKMODE newAttackMode) {
     }
 
     if(attackMode == GUARD || attackMode == STOP || attackMode == HOLD) {
+        QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
         if(moving && !justStoppedMoving) {
             doMove2Pos(nextSpot, false);
         } else {
             doMove2Pos(location, false);
         }
+        // setGuardPoint derives a harvester mode from terrain; an explicit Stop still wins.
+        if(newAttackMode == STOP) attackMode = STOP;
     }
     
     // When setting HUNT mode, immediately trigger target search
@@ -2076,10 +2138,14 @@ void UnitBase::doSetAttackMode(ATTACKMODE newAttackMode) {
         enqueueTargetRequest(TargetRequestKind::Acquire);
     }
     syncCaptureClaim();
+    currentGame->getQuantBotMissionAuthority().accepted(*currentGame, *this);
 }
+
 
 void UnitBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
                                const DeviationReward::Provenance& provenance) {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    revalidateMissionTarget();
     // shorten deviation time
     if(deviationTimer > 0) {
         deviationTimer = std::max(0,deviationTimer - MILLI2CYCLES(damage*20*1000));
@@ -2089,7 +2155,7 @@ void UnitBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
 
     const ObjectBase* pDamager = currentGame->getObjectManager().getObject(damagerID);
 
-    if(pDamager != nullptr){
+    if(pDamager != nullptr && allowsMissionTarget(*pDamager)){
 
         // A hunting formation that is shot at has met the enemy: the whole group breaks
         // into a fight (docs/formations.md).
@@ -2099,10 +2165,12 @@ void UnitBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
         }
 
         // Keep damage/kill credit on the occupant; retaliation targets its physical cover.
-        if(const auto* shooter = dynamic_cast<const UnitBase*>(pDamager))
-            if(const auto* host = shooter->getGarrisonHost()) pDamager = host;
+        if(!missionTargetSearchScoped()) {
+            if(const auto* shooter = dynamic_cast<const UnitBase*>(pDamager))
+                if(const auto* host = shooter->getGarrisonHost()) pDamager = host;
+        }
         if(attackMode == HUNT && !forced) {
-            if(canAttack(pDamager)) {
+            if(allowsMissionTarget(*pDamager) && canAttack(pDamager)) {
                 if(!target || target.getObjPointer() == nullptr || !isInWeaponRange(target.getObjPointer())) {
                     // no target or target not on weapon range => switch target
                     doAutoAttackObject(pDamager, false);
@@ -2120,7 +2188,7 @@ void UnitBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
         
         // Reset target timer when damaged so units can immediately look for their attacker
         // Without this, GUARD units wait up to 2 seconds before noticing they're being shot
-        if(damage > 0 && canAttack(pDamager)
+        if(damage > 0 && allowsMissionTarget(*pDamager) && canAttack(pDamager)
            && (attackMode == GUARD || attackMode == AREAGUARD || attackMode == HUNT || attackMode == HOLD)) {
             findTargetTimer = 0;  // Allow immediate target search on next update
         }
@@ -2286,7 +2354,17 @@ void UnitBase::setGuardPoint(int newX, int newY) {
         guardPoint.y = newY;
 
         if(isHarvesterLikeUnit(getItemID()) && guardPoint.isValid()) {
-            if(currentGameMap->getTile(newX, newY)->hasSpice()) {
+            bool hasSpice;
+            if (currentGame->getQuantBotMissionAuthority().scopes(*currentGame, *this)) {
+                const auto* view = currentGame->getQuantBotKnowledge().find(owner->getTeamID());
+                if (!view) return;
+                const auto amount = view->spiceAmount(guardPoint, currentGame->getGameCycleCount());
+                if (!amount) return; // Unknown terrain cannot change an accepted controller intent.
+                hasSpice = *amount > 0;
+            } else {
+                hasSpice = currentGameMap->getTile(newX, newY)->hasSpice();
+            }
+            if(hasSpice) {
                 if(attackMode == STOP) {
                     attackMode = GUARD;
                 }
@@ -2402,7 +2480,7 @@ void UnitBase::doGarrisonRelocation(const ZoneStructure* zone) {
 }
 
 bool UnitBase::fireFromGarrison(const ObjectBase* pObject, const Coord& muzzle, const Coord& fromTile) {
-    if(pObject == nullptr || !garrisonWeaponReady()) return false;
+    if(pObject == nullptr || !allowsMissionTarget(*pObject) || !garrisonWeaponReady()) return false;
     Coord centerPoint = muzzle;
     Coord targetCenterPoint = pObject->getClosestCenterPoint(fromTile);
     const bool bAirBullet = pObject->isAFlyingUnit();
@@ -2563,8 +2641,10 @@ FixPoint UnitBase::getFormationReferenceSpeed() const {
 }
 
 const ObjectBase* UnitBase::formationContact() const {
-    const ObjectBase* pTarget = target.getObjPointer();
-    if(pTarget != nullptr && pTarget->getOwner() != nullptr && pTarget->getOwner()->getTeamID() != owner->getTeamID()
+    const ObjectBase* pTarget = missionTargetSearchScoped()
+        ? currentGame->getObjectManager().getObject(target.getObjectID()) : target.getObjPointer();
+    if(pTarget != nullptr && allowsMissionTarget(*pTarget)
+       && pTarget->getOwner() != nullptr && pTarget->getOwner()->getTeamID() != owner->getTeamID()
        && blockDistance(location, pTarget->getClosestPoint(location)) <= huntTowardRange()) {
         return pTarget;
     }
@@ -2572,6 +2652,9 @@ const ObjectBase* UnitBase::formationContact() const {
 }
 
 void UnitBase::engageFormationContact(const ObjectBase* enemy, bool hunter) {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    revalidateMissionTarget();
+    if(enemy != nullptr && !allowsMissionTarget(*enemy)) enemy = nullptr;
     if(hunter) {
         // An AI hunting formation (Resume::HuntToward) breaks into Hunt, the mode its members
         // marched in. The form-up walk and a plain close-in move both leave Hunt, and a wave
@@ -2636,6 +2719,7 @@ void UnitBase::setSpeeds() {
 }
 
 void UnitBase::setTarget(const ObjectBase* newTarget) {
+    if(newTarget != nullptr && !allowsMissionTarget(*newTarget)) return;
     garrisonRelocationTarget_ = NONE_ID;
     attackPos.invalidate();
     bFollow = false;
@@ -2668,6 +2752,51 @@ void UnitBase::setTarget(const ObjectBase* newTarget) {
     syncCaptureClaim();
 }
 
+void UnitBase::revalidateMissionTarget() {
+    if(currentGame == nullptr) return;
+    const Uint32 rawID = target.getObjectID();
+    if(rawID == NONE_ID) return;
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    auto& authority = currentGame->getQuantBotMissionAuthority();
+    QuantBotMissionAuthority::TargetQueryScope query(*currentGame, *this);
+    if(!authority.controls(*currentGame, *this)) return;
+    const ObjectBase* candidate = currentGame->getObjectManager().getObject(rawID);
+    if(candidate != nullptr && allowsMissionTarget(*candidate)) {
+        authority.rememberTarget(*currentGame, *this, *candidate);
+        return;
+    }
+    const Coord goal = authority.fallbackGoal(*currentGame, *this, rawID);
+    setTarget(nullptr);
+    setForced(false);
+    clearPath();
+    if(attackMode == CAPTURE || attackMode == SABOTAGE) attackMode = HUNT;
+    if(goal.isValid()) {
+        setDestination(goal);
+        setGuardPoint(goal);
+        if(attackMode == HUNT) {
+            huntTowardGoal = goal;
+            huntTowardRetries = 0;
+        }
+    } else {
+        setDestination(location);
+    }
+    findTargetTimer = 0;
+    syncCaptureClaim();
+}
+
+bool UnitBase::continueMissionRecon() {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    auto& authority = currentGame->getQuantBotMissionAuthority();
+    if(!authority.controls(*currentGame, *this)) return false;
+    const Coord goal = authority.fallbackGoal(*currentGame, *this);
+    if(goal.isValid() && goal != location) {
+        setDestination(goal);
+        huntTowardGoal = goal;
+        huntTowardRetries = 0;
+    }
+    return true;
+}
+
 void UnitBase::enqueueTargetRequest(TargetRequestKind kind) {
     if(currentGame == nullptr || location.isInvalid()) {
         return;
@@ -2698,6 +2827,8 @@ void UnitBase::enqueuePathRequest() {
 }
 
 void UnitBase::targeting() {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    revalidateMissionTarget();
     if(findTargetTimer == 0) {
         if(attackMode != STOP && attackMode != CARRYALLREQUESTED) {
             // Hunting on the way somewhere (doHuntToward): Hunt takes over from
@@ -2785,6 +2916,7 @@ void UnitBase::targeting() {
             
             // Acquire new target if we don't have one
             if(!target && !attackPos && ((!moving && !justStoppedMoving)
+               || (attackMode == HUNT && missionTargetSearchScoped())
                || (ModManager::instance().isTornieFamilyContentActive() && isOrnithopterUnit(getItemID()))) && !forced) {
                 const ObjectBase* pNewTarget = findTarget();
                 
@@ -2814,10 +2946,12 @@ void UnitBase::targeting() {
                         }
                     }
                 } else if(attackMode == HUNT
-                          && (!ModManager::instance().isTornieFamilyContentActive() || !isOrnithopterUnit(getItemID()))) {
-                    // HUNT units with no targets switch back to GUARD
-                    setGuardPoint(location);
-                    doSetAttackMode(GUARD);
+                          && (missionTargetSearchScoped() || !ModManager::instance().isTornieFamilyContentActive()
+                              || !isOrnithopterUnit(getItemID()))) {
+                    if(!continueMissionRecon()) {
+                        setGuardPoint(location);
+                        doSetAttackMode(GUARD);
+                    }
                 }
                 
                 // 1 second for normal targeting (balance of performance and responsiveness)
@@ -2831,6 +2965,7 @@ void UnitBase::targeting() {
 }
 
 void UnitBase::resolvePendingTargetRequest() {
+    revalidateMissionTarget();
     TargetRequestKind request = pendingTargetRequest;
     pendingTargetRequest = TargetRequestKind::None;
 
@@ -2933,11 +3068,12 @@ void UnitBase::resolvePendingTargetRequest() {
             }
 
             if(pNewTarget==nullptr && attackMode==HUNT
-               && (!ModManager::instance().isTornieFamilyContentActive() || !isOrnithopterUnit(getItemID()))) {
-                // Match the synchronous targeting path. An empty reachable
-                // target set is not a mission to retry across the whole map.
-                setGuardPoint(location);
-                doSetAttackMode(GUARD);
+               && (missionTargetSearchScoped() || !ModManager::instance().isTornieFamilyContentActive()
+                   || !isOrnithopterUnit(getItemID()))) {
+                if(!continueMissionRecon()) {
+                    setGuardPoint(location);
+                    doSetAttackMode(GUARD);
+                }
             }
             findTargetTimer = MILLI2CYCLES(1*1000);
         } else {
@@ -2947,6 +3083,7 @@ void UnitBase::resolvePendingTargetRequest() {
 }
 
 bool UnitBase::beginPathRequest(PathRequestStats& stats, Coord& destinationCoord) {
+    revalidateMissionTarget();
     // pathRequestQueued deliberately stays true here. The request is not finished
     // when its search starts, and clearing the flag at that point let update()
     // enqueue a second request for a unit that already had one in flight. The
@@ -3045,6 +3182,8 @@ static bool waitsForCarryall(const House* owner) {
 }
 
 void UnitBase::finishPathRequest(PathRequestStats& stats) {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    revalidateMissionTarget();
     const bool pathFound = stats.pathFound;
 
     // Simple stuck detection: track if we're making progress toward destination
@@ -3310,7 +3449,10 @@ void UnitBase::turnRight() {
 }
 
 void UnitBase::quitDeviation() {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    revalidateMissionTarget();
     if(wasDeviated()) {
+        currentGame->getQuantBotMissionAuthority().release(objectID);
         const bool family = ModManager::instance().isTornieFamilyContentActive();
         const FixPoint healthRatio = family ? getHealth() / getMaxHealth() : 0;
         // revert back to real owner
@@ -3339,6 +3481,8 @@ void UnitBase::quitDeviation() {
 }
 
 bool UnitBase::update() {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    revalidateMissionTarget();
     // Direct attack-mode and owner assignments (deviation, carryall drop, order queue) skip
     // setTarget/doSetAttackMode; catch them here once a cycle. Unchanged, this is one compare.
     syncCaptureClaim();

@@ -1,0 +1,80 @@
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+add_test(NAME classic_4ai_skirmish
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" classic_4ai_skirmish
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/classic_4ai_skirmish")
+set_tests_properties(classic_4ai_skirmish PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME dunecity_4ai_skirmish
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" dunecity_4ai_skirmish
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/dunecity_4ai_skirmish")
+set_tests_properties(dunecity_4ai_skirmish PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME determinism_same_seed
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" determinism_same_seed
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/determinism_same_seed")
+set_tests_properties(determinism_same_seed PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME save_roundtrip
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" save_roundtrip
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/save_roundtrip")
+set_tests_properties(save_roundtrip PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME multiplayer_two_player
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" multiplayer_two_player
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/multiplayer_two_player")
+set_tests_properties(multiplayer_two_player PROPERTIES LABELS scenario TIMEOUT 300 PROCESSORS 2)
+
+add_test(NAME campaign_start
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" campaign_start
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/campaign_start")
+set_tests_properties(campaign_start PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME hospital_heals
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" hospital_heals
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/hospital_heals")
+set_tests_properties(hospital_heals PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME garrison_release
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" garrison_release
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/garrison_release")
+set_tests_properties(garrison_release PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME ai_planes
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" ai_planes
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/ai_planes")
+set_tests_properties(ai_planes PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME ai_turrets
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" ai_turrets
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/ai_turrets")
+set_tests_properties(ai_turrets PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME spice_income
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" spice_income
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/spice_income")
+set_tests_properties(spice_income PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME agent_seat
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" agent_seat
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/agent_seat")
+set_tests_properties(agent_seat PROPERTIES LABELS scenario TIMEOUT 300)
+
+add_test(NAME dunecity_sit
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" dunecity_sit
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/dunecity_sit")
+set_tests_properties(dunecity_sit PROPERTIES LABELS scenario TIMEOUT 300)
+

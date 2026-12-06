@@ -71,6 +71,7 @@ const UnitBase* QuantBot::huntPartyAnchor(const BlobParty& party) const {
     bool vehicles = false;
     for (const Uint32 id : party.members) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+        if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) continue;
         if (!unit || !unit->isActive() || unit->getHealth() <= 0) continue;
         active.push_back(unit);
         vehicles = vehicles || !unit->isInfantry();
@@ -99,10 +100,13 @@ Coord QuantBot::huntPartyPoint(Coord desired, const UnitBase* anchor, bool safe)
     // Reachable for the party's vehicles: the anchor's terrain region (an infantry anchor on
     // a mountain has none, and then any standable tile will do).
     const int region = getMap().vehicleTerrainRegion(from);
+    const bool honest = honestEnemyKnowledgeActive();
     auto usable = [&](Coord p, bool needSafe) {
         if (!getMap().tileExists(p)) return false;
         const auto* tile = getMap().getTile(p);
-        if (tile->isMountain() || tile->hasAStructure() || tile->isSpiceBloom()) return false;
+        if (honest) {
+            if (tile->isMountain() || planningSpiceBloom(p) || planningHasStructure(tile)) return false;
+        } else if (tile->isMountain() || tile->hasAStructure() || tile->isSpiceBloom()) return false;
         if (region != 0 && getMap().vehicleTerrainRegion(p) != region) return false;
         return !needSafe || dangerAt(p) == 0;
     };
@@ -129,7 +133,7 @@ Coord QuantBot::huntPartySlot(const UnitBase* unit, Coord centre, int radius, st
     auto usable = [&](int dx, int dy) {
         const Coord p = centre + Coord(dx, dy);
         if (!getMap().tileExists(p) || tiles(centre, p) > r || reserved.count(key(p))) return false;
-        return !getMap().getTile(p)->isSpiceBloom() && !onPlannedSite(p) && unit->canPass(p.x, p.y);
+        return !planningSpiceBloom(p) && !onPlannedSite(p) && armyPlanningPassable(unit,p);
     };
     Coord slot = Coord::Invalid();
     // The established hashed scatter first (as withdrawUnit()), so members spread over the
@@ -145,6 +149,11 @@ Coord QuantBot::huntPartySlot(const UnitBase* unit, Coord centre, int radius, st
 }
 
 const ObjectBase* QuantBot::huntPartyObjective(const BlobParty& party, const UnitBase* anchor) const {
+    if (honestEnemyKnowledgeActive()) {
+        const auto* contact = defenceContact(party.objective);
+        if (!contact) contact = knownOffensiveObjective(anchor);
+        return contact ? observedDefenceTarget(*contact) : nullptr;
+    }
     const int myTeam = getHouse()->getTeamID();
     if (const auto* current = getObject(party.objective)) {
         // A worm or crime trooper (the Natives) is never a wave objective.
@@ -155,7 +164,8 @@ const ObjectBase* QuantBot::huntPartyObjective(const BlobParty& party, const Uni
     // The wave's own objective choice (the observed enemy base the strength survey anchors
     // on), else the target engine Hunt itself would pick: the same as the formation waves.
     if (const auto* objective = customWaveObjective(anchor)) return objective;
-    const ObjectBase* target = anchor->findClosestTarget();
+    const ObjectBase* target = honestEnemyKnowledgeActive()
+        ? anchor->findClosestTargetForTeam(myTeam) : anchor->findClosestTarget();
     return target && target->getOwner() && target->getOwner()->isNatives() ? nullptr : target;
 }
 
@@ -168,6 +178,7 @@ const ObjectBase* QuantBot::huntPartyContact(const BlobParty& party, const UnitB
     const Coord at = anchor->getLocation();
     for (const Uint32 id : party.members) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+        if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) continue;
         if (!unit || !unit->isActive() || unit->getHealth() <= 0) continue;
         reach.push_back({unit->getLocation(), unit->huntTowardRange()});
         maxRange = std::max(maxRange, unit->huntTowardRange());
@@ -178,6 +189,7 @@ const ObjectBase* QuantBot::huntPartyContact(const BlobParty& party, const UnitB
     // Contact: a visible enemy fighter or building within a member's huntTowardRange() (its
     // weapon or view range) - the distance at which engine Hunt itself stops for an enemy.
     auto consider = [&](const ObjectBase* enemy) {
+        if (honestEnemyKnowledgeActive() && !currentlyObserves(enemy,myTeam)) return;
         // Crime troopers (the Natives) do not break a march; a hit on a member still does.
         if (!enemy->getOwner() || enemy->getOwner()->getTeamID() == myTeam || enemy->getOwner()->isNatives()
             || enemy->getHealth() <= 0
@@ -194,10 +206,16 @@ const ObjectBase* QuantBot::huntPartyContact(const BlobParty& party, const UnitB
             best = enemy; bestDistance = distance;
         }
     };
-    for (const auto* unit : getUnitList())
-        if (unit->isActive() && !unit->isAFlyingUnit() && unit->canAttack() && unit->getItemID() != Unit_Sandworm)
-            consider(unit);
-    for (const auto* structure : getStructureList()) consider(structure);
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+            if ((contact.structure || contact.groundFighter) && contact.item!=Unit_Sandworm)
+                if (const auto* target=observedDefenceTarget(contact)) consider(target);
+    } else {
+        for (const auto* unit : getUnitList())
+            if (unit->isActive() && !unit->isAFlyingUnit() && unit->canAttack() && unit->getItemID()!=Unit_Sandworm)
+                consider(unit);
+        for (const auto* structure : getStructureList()) consider(structure);
+    }
     return best;
 }
 
@@ -206,6 +224,7 @@ void QuantBot::sendHuntParty(const BlobParty& party, Coord point, bool forced, b
     std::set<int64_t> reserved;
     for (const Uint32 id : party.members) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+        if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) continue;
         if (!unit || !unit->isActive() || !unit->isRespondable() || unit->getHealth() <= 0) continue;
         const bool there = tiles(unit->getLocation(), point) <= radius;
         if (onlyIdle) {
@@ -232,9 +251,12 @@ void QuantBot::startHuntParty(const std::vector<const UnitBase*>& units, const O
     party.since = now;
     party.lastContact = now;
     for (const auto* unit : units)
-        if (FormationOrders::eligible(unit) && mobileCombatItem(unit->getItemID()))
+        if ((!honestEnemyKnowledgeActive() || defenceOrdersAllowed(unit))
+            && FormationOrders::eligible(unit) && mobileCombatItem(unit->getItemID()))
             party.members.insert(unit->getObjectID());
-    auto huntAll = [&] { for (const auto* unit : units) doSetAttackMode(unit, HUNT); };
+    auto huntAll = [&] { for (const auto* unit : units) {
+        if (honestEnemyKnowledgeActive()) advanceKnownObjective(unit,nullptr); else doSetAttackMode(unit,HUNT);
+    } };
     if (static_cast<int>(party.members.size()) < BlobWavePolicy::kMinMembers) { huntAll(); return; }
     if (!blobMarch()) {
         // Tactical retreat without the blob: today's plain Hunt wave, tracked as a party so
@@ -248,10 +270,20 @@ void QuantBot::startHuntParty(const std::vector<const UnitBase*>& units, const O
         return;
     }
     const UnitBase* anchor = huntPartyAnchor(party);
-    if (!objective) objective = huntPartyObjective(party, anchor);
-    if (!anchor || !objective) { huntAll(); return; }
-    party.objective = objective->getObjectID();
-    party.goal = objective->getClosestPoint(anchor->getLocation());
+    if (honestEnemyKnowledgeActive()) {
+        const auto* contact = objective ? defenceContact(objective->getObjectID()) : defenceContact(customWave.front);
+        if (!contact) contact=knownOffensiveObjective(anchor);
+        if (!anchor) { huntAll(); return; }
+        party.objective=contact ? contact->id : Uint32(NONE_ID);
+        party.goal=contact ? knownObjectivePoint(*contact,anchor->getLocation())
+            : currentGame->getQuantBotMissionAuthority().fallbackGoal(*currentGame,*anchor);
+        if (party.goal.isInvalid()) { huntAll(); return; }
+    } else {
+        if (!objective) objective=huntPartyObjective(party,anchor);
+        if (!anchor || !objective) { huntAll(); return; }
+        party.objective=objective->getObjectID();
+        party.goal=objective->getClosestPoint(anchor->getLocation());
+    }
     if (blobVariantOverride & kBlobStage) {
         // A staged party holding for superiority takes the new wave in as reinforcements.
         if (blobVariantOverride & kBlobSuperiority) {
@@ -311,7 +343,10 @@ void QuantBot::startPartyGather(BlobParty& party, Phase phase, Coord point) {
     party.gathered = 0;
     party.outmatchedSince = std::numeric_limits<Uint32>::max();
     // Wait for every member's walk there (the slowest one's), but never longer than the cap.
-    const auto lookup = [this](Uint32 id) { return getObject(id); };
+    const auto lookup = [this](Uint32 id) -> const ObjectBase* {
+        const auto* object=getObject(id);
+        return !honestEnemyKnowledgeActive() || defenceOrdersAllowed(dynamic_cast<const UnitBase*>(object)) ? object : nullptr;
+    };
     party.legCycles = BlobWavePolicy::travelLimit(slowestTravel(lookup, party.members, point, INT32_MAX,
         (blobVariantOverride & kBlobVehiclePace) != 0),
         MILLI2CYCLES(1000), phase == Phase::Reform ? BlobWavePolicy::kReformMaxMs : BlobWavePolicy::kGatherMaxMs);
@@ -335,7 +370,10 @@ void QuantBot::startPartyLeg(BlobParty& party, const UnitBase* anchor) {
     // for the slowest member rather than leaving it behind (Beyond All Reason's "move in
     // formation": faster units move at the speed of the slowest). Stragglers are not waited for.
     const int radius = BlobWavePolicy::blobRadius(members) + 1;
-    const auto lookup = [this](Uint32 id) { return getObject(id); };
+    const auto lookup = [this](Uint32 id) -> const ObjectBase* {
+        const auto* object=getObject(id);
+        return !honestEnemyKnowledgeActive() || defenceOrdersAllowed(dynamic_cast<const UnitBase*>(object)) ? object : nullptr;
+    };
     party.legCycles = BlobWavePolicy::travelLimit(slowestTravel(lookup, party.members, party.rally,
         stage ? INT32_MAX : 2 * leg + radius, (blobVariantOverride & kBlobVehiclePace) != 0),
         MILLI2CYCLES(1000), stage ? ForceConcentrationPolicy::kStageMaxMs : BlobWavePolicy::kLegMaxMs);
@@ -345,10 +383,26 @@ void QuantBot::startPartyLeg(BlobParty& party, const UnitBase* anchor) {
 
 void QuantBot::startPartyMarch(BlobParty& party) {
     const UnitBase* anchor = huntPartyAnchor(party);
-    const ObjectBase* objective = huntPartyObjective(party, anchor);
-    if (!anchor || !objective) { dissolveHuntParty(party, true, "no_objective"); return; }
-    party.objective = objective->getObjectID();
-    party.goal = objective->getClosestPoint(anchor->getLocation());
+    if (honestEnemyKnowledgeActive()) {
+        const auto* contact=defenceContact(party.objective);
+        if (!contact) contact=knownOffensiveObjective(anchor);
+        if (!anchor) { dissolveHuntParty(party,true,"no_anchor"); return; }
+        if (contact) {
+            party.objective=contact->id;
+            party.goal=knownObjectivePoint(*contact,anchor->getLocation());
+        } else {
+            party.objective=NONE_ID;
+            if (party.goal.isInvalid() || tiles(anchor->getLocation(),party.goal)
+                <=BlobWavePolicy::legTiles(int(party.members.size()))/2)
+                party.goal=currentGame->getQuantBotMissionAuthority().fallbackGoal(*currentGame,*anchor);
+            if (party.goal.isInvalid()) { dissolveHuntParty(party,true,"no_recon_ground"); return; }
+        }
+    } else {
+        const ObjectBase* objective=huntPartyObjective(party,anchor);
+        if (!anchor || !objective) { dissolveHuntParty(party,true,"no_objective"); return; }
+        party.objective=objective->getObjectID();
+        party.goal=objective->getClosestPoint(anchor->getLocation());
+    }
     party.phase = Phase::March;
     party.progressCycle = getGameCycleCount();
     party.progressRemaining = tiles(anchor->getLocation(), party.goal);
@@ -371,6 +425,7 @@ void QuantBot::releaseHuntParty(BlobParty& party, Coord contact, const char* rea
     // at the fight instead of each member setting off after its own nearest enemy.
     for (const Uint32 id : party.members) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+        if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) continue;
         if (!unit || !unit->isActive() || !unit->isRespondable()) continue;
         if (unit->formationContact() || contact.isInvalid()) {
             if (unit->getAttackMode() != HUNT || unit->wasForced()) doSetAttackMode(unit, HUNT);
@@ -407,6 +462,7 @@ void QuantBot::dissolveHuntParty(BlobParty& party, bool hunt, const char* reason
         for (const Uint32 id : party.members) {
             const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
             if (!unit || unit->getOwner() != getHouse() || !unit->isActive() || unit->getHealth() <= 0) continue;
+            if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) continue;
             if (unitRole(unit, {UnitRole::Human, UnitRole::Repair, UnitRole::Defence}) != UnitRole::Free) continue;
             if (unit->getAttackMode() != HUNT || unit->wasForced()) doSetAttackMode(unit, HUNT);
         }
@@ -434,6 +490,44 @@ void QuantBot::huntPartyMemberHit(const UnitBase* unit, const ObjectBase* damage
     }
 }
 
+void QuantBot::huntPartyMemberHit(const UnitBase* unit, Uint32 damagerID) {
+    if (!honestEnemyKnowledgeActive() || !defenceOrdersAllowed(unit)) return;
+    auto* party = huntPartyOf(unit->getObjectID());
+    if (!party) return;
+    const auto* known = defenceContact(damagerID);
+    // An own-asset hit is authoritative even when its attacker is unknown.
+    // The victim's position is a rendezvous, never an invented attacker position.
+    const Coord at = known
+        ? Coord(std::clamp(unit->getX(), known->location.x, known->location.x + known->size.x - 1),
+                std::clamp(unit->getY(), known->location.y, known->location.y + known->size.y - 1))
+        : unit->getLocation();
+    party->lastContact = getGameCycleCount();
+    party->threat = at;
+    if (party->phase != Phase::Gather && party->phase != Phase::March && party->phase != Phase::Reform) return;
+    if (known && !known->structure && (blobVariantOverride & kBlobRealFight)) {
+        int64_t hostile = 0, own = 0;
+        const auto& data = currentGame->objectData.data;
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+            if (!contact.structure && contact.armed && QuantBotKnowledge::retained(contact,getGameCycleCount())
+                && QuantBotKnowledge::hostile(contact,*currentGame,getHouse()->getTeamID())
+                && !getHouse(contact.owner)->isNatives()
+                && tiles(at,contact.location) <= BlobWavePolicy::kLocalRadiusTiles)
+                hostile += CombatPowerPolicy::unitPower(data[contact.item][contact.owner].price,
+                    contact.health,contact.maxHealth);
+        for (const auto id : party->members)
+            if (const auto* member = dynamic_cast<const UnitBase*>(getObject(id));
+                member && defenceOrdersAllowed(member) && member->getHealth()>0)
+                own += CombatPowerPolicy::unitPower(data[member->getItemID()][member->getProductionHouseID()].price,
+                    member->getHealth().lround(),member->getMaxHealth());
+        if (hostile*4 < own) {
+            if (const auto* target = observedDefenceTarget(*known);
+                target && unit->canAttack(target) && unit->getTarget()!=target) doAttackObject(unit,target,false);
+            return;
+        }
+    }
+    releaseHuntParty(*party,at,"hit");
+}
+
 bool QuantBot::huntPartySuperior(const BlobParty& party) const {
     const int myTeam = getHouse()->getTeamID();
     const auto& data = currentGame->objectData.data;
@@ -443,7 +537,14 @@ bool QuantBot::huntPartySuperior(const BlobParty& party) const {
             object->getHealth().lround(), object->getMaxHealth());
     };
     int64_t enemy = 0, own = 0;
+    const bool honest=honestEnemyKnowledgeActive();
+    if (honest) for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+        if (contact.armed && QuantBotKnowledge::retained(contact,getGameCycleCount())
+            && QuantBotKnowledge::hostile(contact,*currentGame,myTeam) && !getHouse(contact.owner)->isNatives()
+            && tiles(at,knownObjectivePoint(contact,at))<=ForceConcentrationPolicy::kStageEnemyTiles)
+            enemy+=CombatPowerPolicy::unitPower(data[contact.item][contact.owner].price,contact.health,contact.maxHealth);
     for (const auto* unit : getUnitList()) {
+        if (honest) continue;
         // Crime troopers (the Natives) are no enemy force to stage against.
         if (!unit->getOwner() || unit->getOwner()->getTeamID() == myTeam || unit->getOwner()->isNatives()
             || unit->getHealth() <= 0 || !unit->isActive()
@@ -452,6 +553,7 @@ bool QuantBot::huntPartySuperior(const BlobParty& party) const {
         enemy += power(unit);
     }
     for (const auto* structure : getStructureList()) {
+        if (honest) continue;
         if (!structure->getOwner() || structure->getOwner()->getTeamID() == myTeam || structure->getHealth() <= 0
             || !structure->canAttack() || !structure->isVisible(myTeam)
             || tiles(at, structure->getClosestPoint(at)) > ForceConcentrationPolicy::kStageEnemyTiles) continue;
@@ -459,6 +561,7 @@ bool QuantBot::huntPartySuperior(const BlobParty& party) const {
     }
     for (const Uint32 id : party.members) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+        if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) continue;
         if (unit && unit->getHealth() > 0) own += power(unit);
     }
     return ForceConcentrationPolicy::superior(own, enemy);
@@ -470,7 +573,13 @@ bool QuantBot::huntPartyRealFight(const BlobParty& party, const ObjectBase* cont
     const auto& data = currentGame->objectData.data;
     const Coord at = contact->getLocation();
     int64_t hostile = 0, own = 0;
-    for (const auto* unit : getUnitList()) {
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, known] : knownEnemyKnowledge().contacts)
+            if (!known.structure && known.armed && QuantBotKnowledge::retained(known,getGameCycleCount())
+                && QuantBotKnowledge::hostile(known,*currentGame,myTeam) && !getHouse(known.owner)->isNatives()
+                && tiles(at,known.location)<=BlobWavePolicy::kLocalRadiusTiles)
+                hostile+=CombatPowerPolicy::unitPower(data[known.item][known.owner].price,known.health,known.maxHealth);
+    } else for (const auto* unit : getUnitList()) {
         // Crime troopers (the Natives) are a skirmish, never the real fight.
         if (!unit->getOwner() || unit->getOwner()->getTeamID() == myTeam || unit->getOwner()->isNatives()
             || unit->getHealth() <= 0 || !unit->isActive()
@@ -481,6 +590,7 @@ bool QuantBot::huntPartyRealFight(const BlobParty& party, const ObjectBase* cont
     }
     for (const Uint32 id : party.members) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+        if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) continue;
         if (!unit || unit->getHealth() <= 0) continue;
         own += CombatPowerPolicy::unitPower(data[unit->getItemID()][unit->getProductionHouseID()].price,
             unit->getHealth().lround(), unit->getMaxHealth());
@@ -494,6 +604,7 @@ void QuantBot::huntPartySkirmish(const BlobParty& party, const ObjectBase* conta
     std::vector<std::pair<int64_t, const UnitBase*>> nearest;
     for (const Uint32 id : party.members) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+        if (honestEnemyKnowledgeActive() && !defenceOrdersAllowed(unit)) continue;
         if (!unit || !unit->isActive() || !unit->isRespondable() || !unit->canAttack(contact)) continue;
         nearest.push_back({distanceSquared(unit->getLocation(), contact->getClosestPoint(unit->getLocation())), unit});
     }
@@ -526,7 +637,8 @@ void QuantBot::updateHuntParties() {
         // run or a defence assignment (those outrank the offensive, as for every wave).
         for (auto it = party.members.begin(); it != party.members.end();) {
             const auto* unit = dynamic_cast<const UnitBase*>(getObject(*it));
-            const bool keep = unit && unit->getOwner() == getHouse() && unit->getHealth() > 0
+            const bool keep = unit && (!honestEnemyKnowledgeActive() || defenceOrdersAllowed(unit))
+                && unit->getOwner() == getHouse() && unit->getHealth() > 0
                 && unitRole(unit, {UnitRole::Human, UnitRole::Repair, UnitRole::Defence}) == UnitRole::Free
                 && (musters.empty() || !musterOf(*it));
             it = keep ? std::next(it) : party.members.erase(it);
@@ -543,6 +655,13 @@ void QuantBot::updateHuntParties() {
         }
         const UnitBase* anchor = huntPartyAnchor(party);
         if (!anchor) { dissolveHuntParty(party, true, "no_anchor"); continue; }
+        if (honestEnemyKnowledgeActive() && party.phase!=Phase::Fight && party.objective!=NONE_ID
+            && !defenceContact(party.objective)) {
+            party.objective=NONE_ID;
+            party.goal=Coord::Invalid();
+            startPartyMarch(party);
+            if (party.members.empty()) continue;
+        }
         const int radius = BlobWavePolicy::blobRadius(members) + 1;
         const Uint32 elapsed = ArmyPosturePolicy::elapsed(now, party.since);
         // Contact while gathering, marching or reforming unblobs the party; during a fight it
@@ -600,12 +719,24 @@ void QuantBot::updateHuntParties() {
                 }
                 if (marchContact) huntPartySkirmish(party, marchContact);
                 // A lost objective is replaced; with nothing left to attack the party hunts.
-                const ObjectBase* objective = huntPartyObjective(party, anchor);
-                if (!objective) { dissolveHuntParty(party, true, "no_objective"); break; }
-                if (objective->getObjectID() != party.objective) {
-                    party.objective = objective->getObjectID();
-                    party.goal = objective->getClosestPoint(anchor->getLocation());
-                    party.progressRemaining = std::numeric_limits<Sint32>::max();
+                if (honestEnemyKnowledgeActive()) {
+                    const auto* objective=defenceContact(party.objective);
+                    if (!objective) objective=knownOffensiveObjective(anchor);
+                    if (objective) {
+                        const Coord goal=knownObjectivePoint(*objective,anchor->getLocation());
+                        if (objective->id!=party.objective || goal!=party.goal) {
+                            party.objective=objective->id; party.goal=goal;
+                            party.progressRemaining=std::numeric_limits<Sint32>::max();
+                        }
+                    } else if (party.goal.isInvalid()) { startPartyMarch(party); break; }
+                } else {
+                    const ObjectBase* objective=huntPartyObjective(party,anchor);
+                    if (!objective) { dissolveHuntParty(party,true,"no_objective"); break; }
+                    if (objective->getObjectID()!=party.objective) {
+                        party.objective=objective->getObjectID();
+                        party.goal=objective->getClosestPoint(anchor->getLocation());
+                        party.progressRemaining=std::numeric_limits<Sint32>::max();
+                    }
                 }
                 const int leg = BlobWavePolicy::legTiles(members);
                 const int anchorRemaining = tiles(anchor->getLocation(), party.goal);
@@ -661,7 +792,14 @@ void QuantBot::updateHuntParties() {
                     // verdict counts them).
                     const Coord at = anchor->getLocation();
                     int64_t friendly = 0, hostile = 0;
+                    const bool honest=honestEnemyKnowledgeActive();
+                    if (honest) for (const auto& [id, known] : knownEnemyKnowledge().contacts)
+                        if (!known.structure && known.armed && QuantBotKnowledge::retained(known,now)
+                            && QuantBotKnowledge::hostile(known,*currentGame,myTeam) && !getHouse(known.owner)->isNatives()
+                            && tiles(at,known.location)<=BlobWavePolicy::kLocalRadiusTiles)
+                            hostile+=CombatPowerPolicy::unitPower(data[known.item][known.owner].price,known.health,known.maxHealth);
                     for (const auto* unit : getUnitList()) {
+                        if (honest && unit->getOwner()->getTeamID()!=myTeam) continue;
                         // Crime troopers (the Natives) never make a party fall back.
                         if (!unit->getOwner() || unit->getOwner()->isNatives() || unit->getHealth() <= 0
                             || !unit->isActive() || !unit->canAttack()

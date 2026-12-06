@@ -1519,7 +1519,8 @@ void House::lose(bool bSilent) {
 
 
 
-void House::freeHarvester(int xPos, int yPos) {
+void House::freeHarvester(int xPos, int yPos, const QuantBotMissionAuthority::Origin& origin) {
+    const QuantBotMissionAuthority::IssuerScope nativeDefaults(*currentGame, QuantBotMissionAuthority::NoScope);
     // An AI difficulty target also applies to the worker delivered with a new
     // refinery. Initial authored workers and human/allied houses remain intact.
     if (currentGame && currentGame->gameState != GameState::Start)
@@ -1563,6 +1564,9 @@ void House::freeHarvester(int xPos, int yPos) {
         harvester->setTarget(refinery);
         harvester->setActive(false);
         carryall->setTarget(refinery);
+        auto& authority = currentGame->getQuantBotMissionAuthority();
+        authority.created(*currentGame, *harvester, origin);
+        authority.created(*currentGame, *carryall, origin);
     }
 }
 
@@ -1851,7 +1855,15 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
                && (((currentGame->gameState == GameState::Start) && numItem[Unit_Harvester] <= 0
                     && (!family || byScenario)) || builderID != NONE_ID)) {
                 const int gifts = itemID == Structure_Doublefinery ? 2 : 1;
-                for(int gift = 0; gift < gifts; ++gift) freeHarvester(xPos, yPos);
+                auto& authority = currentGame->getQuantBotMissionAuthority();
+                QuantBotMissionAuthority::Origin origin;
+                if(pBuilder) {
+                    // A real placement input supersedes the purchase. Reserved native placement
+                    // instead continues that order; scenario/replacement gifts stay unclaimed.
+                    origin = authority.scopedIssuer() == QuantBotMissionAuthority::NoScope
+                        ? pBuilder->getProductionOrigin() : authority.productionOrigin(*currentGame, *pBuilder);
+                }
+                for(int gift = 0; gift < gifts; ++gift) freeHarvester(xPos, yPos, origin);
             }
 
             // if this structure was built by a construction yard this construction yard must be informed

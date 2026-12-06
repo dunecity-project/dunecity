@@ -27,7 +27,7 @@ def update(html, version):
     if not re.fullmatch(VERSION, version):
         raise ValueError("Expected numeric X.Y.Z version")
     # These are the two current download pages, never the history/changelog page.
-    html = re.sub(r"/v" + VERSION + r"/DuneCity-" + VERSION + "-",
+    html = re.sub(r"/v" + VERSION + r"(?:-mac)?/DuneCity-" + VERSION + "-",
                   f"/v{version}/DuneCity-{version}-", html)
     html = re.sub(r"/v" + VERSION + r"/dunecity_" + VERSION + "_amd64.deb",
                   f"/v{version}/dunecity_{version}_amd64.deb", html)

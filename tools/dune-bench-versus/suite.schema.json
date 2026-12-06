@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/dunecity-project/dunecity/main/tools/dune-bench-versus/suite.schema.json",
+  "title": "Experimental Dune Bench Versus suite",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "suite_id": {
+      "const": "dune-bench-versus"
+    },
+    "suite_version": {
+      "type": "string",
+      "pattern": "^0\\.\\d+\\.\\d+$"
+    },
+    "experimental": {
+      "const": true
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "minimum_games_per_pairing": {
+      "description": "Minimum games for one model pairing: a multiple of four, at least four, in complete same-seed blocks. The runner validates divisibility. The canonical suite requires 16; a bounded native fixture may use 4.",
+      "type": "integer",
+      "minimum": 4
+    },
+    "summary_minimum_games_per_pairing": {
+      "const": 20,
+      "description": "Descriptive model comparisons require at least 20 games from five independent complete same-seed four-cell blocks per stratum, not pooled across strata. Equal-model mirrors never produce ratings."
+    },
+    "harness_defaults": {
+      "type": "object",
+      "properties": {
+        "primary": {
+          "type": "object"
+        },
+        "opponent": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "primary",
+        "opponent"
+      ],
+      "additionalProperties": false
+    },
+    "timing": {
+      "type": "object",
+      "properties": {
+        "cadence": {
+          "const": "cadence-v2"
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
+        },
+        "min_decision_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300
+        },
+        "min_decision_wall_seconds": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "cadence",
+        "seconds",
+        "min_decision_seconds",
+        "min_decision_wall_seconds"
+      ],
+      "additionalProperties": false
+    },
+    "cells": {
+      "type": "array",
+      "description": "Every full setup including game_seed forms one complete block with exactly four distinct Model A assignments: Harkonnen/Atreides crossed with physical start slots 0/1. Block completeness is validated by the runner.",
+      "uniqueItems": true,
+      "minItems": 4,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "map": {
+            "$ref": "../dune-bench/suite.schema.json#/properties/cells/items/properties/map"
+          },
+          "mode": {
+            "const": "vanilla"
+          },
+          "starting_kit": {
+            "$ref": "../dune-bench/suite.schema.json#/properties/cells/items/properties/starting_kit"
+          },
+          "credits": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tech": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9
+          },
+          "fog": {
+            "const": false
+          },
+          "time_limit_seconds": {
+            "type": "integer",
+            "minimum": 60
+          },
+          "difficulty": {
+            "enum": [
+              "medium",
+              "hard",
+              "brutal"
+            ]
+          },
+          "house": {
+            "description": "House owned by Model A (stable primary label), not the native primary role.",
+            "enum": [
+              "harkonnen",
+              "atreides"
+            ]
+          },
+          "game_seed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "start_slot": {
+            "description": "Physical starting slot owned by Model A (stable primary label).",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "map",
+          "mode",
+          "starting_kit",
+          "credits",
+          "tech",
+          "fog",
+          "time_limit_seconds",
+          "difficulty",
+          "house",
+          "game_seed",
+          "start_slot"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "seat_route": {
+      "const": "observer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "suite_id",
+    "suite_version",
+    "experimental",
+    "description",
+    "minimum_games_per_pairing",
+    "summary_minimum_games_per_pairing",
+    "harness_defaults",
+    "timing",
+    "cells",
+    "seat_route"
+  ],
+  "additionalProperties": false
+}

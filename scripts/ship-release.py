@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Publish a desktop release from the last successfully landed staging commit."""
+import argparse
+import json
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+STATE = Path.home() / '.local/state/dunecity-pipeline/last-good.json'
+BRANCH = 'integrate/feature-batch'
+MONITOR = r'''
+TAG=$1
+REPO=dunecity-project/dunecity
+SHA=$(git rev-parse "$TAG^{commit}")
+RUN=
+for i in $(seq 1 200); do
+    RUN=$(gh run list --repo "$REPO" --workflow build.yml --branch "$TAG" --event push --limit 100 --json databaseId,headSha --jq "map(select(.headSha == \"$SHA\"))[0].databaseId // empty")
+    [ -z "$RUN" ] || break
+    sleep 3
+done
+[ -n "$RUN" ] || { echo 'Tagged build did not appear' >&2; exit 1; }
+gh run watch "$RUN" --repo "$REPO" --exit-status
+SINCE=$(gh run view "$RUN" --repo "$REPO" --json createdAt --jq .createdAt)
+watch_publication() {
+    local WORKFLOW=$1 FOUND= ID JOB
+    for i in $(seq 1 200); do
+        for ID in $(gh run list --repo "$REPO" --workflow "$WORKFLOW" --event workflow_run --limit 200 --json databaseId,createdAt --jq ".[] | select(.createdAt >= \"$SINCE\") | .databaseId"); do
+            JOB=$(gh run view "$ID" --repo "$REPO" --json jobs --jq '.jobs[] | select(.name == "select" and .conclusion == "success") | .databaseId')
+            [ -n "$JOB" ] || continue
+            if gh api "repos/$REPO/actions/jobs/$JOB/logs" | grep -Eq "(^|[[:space:]])tag=${TAG//./[.]}([[:space:]]|$)"; then
+                gh run watch "$ID" --repo "$REPO" --exit-status
+                FOUND=$ID
+                break
+            fi
+        done
+        [ -z "$FOUND" ] || break
+        sleep 3
+    done
+    [ -n "$FOUND" ] || { echo "$WORKFLOW publication for $TAG did not appear" >&2; exit 1; }
+}
+watch_publication web.yml &
+WEB=$!
+watch_publication sourceforge.yml &
+SF=$!
+STATUS=0
+wait "$WEB" || STATUS=1
+wait "$SF" || STATUS=1
+exit "$STATUS"
+'''.strip()
+RELEASE = '''!f() {
+set -eu
+test "$(git rev-parse HEAD)" = "$1"
+test "$(git branch --show-current)" = integrate/feature-batch
+test -z "$(git status --porcelain)"
+test -s "releases/desktop/$2.md"
+if git show-ref --verify --quiet "refs/tags/v$2"; then echo 'Release tag already exists' >&2; return 1; fi
+remote=$(git ls-remote --tags origin "refs/tags/v$2")
+test -z "$remote" || { echo 'Remote release tag already exists' >&2; return 1; }
+bash scripts/bump-version.sh "$2"
+git add -- CMakeLists.txt include/config.h vcpkg.json
+git diff --cached --quiet || git commit -m "Release $2"
+git tag "v$2"
+git push --atomic origin HEAD:refs/heads/integrate/feature-batch "refs/tags/v$2"
+}; f'''
+
+
+def git(*args):
+    return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--version', required=True)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--dry-run', action='store_true')
+    mode.add_argument('--execute', action='store_true')
+    args = parser.parse_args()
+    if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', args.version):
+        parser.error('--version must be X.Y.Z without leading zeroes')
+    if git('branch', '--show-current') != BRANCH:
+        parser.error(f'Run from staging on {BRANCH}: {ROOT}')
+    if git('status', '--porcelain'):
+        parser.error('Staging must be clean')
+    sha = git('rev-parse', 'HEAD')
+    try:
+        good = json.loads(STATE.read_text())['sha']
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        parser.error(f'No usable last-good record at {STATE}: {error}')
+    if sha != good:
+        parser.error(f'Staging HEAD {sha} is not the last good SHA {good}')
+    if not (ROOT / 'releases/desktop' / (args.version + '.md')).is_file():
+        parser.error('Write and land the desktop release notes before shipping')
+    commands = [
+        ['git', '-c', 'alias.release=' + RELEASE, 'release', sha, args.version],
+        ['bash', '-euc', MONITOR, 'dunecity-release', 'v' + args.version],
+        [sys.executable, 'scripts/release-automation.py', 'verify', 'v' + args.version, '--live'],
+    ]
+    for command in commands:
+        print(shlex.join(command), flush=True)
+        if args.execute:
+            subprocess.run(command, cwd=ROOT, check=True)
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f'Release failed: {error}', file=sys.stderr)
+        sys.exit(1)

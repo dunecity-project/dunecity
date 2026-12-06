@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Dune Bench compact native-control index",
+  "type": "object",
+  "properties": {
+    "schema_version": {"const": 1},
+    "suite_id": {"const": "dune-bench"},
+    "suite_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "seat_route": {"const": "observer"},
+    "status": {"type": "string", "minLength": 1},
+    "description": {"type": "string", "minLength": 1},
+    "controls": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "cell_id": {"type": "string", "minLength": 1},
+          "outcome": {"enum": ["won", "lost", "time_limit"]},
+          "digest": {"type": "string", "pattern": "^[0-9a-f]+$"},
+          "cycle": {"type": "integer", "minimum": 0},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "url": {"type": "string", "pattern": "^https://[^\\s]+$"}
+        },
+        "required": ["cell_id", "outcome", "digest", "cycle", "sha256", "url"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["schema_version", "suite_id", "suite_version", "seat_route", "status", "description", "controls"],
+  "additionalProperties": false
+}

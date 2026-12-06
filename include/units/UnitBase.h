@@ -21,6 +21,7 @@
 #include <ObjectBase.h>
 #include <units/UnitOrderQueue.h>
 #include <FormationOrders.h>
+#include <players/QuantBotMissionAuthority.h>
 
 #include <House.h>
 
@@ -89,7 +90,8 @@ public:
         \param  newOwner            the house taking control; the original house ends the deviation
         \param  deviatorObjectID    the Deviator that fired, kept for diagnostics only
     */
-    void deviate(House* newOwner, Uint32 deviatorObjectID = NONE_ID);
+    void deviate(House* newOwner, Uint32 deviatorObjectID = NONE_ID,
+                 const QuantBotMissionAuthority::Origin& captureOrigin = QuantBotMissionAuthority::Origin());
 
     void drawSelectionBox() override;
     void drawOtherPlayerSelectionBox() override;
@@ -352,6 +354,7 @@ public:
     const std::list<Coord>& getPlannedPath() const { return pathList; }
 
     void setTarget(const ObjectBase* newTarget) override;
+    void revalidateMissionTarget() override;
 
     void setGettingRepaired();
 
@@ -541,6 +544,8 @@ public:
         return !moving && !nextSpotFound && pathList.empty() && !pathRequestQueued
             && recalculatePathTimer > 0 && destination.isValid() && location != destination;
     }
+    /// Saved failed route queries since the last offered step or new order.
+    Uint8 getFailedPathAttempts() const { return noCloserPointCount; }
 
     inline void clearPath() {
         pathList.clear();
@@ -690,6 +695,8 @@ protected:
 
     virtual void releaseTarget();
     virtual void engageTarget();
+    /// Keep an honest empty Hunt moving through remembered coordinates and real recon.
+    bool continueMissionRecon();
     /// Record a genuine Capture cancellation before its target or owner changes.
     void noteZoneCaptureEnded(const ZoneStructure* zone, const char* reason) const;
     /// Registers this unit's Capture target with its house (House::spareForCapture), releasing the

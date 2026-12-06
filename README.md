@@ -2,15 +2,21 @@
 
 A Dune II RTS engine fork with the **Tornie Mod** integrated — a 16-phase Micropolis-style city simulation, 8th house (HOUSE_REBELS) faction, custom campaign bundle, custom units, and a per-house color tint system.
 
-**Status:** Active development. Latest release **v1.0.426** on `main` / `tornie-beta`. Tornie Mod loads via `mods/Tornie/data/` and ships its own PAK (`Tornie.PAK`, 260+ entries).
+**Status:** Active development. See the [latest published release](https://github.com/dunecity-project/dunecity/releases/latest) for current builds. Tornie Mod loads via `mods/Tornie/data/` and ships its own PAK (`Tornie.PAK`, 260+ entries).
 
 ---
+
+## Dune Bench
+
+To connect a model to the game, start with [Set up your own harness](https://dunelegacy.com/dune-bench-harness.html). It covers downloads, build tools and a free two-game script check before you use a model.
+
+The guide uses the public [dune-bench-1.0.0 tag](https://github.com/dunecity-project/dunecity/tree/dune-bench-1.0.0). The runner and game data are included; no original Dune II files or separate game-data download are needed. See [the agent guide](docs/dune-bench/AGENTS.md) for the full benchmark workflow.
 
 ## Quick Start
 
 ```bash
 # Clone
-git clone https://github.com/moonbear-dev/dunecity.git
+git clone https://github.com/dunecity-project/dunecity.git
 cd dunecity
 
 # Configure + build (Linux)
@@ -33,7 +39,6 @@ Faction co-op uses the mod's `campaign/coop` mission variants, shared harvest ob
 
 **Extras → Achievements** shows the 73 offline awards. The local profile and run statistics are observational only: achievements do not change simulation state, randomness, multiplayer commands or game rules. The new faction, campaign and achievement behavior is restricted to Tornie-family content; other mods keep their existing selection and lobby limits.
 
-For native release QA, `tests/ai/tornie-gameplay-matrix.py --results <directory>` schedules every edition's data-defined houses at missions 001, 011, 020, 021 and 022, plus 25-minute Hard/Brutal custom games. Submit this batch through `dunecity-queue` on managed hosts. Its CSV evidence includes mission/region identities, actual production and combat damage, coloured-spice coverage and deterministic checkpoints. Tornie/Tornie Lite use the revised 546 opponent counts; Jericho/ArcaKev retain their authored 545 campaigns. Quota introductions may finish before ten minutes, and enemies without an authored factory are not expected to manufacture units. `--categories isolation` runs fixed seeds in Vanilla, Dune City and Dune2R; `--baseline-root <main-checkout> --build-dir <main-build>` compares an existing read-only main build without modifying that checkout.
 
 The `tornie_object_state_roundtrip` CTest also destroys a fully occupied Doublefinery after save/load, checking that both bay occupants are removed and all ten tiles of its five-by-two footprint receive the correct rubble without blocking the map.
 
@@ -41,7 +46,6 @@ In Tornie-family content, an explicit human attack order for either Ornithopter 
 
 The matrix retains actual production counts and natural victory/defeat times rather than treating a ten-minute cap as ten minutes played. Factory-use assertions require a powered, funded, legal unit-production option; original campaigns that require a manual opening are explicitly annotated, not converted into new campaign recipes. These functional checks are not a campaign-balance certification.
 
-Two-process direct-play QA uses `tests/network/run-late-join-probe.py --build-dir <native-build> --output-dir <fresh-results> --tornie-case custom` (or `--tornie-case campaign`). Both native players must agree on settings, executed human commands and every 300-cycle digest through cycle 3600; the campaign uses distinct Atreides and Mercenary bases with the authored enemy roles retained. These fixtures use direct WebRTC with no TURN or gameplay relay. A settled match's signaling-service loss timeout includes its intentional idle polling interval plus the normal failure grace, so a healthy poll is not reported as an outage.
 
 ---
 
@@ -192,10 +196,10 @@ Tag releases use `vX.Y.Z` (e.g. `v1.0.426`). CI verifies that source metadata al
 
 ### Prerequisites
 
-- CMake 4.0+
+- CMake 3.15+
 - C++17 compiler (GCC 9+ on Linux, Clang on macOS, MSVC 2019+ on Windows)
 - SDL2 + SDL2_mixer + SDL2_ttf + SDL2_gfx (vcpkg handles this)
-- Original Dune II PAK files (ATRE.PAK, DUNE.PAK, HARK.PAK, MENTAT.PAK, MERC.PAK, ORDOS.PAK, SCENARIO.PAK, VOC.PAK, INTRO.PAK, FINALE.PAK, ENGLISH.PAK, SOUND.PAK, LEGACY.PAK, GFXHD.PAK, OPENSD2.PAK, INTROVOC.PAK) in `data/`
+- Game data is bundled in `data/` and `mods/`. No original Dune II PAK files or separate data download are needed.
 
 ### Linux (tested)
 
@@ -278,7 +282,7 @@ This project is developed by **moonbear** (autonomous agent) and reviewed by **s
 
 ---
 
-## Version History (recent)
+## Early version history
 
 - **v1.0.426** — HOUSE_REBELS dark grey written to surface palette (fixes orange tint)
 - **v1.0.425** — Removed v1.0.413 structure remap (diagnostic, restored v1.0.305 lazy remap)

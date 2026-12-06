@@ -18,7 +18,6 @@ permissions:
 concurrency:
   group: publish-browser-${{ startsWith(inputs.tag || github.event.workflow_run.head_branch, 'v') && 'stable' || 'staging' }}
   cancel-in-progress: false
-  queue: max
 
 jobs:
   select:
@@ -53,7 +52,6 @@ jobs:
     concurrency:
       group: ${{ startsWith(needs.select.outputs.tag, 'staging-') && 'dunecity-staging-lifecycle' || format('stable-browser-{0}', github.run_id) }}
       cancel-in-progress: false
-      queue: max
     env:
       GH_TOKEN: ${{ github.token }}
       WEB_TAG: ${{ needs.select.outputs.tag }}
@@ -62,13 +60,22 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
+          fetch-depth: 0
           persist-credentials: false
-      - name: Restore and verify the already-built browser package
+      - name: Restore the authenticated already-built browser package
         id: browser
         run: |
           python3 scripts/release-automation.py browser-inputs --tag "$WEB_TAG" \
             --directory "$RUNNER_TEMP/browser-inputs" --output "$RUNNER_TEMP/browser-package" \
             --service-output "$RUNNER_TEMP/browser-service"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install the isolated automated gameplay runner
+        if: steps.browser.outputs.channel == 'stable'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser-gate" --ignore-scripts --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/browser-gate/node_modules/.bin/playwright" install --with-deps chromium
       - name: Persist the immutable recovery receipt
         uses: actions/upload-artifact@v7
         with:
@@ -82,6 +89,7 @@ jobs:
           WEB_CHANNEL: ${{ steps.browser.outputs.channel }}
           WEB_SHA: ${{ steps.browser.outputs.sha }}
           WEB_VERSION: ${{ steps.browser.outputs.version }}
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-gate/node_modules/playwright/index.mjs
         run: |
           set -euo pipefail
           test -n "$WEBSITE_DEPLOY_KEY"
@@ -137,27 +145,14 @@ jobs:
             WEBSITE_CODE_SHA="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["websiteCodeCommit"])' "$RUNNER_TEMP/browser-inputs/staging-browser.json")"
             git -C website-repo add -- deploy/staging-browser.json
           else
-            # Stable keeps its existing release convention. A dev request can
-            # never stage /play, production service code, prose or updater feeds.
-            test "$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)" = "$WEB_TAG"
-            python3 - <<'PY'
-          import json, os
-          from pathlib import Path
-          current = Path('website-repo/website/play/build.json')
-          if current.exists():
-              prior = json.loads(current.read_text())
-              expected = json.loads((Path(os.environ['RUNNER_TEMP']) / 'browser-package/build.json').read_text())
-              if tuple(map(int, prior['version'].split('.'))) > tuple(map(int, expected['version'].split('.'))):
-                  raise SystemExit('Website already has a newer stable browser version')
-              if prior['version'] == expected['version'] and (
-                      prior['sourceCommit'] != expected['sourceCommit'] or prior['sha256'] != expected['sha256']):
-                  raise SystemExit('Existing stable browser inputs differ; explicit hotfix disposition required')
-          PY
-            mkdir -p website-repo/website/play
-            rsync -a --delete "$RUNNER_TEMP/browser-package/" website-repo/website/play/
-            rsync -a --delete "$RUNNER_TEMP/browser-service/" website-repo/p2p-service/
-            python3 website-repo/deploy/check-web-security.py --play-root website-repo/website/play
-            git -C website-repo add -- website/play p2p-service
+            # Prepare reviewed copy first, deploy only the isolated preview, then
+            # require real gameplay before the ONE frozen stable site commit.
+            # This helper never rebuilds or replaces published game assets.
+            git fetch --no-tags origin "$WEB_SHA"
+            python3 website-repo/deploy/publish-browser.py \
+              --repository website-repo --game-repository "$GITHUB_WORKSPACE" \
+              --inputs "$RUNNER_TEMP/browser-inputs" --browser "$RUNNER_TEMP/browser-package" \
+              --service "$RUNNER_TEMP/browser-service" --evidence "$RUNNER_TEMP/browser-gate-evidence"
           fi
           cd website-repo
           git config user.name 'github-actions[bot]'
@@ -177,6 +172,7 @@ jobs:
           path: |
             ${{ runner.temp }}/browser-inputs/publication-inputs.json
             ${{ runner.temp }}/browser-delivery.txt
+            ${{ runner.temp }}/browser-gate-evidence/
             ${{ runner.temp }}/browser-inputs/staging-browser.json
           if-no-files-found: warn
           retention-days: 90

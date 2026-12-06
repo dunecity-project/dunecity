@@ -797,6 +797,10 @@ InfantryCap=0
 # beyond twice the house's spending reserve) and an army capped by its value limit or stalled (every
 # military producer busy) buy city airplanes up to the ten in the air in one build pass.
 PlaneSpam=0
+# Custom city games after ten minutes: 0=native, 1=recharge at 5x spending reserve and
+# retain 2x after every plane, 2=recharge at 6x and retain 5x. Protects the ordinary
+# profitability path too. Independent of PlaneSpam; at most ten live planes per house.
+PlaneSurplusBank=0
 # Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it". 1: a Construction Yard's
 # finished building that has waited AiCancelStuckBuildSeconds to be placed (no legal site, its planned site
 # blocked, own units or ground access in the way) is cancelled and refunded as a player's cancel is, so the
@@ -842,9 +846,45 @@ StrikeStaging=0
 StrikeStagingMaxPercent=70
 StrikeStagingGrowth=1.5
 StrikeStagingHoldMinutes=3
+# Default ON. First income only: at the ordinary concrete-expansion cash cutoff,
+# bridge visible, safe rock to a fully founded Refinery if none is reachable. Custom non-city only.
+FirstRefineryBridge=1
+# Default ON. Stateless first custom non-city spice-dependent yard recovery:
+# after repeated failed routes to an own occupied origin, choose the next unblocked shore site.
+FirstMcvSiteRecovery=1
 # Stateless existing-composition/technology experiment; paired outcomes rejected adoption.
 # Default OFF. No saved budget, save-format change or protocol change.
 SimpleTechSavings=0
+# Independent anti-rush openings, Custom Medium/Hard/Brutal only, never campaigns.
+# Require a working refinery/worker, a yard and an existing ground factory.
+# Stop at 2,400 completed army value or six minutes; no enemy information is read.
+# Spend affordable current-tier ground units before optional savings/capital, keeping recovery.
+RushArmySpending=0
+# Defer producer upgrades, advanced tech and Carryalls; concrete/recovery/anti-air remain native.
+RushUpgradeDelay=0
+# Only the first wave: readiness/value floor at most 2,400; retain six-unit and safety gates.
+# Under-ready first waves recheck within 15 seconds. Later waves are unchanged.
+RushFirstWave=0
+# Only initial working-factory/no-army kits qualify; bare yards and established starts stand down.
+RushStartKitGuard=0
+# Ready-made empty-army starts only: size the first RushFirstWave against visible approach defence.
+RushWaveDefenceCheck=0
+# Compare health-weighted army value with this percent of mobile + weighted peak turret cover.
+# Static weighting is experimental; the additional hold always expires at game minute six.
+RushWaveDefenceMarginPercent=125
+RushWaveDefenceTurretWeightPercent=400
+# One profitable third refinery in the first 20 seconds; keep the military factories available.
+RushThirdRefinery=0
+# First transport waits for 2,400 completed army value, without the upgrade delay's six-minute bypass.
+# Only starts with working factories, a refinery, no High-Tech and no starting army.
+RushTransportDelay=0
+# Default OFF, MCV-only Dune City starts, Custom Medium/Hard/Brutal; never campaigns.
+# Protect early army spending and recovery, retain home defenders, and size the first wave to surplus.
+RushMcvArmySpending=0
+RushMcvGarrison=0
+RushMcvFirstWave=0
+# Army observations require explored, currently unfogged team tiles. No effect with fog off.
+FogHonestSightings=0
 # Launchers back off two extra tiles (0 = old spacing, bounded to 0..2).
 # Hunt stand-off remains inside firing range; other unit types are unchanged.
 LauncherKiteExtraDistance=2

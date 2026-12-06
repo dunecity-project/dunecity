@@ -1,0 +1,111 @@
+"""Two native players, the real local signaling service, and matching live game digests."""
+import os
+from pathlib import Path
+import shutil
+import signal
+import socket
+import subprocess
+import time
+
+from native_probe import ROOT, build_probe, profile_env
+from probe_profile import discard_profile_assets
+
+
+def php_literal(value):
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return "'" + value.replace('\\', '\\\\').replace("'", "\\'") + "'"
+    if isinstance(value, list):
+        return '[' + ','.join(map(php_literal, value)) + ']'
+    return '[' + ','.join(php_literal(k) + '=>' + php_literal(v) for k, v in value.items()) + ']'
+
+
+def stop(process, *, group=False):
+    if group:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    elif process.poll() is None:
+        process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        if group:
+            os.killpg(process.pid, signal.SIGKILL)
+        else:
+            process.kill()
+        process.wait()
+
+
+def run(build, out):
+    binary = build_probe(build, 'multiplayer-probe.inc', 'runNativePeerProbe', rtc=True)
+    service = ROOT / 'tools/p2p-signaling'
+    php = shutil.which('php') or shutil.which('php8.3')
+    if not php:
+        raise RuntimeError('Multiplayer scenario requires PHP CLI')
+    state = out / 'signaling-state'
+    state.mkdir(mode=0o700)
+    config = out / 'signaling.php'
+    values = dict(state_dir=str(state), public_base_url='https://dunelegacy.com/p2p',
+                  allowed_origins=['https://dunelegacy.com', 'https://www.dunelegacy.com'],
+                  ice_servers=[], allow_plaintext_loopback=True, base_path='', app='dunecity',
+                  required_game_protocol=0)
+    config.write_text('<?php return ' + php_literal(values) + ';\n')
+    with socket.socket() as listener:
+        listener.bind(('127.0.0.1', 0))
+        port = listener.getsockname()[1]
+    processes = []
+    logs = []
+    server_log = (out / 'signaling.log').open('w')
+    server = subprocess.Popen([php, '-d', 'opcache.enable=0', '-d', 'opcache.enable_cli=0',
+                               '-S', f'127.0.0.1:{port}', '-t', str(service / 'public'),
+                               str(service / 'bin/router.php')],
+                              env=dict(os.environ, DUNECITY_P2P_CONFIG=str(config), PHP_CLI_SERVER_WORKERS='2'),
+                              stdout=server_log, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        deadline = time.monotonic() + 15
+        while True:
+            try:
+                with socket.create_connection(('127.0.0.1', port), 0.2):
+                    break
+            except OSError:
+                if server.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError(f'Signaling server did not start; see {out / "signaling.log"}')
+                time.sleep(0.05)
+        for role in ('Host', 'Partner'):
+            directory = out / role
+            directory.mkdir()
+            env = profile_env(directory)
+            env.update(JOIN_ROLE=role, JOIN_OUT=str(out), JOIN_ENDPOINT=f'http://127.0.0.1:{port}',
+                       JOIN_PEER_CASE='skirmish', JOIN_PEER_MOD='vanilla', JOIN_PEER_TIMEOUT_MS='150000')
+            log = (out / (role + '.log')).open('w')
+            logs.append(log)
+            processes.append(subprocess.Popen([str(binary), '--window', '--showlog', '--non-interactive'], cwd=directory, env=env,
+                                               stdout=log, stderr=subprocess.STDOUT))
+        deadline = time.monotonic() + 150
+        while not all((out / (role + '-digest')).exists() for role in ('Host', 'Partner')):
+            if any(process.poll() is not None for process in processes) or time.monotonic() > deadline:
+                raise RuntimeError(f'Native multiplayer did not finish; see {out}')
+            time.sleep(0.05)
+        host = (out / 'Host-trace').read_text().splitlines()
+        peer = (out / 'Partner-trace').read_text().splitlines()
+        if len(host) != 13 or host != peer or (out / 'Host-digest').read_bytes() != (out / 'Partner-digest').read_bytes():
+            raise AssertionError('Two live native players desynchronized')
+        (out / 'done').touch()
+        for process in processes:
+            if process.wait(timeout=15):
+                raise AssertionError('Multiplayer game did not exit cleanly')
+        print('SCENARIO_PASS: multiplayer_two_player checkpoints=13 moves=12/12')
+    finally:
+        for process in processes:
+            stop(process)
+        stop(server, group=True)
+        for log in logs:
+            log.close()
+        server_log.close()
+        for role in ('Host', 'Partner'):
+            discard_profile_assets(out / role / 'profile')

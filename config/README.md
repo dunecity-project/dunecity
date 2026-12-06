@@ -35,6 +35,15 @@ Configures AI behavior including:
 - Unit composition ratios per house
 - Campaign vs. Custom game settings
 
+`[Force Concentration] FirstRefineryBridge=1` is enabled by default. It lets a
+spice-dependent Custom-game opening extend concrete across safe, visible rock to
+its first Refinery without relaxing the foundation rules. Set it to `0` to
+disable that rescue.
+
+`FirstMcvSiteRecovery=1` is also enabled by default. After repeated failed routes
+to a first-yard origin occupied by the house's stationary unit, the MCV chooses
+another legal shore site. Set it to `0` to disable that recovery.
+
 ### Dune Legacy.ini
 
 General game configuration including:

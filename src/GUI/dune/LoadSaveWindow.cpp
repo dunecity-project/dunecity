@@ -22,6 +22,8 @@
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/TextManager.h>
 #include <misc/FileSystem.h>
+#include <misc/string_util.h>
+#include <INIMap/MapCatalogue.h>
 
 #include <GUI/Spacer.h>
 #include <GUI/QstBox.h>
@@ -31,8 +33,8 @@
 
 #include <stdio.h>
 
-LoadSaveWindow::LoadSaveWindow(bool bSave, const std::string& caption, const std::vector<std::string>& directories, const std::vector<std::string>& directoryTitles, const std::string& extension, int preselectedDirectoryIndex, const std::string& preselectedFile, Uint32 color)
- : Window(0,0,0,0), bSaveWindow(bSave), directories(directories), directoryTitles(directoryTitles), extension(extension), currentDirectoryIndex(preselectedDirectoryIndex), preselectedFile(preselectedFile), color(color) {
+LoadSaveWindow::LoadSaveWindow(bool bSave, const std::string& caption, const std::vector<std::string>& directories, const std::vector<std::string>& directoryTitles, const std::string& extension, int preselectedDirectoryIndex, const std::string& preselectedFile, Uint32 color, bool mapFilesOnly)
+ : Window(0,0,0,0), bSaveWindow(bSave), mapFilesOnly(mapFilesOnly), directories(directories), directoryTitles(directoryTitles), extension(extension), currentDirectoryIndex(preselectedDirectoryIndex), preselectedFile(preselectedFile), color(color) {
 
     // set up window
     SDL_Texture *pBackground = pGFXManager->getUIGraphic(UI_LoadSaveWindow);
@@ -126,6 +128,7 @@ void LoadSaveWindow::updateEntries() {
 
     int preselectedFileIndex = -1;
     for(const std::string& fileName : getFileNamesList(directories[currentDirectoryIndex],extension, true, FileListOrder_ModifyDate_Dsc)) {
+        if(mapFilesOnly && !MapCatalogue::isMapFile(strToLower(fileName))) continue;
         std::string entryName = fileName.substr(0, fileName.length() - extension.length() - 1);
         fileList.addEntry(entryName);
 

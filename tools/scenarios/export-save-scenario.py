@@ -4,7 +4,7 @@
 This is a diagnostic tool, not part of the shipped game. It injects
 ``tools/scenarios/save-scenario-export.inc`` into a generated ``main.cpp`` and
 links it against the existing Ninja build, the same way the real-engine probes
-under ``tests/`` do, so the conversion runs through the production save loader
+under ``scenarios/`` do, so the conversion runs through the production save loader
 and the production map-editor writer.
 
 Three engine runs, one process each, so no run inherits another's state:
@@ -38,7 +38,7 @@ import subprocess
 import sys
 
 root = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(root / 'tests/performance'))
+sys.path.insert(0, str(root / 'scenarios/harness'))
 from probe_profile import NATIVE_TARGET, native_build_commands, native_probe_binary, native_probe_includes  # noqa: E402
 NATIVE_INCLUDES = ''.join('#include "' + p.as_posix() + '"\n' for p in native_probe_includes(root))
 from probe_profile import discard_profile_assets, prepare_profile  # noqa: E402
@@ -156,7 +156,7 @@ def build_probe(build, work):
                         'if(false && shouldPlayIntro && (bFirstInit==true))')
     position = main.index('int main(')
     injection = ('#define DUNECITY_SCENARIO_FIXTURE_INC "'
-                 + str(root / 'tests/scenarios/save-scenario-fixture.inc') + '"\n'
+                 + str(root / 'scenarios/harness/save-scenario-fixture.inc') + '"\n'
                  + '#include "' + str(root / 'tools/scenarios/save-scenario-export.inc') + '"\n')
     main = main[:position] + NATIVE_INCLUDES + injection + main[position:]
     source = work / 'scenario-export-main.cpp'
@@ -366,6 +366,13 @@ def main():
               else work / (save.stem + '-current.ini'))
     report_path = arguments.report.resolve() if arguments.report else work / 'report.json'
     reject_aliased_paths(save, output, report_path)
+    profile = work / 'profile'
+    staged_output = profile / 'maps/singleplayer' / output.name
+    staged_sidecar = Path(str(staged_output) + '.workshop.ini')
+    output_sidecar = Path(str(output) + '.workshop.ini')
+    reject_aliased_paths(save, staged_output, report_path)
+    reject_aliased_paths(save, staged_sidecar, report_path)
+    reject_aliased_paths(save, output_sidecar, report_path)
     if output.exists() and not arguments.force:
         raise SystemExit('Refusing to overwrite ' + str(output) + '; pass --force or pick another path.')
     if not arguments.selftest and not save.is_file():
@@ -378,8 +385,15 @@ def main():
             stale.unlink()
 
     binary = build_probe(build, work)
-    profile = work / 'profile'
     active_mod = prepare_profile(profile, arguments.profile_from, [] if arguments.selftest else [save])
+    # The editor only writes user maps. Export through this tool's isolated user
+    # profile, then publish the completed scenario and its matching revision.
+    staged_output.parent.mkdir(parents=True, exist_ok=True)
+    if staged_output != output:
+        if output_sidecar.exists():
+            shutil.copyfile(output_sidecar, staged_sidecar)
+        else:
+            staged_sidecar.unlink(missing_ok=True)
     if active_mod:
         print('SCENARIO_EXPORT_PROFILE: active_mod=' + active_mod)
 
@@ -425,10 +439,9 @@ def main():
             # Overwriting a map whose revision sidecar names a revision the local Workshop
             # store no longer holds (a cleared cache, or a cleaned-up work-dir profile) must
             # still save it, as a new revision. Every selftest starts from such a sidecar.
-            sidecar = Path(str(output) + '.workshop.ini')
-            sidecar.write_text('; Workshop revision\n\n[Workshop]\nID=' + '0' * 32 + '\nVersion=1\n'
-                               'Hash=' + 'f' * 64 + '\nName=' + output.stem + '\nMod=dunecity\n'
-                               'Base=""\nImmutable=false\n')
+            staged_sidecar.write_text('; Workshop revision\n\n[Workshop]\nID=' + '0' * 32 + '\nVersion=1\n'
+                                      'Hash=' + 'f' * 64 + '\nName=' + output.stem + '\nMod=dunecity\n'
+                                      'Base=""\nImmutable=false\n')
 
         save_bytes = save.read_bytes()
         report['inputs']['save_sha256'] = hashlib.sha256(save_bytes).hexdigest()
@@ -436,7 +449,7 @@ def main():
 
         run_phase(binary, work, profile, 'export', {
             'SCENARIO_EXPORT_SAVE': str(save),
-            'SCENARIO_EXPORT_OUTPUT': str(output),
+            'SCENARIO_EXPORT_OUTPUT': str(staged_output),
             'SCENARIO_EXPORT_FACTS': str(facts_path),
             'SCENARIO_EXPORT_AUTHOR': arguments.author,
             'SCENARIO_EXPORT_SEARCH_RADIUS': str(arguments.search_radius),
@@ -446,6 +459,13 @@ def main():
         # The input save must come out byte-identical: this tool only reads it.
         if hashlib.sha256(save.read_bytes()).hexdigest() != report['inputs']['save_sha256']:
             raise RuntimeError('The exporter modified its input save.')
+        if staged_output != output:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(staged_output, output)
+            if staged_sidecar.exists():
+                shutil.copyfile(staged_sidecar, output_sidecar)
+            else:
+                output_sidecar.unlink(missing_ok=True)
         report['phases']['export'] = summarise_export(read_facts(facts_path))
         report['outputs']['scenario_sha256'] = hashlib.sha256(output.read_bytes()).hexdigest()
         report['outputs']['scenario_bytes'] = output.stat().st_size

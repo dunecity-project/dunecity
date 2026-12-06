@@ -195,6 +195,7 @@ void StarPort::doProduceItem(Uint32 itemID, bool multipleMode) {
                     // exactly that part to the same pool.
                     const auto payment = owner->payCredits(buildItem.price);
                     currentProductionQueue.emplace_back(itemID,buildItem.price,payment.fromStarting);
+                    noteProductionOrder();
 
                     if(choam.setNumAvailable(itemID, numAvailable - 1) == false) {
                         // sold out
@@ -234,6 +235,7 @@ void StarPort::doCancelItem(Uint32 itemID, bool multipleMode) {
                         owner->returnCredits(iterMostExpensiveItem->price,
                                              iterMostExpensiveItem->startingCreditsPaid);
                         currentProductionQueue.erase(iterMostExpensiveItem);
+                        productionQueueChanged();
                     }
                 }
             }
@@ -312,11 +314,13 @@ bool StarPort::deploySingleUnit(Uint32 unitItemID, bool announce) {
     }
 
     Coord unitDestination;
+    bool usesRally = true;
     if(getOwner()->isAI()
        && (isCarryallUnit(newUnit->getItemID())
            || isHarvesterLikeUnit(newUnit->getItemID())
            || newUnit->getItemID() == Unit_MCV)) {
         unitDestination = location;
+        usesRally = false;
     } else {
         unitDestination = destination;
     }
@@ -337,6 +341,8 @@ bool StarPort::deploySingleUnit(Uint32 unitItemID, bool announce) {
         newUnit->setDestination(unitDestination);
         newUnit->setAngle(destinationDrawnAngle(newUnit->getLocation(), newUnit->getDestination()));
     }
+    currentGame->getQuantBotMissionAuthority().created(*currentGame, *newUnit,
+        deploymentOrigin(getProductionOrigin(), usesRally));
 
     if(announce && getOwner() == pLocalHouse) {
         if(isFlyingUnit(unitItemID)) {
@@ -425,6 +431,7 @@ void StarPort::updateStructureSpecificStuff() {
                     deployTimer = MILLI2CYCLES(2000);
                     return;
                 }
+                const QuantBotMissionAuthority::IssuerScope nativeDefaults(*currentGame, QuantBotMissionAuthority::NoScope);
                 deployOrderedItem(orderedItemID);
 
                 auto currentProducedBuildItem = std::find_if(   buildList.begin(),
@@ -437,6 +444,7 @@ void StarPort::updateStructureSpecificStuff() {
                 }
 
                 currentProductionQueue.pop_front();
+                productionQueueChanged();
 
                 if(currentProductionQueue.empty() == true) {
                     arrivalTimer = STARPORT_NO_ARRIVAL_AWAITED;
@@ -457,6 +465,7 @@ void StarPort::updateStructureSpecificStuff() {
 
 void StarPort::informFrigateDestroyed() {
     currentProductionQueue.clear();
+    productionQueueChanged();
     arrivalTimer = STARPORT_NO_ARRIVAL_AWAITED;
     deployTimer = 0;
     deploying = false;

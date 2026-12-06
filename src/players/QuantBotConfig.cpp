@@ -625,6 +625,7 @@ QuantBotConfig::QuantBotConfig() {
     force.infantryInMix = false;
     force.infantryCap = false;
     force.planeSpam = false;
+    force.planeSurplusBank = 0;
     // Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it" (default off).
     force.aiCancelStuckBuild = false;
     force.aiCancelStuckBuildSeconds = 60;   // StuckBuild::kAiTimeoutSeconds (static_assert above)
@@ -641,7 +642,22 @@ QuantBotConfig::QuantBotConfig() {
     force.strikeStagingMaxPercent = 70;
     force.strikeStagingGrowth = 1.5f;
     force.strikeStagingHoldMinutes = 3;
+    force.firstRefineryBridge = true;
+    force.firstMcvSiteRecovery = true;
     force.simpleTechSavings = false;
+    force.rushArmySpending = false;
+    force.rushUpgradeDelay = false;
+    force.rushFirstWave = false;
+    force.rushStartKitGuard = false;
+    force.rushWaveDefenceCheck = false;
+    force.rushWaveDefenceMarginPercent = 125;
+    force.rushWaveDefenceTurretWeightPercent = 400;
+    force.rushThirdRefinery = false;
+    force.rushTransportDelay = false;
+    force.rushMcvArmySpending = false;
+    force.rushMcvGarrison = false;
+    force.rushMcvFirstWave = false;
+    force.fogHonestSightings = false;
     force.launcherKiteExtraDistance = 2; // Accepted ON after the paired two-cohort outcome audit.
     force.exhaustedArmyDispatch = true;
     // Stefan's winning city, 2026-11-29 (docs/handover/2026-11-29-ai-city-expansion.md).
@@ -1218,6 +1234,7 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setBoolValue("Force Concentration", "InfantryInMix", force.infantryInMix);
         iniFile.setBoolValue("Force Concentration", "InfantryCap", force.infantryCap);
         iniFile.setBoolValue("Force Concentration", "PlaneSpam", force.planeSpam);
+        iniFile.setIntValue("Force Concentration", "PlaneSurplusBank", force.planeSurplusBank);
         iniFile.setBoolValue("Force Concentration", "AiCancelStuckBuild", force.aiCancelStuckBuild);
         iniFile.setIntValue("Force Concentration", "AiCancelStuckBuildSeconds", force.aiCancelStuckBuildSeconds);
         iniFile.setBoolValue("Force Concentration", "AiSteadyResearch", force.aiSteadyResearch);
@@ -1229,7 +1246,22 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setIntValue("Force Concentration", "StrikeStagingMaxPercent", force.strikeStagingMaxPercent);
         iniFile.setDoubleValue("Force Concentration", "StrikeStagingGrowth", force.strikeStagingGrowth);
         iniFile.setIntValue("Force Concentration", "StrikeStagingHoldMinutes", force.strikeStagingHoldMinutes);
+        iniFile.setBoolValue("Force Concentration", "FirstRefineryBridge", force.firstRefineryBridge);
+        iniFile.setBoolValue("Force Concentration", "FirstMcvSiteRecovery", force.firstMcvSiteRecovery);
         iniFile.setBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
+        iniFile.setBoolValue("Force Concentration", "RushArmySpending", force.rushArmySpending);
+        iniFile.setBoolValue("Force Concentration", "RushUpgradeDelay", force.rushUpgradeDelay);
+        iniFile.setBoolValue("Force Concentration", "RushFirstWave", force.rushFirstWave);
+        iniFile.setBoolValue("Force Concentration", "RushStartKitGuard", force.rushStartKitGuard);
+        iniFile.setBoolValue("Force Concentration", "RushWaveDefenceCheck", force.rushWaveDefenceCheck);
+        iniFile.setIntValue("Force Concentration", "RushWaveDefenceMarginPercent", force.rushWaveDefenceMarginPercent);
+        iniFile.setIntValue("Force Concentration", "RushWaveDefenceTurretWeightPercent", force.rushWaveDefenceTurretWeightPercent);
+        iniFile.setBoolValue("Force Concentration", "RushThirdRefinery", force.rushThirdRefinery);
+        iniFile.setBoolValue("Force Concentration", "RushTransportDelay", force.rushTransportDelay);
+        iniFile.setBoolValue("Force Concentration", "RushMcvArmySpending", force.rushMcvArmySpending);
+        iniFile.setBoolValue("Force Concentration", "RushMcvGarrison", force.rushMcvGarrison);
+        iniFile.setBoolValue("Force Concentration", "RushMcvFirstWave", force.rushMcvFirstWave);
+        iniFile.setBoolValue("Force Concentration", "FogHonestSightings", force.fogHonestSightings);
         iniFile.setIntValue("Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance);
         iniFile.setBoolValue("Force Concentration", "ExhaustedArmyDispatch", force.exhaustedArmyDispatch);
         iniFile.setBoolValue("Force Concentration", "AiParallelYards", force.aiParallelYards);
@@ -1674,6 +1706,7 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
     force.infantryInMix = iniFile.getBoolValue("Force Concentration", "InfantryInMix", force.infantryInMix);
     force.infantryCap = iniFile.getBoolValue("Force Concentration", "InfantryCap", force.infantryCap);
     force.planeSpam = iniFile.getBoolValue("Force Concentration", "PlaneSpam", force.planeSpam);
+    force.planeSurplusBank = std::clamp(iniFile.getIntValue("Force Concentration", "PlaneSurplusBank", force.planeSurplusBank), 0, 2);
     force.aiCancelStuckBuild = iniFile.getBoolValue("Force Concentration", "AiCancelStuckBuild", force.aiCancelStuckBuild);
     force.aiCancelStuckBuildSeconds = std::clamp(iniFile.getIntValue(
         "Force Concentration", "AiCancelStuckBuildSeconds", force.aiCancelStuckBuildSeconds), 10, 3600);
@@ -1691,7 +1724,24 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
         "Force Concentration", "StrikeStagingGrowth", force.strikeStagingGrowth)), 1.0f, 4.0f);
     force.strikeStagingHoldMinutes = std::clamp(iniFile.getIntValue(
         "Force Concentration", "StrikeStagingHoldMinutes", force.strikeStagingHoldMinutes), 1, 60);
+    force.firstRefineryBridge = iniFile.getBoolValue("Force Concentration", "FirstRefineryBridge", force.firstRefineryBridge);
+    force.firstMcvSiteRecovery = iniFile.getBoolValue("Force Concentration", "FirstMcvSiteRecovery", force.firstMcvSiteRecovery);
     force.simpleTechSavings = iniFile.getBoolValue("Force Concentration", "SimpleTechSavings", force.simpleTechSavings);
+    force.rushArmySpending = iniFile.getBoolValue("Force Concentration", "RushArmySpending", force.rushArmySpending);
+    force.rushUpgradeDelay = iniFile.getBoolValue("Force Concentration", "RushUpgradeDelay", force.rushUpgradeDelay);
+    force.rushFirstWave = iniFile.getBoolValue("Force Concentration", "RushFirstWave", force.rushFirstWave);
+    force.rushStartKitGuard = iniFile.getBoolValue("Force Concentration", "RushStartKitGuard", force.rushStartKitGuard);
+    force.rushWaveDefenceCheck = iniFile.getBoolValue("Force Concentration", "RushWaveDefenceCheck", force.rushWaveDefenceCheck);
+    force.rushWaveDefenceMarginPercent = std::clamp(iniFile.getIntValue(
+        "Force Concentration", "RushWaveDefenceMarginPercent", force.rushWaveDefenceMarginPercent), 100, 300);
+    force.rushWaveDefenceTurretWeightPercent = std::clamp(iniFile.getIntValue(
+        "Force Concentration", "RushWaveDefenceTurretWeightPercent", force.rushWaveDefenceTurretWeightPercent), 100, 800);
+    force.rushThirdRefinery = iniFile.getBoolValue("Force Concentration", "RushThirdRefinery", force.rushThirdRefinery);
+    force.rushTransportDelay = iniFile.getBoolValue("Force Concentration", "RushTransportDelay", force.rushTransportDelay);
+    force.rushMcvArmySpending = iniFile.getBoolValue("Force Concentration", "RushMcvArmySpending", force.rushMcvArmySpending);
+    force.rushMcvGarrison = iniFile.getBoolValue("Force Concentration", "RushMcvGarrison", force.rushMcvGarrison);
+    force.rushMcvFirstWave = iniFile.getBoolValue("Force Concentration", "RushMcvFirstWave", force.rushMcvFirstWave);
+    force.fogHonestSightings = iniFile.getBoolValue("Force Concentration", "FogHonestSightings", force.fogHonestSightings);
     force.launcherKiteExtraDistance = std::clamp(iniFile.getIntValue(
         "Force Concentration", "LauncherKiteExtraDistance", force.launcherKiteExtraDistance), 0, 2);
     force.exhaustedArmyDispatch = iniFile.getBoolValue(
@@ -2498,6 +2548,7 @@ std::string QuantBotConfig::getConfigHash() const {
     if (force.infantryInMix) addNamed("infantryInMix", force.infantryInMix);
     if (force.infantryCap) addNamed("infantryCap", force.infantryCap);
     if (force.planeSpam) addNamed("planeSpam", force.planeSpam);
+    if (force.planeSurplusBank) addNamed("planeSurplusBank", force.planeSurplusBank);
     // Off is the default and leaves every existing hash as it was; on is hashed with its timeout
     // (off, the timeout only dates a log line).
     if (force.aiCancelStuckBuild) {
@@ -2517,7 +2568,24 @@ std::string QuantBotConfig::getConfigHash() const {
         addNamed("strikeStagingGrowthPercent", std::lround(force.strikeStagingGrowth * 100.0f));
         addNamed("strikeStagingHoldMinutes", force.strikeStagingHoldMinutes);
     }
+    if (force.firstRefineryBridge) addNamed("firstRefineryBridge", force.firstRefineryBridge);
+    if (force.firstMcvSiteRecovery) addNamed("firstMcvSiteRecovery", force.firstMcvSiteRecovery);
     addNamed("simpleTechSavings", force.simpleTechSavings);
+    if (force.rushArmySpending) addNamed("rushArmySpending", force.rushArmySpending);
+    if (force.rushUpgradeDelay) addNamed("rushUpgradeDelay", force.rushUpgradeDelay);
+    if (force.rushFirstWave) addNamed("rushFirstWave", force.rushFirstWave);
+    if (force.rushStartKitGuard) addNamed("rushStartKitGuard", force.rushStartKitGuard);
+    if (force.rushWaveDefenceCheck) {
+        addNamed("rushWaveDefenceCheck", force.rushWaveDefenceCheck);
+        addNamed("rushWaveDefenceMarginPercent", force.rushWaveDefenceMarginPercent);
+        addNamed("rushWaveDefenceTurretWeightPercent", force.rushWaveDefenceTurretWeightPercent);
+    }
+    if (force.rushThirdRefinery) addNamed("rushThirdRefinery", force.rushThirdRefinery);
+    if (force.rushTransportDelay) addNamed("rushTransportDelay", force.rushTransportDelay);
+    if (force.rushMcvArmySpending) addNamed("rushMcvArmySpending", force.rushMcvArmySpending);
+    if (force.rushMcvGarrison) addNamed("rushMcvGarrison", force.rushMcvGarrison);
+    if (force.rushMcvFirstWave) addNamed("rushMcvFirstWave", force.rushMcvFirstWave);
+    if (force.fogHonestSightings) addNamed("fogHonestSightings", force.fogHonestSightings);
     addNamed("launcherKiteExtraDistance", force.launcherKiteExtraDistance);
     addNamed("exhaustedArmyDispatch", force.exhaustedArmyDispatch);
     if (force.aiParallelYards) addNamed("aiParallelYards", force.aiParallelYards);

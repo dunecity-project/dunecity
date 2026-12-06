@@ -1,0 +1,347 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/dunecity-project/dunecity/main/tools/dune-bench-versus/result.schema.json",
+  "title": "Experimental Dune Bench Versus result",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "mode": {
+      "const": "versus"
+    },
+    "experimental": {
+      "const": true
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "suite": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "const": "dune-bench-versus"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^0\\.\\d+\\.\\d+$"
+        },
+        "manifest_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "manifest_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "status": {
+      "enum": [
+        "partial",
+        "completed"
+      ]
+    },
+    "self_reported": {
+      "const": true
+    },
+    "seats": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "properties": {
+          "side": {
+            "enum": [
+              "primary",
+              "opponent"
+            ]
+          },
+          "game": {
+            "$ref": "../dune-bench/result.schema.json#/properties/game"
+          },
+          "integrity": {
+            "$ref": "../dune-bench/result.schema.json#/properties/integrity"
+          },
+          "harness": {
+            "$ref": "../dune-bench/result.schema.json#/properties/harness"
+          }
+        },
+        "required": [
+          "side",
+          "game",
+          "integrity",
+          "harness"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "matches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "cell_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "match_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "block_id": {
+            "description": "Stable SHA-256 of the full manifest cell setup except id, house and start_slot, including game_seed. A complete block has all four Model A house/physical-slot assignments.",
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "stratum": {
+            "description": "Setup stratum returned by stratum_id(cell); descriptive comparisons require 20 games in five independent complete blocks within this stratum.",
+            "type": "string",
+            "minLength": 1
+          },
+          "difficulty": {
+            "enum": [
+              "medium",
+              "hard",
+              "brutal"
+            ]
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "execution_status": {
+            "enum": [
+              "completed",
+              "forfeit"
+            ]
+          },
+          "outcome": {
+            "enum": [
+              "elimination",
+              "draw",
+              "time_limit",
+              "forfeit",
+              "double_forfeit"
+            ]
+          },
+          "winner_side": {
+            "enum": [
+              "primary",
+              "opponent",
+              null
+            ]
+          },
+          "forfeit_reasons": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "simulated_seconds": {
+            "type": "number",
+            "minimum": 0
+          },
+          "final_digest": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sides": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "object",
+              "properties": {
+                "side": {
+                  "enum": [
+                    "primary",
+                    "opponent"
+                  ]
+                },
+                "native_side": {
+                  "description": "Native primary always owns Harkonnen (house 0); native opponent always owns Atreides (house 1). Stable side labels identify Model A/Model B, not native roles.",
+                  "enum": [
+                    "primary",
+                    "opponent"
+                  ]
+                },
+                "house": {
+                  "enum": [
+                    0,
+                    1
+                  ]
+                },
+                "start_slot": {
+                  "enum": [
+                    0,
+                    1
+                  ]
+                },
+                "model_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reported_model_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "uniqueItems": true
+                },
+                "points": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "calls": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "tokens": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "cost_usd": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "cost_basis": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "outcome": {
+                  "enum": [
+                    "won",
+                    "lost",
+                    "draw",
+                    "time_limit",
+                    "forfeit",
+                    "double_forfeit"
+                  ]
+                },
+                "charge_type": {
+                  "enum": [
+                    "subscription",
+                    "usage",
+                    "unreported"
+                  ]
+                },
+                "cash_cost_usd": {
+                  "description": "Actual cash charge when reported for usage; subscription and unreported charge types require null, never zero.",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "side",
+                "native_side",
+                "house",
+                "start_slot",
+                "model_id",
+                "reported_model_ids",
+                "points",
+                "calls",
+                "tokens",
+                "cost_usd",
+                "cost_basis",
+                "outcome",
+                "charge_type",
+                "cash_cost_usd"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "attempts": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object"
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "cell_id",
+          "match_id",
+          "block_id",
+          "stratum",
+          "difficulty",
+          "seed",
+          "execution_status",
+          "outcome",
+          "winner_side",
+          "forfeit_reasons",
+          "simulated_seconds",
+          "final_digest",
+          "sides",
+          "attempts",
+          "evidence"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "pending_cells": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "pending_attempts": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "summary": {
+      "description": "Descriptive summaries only: at least 20 games and five independent complete same-seed four-cell blocks per stratum. Incomplete blocks and void attempts do not count; equal-model mirrors are not ratings.",
+      "type": "object"
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "mode",
+    "experimental",
+    "run_id",
+    "created_at",
+    "suite",
+    "status",
+    "self_reported",
+    "seats",
+    "matches",
+    "pending_cells",
+    "pending_attempts",
+    "summary",
+    "notes"
+  ],
+  "additionalProperties": false
+}

@@ -40,7 +40,7 @@ Coord QuantBot::findParkDistrictSite(int* gainOut) {
     const int terrainW = (w + tb - 1) / tb, terrainH = (h + tb - 1) / tb;
 
     // The last scan's park terrain plus the park-terrain buildings other yards have reserved or planned.
-    auto terrain = sim->getParkTerrain();
+    auto terrain = knownParkTerrain();
     for (const auto& entry : plannedStructures()) {
         if (entry.first == planningBuilder || !DuneCity::usesParkTerrain(entry.second.item)) continue;
         terrain.addSource(entry.second.location.x, entry.second.location.y,
@@ -95,8 +95,8 @@ Coord QuantBot::findParkDistrictSite(int* gainOut) {
     auto legal = [&](int x, int y, bool road) {
         if (overlapsReservedStructure(x, y, 1, 1) || !placeableAmongOwnUnits(x, y, 1, 1, Structure_Park)
             || dangerAt(Coord(x, y)) > 0) return false;
-        if (road && (!cityRoadImpact(map, x, y, 1, 1, Structure_Park).preservesConnections
-                     || wouldLandlockNeighbouringZone(map, getHouse()->getHouseID(), x, y, 1, 1, nullptr))) return false;
+        if (road && (!cityRoadImpact(map, x, y, 1, 1, Structure_Park, planningOccupancy()).preservesConnections
+                     || wouldLandlockNeighbouringZone(map, getHouse()->getHouseID(), x, y, 1, 1, nullptr, planningOccupancy()))) return false;
         return preservesGroundAccess(Structure_Park, Coord(x, y));
     };
     for (size_t i = 0; i < candidates.size() && i < kChecked && !best.isValid(); ++i) {

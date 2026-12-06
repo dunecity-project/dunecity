@@ -74,6 +74,7 @@
 #include <SDL_ttf.h>
 
 #include <iostream>
+#include <cstdlib>
 #include <typeinfo>
 #include <future>
 #include <array>
@@ -905,6 +906,12 @@ bool openStartupAudio(std::string& deviceError, std::string& fallbackError) {
 }
 
 int main(int argc, char *argv[]) {
+#ifdef DUNECITY_IOS
+    // SDL calls SDL_main from UIKit. Returning only stops SDL, leaving a live
+    // application with no renderer. Finish all normal cleanup/local destructors
+    // first, then end the process on every return path, including startup errors.
+    const int exitStatus = [&]() -> int {
+#endif
     // Decide this before initialization can fail. A visible game window alone
     // does not mean a test has someone available to dismiss an error dialog.
     for(int index = 1; index < argc; ++index) {
@@ -1957,4 +1964,8 @@ int main(int argc, char *argv[]) {
 
     DesktopUpdater::relaunchAfterShutdown();
     return EXIT_SUCCESS;
+#ifdef DUNECITY_IOS
+    }();
+    std::exit(exitStatus);
+#endif
 }

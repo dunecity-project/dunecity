@@ -29,6 +29,7 @@
 #include <Map.h>
 #include <players/HumanPlayer.h>
 #include <players/QuantBot.h>
+#include <players/QuantBotMissionAuthority.h>
 #include <structures/PoliceStation.h>
 
 #include <misc/exceptions.h>
@@ -137,6 +138,14 @@ bool mayRemoveStructure(Uint8 playerID, const StructureBase* structure) {
 
 } // namespace
 
+Command::InputOrigin Command::resolvedInputOrigin() const {
+    if(inputOrigin != InputOrigin::Unaccepted) return inputOrigin;
+    const auto* player = currentGame ? currentGame->getPlayerByID(playerID) : nullptr;
+    if(dynamic_cast<const HumanPlayer*>(player)) return InputOrigin::Human;
+    if(dynamic_cast<const QuantBot*>(player)) return InputOrigin::QuantBot;
+    return InputOrigin::Unknown;
+}
+
 void Command::executeCommand() const {
     // The detached observer identity (Game::setupSpectatorView) holds a reserved controller id
     // that House::addPlayer can never mint, so it is never registered. Most commands already
@@ -152,21 +161,27 @@ void Command::executeCommand() const {
         return;
     }
 
-    // This path is replayed on every peer. AI do* helpers bypass it, so these
-    // leases distinguish actual player control from old forced AI movement.
+    // Authorization still uses playerID. Mission ownership uses the input accepted before
+    // any save/load roster replacement, never the current kind of that authorization seat.
+    const InputOrigin origin = resolvedInputOrigin();
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame,
+        origin == InputOrigin::QuantBot ? int(playerID) : QuantBotMissionAuthority::UnknownIssuer);
+    // Producer/effect bookkeeping needs the accepted Human PID/type without giving
+    // Human or legacy input a QuantBot targeting scope, including after seat replacement.
+    const QuantBotMissionAuthority::InputOriginScope input(*currentGame,
+        origin == InputOrigin::Human || origin == InputOrigin::QuantBot
+            ? QuantBotMissionAuthority::Origin{int(playerID), origin == InputOrigin::QuantBot}
+            : QuantBotMissionAuthority::Origin{});
+
+    // A rejected unit command must not reserve the unit away from the partner bot.
     const bool unitOrder=commandID==CMD_UNIT_MOVE2POS || commandID==CMD_UNIT_MOVE2OBJECT
         || commandID==CMD_UNIT_ATTACKPOS || commandID==CMD_UNIT_ATTACKOBJECT
         || commandID==CMD_UNIT_SETMODE || commandID==CMD_UNIT_SENDTOREPAIR
         || commandID==CMD_UNIT_REQUESTCARRYALLDROP || commandID==CMD_UNIT_HEAL
         || commandID==CMD_UNIT_ATTACKMOVE || commandID==CMD_UNIT_PATROL || commandID==CMD_UNIT_QUEUEORDER
         || commandID==CMD_UNIT_FORMATION_MOVE || commandID==CMD_UNIT_FORMATION_HUNT;
-    const auto* human=dynamic_cast<const HumanPlayer*>(currentGame->getPlayerByID(playerID));
-    if (unitOrder && human && !parameter.empty()) {
-        const auto* unit=dynamic_cast<const UnitBase*>(currentGame->getObjectManager().getObject(parameter[0]));
-        if(unit && currentGame->canPlayerControlHouse(human->getHouse(), unit->getOwner()))
-            for (const auto& player:unit->getOwner()->getPlayerList())
-                if (auto* bot=dynamic_cast<QuantBot*>(player.get())) bot->onHumanUnitOrder(unit->getObjectID());
-    }
+    const bool human = origin == InputOrigin::Human;
+    const QuantBotMissionAuthority::HumanOrderScope humanOrder(*currentGame, human && unitOrder);
 
     // Only accepted human orders reset the stall clock, and this executes on every peer.
     // AI helpers deliberately leave repeated identical routing intents on the same clock.
@@ -230,6 +245,9 @@ void Command::executeCommand() const {
                 return;
             }
             const auto* target = currentGame->getObjectManager().getObject(parameter[1]);
+            // Native doMove2Object also checks this, but cleanup/queue replacement happen
+            // here first. A rejected bot proposal must not disturb the active human order.
+            if(target && !unit->allowsMissionTarget(*target)) return;
             const bool validIntent = target != nullptr && target != unit;
             applyMovementOrder(unit, validIntent, [&] {
                 unit->doMove2Object((int) parameter[1]);
@@ -271,6 +289,7 @@ void Command::executeCommand() const {
                 return;
             }
             const auto* target = currentGame->getObjectManager().getObject(parameter[1]);
+            if(target && !pUnit->allowsMissionTarget(*target)) return;
             const bool validIntent = target != nullptr && target != pUnit
                 && (pUnit->canAttack() || isHarvesterLikeUnit(pUnit->getItemID()));
             applyMovementOrder(pUnit, validIntent, [&] {
@@ -311,6 +330,7 @@ case CMD_INFANTRY_CAPTURE: {
                 return;
             }
             const auto* pStructure = dynamic_cast<const StructureBase*>(currentGame->getObjectManager().getObject(parameter[1]));
+            if(pStructure && !pInfantry->allowsMissionTarget(*pStructure)) return;
             const auto* pZone = dynamic_cast<const ZoneStructure*>(pStructure);
             if(pZone != nullptr && pZone->heldAgainst(pInfantry)) return;
             // The Capture cursor on an own Hospital with a wounded soldier: it heals there instead
@@ -375,11 +395,17 @@ case CMD_INFANTRY_CAPTURE: {
             if(!CommandAuthorization::isValidAttackMode(parameter[1])) {
                 return;
             }
+            const bool releasingHumanStop = human && pUnit->getItemID() == Unit_Harvester
+                && pUnit->getAttackMode() == STOP && pUnit->wasForced();
             // Stop, Hold and every other mode change end the order queue.
             pUnit->clearOrderQueue();
             pUnit->leaveFormation();
             pUnit->doSetAttackMode((ATTACKMODE) parameter[1]);
-            if(human) pUnit->noteExplicitPlayerOrder();
+            if(human) {
+                pUnit->noteExplicitPlayerOrder();
+                if(parameter[1] == STOP && pUnit->getItemID() == Unit_Harvester) pUnit->setForced(true);
+                else if(releasingHumanStop) pUnit->setForced(false);
+            }
         } break;
 
         case CMD_DEVASTATOR_STARTDEVASTATE: {
@@ -715,6 +741,11 @@ case CMD_INFANTRY_CAPTURE: {
                 // Attack-move and patrol have their own commands; anything else is malformed.
                 default:
                     return;
+            }
+            if(order.type == UnitOrderType::MoveToObject || order.type == UnitOrderType::AttackObject
+               || order.type == UnitOrderType::Capture) {
+                const auto* target = currentGame->getObjectManager().getObject(order.targetID);
+                if(target && !unit->allowsMissionTarget(*target)) return;
             }
             // A queued order on an idle unit starts at once; its dispatch ends HOLD and any lift.
             unit->doIssueOrder(order, true);

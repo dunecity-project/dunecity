@@ -19,6 +19,9 @@
 
 #include <players/Player.h>
 #include <players/HumanPlayer.h>
+#include <players/QuantBotMissionAuthority.h>
+#include <players/QuantBotKnowledge.h>
+#include <dunecity/CityConstants.h>
 
 #include <cstring>
 #include <map>
@@ -167,16 +170,38 @@ namespace {
 /// pulling soldiers away on their way in" (self-play before: 3,421 orders for 663 entries in a game).
 /// Every refused order is logged (once a soldier per 30 s) so the measured games count them.
 bool garrisonBound(const UnitBase* unit, const char* order, const char* caller) {
-    if(unit->getAttackMode() != CAPTURE || !ZoneStructure::garrisonsEnabled()
-       || dynamic_cast<const ZoneStructure*>(unit->getTarget()) == nullptr) return false;
-    if(caller != nullptr && std::strcmp(caller, "updateZoneGarrisons") == 0) return false;
+    if(!ZoneStructure::garrisonsEnabled()) return false;
+    const auto* target = unit->getAttackMode() == CAPTURE
+        ? dynamic_cast<const ZoneStructure*>(unit->getTarget()) : nullptr;
+    Uint32 zone = target ? target->getObjectID() : NONE_ID;
+    bool rememberedWalk = false;
+    if(zone == NONE_ID) {
+        const auto& authority = currentGame->getQuantBotMissionAuthority();
+        const auto* mission = authority.find(unit->getObjectID());
+        if(mission && mission->owner == unit->getOwner()->getHouseID()
+           && mission->target == NONE_ID && mission->goal != unit->getLocation()
+           && authority.scopes(*currentGame, *unit)) {
+            const auto* team = currentGame->getQuantBotKnowledge().find(unit->getOwner()->getTeamID());
+            const auto* known = team ? team->buildingAt(mission->goal) : nullptr;
+            const auto* live = known ? currentGame->getObjectManager().getObject(known->id) : nullptr;
+            if(known && known->location == mission->goal && DuneCity::isCityZoneStructure(known->item)
+               && QuantBotKnowledge::hostile(*known, *currentGame, unit->getOwner()->getTeamID())
+               && (!live || !QuantBotKnowledge::currentlyObserves(*live, *currentGameMap, unit->getOwner()->getTeamID()))) {
+                zone = known->id;
+                rememberedWalk = true;
+            }
+        }
+    }
+    if(zone == NONE_ID) return false;
+    if(caller != nullptr && (std::strcmp(caller, "updateZoneGarrisons") == 0
+       || (rememberedWalk && std::strcmp(caller, "updateInfantryBeachhead") == 0))) return false;
     static std::map<Uint32, Uint32> lastLogged;
     const Uint32 cycle = currentGame->getGameCycleCount();
     auto& last = lastLogged[unit->getObjectID()];
     if(last == 0 || cycle < last || cycle - last >= MILLI2CYCLES(30000)) {
         last = cycle;
         SDL_Log("ZONE_GARRISON: event=redirect_refused house=%d unit=%u zone=%u order=%s by=%s cycle=%u",
-                unit->getOwner()->getHouseID(), unit->getObjectID(), unit->getTarget()->getObjectID(), order,
+                unit->getOwner()->getHouseID(), unit->getObjectID(), zone, order,
                 caller != nullptr ? caller : "?", cycle);
     }
     return true;
@@ -201,9 +226,19 @@ bool saboteurRefuses(const ObjectBase* pObject, const char* order, const char* c
     if(pObject == nullptr || pObject->getItemID() != Unit_Saboteur) return false;
     return const_cast<Saboteur*>(static_cast<const Saboteur*>(pObject))->armyOrder(order, caller);
 }
+
+bool issueReconForUnseenTarget(const UnitBase* unit, const ObjectBase* target) {
+    if(target == nullptr) return false;
+    auto& authority = currentGame->getQuantBotMissionAuthority();
+    if(authority.allowsTarget(*currentGame, *unit, *target)) return false;
+    const Coord goal = authority.fallbackGoal(*currentGame, *unit, target->getObjectID());
+    if(goal.isValid()) const_cast<UnitBase*>(unit)->doHuntToward(goal.x, goal.y);
+    return true;
+}
 } // namespace
 
 void Player::doRepair(const ObjectBase* pObject, const char* caller) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pObject->getOwner() == getHouse() && pObject->isActive()) {
         if(saboteurRefuses(pObject, "repair", caller)) return;
         if(pObject->isAUnit() && garrisonBound(static_cast<const UnitBase*>(pObject), "repair", caller)) return;
@@ -215,6 +250,7 @@ void Player::doRepair(const ObjectBase* pObject, const char* caller) const {
 }
 
 void Player::doSetDeployPosition(const StructureBase* pStructure, int x, int y) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pStructure->getOwner() == getHouse() && pStructure->isActive()) {
         const_cast<StructureBase*>(pStructure)->doSetDeployPosition(x, y);
     } else {
@@ -223,6 +259,7 @@ void Player::doSetDeployPosition(const StructureBase* pStructure, int x, int y) 
 }
 
 bool Player::doUpgrade(const BuilderBase* pBuilder) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pBuilder->getOwner() == getHouse() && pBuilder->isActive()) {
         return const_cast<BuilderBase*>(pBuilder)->doUpgrade();
     } else {
@@ -232,6 +269,7 @@ bool Player::doUpgrade(const BuilderBase* pBuilder) const {
 }
 
 void Player::doProduceItem(const BuilderBase* pBuilder, Uint32 itemID) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pBuilder->getOwner() == getHouse() && pBuilder->isActive()) {
         const_cast<BuilderBase*>(pBuilder)->doProduceItem(itemID);
     } else {
@@ -240,6 +278,7 @@ void Player::doProduceItem(const BuilderBase* pBuilder, Uint32 itemID) const {
 }
 
 void Player::doCancelItem(const BuilderBase* pBuilder, Uint32 itemID) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pBuilder->getOwner() == getHouse() && pBuilder->isActive()) {
         const_cast<BuilderBase*>(pBuilder)->doCancelItem(itemID);
     } else {
@@ -248,6 +287,7 @@ void Player::doCancelItem(const BuilderBase* pBuilder, Uint32 itemID) const {
 }
 
 void Player::doSetOnHold(const BuilderBase* pBuilder, bool bOnHold) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pBuilder->getOwner() == getHouse() && pBuilder->isActive()) {
         const_cast<BuilderBase*>(pBuilder)->doSetOnHold(bOnHold);
     } else {
@@ -256,6 +296,7 @@ void Player::doSetOnHold(const BuilderBase* pBuilder, bool bOnHold) const {
 }
 
 void Player::doSetBuildSpeedLimit(const BuilderBase* pBuilder, FixPoint buildSpeedLimit) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pBuilder->getOwner() == getHouse() && pBuilder->isActive()) {
         const_cast<BuilderBase*>(pBuilder)->doSetBuildSpeedLimit(buildSpeedLimit);
     } else {
@@ -264,6 +305,7 @@ void Player::doSetBuildSpeedLimit(const BuilderBase* pBuilder, FixPoint buildSpe
 }
 
 void Player::doBuildRandom(const BuilderBase* pBuilder) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pBuilder->getOwner() == getHouse() && pBuilder->isActive()) {
         const_cast<BuilderBase*>(pBuilder)->doBuildRandom();
     } else {
@@ -397,6 +439,7 @@ Uint32 Player::chooseTornieStructure(const BuilderBase* pBuilder, Uint32 itemID,
 }
 
 bool Player::doUpgradeScoutpost(const StructureBase* pStructure, int spendable) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(!ModManager::instance().isTornieFamilyContentActive() || !pStructure
         || pStructure->getOwner() != getHouse() || !pStructure->isActive()) return false;
     const auto* scoutpost = dynamic_cast<const Scoutpost*>(pStructure);
@@ -406,6 +449,7 @@ bool Player::doUpgradeScoutpost(const StructureBase* pStructure, int spendable) 
 }
 
 void Player::doPlaceOrder(const StarPort* pStarport) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pStarport->getOwner() == getHouse() && pStarport->isActive()) {
         const_cast<StarPort*>(pStarport)->doPlaceOrder();
     } else {
@@ -414,6 +458,7 @@ void Player::doPlaceOrder(const StarPort* pStarport) const {
 }
 
 bool Player::doPlaceStructure(const ConstructionYard* pConstYard, int x, int y) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pConstYard->getOwner() == getHouse() && pConstYard->isActive()) {
         return const_cast<ConstructionYard*>(pConstYard)->doPlaceStructure(x, y);
     } else {
@@ -423,12 +468,14 @@ bool Player::doPlaceStructure(const ConstructionYard* pConstYard, int x, int y) 
 }
 
 void Player::doMoveOwnUnitsOffPlot(const ConstructionYard* pConstYard, Uint32 itemID, int x, int y) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pConstYard->getOwner() == getHouse() && pConstYard->isActive()) {
         const_cast<ConstructionYard*>(pConstYard)->moveOwnUnitsOffPlot(itemID, x, y, true);
     }
 }
 
 bool Player::doReservePlacement(const ConstructionYard* pConstYard, Uint32 itemID, int x, int y) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     // CMD_BUILDER_RESERVE_PLACEMENT's executor: the match rule first, then the yard's own checks.
     if(!currentGame->getGameInitSettings().getGameOptions().planBuildingSites) return false;
     if(pConstYard->getOwner() != getHouse() || !pConstYard->isActive()) {
@@ -439,6 +486,7 @@ bool Player::doReservePlacement(const ConstructionYard* pConstYard, Uint32 itemI
 }
 
 bool Player::doCancelReservation(const ConstructionYard* pConstYard, Uint32 reservationID) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     // CMD_BUILDER_CANCEL_RESERVATION's executor.
     if(pConstYard->getOwner() != getHouse() || !pConstYard->isActive()) {
         logWarn("The player '%s' tries to cancel a plan in a construction yard he doesn't own or that is inactive!\n", playername.c_str());
@@ -448,10 +496,12 @@ bool Player::doCancelReservation(const ConstructionYard* pConstYard, Uint32 rese
 }
 
 bool Player::doBuyCityAirplane(const Airport* airport) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     return airport->getOwner() == getHouse() && airport->isActive() && const_cast<Airport*>(airport)->buyAirplane();
 }
 
 void Player::doSpecialWeapon(const Palace* pPalace) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pPalace->getOwner() == getHouse() && pPalace->isActive()) {
         const_cast<Palace*>(pPalace)->doSpecialWeapon();
     } else {
@@ -460,15 +510,19 @@ void Player::doSpecialWeapon(const Palace* pPalace) const {
 }
 
 Coord Player::findNuclearMissileTarget() const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
+    auto& authority = currentGame->getQuantBotMissionAuthority();
     const int team = getHouse()->getTeamID();
     const StructureBase* best = nullptr;
     int bestScore = -1;
     for (const auto* plant : getStructureList()) {
+        if (!authority.allowsTarget(*currentGame, *plant, *plant, team)) continue;
         if (plant->getItemID() != Structure_NuclearPlant || !plant->isActive() || plant->getHealth() <= 0
             || plant->getOwner()->getTeamID() == team || !plant->isVisible(team)) continue;
         int score = 0;
         const Coord center = plant->getCenterPoint();
         for (const auto* nearby : getStructureList()) {
+            if (!authority.allowsTarget(*currentGame, *nearby, *nearby, team)) continue;
             if (nearby == plant || nearby->getOwner()->getTeamID() == team || !nearby->isVisible(team)
                 || !nearby->isActive() || nearby->getHealth() <= 0) continue;
             const Coord pos = nearby->getCenterPoint();
@@ -489,6 +543,7 @@ Coord Player::findNuclearMissileTarget() const {
 }
 
 bool Player::doSpiceBloom(const Sandworm* worm, int x, int y) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(worm->getOwner() == getHouse() && worm->isActive()) {
         return const_cast<Sandworm*>(worm)->doSpiceBloom(x, y);
     }
@@ -497,6 +552,7 @@ bool Player::doSpiceBloom(const Sandworm* worm, int x, int y) const {
 }
 
 void Player::doLaunchDeathhand(const Palace* pPalace, int x, int y) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pPalace->getOwner() == getHouse() && pPalace->isActive()) {
         const_cast<Palace*>(pPalace)->doLaunchDeathhand(x, y);
     } else {
@@ -505,6 +561,7 @@ void Player::doLaunchDeathhand(const Palace* pPalace, int x, int y) const {
 }
 
 void Player::doAttackObject(const TurretBase* pTurret, const ObjectBase* pTargetObject) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pTurret->getOwner() == getHouse() && pTurret->isActive()) {
         const_cast<TurretBase*>(pTurret)->doAttackObject(pTargetObject);
     } else {
@@ -516,6 +573,7 @@ void Player::doAttackObject(const TurretBase* pTurret, const ObjectBase* pTarget
 
 
 void Player::doMove2Pos(const UnitBase* pUnit, int x, int y, bool bForced, const char* caller) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pUnit->getOwner() == getHouse() && pUnit->isActive()) {
         if(garrisonBound(pUnit, "move", caller)) return;
         if(saboteurRefuses(pUnit, "move", caller)) return;
@@ -528,6 +586,7 @@ void Player::doMove2Pos(const UnitBase* pUnit, int x, int y, bool bForced, const
 }
 
 void Player::doHuntToward(const UnitBase* pUnit, int x, int y, const char* caller) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pUnit->getOwner() == getHouse() && pUnit->isActive()) {
         if(garrisonBound(pUnit, "hunt_toward", caller)) return;
         if(saboteurRefuses(pUnit, "hunt_toward", caller)) return;
@@ -576,6 +635,7 @@ int Player::aiFormationShape() {
 
 void Player::doFormationMove(const std::vector<const UnitBase*>& units, int x, int y, bool bForced, int shape,
                              const char* caller) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     const auto own = ownActiveUnits(units, getHouse(), "formation_move", caller, false);
     const auto plan = shape == QuantBotConfig::kWaveFormationNone ? FormationPlanner::Plan()
         : FormationOrders::planGroup(own, Coord(x, y), FormationPlanner::shapeFromId(shape));
@@ -598,6 +658,7 @@ void Player::doFormationMove(const std::vector<const UnitBase*>& units, int x, i
 
 void Player::doFormationHuntToward(const std::vector<const UnitBase*>& units, int x, int y, int shape,
                                    const char* caller) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     const auto own = ownActiveUnits(units, getHouse(), "formation_hunt", caller, false);
     const auto plan = shape == QuantBotConfig::kWaveFormationNone ? FormationPlanner::Plan()
         : FormationOrders::planGroup(own, Coord(x, y), FormationPlanner::shapeFromId(shape));
@@ -620,6 +681,7 @@ void Player::doFormationHuntToward(const std::vector<const UnitBase*>& units, in
 }
 
 void Player::doFormUp(const std::vector<const UnitBase*>& units, const char* caller) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     std::vector<UnitBase*> members;
     for(const UnitBase* unit : ownActiveUnits(units, getHouse(), "form_up", caller, true))
         if(FormationOrders::eligible(unit)) members.push_back(const_cast<UnitBase*>(unit));
@@ -628,10 +690,12 @@ void Player::doFormUp(const std::vector<const UnitBase*>& units, const char* cal
 }
 
 void Player::doMove2Object(const UnitBase* pUnit, const ObjectBase* pTargetObject, const char* caller) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pUnit->getOwner() == getHouse() && pUnit->isActive()) {
         if(garrisonBound(pUnit, "move_to_object", caller)) return;
         if(saboteurRefuses(pUnit, "move_to_object", caller)) return;
         const_cast<UnitBase*>(pUnit)->leaveFormation();
+        if(issueReconForUnseenTarget(pUnit, pTargetObject)) return;
         const_cast<UnitBase*>(pUnit)->doMove2Object(pTargetObject);
     } else {
         logWarn("The player '%s' tries to move a unit (to an object) he doesn't own or that is inactive!\n", playername.c_str());
@@ -640,6 +704,7 @@ void Player::doMove2Object(const UnitBase* pUnit, const ObjectBase* pTargetObjec
 }
 
 void Player::doAttackPos(const UnitBase* pUnit, int x, int y, bool bForced, const char* caller) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pUnit->getOwner() == getHouse() && pUnit->isActive()) {
         if(garrisonBound(pUnit, "attack_pos", caller)) return;
         if(saboteurRefuses(pUnit, "attack_position", caller)) return;
@@ -652,10 +717,12 @@ void Player::doAttackPos(const UnitBase* pUnit, int x, int y, bool bForced, cons
 }
 
 void Player::doAttackObject(const UnitBase* pUnit, const ObjectBase* pTargetObject, bool bForced, const char* caller) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pUnit->getOwner() == getHouse() && pUnit->isActive()) {
         if(garrisonBound(pUnit, "attack_object", caller)) return;
         if(saboteurRefuses(pUnit, "attack_object", caller)) return;
         const_cast<UnitBase*>(pUnit)->leaveFormation();
+        if(issueReconForUnseenTarget(pUnit, pTargetObject)) return;
         const_cast<UnitBase*>(pUnit)->doAttackObject(pTargetObject, bForced);
         if(dynamic_cast<const HumanPlayer*>(this) == nullptr)
             const_cast<UnitBase*>(pUnit)->tryCaptureZoneTarget();
@@ -666,6 +733,7 @@ void Player::doAttackObject(const UnitBase* pUnit, const ObjectBase* pTargetObje
 }
 
 void Player::doSetAttackMode(const UnitBase* pUnit, ATTACKMODE attackMode, const char* caller) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pUnit->getOwner() == getHouse() && pUnit->isActive()) {
         if(garrisonBound(pUnit, "attack_mode", caller)) return;
         if(saboteurRefuses(pUnit, "attack_mode", caller)) return;
@@ -678,6 +746,7 @@ void Player::doSetAttackMode(const UnitBase* pUnit, ATTACKMODE attackMode, const
 }
 
 void Player::doStartDevastate(const Devastator* pDevastator) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pDevastator->getOwner() == getHouse() && pDevastator->isActive()) {
         const_cast<Devastator*>(pDevastator)->doStartDevastate();
     } else {
@@ -687,6 +756,7 @@ void Player::doStartDevastate(const Devastator* pDevastator) const {
 }
 
 void Player::doReturn(const Harvester* pHarvester) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pHarvester->getOwner() == getHouse() && pHarvester->isActive()) {
         const_cast<Harvester*>(pHarvester)->leaveFormation();
         const_cast<Harvester*>(pHarvester)->doReturn();
@@ -697,8 +767,10 @@ void Player::doReturn(const Harvester* pHarvester) const {
 }
 
 void Player::doCaptureStructure(const InfantryBase* pInfantry, const StructureBase* pTargetStructure) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pInfantry->getOwner() == getHouse() && pInfantry->isActive()) {
         const_cast<InfantryBase*>(pInfantry)->leaveFormation();
+        if(issueReconForUnseenTarget(pInfantry, pTargetStructure)) return;
         const_cast<InfantryBase*>(pInfantry)->doCaptureStructure(pTargetStructure);
     } else {
         logWarn("The player '%s' tries to capture with a unit he doesn't own or that is inactive!\n", playername.c_str());
@@ -707,6 +779,7 @@ void Player::doCaptureStructure(const InfantryBase* pInfantry, const StructureBa
 }
 
 bool Player::doDeploy(const MCV* pMCV) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pMCV->getOwner() == getHouse() && pMCV->isActive()) {
         return const_cast<MCV*>(pMCV)->doDeploy();
     } else {
@@ -717,6 +790,7 @@ bool Player::doDeploy(const MCV* pMCV) const {
 
 
 bool Player::doRequestCarryallDrop(const GroundUnit* pGroundUnit, const char* caller) const {
+    const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pGroundUnit->getOwner() == getHouse() && pGroundUnit->isActive()) {
         if(saboteurRefuses(pGroundUnit, "carryall", caller)) return false;
         if(garrisonBound(pGroundUnit, "carryall", caller)) return false;

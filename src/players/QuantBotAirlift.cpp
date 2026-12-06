@@ -85,13 +85,32 @@ int unitPrice(const UnitBase* unit) {
 }
 
 /// A vehicle a Carryall manoeuvre may move: a live, standing fighter that nothing else carries.
-bool liftable(const UnitBase* unit, const House* house) {
+bool liftable(const UnitBase* unit, const House* house, bool checkRepairTarget = true) {
     if (!unit || unit->getOwner() != house || !unit->isAGroundUnit() || unit->isInfantry()) return false;
     if (!mobileCombatItem(unit->getItemID()) || !unit->isActive() || unit->isPickedUp() || unit->getHealth() <= 0) return false;
     const auto* ground = static_cast<const GroundUnit*>(unit);
     if (ground->isAwaitingPickup() || ground->hasBookedCarrier()) return false;
+    if (!checkRepairTarget) return true;
     const auto* target = unit->getTarget();
     return !(target && target->getItemID() == Structure_RepairYard && target->getOwner() == house);
+}
+
+Coord contactPoint(const QuantBotKnowledge::Contact& contact, Coord from) {
+    return Coord(std::clamp(from.x, contact.location.x, contact.location.x + contact.size.x - 1),
+                 std::clamp(from.y, contact.location.y, contact.location.y + contact.size.y - 1));
+}
+
+bool knownGroundOccupied(const Map& map, Coord at, const QuantBotKnowledge::Team& knowledge, int team) {
+    if (knowledge.hasKnownBuildingAt(at)) return true;
+    const auto* tile = map.getTile(at);
+    const auto known = [&](Uint32 id) {
+        const auto* object = currentGame->getObjectManager().getObject(id);
+        return object && ((object->getOwner() && object->getOwner()->getTeamID() == team)
+            || QuantBotKnowledge::currentlyObserves(*object, map, team));
+    };
+    for (const Uint32 id : tile->getNonInfantryGroundObjectList()) if (known(id)) return true;
+    for (const Uint32 id : tile->getInfantryList()) if (known(id)) return true;
+    return false;
 }
 } // namespace
 
@@ -103,7 +122,28 @@ bool QuantBot::airliftActive() const {
             || force.airliftPerimeterDrop || force.airliftBaseDefence || force.airliftHarvesterDefence || force.airliftColonists);
 }
 
-bool QuantBot::airliftable(const UnitBase* unit) const { return liftable(unit, getHouse()); }
+bool QuantBot::airliftOrdersAllowed(const UnitBase* unit) const {
+    if (!honestEnemyKnowledgeActive()) return true;
+    if (!defenceOrdersAllowed(unit)) return false;
+    if (!unit->isAGroundUnit()) return true;
+    const auto* ground = static_cast<const GroundUnit*>(unit);
+    const auto* carrier = unit->isPickedUp()
+        ? dynamic_cast<const UnitBase*>(unit->getTarget()) : ground->getCarrier();
+    return !carrier || defenceOrdersAllowed(carrier);
+}
+
+bool QuantBot::airliftable(const UnitBase* unit) const {
+    const bool honest = honestEnemyKnowledgeActive();
+    if (!liftable(unit, getHouse(), !honest)) return false;
+    if (honest) {
+        if (!airliftOrdersAllowed(unit)) return false;
+        const auto* mission = currentGame->getQuantBotMissionAuthority().find(unit->getObjectID());
+        if (mission) for (const auto* structure : getStructureList())
+            if (structure->getOwner() == getHouse() && structure->getObjectID() == mission->target
+                && structure->getItemID() == Structure_RepairYard) return false;
+    }
+    return true;
+}
 
 bool QuantBot::airliftHarvesterDropActive() const {
     const auto& force = botConfig().force;
@@ -155,6 +195,7 @@ bool QuantBot::orderAirlift(const UnitBase* unit, Coord drop, AirliftKind kind, 
     if (!unit || !unit->isAGroundUnit() || !getMap().tileExists(drop)) return false;
     if (kind==AirliftKind::Colonist && (!botConfig().force.airliftColonists
         || !getGameInitSettings().getGameOptions().manualCarryallDrops || unit->getItemID()!=Unit_MCV)) return false;
+    if (!airliftOrdersAllowed(unit)) return false;
     const auto* ground = static_cast<const GroundUnit*>(unit);
     const ATTACKMODE before = unit->getAttackMode();
     doMove2Pos(unit, drop.x, drop.y, true);
@@ -179,7 +220,7 @@ bool QuantBot::orderAirlift(const UnitBase* unit, Coord drop, AirliftKind kind, 
 }
 
 void QuantBot::releaseAirliftJob(const UnitBase* unit, const AirliftJob& job) {
-    if (!unit || !unit->isActive() || unit->isPickedUp()) return;
+    if (!unit || !unit->isActive() || unit->isPickedUp() || !airliftOrdersAllowed(unit)) return;
     const bool strike = job.kind == AirliftKind::Rear || job.kind == AirliftKind::Flank;
     if (strike && airliftDrop.target.isValid()) doHuntToward(unit, airliftDrop.target.x, airliftDrop.target.y);
     else if (strike) doSetAttackMode(unit, HUNT);
@@ -216,6 +257,30 @@ void QuantBot::trackAirliftJobs() {
             else if (!job.lifted && job.kind!=AirliftKind::ColonistGround && job.kind!=AirliftKind::ColonistPreparing) ++airliftStats.lostWaiting;
             it = airliftJobs.erase(it);
             continue;
+        }
+        if (!airliftOrdersAllowed(unit)) {
+            // A takeover relinquishes only our records, never the native order or booking.
+            if (job.kind >= AirliftKind::Colonist) {
+                reservedStructures.erase(job.objective);
+                heldWithoutSiteSince.erase(job.objective);
+            }
+            it = airliftJobs.erase(it);
+            continue;
+        }
+        if (job.kind == AirliftKind::Defence && honestEnemyKnowledgeActive()) {
+            if (!defenceContact(job.objective) && !unit->isPickedUp()) {
+                if (job.lifted && !job.landed && unit->isActive()) ++airliftStats.landed;
+                const auto* ground = static_cast<const GroundUnit*>(unit);
+                if (ground->isAwaitingPickup() || ground->hasBookedCarrier())
+                    const_cast<GroundUnit*>(ground)->cancelCarryallPickup();
+                if (unit->isActive()) {
+                    doMove2Pos(unit, unit->getX(), unit->getY(), false);
+                    doSetAttackMode(unit, AREAGUARD);
+                }
+                ++airliftStats.cancelled;
+                it = airliftJobs.erase(it);
+                continue;
+            }
         }
         if (job.kind==AirliftKind::ColonistGround || job.kind==AirliftKind::ColonistPreparing) {
             // Automatic engine rescue remains possible with manual drops off; count actual transport,
@@ -277,8 +342,21 @@ void QuantBot::trackAirliftJobs() {
                 if (job.kind == AirliftKind::Ferry) doSetAttackMode(unit, HUNT);
                 if (job.kind == AirliftKind::Defence) {
                     // Set down beside the fight: the same order and booking a driven defender gets.
-                    const auto* aim = getObject(job.objective);
-                    if (aim && aim->getHealth() > 0 && aim->getOwner()
+                    const bool honest = honestEnemyKnowledgeActive();
+                    if (honest) {
+                        if (const auto* contact = defenceContact(job.objective)) {
+                            const Coord anchor = unit->getLocation();
+                            const auto* aim = observedDefenceTarget(*contact);
+                            doSetAttackMode(unit, AREAGUARD);
+                            if (aim && unit->canAttack(aim)) doAttackObject(unit, aim, !unit->isInAttackRange(aim));
+                            else {
+                                const Coord at = contactPoint(*contact, anchor);
+                                doMove2Pos(unit, at.x, at.y, true);
+                            }
+                            const_cast<UnitBase*>(unit)->setGuardPoint(anchor);
+                            defenceAssignments[unit->getObjectID()] = job.objective;
+                        }
+                    } else if (const auto* aim = getObject(job.objective); aim && aim->getHealth() > 0 && aim->getOwner()
                         && aim->getOwner()->getTeamID() != getHouse()->getTeamID()) {
                         const_cast<UnitBase*>(unit)->setGuardPoint(unit->getLocation());
                         doAttackObject(unit, aim, !unit->isInAttackRange(aim));
@@ -331,15 +409,47 @@ void QuantBot::trackAirliftJobs() {
     }
 }
 
+Coord QuantBot::airliftFrontTarget() const {
+    if (honestEnemyKnowledgeActive()) {
+        const auto& knowledge = knownEnemyKnowledge();
+        const Coord origin = findBaseCentre(getHouse()->getHouseID());
+        const QuantBotKnowledge::Contact* best = nullptr;
+        FixPoint nearest = FixPt32_MAX;
+        // The wave's legacy live front may already have been cleared by hidden
+        // destruction. Derive this manoeuvre's anchor from knowledge alone.
+        for (const auto& [id, contact] : knowledge.contacts) {
+            if (!contact.structure || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())
+                || currentGame->getHouse(contact.owner)->isNatives()) continue;
+            const FixPoint distance = blockDistance(origin, contactPoint(contact, origin));
+            if (distance < nearest) { best = &contact; nearest = distance; }
+        }
+        if (!best) return Coord::Invalid();
+        const Coord centre = knowledge.baseCentre(best->owner);
+        return centre.isValid() ? centre : best->location;
+    }
+    const auto* front = getObject(customWave.front);
+    if (!front || !front->getOwner() || front->getOwner()->isNatives()
+        || front->getOwner()->getTeamID() == getHouse()->getTeamID()) return Coord::Invalid();
+    Coord target = findBaseCentre(front->getOwner()->getHouseID());
+    return target.isValid() ? target : front->getLocation();
+}
+
 QuantBot::AirliftDecline QuantBot::planAirliftDrop() {
     const auto& force = botConfig().force;
     const Uint32 now = getGameCycleCount();
-    const auto* front = getObject(customWave.front);
-    if (!front || !front->getOwner() || front->getOwner()->isNatives()
-        || front->getOwner()->getTeamID() == getHouse()->getTeamID()) return AirliftDecline::Front;
-    const Coord origin = findBaseCentre(getHouse()->getHouseID());
-    Coord target = findBaseCentre(front->getOwner()->getHouseID());
-    if (target.isInvalid()) target = front->getLocation();
+    Coord target, origin;
+    if (honestEnemyKnowledgeActive()) {
+        target = airliftFrontTarget();
+        if (target.isInvalid()) return AirliftDecline::Front;
+        origin = findBaseCentre(getHouse()->getHouseID());
+    } else {
+        const auto* front = getObject(customWave.front);
+        if (!front || !front->getOwner() || front->getOwner()->isNatives()
+            || front->getOwner()->getTeamID() == getHouse()->getTeamID()) return AirliftDecline::Front;
+        origin = findBaseCentre(getHouse()->getHouseID());
+        target = findBaseCentre(front->getOwner()->getHouseID());
+        if (target.isInvalid()) target = front->getLocation();
+    }
     if (origin.isInvalid() || target.isInvalid() || blockDistance(origin, target) < kMinDropTrip) return AirliftDecline::Trip;
     // Measured (smoke batches, 2026-11-23): a house launches one or two waves in thirty minutes
     // and its Carryalls are almost always out with harvesters, so a drop takes every free one.
@@ -352,7 +462,7 @@ QuantBot::AirliftDecline QuantBot::planAirliftDrop() {
     int waveVehicles = 0;
     for (const Uint32 id : customWave.members) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
-        if (!liftable(unit, getHouse()) || airliftJobs.count(id)) continue;
+        if (!airliftable(unit) || airliftJobs.count(id)) continue;
         ++waveVehicles;
         if (unit->getHealth() >= unit->getMaxHealth()) group.push_back(unit);
     }
@@ -371,10 +481,13 @@ QuantBot::AirliftDecline QuantBot::planAirliftDrop() {
     // straight on for the rear, square to the approach for a flank. It must be ground the group
     // can drive from into the base (the front object's terrain region).
     const int region = getMap().vehicleTerrainRegion(group.front()->getLocation());
+    const auto* knowledge = honestEnemyKnowledgeActive() ? &knownEnemyKnowledge() : nullptr;
     const auto standable = [&](Coord p) {
         if (!getMap().tileExists(p)) return false;
         const auto* tile = getMap().getTile(p);
-        if (tile->isMountain() || tile->hasAStructure() || tile->isSpiceBloom() || tile->hasAGroundObject()) return false;
+        if (tile->isMountain() || planningSpiceBloom(p)
+            || (knowledge ? knownGroundOccupied(getMap(), p, *knowledge, getHouse()->getTeamID())
+                          : tile->hasAStructure() || tile->hasAGroundObject())) return false;
         if (region != 0 && getMap().vehicleTerrainRegion(p) != region) return false;
         return dangerAt(p) == 0;
     };
@@ -439,12 +552,18 @@ void QuantBot::updateAirliftDrop() {
     }
     // Sorties: one unit per free Carryall.
     int free = airliftFreeCarryalls();
+    if (honestEnemyKnowledgeActive()) {
+        auto& pending = airliftDrop.pending;
+        pending.erase(std::remove_if(pending.begin(), pending.end(), [&](Uint32 id) {
+            return !airliftOrdersAllowed(dynamic_cast<const UnitBase*>(getObject(id)));
+        }), pending.end());
+    }
     while (free > 0 && !airliftDrop.pending.empty()) {
         const Uint32 id = airliftDrop.pending.front();
         airliftDrop.pending.erase(airliftDrop.pending.begin());
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
         // Hit since the plan: it stays with the wave.
-        if (!liftable(unit, getHouse()) || unit->getHealth() < unit->getMaxHealth()) continue;
+        if (!airliftable(unit) || unit->getHealth() < unit->getMaxHealth()) continue;
         if (orderAirlift(unit, airliftDrop.point, airliftDrop.kind)) --free;
     }
     int flying = 0, landed = 0;
@@ -503,7 +622,7 @@ void QuantBot::updateAirliftRetreat() {
     std::vector<const UnitBase*> fighters;
     for (const Uint32 id : customWave.members) {
         const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
-        if (!liftable(unit, getHouse()) || airliftJobs.count(id) || dangerAt(unit->getLocation()) == 0) continue;
+        if (!airliftable(unit) || airliftJobs.count(id) || dangerAt(unit->getLocation()) == 0) continue;
         fighters.push_back(unit);
     }
     if (fighters.empty()) { ++airliftStats.retreatNoFighter; return; }
@@ -547,7 +666,7 @@ void QuantBot::updateAirliftRescue() {
     int orders = 0;
     for (const auto* unit : getUnitList()) {
         if (free <= 0 || orders >= kRescueOrdersPerPass) break;
-        if (!liftable(unit, getHouse()) || airliftJobs.count(unit->getObjectID())) continue;
+        if (!airliftable(unit) || airliftJobs.count(unit->getObjectID())) continue;
         const Coord at = unit->getLocation();
         if (dangerAt(at) == 0 || blockDistance(at, base) < kRescueHomeTiles) continue;
         const bool damaged = force.airliftRescueHealth > 0
@@ -583,11 +702,7 @@ void QuantBot::updateAirliftFerry() {
     if (customWave.launched == 0 || int(customWave.members.size()) < kFerryMinWave) return;
     int free = airliftFreeCarryalls();
     if (free <= 0) return;
-    const auto* front = getObject(customWave.front);
-    if (!front || !front->getOwner() || front->getOwner()->isNatives()
-        || front->getOwner()->getTeamID() == getHouse()->getTeamID()) return;
-    Coord target = findBaseCentre(front->getOwner()->getHouseID());
-    if (target.isInvalid()) target = front->getLocation();
+    const Coord target = airliftFrontTarget();
     if (target.isInvalid()) return;
     struct Member { const UnitBase* unit; int distance; };
     std::vector<Member> members;
@@ -612,7 +727,7 @@ void QuantBot::updateAirliftFerry() {
         const auto* unit = it->unit;
         // Whole units only (a Carryall takes a damaged one to a Repair Yard instead), and none
         // that is fighting where it stands.
-        if (!liftable(unit, getHouse()) || unit->getHealth() < unit->getMaxHealth()) continue;
+        if (!airliftable(unit) || unit->getHealth() < unit->getMaxHealth()) continue;
         if (dangerAt(unit->getLocation()) != 0 || blockDistance(unit->getLocation(), point) < kFerryGap) continue;
         if (!orderAirlift(unit, point, AirliftKind::Ferry)) continue;
         --free;
@@ -630,13 +745,28 @@ bool QuantBot::airliftRetreatByAir(const UnitBase* unit, Coord destination) {
     return true;
 }
 
-bool QuantBot::airliftDefender(const UnitBase* unit, const ObjectBase* aim, bool worker) {
+bool QuantBot::airliftDefender(const UnitBase* unit, Uint32 objective, bool worker) {
     const auto& force = botConfig().force;
     if (gameMode != GameMode::Custom || !(worker ? force.airliftHarvesterDefence : force.airliftBaseDefence)) return false;
-    if (!aim || aim->isAFlyingUnit() || !getMap().tileExists(aim->getLocation())) return false;
+    const bool honest = honestEnemyKnowledgeActive();
+    Coord contact = Coord::Invalid();
+    const QuantBotKnowledge::Team* knowledge = nullptr;
+    if (honest) {
+        knowledge = &knownEnemyKnowledge();
+        if (!defenceOrdersAllowed(unit)) return false;
+        const auto found = knowledge->contacts.find(objective);
+        if (found == knowledge->contacts.end()
+            || (!found->second.structure && !found->second.groundFighter)
+            || !QuantBotKnowledge::retained(found->second, getGameCycleCount())
+            || !QuantBotKnowledge::hostile(found->second, *currentGame, getHouse()->getTeamID())) return false;
+        contact = found->second.location;
+    } else {
+        const auto* aim = getObject(objective);
+        if (!aim || aim->isAFlyingUnit() || !getMap().tileExists(aim->getLocation())) return false;
+        contact = aim->getLocation();
+    }
     // Whole units only: a Carryall takes a damaged one to a Repair Yard instead.
     if (!airliftable(unit) || airliftJobs.count(unit->getObjectID()) || unit->getHealth() < unit->getMaxHealth()) return false;
-    const Coord contact = aim->getLocation();
     if (blockDistance(unit->getLocation(), contact) < kDefenceLiftTiles || airliftFreeCarryalls() <= 0) return false;
     // Set down four tiles short of the attacker, on the defender's side of it.
     const int dx = unit->getLocation().x - contact.x, dy = unit->getLocation().y - contact.y;
@@ -650,26 +780,49 @@ bool QuantBot::airliftDefender(const UnitBase* unit, const ObjectBase* aim, bool
                 const Coord p = centre + Coord(ox, oy);
                 if (!getMap().tileExists(p)) continue;
                 const auto* tile = getMap().getTile(p);
-                if (tile->isMountain() || tile->hasAStructure() || tile->isSpiceBloom() || tile->hasAGroundObject()) continue;
+                if (tile->isMountain() || planningSpiceBloom(p)
+                    || (knowledge ? knownGroundOccupied(getMap(), p, *knowledge, getHouse()->getTeamID())
+                                  : tile->hasAStructure() || tile->hasAGroundObject())) continue;
                 point = p;
             }
-    if (point.isInvalid() || !orderAirlift(unit, point, AirliftKind::Defence, aim->getObjectID())) return false;
+    if (point.isInvalid() || !orderAirlift(unit, point, AirliftKind::Defence, objective)) return false;
     ++(worker ? airliftStats.harvesterDefenceLifts : airliftStats.baseDefenceLifts);
     return true;
 }
 
-const ObjectBase* QuantBot::airliftRaidTarget(AirliftKind kind, Coord near, int maxTiles) const {
-    // An enemy harvester, or the dearest enemy building, that no observed enemy weapon covers
-    // (the tactical danger map is 0 on it). True positions, as the ground harvester raid uses.
+QuantBotKnowledge::Contact QuantBot::airliftRaidTarget(AirliftKind kind, Coord near, int maxTiles) const {
     const int team = getHouse()->getTeamID();
-    const ObjectBase* best = nullptr;
-    int bestPrice = -1, bestDistance = 0;
+    QuantBotKnowledge::Contact best;
+    int64_t bestPrice = -1;
+    int bestDistance = 0;
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            if (!QuantBotKnowledge::retained(contact, getGameCycleCount())
+                || !QuantBotKnowledge::hostile(contact, *currentGame, team)
+                || currentGame->getHouse(contact.owner)->isNatives()) continue;
+            if (kind == AirliftKind::HarvesterRaid) {
+                if (contact.structure || contact.item != Unit_Harvester) continue;
+            } else if (!contact.structure || contact.armed || contact.item == Structure_Wall) continue;
+            const Coord at = contactPoint(contact, near);
+            if (!getMap().tileExists(at) || dangerAt(contact.location, contact.size) != 0) continue;
+            const int distance = blockDistance(near, at).lround();
+            if (maxTiles > 0 && distance > maxTiles) continue;
+            const int64_t price = kind == AirliftKind::HarvesterRaid ? 0 : contact.value;
+            if (best.id != NONE_ID && (price < bestPrice || (price == bestPrice && (distance > bestDistance
+                || (distance == bestDistance && id > best.id))))) continue;
+            best = contact; bestPrice = price; bestDistance = distance;
+        }
+        return best;
+    }
     const auto consider = [&](const ObjectBase* object, int price, Coord at) {
         const int distance = blockDistance(near, at).lround();
         if (maxTiles > 0 && distance > maxTiles) return;
-        if (best && (price < bestPrice || (price == bestPrice && (distance > bestDistance
-            || (distance == bestDistance && object->getObjectID() > best->getObjectID()))))) return;
-        best = object; bestPrice = price; bestDistance = distance;
+        if (best.id != NONE_ID && (price < bestPrice || (price == bestPrice && (distance > bestDistance
+            || (distance == bestDistance && object->getObjectID() > best.id))))) return;
+        best.id = object->getObjectID(); best.item = object->getItemID();
+        best.location = object->getLocation();
+        best.size = object->isAStructure() ? static_cast<const StructureBase*>(object)->getStructureSize() : Coord(1, 1);
+        bestPrice = price; bestDistance = distance;
     };
     const auto hostile = [&](const ObjectBase* object) {
         return object->getOwner() && !object->getOwner()->isNatives() && object->getOwner()->isAlive()
@@ -719,10 +872,11 @@ bool QuantBot::planAirliftRaid() {
         const int pa = unitPrice(a), pb = unitPrice(b);
         return pa != pb ? pa > pb : a->getObjectID() < b->getObjectID();
     });
-    const ObjectBase* target = airliftRaidTarget(kind, base, 0);
-    const Coord at = target ? target->getClosestPoint(base) : Coord::Invalid();
+    const auto target = airliftRaidTarget(kind, base, 0);
+    const Coord at = target.id != NONE_ID ? contactPoint(target, base) : Coord::Invalid();
+    const auto* knowledge = honestEnemyKnowledgeActive() ? &knownEnemyKnowledge() : nullptr;
     Coord point = Coord::Invalid();
-    if (target && blockDistance(base, at) >= kMinDropTrip)
+    if (target.id != NONE_ID && blockDistance(base, at) >= kMinDropTrip)
         for (int ring = 1; ring <= 4 && point.isInvalid(); ++ring)
             for (int oy = -ring; oy <= ring && point.isInvalid(); ++oy)
                 for (int ox = -ring; ox <= ring && point.isInvalid(); ++ox) {
@@ -730,7 +884,9 @@ bool QuantBot::planAirliftRaid() {
                     const Coord p = at + Coord(ox, oy);
                     if (!getMap().tileExists(p) || dangerAt(p) != 0) continue;
                     const auto* tile = getMap().getTile(p);
-                    if (tile->isMountain() || tile->hasAStructure() || tile->isSpiceBloom() || tile->hasAGroundObject()) continue;
+                    if (tile->isMountain() || planningSpiceBloom(p)
+                        || (knowledge ? knownGroundOccupied(getMap(), p, *knowledge, getHouse()->getTeamID())
+                                      : tile->hasAStructure() || tile->hasAGroundObject())) continue;
                     point = p;
                 }
     if (point.isInvalid()) {
@@ -743,13 +899,13 @@ bool QuantBot::planAirliftRaid() {
     airliftRaid.kind = kind;
     airliftRaid.point = point;
     airliftRaid.target = at;
-    airliftRaid.objective = target->getObjectID();
+    airliftRaid.objective = target.id;
     airliftRaid.planned = now;
     const int size = std::min(int(group.size()), force.airliftRaidGroup);
     for (int i = 0; i < size; ++i) airliftRaid.pending.push_back(group[i]->getObjectID());
     ++(harvesters ? airliftStats.harvesterRaids : airliftStats.perimeterRaids);
     traceDecision("airlift_raid", AITelemetry::Record().set("kind", harvesters ? "harvester" : "perimeter")
-        .set("units", size).set("target", int(target->getObjectID())).set("target_item", int(target->getItemID()))
+        .set("units", size).set("target", int(target.id)).set("target_item", int(target.item))
         .set("x", point.x).set("y", point.y));
     return true;
 }
@@ -759,8 +915,23 @@ void QuantBot::updateAirliftRaid() {
     if (!(airliftHarvesterDropActive() || force.airliftPerimeterDrop)) return;
     const Uint32 now = getGameCycleCount();
     if (!airliftRaid.point.isValid() && !planAirliftRaid()) return;
-    const auto* target = getObject(airliftRaid.objective);
-    const bool live = target && target->getHealth() > 0;
+    bool live = false;
+    if (honestEnemyKnowledgeActive()) {
+        const auto& knowledge = knownEnemyKnowledge();
+        const auto found = knowledge.contacts.find(airliftRaid.objective);
+        live = found != knowledge.contacts.end()
+            && QuantBotKnowledge::retained(found->second, now)
+            && QuantBotKnowledge::hostile(found->second, *currentGame, getHouse()->getTeamID());
+    } else {
+        const auto* target = getObject(airliftRaid.objective);
+        live = target && target->getHealth() > 0;
+    }
+    if (honestEnemyKnowledgeActive()) {
+        auto& pending = airliftRaid.pending;
+        pending.erase(std::remove_if(pending.begin(), pending.end(), [&](Uint32 id) {
+            return !airliftOrdersAllowed(dynamic_cast<const UnitBase*>(getObject(id)));
+        }), pending.end());
+    }
     int free = airliftFreeCarryalls();
     while (live && free > 0 && !airliftRaid.pending.empty()) {
         const Uint32 id = airliftRaid.pending.front();
@@ -781,24 +952,50 @@ void QuantBot::updateAirliftRaid() {
 }
 
 bool QuantBot::continueAirliftRaid(const UnitBase* unit, AirliftJob& job) {
+    if (!airliftOrdersAllowed(unit)) return false;
     const Uint32 now = getGameCycleCount();
     const bool fit = unit->getHealth() * 100 >= FixPoint(unit->getMaxHealth()) * 40
         && now - job.ordered < MILLI2CYCLES(180000);
-    const auto* target = getObject(job.objective);
-    const bool live = target && target->getHealth() > 0 && target->getOwner()
-        && target->getOwner()->getTeamID() != getHouse()->getTeamID()
-        && (!target->isAUnit() || (target->isActive() && !static_cast<const UnitBase*>(target)->isPickedUp()));
-    if (fit && live) {
-        // The engine lets go of a forced target that drives out of reach; a raider does not.
-        if (unit->getTarget() != target) doAttackObject(unit, target, true);
-        return true;
-    }
-    if (fit) {
-        if (const auto* next = airliftRaidTarget(job.kind, unit->getLocation(), kRaidNextTiles)) {
-            job.objective = next->getObjectID();
-            doAttackObject(unit, next, true);
-            ++airliftStats.raidRetargets;
+    if (honestEnemyKnowledgeActive()) {
+        const auto& knowledge = knownEnemyKnowledge();
+        auto found = knowledge.contacts.find(job.objective);
+        QuantBotKnowledge::Contact target;
+        if (found != knowledge.contacts.end()
+            && QuantBotKnowledge::retained(found->second, now)
+            && QuantBotKnowledge::hostile(found->second, *currentGame, getHouse()->getTeamID()))
+            target = found->second;
+        if (fit && target.id == NONE_ID) {
+            target = airliftRaidTarget(job.kind, unit->getLocation(), kRaidNextTiles);
+            if (target.id != NONE_ID) { job.objective = target.id; ++airliftStats.raidRetargets; }
+        }
+        if (fit && target.id != NONE_ID) {
+            const auto* observed = getObject(target.id);
+            if (observed && currentlyObserves(observed, getHouse()->getTeamID())) {
+                if (unit->getTarget() != observed) doAttackObject(unit, observed, true);
+            } else {
+                const Coord at = contactPoint(target, unit->getLocation());
+                if (unit->getDestination() != at || !unit->wasForced()) doMove2Pos(unit, at.x, at.y, true);
+            }
             return true;
+        }
+    } else {
+        const auto* target = getObject(job.objective);
+        const bool live = target && target->getHealth() > 0 && target->getOwner()
+            && target->getOwner()->getTeamID() != getHouse()->getTeamID()
+            && (!target->isAUnit() || (target->isActive() && !static_cast<const UnitBase*>(target)->isPickedUp()));
+        if (fit && live) {
+            // The engine lets go of a forced target that drives out of reach; a raider does not.
+            if (unit->getTarget() != target) doAttackObject(unit, target, true);
+            return true;
+        }
+        if (fit) {
+            const auto next = airliftRaidTarget(job.kind, unit->getLocation(), kRaidNextTiles);
+            if (next.id != NONE_ID) {
+                job.objective = next.id;
+                doAttackObject(unit, getObject(next.id), true);
+                ++airliftStats.raidRetargets;
+                return true;
+            }
         }
     }
     // Done, hurt, or out for three minutes: home, by Carryall when one is free.
@@ -840,18 +1037,30 @@ bool QuantBot::airliftHolds(Uint32 id) const {
 Coord QuantBot::colonistTurretSite(Coord yard,Uint32 supplier) const {
     Coord best=Coord::Invalid();int bestEnemy=std::numeric_limits<int>::max(),bestGap=std::numeric_limits<int>::max();
     const auto rocketCover=rocketTurretCover();  // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h)
+    const auto* knowledge = honestEnemyKnowledgeActive() ? &knownEnemyKnowledge() : nullptr;
     for (int y=yard.y-2;y<=yard.y+3;++y) for (int x=yard.x-2;x<=yard.x+3;++x) {
         const Coord at(x,y);
         if (!getMap().tileExists(at) || (x>=yard.x && x<yard.x+2 && y>=yard.y && y<yard.y+2)) continue;
         if (rocketTurretRangeBans(at,Coord(1,1),Structure_RocketTurret,rocketCover.get())) continue;
         const auto* tile=getMap().getTile(at);
-        if (!tile->isRock() || tile->isMountain() || tile->hasAGroundObject() || tile->hasCityZone()) continue;
+        const int owner = tile->getOwner();
+        const bool knownLand = !knowledge || (owner >= 0 && owner < NUM_HOUSES && getHouse(owner)
+                && getHouse(owner)->getTeamID() == getHouse()->getTeamID())
+            || (tile->isExploredByTeam(getHouse()->getTeamID()) && !tile->isFoggedByTeam(getHouse()->getTeamID()));
+        if (!tile->isRock() || tile->isMountain() || (knownLand && tile->hasCityZone())
+            || (knowledge ? knownGroundOccupied(getMap(), at, *knowledge, getHouse()->getTeamID())
+                          : tile->hasAGroundObject())) continue;
         bool reserved=false;
         for (const auto& entry:plannedStructures())
             if (entry.first!=supplier && entry.second.location==at) {reserved=true;break;}
         if (reserved) continue;
         int enemyGap=std::numeric_limits<int>::max();
-        for (const auto* enemy:getStructureList())
+        if (knowledge) {
+            for (const auto& [id, enemy] : knowledge->contacts)
+                if (enemy.structure && QuantBotKnowledge::retained(enemy, getGameCycleCount())
+                    && QuantBotKnowledge::hostile(enemy, *currentGame, getHouse()->getTeamID()))
+                    enemyGap = std::min(enemyGap, blockDistance(at, contactPoint(enemy, at)).lround());
+        } else for (const auto* enemy:getStructureList())
             if (enemy->getOwner() && enemy->getOwner()->getTeamID()!=getHouse()->getTeamID() && enemy->getHealth()>0)
                 enemyGap=std::min(enemyGap,blockDistance(at,enemy->getClosestPoint(at)).lround());
         const int gap=blockDistance(at,yard).lround();
@@ -879,7 +1088,7 @@ void QuantBot::releaseColonistTurret(const AirliftJob& job) {
 
 bool QuantBot::prepareColonistTrip(const MCV* mcv,Coord site) {
     if (!botConfig().force.airliftColonists || gameMode!=GameMode::Custom || !currentGame->isCitySimEnabled()
-        || !mcv || !site.isValid()) return false;
+        || !mcv || !site.isValid() || !airliftOrdersAllowed(mcv)) return false;
     const Uint32 id=mcv->getObjectID(),now=getGameCycleCount();
     auto found=airliftJobs.find(id);
     if (found==airliftJobs.end() && onOwnRockFormation(site)) return false;
@@ -937,6 +1146,7 @@ bool QuantBot::buildColonistTransport(BuildPass& pass,BuilderTurn& turn) {
         || turn.pBuilder->getProductionQueueSize()>0
         || turn.pBuilder->isUpgrading() || turn.pBuilder->isOnHold()) return false;
     for (const auto& entry:airliftJobs) if (entry.second.kind==AirliftKind::ColonistGround || entry.second.kind==AirliftKind::ColonistPreparing) {
+        if (!airliftOrdersAllowed(dynamic_cast<const UnitBase*>(getObject(entry.first)))) continue;
         const bool port=turn.pBuilder->getItemID()==Structure_StarPort;
         if (port && (!static_cast<const StarPort*>(turn.pBuilder)->okToOrder()
             || getHouse()->getChoam().getNumAvailable(Unit_Carryall)<=0)) return false;
@@ -957,6 +1167,13 @@ bool QuantBot::buildColonistTurret(BuildPass& pass,BuilderTurn& turn) {
     for (auto it=airliftJobs.begin();it!=airliftJobs.end();++it) {
         auto& job=it->second;
         if (job.kind<AirliftKind::Colonist || job.objective!=turn.pBuilder->getObjectID()) continue;
+        if (job.kind != AirliftKind::ColonyTurret
+            && !airliftOrdersAllowed(dynamic_cast<const UnitBase*>(getObject(it->first)))) {
+            reservedStructures.erase(job.objective);
+            heldWithoutSiteSince.erase(job.objective);
+            airliftJobs.erase(it);
+            return false;
+        }
         const Uint32 now=getGameCycleCount();
         // Reserve the yard's next empty turn; ordinary paid home work finishes first.
         if (job.kind==AirliftKind::ColonistPreparing && turn.pBuilder->getProductionQueueSize()>0) return false;
@@ -1006,15 +1223,42 @@ bool QuantBot::buildColonistTurret(BuildPass& pass,BuilderTurn& turn) {
             && (!getHouse()->hasPower() || !hasPowerBufferForTurret(pass))) return true;
         Coord at=Coord::Invalid();
         if (const auto reserved=reservedStructures.find(job.objective);reserved!=reservedStructures.end()) at=reserved->second.location;
-        if (!at.isValid() || !getMap().okayToPlaceStructure(at.x,at.y,1,1,false,getHouse(),false,Structure_RocketTurret))
-            at=colonistTurretSite(job.drop,job.objective);
-        if (!at.isValid() || !getMap().okayToPlaceStructure(at.x,at.y,1,1,false,getHouse(),false,Structure_RocketTurret)
-            || rocketTurretRangeBans(at,Coord(1,1),Structure_RocketTurret)) return true;
+        if (honestEnemyKnowledgeActive()) {
+            const auto& knowledge = knownEnemyKnowledge();
+            const int team = getHouse()->getTeamID();
+            const auto knownPlaceable = [&](Coord site) {
+                if (!getMap().tileExists(site)) return false;
+                const auto* tile = getMap().getTile(site);
+                const int owner = tile->getOwner();
+                const bool knownLand = (owner >= 0 && owner < NUM_HOUSES && getHouse(owner)
+                        && getHouse(owner)->getTeamID() == team)
+                    || (tile->isExploredByTeam(team) && !tile->isFoggedByTeam(team));
+                return tile->isRock() && !tile->isMountain() && !(knownLand && tile->hasCityZone())
+                    && !knownGroundOccupied(getMap(), site, knowledge, team)
+                    && getMap().isWithinBuildRange(site.x, site.y, getHouse());
+            };
+            if (!knownPlaceable(at)) at=colonistTurretSite(job.drop,job.objective);
+            if (!knownPlaceable(at) || rocketTurretRangeBans(at,Coord(1,1),Structure_RocketTurret)) return true;
+            // Submit this known site once. Only the native placement attempt may reject hidden occupancy.
+        } else {
+            if (!at.isValid() || !getMap().okayToPlaceStructure(at.x,at.y,1,1,false,getHouse(),false,Structure_RocketTurret))
+                at=colonistTurretSite(job.drop,job.objective);
+            if (!at.isValid() || !getMap().okayToPlaceStructure(at.x,at.y,1,1,false,getHouse(),false,Structure_RocketTurret)
+                || rocketTurretRangeBans(at,Coord(1,1),Structure_RocketTurret)) return true;
+        }
         const auto held=heldWithoutSiteSince.find(job.objective);
         const int holdingSeconds=held==heldWithoutSiteSince.end() ? 0 : int((now-held->second)*GAMESPEED_DEFAULT/1000);
         if (doPlaceStructure(static_cast<const ConstructionYard*>(turn.pBuilder),at.x,at.y)) {
             int enemyGap=-1,yardEnemyGap=-1;
-            for (const auto* enemy:getStructureList()) if (enemy->getOwner() && enemy->getOwner()->getTeamID()!=getHouse()->getTeamID()
+            if (honestEnemyKnowledgeActive()) {
+                for (const auto& [id, enemy] : knownEnemyKnowledge().contacts) {
+                    if (!enemy.structure || !QuantBotKnowledge::hostile(enemy, *currentGame, getHouse()->getTeamID())) continue;
+                    const int gap = blockDistance(at, contactPoint(enemy, at)).lround();
+                    if (enemyGap < 0 || gap < enemyGap) enemyGap = gap;
+                    const int yardGap = blockDistance(job.drop, contactPoint(enemy, job.drop)).lround();
+                    if (yardEnemyGap < 0 || yardGap < yardEnemyGap) yardEnemyGap = yardGap;
+                }
+            } else for (const auto* enemy:getStructureList()) if (enemy->getOwner() && enemy->getOwner()->getTeamID()!=getHouse()->getTeamID()
                 && enemy->getHealth()>0) {
                 const int gap=blockDistance(at,enemy->getClosestPoint(at)).lround();
                 if (enemyGap<0 || gap<enemyGap) enemyGap=gap;
@@ -1049,10 +1293,15 @@ void QuantBot::updateAirlift() {
     if (!botConfig().force.airliftColonists && !airliftJobs.empty()) {
         for (auto it=airliftJobs.begin();it!=airliftJobs.end();) {
             if (it->second.kind<AirliftKind::Colonist) { ++it;continue; }
-            releaseColonistTurret(it->second);
-            if (const auto* unit=dynamic_cast<const GroundUnit*>(getObject(it->first));
-                unit && unit->getOwner()==getHouse() && !unit->isPickedUp())
-                const_cast<GroundUnit*>(unit)->cancelCarryallPickup();
+            const auto* unit=dynamic_cast<const GroundUnit*>(getObject(it->first));
+            if (it->second.kind==AirliftKind::ColonyTurret || airliftOrdersAllowed(unit)) {
+                releaseColonistTurret(it->second);
+                if (unit && unit->getOwner()==getHouse() && !unit->isPickedUp())
+                    const_cast<GroundUnit*>(unit)->cancelCarryallPickup();
+            } else {
+                reservedStructures.erase(it->second.objective);
+                heldWithoutSiteSince.erase(it->second.objective);
+            }
             it=airliftJobs.erase(it);
         }
     }

@@ -23,6 +23,7 @@
 #include <ObjectPointer.h>
 #include <DataTypes.h>
 #include <players/DeviationReward.h>
+#include <players/QuantBotMissionAuthority.h>
 #include <ScreenBorder.h>
 #include <misc/InputStream.h>
 #include <misc/OutputStream.h>
@@ -87,6 +88,7 @@ public:
     inline FixPoint getRealY() const { return realY; }
 
 private:
+    friend class QuantBotMissionAuthority;
     void updateDynastyProjectile();
     // A 3000Hz rational clock: 16ms=48, Dynasty movement=150, rotation=200.
     Uint16 projectileClock = 0;
@@ -112,6 +114,9 @@ private:
     /// Who this shot pays, decided when it was fired. Survives the shooter's death,
     /// its reversion to its original house and its recapture by a third house.
     DeviationReward::Provenance provenance;
+    /// Controller authority is independent of payout attribution, and only gas can transfer it.
+    QuantBotMissionAuthority::Origin captureOrigin;
+    Uint32 captureOriginID = 0;
 
     Coord    source;                     ///< the source location (in world coordinates) of this bullet
     Coord    destination;                ///< the destination (in world coordinates) of this bullet

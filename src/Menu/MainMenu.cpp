@@ -40,6 +40,7 @@
 #include <misc/MenuLayout.h>
 #include <misc/DisplayVersion.h>
 #include <misc/MenuPalette.h>
+#include <misc/MobilePlatform.h>
 #include <Menu/ModMenu.h>
 #include <Menu/Dune2REditorMenu.h>
 #include <Menu/AboutMenu.h>
@@ -228,7 +229,11 @@ MainMenu::MainMenu()
     }
     // Only visible destinations participate in keyboard navigation, in screen order.
     TextButton* allButtons[] = {&onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton,
-                                &civWarsButton, &loadButton, &optionsButton, &editorsButton, &modesButton, &quitButton};
+                                &civWarsButton, &loadButton, &optionsButton, &editorsButton, &modesButton
+#ifndef DUNECITY_IOS
+                                , &quitButton
+#endif
+    };
     for(TextButton* button : allButtons) {
         button->setKeyboardFocusVisible(false);
         windowWidget.addWidget(button, Point(0, 0), Point(1, 1));
@@ -485,8 +490,12 @@ void MainMenu::refreshContextButtons()
     howToPlayButton.setVisible(false);
     aboutButton.setVisible(false);
     displayButton.setVisible(false);
-    const std::vector<TextButton*> buttons{&onlineButton,&campaignButton,&duneCityCampaignButton,&customButton,&randomSkirmishButton,
-                                           &civWarsButton,&loadButton,&optionsButton,&editorsButton,&modesButton,&quitButton};
+    TextButton* const buttons[]{&onlineButton,&campaignButton,&duneCityCampaignButton,&customButton,&randomSkirmishButton,
+                                &civWarsButton,&loadButton,&optionsButton,&editorsButton,&modesButton
+#ifndef DUNECITY_IOS
+                                , &quitButton
+#endif
+    };
     const int width = enlargedStartMenus ? 320 : 280;
     const int x = (getSize().x-width)/2;
     const int top = std::max(132, (getSize().y-340)/2);
@@ -503,8 +512,9 @@ void MainMenu::refreshContextButtons()
     place(&activeModLabel, Point(x-30,top-40), Point(width+60,30));
     buttonBorder.setVisible(false);
     const int gap = 5;
-    const int height = std::min(36, (getSize().y-top-48)/static_cast<int>(buttons.size())-gap);
-    for(size_t i=0; i<buttons.size(); ++i) {
+    const int buttonCount = sizeof(buttons) / sizeof(buttons[0]);
+    const int height = std::min(36, (getSize().y-top-48)/buttonCount-gap);
+    for(int i=0; i<buttonCount; ++i) {
         place(buttons[i], Point(x,top+static_cast<int>(i)*(height+gap)), Point(width,height));
     }
 }

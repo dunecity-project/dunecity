@@ -300,7 +300,7 @@ void Map::createSandRegions() {
 }
 
 void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Uint32 bulletID, FixPoint damage, int damageRadius, bool air, bool affectTerrain, Uint32 interceptedAirUnit,
-                 const DeviationReward::Provenance& provenance) {
+                 const DeviationReward::Provenance& provenance, const QuantBotMissionAuthority::Origin& captureOrigin) {
     const bool dynastyBlast = DynastyProjectile::parameters(bulletID).step != 0
         || (bulletID == Bullet_ShellTurret && air);
     const auto blastDistance = [&](Coord point) {
@@ -394,7 +394,7 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                         // per eligible target keeps lockstep peers in step.
                         if(GasDeviationPolicy::eligibleTarget(pAirUnit->getItemID())) {
                             if(currentGame->randomGen.randFixPoint() < GasDeviationPolicy::conversionChance()) {
-                                pAirUnit->deviate(damagerOwner, provenance.known() ? provenance.sourceObjectID : damagerID);
+                                pAirUnit->deviate(damagerOwner, provenance.known() ? provenance.sourceObjectID : damagerID, captureOrigin);
                             }
                         }
                     } else {
@@ -476,7 +476,7 @@ void Map::damage(Uint32 damagerID, House* damagerOwner, const Coord& realPos, Ui
                             // Same shared eligibility list and chance as the air branch.
                             if(GasDeviationPolicy::eligibleTarget(pUnit->getItemID())) {
                                 if(currentGame->randomGen.randFixPoint() < GasDeviationPolicy::conversionChance()) {
-                                    pUnit->deviate(damagerOwner, provenance.known() ? provenance.sourceObjectID : damagerID);
+                                    pUnit->deviate(damagerOwner, provenance.known() ? provenance.sourceObjectID : damagerID, captureOrigin);
                                 }
                             }
                         } else if(bulletID == Bullet_Sonic || bulletID == Bullet_SonicTrike) {
@@ -756,7 +756,9 @@ Coord Map::getMapPos(int angle, const Coord& source) {
 Coord Map::findDeploySpot(UnitBase* pUnit, const Coord& origin, Random& randomGen, const Coord& gatherPoint, const Coord& buildingSize) const {
     auto closestDistance = FixPt_MAX;
     Coord       closestPoint;
-    Coord       size;
+    Coord       bloomFallback = Coord::Invalid();
+    auto bloomDistance = FixPt_MAX;
+    auto bloomDepth = -1;
 
     auto found = false;
     auto foundClosest = false;
@@ -805,6 +807,20 @@ Coord Map::findDeploySpot(UnitBase* pUnit, const Coord& origin, Random& randomGe
             }
         }
 
+        if(bOK2Deploy && !isSandwormUnit(pUnit->getItemID())
+           && getTile_internal(ranX, ranY)->isSpiceBloom()) {
+            // Keep the old first-ring choice as a last resort, but continue the
+            // existing search for a safe tile. Special (bonus) blooms are not lethal.
+            const Coord candidate(ranX, ranY);
+            if(bloomDepth < 0 || (bloomDepth == depth && gatherPoint.isValid()
+                                 && blockDistance(candidate, gatherPoint) < bloomDistance)) {
+                bloomFallback = candidate;
+                bloomDistance = gatherPoint.isValid() ? blockDistance(candidate, gatherPoint) : FixPt_MAX;
+                bloomDepth = depth;
+            }
+            bOK2Deploy = false;
+        }
+
         if(bOK2Deploy) {
             if(gatherPoint.isInvalid()) {
                 closestPoint.x = ranX;
@@ -826,9 +842,11 @@ Coord Map::findDeploySpot(UnitBase* pUnit, const Coord& origin, Random& randomGe
 
             counter = 0;
             if(++depth > (std::max(currentGameMap->getSizeX(), currentGameMap->getSizeY()))) {
-                closestPoint.invalidate();
+                closestPoint = bloomFallback;
                 found = true;
-                SDL_Log("Warning: Cannot find deploy position because the map is full!");
+                if(closestPoint.isInvalid()) {
+                    SDL_Log("Warning: Cannot find deploy position because the map is full!");
+                }
             }
         }
     } while (!found && (!foundClosest || (counter > 0)));

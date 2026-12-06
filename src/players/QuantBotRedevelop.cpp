@@ -99,9 +99,30 @@ int QuantBot::parkSourceLotGain(const DuneCity::ParkTerrainPolicy& terrain, int 
     return gain;
 }
 
+DuneCity::ParkTerrainPolicy QuantBot::knownParkTerrain() const {
+    if (!honestEnemyKnowledgeActive()) return currentGame->getCitySimulation()->getParkTerrain();
+    DuneCity::ParkTerrainPolicy terrain;
+    terrain.init(getMap().getSizeX(), getMap().getSizeY());
+    const int team = getHouse()->getTeamID();
+    for (const auto* structure : getStructureList()) {
+        if (structure->getOwner()->getTeamID() != team || structure->getHealth() <= 0
+            || !DuneCity::usesParkTerrain(structure->getItemID())) continue;
+        const Coord at = structure->getLocation();
+        terrain.addSource(at.x, at.y, DuneCity::getParkLandValueBonus(structure->getItemID()));
+    }
+    for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+        if (!contact.structure || !QuantBotKnowledge::retained(contact, getGameCycleCount())
+            || !DuneCity::usesParkTerrain(contact.item)) continue;
+        const auto* publicAsset = currentGame->getObjectManager().getObject(id);
+        if (publicAsset && publicAsset->getOwner()->getTeamID() == team) continue;
+        terrain.addSource(contact.location.x, contact.location.y, DuneCity::getParkLandValueBonus(contact.item));
+    }
+    return terrain;
+}
+
 /// The last scan's park terrain plus the park-terrain buildings our yards have reserved or planned.
 DuneCity::ParkTerrainPolicy QuantBot::plannedParkTerrain() const {
-    auto terrain = currentGame->getCitySimulation()->getParkTerrain();
+    auto terrain = knownParkTerrain();
     for (const auto& entry : plannedStructures()) {
         if (!DuneCity::usesParkTerrain(entry.second.item)) continue;
         terrain.addSource(entry.second.location.x, entry.second.location.y,
@@ -118,12 +139,15 @@ DuneCity::ParkTerrainPolicy QuantBot::plannedParkTerrain() const {
 bool QuantBot::parkKeepsPassage(int x, int y) const {
     const Map& map = getMap();
     constexpr int r = RedevelopmentPolicy::kPassageWindow, side = 2 * r + 1;
+    const auto* occupancy = planningOccupancy();
     bool open[side * side], road[side * side];
     for (int dy = -r; dy <= r; ++dy)
         for (int dx = -r; dx <= r; ++dx) {
             const int nx = x + dx, ny = y + dy, i = (dy + r) * side + (dx + r);
             const Tile* tile = map.tileExists(nx, ny) ? map.getTile(nx, ny) : nullptr;
-            open[i] = tile && !tile->isMountain() && !tile->hasAStructure() && !overlapsReservedStructure(nx, ny, 1, 1);
+            open[i] = tile && !tile->isMountain()
+                && !(occupancy ? occupancy->planningHasStructure(tile) : tile->hasAStructure())
+                && !overlapsReservedStructure(nx, ny, 1, 1);
             road[i] = tile && tile->isRoad();
         }
     return RedevelopmentPolicy::sidesStayConnected(open) && RedevelopmentPolicy::sidesStayConnected(road);
@@ -147,7 +171,7 @@ void QuantBot::keepParkPassages() {
         if (auto* tile = currentGameMap->getTile(p.x, p.y)) {
             tile->setDestroyedStructureTile(DestroyedStructure_None);
             if (!overlapsReservedStructure(p.x, p.y, 1, 1)
-                && !RefineryPlacement::sandFrontageAt(getMap(), p.x, p.y)) tile->setRoad(true);
+                && !RefineryPlacement::sandFrontageAt(getMap(), p.x, p.y, planningOccupancy())) tile->setRoad(true);
         }
     }
 }
@@ -157,11 +181,13 @@ void QuantBot::keepParkPassages() {
 bool QuantBot::parkKeepsUnitPassage(int x, int y) const {
     const Map& map = getMap();
     constexpr int r = RedevelopmentPolicy::kPassageWindow, side = 2 * r + 1;
+    const auto* occupancy = planningOccupancy();
     bool open[side * side];
     for (int dy = -r; dy <= r; ++dy)
         for (int dx = -r; dx <= r; ++dx) {
             const Tile* tile = map.tileExists(x + dx, y + dy) ? map.getTile(x + dx, y + dy) : nullptr;
-            open[(dy + r) * side + (dx + r)] = tile && !tile->isMountain() && !tile->hasAStructure();
+            open[(dy + r) * side + (dx + r)] = tile && !tile->isMountain()
+                && !(occupancy ? occupancy->planningHasStructure(tile) : tile->hasAStructure());
         }
     return RedevelopmentPolicy::sidesStayConnected(open);
 }
@@ -188,6 +214,7 @@ Coord QuantBot::findLaneParkSite(int* gainOut) {
     AITelemetry::PerformanceScope perfScope("ai.findLaneParkSite", getGameCycleCount(), getHouse()->getHouseID());
     const Map& map = getMap();
     const int w = map.getSizeX(), h = map.getSizeY(), houseID = getHouse()->getHouseID();
+    const auto* occupancy = planningOccupancy();
     const auto terrain = plannedParkTerrain();
     // Tiles near our R/C lots (a park reaches two terrain blocks).
     std::vector<uint8_t> near(size_t(w) * h, 0);
@@ -204,12 +231,12 @@ Coord QuantBot::findLaneParkSite(int* gainOut) {
     auto ownBuildingAt = [&](int x, int y) {
         if (!map.tileExists(x, y)) return false;
         const auto* object = map.getTile(x, y)->getNonInfantryGroundObject();
-        return object && object->isAStructure() && object->getOwner() == getHouse();
+        return object && object->getOwner() == getHouse() && object->isAStructure();
     };
     auto ownRoad = [&](int x, int y) {
         if (!map.tileExists(x, y)) return false;
         const Tile* tile = map.getTile(x, y);
-        if (!tile->isRoad() || tile->hasAGroundObject()) return false;
+        if (!tile->isRoad() || (occupancy ? occupancy->planningHasGroundObject(tile) : tile->hasAGroundObject())) return false;
         if (tile->getOwner() == houseID) return true;
         if (tile->getOwner() >= 0) return false;
         for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx)
@@ -254,8 +281,8 @@ Coord QuantBot::findLaneParkSite(int* gainOut) {
         if (!placeableAmongOwnUnits(c.x, c.y, 1, 1, Structure_Park)) { why.note("lane_reject_placeable"); continue; }
         if (dangerAt(Coord(c.x, c.y)) > 0) { why.note("lane_reject_danger"); continue; }
         if (!parkKeepsPassage(c.x, c.y)) { why.note("lane_reject_passage"); continue; }
-        if (!cityRoadImpact(map, c.x, c.y, 1, 1, Structure_Park).preservesConnections) { why.note("lane_reject_city_road"); continue; }
-        if (wouldLandlockNeighbouringZone(map, houseID, c.x, c.y, 1, 1, nullptr)) { why.note("lane_reject_landlock"); continue; }
+        if (!cityRoadImpact(map, c.x, c.y, 1, 1, Structure_Park, planningOccupancy()).preservesConnections) { why.note("lane_reject_city_road"); continue; }
+        if (wouldLandlockNeighbouringZone(map, houseID, c.x, c.y, 1, 1, nullptr, planningOccupancy())) { why.note("lane_reject_landlock"); continue; }
         if (!preservesGroundAccess(Structure_Park, Coord(c.x, c.y))) { why.note("lane_reject_ground_access"); continue; }
         best = Coord(c.x, c.y);
         bestGain = c.gain;

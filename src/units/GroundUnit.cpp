@@ -26,6 +26,7 @@
 
 #include <players/HumanPlayer.h>
 #include <players/QuantBot.h>
+#include <players/QuantBotMissionAuthority.h>
 
 #include <structures/RepairYard.h>
 #include <dunecity/HospitalCare.h>
@@ -72,6 +73,8 @@ void GroundUnit::assignToMap(const Coord& pos) {
 }
 
 void GroundUnit::checkPos() {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    revalidateMissionTarget();
     auto* pTile = currentGameMap->getTile(location);
     if(!moving && !justStoppedMoving && !isInfantry()) {
         pTile->setTrack(drawnAngle);
@@ -201,11 +204,14 @@ void GroundUnit::doRequestCarryallDrop(int xPos, int yPos) {
 }
 
 void GroundUnit::cancelCarryallPickup() {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
     if(awaitingPickup || bookedCarrier != NONE_ID) {
         // Release both sides immediately. Otherwise cancelling and rebooking in the same
         // cycle leaves the first aircraft targeting a passenger promised to another aircraft.
         auto* carryall = dynamic_cast<Carryall*>(currentGame->getObjectManager().getObject(bookedCarrier));
-        if(carryall != nullptr && carryall->getTarget() == this) {
+        if(carryall != nullptr
+            && currentGame->getQuantBotMissionAuthority().mayReleaseCarrierBooking(*currentGame, *this, *carryall)
+            && carryall->getTarget() == this) {
             carryall->setTarget(nullptr);
         }
         bookCarrier(nullptr);
@@ -227,7 +233,9 @@ void GroundUnit::releaseReplacementPickup(const UnitBase* keepCarrier) {
     }
 
     auto* other = dynamic_cast<Carryall*>(currentGame->getObjectManager().getObject(bookedCarrier));
-    if(other != nullptr && other->getTarget() == this) {
+    if(other != nullptr
+        && currentGame->getQuantBotMissionAuthority().mayReleaseCarrierBooking(*currentGame, *this, *other)
+        && other->getTarget() == this) {
         other->setTarget(nullptr);
     }
     bookCarrier(nullptr);
@@ -241,6 +249,9 @@ void GroundUnit::doMove2Pos(int xPos, int yPos, bool bForced) {
 }
 
 void GroundUnit::doMove2Object(const ObjectBase* pTargetObject) {
+    // The base implementation rejects these before accepting an order. Keep that same gate
+    // ahead of this override's transport cancellation, including direct native Player calls.
+    if(pTargetObject == nullptr || pTargetObject == this || !allowsMissionTarget(*pTargetObject)) return;
     // doMove2Object is always treated as a forced move (see UnitBase::doMove2Object).
     if(UnitMovementPolicy::shouldCancelPickupOnMove(awaitingPickup, attackMode, true)) {
         cancelCarryallPickup();
@@ -268,6 +279,7 @@ Carryall* GroundUnit::findFreeCarrier() const {
             continue;  // Already leaving the map.
         }
 
+        if(!currentGame->getQuantBotMissionAuthority().canBookCarrier(*currentGame, *this, *unit)) continue;
         auto* carryall = static_cast<Carryall*>(unit);
         if(carryall->isBooked()) {
             continue;
@@ -323,6 +335,7 @@ bool GroundUnit::requestCarryall() {
             carryall->setTarget(this);
             carryall->clearPath();
             bookCarrier(carryall);
+            currentGame->getQuantBotMissionAuthority().acceptedCarrierBooking(*currentGame, *this, *carryall);
 
             //setDestination(&location);    //stop moving, and wait for carryall to arrive
 
@@ -354,6 +367,7 @@ bool GroundUnit::requestCarryallRescue() {
     carryall->setTarget(this);
     carryall->clearPath();
     bookCarrier(carryall);
+    currentGame->getQuantBotMissionAuthority().acceptedCarrierBooking(*currentGame, *this, *carryall);
     // Only now that a carrier is actually on its way does this become a transport wait, which is
     // the state Carryall::pickupTarget() and checkPos() already understand.
     doSetAttackMode(CARRYALLREQUESTED);

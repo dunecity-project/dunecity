@@ -112,16 +112,25 @@ void PoliceStation::doSpawnVehicles() {
         // Search complete rings next to this station, never the whole map.
         // Buildings boxed in by traffic keep the ability ready if nothing fits.
         Coord spot = Coord::Invalid();
+        Coord bloomFallback = Coord::Invalid();
         const Coord origin = getLocation(), size = getStructureSize();
         for (int radius = 1; radius <= 3 && spot.isInvalid(); ++radius) {
             for (int y = origin.y - radius; y < origin.y + size.y + radius && spot.isInvalid(); ++y) {
                 for (int x = origin.x - radius; x < origin.x + size.x + radius; ++x) {
                     if (x != origin.x - radius && x != origin.x + size.x + radius - 1
                         && y != origin.y - radius && y != origin.y + size.y + radius - 1) continue;
-                    if (unit->canPass(x, y)) { spot = Coord(x, y); break; }
+                    if (unit->canPass(x, y)) {
+                        if(currentGameMap->getTile(x, y)->isSpiceBloom()) {
+                            if(bloomFallback.isInvalid()) bloomFallback = Coord(x, y);
+                            continue;
+                        }
+                        spot = Coord(x, y);
+                        break;
+                    }
                 }
             }
         }
+        if(spot.isInvalid()) spot = bloomFallback;
         if (spot.isInvalid()) { ++blocked; unit->cancelDeployment(); continue; }
         unit->deploy(spot);
         unit->setGuardPoint(spot);

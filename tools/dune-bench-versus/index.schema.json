@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/dunecity-project/dunecity/main/tools/dune-bench-versus/index.schema.json",
+  "title": "Experimental self-reported Dune Bench Versus export index",
+  "description": "Checksums cover exact exported UTF-8 bytes, including the trailing newline. HTTPS locators do not assert that files have been uploaded, published or independently verified. Original source digests belong only in the private transfer inventory outside this public tree.",
+  "type": "object",
+  "properties": {
+    "schema_version": {"const": 1},
+    "mode": {"const": "versus"},
+    "experimental": {"const": true},
+    "self_reported": {"const": true},
+    "publication": {"const": "not_claimed"},
+    "suite": {"$ref": "result.schema.json#/properties/suite"},
+    "base_url": {"type": "string", "pattern": "^https://[^/?#]+/[^?#]*$"},
+    "manifest": {
+      "type": "object",
+      "properties": {
+        "path": {"const": "suite.json"},
+        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "url": {"type": "string", "pattern": "^https://[^/?#]+/[^?#]*$"}
+      },
+      "required": ["path", "sha256"],
+      "additionalProperties": false
+    },
+    "results": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "suite": {"$ref": "result.schema.json#/properties/suite"},
+          "run_id": {"type": "string", "minLength": 1},
+          "status": {"enum": ["partial", "completed"]},
+          "path": {"type": "string", "pattern": "^runs/[a-f0-9]{64}\\.json$"},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "url": {"type": "string", "pattern": "^https://[^/?#]+/[^?#]*$"}
+        },
+        "required": ["suite", "run_id", "status", "path", "sha256"],
+        "additionalProperties": false
+      }
+    },
+    "summary": {"type": "object"}
+  },
+  "required": ["schema_version", "mode", "experimental", "self_reported", "publication", "suite", "manifest", "results", "summary"],
+  "additionalProperties": false
+}

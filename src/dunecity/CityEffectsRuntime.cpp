@@ -1963,6 +1963,16 @@ CitySimulation::CrimeTroops CitySimulation::raiseCrimeTroopers(const StructureBa
         // infantry slots before expanding the group outwards.
         while (nextSite < sites.size() && !unit->canPass(sites[nextSite].first,sites[nextSite].second)) ++nextSite;
         if (nextSite == sites.size()) { unit->cancelDeployment(); break; }
+        if(currentGameMap->getTile(sites[nextSite].first, sites[nextSite].second)->isSpiceBloom()) {
+            for(size_t site = nextSite + 1; site < sites.size(); ++site) {
+                const auto [x, y] = sites[site];
+                if(unit->canPass(x, y) && !currentGameMap->getTile(x, y)->isSpiceBloom()) {
+                    nextSite = site;
+                    break;
+                }
+            }
+            // With no safe hotspot, nextSite still holds the first legal bloom.
+        }
         const Coord spot(sites[nextSite].first,sites[nextSite].second);
         unit->deploy(spot);
         unit->setGuardPoint(spot);

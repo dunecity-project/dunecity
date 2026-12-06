@@ -1,0 +1,2047 @@
+{
+  "reviewed": "2026-12-04",
+  "source": "https://dunelegacy.com/p2p/v1/content/",
+  "base_sha": "5a3650be5aebd05e1318575121d14cfe51ba3d99",
+  "popularity_rule": {
+    "days": 90,
+    "minimum_starts": 30,
+    "minimum_distinct_humans": 10,
+    "manual_content_and_fairness_review_required": true
+  },
+  "catalogue_latest_map_items": 1163,
+  "accepted": [],
+  "statistics": {
+    "generated": "2026-12-04T12:31:03+00:00",
+    "metric": "Reported custom/multiplayer sessions by map display name; distinct human installations, non-generic display-name fallback where no installation key",
+    "windows": {
+      "30": {
+        "since": "2026-11-04T12:31:03+00:00",
+        "total_maps": 2038,
+        "ranking": [
+          {
+            "name": "2P - 128x128 - 1v1 - Habbanya-Penny Revised",
+            "plays": 533,
+            "multiplayer": 12,
+            "unidentified_sessions": 197,
+            "distinct_humans": 108
+          },
+          {
+            "name": "2P - 128x128 - 1v1 - Habbanya-Penny",
+            "plays": 257,
+            "multiplayer": 12,
+            "unidentified_sessions": 137,
+            "distinct_humans": 57
+          },
+          {
+            "name": "6P - 256x256 - Alkozeltser 4",
+            "plays": 217,
+            "multiplayer": 18,
+            "unidentified_sessions": 6,
+            "distinct_humans": 23
+          },
+          {
+            "name": "8P - 384x384 - Colonist",
+            "plays": 163,
+            "multiplayer": 3,
+            "unidentified_sessions": 13,
+            "distinct_humans": 21
+          },
+          {
+            "name": "Civilization Wars 1v1 - 129x96 - 1",
+            "plays": 138,
+            "multiplayer": 0,
+            "unidentified_sessions": 27,
+            "distinct_humans": 96
+          },
+          {
+            "name": "2P - 128x128 - Deserted Revised",
+            "plays": 102,
+            "multiplayer": 3,
+            "unidentified_sessions": 31,
+            "distinct_humans": 23
+          },
+          {
+            "name": "8P - 448x448 -La guerra dei ricchi",
+            "plays": 98,
+            "multiplayer": 12,
+            "unidentified_sessions": 22,
+            "distinct_humans": 51
+          },
+          {
+            "name": "2P - 192x192 - Kleiner Lvl",
+            "plays": 97,
+            "multiplayer": 1,
+            "unidentified_sessions": 50,
+            "distinct_humans": 16
+          },
+          {
+            "name": "4P - 448x448 - Big Border",
+            "plays": 90,
+            "multiplayer": 0,
+            "unidentified_sessions": 46,
+            "distinct_humans": 12
+          },
+          {
+            "name": "4P - 192x192 - DuneCity",
+            "plays": 88,
+            "multiplayer": 0,
+            "unidentified_sessions": 57,
+            "distinct_humans": 1
+          },
+          {
+            "name": "4P - 448x448 - No Mercy",
+            "plays": 88,
+            "multiplayer": 8,
+            "unidentified_sessions": 17,
+            "distinct_humans": 25
+          },
+          {
+            "name": "2P - 128x128 - Random 1v1 Vanilla T9 307263071",
+            "plays": 87,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "12P - 256x256 - Emperor of Dune",
+            "plays": 86,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 2
+          },
+          {
+            "name": "6P - 512x512 - Alto mapa HD",
+            "plays": 73,
+            "multiplayer": 4,
+            "unidentified_sessions": 3,
+            "distinct_humans": 27
+          },
+          {
+            "name": "6P - 128x128 - Alkozeltser 2",
+            "plays": 67,
+            "multiplayer": 2,
+            "unidentified_sessions": 43,
+            "distinct_humans": 6
+          },
+          {
+            "name": "2P - 128x128 - 1v1 - Sihaya-Ferryman",
+            "plays": 63,
+            "multiplayer": 1,
+            "unidentified_sessions": 18,
+            "distinct_humans": 22
+          },
+          {
+            "name": "2P - 128x128 - 1v1 - Sihaya-Chvrches",
+            "plays": 57,
+            "multiplayer": 2,
+            "unidentified_sessions": 23,
+            "distinct_humans": 25
+          },
+          {
+            "name": "2P - 128x128 - 1v1 - Tuono-Orac",
+            "plays": 56,
+            "multiplayer": 0,
+            "unidentified_sessions": 8,
+            "distinct_humans": 16
+          },
+          {
+            "name": "2P - 128x128 Four Quadrants",
+            "plays": 56,
+            "multiplayer": 4,
+            "unidentified_sessions": 26,
+            "distinct_humans": 12
+          },
+          {
+            "name": "4P - 128x128 - Deserted",
+            "plays": 56,
+            "multiplayer": 2,
+            "unidentified_sessions": 13,
+            "distinct_humans": 8
+          },
+          {
+            "name": "6P - 128x128 - Full Wormage",
+            "plays": 56,
+            "multiplayer": 3,
+            "unidentified_sessions": 52,
+            "distinct_humans": 6
+          },
+          {
+            "name": "8P - 256x256 - Scattered War",
+            "plays": 55,
+            "multiplayer": 5,
+            "unidentified_sessions": 29,
+            "distinct_humans": 22
+          },
+          {
+            "name": "6P - 512x448 - No Win",
+            "plays": 54,
+            "multiplayer": 9,
+            "unidentified_sessions": 26,
+            "distinct_humans": 17
+          },
+          {
+            "name": "3P - 128x128 - Oli5",
+            "plays": 52,
+            "multiplayer": 4,
+            "unidentified_sessions": 34,
+            "distinct_humans": 8
+          },
+          {
+            "name": "2P - 64x64 - Face Off",
+            "plays": 48,
+            "multiplayer": 0,
+            "unidentified_sessions": 48,
+            "distinct_humans": 0
+          },
+          {
+            "name": "3P - 128x128 - FFA - Sihaya-Lunatic",
+            "plays": 42,
+            "multiplayer": 3,
+            "unidentified_sessions": 1,
+            "distinct_humans": 15
+          },
+          {
+            "name": "3P - 128x128 - Wezowe Pola",
+            "plays": 42,
+            "multiplayer": 3,
+            "unidentified_sessions": 5,
+            "distinct_humans": 14
+          },
+          {
+            "name": "4P - 320x320 - New Mapmega mapa",
+            "plays": 41,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "6P - 64x64 - Fertile Basin",
+            "plays": 41,
+            "multiplayer": 0,
+            "unidentified_sessions": 31,
+            "distinct_humans": 1
+          },
+          {
+            "name": "2P - 128x128 - New Map 2",
+            "plays": 40,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "2P - 128x128 - Habbanya Crescent",
+            "plays": 39,
+            "multiplayer": 0,
+            "unidentified_sessions": 14,
+            "distinct_humans": 19
+          },
+          {
+            "name": "2P - 128x64 - 1v1 - Habbanya-Ophelia",
+            "plays": 39,
+            "multiplayer": 0,
+            "unidentified_sessions": 35,
+            "distinct_humans": 4
+          },
+          {
+            "name": "3P - 128x128 - FFA - Tuono-Avon",
+            "plays": 39,
+            "multiplayer": 27,
+            "unidentified_sessions": 0,
+            "distinct_humans": 14
+          },
+          {
+            "name": "5P - 256x256 - test",
+            "plays": 39,
+            "multiplayer": 0,
+            "unidentified_sessions": 16,
+            "distinct_humans": 4
+          },
+          {
+            "name": "3P - 128x128 - FFA - Ergsun-Fwiffo",
+            "plays": 38,
+            "multiplayer": 10,
+            "unidentified_sessions": 4,
+            "distinct_humans": 18
+          },
+          {
+            "name": "2P - 256x256 - Twin Cities",
+            "plays": 37,
+            "multiplayer": 2,
+            "unidentified_sessions": 14,
+            "distinct_humans": 15
+          },
+          {
+            "name": "4P - 128x128 - Sihaya-Bowie",
+            "plays": 37,
+            "multiplayer": 2,
+            "unidentified_sessions": 27,
+            "distinct_humans": 7
+          },
+          {
+            "name": "5P - 128x128 - Ergsun-Sooiny",
+            "plays": 35,
+            "multiplayer": 0,
+            "unidentified_sessions": 20,
+            "distinct_humans": 3
+          },
+          {
+            "name": "5P - 128x128 - Hellvetika",
+            "plays": 34,
+            "multiplayer": 0,
+            "unidentified_sessions": 28,
+            "distinct_humans": 1
+          },
+          {
+            "name": "8P - 256x256 - Colonists",
+            "plays": 34,
+            "multiplayer": 2,
+            "unidentified_sessions": 30,
+            "distinct_humans": 4
+          },
+          {
+            "name": "5P - 128x128 - Kragetam",
+            "plays": 33,
+            "multiplayer": 0,
+            "unidentified_sessions": 33,
+            "distinct_humans": 0
+          },
+          {
+            "name": "2P - 128x128 - Sihaya Basin",
+            "plays": 32,
+            "multiplayer": 0,
+            "unidentified_sessions": 7,
+            "distinct_humans": 8
+          },
+          {
+            "name": "4P - 384x384 - new beginning",
+            "plays": 32,
+            "multiplayer": 1,
+            "unidentified_sessions": 7,
+            "distinct_humans": 10
+          },
+          {
+            "name": "5P - 256x256 - Random 2v3 FFA Vanilla T9 638537612",
+            "plays": 32,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "2P - 128x31 - 1v1 - Habbanya-Sammy",
+            "plays": 31,
+            "multiplayer": 0,
+            "unidentified_sessions": 5,
+            "distinct_humans": 9
+          },
+          {
+            "name": "4P - 128x128 - Habbanya-Archer",
+            "plays": 31,
+            "multiplayer": 0,
+            "unidentified_sessions": 27,
+            "distinct_humans": 3
+          },
+          {
+            "name": "2P - 128x31 - 1v1 - Tuono-Restal",
+            "plays": 30,
+            "multiplayer": 1,
+            "unidentified_sessions": 5,
+            "distinct_humans": 9
+          },
+          {
+            "name": "2P - 128x64 - 1v1 - Sihaya-O'Donnell",
+            "plays": 28,
+            "multiplayer": 0,
+            "unidentified_sessions": 14,
+            "distinct_humans": 8
+          },
+          {
+            "name": "2P - 192x192 - City",
+            "plays": 27,
+            "multiplayer": 0,
+            "unidentified_sessions": 11,
+            "distinct_humans": 10
+          },
+          {
+            "name": "2P - 64x64 - Twin Fists",
+            "plays": 27,
+            "multiplayer": 0,
+            "unidentified_sessions": 15,
+            "distinct_humans": 5
+          },
+          {
+            "name": "2P - 128x64 - 1v1 - Ergun-Sahij",
+            "plays": 26,
+            "multiplayer": 0,
+            "unidentified_sessions": 10,
+            "distinct_humans": 6
+          },
+          {
+            "name": "Alkozeltser 4 Cities",
+            "plays": 26,
+            "multiplayer": 0,
+            "unidentified_sessions": 9,
+            "distinct_humans": 8
+          },
+          {
+            "name": "12P - 256x256 - Dune empror",
+            "plays": 25,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "2P - 64x64 - Broken Mountains",
+            "plays": 25,
+            "multiplayer": 0,
+            "unidentified_sessions": 25,
+            "distinct_humans": 0
+          },
+          {
+            "name": "2P - 128x128 - Random 1v1 Vanilla T9 433533898",
+            "plays": 24,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "2P - 128x31 - 1v1 - Sihaya-Lauper",
+            "plays": 24,
+            "multiplayer": 0,
+            "unidentified_sessions": 1,
+            "distinct_humans": 10
+          },
+          {
+            "name": "2P - 51x128 - 1v1 - Tuono-Soolin",
+            "plays": 24,
+            "multiplayer": 0,
+            "unidentified_sessions": 5,
+            "distinct_humans": 7
+          },
+          {
+            "name": "4P - 128x128 - Snake Pass",
+            "plays": 24,
+            "multiplayer": 1,
+            "unidentified_sessions": 19,
+            "distinct_humans": 5
+          },
+          {
+            "name": "4P - 32x128 - 2v2 - Tuono-Gan",
+            "plays": 24,
+            "multiplayer": 0,
+            "unidentified_sessions": 21,
+            "distinct_humans": 1
+          },
+          {
+            "name": "2P - 128x64 - 1v1 - Habbanya-Marlin",
+            "plays": 23,
+            "multiplayer": 3,
+            "unidentified_sessions": 6,
+            "distinct_humans": 9
+          },
+          {
+            "name": "4P - 128x128 - 3vs Sadaukar",
+            "plays": 23,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "5P - 128x128 - Fortress",
+            "plays": 23,
+            "multiplayer": 2,
+            "unidentified_sessions": 18,
+            "distinct_humans": 6
+          },
+          {
+            "name": "5P - 256x256 - Random 2v3 FFA Vanilla T9 464387924",
+            "plays": 23,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "2P - 192x192 - SimCity",
+            "plays": 22,
+            "multiplayer": 0,
+            "unidentified_sessions": 2,
+            "distinct_humans": 7
+          },
+          {
+            "name": "2P - 51x31 - 1v1 - Sihaya-Benatar",
+            "plays": 22,
+            "multiplayer": 0,
+            "unidentified_sessions": 21,
+            "distinct_humans": 1
+          },
+          {
+            "name": "4P - 192x192 - Metropolis",
+            "plays": 22,
+            "multiplayer": 0,
+            "unidentified_sessions": 12,
+            "distinct_humans": 6
+          },
+          {
+            "name": "5P - 256x256 - Random 2v3 FFA Vanilla T9 495234678",
+            "plays": 22,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "8P - 512x512 - VIVIDS",
+            "plays": 22,
+            "multiplayer": 0,
+            "unidentified_sessions": 3,
+            "distinct_humans": 2
+          },
+          {
+            "name": "2P - 128x31 - 1v1 - Tuono-Servalan",
+            "plays": 21,
+            "multiplayer": 0,
+            "unidentified_sessions": 4,
+            "distinct_humans": 7
+          },
+          {
+            "name": "8P - 128x128 - city seige",
+            "plays": 21,
+            "multiplayer": 0,
+            "unidentified_sessions": 8,
+            "distinct_humans": 3
+          },
+          {
+            "name": "2P - 64x128 - 1v1 - Sihaya-Tatu",
+            "plays": 20,
+            "multiplayer": 0,
+            "unidentified_sessions": 11,
+            "distinct_humans": 3
+          },
+          {
+            "name": "3P - 160x160 - Random 1v2 FFA Vanilla T7 830722212",
+            "plays": 20,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 2
+          },
+          {
+            "name": "2P - 51x128 - 1v1 - Tuono-Stannis",
+            "plays": 19,
+            "multiplayer": 0,
+            "unidentified_sessions": 7,
+            "distinct_humans": 6
+          },
+          {
+            "name": "3P - 256x256 - New Mapmapa",
+            "plays": 19,
+            "multiplayer": 0,
+            "unidentified_sessions": 1,
+            "distinct_humans": 1
+          },
+          {
+            "name": "RWRK_SCENA001",
+            "plays": 19,
+            "multiplayer": 0,
+            "unidentified_sessions": 19,
+            "distinct_humans": 0
+          },
+          {
+            "name": "2P - 128x128 - 1v1 - Habbanya-Penny - Revised",
+            "plays": 18,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "3P - 128x128 - Habbanya Narrows",
+            "plays": 18,
+            "multiplayer": 1,
+            "unidentified_sessions": 3,
+            "distinct_humans": 7
+          },
+          {
+            "name": "3P - 64x32 - Middle Man",
+            "plays": 18,
+            "multiplayer": 2,
+            "unidentified_sessions": 9,
+            "distinct_humans": 6
+          },
+          {
+            "name": "4P - 128x128 - Habbanya-Froiud AA",
+            "plays": 18,
+            "multiplayer": 1,
+            "unidentified_sessions": 1,
+            "distinct_humans": 7
+          },
+          {
+            "name": "5P - 128x128 - Fremen Homebase",
+            "plays": 18,
+            "multiplayer": 4,
+            "unidentified_sessions": 4,
+            "distinct_humans": 9
+          },
+          {
+            "name": "5P - 256x256 - Random 2v3 FFA Vanilla T9 283408346",
+            "plays": 18,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "6P - 512x512 - New Mapmapa mega war",
+            "plays": 18,
+            "multiplayer": 0,
+            "unidentified_sessions": 3,
+            "distinct_humans": 1
+          },
+          {
+            "name": "8P - 128x128 - New Map 3",
+            "plays": 18,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "6P - 128x64 - 3v3 - Habbanya-Koji",
+            "plays": 17,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 7
+          },
+          {
+            "name": "Civilization Wars 3v3 - 255x160 - 667257410",
+            "plays": 17,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "2P - 128x32 - 1v1 - Sihaya-Chicane",
+            "plays": 16,
+            "multiplayer": 0,
+            "unidentified_sessions": 1,
+            "distinct_humans": 4
+          },
+          {
+            "name": "2P - 51x128 - 1v1 - Habbanya-Libby",
+            "plays": 16,
+            "multiplayer": 0,
+            "unidentified_sessions": 7,
+            "distinct_humans": 5
+          },
+          {
+            "name": "4P - 128x128 - Ergsun-Prometh",
+            "plays": 16,
+            "multiplayer": 7,
+            "unidentified_sessions": 5,
+            "distinct_humans": 8
+          },
+          {
+            "name": "4P - 64x64 - Channels",
+            "plays": 16,
+            "multiplayer": 6,
+            "unidentified_sessions": 0,
+            "distinct_humans": 3
+          },
+          {
+            "name": "5P - 128x128 - Fremen homebase",
+            "plays": 16,
+            "multiplayer": 0,
+            "unidentified_sessions": 4,
+            "distinct_humans": 1
+          },
+          {
+            "name": "6P - 160x160 - Random 3v3 Vanilla T9 299680157",
+            "plays": 16,
+            "multiplayer": 0,
+            "unidentified_sessions": 16,
+            "distinct_humans": 0
+          },
+          {
+            "name": "Civilization Wars 1v1 - 255x160 - 1",
+            "plays": 16,
+            "multiplayer": 5,
+            "unidentified_sessions": 6,
+            "distinct_humans": 5
+          },
+          {
+            "name": "2P - 32x32 - X-Factor",
+            "plays": 15,
+            "multiplayer": 2,
+            "unidentified_sessions": 7,
+            "distinct_humans": 7
+          },
+          {
+            "name": "2P - 64x128 - 1v1 - Sihaya-Roxy",
+            "plays": 15,
+            "multiplayer": 0,
+            "unidentified_sessions": 1,
+            "distinct_humans": 6
+          },
+          {
+            "name": "5P - 160x160 - Random 2v3 Vanilla T9 349059880",
+            "plays": 15,
+            "multiplayer": 0,
+            "unidentified_sessions": 15,
+            "distinct_humans": 0
+          },
+          {
+            "name": "3P - 192x192 - 3waysplit",
+            "plays": 14,
+            "multiplayer": 0,
+            "unidentified_sessions": 6,
+            "distinct_humans": 5
+          },
+          {
+            "name": "4P - 128x128 - Ergsun-Odenkirk",
+            "plays": 14,
+            "multiplayer": 5,
+            "unidentified_sessions": 0,
+            "distinct_humans": 12
+          },
+          {
+            "name": "4P - 512x512 - New Map",
+            "plays": 14,
+            "multiplayer": 0,
+            "unidentified_sessions": 3,
+            "distinct_humans": 1
+          },
+          {
+            "name": "5P - 256x256 - Random 2v3 Vanilla T9 442439595",
+            "plays": 14,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "5P - 384x384 - zart vilag",
+            "plays": 14,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          }
+        ]
+      },
+      "90": {
+        "since": "2026-09-05T12:31:03+00:00",
+        "total_maps": 2932,
+        "ranking": [
+          {
+            "name": "2P - 128x128 - 1v1 - Habbanya-Penny",
+            "plays": 709,
+            "multiplayer": 65,
+            "unidentified_sessions": 245,
+            "distinct_humans": 208
+          },
+          {
+            "name": "2P - 128x128 - 1v1 - Habbanya-Penny Revised",
+            "plays": 646,
+            "multiplayer": 14,
+            "unidentified_sessions": 263,
+            "distinct_humans": 123
+          },
+          {
+            "name": "6P - 256x256 - Alkozeltser 4",
+            "plays": 628,
+            "multiplayer": 39,
+            "unidentified_sessions": 53,
+            "distinct_humans": 64
+          },
+          {
+            "name": "6P - 128x128 - 3v3 - Sihaya-Lenka",
+            "plays": 544,
+            "multiplayer": 0,
+            "unidentified_sessions": 5,
+            "distinct_humans": 14
+          },
+          {
+            "name": "8P - 384x384 - Colonist",
+            "plays": 440,
+            "multiplayer": 3,
+            "unidentified_sessions": 41,
+            "distinct_humans": 33
+          },
+          {
+            "name": "2P - 256x256 - Twin Cities",
+            "plays": 259,
+            "multiplayer": 18,
+            "unidentified_sessions": 168,
+            "distinct_humans": 61
+          },
+          {
+            "name": "8P - 448x448 -La guerra dei ricchi",
+            "plays": 225,
+            "multiplayer": 13,
+            "unidentified_sessions": 30,
+            "distinct_humans": 75
+          },
+          {
+            "name": "4P - 128x128 - Deserted",
+            "plays": 195,
+            "multiplayer": 22,
+            "unidentified_sessions": 15,
+            "distinct_humans": 26
+          },
+          {
+            "name": "2P - 128x128 - 1v1 - Tuono-Orac",
+            "plays": 180,
+            "multiplayer": 2,
+            "unidentified_sessions": 43,
+            "distinct_humans": 36
+          },
+          {
+            "name": "2P - 128x128 - 1v1 - Sihaya-Chvrches",
+            "plays": 174,
+            "multiplayer": 10,
+            "unidentified_sessions": 77,
+            "distinct_humans": 68
+          },
+          {
+            "name": "2P - 128x128 - 1v1 - Sihaya-Ferryman",
+            "plays": 171,
+            "multiplayer": 3,
+            "unidentified_sessions": 49,
+            "distinct_humans": 56
+          },
+          {
+            "name": "2P - 192x192 - SimCity",
+            "plays": 166,
+            "multiplayer": 1,
+            "unidentified_sessions": 24,
+            "distinct_humans": 64
+          },
+          {
+            "name": "4P - 192x192 - DuneCity",
+            "plays": 163,
+            "multiplayer": 1,
+            "unidentified_sessions": 68,
+            "distinct_humans": 15
+          },
+          {
+            "name": "6P - 512x512 - Alto mapa HD",
+            "plays": 161,
+            "multiplayer": 7,
+            "unidentified_sessions": 6,
+            "distinct_humans": 46
+          },
+          {
+            "name": "2P - 128x128 - Deserted Revised",
+            "plays": 152,
+            "multiplayer": 3,
+            "unidentified_sessions": 66,
+            "distinct_humans": 30
+          },
+          {
+            "name": "Civilization Wars 1v1 - 129x96 - 1",
+            "plays": 139,
+            "multiplayer": 1,
+            "unidentified_sessions": 27,
+            "distinct_humans": 98
+          },
+          {
+            "name": "2P - 128x128 Four Quadrants",
+            "plays": 130,
+            "multiplayer": 8,
+            "unidentified_sessions": 73,
+            "distinct_humans": 26
+          },
+          {
+            "name": "4P - 128x64 - 2v2 - Sihaya-Toto",
+            "plays": 125,
+            "multiplayer": 3,
+            "unidentified_sessions": 0,
+            "distinct_humans": 8
+          },
+          {
+            "name": "2P - 192x192 - Kleiner Lvl",
+            "plays": 120,
+            "multiplayer": 1,
+            "unidentified_sessions": 60,
+            "distinct_humans": 18
+          },
+          {
+            "name": "2P - 128x31 - 1v1 - Tuono-Restal",
+            "plays": 116,
+            "multiplayer": 3,
+            "unidentified_sessions": 17,
+            "distinct_humans": 28
+          },
+          {
+            "name": "2P - 128x128 - Habbanya Crescent",
+            "plays": 112,
+            "multiplayer": 1,
+            "unidentified_sessions": 46,
+            "distinct_humans": 41
+          },
+          {
+            "name": "3P - 128x128 - FFA - Tuono-Avon",
+            "plays": 106,
+            "multiplayer": 50,
+            "unidentified_sessions": 7,
+            "distinct_humans": 28
+          },
+          {
+            "name": "4P - 448x448 - No Mercy",
+            "plays": 104,
+            "multiplayer": 8,
+            "unidentified_sessions": 17,
+            "distinct_humans": 28
+          },
+          {
+            "name": "5P - 128x128 - All against Atreides",
+            "plays": 100,
+            "multiplayer": 1,
+            "unidentified_sessions": 20,
+            "distinct_humans": 20
+          },
+          {
+            "name": "4P - 448x448 - Big Border",
+            "plays": 99,
+            "multiplayer": 0,
+            "unidentified_sessions": 46,
+            "distinct_humans": 16
+          },
+          {
+            "name": "3P - 128x128 - FFA - Sihaya-Lunatic",
+            "plays": 89,
+            "multiplayer": 3,
+            "unidentified_sessions": 7,
+            "distinct_humans": 25
+          },
+          {
+            "name": "5P - 128x128 - Sardaukar Base",
+            "plays": 89,
+            "multiplayer": 28,
+            "unidentified_sessions": 6,
+            "distinct_humans": 20
+          },
+          {
+            "name": "6P - 128x128 - Alkozeltser 2",
+            "plays": 88,
+            "multiplayer": 4,
+            "unidentified_sessions": 44,
+            "distinct_humans": 16
+          },
+          {
+            "name": "2P - 128x128 - Random 1v1 Vanilla T9 307263071",
+            "plays": 87,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "12P - 256x256 - Emperor of Dune",
+            "plays": 86,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 2
+          },
+          {
+            "name": "8P - 256x256 - Scattered War",
+            "plays": 86,
+            "multiplayer": 7,
+            "unidentified_sessions": 35,
+            "distinct_humans": 26
+          },
+          {
+            "name": "2P - 128x31 - 1v1 - Habbanya-Sammy",
+            "plays": 85,
+            "multiplayer": 4,
+            "unidentified_sessions": 16,
+            "distinct_humans": 28
+          },
+          {
+            "name": "2P - 128x128 - Sihaya Basin",
+            "plays": 82,
+            "multiplayer": 1,
+            "unidentified_sessions": 37,
+            "distinct_humans": 19
+          },
+          {
+            "name": "3P - 128x128 - FFA - Ergsun-Fwiffo",
+            "plays": 81,
+            "multiplayer": 20,
+            "unidentified_sessions": 15,
+            "distinct_humans": 37
+          },
+          {
+            "name": "8P - 256x256 - Colonists",
+            "plays": 79,
+            "multiplayer": 2,
+            "unidentified_sessions": 36,
+            "distinct_humans": 18
+          },
+          {
+            "name": "2P - 64x64 - Twin Fists",
+            "plays": 75,
+            "multiplayer": 5,
+            "unidentified_sessions": 19,
+            "distinct_humans": 16
+          },
+          {
+            "name": "6P - 128x128 - Full Wormage",
+            "plays": 75,
+            "multiplayer": 3,
+            "unidentified_sessions": 52,
+            "distinct_humans": 16
+          },
+          {
+            "name": "4P - 384x384 - new beginning",
+            "plays": 74,
+            "multiplayer": 1,
+            "unidentified_sessions": 21,
+            "distinct_humans": 20
+          },
+          {
+            "name": "2P - 64x64 - Face Off",
+            "plays": 70,
+            "multiplayer": 0,
+            "unidentified_sessions": 50,
+            "distinct_humans": 6
+          },
+          {
+            "name": "2P - 32x128 - Canyon",
+            "plays": 68,
+            "multiplayer": 0,
+            "unidentified_sessions": 16,
+            "distinct_humans": 21
+          },
+          {
+            "name": "5P - 256x256 - test",
+            "plays": 67,
+            "multiplayer": 0,
+            "unidentified_sessions": 16,
+            "distinct_humans": 8
+          },
+          {
+            "name": "2P - 51x128 - 1v1 - Tuono-Soolin",
+            "plays": 61,
+            "multiplayer": 0,
+            "unidentified_sessions": 6,
+            "distinct_humans": 13
+          },
+          {
+            "name": "Alkozeltser 4 Cities",
+            "plays": 61,
+            "multiplayer": 0,
+            "unidentified_sessions": 11,
+            "distinct_humans": 22
+          },
+          {
+            "name": "6P - 512x448 - No Win",
+            "plays": 59,
+            "multiplayer": 9,
+            "unidentified_sessions": 26,
+            "distinct_humans": 18
+          },
+          {
+            "name": "2P - 64x64 - Duality",
+            "plays": 58,
+            "multiplayer": 3,
+            "unidentified_sessions": 6,
+            "distinct_humans": 14
+          },
+          {
+            "name": "3P - 128x128 - Oli5",
+            "plays": 56,
+            "multiplayer": 4,
+            "unidentified_sessions": 36,
+            "distinct_humans": 8
+          },
+          {
+            "name": "2P - 128x31 - 1v1 - Sihaya-Lauper",
+            "plays": 55,
+            "multiplayer": 0,
+            "unidentified_sessions": 13,
+            "distinct_humans": 23
+          },
+          {
+            "name": "2P - 128x64 - 1v1 - Habbanya-Ophelia",
+            "plays": 55,
+            "multiplayer": 3,
+            "unidentified_sessions": 38,
+            "distinct_humans": 14
+          },
+          {
+            "name": "2P - 64x64 - Bottle Neck",
+            "plays": 55,
+            "multiplayer": 7,
+            "unidentified_sessions": 10,
+            "distinct_humans": 18
+          },
+          {
+            "name": "4P - 128x128 - Ergsun-Prometh",
+            "plays": 52,
+            "multiplayer": 21,
+            "unidentified_sessions": 16,
+            "distinct_humans": 14
+          },
+          {
+            "name": "5P - 128x128 - Ergsun-Sooiny",
+            "plays": 52,
+            "multiplayer": 0,
+            "unidentified_sessions": 20,
+            "distinct_humans": 7
+          },
+          {
+            "name": "2P - 128x64 - 1v1 - Sihaya-O'Donnell",
+            "plays": 51,
+            "multiplayer": 1,
+            "unidentified_sessions": 21,
+            "distinct_humans": 14
+          },
+          {
+            "name": "4P - 128x128 - FFA - Sihaya-Lunatic",
+            "plays": 51,
+            "multiplayer": 3,
+            "unidentified_sessions": 31,
+            "distinct_humans": 12
+          },
+          {
+            "name": "4P - 128x128 - The Sardaukar Outpost",
+            "plays": 51,
+            "multiplayer": 1,
+            "unidentified_sessions": 15,
+            "distinct_humans": 14
+          },
+          {
+            "name": "4P - 128x128 - Moshpit with Garbages",
+            "plays": 50,
+            "multiplayer": 5,
+            "unidentified_sessions": 20,
+            "distinct_humans": 12
+          },
+          {
+            "name": "2P - 64x64 - Broken Mountains",
+            "plays": 48,
+            "multiplayer": 1,
+            "unidentified_sessions": 37,
+            "distinct_humans": 5
+          },
+          {
+            "name": "6P - 64x64 - Fertile Basin",
+            "plays": 48,
+            "multiplayer": 0,
+            "unidentified_sessions": 31,
+            "distinct_humans": 8
+          },
+          {
+            "name": "2P - 128x64 - 1v1 - Ergun-Sahij",
+            "plays": 47,
+            "multiplayer": 1,
+            "unidentified_sessions": 20,
+            "distinct_humans": 12
+          },
+          {
+            "name": "2P - 64x64 - North vs",
+            "plays": 46,
+            "multiplayer": 1,
+            "unidentified_sessions": 15,
+            "distinct_humans": 14
+          },
+          {
+            "name": "8P - 128x128 - city seige",
+            "plays": 46,
+            "multiplayer": 2,
+            "unidentified_sessions": 8,
+            "distinct_humans": 13
+          },
+          {
+            "name": "3P - 128x128 - Wezowe Pola",
+            "plays": 44,
+            "multiplayer": 3,
+            "unidentified_sessions": 7,
+            "distinct_humans": 14
+          },
+          {
+            "name": "2P - 128x31 - 1v1 - Tuono-Servalan",
+            "plays": 43,
+            "multiplayer": 3,
+            "unidentified_sessions": 6,
+            "distinct_humans": 16
+          },
+          {
+            "name": "4P - 128x128 - Equilibrium",
+            "plays": 43,
+            "multiplayer": 9,
+            "unidentified_sessions": 11,
+            "distinct_humans": 27
+          },
+          {
+            "name": "4P - 128x128 - Habbanya-Archer",
+            "plays": 43,
+            "multiplayer": 2,
+            "unidentified_sessions": 28,
+            "distinct_humans": 8
+          },
+          {
+            "name": "4P - 128x128 - Sihaya-Bowie",
+            "plays": 43,
+            "multiplayer": 2,
+            "unidentified_sessions": 28,
+            "distinct_humans": 9
+          },
+          {
+            "name": "2P - 64x64 - Great Divide",
+            "plays": 42,
+            "multiplayer": 0,
+            "unidentified_sessions": 8,
+            "distinct_humans": 10
+          },
+          {
+            "name": "4P - 128x128 - 4 corners",
+            "plays": 42,
+            "multiplayer": 5,
+            "unidentified_sessions": 8,
+            "distinct_humans": 18
+          },
+          {
+            "name": "4P - 128x128 - New Map",
+            "plays": 42,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 2
+          },
+          {
+            "name": "4P - 128x128 - Ergsun-Odenkirk",
+            "plays": 41,
+            "multiplayer": 10,
+            "unidentified_sessions": 11,
+            "distinct_humans": 22
+          },
+          {
+            "name": "4P - 320x320 - New Mapmega mapa",
+            "plays": 41,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "P3kozo II 1",
+            "plays": 41,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "2P - 128x128 - New Map 2",
+            "plays": 40,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "2P - 64x128 - 1v1 - Sihaya-Roxy",
+            "plays": 40,
+            "multiplayer": 0,
+            "unidentified_sessions": 2,
+            "distinct_humans": 11
+          },
+          {
+            "name": "2P - 128x64 - 1v1 - Habbanya-Marlin",
+            "plays": 39,
+            "multiplayer": 4,
+            "unidentified_sessions": 12,
+            "distinct_humans": 14
+          },
+          {
+            "name": "4P - 192x192 - Metropolis",
+            "plays": 39,
+            "multiplayer": 0,
+            "unidentified_sessions": 20,
+            "distinct_humans": 9
+          },
+          {
+            "name": "5P - 256x256 - Random 2v3 FFA Vanilla T9 495234678",
+            "plays": 39,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "2P - 32x32 - X-Factor",
+            "plays": 38,
+            "multiplayer": 4,
+            "unidentified_sessions": 8,
+            "distinct_humans": 18
+          },
+          {
+            "name": "Vela proba 256x256",
+            "plays": 38,
+            "multiplayer": 0,
+            "unidentified_sessions": 1,
+            "distinct_humans": 1
+          },
+          {
+            "name": "4P - 64x64 - 3 vs 1",
+            "plays": 37,
+            "multiplayer": 1,
+            "unidentified_sessions": 15,
+            "distinct_humans": 10
+          },
+          {
+            "name": "5P - 128x128 - Hellvetika",
+            "plays": 37,
+            "multiplayer": 0,
+            "unidentified_sessions": 29,
+            "distinct_humans": 3
+          },
+          {
+            "name": "2P - 51x128 - 1v1 - Tuono-Stannis",
+            "plays": 36,
+            "multiplayer": 0,
+            "unidentified_sessions": 7,
+            "distinct_humans": 9
+          },
+          {
+            "name": "3P - 192x192 - 3waysplit",
+            "plays": 36,
+            "multiplayer": 0,
+            "unidentified_sessions": 21,
+            "distinct_humans": 11
+          },
+          {
+            "name": "2P - 128x32 - 1v1 - Sihaya-Chicane",
+            "plays": 35,
+            "multiplayer": 0,
+            "unidentified_sessions": 4,
+            "distinct_humans": 8
+          },
+          {
+            "name": "5P - 128x128 - Kragetam",
+            "plays": 35,
+            "multiplayer": 0,
+            "unidentified_sessions": 34,
+            "distinct_humans": 1
+          },
+          {
+            "name": "6P - 128x64 - 3v3 - Habbanya-Koji",
+            "plays": 34,
+            "multiplayer": 1,
+            "unidentified_sessions": 0,
+            "distinct_humans": 19
+          },
+          {
+            "name": "3P - 64x32 - Middle Man",
+            "plays": 33,
+            "multiplayer": 3,
+            "unidentified_sessions": 13,
+            "distinct_humans": 14
+          },
+          {
+            "name": "5P - 128x128 - Fortress",
+            "plays": 32,
+            "multiplayer": 4,
+            "unidentified_sessions": 19,
+            "distinct_humans": 15
+          },
+          {
+            "name": "5P - 256x256 - Random 2v3 FFA Vanilla T9 638537612",
+            "plays": 32,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "2P - 51x128 - 1v1 - Habbanya-Libby",
+            "plays": 31,
+            "multiplayer": 0,
+            "unidentified_sessions": 9,
+            "distinct_humans": 10
+          },
+          {
+            "name": "4P - 128x128 - Snake Pass",
+            "plays": 31,
+            "multiplayer": 2,
+            "unidentified_sessions": 19,
+            "distinct_humans": 9
+          },
+          {
+            "name": "4P - 128x128 - Spicestorm",
+            "plays": 30,
+            "multiplayer": 4,
+            "unidentified_sessions": 4,
+            "distinct_humans": 16
+          },
+          {
+            "name": "6P - 64x128 - 3v3 - Habbanya-Emilie",
+            "plays": 30,
+            "multiplayer": 0,
+            "unidentified_sessions": 4,
+            "distinct_humans": 13
+          },
+          {
+            "name": "Ralph Test",
+            "plays": 30,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "5P - 128x128 - Fremen homebase",
+            "plays": 29,
+            "multiplayer": 0,
+            "unidentified_sessions": 4,
+            "distinct_humans": 2
+          },
+          {
+            "name": "6P - 128x128 - 3v3 - Habbanya-Bubbles",
+            "plays": 29,
+            "multiplayer": 2,
+            "unidentified_sessions": 8,
+            "distinct_humans": 13
+          },
+          {
+            "name": "4P - 192x192 - New Beginning",
+            "plays": 28,
+            "multiplayer": 0,
+            "unidentified_sessions": 10,
+            "distinct_humans": 10
+          },
+          {
+            "name": "4P - 64x64 - Vast Armies Have Arrived",
+            "plays": 28,
+            "multiplayer": 1,
+            "unidentified_sessions": 0,
+            "distinct_humans": 4
+          },
+          {
+            "name": "8P - 256x256 - New Map GMD",
+            "plays": 28,
+            "multiplayer": 0,
+            "unidentified_sessions": 0,
+            "distinct_humans": 1
+          },
+          {
+            "name": "2P - 192x192 - City",
+            "plays": 27,
+            "multiplayer": 0,
+            "unidentified_sessions": 11,
+            "distinct_humans": 10
+          },
+          {
+            "name": "2P - 64x128 - 1v1 - Sihaya-Tatu",
+            "plays": 27,
+            "multiplayer": 0,
+            "unidentified_sessions": 13,
+            "distinct_humans": 7
+          }
+        ]
+      }
+    }
+  },
+  "reviewed_revisions": [
+    {
+      "item_id": "cb09b0a7ed85ee042d7151e0e8b53db3",
+      "version": 1,
+      "revision": "4e021d02f669ec742dcd73852c50085367f700b116b7df4b83ddd2cee77b538e",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "6e736fd79a92f955193ba8f654e95801faf1a9f6c6e3e619f8900e757e008bb6",
+      "sha256": "23a6bf91ad3fe52e21671d707dc4b43313c3bb8ac2d7c58eb373c3872ba10138",
+      "size_bytes": 210605,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "bd959851733f7ed42f1401e1e4689717",
+      "version": 2,
+      "revision": "238cf8de912b3b245ceb007eec8bd3a5cb84f6d7ef7e52778548523ef600ab59",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "04aa33695a5f3e116c293f733fed00c4a6441bfce4113ecff2e1ed7e7898fece",
+      "sha256": "c606e37202efea1540a08aeced8a1f36aebee39e1a8fe92f83cb3256fe368324",
+      "size_bytes": 278935,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "a045d5d2c877aff2cb6792f8660fbfcc",
+      "version": 2,
+      "revision": "12718925454753acb6d3e46a4542b42498b0fbdc450fe3fda6279729719864e2",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "764dd6c529fb181cd3254a3305e9d0d0b41f8b35056bfd2dc5d79fd2b4124113",
+      "sha256": "1903c4adb4b0f6d164baa126fb0c6d14291685461ce9d8ffa6cd157f740d524f",
+      "size_bytes": 278881,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "dc2d888560e4166736ac753e421e94dc",
+      "version": 1,
+      "revision": "098617d119cc9709038bfe7f2a0db04c4a6ab638749158d0ed3af4f44ef2e6d9",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "cfdae08ca8dcc3df9e07c73d5a3bd7c2f913b777c90baf6ba4d32411cb30f7f7",
+      "sha256": "d34e891aed2d8f484770b6a00ba8498d467d5be404248121abd2dd2eb84d5046",
+      "size_bytes": 289031,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "d25e786434c4f299b9969b9372534c52",
+      "version": 1,
+      "revision": "eba8f82e4f01f40fa6bcfc7fb23b5a836a23cc82fd671e50695bb21015456d31",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "dabc25bf28f14495f132d0d00df1b5eb89d57c106d70432c37d847c66680b913",
+      "sha256": "d34e891aed2d8f484770b6a00ba8498d467d5be404248121abd2dd2eb84d5046",
+      "size_bytes": 289031,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "55b4b9f58b0d2259a644d14bca570b24",
+      "version": 1,
+      "revision": "421758acb243712507e8a8266facbdcc91e06d27d6fd428ea34db77336795ad4",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "168ec0094e330bcf467361dc05d1d329034da7b35e951b8d1abbaea1d264d294",
+      "sha256": "d34e891aed2d8f484770b6a00ba8498d467d5be404248121abd2dd2eb84d5046",
+      "size_bytes": 289031,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "5942e111a445274364219178a6576b38",
+      "version": 1,
+      "revision": "63718b3be7db91a450b1364653a3ec9baf96be4cfbb088ddb09983e769708c3b",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "9f06e47b5e2ef55327f5d6e6b99d72cb03088fc758872a459ac150b6b62f72f3",
+      "sha256": "d34e891aed2d8f484770b6a00ba8498d467d5be404248121abd2dd2eb84d5046",
+      "size_bytes": 289031,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "37e25da8ac39bf2628ec3c5335ee8508",
+      "version": 1,
+      "revision": "5e9c5dfd71ed0a9475338c79d40348549497932e5ccc5f1ce04fb4bc4f09bf64",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "099277bc396eac67b58d8e663a32e67aa328672035c558157c6f43005c8d30bb",
+      "sha256": "1903c4adb4b0f6d164baa126fb0c6d14291685461ce9d8ffa6cd157f740d524f",
+      "size_bytes": 278881,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "4ce4372b21c0db7459c3054546316717",
+      "version": 1,
+      "revision": "d30464ae17b40f76803a7c253959766e9f1e0a1788adc172d727a87cb1c47146",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "725a90d416f9c924be90f73ef32b5a00a213898dd914bed6c185f17d15a5cd00",
+      "sha256": "1903c4adb4b0f6d164baa126fb0c6d14291685461ce9d8ffa6cd157f740d524f",
+      "size_bytes": 278881,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "0425958c944fc8ac013c5b1ce90ad496",
+      "version": 1,
+      "revision": "32e88a8d72dd2d0945cb614e31d12c37c37e6a94bc5409db09b1ee3b4b6e5479",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "cac55d035fa9e5fc386f1936d9b60e15f9385d822274d1654303c61fc6320ae0",
+      "sha256": "d34e891aed2d8f484770b6a00ba8498d467d5be404248121abd2dd2eb84d5046",
+      "size_bytes": 289031,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "3cbc722ea2d2451f4c1a640092db7b8c",
+      "version": 1,
+      "revision": "92acbfdb80e53d661e39769a0b66dae5ccc405ff2eaa9d9c2740500a97b8c6b9",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "70bb7a9aeba3600e0dff8d954020ffacb602af9ada6b99f47d717f4401233a8f",
+      "sha256": "1903c4adb4b0f6d164baa126fb0c6d14291685461ce9d8ffa6cd157f740d524f",
+      "size_bytes": 278881,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "be76cef6605542bf760a0c23eca673e9",
+      "version": 2,
+      "revision": "7ffd9bffe11df13feb2e7d6f31aa194c110e9d80a40e2a75d74b9cd01ee309bf",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "864fe4347316b81f0b0b479e30119794e16f7db248d0177b1d4efe94d1dd04be",
+      "sha256": "d34e891aed2d8f484770b6a00ba8498d467d5be404248121abd2dd2eb84d5046",
+      "size_bytes": 289031,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "20a40c2a85c58ae4a3f4453559a96c9a",
+      "version": 1,
+      "revision": "2e94b6e6066fc54655320ad02afef5144b8638d873b569c520eb27abcf3a4c1d",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "aa854acb0d25475d8f869af1428084fd834891686ac841bf14bd9db00b8f9719",
+      "sha256": "d34e891aed2d8f484770b6a00ba8498d467d5be404248121abd2dd2eb84d5046",
+      "size_bytes": 289031,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "f88ea9a0160b66d092f06e7a1c9b8271",
+      "version": 2,
+      "revision": "dd36f2400f2f747acfddd39c571c96bb369b5baeae8291c7585d472914286f34",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "371cb202f0ed8f19ce139f09c40b893b6f84ebc22d1b658b6c9ddbcdc6c2d6aa",
+      "sha256": "1903c4adb4b0f6d164baa126fb0c6d14291685461ce9d8ffa6cd157f740d524f",
+      "size_bytes": 278881,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "3f461c9567ac6243e49a3b64e1f9ac34",
+      "version": 1,
+      "revision": "60ae08cbd1ffeb05443ab20ab08053aad04b28fc49e49821c18f5248f31d9edc",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "14008486ad3b1cc196f95c72590cc4867ae63bbd5019d649e91b99fd97e19cb0",
+      "sha256": "1903c4adb4b0f6d164baa126fb0c6d14291685461ce9d8ffa6cd157f740d524f",
+      "size_bytes": 278881,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "c15920fe345fbf7e69bc92af4b1d5aa5",
+      "version": 1,
+      "revision": "07b43a260df5d6411e19b0fea842e89a9dab02ac77ef238ea47ccd439a9cc074",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "8d69509bfc5c0105af77efcd0ee0fd27f9faca1be0a4516fb19bbdb28ce9d9fc",
+      "sha256": "d34e891aed2d8f484770b6a00ba8498d467d5be404248121abd2dd2eb84d5046",
+      "size_bytes": 289031,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "105139f636626a35544ec337f7f147a4",
+      "version": 2,
+      "revision": "caf769222480d209e76d335b182c8abc5ea1674450035ba9a50471d4ad80c694",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "fb263dc7271315a5fa700cb27a8adc2688a6c430249fa02af034ecb6e85472d7",
+      "sha256": "d34e891aed2d8f484770b6a00ba8498d467d5be404248121abd2dd2eb84d5046",
+      "size_bytes": 289031,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "dc094d4fa078878e9bac55c648710285",
+      "version": 1,
+      "revision": "87e53bdb53a3e49e59a1247b97868783638dfb242dbd08e183c894a20a8bcea0",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "cf40e7213467f83280e20490b969afe1e0503470426d7ee7a2df4910c7117649",
+      "sha256": "1903c4adb4b0f6d164baa126fb0c6d14291685461ce9d8ffa6cd157f740d524f",
+      "size_bytes": 278881,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "688b9c42867ad2ad94e6206581a1d462",
+      "version": 1,
+      "revision": "2a1ffe33242b217164a37f2e827f0f3a011609f0666a9b2d9d32f4307e8ace8a",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "d072edeb311bc8f23979347e3dbf40c68d09019e0640c7ed550ecf964e9b8af9",
+      "sha256": "1903c4adb4b0f6d164baa126fb0c6d14291685461ce9d8ffa6cd157f740d524f",
+      "size_bytes": 278881,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "990795fe89e577480df249e507841885",
+      "version": 1,
+      "revision": "da40923d7784b6b8fdfe33736c5a6db3b90a3a81efca3a592b59d73d66c57856",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "66a6d787ff370ce9db98d2b603123b7c2b52023d198e547d6ae7120fdd0cb73e",
+      "sha256": "d34e891aed2d8f484770b6a00ba8498d467d5be404248121abd2dd2eb84d5046",
+      "size_bytes": 289031,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "105870636bbdd9ae6b6c21552bfacffd",
+      "version": 1,
+      "revision": "8502b5b61ba33eebb4cdc942fa02c893452d814ba2fd96ba46d3e9443a4934a5",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "b9427c2c1b9852ea921870a10f07f84e9de0fc91f3b884c148e77f49da20be08",
+      "sha256": "d34e891aed2d8f484770b6a00ba8498d467d5be404248121abd2dd2eb84d5046",
+      "size_bytes": 289031,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "9806cd09c43f965f26eec4cb0c4c5be2",
+      "version": 1,
+      "revision": "4565004ee5e07de56dd3a9b13b949b2d42dcfa1dd1f6a64f093f43fc3dadefc9",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "d2906e909a921f55d622a9cb969fa66ace0924191754752b48854861a81b6915",
+      "sha256": "d34e891aed2d8f484770b6a00ba8498d467d5be404248121abd2dd2eb84d5046",
+      "size_bytes": 289031,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "544200a557a1fd284d9c5b6c2bcabdc2",
+      "version": 1,
+      "revision": "0f2509aa60a5c7d20b2783b7b0318510fc3382ef8c212eba5dc5f744158d0f78",
+      "catalogue_name": "2P - 192x192 - SimCity",
+      "base": "",
+      "catalogue_mod_revision": "6d993ccb0375ccd5976f4f91e93cc3ee908c6c524a31c564e64452746d2ff786",
+      "sha256": "1903c4adb4b0f6d164baa126fb0c6d14291685461ce9d8ffa6cd157f740d524f",
+      "size_bytes": 278881,
+      "verdict": "duplicate/older unrepaired layout",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "47b7025de48ec3360ed802b3692d86df",
+      "version": 1,
+      "revision": "02f55721ec8707ed45b19d15b79780800a591b52c184229aaf99f70daf64f5c0",
+      "catalogue_name": "2P - 64x64 - North vs. South",
+      "base": "",
+      "catalogue_mod_revision": "a2da681841dd80faf98591cd804910996d99f236c48cfa7a0b63c35b7d4beeb6",
+      "sha256": "356030c0bded5cfd7d7cb6551a38e010889571c0936fa768588f93e35ebafd50",
+      "size_bytes": 5480,
+      "verdict": "shipped duplicate",
+      "author": "R. Schaller",
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "07f8c27410d07f0602ad207ad22ef06f",
+      "version": 6,
+      "revision": "3d04a8eb86c9d26dce5231978122fcfae52e8561c169e1fa368162f7fa6312db",
+      "catalogue_name": "4P - 128x128 - New Map",
+      "base": "",
+      "catalogue_mod_revision": "c9ba55cef37f2c1942585c85ab30dd5a992679c2adf6bdd0c271c030f82258a0",
+      "sha256": "9e7c29d79ff41a5d106dbf8e3e4c373b49b682d48ecab7b5d0a3ee9920c560e0",
+      "size_bytes": 30931,
+      "verdict": "rejected: unequal/missing starts",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "cfc2ae8b6e4309368608da64ac799582",
+      "version": 1,
+      "revision": "54925d150950d9a9f98ae98f970dfdfeef6cff0b593b54577e03692db8ffb18e",
+      "catalogue_name": "2P - 64x64 - North vs",
+      "base": "",
+      "catalogue_mod_revision": "7a79d1808e3a0c1b50c158347c0502a1183d3e20f66f2709058d54259c2b7c3b",
+      "sha256": "ca84c374f7141d2ea9395346319f7a6e9cb8f8b5860181f87dedc701eb1c5ec6",
+      "size_bytes": 5540,
+      "verdict": "shipped duplicate",
+      "author": "R. Schaller",
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "29c60da0152e745c718d4676a455f2fb",
+      "version": 1,
+      "revision": "2f5af44531c1f564c2b7df8e71e66643d10adf1b7bee8425aadda08279a660df",
+      "catalogue_name": "2P - 64x64 - North vs",
+      "base": "",
+      "catalogue_mod_revision": "bee2767358f026c8f89fa6407c5d4d9be8c3bb1b5fc7df0ade6e56e452ebd40f",
+      "sha256": "ca84c374f7141d2ea9395346319f7a6e9cb8f8b5860181f87dedc701eb1c5ec6",
+      "size_bytes": 5540,
+      "verdict": "shipped duplicate",
+      "author": "R. Schaller",
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "d241757f1b9b7dd502446dc031d8dcbc",
+      "version": 1,
+      "revision": "6f0b0324018babf6f6c59ac6f1c7bfbf51ee22d9a13e51d3a82e32e839730f4b",
+      "catalogue_name": "2P - 64x64 - North vs",
+      "base": "",
+      "catalogue_mod_revision": "d072edeb311bc8f23979347e3dbf40c68d09019e0640c7ed550ecf964e9b8af9",
+      "sha256": "42af630384828ce387b044a1b68fcfe598c397d7c195dbd7834349d8603da7c5",
+      "size_bytes": 5421,
+      "verdict": "shipped duplicate",
+      "author": "R. Schaller",
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "762816b692818d09e02e3b8cd62d6fa7",
+      "version": 1,
+      "revision": "94078e9bf10a5c32178de88fa8ec6bb51455bf9db64b44360b7fb26e52534914",
+      "catalogue_name": "2P - 128x128 - 1v1 - Habbanya-Penny - Revised",
+      "base": "",
+      "catalogue_mod_revision": "cfdae08ca8dcc3df9e07c73d5a3bd7c2f913b777c90baf6ba4d32411cb30f7f7",
+      "sha256": "09b2ec302cf37b9f552b01dffbc673a2c80324c4c447616df5cd4fccbc06b7c8",
+      "size_bytes": 19304,
+      "verdict": "shipped duplicate",
+      "author": "Rippsblack",
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "248c0eb4d8d3a7289264c0ffc48b1b74",
+      "version": 1,
+      "revision": "faaefc74ad34f97f1eaf50dafb301f5e30a782fb327a62723905e66943d4c302",
+      "catalogue_name": "2P - 64x64 - North vs",
+      "base": "",
+      "catalogue_mod_revision": "9f06e47b5e2ef55327f5d6e6b99d72cb03088fc758872a459ac150b6b62f72f3",
+      "sha256": "ca84c374f7141d2ea9395346319f7a6e9cb8f8b5860181f87dedc701eb1c5ec6",
+      "size_bytes": 5540,
+      "verdict": "shipped duplicate",
+      "author": "R. Schaller",
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "56fa3a832a444dbc37fdadb1595d67a0",
+      "version": 1,
+      "revision": "97514c0b75c45118659b4bf0422440ba1a1165c0c0ad87ecdfbd29d48540c15c",
+      "catalogue_name": "2P - 64x64 - North vs",
+      "base": "",
+      "catalogue_mod_revision": "14008486ad3b1cc196f95c72590cc4867ae63bbd5019d649e91b99fd97e19cb0",
+      "sha256": "42af630384828ce387b044a1b68fcfe598c397d7c195dbd7834349d8603da7c5",
+      "size_bytes": 5421,
+      "verdict": "shipped duplicate",
+      "author": "R. Schaller",
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "66775c9771b11c64b0de9008e6972023",
+      "version": 1,
+      "revision": "9d94b5e9a5bb3f0b0f00f47d98676ebae2b9a2ebce9edeb1402cb3ff38dfd062",
+      "catalogue_name": "2P - 64x64 - North vs",
+      "base": "",
+      "catalogue_mod_revision": "19ad334a2527151359355772088edf0970fa9395160d8cca20220c9735b8a8ca",
+      "sha256": "42af630384828ce387b044a1b68fcfe598c397d7c195dbd7834349d8603da7c5",
+      "size_bytes": 5421,
+      "verdict": "shipped duplicate",
+      "author": "R. Schaller",
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "e2daeccc96f60a36105e3c057a41ad77",
+      "version": 1,
+      "revision": "346b4e7ff8fc433c554cc36bf9e726446ab2e746cfc7273b800ad1882d14aaee",
+      "catalogue_name": "2P - 64x64 - North vs",
+      "base": "",
+      "catalogue_mod_revision": "3d771f0a53d332d7b195e034bca47a8a604c798d06b89a7aca110a6dec8ac297",
+      "sha256": "ca84c374f7141d2ea9395346319f7a6e9cb8f8b5860181f87dedc701eb1c5ec6",
+      "size_bytes": 5540,
+      "verdict": "shipped duplicate",
+      "author": "R. Schaller",
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "bacc728461d3cb1f12beee6ea29e799e",
+      "version": 2,
+      "revision": "f3f9c77adbe4f811cdf06b9236e24430973f2429d0254f88cc7d70f7dfbfa1c3",
+      "catalogue_name": "2P - 64x64 - North vs",
+      "base": "",
+      "catalogue_mod_revision": "6d993ccb0375ccd5976f4f91e93cc3ee908c6c524a31c564e64452746d2ff786",
+      "sha256": "42af630384828ce387b044a1b68fcfe598c397d7c195dbd7834349d8603da7c5",
+      "size_bytes": 5421,
+      "verdict": "shipped duplicate",
+      "author": "R. Schaller",
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "1b7dc95e182d786828d10c49b073fef1",
+      "version": 1,
+      "revision": "849740a1927df2b63a72fe4badf65d67c648a1c4270654de9bbf4d6914651b48",
+      "catalogue_name": "4P - 128x128 - New Map",
+      "base": "",
+      "catalogue_mod_revision": "cfdae08ca8dcc3df9e07c73d5a3bd7c2f913b777c90baf6ba4d32411cb30f7f7",
+      "sha256": "55c78a30fe2a68154a99d478e81c827cbb1b0ec292bed3c502cf70005a47059c",
+      "size_bytes": 17756,
+      "verdict": "rejected: unequal/missing starts",
+      "author": null,
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "b6b3e4929a6333899e1f8e0654852afa",
+      "version": 1,
+      "revision": "fb6a869c003013722fc4bdb00d6136b28618c3187a61742b2460c00115cc5a0a",
+      "catalogue_name": "2P - 64x64 - North vs",
+      "base": "",
+      "catalogue_mod_revision": "b9427c2c1b9852ea921870a10f07f84e9de0fc91f3b884c148e77f49da20be08",
+      "sha256": "ca84c374f7141d2ea9395346319f7a6e9cb8f8b5860181f87dedc701eb1c5ec6",
+      "size_bytes": 5540,
+      "verdict": "shipped duplicate",
+      "author": "R. Schaller",
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "a908de3683ecabd7b0ba24b36deb0643",
+      "version": 1,
+      "revision": "33a6ddc2bb40c1d063f1410384f36c7646875cc8aa34e89d89f8efca1f182568",
+      "catalogue_name": "2P - 64x64 - North vs",
+      "base": "",
+      "catalogue_mod_revision": "f700d77bd6f6bda83c9aa63f5c4e14c8aa8ecfbd4391271626b106000e429021",
+      "sha256": "42af630384828ce387b044a1b68fcfe598c397d7c195dbd7834349d8603da7c5",
+      "size_bytes": 5421,
+      "verdict": "shipped duplicate",
+      "author": "R. Schaller",
+      "license": "CC-BY-SA"
+    },
+    {
+      "item_id": "d7d1f58864ceef856f3ac31abb8053ac",
+      "version": 2,
+      "revision": "a2e1e1b8222468c764c0e9f48c2e58c6a26647396afc658a18cb1f12c461f8a4",
+      "catalogue_name": "8P - 256x256 - New Map GMD",
+      "base": "",
+      "catalogue_mod_revision": "2811576edb10c8e19e26adb94232f3f6d286962dce7605a87c685439a41ea71a",
+      "sha256": "d87b7e2ec336272add2c5c7ffd365848df21b48c570bfe4a82fe57841ad51d67",
+      "size_bytes": 67818,
+      "verdict": "held: one identified human",
+      "author": "GMD",
+      "license": "CC-BY-SA"
+    }
+  ],
+  "bundled_revision_check": [
+    {
+      "name": "2P - 128x128 - 1v1 - Habbanya-Penny Revised",
+      "item_id": "762816b692818d09e02e3b8cd62d6fa7",
+      "version": 1,
+      "revision": "94078e9bf10a5c32178de88fa8ec6bb51455bf9db64b44360b7fb26e52534914",
+      "sha256": "09b2ec302cf37b9f552b01dffbc673a2c80324c4c447616df5cd4fccbc06b7c8",
+      "author": "Rippsblack",
+      "catalogue_latest": true
+    },
+    {
+      "name": "2P - 128x128 - Deserted Revised",
+      "item_id": "ca99d13b2733d693d14b5f7750959462",
+      "version": 2,
+      "revision": "41af64ef948f2b2b5791c6bc75f87778de9bbeeda5775762f2cccfcc762a5b77",
+      "sha256": "2eb5aba79d56dc23087d950d1c4d05b7559e2f906eccf77a5929c76ef6d6c4a2",
+      "author": "kc",
+      "catalogue_latest": true
+    },
+    {
+      "name": "2P - 192x192 - Kleiner Lvl",
+      "item_id": "cba4525947c5ca5973af8ec84efb7804",
+      "version": 1,
+      "revision": "c26e264f10755191d5d53e00d73a88852b06b9996eeee62748943743e1dee041",
+      "sha256": "5defbdce4d46b360f74b154e5086d2f3ffce1846b564b2a1c50b32d174c8391a",
+      "author": null,
+      "catalogue_latest": true
+    },
+    {
+      "name": "3P - 128x128 - Oli5",
+      "item_id": "7358c937ead2c5328a62504f790c6eff",
+      "version": 1,
+      "revision": "e330c71a4c7ca7524c25a2d474dc89da22c56093d13c68c43a9e98af72b9e20d",
+      "sha256": "48299de77c3fc52490e4e4bc5325ba956f460e538cb40e5e1a122428be3479b5",
+      "author": "oli",
+      "catalogue_latest": true
+    },
+    {
+      "name": "3P - 128x128 - Wezowe Pola",
+      "item_id": "1eae1e5b4601472bdf11e9ba557519ae",
+      "version": 1,
+      "revision": "8f5ad5612a53c53557a7ad98566b0b2c2d05c06dcdaf456335600f3506efff42",
+      "sha256": "66cfaa19957bb4c20ddf82facb220e02c76e40456d1699b53de81757a28cd73c",
+      "author": null,
+      "catalogue_latest": true
+    },
+    {
+      "name": "4P - 128x128 - Habbanya-Froiud AA",
+      "item_id": "08d7c9c8aa8813c4630688d9677f75bb",
+      "version": 1,
+      "revision": "16e30b4a5e2417b782989d2d6304025dc4e5af7b4f55ca44fbaf773e58e8cb3f",
+      "sha256": "a4f8f69c678fef6ae85a8be8d91416cba9721d14642bb798cdc0b9d64af777c2",
+      "author": "Rippsblack",
+      "catalogue_latest": true
+    },
+    {
+      "name": "4P - 448x448 - Big Border",
+      "item_id": "309721dfa28bd543b54109bd9b717860",
+      "version": 1,
+      "revision": "1e0b0ecebcbf080fdef926c4b6cc939cf919b81721613c4d39231f7c72cbdb86",
+      "sha256": "9628cb4dcf8e58e53640f79da00e4934c3cda430ed931c3f307c22b57ab359ce",
+      "author": null,
+      "catalogue_latest": true
+    },
+    {
+      "name": "4P - 448x448 - No Mercy",
+      "item_id": "522b446c7fd5dcf5b32d03832f3d0532",
+      "version": 2,
+      "revision": "ef962dbe8e07518e001b51aeb9d4a9f683eb83f4a08091458af86223727d63ec",
+      "sha256": "8ab778a89b40abc498110f068a404493866839b5a76d33c4765dd04140403b99",
+      "author": null,
+      "catalogue_latest": true
+    },
+    {
+      "name": "5P - 128x128 - Fremen Homebase",
+      "item_id": "148fbc36f2a84927fde3433012bdc1c5",
+      "version": 2,
+      "revision": "184cc40411ab9a474f1adb82172563938ed4e0a82d0ff1e50501f0a5d81c4325",
+      "sha256": "83bc4a990488682ceb167cddb02768f46904b175d336714d5790da973a0a5061",
+      "author": "Dune lover",
+      "catalogue_latest": true
+    },
+    {
+      "name": "6P - 128x128 - Alla Map",
+      "item_id": "59de4d559a9d70db5abe5c58c6f83488",
+      "version": 1,
+      "revision": "33d10aaba4ddde96d707e18c0cba418ae51ca7d18b96266696a94dd57c59be70",
+      "sha256": "64a2730e6c84d9312e339f9919cfa341603adb7c837589f5e893734693607070",
+      "author": "Mmed",
+      "catalogue_latest": true
+    },
+    {
+      "name": "6P - 512x448 - No Win",
+      "item_id": "93133d1642afed7214e098e6db5d23fd",
+      "version": 1,
+      "revision": "b259be10f769cd6aa3d747454e5f212a20d1f822691f19b5ae4d93255ab9f21b",
+      "sha256": "2d86b730173230a276035fff6f5d254530962b2191d068fd842fd8c23a9118ac",
+      "author": "cYN",
+      "catalogue_latest": true
+    },
+    {
+      "name": "8P - 256x256 - Scattered War",
+      "item_id": "92791220440b04983e7220fb07a1de75",
+      "version": 4,
+      "revision": "97973fb82ca6af19d5bc90696530af9e841ce0c3dec018ffe52eacb7d826d265",
+      "sha256": "739f55cfda77d9fd008dd51769e37c0415992906d460c07b70ba7d34ee52bd5b",
+      "author": "TijnAG07",
+      "catalogue_latest": true
+    },
+    {
+      "name": "8P - 384x384 - Colonist",
+      "item_id": "7a8193602b35ff7ef6628a6fd8c123a0",
+      "version": 1,
+      "revision": "063edccb831b5699fb9ab5cf4f6d19d96c9321b148a5696e6246fd3bdb49ebb2",
+      "sha256": "01b51468426d0ad182e06d88b5e6d2d24218be842118220299d7fcece3a6ef46",
+      "author": null,
+      "catalogue_latest": true
+    }
+  ],
+  "note": "No map added or updated. Counts identify display names, not exact map revisions. Review-only downloads are not installed. See docs/community-maps.md."
+}

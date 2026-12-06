@@ -1034,6 +1034,8 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
             // Sandworms belong to nobody who plays: the unit factory already hands every new
             // worm to the Natives house; this catches any other path a map takes.
             if(currentGameMap != nullptr) retagSandwormsToNatives();
+            // Record the explicit fresh setup controller once, never when loading a save.
+            getQuantBotMissionAuthority().freshGameStarted(*this);
 
             // Do not carry per-map city timing state into the next mission.
             if (citySimEnabled_ && currentGameMap != nullptr) {
@@ -1426,6 +1428,7 @@ void Game::processObjects()
     // Time structure updates
     Uint64 structStart = SDL_GetPerformanceCounter();
     for(StructureBase* pStructure : structureList) {
+        pStructure->revalidateMissionTarget();
         pStructure->update();
     }
     ZoneStructure::reconcileGarrisonOverflow();
@@ -1446,6 +1449,7 @@ void Game::processObjects()
     Uint64 unitStart = SDL_GetPerformanceCounter();
     frameTiming.unitCount = unitList.size();
     for(UnitBase* pUnit : unitList) {
+        pUnit->revalidateMissionTarget();
         pUnit->update();
     }
     Uint64 unitEnd = SDL_GetPerformanceCounter();
@@ -1486,6 +1490,7 @@ void Game::processTargetRequests() {
 
         auto* unit = dynamic_cast<UnitBase*>(objectManager.getObject(request.objectId));
         if(unit != nullptr) {
+            unit->revalidateMissionTarget();
             unit->resolvePendingTargetRequest();
         }
 
@@ -1655,6 +1660,7 @@ void Game::collectPathBatch(size_t& startsThisCycle) {
             continue;
         }
 
+        unit->revalidateMissionTarget();
         // Main-thread precheck: destination resolution, the HUNT reachability rule
         // and the lazy terrain-connectivity cache it consults all stay here.
         UnitBase::PathRequestStats stats;
@@ -1794,6 +1800,7 @@ void Game::processPathRequests() {
             // the queue. Requeueing rather than restarting in place means a unit
             // whose orders keep changing cannot hold a slot or spend the budget on
             // abandoned frontiers, and a stale order can never be applied.
+            unit->revalidateMissionTarget();
             const UnitBase::PathInputFingerprint current = unit->capturePathInputs();
             const Uint32 difference = current.differenceMask(job.inputs);
             job.restartReasons |= difference;
@@ -5463,6 +5470,30 @@ int Game::whatNext()
 }
 
 
+namespace {
+
+void saveStructureAnimations(OutputStream& stream) {
+    stream.writeUint32(structureList.size());
+    for(const auto* structure : structureList) {
+        stream.writeUint32(structure->getObjectID());
+        structure->saveAnimationRuntime(stream);
+    }
+}
+
+void loadStructureAnimations(InputStream& stream, ObjectManager& objects) {
+    const auto count=stream.readUint32();
+    if(count!=structureList.size()) throw std::runtime_error("Invalid structure animation count");
+    std::set<Uint32> seen;
+    for(Uint32 i=0;i<count;++i) {
+        const auto id=stream.readUint32();
+        auto* structure=dynamic_cast<StructureBase*>(objects.getObject(id));
+        if(!structure || !seen.insert(id).second) throw std::runtime_error("Invalid structure animation object");
+        structure->loadAnimationRuntime(stream);
+    }
+}
+
+} // namespace
+
 bool Game::loadSaveGame(const std::string& filename) {
     IFileStream fs;
 
@@ -5523,6 +5554,7 @@ bool Game::loadSaveGame(InputStream& stream) {
     
     // Store version for backward-compatible loading
     this->loadedSavegameVersion = savegameVersion;
+    quantBotKnowledge.clear();
 
     std::string duneVersion = stream.readString();
 
@@ -6001,6 +6033,10 @@ bool Game::loadSaveGame(InputStream& stream) {
     // load triggers
     logLoadStage("triggers");
     triggerManager.load(stream);
+    if (savegameVersion >= SAVEGAMEVERSION_QUANTBOT_KNOWLEDGE) {
+        quantBotKnowledge.load(stream, *this, *currentGameMap);
+        loadStructureAnimations(stream, objectManager);
+    }
 
     // CommandManager is at the very end of the file. DO NOT CHANGE THIS!
     logLoadStage("command history");
@@ -6189,6 +6225,8 @@ void Game::saveGame(OutputStream& fs) {
 
     // save triggers
     triggerManager.save(fs);
+    quantBotKnowledge.save(fs);
+    saveStructureAnimations(fs);
 
     // CommandManager is at the very end of the file. DO NOT CHANGE THIS!
     cmdManager.save(fs);
@@ -8691,6 +8729,7 @@ GameStateDigest::Digest Game::computeStateDigest() const {
             houses.mixUint8(pHouse->isTechResearchPaused() ? 1 : 0);
         }
     }
+    if (!quantBotKnowledge.empty()) houses.mixInt64(static_cast<std::int64_t>(quantBotKnowledge.stateHash()));
     digest.houseHash = houses.value();
 
     // An installment upgrade can pause on a sub-credit payment that changes no displayed
@@ -9094,7 +9133,10 @@ std::string Game::saveObserverRuntime() const {
     // Version 8 preserves the lower-difficulty aircraft sortie permissions and
     // recent asset-attack contacts in QuantBot's supplemental runtime.
     // Version 9 preserves sustained repair-capacity pressure across observer joins.
-    out.writeUint32(9); out.writeUint32(gameCycleCount);
+    // Version 10 records whether a bot's restored danger caches came from honest observations.
+    // Version 11 preserves structure animation phase and bounds, which update
+    // the saved last-visible frame even when no render occurs.
+    out.writeUint32(11); out.writeUint32(gameCycleCount);
     out.writeUint32(negotiatedBudget); out.writeUint32(cmdManager.getNetworkCycleBuffer());
     out.writeUint32(currentGameMap->getPathingRevision());
     out.writeUint32(carryOverTokens);
@@ -9129,6 +9171,7 @@ std::string Game::saveObserverRuntime() const {
     }
     out.writeUint32(unitList.size());
     for(const auto* unit : unitList) { out.writeUint32(unit->getObjectID()); unit->saveObserverRuntime(out); }
+    saveStructureAnimations(out);
     std::vector<const QuantBot*> bots;
     for(const auto& h : house) if(h) for(const auto& p : h->getPlayerList())
         if(const auto* bot=dynamic_cast<const QuantBot*>(p.get())) bots.push_back(bot);
@@ -9150,7 +9193,7 @@ std::string Game::saveObserverRuntime() const {
 void Game::loadObserverRuntime(const std::string& bytes) {
     IMemoryStream in(bytes.data(),bytes.size());
     const auto runtimeVersion=in.readUint32();
-    if((runtimeVersion!=9) || in.readUint32()!=gameCycleCount) throw std::runtime_error("Invalid spectator checkpoint cycle");
+    if((runtimeVersion<9 || runtimeVersion>11) || in.readUint32()!=gameCycleCount) throw std::runtime_error("Invalid spectator checkpoint cycle");
     // The checkpoint replaces this instance's unit set, so the derived carrier index describes
     // units that may no longer exist. Rebuilt on first use after this.
     invalidateCarryallCandidateIds();
@@ -9214,12 +9257,13 @@ void Game::loadObserverRuntime(const std::string& bytes) {
         if(!unit || !seen.insert(id).second) throw std::runtime_error("Invalid spectator unit");
         unit->loadObserverRuntime(in);
     }
+    if(runtimeVersion>=11) loadStructureAnimations(in, objectManager);
     const auto bots=in.readUint32(); if(bots>NUM_HOUSES*2) throw std::runtime_error("Too many spectator controllers");
     std::set<Uint8> seenBots;
     for(Uint32 i=0;i<bots;++i) {
         const auto id=in.readUint8(); auto* bot=dynamic_cast<QuantBot*>(getPlayerByID(id));
         if(!bot || !seenBots.insert(id).second) throw std::runtime_error("Invalid spectator AI");
-        bot->loadObserverRuntime(in);
+        bot->loadObserverRuntime(in, runtimeVersion>=10);
     }
     for(const auto& h : house) {
         if(in.readBool() != (h != nullptr)) throw std::runtime_error("Invalid spectator house state");

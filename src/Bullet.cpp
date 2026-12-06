@@ -61,6 +61,11 @@ Bullet::Bullet(Uint32 shooterID, Coord* newRealLocation, Coord* newRealDestinati
     const ObjectBase* pShooter = currentGame->getObjectManager().getObject(shooterID);
     // Attribution is fixed here, at firing time, not at impact.
     provenance = DeviationReward::liveProvenance(pShooter, owner);
+    if(bulletID == Bullet_DRocket) {
+        auto& authority = currentGame->getQuantBotMissionAuthority();
+        captureOrigin = authority.firedOrigin(*currentGame, *pShooter);
+        captureOriginID = authority.fired(*this);
+    }
     const bool usesPreciseFlameTrajectory = bulletID == Bullet_Flame
         && pShooter != nullptr
         && (pShooter->getItemID() == Unit_Trooper
@@ -349,7 +354,10 @@ case Bullet_LargeRocket: {
 }
 
 
-Bullet::~Bullet() = default;
+Bullet::~Bullet() {
+    if(captureOriginID && currentGame)
+        currentGame->getQuantBotMissionAuthority().effectEnded(captureOriginID);
+}
 
 void Bullet::save(OutputStream& stream) const
 {
@@ -815,7 +823,7 @@ void Bullet::destroy(Uint32 interceptedAirUnit)
             currentGame->getExplosionList().push_back(new Explosion(Explosion_Gas, position, houseID));
         } break;
         case Bullet_DRocket: {
-            currentGameMap->damage(shooterID, owner, position, bulletID, damage, damageRadius, airAttack, true, interceptedAirUnit, provenance);
+            currentGameMap->damage(shooterID, owner, position, bulletID, damage, damageRadius, airAttack, true, interceptedAirUnit, provenance, captureOrigin);
             soundPlayer->playSoundAt(Sound_ExplosionGas, position);
             currentGame->getExplosionList().push_back(new Explosion(Explosion_Gas,position,houseID));
         } break;

@@ -33,6 +33,7 @@
 
 #include <players/HumanPlayer.h>
 #include <players/QuantBot.h>
+#include <players/QuantBotMissionAuthority.h>
 
 #include <structures/Refinery.h>
 #include <structures/HarvesterDropoff.h>
@@ -190,6 +191,10 @@ void Harvester::checkPos()
 
     if(attackMode == STOP) {
         harvestingMode = false;
+        const bool humanStop = wasForced() && std::any_of(getOwner()->getPlayerList().begin(),
+            getOwner()->getPlayerList().end(), [](const auto& player) {
+                return dynamic_cast<const HumanPlayer*>(player.get()) != nullptr;
+            });
 
         // Original/Smart AI rely on this restart after deployment. Only an active
         // qBot manages safety holds and explicitly resumes safe harvesting.
@@ -198,7 +203,7 @@ void Harvester::checkPos()
                 const auto* bot = dynamic_cast<const QuantBot*>(player.get());
                 return bot != nullptr && !bot->switchedOff();
             });
-        if (UnitMovementPolicy::resumeStoppedHarvester(getOwner()->isAI(), managedSafety))
+        if (!humanStop && UnitMovementPolicy::resumeStoppedHarvester(getOwner()->isAI(), managedSafety))
             doSetAttackMode(HARVEST);
     }
 
@@ -485,6 +490,7 @@ void Harvester::doReturn()
             setGuardPoint(Coord::Invalid());
         }
     }
+    if(isActive()) currentGame->getQuantBotMissionAuthority().accepted(*currentGame, *this);
 }
 
 void Harvester::setAmountOfSpice(FixPoint newSpice)

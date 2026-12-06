@@ -32,6 +32,8 @@ set -euo pipefail
 # the air (Stefan, 2026-11-29: "the ai cant break the gridlock ... mass airplanes will too"), from ten
 # minutes in, once their city is built out, within 30% of their income per ten minutes; with five times
 # their reserve or more, from ten minutes in whatever the city or the budget.
+# PlaneSurplusBank=1: after ten minutes recharge at five spending reserves and keep two after
+# every plane, including profitable repeat buys. Default 0; level 2 retains five, recharges at six.
 # AiCancelStuckBuild: a finished building that has waited 60 s for a site is cancelled and refunded, so
 # the yard goes on (Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it").
 # AiParallelYards and AiRockExpansion: yards scale with income and backlog, and full or stalled cities
@@ -47,7 +49,7 @@ set -euo pipefail
 # AiSteadyResearch: with the Research Lab rule a Custom AI researches to tech 9 through fighting at its base;
 # an installment study starts with no upfront price (Stefan, 2026-11-30: "i started at level 6 and no house
 # is researching").
-DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam AiCancelStuckBuild AiParallelYards AiRockExpansion AiPlanBuilding InfantryBeachhead StrikeStaging AiSteadyResearch)
+DEV_SWITCHES=(EconomyFirst RepairReturnCheck SquadOrders InfantryLanes InfantryInMix InfantryCap GarrisonHold GarrisonGrowRelease AirliftColonists EnemyProximitySoftPenalty PlaneSpam PlaneSurplusBank AiCancelStuckBuild AiParallelYards AiRockExpansion AiPlanBuilding InfantryBeachhead StrikeStaging AiSteadyResearch)
 
 # Only the always-on service selects a LAN route; manual invocations retain ssh config.
 # Selection is read-only and happens once, before any copied bytes or remote mutation.

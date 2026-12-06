@@ -85,9 +85,12 @@ QuantBot::FieldExpansionPlan QuantBot::surveyFieldExpansion(const MCV* mcv) {
     };
     for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
         const auto* tile = getMap().getTile(x,y);
-        passable[y * w + x] = !tile->isMountain() && !tile->hasAStructure();
+        passable[y * w + x] = !tile->isMountain() && !planningHasStructure(tile);
     }
+    const bool honest = honestEnemyKnowledgeActive();
     for (const auto* structure : getStructureList()) {
+        if (honest && (!structure->getOwner()
+            || structure->getOwner()->getTeamID() != getHouse()->getTeamID())) continue;
         if (!structure->getOwner() || structure->getHealth() <= 0) continue;
         const auto at = structure->getLocation(), size = structure->getStructureSize();
         if (structure->getOwner() == getHouse()) {
@@ -106,12 +109,22 @@ QuantBot::FieldExpansionPlan QuantBot::surveyFieldExpansion(const MCV* mcv) {
                 stamp(contested, at, economy ? 20 : std::max(12,int(structure->getWeaponRange()) + 2));
         }
     }
-    for (const auto* unit : getUnitList())
+    if (!honest) for (const auto* unit : getUnitList())
         if (unit->getOwner() && unit->getHealth() > 0 && unit->isActive()
             && unit->getOwner()->getTeamID() != getHouse()->getTeamID()
             && unit->getLocation().isValid()
             && (QuantBotInternal::mobileCombatItem(unit->getItemID()) || QuantBotInternal::harvesterItem(unit->getItemID())))
             stamp(contested, unit->getLocation(), 12);
+    if (honest) for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+        if (!QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())
+            || !QuantBotKnowledge::retained(contact, getGameCycleCount())) continue;
+        if (contact.structure) {
+            const bool economy = RefineryPlacement::refinery(contact.item) || contact.item == Structure_ConstructionYard;
+            if (economy || contact.item == Structure_GunTurret || contact.item == Structure_RocketTurret)
+                stamp(contested, contact.location, economy ? 20 : std::max(12, contact.range + 2));
+        } else if (QuantBotInternal::mobileCombatItem(contact.item) || QuantBotInternal::harvesterItem(contact.item))
+            stamp(contested, contact.location, 12);
+    }
     if (mcv && mcv->getLocation().isValid()) starts = {mcv->getY() * w + mcv->getX()};
     const auto reach = reachable(w,h,passable,starts);
     int competitors = 0;
@@ -122,7 +135,8 @@ QuantBot::FieldExpansionPlan QuantBot::surveyFieldExpansion(const MCV* mcv) {
     std::vector<int64_t> prefix((w + 1) * (h + 1), 0);
     for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
         const int at = y * w + x;
-        const int spice = reach[at] ? getMap().getTile(x,y)->getSpice().lround() : 0;
+        const int spice = !reach[at] ? 0 : honest ? knownSpiceAmount(Coord(x,y)).value_or(0)
+            : getMap().getTile(x,y)->getSpice().lround();
         total += spice;
         if (local[at]) plan.localSpice += spice;
         const int64_t available = contested[at] || local[at] ? 0 : spice;
@@ -138,9 +152,9 @@ QuantBot::FieldExpansionPlan QuantBot::surveyFieldExpansion(const MCV* mcv) {
     };
     auto legal = [&](Uint32 item, Coord at, bool inRange) {
         const auto size = getStructureSize(item);
-        return getMap().okayToPlaceStructure(at.x,at.y,size.x,size.y,false,inRange ? getHouse() : nullptr,true)
+        return planningOkayToPlaceStructure(at.x,at.y,size.x,size.y,false,inRange ? getHouse() : nullptr,true)
             && (!RefineryPlacement::refinery(item)
-                || RefineryPlacement::roadFreeSandSides(getMap(), at.x, at.y, size.x, size.y))
+                || RefineryPlacement::roadFreeSandSides(getMap(), at.x, at.y, size.x, size.y, planningOccupancy()))
             && !overlapsReservedStructure(at.x,at.y,size.x,size.y)
             && !nearRecentStructureLoss(at.x,at.y,size.x,size.y)
             && preservesGroundAccess(item,at) && dangerAt(at,size) == 0;
@@ -152,7 +166,8 @@ QuantBot::FieldExpansionPlan QuantBot::surveyFieldExpansion(const MCV* mcv) {
         bool hasSpice = false;
         for (int y = std::max(0,at.y - kFieldRadius); y <= std::min(h - 1,at.y + kFieldRadius) && !hasSpice; ++y)
             for (int x = std::max(0,at.x - kFieldRadius); x <= std::min(w - 1,at.x + kFieldRadius); ++x)
-                if (reach[y * w + x] && getMap().getTile(x,y)->hasSpice()) { hasSpice = true; break; }
+                if (reach[y * w + x] && (honest ? knownSpiceAmount(Coord(x,y)).value_or(0) > 0
+                    : getMap().getTile(x,y)->hasSpice())) { hasSpice = true; break; }
         if (!hasSpice) continue;
         bool covered = false;
         for (const auto* s : getStructureList())
@@ -302,10 +317,10 @@ Coord QuantBot::findRockExpansionSite(const MCV* mcv, bool needsLocalSpace) {
     // the order-dependent start list is collected row by row afterwards.
     for(int x=0;x<w;++x) for(int y=0;y<h;++y) {
         const auto* tile=getMap().getTile(x,y);
-        const bool structure=tile->hasAStructure();
+        const bool structure=planningHasStructure(tile);
         auto& out=tiles[y*w+x];
         out.rock=tile->isRock()&&!tile->isMountain();
-        out.free=!structure && (!tile->hasAGroundObject() || tile->getNonInfantryGroundObject()==mcv);
+        out.free=!structure && (!planningHasGroundObject(tile) || planningNonInfantryGroundObject(tile)==mcv);
         out.walkable=!tile->isMountain()&&!structure;
         const int owner=tile->getOwner();
         // The generated map's outer quarters are team ends, never strategic
@@ -327,7 +342,7 @@ Coord QuantBot::findRockExpansionSite(const MCV* mcv, bool needsLocalSpace) {
         // Room for a future building, which is not the same as a free tile:
         // zoned and reserved ground is spoken for, and a unit parked on rock
         // is traffic, not a reason to call the base full.
-        if(!mcv) buildable[y*w+x]=inBuildRange&&!out.unsafe&&!structure&&!tile->hasCityZone()
+        if(!mcv) buildable[y*w+x]=inBuildRange&&!out.unsafe&&!structure&&!planningHasCityZone(tile)
             &&!overlapsReservedStructure(x,y,1,1);
     }
     int freeBase=0;
@@ -359,15 +374,21 @@ Coord QuantBot::findRockExpansionSite(const MCV* mcv, bool needsLocalSpace) {
         }
     }
     survey.next("ai.rock_survey.enemies");
+    const bool honest = honestEnemyKnowledgeActive();
+    if (honest) for (const auto& [id, contact] : knownEnemyKnowledge().contacts)
+        if (!getHouse(contact.owner)->isNatives()
+            && QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())
+            && QuantBotKnowledge::retained(contact, now) && getMap().tileExists(contact.location))
+            enemies.push_back(contact.location.y*w + contact.location.x);
     auto enemy=[&](const ObjectBase* object) {
         // Worms and crime troopers (the Natives) hold no ground a colony must keep clear of.
         if(object->getOwner() && !object->getOwner()->isNatives() && object->getOwner()->getTeamID()!=getHouse()->getTeamID()
             && object->isVisible(getHouse()->getTeamID())&&object->getLocation().isValid())
             enemies.push_back(object->getY()*w+object->getX());
     };
-    for(const auto* structure:getStructureList())enemy(structure);
+    if (!honest) for(const auto* structure:getStructureList())enemy(structure);
     for(const auto* unit:getUnitList()) {
-        enemy(unit);
+        if (!honest) enemy(unit);
         if(unit->getOwner()==getHouse()&&unit->getItemID()==Unit_MCV&&unit!=mcv) {
             const auto it=mcvExpansionSites.find(unit->getObjectID());
             if(it!=mcvExpansionSites.end()&&getMap().tileExists(it->second.x,it->second.y))reserved.push_back(it->second.y*w+it->second.x);
@@ -572,14 +593,36 @@ bool QuantBot::openingNeedsRefineryShore() {
     for (int h = 0; h < NUM_HOUSES; ++h) {
         const auto* house = getHouse(h);
         if (house && !house->isNatives()
-            && (house->getNumStructures() > 0 || house->getNumItems(Unit_MCV) > 0)) ++competitors;
+            && (honestEnemyKnowledgeActive() && house->getTeamID() != getHouse()->getTeamID()
+                ? house->isAlive() : house->getNumStructures() > 0 || house->getNumItems(Unit_MCV) > 0)) ++competitors;
     }
-    // Use the economy's existing worker-viability rule with live harvestable
-    // spice. The opening can precede the first lastCalculatedSpice refresh.
+    // Use the economy's worker-viability rule with legitimately known spice.
+    // The opening can precede the first lastCalculatedSpice refresh.
     const int limit = std::max(harvesterLimit, workers ? 1 : 0);
     if (limit <= 0) return false;
     const int w = getMap().getSizeX(), h = getMap().getSizeY();
     const size_t count = static_cast<size_t>(w) * h;
+    if (honestEnemyKnowledgeActive()) {
+        size_t knownTiles = 0;
+        for (const auto& [key, record] : knownEnemyKnowledge().terrain) {
+            if (!QuantBotKnowledge::recent(record, getGameCycleCount())) continue;
+            ++knownTiles;
+            const Coord at(key.second, key.first);
+            const auto spice = knownSpiceAmount(at);
+            if (!spice || *spice <= 0) continue;
+            const auto* tile = getMap().getTile(at);
+            if (planningHasStructure(tile) || planningHasCityZone(tile) || tile->isMountain()) continue;
+            const int region = getMap().vehicleTerrainRegion(at);
+            const auto available = std::find_if(regions.begin(), regions.end(),
+                [&](const auto& entry) { return entry.first == region; });
+            if (available == regions.end()) continue;
+            available->second += *spice;
+            if (QuantBotBuildPolicy::desiredSpiceHarvesters(static_cast<int>(std::min<int64_t>(
+                    available->second, std::numeric_limits<int>::max())), competitors, limit) > 0) return true;
+        }
+        // Unknown supply cannot justify stranding the opening yard away from sand.
+        return knownTiles < count;
+    }
     const Uint64* bits = &getMap() == currentGameMap ? currentGameMap->spiceTileBits() : nullptr;
     for (size_t first = 0; first < count; first += 64) {
         const Uint64 word = bits ? bits[first >> 6] : ~Uint64{0};
@@ -589,7 +632,7 @@ bool QuantBot::openingNeedsRefineryShore() {
             const size_t index = first + bit;
             const Coord at(static_cast<int>(index / h), static_cast<int>(index % h));
             const auto* tile = getMap().getTile(at);
-            if (!tile->hasSpice() || tile->hasAStructure() || tile->hasCityZone() || tile->isMountain()) continue;
+            if (!tile->hasSpice() || planningHasStructure(tile) || planningHasCityZone(tile) || tile->isMountain()) continue;
             const int region = getMap().vehicleTerrainRegion(at);
             const auto available = std::find_if(regions.begin(), regions.end(),
                 [&](const auto& entry) { return entry.first == region; });
@@ -615,7 +658,8 @@ bool QuantBot::openingRefineryReachable(Coord yardOrigin) {
     return openingRefineryReachable(yardOrigin, source->getProductionHouseID(), danger.get());
 }
 
-bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const SiteDanger* danger) {
+bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const SiteDanger* danger,
+                                      const MCV* deployingMcv) {
     const auto& map = getMap();
     const Coord yardSize = getStructureSize(Structure_ConstructionYard);
     const bool city = currentGame->isCitySimEnabled();
@@ -627,23 +671,25 @@ bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const 
         // traffic may stand on a prospective footprint, exactly as placement.
         // A CY item can have city placement rules; MCV::canDeploy cannot.
         // Its entire actual footprint must satisfy the raw all-rock rule.
+        // This future yard consumes its deploying MCV. A stalled order must
+        // not make that same MCV obstruct the yard or its first refinery.
         const bool legal = item == Structure_ConstructionYard
-            ? map.okayToPlaceStructure(at.x, at.y, size.x, size.y, false, nullptr, true)
-            : map.okayToPlaceStructure(at.x, at.y, size.x, size.y, false, nullptr, true, item);
+            ? planningOkayToPlaceStructure(at.x, at.y, size.x, size.y, false, nullptr, true)
+            : planningOkayToPlaceStructure(at.x, at.y, size.x, size.y, false, nullptr, true, item);
         if (!legal) return false;
         for (int y = at.y; y < at.y + size.y; ++y)
             for (int x = at.x; x < at.x + size.x; ++x) {
                 const auto* tile = map.getTile(x, y);
-                if (tileBlocksOwnPlacement(tile) || (item == Structure_ConstructionYard && !tile->isRock())) return false;
+                if (tileBlocksOwnPlacement(tile, deployingMcv) || (item == Structure_ConstructionYard && !tile->isRock())) return false;
             }
         return !overlapsReservedStructure(at.x, at.y, size.x, size.y)
             && !nearRecentStructureLoss(at.x, at.y, size.x, size.y)
             && !rocketTurretRangeBans(at, size, item, danger)
             && siteDangerAt(at, size, item, danger) == 0
             && reactorClearance(item, at) && preservesGroundAccess(item, at)
-            && (!city || (QuantBotInternal::cityRoadImpact(map, at.x, at.y, size.x, size.y, item).preservesConnections
+            && (!city || (QuantBotInternal::cityRoadImpact(map, at.x, at.y, size.x, size.y, item, planningOccupancy()).preservesConnections
                 && !QuantBotInternal::wouldLandlockNeighbouringZone(map, getHouse()->getHouseID(),
-                    at.x, at.y, size.x, size.y)));
+                    at.x, at.y, size.x, size.y, nullptr, planningOccupancy())));
     };
     if (!footprint(Structure_ConstructionYard, yardOrigin, yardSize)) return false;
     const int range = BUILDRANGE + (getHouse()->hasRadarResearch(radar::BaseExpansion) ? 2 : 0);
@@ -660,7 +706,7 @@ bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const 
             const Coord at(x, y);
             if (CityPlacementPolicy::overlaps(x, y, size.x, size.y,
                     yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y)) continue;
-            const unsigned sides = RefineryPlacement::roadFreeSandSides(map, x, y, size.x, size.y);
+            const unsigned sides = RefineryPlacement::roadFreeSandSides(map, x, y, size.x, size.y, planningOccupancy());
             if (!sides || RefineryPlacement::overlapsSandSide(sides, x, y, size.x, size.y,
                     yardOrigin.x, yardOrigin.y, yardSize.x, yardSize.y)) continue;
             bool edgeTaken = false;
@@ -681,8 +727,8 @@ bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const 
                         const auto* tile = map.getTile(tx, ty);
                         // Passing units may leave before the deploy command:
                         // never use their temporary presence to suppress a road.
-                        if (tile->hasAStructure() || !DuneCity::isCityBuildableTerrain(tile->getType())
-                            || RefineryPlacement::sandFrontageAt(map, tx, ty)) continue;
+                        if (planningHasStructure(tile) || !DuneCity::isCityBuildableTerrain(tile->getType())
+                            || RefineryPlacement::sandFrontageAt(map, tx, ty, planningOccupancy())) continue;
                         edgeTaken = true;
                         break;
                     }
@@ -690,7 +736,7 @@ bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const 
                         [&](int tx, int ty) {
                             return !inside(tx, ty, yardOrigin, yardSize)
                                 && !overlapsReservedStructure(tx, ty, 1, 1);
-                        })) continue;
+                        }, planningOccupancy())) continue;
             }
             if (!footprint(item, at, size)) continue;
             if (!openingPairPreservesAccess(yardOrigin, item, at)) continue;
@@ -700,7 +746,16 @@ bool QuantBot::openingRefineryReachable(Coord yardOrigin, int technology, const 
     return false;
 }
 
-Coord QuantBot::findOpeningShoreLocation(const MCV* mcv) {
+const UnitBase* QuantBot::stationaryOwnOriginBlocker(const MCV* mcv, Coord at) const {
+    for (const auto* unit : getUnitList())
+        if (unit != mcv && unit->getOwner() == getHouse() && unit->isActive()
+            && unit->isAGroundUnit() && unit->getLocation() == at
+            && !unit->isMoving() && unit->getDestination() == at)
+            return unit;
+    return nullptr;
+}
+
+Coord QuantBot::findOpeningShoreLocation(const MCV* mcv, bool avoidBlockedOrigins) {
     const auto& map = getMap();
     const Coord from = mcv->getLocation(), yardSize = getStructureSize(Structure_ConstructionYard);
     if (!map.tileExists(from)) return Coord::Invalid();
@@ -733,22 +788,24 @@ Coord QuantBot::findOpeningShoreLocation(const MCV* mcv) {
                 const int n = (y + dy) * w + x + dx;
                 if (geometry.reachable[n]) continue;
                 const auto* tile = map.getTile(x + dx, y + dy);
-                if (tile->isMountain() || tile->hasAStructure() || tile->hasCityZone()) continue;
+                if (tile->isMountain() || planningHasStructure(tile) || planningHasCityZone(tile)) continue;
                 geometry.reachable[n] = 1;
                 geometry.flood.push_back(n);
             }
         }
         geometry.sand.build(w, h, [&](int x, int y) {
             const auto* tile = map.getTile(x, y);
-            return tile->isSand() || tile->isDunes() || tile->hasSpice();
+            // Shore geometry is the sand substrate, independent of hidden spice stock.
+            return honestEnemyKnowledgeActive() ? !tile->isRock()
+                : tile->isSand() || tile->isDunes() || tile->hasSpice();
         });
         for (int x = 0; x + yardSize.x <= w; ++x) for (int y = 0; y + yardSize.y <= h; ++y) {
             if (!geometry.reachable[static_cast<size_t>(y) * w + x]
                 || !geometry.sand.anyNearFootprint(x, y, yardSize.x, yardSize.y, radius)
-                || !map.okayToPlaceStructure(x, y, yardSize.x, yardSize.y, false, nullptr, true)) continue;
+                || !planningOkayToPlaceStructure(x, y, yardSize.x, yardSize.y, false, nullptr, true)) continue;
             bool clear = true;
             for (int dy = 0; dy < yardSize.y && clear; ++dy) for (int dx = 0; dx < yardSize.x; ++dx)
-                if (map.getTile(x + dx, y + dy)->hasAStructure()
+                if (planningHasStructure(map.getTile(x + dx, y + dy))
                     || map.getTile(x + dx, y + dy)->isMountain()) { clear = false; break; }
             if (clear) geometry.sites.emplace_back(x, y);
         }
@@ -766,7 +823,10 @@ Coord QuantBot::findOpeningShoreLocation(const MCV* mcv) {
     }
     const auto danger = buildingSiteDanger();
     for (const Coord at : geometry.sites)
-        if (openingRefineryReachable(at, technology, danger.get())) {
+        if (openingRefineryReachable(at, technology, danger.get(), avoidBlockedOrigins ? mcv : nullptr)) {
+            // Ordinary selection and footprint clearance keep their old ordering.
+            // Only a proven stalled first-yard move excludes occupied origins.
+            if (avoidBlockedOrigins && stationaryOwnOriginBlocker(mcv, at)) continue;
             if (AITelemetry::log().enabled())
                 traceDecision("mcv_opening_shore", AITelemetry::Record().set("mcv", mcv->getObjectID())
                     .set("result", "shore_found").set("x", from.x).set("y", from.y)
@@ -785,7 +845,7 @@ Coord QuantBot::findOpeningShoreLocation(const MCV* mcv) {
 // city growth and colonisation are chosen by manageMcv instead.
 Coord QuantBot::findMcvPlaceLocation(const MCV* pMCV) {
     AITelemetry::PerformanceScope perfScope("ai.findMcvPlaceLocation", getGameCycleCount(), getHouse()->getHouseID());
-    if (openingNeedsRefineryShore()) return findOpeningShoreLocation(pMCV);
+    if (openingNeedsRefineryShore()) return findOpeningShoreLocation(pMCV, false);
     const bool firstYard = getHouse()->getNumItems(Structure_ConstructionYard) == 0;
     const auto openingDanger = firstYard ? buildingSiteDanger() : nullptr;
 	// Always search for best location near the MCV's current position
@@ -816,7 +876,7 @@ Coord QuantBot::findMcvPlaceLocation(const MCV* pMCV) {
 		for (int placeLocationY = yLo; placeLocationY <= yHi; placeLocationY++) {
 			Coord placeLocation(placeLocationX, placeLocationY);
 
-			if (getMap().okayToPlaceStructure(placeLocationX, placeLocationY, 2, 2, false, nullptr)
+			if (planningOkayToPlaceStructure(placeLocationX, placeLocationY, 2, 2, false, nullptr)
                 && !overlapsReservedStructure(placeLocationX,placeLocationY,2,2)
                 && preservesGroundAccess(Structure_ConstructionYard,placeLocation)
                 && (!firstYard || (!rocketTurretRangeBans(placeLocation, getStructureSize(Structure_ConstructionYard),
@@ -837,7 +897,7 @@ Coord QuantBot::findMcvPlaceLocation(const MCV* pMCV) {
 						if (getMap().tileExists(x, y)) {
 							const Tile* pTile = getMap().getTile(x, y);
 							// Count rock tiles that aren't mountains (buildable with concrete)
-							if (pTile->isRock() && !pTile->isMountain() && !pTile->hasAGroundObject()) {
+							if (pTile->isRock() && !pTile->isMountain() && !planningHasGroundObject(pTile)) {
 								availableRock++;
 							}
 						}
@@ -913,7 +973,7 @@ bool QuantBot::onOwnRockFormation(Coord site) const {
         const int index=queue[at],x=index%w,y=index/w;
         const auto* tile=map.getTile(x,y);
         if(!tile->isRock()||tile->isMountain()) continue;
-        if(tile->hasAStructure()&&tile->getOwner()==houseID) return true;
+        if(planningHasStructure(tile)&&tile->getOwner()==houseID) return true;
         const int steps[4][2]={{-1,0},{1,0},{0,-1},{0,1}};
         for(const auto& step:steps) {
             const int nx=x+step[0],ny=y+step[1];
@@ -1000,7 +1060,7 @@ bool QuantBot::mcvSiteUsable(const MCV* pMCV, Coord site) const {
         const auto* tile=getMap().getTile(site.x+dx,site.y+dy);
         // Permanent obstacles only. A unit crossing the site is transient and
         // must not throw away a destination the MCV is still driving towards.
-        if(!tile->isRock()||tile->isMountain()||tile->hasCityZone()||tile->hasAStructure()) return false;
+        if(!tile->isRock()||tile->isMountain()||planningHasCityZone(tile)||planningHasStructure(tile)) return false;
     }
     if(overlapsReservedStructure(site.x,site.y,2,2)) return false;
     for(const auto& taken:otherMcvSites(pMCV))
@@ -1021,13 +1081,13 @@ Coord QuantBot::findLocalDeploySite(const MCV* pMCV, Coord current) {
     std::vector<McvDeployPolicy::Tile> tiles(static_cast<size_t>(w)*h);
     for(int y=0;y<h;++y) for(int x=0;x<w;++x) {
         const auto* tile=map.getTile(xLo+x,yLo+y);
-        const auto* ground=tile->getNonInfantryGroundObject();
+        const auto* ground=planningNonInfantryGroundObject(tile);
         auto& out=tiles[y*w+x];
         out.rock=tile->isRock()&&!tile->isMountain();
-        out.free=!tile->hasAStructure()&&(!tile->hasAGroundObject()||ground==pMCV);
-        out.passable=!tile->isMountain()&&!tile->hasAStructure();
-        out.owned=tile->hasAStructure()&&tile->getOwner()==houseID;
-        out.blocked=tile->hasCityZone()||overlapsReservedStructure(xLo+x,yLo+y,1,1)
+        out.free=!planningHasStructure(tile)&&(!planningHasGroundObject(tile)||ground==pMCV);
+        out.passable=!tile->isMountain()&&!planningHasStructure(tile);
+        out.owned=planningHasStructure(tile)&&tile->getOwner()==houseID;
+        out.blocked=planningHasCityZone(tile)||overlapsReservedStructure(xLo+x,yLo+y,1,1)
             ||dangerAt(Coord(xLo+x,yLo+y))>0
             ||lostYardsNear(xLo+x,yLo+y,kRepeatedYardLossRadius)>=kRepeatedYardLossLimit;
     }
@@ -1104,7 +1164,7 @@ bool QuantBot::clearMcvFootprint(const MCV* pMCV) {
     for(int dy=0;dy<size.y;++dy) for(int dx=0;dx<size.x;++dx) {
         if(!map.tileExists(at.x+dx,at.y+dy)) return false;
         const auto* tile=map.getTile(at.x+dx,at.y+dy);
-        if(!tile->isRock()||tile->hasAStructure()) return false;
+        if(!tile->isRock()||planningHasStructure(tile)) return false;
     }
     // Margin 0 is the footprint, margin 1 the ring round it.
     auto within=[&](Coord p,int margin) {
@@ -1118,6 +1178,9 @@ bool QuantBot::clearMcvFootprint(const MCV* pMCV) {
     std::vector<const UnitBase*> movers;
     int blockers=0,departing=0;
     for(const auto* unit:getUnitList()) {
+        if (honestEnemyKnowledgeActive() && (!unit->getOwner()
+            || unit->getOwner()->getTeamID() != getHouse()->getTeamID())
+            && !QuantBotKnowledge::currentlyObserves(*unit,map,getHouse()->getTeamID())) continue;
         if(unit==pMCV||!unit->isActive()||!unit->isAGroundUnit()||unit->isAFlyingUnit()) continue;
         const Coord p=unit->getLocation();
         if(!within(p,1)) continue;
@@ -1146,8 +1209,8 @@ bool QuantBot::clearMcvFootprint(const MCV* pMCV) {
                     const Coord p(x,y);
                     if(within(p,margin-1)||!map.tileExists(p)||taken.count({x,y})) continue;
                     const auto* tile=map.getTile(p);
-                    if(tile->isMountain()||tile->hasAStructure()||tile->hasAGroundObject()
-                        ||tile->isSpiceBloom()||!unit->canPass(x,y)||dangerAt(p)>0) continue;
+                    if(tile->isMountain()||planningHasStructure(tile)||planningHasGroundObject(tile)
+                        ||planningSpiceBloom(p)||(!honestEnemyKnowledgeActive()&&!unit->canPass(x,y))||dangerAt(p)>0) continue;
                     const int walk=blockDistance(from,p).lround();
                     if(walk<bestWalk) { bestWalk=walk; best=p; }
                 }
@@ -1192,7 +1255,34 @@ void QuantBot::manageMcv(const MCV* pMCV) {
         mcvSurveyCycles[id]=getGameCycleCount();
         return;
     }
-    if(pMCV->wasForced()) return;
+    if(pMCV->wasForced()) {
+        if (botConfig().force.firstMcvSiteRecovery && pMCV->getFailedPathAttempts() >= 2
+            && gameMode == GameMode::Custom && !campaignPolicyApplies() && !currentGame->isCitySimEnabled()
+            && getHouse()->getNumLostItems(Structure_ConstructionYard) == 0) {
+            const Coord from = pMCV->getLocation(), blocked = pMCV->getDestination();
+            // Native route failure is saved. Taking a step/new order resets it,
+            // and consecutive failures are separated by a 500+ cycle retry.
+            // Do not use the transient stall clock or remember rejected sites.
+            if (blocked.isValid() && blocked != from
+                && std::max(std::abs(blocked.x - from.x), std::abs(blocked.y - from.y)) == 1) {
+                const auto* blocker = stationaryOwnOriginBlocker(pMCV, blocked);
+                if (blocker && openingNeedsRefineryShore()) {
+                    const Coord target = findOpeningShoreLocation(pMCV, true);
+                    if (target.isValid()) {
+                        if (AITelemetry::log().enabled())
+                            traceDecision("first_mcv_site_recovery", AITelemetry::Record().set("mcv", id)
+                                .set("result", "stalled_own_origin").set("unit", blocker->getObjectID())
+                                .set("x", blocked.x).set("y", blocked.y).set("from_x", from.x).set("from_y", from.y)
+                                .set("target_x", target.x).set("target_y", target.y)
+                                .set("failed_paths", static_cast<int>(pMCV->getFailedPathAttempts())));
+                        doMove2Pos(pMCV, target.x, target.y, true);
+                        mcvSurveyCycles[id] = getGameCycleCount();
+                    }
+                }
+            }
+        }
+        return;
+    }
     if (manageFieldExpansionMcv(pMCV)) return;
     const Coord location=pMCV->getLocation();
     const bool expansion=currentGame->isCitySimEnabled()&&getHouse()->getNumItems(Structure_ConstructionYard)>0;
@@ -1294,6 +1384,15 @@ void QuantBot::manageMcv(const MCV* pMCV) {
     if(deployed && currentGame->isCitySimEnabled() && economyLogEnabled()) {
         // MCV_DEPLOYED (EconomyFirst evidence): where a yard went up and how far the nearest enemy building is.
         int enemyGap=-1;
+        if (honestEnemyKnowledgeActive()) {
+            for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+                if (!contact.structure || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
+                const Coord point(std::clamp(location.x, contact.location.x, contact.location.x+contact.size.x-1),
+                                  std::clamp(location.y, contact.location.y, contact.location.y+contact.size.y-1));
+                const int gap = blockDistance(location, point).lround();
+                if (enemyGap < 0 || gap < enemyGap) enemyGap = gap;
+            }
+        } else
         for (const auto* structure : getStructureList()) {
             if (!structure->getOwner() || structure->getHealth() <= 0
                 || structure->getOwner()->getTeamID() == getHouse()->getTeamID()) continue;
@@ -1671,10 +1770,22 @@ Coord QuantBot::colonistEscortPlace(const UnitBase* escort, const ObjectBase* co
         // elsewhere (or the escort itself) holds it: a route to a tile a unit stands on fails, and
         // the engine then leaves the escort waiting out a long route-retry delay.
         const auto passable = [&](const Coord& tile) {
+            if (honestEnemyKnowledgeActive()) {
+                if (!currentGameMap->tileExists(tile) || tile == here) return false;
+                const auto* at = currentGameMap->getTile(tile);
+                if (planningHasStructure(at) || (at->isMountain() && !escort->isInfantry()) || planningSpiceBloom(tile)) return false;
+                const auto* holder = planningGroundObject(at);
+                if (!holder || holder == escort) return true;
+                // A hostile unit's intent is private even when it is seen.
+                if (!holder->getOwner() || holder->getOwner()->getTeamID() != getHouse()->getTeamID()
+                    || !holder->isAUnit()) return false;
+                const auto* ally = static_cast<const UnitBase*>(holder);
+                return ally->isMoving() || (ally->getDestination().isValid() && ally->getDestination() != tile);
+            }
             if (!currentGameMap->tileExists(tile) || tile == here || !FormationOrders::canStand(escort, tile)) return false;
             const Tile* pTile = currentGameMap->getTile(tile);
-            if (!pTile->hasAGroundObject()) return true;
-            const ObjectBase* holder = pTile->getGroundObject();
+            if (!planningHasGroundObject(pTile)) return true;
+            const ObjectBase* holder = planningGroundObject(pTile);
             if (holder == nullptr || holder == escort) return true;
             if (!holder->isAUnit()) return false;
             const Coord going = static_cast<const UnitBase*>(holder)->getDestination();

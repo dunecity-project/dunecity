@@ -31,6 +31,7 @@ public:
     bool canAttack(const ObjectBase* object) const override;
 
     const ObjectBase* findTarget() const override;
+    const ObjectBase* findTargetForTeam(int team) const override;
     void attack() override;
 
     /// Damage of one rocket as attack() fires it.

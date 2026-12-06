@@ -261,6 +261,7 @@ int QuantBot::duelReachableSpiceShare(const StructureBase* yard) const {
     // Both occupied controllers share the reachable pool conservatively.
     const int width = currentGameMap->getSizeX(), height = currentGameMap->getSizeY();
     const Coord start = yard->getLocation();
+    const auto* knowledge = honestEnemyKnowledgeActive() ? &knownEnemyKnowledge() : nullptr;
     std::vector<unsigned char> seen(width * height, 0);
     std::vector<int> queue;
     queue.reserve(width * height);
@@ -271,7 +272,7 @@ int QuantBot::duelReachableSpiceShare(const StructureBase* yard) const {
     for (size_t head = 0; head < queue.size(); ++head) {
         const int x = queue[head] % width, y = queue[head] / width;
         const auto* tile = currentGameMap->getTile(x, y);
-        if (tile->hasSpice()) spice += tile->getSpice().lround();
+        if (!knowledge && tile->hasSpice()) spice += tile->getSpice().lround();
         for (const Coord d : {Coord(-1, 0), Coord(1, 0), Coord(0, -1), Coord(0, 1)}) {
             const int nx = x + d.x, ny = y + d.y;
             if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
@@ -280,6 +281,12 @@ int QuantBot::duelReachableSpiceShare(const StructureBase* yard) const {
             seen[next] = 1;
             queue.push_back(next);
         }
+    }
+    if (knowledge) {
+        const Uint32 now = getGameCycleCount();
+        for (const auto& [at, sight] : knowledge->terrain)
+            if (sight.spice > 0 && QuantBotKnowledge::recent(sight, now) && seen[at.first * width + at.second])
+                spice += sight.spice;
     }
     return int(std::min<int64_t>(spice / 2, std::numeric_limits<int>::max()));
 }
@@ -292,27 +299,41 @@ bool QuantBot::lightFirstOpening() const {
 }
 
 int QuantBot::minWaveUnits() const {
-    if (style().active()) return style().minWaveUnits;
-    const auto* tempo = strategyTempo();
-    return tempo ? tempo->minWaveUnits : PlayStyle{}.minWaveUnits;
+    const auto& opening = style();
+    const bool styled = opening.active();
+    const auto* tempo = styled ? nullptr : strategyTempo();
+    const int units = styled ? opening.minWaveUnits : tempo ? tempo->minWaveUnits : PlayStyle{}.minWaveUnits;
+    return mcvRushFirstWaveActive() ? std::min(units, 3) : units;
 }
 
 int QuantBot::minWaveValue() const {
-    if (style().active()) return style().minWaveValue;
-    const auto* tempo = strategyTempo();
-    return tempo ? tempo->minWaveValue : PlayStyle{}.minWaveValue;
+    const auto& opening = style();
+    const bool styled = opening.active();
+    const auto* tempo = styled ? nullptr : strategyTempo();
+    const int value = styled ? opening.minWaveValue : tempo ? tempo->minWaveValue : PlayStyle{}.minWaveValue;
+    return mcvRushFirstWaveActive() ? std::min(value, 900) : value;
 }
 
 UnitMixPolicy::Weights QuantBot::enemyCounterPrior() const {
     // The remembered enemy ground army by class, plus the hostile wing in sight.
     int64_t light = 0, armour = 0, launchers = 0;
-    for (const auto& [id, sighting] : enemySightings) {
-        const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
-        if (!unit) continue;
-        const Uint32 item = unit->getItemID();
-        if (launcherItem(item)) launchers += sighting.value;
-        else if (lightItem(item)) light += sighting.value;
-        else armour += sighting.value;
+    if (honestEnemyKnowledgeActive()) {
+        for (const auto& [id, contact] : knownEnemyKnowledge().contacts) {
+            if (!contact.groundFighter || !QuantBotKnowledge::recent(contact, getGameCycleCount())
+                || !QuantBotKnowledge::hostile(contact, *currentGame, getHouse()->getTeamID())) continue;
+            if (launcherItem(contact.item)) launchers += contact.value;
+            else if (lightItem(contact.item)) light += contact.value;
+            else armour += contact.value;
+        }
+    } else {
+        for (const auto& [id, sighting] : enemySightings) {
+            const auto* unit = dynamic_cast<const UnitBase*>(getObject(id));
+            if (!unit) continue;
+            const Uint32 item = unit->getItemID();
+            if (launcherItem(item)) launchers += sighting.value;
+            else if (lightItem(item)) light += sighting.value;
+            else armour += sighting.value;
+        }
     }
     const int64_t air = int64_t(visibleHostileAircraft())
         * std::max(1, currentGame->objectData.data[Unit_Ornithopter][getHouse()->getHouseID()].price);
@@ -344,6 +365,7 @@ UnitMixPolicy::Mix QuantBot::styledUnitMix(const UnitMixPolicy::Mix& mix, const 
 
 bool QuantBot::duelOpeningRaider(const UnitBase* unit) const {
     if (duelOpeningPlan() != 2 || getGameCycleCount() < Uint32(MILLI2CYCLES(4 * 60000))) return false;
+    if (botConfig().force.rushMcvGarrison && mcvRushStart()) return false;
     const auto eligible = [&](const UnitBase* candidate) {
         return candidate && candidate->getOwner() == getHouse() && candidate->getHealth() > 0
             && candidate->isActive() && candidate->isRespondable() && candidate->isAGroundUnit()
@@ -384,6 +406,58 @@ void QuantBot::updateStyleRaiders() {
 }
 
 bool QuantBot::raidWithStyle(const UnitBase* raider) {
+    if (honestEnemyKnowledgeActive()) {
+        // Idle or HOLD never supplies provenance for a human/Unknown actor.
+        if (!defenceOrdersAllowed(raider)) return false;
+        const int team = getHouse()->getTeamID();
+        const Uint32 now = getGameCycleCount();
+        const ObjectBase* current = raider->getTarget();
+        if (current && currentlyObserves(current, team) && current->getOwner() && current->getOwner()->getTeamID() != team
+            && (enemyHarvester(current) || current->getItemID() == Structure_Refinery)) return true;
+        const auto& contacts = knownEnemyKnowledge().contacts;
+        const QuantBotKnowledge::Contact* best = nullptr;
+        int distance = std::numeric_limits<int>::max();
+        const auto economic = [](const auto& c) {
+            return QuantBotInternal::harvesterItem(c.item) || c.item == Structure_Refinery;
+        };
+        const auto gap = [&](const auto& c) {
+            return tiles(raider->getLocation(), Coord(std::clamp(raider->getX(), c.location.x, c.location.x + c.size.x - 1),
+                                                       std::clamp(raider->getY(), c.location.y, c.location.y + c.size.y - 1)));
+        };
+        // An accepted bot mission keeps its last legitimate economic goal, never a live lock.
+        auto& authority = currentGame->getQuantBotMissionAuthority();
+        if (const auto* mission = authority.find(raider->getObjectID()); mission && authority.controls(*currentGame, *raider)) {
+            const auto found = contacts.find(mission->target);
+            if (found != contacts.end() && economic(found->second) && QuantBotKnowledge::retained(found->second, now)
+                && QuantBotKnowledge::hostile(found->second, *currentGame, team)) {
+                best = &found->second;
+                distance = gap(*best);
+            }
+        }
+        // Nearest remembered enemy harvester; with none, the nearest remembered enemy refinery.
+        for (int kind = 0; !best && kind < 2; ++kind)
+            for (const auto& [id, c] : contacts) {
+                if ((kind == 0 ? !QuantBotInternal::harvesterItem(c.item) : c.item != Structure_Refinery)
+                    || !QuantBotKnowledge::retained(c, now) || !QuantBotKnowledge::hostile(c, *currentGame, team)) continue;
+                if (const int d = gap(c); d < distance) { best = &c; distance = d; }
+            }
+        if (!best) return false;
+        const ObjectBase* live = getObject(best->id);
+        if (live && currentlyObserves(live, team) && raider->canAttack(live)) {
+            if (raider->getTarget() == live) return true;
+            doAttackObject(raider, live, true);
+        } else {
+            // Remembered mobile TTL / persistent building memory authorizes a walk to the last
+            // known location, not an object order; the walk already under way is kept.
+            if (raider->getDestination() == best->location && !raider->hasATarget()) return true;
+            doMove2Pos(raider, best->location.x, best->location.y, true);
+        }
+        if (duelOpeningPlan() == 2) traceDecision("duel_opening_raid", AITelemetry::Record()
+            .set("unit", raider->getObjectID()).set("target", best->id).set("target_item", int(best->item))
+            .set("distance", distance).set("known_goal", 1));
+        ++forceStats.raidOrders;
+        return true;
+    }
     const int myTeam = getHouse()->getTeamID();
     const bool duelRaid = duelOpeningPlan() == 2;
     const ObjectBase* current = raider->getTarget();

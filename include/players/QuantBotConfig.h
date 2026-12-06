@@ -940,6 +940,11 @@ struct QuantBotConfig {
         /// (CityAircraft::PlaneSpamWindow); with five times its reserve or more, from ten minutes in
         /// whatever the city or the budget (CityAircraft::planeMoneyAbundant). Default OFF.
         bool planeSpam;
+        /// Custom city games only, after ten minutes. 0: native; 1: recharge at five spending
+        /// reserves and retain two after every plane; 2: recharge at six and retain five.
+        /// The floor also protects purchases on the ordinary profitability/PlaneSpam paths.
+        /// Independent, default OFF. The house-wide ten-live-plane cap stays in force.
+        int planeSurplusBank;
         /// Stefan, 2026-11-29: "if a building is stuck on waiting for too long, cancel it". A Construction
         /// Yard's finished building that has waited aiCancelStuckBuildSeconds to be placed (no legal site,
         /// its planned site blocked, own units or ground access in the way) is cancelled through the
@@ -1003,9 +1008,33 @@ struct QuantBotConfig {
         /// what it has (1..60, default 3; Stefan's save notattacking, 2026-11-30: 15 kept armies of
         /// two to three times the limit at home).
         int strikeStagingHoldMinutes;
+        /// Default ON: rescue a first refinery stranded beyond construction range at low cash.
+        bool firstRefineryBridge;
+        /// Default ON: retarget a stalled first MCV past its own stationary blocker.
+        bool firstMcvSiteRecovery;
         /// Stateless existing-composition/technology experiment, default OFF.
         /// Current paired outcome audits reject adoption; see HANDOVER.
         bool simpleTechSavings;
+        /// Independent opening experiments for Custom Medium/Hard/Brutal, never campaigns.
+        /// With an income source and factories, act below 2,400 completed army value for
+        /// at most six minutes. OFF preserves the native policy and configuration hash.
+        bool rushArmySpending;  ///< Affordable ground production before optional capital/savings.
+        bool rushUpgradeDelay;  ///< Current-tier force before optional upgrades/tech/transport.
+        bool rushFirstWave;    ///< Only the first wave may use the paid 2,400-value opening.
+        bool rushStartKitGuard; ///< Stand all rush experiments down for protected initial kits.
+        bool rushWaveDefenceCheck; ///< Ready-made empty-army first wave sizes against visible approach defence.
+        int rushWaveDefenceMarginPercent; ///< Combined visible-defence margin, 100..300; default 125.
+        int rushWaveDefenceTurretWeightPercent; ///< Static-defence value weight, 100..800; default 400.
+        bool rushThirdRefinery; ///< One early profitable refinery, allowing a legal interior site but preserving full foundations.
+        /// First High-Tech/Carryall waits for 2,400 surviving completed army value;
+        /// no six-minute bypass. Initial working-factory/no-army starts only.
+        bool rushTransportDelay;
+        /// Independent DuneCity Medium+ MCV-only opening experiments, default OFF.
+        bool rushMcvArmySpending; ///< Earmark the first two 1,050-value cohorts; preserve real recovery.
+        bool rushMcvGarrison; ///< Keep the first cohort at the CY instead of four separate early raids.
+        bool rushMcvFirstWave; ///< Only the first main wave may use an affordable 900-value force.
+        /// Require current team tile vision for army observations; no-op without fog.
+        bool fogHonestSightings;
         /// Extra tiles in a launcher spacing step and its Hunt stand-off (0 = legacy).
         /// Clamped to 0..2; other units keep their existing retreat distance.
         int launcherKiteExtraDistance;

@@ -179,6 +179,8 @@ void QuantBot::scanTurretFront(BuildPass& pass, bool reinforce, bool advance, bo
     if (w <= 0 || h <= 0) return;
     const int houseID = getHouse()->getHouseID();
     const int teamID = getHouse()->getTeamID();
+    const bool honest = honestEnemyKnowledgeActive();
+    const auto* knowledge = honest ? &knownEnemyKnowledge() : nullptr;
     const int range = std::max(1, currentGame->objectData.data[Structure_RocketTurret][houseID].weaponrange);
     const size_t n = size_t(w) * size_t(h);
     auto index = [w](int x, int y) { return size_t(y) * size_t(w) + size_t(x); };
@@ -193,6 +195,7 @@ void QuantBot::scanTurretFront(BuildPass& pass, bool reinforce, bool advance, bo
     std::vector<Coord> anchors, keepers;
     bool enemyKnown = false;
     for (const StructureBase* structure : getStructureList()) {
+        if (honest && structure->getOwner() != getHouse()) continue;
         const House* owner = structure->getOwner();
         if (owner == nullptr || structure->getHealth() <= 0) continue;
         const Uint32 item = structure->getItemID();
@@ -225,6 +228,20 @@ void QuantBot::scanTurretFront(BuildPass& pass, bool reinforce, bool advance, bo
             if (enemyTurret(item)) enemyTurretW[index(at.x, at.y)] += 1;
         }
     }
+    if (knowledge)
+        for (const auto& [id, c] : knowledge->contacts) {
+            if (!c.structure || c.item == Structure_Wall || c.item == Structure_Slab1 || c.item == Structure_Slab4
+                || !QuantBotKnowledge::hostile(c, *currentGame, teamID) || currentGame->getHouse(c.owner)->isNatives()) continue;
+            enemyKnown = true;
+            enemySeen[size_t(c.owner)] = true;
+            const uint8_t mark = uint8_t(c.owner + 1);
+            for (int y = c.location.y; y < c.location.y + c.size.y && y < h; ++y)
+                for (int x = c.location.x; x < c.location.x + c.size.x && x < w; ++x) {
+                    enemySeed[index(x, y)] = mark;
+                    enemyTileW[index(x, y)] = 1;
+                }
+            if (enemyTurret(c.item)) enemyTurretW[index(c.location.x, c.location.y)] += 1;
+        }
     for (const auto& entry : plannedStructures())
         if (entry.second.item == Structure_RocketTurret && map.tileExists(entry.second.location))
             ownTurretW[index(entry.second.location.x, entry.second.location.y)] += 1;
@@ -250,13 +267,14 @@ void QuantBot::scanTurretFront(BuildPass& pass, bool reinforce, bool advance, bo
         if (!map.tileExists(x, y) || !TF::spaced(int(ownTurretSum.around(x, y, TF::kMinSpacing - 1)))) return false;
         if (!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret) || rocketBanned(x, y)) return false;
         if (overlapsReservedStructure(x, y, 1, 1) || !preservesGroundAccess(Structure_RocketTurret, Coord(x, y))) return false;
-        if (!cityRoadImpact(map, x, y, 1, 1, Structure_RocketTurret).preservesConnections) return false;
-        if (currentGame->isCitySimEnabled() && wouldLandlockNeighbouringZone(map, houseID, x, y, 1, 1)) return false;
+        if (!cityRoadImpact(map, x, y, 1, 1, Structure_RocketTurret, planningOccupancy()).preservesConnections) return false;
+        if (currentGame->isCitySimEnabled()
+            && wouldLandlockNeighbouringZone(map, houseID, x, y, 1, 1, nullptr, planningOccupancy())) return false;
         int passable = 0;
         for (int oy = -1; oy <= 1; ++oy) for (int ox = -1; ox <= 1; ++ox) {
             if ((!ox && !oy) || !map.tileExists(x + ox, y + oy)) continue;
             const Tile* tile = map.getTile(x + ox, y + oy);
-            if (!tile->isMountain() && !tile->hasAStructure()) ++passable;
+            if (!tile->isMountain() && !planningHasStructure(tile)) ++passable;
         }
         return FrontBatteryPolicy::keepsCorridor(passable);
     };
@@ -267,13 +285,14 @@ void QuantBot::scanTurretFront(BuildPass& pass, bool reinforce, bool advance, bo
         if (!map.tileExists(x, y) || ownTurretW[index(x, y)] > 0) return false;
         if (!placeableAmongOwnUnits(x, y, 1, 1, Structure_RocketTurret) || rocketBanned(x, y)) return false;
         if (overlapsReservedStructure(x, y, 1, 1) || !preservesGroundAccess(Structure_RocketTurret, Coord(x, y))) return false;
-        if (!cityRoadImpact(map, x, y, 1, 1, Structure_RocketTurret).preservesConnections) return false;
-        if (currentGame->isCitySimEnabled() && wouldLandlockNeighbouringZone(map, houseID, x, y, 1, 1)) return false;
+        if (!cityRoadImpact(map, x, y, 1, 1, Structure_RocketTurret, planningOccupancy()).preservesConnections) return false;
+        if (currentGame->isCitySimEnabled()
+            && wouldLandlockNeighbouringZone(map, houseID, x, y, 1, 1, nullptr, planningOccupancy())) return false;
         int passable = 0;
         for (int oy = -1; oy <= 1; ++oy) for (int ox = -1; ox <= 1; ++ox) {
             if ((!ox && !oy) || !map.tileExists(x + ox, y + oy)) continue;
             const Tile* tile = map.getTile(x + ox, y + oy);
-            if (!tile->isMountain() && !tile->hasAStructure()) ++passable;
+            if (!tile->isMountain() && !planningHasStructure(tile)) ++passable;
         }
         return FrontBatteryPolicy::keepsCorridor(passable, TF::kDrillCorridorNeighbours);
     };
@@ -689,7 +708,7 @@ Coord QuantBot::takeDrillSite(Coord blocked) {
         || !placeableAmongOwnUnits(site.x, site.y, 1, 1, Structure_RocketTurret)
         || overlapsReservedStructure(site.x, site.y, 1, 1)
         || rocketTurretRangeBans(site, Coord(1, 1), Structure_RocketTurret)
-        || !cityRoadImpact(getMap(), site.x, site.y, 1, 1, Structure_RocketTurret).preservesConnections
+        || !cityRoadImpact(getMap(), site.x, site.y, 1, 1, Structure_RocketTurret, planningOccupancy()).preservesConnections
         || !preservesGroundAccess(Structure_RocketTurret, site)) return Coord::Invalid();
     for (auto& order : turretFrontOrders)
         if (order.turret == NONE_ID && order.mode == TurretFrontMode::Drill && order.site == blocked) order.site = site;

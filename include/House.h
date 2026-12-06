@@ -21,6 +21,7 @@
 #include <players/CombatReward.h>
 #include <players/DeviationReward.h>
 #include <players/QuantBotAirDefencePolicy.h>
+#include <players/QuantBotMissionAuthority.h>
 namespace AITelemetry { class Record; }
 class ObjectData;
 
@@ -354,7 +355,8 @@ public:
     void lose(bool bSilent = false);
     void win();
 
-    void freeHarvester(int xPos, int yPos);
+    void freeHarvester(int xPos, int yPos,
+                       const QuantBotMissionAuthority::Origin& origin = QuantBotMissionAuthority::Origin());
     void freeHarvester(const Coord& coord) { freeHarvester(coord.x, coord.y); };
     StructureBase* placeStructure(Uint32 builderID, int itemID, int xPos, int yPos, bool byScenario = false, bool bForcePlacing = false, int productionHouseID = HOUSE_INVALID);
     UnitBase* createUnit(int itemID, bool byScenario = false, int productionHouseID = HOUSE_INVALID);

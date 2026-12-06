@@ -19,8 +19,8 @@
 // A bloom bursts when a weapon hits it, spilling thin spice over the plain sand within five
 // tiles; a ground unit that stops on it sets it off and dies. A house with the switch on sends
 // one cheap idle ranged unit to shoot a bloom that its harvesters can use, and leaves a bloom
-// alone while spice it knows of already lies around it. Everything read is what the house has
-// explored or currently sees; nothing is remembered that a reloaded game could not rebuild.
+// alone while spice it knows of already lies around it. FogHonestSightings uses the persisted
+// shared team's sparse last-seen terrain; the bloom itself must still be in fresh sight to shoot.
 
 #include "QuantBotInternal.h"
 
@@ -74,22 +74,35 @@ bool QuantBot::spiceBloomShooter(const UnitBase* unit, const HarvesterRaidPlan& 
 bool QuantBot::orderSpiceBloomShot(const HarvesterRaidPlan& raid) {
     namespace Policy = QuantBotSpiceBloomPolicy;
     const Map& map = getMap();
-    if (!spiceBloomSitesScanned) {
+    const bool honest = honestEnemyKnowledgeActive();
+    const int team = getHouse()->getTeamID();
+    const auto seen = [&](const Tile* tile) {
+        return tile->isExploredByTeam(team) && !tile->isFoggedByTeam(team);
+    };
+    const auto* knowledge = honest ? &knownEnemyKnowledge() : nullptr;
+    std::vector<SpiceBloomSite> observedSites;
+    auto& sites = honest ? observedSites : spiceBloomSites;
+    if (honest) {
+        // This is a per-evaluation working list, not another per-bot sight cache.
+        for (const auto& [at, special] : knowledge->observedBlooms())
+            sites.push_back({Coord(at.second, at.first), special});
+    } else if (!spiceBloomSitesScanned) {
         // Blooms are only ever placed by the map, so one scan finds every bloom there will be.
         spiceBloomSitesScanned = true;
         for (int x = 0; x < map.getSizeX(); ++x)
             for (int y = 0; y < map.getSizeY(); ++y) {
                 const Tile* tile = map.getTile(x, y);
                 if (tile->isSpiceBloom() || tile->isSpecialBloom())
-                    spiceBloomSites.push_back({Coord(x, y), tile->isSpecialBloom()});
+                    sites.push_back({Coord(x, y), tile->isSpecialBloom()});
             }
     }
-    spiceBloomSites.erase(std::remove_if(spiceBloomSites.begin(), spiceBloomSites.end(),
+    sites.erase(std::remove_if(sites.begin(), sites.end(),
         [&](const SpiceBloomSite& site) {
             const Tile* tile = map.getTile(site.at);
+            if (honest && !seen(tile)) return false; // Remembered until seen again.
             return site.special ? !tile->isSpecialBloom() : !tile->isSpiceBloom();
-        }), spiceBloomSites.end());
-    if (std::none_of(spiceBloomSites.begin(), spiceBloomSites.end(),
+        }), sites.end());
+    if (std::none_of(sites.begin(), sites.end(),
                      [](const SpiceBloomSite& site) { return !site.special; })
         || getAIHarvesterCount() <= 0 || spiceBloomEmergency()) return false;
 
@@ -100,7 +113,13 @@ bool QuantBot::orderSpiceBloomShot(const HarvesterRaidPlan& raid) {
     for (const auto* unit : getUnitList()) {
         if (unit->getOwner() != getHouse()) continue;
         const Coord& aim = unit->getAttackPos();
-        if (aim.isValid() && map.tileExists(aim) && map.getTile(aim)->isSpiceBloom()) {
+        const bool bloomAim = aim.isValid() && map.tileExists(aim) && (honest
+            ? std::any_of(sites.begin(), sites.end(),
+                [&](const SpiceBloomSite& site) { return !site.special && site.at == aim; })
+            : map.getTile(aim)->isSpiceBloom());
+        if (bloomAim) {
+            // Honest: only this bot's own shot is waited for or handed back; human/Unknown aims stay.
+            if (honest && !defenceOrdersAllowed(unit)) continue;
             if (unit->wasForced() || !unit->isActive()) return false;
             doMove2Pos(unit, unit->getX(), unit->getY(), false);
             continue;
@@ -110,9 +129,9 @@ bool QuantBot::orderSpiceBloomShot(const HarvesterRaidPlan& raid) {
     if (shooters.empty()) return false;
 
     // Our buildings, harvester dropoffs and the enemy buildings this team has explored.
-    const int team = getHouse()->getTeamID();
     std::vector<const StructureBase*> own, dropoffs, enemy;
     for (const auto* structure : getStructureList()) {
+        if (honest && structure->getOwner() != getHouse()) continue;
         if (structure->getHealth() <= 0 || structure->getItemID() == Structure_Wall || !structure->getOwner()) continue;
         if (structure->getOwner() == getHouse()) {
             own.push_back(structure);
@@ -131,10 +150,11 @@ bool QuantBot::orderSpiceBloomShot(const HarvesterRaidPlan& raid) {
     const int spill = Policy::kSpillRadius, measure = Policy::kMeasureRadius;
     struct Eligible { int dropoffDistance; size_t site; int region; int64_t knownSpice; FixPoint clearance; };
     std::vector<Eligible> eligible;
-    for (size_t index = 0; index < spiceBloomSites.size(); ++index) {
-        auto& site = spiceBloomSites[index];
+    for (size_t index = 0; index < sites.size(); ++index) {
+        auto& site = sites[index];
         const Coord at = site.at;
-        if (site.special || !map.getTile(at)->isExploredByTeam(team)) continue;
+        // Honest shots need the bloom itself in fresh sight: a remembered one may already be gone.
+        if (site.special || !(honest ? seen(map.getTile(at)) : map.getTile(at)->isExploredByTeam(team))) continue;
         // Reachable for our harvesters: a dropoff of ours in reach, on the same ground.
         const int region = map.vehicleTerrainRegion(at);
         if (region == 0) continue;
@@ -154,21 +174,52 @@ bool QuantBot::orderSpiceBloomShot(const HarvesterRaidPlan& raid) {
             const int d = distance(structure, at);
             if (enemyDistance < 0 || d < enemyDistance) enemyDistance = d;
         }
+        if (knowledge)
+            for (const auto& [id, c] : knowledge->contacts) {
+                if (!c.structure || c.item == Structure_Wall
+                    || !QuantBotKnowledge::hostile(c, *currentGame, team)) continue;
+                const Coord closest(std::clamp(at.x, c.location.x, c.location.x + c.size.x - 1),
+                                    std::clamp(at.y, c.location.y, c.location.y + c.size.y - 1));
+                const int d = blockDistance(at, closest).lround();
+                if (enemyDistance < 0 || d < enemyDistance) enemyDistance = d;
+            }
         if (!Policy::ownSide(ownDistance, enemyDistance)) continue;
         // No observed threat over the field to be, and nobody beside the impact.
         if (dangerAt(at - Coord(spill, spill), Coord(2 * spill + 1, 2 * spill + 1)) > 0) continue;
         bool occupied = false;
-        for (int dx = -1; dx <= 1 && !occupied; ++dx)
-            for (int dy = -1; dy <= 1 && !occupied; ++dy)
-                occupied = map.tileExists(at.x + dx, at.y + dy) && map.getTile(at.x + dx, at.y + dy)->hasAGroundObject();
+        if (honest) {
+            // Known footprints and recent mobile positions, plus our/allied traffic. A cloaked or
+            // fogged live occupant must be left for native impact/placement physics, not queried here.
+            for (const auto& [id, c] : knowledge->contacts)
+                if (QuantBotKnowledge::retained(c, getGameCycleCount())
+                    && c.location.x <= at.x + 1 && c.location.x + c.size.x > at.x - 1
+                    && c.location.y <= at.y + 1 && c.location.y + c.size.y > at.y - 1) occupied = true;
+            for (const auto* unit : getUnitList())
+                if (unit->getOwner()->getTeamID() == team && unit->isActive() && unit->isAGroundUnit()
+                    && std::abs(unit->getX() - at.x) <= 1 && std::abs(unit->getY() - at.y) <= 1) occupied = true;
+            for (const auto* structure : getStructureList())
+                if (structure->getOwner()->getTeamID() == team
+                    && blockDistance(at, structure->getClosestPoint(at)) <= 1) occupied = true;
+        } else {
+            for (int dx = -1; dx <= 1 && !occupied; ++dx)
+                for (int dy = -1; dy <= 1 && !occupied; ++dy)
+                    occupied = map.tileExists(at.x + dx, at.y + dy) && map.getTile(at.x + dx, at.y + dy)->hasAGroundObject();
+        }
         if (occupied) continue;
-        // The waste test: the spice this team knows of within the spill radius and its margin.
+        // The waste test: fresh legitimate spice or the shared, unexpired last-seen snapshot.
         int tiles = 0, explored = 0;
         int64_t knownSpice = 0;
         for (int dx = -measure; dx <= measure; ++dx)
             for (int dy = -measure; dy <= measure; ++dy) {
                 if (dx * dx + dy * dy > measure * measure || !map.tileExists(at.x + dx, at.y + dy)) continue;
                 ++tiles;
+                if (honest) {
+                    const auto last = knownSpiceAmount(at + Coord(dx, dy));
+                    if (!last) continue;
+                    ++explored;
+                    knownSpice += *last;
+                    continue;
+                }
                 const Tile* tile = map.getTile(at.x + dx, at.y + dy);
                 if (!tile->isExploredByTeam(team)) continue;
                 ++explored;
@@ -187,7 +238,7 @@ bool QuantBot::orderSpiceBloomShot(const HarvesterRaidPlan& raid) {
         }
         // A shooter stops within its weapon range of the bloom: never on another bloom.
         FixPoint clearance = FixPoint(map.getSizeX() + map.getSizeY());
-        for (const auto& other : spiceBloomSites)
+        for (const auto& other : sites)
             if (!(other.at == at)) clearance = std::min(clearance, blockDistance(at, other.at));
         eligible.push_back({dropoff, index, region, knownSpice, clearance});
     }
@@ -196,7 +247,7 @@ bool QuantBot::orderSpiceBloomShot(const HarvesterRaidPlan& raid) {
         return std::tie(a.dropoffDistance, a.site) < std::tie(b.dropoffDistance, b.site);
     });
     for (const auto& bloom : eligible) {
-        const Coord at = spiceBloomSites[bloom.site].at;
+        const Coord at = sites[bloom.site].at;
         const UnitBase* best = nullptr;
         Policy::Shooter bestKey;
         for (const auto* unit : shooters) {

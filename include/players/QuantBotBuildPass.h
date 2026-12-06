@@ -69,10 +69,12 @@ struct QuantBot::CapitalCandidate {
 };
 
 struct QuantBot::BuildPass {
-    explicit BuildPass(int militaryValue) : militaryValue(militaryValue) {}
+    explicit BuildPass(int militaryValue) : militaryValue(militaryValue), completedMilitaryValue(militaryValue) {}
 
     // build(): the queue-inclusive army value; producers add what they order.
     int militaryValue;
+    // Live force at build() entry, before planning or producers add queued value.
+    int completedMilitaryValue;
     /// The army's performance this pass: value destroyed by all unit-mix types per credit of
     /// them lost, times a million (0 until the unit mix has been scored). Planes are bought
     /// against it (CityAircraft::planeBuyScore).
@@ -105,6 +107,10 @@ struct QuantBot::BuildPass {
     bool surplusArmy{};
     int lightBudget{};
     bool citySimEnabled{};
+    bool rushArmySpending{}, rushUpgradeDelay{};
+    bool rushTransportDelay{};
+    bool rushMcvArmySpending{};
+    int mcvArmyReserve{}, mcvArmyTarget{}, mcvVisibleThreat{};
     CityBoomKind cityBoom = CityBoomKind::Native;
     int cityBoomWorkers{}, cityBoomBays{};
     bool cityBoomFunding{}, cityBoomArmy{};

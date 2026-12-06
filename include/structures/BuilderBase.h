@@ -20,6 +20,7 @@
 
 #include <structures/StructureBase.h>
 #include <structures/ProductionRepeat.h>
+#include <players/QuantBotMissionAuthority.h>
 
 #include <data.h>
 
@@ -90,6 +91,8 @@ public:
     /// Place in the house's shared yard queue (PlacementReservation::sharedBefore): one more
     /// than the latest plot the house had planned when this one was. 0 for saves before 9876.
     Uint32 planOrder = 0;
+    /// Written in the versioned mission-authority project block, not the native queue body.
+    QuantBotMissionAuthority::Origin origin;
 };
 
 
@@ -159,6 +162,10 @@ public:
     virtual void handleCancelItemClick(Uint32 itemID, bool multipleMode = false);
     virtual void handleSetOnHoldClick(bool OnHold);
     void handleSetRepeatClick(Uint32 itemID, bool enabled);
+    void doSetDeployPosition(int xPos, int yPos) override;
+    QuantBotMissionAuthority::Origin getProductionOrigin() const {
+        return currentProductionQueue.empty() ? QuantBotMissionAuthority::Origin{} : currentProductionQueue.front().origin;
+    }
 
 
 
@@ -252,6 +259,14 @@ public:
     FixPoint getBuildSpeedLimit() const { return buildSpeedLimit; }
 
 protected:
+    friend class QuantBotMissionAuthority;
+    void noteProductionOrder();
+    void productionQueueChanged();
+    QuantBotMissionAuthority::Origin deploymentOrigin(const QuantBotMissionAuthority::Origin& order, bool usesRally) const {
+        // A Human purchase never becomes a bot order through the factory's older defaults.
+        if(!order.bot || order.issuer == QuantBotMissionAuthority::UnknownIssuer) return order;
+        return usesRally && hasRallyOrigin ? rallyOrigin : order;
+    }
     virtual void updateProductionProgress();
     void takeSharedFactoryQueueWork();
 
@@ -318,6 +333,9 @@ protected:
 
     /// Units that are produced again whenever one leaves (SAVEGAMEVERSION 9855, docs/rts-controls.md).
     ProductionRepeat::RepeatSet     repeatItems;
+    std::map<Uint32, QuantBotMissionAuthority::Origin> repeatOrigins;
+    QuantBotMissionAuthority::Origin rallyOrigin;
+    bool hasRallyOrigin = false;
 };
 
 #endif //BUILDERBASE_H

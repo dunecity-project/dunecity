@@ -1193,7 +1193,10 @@ void MapEditorInterface::onChildWindowClose(Window* pChildWindow) {
         std::string loadMapFilepath = pNewMapWindow->getLoadMapFilepath();
 
         if(loadMapFilepath != "") {
-            pMapEditor->loadMap(loadMapFilepath);
+            try { pMapEditor->loadMap(loadMapFilepath); }
+            catch(const std::exception& error) {
+                openWindow(MsgBox::create(std::string(_("Map could not be opened safely: ")) + error.what()));
+            }
         } else {
             const MapData& mapdata = pNewMapWindow->getMapData();
 
@@ -1209,7 +1212,10 @@ void MapEditorInterface::onChildWindowClose(Window* pChildWindow) {
         std::string loadMapFilepath = pLoadMapWindow->getLoadMapFilepath();
 
         if(loadMapFilepath != "") {
-            pMapEditor->loadMap(loadMapFilepath);
+            try { pMapEditor->loadMap(loadMapFilepath); }
+            catch(const std::exception& error) {
+                openWindow(MsgBox::create(std::string(_("Map could not be opened safely: ")) + error.what()));
+            }
         }
     }
 
@@ -1286,7 +1292,7 @@ void MapEditorInterface::onSave() {
         }
     }
 
-    openWindow(LoadSaveWindow::create(true, _("Save Map"), mapDirectories, directoryTitles, pMapEditor->getMapVersion() < 2 ? "INI" : "ini", lastSaveDirectoryIndex , mapname, color));
+    openWindow(LoadSaveWindow::create(true, _("Save Map"), mapDirectories, directoryTitles, pMapEditor->getMapVersion() < 2 ? "INI" : "ini", lastSaveDirectoryIndex , mapname, color, true));
 }
 
 

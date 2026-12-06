@@ -18,6 +18,7 @@
 #include <units/Saboteur.h>
 #include <Achievements/AchievementEvents.h>
 #include <players/AIDecisionLog.h>
+#include <players/QuantBotMissionAuthority.h>
 
 #include <globals.h>
 
@@ -163,6 +164,8 @@ void Saboteur::checkPos()
 }
 
 bool Saboteur::update() {
+    QuantBotMissionAuthority::IssuerScope continuation(*currentGame, QuantBotMissionAuthority::NoScope);
+    revalidateMissionTarget();
     if(active && keepsOwnHunt()) {
         if(attackMode == HUNT) {
             takeNearerTargetWhenSeen();
@@ -193,13 +196,14 @@ bool Saboteur::update() {
                     pTarget != nullptr ? pTarget->getLocation().x : -1, pTarget != nullptr ? pTarget->getLocation().y : -1,
                     pTarget != nullptr ? blockDistance(location, pTarget->getClosestPoint(location)).lround() : -1,
                     pTarget != nullptr && pTarget->getObjectID() == ownPick ? 1 : 0,
-                    ageSeconds(releasedCycle), currentGame->getGameCycleCount(), garrisonOf(pTarget));
+                    ageSeconds(releasedCycle), currentGame->getGameCycleCount(),
+                    missionTargetSearchScoped() ? -1 : garrisonOf(pTarget));
         }
         // The in-game check of Saboteurs Skip City Zones (every Saboteur, every new target): one
         // it chose itself is never a zone nobody garrisons. tests/units/saboteur-zone-report.py
         // fails a game with any such line.
         const ObjectBase* pChosen = target.getObjPointer();
-        if(pChosen != nullptr && pChosen->getObjectID() == ownPick && passesOver(pChosen)) {
+        if(!missionTargetSearchScoped() && pChosen != nullptr && pChosen->getObjectID() == ownPick && passesOver(pChosen)) {
             SDL_Log("SABOTEUR_ZONE_RULE: event=violation house=%d object=%u zone_item=%d zone_at=%d,%d cycle=%u",
                     getOwner()->getHouseID(), getObjectID(), pChosen->getItemID(), pChosen->getLocation().x,
                     pChosen->getLocation().y, currentGame->getGameCycleCount());
@@ -246,7 +250,8 @@ bool Saboteur::update() {
                             pObject->getItemID(), pObject->isAUnit() ? 1 : 0,
                             currentGame->objectData.data[pObject->getItemID()][pObject->getProductionHouseID()].price,
                             currentGame->getGameCycleCount(), ageSeconds(releasedCycle),
-                            armyOrders, armyOverwrites, armyRefused, garrisonOf(pObject),
+                            armyOrders, armyOverwrites, armyRefused,
+                            missionTargetSearchScoped() ? -1 : garrisonOf(pObject),
                             pObject->getObjectID() == ownPick ? 1 : 0);
                     detonated = true;
                     if (AITelemetry::log().enabled()) {
@@ -311,11 +316,11 @@ void Saboteur::deploy(const Coord& newLocation) {
 
 
 bool Saboteur::canAttack(const ObjectBase* object) const {
-    if(object != nullptr){
+    if(object != nullptr && allowsMissionTarget(*object)){
         if((object->isAStructure() || (object->isAGroundUnit() && !object->isInfantry() && object->getItemID() != Unit_Sandworm)) /* allow attack tanks*/
             && (object->getOwner()->getTeamID() != owner->getTeamID())
             && object->isVisible(getOwner()->getTeamID())
-            && !(ownSearch && passesOver(object))){
+            && !(ownSearch && !missionTargetSearchScoped() && passesOver(object))){
 
             return true;
         }
@@ -328,26 +333,31 @@ bool Saboteur::canAttack(const ObjectBase* object) const {
 }
 
 const ObjectBase* Saboteur::findTarget() const {
+    return findTargetForTeam(-1);
+}
+
+const ObjectBase* Saboteur::findTargetForTeam(int team) const {
     // Buildings and vehicles alike, whichever is nearest (walls and parks last): the general
     // search over what canAttack() accepts, without the zones nobody garrisons (searchOwn). The
     // pick is remembered so that only it, never a target the owner ordered, is replaced on the
     // way (takeNearerTargetWhenSeen).
-    const ObjectBase* pick = searchOwn();
+    const ObjectBase* pick = searchOwn(team);
     ownPick = pick != nullptr ? pick->getObjectID() : NONE_ID;
     return pick;
 }
 
-const ObjectBase* Saboteur::searchOwn() const {
-    if(!skipsCityZones()) {
-        return InfantryBase::findTarget();
+const ObjectBase* Saboteur::searchOwn(int team) const {
+    // A visible zone does not reveal its occupant count. Honest searches never use that veto.
+    if(!skipsCityZones() || missionTargetSearchScoped(team)) {
+        return InfantryBase::findTargetForTeam(team);
     }
     ownSearch = true;
-    const ObjectBase* pick = InfantryBase::findTarget();
+    const ObjectBase* pick = InfantryBase::findTargetForTeam(team);
     ownSearch = false;
     if(zoneSkips < 4 && (pick == nullptr || pick->getObjectID() != ownPick)) {
         // For the match log (the rule's activation): once per new choice, what the rule up to
         // protocol 149 would have gone for. Reads only; the random stream is not touched.
-        const ObjectBase* before = InfantryBase::findTarget();
+        const ObjectBase* before = InfantryBase::findTargetForTeam(team);
         if(before != nullptr && before != pick && passesOver(before)) {
             ++zoneSkips;
             SDL_Log("SABOTEUR_ZONE_SKIP: house=%d object=%u at=%d,%d zone_house=%d zone_item=%d zone_at=%d,%d "
@@ -364,6 +374,7 @@ const ObjectBase* Saboteur::searchOwn() const {
 }
 
 bool Saboteur::dropUngarrisonedZone() {
+    if(missionTargetSearchScoped()) return false;
     const ObjectBase* current = target.getObjPointer();
     // Its own pick, or (after a load, which forgets the pick) an AI house's hunting Saboteur,
     // which no order reaches. A zone its owner ordered it onto is kept.
@@ -379,7 +390,7 @@ bool Saboteur::dropUngarrisonedZone() {
     if(next != nullptr) {
         doAttackObject(next, true);
     } else {
-        doSetAttackMode(GUARD);    // nothing worth it left; an AI house's Saboteur looks again (update)
+        doSetAttackMode(GUARD);
     }
     return true;
 }
@@ -419,8 +430,9 @@ void Saboteur::takeNearerTargetWhenSeen() {
     if(dropUngarrisonedZone() || target.getObjectID() != ownPick) {
         return;
     }
-    bool seen = false;
-    for(int team = 0; team < NUM_TEAM_SLOTS; ++team) {
+    // Honest retargeting uses our own visible candidates, not another team's perception.
+    bool seen = missionTargetSearchScoped();
+    for(int team = 0; !seen && team < NUM_TEAM_SLOTS; ++team) {
         seen = seen || (team != getOwner()->getTeamID() && isVisible(team));
     }
     if(!seen) {

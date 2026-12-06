@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
 
 # Project name and version
-project(DuneCity VERSION 1.0.881 LANGUAGES C CXX)
+project(DuneCity VERSION 1.0.883 LANGUAGES C CXX)
 
 # Release optimizations do not make a build an official release. Keep the
 # numeric project version for packages, updates, saves and multiplayer matching.
@@ -265,7 +265,7 @@ endif()
 add_subdirectory(src)
 if(DUNECITY_BUILD_TESTS)
     enable_testing()
-    add_subdirectory(tests)
+    add_subdirectory(scenarios)
 endif()
 
 # Create a custom target for copying data files (non-macOS platforms)

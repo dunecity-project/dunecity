@@ -1,0 +1,15 @@
+{
+  "decision_source_sha": "5311f4a66a1e3a31e5df5059d2a2dfa3ae051bcc",
+  "observational_overlays": [
+    "76770624",
+    "b4cb0db5"
+  ],
+  "description": "Frozen ranked decision loop, with shared native transport/plans/report/MiniMax helpers reused from scenarios/harness; helper differences add unused enemy-style/cycle APIs only. This is a versioned reference capsule, not a second evolving game implementation.",
+  "upstream_files": {
+    "agent-seat-loop.py": "81258c155f7b7cabad97cd8839f058a7fa142a815923f5170704bfd63a4b657b",
+    "agent-seat-omp.yml": "dc23b99c19cff02511dbb922d2c1a42a557ae536b60c82157200382de445da9c"
+  },
+  "compatibility_patches": [
+    "reply-format-1: exit-zero empty/malformed external command replies and no-complete-JSON CLI output use the existing single correction, then resolve as reply_failure. No change to native orders, advance or wake cadence. Public reference revision is 5311+reply-format-1, not byte-identical 5311."
+  ]
+}
