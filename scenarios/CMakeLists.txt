@@ -72,3 +72,9 @@ add_test(NAME agent_seat
         --output-dir "${CMAKE_BINARY_DIR}/scenario-results/agent_seat")
 set_tests_properties(agent_seat PROPERTIES LABELS scenario TIMEOUT 300)
 
+add_test(NAME dunecity_sit
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" dunecity_sit
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/dunecity_sit")
+set_tests_properties(dunecity_sit PROPERTIES LABELS scenario TIMEOUT 300)
+

@@ -16,7 +16,8 @@ from probe_profile import discard_profile_assets, restore_fixture_revisions
 
 CASES = ('classic_4ai_skirmish', 'dunecity_4ai_skirmish', 'determinism_same_seed',
          'save_roundtrip', 'multiplayer_two_player', 'campaign_start', 'hospital_heals',
-         'garrison_release', 'ai_planes', 'ai_turrets', 'spice_income', 'agent_seat')
+         'garrison_release', 'ai_planes', 'ai_turrets', 'spice_income', 'agent_seat',
+         'dunecity_sit')
 SIDES = ','.join(f'{house}:{house + 1}:qBotHard' for house in range(4))
 
 
@@ -128,6 +129,43 @@ def builder(build, out):
     (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
 
 
+def dunecity_sit(build, out):
+    from agent_seat import Game
+    spec = 'size=64,base=medium,army=0,city=1,seed=7301,tech=9,credits=3000,symmetric=1'
+    with Game(build, out, mod='dunecity', skirmish=spec, minutes=2, seed=42, timeout=180) as game:
+        city = game.state['economy'].get('city')
+        if not city or 'population_rci' not in city or 'environment' not in city:
+            raise AssertionError(f'DuneCity city state missing expected probes: {city}')
+        receipt = game.send_orders([
+            dict(op='city_set_tax_rate', rate=11),
+            dict(op='city_set_tax_rate', rate=25),
+            dict(op='city_set_budget', police_percent=65),
+            dict(op='city_set_budget', police_percent=120),
+        ])
+        results = receipt['results']
+        if not (results[0]['ok'] and not results[1]['ok'] and results[2]['ok'] and not results[3]['ok']):
+            raise AssertionError(f'Unexpected city policy receipts: {results}')
+        state = game.advance(1)
+        if state['economy']['city']['tax'] != 11 or state['economy']['city']['police_percent'] != 65:
+            raise AssertionError(f'City policy did not persist in state: {state["economy"]["city"]}')
+        roads_before = state['economy']['city']['road_tiles']
+        road_sample = state['economy']['city']['road_sample']
+        if roads_before <= 0 or not road_sample:
+            raise AssertionError(f'Expected starting owned road tiles in city=1 skirmish: {state["economy"]["city"]}')
+        b_receipt = game.send_orders([
+            dict(op='city_bulldoze', at=road_sample[0]),
+            dict(op='city_bulldoze', at=[-1, -1]),
+        ])
+        b_results = b_receipt['results']
+        if not (b_results[0]['ok'] and b_results[0].get('removed') == 'road' and not b_results[1]['ok']):
+            raise AssertionError(f'Unexpected city bulldoze receipts: {b_results}')
+        after = game.advance(10)
+        if after['economy']['city']['road_tiles'] >= roads_before:
+            raise AssertionError(f'Road count did not decrease after bulldoze: {roads_before} -> {after["economy"]["city"]["road_tiles"]}')
+        final = game.end_game()
+    (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('scenario', choices=CASES)
@@ -155,6 +193,8 @@ def main():
             raise AssertionError('Original campaign did not start its native AI and advance the authored mission')
     elif args.scenario == 'agent_seat':
         builder(build, out)
+    elif args.scenario == 'dunecity_sit':
+        dunecity_sit(build, out)
     else:
         include, entry = {
             'hospital_heals': ('hospital-care-probe.inc', 'runHospitalCareProbe'),

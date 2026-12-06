@@ -264,9 +264,10 @@ class Game:
             if scenario_sides:
                 sides = scenario_sides.split(',')
             else:
-                other = 'atreides' if house == 'harkonnen' else 'harkonnen'
-                sides = [f'{house}:1:qBot{partner_difficulty.title()}',
-                         f'{other}:2:qBot{enemy_difficulty.title()}']
+                house_id = 0 if house == 'harkonnen' else 1
+                other_id = 1 - house_id
+                sides = [f'{house_id}:1:qBot{partner_difficulty.title()}',
+                         f'{other_id}:2:qBot{enemy_difficulty.title()}']
             if swap_starts:
                 sides.reverse()
             match_args = ['--scenario', '--scenario-sides', ','.join(sides),
@@ -398,7 +399,7 @@ class Game:
         if hasattr(self, 'process'):
             try:
                 os.killpg(self.process.pid, signal.SIGTERM)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
             try:
                 self.process.wait(timeout=5)
@@ -406,7 +407,7 @@ class Game:
                 pass
             try:
                 os.killpg(self.process.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
             self.process.wait()
         self.selector.close()

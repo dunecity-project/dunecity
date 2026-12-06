@@ -1,6 +1,8 @@
 // Private headless simulation adapter; included only in the campaign probe main.
 #include "agent-seat-hooks.h"
 #include <Command.h>
+#include <CommandAuthorization.h>
+#include <structures/ZoneStructure.h>
 #include <dunecity/RefineryPlacement.h>
 #include <structures/BuilderBase.h>
 #include <structures/ConstructionYard.h>
@@ -754,10 +756,31 @@ class Session : private SeatAudit {
         e["storage_lost"]=ledger("storage_lost"); e["city_net_applied"]=ledger("city_net_applied");
         if(const auto* sim=game.getCitySimulation(); sim && sim->isInitialized()) {
             const auto& c=sim->getHouseState(house.getHouseID());
-            Json city=Json::object(); city["population"]=c.getTotalPop()*20; city["tax"]=int(c.taxRate);
-            city["land_value"]=c.avgLandValue; city["zones"]=Json::Array{house.getNumItems(Structure_ZoneResidential),house.getNumItems(Structure_ZoneCommercial),house.getNumItems(Structure_ZoneIndustrial)};
+            const auto& env=sim->getEnvironmentStatus(house.getHouseID());
+            Json city=Json::object(); city["population"]=c.getTotalPop()*20;
+            city["population_rci"]=Json::Array{c.resPop*20,c.comPop*20,c.indPop*20};
+            city["tax"]=int(c.taxRate); city["police_percent"]=c.policeFundingPercent;
+            city["nominal_police_cost"]=int(c.nominalPoliceCost); city["last_police_expense"]=int(c.lastPoliceExpense);
+            city["unemployment_rate"]=c.unemploymentRate;
+            city["land_value"]=c.avgLandValue;
+            city["zones"]=Json::Array{house.getNumItems(Structure_ZoneResidential),house.getNumItems(Structure_ZoneCommercial),house.getNumItems(Structure_ZoneIndustrial)};
+            city["hospitals"]=c.hospitalCount; city["churches"]=c.churchCount;
+            Json civic=Json::object(); civic["stadium"]=c.hasStadium; civic["palace"]=c.hasPalace; civic["airport"]=c.hasAirport; civic["starport"]=c.hasStarport;
+            city["civic"]=std::move(civic);
             Json demand=Json::object(); demand["residential"]=int(c.resValve); demand["commercial"]=int(c.comValve); demand["industrial"]=int(c.indValve);
             city["demand"]=std::move(demand); city["civic_demand_blocked_mask"]=int(c.civicDemandBlocked);
+            Json envJson=Json::object(); envJson["land_value"]=env.averageLandValue; envJson["pollution"]=env.averagePollution;
+            envJson["crime"]=env.averageCrime; envJson["traffic"]=env.averageTraffic; envJson["sampled"]=env.sampledStructures;
+            city["environment"]=std::move(envJson);
+            int roadTiles=0; Json roadSample=Json::array();
+            for(int y=0;y<currentGameMap->getSizeY();++y) for(int x=0;x<currentGameMap->getSizeX();++x) {
+                const Tile* tile=currentGameMap->getTile(x,y);
+                if(tile->isRoad() && tile->getOwner()==house.getHouseID()) {
+                    ++roadTiles;
+                    if(roadSample.items().size()<8) roadSample.push(Json::Array{x,y});
+                }
+            }
+            city["road_tiles"]=roadTiles; city["road_sample"]=std::move(roadSample);
             e["city"]=city;
         }
         return e;
@@ -1102,6 +1125,57 @@ class Session : private SeatAudit {
                 if(house.getNumItems(Structure_ConstructionYard)!=before+1)
                     throw std::runtime_error("engine refused MCV deployment");
                 ++placed; r["ok"]=true; return r;
+            }
+            if(op=="city_set_tax_rate") {
+                auto* sim=game.getCitySimulation();
+                if(!sim || !sim->isInitialized()) throw std::runtime_error("city simulation is not active");
+                const int rate=o.at("rate").integer();
+                if(rate<0 || !CommandAuthorization::isValidCityTaxRate(Uint32(rate)))
+                    throw std::runtime_error("city tax rate must be 0..20");
+                Command(issuerID(),CMD_CITY_SET_TAX_RATE,0u,Uint32(rate)).executeCommand();
+                if(sim->getHouseState(house.getHouseID()).taxRate!=rate)
+                    throw std::runtime_error("engine refused city tax rate");
+                r["ok"]=true; r["tax_rate"]=rate; return r;
+            }
+            if(op=="city_set_budget") {
+                auto* sim=game.getCitySimulation();
+                if(!sim || !sim->isInitialized()) throw std::runtime_error("city simulation is not active");
+                const int police=o.at("police_percent").integer();
+                if(police<0 || !CommandAuthorization::isValidFundingPercent(Uint32(police)))
+                    throw std::runtime_error("police_percent must be 0..100");
+                Command(issuerID(),CMD_CITY_SET_BUDGET,Uint32(police),0u,0u).executeCommand();
+                if(sim->getHouseState(house.getHouseID()).policeFundingPercent!=police)
+                    throw std::runtime_error("engine refused city budget");
+                r["ok"]=true; r["police_percent"]=police; return r;
+            }
+            if(op=="city_bulldoze") {
+                auto* sim=game.getCitySimulation();
+                if(!sim || !sim->isInitialized()) throw std::runtime_error("city simulation is not active");
+                const auto& xy=o.at("at").items();
+                if(xy.size()!=2) throw std::runtime_error("at needs x,y");
+                const Coord at(xy[0].integer(),xy[1].integer());
+                if(!currentGameMap->tileExists(at.x,at.y)) throw std::runtime_error("bulldoze target is outside the map");
+                const Tile* tile=currentGameMap->getTile(at.x,at.y);
+                std::string kind;
+                Uint32 zoneID=NONE_ID;
+                for(const Uint32 objID:tile->getNonInfantryGroundObjectList()) {
+                    const ObjectBase* obj=game.getObjectManager().getObject(objID);
+                    if(!obj || !isZoneStructure(obj->getItemID())) continue;
+                    const auto* zone=static_cast<const ZoneStructure*>(obj);
+                    if(zone->getOwner()!=&house || zone->isGarrisoned()
+                       || !CommandAuthorization::mayRemoveStructure(house.getHouseID(),zone->getOwner()->getHouseID(),zone->getOriginalHouseID()))
+                        throw std::runtime_error("zone cannot be bulldozed (not owned, captured, or garrisoned)");
+                    kind="zone"; zoneID=objID; break;
+                }
+                if(kind.empty()) {
+                    if(!tile->isRoad() || tile->getOwner()!=house.getHouseID())
+                        throw std::runtime_error("tile has no removable owned zone or road");
+                    kind="road";
+                }
+                Command(issuerID(),CMD_CITY_TOOL,Uint32(at.x),Uint32(at.y),Uint32(DuneCity::CityTool_Bulldoze)).executeCommand();
+                if(kind=="road" ? tile->isRoad() : game.getObjectManager().getObject(zoneID)!=nullptr)
+                    throw std::runtime_error("engine refused city bulldoze");
+                r["ok"]=true; r["removed"]=kind; return r;
             }
             if(op=="move" || op=="attack" || op=="hold") {
                 if(!scriptedRusher) throw std::runtime_error("unit control requires the distinct research-only scripted-rusher preset");
