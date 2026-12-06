@@ -93,10 +93,16 @@ bool UPnPManager::discover(int timeoutMs) {
     }
     
     // Find a valid IGD (Internet Gateway Device)
+    // miniupnpc 2.2.8 (API 18) added the WAN address arguments; Ubuntu 24.04 ships 2.2.6.
+#if MINIUPNPC_API_VERSION >= 18
     char wanAddress[64] = {0};
     int result = UPNP_GetValidIGD(deviceList, &data->urls, &data->igdData, 
                                    data->lanAddress, sizeof(data->lanAddress),
                                    wanAddress, sizeof(wanAddress));
+#else
+    int result = UPNP_GetValidIGD(deviceList, &data->urls, &data->igdData,
+                                   data->lanAddress, sizeof(data->lanAddress));
+#endif
     
     freeUPNPDevlist(deviceList);
     

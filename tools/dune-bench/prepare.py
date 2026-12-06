@@ -184,8 +184,10 @@ def _environment(root: Path) -> dict:
     env = {name: value for name, value in os.environ.items()
            if not name.startswith(("BALANCE_", "AGENT_SEAT_", "DUNECITY_", "DUNE_BENCH_"))}
     env.pop("MINIMAX_API_KEY", None)
+    # npm 12 refuses git dependencies by default; the locked p2pkit SDK is one.
     env.update(PYTHONDONTWRITEBYTECODE="1", CCACHE_BASEDIR=str(root), CCACHE_COMPILERCHECK="content",
-               SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SDL_RENDER_DRIVER="software")
+               SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SDL_RENDER_DRIVER="software",
+               npm_config_allow_git="all")
     return env
 
 
