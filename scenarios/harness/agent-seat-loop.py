@@ -20,6 +20,14 @@ from agent_seat_watch import write_watch_page
 
 HARNESS_REVISION = 'cadence-v2'
 MAX_ANALYST_BYTES = 4000
+MAX_PRIOR_MEMORY_BYTES = 6000
+
+
+def read_prior_memory(path):
+    text = Path(path).read_text(encoding='utf-8')
+    if len(text.encode('utf-8')) > MAX_PRIOR_MEMORY_BYTES:
+        raise ValueError(f'Prior memory exceeds {MAX_PRIOR_MEMORY_BYTES} UTF-8 bytes')
+    return text
 
 
 def read_analyst_brief(path):
@@ -158,16 +166,36 @@ def planning_view(state, args):
     deadline = args.minutes * 60
     skirmish = bool(getattr(args, 'skirmish', None) or getattr(args, 'custom_map', None))
     roster = opponents(args)
-    objective = ('Eliminate every opposing house: destroy their bases until the native game declares victory. '
-                 f'Income, surviving army and a time_limit are NOT wins. QuantBot {args.partner_difficulty} commands '
-                 "your army; you alone choose this house's builds. match.opponents lists the enemy houses and their AI."
-                 if roster else
-                 'Eliminate the opposing house: destroy its base until the native game declares victory. '
-                 'Income, surviving army and a time_limit are NOT wins. QuantBot commands both armies at '
-                 "the same selected difficulty; you alone choose this house's builds." if skirmish else
-                 'Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.')
+    total_rounds = getattr(args, 'total_rounds', None)
+    round_num = getattr(args, 'round', None)
+    if total_rounds and total_rounds > 1:
+        objective = (
+            f'Round {round_num} of {total_rounds} on this scenario ({args.minutes}-minute draw limit). '
+            'Eliminate every opposing house to win — winning on an earlier round achieves a better benchmark score. '
+            f'A {args.minutes}-minute time_limit without elimination is a draw; if you cannot win yet, survive as long as possible. '
+            f'QuantBot {args.partner_difficulty} commands your army; you alone choose this house\'s builds.'
+        )
+        if roster:
+            objective += ' match.opponents lists the enemy houses and their AI.'
+        if round_num and round_num > 1:
+            objective += (' Your own post-game assessment and strategy memory from earlier round(s) are in '
+                          'decision_context.play_knowledge — apply what you learned and adapt.')
+    else:
+        objective = ('Eliminate every opposing house: destroy their bases until the native game declares victory. '
+                     f'Income, surviving army and a time_limit are NOT wins. QuantBot {args.partner_difficulty} commands '
+                     "your army; you alone choose this house's builds. match.opponents lists the enemy houses and their AI."
+                     if roster else
+                     'Eliminate the opposing house: destroy its base until the native game declares victory. '
+                     'Income, surviving army and a time_limit are NOT wins. QuantBot commands both armies at '
+                     "the same selected difficulty; you alone choose this house's builds." if skirmish else
+                     'Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.')
     view['match'] = dict(deadline_seconds=deadline, remaining_seconds=max(0, deadline - state['seconds']),
                          objective=objective)
+    if total_rounds:
+        view['match'].update(round=round_num, total_rounds=total_rounds)
+        prior_rounds = getattr(args, 'prior_rounds', None)
+        if prior_rounds is not None:
+            view['match']['prior_rounds'] = prior_rounds
     if getattr(args, 'describe_match', False):
         view['match'].update(map=args.skirmish or (args.custom_map.name if args.custom_map else f'campaign-balance/level-{args.level}'),
                              controlled_house=args.house, army_commander_difficulty=args.partner_difficulty,
@@ -670,6 +698,12 @@ def main():
     parser.add_argument('--learning', choices=('on', 'off'), default='off',
                         help='ON injects the bounded curated playbook; both arms get automatic post-game review')
     parser.add_argument('--review-model', default='openai-codex/gpt-6.1-sol')
+    parser.add_argument('--prior-memory', type=Path,
+                        help='Frozen cross-round strategy memory text from earlier round(s) of an adaptive series')
+    parser.add_argument('--round', type=int, help='1-based round number in an adaptive multi-round series')
+    parser.add_argument('--total-rounds', type=int, help='Total rounds in an adaptive multi-round series')
+    parser.add_argument('--prior-rounds-json', type=Path,
+                        help='JSON summary of prior round outcomes in this adaptive series')
     parser.set_defaults(minutes=20)
     args = parser.parse_args()
     if args.dataset is True:
@@ -698,6 +732,16 @@ def main():
     brief = read_analyst_brief(args.analyst_brief) if args.analyst_brief else None
     if args.playbook_dir and (args.recall_command or args.lesson_command):
         parser.error('Curated playbooks replace raw recall/lesson hooks; choose one mechanism')
+    if bool(args.round is not None) != bool(args.total_rounds is not None):
+        parser.error('--round and --total-rounds must be provided together')
+    if args.round is not None and not (1 <= args.round <= args.total_rounds):
+        parser.error('--round must satisfy 1 <= round <= total-rounds')
+    if args.prior_rounds_json and args.round is None:
+        parser.error('--prior-rounds-json requires --round and --total-rounds')
+    if args.prior_memory and (args.recall_command or args.playbook_dir):
+        parser.error('--prior-memory cannot be combined with --recall-command or --playbook-dir')
+    prior_memory_text = read_prior_memory(args.prior_memory) if args.prior_memory else ''
+    args.prior_rounds = json.loads(args.prior_rounds_json.read_text(encoding='utf-8')) if args.prior_rounds_json else None
     args.results.mkdir(parents=True, exist_ok=True)
     setup = dict(engine='control' if args.preset == 'none' else 'command' if args.command else args.engine,
                  model=args.model, seed=args.seed, level=args.level, mod=args.mod, fog=args.fog,
@@ -712,7 +756,16 @@ def main():
     setup['effort'] = args.effort
     setup['harness_revision'] = HARNESS_REVISION
     setup['native_trace'] = 'turns.jsonl' if args.plain_trace else 'turns.jsonl.gz'
-    setup['knowledge_treatment'] = 'playbook-plus-analyst-v1' if brief else 'playbook-only' if args.learning == 'on' else 'off'
+    setup['knowledge_treatment'] = (
+        'adaptive-round-memory-v1' if args.total_rounds else
+        'playbook-plus-analyst-v1' if brief else
+        'playbook-only' if args.learning == 'on' else 'off'
+    )
+    if args.total_rounds:
+        setup['round'] = args.round
+        setup['total_rounds'] = args.total_rounds
+        if prior_memory_text:
+            setup['prior_memory_sha256'] = hashlib.sha256(prior_memory_text.encode('utf-8')).hexdigest()
     if brief:
         setup['analyst_brief'] = dict(file=str(args.analyst_brief), bytes=len(brief.encode()),
                                       sha256=hashlib.sha256(brief.encode()).hexdigest(), ranked=False)
@@ -729,6 +782,9 @@ def main():
         initial = state = game.state
         setup.update(game_id=initial['game_id'], house=initial['house'])
         knowledge = memory_hook(args.recall_command, setup, args.results, 'recall', args.agent_timeout) if args.recall_command else ''
+        if prior_memory_text:
+            knowledge = prior_memory_text
+            (args.results / 'prior-memory-input.txt').write_text(prior_memory_text, encoding='utf-8')
         if args.playbook_dir and args.learning == 'on':
             from agent_seat_playbook import frozen_prompt, load_prompt
             knowledge = frozen_prompt(args.playbook_input) if args.playbook_input else load_prompt(args.playbook_dir, setup)

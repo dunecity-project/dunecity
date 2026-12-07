@@ -53,8 +53,8 @@ identities. Later notes/index commits leave the native recording source unchange
 | `smoke` | 2 | None | Separate one-minute Medium setup checks, Harkonnen42 and Atreides43 |
 | `core` | 8 | Legacy | Original generated64/7301 Hard/Brutal ladder, unchanged `5311` cadence |
 | `standard` | 40 | Default | Core8 + other generated maps8 + harder starts16 + authored8 |
-| `full` | 150 | Ranked | All48 generated maps +48 harder starts +48 admitted authored cells +6 All against Atreides (1.1.0) |
-| `all-against-atreides` | 6 | Ranked | Five-house authored map: the model's Atreides against four AI Player Hard houses (1.1.0) |
+| `full` | 144 | Ranked | All 48 generated maps + 48 harder starts + 48 admitted authored cells |
+| `all-against-atreides` | 3 | Ranked (survival series) | 3-round adaptive custom map (`5P - 128x128 - All against Atreides`), 90-minute draw limit, cross-round reflection memory, early-stop on win (1.2.0) |
 
 A tier is a list of explicit manifest cells, not an implementation-dependent
 Cartesian expansion. Smoke is **not** a shortened core result and contributes no
@@ -171,17 +171,30 @@ sensitivity. It is not a faction mirror or a general skill ranking. Canonical
 observer references are recorded independently; an old human result is never
 retroactively relabelled observer.
 
-### All against Atreides cells: 6 (1.1.0)
+### All against Atreides: 3-round adaptive survival series (1.2.0)
 
-The bundled `5P - 128x128 - All against Atreides` map, vanilla, with the frozen game options
-in `benchmarks/dune-bench/options/all-against-atreides.ini` (manifest `game_options`, path and
-SHA-256). The model builds for Atreides (100,000 credits, tech8) and QuantBot Brutal commands
-its army and harvesters (`fighter_difficulty`). Harkonnen, Ordos, Fremen and Sardaukar play as
-AI Player Hard on one team with 500 credits each and their authored bases (`roster`). The six
-seeds are those of the former `quantbot_all_against_atreides` AI regression gate. Win = every
-opposing house eliminated within 50 simulated minutes; a time limit is a draw. The native
-yardstick is the same game with QuantBot Brutal also building, recorded by
-[publish-controls.py](../../benchmarks/dune-bench/publish-controls.py).
+The bundled `5P - 128x128 - All against Atreides` custom map, vanilla, with the frozen game
+options in `benchmarks/dune-bench/options/all-against-atreides.ini` (manifest `game_options`,
+path and SHA-256). The model builds for Atreides (100,000 credits, tech 8) and QuantBot Brutal
+commands its army and harvesters (`fighter_difficulty`). Harkonnen, Ordos, Fremen and Sardaukar
+play as AI Player Hard on one team with 500 credits each and their authored bases (`roster`).
+
+One-shot play proved too hard for current agents (collapsing around 19–24 minutes), so suite
+1.2.0 replaces the 1.1.0 six-seed 50-minute cells with a **3-round adaptive series** on the
+custom map (`all-against-atreides-90m-r1..r3`, `time_limit_seconds: 5400`, 90-minute draw limit):
+
+- **Round 1** starts zero-shot with empty memory.
+- Between rounds (after a loss or 90-minute draw), the **same model, engine and effort**
+  performs one self-contained post-game reflection (`scenarios/harness/agent_seat_reflection.py`)
+  from its own visible scorecard, timeline and management report, writing a bounded strategy
+  memory (`<= 6000` UTF-8 bytes) injected into the next round via `--prior-memory`.
+- **Early stop on win**: winning Round 1 or Round 2 ends the series immediately (`skipped_after_win`
+  records the remaining rounds).
+- **Grading (`scoring: "survival_series"`)**: strict lexicographic order — **Win** (earlier round
+  beats later round: `R1 > R2 > R3`, faster win clock breaks ties) > **Draw** (survived full 90:00)
+  > **Loss** (longest survival duration `simulated_seconds`) > **Reply failure** (`0s`).
+- **Native benchmark**: QuantBot Brutal (`preset=none`, 1-shot, no learning) wins in ~32 minutes,
+  recorded by [publish-controls.py](../../benchmarks/dune-bench/publish-controls.py).
 
 ## Authored-map admission and exclusions
 
@@ -556,11 +569,13 @@ manifests are immutable; retain the full manifest SHA-256 with each result.
   separate unranked smoke2, source-pinned native evidence and numerical exclusions.
   The discovered human-route handicap was corrected **before** publication; old
   human data stays pre-release, not grandfathered. City/fog are planned-only.
-- **1.1.0:** adds the ranked `all-against-atreides` tier (6 cells, also in full,
-  now150) with per-cell `roster`, `fighter_difficulty` and `game_options`. Every
-  1.0.0 cell is unchanged and keeps its 1.0.0 control record, so results earned on
-  those cells carry over: `run.py --fill-gaps` runs only the cells a model has not
-  resolved, and the website ledger combines runs cell by cell.
+- **1.1.0:** added the initial 6-cell 50-minute one-shot `all-against-atreides` tier
+  (superseded in 1.2.0).
+- **1.2.0:** replaces `all-against-atreides` with a 3-round adaptive survival/victory series
+  on the `5P - 128x128 - All against Atreides` custom map (`time_limit_seconds: 5400`, 90-minute
+  draw limit, self-contained post-round reflection memory between rounds, early stop on first
+  win, graded on winning round / win time / draw / survival duration). Every 1.0.0 cell (`smoke`,
+  `core`, `standard`, `full` = 144 cells) remains unchanged and keeps its 1.0.0 control record.
 
 City mode needs an audited owned economy/roads/connectivity/workforce state and
 appropriate native management orders. The generator's city selector alone is not

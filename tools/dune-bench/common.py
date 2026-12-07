@@ -51,6 +51,70 @@ def cell_definition(cell):
     return {key: value for key, value in cell.items() if key not in ('tiers', 'expected_control')}
 
 
+def survival_rank_key(outcome, round_num, simulated_seconds):
+    """Order survival-series rounds: earlier win > faster win > 90m draw > longer loss > reply failure."""
+    if outcome == 'won':
+        return (3, -round_num, -float(simulated_seconds))
+    if outcome == 'time_limit':
+        return (2, 0, float(simulated_seconds))
+    if outcome == 'lost':
+        return (1, 0, float(simulated_seconds))
+    return (0, 0, 0.0)
+
+
+def survival_summary(cells, tier_cells, skipped_after_win=()):
+    resolved_map = {cell['cell_id']: cell for cell in cells}
+    skipped_set = {row['cell_id'] for row in skipped_after_win}
+    rounds = []
+    best = None
+    best_key = None
+    won_round = None
+    control_best = None
+    control_best_key = None
+    for idx, spec in enumerate(tier_cells):
+        cid = spec['id']
+        rnum = spec.get('round', idx + 1)
+        if cid in resolved_map:
+            row = resolved_map[cid]
+            outcome = row['outcome']
+            secs = 0.0 if outcome == 'reply_failure' else row['simulated_seconds']
+            rounds.append(dict(round=rnum, cell_id=cid, outcome=outcome, simulated_seconds=row['simulated_seconds']))
+            key = survival_rank_key(outcome, rnum, secs)
+            if best_key is None or key > best_key:
+                best_key = key
+                best = (outcome, rnum, secs)
+            if outcome == 'won' and (won_round is None or rnum < won_round):
+                won_round = rnum
+            ctrl = row.get('control', {})
+            if ctrl.get('outcome') is not None and ctrl.get('simulated_seconds') is not None:
+                ckey = survival_rank_key(ctrl['outcome'], rnum, ctrl['simulated_seconds'])
+                if control_best_key is None or ckey > control_best_key:
+                    control_best_key = ckey
+                    control_best = (ctrl['outcome'], rnum, ctrl['simulated_seconds'])
+        elif cid in skipped_set:
+            rounds.append(dict(round=rnum, cell_id=cid, outcome='skipped_after_win', simulated_seconds=None))
+        else:
+            rounds.append(dict(round=rnum, cell_id=cid, outcome='pending', simulated_seconds=None))
+    r1 = rounds[0] if rounds and rounds[0]['outcome'] not in ('pending', 'skipped_after_win') else None
+    deadline = tier_cells[0]['time_limit_seconds'] if tier_cells else 5400
+    total_rounds = tier_cells[0].get('total_rounds', len(tier_cells)) if tier_cells else len(rounds)
+    return dict(
+        deadline_seconds=deadline,
+        total_rounds=total_rounds,
+        rounds_played=len(cells),
+        best_outcome=best[0] if best else None,
+        best_round=best[1] if best else None,
+        best_simulated_seconds=best[2] if best else None,
+        won_round=won_round,
+        r1_outcome=r1['outcome'] if r1 else None,
+        r1_simulated_seconds=(0.0 if r1['outcome'] == 'reply_failure' else r1['simulated_seconds']) if r1 else None,
+        control_best_outcome=control_best[0] if control_best else None,
+        control_best_round=control_best[1] if control_best else None,
+        control_best_simulated_seconds=control_best[2] if control_best else None,
+        rounds=rounds,
+    )
+
+
 def shown(outcome):
     return SHOWN.get(outcome, str(outcome))
 
@@ -246,7 +310,27 @@ def validate_manifest(manifest):
             raise ValueError(f'{tier}: declared count does not match explicit cells')
         if tier == 'smoke' and definition['ranked']:
             raise ValueError('Smoke cannot be ranked')
+        if definition.get('adaptive_rounds'):
+            by_series = {}
+            for cell in cells:
+                if not all(k in cell for k in ('series_id', 'round', 'total_rounds')):
+                    raise ValueError(f"{tier}: adaptive_rounds cell {cell['id']} requires series_id, round and total_rounds")
+                by_series.setdefault(cell['series_id'], []).append(cell)
+            for series_id, group in by_series.items():
+                expected_total = group[0]['total_rounds']
+                expected_deadline = group[0]['time_limit_seconds']
+                if ([c['round'] for c in group] != list(range(1, expected_total + 1)) or
+                        any(c['total_rounds'] != expected_total for c in group) or
+                        any(c['time_limit_seconds'] != expected_deadline for c in group)):
+                    raise ValueError(f"{tier}: series {series_id} must declare sequential rounds 1..{expected_total} with matching deadlines")
+        if definition.get('scoring') == 'survival_series':
+            if not cells or len({c['time_limit_seconds'] for c in cells}) != 1:
+                raise ValueError(f'{tier}: survival_series tier requires cells with a single shared deadline')
     for cell in manifest['cells']:
+        series_fields = [k in cell for k in ('series_id', 'round', 'total_rounds')]
+        if any(series_fields):
+            if not all(series_fields) or not (1 <= cell['round'] <= cell['total_rounds']):
+                raise ValueError(f"{cell['id']}: series_id, round and total_rounds must be consistent")
         if cell['mode'] != 'vanilla' or cell['fog']:
             raise ValueError('Suite 1.0 has no audited city/fog authority boundary')
         if cell['time_limit_seconds'] % 60:
@@ -315,24 +399,30 @@ def first_resolved(attempts):
     return None
 
 
-def summarize(cells, total, tier, pending_attempts=(), gap_fill=False):
+def summarize(cells, total, tier, pending_attempts=(), gap_fill=False, *,
+              tier_definition=None, tier_cells=None, skipped_after_win=()):
     outcomes = [cell['outcome'] for cell in cells]
     attempts = [attempt for cell in cells for attempt in cell['attempts']]
     attempts.extend(attempt for cell in pending_attempts for attempt in cell['attempts'])
-    costs = [attempt['cost_usd'] for attempt in attempts]
+    reflections = [cell['reflection'] for cell in cells if 'reflection' in cell]
+    costs = [attempt['cost_usd'] for attempt in attempts] + [ref['cost_usd'] for ref in reflections]
     controls = [cell['control']['outcome'] for cell in cells if cell['control']['outcome'] is not None]
     count = len(cells)
+    completed_count = count + len(skipped_after_win)
     # A gap-fill run is ranked only together with the runs it completes (the board's per-model ledger).
-    ranked = tier != 'smoke' and count == total and not gap_fill
-    return dict(resolved=count, total=total, wins=outcomes.count('won'), losses=outcomes.count('lost'),
-                time_limits=outcomes.count('time_limit'), reply_failures=outcomes.count('reply_failure'),
-                infrastructure_attempts=sum(attempt['classification'] == 'infrastructure_failure' for attempt in attempts),
-                model_calls=sum(attempt['model_calls'] for attempt in attempts),
-                cost_usd=money(costs) if costs and all(cost is not None for cost in costs) else None,
-                win_rate=outcomes.count('won') / count if count and ranked else None,
-                control_wins=controls.count('won'), control_total=len(controls),
-                control_win_rate=controls.count('won') / len(controls) if controls and ranked else None,
-                ranked=ranked)
+    ranked = tier != 'smoke' and completed_count == total and not gap_fill
+    result = dict(resolved=count, total=total, wins=outcomes.count('won'), losses=outcomes.count('lost'),
+                  time_limits=outcomes.count('time_limit'), reply_failures=outcomes.count('reply_failure'),
+                  infrastructure_attempts=sum(attempt['classification'] == 'infrastructure_failure' for attempt in attempts),
+                  model_calls=sum(attempt['model_calls'] for attempt in attempts) + sum(ref['model_calls'] for ref in reflections),
+                  cost_usd=money(costs) if costs and all(cost is not None for cost in costs) else None,
+                  win_rate=outcomes.count('won') / count if count and ranked else None,
+                  control_wins=controls.count('won'), control_total=len(controls),
+                  control_win_rate=controls.count('won') / len(controls) if controls and ranked else None,
+                  ranked=ranked)
+    if tier_definition and tier_definition.get('scoring') == 'survival_series':
+        result['survival'] = survival_summary(cells, tier_cells or [], skipped_after_win)
+    return result
 
 
 def validate_result(result, manifest):
@@ -349,16 +439,40 @@ def validate_result(result, manifest):
                 'version', 'source_sha', 'binary_sha256', 'data_sha256')):
             raise ValueError('Canonical results require the actual game build identity')
     filled = [row['cell_id'] for row in result.get('filled_elsewhere', [])]
-    selected = [cell['id'] for cell in manifest['cells'] if result['tier'] in cell['tiers']]
+    tier_definition = manifest['tiers'].get(result['tier'])
+    if tier_definition is None:
+        raise ValueError(f"Unknown tier {result['tier']} for suite {manifest['suite_version']}")
+    tier_cells = [cell for cell in manifest['cells'] if result['tier'] in cell['tiers']]
+    selected = [cell['id'] for cell in tier_cells]
     if len(filled) != len(set(filled)) or set(filled) - set(selected):
         raise ValueError('Gap-filled cells must be distinct cells of this tier')
     selected = [cell for cell in selected if cell not in filled]
     ids = [cell['cell_id'] for cell in result['cells']]
     if len(ids) != len(set(ids)) or set(ids) - set(selected):
         raise ValueError('Result has duplicate or foreign cells')
+    skipped = result.get('skipped_after_win', [])
+    skipped_ids = [row['cell_id'] for row in skipped]
+    if skipped:
+        if not tier_definition.get('stop_on_win'):
+            raise ValueError('skipped_after_win is only valid for tiers with stop_on_win')
+        if len(skipped_ids) != len(set(skipped_ids)) or set(skipped_ids) - set(selected) or set(skipped_ids) & set(ids):
+            raise ValueError('skipped_after_win has duplicate, foreign or resolved cells')
+        spec_by_id = {cell['id']: cell for cell in tier_cells}
+        resolved_by_id = {cell['cell_id']: cell for cell in result['cells']}
+        for row in skipped:
+            spec = spec_by_id[row['cell_id']]
+            won_spec = spec_by_id.get(row['won_cell_id'])
+            won_row = resolved_by_id.get(row['won_cell_id'])
+            if (spec.get('series_id') != row['series_id'] or spec.get('round') != row['round']
+                    or won_spec is None or won_row is None or won_row['outcome'] != 'won'
+                    or won_spec.get('series_id') != row['series_id'] or won_spec.get('round') != row['won_round']
+                    or row['round'] <= row['won_round']):
+                raise ValueError(f"Invalid skipped_after_win entry for {row['cell_id']}")
+    if tier_definition.get('adaptive_rounds') and not result['harness']['learns_across_games']:
+        raise ValueError('Adaptive multi-round tiers require learns_across_games=true')
     if result['suite']['id'] != manifest['suite_id'] or result['suite']['version'] != manifest['suite_version']:
         raise ValueError('Result identifies another suite')
-    if result['pending_cells'] != [cell for cell in selected if cell not in ids]:
+    if result['pending_cells'] != [cell for cell in selected if cell not in ids and cell not in skipped_ids]:
         raise ValueError('Pending cells are inconsistent with the manifest')
     for cell in result['cells']:
         resolved = first_resolved(cell['attempts'])
@@ -375,12 +489,15 @@ def validate_result(result, manifest):
         if first_resolved(cell['attempts']) is not None:
             raise ValueError('Pending cell already has a resolved attempt')
     if result['harness']['configuration'].get('billing', 'unreported') != 'pay_per_use':
-        if any(attempt['cost_usd'] is not None
-               for group in (result['cells'], result['pending_attempts'])
-               for cell in group for attempt in cell['attempts']):
+        if (any(attempt['cost_usd'] is not None
+                for group in (result['cells'], result['pending_attempts'])
+                for cell in group for attempt in cell['attempts']) or
+                any(cell['reflection']['cost_usd'] is not None for cell in result['cells'] if 'reflection' in cell)):
             raise ValueError('Subscription or unreported billing cannot claim a cash cost')
     if result['summary'] != summarize(result['cells'], len(selected), result['tier'], result['pending_attempts'],
-                                      gap_fill=bool(filled)):
+                                      gap_fill=bool(filled), tier_definition=tier_definition,
+                                      tier_cells=[c for c in tier_cells if c['id'] in selected],
+                                      skipped_after_win=skipped):
         raise ValueError('Summary is inconsistent with attempts')
     if result['status'] == 'completed' and result['pending_cells']:
         raise ValueError('Completed result has unfinished cells')

@@ -524,6 +524,75 @@
           "harness_revision": {
             "type": "string",
             "minLength": 1
+          },
+          "reflection": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "diagnosis",
+              "memory_sha256",
+              "model_calls",
+              "reply_failures",
+              "cost_usd",
+              "evidence"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "completed",
+                  "failed"
+                ]
+              },
+              "diagnosis": {
+                "type": "string",
+                "minLength": 1
+              },
+              "memory_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "model_calls": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reply_failures": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cost_usd": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "sha256"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
         "required": [
@@ -619,6 +688,147 @@
         },
         "ranked": {
           "type": "boolean"
+        },
+        "survival": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "deadline_seconds",
+            "total_rounds",
+            "rounds_played",
+            "best_outcome",
+            "best_round",
+            "best_simulated_seconds",
+            "won_round",
+            "r1_outcome",
+            "r1_simulated_seconds",
+            "control_best_outcome",
+            "control_best_round",
+            "control_best_simulated_seconds",
+            "rounds"
+          ],
+          "properties": {
+            "deadline_seconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "total_rounds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "rounds_played": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "best_outcome": {
+              "enum": [
+                "won",
+                "time_limit",
+                "lost",
+                "reply_failure",
+                null
+              ]
+            },
+            "best_round": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "best_simulated_seconds": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "won_round": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "r1_outcome": {
+              "enum": [
+                "won",
+                "time_limit",
+                "lost",
+                "reply_failure",
+                null
+              ]
+            },
+            "r1_simulated_seconds": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "control_best_outcome": {
+              "enum": [
+                "won",
+                "lost",
+                "time_limit",
+                null
+              ]
+            },
+            "control_best_round": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "control_best_simulated_seconds": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "rounds": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "round",
+                  "cell_id",
+                  "outcome",
+                  "simulated_seconds"
+                ],
+                "properties": {
+                  "round": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "cell_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "outcome": {
+                    "enum": [
+                      "won",
+                      "time_limit",
+                      "lost",
+                      "reply_failure",
+                      "skipped_after_win",
+                      "pending"
+                    ]
+                  },
+                  "simulated_seconds": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "required": [
@@ -788,6 +998,42 @@
               "time_limit",
               "reply_failure"
             ]
+          }
+        }
+      }
+    },
+    "skipped_after_win": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cell_id",
+          "series_id",
+          "round",
+          "won_round",
+          "won_cell_id"
+        ],
+        "properties": {
+          "cell_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "series_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "round": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "won_round": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "won_cell_id": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }

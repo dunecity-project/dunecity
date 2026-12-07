@@ -185,7 +185,7 @@ def native_environment(runtime):
     return environment
 
 
-def loop_command(runtime, cell, directory, preset, args):
+def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, prior_rounds_path=None):
     command = [sys.executable, str(HERE / 'harness.py'), cell['cadence'],
                '--build-dir', str(runtime['build_dir']), '--prebuilt-probe', str(runtime['probe']),
                '--build-sha', runtime['source_sha'], '--results', str(directory),
@@ -201,11 +201,20 @@ def loop_command(runtime, cell, directory, preset, args):
             command += ['--command', args.command]
         if args.engine == 'minimax':
             command += ['--minimax-budget', str(args.spend_ledger)]
+        if 'round' in cell:
+            command += ['--round', str(cell['round']), '--total-rounds', str(cell['total_rounds'])]
+            if prior_rounds_path is not None:
+                command += ['--prior-rounds-json', str(prior_rounds_path)]
+            if prior_memory is not None:
+                command += ['--prior-memory', str(prior_memory)]
     return command
 
 
 def control_for(cell, runtime, args, results, environment):
-    key = object_digest(dict(cell=cell, binary=runtime['binary_sha256'],
+    cache_cell = ({k: v for k, v in cell.items()
+                   if k not in ('id', 'tiers', 'expected_control', 'series_id', 'round', 'total_rounds')}
+                  if 'series_id' in cell else cell)
+    key = object_digest(dict(cell=cache_cell, binary=runtime['binary_sha256'],
                              data=runtime['data_sha256'], seat=runtime.get('probe_sha256', runtime['binary_sha256']),
                              seat_route='observer', harness=harness_digest(cell['cadence'])))
     cache = args.control_cache / key
@@ -277,7 +286,7 @@ def resolved_cell(cell, attempts, control, results):
                 harness_revision=cell['cadence'] + '+reply-format-1', setup_passed=setup_passed)
 
 
-def play_cell(cell, runtime, args, results, environment):
+def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, prior_rounds_path=None):
     if STOP.is_set():
         return None
     cell_dir = results / 'cells' / cell['id']
@@ -296,7 +305,8 @@ def play_cell(cell, runtime, args, results, environment):
             if not interrupted:
                 directory.mkdir()
                 atomic_json(directory / 'started.json', {'started_at': now()})
-                command = loop_command(runtime, cell, directory, 'builder', args)
+                command = loop_command(runtime, cell, directory, 'builder', args,
+                                       prior_memory=prior_memory, prior_rounds_path=prior_rounds_path)
                 launched = time.monotonic()
                 try:
                     process = subprocess_game(command, directory, environment)
@@ -331,6 +341,101 @@ def play_cell(cell, runtime, args, results, environment):
             if _ < args.infrastructure_retries:
                 time.sleep(args.retry_delay)
         return None
+
+
+def reflection_evidence(directory, results):
+    return [evidence(directory / name, results) for name in
+            ('reflection-input.json', 'reflection.json', 'memory-after.txt', 'command.json', 'process.json')
+            if (directory / name).is_file()]
+
+
+def reflect_round(cell, row, args, results, environment, prior_memory, prior_rounds_path):
+    """Run (or resume) the same model's post-round self-assessment and memory update."""
+    cell_dir = results / 'cells' / cell['id']
+    reflection_dir = cell_dir / 'reflection'
+    reflection_dir.mkdir(parents=True, exist_ok=True)
+    receipt_path = reflection_dir / 'reflection.json'
+    memory_path = reflection_dir / 'memory-after.txt'
+    if not (receipt_path.is_file() and memory_path.is_file()):
+        attempts = load(cell_dir / 'attempts.json')
+        resolved = first_resolved(attempts)
+        attempt_dir = (results / resolved['score_path']).parent
+        command = [
+            sys.executable, str(ROOT / 'scenarios/harness/agent_seat_reflection.py'),
+            '--attempt-dir', str(attempt_dir),
+            '--output-dir', str(reflection_dir),
+            '--round', str(cell['round']),
+            '--total-rounds', str(cell['total_rounds']),
+            '--deadline-seconds', str(cell['time_limit_seconds']),
+            '--prior-rounds-json', str(prior_rounds_path),
+            '--engine', args.engine,
+            '--model', args.model,
+            '--effort', args.effort,
+            '--billing', args.billing,
+            '--agent-timeout', str(args.agent_timeout),
+        ]
+        if prior_memory is not None:
+            command += ['--prior-memory', str(prior_memory)]
+        if args.engine == 'command':
+            command += ['--command', args.command]
+        if args.engine == 'minimax':
+            command += ['--minimax-budget', str(args.spend_ledger)]
+        for retry in range(args.infrastructure_retries + 1):
+            try:
+                process = subprocess_game(command, reflection_dir, environment)
+            except InterruptedError:
+                return None, None
+            if process['returncode'] == 0 and receipt_path.is_file() and memory_path.is_file():
+                break
+            print(f"{cell['id']}: reflection attempt {retry + 1} failed (rc={process['returncode']}); retaining logs",
+                  file=sys.stderr, flush=True)
+            if STOP.is_set() or retry >= args.infrastructure_retries:
+                return None, None
+            time.sleep(args.retry_delay)
+    data = load(receipt_path)
+    cost = data['cost_usd'] if args.billing == 'pay_per_use' else None
+    block = dict(
+        status=data['status'],
+        diagnosis=data['diagnosis'],
+        memory_sha256=data['memory_sha256'],
+        model_calls=data['model_calls'],
+        reply_failures=data['reply_failures'],
+        cost_usd=cost,
+        evidence=reflection_evidence(reflection_dir, results),
+    )
+    reported = sorted(set(row['reported_model_ids']) | set(data.get('reported_model_ids', [])))
+    row['reported_model_ids'] = reported
+    return block, memory_path
+
+
+def print_survival_summary(survival):
+    if not survival:
+        return
+    parts = []
+    for r in survival['rounds']:
+        if r['outcome'] == 'skipped_after_win':
+            parts.append(f"R{r['round']} skipped")
+        elif r['outcome'] == 'pending':
+            parts.append(f"R{r['round']} pending")
+        else:
+            mins = (r['simulated_seconds'] or 0.0) / 60.0
+            parts.append(f"R{r['round']} {shown(r['outcome'])} {mins:.1f}m")
+    best = survival['best_outcome']
+    if best == 'won':
+        headline = f"WON in Round {survival['won_round']} ({survival['best_simulated_seconds']/60:.2f}min)"
+    elif best == 'time_limit':
+        headline = f"DRAW at {survival['deadline_seconds']/60:.0f}.00min (Round {survival['best_round']})"
+    elif best == 'lost':
+        headline = f"LOST at {survival['best_simulated_seconds']/60:.2f}/{survival['deadline_seconds']/60:.0f}min (best Round {survival['best_round']})"
+    elif best == 'reply_failure':
+        headline = 'REPLY FAILED'
+    else:
+        headline = 'PENDING'
+    print(f"Series best: {headline}")
+    print('Rounds: ' + ' -> '.join(parts))
+    if survival.get('control_best_outcome'):
+        print(f"QuantBot Brutal benchmark: {shown(survival['control_best_outcome'])} "
+              f"{survival['control_best_simulated_seconds']/60:.2f}min (Round {survival['control_best_round']})")
 
 
 def filled_elsewhere(paths, cells, harness):
@@ -371,28 +476,43 @@ def own_suite_version(args):
     return None
 
 
-def harness_metadata(args, cells):
+def harness_metadata(args, cells, tier_definition=None):
+    adaptive = bool(tier_definition and tier_definition.get('adaptive_rounds'))
     configuration = dict(engine=args.engine, model=args.model, effort=args.effort,
                          command=args.command, schedules={cadence: harness_digest(cadence)
                                                          for cadence in sorted({cell['cadence'] for cell in cells})},
                          seconds=60, max_turns=3000, strategy='standing', observation_detail=6,
                          wake_policy='all', management_report=True, describe_match='new-cells-only',
                          billing=args.billing)
+    if adaptive:
+        configuration['adaptive_rounds'] = True
+        configuration['reflection_sha256'] = sha256(ROOT / 'scenarios/harness/agent_seat_reflection.py')
     if args.harness_file:
         metadata = load(args.harness_file)
         external = metadata.pop('configuration', {})
         if not isinstance(external, dict):
             raise ValueError('External harness configuration must be a JSON object')
         configuration['external'] = external
+        if adaptive and not metadata.get('learns_across_games'):
+            raise ValueError('Adaptive multi-round tiers require learns_across_games=true in --harness-file')
         # Validate the complete public block after adding runner-owned fields below.
     else:
         if args.engine == 'command':
             raise ValueError('External harnesses require --harness-file (see PROTOCOL.md)')
+        description = (
+            'Shipped reference prompt, visible native state, management report, finite standing plans, '
+            'and self-contained post-round reflection memory across sequential rounds (same model/engine/effort; '
+            'no external memory server or hints). Observer route, cadence-v2, with reply-format correctness patch1.'
+            if adaptive else
+            'Shipped reference prompt, visible native state, management report and finite standing plans; '
+            'no external tools, cross-game memory, coaching or post-game review. Observer route, frozen5311/core '
+            'or cadence-v2/new cells, with reply-format correctness patch1.'
+        )
         metadata = dict(name='agent-seat-reference', version='1.0.0',
                         repository='https://github.com/dunecity-project/dunecity', engine=args.engine,
                         model_id=args.model, thinking_effort=args.effort,
-                        description='Shipped reference prompt, visible native state, management report and finite standing plans; no external tools, cross-game memory, coaching or post-game review. Observer route, frozen5311/core or cadence-v2/new cells, with reply-format correctness patch1.',
-                        learns_across_games=False, human_in_the_loop=False)
+                        description=description,
+                        learns_across_games=adaptive, human_in_the_loop=False)
     metadata['seat_route'] = 'observer'
     return harness_block(metadata, engine=args.engine, model_id=args.model,
                          thinking_effort=args.effort, configuration=configuration,
@@ -457,17 +577,22 @@ def main():
         print('VALID ' + str(args.validate_result))
         print('Model:  ' + wld(cell['outcome'] for cell in checked['cells']))
         print('Native: ' + wld(cell['control']['outcome'] for cell in checked['cells'] if cell['control']['outcome']))
+        if checked['summary'].get('survival'):
+            print_survival_summary(checked['summary']['survival'])
         return 0
     if args.tier not in manifest['tiers']:
         parser.error(f"--tier must be one of: {', '.join(manifest['tiers'])}")
+    tier_definition = manifest['tiers'][args.tier]
     cells = [cell for cell in manifest['cells'] if args.tier in cell['tiers']]
-    filled = filled_elsewhere(args.fill_gaps, cells, harness_metadata(args, cells))
+    filled = filled_elsewhere(args.fill_gaps, cells, harness_metadata(args, cells, tier_definition))
+    if tier_definition.get('adaptive_rounds') and filled and len(filled) != len(cells):
+        raise ValueError('Adaptive multi-round tiers cannot be partially gap-filled; run the full series')
     cells = [cell for cell in cells if cell['id'] not in {row['cell_id'] for row in filled}]
     if args.fill_gaps:
         print(f"Filling gaps: {len(filled)} cells already resolved elsewhere, {len(cells)} to play", flush=True)
-    metadata = harness_metadata(args, cells)
+    metadata = harness_metadata(args, cells, tier_definition)
     if metadata['learns_across_games'] and args.jobs != 1:
-        parser.error('Cross-game learning requires serial declared game order (--jobs1)')
+        parser.error('Cross-game learning requires serial declared game order (--jobs 1)')
     cache_root = Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'dune-bench'
     source_sha = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
     runtime_path = (args.runtime or cache_root / source_sha / (platform.system().lower() + '-' + platform.machine())).resolve()
@@ -505,15 +630,22 @@ def main():
         result = dict(schema_version=1, run_id=recorded['run_id'], created_at=recorded['created_at'],
                       **identity, status='partial', run_before_release=False, self_reported=True,
                       integrity=integrity, cells=[], pending_cells=[cell['id'] for cell in cells], pending_attempts=[],
-                      summary=summarize([], len(cells), args.tier, gap_fill=bool(filled)),
+                      summary=summarize([], len(cells), args.tier, gap_fill=bool(filled),
+                                        tier_definition=tier_definition, tier_cells=cells),
                       notes=['Self-reported; digests establish matched execution, not remote attestation.',
                              'First resolved attempt scores; infrastructure cut-offs are retained and replayed.',
                              'Historical controls are context only; this run uses exact current binary/data controls.'])
         validate_document(result, 'result')
         completed = {}
+        skipped_after_win = []
         def save():
+            skipped_ids = {row['cell_id'] for row in skipped_after_win}
             result['cells'] = [completed[cell['id']] for cell in cells if cell['id'] in completed]
-            result['pending_cells'] = [cell['id'] for cell in cells if cell['id'] not in completed]
+            if skipped_after_win:
+                result['skipped_after_win'] = list(skipped_after_win)
+            else:
+                result.pop('skipped_after_win', None)
+            result['pending_cells'] = [cell['id'] for cell in cells if cell['id'] not in completed and cell['id'] not in skipped_ids]
             result['pending_attempts'] = []
             for cell_id in result['pending_cells']:
                 journal = args.results / 'cells' / cell_id / 'attempts.json'
@@ -526,43 +658,96 @@ def main():
             if args.tier == 'smoke' and not result['pending_cells'] and not all(row['setup_passed'] for row in result['cells']):
                 result['status'] = 'failed'
             result['summary'] = summarize(result['cells'], len(cells), args.tier, result['pending_attempts'],
-                                          gap_fill=bool(filled))
+                                          gap_fill=bool(filled), tier_definition=tier_definition,
+                                          tier_cells=cells, skipped_after_win=skipped_after_win)
             validate_result(result, manifest)
             atomic_json(args.results / 'result.json', result)
         save()
         futures = {}
-        try:
-            with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-                futures = {pool.submit(play_cell, cell, runtime, args, args.results, environment): cell for cell in cells}
-                for future in as_completed(futures):
-                    cell = futures[future]
-                    try:
-                        row = future.result()
-                    except BaseException:
-                        STOP.set()
-                        for pending in futures:
-                            pending.cancel()
-                        raise
-                    if row:
-                        completed[cell['id']] = row
-                        print(f"{cell['id']:<48} {shown(row['outcome']):<14} {row['simulated_seconds']/60:6.2f}min  calls={row['model_calls']}  native={shown(row['control']['outcome'])}", flush=True)
-                    else:
-                        STOP.set()
-                        for pending in futures:
-                            pending.cancel()
+        if tier_definition.get('adaptive_rounds'):
+            won_in = {}
+            prior_memory = {}
+            prior_rounds = {}
+            stop_on_win = bool(tier_definition.get('stop_on_win'))
+            for cell in cells:
+                series_id = cell['series_id']
+                if stop_on_win and series_id in won_in:
+                    won_round, won_cell_id = won_in[series_id]
+                    skipped_after_win.append(dict(
+                        cell_id=cell['id'], series_id=series_id, round=cell['round'],
+                        won_round=won_round, won_cell_id=won_cell_id))
+                    print(f"{cell['id']:<48} skipped (won in Round {won_round})", flush=True)
                     save()
-                    if row is None:
+                    continue
+                history = prior_rounds.setdefault(series_id, [])
+                cell_dir = args.results / 'cells' / cell['id']
+                cell_dir.mkdir(parents=True, exist_ok=True)
+                prior_rounds_path = cell_dir / 'prior-rounds.json'
+                atomic_json(prior_rounds_path, history)
+                row = play_cell(cell, runtime, args, args.results, environment,
+                                prior_memory=prior_memory.get(series_id),
+                                prior_rounds_path=prior_rounds_path)
+                if row is None:
+                    STOP.set()
+                    save()
+                    break
+                completed[cell['id']] = row
+                history.append(dict(round=cell['round'], outcome=row['outcome'],
+                                    simulated_seconds=0.0 if row['outcome'] == 'reply_failure' else row['simulated_seconds']))
+                print(f"{cell['id']:<48} {shown(row['outcome']):<14} {row['simulated_seconds']/60:6.2f}min  calls={row['model_calls']}  native={shown(row['control']['outcome'])}", flush=True)
+                save()
+                if stop_on_win and row['outcome'] == 'won':
+                    won_in[series_id] = (cell['round'], cell['id'])
+                    continue
+                if cell['round'] < cell['total_rounds']:
+                    after_rounds_path = cell_dir / 'rounds-after.json'
+                    atomic_json(after_rounds_path, history)
+                    reflection_block, memory_path = reflect_round(
+                        cell, row, args, args.results, environment,
+                        prior_memory.get(series_id), after_rounds_path)
+                    if reflection_block is None:
+                        STOP.set()
+                        save()
                         break
-        finally:
-            for future, cell in futures.items():
-                if future.done() and not future.cancelled() and future.exception() is None:
-                    row = future.result()
-                    if row:
-                        completed[cell['id']] = row
-            save()
+                    row['reflection'] = reflection_block
+                    prior_memory[series_id] = memory_path
+                    print(f"{cell['id']:<48} reflection={reflection_block['status']} calls={reflection_block['model_calls']}", flush=True)
+                    save()
+        else:
+            try:
+                with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+                    futures = {pool.submit(play_cell, cell, runtime, args, args.results, environment): cell for cell in cells}
+                    for future in as_completed(futures):
+                        cell = futures[future]
+                        try:
+                            row = future.result()
+                        except BaseException:
+                            STOP.set()
+                            for pending in futures:
+                                pending.cancel()
+                            raise
+                        if row:
+                            completed[cell['id']] = row
+                            print(f"{cell['id']:<48} {shown(row['outcome']):<14} {row['simulated_seconds']/60:6.2f}min  calls={row['model_calls']}  native={shown(row['control']['outcome'])}", flush=True)
+                        else:
+                            STOP.set()
+                            for pending in futures:
+                                pending.cancel()
+                        save()
+                        if row is None:
+                            break
+            finally:
+                for future, cell in futures.items():
+                    if future.done() and not future.cancelled() and future.exception() is None:
+                        row = future.result()
+                        if row:
+                            completed[cell['id']] = row
+                save()
         print('\nResult: ' + str(args.results / 'result.json'))
         print(f"Resolved {result['summary']['resolved']}/{len(cells)}: {wld(cell['outcome'] for cell in result['cells'])}")
         print('Native on the same games: ' + wld(cell['control']['outcome'] for cell in result['cells'] if cell['control']['outcome']))
+        if result['summary'].get('survival'):
+            print_survival_summary(result['summary']['survival'])
         if args.tier == 'smoke':
             print('Smoke checks native setup/agent effects only: not a ranked win rate.')
             if result['status'] == 'failed':

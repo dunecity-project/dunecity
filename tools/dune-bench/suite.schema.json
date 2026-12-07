@@ -222,6 +222,18 @@
             },
             "minItems": 2,
             "maxItems": 2
+          },
+          "scoring": {
+            "enum": [
+              "win_rate",
+              "survival_series"
+            ]
+          },
+          "adaptive_rounds": {
+            "type": "boolean"
+          },
+          "stop_on_win": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -495,6 +507,18 @@
                 "pattern": "^[a-f0-9]{64}$"
               }
             }
+          },
+          "series_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "round": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "total_rounds": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [
