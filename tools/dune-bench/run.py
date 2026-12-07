@@ -349,7 +349,7 @@ def reflection_evidence(directory, results):
             if (directory / name).is_file()]
 
 
-def reflect_round(cell, row, args, results, environment, prior_memory, prior_rounds_path):
+def reflect_round(cell, row, args, results, environment, prior_memory, prior_rounds_path, prior_attempt_dirs=()):
     """Run (or resume) the same model's post-round self-assessment and memory update."""
     cell_dir = results / 'cells' / cell['id']
     reflection_dir = cell_dir / 'reflection'
@@ -374,6 +374,8 @@ def reflect_round(cell, row, args, results, environment, prior_memory, prior_rou
             '--billing', args.billing,
             '--agent-timeout', str(args.agent_timeout),
         ]
+        for prior_r, prior_dir in prior_attempt_dirs:
+            command += ['--prior-attempt-dir', f'{prior_r}={prior_dir}']
         if prior_memory is not None:
             command += ['--prior-memory', str(prior_memory)]
         if args.engine == 'command':
@@ -668,6 +670,7 @@ def main():
             won_in = {}
             prior_memory = {}
             prior_rounds = {}
+            prior_attempts = {}
             stop_on_win = bool(tier_definition.get('stop_on_win'))
             for cell in cells:
                 series_id = cell['series_id']
@@ -680,6 +683,7 @@ def main():
                     save()
                     continue
                 history = prior_rounds.setdefault(series_id, [])
+                attempt_history = prior_attempts.setdefault(series_id, [])
                 cell_dir = args.results / 'cells' / cell['id']
                 cell_dir.mkdir(parents=True, exist_ok=True)
                 prior_rounds_path = cell_dir / 'prior-rounds.json'
@@ -692,6 +696,8 @@ def main():
                     save()
                     break
                 completed[cell['id']] = row
+                resolved_attempt = first_resolved(load(cell_dir / 'attempts.json'))
+                resolved_dir = (args.results / resolved_attempt['score_path']).parent
                 history.append(dict(round=cell['round'], outcome=row['outcome'],
                                     simulated_seconds=0.0 if row['outcome'] == 'reply_failure' else row['simulated_seconds']))
                 print(f"{cell['id']:<48} {shown(row['outcome']):<14} {row['simulated_seconds']/60:6.2f}min  calls={row['model_calls']}  native={shown(row['control']['outcome'])}", flush=True)
@@ -704,7 +710,8 @@ def main():
                     atomic_json(after_rounds_path, history)
                     reflection_block, memory_path = reflect_round(
                         cell, row, args, args.results, environment,
-                        prior_memory.get(series_id), after_rounds_path)
+                        prior_memory.get(series_id), after_rounds_path,
+                        prior_attempt_dirs=list(attempt_history))
                     if reflection_block is None:
                         STOP.set()
                         save()
@@ -713,6 +720,7 @@ def main():
                     prior_memory[series_id] = memory_path
                     print(f"{cell['id']:<48} reflection={reflection_block['status']} calls={reflection_block['model_calls']}", flush=True)
                     save()
+                attempt_history.append((cell['round'], resolved_dir))
         else:
             try:
                 with ThreadPoolExecutor(max_workers=args.jobs) as pool:

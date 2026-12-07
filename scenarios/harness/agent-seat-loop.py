@@ -20,7 +20,7 @@ from agent_seat_watch import write_watch_page
 
 HARNESS_REVISION = 'cadence-v2'
 MAX_ANALYST_BYTES = 4000
-MAX_PRIOR_MEMORY_BYTES = 6000
+MAX_PRIOR_MEMORY_BYTES = 14000
 
 
 def read_prior_memory(path):

@@ -186,8 +186,10 @@ custom map (`all-against-atreides-90m-r1..r3`, `time_limit_seconds: 5400`, 90-mi
 - **Round 1** starts zero-shot with empty memory.
 - Between rounds (after a loss or 90-minute draw), the **same model, engine and effort**
   performs one self-contained post-game reflection (`scenarios/harness/agent_seat_reflection.py`)
-  from its own visible scorecard, timeline and management report, writing a bounded strategy
-  memory (`<= 6000` UTF-8 bytes) injected into the next round via `--prior-memory`.
+  with read-only access to its own prior rounds' visible game logs (`round-N/summary.json`,
+  `round-N/decisions.txt`, `round-N/report.md`) plus an inline multi-round comparison bundle,
+  writing a bounded strategy memory (`<= 14000` UTF-8 bytes) injected into the next round via
+  `--prior-memory`.
 - **Early stop on win**: winning Round 1 or Round 2 ends the series immediately (`skipped_after_win`
   records the remaining rounds).
 - **Grading (`scoring: "survival_series"`)**: strict lexicographic order — **Win** (earlier round
