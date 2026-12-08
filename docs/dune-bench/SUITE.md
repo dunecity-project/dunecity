@@ -54,7 +54,7 @@ identities. Later notes/index commits leave the native recording source unchange
 | `core` | 8 | Legacy | Original generated64/7301 Hard/Brutal ladder, unchanged `5311` cadence |
 | `standard` | 40 | Default | Core8 + other generated maps8 + harder starts16 + authored8 |
 | `full` | 144 | Ranked | All 48 generated maps + 48 harder starts + 48 admitted authored cells |
-| `all-against-atreides` | 5 | Ranked (survival series) | 5-round adaptive custom map (`5P - 128x128 - All against Atreides`), 90-minute draw limit, multi-round game-log reflection memory, early-stop on win (1.3.0) |
+| `all-against-atreides` | 3 | Ranked (survival series) | 3-round adaptive custom map (`5P - 128x128 - All against Atreides`), 90-minute draw limit, no fog of war, multi-round game-log reflection memory, early-stop on win (1.4.0) |
 
 A tier is a list of explicit manifest cells, not an implementation-dependent
 Cartesian expansion. Smoke is **not** a shortened core result and contributes no
@@ -171,17 +171,17 @@ sensitivity. It is not a faction mirror or a general skill ranking. Canonical
 observer references are recorded independently; an old human result is never
 retroactively relabelled observer.
 
-### All against Atreides: 5-round adaptive survival series (1.3.0)
+### All against Atreides: 3-round adaptive survival series (1.4.0)
 
 The bundled `5P - 128x128 - All against Atreides` custom map, vanilla, with the frozen game
 options in `benchmarks/dune-bench/options/all-against-atreides.ini` (manifest `game_options`,
-path and SHA-256). The model builds for Atreides (100,000 credits, tech 8) and QuantBot Brutal
-commands its army and harvesters (`fighter_difficulty`). Harkonnen, Ordos, Fremen and Sardaukar
-play as AI Player Hard on one team with 500 credits each and their authored bases (`roster`).
+path and SHA-256), fog of war off and map explored from second 0. The model builds for Atreides
+(100,000 credits, tech 8) and QuantBot Brutal commands its army and harvesters
+(`fighter_difficulty`). Harkonnen, Ordos, Fremen and Sardaukar play as AI Player Hard on one team
+with 500 credits each and their authored bases (`roster`).
 
-One-shot play proved too hard for current agents (collapsing around 19–24 minutes), so suite
-1.3.0 extends the adaptive series to **up to 5 rounds** on the custom map
-(`all-against-atreides-90m-r1..r5`, `time_limit_seconds: 5400`, 90-minute draw limit):
+Suite 1.4.0 sets the adaptive series to **up to 3 rounds** on the custom map
+(`all-against-atreides-90m-r1..r3`, `time_limit_seconds: 5400`, 90-minute draw limit):
 
 - **Round 1** starts zero-shot with empty memory.
 - Between rounds (after a loss or 90-minute draw), the **same model, engine and effort**
@@ -193,8 +193,8 @@ One-shot play proved too hard for current agents (collapsing around 19–24 minu
 - **Early stop on win**: winning an earlier round ends the series immediately (`skipped_after_win`
   records the remaining rounds).
 - **Grading (`scoring: "survival_series"`)**: strict lexicographic order — **Win** (earlier round
-  beats later round: `R1 > R2 > R3 > R4 > R5`, faster win clock breaks ties) > **Draw** (survived
-  full 90:00) > **Loss** (longest survival duration `simulated_seconds`) > **Reply failure** (`0s`).
+  beats later round: `R1 > R2 > R3`, faster win clock breaks ties) > **Draw** (survived full 90:00)
+  > **Loss** (longest survival duration `simulated_seconds`) > **Reply failure** (`0s`).
 - **Native benchmark**: QuantBot Brutal (`preset=none`, 1-shot, no learning) wins in ~32 minutes,
   recorded by [publish-controls.py](../../benchmarks/dune-bench/publish-controls.py).
 
@@ -575,10 +575,11 @@ manifests are immutable; retain the full manifest SHA-256 with each result.
   (superseded in 1.2.0).
 - **1.2.0:** replaced `all-against-atreides` with a 3-round adaptive survival/victory series
   on the `5P - 128x128 - All against Atreides` custom map (`time_limit_seconds: 5400`).
-- **1.3.0:** extends `all-against-atreides` to **up to 5 rounds** (`all-against-atreides-90m-r1..r5`,
-  90-minute draw limit, multi-round visible game-log reflection memory, early stop on first win,
-  graded on winning round / win time / draw / survival duration). Every 1.0.0 cell (`smoke`,
-  `core`, `standard`, `full` = 144 cells) remains unchanged and keeps its 1.0.0 control record.
+- **1.3.0:** extended `all-against-atreides` to 5 rounds (superseded in 1.4.0).
+- **1.4.0:** sets `all-against-atreides` back to **up to 3 rounds** (`all-against-atreides-90m-r1..r3`,
+  90-minute draw limit, no fog of war, multi-round visible game-log reflection memory, early stop on
+  first win). Every 1.0.0 cell (`smoke`, `core`, `standard`, `full` = 144 cells) remains unchanged
+  and keeps its 1.0.0 control record.
 
 City mode needs an audited owned economy/roads/connectivity/workforce state and
 appropriate native management orders. The generator's city selector alone is not
