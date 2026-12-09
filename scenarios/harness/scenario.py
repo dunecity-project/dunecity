@@ -198,7 +198,9 @@ def informed_seat(build, out):
         retreat = game.send_orders([dict(op='army', command='retreat')])['results'][0]
         if retreat['ok'] or 'no retreat or auto order' not in retreat['reason']:
             raise AssertionError(f'informed-v2 accepted a retreat order: {retreat}')
-        game.send_orders([dict(op='army', command='attack')])
+        attack = game.send_orders([dict(op='army', command='attack')], batch=1)['results'][0]
+        if not attack['ok']:
+            raise AssertionError(f'informed-v2 rejected the same-turn attack order: {attack}')
         state = game.advance(10)
         management = state['management']
         alerts = [alert for alert in state['alerts'] if alert['event'] == 'wave_launched']
