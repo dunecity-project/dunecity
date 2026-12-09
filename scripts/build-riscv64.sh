@@ -78,6 +78,13 @@ if [ "$(git -C "$VCPKG_ROOT" rev-parse HEAD)" != "$BASELINE" ]; then
 fi
 [ -x "$VCPKG_ROOT/vcpkg" ] || "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
 
+# The riscv64 linker (binutils 2.38) puts symbols that carry dynamic
+# relocations into the executable's dynamic symbol table, including those of
+# the statically linked C++ runtime. The board's GLES driver loads the
+# system's libstdc++.so.6, which then binds to the game's copies (the shared
+# empty string, exception vtables) and aborts with "free(): invalid size"
+# while the video mode is set (issue #150). --exclude-libs,ALL keeps every
+# static library's symbols private to the game.
 cmake -S /src -B /work/build -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
@@ -87,7 +94,7 @@ cmake -S /src -B /work/build -G Ninja \
     -DVCPKG_TARGET_TRIPLET=$TRIPLET \
     -DVCPKG_INSTALLED_DIR=/work/vcpkg_installed \
     -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-    -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \
+    -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL" \
     -DCMAKE_CXX_STANDARD_LIBRARIES="-Wl,--push-state,-Bstatic,-latomic,--pop-state" \
     -DDUNECITY_ENABLE_PCH=OFF \
     -DDUNECITY_RELEASE_BUILD="$DUNECITY_RELEASE_BUILD" \
@@ -115,6 +122,15 @@ for LIBRARY in $NEEDED; do
     esac
 done
 echo "Newest glibc symbol version: $(riscv64-linux-gnu-objdump -T "$BINARY" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+
+# None of the static libraries may be visible to the board's libraries.
+# One symbol each from libstdc++, libsupc++, zlib and OpenSSL.
+EXPORTED=$(riscv64-linux-gnu-readelf -W --dyn-syms "$BINARY" | awk '$7 != "UND" {print $8}' \
+    | grep -x -E '_ZNSs4_Rep20_S_empty_rep_storageE|_ZTVSt11logic_error|__cxa_throw|deflate|EVP_PKEY_free' || true)
+if [ -n "$EXPORTED" ]; then
+    echo "Static library symbols exported from the binary:" $EXPORTED >&2
+    exit 1
+fi
 
 # Run the real binary under user-mode emulation against the SDL2 it was linked
 # with. A failed check fails the build.
