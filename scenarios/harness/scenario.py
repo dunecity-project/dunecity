@@ -136,7 +136,8 @@ def builder(build, out):
 
 
 def informed_seat(build, out):
-    """Informed benchmark seat: game pages, exact intelligence, army directives, same-turn order fixes, journal."""
+    """Informed benchmark seat: game pages, exact intelligence, army directives, same-turn order fixes, journal;
+    informed-v2: the attack-only order, wave alerts and the army's combat record."""
     from agent_seat import Game
     import agent_seat_informed as informed
     out = out / 'informed'
@@ -185,6 +186,34 @@ def informed_seat(build, out):
         summary = journal.summary('Scenario game.', intel.metrics)
         if '- D1 (0:00): Order the army to attack now.' not in summary:
             raise AssertionError(f'Reviewed decision missing from the game summary:\n{summary}')
+        final = game.end_game()
+    (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
+    # informed-v2 (1.6.0): attack is the only army order; every wave and what the army traded reach the model.
+    out = out.parent / 'informed-v2'
+    with Game(build, out, skirmish=spec, house='atreides', partner_difficulty='brutal', enemy_difficulty='hard',
+              observer=True, informed=2, minutes=2, seed=42, timeout=180) as game:
+        catalog = game.request('get_catalog')
+        if '"retreat"' in informed.build_brief(catalog, game.state, deadline=120, revision=2):
+            raise AssertionError('The informed-v2 brief still offers the retreat order')
+        retreat = game.send_orders([dict(op='army', command='retreat')])['results'][0]
+        if retreat['ok'] or 'no retreat or auto order' not in retreat['reason']:
+            raise AssertionError(f'informed-v2 accepted a retreat order: {retreat}')
+        game.send_orders([dict(op='army', command='attack')])
+        state = game.advance(10)
+        management = state['management']
+        alerts = [alert for alert in state['alerts'] if alert['event'] == 'wave_launched']
+        if (state['partner']['readiness'].get('waves_launched') != 1 or len(management['waves']) != 1
+                or not management['waves'][0]['ordered'] or len(alerts) != 1 or not alerts[0]['ordered']):
+            raise AssertionError(f"The ordered wave was not counted and announced: {management['waves']} {alerts}")
+        if set(management['army_record']) != set(informed.ARMY_FIELDS) or 'damage_taken' not in management:
+            raise AssertionError(f"The army combat record is missing: {management.get('army_record')}")
+        intel = informed.Intelligence(catalog, revision=2)
+        section = intel.section(state)
+        if 'ARMY COMBAT' not in section or 'NEW wave 1 at ' not in section:
+            raise AssertionError(f'Intelligence does not report the army combat and the new wave:\n{section}')
+        state = game.advance(30)
+        if 'This turn (' not in intel.section(state) or '\n| 1 | ' not in intel.combat_page(state, '# Army combat'):
+            raise AssertionError('Army combat lacks the turn line or the wave table')
         final = game.end_game()
     (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
 

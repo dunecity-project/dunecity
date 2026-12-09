@@ -401,7 +401,8 @@
             "enum": [
               "5311",
               "cadence-v2",
-              "informed-v1"
+              "informed-v1",
+              "informed-v2"
             ]
           },
           "expected_control": {

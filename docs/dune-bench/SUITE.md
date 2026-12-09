@@ -54,7 +54,7 @@ identities. Later notes/index commits leave the native recording source unchange
 | `core` | 8 | Legacy | Original generated64/7301 Hard/Brutal ladder, unchanged `5311` cadence |
 | `standard` | 40 | Default | Core8 + other generated maps8 + harder starts16 + authored8 |
 | `full` | 144 | Ranked | All 48 generated maps + 48 harder starts + 48 admitted authored cells |
-| `all-against-atreides` | 5 | Ranked (survival series) | 5-round informed adaptive custom map (`5P - 128x128 - All against Atreides`), 90-minute draw limit, no fog of war, `informed-v1` seat (manual, per-turn intelligence, army attack/retreat order, decision journal, same-turn order correction), multi-round reflection memory, early-stop on win (1.5.0) |
+| `all-against-atreides` | 5 | Ranked (survival series) | 5-round informed adaptive custom map (`5P - 128x128 - All against Atreides`), 90-minute draw limit, no fog of war, `informed-v2` seat (manual, per-turn intelligence with the army's combat record, early-attack order, decision journal, same-turn order correction), multi-round reflection memory, early-stop on win (1.6.0; 1.5.0 used `informed-v1`) |
 
 A tier is a list of explicit manifest cells, not an implementation-dependent
 Cartesian expansion. Smoke is **not** a shortened core result and contributes no
@@ -171,7 +171,7 @@ sensitivity. It is not a faction mirror or a general skill ranking. Canonical
 observer references are recorded independently; an old human result is never
 retroactively relabelled observer.
 
-### All against Atreides: 5-round informed adaptive survival series (1.5.0)
+### All against Atreides: 5-round informed adaptive survival series (1.5.0, 1.6.0)
 
 The bundled `5P - 128x128 - All against Atreides` custom map, vanilla, with the frozen game
 options in `benchmarks/dune-bench/options/all-against-atreides.ini` (manifest `game_options`,
@@ -180,9 +180,10 @@ path and SHA-256), fog of war off and map explored from second 0. The model buil
 (`fighter_difficulty`). Harkonnen, Ordos, Fremen and Sardaukar play as AI Player Hard on one team
 with 500 credits each and their authored bases (`roster`).
 
-Suite 1.5.0 plays the series for **up to 5 rounds** (`all-against-atreides-90m-r1..r5`,
-`time_limit_seconds: 5400`, 90-minute draw limit) with the informed seat, cadence `informed-v1`.
-Its scores are not comparable with 1.4.0, where the model saw only the shipped prompt and state.
+Suites 1.5.0 and 1.6.0 play the series for **up to 5 rounds** (`all-against-atreides-90m-r1..r5`,
+`time_limit_seconds: 5400`, 90-minute draw limit) with the informed seat: cadence `informed-v1` in
+1.5.0, `informed-v2` in 1.6.0. Their scores are not comparable with 1.4.0, where the model saw only
+the shipped prompt and state, nor with each other.
 
 - **Before round 1** the seat writes `brief.md`, part of every prompt: the manual
   (`scenarios/harness/agent-seat-brief.md`: every rule, building, unit and terrain type, their
@@ -194,9 +195,17 @@ Its scores are not comparable with 1.4.0, where the model saw only the shipped p
   growth and producer capacity; QuantBot's army posture and why; and, unless the runner passes
   `--no-benchmark`, the native control game at the same minute. Windows are 30 seconds for the
   first 10 minutes, then 60; a producer idle without a plan or credits piling up also wake the model.
-- **Army directive**: `{"op":"army","command":"attack"|"retreat"|"auto"}` makes QuantBot launch its
-  free ground army now, recall it to recover, or take back the timing. QuantBot still moves,
-  targets and defends with every unit.
+- **Army combat (`informed-v2`)**: INTELLIGENCE also reports what the seat's combat units destroyed
+  and lost (units and buildings killed, enemy value destroyed, units and army value lost, K/D by
+  units and by value, damage dealt and taken) this turn, over the last few minutes and since 0:00,
+  the result of each recent ground wave, new QuantBot airlift raids, and the native control game's
+  record at the same minute. Harvesters, carryalls, MCVs and turrets are left out. A ground wave
+  QuantBot launches on its own wakes the model at once (`wave_launched` alert).
+- **Army order**: in `informed-v1`, `{"op":"army","command":"attack"|"retreat"|"auto"}` makes
+  QuantBot launch its free ground army now, recall it to recover, or take back the timing. In
+  `informed-v2` the only command is `attack`, which launches a wave before QuantBot's own attack
+  check would; QuantBot still launches its own waves. QuantBot still moves, targets and defends
+  with every unit.
 - **Decision journal**: every reply records 1-6 decisions (what, why, assumptions, expected result,
   when to check it) and reviews earlier ones as they fall due (verdict, evidence, lesson).
   `decision-summary.md` summarises them at the end of the game.
@@ -208,7 +217,8 @@ Its scores are not comparable with 1.4.0, where the model saw only the shipped p
   (`scenarios/harness/agent_seat_reflection.py --informed`) over its prior rounds' visible game
   logs (`round-N/summary.json`, `decisions.txt`, `report.md`) and the informed pages
   `decision-summary.md`, `quantbot.md` (QuantBot's attack and defence log), `losses.md` (what was
-  lost when) and, when shown, `benchmark.json`. It writes a bounded strategy memory (`<= 14000`
+  lost when), in `informed-v2` `combat.md` (what the army destroyed and lost, wave by wave, every
+  5 minutes and by unit type) and, when shown, `benchmark.json`. It writes a bounded strategy memory (`<= 14000`
   UTF-8 bytes) injected into the next round via `--prior-memory`: at most 3 changes per round,
   every claim marked checked or unchecked, nothing that contradicts the manual.
 - **Early stop on win**: winning an earlier round ends the series immediately (`skipped_after_win`
@@ -604,6 +614,12 @@ manifests are immutable; retain the full manifest SHA-256 with each result.
   decision journal, same-turn correction of rejected orders, informed reflection pages). Its scores
   are not comparable with 1.4.0. Every 1.0.0 cell (`smoke`, `core`, `standard`, `full` = 144 cells)
   remains unchanged and keeps its 1.0.0 control record.
+- **1.6.0:** plays `all-against-atreides` with `informed-v2`: the army order is `attack` only (no
+  retreat or auto; QuantBot still launches its own waves), every ground wave is counted and wakes
+  the model, and INTELLIGENCE and the reflection pages add the army's combat record (kills, losses,
+  K/D, damage; per turn, over time and per wave) beside a native control recorded on the 1.6.0
+  build. Its scores are not comparable with 1.5.0. Every 1.0.0 cell remains unchanged and keeps its
+  1.0.0 control record.
 
 City mode needs an audited owned economy/roads/connectivity/workforce state and
 appropriate native management orders. The generator's city selector alone is not

@@ -437,7 +437,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
     system = instructions
     if informed:
         from agent_seat_informed import instructions as informed_instructions
-        instructions = informed_instructions(instructions)
+        instructions = informed_instructions(instructions, args.informed)
         system = instructions + '\n\n' + args.brief
 
     def command_input():
@@ -822,8 +822,8 @@ def main():
     revision, benchmark = HARNESS_REVISION, None
     if args.informed:
         import agent_seat_informed as seat_informed
-        revision, TOLERANT_JSON_KEY = 'informed-v1', 'turn_id'
-        benchmark = seat_informed.Benchmark.load(args.benchmark_dir) if args.benchmark_dir else None
+        revision, TOLERANT_JSON_KEY = f'informed-v{args.informed}', 'turn_id'
+        benchmark = seat_informed.Benchmark.load(args.benchmark_dir, args.informed) if args.benchmark_dir else None
     setup = dict(engine='control' if args.preset == 'none' else 'command' if args.command else args.engine,
                  model=args.model, seed=args.seed, level=args.level, mod=args.mod, fog=args.fog,
                  preset=args.preset, minutes=args.minutes, seconds=args.seconds, build_sha=args.build_sha,
@@ -837,7 +837,9 @@ def main():
     setup['effort'] = args.effort
     setup['harness_revision'] = revision
     if args.informed:
-        setup['informed'] = dict(benchmark=benchmark is not None, fix_rounds=args.fix_rounds)
+        setup['informed'] = dict(revision=f'informed-v{args.informed}', benchmark=benchmark is not None,
+                                 fix_rounds=args.fix_rounds,
+                                 army_orders=['attack'] if args.informed > 1 else ['attack', 'retreat', 'auto'])
     setup['native_trace'] = 'turns.jsonl' if args.plain_trace else 'turns.jsonl.gz'
     setup['knowledge_treatment'] = (
         'adaptive-round-memory-v1' if args.total_rounds else
@@ -867,11 +869,12 @@ def main():
         intel = journal = waker = None
         if args.informed:
             catalog = game.request('get_catalog')
-            args.brief = seat_informed.build_brief(catalog, initial, deadline=args.minutes * 60, benchmark=benchmark)
+            args.brief = seat_informed.build_brief(catalog, initial, deadline=args.minutes * 60, benchmark=benchmark,
+                                                   revision=args.informed)
             (game.results / 'brief.md').write_text(args.brief, encoding='utf-8')
             args.brief_sha256 = hashlib.sha256(args.brief.encode('utf-8')).hexdigest()
             setup['informed'].update(brief_bytes=len(args.brief.encode('utf-8')), brief_sha256=args.brief_sha256)
-            intel, waker = seat_informed.Intelligence(catalog, benchmark), seat_informed.Waker()
+            intel, waker = seat_informed.Intelligence(catalog, benchmark, args.informed), seat_informed.Waker()
             journal = seat_informed.DecisionJournal(game.results / 'decision-journal.jsonl')
         knowledge = memory_hook(args.recall_command, setup, args.results, 'recall', args.agent_timeout) if args.recall_command else ''
         if prior_memory_text:
@@ -1100,6 +1103,9 @@ def main():
             (game.results / 'decision-summary.md').write_text(journal.summary(header, intel.metrics), encoding='utf-8')
             comparison = benchmark.comparison(intel.own_points) if benchmark is not None else dict(agent=intel.own_points)
             (game.results / 'benchmark.json').write_text(json.dumps(comparison, indent=2) + '\n', encoding='utf-8')
+            if args.informed > 1:
+                heading = f'# Army combat in round {args.round}' if args.round else '# Army combat'
+                (game.results / 'combat.md').write_text(intel.combat_page(final, heading), encoding='utf-8')
         with report_file.open('a') as report_log:
             report_log.write(f"Execution: {final['execution_status']}; agent CLI calls {agent_calls}; decisions {turns}; "
                              f"tokens {token_usage.get('total', 'unreported')}; producer idle "

@@ -243,6 +243,8 @@ class Game:
             raise ValueError('Opponent preset must be builder or none')
         if preset == 'scripted-rusher' and (observer or versus or not fog or credit_floor != 0):
             raise ValueError('Research-only scripted-rusher requires fog, zero credit floor and a primary non-observer/non-versus seat')
+        if informed not in (0, 1, 2):  # False/True are revisions 0 and 1
+            raise ValueError('Informed seat revision must be 0 (off), 1 or 2')
         if informed and (preset != 'builder' or not observer or versus):
             raise ValueError('Informed army directives require the single observer builder seat')
         if versus:
@@ -311,7 +313,7 @@ class Game:
                 self.env['AGENT_SEAT_OBSERVER'] = '1'
             self.env.pop('AGENT_SEAT_INFORMED', None)
             if informed:
-                self.env['AGENT_SEAT_INFORMED'] = '1'
+                self.env['AGENT_SEAT_INFORMED'] = str(int(informed))
             if enemy_style:
                 self.env['BALANCE_HOUSE_STYLES'] = f'{1 if house == "harkonnen" else 0}={enemy_style}'
             try:
@@ -467,8 +469,9 @@ def arguments(parser):
     parser.add_argument('--scenario-sides', help='Explicit house:team:class roster, including every named custom-map house')
     parser.add_argument('--enemy-style', help='QuantBot INI play-style overlay on the opposing house only; never on the builder commander')
     parser.add_argument('--game-options', type=Path, help='Frozen [Game Options] INI applied to the match')
-    parser.add_argument('--informed', action='store_true',
-                        help='Informed benchmark seat: army attack/retreat directives, enemy unit rows and the engine catalog')
+    parser.add_argument('--informed', nargs='?', type=int, choices=(1, 2), const=1, default=0,
+                        help='Informed benchmark seat revision (bare = 1): 1 = army attack/retreat/auto, '
+                             '2 = army attack only; enemy unit rows and the engine catalog')
 
 
 def game_from_args(args):

@@ -333,7 +333,7 @@ def materialize_game_logs(output_dir, round_dirs, deadline_seconds, informed=Fal
             files.append(f'round-{rnum}/report.md')
         if informed:
             from agent_seat_informed import round_pages
-            files.extend(f'round-{rnum}/{name}' for name in round_pages(attempt_dir, rdir, rnum, score, timeline))
+            files.extend(f'round-{rnum}/{name}' for name in round_pages(attempt_dir, rdir, rnum, score, timeline, informed))
         comparison.append(digest)
         latest_bundle = (rnum, score, digest, timeline, decisions_text, report_src)
     return logs_root, files, comparison, latest_bundle
@@ -361,7 +361,7 @@ def build_debrief(output_dir, round_dirs, round_num, total_rounds, deadline_seco
     )
     if informed:
         from agent_seat_informed import latest_pages
-        debrief.update(latest_pages(logs_root / f'round-{latest_round}'))
+        debrief.update(latest_pages(logs_root / f'round-{latest_round}', informed))
     return debrief, logs_root
 
 
@@ -496,8 +496,8 @@ def decode_reflection_reply(loop, raw, engine):
 
 def invoke_reflection(loop, args, debrief, output_dir, logs_root):
     if args.informed:
-        from agent_seat_informed import REFLECTION_RULES
-        instructions = REFLECTION_TASK + REFLECTION_RULES + REFLECTION_REPLY
+        from agent_seat_informed import REFLECTION_RULES, REFLECTION_RULES_V2
+        instructions = REFLECTION_TASK + (REFLECTION_RULES_V2 if args.informed > 1 else REFLECTION_RULES) + REFLECTION_REPLY
     else:
         instructions = REFLECTION_INSTRUCTIONS
     prompt = json.dumps(debrief, separators=(',', ':'))
@@ -642,8 +642,9 @@ def main():
     parser.add_argument('--minimax-budget', type=Path)
     parser.add_argument('--billing', choices=('subscription', 'pay_per_use', 'unreported'), default='unreported')
     parser.add_argument('--agent-timeout', type=int, default=600)
-    parser.add_argument('--informed', action='store_true',
-                        help='Informed series (informed-v1): add the decision, QuantBot, loss and benchmark pages and the memory rules')
+    parser.add_argument('--informed', nargs='?', type=int, choices=(1, 2), const=1, default=0,
+                        help='Informed series revision (1: informed-v1, 2: informed-v2): add the decision, QuantBot, '
+                             'loss and benchmark pages and the memory rules')
     args = parser.parse_args()
 
     args.output_dir.mkdir(parents=True, exist_ok=True)

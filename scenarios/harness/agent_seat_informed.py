@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Informed benchmark seat (cadence informed-v1).
+"""Informed benchmark seat (cadences informed-v1 and informed-v2).
 
 A builder seat started with --informed gets a written brief with pages generated for its
-game, an exact per-turn intelligence section (the benchmark is played without fog), the
-whole-army directive, a decision journal it keeps and reviews, and optionally the native
-control game as a benchmark. The uninformed loop never imports this module.
+game, an exact per-turn intelligence section (the benchmark is played without fog), army
+orders, a decision journal it keeps and reviews, and optionally the native control game as a
+benchmark. Revision 1 (informed-v1) has the whole-army directive: attack, retreat and auto.
+Revision 2 (informed-v2) has only the attack order, counts every launched wave, reports the
+army's combat record every turn and per wave (a wave QuantBot launches ends the turn), and
+compares waves, army traded and the enemy economy with the native game. The uninformed loop
+never imports this module.
 """
+import bisect
 import gzip
 import json
 import math
@@ -16,7 +21,7 @@ from collections import Counter, defaultdict, deque
 from pathlib import Path
 
 MANUAL = Path(__file__).with_name('agent-seat-brief.md')
-SERIES_VERSION = 2
+SERIES_VERSION = 3
 CYCLE_SECONDS = 0.016  # one game cycle at the default game speed
 MAX_DECISIONS, MAX_REVIEWS = 6, 12
 REVIEW_DELAY, DUE_SHOWINGS = 180, 3
@@ -102,6 +107,43 @@ already run: reply with corrected orders only, or [] to drop them, plus decision
 changed your plan.
 """
 
+GUIDANCE_V2 = """
+INFORMED BENCHMARK SEAT. There is no fog: every enemy unit and building is visible, and the
+counts below are exact. The system brief explains every rule, building, unit and terrain type,
+how QuantBot decides when to attack, and this game's starting position. Use it.
+Each turn starts with INTELLIGENCE: each enemy house's army, harvesters, projected income and
+buildings; enemy groups near your base, with raid warnings; your own growth and producer
+capacity; what QuantBot's army is doing and why; and the native benchmark when it is enabled.
+Army: QuantBot moves, targets and defends with every unit, and launches its own wave whenever
+its attack check passes; partner.readiness.waves_launched counts the waves. Nothing recalls a
+launched wave. Your one army order, "attack", sends the free ground army now, before QuantBot's
+check would, skipping its waiting rules (army threshold, Repair Yard, outnumbered and readiness
+checks). It still needs a viable wave: at least 4 free ground combat units worth 2000 credits in
+this game. QuantBot applies it on its next army pass and reports it in
+partner.army_directive.last_result. QuantBot's own waves need no order.
+ARMY COMBAT, after QuantBot's army line, is your combat units' record (harvesters, carryalls,
+MCVs and turrets are left out): enemy units and buildings killed and their value, your units
+and army value lost, K/D by units and by value, and damage dealt and taken. It covers this
+turn, the last few minutes and the game since 0:00, then each recent wave from its launch to
+the next one, and native QuantBot's record at the same minute when the benchmark is enabled.
+A wave QuantBot launches on its own ends the turn at once; the block then opens with NEW wave.
+QuantBot's airlift raids (carryalls dropping a few units on an enemy target) are listed as
+they happen.
+When the benchmark is enabled, its page shows how native QuantBot played this seat: when its
+first wave left, how many waves it sent, how much army it built and lost, and how the enemy
+harvesters and refineries fell. Credits left in the bank build nothing.
+DECISION JOURNAL (required): every reply lists 1 to 6 "decisions": what you decided this turn,
+why, the assumptions it rests on, the measurable result you expect, and check_at (game seconds
+or "m:ss") when to judge it. The harness numbers them D1, D2, ... When a decision falls due it
+is shown with the numbers from then and now, including waves launched and enemy harvesters and
+refineries. Judge it in "reviews": verdict correct, partly, wrong or unclear; the evidence, in
+numbers; and the lesson for this game and the next.
+REJECTED ORDERS: when the engine rejects an order, the same paused turn comes back at once with
+a FIX REQUEST listing each rejected order and the engine's reason. Orders it accepted have
+already run: reply with corrected orders only, or [] to drop them, plus decisions if you
+changed your plan.
+"""
+
 REPLACEMENTS = (
     ('EVERY order, including move_plan, cancel, repair and research, requires "builder":ID.',
      'EVERY order except the army directive, including move_plan, cancel, repair and research, requires "builder":ID.'),
@@ -114,14 +156,56 @@ REPLACEMENTS = (
      '"reviews":[{"id":"D1","verdict":"correct|partly|wrong|unclear","evidence":"numbers","lesson":"..."}]}'),
 )
 
+REPLACEMENTS_V2 = (
+    (REPLACEMENTS[0][0],
+     'EVERY order except the army order, including move_plan, cancel, repair and research, requires "builder":ID.'),
+    (REPLACEMENTS[1][0],
+     'Starport queues need dispatch. Army order (no builder): {"op":"army","command":"attack"}; '
+     'no other army/movement orders. Every order is revalidated by the engine.'),
+    REPLACEMENTS[2],
+)
 
-def instructions(text):
-    """The loop's instructions with the army directive and the journal added."""
-    for old, new in REPLACEMENTS:
+MANUAL_V2 = (  # anchored edits that turn the informed-v1 manual into the informed-v2 one
+    ('`{"op":"army","command":"attack"}`; the other commands are `"retreat"` and `"auto"`.',
+     '`{"op":"army","command":"attack"}` is the only army order; this seat has no retreat or auto order.'),
+    ('- `mode`: the standing directive.\n', ''),
+    ('- Counters for attacks ordered, attacks launched and retreats ordered.',
+     '- Counters for attacks ordered and attacks launched.\n\n'
+     "`partner.readiness.waves_launched` counts every ground wave your house has launched, QuantBot's own and yours. "
+     'Each launch also raises a `wave_launched` alert: its `number`, `members` (units), `value`, `front` (the target '
+     'house) and `ordered` (true when your attack order sent it). A wave QuantBot launches on its own ends the turn at '
+     'once, and the ARMY COMBAT block reports what each wave killed and lost.'),
+    ("launches a wave at once through QuantBot's own launcher. It sets the posture to Offensive if it was held, "
+     'and it ends any retreat hold.',
+     "launches a wave at once through QuantBot's own launcher, before QuantBot's own check would."),
+    (('**`retreat`** is accepted only while', 'Without your retreat order, QuantBot never pulls an army back in this game.'),
+     'QuantBot keeps launching its own waves whenever its check in section 2 passes; they need no order. '
+     'The order only makes a wave leave sooner while a viable army waits on a gate.\n\n'
+     'QuantBot never pulls an army back in this game.'),
+    ('3. `army_recovery`: the posture is not Offensive. Here that happens only after your `retreat`.',
+     '3. `army_recovery`: the posture is not Offensive. That does not happen in this game: posture withdrawals are '
+     'switched off and this seat has no retreat order.'),
+)
+
+
+def instructions(text, revision=1):
+    """The loop's instructions with the army orders and the journal added."""
+    for old, new in REPLACEMENTS_V2 if revision > 1 else REPLACEMENTS:
         if old not in text:
             raise RuntimeError(f'informed instructions: missing anchor {old[:40]!r}')
         text = text.replace(old, new)
-    return text.rstrip() + '\n' + GUIDANCE
+    return text.rstrip() + '\n' + (GUIDANCE_V2 if revision > 1 else GUIDANCE)
+
+
+def manual_text(revision=1, manual=MANUAL):
+    """The written manual; informed-v2 removes the retreat and auto orders from it."""
+    text = Path(manual).read_text(encoding='utf-8')
+    for old, new in MANUAL_V2 if revision > 1 else ():
+        pattern = re.escape(old[0]) + '.*?' + re.escape(old[1]) if isinstance(old, tuple) else re.escape(old)
+        text, found = re.subn(pattern, lambda _: new, text, count=1, flags=re.DOTALL)
+        if not found:
+            raise RuntimeError(f'informed manual: missing anchor {str(old)[:40]!r}')
+    return text
 
 
 def last_json_object(text, key=None):
@@ -211,6 +295,69 @@ def combat_item(item):
         word in name for word in ('harvester', 'carryall', 'frigate', 'mcv', 'sandworm'))
 
 
+ARMY_FIELDS = ('kills', 'buildings_killed', 'killed_value', 'damage_hp', 'damage_value', 'taken_hp', 'taken_value',
+               'lost', 'lost_value')  # management.army_record: combat units only, cumulative since the seat started
+
+
+def kd_ratio(gained, lost):
+    return f'{gained / lost:.2f}' if lost else 'no losses' if gained else 'n/a'
+
+
+def army_change(after, before):
+    """What an army record gained between two cumulative records."""
+    return {key: after[key] - before[key] for key in ARMY_FIELDS}
+
+
+def point_army(point):
+    """The army record kept in a series point; None when its trace predates the record."""
+    if not point or point.get('army_kills') is None:
+        return None
+    return {key: point['army_' + key] for key in ARMY_FIELDS}
+
+
+def exchange_text(record, damage=True):
+    """What an army destroyed against what it lost."""
+    if not any(record[key] for key in ARMY_FIELDS):
+        return 'no kills, losses or damage'
+    text = (f"killed {number(record['kills'])} units and {number(record['buildings_killed'])} buildings worth "
+            f"{number(record['killed_value'])}; lost {number(record['lost'])} units worth {number(record['lost_value'])}; "
+            f"K/D {kd_ratio(record['kills'], record['lost'])} by units, "
+            f"{kd_ratio(record['killed_value'], record['lost_value'])} by value")
+    if damage:
+        text += (f"; damage dealt {number(record['damage_hp'])} HP worth {number(record['damage_value'])}, taken "
+                 f"{number(record['taken_hp'])} HP worth {number(record['taken_value'])}")
+    return text
+
+
+def wave_text(wave):
+    sender = 'your attack order' if wave.get('ordered') else "QuantBot's own check"
+    front = f" toward {wave['front']}" if wave.get('front') else ''
+    return (f"wave {wave['number']} at {clock(wave['seconds'])} ({sender}): {number(wave.get('members'))} units worth "
+            f"{number(wave.get('value'))}{front}")
+
+
+def wave_results(waves, final):
+    """Each wave, when its window closed (None: still open) and what the army traded from its launch to the next."""
+    return [(wave, after['seconds'] if after else None,
+             army_change(after['at_launch'] if after else final, wave['at_launch']))
+            for wave, after in zip(waves, list(waves[1:]) + [None])]
+
+
+def wave_table(waves, final):
+    if not waves:
+        return ['No ground wave was launched.']
+    rows = ['| Wave | Left | Sent by | Units | Value | Front | Until | Units killed | Buildings killed | '
+            'Value destroyed | Units lost | Value lost | K/D by value |', '|' + '---|' * 13]
+    for wave, until, result in wave_results(waves, final):
+        rows.append(f"| {wave['number']} | {clock(wave['seconds'])} | {'you' if wave.get('ordered') else 'QuantBot'} | "
+                    f"{number(wave.get('members'))} | {number(wave.get('value'))} | {wave.get('front') or '-'} | "
+                    f"{clock(until) if until is not None else 'end'} | {number(result['kills'])} | "
+                    f"{number(result['buildings_killed'])} | {number(result['killed_value'])} | "
+                    f"{number(result['lost'])} | {number(result['lost_value'])} | "
+                    f"{kd_ratio(result['killed_value'], result['lost_value'])} |")
+    return rows
+
+
 def series_point(state):
     """One benchmark observation; the same fields for the control game and the agent."""
     economy = state['economy']
@@ -218,7 +365,10 @@ def series_point(state):
     partner = state.get('partner') or {}
     readiness = partner.get('readiness') or {}
     management = state.get('management') or {}
-    enemy = sum(row.get('value', 0) for item, row in (state.get('enemy_army') or {}).items() if int(item) not in NONCOMBAT)
+    army = management.get('army_record') or {}
+    enemy_army = state.get('enemy_army') or {}
+    enemy = sum(row.get('value', 0) for item, row in enemy_army.items() if int(item) not in NONCOMBAT)
+    enemy_built = Counter(b['item'] for b in state.get('enemy_buildings') or () if b['item'] != WALL)
     return dict(
         seconds=round(state['seconds'], 1), credits=round(economy.get('credits', 0)),
         income=round(economy.get('mean_income_per_minute') or 0), refineries=economy.get('refineries'),
@@ -226,9 +376,12 @@ def series_point(state):
         army_value_built=economy.get('army_value_built'), army_value_lost=economy.get('army_value_lost'),
         buildings=sum(built.values()), construction_yards=built[CONSTRUCTION_YARD],
         factories=sum(built[item] for item in FACTORIES), turrets=sum(built[item] for item in TURRETS),
-        repair_yards=built[REPAIR_YARD], enemy_buildings=sum(b['item'] != WALL for b in state.get('enemy_buildings') or ()),
-        enemy_army_value=enemy, posture=POSTURES.get(partner.get('posture')),
-        hold=readiness.get('last_hold_reason'))
+        repair_yards=built[REPAIR_YARD], enemy_buildings=sum(enemy_built.values()),
+        enemy_army_value=enemy, enemy_harvesters=(enemy_army.get(str(HARVESTER)) or {}).get('count', 0),
+        enemy_refineries=sum(enemy_built[item] for item in REFINERIES),
+        enemy_turrets=sum(enemy_built[item] for item in TURRETS), waves=readiness.get('waves_launched'),
+        posture=POSTURES.get(partner.get('posture')), hold=readiness.get('last_hold_reason'),
+        **{'army_' + key: army.get(key) for key in ARMY_FIELDS})
 
 
 def minute_points(points, point):
@@ -238,6 +391,19 @@ def minute_points(points, point):
 
 
 STATE_SECONDS = re.compile(r'"schema":1,"seconds":(-?[0-9.eE+]+)')
+
+
+def wave_launches(attempt_dir, house):
+    """Game seconds of every ground wave the house launched, from QuantBot's decision log."""
+    seconds = []
+    for path in sorted((Path(attempt_dir) / 'game' / 'profile' / 'ai-decisions').glob('*/events.jsonl')):
+        with path.open(encoding='utf-8') as stream:
+            for line in stream:
+                if '"ground_hunt"' in line:
+                    row = json.loads(line)
+                    if row.get('event') == 'ground_hunt' and row.get('house') == house:
+                        seconds.append(row['cycle'] * CYCLE_SECONDS)
+    return sorted(seconds)
 
 
 def benchmark_series(control_dir):
@@ -250,11 +416,12 @@ def benchmark_series(control_dir):
             return series
     except (OSError, ValueError):
         pass
-    points = []
+    points, last = [], None
     with gzip.open(control_dir / 'turns.jsonl.gz', 'rt', encoding='utf-8') as stream:
         for line in stream:
             if '"kind":"state"' not in line[-200:]:
                 continue
+            last = line
             match = STATE_SECONDS.search(line)
             if match and float(match.group(1)) < len(points) * 60:
                 continue
@@ -263,8 +430,14 @@ def benchmark_series(control_dir):
                 continue
             minute_points(points, series_point(record['data']))
     score = json.loads((control_dir / 'score.json').read_text(encoding='utf-8'))
+    launches = wave_launches(control_dir, score.get('house'))
+    for point in points:
+        point['waves'] = bisect.bisect_right(launches, point['seconds'])
+    final = json.loads(last) if last else {}
+    management = (final.get('data') or {}).get('management') or {} if final.get('kind') == 'state' else {}
     series = dict(version=SERIES_VERSION, control=str(control_dir), outcome=score.get('outcome'),
-                  seconds=score.get('seconds'), points=points)
+                  seconds=score.get('seconds'), launches=[round(value, 1) for value in launches], points=points,
+                  waves=management.get('waves'), raids=management.get('raids'), army=management.get('army_record'))
     temporary = cache.with_name(f'{cache.name}.{os.getpid()}.tmp')
     temporary.write_text(json.dumps(series, separators=(',', ':')), encoding='utf-8')
     os.replace(temporary, cache)
@@ -275,15 +448,23 @@ COMPARED = (('refineries', 'refineries'), ('harvesters', 'harvesters'), ('income
             ('army_value', 'army value'), ('buildings', 'buildings'), ('construction_yards', 'Construction Yards'),
             ('factories', 'factories'), ('turrets', 'turrets'), ('repair_yards', 'Repair Yards'),
             ('enemy_buildings', 'enemy buildings'), ('enemy_army_value', 'enemy army value'))
+COMPARED_V2 = (('refineries', 'refineries'), ('harvesters', 'harvesters'), ('income', 'mean income/min'),
+               ('credits', 'credits banked'), ('army_value', 'army value'), ('army_value_built', 'army built'),
+               ('army_value_lost', 'army lost'), ('army_killed_value', 'enemy value destroyed'),
+               ('waves', 'waves launched'), ('factories', 'factories'), ('turrets', 'turrets'),
+               ('repair_yards', 'Repair Yards'), ('enemy_harvesters', 'enemy harvesters'),
+               ('enemy_refineries', 'enemy refineries'), ('enemy_turrets', 'enemy turrets'),
+               ('enemy_army_value', 'enemy army value'))
 
 
 class Benchmark:
-    def __init__(self, series):
+    def __init__(self, series, revision=1):
         self.series, self.points = series, series['points']
+        self.revision, self.compared = revision, COMPARED_V2 if revision > 1 else COMPARED
 
     @classmethod
-    def load(cls, control_dir):
-        return cls(benchmark_series(control_dir))
+    def load(cls, control_dir, revision=1):
+        return cls(benchmark_series(control_dir), revision)
 
     def outcome(self):
         outcome, seconds = self.series.get('outcome'), self.series.get('seconds')
@@ -297,19 +478,49 @@ class Benchmark:
         point = self.at(own['seconds'])
         if point is None:
             return f'Benchmark: the native control game had already ended ({self.outcome()}).'
-        pairs = '; '.join(f'{label} {number(point.get(key))} (you {number(own.get(key))})' for key, label in COMPARED)
+        pairs = '; '.join(f'{label} {number(point.get(key))} (you {number(own.get(key))})' for key, label in self.compared)
         return (f"Benchmark: native QuantBot building in this seat ({self.outcome()}) at {clock(point['seconds'])}: {pairs}.")
 
+    def facts(self):
+        """How the native game went, from its own series: waves, army traded and the enemy economy."""
+        launches, first, last = self.series.get('launches') or [], self.points[0], self.points[-1]
+        if launches:
+            text = (f'Its first ground wave left at {clock(launches[0])}; it launched {len(launches)} in all ('
+                    + ', '.join(f'{sum(value <= minute * 60 for value in launches)} by {minute}:00' for minute in (10, 15, 20))
+                    + ').')
+        else:
+            text = 'It launched no ground wave.'
+        built, lost = last.get('army_value_built') or 0, last.get('army_value_lost') or 0
+        if built:
+            text += (f" By {clock(last['seconds'])} it had built {number(built)} credits of army and lost {number(lost)} "
+                     f'({lost / built:.0%}).')
+        if last.get('army_killed_value') is not None:
+            text += (f" Its combat units killed {number(last['army_kills'])} units and "
+                     f"{number(last['army_buildings_killed'])} buildings worth {number(last['army_killed_value'])} and "
+                     f"lost {number(last['army_lost'])} worth {number(last['army_lost_value'])} (K/D "
+                     f"{kd_ratio(last['army_kills'], last['army_lost'])} by units, "
+                     f"{kd_ratio(last['army_killed_value'], last['army_lost_value'])} by value).")
+        peak = max(self.points, key=lambda point: point.get('enemy_harvesters') or 0)
+        return text + (f" Enemy harvesters went from {number(first.get('enemy_harvesters'))} at the start to "
+                       f"{number(peak.get('enemy_harvesters'))} at {clock(peak['seconds'])} and "
+                       f"{number(last.get('enemy_harvesters'))} at {clock(last['seconds'])}; enemy refineries from "
+                       f"{number(first.get('enemy_refineries'))} to {number(last.get('enemy_refineries'))}; enemy turrets "
+                       f"from {number(first.get('enemy_turrets'))} to {number(last.get('enemy_turrets'))}.")
+
     def page(self):
-        lines = ['## Benchmark: the native control game', '',
-                 f'QuantBot played this seat in this same game, making its own build decisions, and {self.outcome()}. '
-                 'It is one measured game, not an optimal target. Values at the first observation at or after each minute:', '',
-                 '| Minute | ' + ' | '.join(label for _, label in COMPARED) + ' |',
-                 '|---|' + '---|' * len(COMPARED)]
+        intro = (f'QuantBot played this seat in this same game, making its own build decisions, and {self.outcome()}. '
+                 'It is one measured game, not an optimal target.')
+        lines = ['## Benchmark: the native control game', '']
+        if self.revision > 1:
+            lines += [intro + ' ' + self.facts(), '', 'Values at the first observation at or after each minute:', '']
+        else:
+            lines += [intro + ' Values at the first observation at or after each minute:', '']
+        lines += ['| Minute | ' + ' | '.join(label for _, label in self.compared) + ' |',
+                  '|---|' + '---|' * len(self.compared)]
         for minute in BENCHMARK_MINUTES:
             if minute < len(self.points):
                 point = self.points[minute]
-                lines.append(f'| {minute} | ' + ' | '.join(number(point.get(key)) for key, _ in COMPARED) + ' |')
+                lines.append(f'| {minute} | ' + ' | '.join(number(point.get(key)) for key, _ in self.compared) + ' |')
         return '\n'.join(lines)
 
     def comparison(self, own_points):
@@ -427,8 +638,8 @@ def terrain_page(catalog):
     return '\n'.join(lines)
 
 
-def build_brief(catalog, state, *, deadline, benchmark=None, manual=MANUAL):
-    pages = [Path(manual).read_text(encoding='utf-8').rstrip(), '# Pages generated for this game',
+def build_brief(catalog, state, *, deadline, benchmark=None, revision=1, manual=MANUAL):
+    pages = [manual_text(revision, manual).rstrip(), '# Pages generated for this game',
              rules_page(catalog), initial_page(catalog, state, deadline), tech_page(catalog, catalog['seat_house']),
              enemy_page(catalog), terrain_page(catalog)]
     if benchmark is not None:
@@ -439,8 +650,8 @@ def build_brief(catalog, state, *, deadline, benchmark=None, manual=MANUAL):
 class Intelligence:
     """The exact per-turn summary that replaces the raw enemy rows in the prompt."""
 
-    def __init__(self, catalog, benchmark=None):
-        self.catalog, self.benchmark = catalog, benchmark
+    def __init__(self, catalog, benchmark=None, revision=1):
+        self.catalog, self.benchmark, self.revision = catalog, benchmark, revision
         seat = next(house for house in catalog['houses'] if house['seat'])
         self.seat, self.team = seat['name'], seat['team']
         self.enemies = [house['name'] for house in catalog['houses'] if house['team'] != self.team]
@@ -452,6 +663,8 @@ class Intelligence:
         self.production = {}
         self.own_points = []
         self.metrics = None
+        self.waves_seen = self.raids_seen = 0  # informed-v2: waves and raids already shown
+        self.army_last = None  # informed-v2: (seconds, army record) at the previous turn
 
     def name(self, item):
         entry = self.items.get(item)
@@ -542,21 +755,29 @@ class Intelligence:
         lines += self.growth(state, income, rate, past, minutes)
         lines += self.capacity(state)
         lines += self.quantbot(state)
+        if self.revision > 1:
+            lines += self.army_combat(state, past)
+        point = series_point(state)
         metrics = dict(seconds=round(seconds), credits=round(economy.get('credits', 0)), income=income,
                        harvesters=economy.get('harvesters'), refineries=economy.get('refineries'), army_value=army,
                        buildings=sum(b['item'] != WALL for b in state.get('buildings', ())),
                        construction_yards=sum(1 for b in state.get('buildings', ()) if b['item'] == CONSTRUCTION_YARD),
                        enemy_army_value=enemy_value, enemy_buildings=enemy_buildings,
                        posture=(state.get('partner') or {}).get('posture_name'))
+        if self.revision > 1:
+            metrics.update(waves=point['waves'], enemy_harvesters=point['enemy_harvesters'],
+                           enemy_refineries=point['enemy_refineries'], army_kills=point['army_kills'],
+                           army_killed_value=point['army_killed_value'], army_lost=point['army_lost'],
+                           army_lost_value=point['army_lost_value'])
         self.metrics = metrics
-        point = series_point(state)
         minute_points(self.own_points, point)
         if self.benchmark is not None:
             lines.append(self.benchmark.line(point))
         snapshot = {name: dict(value=house['value'], harvesters=house['harvesters'],
                                buildings=sum(house['buildings'].values())) for name, house in houses.items()}
         self.history.append((seconds, snapshot, dict(spice=economy.get('spice_delivered') or 0,
-                                                     harvesters=economy.get('harvesters') or 0)))
+                                                     harvesters=economy.get('harvesters') or 0,
+                                                     army=(state.get('management') or {}).get('army_record'))))
         while len(self.history) > 2 and self.history[1][0] <= seconds - 2 * TREND_SECONDS:
             self.history.popleft()
         return '\n'.join(lines)
@@ -704,13 +925,19 @@ class Intelligence:
         if readiness.get('next_check_seconds') is not None:
             text += f"; next check in {readiness['next_check_seconds']:.0f} s"
         text += (f"; units hunting {management.get('hunting_units', 'n/a')}; units in its tracked wave "
-                 f"{partner.get('wave_members', 'n/a')}.")
-        lines = [text]
+                 f"{partner.get('wave_members', 'n/a')}")
+        if self.revision > 1:
+            text += f"; ground waves launched so far {number(readiness.get('waves_launched'))}"
+        lines = [text + '.']
         directive = partner.get('army_directive')
         if directive:
-            line = (f"Your army directive: {directive.get('mode')} (pending: {directive.get('pending')}); attacks ordered "
-                    f"{directive.get('attacks_ordered')}, launched {directive.get('attacks_launched')}; retreats ordered "
-                    f"{directive.get('retreats_ordered')}.")
+            if self.revision > 1:
+                line = (f"Your attack orders: {directive.get('attacks_ordered')}, launched {directive.get('attacks_launched')} "
+                        f"(pending: {directive.get('pending')}).")
+            else:
+                line = (f"Your army directive: {directive.get('mode')} (pending: {directive.get('pending')}); attacks ordered "
+                        f"{directive.get('attacks_ordered')}, launched {directive.get('attacks_launched')}; retreats ordered "
+                        f"{directive.get('retreats_ordered')}.")
             result = directive.get('last_result')
             if result:
                 shown = {key: value for key, value in result.items() if key != 'details'}
@@ -719,6 +946,104 @@ class Intelligence:
                     line += f" ({HOLD_REASONS[result['reason']]})"
             lines.append(line)
         return lines
+
+    def army_combat(self, state, past):
+        """informed-v2: what the army traded this turn, recently, per wave and since 0:00, beside native QuantBot."""
+        management = state.get('management') or {}
+        record = management.get('army_record')
+        if record is None:
+            return []
+        seconds = state['seconds']
+        waves, raids = management.get('waves') or [], management.get('raids') or []
+        lines = ['ARMY COMBAT (your combat units only; harvesters, carryalls, MCVs and turrets are left out):']
+        lines += [f'NEW {wave_text(wave)}.' for wave in waves[self.waves_seen:]]
+        if len(raids) > self.raids_seen:
+            lines.append('New QuantBot airlift raids: ' + '; '.join(
+                f"{clock(raid['seconds'])} {raid['kind']} raid, {raid['units']} units on a {raid['target']}"
+                for raid in raids[self.raids_seen:]) + '.')
+        self.waves_seen, self.raids_seen = len(waves), len(raids)
+        if self.army_last is not None and seconds > self.army_last[0]:
+            lines.append(f'This turn ({clock(self.army_last[0])} to {clock(seconds)}): '
+                         f'{exchange_text(army_change(record, self.army_last[1]))}.')
+        self.army_last = (seconds, record)
+        earlier = past[2].get('army') if past else None
+        if earlier is not None and any(earlier[key] for key in ARMY_FIELDS) and seconds - past[0] >= 60:
+            lines.append(f'Last {clock(seconds - past[0])}: {exchange_text(army_change(record, earlier))}.')
+        ordered = sum(bool(wave.get('ordered')) for wave in waves)
+        lines.append(f'Since 0:00: {exchange_text(record)}. Ground waves {len(waves)} ({ordered} on your order), '
+                     f'airlift raids {len(raids)}.')
+        for wave, until, result in wave_results(waves, record)[-3:]:
+            window = f'to {clock(until)}' if until is not None else 'so far'
+            lines.append(f'Result of {wave_text(wave)}, {window}: {exchange_text(result, damage=False)}.')
+        point = self.benchmark.at(seconds) if self.benchmark is not None else None
+        native = point_army(point)
+        if native is not None:
+            lines.append(f"Native QuantBot by {clock(point['seconds'])}: {exchange_text(native, damage=False)}; "
+                         f"ground waves {number(point.get('waves'))}.")
+        return lines
+
+    def combat_page(self, state, heading):
+        """combat.md: the army's game wave by wave, every PERIOD_MINUTES and by unit type, beside native QuantBot."""
+        management = state.get('management') or {}
+        record = management.get('army_record')
+        if record is None:
+            return f'{heading}\n\nNo army record was kept in this game.\n'
+        waves, raids = management.get('waves') or [], management.get('raids') or []
+        ordered = sum(bool(wave.get('ordered')) for wave in waves)
+        lines = [heading, '', 'Combat units only: harvesters, carryalls, MCVs and turrets are left out. K/D by units is '
+                 'units killed over units lost; by value it is enemy value destroyed over army value lost.', '',
+                 f"Whole game, to {clock(state['seconds'])}: {exchange_text(record)}. Ground waves {len(waves)} "
+                 f"({ordered} on your order); QuantBot airlift raids {len(raids)}."]
+        series = self.benchmark.series if self.benchmark is not None else {}
+        native = series.get('army')
+        if native:
+            lines.append(f"Native QuantBot in this seat, same game ({self.benchmark.outcome()}): "
+                         f"{exchange_text(native)}. Ground waves {len(series.get('waves') or [])}; airlift raids "
+                         f"{len(series.get('raids') or [])}.")
+        lines += ['', '## Waves', '', 'Each wave from its launch until the next one left.', ''] + wave_table(waves, record)
+        if native and series.get('waves'):
+            lines += ['', "Native QuantBot's waves:", ''] + wave_table(series['waves'], native)
+        lines += ['', f'## Every {PERIOD_MINUTES} minutes', '',
+                  '| Minutes | Units killed | Buildings killed | Value destroyed | Units lost | Value lost | K/D by value '
+                  '| Native K/D by value |', '|' + '---|' * 8]
+        for start in range(0, int(state['seconds'] // 60) + 1, PERIOD_MINUTES):
+            stop = start + PERIOD_MINUTES
+            before = point_army(self.own_points[start]) if start < len(self.own_points) else None
+            if before is None:
+                continue
+            after = point_army(self.own_points[stop]) if stop < len(self.own_points) else None
+            change = army_change(after or record, before)
+            native_kd = '-'
+            if self.benchmark is not None:
+                first = point_army(self.benchmark.at(start * 60))
+                closing = self.benchmark.at(stop * 60 if after else state['seconds'])
+                closing = point_army(closing) if closing is not None else native
+                if first is not None and closing is not None:
+                    gained = army_change(closing, first)
+                    native_kd = kd_ratio(gained['killed_value'], gained['lost_value'])
+            lines.append(f"| {start}:00 to {clock(stop * 60) if after else clock(state['seconds'])} | "
+                         f"{number(change['kills'])} | {number(change['buildings_killed'])} | "
+                         f"{number(change['killed_value'])} | {number(change['lost'])} | {number(change['lost_value'])} | "
+                         f"{kd_ratio(change['killed_value'], change['lost_value'])} | {native_kd} |")
+        lines += ['', '## By unit type', '',
+                  '| Type | Built | Lost | Value lost | Units killed | Buildings killed | Value destroyed | K/D by value '
+                  '| Damage dealt HP | Damage taken HP |', '|' + '---|' * 10]
+        stats = (state.get('unit_stats') or {}).get('types') or {}
+        dealt, taken = management.get('combat_types') or {}, management.get('damage_taken') or {}
+        rows = []
+        for key in set(stats) | set(dealt) | set(taken):
+            if int(key) not in self.combat:
+                continue
+            stat, hit, hurt = stats.get(key) or {}, dealt.get(key) or {}, taken.get(key) or {}
+            lost = (stat.get('lost') or 0) * (stat.get('price') or 0)
+            killed = hit.get('killed_value') or 0
+            rows.append((-(killed + lost), self.name(int(key)),
+                         f"| {self.name(int(key))} | {number(stat.get('built'))} | {number(stat.get('lost'))} | "
+                         f"{number(lost)} | {number(hit.get('kills') or 0)} | {number(hit.get('buildings_killed') or 0)} | "
+                         f"{number(killed)} | {kd_ratio(killed, lost)} | {number(hit.get('damage_hp') or 0)} | "
+                         f"{number(hurt.get('damage_hp') or 0)} |"))
+        lines += [row for _, _, row in sorted(rows)] or ['No combat unit was built, lost or credited.']
+        return '\n'.join(lines) + '\n'
 
 
 def parse_check(value, now):
@@ -741,10 +1066,18 @@ def parse_check(value, now):
 def metrics_text(metrics):
     if not metrics:
         return 'n/a'
-    return (f"credits {number(metrics['credits'])}, income {number(metrics['income'])}/min, harvesters {metrics['harvesters']}, "
+    text = (f"credits {number(metrics['credits'])}, income {number(metrics['income'])}/min, harvesters {metrics['harvesters']}, "
             f"refineries {metrics['refineries']}, army {number(metrics['army_value'])}, buildings {metrics['buildings']}, "
             f"Construction Yards {metrics['construction_yards']}, enemy army {number(metrics['enemy_army_value'])}, "
             f"enemy buildings {metrics['enemy_buildings']}, posture {metrics['posture']}")
+    if 'waves' in metrics:
+        text += (f", waves launched {number(metrics['waves'])}, enemy harvesters {metrics['enemy_harvesters']}, "
+                 f"enemy refineries {metrics['enemy_refineries']}")
+        if metrics.get('army_kills') is not None:
+            text += (f", army destroyed {number(metrics['army_killed_value'])} (units killed "
+                     f"{number(metrics['army_kills'])}) and lost {number(metrics['army_lost'])} units worth "
+                     f"{number(metrics['army_lost_value'])}")
+    return text
 
 
 class DecisionJournal:
@@ -945,6 +1278,8 @@ class Waker:
         self.notified = set()
 
     def reason(self, state, start, elapsed, standing, previous):
+        if any(alert['event'] == 'wave_launched' and not alert.get('ordered') for alert in state.get('alerts') or ()):
+            return 'quantbot_wave_launched'  # informed-v2 only: the engine raises this alert for revision 2
         plans = standing.pending if standing is not None else {}
         idle = {builder['id'] for builder in state.get('builders') or ()
                 if builder.get('idle') and not plans.get(builder['id'])
@@ -966,14 +1301,7 @@ def save_prompt(path, record):
 
 # Between rounds: the pages agent_seat_reflection.py --informed adds to every round's logs.
 
-REFLECTION_RULES = """INFORMED SERIES. Each round-N/ folder also holds brief.md (the rules sheet, tech tree and initial
-conditions of that round), decision-summary.md (every decision journalled in the game: what, why, the assumptions and
-expected numbers, and the later verdicts), quantbot.md (what QuantBot's army did: attack checks and why they were
-deferred, launches, your army orders, defence), losses.md (what was lost, interval by interval, beside the economy)
-and, when the benchmark was shown, benchmark.json (native QuantBot alone building in this seat in the same game). The
-prompt carries the latest round's pages as decision_summary, quantbot, losses and benchmark, and the manual as manual.
-
-Rules for strategy_memory. The harness keeps every earlier round's result above your memory; do not restate them.
+REFLECTION_MEMORY_RULES = """Rules for strategy_memory. The harness keeps every earlier round's result above your memory; do not restate them.
 1. Change at most 3 things from the previous strategy memory. List them first as CHANGE 1 to CHANGE 3, each with the
    evidence behind it. Round 1 has no earlier memory: write the first one.
 2. Mark every claim [checked] when a round's numbers or a decision verdict confirmed it, or [unchecked] while it is
@@ -982,6 +1310,24 @@ Rules for strategy_memory. The harness keeps every earlier round's result above 
 4. End with "TEST NEXT ROUND:" and at most 5 assumptions, each naming the number that would confirm it.
 
 """
+REFLECTION_RULES = """INFORMED SERIES. Each round-N/ folder also holds brief.md (the rules sheet, tech tree and initial
+conditions of that round), decision-summary.md (every decision journalled in the game: what, why, the assumptions and
+expected numbers, and the later verdicts), quantbot.md (what QuantBot's army did: attack checks and why they were
+deferred, launches, your army orders, defence), losses.md (what was lost, interval by interval, beside the economy)
+and, when the benchmark was shown, benchmark.json (native QuantBot alone building in this seat in the same game). The
+prompt carries the latest round's pages as decision_summary, quantbot, losses and benchmark, and the manual as manual.
+
+""" + REFLECTION_MEMORY_RULES
+REFLECTION_RULES_V2 = """INFORMED SERIES. Each round-N/ folder also holds brief.md (the rules sheet, tech tree and initial
+conditions of that round), decision-summary.md (every decision journalled in the game: what, why, the assumptions and
+expected numbers, and the later verdicts), quantbot.md (what QuantBot's army did: attack checks and why they were
+deferred, launches, your attack orders, defence), combat.md (what your army killed and lost: the whole game, wave by
+wave, every 5 minutes and by unit type, beside native QuantBot's waves), losses.md (what was lost, interval by
+interval, beside the economy) and, when the benchmark was shown, benchmark.json (native QuantBot alone building in
+this seat in the same game). The prompt carries the latest round's pages as decision_summary, quantbot, combat, losses
+and benchmark, and the manual as manual.
+
+""" + REFLECTION_MEMORY_RULES
 
 ARMY_EVENTS = {'attack_schedule', 'attack_deferred', 'ground_hunt', 'launcher_wave_resumed', 'airlift_raid',
                'defence_response', 'defence_declined', 'base_scramble', 'structure_lost', 'unit_lost'}
@@ -990,6 +1336,11 @@ LAUNCHES = (('ground_hunt', 'ground attacks'), ('launcher_wave_resumed', 'launch
 PERIOD_MINUTES = 5
 REFLECTION_BENCHMARK = (('refineries', 'refineries'), ('harvesters', 'harvesters'), ('income', 'income/min'),
                         ('army_value', 'army value'), ('buildings', 'buildings'), ('enemy_buildings', 'enemy buildings'))
+REFLECTION_BENCHMARK_V2 = (('refineries', 'refineries'), ('harvesters', 'harvesters'), ('income', 'income/min'),
+                           ('credits', 'credits'), ('army_value', 'army value'), ('army_value_built', 'army built'),
+                           ('army_value_lost', 'army lost'), ('army_killed_value', 'enemy value destroyed'),
+                           ('waves', 'waves'), ('enemy_harvesters', 'enemy harvesters'),
+                           ('enemy_refineries', 'enemy refineries'), ('enemy_buildings', 'enemy buildings'))
 
 
 def bounded(text, limit):
@@ -998,7 +1349,7 @@ def bounded(text, limit):
     return text[:limit - 60].rsplit('\n', 1)[0] + '\n- (cut to fit; the full page is in the round folder)\n'
 
 
-def quantbot_page(attempt_dir, round_number, score):
+def quantbot_page(attempt_dir, round_number, score, revision=1):
     """What QuantBot's army did for the seat's house, counted from its decision log."""
     house, strategy = score.get('house'), {}
     counts, deferred, periods, first = Counter(), Counter(), defaultdict(Counter), {}
@@ -1029,8 +1380,10 @@ def quantbot_page(attempt_dir, round_number, score):
               f"tempo {strategy.get('tempo', 'unknown')}.",
               f"Attack checks: {counts['attack_schedule']} scheduled, {counts['attack_deferred']} deferred "
               f"(reasons: {counts_text(deferred)}). Launches: {launches}.",
-              f"Your army orders: attack {directive.get('attacks_ordered', 0)} (launched {directive.get('attacks_launched', 0)}), "
-              f"retreat {directive.get('retreats_ordered', 0)}; mode at the end: {directive.get('mode', 'auto')}.",
+              (f"Your army orders: attack {directive.get('attacks_ordered', 0)} "
+               f"(launched {directive.get('attacks_launched', 0)})." if revision > 1 else
+               f"Your army orders: attack {directive.get('attacks_ordered', 0)} (launched {directive.get('attacks_launched', 0)}), "
+               f"retreat {directive.get('retreats_ordered', 0)}; mode at the end: {directive.get('mode', 'auto')}."),
               f"Defence: {counts['defence_response']} responses, {counts['defence_declined']} calls declined for want of "
               f"reachable force, {counts['base_scramble']} base scrambles.",
               f"Losses in QuantBot's log: {counts['structure_lost']} structures, {counts['unit_lost']} units.", '',
@@ -1070,16 +1423,17 @@ def losses_page(round_number, timeline):
     return '\n'.join(lines) + '\n'
 
 
-def benchmark_text(data):
+def benchmark_text(data, revision=1):
     """The round beside the native control game at the benchmark minutes; empty when it was not shown."""
+    columns = REFLECTION_BENCHMARK_V2 if revision > 1 else REFLECTION_BENCHMARK
     control = data.get('control')
     if not control:
         return ''
     rows = {row['minute']: row for row in data.get('minutes') or ()}
     lines = [f"Native QuantBot alone in this seat, same game: {control.get('outcome')} at {clock(control.get('seconds'))}. "
              'Each cell is you / native.', '',
-             '| Minute | ' + ' | '.join(label for _, label in REFLECTION_BENCHMARK) + ' |',
-             '|---|' + '---|' * len(REFLECTION_BENCHMARK)]
+             '| Minute | ' + ' | '.join(label for _, label in columns) + ' |',
+             '|---|' + '---|' * len(columns)]
     for minute in BENCHMARK_MINUTES:
         row = rows.get(minute)
         if row is None:
@@ -1087,18 +1441,18 @@ def benchmark_text(data):
         own, native = row['agent'], row['control']
         lines.append(f'| {minute} | ' + ' | '.join(
             f"{number(own.get(key))} / {number(native.get(key)) if native else 'ended'}"
-            for key, _ in REFLECTION_BENCHMARK) + ' |')
+            for key, _ in columns) + ' |')
     return '\n'.join(lines) + '\n'
 
 
-def round_pages(attempt_dir, folder, round_number, score, timeline):
+def round_pages(attempt_dir, folder, round_number, score, timeline, revision=1):
     """Write the informed pages of one finished round into folder; return their file names."""
     names = []
-    for name, text in (('quantbot.md', quantbot_page(attempt_dir, round_number, score)),
+    for name, text in (('quantbot.md', quantbot_page(attempt_dir, round_number, score, revision)),
                        ('losses.md', losses_page(round_number, timeline))):
         (folder / name).write_text(text, encoding='utf-8')
         names.append(name)
-    for name in ('decision-summary.md', 'brief.md', 'benchmark.json'):
+    for name in ('decision-summary.md', 'brief.md', 'benchmark.json', 'combat.md'):
         source = attempt_dir / name
         if not source.is_file():
             continue
@@ -1109,13 +1463,15 @@ def round_pages(attempt_dir, folder, round_number, score, timeline):
     return names
 
 
-def latest_pages(folder):
+def latest_pages(folder, revision=1):
     """The latest round's informed pages and the manual, bounded, for the reflection prompt."""
     def page(name, limit):
         path = folder / name
         return bounded(path.read_text(encoding='utf-8'), limit) if path.is_file() else ''
     pages = dict(decision_summary=page('decision-summary.md', 9000), quantbot=page('quantbot.md', 5000),
-                 losses=page('losses.md', 6000), manual=MANUAL.read_text(encoding='utf-8'))
+                 losses=page('losses.md', 6000), manual=manual_text(revision))
+    if revision > 1:
+        pages['combat'] = page('combat.md', 8000)
     if (folder / 'benchmark.json').is_file():
-        pages['benchmark'] = benchmark_text(json.loads((folder / 'benchmark.json').read_text(encoding='utf-8')))
+        pages['benchmark'] = benchmark_text(json.loads((folder / 'benchmark.json').read_text(encoding='utf-8')), revision)
     return pages
