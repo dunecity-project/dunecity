@@ -45,6 +45,7 @@ def probe_hook_sources(root):
         'manageCityBuilding();': 'if (!AgentSeat::ownsBuild(this)) manageCityBuilding();',
         'updateRedevelopmentOrders();': 'if (!AgentSeat::ownsBuild(this)) updateRedevelopmentOrders();',
         'keepParkPassages();': 'if (!AgentSeat::ownsBuild(this)) keepParkPassages();',
+        'updateArmyPosture();': 'updateArmyPosture();\n    AgentSeat::commandArmy(this);',
     }
     for old, new in changes.items():
         expected = 2 if old == 'build(militaryValue);' else 1
@@ -235,13 +236,15 @@ class Game:
                  extra_args=(), skirmish=None, custom_map=None, house='harkonnen',
                  partner_difficulty='hard', enemy_difficulty='easy', swap_starts=False,
                  scenario_sides=None, enemy_style=None, observer=False, versus=False,
-                 opponent_preset='builder', compact_log=False, game_options=None):
+                 opponent_preset='builder', compact_log=False, game_options=None, informed=False):
         if preset not in ('builder', 'none', 'scripted-rusher'):
             raise ValueError('Preset must be builder, none or research-only scripted-rusher')
         if opponent_preset not in ('builder', 'none'):
             raise ValueError('Opponent preset must be builder or none')
         if preset == 'scripted-rusher' and (observer or versus or not fog or credit_floor != 0):
             raise ValueError('Research-only scripted-rusher requires fog, zero credit floor and a primary non-observer/non-versus seat')
+        if informed and (preset != 'builder' or not observer or versus):
+            raise ValueError('Informed army directives require the single observer builder seat')
         if versus:
             if not (skirmish or custom_map) or scenario_sides:
                 raise ValueError('Versus requires a two-house skirmish or custom map without a roster override')
@@ -306,6 +309,9 @@ class Game:
                 self.env.update(AGENT_SEAT_VERSUS='1', AGENT_SEAT_OPPONENT_PRESET=opponent_preset)
             elif observer:
                 self.env['AGENT_SEAT_OBSERVER'] = '1'
+            self.env.pop('AGENT_SEAT_INFORMED', None)
+            if informed:
+                self.env['AGENT_SEAT_INFORMED'] = '1'
             if enemy_style:
                 self.env['BALANCE_HOUSE_STYLES'] = f'{1 if house == "harkonnen" else 0}={enemy_style}'
             try:
@@ -461,6 +467,8 @@ def arguments(parser):
     parser.add_argument('--scenario-sides', help='Explicit house:team:class roster, including every named custom-map house')
     parser.add_argument('--enemy-style', help='QuantBot INI play-style overlay on the opposing house only; never on the builder commander')
     parser.add_argument('--game-options', type=Path, help='Frozen [Game Options] INI applied to the match')
+    parser.add_argument('--informed', action='store_true',
+                        help='Informed benchmark seat: army attack/retreat directives, enemy unit rows and the engine catalog')
 
 
 def game_from_args(args):
@@ -472,7 +480,7 @@ def game_from_args(args):
                 partner_difficulty=args.partner_difficulty, enemy_difficulty=args.enemy_difficulty,
                 swap_starts=args.swap_starts, scenario_sides=args.scenario_sides,
                 enemy_style=args.enemy_style, observer=args.observer, compact_log=not args.plain_trace,
-                game_options=args.game_options)
+                game_options=args.game_options, informed=args.informed)
 
 
 def main():

@@ -400,7 +400,8 @@
           "cadence": {
             "enum": [
               "5311",
-              "cadence-v2"
+              "cadence-v2",
+              "informed-v1"
             ]
           },
           "expected_control": {

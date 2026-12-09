@@ -162,6 +162,15 @@ struct CommanderReceipt {
     Uint32 cycle=0, thresholdCycle=0;
     bool observed=false;
 };
+// Informed benchmark only: the agent's whole-army directive. The seat never moves a unit
+// itself; QuantBot applies the directive in its own army pass (commandArmy below).
+struct ArmyDirective {
+    std::string mode="auto";
+    bool attackPending=false, retreatHold=false, retreatStarted=false, capturing=false;
+    Uint32 since=0;
+    Json captured, lastResult;
+    unsigned attacks=0, launched=0, retreats=0;
+};
 struct SeatAudit {
     bool agentBuild=false;
     unsigned blockedBuildOrders=0, quantbotBuildOrders=0;
@@ -174,6 +183,8 @@ struct SeatAudit {
     std::map<Uint32,bool> requestedRepairs;
     CommanderReceipt commanderReceipt;
     std::map<Uint32,CombatReward::Totals> visibleRewards;
+    bool informed=false;
+    ArmyDirective directive;
 };
 static std::array<SeatAudit*,NUM_HOUSES> seatAudits{};
 static SeatAudit* auditFor(const House* house) {
@@ -193,6 +204,10 @@ inline bool versusEnabled() {
 }
 inline bool observerMode() {
     const char* value=std::getenv("AGENT_SEAT_OBSERVER");
+    return value && value[0]=='1' && value[1]=='\0';
+}
+inline bool informedMode() {
+    const char* value=std::getenv("AGENT_SEAT_INFORMED");
     return value && value[0]=='1' && value[1]=='\0';
 }
 inline std::string presetFromEnv(const char* key) {
@@ -257,6 +272,10 @@ void commanderDecision(const Player* player, const std::string& event, const AIT
     auto* audit=player ? auditFor(player->getHouse()) : nullptr;
     if(!audit || (event!="attack_deferred" && event!="ground_hunt")) return;
     const Json details=Json::parse(record.json());
+    if(auto& directive=audit->directive; directive.capturing
+       && (event=="ground_hunt" || std::holds_alternative<std::nullptr_t>(directive.captured.value))) {
+        directive.captured=details; directive.captured["event"]=event;
+    }
     auto& commanderReceipt=audit->commanderReceipt;
     commanderReceipt.observed=true; commanderReceipt.cycle=currentGame->getGameCycleCount();
     commanderReceipt.reason=event=="ground_hunt" ? "launched" : details.has("reason") ? details.at("reason").text() : "unspecified";
@@ -305,6 +324,75 @@ bool blockBuild(const Player* player) {
     }
     return false;
 }
+// Called by the seat's own QuantBot right after its army posture pass and before attack(),
+// so an agent directive runs through QuantBot's real launch and recall code under its issuer.
+void commandArmy(QuantBot* bot) {
+    auto* audit=bot ? auditFor(bot->getHouse()) : nullptr;
+    if(!audit || !audit->informed) return;
+    auto& directive=audit->directive;
+    if(!directive.attackPending && !directive.retreatHold) return;
+    const Uint32 now=currentGame->getGameCycleCount();
+    Json result=Json::object(); result["seconds"]=now*GAMESPEED_DEFAULT/1000.0;
+    const auto previous=bot->armyPosture;
+    if(directive.retreatHold) {
+        result["command"]="retreat";
+        if(!bot->recoveryActive()) {
+            directive.retreatHold=directive.retreatStarted=false; directive.mode="auto";
+            result["status"]="released"; result["reason"]="QuantBot's army posture is inactive for this house";
+            directive.lastResult=std::move(result); return;
+        }
+        if(directive.retreatStarted) {
+            // Hold: Recovering only returns to Offensive after its stabilise time, so keep it fresh.
+            if(previous==ArmyPosturePolicy::Posture::Offensive) bot->armyPosture=ArmyPosturePolicy::Posture::Recovering;
+            if(bot->armyPosture==ArmyPosturePolicy::Posture::Recovering) bot->postureSince=now;
+            return;
+        }
+        int adopted=0;
+        for(const auto* unit:unitList) {
+            if(!bot->orderableCombatUnit(unit) || !unit->isAGroundUnit() || unit->getAttackMode()!=HUNT) continue;
+            if(bot->unitRole(unit,{QuantBot::UnitRole::Repair})!=QuantBot::UnitRole::Free) continue;
+            adopted+=bot->customWave.members.insert(unit->getObjectID()).second;
+        }
+        bot->armyPosture=ArmyPosturePolicy::Posture::Withdrawing; bot->postureSince=now; bot->recallCursor=0;
+        const int members=int(bot->customWave.members.size());
+        bot->traceDecision("army_posture",AITelemetry::Record().set("from",ArmyPosturePolicy::postureName(previous))
+            .set("to",ArmyPosturePolicy::postureName(bot->armyPosture)).set("reason","agent_retreat")
+            .set("wave_members",members).set("adopted",adopted)
+            .set("rally_x",bot->protectedRally.x).set("rally_y",bot->protectedRally.y));
+        directive.retreatStarted=true;
+        result["status"]="withdrawing"; result["recalled_units"]=members; result["adopted_hunters"]=adopted;
+        result["rally"]=bot->protectedRally.isInvalid() ? Json() : Json(Json::Array{bot->protectedRally.x,bot->protectedRally.y});
+        directive.lastResult=std::move(result);
+        return;
+    }
+    directive.attackPending=false; directive.mode="auto";
+    result["command"]="attack"; result["posture_before"]=ArmyPosturePolicy::postureName(previous);
+    if(bot->recoveryActive() && previous!=ArmyPosturePolicy::Posture::Offensive) {
+        // A held posture suppresses dispatch inside launchGroundHunt; the order releases it.
+        bot->armyPosture=ArmyPosturePolicy::Posture::Offensive; bot->postureSince=now; bot->recallCursor=0;
+        bot->traceDecision("army_posture",AITelemetry::Record().set("from",ArmyPosturePolicy::postureName(previous))
+            .set("to",ArmyPosturePolicy::postureName(bot->armyPosture)).set("reason","agent_attack"));
+    }
+    QuantBot::DirectedWave wave; wave.bypass=true; wave.kind="agent_attack";
+    bot->pendingDirected=wave; bot->pendingDirectedCycle=now;
+    directive.captured=Json(); directive.capturing=true;
+    try { bot->launchGroundHunt(); }
+    catch(...) { directive.capturing=false; bot->pendingDirectedCycle=std::numeric_limits<Uint32>::max(); throw; }
+    directive.capturing=false; bot->pendingDirectedCycle=std::numeric_limits<Uint32>::max();
+    const Json& event=directive.captured;
+    if(event.has("event") && event.at("event").text()=="ground_hunt") {
+        ++directive.launched; result["status"]="launched";
+        for(const char* key:{"members","value","front_house","front_object","army_value"})
+            if(event.has(key)) result[key]=event.at(key);
+    } else if(event.has("event")) {
+        result["status"]="deferred"; result["reason"]=event.has("reason") ? event.at("reason") : Json("unspecified");
+        result["details"]=event;
+    } else {
+        result["status"]="not_launched";
+        result["reason"]="QuantBot found no wave it could send: no free combat units, no reachable objective, or dispatch suppressed";
+    }
+    directive.lastResult=std::move(result);
+}
 
 class Session : private SeatAudit {
     Game& game;
@@ -346,6 +434,7 @@ class Session : private SeatAudit {
     Json alerts=Json::array();
     std::map<unsigned,std::pair<std::string,Json>> submitted;
     std::map<unsigned,std::pair<std::string,Json>> advanced;
+    std::map<std::pair<unsigned,unsigned>,std::pair<std::string,Json>> followups;
     struct Seen { int item; Uint32 cycle; };
     std::map<Uint32,Seen> seen;
     std::map<Uint32,bool> idle;
@@ -829,18 +918,30 @@ class Session : private SeatAudit {
         for(const char* group:{"construction.items","construction.placement","production.queues","research"}) ownership[group]=agentBuild ? "agent" : "quantbot";
         for(const char* group:{"economy.harvester_movement","army.control","defence"}) ownership[group]="quantbot";
         if(scriptedRusher) ownership["army.control"]="test-script";
+        if(informed) ownership["army.control"]="quantbot; the agent may order army attack, retreat or auto";
         commander["ownership"]=ownership; commander["build_orders"]=quantbotBuildOrders; commander["blocked_build_orders"]=blockedBuildOrders;
         if(partner) {
             commander["posture"]=int(partner->armyPosture); commander["attack_timer_cycles"]=partner->attackTimer;
             commander["rally"]=point(partner->squadRallyLocation); commander["military_value"]=partner->militaryUnitValue();
             commander["military_budget"]=partner->militaryValueLimit;
+            if(informed) {
+                commander["posture_name"]=ArmyPosturePolicy::postureName(partner->armyPosture);
+                commander["recovery_active"]=partner->recoveryActive();
+                commander["wave_members"]=int(partner->customWave.members.size());
+                Json army=Json::object(); army["mode"]=directive.mode;
+                army["since_seconds"]=directive.since*GAMESPEED_DEFAULT/1000.0;
+                army["pending"]=directive.attackPending ? "attack" : directive.retreatHold && !directive.retreatStarted ? "retreat" : "none";
+                army["last_result"]=directive.lastResult; army["attacks_ordered"]=directive.attacks;
+                army["attacks_launched"]=directive.launched; army["retreats_ordered"]=directive.retreats;
+                commander["army_directive"]=std::move(army);
+            }
         }
             commander["readiness"]=readiness();
         s["partner"]=commander;
         if(scriptedRusher) s["scripted_rusher"]=scriptedState();
         Json buildings=Json::array(), builders=Json::array(), enemies=Json::array(), harvesters=Json::array(), refineries=Json::array();
         Json ownArmy=Json::object(), enemyArmy=Json::object(), losses=Json::object();
-        Json mcvs=Json::array(), enemyMcvs=Json::array();
+        Json mcvs=Json::array(), enemyMcvs=Json::array(), enemyUnits=Json::array();
         double committed=0;
         auto addArmy=[&](Json& summary,const UnitBase* u,bool own) {
             const std::string key=std::to_string(u->getItemID());
@@ -856,7 +957,14 @@ class Session : private SeatAudit {
             type["value"]=type.at("value").integer()+game.objectData.data[u->getItemID()][u->getProductionHouseID()].price;
         };
         for(const auto* b:structureList) {
-            if(b->getOwner()!=&house) { if(b->getOwner() && b->getOwner()->getTeamID()!=house.getTeamID() && visible(b)) enemies.push(row(b)); continue; }
+            if(b->getOwner()!=&house) {
+                if(b->getOwner() && b->getOwner()->getTeamID()!=house.getTeamID() && visible(b)) {
+                    Json enemy=row(b);
+                    if(informed) enemy["house"]=getHouseNameByNumber(static_cast<HOUSETYPE>(b->getOwner()->getHouseID()));
+                    enemies.push(std::move(enemy));
+                }
+                continue;
+            }
             buildings.push(row(b));
             if(RefineryPlacement::refinery(b->getItemID())) {
                 Json r=row(b); int assigned=0; for(const auto& kv:harvesterRefinery) assigned+=kv.second==b->getObjectID();
@@ -939,6 +1047,16 @@ class Session : private SeatAudit {
                 }
             } else if(u->getOwner() && u->getOwner()->getTeamID()!=house.getTeamID() && visible(u)) {
                 addArmy(enemyArmy,u,false);
+                if(informed) {
+                    Json enemy=Json::object(); enemy["id"]=u->getObjectID(); enemy["item"]=u->getItemID();
+                    enemy["house"]=getHouseNameByNumber(static_cast<HOUSETYPE>(u->getOwner()->getHouseID()));
+                    enemy["at"]=point(u->getLocation()); enemy["hp"]=u->getHealth().lround(); enemy["max_hp"]=u->getMaxHealth();
+                    // getAttackModeNameByMode() names saved-map modes only; live units can also be retreating or waiting for a carryall.
+                    const ATTACKMODE mode=u->getAttackMode();
+                    enemy["mode"]=mode==RETREAT ? std::string("Retreat") : mode==CARRYALLREQUESTED ? std::string("Carryall")
+                        : getAttackModeNameByMode(mode);
+                    enemyUnits.push(std::move(enemy));
+                }
             }
         }
         for(int item=ItemID_FirstID;item<Num_ItemID;++item) {
@@ -948,6 +1066,7 @@ class Session : private SeatAudit {
         if(!mcvs.items().empty()) s["mcvs"]=std::move(mcvs);
         if(!enemyMcvs.items().empty()) s["enemy_mcvs"]=std::move(enemyMcvs);
         s["buildings"]=buildings; s["builders"]=builders; s["enemy_buildings"]=enemies;
+        if(informed) s["enemy_units"]=std::move(enemyUnits);
         s["harvesters"]=harvesters; s["refineries"]=refineries; s["army"]=ownArmy; s["enemy_army"]=enemyArmy;
         s["production_lanes"]=productionLanes(); s["unit_stats"]=unitStats(); s["fleet"]=fleetState();
         s["production_time"]=producerTimeState();
@@ -981,8 +1100,106 @@ class Session : private SeatAudit {
             p["at"]=point(at); p["remaining"]=kv.second.amount; p["nearest_refinery"]=nearestRefinery(at,&distance); p["distance"]=distance; spice.push(std::move(p));
         }
         s["spice_patches"]=spice; s["spice_patches_total"]=int(patches.size());
+        if(informed) {
+            // No-fog benchmark only: every 8x8 cell with spice, as [x, y, remaining].
+            Json cells=Json::array();
+            for(const auto& kv:patches) cells.push(Json::Array{kv.second.x,kv.second.y,int(kv.second.amount)});
+            s["spice_cells"]=std::move(cells);
+        }
         Json activation=Json::object(); activation["placed_buildings"]=placed; activation["agent_plans"]=int(agentPlans.size()); s["activation"]=activation;
         return s;
+    }
+    // Informed benchmark only: the engine's own item data, houses and coarse terrain, read once.
+    Json catalog() const {
+        Json result=Json::object(), houses=Json::array(), items=Json::array();
+        std::vector<int> present;
+        for(int id=0;id<NUM_HOUSES;++id) {
+            const House* h=game.getHouse(id);
+            if(!h) continue;
+            present.push_back(id);
+            Json row=Json::object(); row["id"]=id; row["name"]=getHouseNameByNumber(static_cast<HOUSETYPE>(id));
+            row["team"]=h->getTeamID(); row["seat"]=h==&house; row["starting_credits"]=h->getStartingCredits().toDouble();
+            row["credits"]=h->getCredits(); row["tech_level"]=h->getTechLevel();
+            row["max_units"]=h->getMaxUnits(); row["max_harvesters"]=h->getMaxHarvesters();
+            Json controllers=Json::array();
+            for(const auto& p:h->getPlayerList())
+                if(const auto* bot=dynamic_cast<const QuantBot*>(p.get())) controllers.push("QuantBot "+bot->getDifficultyName());
+            row["controllers"]=std::move(controllers);
+            Json yards=Json::array(), base;
+            std::map<std::string,int> structures, units;
+            for(const auto* b:structureList) if(b->getOwner()==h) {
+                if(b->getItemID()==Structure_ConstructionYard) yards.push(point(b->getLocation()));
+                if(std::holds_alternative<std::nullptr_t>(base.value)) base=point(b->getLocation());
+                ++structures[getItemNameByID(b->getItemID())];
+            }
+            for(const auto* u:unitList) if(u->getOwner()==h) {
+                if(u->getItemID()==Unit_MCV && std::holds_alternative<std::nullptr_t>(base.value)) base=point(u->getLocation());
+                ++units[getItemNameByID(u->getItemID())];
+            }
+            if(!yards.items().empty()) base=yards.items().front();
+            Json builtCount=Json::object(), unitCount=Json::object();
+            for(const auto& [name,n]:structures) builtCount[name]=n;
+            for(const auto& [name,n]:units) unitCount[name]=n;
+            row["base"]=std::move(base); row["construction_yards"]=std::move(yards);
+            row["structures"]=std::move(builtCount); row["units"]=std::move(unitCount);
+            houses.push(std::move(row));
+        }
+        for(int item=ItemID_FirstID;item<Num_ItemID;++item) {
+            Json perHouse=Json::object(); bool any=false;
+            for(int id:present) {
+                const auto& d=game.objectData.data[item][id];
+                if(!d.enabled) continue;
+                any=true;
+                Json r=Json::object(); r["price"]=int(d.price); r["hp"]=int(d.hitpoints); r["power"]=int(d.power);
+                r["view"]=int(d.viewrange); r["capacity"]=int(d.capacity);
+                if(d.weapondamage>0) { r["damage"]=int(d.weapondamage); r["range"]=int(d.weaponrange); r["reload_cycles"]=int(d.weaponreloadtime); }
+                if(!isStructure(item)) { r["speed"]=d.maxspeed.toDouble(); r["turn_speed"]=d.turnspeed.toDouble(); }
+                int time=d.buildtime; if(game.getCitySimulation()) time=DuneCity::getCityBuildTime(item,time);
+                r["build_seconds"]=time*15*GAMESPEED_DEFAULT/1000.0;
+                r["builder"]=d.builder>ItemID_Invalid && d.builder<Num_ItemID ? Json(getItemNameByID(d.builder)) : Json();
+                Json requires=Json::array();
+                for(size_t i=0;i<d.prerequisiteStructuresSet.size();++i) if(d.prerequisiteStructuresSet[i]) requires.push(getItemNameByID(int(i)));
+                r["requires"]=std::move(requires); r["tech_level"]=int(d.techLevel); r["upgrade_level"]=int(d.upgradeLevel);
+                perHouse[getHouseNameByNumber(static_cast<HOUSETYPE>(id))]=std::move(r);
+            }
+            if(!any) continue;
+            Json row=Json::object(); row["id"]=item; row["name"]=getItemNameByID(item); row["structure"]=isStructure(item);
+            if(isStructure(item)) row["size"]=point(getStructureSize(item));
+            row["houses"]=std::move(perHouse); items.push(std::move(row));
+        }
+        // One character per 8x8 cell, judged on the real tiles (no fog in this benchmark).
+        const int cell=8, width=currentGameMap->getSizeX(), height=currentGameMap->getSizeY();
+        Json terrain=Json::array();
+        for(int cy=0;cy*cell<height;++cy) {
+            std::string line;
+            for(int cx=0;cx*cell<width;++cx) {
+                int rock=0, mountain=0, dunes=0, spice=0, total=0;
+                for(int y=cy*cell;y<std::min(height,(cy+1)*cell);++y) for(int x=cx*cell;x<std::min(width,(cx+1)*cell);++x) {
+                    const Tile* tile=currentGameMap->getTile(x,y); ++total;
+                    if(tile->getSpiceRemaining()>0) ++spice;
+                    if(tile->isMountain()) ++mountain; else if(tile->isRock()) ++rock; else if(tile->isDunes()) ++dunes;
+                }
+                line+=mountain*2>=total ? 'M' : rock*2>=total ? 'R' : spice*4>=total ? '$'
+                    : (rock+mountain)*4>=total ? 'r' : dunes*2>=total ? 'd' : '.';
+            }
+            terrain.push(std::move(line));
+        }
+        const auto& options=game.getGameInitSettings().getGameOptions();
+        Json rules=Json::object();
+        rules["concrete_required"]=options.concreteRequired; rules["fog_of_war"]=options.fogOfWar;
+        rules["instant_build"]=options.instantBuild; rules["only_one_palace"]=options.onlyOnePalace;
+        rules["rocket_turrets_need_power"]=options.rocketTurretsNeedPower; rules["sandworms_respawn"]=options.sandwormsRespawn;
+        rules["killed_sandworms_drop_spice"]=options.killedSandwormsDropSpice; rules["manual_carryall_drops"]=options.manualCarryallDrops;
+        rules["max_units_override"]=options.maximumNumberOfUnitsOverride; rules["max_harvesters_override"]=options.maximumNumberOfHarvestersOverride;
+        rules["max_construction_yards_override"]=options.maximumNumberOfConstructionYardsOverride;
+        rules["original_unit_damage"]=options.originalUnitDamage; rules["garrisoning_and_capturing"]=options.garrisoningAndCapturing;
+        rules["research_lab"]=options.researchLab; rules["turrets_fire_on_buildings"]=options.turretsFireOnBuildings;
+        rules["shared_yard_queue"]=options.sharedYardQueue; rules["shared_factory_queue"]=options.sharedFactoryQueue;
+        rules["plan_building_sites"]=options.planBuildingSites; rules["city_effects"]=options.cityEffects;
+        result["game_id"]=gameID; result["turn_id"]=turn; result["seat_house"]=getHouseNameByNumber(static_cast<HOUSETYPE>(house.getHouseID()));
+        result["map"]=Json::Array{width,height}; result["terrain_cell"]=cell; result["terrain"]=std::move(terrain);
+        result["rules"]=std::move(rules); result["houses"]=std::move(houses); result["items"]=std::move(items);
+        return result;
     }
     Json state() const {
         const std::string digest=std::to_string(ProbeDigest::deep(game));
@@ -1110,6 +1327,24 @@ class Session : private SeatAudit {
             auto op=o.at("op").text();
             if(scriptedCohortUnits && op!="test_cohort" && op!="move" && op!="attack" && op!="hold")
                 throw std::runtime_error("fixed pressure delegates all economic commands to its native controller");
+            if(op=="army") {
+                if(!informed) throw std::runtime_error("army directives belong to the informed benchmark seat");
+                const std::string command=o.at("command").text();
+                if(command=="attack") {
+                    directive.attackPending=true; directive.retreatHold=directive.retreatStarted=false; ++directive.attacks;
+                } else if(command=="retreat") {
+                    if(!partner->recoveryActive()) throw std::runtime_error("retreat unavailable: QuantBot's army posture is inactive for this house");
+                    directive.attackPending=false;
+                    if(!directive.retreatHold) { directive.retreatStarted=false; ++directive.retreats; }
+                    directive.retreatHold=true;
+                } else if(command=="auto") {
+                    directive.attackPending=directive.retreatHold=directive.retreatStarted=false;
+                } else throw std::runtime_error("army command must be attack, retreat or auto");
+                directive.mode=command; directive.since=game.getGameCycleCount();
+                r["ok"]=true; r["status"]="queued";
+                r["note"]="QuantBot applies it on its next army pass; see partner.army_directive.last_result";
+                return r;
+            }
             if(op=="test_cohort") {
                 grantScriptedCohort(o.at("wave").integer());
                 r["ok"]=true; return r;
@@ -1330,6 +1565,9 @@ public:
         for(const auto& p:house.getPlayerList()) if(auto* bot=dynamic_cast<QuantBot*>(p.get())) partner=bot;
         if(!partner) throw std::runtime_error("agent seat needs its QuantBot partner");
         agentBuild=preset=="builder" || (scriptedRusher && !scriptedCohortUnits);
+        informed=informedMode();
+        if(informed && (versus || secondary || !observer || scriptedRusher || !agentBuild))
+            throw std::runtime_error("informed army directives need the single observer builder seat");
         if(const char* floor=std::getenv("AGENT_SEAT_CREDIT_FLOOR")) creditFloor=std::max(0,std::stoi(floor));
         if(scriptedRusher && (secondary || observer || (!scriptedCohortUnits && !dynamic_cast<HumanPlayer*>(pLocalPlayer))
                 || creditFloor!=0 || !game.getGameInitSettings().getGameOptions().fogOfWar))
@@ -1369,6 +1607,25 @@ public:
             const auto& receipt=advanced.at(unsigned(requested));
             if(receipt.first!=fingerprint) throw std::runtime_error("turn already advanced with different arguments");
             return receipt.second;
+        }
+        if(method=="send_orders" && request.has("batch")) {
+            // Informed seat only: corrected orders for the same paused turn, after the first batch.
+            const int batch=request.at("batch").integer();
+            if(!informed) throw std::runtime_error("follow-up order batches belong to the informed benchmark seat");
+            if(batch<1 || batch>8) throw std::runtime_error("batch must be 1..8");
+            const std::pair<unsigned,unsigned> key{unsigned(requested),unsigned(batch)};
+            if(auto it=followups.find(key); it!=followups.end()) {
+                if(it->second.first!=fingerprint) throw std::runtime_error("follow-up batch already submitted with different orders");
+                return it->second.second;
+            }
+            if(unsigned(requested)!=turn) throw std::runtime_error("stale or future turn_id");
+            if(!submitted.count(turn)) throw std::runtime_error("a follow-up batch needs this turn's first orders");
+            if(batch>1 && !followups.count({turn,unsigned(batch-1)})) throw std::runtime_error("follow-up batches must be sequential");
+            const auto& orders=request.at("orders").items();
+            if(orders.size()>64) throw std::runtime_error("maximum 64 orders per turn");
+            Json response=Json::object(); response["game_id"]=gameID; response["turn_id"]=turn; response["batch"]=batch;
+            response["results"]=applyOrders(orders);
+            followups[key]={fingerprint,response}; record("orders",request); record("results",response); return response;
         }
         if(method=="send_orders" && submitted.count(unsigned(requested))) {
             const auto& receipt=submitted.at(unsigned(requested));
@@ -1450,6 +1707,10 @@ public:
         if(method=="end_game") {
             recordVideo(true); ended=true; if(opponent) opponent->ended=true;
             Json response=state(); record("end",response); return response;
+        }
+        if(method=="get_catalog") {
+            if(!informed) throw std::runtime_error("the catalog belongs to the informed benchmark seat");
+            return catalog();
         }
         throw std::runtime_error("unknown method");
     }

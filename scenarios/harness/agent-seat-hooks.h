@@ -6,6 +6,7 @@ class Player;
 class ObjectBase;
 class BuilderBase;
 class House;
+class QuantBot;
 namespace AITelemetry { class Record; }
 namespace CombatReward { struct Totals; }
 namespace AgentSeat {
@@ -20,4 +21,5 @@ void objectRemoved(const ObjectBase* object);
 void repairReceipt(const ObjectBase* object, bool completed);
 void commanderDecision(const Player* player, const std::string& event, const AITelemetry::Record& record);
 void combatReward(const House* beneficiary, unsigned item, const CombatReward::Totals& reward, const ObjectBase* target);
+void commandArmy(QuantBot* bot);
 }

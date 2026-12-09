@@ -13,8 +13,8 @@ def interrupted(_signal, _frame):
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ('5311', 'cadence-v2'):
-        raise SystemExit('usage: harness.py {5311,cadence-v2} [agent-seat-loop arguments]')
+    if len(sys.argv) < 2 or sys.argv[1] not in ('5311', 'cadence-v2', 'informed-v1'):
+        raise SystemExit('usage: harness.py {5311,cadence-v2,informed-v1} [agent-seat-loop arguments]')
     signal.signal(signal.SIGTERM, interrupted)
     cadence = sys.argv.pop(1)
     sys.path.insert(0, str(ROOT / 'scenarios/harness'))

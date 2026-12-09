@@ -54,7 +54,7 @@ identities. Later notes/index commits leave the native recording source unchange
 | `core` | 8 | Legacy | Original generated64/7301 Hard/Brutal ladder, unchanged `5311` cadence |
 | `standard` | 40 | Default | Core8 + other generated maps8 + harder starts16 + authored8 |
 | `full` | 144 | Ranked | All 48 generated maps + 48 harder starts + 48 admitted authored cells |
-| `all-against-atreides` | 3 | Ranked (survival series) | 3-round adaptive custom map (`5P - 128x128 - All against Atreides`), 90-minute draw limit, no fog of war, multi-round game-log reflection memory, early-stop on win (1.4.0) |
+| `all-against-atreides` | 5 | Ranked (survival series) | 5-round informed adaptive custom map (`5P - 128x128 - All against Atreides`), 90-minute draw limit, no fog of war, `informed-v1` seat (manual, per-turn intelligence, army attack/retreat order, decision journal, same-turn order correction), multi-round reflection memory, early-stop on win (1.5.0) |
 
 A tier is a list of explicit manifest cells, not an implementation-dependent
 Cartesian expansion. Smoke is **not** a shortened core result and contributes no
@@ -171,7 +171,7 @@ sensitivity. It is not a faction mirror or a general skill ranking. Canonical
 observer references are recorded independently; an old human result is never
 retroactively relabelled observer.
 
-### All against Atreides: 3-round adaptive survival series (1.4.0)
+### All against Atreides: 5-round informed adaptive survival series (1.5.0)
 
 The bundled `5P - 128x128 - All against Atreides` custom map, vanilla, with the frozen game
 options in `benchmarks/dune-bench/options/all-against-atreides.ini` (manifest `game_options`,
@@ -180,23 +180,45 @@ path and SHA-256), fog of war off and map explored from second 0. The model buil
 (`fighter_difficulty`). Harkonnen, Ordos, Fremen and Sardaukar play as AI Player Hard on one team
 with 500 credits each and their authored bases (`roster`).
 
-Suite 1.4.0 sets the adaptive series to **up to 3 rounds** on the custom map
-(`all-against-atreides-90m-r1..r3`, `time_limit_seconds: 5400`, 90-minute draw limit):
+Suite 1.5.0 plays the series for **up to 5 rounds** (`all-against-atreides-90m-r1..r5`,
+`time_limit_seconds: 5400`, 90-minute draw limit) with the informed seat, cadence `informed-v1`.
+Its scores are not comparable with 1.4.0, where the model saw only the shipped prompt and state.
 
-- **Round 1** starts zero-shot with empty memory.
-- Between rounds (after a loss or 90-minute draw), the **same model, engine and effort**
-  performs one self-contained post-game reflection (`scenarios/harness/agent_seat_reflection.py`)
-  with read-only access to its own prior rounds' visible game logs (`round-N/summary.json`,
-  `round-N/decisions.txt`, `round-N/report.md`) plus an inline multi-round comparison bundle,
-  writing a bounded strategy memory (`<= 14000` UTF-8 bytes) injected into the next round via
-  `--prior-memory`.
+- **Before round 1** the seat writes `brief.md`, part of every prompt: the manual
+  (`scenarios/harness/agent-seat-brief.md`: every rule, building, unit and terrain type, their
+  dependencies, and how QuantBot decides to attack) plus pages generated from this game: active
+  rules, the tech tree with costs, build times and prerequisites, the starting position, each
+  enemy house and the terrain.
+- **Each turn** opens with INTELLIGENCE: each enemy house's army, buildings, harvesters and
+  projected income; enemy groups near the base, with raid warnings and direction; the seat's own
+  growth and producer capacity; QuantBot's army posture and why; and, unless the runner passes
+  `--no-benchmark`, the native control game at the same minute. Windows are 30 seconds for the
+  first 10 minutes, then 60; a producer idle without a plan or credits piling up also wake the model.
+- **Army directive**: `{"op":"army","command":"attack"|"retreat"|"auto"}` makes QuantBot launch its
+  free ground army now, recall it to recover, or take back the timing. QuantBot still moves,
+  targets and defends with every unit.
+- **Decision journal**: every reply records 1-6 decisions (what, why, assumptions, expected result,
+  when to check it) and reviews earlier ones as they fall due (verdict, evidence, lesson).
+  `decision-summary.md` summarises them at the end of the game.
+- **Rejected orders** return on the same paused turn as a FIX REQUEST, for up to 3 rounds of
+  corrections; the next turn starts only after the reply. A reply that also fails its one format
+  correction ends the game as `reply_failure`.
+- **Round 1** starts with empty memory. Between rounds (after a loss or 90-minute draw) the
+  **same model, engine and effort** performs one self-contained reflection
+  (`scenarios/harness/agent_seat_reflection.py --informed`) over its prior rounds' visible game
+  logs (`round-N/summary.json`, `decisions.txt`, `report.md`) and the informed pages
+  `decision-summary.md`, `quantbot.md` (QuantBot's attack and defence log), `losses.md` (what was
+  lost when) and, when shown, `benchmark.json`. It writes a bounded strategy memory (`<= 14000`
+  UTF-8 bytes) injected into the next round via `--prior-memory`: at most 3 changes per round,
+  every claim marked checked or unchecked, nothing that contradicts the manual.
 - **Early stop on win**: winning an earlier round ends the series immediately (`skipped_after_win`
   records the remaining rounds).
 - **Grading (`scoring: "survival_series"`)**: strict lexicographic order — **Win** (earlier round
-  beats later round: `R1 > R2 > R3`, faster win clock breaks ties) > **Draw** (survived full 90:00)
-  > **Loss** (longest survival duration `simulated_seconds`) > **Reply failure** (`0s`).
+  beats later round: `R1 > R2 > R3 > R4 > R5`, faster win clock breaks ties) > **Draw** (survived
+  full 90:00) > **Loss** (longest survival duration `simulated_seconds`) > **Reply failure** (`0s`).
 - **Native benchmark**: QuantBot Brutal (`preset=none`, 1-shot, no learning) wins in ~32 minutes,
-  recorded by [publish-controls.py](../../benchmarks/dune-bench/publish-controls.py).
+  recorded by [publish-controls.py](../../benchmarks/dune-bench/publish-controls.py). Rounds 4 and 5
+  reuse the round-1 control record.
 
 ## Authored-map admission and exclusions
 
@@ -576,10 +598,12 @@ manifests are immutable; retain the full manifest SHA-256 with each result.
 - **1.2.0:** replaced `all-against-atreides` with a 3-round adaptive survival/victory series
   on the `5P - 128x128 - All against Atreides` custom map (`time_limit_seconds: 5400`).
 - **1.3.0:** extended `all-against-atreides` to 5 rounds (superseded in 1.4.0).
-- **1.4.0:** sets `all-against-atreides` back to **up to 3 rounds** (`all-against-atreides-90m-r1..r3`,
-  90-minute draw limit, no fog of war, multi-round visible game-log reflection memory, early stop on
-  first win). Every 1.0.0 cell (`smoke`, `core`, `standard`, `full` = 144 cells) remains unchanged
-  and keeps its 1.0.0 control record.
+- **1.4.0:** set `all-against-atreides` back to 3 rounds (superseded in 1.5.0).
+- **1.5.0:** plays `all-against-atreides` for **up to 5 rounds** with the informed seat
+  (`informed-v1`: manual and game pages, per-turn intelligence, army attack/retreat/auto directive,
+  decision journal, same-turn correction of rejected orders, informed reflection pages). Its scores
+  are not comparable with 1.4.0. Every 1.0.0 cell (`smoke`, `core`, `standard`, `full` = 144 cells)
+  remains unchanged and keeps its 1.0.0 control record.
 
 City mode needs an audited owned economy/roads/connectivity/workforce state and
 appropriate native management orders. The generator's city selector alone is not

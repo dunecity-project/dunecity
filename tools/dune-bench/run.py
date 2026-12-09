@@ -19,6 +19,13 @@ from common import (ROOT, cell_definition, fighter_difficulty, scenario_sides, s
 
 HERE = Path(__file__).resolve().parent
 STOP = threading.Event()
+INFORMED_FIX_ROUNDS = 3
+INFORMED_DESCRIPTION = (
+    'Informed reference seat (informed-v1): the shipped prompt plus a written manual and pages generated for the game '
+    '(rules, tech tree, initial conditions, enemy, terrain), an exact per-turn intelligence section (no fog), a '
+    'whole-army attack/retreat/auto order that QuantBot applies, a decision journal the model keeps and reviews, '
+    'same-turn correction of rejected orders, optionally the native control game as a benchmark, and post-round '
+    'reflection memory with decision, QuantBot and loss pages. Observer route, with reply-format correctness patch1.')
 
 
 def interrupted(_signal, _frame):
@@ -137,7 +144,8 @@ def accounting(directory, score, ledger):
 def game_evidence(directory, results):
     return [evidence(directory / name, results) for name in
             ('score.json', 'failure.json', 'model-turns.jsonl', 'turns.jsonl', 'report.md',
-             'notes.json', 'command.json', 'process.json') if (directory / name).is_file()]
+             'notes.json', 'command.json', 'process.json', 'brief.md', 'decision-journal.jsonl',
+             'decision-summary.md', 'benchmark.json') if (directory / name).is_file()]
 
 
 def subprocess_game(command, directory, environment):
@@ -185,7 +193,7 @@ def native_environment(runtime):
     return environment
 
 
-def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, prior_rounds_path=None):
+def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, prior_rounds_path=None, benchmark_dir=None):
     command = [sys.executable, str(HERE / 'harness.py'), cell['cadence'],
                '--build-dir', str(runtime['build_dir']), '--prebuilt-probe', str(runtime['probe']),
                '--build-sha', runtime['source_sha'], '--results', str(directory),
@@ -207,6 +215,10 @@ def loop_command(runtime, cell, directory, preset, args, *, prior_memory=None, p
                 command += ['--prior-rounds-json', str(prior_rounds_path)]
             if prior_memory is not None:
                 command += ['--prior-memory', str(prior_memory)]
+        if cell['cadence'] == 'informed-v1':
+            command += ['--informed', '--fix-rounds', str(INFORMED_FIX_ROUNDS)]
+            if benchmark_dir is not None:
+                command += ['--benchmark-dir', str(benchmark_dir)]
     return command
 
 
@@ -258,6 +270,8 @@ def harness_digest(cadence):
              ROOT / 'scenarios/harness/agent_seat_minimax_transport.py']
     paths += ([HERE / 'reference/5311/agent-seat-loop.py', HERE / 'reference/5311/agent-seat-omp.yml']
               if cadence == '5311' else [ROOT / 'scenarios/harness/agent-seat-loop.py', ROOT / 'scenarios/harness/agent-seat-omp.yml'])
+    if cadence == 'informed-v1':
+        paths += [ROOT / 'scenarios/harness/agent_seat_informed.py', ROOT / 'scenarios/harness/agent-seat-brief.md']
     return object_digest({str(path.relative_to(ROOT)): sha256(path) for path in paths})
 
 
@@ -293,6 +307,9 @@ def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, p
     cell_dir.mkdir(parents=True, exist_ok=True)
     with lock(cell_dir / '.lock'):
         control = control_for(cell, runtime, args, results, environment)
+        # The informed seat may compare itself with this same game played by native QuantBot alone.
+        benchmark_dir = (Path(load(args.control_cache / (control['cache_key'] + '.json'))['directory'])
+                         if cell['cadence'] == 'informed-v1' and not args.no_benchmark else None)
         journal = cell_dir / 'attempts.json'
         attempts = load(journal) if journal.exists() else []
         if first_resolved(attempts):
@@ -306,7 +323,8 @@ def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, p
                 directory.mkdir()
                 atomic_json(directory / 'started.json', {'started_at': now()})
                 command = loop_command(runtime, cell, directory, 'builder', args,
-                                       prior_memory=prior_memory, prior_rounds_path=prior_rounds_path)
+                                       prior_memory=prior_memory, prior_rounds_path=prior_rounds_path,
+                                       benchmark_dir=benchmark_dir)
                 launched = time.monotonic()
                 try:
                     process = subprocess_game(command, directory, environment)
@@ -382,6 +400,8 @@ def reflect_round(cell, row, args, results, environment, prior_memory, prior_rou
             command += ['--command', args.command]
         if args.engine == 'minimax':
             command += ['--minimax-budget', str(args.spend_ledger)]
+        if cell['cadence'] == 'informed-v1':
+            command.append('--informed')
         for retry in range(args.infrastructure_retries + 1):
             try:
                 process = subprocess_game(command, reflection_dir, environment)
@@ -489,6 +509,9 @@ def harness_metadata(args, cells, tier_definition=None):
     if adaptive:
         configuration['adaptive_rounds'] = True
         configuration['reflection_sha256'] = sha256(ROOT / 'scenarios/harness/agent_seat_reflection.py')
+    informed = any(cell['cadence'] == 'informed-v1' for cell in cells)
+    if informed:
+        configuration['informed'] = dict(benchmark=not args.no_benchmark, fix_rounds=INFORMED_FIX_ROUNDS)
     if args.harness_file:
         metadata = load(args.harness_file)
         external = metadata.pop('configuration', {})
@@ -510,7 +533,9 @@ def harness_metadata(args, cells, tier_definition=None):
             'no external tools, cross-game memory, coaching or post-game review. Observer route, frozen5311/core '
             'or cadence-v2/new cells, with reply-format correctness patch1.'
         )
-        metadata = dict(name='agent-seat-reference', version='1.0.0',
+        if informed:
+            description = INFORMED_DESCRIPTION
+        metadata = dict(name='agent-seat-informed' if informed else 'agent-seat-reference', version='1.0.0',
                         repository='https://github.com/dunecity-project/dunecity', engine=args.engine,
                         model_id=args.model, thinking_effort=args.effort,
                         description=description,
@@ -546,6 +571,8 @@ def main():
     parser.add_argument('--agent-timeout', type=int, default=1800)
     parser.add_argument('--control-cache', type=Path)
     parser.add_argument('--spend-ledger', type=Path, help='Shared MiniMax accounting ledger; contains no API key')
+    parser.add_argument('--no-benchmark', action='store_true',
+                        help='Informed cells: do not show the model the native control game as a benchmark')
     parser.add_argument('--validate-result', type=Path, help='Validate an existing result and exit without building/playing')
     args = parser.parse_args()
     if not args.validate_result and not args.model:

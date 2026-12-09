@@ -135,6 +135,60 @@ def builder(build, out):
     (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
 
 
+def informed_seat(build, out):
+    """Informed benchmark seat: game pages, exact intelligence, army directives, same-turn order fixes, journal."""
+    from agent_seat import Game
+    import agent_seat_informed as informed
+    out = out / 'informed'
+    spec = 'size=64,base=medium,army=4,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
+    with Game(build, out, skirmish=spec, house='atreides', partner_difficulty='brutal', enemy_difficulty='hard',
+              observer=True, informed=True, minutes=3, seed=42, timeout=180) as game:
+        catalog = game.request('get_catalog')
+        brief = informed.build_brief(catalog, game.state, deadline=180)
+        missing = [page for page in ('## Initial conditions', '## Your tech tree (Atreides)', '## Enemy weapons', '## Terrain')
+                   if page not in brief]
+        if missing:
+            raise AssertionError(f'Informed brief lacks {missing}')
+        intel = informed.Intelligence(catalog)
+        if '- Harkonnen: army ' not in intel.section(game.state):
+            raise AssertionError('Intelligence does not report the enemy army')
+        journal = informed.DecisionJournal(out / 'decision-journal.jsonl')
+        reply = dict(decisions=[dict(decision='Order the army to attack now.', why='The starting armies are equal.',
+                                     assumptions=['QuantBot has a free ground wave'], expect='A wave launches.', check_at='0:30')])
+        journal.commit(journal.validate(reply, now=0, deadline=180, required=True, strict=True),
+                       turn=game.turn_id, metrics=intel.metrics)
+        # A rejected order is corrected on the same paused turn before time moves.
+        rejected = game.send_orders([dict(op='army', command='charge')])['results'][0]
+        if rejected['ok'] or 'attack, retreat or auto' not in rejected['reason']:
+            raise AssertionError(f'Unknown army command was not rejected: {rejected}')
+        seconds = game.state['seconds']
+        fixed = game.send_orders([dict(op='army', command='attack')], batch=1)['results'][0]
+        if not fixed['ok'] or game.get_state()['seconds'] != seconds:
+            raise AssertionError(f'Same-turn fix was not applied on the paused turn: {fixed}')
+        attack = game.advance(10)['partner']['army_directive']
+        if attack['attacks_launched'] != 1 or attack['last_result'].get('status') != 'launched':
+            raise AssertionError(f'Attack directive did not launch a QuantBot wave: {attack}')
+        game.send_orders([dict(op='army', command='retreat')])
+        partner = game.advance(10)['partner']
+        if partner['army_directive']['last_result'].get('status') != 'withdrawing' or partner['posture_name'] == 'offensive':
+            raise AssertionError(f'Retreat directive did not recall the army: {partner}')
+        game.send_orders([dict(op='army', command='auto')])
+        state = game.advance(15)
+        if state['partner']['army_directive']['mode'] != 'auto':
+            raise AssertionError(f'Auto did not hand the timing back to QuantBot: {state["partner"]}')
+        intel.section(state)
+        if 'DUE FOR REVIEW' not in journal.view(intel.metrics):
+            raise AssertionError('The decision did not come due for review at its check time')
+        review = dict(reviews=[dict(id='D1', verdict='correct', evidence='attacks launched 1', lesson='')])
+        journal.commit(journal.validate(review, now=state['seconds'], deadline=180, required=False, strict=True),
+                       turn=game.turn_id, metrics=intel.metrics)
+        summary = journal.summary('Scenario game.', intel.metrics)
+        if '- D1 (0:00): Order the army to attack now.' not in summary:
+            raise AssertionError(f'Reviewed decision missing from the game summary:\n{summary}')
+        final = game.end_game()
+    (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
+
+
 def dunecity_sit(build, out):
     from agent_seat import Game
     spec = 'size=64,base=medium,army=0,city=1,seed=7301,tech=9,credits=3000,symmetric=1'
@@ -199,6 +253,7 @@ def main():
             raise AssertionError('Original campaign did not start its native AI and advance the authored mission')
     elif args.scenario == 'agent_seat':
         builder(build, out)
+        informed_seat(build, out)
     elif args.scenario == 'dunecity_sit':
         dunecity_sit(build, out)
     else:

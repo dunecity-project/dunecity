@@ -187,7 +187,8 @@ class ManagementReport:
             producer = producers.get(builder)
             item = order.get('item')
             name = next((o['name'] for o in (producer or {}).get('options', []) if o['item'] == item), str(item))
-            label = f"#{builder} {op}" + (f" {name}" if item is not None else '')
+            label = (f"army {order.get('command')}" if op == 'army' else
+                     f"#{builder} {op}" + (f" {name}" if item is not None else ''))
             done = True
             if not result['ok']:
                 status = 'rejected: ' + result['reason']
@@ -247,6 +248,8 @@ class ManagementReport:
                     status = 'stopped: ' + reason + '; reissue repair to resume'
                 else:
                     status = f"in progress {100 * building['hp'] / building['max_hp']:.0f}% HP, ETA {number(eta)}s (observed net repair rate)"
+            elif op == 'army':
+                status = 'queued for QuantBot; the outcome shows in partner.army_directive'
             else:
                 status = 'completed (native command applied)'
             lines.append(label + ': ' + status)

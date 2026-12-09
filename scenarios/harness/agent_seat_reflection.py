@@ -23,7 +23,7 @@ MAX_MEMORY_FILE_BYTES = 14000
 MAX_REPORT_BYTES = 36000
 MAX_DECISIONS_BYTES = 28000
 
-REFLECTION_INSTRUCTIONS = """You just finished a round of a multi-round DuneCity builder-seat series.
+REFLECTION_TASK = """You just finished a round of a multi-round DuneCity builder-seat series.
 Analyze ONLY your own observed game logs from the rounds you played (no invented facts).
 
 Your full visible game logs for every round played so far are available in your current working
@@ -54,9 +54,11 @@ Your task:
 Target 2,500–6,000 characters for `strategy_memory` (hard maximum 12,000 characters) and <=3,000
 characters for `diagnosis`.
 
-Reply ONLY with a valid JSON object (no markdown fences or surrounding prose):
+"""
+REFLECTION_REPLY = """Reply ONLY with a valid JSON object (no markdown fences or surrounding prose):
 {"round": COPY_ROUND_INT, "diagnosis": "concise evidence-based root-cause analysis (<=3000 chars)", "strategy_memory": "complete updated strategy plan for the next round (target 2500-6000 chars, <=12000 chars)"}
 """
+REFLECTION_INSTRUCTIONS = REFLECTION_TASK + REFLECTION_REPLY
 
 
 def load_loop_module():
@@ -168,12 +170,16 @@ def extract_decisions_log(attempt_dir):
         sec = row.get('seconds', 0)
         e = row.get('economy', {})
         ords = []
-        for order, res in zip(row.get('orders', []), row.get('results', [])):
+        attempts = [(order, res, '') for order, res in zip(row.get('orders', []), row.get('results', []))]
+        for fix in row.get('fixes', []):
+            attempts += [(order, res, f"fix{fix.get('batch', '?')}:")
+                         for order, res in zip(fix.get('orders', []), fix.get('results', []))]
+        for order, res, prefix in attempts:
             op = order.get('op', '?')
-            target = order.get('item', order.get('builder', order.get('unit', '')))
+            target = order.get('item', order.get('builder', order.get('unit', order.get('command', ''))))
             at = f"@{order['at']}" if 'at' in order else ''
             tag = 'OK' if res.get('ok') else f"ERR({res.get('reason', '')[:40]})"
-            ords.append(f"{op}:{target}{at}[{tag}]")
+            ords.append(f"{prefix}{op}:{target}{at}[{tag}]")
         auto_ok = sum(1 for b in row.get('automatic_batches', []) for r in b.get('results', []) if r.get('ok'))
         auto_err = sum(1 for b in row.get('automatic_batches', []) for r in b.get('results', []) if not r.get('ok'))
         auto_str = f" auto={auto_ok}ok/{auto_err}err" if (auto_ok or auto_err) else ''
@@ -299,7 +305,7 @@ def round_summary_record(round_num, attempt_dir, deadline_seconds):
     return score, digest, timeline, decisions_text
 
 
-def materialize_game_logs(output_dir, round_dirs, deadline_seconds):
+def materialize_game_logs(output_dir, round_dirs, deadline_seconds, informed=False):
     """Write strictly visible per-round game logs into output_dir/game-logs/round-N/."""
     logs_root = output_dir / 'game-logs'
     logs_root.mkdir(parents=True, exist_ok=True)
@@ -325,14 +331,18 @@ def materialize_game_logs(output_dir, round_dirs, deadline_seconds):
         if report_src.is_file():
             shutil.copyfile(report_src, rdir / 'report.md')
             files.append(f'round-{rnum}/report.md')
+        if informed:
+            from agent_seat_informed import round_pages
+            files.extend(f'round-{rnum}/{name}' for name in round_pages(attempt_dir, rdir, rnum, score, timeline))
         comparison.append(digest)
         latest_bundle = (rnum, score, digest, timeline, decisions_text, report_src)
     return logs_root, files, comparison, latest_bundle
 
 
-def build_debrief(output_dir, round_dirs, round_num, total_rounds, deadline_seconds, prior_rounds, prior_memory):
-    logs_root, files, comparison, latest = materialize_game_logs(output_dir, round_dirs, deadline_seconds)
-    _, score, digest, timeline, decisions_text, report_src = latest
+def build_debrief(output_dir, round_dirs, round_num, total_rounds, deadline_seconds, prior_rounds, prior_memory,
+                  informed=False):
+    logs_root, files, comparison, latest = materialize_game_logs(output_dir, round_dirs, deadline_seconds, informed)
+    latest_round, score, digest, timeline, decisions_text, report_src = latest
     debrief = dict(
         round=round_num,
         total_rounds=total_rounds,
@@ -349,6 +359,9 @@ def build_debrief(output_dir, round_dirs, round_num, total_rounds, deadline_seco
         prior_strategy_memory=prior_memory,
         management_report_excerpt=bounded_report(report_src),
     )
+    if informed:
+        from agent_seat_informed import latest_pages
+        debrief.update(latest_pages(logs_root / f'round-{latest_round}'))
     return debrief, logs_root
 
 
@@ -482,7 +495,11 @@ def decode_reflection_reply(loop, raw, engine):
 
 
 def invoke_reflection(loop, args, debrief, output_dir, logs_root):
-    instructions = REFLECTION_INSTRUCTIONS
+    if args.informed:
+        from agent_seat_informed import REFLECTION_RULES
+        instructions = REFLECTION_TASK + REFLECTION_RULES + REFLECTION_REPLY
+    else:
+        instructions = REFLECTION_INSTRUCTIONS
     prompt = json.dumps(debrief, separators=(',', ':'))
     engine = 'command' if args.command else args.engine
     minimax_client = None
@@ -625,6 +642,8 @@ def main():
     parser.add_argument('--minimax-budget', type=Path)
     parser.add_argument('--billing', choices=('subscription', 'pay_per_use', 'unreported'), default='unreported')
     parser.add_argument('--agent-timeout', type=int, default=600)
+    parser.add_argument('--informed', action='store_true',
+                        help='Informed series (informed-v1): add the decision, QuantBot, loss and benchmark pages and the memory rules')
     args = parser.parse_args()
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -634,11 +653,13 @@ def main():
     round_dirs[args.round] = args.attempt_dir
 
     debrief, logs_root = build_debrief(args.output_dir, round_dirs, args.round, args.total_rounds,
-                                       args.deadline_seconds, prior_rounds, prior_memory)
+                                       args.deadline_seconds, prior_rounds, prior_memory, args.informed)
     (args.output_dir / 'reflection-input.json').write_text(
         json.dumps(debrief, indent=2) + '\n', encoding='utf-8')
 
     loop = load_loop_module()
+    if args.informed:
+        loop.TOLERANT_JSON_KEY = 'strategy_memory'  # a reply may open with prose before its JSON object
     parsed, attempts = invoke_reflection(loop, args, debrief, args.output_dir, logs_root)
 
     if parsed is not None:
