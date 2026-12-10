@@ -220,6 +220,52 @@ def informed_seat(build, out):
     (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
 
 
+def last_building_loss(build, out):
+    """1.7.0 All against Atreides rule: the seat loses the moment its last building is gone, even with units
+    left; an MCV-only start has not lost anything yet."""
+    from agent_seat import Game
+    out = out / 'last-building'
+    spec = 'size=64,base=none,army=4,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
+    with Game(build, out, skirmish=spec, house='atreides', partner_difficulty='brutal', enemy_difficulty='hard',
+              observer=True, minutes=2, seed=42, timeout=180, loss_on_last_building=True) as game:
+        state = game.state
+        if not state['match'].get('loss_on_last_building') or 'last building' not in state['match']['objective']:
+            raise AssertionError(f"The state does not announce the last-building rule: {state['match']}")
+        for _ in range(6):
+            if state['done'] or state['buildings']:
+                raise AssertionError(f"The MCV start ended or owned a building before deploying: {state['outcome']}")
+            mcv = next((row for row in state.get('mcvs', []) if row['can_deploy']), None)
+            if mcv:
+                break
+            state = game.advance(5)
+        else:
+            raise AssertionError('The starting MCV never became deployable')
+        deployed = game.send_orders([dict(op='deploy', unit=mcv['id'])])['results'][0]
+        state = game.advance(5)
+        if not deployed['ok'] or state['done'] or len(state['buildings']) != 1:
+            raise AssertionError(f"The deployed MCV did not leave one standing building: {deployed} {state['buildings']}")
+        seconds = state['seconds']
+        demolished = game.send_orders([dict(op='demolish', builder=state['buildings'][0]['id'])])['results'][0]
+        state = game.get_state()
+        units = sum(row['count'] for row in state['army'].values())
+        if (not demolished['ok'] or not state['done'] or state['outcome'] != 'lost' or state['buildings']
+                or not units or state['seconds'] != seconds):
+            raise AssertionError(f"Losing the last building with {units} units left did not end the game as lost at "
+                                 f"{seconds}s: {demolished} done={state['done']} outcome={state['outcome']} "
+                                 f"seconds={state['seconds']}")
+        try:
+            game.advance(5)
+        except ValueError as error:
+            if 'game has ended' not in str(error):
+                raise
+        else:
+            raise AssertionError('The game advanced after the last building was lost')
+        final = game.end_game()
+    if final['outcome'] != 'lost':
+        raise AssertionError(f"The ended game reports {final['outcome']}, not lost")
+    (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
+
+
 def dunecity_sit(build, out):
     from agent_seat import Game
     spec = 'size=64,base=medium,army=0,city=1,seed=7301,tech=9,credits=3000,symmetric=1'
@@ -285,6 +331,7 @@ def main():
     elif args.scenario == 'agent_seat':
         builder(build, out)
         informed_seat(build, out)
+        last_building_loss(build, out)
     elif args.scenario == 'dunecity_sit':
         dunecity_sit(build, out)
     else:

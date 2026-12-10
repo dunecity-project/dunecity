@@ -236,7 +236,8 @@ class Game:
                  extra_args=(), skirmish=None, custom_map=None, house='harkonnen',
                  partner_difficulty='hard', enemy_difficulty='easy', swap_starts=False,
                  scenario_sides=None, enemy_style=None, observer=False, versus=False,
-                 opponent_preset='builder', compact_log=False, game_options=None, informed=False):
+                 opponent_preset='builder', compact_log=False, game_options=None, informed=False,
+                 loss_on_last_building=False):
         if preset not in ('builder', 'none', 'scripted-rusher'):
             raise ValueError('Preset must be builder, none or research-only scripted-rusher')
         if opponent_preset not in ('builder', 'none'):
@@ -247,6 +248,8 @@ class Game:
             raise ValueError('Informed seat revision must be 0 (off), 1 or 2')
         if informed and (preset != 'builder' or not observer or versus):
             raise ValueError('Informed army directives require the single observer builder seat')
+        if loss_on_last_building and versus:
+            raise ValueError('The last-building loss rule needs a single seat')
         if versus:
             if not (skirmish or custom_map) or scenario_sides:
                 raise ValueError('Versus requires a two-house skirmish or custom map without a roster override')
@@ -314,6 +317,9 @@ class Game:
             self.env.pop('AGENT_SEAT_INFORMED', None)
             if informed:
                 self.env['AGENT_SEAT_INFORMED'] = str(int(informed))
+            self.env.pop('AGENT_SEAT_LOSS_ON_LAST_BUILDING', None)
+            if loss_on_last_building:
+                self.env['AGENT_SEAT_LOSS_ON_LAST_BUILDING'] = '1'
             if enemy_style:
                 self.env['BALANCE_HOUSE_STYLES'] = f'{1 if house == "harkonnen" else 0}={enemy_style}'
             try:
@@ -472,6 +478,9 @@ def arguments(parser):
     parser.add_argument('--informed', nargs='?', type=int, choices=(1, 2), const=1, default=0,
                         help='Informed benchmark seat revision (bare = 1): 1 = army attack/retreat/auto, '
                              '2 = army attack only; enemy unit rows and the engine catalog')
+    parser.add_argument('--loss-on-last-building', action='store_true',
+                        help='The seat loses as soon as its last building other than walls and parks is destroyed, '
+                             'even with units left')
 
 
 def game_from_args(args):
@@ -483,7 +492,8 @@ def game_from_args(args):
                 partner_difficulty=args.partner_difficulty, enemy_difficulty=args.enemy_difficulty,
                 swap_starts=args.swap_starts, scenario_sides=args.scenario_sides,
                 enemy_style=args.enemy_style, observer=args.observer, compact_log=not args.plain_trace,
-                game_options=args.game_options, informed=args.informed)
+                game_options=args.game_options, informed=args.informed,
+                loss_on_last_building=args.loss_on_last_building)
 
 
 def main():

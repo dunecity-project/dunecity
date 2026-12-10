@@ -212,6 +212,12 @@ inline bool observerMode() {
     const char* value=std::getenv("AGENT_SEAT_OBSERVER");
     return value && value[0]=='1' && value[1]=='\0';
 }
+// AGENT_SEAT_LOSS_ON_LAST_BUILDING=1: the single seat loses as soon as its last building other than
+// walls and parks is destroyed, even with units left (Dune Bench 1.7.0 All against Atreides).
+inline bool lossOnLastBuildingMode() {
+    const char* value=std::getenv("AGENT_SEAT_LOSS_ON_LAST_BUILDING");
+    return value && value[0]=='1' && value[1]=='\0';
+}
 // AGENT_SEAT_INFORMED: 1 = informed-v1 seat (army attack, retreat, auto), 2 = informed-v2
 // (army attack only, plus the cumulative wave count in partner.readiness); unset = not informed.
 inline int informedMode() {
@@ -461,11 +467,13 @@ class Session : private SeatAudit {
     QuantBot* partner=nullptr;
     bool versus=versusEnabled();
     bool observer=versus || observerMode();
+    bool lossOnLastBuilding=lossOnLastBuildingMode();
     std::unique_ptr<Session> opponent;
     Uint32 endCycle;
     std::string gameID, preset;
     unsigned turn=0, placed=0;
     bool ended=false;
+    bool ownedBuilding=false; // latched by observe(): an MCV-only start has no building to lose yet
     bool scriptedRusher=false;
     Uint32 lastScriptedSample=UINT32_MAX;
     int scriptedCohortUnits=0;
@@ -795,6 +803,7 @@ class Session : private SeatAudit {
     }
     void observe(bool initial=false) {
         DuneCityAudit::observeFleet(game);
+        ownedBuilding=ownedBuilding || ownBuildings()>0;
         std::set<std::pair<Uint32,Uint32>> blockedPlans;
         for(const auto& a:damageAlerts.items()) alerts.push(a);
         damageAlerts=Json::array();
@@ -935,6 +944,11 @@ class Session : private SeatAudit {
         }
         return e;
     }
+    // House::isAlive's building test: walls and parks alone do not keep a house in the game.
+    int ownBuildings() const {
+        return house.getNumStructures()-house.getNumItems(Structure_Wall)-house.getNumItems(Structure_Park);
+    }
+    bool lostLastBuilding() const { return lossOnLastBuilding && ownedBuilding && ownBuildings()<=0; }
     std::string outcome() const {
         if(versus) {
             const bool own=house.isAlive(), other=game.getHouse(opponentHouse(house.getHouseID()))->isAlive();
@@ -945,11 +959,12 @@ class Session : private SeatAudit {
             if(survivor<0) return "draw";
             if(survivor>0) return survivor==house.getTeamID() ? "won" : "lost";
         }
+        if(lostLastBuilding()) return "lost";
         if(game.finished) return versus ? "ended" : game.won ? "won" : "lost";
         return game.getGameCycleCount()>=endCycle ? "time_limit" : ended ? "ended" : "running";
     }
     bool hasEnded() const {
-        if(ended || game.finished || game.getGameCycleCount()>=endCycle) return true;
+        if(ended || game.finished || game.getGameCycleCount()>=endCycle || lostLastBuilding()) return true;
         if(versus) return !house.isAlive() || !game.getHouse(opponentHouse(house.getHouseID()))->isAlive();
         return observer && !game.getOutcomeHouse() && EliminationMatch::survivingTeam(game)!=0;
     }
@@ -964,7 +979,9 @@ class Session : private SeatAudit {
         s["outcome"]=versus && result=="elimination" ? (house.isAlive() ? "won" : "lost") : result;
         Json match=Json::object(); match["deadline_seconds"]=endCycle*GAMESPEED_DEFAULT/1000.0;
         match["remaining_seconds"]=std::max(0,int(endCycle)-int(game.getGameCycleCount()))*GAMESPEED_DEFAULT/1000.0;
-        match["objective"]="Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.";
+        match["objective"]=std::string("Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.")
+            +(lossOnLastBuilding ? " You lose as soon as your last building other than walls and parks is destroyed, even with units left." : "");
+        if(lossOnLastBuilding) match["loss_on_last_building"]=true;
         s["match"]=std::move(match);
         s["digest"]=digest; s["house"]=int(house.getHouseID());
         s["map"]=Json::Array{currentGameMap->getSizeX(),currentGameMap->getSizeY()};
@@ -1530,6 +1547,10 @@ class Session : private SeatAudit {
             } else if(op=="sell") {
                 if(!b->canSell()) throw std::runtime_error("selling is unavailable for this building/ruleset");
                 command(CMD_STRUCTURE_SELL,b->getObjectID());
+            } else if(op=="demolish") {
+                // The building panel's Destroy: no refund. A demolished building is gone at once.
+                command(CMD_STRUCTURE_DEMOLISH,b->getObjectID());
+                if(game.getObjectManager().getObject(Uint32(objectID))) throw std::runtime_error("engine refused demolition");
             } else if(op=="research") {
                 if(!dynamic_cast<ResearchLab*>(b) || !house.canStartTechResearch(b->getObjectID())) throw std::runtime_error("research prerequisites, funds or next tech level unavailable");
                 command(CMD_RESEARCH_TECH_LEVEL,b->getObjectID());
@@ -1643,6 +1664,7 @@ public:
         informedRevision=informedMode(); informed=informedRevision>0;
         if(informed && (versus || secondary || !observer || scriptedRusher || !agentBuild))
             throw std::runtime_error("informed army directives need the single observer builder seat");
+        if(lossOnLastBuilding && (versus || secondary)) throw std::runtime_error("the last-building loss rule needs a single seat");
         if(const char* floor=std::getenv("AGENT_SEAT_CREDIT_FLOOR")) creditFloor=std::max(0,std::stoi(floor));
         if(scriptedRusher && (secondary || observer || (!scriptedCohortUnits && !dynamic_cast<HumanPlayer*>(pLocalPlayer))
                 || creditFloor!=0 || !game.getGameInitSettings().getGameOptions().fogOfWar))

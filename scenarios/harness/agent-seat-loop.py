@@ -193,6 +193,10 @@ def planning_view(state, args):
                      'Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.')
     view['match'] = dict(deadline_seconds=deadline, remaining_seconds=max(0, deadline - state['seconds']),
                          objective=objective)
+    if getattr(args, 'loss_on_last_building', False):
+        view['match']['objective'] += (' You lose as soon as your last building other than walls and parks is '
+                                       'destroyed, even with units left.')
+        view['match']['loss_on_last_building'] = True
     if total_rounds:
         view['match'].update(round=round_num, total_rounds=total_rounds)
         prior_rounds = getattr(args, 'prior_rounds', None)

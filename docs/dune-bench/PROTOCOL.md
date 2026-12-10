@@ -34,7 +34,7 @@ The stdin object is native visible state plus:
 - `decision_context`: per-game notes, prior receipts, disclosed play knowledge, finite standing-plan context, recent native rejections and optional `format_correction`.
 - `management_report`: bounded report derived from observations, not permission to read raw native logs.
 
-Native schema1 state includes `game_id`, `turn_id`, `cycle`, `seconds`, `done`, `outcome`, match deadline/remaining time, owned `house`, `economy` (credits, income, storage, harvesters/refineries, power), `builders`, owned `buildings`, current enemy observations, army/commander observations, alerts and prior native receipts. Producers expose exact owned IDs, `idle`, queues/plans and legal `options`: item IDs, current costs, prerequisites/cap flags and item-specific `sites`. `mcvs` are owned mobile constructors; `enemy_mcvs` never confer authority. State values, offered items/sites and native receipts override static prices or prior assumptions.
+Native schema1 state includes `game_id`, `turn_id`, `cycle`, `seconds`, `done`, `outcome`, match deadline/remaining time (and `match.loss_on_last_building` in cells with that rule), owned `house`, `economy` (credits, income, storage, harvesters/refineries, power), `builders`, owned `buildings`, current enemy observations, army/commander observations, alerts and prior native receipts. Producers expose exact owned IDs, `idle`, queues/plans and legal `options`: item IDs, current costs, prerequisites/cap flags and item-specific `sites`. `mcvs` are owned mobile constructors; `enemy_mcvs` never confer authority. State values, offered items/sites and native receipts override static prices or prior assumptions.
 
 Return:
 
@@ -71,6 +71,7 @@ At most64 direct native orders per batch. Empty orders are valid. Every building
 | cancel | builder,plan_id **or** item | Cancel the specified work |
 | reorder_plans | builder,plan_ids | Complete permutation of that producer's plan IDs |
 | upgrade,repair,sell,research,dispatch | builder | Native owned-building action; research needs a Research Lab; Starport queues need dispatch |
+| demolish | builder | The building panel's Destroy: removes an owned building at once, without refund |
 | deploy | unit | Deploy an owned MCV only when `can_deploy` is true; QuantBot still moves it |
 | army | command: `attack` (`informed-v1` also `retreat` or `auto`) | Informed cells only, no builder: QuantBot launches its free ground army now; in `informed-v1`, `retreat` recalls it to recover and `auto` takes back the timing. `informed-v2` has `attack` only, and QuantBot still launches its own waves. QuantBot still moves and targets every unit |
 
@@ -88,7 +89,7 @@ The game is paused during model reasoning/provider backoff. Harnesses cannot iss
 
 A reply failure of any kind (empty completion or malformed/invalid decision) gets exactly one correction/retry against the unchanged paused state. A second failure resolves the cell as `reply_failure`: no win, even if the partial army was ahead. Both actual calls/charges are retained; the correction does not duplicate native orders or advances. Native individual order rejections remain feedback, not an automatic reply-format failure.
 
-First resolved attempt counts. Only native enemy elimination is a win; own elimination is a loss; the simulation deadline without elimination is a draw (stored as `time_limit`), not a win. The runner reports every tier as win / loss / draw. Infrastructure cut-offs (provider overload, process/network interruption) are censored, retained and replayed on the same cell; no substitute model or scripted builder. The runner makes bounded availability/interruption replays per invocation; invalid credentials/configuration stop the invocation for a corrected resume instead of wasting calls across the tier. Resume with exactly the same command/result directory; resolved cells are not rerun. Partial tiers and smoke have no ranked score.
+First resolved attempt counts. Only native enemy elimination is a win; own elimination is a loss, and so, in cells with `loss_on_last_building`, is losing the last building other than walls and parks, even with units left; the simulation deadline without elimination is a draw (stored as `time_limit`), not a win. The runner reports every tier as win / loss / draw. Infrastructure cut-offs (provider overload, process/network interruption) are censored, retained and replayed on the same cell; no substitute model or scripted builder. The runner makes bounded availability/interruption replays per invocation; invalid credentials/configuration stop the invocation for a corrected resume instead of wasting calls across the tier. Resume with exactly the same command/result directory; resolved cells are not rerun. Partial tiers and smoke have no ranked score.
 
 HTTP402 `insufficient_balance_error` is a **provider failure**, never an empty completion or model loss. Preserve its error and censored attempt, stop new paid work, restore the provider balance, then resume the same result directory. The runner does not automatically hammer an exhausted account or substitute another model.
 

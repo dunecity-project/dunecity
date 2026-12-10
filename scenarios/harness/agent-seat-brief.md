@@ -119,6 +119,7 @@ When concrete is required, they queue slabs under each new building's footprint 
 
 **Win, loss and draw.**
 - A house stays alive while it has any building other than a wall or park, or any unit other than carryalls, harvesters, frigates and sandworms. MCVs and infantry count.
+- When `match.loss_on_last_building` is true, your house instead loses as soon as its last building other than a wall or park is destroyed, whatever units it still has.
 - You win when every house of team 1 is out.
 - If the deadline (`match.deadline_seconds`) comes first, the result is `time_limit`. That is a draw, not a win.
 - For scale: in the benchmark's reference run, native QuantBot brutal playing both of your roles on this map won in about 1900 s.

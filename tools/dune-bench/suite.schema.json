@@ -521,6 +521,9 @@
           "total_rounds": {
             "type": "integer",
             "minimum": 1
+          },
+          "loss_on_last_building": {
+            "type": "boolean"
           }
         },
         "required": [

@@ -54,7 +54,7 @@ identities. Later notes/index commits leave the native recording source unchange
 | `core` | 8 | Legacy | Original generated64/7301 Hard/Brutal ladder, unchanged `5311` cadence |
 | `standard` | 40 | Default | Core8 + other generated maps8 + harder starts16 + authored8 |
 | `full` | 144 | Ranked | All 48 generated maps + 48 harder starts + 48 admitted authored cells |
-| `all-against-atreides` | 5 | Ranked (survival series) | 5-round informed adaptive custom map (`5P - 128x128 - All against Atreides`), 90-minute draw limit, no fog of war, `informed-v2` seat (manual, per-turn intelligence with the army's combat record, early-attack order, decision journal, same-turn order correction), multi-round reflection memory, early-stop on win (1.6.0; 1.5.0 used `informed-v1`) |
+| `all-against-atreides` | 5 | Ranked (survival series) | 5-round informed adaptive custom map (`5P - 128x128 - All against Atreides`), 90-minute draw limit, no fog of war, `informed-v2` seat (manual, per-turn intelligence with the army's combat record, early-attack order, decision journal, same-turn order correction), multi-round reflection memory, early-stop on win; from 1.7.0 the seat loses as soon as its last building is destroyed (1.6.0 and 1.7.0; 1.5.0 used `informed-v1`) |
 
 A tier is a list of explicit manifest cells, not an implementation-dependent
 Cartesian expansion. Smoke is **not** a shortened core result and contributes no
@@ -171,7 +171,7 @@ sensitivity. It is not a faction mirror or a general skill ranking. Canonical
 observer references are recorded independently; an old human result is never
 retroactively relabelled observer.
 
-### All against Atreides: 5-round informed adaptive survival series (1.5.0, 1.6.0)
+### All against Atreides: 5-round informed adaptive survival series (1.5.0, 1.6.0, 1.7.0)
 
 The bundled `5P - 128x128 - All against Atreides` custom map, vanilla, with the frozen game
 options in `benchmarks/dune-bench/options/all-against-atreides.ini` (manifest `game_options`,
@@ -180,9 +180,9 @@ path and SHA-256), fog of war off and map explored from second 0. The model buil
 (`fighter_difficulty`). Harkonnen, Ordos, Fremen and Sardaukar play as AI Player Hard on one team
 with 500 credits each and their authored bases (`roster`).
 
-Suites 1.5.0 and 1.6.0 play the series for **up to 5 rounds** (`all-against-atreides-90m-r1..r5`,
+Suites 1.5.0 to 1.7.0 play the series for **up to 5 rounds** (`all-against-atreides-90m-r1..r5`,
 `time_limit_seconds: 5400`, 90-minute draw limit) with the informed seat: cadence `informed-v1` in
-1.5.0, `informed-v2` in 1.6.0. Their scores are not comparable with 1.4.0, where the model saw only
+1.5.0, `informed-v2` from 1.6.0. Their scores are not comparable with 1.4.0, where the model saw only
 the shipped prompt and state, nor with each other.
 
 - **Before round 1** the seat writes `brief.md`, part of every prompt: the manual
@@ -223,6 +223,10 @@ the shipped prompt and state, nor with each other.
   every claim marked checked or unchecked, nothing that contradicts the manual.
 - **Early stop on win**: winning an earlier round ends the series immediately (`skipped_after_win`
   records the remaining rounds).
+- **Last building (1.7.0, `loss_on_last_building`)**: the seat loses as soon as its last building
+  other than walls and parks is destroyed, even with combat units left, so a loss's survival time is
+  the moment that building fell. A start without buildings counts only once the seat has owned one.
+  In 1.5.0 and 1.6.0 one leftover fighting unit kept the house alive.
 - **Grading (`scoring: "survival_series"`)**: strict lexicographic order — **Win** (earlier round
   beats later round: `R1 > R2 > R3 > R4 > R5`, faster win clock breaks ties) > **Draw** (survived
   full 90:00) > **Loss** (longest survival duration `simulated_seconds`) > **Reply failure** (`0s`).
@@ -620,6 +624,11 @@ manifests are immutable; retain the full manifest SHA-256 with each result.
   K/D, damage; per turn, over time and per wave) beside a native control recorded on the 1.6.0
   build. Its scores are not comparable with 1.5.0. Every 1.0.0 cell remains unchanged and keeps its
   1.0.0 control record.
+- **1.7.0:** the `all-against-atreides` cells set `loss_on_last_building`: the seat loses as soon as
+  its last building other than walls and parks is destroyed, even with units left, so a loss's
+  survival time ends when that building fell. Its scores are not comparable with 1.6.0. Every 1.0.0
+  cell remains unchanged and keeps its 1.0.0 control record; the All against Atreides rounds keep
+  their 1.2.0 native control records, since the native game wins without ever losing its last building.
 
 City mode needs an audited owned economy/roads/connectivity/workforce state and
 appropriate native management orders. The generator's city selector alone is not

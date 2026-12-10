@@ -547,7 +547,9 @@ def initial_page(catalog, state, deadline):
         teams[house['team']].append(house['name'] + (' (you)' if house['seat'] else ''))
     lines = ['## Initial conditions', '',
              f'Map {width} x {height} tiles; [x,y] counts from the top-left corner and y grows southward. '
-             f'Time limit {clock(deadline)}: reaching it with any enemy house alive is a draw.',
+             f'Time limit {clock(deadline)}: reaching it with any enemy house alive is a draw.'
+             + (' You lose as soon as your last building other than walls and parks is destroyed, even with units left.'
+                if state.get('match', {}).get('loss_on_last_building') else ''),
              'Teams: ' + '; '.join(f'team {team}: {", ".join(names)}' for team, names in sorted(teams.items())) + '.', '',
              '| House | Team | Controller | Credits at start | Tech | Unit limit | Harvester limit | Base | Construction Yards | Buildings | Units |',
              '|---|---|---|---|---|---|---|---|---|---|---|']
