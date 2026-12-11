@@ -21,13 +21,14 @@ from collections import Counter, defaultdict, deque
 from pathlib import Path
 
 MANUAL = Path(__file__).with_name('agent-seat-brief.md')
-SERIES_VERSION = 3
+SERIES_VERSION = 4
 CYCLE_SECONDS = 0.016  # one game cycle at the default game speed
 MAX_DECISIONS, MAX_REVIEWS = 6, 12
 REVIEW_DELAY, DUE_SHOWINGS = 180, 3
 VERDICTS = ('correct', 'partly', 'wrong', 'unclear')
 
 CONSTRUCTION_YARD, PALACE, REPAIR_YARD, WALL, HARVESTER = 2, 8, 11, 17, 31
+HEAVY_FACTORY, WINDTRAP = 4, 18
 REFINERIES = {10, 57, 76}  # Refinery, Worfinery, Doublefinery
 FACTORIES = {7: 'Light', 4: 'Heavy', 5: 'Hi-Tech', 16: 'Starport', 1: 'Barracks', 19: 'WOR'}
 TURRETS = {3: 'Gun', 12: 'Rocket'}
@@ -129,9 +130,11 @@ the next one, and native QuantBot's record at the same minute when the benchmark
 A wave QuantBot launches on its own ends the turn at once; the block then opens with NEW wave.
 QuantBot's airlift raids (carryalls dropping a few units on an enemy target) are listed as
 they happen.
-When the benchmark is enabled, its page shows how native QuantBot played this seat: when its
-first wave left, how many waves it sent, how much army it built and lost, and how the enemy
-harvesters and refineries fell. Credits left in the bank build nothing.
+When the benchmark is enabled, its page shows how native QuantBot played this seat: its
+Construction Yards, Heavy Factories and their upgrades, Windtraps, refineries and harvesters by
+minute, when its first wave left, how many waves it sent, which units it built and what they
+killed, how much army it built and lost, and how the enemy harvesters and refineries fell.
+Credits left in the bank build nothing.
 DECISION JOURNAL (required): every reply lists 1 to 6 "decisions": what you decided this turn,
 why, the assumptions it rests on, the measurable result you expect, and check_at (game seconds
 or "m:ss") when to judge it. The harness numbers them D1, D2, ... When a decision falls due it
@@ -165,6 +168,18 @@ REPLACEMENTS_V2 = (
     REPLACEMENTS[2],
 )
 
+QUANTBOT_BUILD = """**How QuantBot builds when it holds this seat.** In the native control game on the benchmark page, QuantBot's own build code holds this seat. These are its rules, read from its source: one working recipe, not an optimal target.
+- Each producer keeps one item queued at a time.
+- Construction Yards: it aims for clamp(max(min(credits / 4,000, 1 + harvesters / 8), 1 + credits / 10,000), 1, 8) yards, which is 8 while it holds 70,000 credits or more. Its Heavy Factories build MCVs toward that number while it holds at least 1,900 credits; the MCV needs Heavy Factory upgrade 1. In this seat only your `deploy` turns an MCV into a yard.
+- Heavy Factories: up to about max(harvesters / 3, 1 + (credits - 10,000) / 4,000), at most 24, and at most 2 per yard while it holds 20,000 credits or more. Each is upgraded to level 3 before it builds combat units.
+- Economy: about three harvesters per refinery, and another refinery whenever refineries x 3.5 is below harvesters. Its refineries go next to spice.
+- Repair Yards: one early, then one per 25 combat units.
+- Upgrades: Construction Yard to 1 at once and to 2 for Rocket Turrets; Light Factory to 1; High Tech Factory to 1 for Ornithopters.
+- Units by value before House IX: Siege Tank 31%, Launcher 20%, Quad 20%, Trike 15%, Tank 14%. With House IX and High Tech Factory level 1: Sonic Tank 22%, Siege Tank 20%, Launcher, Quad and Ornithopter 13% each, Trike 10%, Tank 9%. Launchers get at least 20% while enemy aircraft are visible.
+- Later: a Starport, House IX, a Palace once it holds 5,000 credits, and Rocket Turrets up to 1 + producers / 3.
+- It lays slabs under each building, repairs every damaged yard and producer at once, and keeps few Windtraps.
+"""
+
 MANUAL_V2 = (  # anchored edits that turn the informed-v1 manual into the informed-v2 one
     ('`{"op":"army","command":"attack"}`; the other commands are `"retreat"` and `"auto"`.',
      '`{"op":"army","command":"attack"}` is the only army order; this seat has no retreat or auto order.'),
@@ -185,6 +200,16 @@ MANUAL_V2 = (  # anchored edits that turn the informed-v1 manual into the inform
     ('3. `army_recovery`: the posture is not Offensive. Here that happens only after your `retreat`.',
      '3. `army_recovery`: the posture is not Offensive. That does not happen in this game: posture withdrawals are '
      'switched off and this seat has no retreat order.'),
+    ('- Keep `power` produced at or above required mainly to protect building health.',
+     '- The loss is slow: at 1 hit point per 15 s a full-health Heavy Factory (200 hit points) takes 25 minutes to '
+     'reach its half-health floor, and `repair` restores it. Windtraps add no production speed.'),
+    ('- Refinery: spice unloading, storage and a free harvester. It must touch sand.',
+     '- Refinery: spice unloading, storage and a free harvester. It must touch sand. Its offered sites are legal sites '
+     'near spice, best first: nearer spice, more spice tiles touched and nearer the yard rank higher.'),
+    ('\n## 5. Turn discipline', '\n' + QUANTBOT_BUILD + '\n## 5. Turn discipline'),
+    ('5. Repair producers whose `build_speed` is below 1 when they are not under fire. Mind power before adding consumers.',
+     '5. Repair producers whose `build_speed` is below 1 when they are not under fire. A power shortage only wears '
+     'health down slowly: repair it rather than build Windtraps for speed.'),
 )
 
 
@@ -362,6 +387,7 @@ def series_point(state):
     """One benchmark observation; the same fields for the control game and the agent."""
     economy = state['economy']
     built = Counter(b['item'] for b in state.get('buildings', ()) if b['item'] != WALL)
+    heavy = [b.get('upgrade') or 0 for b in state.get('builders') or () if b['item'] == HEAVY_FACTORY]
     partner = state.get('partner') or {}
     readiness = partner.get('readiness') or {}
     management = state.get('management') or {}
@@ -375,6 +401,7 @@ def series_point(state):
         harvesters=economy.get('harvesters'), army_value=management.get('army_value'),
         army_value_built=economy.get('army_value_built'), army_value_lost=economy.get('army_value_lost'),
         buildings=sum(built.values()), construction_yards=built[CONSTRUCTION_YARD],
+        heavy_factories=len(heavy), heavy_factories_l3=sum(level >= 3 for level in heavy), windtraps=built[WINDTRAP],
         factories=sum(built[item] for item in FACTORIES), turrets=sum(built[item] for item in TURRETS),
         repair_yards=built[REPAIR_YARD], enemy_buildings=sum(enemy_built.values()),
         enemy_army_value=enemy, enemy_harvesters=(enemy_army.get(str(HARVESTER)) or {}).get('count', 0),
@@ -434,10 +461,16 @@ def benchmark_series(control_dir):
     for point in points:
         point['waves'] = bisect.bisect_right(launches, point['seconds'])
     final = json.loads(last) if last else {}
-    management = (final.get('data') or {}).get('management') or {} if final.get('kind') == 'state' else {}
+    data = (final.get('data') or {}) if final.get('kind') == 'state' else {}
+    management = data.get('management') or {}
+    kills = management.get('combat_types') or {}
+    units = sorted(({'name': row['name'], 'built': row['built'], 'kills': (kills.get(item) or {}).get('kills', 0)}
+                    for item, row in ((data.get('unit_stats') or {}).get('types') or {}).items() if row.get('built')),
+                   key=lambda row: (-row['built'], row['name']))
     series = dict(version=SERIES_VERSION, control=str(control_dir), outcome=score.get('outcome'),
                   seconds=score.get('seconds'), launches=[round(value, 1) for value in launches], points=points,
-                  waves=management.get('waves'), raids=management.get('raids'), army=management.get('army_record'))
+                  waves=management.get('waves'), raids=management.get('raids'), army=management.get('army_record'),
+                  units=units)
     temporary = cache.with_name(f'{cache.name}.{os.getpid()}.tmp')
     temporary.write_text(json.dumps(series, separators=(',', ':')), encoding='utf-8')
     os.replace(temporary, cache)
@@ -451,7 +484,9 @@ COMPARED = (('refineries', 'refineries'), ('harvesters', 'harvesters'), ('income
 COMPARED_V2 = (('refineries', 'refineries'), ('harvesters', 'harvesters'), ('income', 'mean income/min'),
                ('credits', 'credits banked'), ('army_value', 'army value'), ('army_value_built', 'army built'),
                ('army_value_lost', 'army lost'), ('army_killed_value', 'enemy value destroyed'),
-               ('waves', 'waves launched'), ('factories', 'factories'), ('turrets', 'turrets'),
+               ('waves', 'waves launched'), ('construction_yards', 'Construction Yards'),
+               ('heavy_factories', 'Heavy Factories'), ('heavy_factories_l3', 'Heavy Factories at upgrade 3'),
+               ('windtraps', 'Windtraps'), ('factories', 'factories'), ('turrets', 'turrets'),
                ('repair_yards', 'Repair Yards'), ('enemy_harvesters', 'enemy harvesters'),
                ('enemy_refineries', 'enemy refineries'), ('enemy_turrets', 'enemy turrets'),
                ('enemy_army_value', 'enemy army value'))
@@ -500,6 +535,10 @@ class Benchmark:
                      f"lost {number(last['army_lost'])} worth {number(last['army_lost_value'])} (K/D "
                      f"{kd_ratio(last['army_kills'], last['army_lost'])} by units, "
                      f"{kd_ratio(last['army_killed_value'], last['army_lost_value'])} by value).")
+        units = self.series.get('units')
+        if units:
+            text += (' It built ' + ', '.join(f"{number(row['built'])} {row['name']}" + (
+                f" ({number(row['kills'])} kills)" if row['kills'] else '') for row in units) + '.')
         peak = max(self.points, key=lambda point: point.get('enemy_harvesters') or 0)
         return text + (f" Enemy harvesters went from {number(first.get('enemy_harvesters'))} at the start to "
                        f"{number(peak.get('enemy_harvesters'))} at {clock(peak['seconds'])} and "
@@ -883,12 +922,13 @@ class Intelligence:
     def capacity(self, state):
         builders = state.get('builders') or []
         times = state.get('production_time') or {}
-        groups = defaultdict(lambda: dict(count=0, idle=0, idle_seconds=0.0, seconds=0.0))
+        groups = defaultdict(lambda: dict(count=0, idle=0, idle_seconds=0.0, seconds=0.0, levels=Counter()))
         for builder in builders:
             label = 'Construction Yards' if builder['item'] == CONSTRUCTION_YARD else FACTORIES.get(builder['item'], self.name(builder['item']))
             group = groups[label]
             group['count'] += 1
             group['idle'] += bool(builder.get('idle'))
+            group['levels'][builder.get('upgrade') or 0] += 1
             now = times.get(str(builder['id']))
             before = self.production.get(str(builder['id']))
             if now and before:
@@ -900,6 +940,8 @@ class Intelligence:
             part = f"{label} {group['count']} ({group['idle']} idle now"
             if group['seconds']:
                 part += f", idle {group['idle_seconds']:.0f} of {group['seconds']:.0f} producer-seconds since last turn"
+            if self.revision > 1:
+                part += '; levels ' + ', '.join(f'{count} at L{level}' for level, count in sorted(group['levels'].items(), reverse=True))
             parts.append(part + ')')
         built = Counter(b['item'] for b in state.get('buildings', ()))
         power = state['economy'].get('power')

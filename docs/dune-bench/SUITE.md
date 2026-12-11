@@ -227,6 +227,14 @@ the shipped prompt and state, nor with each other.
   other than walls and parks is destroyed, even with combat units left, so a loss's survival time is
   the moment that building fell. A start without buildings counts only once the seat has owned one.
   In 1.5.0 and 1.6.0 one leftover fighting unit kept the house alive.
+- **Builder guidance (1.7.0, `informed-v2`)**: the Refinery sites offered to the seat are legal
+  sites near spice, best first (nearer spice, more spice tiles touched, nearer the yard), as
+  QuantBot ranks its own; INTELLIGENCE shows each producer type's upgrade levels; the manual adds
+  QuantBot's own build rules (yards, Heavy Factories, refineries, Repair Yards, upgrades, unit mix)
+  and what a power shortage costs; the benchmark adds Construction Yards, Heavy Factories and those
+  at upgrade 3, Windtraps, and the units the native control built with their kills.
+  [quant_builder.py](../../tools/dune-bench/quant_builder.py) plays the same rules through
+  `--command` without a model: a scripted research harness, never a ranked entry.
 - **Grading (`scoring: "survival_series"`)**: strict lexicographic order — **Win** (earlier round
   beats later round: `R1 > R2 > R3 > R4 > R5`, faster win clock breaks ties) > **Draw** (survived
   full 90:00) > **Loss** (longest survival duration `simulated_seconds`) > **Reply failure** (`0s`).
@@ -629,6 +637,10 @@ manifests are immutable; retain the full manifest SHA-256 with each result.
   survival time ends when that building fell. Its scores are not comparable with 1.6.0. Every 1.0.0
   cell remains unchanged and keeps its 1.0.0 control record; the All against Atreides rounds keep
   their 1.2.0 native control records, since the native game wins without ever losing its last building.
+  The `informed-v2` seat also guides the builder: Refinery sites face spice, INTELLIGENCE shows
+  producer upgrade levels, the manual adds QuantBot's own build rules and the cost of a power
+  shortage, and the benchmark adds yards, Heavy Factories by upgrade, Windtraps and the control's
+  unit mix.
 
 City mode needs an audited owned economy/roads/connectivity/workforce state and
 appropriate native management orders. The generator's city selector alone is not

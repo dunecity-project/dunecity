@@ -656,9 +656,66 @@ class Session : private SeatAudit {
         if(!yard || !yard->mayReserveItem(item) || yard->checkReservationPlot(item,p.x,p.y)!=PlacementReservation::Verdict::Valid) return false;
         return !partner || !partner->rocketTurretRangeBans(p,getStructureSize(item),item);
     }
-    // A bounded set of real legal sites, not a fabricated rectangular build area. More sites
-    // can be requested by origin; a proposed order is always revalidated at execution time.
+    // informed-v2: Refinery sites face spice. Legal sites near spice are ranked the way QuantBot's
+    // placement ranks its own refineries: -2 per tile to the nearest spice, +6 per spice tile touched,
+    // -1 per tile from this yard. Other items and spice-less maps keep the nearest legal sites.
+    mutable std::vector<int> spiceField;
+    mutable Uint32 spiceFieldCycle=UINT32_MAX;
+    const std::vector<int>& spiceDistances() const {
+        const Uint32 cycle=game.getGameCycleCount();
+        if(spiceFieldCycle==cycle) return spiceField;
+        const int width=currentGameMap->getSizeX(), height=currentGameMap->getSizeY();
+        spiceField.assign(size_t(width)*size_t(height),INT_MAX);
+        std::vector<Coord> open;
+        for(int y=0;y<height;++y) for(int x=0;x<width;++x) if(currentGameMap->getTile(x,y)->hasSpice()) {
+            spiceField[size_t(y)*width+x]=0; open.push_back(Coord(x,y));
+        }
+        for(size_t next=0;next<open.size();++next) {  // breadth-first: Chebyshev tiles to the nearest spice
+            const Coord c=open[next]; const int d=spiceField[size_t(c.y)*width+c.x]+1;
+            for(int dy=-1;dy<=1;++dy) for(int dx=-1;dx<=1;++dx) {
+                const int x=c.x+dx, y=c.y+dy;
+                if(x<0 || y<0 || x>=width || y>=height || spiceField[size_t(y)*width+x]<=d) continue;
+                spiceField[size_t(y)*width+x]=d; open.push_back(Coord(x,y));
+            }
+        }
+        spiceFieldCycle=cycle; return spiceField;
+    }
+    Json refinerySites(const ConstructionYard* yard, Uint32 item) const {
+        constexpr int reach=32, nearSpice=16;
+        const std::vector<int>& field=spiceDistances();
+        const int width=currentGameMap->getSizeX(), height=currentGameMap->getSizeY();
+        const Coord size=getStructureSize(item), base=yard->getLocation();
+        struct Candidate { int score; Coord at; };
+        std::vector<Candidate> candidates;
+        for(int y=std::max(0,base.y-reach);y<=std::min(height-size.y,base.y+reach);++y)
+            for(int x=std::max(0,base.x-reach);x<=std::min(width-size.x,base.x+reach);++x) {
+                int spice=INT_MAX;
+                for(int ty=y;ty<y+size.y;++ty) for(int tx=x;tx<x+size.x;++tx) spice=std::min(spice,field[size_t(ty)*width+tx]);
+                if(spice>nearSpice || !site(yard,item,Coord(x,y))) continue;
+                int touching=0;
+                for(int ty=y-1;ty<=y+size.y;++ty) for(int tx=x-1;tx<=x+size.x;++tx)
+                    if((ty<y || ty>=y+size.y || tx<x || tx>=x+size.x) && currentGameMap->tileExists(tx,ty)
+                       && currentGameMap->getTile(tx,ty)->hasSpice()) ++touching;
+                candidates.push_back({6*touching-2*spice-int(blockDistance(base,Coord(x,y)).lround()),Coord(x,y)});
+            }
+        std::stable_sort(candidates.begin(),candidates.end(),[](const Candidate& a,const Candidate& b){ return a.score>b.score; });
+        Json out=Json::array(); std::vector<Coord> taken;
+        for(const auto& candidate:candidates) {
+            const Coord p=candidate.at;
+            if(std::any_of(taken.begin(),taken.end(),[&](const Coord& t){
+                   return p.x<t.x+size.x && t.x<p.x+size.x && p.y<t.y+size.y && t.y<p.y+size.y; })) continue;
+            taken.push_back(p); out.push(point(p));
+            if(taken.size()==6) break;
+        }
+        return out;
+    }
+    // A bounded set of real legal sites, not a fabricated rectangular build area; a proposed
+    // order may name any other site and is always revalidated at execution time.
     Json sites(const ConstructionYard* yard, Uint32 item) const {
+        if(informedRevision>1 && RefineryPlacement::refinery(item)) {
+            Json ranked=refinerySites(yard,item);
+            if(!ranked.items().empty()) return ranked;
+        }
         Json out=Json::array(); const Coord size=getStructureSize(item);
         const Coord base=yard->getLocation();
         for(int radius=0;radius<std::max(currentGameMap->getSizeX(),currentGameMap->getSizeY());++radius) {

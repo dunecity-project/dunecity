@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""Scripted Dune Bench builder that applies QuantBot's own build rules through --command.
+
+One process per paused turn: it reads the informed seat's turn JSON on stdin, recomputes every target
+from that state and prints one reply. It calls no model and keeps no memory between turns; an exact
+order the seat rejected (decision_context.recent_rejections, order_fix) is never repeated.
+
+The rules are QuantBot's (docs/dune-bench/SUITE.md, "Builder guidance"): Construction Yards toward
+eight through MCVs, Heavy Factories to level 3 before they build combat units, about three harvesters
+per refinery on the spice-facing sites the seat lists first, Repair Yards by army size and QuantBot's
+unit mix by value. QuantBot keeps the army and launches the waves.
+
+    tools/dune-bench/harness.py informed-v2 ... --informed 2 --preset builder --strategy direct \\
+        --command "python3 tools/dune-bench/quant_builder.py" --model quant-builder-v1
+"""
+
+import json
+import re
+import sys
+import traceback
+from collections import Counter
+
+YARD, HEAVY, HITECH, IX, LIGHT, PALACE, OUTPOST, REFINERY, REPAIR = 2, 4, 5, 6, 7, 8, 9, 10, 11
+ROCKET_TURRET, STARPORT, WINDTRAP = 12, 16, 18
+CARRYALL, HARVESTER, LAUNCHER, MCV, THOPTER, QUAD, SIEGE, SONIC, TANK, TRIKE = 27, 31, 33, 34, 35, 36, 39, 40, 41, 42
+NONCOMBAT = {27, 30, 31, 34, 38, 50, 51}
+STRUCTURES = set(range(1, 20)) | {48, 49, 88, 89}
+FACTORIES = {1, HEAVY, HITECH, LIGHT, STARPORT, 19}
+# Footprints (width, height) when the brief's tech table is absent; anything else is 2x2.
+SIZES = {HEAVY: (3, 2), HITECH: (3, 2), REFINERY: (3, 2), REPAIR: (3, 2), 88: (3, 2), STARPORT: (3, 3),
+         PALACE: (3, 3), 48: (3, 3), 49: (4, 4), 3: (1, 1), ROCKET_TURRET: (1, 1), 14: (1, 1), 17: (1, 1), 89: (1, 1)}
+# QuantBot's army by value: before, and after, House IX with a level-1 High Tech Factory.
+EARLY_MIX = {SIEGE: .31, LAUNCHER: .20, QUAD: .20, TRIKE: .15, TANK: .14}
+LATE_MIX = {SONIC: .22, SIEGE: .20, LAUNCHER: .13, QUAD: .13, THOPTER: .13, TRIKE: .10, TANK: .09}
+# Levels QuantBot buys: MCVs need Heavy level 1 and Siege Tanks level 3, Quads Light level 1 and
+# 'Thopters High Tech level 1. One yard goes to level 2 for Rocket Turrets.
+UPGRADES = {HEAVY: 3, LIGHT: 1, HITECH: 1}
+REPAIR_ORDER = {YARD: 0, HEAVY: 1, REFINERY: 2, REPAIR: 3, LIGHT: 4, HITECH: 4, STARPORT: 4, IX: 5, PALACE: 5}
+MAX_HARVESTERS, MAX_YARDS, MAX_ORDERS = 100, 8, 64
+
+
+def order_key(order):
+    return json.dumps(order, sort_keys=True, separators=(',', ':'))
+
+
+def rejected_keys(rows):
+    return {order_key(row['order']) for row in rows or () if isinstance(row, dict) and isinstance(row.get('order'), dict)}
+
+
+def clock(seconds):
+    return f'{int(seconds) // 60}:{int(seconds) % 60:02d}'
+
+
+class Turn:
+    """Orders for one paused state, in QuantBot's priority order."""
+
+    def __init__(self, state, rejected):
+        self.now = float(state.get('seconds') or 0)
+        economy = state.get('economy') or {}
+        # The compact informed state drops economy.credits; the house holds starting plus stored credits.
+        self.credits = economy['credits'] if 'credits' in economy else economy.get('starting', 0) + economy.get('stored', 0)
+        self.spent = 0
+        self.rejected = rejected
+        self.orders = []
+        self.sizes = dict(SIZES)
+        for match in re.finditer(r'^\| (\d+) \| [^|\n]+ \| (\d+)x(\d+) \|', state.get('brief') or '', re.M):
+            self.sizes[int(match[1])] = int(match[2]), int(match[3])
+        self.builders = sorted(state.get('builders') or [], key=lambda row: row['id'])
+        self.buildings = state.get('buildings') or []
+        self.mcvs = state.get('mcvs') or []
+        self.harvesters = len(state.get('harvesters') or ())
+        self.army = {int(item): row for item, row in (state.get('army') or {}).items()}
+        self.enemy_air = (state.get('enemy_army') or {}).get(str(THOPTER), {}).get('count', 0)
+        self.owned = Counter(row['item'] for row in self.buildings)
+        self.queued = Counter(entry['item'] for row in self.builders for entry in row.get('queue') or ())
+        self.value = Counter({item: row.get('value', 0) for item, row in self.army.items() if item not in NONCOMBAT})
+        self.tiles = set()
+        for row in self.buildings:
+            self.cover(row['item'], row['at'])
+        for row in self.builders:
+            for entry in row.get('queue') or ():
+                if row['item'] != YARD and entry['item'] not in NONCOMBAT:
+                    self.value[entry['item']] += entry.get('cost', 0)
+                if entry.get('at'):
+                    self.cover(entry['item'], entry['at'])
+        self.targets = {}
+
+    # Counts include queued items and this turn's orders.
+    def count(self, item):
+        if item == HARVESTER:
+            return self.harvesters + self.queued[HARVESTER]
+        if item == YARD:
+            return self.owned[YARD] + len(self.mcvs) + self.queued[MCV]
+        if item in STRUCTURES:
+            return self.owned[item] + self.queued[item]
+        return self.army.get(item, {}).get('count', 0) + self.queued[item]
+
+    @property
+    def cash(self):
+        return self.credits - self.spent
+
+    def box(self, item, at):
+        width, height = self.sizes.get(item, (2, 2))
+        return [(x, y) for x in range(at[0], at[0] + width) for y in range(at[1], at[1] + height)]
+
+    def cover(self, item, at):
+        self.tiles.update(self.box(item, at))
+
+    def crowding(self, item, at):
+        """Own tiles in the ring around a footprint; open ground keeps exits and later sites free."""
+        width, height = self.sizes.get(item, (2, 2))
+        return sum((x, y) in self.tiles for x in range(at[0] - 1, at[0] + width + 1)
+                   for y in range(at[1] - 1, at[1] + height + 1)
+                   if not (at[0] <= x < at[0] + width and at[1] <= y < at[1] + height))
+
+    def add(self, order, cost=0):
+        if len(self.orders) >= MAX_ORDERS or order_key(order) in self.rejected:
+            return False
+        self.orders.append(order)
+        self.spent += cost
+        return True
+
+    def plan(self):
+        for mcv in self.mcvs:
+            if mcv.get('can_deploy'):
+                self.add({'op': 'deploy', 'unit': mcv['id']})
+        self.repair()
+        self.upgrade()
+        self.produce(economy=True)
+        self.construct()
+        self.produce(economy=False)
+        return self.orders
+
+    def repair(self):
+        damaged = [row for row in self.buildings if not row.get('repairing')
+                   and row['hp'] < row['max_hp'] * (0.9 if row['item'] in REPAIR_ORDER else 0.75)]
+        damaged.sort(key=lambda row: (REPAIR_ORDER.get(row['item'], 6), row['hp'] / row['max_hp'], row['id']))
+        for row in damaged[:24]:
+            if self.cash <= 200:
+                return
+            self.add({'op': 'repair', 'builder': row['id']})
+
+    def upgrade(self):
+        yards = [row for row in self.builders if row['item'] == YARD]
+        turret_yard = None
+        if self.owned[IX] and self.credits > 3000 and yards:
+            turret_yard = max(yards, key=lambda row: (row.get('upgrade', 0), -row['id']))['id']
+        for row in self.builders:
+            level = 2 if row['id'] == turret_yard else UPGRADES.get(row['item'], 0)
+            if row.get('upgrade', 0) >= level or row.get('upgrading') or not row.get('can_upgrade'):
+                continue
+            cost = row.get('upgrade_cost', 0)
+            if self.cash >= cost + 500:
+                self.add({'op': 'upgrade', 'builder': row['id']}, cost)
+
+    def mix(self):
+        late = self.owned[IX] and any(row['item'] == HITECH and row.get('upgrade', 0) >= 1 for row in self.builders)
+        mix = dict(LATE_MIX if late else EARLY_MIX)
+        if self.enemy_air:
+            mix[LAUNCHER] = max(mix[LAUNCHER], .20)
+        return mix
+
+    def produce(self, *, economy):
+        """MCVs, harvesters and Carryalls before the yards spend; combat units after them."""
+        refineries = self.owned[REFINERY] + self.queued[REFINERY]
+        harvester_cap = min(MAX_HARVESTERS, 3 * refineries + 3)
+        carryall_target = (self.count(HARVESTER) + 4) // 5 + 1
+        mix = self.mix()
+        for row in self.builders:
+            if row['item'] not in (HEAVY, LIGHT, HITECH):
+                continue
+            options = {option['item']: option for option in row.get('options') or ()
+                       if not option.get('at_unit_cap')
+                       and order_key({'op': 'queue', 'builder': row['id'], 'item': option['item']}) not in self.rejected}
+            mine = Counter(entry['item'] for entry in row.get('queue') or ())
+            while sum(mine.values()) < (2 if self.cash >= 5000 else 1):
+                item = None
+                if economy and row['item'] == HEAVY:
+                    if MCV in options and not mine[MCV] and self.count(YARD) < self.targets.get('yards', self.yard_target()) \
+                            and self.cash >= 1900:
+                        item = MCV
+                    elif HARVESTER in options and self.count(HARVESTER) < harvester_cap and self.cash >= options[HARVESTER]['cost']:
+                        item = HARVESTER
+                elif economy and row['item'] == HITECH:
+                    if CARRYALL in options and self.count(CARRYALL) < carryall_target and self.cash >= options[CARRYALL]['cost'] + 1000:
+                        item = CARRYALL
+                elif not economy and (row['item'] != HEAVY or row.get('upgrade', 0) >= 3):
+                    item = self.combat_unit(options, mix)
+                if item is None:
+                    break
+                cost = options[item].get('cost', 0)
+                if not self.add({'op': 'queue', 'builder': row['id'], 'item': item}, cost):
+                    break
+                mine[item] += 1
+                self.queued[item] += 1
+                if item not in NONCOMBAT:
+                    self.value[item] += cost
+
+    def combat_unit(self, options, mix):
+        """QuantBot's mix: the type whose value share is furthest below its target after one more."""
+        choices = [item for item in options if item in mix and self.cash >= options[item].get('cost', 0)]
+        if not choices:
+            return None
+        total = sum(self.value[item] for item in mix)
+        return max(choices, key=lambda item: (mix[item] * (total + options[item]['cost']) - self.value[item], -item))
+
+    def yard_target(self):
+        credits, harvesters = self.credits, self.count(HARVESTER)
+        return max(1, min(MAX_YARDS, int(max(min(credits / 4000, 1 + harvesters / 8), 1 + credits / 10000))))
+
+    def construct(self):
+        credits, harvesters = self.credits, self.count(HARVESTER)
+        refineries = self.owned[REFINERY] + self.queued[REFINERY]
+        refinery_target = max(1, (min(MAX_HARVESTERS, harvesters + 3) + 2) // 3)
+        if refineries * 3.5 < harvesters:
+            refinery_target = max(refinery_target, refineries + 1)
+        heavy = max(1, min(24, 1 + credits // 4000, max(1, harvesters // 3, 1 + (credits - 10000) // 4000)))
+        if credits >= 20000:
+            heavy = min(heavy, 2 * max(1, self.owned[YARD]))
+        combat = sum(row.get('count', 0) for item, row in self.army.items() if item not in NONCOMBAT)
+        late = bool(self.owned[IX])
+        factories = sum(row['item'] in FACTORIES for row in self.builders)
+        turrets = any(ROCKET_TURRET in {option['item'] for option in row.get('options') or ()}
+                      for row in self.builders if row['item'] == YARD)
+        self.targets = dict(yards=self.yard_target(), heavy=int(heavy), refineries=refinery_target,
+                            harvesters=min(MAX_HARVESTERS, 3 * refineries + 3),
+                            repair=min(16, max(1, (combat + 24) // 25)) if credits >= 1700 or self.owned[REPAIR] else 0)
+        tiers = [[(WINDTRAP, 1)], [(REFINERY, 1)], [(OUTPOST, 1)], [(LIGHT, 1)], [(HEAVY, 1)],
+                 [(REPAIR, min(1, self.targets['repair']))], [(HITECH, 1)],
+                 [(STARPORT, int(self.owned[HEAVY] >= 8))], [(IX, int(self.owned[HEAVY] >= 8))],
+                 [(REPAIR, self.targets['repair'])],
+                 [(HEAVY, self.targets['heavy']), (REFINERY, refinery_target)],
+                 [(PALACE, int(late and credits > 5000))],
+                 [(LIGHT, max(1, self.owned[HEAVY] // 3) if late else 1), (HITECH, 1 + late + (late and self.owned[HEAVY] >= 12))],
+                 [(WINDTRAP, max(1, len(self.builders) // 7))],
+                 [(ROCKET_TURRET, 1 + factories // 3 if turrets else 0)]]
+        yards = sorted((row for row in self.builders if row['item'] == YARD),
+                       key=lambda row: (len(row.get('queue') or ()), row['id']))
+        for yard in yards:
+            room = (2 if self.cash >= 1500 else 1) - len(yard.get('queue') or ())
+            while room > 0 and self.place(yard, tiers):
+                room -= 1
+
+    def place(self, yard, tiers):
+        options = {option['item']: option for option in yard.get('options') or () if not option.get('at_unit_cap')}
+        for tier in tiers:
+            wanted = sorted((self.count(item) / target, index, item) for index, (item, target) in enumerate(tier)
+                            if item in options and self.count(item) < target)
+            for _, _, item in wanted:
+                cost = options[item].get('cost', 0)
+                at = self.site(yard, item, options[item].get('sites') or ())
+                if self.cash < cost or at is None:
+                    continue
+                if self.add({'op': 'plan', 'builder': yard['id'], 'item': item, 'at': at}, cost):
+                    self.queued[item] += 1
+                    self.cover(item, at)
+                    return True
+        return False
+
+    def site(self, yard, item, sites):
+        """An offered site clear of this turn's plans; refineries keep the seat's spice ranking."""
+        best = None
+        for index, at in enumerate(sites):
+            if any(tile in self.tiles for tile in self.box(item, at)) \
+                    or order_key({'op': 'plan', 'builder': yard['id'], 'item': item, 'at': at}) in self.rejected:
+                continue
+            rank = (0 if item == REFINERY else self.crowding(item, at), index)
+            if best is None or rank < best[0]:
+                best = rank, at
+        return None if best is None else list(best[1])
+
+    def summary(self):
+        heavy = [row for row in self.builders if row['item'] == HEAVY]
+        level3 = sum(row.get('upgrade', 0) >= 3 for row in heavy)
+        targets = self.targets
+        return (f"yards {self.count(YARD)}/{targets.get('yards', '-')}, Heavy Factories {len(heavy)} ({level3} at level 3)"
+                f"/{targets.get('heavy', '-')}, refineries {self.owned[REFINERY]}/{targets.get('refineries', '-')}, "
+                f"harvesters {self.harvesters}/{targets.get('harvesters', '-')}, Repair Yards {self.owned[REPAIR]}"
+                f"/{targets.get('repair', '-')}, credits {round(self.credits)}")
+
+    def decision(self):
+        return dict(decision='Apply QuantBot build targets: ' + self.summary(),
+                    why="QuantBot's own build rules won this match natively; the targets follow its formulas from the current state",
+                    assumptions=['Offered sites stay legal until the orders run',
+                                 'QuantBot launches attack waves itself once a Repair Yard exists'],
+                    expect=f"By {clock(self.now + 120)} the yards, Heavy Factories and refineries reach their targets or credits run short",
+                    check_at=int(self.now) + 120)
+
+
+def respond(payload):
+    context = payload.get('decision_context') or {}
+    fix = payload.get('order_fix')
+    rejected = rejected_keys(context.get('recent_rejections'))
+    if fix:
+        rejected |= rejected_keys(fix.get('rejected'))
+    turn = Turn(payload, rejected)
+    orders = turn.plan()
+    reply = dict(game_id=payload.get('game_id'), turn_id=payload.get('turn_id'), orders=orders,
+                 notes='quant-builder: ' + turn.summary())
+    if fix:
+        # Accepted orders already ran; answer only for the builders and units whose orders failed.
+        targets = {row['order'].get('builder', row['order'].get('unit'))
+                   for row in fix.get('rejected') or () if isinstance(row, dict) and isinstance(row.get('order'), dict)}
+        reply['orders'] = [order for order in orders if order.get('builder', order.get('unit')) in targets]
+    else:
+        reply['decisions'] = [turn.decision()]
+    return reply
+
+
+def main():
+    payload = json.load(sys.stdin)
+    try:
+        reply = respond(payload)
+    except Exception:  # A planning bug must not end a benchmark game; the harness keeps stderr per turn.
+        traceback.print_exc()
+        reply = dict(game_id=payload.get('game_id'), turn_id=payload.get('turn_id'), orders=[], notes='quant-builder error; see stderr')
+        if not payload.get('order_fix'):
+            now = int(payload.get('seconds') or 0)
+            reply['decisions'] = [dict(decision='Skip this turn after a script error', why='The planner raised; see stderr',
+                                       assumptions=['The next turn recovers'], expect='Normal orders next turn',
+                                       check_at=now + 60)]
+    json.dump(reply, sys.stdout, separators=(',', ':'))
+
+
+if __name__ == '__main__':
+    main()
