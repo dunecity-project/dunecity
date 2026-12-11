@@ -54,10 +54,13 @@ void runLocalTerrainMission() {
         for(int x = start.x - 1; x <= start.x + 3; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Rock);
     auto* tank = pLocalHouse->createUnit(Unit_Tank, true);
     tank->deploy(start);
-    screenborder->setNewScreenCenter(start * TILESIZE);
+    // The first draw applies the remaster camera scale and changes the viewport.
+    game->drawScreen();
+    screenborder->setNewScreenCenter((start + Coord(1, 0)) * TILESIZE + Coord(TILESIZE / 2, TILESIZE / 2));
     currentGameMap->viewMap(HOUSE_ATREIDES, start, 6);
     SDL_Delay(400);
     game->drawScreen();
+    requireLocalArt(screenborder->isTileInsideScreen(start + Coord(1, 0)), "Gravel crossing is outside the camera");
     tank->doMove2Pos(Coord(start.x + 2, start.y), true);
     for(int tick = 0; tick < 500 && tank->getLocation() == start; ++tick) game->updateGameState();
     const auto tile = tank->getLocation();
