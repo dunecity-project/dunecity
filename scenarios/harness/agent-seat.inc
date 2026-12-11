@@ -14,6 +14,7 @@
 #include <units/MCV.h>
 #include <players/CombatReward.h>
 #include <players/QuantBotBuildPolicy.h>
+#include <players/QuantBotBuildPass.h>
 #include <players/HumanPlayer.h>
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/HeadlessAssets.h>
@@ -855,6 +856,66 @@ class Session : private SeatAudit {
         }
         result["types"]=std::move(types); return result;
     }
+    // informed-v2: each combat type's record since the seat started, as armyRecord totals it: built,
+    // alive and lost with their value, and what its credited hits on visible targets destroyed.
+    Json unitResults() const {
+        Json types=Json::object();
+        for(int item=Unit_FirstID;item<=Unit_LastID;++item) {
+            if(!militaryItem(item)) continue;
+            const int built=house.getNumBuiltItems(item)-builtBaseline.at(item);
+            const int lost=house.getNumLostItems(item)-initialLosses.at(item), alive=house.getNumItems(item);
+            const auto reward=visibleRewards.find(item);
+            if(!built && !lost && !alive && reward==visibleRewards.end()) continue;
+            const auto killed=visibleKilledValue.find(item); const auto buildings=visibleBuildingKills.find(item);
+            const int price=game.objectData.data[item][house.getHouseID()].price;
+            Json row=Json::object(); row["name"]=getItemNameByID(item); row["price"]=price;
+            row["built"]=built; row["alive"]=alive; row["alive_value"]=alive*price;
+            row["lost"]=lost; row["lost_value"]=lost*price;
+            row["kills"]=reward==visibleRewards.end() ? 0.0 : double(reward->second.kills);
+            row["buildings_killed"]=buildings==visibleBuildingKills.end() ? 0 : buildings->second;
+            row["killed_value"]=killed==visibleKilledValue.end() ? 0.0 : killed->second;
+            row["damage_value"]=reward==visibleRewards.end() ? 0.0 : reward->second.damageMilli/1000.0;
+            types[std::to_string(item)]=std::move(row);
+        }
+        return types;
+    }
+    // informed-v2: QuantBot's unit mix, the share of army value its own production would give each
+    // type now, learned from this house's combat results. A builder seat never runs QuantBot's build
+    // pass, so the mix is planned here from the same inputs; planUnitMix only reads the house and
+    // records the mix.
+    Json unitMix() const {
+        if(agentBuild) {
+            QuantBot::BuildPass pass(partner->militaryUnitValue());
+            pass.techSavings=partner->simpleTechPolicyActive();
+            pass.citySimEnabled=game.isCitySimEnabled(); pass.powerRules=house.isPowerRequired();
+            partner->planUnitMix(pass);
+        }
+        const auto& snapshot=partner->getAllocationSnapshot();
+        Json mix=Json::object(); mix["ready"]=snapshot.ready;
+        if(!snapshot.ready) return mix;
+        mix["learning"]=snapshot.learning; mix["military_value"]=snapshot.militaryValue;
+        mix["anti_air_floor_bps"]=snapshot.antiAirFloorBps;
+        Json slots=Json::array();
+        for(const auto& slot:snapshot.slots) {
+            const int item=int(slot.itemID), price=game.objectData.data[item][house.getHouseID()].price;
+            Json row=Json::object(); row["item"]=item; row["name"]=getItemNameByID(item);
+            row["available"]=slot.allocated; row["target_bps"]=slot.targetBps; row["score"]=double(slot.score);
+            row["reward_value"]=house.getCombatReward(item).total()/1000.0;
+            row["lost_value"]=house.getNumLostItems(item)*price;
+            slots.push(std::move(row));
+        }
+        mix["slots"]=std::move(slots); return mix;
+    }
+    // informed-v2: the army value QuantBot's build pass plans against now. It is military_budget unless
+    // QuantBot is Brutal with an explicit unit-count override; then it rolls above the army it has.
+    int planningBudget() const {
+        int largest=0;
+        if(partner->overridesMilitaryValueCap())
+            for(int item=Unit_FirstID;item<=Unit_LastID;++item)
+                if(militaryItem(item) && game.objectData.data[item][house.getHouseID()].enabled)
+                    largest=std::max(largest,game.objectData.data[item][house.getHouseID()].price);
+        return partner->planningMilitaryBudget(partner->militaryUnitValue(),house.getCredits(),largest);
+    }
     Json fleetState() const {
         const auto& observation=DuneCityAudit::fleet;
         const auto& fleet=observation.houses[house.getHouseID()];
@@ -1129,6 +1190,7 @@ class Session : private SeatAudit {
                 army["attacks_launched"]=directive.launched;
                 if(informedRevision<2) army["retreats_ordered"]=directive.retreats;
                 commander["army_directive"]=std::move(army);
+                if(informedRevision>1) { commander["unit_mix"]=unitMix(); commander["planning_budget"]=planningBudget(); }
             }
         }
             commander["readiness"]=readiness();
@@ -1264,6 +1326,7 @@ class Session : private SeatAudit {
         if(informed) s["enemy_units"]=std::move(enemyUnits);
         s["harvesters"]=harvesters; s["refineries"]=refineries; s["army"]=ownArmy; s["enemy_army"]=enemyArmy;
         s["production_lanes"]=productionLanes(); s["unit_stats"]=unitStats(); s["fleet"]=fleetState();
+        if(informedRevision>1) s["unit_results"]=unitResults();
         s["production_time"]=producerTimeState();
         Json management=Json::object(), combat=Json::object();
         management["events"]=reportEvents; management["building_spent"]=buildingPayments;

@@ -114,7 +114,8 @@ counts below are exact. The system brief explains every rule, building, unit and
 how QuantBot decides when to attack, and this game's starting position. Use it.
 Each turn starts with INTELLIGENCE: each enemy house's army, harvesters, projected income and
 buildings; enemy groups near your base, with raid warnings; your own growth and producer
-capacity; what QuantBot's army is doing and why; and the native benchmark when it is enabled.
+capacity; what QuantBot's army is doing and why; how each of your unit types is trading beside
+QuantBot's own unit mix; and the native benchmark when it is enabled.
 Army: QuantBot moves, targets and defends with every unit, and launches its own wave whenever
 its attack check passes; partner.readiness.waves_launched counts the waves. Nothing recalls a
 launched wave. Your one army order, "attack", sends the free ground army now, before QuantBot's
@@ -130,6 +131,13 @@ the next one, and native QuantBot's record at the same minute when the benchmark
 A wave QuantBot launches on its own ends the turn at once; the block then opens with NEW wave.
 QuantBot's airlift raids (carryalls dropping a few units on an enemy target) are listed as
 they happen.
+UNIT TYPES, after ARMY COMBAT, gives each combat type since 0:00: built, alive and lost, enemy
+value destroyed, K/D by value and damage dealt; its share now of your army and queued units by
+value; and the share QuantBot's own build code would give it now (partner.unit_mix). That mix
+starts from QuantBot's opening shares; once your units have dealt 3,000 credits of damage it
+moves value toward the types that deal the most damage per credit lost. The state's
+unit_results holds the same per-type numbers. Steer each factory toward the types furthest
+below QuantBot's share, and away from those far above it.
 When the benchmark is enabled, its page shows how native QuantBot played this seat: its
 Construction Yards, Heavy Factories and their upgrades, Windtraps, refineries and harvesters by
 minute, when its first wave left, how many waves it sent, which units it built and what they
@@ -171,11 +179,12 @@ REPLACEMENTS_V2 = (
 QUANTBOT_BUILD = """**How QuantBot builds when it holds this seat.** In the native control game on the benchmark page, QuantBot's own build code holds this seat. These are its rules, read from its source: one working recipe, not an optimal target.
 - Each producer keeps one item queued at a time.
 - Construction Yards: it aims for clamp(max(min(credits / 4,000, 1 + harvesters / 8), 1 + credits / 10,000), 1, 8) yards, which is 8 while it holds 70,000 credits or more. Its Heavy Factories build MCVs toward that number while it holds at least 1,900 credits; the MCV needs Heavy Factory upgrade 1. In this seat only your `deploy` turns an MCV into a yard.
-- Heavy Factories: 1 + credits / 4,000, or two more than it has while three in four are busy and it holds 8,000 credits or more; held to max(harvesters / 3, 1 + (credits - 10,000) / 4,000), at most 24. While it holds 20,000 credits or more, the first two per yard come before other buildings. It adds none while its army is worth its military budget (`partner.military_budget`) or more. Each is upgraded to level 3 before it builds combat units.
-- Economy: about three harvesters per refinery, and another refinery whenever refineries x 3.5 is below harvesters. Its refineries go next to spice.
+- Heavy Factories: 1 + spendable credits / 4,000, where spendable credits are your credits less `committed_credits` (the unpaid cost of queued orders), or two more than it has while three in four are busy and it holds 8,000 spendable credits or more; held to max(harvesters / 3, 1 + (spendable credits - 10,000) / 4,000), at most 24. While it holds 20,000 credits or more, the first two per yard come before other buildings. It adds none while its army is worth the budget its build pass plans against (`partner.planning_budget`) or more; on Brutal with a unit-count override that budget rolls above the army. Each is upgraded to level 3 before it builds combat units.
+- Economy: about three harvesters per refinery, and another refinery whenever refineries x 3.5 is below harvesters. Its refineries go next to spice, and each new refinery brings one harvester. Its factories build a harvester only while its army is worth at least twice what its harvesters cost, queued ones included (equal on Brutal when its team is not outnumbered), or while it has fewer than two harvesters or its army has reached `partner.planning_budget`; otherwise they build combat units, so its first army grows with its economy.
 - Repair Yards: one early, then one per 25 combat units.
 - Upgrades: Construction Yard to 1 at once and to 2 for Rocket Turrets; Light Factory to 1; High Tech Factory to 1 for Ornithopters.
-- Starting units by value before House IX: Siege Tank 31%, Launcher 20%, Quad 20%, Trike 15%, Tank 14%. With House IX and High Tech Factory level 1: Sonic Tank 22%, Siege Tank 20%, Launcher, Quad and Ornithopter 13% each, Trike 10%, Tank 9%. It then moves value toward the types whose kills and damage outweigh their losses and toward counters of the strongest enemy army; the benchmark's unit line shows what the native control built and killed. Launchers get at least 20% while enemy aircraft are visible.
+- Starting units by value before House IX: Siege Tank 31%, Launcher 20%, Quad 20%, Trike 15%, Tank 14%. With House IX and High Tech Factory level 1: Sonic Tank 22%, Siege Tank 20%, Launcher, Quad and Ornithopter 13% each, Trike 10%, Tank 9%. It then moves value toward the types whose kills and damage outweigh their losses and toward counters of the strongest enemy army; the benchmark's unit line shows what the native control built and killed. Launchers get at least 20% while enemy aircraft are visible. `partner.unit_mix` gives the shares its code sets now from your own units' results (`target_bps` per type), and INTELLIGENCE's UNIT TYPES block compares them with your army. Each factory builds the affordable type furthest below its share of army value plus spendable credits; when none is below, the type least over its share once this unit is counted, so the mix never idles a factory.
+- Light and High Tech Factories: one of each, then another only while none is pending, three in four of that type are busy, the light vehicles' share of the funded army (army value plus spendable credits, up to `partner.planning_budget`) is short by at least a Light Factory's price (High Tech: the Ornithopter share by one Ornithopter, with budget room for it), and spendable credits cover the factory with 1,000 to spare (High Tech: and the Ornithopter).
 - Later: a Starport, House IX, a Palace once it holds 5,000 credits, and Rocket Turrets up to 1 + producers / 3.
 - It lays slabs under each building, repairs every damaged yard and producer at once, and keeps few Windtraps.
 """
@@ -798,6 +807,7 @@ class Intelligence:
         lines += self.quantbot(state)
         if self.revision > 1:
             lines += self.army_combat(state, past)
+            lines += self.unit_types(state)
         point = series_point(state)
         metrics = dict(seconds=round(seconds), credits=round(economy.get('credits', 0)), income=income,
                        harvesters=economy.get('harvesters'), refineries=economy.get('refineries'), army_value=army,
@@ -1024,6 +1034,62 @@ class Intelligence:
         if native is not None:
             lines.append(f"Native QuantBot by {clock(point['seconds'])}: {exchange_text(native, damage=False)}; "
                          f"ground waves {number(point.get('waves'))}.")
+        return lines
+
+    def unit_types(self, state):
+        """informed-v2: each combat type's record since 0:00 beside the share of army value QuantBot's mix gives it now."""
+        results = state.get('unit_results') or {}
+        mix = (state.get('partner') or {}).get('unit_mix') or {}
+        targets = {slot['item']: slot for slot in mix.get('slots') or () if slot['available']} if mix.get('ready') else {}
+        if not results and not targets:
+            return []
+        held = Counter({int(key): row['alive_value'] for key, row in results.items()})
+        for builder in state.get('builders') or ():
+            if builder['item'] != CONSTRUCTION_YARD:
+                for order in builder.get('queue') or ():
+                    if order['item'] in self.combat:
+                        held[order['item']] += order.get('cost') or 0
+        # Shares count the types QuantBot's mix covers (vehicles and aircraft), as its own production does.
+        shared = set(targets) or set(held)
+        total = sum(held[item] for item in shared)
+
+        def percent(share):
+            return '-' if share is None else f'{share:.0%}'
+
+        lines = ['UNIT TYPES (your combat units since 0:00; "Army now" is the share of your army and queued units by '
+                 'value; "QuantBot" is the share its own build code would give the type now, from these results; '
+                 '"Score" is its measure of a type, credited damage per credit lost):',
+                 '| Type | Built | Alive | Lost | Value lost | Value destroyed | K/D by value | Damage dealt | Score '
+                 '| Army now | QuantBot |', '|' + '---|' * 11]
+        rows, gaps = [], []
+        for item in {int(key) for key in results} | set(targets):
+            row, slot = results.get(str(item)) or {}, targets.get(item)
+            share = held[item] / total if total and item in shared else None
+            target = slot['target_bps'] / 10000 if slot else None
+            if share is not None and target is not None:
+                gaps.append((target - share, self.name(item), share, target))
+            lost, killed = row.get('lost_value') or 0, row.get('killed_value') or 0
+            score = f"{slot['score'] / 1e6:.2f}" if slot else '-'
+            rows.append(((-target if slot else 1, -lost, item),
+                         f"| {self.name(item)} | {number(row.get('built') or 0)} | {number(row.get('alive') or 0)} | "
+                         f"{number(row.get('lost') or 0)} | {number(lost)} | {number(killed)} | {kd_ratio(killed, lost)} | "
+                         f"{number(row.get('damage_value') or 0)} | {score} | {percent(share)} | {percent(target)} |"))
+        lines += [text for _, text in sorted(rows)]
+        if not targets:
+            return lines + ["QuantBot's mix has no type yet: none of your factories can build one."]
+        text = ("QuantBot's mix is learning from these results" if mix.get('learning') else
+                "QuantBot's mix is still its starting mix: it learns once your units have dealt 3,000 credits of damage")
+        if mix.get('anti_air_floor_bps'):
+            text += f"; Launchers keep at least {percent(mix['anti_air_floor_bps'] / 10000)} while enemy aircraft are visible"
+        lines.append(text + '.')
+        under = [f'{name} {percent(share)} of {percent(target)}' for gap, name, share, target in sorted(gaps, reverse=True)[:3]
+                 if gap >= 0.05]
+        over = [f'{name} {percent(share)} for {percent(target)}' for gap, name, share, target in sorted(gaps)[:3]
+                if gap <= -0.05]
+        if under:
+            lines.append('Furthest below its share: ' + '; '.join(under) + '.')
+        if over:
+            lines.append('Furthest above its share: ' + '; '.join(over) + '.')
         return lines
 
     def combat_page(self, state, heading):

@@ -229,12 +229,16 @@ the shipped prompt and state, nor with each other.
   In 1.5.0 and 1.6.0 one leftover fighting unit kept the house alive.
 - **Builder guidance (1.7.0, `informed-v2`)**: the Refinery sites offered to the seat are legal
   sites near spice, best first (nearer spice, more spice tiles touched, nearer the yard), as
-  QuantBot ranks its own; INTELLIGENCE shows each producer type's upgrade levels; the manual adds
-  QuantBot's own build rules (yards, Heavy Factories, refineries, Repair Yards, upgrades, unit mix)
-  and what a power shortage costs; the benchmark adds Construction Yards, Heavy Factories and those
-  at upgrade 3, Windtraps, and the units the native control built with their kills.
-  [quant_builder.py](../../tools/dune-bench/quant_builder.py) plays the same rules through
-  `--command` without a model: a scripted research harness, never a ranked entry.
+  QuantBot ranks its own; INTELLIGENCE shows each producer type's upgrade levels and, in UNIT TYPES,
+  each combat type's results since 0:00 (also `unit_results` in the state) beside the share of army
+  value QuantBot's own unit mix would give it now (`partner.unit_mix`, planned by QuantBot's code from
+  the seat's own results) and the army budget QuantBot's build pass plans against
+  (`partner.planning_budget`); the manual adds QuantBot's own build rules (yards, Heavy Factories,
+  Light and High Tech lanes, refineries, Repair Yards, upgrades, unit mix) and what a power shortage costs; the benchmark adds
+  Construction Yards, Heavy Factories and those at upgrade 3, Windtraps, and the units the native
+  control built with their kills. [quant_builder.py](../../tools/dune-bench/quant_builder.py) plays
+  those rules, less the three its docstring names, and fields that mix through `--command` without a
+  model: a scripted research harness, never a ranked entry.
 - **Grading (`scoring: "survival_series"`)**: strict lexicographic order — **Win** (earlier round
   beats later round: `R1 > R2 > R3 > R4 > R5`, faster win clock breaks ties) > **Draw** (survived
   full 90:00) > **Loss** (longest survival duration `simulated_seconds`) > **Reply failure** (`0s`).
