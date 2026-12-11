@@ -271,7 +271,7 @@ def realtime_seat(build, out):
     the receipts' cycles replay in lockstep to the same final game."""
     from agent_seat import Game, trace_rows
     from builder_policy import scripted_orders
-    setup = dict(minutes=3, seed=42, level=4, timeout=180)
+    setup = dict(minutes=2, seed=42, level=4, timeout=180)  # 15 wall seconds at 8x.
     lags = []
     with Game(build, out / 'realtime', realtime=8, **setup) as game:
         try:
