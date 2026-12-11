@@ -54,7 +54,7 @@ identities. Later notes/index commits leave the native recording source unchange
 | `core` | 8 | Legacy | Original generated64/7301 Hard/Brutal ladder, unchanged `5311` cadence |
 | `standard` | 40 | Default | Core8 + other generated maps8 + harder starts16 + authored8 |
 | `full` | 144 | Ranked | All 48 generated maps + 48 harder starts + 48 admitted authored cells |
-| `all-against-atreides` | 5 | Ranked (survival series) | 5-round informed adaptive custom map (`5P - 128x128 - All against Atreides`), 90-minute draw limit, no fog of war, `informed-v2` seat (manual, per-turn intelligence with the army's combat record, early-attack order, decision journal, same-turn order correction), multi-round reflection memory, early-stop on win; from 1.7.0 the seat loses as soon as its last building is destroyed (1.6.0 and 1.7.0; 1.5.0 used `informed-v1`) |
+| `all-against-atreides` | 5 | Ranked (survival series) | 5-round informed adaptive custom map (`5P - 128x128 - All against Atreides`), 90-minute draw limit, no fog of war, `informed-v2` seat (manual, per-turn intelligence with the army's combat record, early-attack order, decision journal, same-turn order correction), multi-round reflection memory, early-stop on win; from 1.7.0 the seat loses as soon as its last building is destroyed; from 1.8.0 its Construction Yards plan each building's concrete first (1.6.0 to 1.8.0; 1.5.0 used `informed-v1`) |
 
 A tier is a list of explicit manifest cells, not an implementation-dependent
 Cartesian expansion. Smoke is **not** a shortened core result and contributes no
@@ -171,7 +171,7 @@ sensitivity. It is not a faction mirror or a general skill ranking. Canonical
 observer references are recorded independently; an old human result is never
 retroactively relabelled observer.
 
-### All against Atreides: 5-round informed adaptive survival series (1.5.0, 1.6.0, 1.7.0)
+### All against Atreides: 5-round informed adaptive survival series (1.5.0 to 1.8.0)
 
 The bundled `5P - 128x128 - All against Atreides` custom map, vanilla, with the frozen game
 options in `benchmarks/dune-bench/options/all-against-atreides.ini` (manifest `game_options`,
@@ -180,7 +180,7 @@ path and SHA-256), fog of war off and map explored from second 0. The model buil
 (`fighter_difficulty`). Harkonnen, Ordos, Fremen and Sardaukar play as AI Player Hard on one team
 with 500 credits each and their authored bases (`roster`).
 
-Suites 1.5.0 to 1.7.0 play the series for **up to 5 rounds** (`all-against-atreides-90m-r1..r5`,
+Suites 1.5.0 to 1.8.0 play the series for **up to 5 rounds** (`all-against-atreides-90m-r1..r5`,
 `time_limit_seconds: 5400`, 90-minute draw limit) with the informed seat: cadence `informed-v1` in
 1.5.0, `informed-v2` from 1.6.0. Their scores are not comparable with 1.4.0, where the model saw only
 the shipped prompt and state, nor with each other.
@@ -227,6 +227,10 @@ the shipped prompt and state, nor with each other.
   other than walls and parks is destroyed, even with combat units left, so a loss's survival time is
   the moment that building fell. A start without buildings counts only once the seat has owned one.
   In 1.5.0 and 1.6.0 one leftover fighting unit kept the house alive.
+- **Concrete first (1.8.0, `concrete_first`)**: the seat house's Construction Yard Concrete first
+  switch is on, so each building the seat plans gets the slabs its footprint lacks planned ahead of
+  it in the same yard and stands at full health once placed, as the native game's buildings do.
+  Before 1.8.0 the seat planned slabs itself or placed buildings off concrete, below full health.
 - **Builder guidance (1.7.0, `informed-v2`)**: the Refinery sites offered to the seat are legal
   sites near spice, best first (nearer spice, more spice tiles touched, nearer the yard), as
   QuantBot ranks its own; INTELLIGENCE shows each producer type's upgrade levels and, in UNIT TYPES,
@@ -649,6 +653,13 @@ manifests are immutable; retain the full manifest SHA-256 with each result.
   factories' spending income covers, the manual adds QuantBot's own build rules, how queues, credits
   and harvesters limit production and the cost of a power shortage, and the benchmark adds yards,
   Heavy Factories by upgrade, Windtraps and the control's unit mix.
+- **1.8.0:** the `all-against-atreides` cells set `concrete_first`: the seat's Construction Yards plan
+  the slabs each planned building lacks ahead of it, so its buildings stand at full health. Between
+  rounds the combat page sets what native QuantBot built and killed of each unit type beside the
+  seat's, the benchmark page adds the control's army share by value per type, and the reflection
+  rules make each claim about the opening, economy, factories or unit mix cite the native game or a
+  round whose numbers beat it. Its scores are not comparable with 1.7.0. Every 1.0.0 cell and the All
+  against Atreides control records are unchanged: the switch only plans concrete for the seat's plans.
 
 City mode needs an audited owned economy/roads/connectivity/workforce state and
 appropriate native management orders. The generator's city selector alone is not

@@ -151,7 +151,8 @@ def run_seat(cell, directory, args, Game):
               scenario_sides=roster_without_swap(cell), skirmish=skirmish, custom_map=custom,
               game_options=args.source_root / cell['game_options']['path'] if 'game_options' in cell else None,
               timeout=args.timeout, extra_args=['--prebuilt-probe', str(args.prebuilt_probe)],
-              loss_on_last_building=cell.get('loss_on_last_building', False)) as game:
+              loss_on_last_building=cell.get('loss_on_last_building', False),
+              concrete_first=cell.get('concrete_first', False)) as game:
         save(directory / 'initial-state.json', game.state)
         capabilities = game.request('get_capabilities')
         rules = {key: capabilities[key] for key in ('plan_building_sites', 'quantbot_ai_plan_building')}
