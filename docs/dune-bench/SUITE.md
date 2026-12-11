@@ -244,8 +244,8 @@ the shipped prompt and state, nor with each other.
   how queues, credits and harvesters limit production, and what a power shortage costs; the benchmark adds
   Construction Yards, Heavy Factories and those at upgrade 3, Windtraps, and the units the native
   control built with their kills. [quant_builder.py](../../tools/dune-bench/quant_builder.py) plays
-  those rules, less the three its docstring names, and fields that mix through `--command` without a
-  model: a scripted research harness, never a ranked entry.
+  those rules on the native control's timeline (its docstring gives it) and fields QuantBot's own mix
+  through `--command` without a model: a scripted research harness, never a ranked entry.
 - **Grading (`scoring: "survival_series"`)**: strict lexicographic order — **Win** (earlier round
   beats later round: `R1 > R2 > R3 > R4 > R5`, faster win clock breaks ties) > **Draw** (survived
   full 90:00) > **Loss** (longest survival duration `simulated_seconds`) > **Reply failure** (`0s`).
