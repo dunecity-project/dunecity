@@ -11,12 +11,95 @@ static void requireLocalArt(bool ok, const char* message) {
     if(!ok) throw std::runtime_error(message);
 }
 
+#include <Game.h>
+#include <House.h>
+#include <Map.h>
+#include <ScreenBorder.h>
+#include <mod/Dune2RTerrainOptions.h>
+#include <units/UnitBase.h>
+
+// Real custom mission and movement command, using the disposable editor profile.
+void runLocalTerrainMission() {
+    auto& mods = ModManager::instance();
+    requireLocalArt(mods.setActiveMod("Dune2R"), "Mission test cannot select Dune2R");
+    pGFXManager->setDune2RVisualsEnabled(true);
+    std::string error;
+    requireLocalArt(saveDune2RTerrainOptions({false, 0, 100, 0}, error), "Cannot isolate interaction playback");
+    settings.general.playerName = "Host";
+    std::ifstream map(std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()
+        / "data/maps/multiplayer/2P - 51x31 - 1v1 - Habbanya-Autumn.ini");
+    std::string bytes((std::istreambuf_iterator<char>(map)), std::istreambuf_iterator<char>());
+    requireLocalArt(!bytes.empty(), "Missing mission fixture");
+    auto game = std::make_unique<Game>();
+    currentGame = game.get();
+    GameInitSettings init("local-art.ini", bytes, "Terrain test", true, settings.gameOptions);
+    GameInitSettings::HouseInfo humans(HOUSE_ATREIDES, 1), enemies(HOUSE_HARKONNEN, 2);
+    humans.addPlayerInfo({"Host", "HumanPlayer"});
+    enemies.addPlayerInfo({"Enemy", "HumanPlayer"});
+    init.addHouseInfo(humans);
+    init.addHouseInfo(enemies);
+    game->initGame(init);
+    game->initializeGameLoop();
+    Coord start = Coord::Invalid();
+    for(int y = 4; y < currentGameMap->getSizeY() - 4 && !start.isValid(); ++y) {
+        for(int x = 4; x < currentGameMap->getSizeX() - 6 && !start.isValid(); ++x) {
+            bool empty = true;
+            for(int j = y - 1; j <= y + 1; ++j) for(int i = x - 1; i <= x + 3; ++i)
+                empty &= !currentGameMap->getTile(i, j)->hasAGroundObject();
+            if(empty) start = Coord(x, y);
+        }
+    }
+    requireLocalArt(start.isValid(), "Cannot place mission test tank");
+    for(int y = start.y - 1; y <= start.y + 1; ++y)
+        for(int x = start.x - 1; x <= start.x + 3; ++x) currentGameMap->getTile(x, y)->setType(Terrain_Rock);
+    auto* tank = pLocalHouse->createUnit(Unit_Tank, true);
+    tank->deploy(start);
+    screenborder->setNewScreenCenter(start * TILESIZE);
+    currentGameMap->viewMap(HOUSE_ATREIDES, start, 6);
+    SDL_Delay(400);
+    game->drawScreen();
+    tank->doMove2Pos(Coord(start.x + 2, start.y), true);
+    for(int tick = 0; tick < 500 && tank->getLocation() == start; ++tick) game->updateGameState();
+    const auto tile = tank->getLocation();
+    requireLocalArt(tile != start, "Mission tank did not cross into gravel");
+    const int mask = currentGameMap->getTile(tile)->getTerrainTile() - Tile::TerrainTile_Rock;
+    const SDL_Rect sample{0, 0, 32, 32};
+    const auto pixels = [&](bool playback) {
+        std::array<Uint32, 32 * 32> result{};
+        requireLocalArt(pGFXManager->drawEnhancedTerrain(Terrain_Rock, mask, sample, tile.x, tile.y, playback),
+                    "Mission gravel failed to render");
+        requireLocalArt(SDL_RenderReadPixels(renderer, &sample, SDL_PIXELFORMAT_RGBA32, result.data(), 128) == 0,
+                    "Cannot inspect mission gravel");
+        return result;
+    };
+    SDL_Delay(230);
+    pGFXManager->beginEnhancedTerrainFrame();
+    requireLocalArt(pixels(true) != pixels(false), "A real tank crossing did not move gravel");
+    pGFXManager->endEnhancedTerrainFrame();
+    screenborder->setNewScreenCenter(Coord(currentGameMap->getSizeX()-1, currentGameMap->getSizeY()-1) * TILESIZE);
+    game->drawScreen();
+    screenborder->setNewScreenCenter(tile * TILESIZE);
+    pGFXManager->beginEnhancedTerrainFrame();
+    requireLocalArt(pixels(true) == pixels(false), "Offscreen gravel resumed on camera return");
+    pGFXManager->endEnhancedTerrainFrame();
+    game.reset();
+    currentGame = nullptr;
+    pLocalPlayer = nullptr;
+    pLocalHouse = nullptr;
+    SDL_Log("LOCAL_ART_MISSION_PASS: tank crossing and camera return");
+}
+
 int runDune2RLocalArtProbe() {
     auto& mods = ModManager::instance();
     const auto previousMod = mods.getActiveModName();
     requireLocalArt(mods.setActiveMod("Dune2R"), "Cannot select Dune2R for the local editor");
     pGFXManager->reloadEnhancedUnitMounts();
+    SDL_Rect offSample{0, 0, 32, 32};
     const bool previousVisuals = pGFXManager->isDune2RVisualsEnabled();
+    pGFXManager->setDune2RVisualsEnabled(false);
+    SDL_Delay(400);
+    requireLocalArt(!pGFXManager->drawEnhancedTerrain(Terrain_Rock, 15, offSample, 0, 0, true),
+                    "Enhanced terrain drew with the visual toggle off");
     pGFXManager->setDune2RVisualsEnabled(true);
     SDL_Delay(400);
     pGFXManager->prepareMissionGraphics();
@@ -145,6 +228,7 @@ int runDune2RLocalArtProbe() {
     }
     requireLocalArt(pGFXManager->isDune2RVisualsEnabled() == previousVisuals, "Editor changed the visual preference");
     requireLocalArt(Workshop::store().list("mod").size() == revisions, "Local import captured publishable Workshop content");
+    runLocalTerrainMission();
     requireLocalArt(mods.setActiveMod(previousMod), "Cannot restore the editor probe's previous mod");
     pGFXManager->reloadEnhancedUnitMounts();
     for(const char* mod : {"vanilla", "dunecity"}) {

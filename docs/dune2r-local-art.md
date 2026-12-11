@@ -24,4 +24,4 @@ Open **Terrain Options** in the local editor. Class selection gives each eligibl
 
 The game prepares terrain stills and atlases, unit sprites and imported building pages before play. The existing optional cinematic building packages retain their bounded streaming cache. Terrain masks use north/east/south/west bits 1/2/4/8. The supplied 192-pixel art preserves the outer 16 pixels in every frame, including the transition back to the still.
 
-Run python scripts/check-dune2r-terrain.py for PNG validation and the dune2r_local_art CTest scenario for local import, scaling, terrain rendering and mod isolation.
+Run `python scripts/check-dune2r-terrain.py` to validate the bundled PNGs. With a native build configured for scenarios, run `ctest --test-dir build -R dune2r_local_art --output-on-failure` to exercise local import and scaling, tank movement over gravel, and mod isolation.
