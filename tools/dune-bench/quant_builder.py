@@ -25,15 +25,20 @@ QuantBot won:
   and Trikes (native r1 by 7:00: Siege 14, Launcher 8, Tank 1, Quad 25, Trike 0). A factory builds the
   affordable type furthest below its planned share; with every share met, a Heavy Factory builds the type
   least over its share and the other factories wait.
+- Factories, Repair Yards and Rocket Turrets take the offered site nearest the closest enemy base (in 8-tile
+  bands, then the most open ground), as native's base grows toward the front: in r1 its Heavy Factories run
+  west along the top edge from 50,0 and its yards stand at x 41-49, toward Ordos. Other buildings take the
+  most open ground; refineries keep the seat's spice ranking.
 The slabs a yard lays for a building (Concrete first) do not count against its two queued buildings. A plan
 blocked for 20 seconds moves to another offered site or is cancelled. QuantBot keeps the army and launches
 the waves.
 
     tools/dune-bench/harness.py informed-v2 ... --informed 2 --preset builder --strategy direct \\
-        --concrete-first --command "python3 tools/dune-bench/quant_builder.py" --model quant-builder-v9
+        --concrete-first --command "python3 tools/dune-bench/quant_builder.py" --model quant-builder-v10
 """
 
 import json
+import math
 import re
 import sys
 import traceback
@@ -69,6 +74,10 @@ ARMY_PER_HARVESTER, ARMY_PER_REPAIR = 600, 12000
 NATIVE_HARVESTERS = ((300, 3), (360, 16), (420, 28), (480, 42), (540, 58), (600, 66), (660, 82), (720, 89), (780, 100))
 # Harvested credits banked before another busy factory is added: Light and High Tech, and Heavy.
 LANE_CREDITS, SURPLUS_CREDITS = 8000, 15000
+# Enemy bases in the informed intelligence ("- Ordos: ...; base [11,83] 89 tiles SW."); sites for FRONT_ITEMS
+# are ranked by their distance to the closest one in FRONT_BAND-tile bands.
+ENEMY_BASE = re.compile(r'^- \w+:.*?base \[(\d+),(\d+)\] (\d+) tiles', re.M)
+FRONT_ITEMS, FRONT_BAND = FACTORIES | {REPAIR, ROCKET_TURRET}, 8
 
 
 def native_harvesters(seconds):
@@ -132,6 +141,9 @@ class Turn:
         self.army_value = sum(row.get('value', 0) for item, row in self.army.items() if item not in NONCOMBAT)
         self.opening = self.now < OPENING_SECONDS and self.count(YARD) < self.yard_target()
         self.late = self.army_value >= LATE_ARMY or self.now >= LATE_SECONDS
+        bases = sorted((int(match[3]), int(match[1]), int(match[2]))
+                       for match in ENEMY_BASE.finditer(state.get('intelligence') or ''))
+        self.front = bases[0][1:] if bases else None
 
     # Counts include queued items and this turn's orders.
     def count(self, item):
@@ -355,13 +367,19 @@ class Turn:
         return False
 
     def site(self, yard, item, sites):
-        """An offered site clear of this turn's plans; refineries keep the seat's spice ranking."""
+        """An offered site clear of this turn's plans: toward the front for FRONT_ITEMS, then open ground;
+        refineries keep the seat's spice ranking."""
         best = None
         for index, at in enumerate(sites):
             if any(tile in self.tiles for tile in self.box(item, at)) \
                     or order_key({'op': 'plan', 'builder': yard['id'], 'item': item, 'at': at}) in self.rejected:
                 continue
-            rank = (0 if item == REFINERY else self.crowding(item, at), index)
+            if item == REFINERY:
+                rank = (0, 0, index)
+            else:
+                band = 0 if self.front is None or item not in FRONT_ITEMS \
+                    else int(math.dist(at, self.front)) // FRONT_BAND
+                rank = (band, self.crowding(item, at), index)
             if best is None or rank < best[0]:
                 best = rank, at
         return None if best is None else list(best[1])
