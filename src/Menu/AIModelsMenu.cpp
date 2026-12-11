@@ -486,10 +486,10 @@ void AIModelsMenu::showModels() {
 void AIModelsMenu::updateName() {
     const Provider* provider = selectedProvider();
     if(nameEdited || provider == nullptr) return;
-    // A program's name with its model; otherwise the model's last part.
+    // A program's name, with its model once one is chosen; otherwise the model's last part.
     const std::string model = trim(modelTextBox.getText());
-    std::string name = provider->name;
-    if(!model.empty() && provider->kind == "program") name += " " + model;
+    std::string name;
+    if(provider->kind == "program") name = model.empty() ? provider->name : provider->name + " " + model;
     else if(!model.empty() && model.back() != '/') name = model.substr(model.rfind('/') + 1);
     std::string allowed;
     for(const char c : name) {
@@ -510,6 +510,8 @@ void AIModelsMenu::onProviderChange() {
     showModels();
     updateName();
     hintText.setText(provider != nullptr ? provider->hint : std::string());
+    // What the last provider answered does not apply to this one.
+    showStatus({}, false);
     relayout = true;
     // Ask for the models at once when nothing more is needed to reach the provider.
     const bool ready = (usesServer(kind) && !trim(serverTextBox.getText()).empty())
