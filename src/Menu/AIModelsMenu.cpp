@@ -261,14 +261,16 @@ void AIModelsMenu::layoutControls() {
     const int hintHeight = std::clamp(textViewHeight(hintText.getText(), rightWidth, 12), line + 4, 2 * line + 4);
     place(&hintText, rightX, y, rightWidth, hintHeight);
     y += hintHeight + 4;
-    // A subscription's sign-in buttons, each as wide as its text; without room beside the label they
-    // take its place.
+    // A subscription's sign-in buttons, each as wide as its text in the 16 px lettering of a 26 px button
+    // (getMinimumSize() is the 12 px text plus 12). Without room beside the label they take its place; with
+    // too little room they narrow by one share, so their lettering stays one size.
     const std::size_t shown = provider != nullptr ? std::min(provider->buttons.size(), maxAccountButtons) : 0;
     if(shown > 0) {
         std::array<int, maxAccountButtons> widths{};
-        int total = 4 * static_cast<int>(shown - 1);
+        const int gaps = 4 * static_cast<int>(shown - 1);
+        int total = gaps;
         for(std::size_t i = 0; i < shown; ++i) {
-            widths[i] = accountButtons[i].getMinimumSize().x + 8;
+            widths[i] = (accountButtons[i].getMinimumSize().x - 12) * 4 / 3 + 16;
             total += widths[i];
         }
         const bool labelled = total <= fieldWidth;
@@ -276,7 +278,7 @@ void AIModelsMenu::layoutControls() {
         int buttonX = labelled ? fieldX : rightX;
         const int room = x + w - buttonX;
         for(std::size_t i = 0; i < shown; ++i) {
-            const int span = total <= room ? widths[i] : (room - 4 * static_cast<int>(shown - 1)) / static_cast<int>(shown);
+            const int span = total <= room ? widths[i] : widths[i] * (room - gaps) / (total - gaps);
             place(&accountButtons[i], buttonX, y, span, 26);
             buttonX += span + 4;
         }
