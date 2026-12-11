@@ -27,6 +27,13 @@
 #include <FileClasses/FileManager.h>
 #include <FileClasses/INIFile.h>
 #include <mod/ModManager.h>
+#include <Game.h>
+#include <House.h>
+#include <Map.h>
+#include <ScreenBorder.h>
+#include <mod/Dune2RLocalImport.h>
+#include <mod/Dune2RLocalPack.h>
+#include <misc/Dune2RClassicSprite.h>
 #include <FileClasses/TextManager.h>
 #include <FileClasses/FontManager.h>
 #include <FileClasses/PictureFactory.h>
@@ -59,6 +66,8 @@
 #include <fstream>
 #include <memory>
 #include <string_view>
+#include <cstring>
+#include <iterator>
 
 namespace {
 
@@ -4859,6 +4868,7 @@ void GFXManager::invalidateAllSpriteTextures() {
     enhancedUnitManifestsLoaded = false;
     enhancedBuildingDefinitions.clear();
     enhancedTerrainDefinitions.clear();
+    resetEnhancedTerrainGraphics();
     enhancedWorldManifestsLoaded = false;
     duneCityBuildingDefinitions.clear();
     duneCityBuildingManifestsLoaded = false;
@@ -7735,6 +7745,7 @@ void GFXManager::loadEnhancedUnitManifests() {
     }
     enhancedUnitManifestsLoaded = true;
     enhancedUnitDefinitions.clear();
+    enhancedLocalUnitScales.clear();
 
     if(!ModManager::instance().isInitialized()) {
         return;
@@ -7745,14 +7756,13 @@ void GFXManager::loadEnhancedUnitManifests() {
         return;
     }
 
-    const std::filesystem::path unitsRoot =
-        std::filesystem::path(ModManager::instance().getModPath(activeMod))
-        / "graphics_hd" / "units";
-    if(!std::filesystem::is_directory(unitsRoot)) {
-        return;
+    const auto hd = std::filesystem::path(ModManager::instance().getModPath(activeMod)) / "graphics_hd";
+    auto packs = ModManager::instance().usesDune2RRemasterPresentation()
+        ? dune2RLocalPackDirectories() : std::vector<std::filesystem::directory_entry>{};
+    if(std::filesystem::is_directory(hd / "units")) {
+        for(const auto& pack : std::filesystem::directory_iterator(hd / "units")) packs.push_back(pack);
     }
-
-    for(const auto& entry : std::filesystem::directory_iterator(unitsRoot)) {
+    for(const auto& entry : packs) {
         if(!entry.is_directory()) {
             continue;
         }
@@ -7794,7 +7804,7 @@ void GFXManager::loadEnhancedUnitManifests() {
 
                     const std::filesystem::path atlasPath =
                         std::filesystem::weakly_canonical(entry.path() / atlasName);
-                    if(!isPathInside(atlasPath, unitsRoot)
+                    if(!isPathInside(atlasPath, entry.path())
                        || !std::filesystem::is_regular_file(atlasPath)) {
                         SDL_Log("GFXManager: Enhanced atlas '%s' is missing or outside its mod",
                                 atlasPath.string().c_str());
@@ -7839,6 +7849,55 @@ void GFXManager::loadEnhancedUnitManifests() {
                     manifestPath.string().c_str(), e.what());
         }
     }
+
+    // Local profile slots override only their selected animation, never a pack.
+    try {
+        Dune2RLocalImport::Store local(Dune2RLocalImport::userRoot());
+        for(const auto& slot : local.load()) {
+            const auto stateIt = std::find(kEnhancedStateNames.begin(), kEnhancedStateNames.end(), slot.state);
+            const auto state = static_cast<EnhancedUnitState>(stateIt - kEnhancedStateNames.begin());
+            if(slot.scale != 0) {
+                enhancedLocalUnitScales.emplace(
+                    enhancedRenderModeKey(slot.itemId, slot.houseId, state, slot.direction), slot.scale);
+            }
+            if(slot.image.empty()) continue;
+            auto definition = std::find_if(enhancedUnitDefinitions.begin(), enhancedUnitDefinitions.end(),
+                [&](const auto& value) { return value.itemID == slot.itemId && value.houseID == slot.houseId; });
+            if(definition == enhancedUnitDefinitions.end()) {
+                EnhancedUnitDefinition value;
+                value.itemID = slot.itemId;
+                value.houseID = slot.houseId;
+                value.sourceUnit = "Local unit " + std::to_string(slot.itemId);
+                value.baseWidth = D2_TILESIZE;
+                value.baseHeight = D2_TILESIZE;
+                if(const auto* art = dune2RClassicSprite(slot.itemId)) {
+                    const auto* sheet = objPic[art->base][HOUSE_HARKONNEN][0].get();
+                    if(sheet && art->columns > 0 && art->rows > 0) {
+                        value.baseWidth = std::max(1, sheet->w / art->columns);
+                        value.baseHeight = std::max(1, sheet->h / art->rows);
+                    }
+                }
+                const auto shared = std::find_if(enhancedUnitDefinitions.begin(), enhancedUnitDefinitions.end(),
+                    [&](const auto& existing) { return existing.itemID == slot.itemId && existing.houseID == -1; });
+                if(shared != enhancedUnitDefinitions.end()) {
+                    value.baseWidth = shared->baseWidth;
+                    value.baseHeight = shared->baseHeight;
+                    value.scale = shared->scale;
+                }
+                enhancedUnitDefinitions.push_back(std::move(value));
+                definition = std::prev(enhancedUnitDefinitions.end());
+            }
+            EnhancedUnitAnimation animation;
+            animation.atlasPath = local.imagePath(slot).string();
+            animation.localImage = true;
+            animation.localWidth = slot.width;
+            animation.localHeight = slot.height;
+            definition->animations.insert_or_assign(
+                enhancedAnimationKey(state, slot.direction), std::move(animation));
+        }
+    } catch(const std::exception& e) {
+        SDL_Log("GFXManager: Could not load local unit sprites: %s", e.what());
+    }
 }
 
 void GFXManager::loadEnhancedWorldManifests() {
@@ -7849,20 +7908,22 @@ void GFXManager::loadEnhancedWorldManifests() {
     enhancedWorldManifestsLoaded = true;
     enhancedBuildingDefinitions.clear();
     enhancedTerrainDefinitions.clear();
+    resetEnhancedTerrainGraphics();
 
     if(!ModManager::instance().isInitialized()
        || ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) != "Dune2R") {
         return;
     }
 
-    const std::filesystem::path unitsRoot =
-        std::filesystem::path(ModManager::instance().getModPath(ModManager::instance().getActiveModName()))
-        / "graphics_hd" / "units";
-    if(!std::filesystem::is_directory(unitsRoot)) {
-        return;
+    const auto hd = std::filesystem::path(ModManager::instance().getModPath(ModManager::instance().getActiveModName())) / "graphics_hd";
+    auto packs = ModManager::instance().usesDune2RRemasterPresentation()
+        ? dune2RLocalPackDirectories() : std::vector<std::filesystem::directory_entry>{};
+    for(const auto& folder : {hd / "terrain", hd / "units"}) {
+        if(std::filesystem::is_directory(folder)) {
+            for(const auto& pack : std::filesystem::directory_iterator(folder)) packs.push_back(pack);
+        }
     }
-
-    for(const auto& entry : std::filesystem::directory_iterator(unitsRoot)) {
+    for(const auto& entry : packs) {
         if(!entry.is_directory()) {
             continue;
         }
@@ -7880,28 +7941,43 @@ void GFXManager::loadEnhancedWorldManifests() {
                     SDL_Log("GFXManager: Skipping invalid terrain manifest %s",
                             tileManifestPath.string().c_str());
                 } else {
-                    bool complete = true;
                     for(int variant = 0; variant < 16; ++variant) {
+                        auto& visual = definition.variants[variant];
                         const std::string section = "Variant." + std::to_string(variant);
-                        const std::string imageName = manifest.getStringValue(section, "Image", "");
-                        const std::filesystem::path imagePath =
-                            std::filesystem::weakly_canonical(entry.path() / imageName);
-                        if(imageName.empty() || !isPathInside(imagePath, unitsRoot)
-                           || !std::filesystem::is_regular_file(imagePath)) {
-                            complete = false;
-                            break;
-                        }
-                        definition.variants[variant].imagePath = imagePath.string();
+                        auto assetPath = [&](const std::string& key) -> std::string {
+                            const auto name = manifest.getStringValue(section, key, "");
+                            if(name.empty()) return {};
+                            const auto path = std::filesystem::weakly_canonical(entry.path() / name);
+                            if(!isPathInside(path, entry.path()) || !std::filesystem::is_regular_file(path)) {
+                                SDL_Log("GFXManager: Invalid terrain asset %s in %s",
+                                        key.c_str(), tileManifestPath.string().c_str());
+                                return {};
+                            }
+                            return path.string();
+                        };
+                        visual.imagePath = assetPath("Image");
+                        auto animation = [&](const std::string& prefix, EnhancedTerrainAnimation& clip) {
+                            clip.atlasPath = assetPath(prefix + "Atlas");
+                            if(clip.atlasPath.empty()) return;
+                            clip.frameCount = manifest.getIntValue(section, prefix + "Frames", 0);
+                            clip.columns = manifest.getIntValue(section, prefix + "Columns", 1);
+                            clip.frameMs = manifest.getIntValue(section, prefix + "FrameMs", 100);
+                            if(clip.frameCount < 1 || clip.frameCount > 4096
+                               || clip.columns < 1 || clip.columns > 4096
+                               || clip.frameMs < 1 || clip.frameMs > 60000) {
+                                SDL_Log("GFXManager: Invalid terrain %s grid in %s [%s]",
+                                        prefix.c_str(), tileManifestPath.string().c_str(), section.c_str());
+                                clip = EnhancedTerrainAnimation{};
+                            }
+                        };
+                        animation("Ambient", visual.ambient);
+                        animation("Interaction", visual.interaction);
                     }
-                    if(complete) {
-                        enhancedTerrainDefinitions.push_back(std::move(definition));
-                        SDL_Log("GFXManager: Registered enhanced terrain type %d from %s",
-                                enhancedTerrainDefinitions.back().terrainType,
-                                tileManifestPath.string().c_str());
-                    } else {
-                        SDL_Log("GFXManager: Terrain manifest %s is missing a topology image",
-                                tileManifestPath.string().c_str());
-                    }
+                    // Partial mounts are valid: classic terrain supplies missing slots.
+                    enhancedTerrainDefinitions.push_back(std::move(definition));
+                    SDL_Log("GFXManager: Registered enhanced terrain type %d from %s",
+                            enhancedTerrainDefinitions.back().terrainType,
+                            tileManifestPath.string().c_str());
                 }
             } catch(const std::exception& e) {
                 SDL_Log("GFXManager: Failed to read terrain manifest %s: %s",
@@ -7916,6 +7992,7 @@ void GFXManager::loadEnhancedWorldManifests() {
         try {
             INIFile manifest(buildingManifestPath.string());
             EnhancedBuildingDefinition definition;
+            definition.localPack = !isPathInside(entry.path(), hd);
             definition.itemID = manifest.getIntValue("Building", "ItemID", -1);
             definition.houseID = manifest.getIntValue("Building", "HouseID", -1);
             definition.sourceUnit = manifest.getStringValue(
@@ -7955,7 +8032,7 @@ void GFXManager::loadEnhancedWorldManifests() {
                 animation.stillHeight = manifest.getIntValue(section, "StillHeight", animation.frameHeight);
                 animation.stillAnchorX = manifest.getIntValue(section, "StillAnchorX", animation.anchorX);
                 animation.stillAnchorY = manifest.getIntValue(section, "StillAnchorY", animation.anchorY);
-                if(!stillName.empty() && isPathInside(stillPath, unitsRoot)
+                if(!stillName.empty() && isPathInside(stillPath, entry.path())
                    && std::filesystem::is_regular_file(stillPath)
                    && animation.stillWidth > 0 && animation.stillWidth <= 2048
                    && animation.stillHeight > 0 && animation.stillHeight <= 2048) {
@@ -7976,7 +8053,7 @@ void GFXManager::loadEnhancedWorldManifests() {
                         section, "ChunkFrames." + suffix, 0);
                     chunk.columns = manifest.getIntValue(section, "Columns." + suffix, 0);
                     chunk.rows = manifest.getIntValue(section, "Rows." + suffix, 0);
-                    if(atlasName.empty() || !isPathInside(atlasPath, unitsRoot)
+                    if(atlasName.empty() || !isPathInside(atlasPath, entry.path())
                        || !std::filesystem::is_regular_file(atlasPath)
                        || chunk.firstFrame != coveredFrames || chunk.frameCount <= 0
                        || chunk.columns <= 0 || chunk.rows <= 0
@@ -8393,6 +8470,7 @@ void GFXManager::invalidateEnhancedUnitMountsIfChanged(bool force) {
     enhancedUnitManifestsLoaded = false;
     enhancedBuildingDefinitions.clear();
     enhancedTerrainDefinitions.clear();
+    resetEnhancedTerrainGraphics();
     enhancedWorldManifestsLoaded = false;
     enhancedUnitRenderModes.clear();
     enhancedRenderModesLoaded = false;
@@ -8430,41 +8508,205 @@ Uint32 GFXManager::getEnhancedUnitAnimationDuration(int itemID, int house,
     return 0;
 }
 
-bool GFXManager::drawEnhancedTerrain(int terrainType, int variant,
-                                     const SDL_Rect& destination) {
-    const Uint8 blend = getDune2RVisualBlend();
-    if(blend == 0 || variant < 0 || variant >= 16) {
-        return false;
+void GFXManager::resetEnhancedTerrainGraphics() {
+    enhancedTerrainImages.clear();
+    terrainGraphicsReady = false;
+    terrainFrameOpen = false;
+    terrainCandidates.clear();
+    terrainScheduler.reset(SDL_GetTicks());
+}
+
+bool GFXManager::loadEnhancedUnitTexture(EnhancedUnitAnimation& animation) {
+    if(animation.texture == nullptr) {
+        if(animation.loadAttempted) {
+            return false;
+        }
+        animation.loadAttempted = true;
+
+        sdl2::surface_ptr surface;
+        if(animation.localImage) {
+            try {
+                std::vector<unsigned char> pixels;
+                unsigned width = 0, height = 0;
+                Dune2RLocalImport::decodePNG(animation.atlasPath, pixels, width, height);
+                if(width != animation.localWidth || height != animation.localHeight) return false;
+                surface.reset(SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGBA32));
+                if(surface) {
+                    for(unsigned row = 0; row < height; ++row) {
+                        std::memcpy(static_cast<Uint8*>(surface->pixels) + row * surface->pitch,
+                                    pixels.data() + size_t(row) * width * 4, size_t(width) * 4);
+                    }
+                }
+            } catch(const std::exception& e) {
+                SDL_Log("GFXManager: Invalid local unit sprite: %s", e.what());
+                return false;
+            }
+        } else {
+            auto rwops = sdl2::RWops_ptr{ SDL_RWFromFile(animation.atlasPath.c_str(), "rb") };
+            surface = rwops ? LoadPNG_RW(rwops.get()) : nullptr;
+        }
+        if(!surface || surface->w % animation.columns != 0
+           || surface->h % animation.rows != 0) {
+            SDL_Log("GFXManager: Failed to load enhanced unit atlas %s",
+                    animation.atlasPath.c_str());
+            return false;
+        }
+        animation.texture = convertSurfaceToTexture(surface.get());
+        if(animation.texture == nullptr) {
+            return false;
+        }
     }
+
+    return true;
+}
+
+void GFXManager::prepareMissionGraphics() {
+    invalidateEnhancedUnitMountsIfChanged();
+    if(ModManager::instance().usesDune2RRemasterPresentation() && isDune2RVisualsEnabled()) {
+        preloadEnhancedTerrain();
+        terrainOptions = loadDune2RTerrainOptions();
+    }
+    terrainCandidates.clear();
+    terrainFrameOpen = false;
+    const auto now = SDL_GetTicks();
+    terrainScheduler.reset(now, now);
+}
+
+void GFXManager::preloadEnhancedTerrain() {
+    if(terrainGraphicsReady) return;
     loadEnhancedWorldManifests();
+    terrainGraphicsReady = true;
+    loadEnhancedUnitManifests();
+    for(auto& definition : enhancedUnitDefinitions) {
+        for(auto& slot : definition.animations) loadEnhancedUnitTexture(slot.second);
+    }
+    terrainOptions = loadDune2RTerrainOptions();
+    terrainScheduler.reset(SDL_GetTicks(), SDL_GetTicks());
+
+    // Mission loading, not tile drawing. Aliased topology slots share textures.
+    auto load = [&](const std::string& path) -> EnhancedTerrainImage* {
+        if(path.empty()) return nullptr;
+        auto inserted = enhancedTerrainImages.try_emplace(path);
+        auto& image = inserted.first->second;
+        if(inserted.second) {
+            try {
+                auto input = sdl2::RWops_ptr{SDL_RWFromFile(path.c_str(), "rb")};
+                auto surface = input ? LoadPNG_RW(input.get()) : nullptr;
+                if(surface) {
+                    image.width = surface->w;
+                    image.height = surface->h;
+                    image.texture = convertSurfaceToTexture(surface.get());
+                }
+            } catch(const std::exception& error) {
+                SDL_Log("GFXManager: Terrain PNG %s: %s", path.c_str(), error.what());
+            }
+            if(!image.texture) SDL_Log("GFXManager: Could not preload terrain PNG %s", path.c_str());
+        }
+        return image.texture ? &image : nullptr;
+    };
+    // Imported building packs use resident pages as well. Legacy downloadable
+    // building cinematics retain their separate bounded streaming cache.
+    for(auto& building : enhancedBuildingDefinitions) {
+        if(!building.localPack) continue;
+        for(auto& slot : building.animations) {
+            load(slot.second.stillPath);
+            for(const auto& chunk : slot.second.chunks) load(chunk.atlasPath);
+        }
+    }
     for(auto& definition : enhancedTerrainDefinitions) {
-        if(definition.terrainType != terrainType) {
-            continue;
-        }
-        auto& visual = definition.variants[variant];
-        if(visual.texture == nullptr) {
-            if(visual.loadAttempted) {
-                return false;
-            }
-            visual.loadAttempted = true;
-            auto rwops = sdl2::RWops_ptr{ SDL_RWFromFile(visual.imagePath.c_str(), "rb") };
-            auto surface = rwops ? LoadPNG_RW(rwops.get()) : nullptr;
-            if(!surface) {
-                SDL_Log("GFXManager: Failed to load enhanced terrain image %s",
-                        visual.imagePath.c_str());
-                return false;
-            }
-            visual.texture = convertSurfaceToTexture(surface.get());
-            if(visual.texture == nullptr) {
-                return false;
+        for(auto& visual : definition.variants) {
+            load(visual.imagePath);
+            for(auto* clip : {&visual.ambient, &visual.interaction}) {
+                auto* image = load(clip->atlasPath);
+                if(!image || clip->frameCount == 0) continue;
+                const int rows = (clip->frameCount + clip->columns - 1) / clip->columns;
+                if(image->width < clip->columns || image->height < rows
+                   || image->width % clip->columns != 0 || image->height % rows != 0) {
+                    SDL_Log("GFXManager: Terrain atlas is not a regular %dx%d grid: %s",
+                            clip->columns, rows, clip->atlasPath.c_str());
+                    continue;
+                }
+                clip->frameWidth = image->width / clip->columns;
+                clip->frameHeight = image->height / rows;
             }
         }
-        SDL_Texture* texture = visual.texture.get();
+    }
+}
+
+void GFXManager::beginEnhancedTerrainFrame() {
+    terrainCandidates.clear();
+    if(getDune2RVisualBlend() == 0) {
+        terrainScheduler.reset(SDL_GetTicks());
+        terrainFrameOpen = false;
+        return;
+    }
+    preloadEnhancedTerrain();
+    terrainFrameTicks = SDL_GetTicks();
+    terrainFrameOpen = true;
+}
+
+void GFXManager::endEnhancedTerrainFrame() {
+    if(!terrainFrameOpen) return;
+    terrainScheduler.update(terrainCandidates, terrainFrameTicks, terrainOptions.maxActive,
+                            static_cast<Uint32>(terrainOptions.intervalMs), terrainOptions.byClass);
+    terrainFrameOpen = false;
+}
+
+void GFXManager::notifyVehicleOnGravel(const Coord& location) {
+    if(!terrainGraphicsReady || !ModManager::instance().usesDune2RRemasterPresentation() || getDune2RVisualBlend() == 0
+       || !currentGame || !currentGameMap || !screenborder
+       || !currentGameMap->tileExists(location) || !screenborder->isTileInsideScreen(location)) return;
+    const auto* tile = currentGameMap->getTile(location);
+    if(tile->getType() != Terrain_Rock || tile->isRoad()
+       || (!currentGame->isObserving() && tile->isFoggedByTeam(pLocalHouse->getTeamID()))) return;
+    terrainScheduler.interact({location.x, location.y}, Terrain_Rock,
+                              tile->getTerrainTile() - Tile::TerrainTile_Rock, SDL_GetTicks(),
+                              static_cast<Uint32>(terrainOptions.intervalMs));
+}
+
+bool GFXManager::drawEnhancedTerrain(int terrainType, int variant,
+                                     const SDL_Rect& destination,
+                                     int tileX, int tileY, bool animationVisible,
+                                     Sint64 previewTime, bool previewInteraction) {
+    const Uint8 blend = getDune2RVisualBlend();
+    if(blend == 0 || !ModManager::instance().usesDune2RRemasterPresentation() || variant < 0 || variant >= 16) return false;
+    if(!terrainGraphicsReady) preloadEnhancedTerrain();
+    for(const auto& definition : enhancedTerrainDefinitions) {
+        if(definition.terrainType != terrainType) continue;
+        const auto& visual = definition.variants[variant];
+        const auto duration = [&](const EnhancedTerrainAnimation& clip) -> Uint32 {
+            return clip.frameWidth > 0 && clip.frameHeight > 0
+                ? TerrainAnimationTiming::duration(clip.frameCount, clip.frameMs, terrainOptions.fps) : 0;
+        };
+        if(terrainFrameOpen && animationVisible
+           && (duration(visual.ambient) != 0 || duration(visual.interaction) != 0)) {
+            terrainCandidates.push_back({{tileX, tileY}, terrainType, variant,
+                                         duration(visual.ambient), duration(visual.interaction)});
+        }
+        auto playback = animationVisible && terrainFrameOpen
+            ? terrainScheduler.playback({tileX, tileY}, terrainType, variant, terrainFrameTicks)
+            : TerrainAnimationScheduler::Playback{};
+        if(previewTime >= 0) {
+            const auto length = duration(previewInteraction ? visual.interaction : visual.ambient);
+            if(length) playback = {true, previewInteraction, static_cast<Uint32>(previewTime % length)};
+        }
+        const auto& clip = playback.interaction ? visual.interaction : visual.ambient;
+        const bool animated = playback.active && clip.frameWidth > 0 && clip.frameHeight > 0;
+        const auto found = enhancedTerrainImages.find(animated ? clip.atlasPath : visual.imagePath);
+        if(found == enhancedTerrainImages.end() || !found->second.texture) continue;
+        SDL_Rect source{};
+        if(animated) {
+            const int frame = TerrainAnimationTiming::frame(playback.elapsedMs, clip.frameCount,
+                                                          clip.frameMs, terrainOptions.fps);
+            source = {(frame % clip.columns) * clip.frameWidth,
+                      (frame / clip.columns) * clip.frameHeight, clip.frameWidth, clip.frameHeight};
+        }
+        SDL_Texture* texture = found->second.texture.get();
         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
         SDL_SetTextureAlphaMod(texture, blend);
-        SDL_RenderCopy(renderer, texture, nullptr, &destination);
+        const bool drawn = SDL_RenderCopy(renderer, texture, animated ? &source : nullptr, &destination) == 0;
         SDL_SetTextureAlphaMod(texture, SDL_ALPHA_OPAQUE);
-        return true;
+        return drawn;
     }
     return false;
 }
@@ -8544,13 +8786,19 @@ bool GFXManager::drawEnhancedBuilding(int itemID, int house, unsigned int z,
             break;
         }
     }
-    if(!enhancedBuildingAtlasCache) {
-        enhancedBuildingAtlasCache = std::make_unique<EnhancedAtlasCache>(renderer);
+    SDL_Texture* texture = nullptr;
+    if(selectedDefinition->localPack) {
+        preloadEnhancedTerrain();
+        if(selectedChunk) {
+            const auto cached = enhancedTerrainImages.find(selectedChunk->atlasPath);
+            if(cached != enhancedTerrainImages.end()) texture = cached->second.texture.get();
+        }
+    } else if(selectedChunk) {
+        if(!enhancedBuildingAtlasCache) enhancedBuildingAtlasCache = std::make_unique<EnhancedAtlasCache>(renderer);
+        texture = enhancedBuildingAtlasCache->request(selectedChunk->atlasPath,
+            selectedChunk->columns * selectedAnimation->frameWidth,
+            selectedChunk->rows * selectedAnimation->frameHeight);
     }
-    SDL_Texture* texture = selectedChunk ? enhancedBuildingAtlasCache->request(
-        selectedChunk->atlasPath,
-        selectedChunk->columns * selectedAnimation->frameWidth,
-        selectedChunk->rows * selectedAnimation->frameHeight) : nullptr;
     int frameWidth = selectedAnimation->frameWidth;
     int frameHeight = selectedAnimation->frameHeight;
     int imageAnchorX = selectedAnimation->anchorX;
@@ -8562,7 +8810,7 @@ bool GFXManager::drawEnhancedBuilding(int itemID, int house, unsigned int z,
         source.x = (localFrame % selectedChunk->columns) * frameWidth;
         source.y = (localFrame / selectedChunk->columns) * frameHeight;
     } else {
-        if(!selectedAnimation->stillAttempted && !selectedAnimation->stillPath.empty()) {
+        if(!selectedDefinition->localPack && !selectedAnimation->stillAttempted && !selectedAnimation->stillPath.empty()) {
             selectedAnimation->stillAttempted = true;
             auto input = sdl2::RWops_ptr{SDL_RWFromFile(selectedAnimation->stillPath.c_str(), "rb")};
             auto surface = input ? LoadPNG_RW(input.get()) : nullptr;
@@ -8573,7 +8821,12 @@ bool GFXManager::drawEnhancedBuilding(int itemID, int house, unsigned int z,
                 SDL_Log("Dune2R building still failed: %s", selectedAnimation->stillPath.c_str());
             }
         }
-        texture = selectedAnimation->stillTexture.get();
+        if(selectedDefinition->localPack) {
+            const auto cached = enhancedTerrainImages.find(selectedAnimation->stillPath);
+            if(cached != enhancedTerrainImages.end()) texture = cached->second.texture.get();
+        } else {
+            texture = selectedAnimation->stillTexture.get();
+        }
         if(!texture) {
             return false;
         }
@@ -8590,7 +8843,7 @@ bool GFXManager::drawEnhancedBuilding(int itemID, int house, unsigned int z,
     SDL_SetTextureAlphaMod(texture, blend);
     SDL_RenderCopy(renderer, texture, &source, &destination);
     SDL_SetTextureAlphaMod(texture, SDL_ALPHA_OPAQUE);
-    if(animated) {
+    if(animated && !selectedDefinition->localPack) {
         const auto nextFrame = selectedChunk->firstFrame + selectedChunk->frameCount;
         for(auto& next : selectedAnimation->chunks) {
             if(next.firstFrame == nextFrame
@@ -8782,26 +9035,7 @@ bool GFXManager::drawEnhancedUnit(int itemID, int house, unsigned int z,
         return false;
     }
 
-    if(selectedAnimation->texture == nullptr) {
-        if(selectedAnimation->loadAttempted) {
-            return false;
-        }
-        selectedAnimation->loadAttempted = true;
-
-        auto rwops = sdl2::RWops_ptr{ SDL_RWFromFile(selectedAnimation->atlasPath.c_str(), "rb") };
-        auto surface = rwops ? LoadPNG_RW(rwops.get()) : nullptr;
-        if(!surface || surface->w % selectedAnimation->columns != 0
-           || surface->h % selectedAnimation->rows != 0) {
-            SDL_Log("GFXManager: Failed to load enhanced unit atlas %s",
-                    selectedAnimation->atlasPath.c_str());
-            return false;
-        }
-        selectedAnimation->texture = convertSurfaceToTexture(surface.get());
-        if(selectedAnimation->texture == nullptr) {
-            return false;
-        }
-    }
-
+    if(!loadEnhancedUnitTexture(*selectedAnimation)) return false;
     SDL_Texture* texture = selectedAnimation->texture.get();
     const int frameW = getWidth(texture) / selectedAnimation->columns;
     const int frameH = getHeight(texture) / selectedAnimation->rows;
@@ -8820,12 +9054,21 @@ bool GFXManager::drawEnhancedUnit(int itemID, int house, unsigned int z,
         frameH
     };
 
+    auto localScale = enhancedLocalUnitScales.find(enhancedRenderModeKey(itemID, house, state, direction));
+    if(localScale == enhancedLocalUnitScales.end()) {
+        localScale = enhancedLocalUnitScales.find(enhancedRenderModeKey(itemID, -1, state, direction));
+    }
+    const double scale = selectedDefinition->scale
+        * (localScale != enhancedLocalUnitScales.end() ? localScale->second : 1.0);
+    const double baseHeight = selectedAnimation->localImage
+        ? static_cast<double>(selectedDefinition->baseWidth) * frameH / frameW
+        : selectedDefinition->baseHeight;
     const int anchorX = selectedAnimation->anchorX >= 0 ? selectedAnimation->anchorX : frameW / 2;
     const int anchorY = selectedAnimation->anchorY >= 0 ? selectedAnimation->anchorY : frameH / 2;
 
     const SDL_Rect dest = calcEnhancedUnitDrawingRect(
-        {selectedDefinition->baseWidth, selectedDefinition->baseHeight}, z,
-        selectedDefinition->scale, {frameW, frameH}, {anchorX, anchorY}, {x, y});
+        {selectedDefinition->baseWidth, std::max(1, static_cast<int>(std::lround(baseHeight)))}, z,
+        scale, {frameW, frameH}, {anchorX, anchorY}, {x, y});
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
     SDL_SetTextureAlphaMod(texture, blend);
     SDL_RenderCopy(renderer, texture, &source, &dest);

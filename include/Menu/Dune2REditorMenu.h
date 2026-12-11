@@ -73,6 +73,7 @@ private:
     TextButton assetsButton;
     TextButton backButton;
     TextButton saveVersionButton;
+    TextButton localImportButton;
     std::unique_ptr<Dune2RPreviewWidget> previewWidget;
     std::vector<GFXManager::EnhancedUnitEditorInfo> units;
 };

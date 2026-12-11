@@ -16,6 +16,7 @@
  */
 
 #include <Tile.h>
+#include <mod/ModManager.h>
 #include <Achievements/AchievementEvents.h>
 #include <InfantryBalance.h>
 
@@ -495,11 +496,11 @@ void Tile::blitGround(int xPos, int yPos) {
     const int drawnTilesize = dune2rWorldExtent(zoomed_tilesize);
     SDL_Rect drawLocation = { xPos, yPos, drawnTilesize, drawnTilesize };
 
+    const int terrainTile = getTerrainTile();
     SDL_Rect source;
     {
-        const auto tileIndex = getTerrainTile();
-        const auto indexX = tileIndex % NUM_TERRAIN_TILES_X;
-        const auto indexY = tileIndex / NUM_TERRAIN_TILES_X;
+        const auto indexX = terrainTile % NUM_TERRAIN_TILES_X;
+        const auto indexY = terrainTile / NUM_TERRAIN_TILES_X;
         source = { indexX*zoomed_tilesize, indexY*zoomed_tilesize, zoomed_tilesize, zoomed_tilesize };
     }
 
@@ -515,14 +516,18 @@ void Tile::blitGround(int xPos, int yPos) {
         }
         SDL_RenderCopy(renderer, terrainSprite, &source, &drawLocation);
 
-        if(type == Terrain_Rock) {
-            const int topology = static_cast<int>(getTerrainTile())
-                                 - static_cast<int>(TerrainTile_Rock);
-            pGFXManager->drawEnhancedTerrain(type, topology, drawLocation);
-        } else if(type == Terrain_Sand) {
-            // Base terrain has one authored seamless master. Its manifest aliases
-            // that image into all slots; use the full slot for every sand tile.
-            pGFXManager->drawEnhancedTerrain(type, 15, drawLocation);
+        if(ModManager::instance().usesDune2RRemasterPresentation() && pGFXManager->getDune2RVisualBlend() > 0) {
+            // Animated art replaces the enhanced still only while a visible clip is
+            // active. The classic terrain above remains the underlying fallback.
+            const int topology = terrainTile >= TerrainTile_Rock && terrainTile < TerrainTile_SpiceBloom
+                ? (terrainTile - TerrainTile_Rock) % 16 : 15;
+            const ObjectBase* groundObject = hasANonInfantryGroundObject() ? getNonInfantryGroundObject() : nullptr;
+            const bool animationVisible = screenborder->isTileInsideScreen(location)
+                && (currentGame->isObserving() || !isFoggedByTeam(pLocalHouse->getTeamID()))
+                && !isRoad_ && destroyedStructureTile == DestroyedStructure_None
+                && !(groundObject && groundObject->isAStructure());
+            pGFXManager->drawEnhancedTerrain(type, topology, drawLocation,
+                                            location.x, location.y, animationVisible);
         }
     }
 

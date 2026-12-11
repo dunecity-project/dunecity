@@ -1055,6 +1055,7 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
         default: {
         } break;
     }
+    if(pGFXManager && ModManager::instance().usesDune2RRemasterPresentation()) pGFXManager->prepareMissionGraphics();
     // Offline Custom Game observation. loadSaveGame() has already restored this from the
     // savegame's local-player byte, so only a fresh game takes it from the init settings.
     if(!localObserver && newGameInitSettings.isLocalSpectator() && !isNetworkGameType(gameType)) {
@@ -2665,11 +2666,14 @@ void Game::drawScreen()
     const auto y2 = BottomRightTile.y + 1;
 
     /* draw ground */
+    const bool animateTerrain = ModManager::instance().usesDune2RRemasterPresentation() && pGFXManager->getDune2RVisualBlend() > 0;
+    if(animateTerrain) pGFXManager->beginEnhancedTerrainFrame();
     currentGameMap->for_each(x1, y1, x2, y2,
         [](Tile& t) {
             t.blitGround(screenborder->world2screenX(t.getLocation().x*TILESIZE),
                 screenborder->world2screenY(t.getLocation().y*TILESIZE));
         });
+    if(animateTerrain) pGFXManager->endEnhancedTerrainFrame();
 
     /* draw city overlay */
     if (currentCityOverlay_ != DuneCity::CityOverlayMode::None && citySimulation_) {
