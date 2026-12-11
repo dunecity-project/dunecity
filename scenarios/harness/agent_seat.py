@@ -230,6 +230,35 @@ class NativeShutdownError(RuntimeError):
         self.final_state = final_state
 
 
+FRAME_WIDTH, FRAME_HEIGHT = 960, 640  # The native spectator capture size, raw RGBA.
+
+
+class FrameTap:
+    """Drains the spectator frames and keeps only the newest; the game blocks on a full pipe."""
+    def __init__(self, read_fd):
+        self.lock = threading.Lock()
+        self.count, self.frame = 0, None
+        threading.Thread(target=self._drain, args=(read_fd,), name='agent-seat-frames', daemon=True).start()
+
+    def _drain(self, read_fd):
+        size = FRAME_WIDTH * FRAME_HEIGHT * 4
+        with open(read_fd, 'rb', buffering=0) as stream:
+            while True:
+                frame = bytearray(size)  # A published frame is never written again.
+                view, got = memoryview(frame), 0
+                while got < size:
+                    read = stream.readinto(view[got:])
+                    if not read:
+                        return
+                    got += read
+                with self.lock:
+                    self.count, self.frame = self.count + 1, frame
+
+    def latest(self):
+        with self.lock:
+            return self.count, self.frame
+
+
 class Game:
     def __init__(self, build_dir, results, *, preset='builder', seed=42, minutes=5,
                  mod='vanilla', level=4, fog=False, credit_floor=500, timeout=180,
@@ -237,7 +266,7 @@ class Game:
                  partner_difficulty='hard', enemy_difficulty='easy', swap_starts=False,
                  scenario_sides=None, enemy_style=None, observer=False, versus=False,
                  opponent_preset='builder', compact_log=False, game_options=None, informed=False,
-                 loss_on_last_building=False):
+                 loss_on_last_building=False, realtime=None, spectate=False, video_stride=None):
         if preset not in ('builder', 'none', 'scripted-rusher'):
             raise ValueError('Preset must be builder, none or research-only scripted-rusher')
         if opponent_preset not in ('builder', 'none'):
@@ -250,6 +279,10 @@ class Game:
             raise ValueError('Informed army directives require the single observer builder seat')
         if loss_on_last_building and versus:
             raise ValueError('The last-building loss rule needs a single seat')
+        if realtime is not None and not 0.25 <= realtime <= 8:
+            raise ValueError('Real-time speed must be 0.25..8')
+        if realtime is not None and (versus or informed):
+            raise ValueError('Real time needs the single builder seat, not versus or informed')
         if versus:
             if not (skirmish or custom_map) or scenario_sides:
                 raise ValueError('Versus requires a two-house skirmish or custom map without a roster override')
@@ -285,13 +318,15 @@ class Game:
         self.turn_id = 0
         self.timeout = timeout
         self.closed = False
+        self.frames = None
         self.results = Path(results).resolve()
         self.results.mkdir(parents=True, exist_ok=True)
         with native_launch(build_dir, self.results):
             self.log = (self.results / 'launcher.log').open('wb')
             self.command = [sys.executable, str(ROOT / 'scenarios/harness/run-campaign-balance.py'),
                             '--build-dir', str(Path(build_dir).resolve()), '--output-dir', str(self.results / 'game'),
-                            '--agent-seat', preset, '--headless-assets', '--house', house,
+                            '--agent-seat', preset, *(('--viewport', '960x640') if spectate else ('--headless-assets',)),
+                            '--house', house,
                             '--seed', str(seed), '--minutes', str(minutes), '--mod', mod, '--level', str(level),
                             '--partner-difficulty', partner_difficulty, '--enemy-difficulty', enemy_difficulty,
                             '--wall-timeout', '0', *match_args, *extra_args,
@@ -322,19 +357,40 @@ class Game:
                 self.env['AGENT_SEAT_LOSS_ON_LAST_BUILDING'] = '1'
             if enemy_style:
                 self.env['BALANCE_HOUSE_STYLES'] = f'{1 if house == "harkonnen" else 0}={enemy_style}'
+            for key in ('AGENT_SEAT_REALTIME', 'AGENT_SEAT_VIDEO', 'AGENT_SEAT_VIDEO_FD', 'AGENT_SEAT_VIDEO_STRIDE'):
+                self.env.pop(key, None)
+            if realtime is not None:
+                self.env['AGENT_SEAT_REALTIME'] = str(float(realtime))
+            if video_stride is not None:
+                self.env['AGENT_SEAT_VIDEO_STRIDE'] = str(video_stride)
+            frame_read, frame_fds = None, ()
+            if spectate:
+                frame_read, frame_write = os.pipe()
+                frame_fds = (frame_write,)
+                self.env.update(AGENT_SEAT_VIDEO=f'/dev/fd/{frame_write}', AGENT_SEAT_VIDEO_FD=str(frame_write))
             try:
                 try:
                     self.process = subprocess.Popen(self.command, env=self.env, stdout=self.log, stderr=self.log,
-                                                    pass_fds=(native_read, native_write, *log_fds), start_new_session=True)
+                                                    pass_fds=(native_read, native_write, *log_fds, *frame_fds),
+                                                    start_new_session=True)
                 finally:
                     os.close(native_read)
                     os.close(native_write)
+                    for fd in frame_fds:
+                        os.close(fd)
                     if self.trace:
                         self.trace.release_writer()
+                if frame_read is not None:
+                    # The first frame is written before the first state, so draining starts now.
+                    self.frames, frame_read = FrameTap(frame_read), None
                 self.state = self._read()
                 if self.state.get('game_id') != self.game_id:
                     raise RuntimeError('Native game did not acknowledge the requested seat')
+                if realtime is not None and self.request('get_capabilities').get('realtime_speed') != float(realtime):
+                    raise RuntimeError('Native probe does not support real-time play')
             except BaseException:
+                if frame_read is not None:
+                    os.close(frame_read)
                 self.close()
                 raise
 
@@ -383,6 +439,14 @@ class Game:
 
     def advance_cycles(self, cycles, **kwargs):
         return self.request('advance', cycles=cycles, **kwargs)
+
+    def peek(self):
+        """Real time: a current state that leaves the alert window open for the next decision."""
+        return self.request('get_state', peek=True)
+
+    def announce(self, text, item=None):
+        """One line in the game's chat panel for a spectator; display only, recorded in the trace."""
+        return self.request('announce', text=text, **({} if item is None else dict(item=item)))
 
     def _wait_for_exit(self):
         try:
@@ -483,7 +547,7 @@ def arguments(parser):
                              'even with units left')
 
 
-def game_from_args(args):
+def game_from_args(args, **extra):
     return Game(args.build_dir, args.results, preset=args.preset, seed=args.seed,
                 minutes=args.minutes, mod=args.mod, level=args.level, fog=args.fog,
                 credit_floor=args.credit_floor, timeout=args.timeout,
@@ -493,7 +557,7 @@ def game_from_args(args):
                 swap_starts=args.swap_starts, scenario_sides=args.scenario_sides,
                 enemy_style=args.enemy_style, observer=args.observer, compact_log=not args.plain_trace,
                 game_options=args.game_options, informed=args.informed,
-                loss_on_last_building=args.loss_on_last_building)
+                loss_on_last_building=args.loss_on_last_building, **extra)
 
 
 def main():

@@ -266,6 +266,72 @@ def last_building_loss(build, out):
     (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
 
 
+def realtime_seat(build, out):
+    """Real time: the game runs on while orders are decided and applies them at the cycle they arrive;
+    the receipts' cycles replay in lockstep to the same final game."""
+    from agent_seat import Game, trace_rows
+    from builder_policy import scripted_orders
+    setup = dict(minutes=3, seed=42, level=4, timeout=180)
+    lags = []
+    with Game(build, out / 'realtime', realtime=8, **setup) as game:
+        try:
+            game.advance(30)
+        except ValueError as error:
+            if 'real time' not in str(error):
+                raise
+        else:
+            raise AssertionError('A real-time game advanced on request')
+        while True:
+            seen = game.get_state()
+            if seen['done']:
+                break
+            time.sleep(0.5)  # The decision takes wall time; the game does not wait for it.
+            now = game.peek()
+            if now['cycle'] <= seen['cycle'] and not now['done']:
+                raise AssertionError(f"The game stood still while orders were decided at cycle {seen['cycle']}")
+            try:
+                receipt = game.send_orders(scripted_orders(seen), turn_id=seen['turn_id'])
+            except ValueError as error:
+                if 'game has ended' not in str(error):
+                    raise
+                break
+            if receipt['snapshot_cycle'] != seen['cycle'] or receipt['lag_cycles'] != receipt['applied_cycle'] - seen['cycle']:
+                raise AssertionError(f'The receipt misnames its cycles: {receipt}')
+            lags.append(receipt['lag_cycles'])
+        if not game.announce('Scenario builder: done', item=1)['announced']:
+            raise AssertionError('The decision notification was refused')
+        final = game.end_game()
+    if not lags or min(lags) <= 0:
+        raise AssertionError(f'Real-time orders did not land after their snapshot: lags {lags}')
+    if final['outcome'] != 'time_limit' or final['activation']['placed_buildings'] <= 0:
+        raise AssertionError(f"The real-time builder game ended {final['outcome']} with "
+                             f"{final['activation']['placed_buildings']} placed buildings")
+    batches, rows = [], list(trace_rows(out / 'realtime'))
+    for row, receipt in zip(rows, rows[1:]):
+        if row['kind'] == 'orders' and receipt['kind'] == 'results':
+            cycle = receipt['data']['applied_cycle']
+            if batches and batches[-1][0] == cycle:
+                batches[-1][1].extend(row['data']['orders'])
+                batches[-1][2].extend(receipt['data']['results'])
+            else:
+                batches.append((cycle, list(row['data']['orders']), list(receipt['data']['results'])))
+    if len(batches) != len(lags):
+        raise AssertionError(f'The trace recorded {len(batches)} order cycles for {len(lags)} receipts')
+    with Game(build, out / 'replay', **setup) as replay:
+        for cycle, orders, results in batches:
+            while replay.state['cycle'] < cycle:
+                replay.advance_cycles(cycle - replay.state['cycle'])
+            if replay.state['cycle'] != cycle or replay.send_orders(orders)['results'] != results:
+                raise AssertionError(f'The lockstep replay received the cycle-{cycle} orders differently')
+        while not replay.state['done']:
+            replay.advance(60)
+        again = replay.end_game()
+    if (again['cycle'], again['digest']) != (final['cycle'], final['digest']):
+        raise AssertionError(f"The lockstep replay ended at cycle {again['cycle']} digest {again['digest']}, "
+                             f"not cycle {final['cycle']} digest {final['digest']}")
+    (out / 'realtime' / 'summary.json').write_text(json.dumps(dict(final, lag_cycles=lags), indent=2) + '\n')
+
+
 def dunecity_sit(build, out):
     from agent_seat import Game
     spec = 'size=64,base=medium,army=0,city=1,seed=7301,tech=9,credits=3000,symmetric=1'
@@ -332,6 +398,7 @@ def main():
         builder(build, out)
         informed_seat(build, out)
         last_building_loss(build, out)
+        realtime_seat(build, out)
     elif args.scenario == 'dunecity_sit':
         dunecity_sit(build, out)
     else:

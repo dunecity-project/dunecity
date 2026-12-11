@@ -101,12 +101,13 @@ def build_probe(build, include, entry, *, agent=False, rtc=False):
         return binary
 
 
-def profile_env(out, mod='vanilla', *, headless=False):
+def profile_env(out, mod='vanilla', *, headless=False, size=(640, 480)):
     out = Path(out).resolve()
     profile = out / 'profile'
     profile.mkdir(parents=True, exist_ok=True)
+    width, height = size
     (profile / 'Dune City.ini').write_text(
-        '[Video]\nPhysical Width = 640\nPhysical Height = 480\nWidth = 640\nHeight = 480\n'
+        f'[Video]\nPhysical Width = {width}\nPhysical Height = {height}\nWidth = {width}\nHeight = {height}\n'
         'Fullscreen = false\nPreferred Renderer = software\n[General]\nPlay Intro = false\n'
         f'Player Name = Scenario player\nCustom Game Mod = {mod}\n')
     env = dict(os.environ, DUNECITY_USERDIR=str(profile), SDL_VIDEODRIVER='dummy',

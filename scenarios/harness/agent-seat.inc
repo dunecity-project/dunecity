@@ -15,7 +15,13 @@
 #include <players/CombatReward.h>
 #include <players/QuantBotBuildPolicy.h>
 #include <players/HumanPlayer.h>
+#include <FileClasses/GFXManager.h>
+#include <FileClasses/HeadlessAssets.h>
+#include <GameInterface.h>
 #include <array>
+#include <cerrno>
+#include <chrono>
+#include <cstring>
 #include <cmath>
 #include <cctype>
 #include <cstdio>
@@ -25,6 +31,9 @@
 #include <set>
 #include <stdexcept>
 #include <variant>
+#include <fcntl.h>
+#include <poll.h>
+#include <unistd.h>
 
 namespace AgentSeat {
 // A deliberately small, bounded JSON value/parser for this test transport. JSON numbers are
@@ -225,6 +234,34 @@ inline int informedMode() {
     if(!value || !*value) return 0;
     if((value[0]=='1' || value[0]=='2') && value[1]=='\0') return value[0]-'0';
     throw std::runtime_error("AGENT_SEAT_INFORMED must be 1 or 2");
+}
+// AGENT_SEAT_REALTIME=<speed>: the game runs on the wall clock at that multiple of normal speed
+// (0.25..8) and never waits for the agent; unset or empty keeps the paused lockstep seat.
+inline double realtimeSpeed() {
+    const char* value=std::getenv("AGENT_SEAT_REALTIME");
+    if(!value || !*value) return 0;
+    char* end=nullptr;
+    const double speed=std::strtod(value,&end);
+    if(*end || !(speed>=0.25 && speed<=8)) throw std::runtime_error("AGENT_SEAT_REALTIME must be 0.25..8");
+    return speed;
+}
+// AGENT_SEAT_VIDEO_STRIDE: game cycles between recorded frames; default 16.
+inline Uint32 videoStride() {
+    const char* value=std::getenv("AGENT_SEAT_VIDEO_STRIDE");
+    if(!value || !*value) return 16;
+    char* end=nullptr;
+    const long stride=std::strtol(value,&end,10);
+    if(*end || stride<1 || stride>1000) throw std::runtime_error("AGENT_SEAT_VIDEO_STRIDE must be 1..1000");
+    return Uint32(stride);
+}
+// Structures share their sidebar picture index; units keep the same order from the Carryall.
+static_assert(int(TinyPicture_WindTrap)==int(Structure_WindTrap) && int(TinyPicture_WOR)==int(Structure_WOR));
+static_assert(int(Unit_Tank)-int(Unit_Carryall)==int(TinyPicture_Tank)-int(TinyPicture_Carryall)
+              && int(Unit_Troopers)-int(Unit_Carryall)==int(TinyPicture_Troopers)-int(TinyPicture_Carryall));
+inline unsigned tinyPictureFor(int item) {
+    if(item>=Structure_Barracks && item<=Structure_WOR) return unsigned(item);
+    if(item>=Unit_Carryall && item<=Unit_Troopers) return unsigned(item-Unit_Carryall+TinyPicture_Carryall);
+    return TinyPicture_ConstructionYard;
 }
 inline std::string presetFromEnv(const char* key) {
     const std::string preset=std::getenv(key) ? std::getenv(key) : "none";
@@ -468,6 +505,10 @@ class Session : private SeatAudit {
     bool versus=versusEnabled();
     bool observer=versus || observerMode();
     bool lossOnLastBuilding=lossOnLastBuildingMode();
+    // In real time the wall clock only paces cycles; each order receipt carries the cycle it was
+    // applied at, so the same orders at the same cycles replay the game in lockstep.
+    const double realtime=realtimeSpeed();
+    const Uint32 videoStrideCycles=videoStride();
     std::unique_ptr<Session> opponent;
     Uint32 endCycle;
     std::string gameID, preset;
@@ -494,15 +535,17 @@ class Session : private SeatAudit {
         if(SDL_RenderReadPixels(renderer,nullptr,SDL_PIXELFORMAT_RGBA32,
                                 videoPixels.data(),videoWidth*4)!=0)
             throw std::runtime_error(std::string("video capture failed: ")+SDL_GetError());
-        if(std::fwrite(videoPixels.data(),1,videoPixels.size(),video)!=videoPixels.size())
+        if(std::fwrite(videoPixels.data(),1,videoPixels.size(),video)!=videoPixels.size() || std::fflush(video)!=0)
             throw std::runtime_error("video encoder stream closed");
         SDL_RenderPresent(renderer);
-        videoLast=cycle; videoNext=cycle+16; ++videoFrames;
+        videoLast=cycle; videoNext=cycle+videoStrideCycles; ++videoFrames;
     }
     Json alerts=Json::array();
     std::map<unsigned,std::pair<std::string,Json>> submitted;
     std::map<unsigned,std::pair<std::string,Json>> advanced;
     std::map<std::pair<unsigned,unsigned>,std::pair<std::string,Json>> followups;
+    std::map<unsigned,Uint32> snapshotCycles;  // real time: snapshot turn -> its cycle
+    std::map<Uint32,size_t> attackedRows;      // real time: building -> its merged base_attacked alert
     struct Seen { int item; Uint32 cycle; };
     std::map<Uint32,Seen> seen;
     std::map<Uint32,bool> idle;
@@ -862,7 +905,20 @@ class Session : private SeatAudit {
         DuneCityAudit::observeFleet(game);
         ownedBuilding=ownedBuilding || ownBuildings()>0;
         std::set<std::pair<Uint32,Uint32>> blockedPlans;
-        for(const auto& a:damageAlerts.items()) alerts.push(a);
+        for(const auto& a:damageAlerts.items()) {
+            // Real time never stops on alerts, so a siege would add one row per hit; keep one per building.
+            if(realtime<=0 || a.at("event").text()!="base_attacked") { alerts.push(a); continue; }
+            auto& rows=std::get<Json::Array>(alerts.value);
+            const Uint32 id=Uint32(a.at("id").integer());
+            if(const auto row=attackedRows.find(id); row!=attackedRows.end()) {
+                Json& merged=rows[row->second];
+                merged["count"]=merged.at("count").integer()+1; merged["last_cycle"]=a.at("cycle");
+            } else {
+                attackedRows.emplace(id,rows.size());
+                Json first=a; first["count"]=1; first["last_cycle"]=a.at("cycle");
+                rows.push_back(std::move(first));
+            }
+        }
         damageAlerts=Json::array();
         const Uint32 cycle=game.getGameCycleCount();
         // Read-only measurement of both sides, to run.log only. Hidden observer
@@ -1681,7 +1737,7 @@ class Session : private SeatAudit {
         return results;
     }
     void prepareAdvance(bool ordersSubmitted) {
-        alerts=Json::array();
+        alerts=Json::array(); attackedRows.clear();
         if(!ordersSubmitted) beginMetrics();
         for(int i=ItemID_FirstID;i<Num_ItemID;++i) lossBaseline[i]=house.getNumLostItems(i);
     }
@@ -1697,6 +1753,114 @@ class Session : private SeatAudit {
             append(std::string("seat_")+kind,gameID+"-h"+std::to_string(id),seat);
         }
         log.flush(); if(!log) throw std::runtime_error("turn log write failed");
+    }
+    // A line in the spectator's chat panel with the item's sidebar picture; display only, never game state.
+    Json announce(const Json& request) {
+        std::string text;
+        for(const unsigned char c:request.at("text").text()) if(c<128) text+=char(c<32 || c==127 ? ' ' : c);
+        if(text.empty() || text.size()>480) throw std::runtime_error("announce text must be 1..480 ASCII characters");
+        const int item=request.has("item") ? request.at("item").integer() : 0;
+        Json row=Json::object(); row["text"]=text; row["item"]=item; row["cycle"]=game.getGameCycleCount();
+        record("announce",row);
+        bool shown=false;
+        if(!HeadlessAssets::enabled() && pGFXManager) {
+            auto& chat=game.getGameInterface().getChatManager();
+            if(SDL_Texture* picture=pGFXManager->getTinyPicture(tinyPictureFor(item))) chat.addHintMessage(text,picture);
+            else chat.addChatMessage("Agent",text);
+            shown=true;
+        }
+        Json response=Json::object(); response["game_id"]=gameID; response["turn_id"]=turn;
+        response["announced"]=true; response["shown"]=shown;
+        return response;
+    }
+    // Real time: each snapshot gets its own turn id; orders name the snapshot they were planned on
+    // and apply at the cycle they arrive. The receipt keeps both cycles for a lockstep replay.
+    Json realtimeRequest(const std::string& method, const Json& request, unsigned requested, const std::string& fingerprint) {
+        if(method=="advance") throw std::runtime_error("the game runs in real time; it does not advance on request");
+        const Uint32 cycle=game.getGameCycleCount();
+        if(method=="get_state") {
+            if(requested!=turn) throw std::runtime_error("stale or future turn_id");
+            bool peek=false;
+            if(request.has("peek")) {
+                const bool* flag=std::get_if<bool>(&request.at("peek").value);
+                if(!flag) throw std::runtime_error("peek must be true or false");
+                peek=*flag;
+            }
+            ++turn; snapshotCycles[turn]=cycle;
+            Json response=state();
+            if(peek) {
+                // A peek leaves the alert window open for the next full snapshot.
+                Json row=Json::object(); row["cycle"]=cycle; row["seconds"]=response.at("seconds"); record("peek",row);
+            } else {
+                record("state",response); prepareAdvance(false);
+            }
+            return response;
+        }
+        const auto snapshot=snapshotCycles.find(requested);
+        if(snapshot==snapshotCycles.end()) throw std::runtime_error("unknown snapshot turn_id");
+        if(hasEnded()) throw std::runtime_error("game has ended");
+        const auto& orders=request.at("orders").items();
+        if(orders.size()>64) throw std::runtime_error("maximum 64 orders per turn");
+        Json response=Json::object(); response["game_id"]=gameID; response["turn_id"]=requested;
+        response["results"]=applyOrders(orders);
+        response["snapshot_cycle"]=snapshot->second; response["applied_cycle"]=cycle;
+        response["lag_cycles"]=cycle-snapshot->second;
+        submitted[requested]={fingerprint,response}; record("orders",request); record("results",response); return response;
+    }
+    void disconnect() { ended=true; if(opponent) opponent->ended=true; record("disconnect",state()); }
+    // Cycles run on the wall clock; requests are served between cycles. Nothing the clock
+    // measures reaches the game: it only decides when the next cycle runs.
+    template<class Serve> void runRealtime(int in, Serve&& serve) {
+        const int flags=fcntl(in,F_GETFL);
+        if(flags<0 || fcntl(in,F_SETFL,flags|O_NONBLOCK)<0)
+            throw std::runtime_error(std::string("agent transport: ")+std::strerror(errno));
+        using Clock=std::chrono::steady_clock;
+        const auto period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double,std::milli>(GAMESPEED_DEFAULT/realtime));
+        auto next=Clock::now()+period;
+        std::string pending;
+        std::vector<char> buffer(65536);
+        bool open=true, finalFrame=false;
+        while(!ended) {
+            while(open) {
+                const ssize_t got=::read(in,buffer.data(),buffer.size());
+                if(got>0) { pending.append(buffer.data(),size_t(got)); continue; }
+                if(got==0) open=false;
+                else if(errno==EINTR) continue;
+                else if(errno!=EAGAIN && errno!=EWOULDBLOCK)
+                    throw std::runtime_error(std::string("agent transport read failed: ")+std::strerror(errno));
+                break;
+            }
+            size_t start=0;
+            for(size_t end;!ended && (end=pending.find('\n',start))!=std::string::npos;start=end+1) {
+                if(end-start>65536) throw std::runtime_error("agent request exceeds 64 KiB");
+                serve(pending.substr(start,end-start));
+            }
+            pending.erase(0,start);
+            if(ended) break;
+            if(pending.size()>65536) throw std::runtime_error("agent request exceeds 64 KiB");
+            if(!open) {
+                if(!pending.empty()) serve(pending);
+                if(!ended) disconnect();
+                break;
+            }
+            const auto now=Clock::now();
+            if(!hasEnded()) {
+                if(now-next>period*10) next=now;  // The machine cannot keep up: run slower, never burst.
+                for(int step=0;step<10 && next<=now && !hasEnded();++step) {
+                    game.updateGameState(); observe(); recordVideo(); next+=period;
+                }
+            } else if(!finalFrame) {
+                recordVideo(true); finalFrame=true;
+            }
+            int wait=100;
+            if(!hasEnded()) {
+                const auto left=std::chrono::ceil<std::chrono::milliseconds>(next-Clock::now()).count();
+                wait=int(std::min<long long>(100,std::max<long long>(0,left)));
+            }
+            pollfd ready{in,POLLIN,0};
+            if(::poll(&ready,1,wait)<0 && errno!=EINTR)
+                throw std::runtime_error(std::string("agent transport poll failed: ")+std::strerror(errno));
+        }
     }
 public:
     Session(Game& g, HOUSETYPE id, Uint32 end, bool secondary=false)
@@ -1722,6 +1886,8 @@ public:
         if(informed && (versus || secondary || !observer || scriptedRusher || !agentBuild))
             throw std::runtime_error("informed army directives need the single observer builder seat");
         if(lossOnLastBuilding && (versus || secondary)) throw std::runtime_error("the last-building loss rule needs a single seat");
+        if(realtime>0 && (versus || informed || secondary))
+            throw std::runtime_error("real time needs the single builder seat, not versus or informed");
         if(const char* floor=std::getenv("AGENT_SEAT_CREDIT_FLOOR")) creditFloor=std::max(0,std::stoi(floor));
         if(scriptedRusher && (secondary || observer || (!scriptedCohortUnits && !dynamic_cast<HumanPlayer*>(pLocalPlayer))
                 || creditFloor!=0 || !game.getGameInitSettings().getGameOptions().fogOfWar))
@@ -1745,8 +1911,8 @@ public:
     ~Session() {
         if(video) {
             std::fclose(video);
-            SDL_Log("AGENT_SEAT_VIDEO: width=%d height=%d frames=%u stride_cycles=16",
-                    videoWidth,videoHeight,videoFrames);
+            SDL_Log("AGENT_SEAT_VIDEO: width=%d height=%d frames=%u stride_cycles=%u",
+                    videoWidth,videoHeight,videoFrames,videoStrideCycles);
         }
         // AuditRegistration unregisters each house before the game is destroyed.
     }
@@ -1756,6 +1922,7 @@ public:
         if(request.at("game_id").text()!=gameID) throw std::runtime_error("wrong game_id");
         int requested=request.at("turn_id").integer();
         if(requested<0) throw std::runtime_error("invalid turn_id");
+        if(method=="announce") return announce(request);
         const std::string fingerprint=method=="advance" || method=="send_orders" ? request.dump() : std::string();
         if(method=="advance" && advanced.count(unsigned(requested))) {
             const auto& receipt=advanced.at(unsigned(requested));
@@ -1786,6 +1953,8 @@ public:
             if(receipt.first!=fingerprint) throw std::runtime_error("orders already submitted for this turn");
             return receipt.second;
         }
+        if(realtime>0 && (method=="get_state" || method=="send_orders" || method=="advance"))
+            return realtimeRequest(method,request,unsigned(requested),fingerprint);
         if(unsigned(requested)!=turn) throw std::runtime_error("stale or future turn_id");
         if(method=="get_state") { Json response=state(); record("state",response); return response; }
         if(method=="get_capabilities") {
@@ -1794,6 +1963,7 @@ public:
             response["quantbot_ai_plan_building"]=getQuantBotConfig().force.aiPlanBuilding;
             response["game_id"]=gameID; response["turn_id"]=turn;
             if(versus) { response["mode"]="versus"; response["orders_per_seat_max"]=64; }
+            if(realtime>0) response["realtime_speed"]=realtime;
             return response;
         }
         if(method=="send_orders") {
@@ -1890,12 +2060,20 @@ public:
             recordVideo();
         }
         Json initial=state(); record("state",initial); emit(initial);
+        auto serve=[&](const std::string& line) {
+            try { emit(request(Json::parse(line))); }
+            catch(const std::exception& error) { Json r=Json::object(); r["error"]=error.what(); r["game_id"]=gameID; r["turn_id"]=turn; record("rejected_request",r); emit(r); }
+        };
+        if(realtime>0) {
+            snapshotCycles[0]=game.getGameCycleCount(); prepareAdvance(false);
+            runRealtime(in,serve);
+            return;
+        }
         while(!ended) {
             std::string line; int c;
             while((c=std::fgetc(input.get()))!=EOF && c!='\n') { if(line.size()>=65536) throw std::runtime_error("agent request exceeds 64 KiB"); line+=char(c); }
-            if(c==EOF && line.empty()) { ended=true; if(opponent) opponent->ended=true; record("disconnect",state()); break; }
-            try { emit(request(Json::parse(line))); }
-            catch(const std::exception& error) { Json r=Json::object(); r["error"]=error.what(); r["game_id"]=gameID; r["turn_id"]=turn; record("rejected_request",r); emit(r); }
+            if(c==EOF && line.empty()) { disconnect(); break; }
+            serve(line);
         }
     }
     std::string result() const { return outcome(); }

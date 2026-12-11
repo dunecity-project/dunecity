@@ -142,6 +142,16 @@ Read standing_plans and blocked reasons; revise stale sites or unmet-prerequisit
 Already accepted native queues/plans are separate and persist until explicitly cancelled.
 """
 
+REALTIME_GUIDANCE = """
+REAL TIME: the game does NOT pause while you think. STATE is a snapshot from when you were called.
+PER-GAME CONTEXT realtime gives the game speed, the decision mode, the snapshot time, your think
+limit and how many planners are deciding at once. Your orders apply when your reply arrives, each
+revalidated against the game as it is then; a reply after the think limit is discarded.
+Prefer orders that stay right when they land late: finite queues, offered sites, repairs.
+Every second you think, the game moves on. In relay mode other planners work from earlier or later
+snapshots: add only what your snapshot shows is missing and never duplicate listed queues or plans.
+"""
+
 
 def opponents(args):
     """Enemy houses of an explicit --scenario-sides roster that names its houses."""
@@ -234,6 +244,10 @@ def pace_model_start(path, spacing):
         clock.flush()
 
 
+# Agent/hook processes still running: a real-time game ends the calls whose replies can no longer land.
+AGENT_PROCESSES = set()
+
+
 def admitted_command(command, payload, stdout_path, stderr_path, timeout):
     start = time.monotonic()
     clock = os.environ.get('AGENT_SEAT_MODEL_CLOCK')
@@ -242,11 +256,13 @@ def admitted_command(command, payload, stdout_path, stderr_path, timeout):
     with stdout_path.open('wb') as stdout, stderr_path.open('wb') as stderr:
         process = subprocess.Popen(command, stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
                                    stdout=stdout, stderr=stderr, start_new_session=True)
+        AGENT_PROCESSES.add(process)
         try:
             process.communicate(None if payload is None else payload.encode(), timeout=timeout)
             if process.returncode:
                 raise RuntimeError(f'Agent/hook exited {process.returncode}; see {stderr_path}')
         finally:
+            AGENT_PROCESSES.discard(process)
             try:
                 os.killpg(process.pid, signal.SIGTERM)
             except ProcessLookupError:
@@ -414,6 +430,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                                      for row, source in zip(visible_state['builders'], raw_state['builders'])]
     payload = json.dumps(visible_state, separators=(',', ':'))
     context['recent_rejections'] = getattr(args, 'recent_rejections', [])
+    if getattr(args, 'realtime', None):
+        context['realtime'] = args.realtime
     if report:
         context = {key: value for key, value in context.items() if key not in ('notes', 'previous')}
     lead = ''
@@ -438,6 +456,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                      'an unchanged failed order: inspect current ownership, funds, health, repairing status '
                      'and prerequisites. Wait for a meaningful change or the next timer; [] is valid. '
                      'Combat-unit losses alone do not require another economic decision.\n')
+    if getattr(args, 'realtime', None):
+        instructions += REALTIME_GUIDANCE
     system = instructions
     if informed:
         from agent_seat_informed import instructions as informed_instructions
@@ -537,7 +557,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         except DecisionFormatError as error:
             attempts.append(dict(latency_seconds=latency, tokens=error.usage, reported_model=error.model,
                                  error=str(error)))
-            if attempt:
+            if attempt or getattr(args, 'realtime', None):  # Real time has no spare turn for a format retry.
                 error.attempts = attempts
                 raise
             correction = ('\nFORMAT CORRECTION: The previous decision was invalid: ' + str(error) +

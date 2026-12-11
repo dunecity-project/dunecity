@@ -1,0 +1,556 @@
+#!/usr/bin/env python3
+"""Play one builder-seat game in real time: the game keeps running while the model thinks.
+
+Decision modes (--mode):
+  timebox  one model call at a time, each capped at --think-seconds of wall time (30 or 60);
+           the next call starts on a fresh snapshot as soon as the previous one lands.
+  relay    a new call starts every --relay-interval seconds on a fresh snapshot, with up to
+           --max-agents deciding at once; each may think for interval x max-agents seconds.
+Orders apply at whatever cycle it is when the reply arrives. The native trace keeps each batch's
+snapshot and applied cycle, so a lockstep game can replay the run exactly.
+
+Every landed decision appears in the game's chat panel. With --spectate (the default) the game
+renders at 960x640 and http://HOST:PORT/ streams it next to the decision feed.
+
+Example, from the staging checkout:
+  python3 scenarios/harness/agent-seat-live.py --results /tmp/live-relay --mode relay
+"""
+import argparse
+from collections import Counter, deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import importlib.util
+import io
+import json
+import math
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+# A private module instance, like the versus runner: its agent-process registry belongs to this game.
+_spec = importlib.util.spec_from_file_location('_agent_seat_live_loop', HERE / 'agent-seat-loop.py')
+loop = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(loop)
+
+from agent_seat import FRAME_HEIGHT, FRAME_WIDTH  # noqa: E402  (after the harness path is set)
+
+CYCLES_PER_SECOND = 62.5  # GAMESPEED_DEFAULT: 16 ms per game cycle at normal speed.
+ERRORS = (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired)
+RESULTS = dict(won='win', lost='loss', time_limit='draw', draw='draw')
+COUNTS = ('decisions', 'timeouts', 'errors', 'discarded', 'skipped_starts', 'agent_calls',
+          'accepted_orders', 'rejected_orders', 'automatic_orders')
+PLAN_REFRESH_DECISIONS = 5
+FAILURE_STREAK = 3
+CHAT_CHARACTERS = 96  # One chat line across the 960-pixel view; the spectator feed keeps the full text.
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DuneCity live agent</title>
+<style>
+body{margin:0;padding:12px;background:#16130f;color:#e8dfcc;font:14px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+#view{flex:1 1 600px;min-width:320px;max-width:960px}
+#frame{display:block;width:100%;aspect-ratio:3/2;background:#000;border-radius:4px}
+#side{flex:0 1 340px;min-width:260px}
+h1{font-size:16px;margin:0 0 6px}
+#status div{margin:2px 0}
+.meta{color:#a99c85;font-size:12px}
+.row{border-top:1px solid #3b3327;padding:8px 0}
+.miss{color:#e6a26a}
+.notes{color:#a99c85;font-size:12px;white-space:pre-wrap;margin-top:4px}
+</style></head><body>
+<div id="view"><img id="frame" alt="The game view appears once the game starts"></div>
+<div id="side"><h1>DuneCity live agent</h1><div id="status">Starting the game</div><div id="feed"></div></div>
+<script>
+const frame=document.getElementById('frame'),statusBox=document.getElementById('status'),feedBox=document.getElementById('feed');
+let shown=null,frameMs=125,stopped=false;
+const clock=s=>{s=Math.max(0,Math.floor(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+function add(parent,text,cls){const d=document.createElement('div');d.textContent=text;if(cls)d.className=cls;parent.appendChild(d);return d}
+async function nextFrame(){
+  try{const r=await fetch('frame.jpg',{cache:'no-store'});
+    if(r.ok){const url=URL.createObjectURL(await r.blob());
+      await new Promise(done=>{frame.onload=frame.onerror=done;frame.src=url});
+      if(shown)URL.revokeObjectURL(shown);shown=url}}catch(e){}
+  if(!stopped)setTimeout(nextFrame,frameMs)}
+async function nextFeed(){
+  try{const data=await(await fetch('feed.json',{cache:'no-store'})).json(),run=data.setup,s=data.status;
+    frameMs=1000/run.fps;
+    statusBox.replaceChildren();
+    add(statusBox,run.mode+' mode, '+run.speed+'x speed, '+run.think_limit_seconds+'s think limit, '+run.agent,'meta');
+    add(statusBox,s.phase==='playing'?'Game time '+clock(s.seconds)+' of '+clock(run.minutes*60)+', '+s.credits+' credits'
+      :s.phase==='ended'?'Game over: '+s.result+' ('+s.outcome+') at '+clock(s.seconds):'Starting the game');
+    const thinking=(s.thinking||[]).map(t=>'#'+t.agent+' on '+clock(t.saw)+' for '+Math.round(t.elapsed)+'s');
+    add(statusBox,'Thinking: '+(thinking.length?thinking.join(', '):'none'));
+    add(statusBox,(s.decisions||0)+' decisions, '+(s.timeouts||0)+' out of time, '+(s.errors||0)+' failed; '
+      +(s.accepted_orders||0)+' orders accepted ('+(s.automatic_orders||0)+' from standing plans), '+(s.rejected_orders||0)+' rejected','meta');
+    feedBox.replaceChildren();
+    for(const d of data.decisions){const row=add(feedBox,'','row');add(row,d.text,d.kind==='landed'?'':'miss');if(d.notes)add(row,d.notes,'notes')}
+    if(s.phase==='ended')stopped=true;
+  }catch(e){if(!stopped){stopped=true;add(statusBox,'The live feed has stopped.','meta')}}
+  if(!stopped)setTimeout(nextFeed,1000)}
+nextFrame();nextFeed();
+</script></body></html>
+"""
+
+
+class Feed:
+    """What the spectator page shows: written by the game thread, read by page requests."""
+    def __init__(self, setup, spectate):
+        self.lock, self.encoding = threading.Lock(), threading.Lock()
+        self.setup, self.status, self.decisions = setup, dict(phase='starting'), deque(maxlen=40)
+        self.frames, self.cached = None, (0, None)
+        self.image = None
+        if spectate:
+            from PIL import Image  # Only the spectator page needs it; fail before the game starts.
+            self.image = Image
+
+    def update(self, **status):
+        with self.lock:
+            self.status = dict(self.status, **status)  # Replaced, never mutated: readers hold a stable dict.
+
+    def decided(self, row):
+        with self.lock:
+            self.decisions.appendleft(row)
+
+    def view(self):
+        with self.lock:
+            return dict(setup=self.setup, status=self.status, decisions=list(self.decisions))
+
+    def jpeg(self):
+        """The newest game frame, encoded once however many viewers ask for it."""
+        if self.frames is None:
+            return None
+        with self.encoding:
+            count, frame = self.frames.latest()
+            if frame is None:
+                return None
+            if self.cached[0] != count:
+                picture = io.BytesIO()
+                self.image.frombuffer('RGBA', (FRAME_WIDTH, FRAME_HEIGHT), frame, 'raw', 'RGBA', 0, 1) \
+                    .convert('RGB').save(picture, 'JPEG', quality=80)
+                self.cached = count, picture.getvalue()
+            return self.cached[1]
+
+
+def serve(feed, port):
+    class Spectator(BaseHTTPRequestHandler):
+        def do_GET(self):
+            path = self.path.split('?', 1)[0]
+            if path == '/':
+                body, kind = PAGE.encode(), 'text/html; charset=utf-8'
+            elif path == '/feed.json':
+                body, kind = json.dumps(feed.view(), separators=(',', ':')).encode(), 'application/json'
+            elif path == '/frame.jpg':
+                body, kind = feed.jpeg(), 'image/jpeg'
+            else:
+                body, kind = None, None
+            try:
+                if body is None:
+                    self.send_error(404 if kind is None else 503)
+                    return
+                self.send_response(200)
+                self.send_header('Content-Type', kind)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # The viewer left mid-response.
+
+        def log_message(self, *_):
+            pass  # One request per frame; the console carries the decisions.
+
+    server = ThreadingHTTPServer(('0.0.0.0', port), Spectator)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, name='spectator', daemon=True).start()
+    return server
+
+
+def clock(seconds):
+    seconds = max(0, int(seconds))
+    return f'{seconds // 60}:{seconds % 60:02d}'
+
+
+def mean(values):
+    return sum(values) / len(values) if values else None
+
+
+def percentile(values, share):
+    ordered = sorted(values)
+    return ordered[math.ceil(len(ordered) * share) - 1] if ordered else None
+
+
+def summary(orders, results, state):
+    """Accepted orders in a few words, named as the snapshot named them; rejections by the head of their reason."""
+    buildings = {row['id']: row['name'] for row in state['buildings']}
+    items = {option['item']: option['name'] for row in state['builders'] for option in row['options']}
+    queued, parts = Counter(), []
+    for order, result in zip(orders, results):
+        if not result['ok']:
+            continue
+        op = order.get('op')
+        item = items.get(order.get('item'), f"item {order.get('item')}")
+        if op == 'queue':
+            queued[item] += 1
+        elif op in ('plan', 'build', 'place'):
+            parts.append(f"build {item} at {order['at'][0]},{order['at'][1]}")
+        elif op == 'repeat':
+            parts.append(f"repeat {item} {'on' if order.get('enabled') else 'off'}")
+        elif op == 'cancel':
+            parts.append(f'cancel {item}' if 'item' in order else 'cancel a plan')
+        elif op in ('upgrade', 'repair', 'sell', 'demolish'):
+            parts.append(f"{op} {buildings.get(order.get('builder'), 'a building')}")
+        elif op == 'deploy':
+            parts.append('deploy the MCV')
+        else:
+            parts.append(str(op).replace('_', ' '))
+    parts[:0] = [f'{count}x {item}' for item, count in queued.items()]
+    rejected = [result['reason'].split(':', 1)[0] for result in results if not result['ok']]
+    if rejected:
+        parts.append(f"{len(rejected)} rejected ({', '.join(sorted(set(rejected)))})")
+    return '; '.join(parts)
+
+
+def picture(orders, results):
+    """The first accepted order's item, pictured beside the chat line."""
+    return next((order['item'] for order, result in zip(orders, results)
+                 if result['ok'] and type(order.get('item')) is int), None)
+
+
+class Seat:
+    """One real-time game. Planners think on snapshots in worker threads; only this thread talks to the game."""
+    def __init__(self, args, game, feed, pool, log, think):
+        self.args, self.game, self.feed, self.pool, self.log, self.think = args, game, feed, pool, log, think
+        self.initial = game.state
+        self.reporter = loop.ManagementReport(self.initial)
+        self.standing = loop.StandingPlan() if args.strategy == 'standing' else None
+        self.cadence = loop.DecisionCadence()
+        self.notes, self.previous, self.goals = '', None, []
+        self.running, self.started = {}, 0
+        self.count = Counter(dict.fromkeys(COUNTS, 0))
+        self.reasons, self.tokens = Counter(), Counter()
+        self.thinks, self.lags = [], []
+        self.failed_in_row, self.failure = 0, None
+        self.report_file = game.results / 'report.md'
+        self.report_file.write_text('# Game management report (real time)\n\n')
+
+    def play(self):
+        relay = self.args.mode == 'relay'
+        next_poll = next_start = time.monotonic()
+        while True:
+            for future in [future for future in self.running if future.done()]:
+                self.land(future)
+                next_poll = 0  # Standing orders and the feed see a landed decision at once.
+            if self.failure is not None:
+                return
+            now = time.monotonic()
+            if now >= next_poll:
+                if self.poll()['done']:
+                    return
+                next_poll = now + self.args.poll_seconds
+            if relay and now >= next_start:
+                if len(self.running) < self.args.max_agents:
+                    self.start()
+                else:
+                    self.count['skipped_starts'] += 1
+                while next_start <= now:
+                    next_start += self.args.relay_interval
+            elif not relay and not self.running:
+                self.start()
+            left = max(0.0, (min(next_poll, next_start) if relay else next_poll) - time.monotonic())
+            if self.running:
+                wait(list(self.running), timeout=left, return_when=FIRST_COMPLETED)
+            else:
+                time.sleep(left)
+
+    def start(self):
+        snapshot = self.game.get_state()
+        if snapshot['done']:
+            return
+        self.started += 1
+        call = argparse.Namespace(**vars(self.args))
+        call.agent_timeout = self.think
+        call.realtime = dict(speed=self.args.speed, mode=self.args.mode, snapshot_seconds=snapshot['seconds'],
+                             think_limit_seconds=self.think, planners_deciding=len(self.running) + 1)
+        call.standing_context = self.standing.context() if self.standing is not None else []
+        call.current_report = self.reporter.render(snapshot, self.notes, call.standing_context, self.goals)
+        with self.report_file.open('a') as report:
+            report.write(call.current_report + '\n')
+        call.recent_rejections = self.cadence.context()
+        call.plan_revision_due = (self.started - 1) % PLAN_REFRESH_DECISIONS == 0
+        # The worker validates the reply's standing plan on a scratch plan; the real one changes on landing.
+        scratch = loop.StandingPlan() if self.standing is not None else None
+        future = self.pool.submit(loop.invoke, call, snapshot, self.game.results, '', self.notes, self.previous,
+                                  standing=scratch)
+        self.running[future] = dict(agent=self.started, state=snapshot, began=time.monotonic(),
+                                    deciding=len(self.running) + 1)
+
+    def land(self, future):
+        job = self.running.pop(future)
+        agent, snapshot = job['agent'], job['state']
+        thought = time.monotonic() - job['began']
+        row = dict(agent=agent, mode=self.args.mode, snapshot_turn=snapshot['turn_id'], snapshot_cycle=snapshot['cycle'],
+                   snapshot_seconds=snapshot['seconds'], think_seconds=round(thought, 3), deciding=job['deciding'])
+        saw = f"Agent #{agent} (saw {clock(snapshot['seconds'])}"
+        try:
+            orders, metadata = future.result()
+        except ERRORS as error:
+            self.spent(getattr(error, 'attempts', []))
+            late = isinstance(error, subprocess.TimeoutExpired)
+            kind = 'timeout' if late else 'error'
+            self.count['timeouts' if late else 'errors'] += 1
+            self.failed_in_row = 0 if late else self.failed_in_row + 1
+            text = saw + (f'): out of time after {self.think}s, no orders' if late else '): reply failed, no orders')
+            self.write(row, kind=kind, error=f'{type(error).__name__}: {error}',
+                       attempts=getattr(error, 'attempts', []), text=text)
+            self.announce(text, kind=kind, notes=None if late else str(error)[:300])
+            if self.failed_in_row >= FAILURE_STREAK:
+                self.failure = dict(type=type(error).__name__, message=str(error), agent=agent,
+                                    attempts=getattr(error, 'attempts', []))
+            return
+        self.spent(metadata['attempts'])
+        plan, notes, goals = metadata.pop('standing_plan'), metadata.pop('notes'), metadata.pop('goals')
+        before = self.game.peek()  # The game as the orders find it, for the management report.
+        try:
+            receipt = self.game.send_orders(orders, turn_id=snapshot['turn_id'])
+        except ValueError as error:
+            if 'game has ended' not in str(error):
+                raise
+            self.count['discarded'] += 1
+            self.write(row, kind='discarded', orders=orders, text='the game ended first')
+            return
+        results = receipt['results']
+        self.failed_in_row = 0
+        if self.standing is not None:
+            self.standing.update(plan, snapshot)
+        self.reporter.ordered(before, orders, results)
+        self.cadence.record(orders, results, decision=True)
+        self.tally(results)
+        self.count['decisions'] += 1
+        self.notes = notes
+        if goals is not None:
+            self.goals = goals
+        self.previous = dict(turn_id=snapshot['turn_id'], orders=orders, results=results)
+        lag = receipt['lag_cycles'] / CYCLES_PER_SECOND
+        self.thinks.append(thought)
+        self.lags.append(lag)
+        said = summary(orders, results, snapshot) or 'no new orders'
+        if plan:
+            said += f"; standing plan for {len(plan)} producer{'s' if len(plan) > 1 else ''}"
+        text = f'{saw}, {lag:.0f}s late): {said}'
+        self.write(row, kind='landed', applied_cycle=receipt['applied_cycle'], lag_cycles=receipt['lag_cycles'],
+                   orders=orders, results=results, standing_plan=plan, notes=notes, goals=goals, text=text, **metadata)
+        self.announce(text, picture(orders, results), kind='landed', notes=notes[:300] or None)
+
+    def poll(self):
+        """The current game: start idle producers' standing plans and refresh the spectator status."""
+        state = self.game.peek()
+        if self.standing is not None and not state['done']:
+            orders = self.standing.ready(state)
+            if orders:
+                try:
+                    receipt = self.game.send_orders(orders, turn_id=state['turn_id'])
+                except ValueError as error:
+                    if 'game has ended' not in str(error):
+                        raise
+                else:
+                    results = receipt['results']
+                    self.standing.accept(orders, results)
+                    self.reporter.ordered(state, orders, results)
+                    self.cadence.record(orders, results)
+                    self.tally(results)
+                    self.count['automatic_orders'] += len(orders)
+                    self.write(dict(kind='standing', cycle=receipt['applied_cycle'], seconds=state['seconds'],
+                                    orders=orders, results=results))
+        now = time.monotonic()
+        self.feed.update(phase='playing', seconds=state['seconds'], credits=state['economy']['credits'],
+                         thinking=[dict(agent=job['agent'], saw=job['state']['seconds'], elapsed=now - job['began'])
+                                   for job in self.running.values()], **self.count)
+        return state
+
+    def stop(self):
+        """End the model calls still running: their replies could no longer land."""
+        while self.running:
+            for process in list(loop.AGENT_PROCESSES):
+                if process.poll() is None:
+                    try:
+                        os.killpg(process.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+            done, _ = wait(list(self.running), timeout=0.5)  # A call still being prepared is caught next round.
+            for future in done:
+                job = self.running.pop(future)
+                self.count['discarded'] += 1
+                self.write(dict(agent=job['agent'], kind='discarded', snapshot_turn=job['state']['turn_id'],
+                                snapshot_cycle=job['state']['cycle'], think_seconds=round(time.monotonic() - job['began'], 3),
+                                text='the game ended first'))
+
+    def finish(self, interrupted):
+        self.stop()
+        if interrupted:
+            final = self.game.state  # A request cut short by Ctrl-C leaves the transport unusable.
+        else:
+            try:
+                final = self.game.end_game()
+            except loop.NativeShutdownError as error:
+                final = error.final_state
+                final['native_shutdown_failure'] = dict(message=str(error), returncode=self.game.process.returncode)
+        standing = self.standing.context() if self.standing is not None else []
+        with self.report_file.open('a') as report:
+            report.write(self.reporter.render(final, self.notes, standing, self.goals, final=True) + '\n')
+        start, end = self.initial['economy'], final['economy']
+        elapsed = final['seconds'] - self.initial['seconds']
+        idle = final['production_time']
+        idle_seconds = sum(row['idle_seconds'] for row in idle.values())
+        available = sum(row['available_seconds'] for row in idle.values())
+        income = end['spice_delivered'] - start['spice_delivered'] + end['tax_received'] - start['tax_received']
+        final['run'], final['agent_notes'] = self.feed.setup, self.notes
+        final['execution_status'] = 'interrupted' if interrupted else 'failed' if self.failure else 'completed'
+        final['result'] = RESULTS.get(final['outcome'], final['outcome'])
+        if self.failure:
+            final['failure'] = self.failure
+        final['scorecard'] = dict(
+            self.count, game_seconds=elapsed, rejection_reasons=dict(self.reasons),
+            think_mean_seconds=mean(self.thinks), think_p50_seconds=percentile(self.thinks, .5),
+            think_p95_seconds=percentile(self.thinks, .95),
+            lag_mean_game_seconds=mean(self.lags), lag_max_game_seconds=max(self.lags, default=None),
+            tokens=dict(self.tokens) if self.tokens else None,
+            producer_idle_seconds=idle_seconds, producer_available_seconds=available,
+            producer_idle_fraction=idle_seconds / available if available else None,
+            income_per_game_minute=income * 60 / elapsed if elapsed else None,
+            credits_start=start['credits'], credits_end=end['credits'],
+            army_value_built=end['army_value_built'], army_value_lost=end['army_value_lost'],
+            harvesters_start=start['harvesters'], harvesters_end=end['harvesters'],
+            refineries_start=start['refineries'], refineries_end=end['refineries'],
+            buildings_placed=final['activation']['placed_buildings'], fighting=self.reporter.metrics)
+        self.game.close()  # The score follows the flushed native recording.
+        (self.game.results / 'score.json').write_text(json.dumps(final, indent=2) + '\n')
+        self.feed.update(phase='ended', seconds=final['seconds'], outcome=final['outcome'], result=final['result'],
+                         thinking=[], **self.count)
+        return final
+
+    def spent(self, attempts):
+        self.count['agent_calls'] += len(attempts)
+        for attempt in attempts:
+            counts = loop.token_counts(attempt.get('tokens'))
+            if counts is not None:
+                self.tokens.update(counts)
+
+    def tally(self, results):
+        accepted = sum(result['ok'] for result in results)
+        self.count['accepted_orders'] += accepted
+        self.count['rejected_orders'] += len(results) - accepted
+        self.reasons.update(result['reason'] for result in results if not result['ok'])
+
+    def announce(self, text, item=None, **row):
+        print(text, flush=True)
+        self.feed.decided(dict(row, text=text))
+        if self.args.announce:
+            self.game.announce(text if len(text) <= CHAT_CHARACTERS else text[:CHAT_CHARACTERS - 3] + '...', item)
+
+    def write(self, row, **fields):
+        self.log.write(json.dumps(dict(row, **fields), separators=(',', ':')) + '\n')
+        self.log.flush()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    loop.arguments(parser)
+    live = parser.add_argument_group('real time')
+    live.add_argument('--mode', choices=('timebox', 'relay'), default='timebox')
+    live.add_argument('--think-seconds', type=int, default=30, help='timebox: wall-clock cap on each model call (30 or 60)')
+    live.add_argument('--relay-interval', type=int, default=30, help='relay: wall seconds between planner starts')
+    live.add_argument('--max-agents', type=int, default=4,
+                      help='relay: planners deciding at once; each may think for interval x max-agents seconds')
+    live.add_argument('--speed', type=float, default=1.0, help='game speed against the wall clock (0.25..8)')
+    live.add_argument('--poll-seconds', type=float, default=1.0,
+                      help='wall seconds between standing-plan checks and spectator status updates')
+    live.add_argument('--spectate', action=argparse.BooleanOptionalAction, default=True,
+                      help='render the game and serve the spectator page')
+    live.add_argument('--port', type=int, default=8765, help='spectator page port')
+    live.add_argument('--fps', type=int, default=8, help='spectator frames per wall second')
+    live.add_argument('--announce', action=argparse.BooleanOptionalAction, default=True,
+                      help="show each decision in the game's chat panel")
+    agent = parser.add_argument_group('agent')
+    agent.add_argument('--engine', choices=('omp', 'claude', 'codex'), default='omp')
+    agent.add_argument('--model', help='OMP defaults to openai-codex/gpt-6.1-sol')
+    agent.add_argument('--effort', choices=('auto', 'low', 'medium', 'high'), default='low')
+    agent.add_argument('--command', help="Decision command instead of an engine, as in agent-seat-loop.py; '{model}' expands")
+    agent.add_argument('--strategy', choices=('direct', 'standing'), default='standing')
+    parser.set_defaults(minutes=20)
+    args = parser.parse_args()
+    if args.preset != 'builder' or args.informed:
+        parser.error('real time plays the plain builder seat: --preset builder without --informed')
+    if not 5 <= args.think_seconds <= 300:
+        parser.error('--think-seconds must be 5..300')
+    if not 5 <= args.relay_interval <= 600:
+        parser.error('--relay-interval must be 5..600')
+    if not 1 <= args.max_agents <= 8:
+        parser.error('--max-agents must be 1..8')
+    if not 0.25 <= args.speed <= 8:
+        parser.error('--speed must be 0.25..8')
+    if not 0.2 <= args.poll_seconds <= 10:
+        parser.error('--poll-seconds must be 0.2..10')
+    if not 1 <= args.fps <= 30:
+        parser.error('--fps must be 1..30')
+    if args.engine == 'omp' and not args.model and not args.command:
+        args.model = 'openai-codex/gpt-6.1-sol'
+    args.management_report, args.observation_detail, args.planning_guidance = True, 6, 'tuned'
+    # The shared model clock spaces every call 10 s apart behind one lock; relay planners must overlap.
+    os.environ.pop('AGENT_SEAT_MODEL_CLOCK', None)
+    relay = args.mode == 'relay'
+    think = args.relay_interval * args.max_agents if relay else args.think_seconds
+    setup = dict(harness='agent-seat-live', mode=args.mode, speed=args.speed, think_limit_seconds=think,
+                 relay_interval_seconds=args.relay_interval if relay else None, max_agents=args.max_agents if relay else 1,
+                 agent='command' if args.command else f'{args.engine} {args.model or "default model"}',
+                 engine='command' if args.command else args.engine, model=args.model, effort=args.effort,
+                 strategy=args.strategy, seed=args.seed, level=args.level, mod=args.mod, house=args.house,
+                 minutes=args.minutes, fog=args.fog, poll_seconds=args.poll_seconds, fps=args.fps,
+                 map=args.skirmish or (args.custom_map.name if args.custom_map else f'campaign-balance/level-{args.level}'),
+                 plan_refresh_decisions=PLAN_REFRESH_DECISIONS, observation_detail=6, planning_guidance='tuned',
+                 management_report=True, live_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                 loop_sha256=hashlib.sha256((HERE / 'agent-seat-loop.py').read_bytes()).hexdigest())
+    feed = Feed(setup, args.spectate)
+    if args.spectate:
+        serve(feed, args.port)
+        print(f'Spectator page: http://{socket.gethostname()}:{args.port}/ (on this Mac: http://localhost:{args.port}/)',
+              flush=True)
+    stride = max(1, round(CYCLES_PER_SECOND * args.speed / args.fps))
+    with loop.game_from_args(args, realtime=args.speed, spectate=args.spectate,
+                             video_stride=stride if args.spectate else None) as game, \
+            ThreadPoolExecutor(max_workers=args.max_agents if relay else 1, thread_name_prefix='planner') as pool, \
+            (game.results / 'live-turns.jsonl').open('w') as log:
+        feed.frames = game.frames
+        setup.update(game_id=game.state['game_id'], video_stride_cycles=stride if args.spectate else None)
+        seat = Seat(args, game, feed, pool, log, think)
+        interrupted = False
+        try:
+            seat.play()
+        except KeyboardInterrupt:
+            interrupted = True
+            print('Interrupted: ending the game.', flush=True)
+        finally:
+            seat.stop()
+        final = seat.finish(interrupted)
+    card = final['scorecard']
+    print(json.dumps(dict(result=final['result'], outcome=final['outcome'], seconds=final['seconds'],
+                          execution_status=final['execution_status'], decisions=card['decisions'],
+                          timeouts=card['timeouts'], errors=card['errors'], lag_mean_game_seconds=card['lag_mean_game_seconds'],
+                          score=str(game.results / 'score.json')), separators=(',', ':')), flush=True)
+    if args.spectate:
+        time.sleep(2)  # Two feed polls: the open page shows the final result before the server stops.
+    return 1 if seat.failure else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

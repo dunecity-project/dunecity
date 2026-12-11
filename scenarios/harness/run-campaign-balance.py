@@ -31,6 +31,13 @@ def binary_hash(path):
     return digest.hexdigest()
 
 
+def viewport(text):
+    size = re.fullmatch(r'(\d+)x(\d+)', text)
+    if not size:
+        raise argparse.ArgumentTypeError('viewport must be WIDTHxHEIGHT')
+    return int(size[1]), int(size[2])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build-dir', type=Path, default=ROOT / 'build-int')
@@ -60,6 +67,8 @@ def main():
     parser.add_argument('--game-options', type=Path)
     parser.add_argument('--concrete-required', action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument('--rocket-turrets-need-power', action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument('--viewport', type=viewport, default=(640, 480),
+                        help='Window size; the agent seat spectator capture needs 960x640')
     args = parser.parse_args()
     build = args.build_dir.resolve()
     out = args.output_dir.resolve()
@@ -74,7 +83,7 @@ def main():
     if binary.suffix != '.exe' and '.app' in str(binary) and not bundle.exists():
         bundle.symlink_to(binary.parents[2], target_is_directory=True)
     fingerprint = source_fingerprint(ROOT, build, out)
-    env = profile_env(out, args.mod, headless=args.headless_assets)
+    env = profile_env(out, args.mod, headless=args.headless_assets, size=args.viewport)
     env.update(BALANCE_MOD=args.mod, BALANCE_LEVEL=str(args.level), BALANCE_SEED=str(args.seed),
                BALANCE_MINUTES=str(args.minutes), BALANCE_PARTNER=args.partner_difficulty,
                BALANCE_ENEMY=args.enemy_difficulty, BALANCE_ENEMY_AI=args.enemy_ai,
@@ -114,7 +123,7 @@ def main():
         return
     if args.agent_seat:
         env['AGENT_SEAT_PRESET'] = args.agent_seat
-        for key in ('AGENT_SEAT_READ_FD', 'AGENT_SEAT_WRITE_FD', 'AGENT_SEAT_LOG_FD'):
+        for key in ('AGENT_SEAT_READ_FD', 'AGENT_SEAT_WRITE_FD', 'AGENT_SEAT_LOG_FD', 'AGENT_SEAT_VIDEO_FD'):
             if key in env:
                 descriptors.append(int(env[key]))
     with (out / 'run.log').open('w') as log:
