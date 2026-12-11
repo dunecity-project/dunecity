@@ -297,7 +297,12 @@
 //       field is read and discarded.
 // 9925: Game-owned QuantBot team knowledge, between triggers and command history. Older saves
 //       start with an empty honest ledger; legacy sightings are not legitimate observation evidence.
-#define SAVEGAMEVERSION     9925
+// 9926: Concrete first: each house's switch (House::concreteFirstEnabled, after repairReturnEnabled)
+//       and each queued order's foundationFor (ProductionQueueItem, after planOrder), the building a
+//       planned slab was planned for. An older save loads the switch on and no links.
+#define SAVEGAMEVERSION     9926
+/// First save with the Concrete first switch and each planned slab's building.
+#define SAVEGAMEVERSION_CONCRETE_FIRST 9926
 /// The only save with each structure's last-hit cycle (retired in SAVEGAMEVERSION_STRUCTURE_NO_LAST_HIT).
 #define SAVEGAMEVERSION_STRUCTURE_LAST_HIT 9923
 /// First save without each structure's last-hit cycle.

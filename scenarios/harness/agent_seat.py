@@ -166,7 +166,8 @@ class Game:
                  partner_difficulty='hard', enemy_difficulty='easy', swap_starts=False,
                  scenario_sides=None, enemy_style=None, observer=False, versus=False,
                  opponent_preset='builder', compact_log=False, game_options=None, informed=False,
-                 loss_on_last_building=False, realtime=None, spectate=False, video_stride=None):
+                 loss_on_last_building=False, realtime=None, spectate=False, video_stride=None,
+                 concrete_first=False):
         if preset not in ('builder', 'none', 'scripted-rusher'):
             raise ValueError('Preset must be builder, none or research-only scripted-rusher')
         if opponent_preset not in ('builder', 'none'):
@@ -255,6 +256,9 @@ class Game:
             self.env.pop('AGENT_SEAT_LOSS_ON_LAST_BUILDING', None)
             if loss_on_last_building:
                 self.env['AGENT_SEAT_LOSS_ON_LAST_BUILDING'] = '1'
+            self.env.pop('AGENT_SEAT_CONCRETE_FIRST', None)
+            if concrete_first:
+                self.env['AGENT_SEAT_CONCRETE_FIRST'] = '1'
             if enemy_style:
                 self.env['BALANCE_HOUSE_STYLES'] = f'{1 if house == "harkonnen" else 0}={enemy_style}'
             for key in ('AGENT_SEAT_REALTIME', 'AGENT_SEAT_VIDEO', 'AGENT_SEAT_VIDEO_FD', 'AGENT_SEAT_VIDEO_STRIDE'):
@@ -583,6 +587,9 @@ def arguments(parser):
     parser.add_argument('--loss-on-last-building', action='store_true',
                         help='The seat loses as soon as its last building other than walls and parks is destroyed, '
                              'even with units left')
+    parser.add_argument('--concrete-first', action='store_true',
+                        help="The seat's house plans the concrete slabs under each planned building first "
+                             '(the Construction Yard switch; without it a seat plans with the switch off)')
 
 
 def game_from_args(args, **extra):
@@ -595,7 +602,7 @@ def game_from_args(args, **extra):
                 swap_starts=args.swap_starts, scenario_sides=args.scenario_sides,
                 enemy_style=args.enemy_style, observer=args.observer, compact_log=not args.plain_trace,
                 game_options=args.game_options, informed=args.informed,
-                loss_on_last_building=args.loss_on_last_building, **extra)
+                loss_on_last_building=args.loss_on_last_building, concrete_first=args.concrete_first, **extra)
 
 
 def main():

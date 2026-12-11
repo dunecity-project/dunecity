@@ -14,11 +14,10 @@ import time
 
 from native_probe import HERE, ROOT, build_probe, profile_env
 from probe_profile import discard_profile_assets, restore_fixture_revisions
-
 CASES = ('classic_4ai_skirmish', 'dunecity_4ai_skirmish', 'determinism_same_seed',
          'save_roundtrip', 'multiplayer_two_player', 'campaign_start', 'hospital_heals',
          'garrison_release', 'garrison_capture_win', 'ai_planes', 'ai_turrets', 'spice_income',
-         'agent_seat', 'dunecity_sit')
+         'agent_seat', 'dunecity_sit', 'planned_concrete')
 SIDES = ','.join(f'{house}:{house + 1}:qBotHard' for house in range(4))
 
 
@@ -267,6 +266,101 @@ def last_building_loss(build, out):
     (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
 
 
+def planned_concrete(build, out):
+    """Concrete Required, from a bare MCV start: a Windtrap planned on four planned slabs, and one planned
+    with the house's Concrete first switch, which plans the slabs itself, are both placed at full health;
+    a planned building cancelled by its plan or from the sidebar takes its concrete along."""
+    from agent_seat import Game
+    yard_item, slab, windtrap = 2, 14, 18
+    spec = 'size=64,base=none,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
+
+    def deployed_yard(game):
+        state = game.state
+        for _ in range(8):
+            yard = next((row for row in state['builders'] if row['item'] == yard_item), None)
+            if yard:
+                return yard
+            mcv = next((row for row in state.get('mcvs', []) if row['can_deploy']), None)
+            if mcv:
+                game.send_orders([dict(op='deploy', unit=mcv['id'])])
+            state = game.advance(5)
+        raise AssertionError('The starting MCV never deployed a Construction Yard')
+
+    def current(game, yard):
+        return next(row for row in game.get_state()['builders'] if row['id'] == yard['id'])
+
+    def first_site(yard):
+        return next(option for option in yard['options'] if option['item'] == windtrap)['sites'][0]
+
+    def orders(game, *batch):
+        """One turn's orders, each of which must be accepted; a cycle on opens the turn for the next ones."""
+        results = game.send_orders(list(batch))['results']
+        for order, result in zip(batch, results):
+            if not result['ok']:
+                raise AssertionError(f'{order} was refused: {result}')
+        game.advance_cycles(1)
+        return results
+
+    def plan(yard, item, at):
+        return dict(op='plan', builder=yard['id'], item=item, at=at)
+
+    def placed_at_full_health(game, at):
+        state = game.state
+        for _ in range(60):
+            row = next((row for row in state['buildings'] if row['item'] == windtrap and row['at'] == at), None)
+            if row:
+                if row['hp'] != row['max_hp']:
+                    raise AssertionError(f"The Windtrap at {at} was placed at {row['hp']}/{row['max_hp']} HP")
+                return
+            if state['done']:
+                break
+            state = game.advance(3)
+        raise AssertionError(f'The Windtrap planned at {at} was never placed')
+
+    # The informed-v2 seat, as the benchmark plays it: only it is given the catalog with the match rules.
+    options = dict(skirmish=spec, house='atreides', partner_difficulty='brutal', enemy_difficulty='hard',
+                   observer=True, informed=2, minutes=4, seed=42, timeout=180)
+    with Game(build, out / 'planned-slabs', **options) as game:
+        rules = game.request('get_catalog')['rules']
+        if not rules['concrete_required'] or not rules['plan_building_sites']:
+            raise AssertionError(f'The match needs Concrete Required and planned sites: {rules}')
+        if game.state['match'].get('concrete_first'):
+            raise AssertionError('A seat without the option reports the Concrete first switch on')
+        yard = deployed_yard(game)
+        x, y = first_site(yard)
+        tiles = ([x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1])
+        *_, building = orders(game, *(plan(yard, slab, tile) for tile in tiles), plan(yard, windtrap, [x, y]))
+        if building.get('concrete_plan_ids'):
+            raise AssertionError('A seat with Concrete first off planned concrete itself')
+        placed_at_full_health(game, [x, y])
+        game.end_game()
+    with Game(build, out / 'concrete-first', concrete_first=True, **options) as game:
+        if not game.state['match'].get('concrete_first'):
+            raise AssertionError(f"The Concrete first seat does not report the switch: {game.state['match']}")
+        yard = deployed_yard(game)
+        at = first_site(yard)
+        building, = orders(game, plan(yard, windtrap, at))
+        queue = current(game, yard)['queue']
+        planned = [entry['plan_id'] for entry in queue]
+        sequence = next(entry['shared_sequence'] for entry in queue if entry['plan_id'] == building['plan_id'])
+        slabs = [entry['plan_id'] for entry in queue if entry.get('concrete_for') == sequence]
+        if not slabs or slabs != building.get('concrete_plan_ids'):
+            raise AssertionError(f'Concrete first did not plan the slabs under a Windtrap on bare rock: '
+                                 f'{building} {queue}')
+        for key in ('plan_id', 'item'):
+            yard = current(game, yard)
+            other, = orders(game, plan(yard, windtrap, first_site(yard)))
+            value = other['plan_id'] if key == 'plan_id' else windtrap
+            cancelled, = orders(game, {'op': 'cancel', 'builder': yard['id'], key: value})
+            left = [entry['plan_id'] for entry in current(game, yard)['queue']]
+            if not other.get('concrete_plan_ids') or left != planned:
+                raise AssertionError(f'Cancelling a planned Windtrap by {key} left plans {left}, not {planned}: '
+                                     f'{other} {cancelled}')
+        placed_at_full_health(game, at)
+        final = game.end_game()
+    (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
+
+
 def realtime_seat(build, out):
     """Real time: the game runs on while orders are decided and applies them at the cycle they arrive;
     the receipts' cycles replay in lockstep to the same final game."""
@@ -433,6 +527,8 @@ def main():
         hosted_seat(build, out)
     elif args.scenario == 'dunecity_sit':
         dunecity_sit(build, out)
+    elif args.scenario == 'planned_concrete':
+        planned_concrete(build, out)
     else:
         include, entry = {
             'hospital_heals': ('hospital-care-probe.inc', 'runHospitalCareProbe'),

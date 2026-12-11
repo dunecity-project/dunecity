@@ -98,6 +98,12 @@ public:
     /// only matters where the match rule Manual Carryall Drops allows the flight at all.
     bool isRepairReturnEnabled() const { return repairReturnEnabled; }
     void setRepairReturnEnabled(bool enabled) { repairReturnEnabled = enabled; }
+    /// The Construction Yard side panel's "Concrete first" switch (CMD_HOUSE_CONCRETE_FIRST). On:
+    /// with concrete required, each building the house plans gets the concrete slabs its plot
+    /// still lacks planned right before it, so it is placed at full health. Off: it is planned
+    /// alone. One switch for the house, because its plans run through all of its yards.
+    bool isConcreteFirstEnabled() const { return concreteFirstEnabled; }
+    void setConcreteFirstEnabled(bool enabled) { concreteFirstEnabled = enabled; }
     /// Bombs of enemy city airplanes on this house's buildings, and the Rocket Turrets its
     /// QuantBot ordered in answer (AirRaidTurrets, QuantBotAirDefencePolicy.h). Deterministic
     /// simulation state: the bomb's impact writes the hits (Bullet.cpp), QuantBot the orders.
@@ -384,6 +390,7 @@ public:
 protected:
     bool autoRepairEnabled = false;
     bool repairReturnEnabled = true;   ///< saved from SAVEGAMEVERSION_REPAIR_RETURN; on is the behaviour before it
+    bool concreteFirstEnabled = true;  ///< saved from SAVEGAMEVERSION_CONCRETE_FIRST; an older save loads it on
     QuantBotAirDefencePolicy::RaidRecord airRaid;   ///< saved from SAVEGAMEVERSION_AIR_RAID_RECORD; an older save has none
     void decrementHarvesters(int itemID);
 

@@ -13,7 +13,8 @@
     The engine (ConstructionYard) answers the terrain questions; this header decides what the
     answers mean, so the unit tests exercise the same rules the simulation runs:
     - a plot may lean on earlier reservations of the same house for the build-range rule
-      (chain planning), but may never overlap one;
+      (chain planning), but may never overlap one, except that a building may be planned on
+      planned concrete: the slab is laid first and the building waits for it;
     - a finished reservation retries obstructions and cancels on hostile units under the
       repaired match rule; the legacy control waits for units or falls back;
     - cancelling a reservation removes exactly its own queue entry, and only the entry under
@@ -27,6 +28,7 @@ struct Footprint {
     int y = 0;
     int w = 0;
     int h = 0;
+    bool foundation = false;    ///< a concrete slab: a building may be planned on top of it
 };
 
 inline bool overlaps(const Footprint& a, const Footprint& b) {
@@ -62,7 +64,7 @@ Verdict validate(const Footprint& plot, bool tilesOk, OwnRange ownRange,
         return Verdict::Blocked;
     }
     for(const Footprint& other : reserved) {
-        if(overlaps(plot, other)) {
+        if(overlaps(plot, other) && !(other.foundation && !plot.foundation)) {
             return Verdict::Overlap;
         }
     }

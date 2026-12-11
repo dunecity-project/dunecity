@@ -65,6 +65,8 @@ def game_arguments(cell):
         args.append('--swap-starts')
     if cell.get('loss_on_last_building'):
         args.append('--loss-on-last-building')
+    if cell.get('concrete_first'):
+        args.append('--concrete-first')
     if cell['map']['source'] == 'generated':
         kit, map_ = cell['starting_kit'], cell['map']
         if not isinstance(cell['credits'], int):

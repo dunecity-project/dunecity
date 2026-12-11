@@ -58,6 +58,8 @@ A worked state/decision pair:
 
 Fields are abbreviated for readability. An accepted plan is queued native work, not proof the refinery has finished; observe subsequent state. Offered sites are item-specific and can overlap one another: do not reuse a Windtrap site for a Refinery or plan overlapping footprints.
 
+With `match.concrete_first` (the Construction Yard's Concrete first switch, on in cells with `concrete_first`), a `plan` also plans the slabs its footprint lacks, ahead of the building in the same yard. The receipt's `plan_id` is the building's and `concrete_plan_ids` lists the slabs; their queue entries carry `concrete_for`, the building's `shared_sequence`, and a finished building whose slabs another yard still lays shows `awaiting_concrete`. Cancelling the building cancels its slabs. `move_plan` and `reorder_plans` name buildings and ordinary plans, and plan the slabs again.
+
 ## Orders
 
 At most64 direct native orders per batch. Empty orders are valid. Every building operation needs the owned `builder` ID.

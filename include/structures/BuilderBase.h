@@ -91,6 +91,10 @@ public:
     /// Place in the house's shared yard queue (PlacementReservation::sharedBefore): one more
     /// than the latest plot the house had planned when this one was. 0 for saves before 9876.
     Uint32 planOrder = 0;
+    /// A planned concrete slab that Concrete first planned for a building: that building's
+    /// planOrder, so cancelling the building cancels its slabs. 0 for any other order and for
+    /// saves before SAVEGAMEVERSION_CONCRETE_FIRST.
+    Uint32 foundationFor = 0;
     /// Written in the versioned mission-authority project block, not the native queue body.
     QuantBotMissionAuthority::Origin origin;
 };

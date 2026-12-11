@@ -32,6 +32,8 @@
 #include <misc/format.h>
 #include <mod/ModManager.h>
 #include <players/HumanPlayer.h>
+#include <players/QuantBotBuildPolicy.h>
+#include <players/QuantBotFoundationPolicy.h>
 #include <units/InfantryBase.h>
 
 #include <algorithm>
@@ -148,6 +150,86 @@ bool plotPlaceableNow(const House* house, Uint32 itemID, int x, int y) {
         && plotTilesOk(itemID, x, y);
 }
 
+bool slabItem(Uint32 itemID) {
+    return itemID == Structure_Slab1 || itemID == Structure_Slab4;
+}
+
+/**
+    Concrete first: the slabs that prepare the bare tiles of itemID's plot at x,y, in the order the
+    yard lays them. Empty when concrete is not required, or when the item keeps its full health on
+    bare ground anyway (StructureBase::assignToMap spares Walls, Construction Yards and Parks; tile
+    states are never founded). A tile no slab can prepare (out of reach, or ground a slab may not
+    cover) stays bare and costs its share of health. Ground under a planned plot of the house is
+    never paved: a planned slab prepares it already, and a planned building is no ground for one.
+*/
+std::vector<QuantBotFoundationPolicy::SlabOrder> foundationOrders(const ConstructionYard& yard, Uint32 itemID, int x, int y) {
+    std::vector<QuantBotFoundationPolicy::SlabOrder> orders;
+    if(!currentGame->getGameInitSettings().getGameOptions().concreteRequired
+       || !QuantBotBuildPolicy::foundationRequiredForItem(itemID) || itemID == Structure_ConstructionYard) {
+        return orders;
+    }
+    const House* house = yard.getOwner();
+    const bool single = yard.mayReserveItem(Structure_Slab1);
+    const std::vector<PlacementReservation::Footprint> reserved = ConstructionYard::reservedFootprints(house);
+    const auto query = [&](int tileX, int tileY) {
+        QuantBotFoundationPolicy::TileState state;
+        if(!currentGameMap->tileExists(tileX, tileY)) {
+            return state;
+        }
+        const Tile* tile = currentGameMap->getTile(tileX, tileY);
+        const PlacementReservation::Footprint here{tileX, tileY, 1, 1};
+        bool planned = false;
+        bool plannedSlab = false;
+        bool reachable = currentGameMap->isWithinBuildRange(tileX, tileY, house);
+        for(const PlacementReservation::Footprint& plot : reserved) {
+            if(PlacementReservation::overlaps(here, plot)) {
+                planned = true;
+                plannedSlab |= plot.foundation;
+            }
+            // Chain planning: a planned plot lends build range like an owned one.
+            reachable |= PlacementReservation::withinRange(here, plot, BUILDRANGE);
+        }
+        state.exists = true;
+        state.prepared = tile->hasPreparedFoundation() || plannedSlab;
+        state.road = tile->isRoad();
+        state.paveable = slabTileOk(tile) && !planned;
+        state.inBuildRange = reachable;
+        return state;
+    };
+    const Coord size = getStructureSize(itemID);
+    const QuantBotFoundationPolicy::Plan plan = QuantBotFoundationPolicy::planFoundation(x, y, size.x, size.y,
+        yard.mayReserveItem(Structure_Slab4), single, query);
+
+    // Where no free 2x2 fits, the planner lets a 2x2 slab re-pave ground an earlier slab of the
+    // plan covers. Planned slabs may not overlap, so that one becomes single slabs on the tiles
+    // of the plot only it prepares.
+    std::vector<PlacementReservation::Footprint> laid;
+    const auto clear = [&](const PlacementReservation::Footprint& slab) {
+        return std::none_of(laid.begin(), laid.end(),
+            [&](const PlacementReservation::Footprint& other) { return PlacementReservation::overlaps(slab, other); });
+    };
+    for(const QuantBotFoundationPolicy::SlabOrder& order : plan.orders) {
+        const PlacementReservation::Footprint slab = ConstructionYard::plannedPlot(order.item, order.x, order.y);
+        if(clear(slab)) {
+            orders.push_back(order);
+            laid.push_back(slab);
+            continue;
+        }
+        for(int tileY = slab.y; single && tileY < slab.y + slab.h; ++tileY) {
+            for(int tileX = slab.x; tileX < slab.x + slab.w; ++tileX) {
+                const PlacementReservation::Footprint tile = ConstructionYard::plannedPlot(Structure_Slab1, tileX, tileY);
+                if(tileX < x || tileX >= x + size.x || tileY < y || tileY >= y + size.y
+                   || query(tileX, tileY).prepared || !clear(tile)) {
+                    continue;
+                }
+                orders.push_back({Structure_Slab1, tileX, tileY});
+                laid.push_back(tile);
+            }
+        }
+    }
+    return orders;
+}
+
 } // namespace
 
 ConstructionYard::ConstructionYard(House* newOwner) : BuilderBase(newOwner) {
@@ -205,8 +287,9 @@ bool ConstructionYard::update() {
 
 void ConstructionYard::updateStuckPlacement() {
     // A finished building not yet placed: by hand, or on its planned plot (a reservation the
-    // simulation has not managed to place yet). Anything else ends the wait.
-    if(!(isWaitingToPlace() || isAwaitingReservedPlacement()) || !humanOnlyHouse(owner)) {
+    // simulation has not managed to place yet). Anything else ends the wait, and so does concrete
+    // still to be laid under the plot: the building waits for it, it is not stuck.
+    if(!(isWaitingToPlace() || isAwaitingReservedPlacement()) || isAwaitingFoundation() || !humanOnlyHouse(owner)) {
         stuckPlacementWaitCycles = 0;
         return;
     }
@@ -232,6 +315,32 @@ void ConstructionYard::updateStuckPlacement() {
 
 bool ConstructionYard::isReservedPlacementBlocked() const {
     return isAwaitingReservedPlacement() && reservedPlacementWaitCycles > 0;
+}
+
+bool ConstructionYard::isAwaitingFoundation() const {
+    return isAwaitingReservedPlacement() && foundationPending(currentProductionQueue.front());
+}
+
+bool ConstructionYard::foundationPending(const ProductionQueueItem& order) const {
+    if(order.reservationID == 0 || order.planOrder == 0 || slabItem(order.itemID)) {
+        return false;
+    }
+    // A slab that gave up on its plot (no retry) is placed by hand, if at all: nothing to wait for.
+    const bool retry = currentGame->getGameInitSettings().getGameOptions().retryPlannedPlacement;
+    const PlacementReservation::Footprint plot = plannedPlot(order.itemID, order.plotX, order.plotY);
+    for(const StructureBase* structure : structureList) {
+        if(structure == this || structure->getOwner() != owner || structure->getItemID() != Structure_ConstructionYard) {
+            continue;
+        }
+        for(const ProductionQueueItem& entry : static_cast<const ConstructionYard*>(structure)->getProductionQueue()) {
+            if(entry.reservationID != 0 && entry.planOrder != 0 && entry.planOrder < order.planOrder
+               && slabItem(entry.itemID) && (retry || !entry.reservationFailed)
+               && PlacementReservation::overlaps(plot, plannedPlot(entry.itemID, entry.plotX, entry.plotY))) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 bool ConstructionYard::isReservableItem(Uint32 itemID) {
@@ -266,12 +375,16 @@ std::vector<PlacementReservation::Footprint> ConstructionYard::reservedFootprint
         }
         for(const ProductionQueueItem& entry : static_cast<const ConstructionYard*>(structure)->getProductionQueue()) {
             if(entry.reservationID != 0) {
-                const Coord size = ::getStructureSize(entry.itemID);
-                footprints.push_back({entry.plotX, entry.plotY, size.x, size.y});
+                footprints.push_back(plannedPlot(entry.itemID, entry.plotX, entry.plotY));
             }
         }
     }
     return footprints;
+}
+
+PlacementReservation::Footprint ConstructionYard::plannedPlot(Uint32 itemID, int x, int y) {
+    const Coord size = ::getStructureSize(itemID);
+    return {x, y, size.x, size.y, slabItem(itemID)};
 }
 
 std::vector<ConstructionYard::HouseGhost> ConstructionYard::houseGhosts(const House* house) {
@@ -314,15 +427,45 @@ std::vector<ConstructionYard::HouseGhost> ConstructionYard::houseGhosts(const Ho
 
 PlacementReservation::Verdict ConstructionYard::checkReservationPlot(Uint32 itemID, int x, int y,
         const std::vector<PlacementReservation::Footprint>& pending) const {
-    const Coord size = ::getStructureSize(itemID);
     std::vector<PlacementReservation::Footprint> reserved = reservedFootprints(owner);
     reserved.insert(reserved.end(), pending.begin(), pending.end());
-    return PlacementReservation::validate({x, y, size.x, size.y}, plotTilesOk(itemID, x, y),
+    return PlacementReservation::validate(plannedPlot(itemID, x, y), plotTilesOk(itemID, x, y),
         [this](int tileX, int tileY) { return currentGameMap->isWithinBuildRange(tileX, tileY, owner); },
         reserved, BUILDRANGE);
 }
 
-bool ConstructionYard::doReservePlacement(Uint32 itemID, int x, int y) {
+bool ConstructionYard::doReservePlacement(Uint32 itemID, int x, int y, bool concreteFirst) {
+    if(!mayReserveItem(itemID)
+       || checkReservationPlot(itemID, x, y) != PlacementReservation::Verdict::Valid) {
+        return false;
+    }
+
+    // Concrete first: the slabs go into this yard's queue right before the building, so they
+    // are laid before it is finished. A slab that cannot be planned only costs health.
+    std::vector<Uint32> foundation;
+    if(concreteFirst) {
+        for(const QuantBotFoundationPolicy::SlabOrder& slab : foundationOrders(*this, itemID, x, y)) {
+            if(reserveOne(slab.item, slab.x, slab.y)) {
+                foundation.push_back(currentProductionQueue.back().reservationID);
+            }
+        }
+    }
+    if(!reserveOne(itemID, x, y)) {
+        for(Uint32 reservationID : foundation) {
+            doCancelReservation(reservationID);
+        }
+        return false;
+    }
+    const Uint32 building = currentProductionQueue.back().planOrder;
+    for(ProductionQueueItem& entry : currentProductionQueue) {
+        if(std::find(foundation.begin(), foundation.end(), entry.reservationID) != foundation.end()) {
+            entry.foundationFor = building;
+        }
+    }
+    return true;
+}
+
+bool ConstructionYard::reserveOne(Uint32 itemID, int x, int y) {
     if(!mayReserveItem(itemID)
        || checkReservationPlot(itemID, x, y) != PlacementReservation::Verdict::Valid) {
         return false;
@@ -351,11 +494,18 @@ bool ConstructionYard::doReservePlacement(Uint32 itemID, int x, int y) {
     order.plotY = y;
     order.reservationFailed = false;
     order.planOrder = lastPlanned + 1;
+    order.foundationFor = 0;
     nextReservationID = PlacementReservation::nextReservationID(nextReservationID);
     return true;
 }
 
 bool ConstructionYard::doCancelReservation(Uint32 reservationID) {
+    const auto queued = std::find_if(currentProductionQueue.begin(), currentProductionQueue.end(),
+        [reservationID](const ProductionQueueItem& entry) { return entry.reservationID == reservationID; });
+    if(reservationID == 0 || queued == currentProductionQueue.end()) {
+        return false;
+    }
+    const ProductionQueueItem cancelled = *queued;
     const PlacementReservation::CancelResult result =
         PlacementReservation::eraseReservation(currentProductionQueue, reservationID);
     if(!result.found) {
@@ -376,7 +526,50 @@ bool ConstructionYard::doCancelReservation(Uint32 reservationID) {
         deployTimer = 0;
         produceNextAvailableItem();
     }
+
+    cancelFoundation(cancelled);
     return true;
+}
+
+void ConstructionYard::doCancelItem(Uint32 itemID, bool multipleMode) {
+    std::vector<ProductionQueueItem> planned;
+    for(const ProductionQueueItem& entry : currentProductionQueue) {
+        if(entry.itemID == itemID && entry.reservationID != 0) {
+            planned.push_back(entry);
+        }
+    }
+    BuilderBase::doCancelItem(itemID, multipleMode);
+    for(const ProductionQueueItem& entry : planned) {
+        if(std::none_of(currentProductionQueue.begin(), currentProductionQueue.end(),
+               [&entry](const ProductionQueueItem& left) { return left.reservationID == entry.reservationID; })) {
+            cancelFoundation(entry);
+        }
+    }
+}
+
+void ConstructionYard::cancelFoundation(const ProductionQueueItem& building) {
+    // The concrete Concrete first planned for a building goes with it, from whichever yard holds
+    // it, each slab refunded like any cancel. Ids are collected first: a cancel moves queues on.
+    if(building.planOrder == 0 || slabItem(building.itemID)) {
+        return;
+    }
+    const PlacementReservation::Footprint plot = plannedPlot(building.itemID, building.plotX, building.plotY);
+    std::vector<std::pair<ConstructionYard*, Uint32>> foundation;
+    for(StructureBase* structure : structureList) {
+        if(structure->getOwner() != owner || structure->getItemID() != Structure_ConstructionYard) {
+            continue;
+        }
+        auto* yard = static_cast<ConstructionYard*>(structure);
+        for(const ProductionQueueItem& entry : yard->currentProductionQueue) {
+            if(entry.reservationID != 0 && entry.foundationFor == building.planOrder && slabItem(entry.itemID)
+               && PlacementReservation::overlaps(plot, plannedPlot(entry.itemID, entry.plotX, entry.plotY))) {
+                foundation.emplace_back(yard, entry.reservationID);
+            }
+        }
+    }
+    for(const auto& slab : foundation) {
+        slab.first->doCancelReservation(slab.second);
+    }
 }
 
 void ConstructionYard::handleReservePlacementClick(Uint32 itemID, int x, int y) {
@@ -588,6 +781,12 @@ void ConstructionYard::updateReservedPlacement() {
     }
 
     ProductionQueueItem& order = currentProductionQueue.front();
+    // Concrete planned earlier under the plot but queued in another yard is laid first; this yard
+    // keeps the finished building and its plot meanwhile, neither blocked nor stuck.
+    if(foundationPending(order)) {
+        reservedPlacementWaitCycles = 0;
+        return;
+    }
     const Uint32 itemID = order.itemID;
     const int x = order.plotX;
     const int y = order.plotY;

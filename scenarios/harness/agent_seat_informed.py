@@ -613,7 +613,10 @@ def initial_page(catalog, state, deadline):
              f'Map {width} x {height} tiles; [x,y] counts from the top-left corner and y grows southward. '
              f'Time limit {clock(deadline)}: reaching it with any enemy house alive is a draw.'
              + (' You lose as soon as your last building other than walls and parks is destroyed, even with units left.'
-                if state.get('match', {}).get('loss_on_last_building') else ''),
+                if state.get('match', {}).get('loss_on_last_building') else '')
+             + (" Your Construction Yards' Concrete first switch is on: each building you plan gets the slabs it lacks "
+                'planned and paid ahead of it, and is placed at full health.'
+                if state.get('match', {}).get('concrete_first') else ''),
              'Teams: ' + '; '.join(f'team {team}: {", ".join(names)}' for team, names in sorted(teams.items())) + '.', '',
              '| House | Team | Controller | Credits at start | Tech | Unit limit | Harvester limit | Base | Construction Yards | Buildings | Units |',
              '|---|---|---|---|---|---|---|---|---|---|---|']

@@ -749,7 +749,11 @@
 //      tax-only and unavailable-refinery starts retain shore-free deployment. No save change.
 // 263: DuneCity 1.0.882. AI opening changes since 262 (first-MCV yard sites and first-refinery
 //      placement options) require matching peers. No save change.
-#define NETWORK_PROTOCOL_VERSION            263
+// 264: Concrete first. CMD_HOUSE_CONCRETE_FIRST(ENABLED), appended after CMD_SANDWORM_SPICEBLOOM,
+//      switches the issuer's house; with it on a planned building gets its concrete slabs planned
+//      first. A building may be planned on planned concrete and waits for slabs queued ahead of it
+//      in another yard; cancelling it cancels its slabs. Save change (SAVEGAMEVERSION 9926).
+#define NETWORK_PROTOCOL_VERSION            264
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

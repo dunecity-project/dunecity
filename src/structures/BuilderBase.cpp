@@ -159,6 +159,15 @@ static bool savegameHasPlanOrder() {
         && (currentGame == nullptr || currentGame->getLoadedSavegameVersion() >= kPlanOrderSaveVersion);
 }
 
+// SAVEGAMEVERSION_CONCRETE_FIRST links each slab Concrete first planned to its building.
+// Older saves load it as 0: an ordinary planned slab.
+static constexpr bool kSavesFoundationFor = SAVEGAMEVERSION >= SAVEGAMEVERSION_CONCRETE_FIRST;
+
+static bool savegameHasFoundationFor() {
+    return kSavesFoundationFor
+        && (currentGame == nullptr || currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_CONCRETE_FIRST);
+}
+
 void ProductionQueueItem::save(OutputStream& stream) const {
     stream.writeUint32(itemID);
     stream.writeUint32(price);
@@ -173,6 +182,9 @@ void ProductionQueueItem::save(OutputStream& stream) const {
     }
     if(kSavesPlanOrder) {
         stream.writeUint32(planOrder);
+    }
+    if(kSavesFoundationFor) {
+        stream.writeUint32(foundationFor);
     }
 }
 
@@ -190,6 +202,7 @@ void ProductionQueueItem::load(InputStream& stream) {
     if(savegameHasPlanOrder()) {
         planOrder = stream.readUint32();
     }
+    foundationFor = savegameHasFoundationFor() ? stream.readUint32() : 0;
 }
 
 BuilderBase::BuilderBase(House* newOwner) : StructureBase(newOwner) {

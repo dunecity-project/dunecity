@@ -94,6 +94,7 @@ typedef enum {
     CMD_HOUSE_REPAIR_RETURN,          ///< HOUSE_REPAIR_RETURN(ENABLED), issuing player's house only: Repair Yards fly repaired units back
     CMD_ZONE_EVACUATE,                ///< ZONE_EVACUATE(ZONE_OBJECT_ID): the soldiers garrisoning an own zone come out (Zone Garrisons)
     CMD_SANDWORM_SPICEBLOOM,          ///< SANDWORM_SPICEBLOOM(OBJECT_ID, X, Y): the Fremen Palace worm bursts into spice there (Fremen Palace Worm)
+    CMD_HOUSE_CONCRETE_FIRST,         ///< HOUSE_CONCRETE_FIRST(ENABLED), issuing player's house only: planned buildings get their concrete planned first
 
     CMD_MAX
 } CMDTYPE;

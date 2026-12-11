@@ -3868,8 +3868,7 @@ std::vector<PlacementReservation::Footprint> Game::pendingReservationFootprints(
 
     std::vector<PlacementReservation::Footprint> footprints;
     for(const PendingReservation& pending : pendingReservations) {
-        const Coord size = getStructureSize(pending.itemID);
-        footprints.push_back({pending.x, pending.y, size.x, size.y});
+        footprints.push_back(ConstructionYard::plannedPlot(pending.itemID, pending.x, pending.y));
     }
     return footprints;
 }
@@ -3887,14 +3886,54 @@ void Game::drawReservationGhosts()
         : (currentZoomlevel == 1 ? UI_InvalidPlace_Zoomlevel1 : UI_InvalidPlace_Zoomlevel2));
 
     // One house-wide list: with the Shared Yard Queue rule the numbers run through all yards.
-    for(const ConstructionYard::HouseGhost& planned : ConstructionYard::houseGhosts(pLocalHouse)) {
-        const ConstructionYard* yard = planned.yard;
-        const PlacementReservation::Ghost& ghost = planned.ghost;
-        const Coord size = getStructureSize(ghost.itemID);
+    const std::vector<ConstructionYard::HouseGhost> ghosts = ConstructionYard::houseGhosts(pLocalHouse);
+    std::vector<PlacementReservation::Footprint> plots;
+    plots.reserve(ghosts.size());
+    for(const ConstructionYard::HouseGhost& planned : ghosts) {
+        plots.push_back(ConstructionYard::plannedPlot(planned.ghost.itemID, planned.ghost.x, planned.ghost.y));
+    }
+    // Concrete planned under a planned building (Concrete first) is the building's ground: an
+    // outline under it without a number, and the building says when its concrete goes in.
+    std::vector<bool> covered(ghosts.size(), false);
+    for(std::size_t i = 0; i < ghosts.size(); ++i) {
+        for(std::size_t j = 0; plots[i].foundation && !covered[i] && j < ghosts.size(); ++j) {
+            covered[i] = !plots[j].foundation && PlacementReservation::overlaps(plots[i], plots[j]);
+        }
+    }
+    // Hidden slabs drop out of the count of their queue: the house's one queue with the Shared
+    // Yard Queue rule, else each yard's own.
+    const bool sharedQueue = gameInitSettings.getGameOptions().sharedYardQueue;
+    std::vector<int> numbers(ghosts.size(), 0);
+    int hidden = 0;
+    for(std::size_t i = 0; i < ghosts.size(); ++i) {
+        if(i > 0 && !sharedQueue && ghosts[i].yard != ghosts[i - 1].yard) hidden = 0;
+        if(covered[i]) ++hidden;
+        numbers[i] = ghosts[i].ghost.number - hidden;
+    }
+    // Slabs first, so a building drawn over its concrete stays readable.
+    std::vector<std::size_t> drawOrder;
+    drawOrder.reserve(ghosts.size());
+    for(const bool slabs : {true, false}) {
+        for(std::size_t i = 0; i < ghosts.size(); ++i) {
+            if(plots[i].foundation == slabs) drawOrder.push_back(i);
+        }
+    }
+
+    for(const std::size_t i : drawOrder) {
+        const ConstructionYard* yard = ghosts[i].yard;
+        const PlacementReservation::Ghost& ghost = ghosts[i].ghost;
+        const PlacementReservation::Footprint& plot = plots[i];
         SDL_Rect area = { screenborder->world2screenX(ghost.x*TILESIZE), screenborder->world2screenY(ghost.y*TILESIZE), 0, 0 };
-        area.w = screenborder->world2screenX((ghost.x + size.x)*TILESIZE) - area.x;
-        area.h = screenborder->world2screenY((ghost.y + size.y)*TILESIZE) - area.y;
+        area.w = screenborder->world2screenX((ghost.x + plot.w)*TILESIZE) - area.x;
+        area.h = screenborder->world2screenY((ghost.y + plot.h)*TILESIZE) - area.y;
         if(area.x + area.w < 0 || area.y + area.h < 0 || area.x > getRendererWidth() || area.y > getRendererHeight()) {
+            continue;
+        }
+        // Finished but blocked by units: amber, "waiting" until the plot clears or the player
+        // places the building elsewhere.
+        const bool waiting = ghost.inProduction && !ghost.failed && yard->isReservedPlacementBlocked();
+        if(covered[i]) {
+            renderDrawRect(renderer, &area, ghost.failed ? COLOR_RGB(255,60,60) : (waiting ? COLOR_RGB(255,190,40) : COLOR_RGB(150,150,150)));
             continue;
         }
 
@@ -3902,23 +3941,30 @@ void Game::drawReservationGhosts()
         Uint8 previousAlpha = SDL_ALPHA_OPAQUE;
         SDL_GetTextureAlphaMod(tileTexture, &previousAlpha);
         SDL_SetTextureAlphaMod(tileTexture, 110);
-        for(int dy = 0; dy < size.y; ++dy) {
-            for(int dx = 0; dx < size.x; ++dx) {
+        for(int dy = 0; dy < plot.h; ++dy) {
+            for(int dx = 0; dx < plot.w; ++dx) {
                 SDL_Rect tile = calcDrawingRect(tileTexture, screenborder->world2screenX((ghost.x + dx)*TILESIZE),
                                                 screenborder->world2screenY((ghost.y + dy)*TILESIZE));
                 SDL_RenderCopy(renderer, tileTexture, nullptr, &tile);
             }
         }
         SDL_SetTextureAlphaMod(tileTexture, previousAlpha);
-        // Finished but blocked by units: amber, "waiting" until the plot clears or the player
-        // places the building elsewhere.
-        const bool waiting = ghost.inProduction && !ghost.failed && yard->isReservedPlacementBlocked();
         renderDrawRect(renderer, &area, ghost.failed ? COLOR_RGB(255,60,60) : (waiting ? COLOR_RGB(255,190,40) : COLOR_WHITE));
 
+        // Its concrete goes in: a slab under it is being built, or the finished building waits
+        // for a slab another yard still lays.
+        bool concrete = ghost.inProduction && !ghost.failed && yard->isAwaitingFoundation();
+        for(std::size_t j = 0; !concrete && !plot.foundation && j < ghosts.size(); ++j) {
+            concrete = covered[j] && ghosts[j].ghost.inProduction && !ghosts[j].ghost.failed
+                && PlacementReservation::overlaps(plots[j], plot);
+        }
+
         // Queue number on top; the plot under construction adds its progress below.
-        std::vector<std::string> lines = { std::to_string(ghost.number) + (ghost.failed ? " !" : "") };
+        std::vector<std::string> lines = { std::to_string(numbers[i]) + (ghost.failed ? " !" : "") };
         if(waiting) {
             lines.push_back(_("waiting"));
+        } else if(concrete) {
+            lines.push_back(_("concrete"));
         } else if(ghost.inProduction && !ghost.failed) {
             const BuildItem* buildItem = nullptr;
             for(const BuildItem& item : yard->getBuildList()) {
@@ -3962,17 +4008,20 @@ bool Game::handleReservationGhostRightClick(int xPos, int yPos)
     if(pLocalHouse == nullptr || pLocalPlayer == nullptr || isObserving()) {
         return false;
     }
-    for(StructureBase* structure : structureList) {
-        if(!canControlHouse(structure->getOwner()) || structure->getItemID() != Structure_ConstructionYard) {
-            continue;
-        }
-        auto* yard = static_cast<ConstructionYard*>(structure);
-        for(const PlacementReservation::Ghost& ghost : PlacementReservation::ghostsInQueueOrder(yard->getProductionQueue())) {
-            const Coord size = getStructureSize(ghost.itemID);
-            if(xPos >= ghost.x && xPos < ghost.x + size.x && yPos >= ghost.y && yPos < ghost.y + size.y) {
-                yard->handleCancelReservationClick(ghost.reservationID);
-                soundPlayer->playSound(Sound_ButtonClick);
-                return true;
+    // A building is hit before the concrete planned under it; cancelling it takes that along.
+    for(const bool slabs : {false, true}) {
+        for(StructureBase* structure : structureList) {
+            if(!canControlHouse(structure->getOwner()) || structure->getItemID() != Structure_ConstructionYard) {
+                continue;
+            }
+            auto* yard = static_cast<ConstructionYard*>(structure);
+            for(const PlacementReservation::Ghost& ghost : PlacementReservation::ghostsInQueueOrder(yard->getProductionQueue())) {
+                const PlacementReservation::Footprint plot = ConstructionYard::plannedPlot(ghost.itemID, ghost.x, ghost.y);
+                if(plot.foundation == slabs && xPos >= plot.x && xPos < plot.x + plot.w && yPos >= plot.y && yPos < plot.y + plot.h) {
+                    yard->handleCancelReservationClick(ghost.reservationID);
+                    soundPlayer->playSound(Sound_ButtonClick);
+                    return true;
+                }
             }
         }
     }

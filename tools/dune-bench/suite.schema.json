@@ -524,6 +524,9 @@
           },
           "loss_on_last_building": {
             "type": "boolean"
+          },
+          "concrete_first": {
+            "type": "boolean"
           }
         },
         "required": [

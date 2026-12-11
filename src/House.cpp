@@ -114,6 +114,9 @@ House::House(InputStream& stream) : choam(this) {
     repairReturnEnabled = currentGame
             && currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_REPAIR_RETURN
         ? stream.readBool() : true;
+    concreteFirstEnabled = currentGame
+            && currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_CONCRETE_FIRST
+        ? stream.readBool() : true;
 
     // Storage capacity is reconstructed after the houses, but the absolute
     // credit ceiling applies immediately, even while loading an older save.
@@ -322,6 +325,7 @@ void House::save(OutputStream& stream) const {
     stream.writeUint8(teamID);
     stream.writeBool(autoRepairEnabled);
     stream.writeBool(repairReturnEnabled);
+    stream.writeBool(concreteFirstEnabled);
 
     stream.writeFixPoint(storedCredits);
     stream.writeFixPoint(startingCredits);

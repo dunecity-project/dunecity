@@ -48,6 +48,12 @@ unloading receives the spice income even if deviation expires inside it.
 Before zoning, build the core infrastructure:
 
 - **Construction Yard** — your anchor. Place on rock first.
+- **Concrete** — when concrete is required, a building placed on bare rock
+  starts with less health for every tile without a slab. With **Plan building
+  sites when ordering** on, a building may be planned on slabs you have
+  planned, and the yard's **Concrete first** button (on by default) plans the
+  missing slabs under each building you plan, ahead of it, so it is placed at
+  full health. Cancelling the building cancels those slabs.
 - **Wind Traps / Nuclear Plants** — power everything else. Without
   surplus power, zones decay. In city-sim mode the AI also builds
   nuclear aggressively, so keep up.

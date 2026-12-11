@@ -293,6 +293,12 @@ static bool lossOnLastBuildingMode() {
     const char* value=std::getenv("AGENT_SEAT_LOSS_ON_LAST_BUILDING");
     return value && value[0]=='1' && value[1]=='\0';
 }
+// AGENT_SEAT_CONCRETE_FIRST=1: the seat's house plans each building's concrete first (Dune Bench
+// 1.8.0). Unset, a scenario seat plans with the switch off, as every seat before it did.
+static bool concreteFirstMode() {
+    const char* value=std::getenv("AGENT_SEAT_CONCRETE_FIRST");
+    return value && value[0]=='1' && value[1]=='\0';
+}
 // AGENT_SEAT_INFORMED: 1 = informed-v1 seat (army attack, retreat, auto), 2 = informed-v2
 // (army attack only, plus the cumulative wave count in partner.readiness); unset = not informed.
 static int informedMode() {
@@ -343,6 +349,7 @@ HOUSETYPE opponentHouse(int house) {
 Options Options::fromEnvironment() {
     Options o;
     o.versus=versusEnabled(); o.observer=observerMode(); o.lossOnLastBuilding=lossOnLastBuildingMode();
+    o.concreteFirst=concreteFirstMode();
     o.informed=informedMode(); o.realtime=realtimeSpeed(); o.videoStride=videoStrideSetting();
     if(const char* path=std::getenv("AGENT_SEAT_VIDEO")) o.videoPath=path;
     o.preset=presetFromEnv("AGENT_SEAT_PRESET"); o.opponentPreset=presetFromEnv("AGENT_SEAT_OPPONENT_PRESET");
@@ -1026,8 +1033,7 @@ class Session : private SeatAudit {
     std::string blockedReason(const ConstructionYard* yard,const ProductionQueueItem& plan) const {
         if(plan.reservationFailed) return "native_fallback_replan";
         if(!yard->isAvailableToBuild(plan.itemID)) return "item_unavailable";
-        const Coord size=getStructureSize(plan.itemID);
-        const PlacementReservation::Footprint plot{plan.plotX,plan.plotY,size.x,size.y};
+        const auto plot=ConstructionYard::plannedPlot(plan.itemID,plan.plotX,plan.plotY);
         for(const auto* unit:unitList) if(visible(unit) && unit->getHealth()>0 && !unit->isAFlyingUnit()) {
             const Coord at=unit->getLocation();
             if(PlacementReservation::overlaps(plot,{at.x,at.y,1,1}))
@@ -1268,6 +1274,7 @@ class Session : private SeatAudit {
                 +(lossOnLastBuilding ? " You lose as soon as your last building other than walls and parks is destroyed, even with units left." : "");
             if(lossOnLastBuilding) match["loss_on_last_building"]=true;
         }
+        if(house.isConcreteFirstEnabled()) match["concrete_first"]=true;
         s["match"]=std::move(match);
         s["digest"]=digest; s["house"]=int(house.getHouseID());
         s["map"]=Json::Array{currentGameMap->getSizeX(),currentGameMap->getSizeY()};
@@ -1362,15 +1369,17 @@ class Session : private SeatAudit {
                 r["shipment_awaits_dispatch"]=port->okToOrder();
                 r["shipment_seconds"]=std::max(0,port->getArrivalTimer())*GAMESPEED_DEFAULT/1000.0;
             }
+            const auto* yard=dynamic_cast<const ConstructionYard*>(builder);
             int position=0;
             for(const auto& q:builder->getProductionQueue()) {
                 Json p=Json::object(); p["item"]=q.itemID; p["cost"]=q.price; p["plan_id"]=q.reservationID;
                 p["sequence"]=++position; p["shared_sequence"]=q.planOrder;
+                // Concrete first: the shared_sequence of the building this slab is planned under.
+                if(q.foundationFor) p["concrete_for"]=q.foundationFor;
                 p["funded_credits"]=dynamic_cast<const StarPort*>(builder) ? double(q.price)
                     : position==1 ? builder->getProductionProgress().toDouble() : 0.0;
                 p["blocked"]=q.reservationFailed || (position==1 && builder->mayPlaceByHand());
                 if((q.reservationFailed || (position==1 && builder->mayPlaceByHand())) && q.reservationID) {
-                    const auto* yard=static_cast<const ConstructionYard*>(builder);
                     p["blocked_reason"]=blockedReason(yard,q);
                     const auto since=blockedSince.find({builder->getObjectID(),q.reservationID});
                     if(since!=blockedSince.end()) {
@@ -1378,11 +1387,12 @@ class Session : private SeatAudit {
                         p["blocked_seconds"]=(game.getGameCycleCount()-since->second)*GAMESPEED_DEFAULT/1000.0;
                     }
                 }
+                // Finished, waiting for concrete another yard still lays under its plot.
+                if(position==1 && yard && yard->isAwaitingFoundation()) p["awaiting_concrete"]=true;
                 if(q.reservationID) p["at"]=Json::Array{q.plotX,q.plotY}; queue.push(std::move(p));
                 committed+=q.price-(position==1 ? builder->getProductionProgress().toDouble() : 0.0);
             }
             r["queue"]=queue;
-            const auto* yard=dynamic_cast<const ConstructionYard*>(builder);
             for(const auto& item:builder->getBuildList()) {
                 Json o=Json::object(); o["item"]=item.itemID; o["name"]=getItemNameByID(item.itemID); o["cost"]=item.price;
                 const auto& data=game.objectData.data[item.itemID][builder->getTechnologyHouseID()];
@@ -1599,14 +1609,35 @@ class Session : private SeatAudit {
         return observer || scriptedCohortUnits || seatOptions.hosted ? partner->getPlayerID() : pLocalPlayer->getPlayerID();
     }
     void command(CMDTYPE type, Uint32 id) { Command(issuerID(),type,id).executeCommand(); }
+    // The concrete one reserve command planned before its building: the plans it added behind
+    // the `before` entries the queue held, all but the last.
+    static Json concretePlanIDs(const ConstructionYard* yard,size_t before) {
+        Json ids=Json::array();
+        const auto& queue=yard->getProductionQueue();
+        auto it=queue.begin(); std::advance(it,std::ptrdiff_t(before));
+        for(;it!=queue.end() && std::next(it)!=queue.end();++it) ids.push(it->reservationID);
+        return ids;
+    }
     Json editPlans(ConstructionYard* yard,const Json& o) {
         if(!yard) throw std::runtime_error("plan edits require a Construction Yard");
         std::vector<ProductionQueueItem> plans(yard->getProductionQueue().begin(),yard->getProductionQueue().end());
         if(plans.empty()) throw std::runtime_error("no plans to edit");
         for(const auto& p:plans) if(!p.reservationID) throw std::runtime_error("cannot edit a queue containing unplanned items");
+        // With Concrete first on, the concrete planned for a building is planned again with it:
+        // edits name the buildings and ordinary plans only.
+        std::set<Uint32> concrete;
+        if(house.isConcreteFirstEnabled()) {
+            for(const auto& p:plans)
+                if(p.foundationFor && (p.itemID==Structure_Slab1 || p.itemID==Structure_Slab4)) concrete.insert(p.reservationID);
+            plans.erase(std::remove_if(plans.begin(),plans.end(),[&](const ProductionQueueItem& p) {
+                return concrete.count(p.reservationID)>0;
+            }),plans.end());
+            if(plans.empty()) throw std::runtime_error("no plans to edit");
+        }
         const auto op=o.at("op").text();
         if(op=="move_plan") {
             int id=o.at("plan_id").integer(); bool found=false;
+            if(concrete.count(Uint32(id))) throw std::runtime_error("concrete planned for a building moves with that building");
             for(auto& p:plans) if(p.reservationID==Uint32(id)) {
                 const auto& at=o.at("at").items(); if(at.size()!=2) throw std::runtime_error("at needs x,y");
                 p.plotX=at[0].integer(); p.plotY=at[1].integer(); found=true;
@@ -1614,6 +1645,8 @@ class Session : private SeatAudit {
             if(!found) throw std::runtime_error("unknown plan id");
         } else {
             const auto& ids=o.at("plan_ids").items();
+            for(const auto& id:ids) if(concrete.count(Uint32(id.integer())))
+                throw std::runtime_error("reorder names buildings and ordinary plans; their planned concrete follows them");
             if(ids.size()!=plans.size()) throw std::runtime_error("reorder must name every plan exactly once");
             std::vector<ProductionQueueItem> reordered; std::set<Uint32> used;
             for(const auto& id:ids) {
@@ -1626,18 +1659,18 @@ class Session : private SeatAudit {
         std::vector<PlacementReservation::Footprint> reserved;
         for(const auto* s:structureList) if(s->getOwner()==&house && s!=yard) {
             if(const auto* other=dynamic_cast<const ConstructionYard*>(s))
-                for(const auto& p:other->getProductionQueue()) if(p.reservationID) {
-                    Coord size=getStructureSize(p.itemID); reserved.push_back({p.plotX,p.plotY,size.x,size.y});
-                }
+                for(const auto& p:other->getProductionQueue()) if(p.reservationID)
+                    reserved.push_back(ConstructionYard::plannedPlot(p.itemID,p.plotX,p.plotY));
         }
         for(const auto& p:plans) {
             Coord at(p.plotX,p.plotY), size=getStructureSize(p.itemID);
+            const auto plot=ConstructionYard::plannedPlot(p.itemID,at.x,at.y);
             if(!yard->isAvailableToBuild(p.itemID) || !ConstructionYard::plotTilesUsable(p.itemID,at.x,at.y)
                || (partner && partner->rocketTurretRangeBans(at,size,p.itemID))
-               || PlacementReservation::validate({at.x,at.y,size.x,size.y},true,
+               || PlacementReservation::validate(plot,true,
                    [&](int x,int y){return currentGameMap->isWithinBuildRange(x,y,&house);},reserved,BUILDRANGE)!=PlacementReservation::Verdict::Valid)
                 throw std::runtime_error("edited plan has invalid terrain, range, overlap or Rocket Turret coverage");
-            reserved.push_back({at.x,at.y,size.x,size.y});
+            reserved.push_back(plot);
         }
         // There is no engine move/reorder wire command. Explicitly cancel/replan through the
         // same native commands, including refund and restart of any work already funded.
@@ -1648,9 +1681,10 @@ class Session : private SeatAudit {
         for(const auto& p:plans) {
             size_t before=yard->getProductionQueue().size();
             Command(issuerID(),CMD_BUILDER_RESERVE_PLACEMENT,yard->getObjectID(),p.itemID,Uint32(p.plotX),Uint32(p.plotY)).executeCommand();
-            if(yard->getProductionQueue().size()!=before+1) throw std::runtime_error("engine refused replan after refund");
+            if(yard->getProductionQueue().size()<before+1) throw std::runtime_error("engine refused replan after refund");
             Json replacement=Json::object(); replacement["old_plan_id"]=p.reservationID;
             replacement["plan_id"]=yard->getProductionQueue().back().reservationID;
+            if(yard->getProductionQueue().size()>before+1) replacement["concrete_plan_ids"]=concretePlanIDs(yard,before);
             agentPlans.insert({yard->getObjectID(),yard->getProductionQueue().back().reservationID}); result.push(std::move(replacement));
         }
         return result;
@@ -1853,8 +1887,9 @@ class Session : private SeatAudit {
                     if(item<ItemID_FirstID || item>=Num_ItemID || !site(yard,item,at)) throw std::runtime_error("invalid site: terrain, range, refinery sand frontage, reserved overlap or enemy Rocket Turret coverage");
                     size_t before=yard->getProductionQueue().size();
                     Command(issuerID(),CMD_BUILDER_RESERVE_PLACEMENT,b->getObjectID(),Uint32(item),Uint32(at.x),Uint32(at.y)).executeCommand();
-                    if(yard->getProductionQueue().size()!=before+1) throw std::runtime_error("engine refused planned build");
+                    if(yard->getProductionQueue().size()<before+1) throw std::runtime_error("engine refused planned build");
                     Uint32 id=yard->getProductionQueue().back().reservationID; agentPlans.insert({b->getObjectID(),id}); r["plan_id"]=id;
+                    if(yard->getProductionQueue().size()>before+1) r["concrete_plan_ids"]=concretePlanIDs(yard,before);
                 } else if(op=="queue") {
                     if(yard) throw std::runtime_error("Construction Yard items require plan with a site");
                     int item=o.at("item").integer();
@@ -2083,6 +2118,9 @@ public:
             builtBaseline[i]=house.getNumBuiltItems(i);
             removedLossCounters[i]=house.getNumLostItems(i);
         }
+        // The house's Concrete first switch (on in the game) follows the seat's option, so a seat
+        // without it plans exactly as seats did before. A game seat keeps its player's switch.
+        if(!options.hosted) house.setConcreteFirstEnabled(options.concreteFirst);
         observe(true); alert("ready");
         if(versus && !secondary) opponent=std::make_unique<Session>(game,opponentHouse(id),end,options,true);
     }

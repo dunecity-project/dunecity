@@ -98,6 +98,7 @@ private:
 // AGENT_SEAT_* environment.
 struct Options {
     bool versus = false, observer = false, lossOnLastBuilding = false;
+    bool concreteFirst = false;     // the house's Concrete first switch for a scenario seat (Dune Bench 1.8.0)
     bool hosted = false;            // a game seat: no deadline, no local human, display label
     int informed = 0;               // 1 = informed-v1, 2 = informed-v2 army directives
     double realtime = 0;            // > 0: the game runs at this multiple of normal speed
