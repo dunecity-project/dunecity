@@ -68,6 +68,9 @@ int runHostedAgentProbe() {
     settings.gameOptions.gameSpeed = GAMESPEED_MIN;  // eight times normal speed, the seat's real time
     std::string map = "[BASIC]\nVersion=2\nWinFlags=3\nLoseFlags=1\nTechLevel=8\n[MAP]\nSizeX=32\nSizeY=32\n";
     for(int y = 0; y < 32; ++y) { char row[16]; std::snprintf(row, sizeof(row), "%03d=", y); map += row + std::string(32, '%') + "\n"; }
+    // The agent's house starts with its Construction Yard, as in a real game: a house with nothing at the
+    // seat's start has lost.
+    map += "[STRUCTURES]\nID000=Atreides,Const Yard,256,132\n";  // (4, 4)
     map += "[Harkonnen]\nCredits=5000\n[Atreides]\nCredits=5000\n[UNITS]\nID001=Harkonnen,MCV,256,1023,64,Guard\n";
     GameInitSettings init("hosted-agent.ini", map, true, options);
     init.randomSeed = 42;
@@ -86,8 +89,8 @@ int runHostedAgentProbe() {
     game->initializeGameLoop();  // starts the seat's bridge
     require(game->getGameInitSettings().getGameOptions().planBuildingSites, "The seat did not turn on Plan Building Sites");
     House* agent = game->getHouse(HOUSE_ATREIDES);
-    require(agent->placeStructure(NONE_ID, Structure_ConstructionYard, 4, 4, true, true) != nullptr,
-            "Could not place the agent's Construction Yard");
+    const Player* seat = agent->getPlayerList().front().get();
+    require(AgentSeat::ownsBuild(seat), "The seat does not play the house's builds");
 
     // The game's own pace, a cycle every game-speed milliseconds with the seat served between frames:
     // the game never waits for the bridge. The scripted agent's first choice is a Windtrap.
@@ -102,6 +105,8 @@ int runHostedAgentProbe() {
         AgentSeat::serviceFrame(*game);
         SDL_Delay(1);
     }
+    // While the seat plays, QuantBot's own build orders are blocked: the Windtrap is the agent's.
+    require(AgentSeat::ownsBuild(seat), "The seat stopped before its Windtrap appeared; QuantBot built it");
     SDL_Log("HOSTED_AGENT_BUILDING: cycle=%u wall_ms=%.0f", game->getGameCycleCount(), millisecondsSince(started));
 
     game->finished = true;  // The seat tells its bridge the game is over; the bridge reports it.
