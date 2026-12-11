@@ -90,6 +90,14 @@ public:
         return playerDataList;
     }
 
+    /// Registers every entry again after the AI Models screen changed the agent profiles (call
+    /// AgentSeat::reloadProfiles first). Their entries come last, so no other entry's index moves.
+    static void reload() {
+        playerDataList.clear();
+        retiredPlayerDataList.clear();
+        registerAllPlayers();
+    }
+
     static const PlayerData* getByIndex(int index) {
         if(playerDataList.empty()) {
             registerAllPlayers();

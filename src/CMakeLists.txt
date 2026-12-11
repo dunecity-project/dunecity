@@ -544,6 +544,7 @@ set(DUNECITY_WITH_AGENT_SEAT OFF)
 if((APPLE AND NOT IOS) OR (UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN))
     set(DUNECITY_WITH_AGENT_SEAT ON)
     target_sources(dunecity PRIVATE ${CMAKE_SOURCE_DIR}/src/players/AgentSeat.cpp)
+    target_sources(dunecity PRIVATE ${CMAKE_SOURCE_DIR}/src/Menu/AIModelsMenu.cpp)
     set_source_files_properties(${CMAKE_SOURCE_DIR}/src/players/AgentSeat.cpp
         PROPERTIES COMPILE_FLAGS "-fno-access-control")
     target_compile_definitions(dunecity PRIVATE DUNECITY_AGENT_SEAT)

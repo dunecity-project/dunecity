@@ -1,0 +1,589 @@
+/*
+ *  This file is part of Dune Legacy.
+ *
+ *  Dune Legacy is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  Dune Legacy is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with Dune Legacy.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include <Menu/AIModelsMenu.h>
+
+#include <FileClasses/GFXManager.h>
+#include <FileClasses/TextManager.h>
+
+#include <GUI/GUIStyle.h>
+#include <GUI/QstBox.h>
+
+#include <globals.h>
+#include <misc/MenuPalette.h>
+#include <misc/format.h>
+#include <misc/string_util.h>
+#include <players/AgentJson.h>
+#include <players/PlayerFactory.h>
+
+#include <algorithm>
+#include <initializer_list>
+#include <sstream>
+#include <stdexcept>
+#include <utility>
+
+namespace {
+
+/// The longest name the harness saves.
+constexpr int kNameLength = 32;
+
+bool usesServer(const std::string& kind) { return kind == "local" || kind == "server"; }
+bool usesKey(const std::string& kind) { return kind == "api" || kind == "server"; }
+
+/// Printable ASCII except '"': what a name in Dune City Agents.ini may hold.
+std::string nameCharacters() {
+    std::string characters;
+    for(char c = ' '; c <= '~'; ++c) {
+        if(c != '"') characters += c;
+    }
+    return characters;
+}
+
+/// A reply's optional text: "" when it is missing or null.
+std::string optionalText(const AgentSeat::Json& object, const std::string& key) {
+    if(!object.has(key) || std::holds_alternative<std::nullptr_t>(object.at(key).value)) {
+        return {};
+    }
+    return object.at(key).text();
+}
+
+std::vector<std::string> optionalTexts(const AgentSeat::Json& object, const std::string& key) {
+    std::vector<std::string> texts;
+    if(object.has(key)) {
+        for(const auto& item : object.at(key).items()) texts.push_back(item.text());
+    }
+    return texts;
+}
+
+bool flag(const AgentSeat::Json& object, const std::string& key) {
+    const bool* value = std::get_if<bool>(&object.at(key).value);
+    if(value == nullptr) throw std::runtime_error("expected true or false: " + key);
+    return *value;
+}
+
+/// Why a harness run gave no usable answer: the last line it wrote to stderr (where Python and
+/// the macOS python3 stub without the Command Line Tools explain), else how it ended, else `reason`.
+std::string failure(const AgentSeat::HarnessCall& call, const std::string& reason) {
+    std::istringstream errors(call.errors());
+    std::string last;
+    for(std::string line; std::getline(errors, line);) {
+        if(!trim(line).empty()) last = trim(line);
+    }
+    if(!last.empty()) return last;
+    if(call.status() > 0) return fmt::sprintf(_("it exited with status %d"), call.status());
+    if(call.status() < 0) return _("it was stopped");
+    return reason;
+}
+
+/// The height a TextView `width` wide needs to show `text` without scrolling: it wraps the text
+/// as TextView::resize does.
+int textViewHeight(const std::string& text, int width, int fontSize) {
+    GUIStyle& style = GUIStyle::getInstance();
+    const auto lines = greedyWordWrap(text, width - style.getMinimumScrollBarArrowButtonSize().x - 4,
+                                      [&style, fontSize](const std::string& line) {
+                                          return style.getMinimumLabelSize(line, fontSize).x - 4;
+                                      });
+    return static_cast<int>(lines.size() * (style.getTextHeight(fontSize) + 2)) + 4;
+}
+
+/// ListBox keeps its scroll position when its entries are replaced: selecting the first entry
+/// scrolls back to the top. Neither change is interactive.
+void scrollToTop(ListBox& list) {
+    if(list.getNumEntries() > 0) {
+        list.setSelectedItem(0);
+        list.setSelectedItem(-1);
+    }
+}
+
+} // namespace
+
+AIModelsMenu::AIModelsMenu() : MenuBase() {
+    setBackground(pGFXManager->getUIGraphic(UI_MenuBackground));
+    resize(getTextureSize(pGFXManager->getUIGraphic(UI_MenuBackground)));
+    setWindowWidget(&windowWidget);
+
+    titleLabel.setText(_("AI MODELS"));
+    titleLabel.setTextFontSize(22);
+    titleLabel.setAlignment(Alignment_HCenter);
+    introText.setTextFontSize(12);
+    introText.setText(_("A language model can play a house in Custom Game, Random Skirmish and Civilization Wars: "
+                        "it plans buildings, production and research while QuantBot moves the army. "
+                        "Every decision is a call on your own account."));
+
+    agentsTitle.setText(_("Your models"));
+    agentsTitle.setTextFontSize(16);
+    agentList.setOnSelectionChange([this](bool) { refreshControls(); });
+    noAgentsLabel.setText(_("No models yet: add one on the right."));
+    noAgentsLabel.setTextFontSize(12);
+    noAgentsLabel.setAlignment(Alignment_HCenter);
+    testButton.setText(_("Test"));
+    testButton.setOnClick([this]() { onTest(); });
+    removeButton.setText(_("Remove"));
+    removeButton.setOnClick([this]() { onRemove(); });
+
+    addTitle.setText(_("Add a model"));
+    addTitle.setTextFontSize(16);
+    providerLabel.setText(_("Provider"));
+    serverLabel.setText(_("Server"));
+    keyLabel.setText(_("API key"));
+    modelLabel.setText(_("Model"));
+    nameLabel.setText(_("Name"));
+    for(Label* label : {&agentsTitle, &addTitle, &providerLabel, &serverLabel, &keyLabel, &modelLabel, &nameLabel}) {
+        label->setAlignment(static_cast<Alignment_Enum>(Alignment_Left | Alignment_VCenter));
+    }
+    providerDropDown.setNumVisibleEntries(10);
+    providerDropDown.setOnSelectionChange([this](bool interactive) { if(interactive) onProviderChange(); });
+    hintText.setTextFontSize(12);
+    serverTextBox.setForbiddenChars("\"");
+    serverTextBox.setOnReturn([this]() { onListModels(); });
+    keyTextBox.setMasked(true);
+    keyTextBox.setOnReturn([this]() { onListModels(); });
+    keyPageButton.setText(_("Get key"));
+    keyPageButton.setOnClick([this]() {
+        const Provider* provider = selectedProvider();
+        if(provider != nullptr && SDL_OpenURL(provider->keyPage.c_str()) != 0) {
+            showStatus(fmt::sprintf(_("Could not open %s: %s"), provider->keyPage, SDL_GetError()), true);
+        }
+    });
+    modelTextBox.setForbiddenChars("\"");
+    modelTextBox.setOnTextChange([this](bool interactive) {
+        if(interactive) {
+            modelFilter = trim(modelTextBox.getText());
+            showModels();
+        }
+        updateName();
+    });
+    listButton.setText(_("List"));
+    listButton.setOnClick([this]() { onListModels(); });
+    modelList.setOnSelectionChange([this](bool interactive) {
+        if(interactive && modelList.getSelectedIndex() >= 0) modelTextBox.setText(modelList.getSelectedEntry());
+    });
+    nameTextBox.setMaximumTextLength(kNameLength);
+    nameTextBox.setAllowedChars(nameCharacters());
+    nameTextBox.setOnTextChange([this](bool interactive) {
+        if(interactive) nameEdited = !trim(nameTextBox.getText()).empty();
+    });
+    nameTextBox.setOnReturn([this]() { onAdd(); });
+    addButton.setText(_("Test and add"));
+    addButton.setOnClick([this]() { onAdd(); });
+
+    statusText.setTextFontSize(12);
+    backButton.setText(_("Back"));
+    backButton.setOnClick([this]() { quit(); });
+
+    layoutControls();
+    start(Step::Load, "list", {}, {}, _("Loading..."));
+}
+
+AIModelsMenu::~AIModelsMenu() {
+    // Leaving stops a running command. An add or a removal may have saved before it stopped, so
+    // the AI player lists read the file again.
+    if(call && (running == Step::Add || running == Step::Remove)) {
+        call.reset();
+        AgentSeat::reloadProfiles();
+        PlayerFactory::reload();
+    }
+}
+
+void AIModelsMenu::update() {
+    if(call && call->poll()) finish();
+    // Widget callbacks run while the container walks its children: the layout changes here.
+    if(relayout) {
+        relayout = false;
+        layoutControls();
+    }
+}
+
+void AIModelsMenu::onChildWindowClose(Window* pChildWindow) {
+    auto* question = dynamic_cast<QstBox*>(pChildWindow);
+    if(question == nullptr || removingID.empty()) return;
+    const std::string id = std::exchange(removingID, {});
+    if(question->getPressedButtonID() == QSTBOX_BUTTON1) {
+        start(Step::Remove, "remove", {id}, {}, fmt::sprintf(_("Removing %s..."), removingLabel));
+    }
+}
+
+void AIModelsMenu::layoutControls() {
+    windowWidget.removeAllChildWidgets();
+    const int width = getSize().x, height = getSize().y;
+    const int w = std::min(width - 40, 960), x = (width - w) / 2;
+    auto place = [this](Widget* widget, int x, int y, int width, int height) {
+        windowWidget.addWidget(widget, Point(x,y), Point(width,height));
+    };
+    // Desert skins draw the original background's house crests (53x54, 11 px in) in the top
+    // corners and the bottom-left one: the intro and the bottom rows stay beside them.
+    const int crest = MenuTheme::isDesertUISkin() ? 11 + 53 + 6 : 0;
+    const int introX = std::max(x, crest), introWidth = std::min(x + w, width - crest) - introX;
+    const int introHeight = textViewHeight(introText.getText(), introWidth, 12);
+    place(&titleLabel, x, 12, w, 30);
+    place(&introText, introX, 46, introWidth, introHeight);
+
+    // Two columns, the saved models on the left; the status line and Back below them.
+    const int top = 46 + introHeight + 6, rowY = height - 110;
+    const int leftWidth = (w - 16) * 2 / 5, rightX = x + leftWidth + 16, rightWidth = x + w - rightX;
+    place(&agentsTitle, x, top, leftWidth, 22);
+    place(&agentList, x, top + 26, leftWidth, rowY - 4 - (top + 26));
+    place(&noAgentsLabel, x + 8, top + 34, leftWidth - 16, 40);
+    const int buttonWidth = (leftWidth - 8) / 2;
+    place(&testButton, x, rowY, buttonWidth, 28);
+    place(&removeButton, x + buttonWidth + 8, rowY, leftWidth - buttonWidth - 8, 28);
+
+    // Only the rows the selected provider needs.
+    const Provider* provider = selectedProvider();
+    const std::string kind = provider != nullptr ? provider->kind : std::string();
+    const int fieldX = rightX + 74, fieldWidth = x + w - fieldX;
+    int y = top;
+    place(&addTitle, rightX, y, rightWidth, 22);
+    y += 26;
+    place(&providerLabel, rightX, y, 70, 26);
+    place(&providerDropDown, fieldX, y, fieldWidth, 26);
+    y += 30;
+    const int line = static_cast<int>(GUIStyle::getInstance().getTextHeight(12)) + 2;
+    const int hintHeight = std::clamp(textViewHeight(hintText.getText(), rightWidth, 12), line + 4, 2 * line + 4);
+    place(&hintText, rightX, y, rightWidth, hintHeight);
+    y += hintHeight + 4;
+    if(usesServer(kind)) {
+        place(&serverLabel, rightX, y, 70, 26);
+        place(&serverTextBox, fieldX, y, fieldWidth, 26);
+        y += 30;
+    }
+    if(usesKey(kind)) {
+        const bool keyPage = !provider->keyPage.empty();
+        place(&keyLabel, rightX, y, 70, 26);
+        place(&keyTextBox, fieldX, y, fieldWidth - (keyPage ? 76 : 0), 26);
+        if(keyPage) place(&keyPageButton, x + w - 72, y, 72, 26);
+        y += 30;
+    }
+    // A program names its own models: there is nothing to ask for.
+    const bool listed = kind != "program";
+    place(&modelLabel, rightX, y, 70, 26);
+    place(&modelTextBox, fieldX, y, fieldWidth - (listed ? 58 : 0), 26);
+    if(listed) place(&listButton, x + w - 54, y, 54, 26);
+    y += 30;
+    place(&modelList, fieldX, y, fieldWidth, rowY - 4 - y);
+    place(&nameLabel, rightX, rowY, 70, 28);
+    place(&nameTextBox, fieldX, rowY, fieldWidth - 120, 28);
+    place(&addButton, x + w - 116, rowY, 116, 28);
+
+    const int bottomX = std::max(x, crest);
+    place(&statusText, bottomX, height - 76, x + w - bottomX, 36);
+    place(&backButton, bottomX, height - 34, 95, 28);
+}
+
+void AIModelsMenu::refreshControls() {
+    // One command at a time: while one runs, nothing starts another.
+    const bool idle = loaded && !call;
+    const bool chosen = selectedAgent() != nullptr;
+    testButton.setEnabled(idle && chosen);
+    removeButton.setEnabled(idle && chosen);
+    providerDropDown.setEnabled(idle && !providers.empty());
+    listButton.setEnabled(idle);
+    addButton.setEnabled(idle && selectedProvider() != nullptr);
+    for(Widget* widget : std::initializer_list<Widget*>{&serverTextBox, &keyTextBox, &keyPageButton, &modelTextBox, &modelList, &nameTextBox}) {
+        widget->setEnabled(loaded);
+    }
+    noAgentsLabel.setVisible(loaded && agents.empty());
+}
+
+void AIModelsMenu::showStatus(const std::string& text, bool error) {
+    statusText.setTextColor(error ? COLOR_RED : COLOR_DEFAULT);
+    statusText.setText(text);
+}
+
+void AIModelsMenu::start(Step step, const std::string& command, std::vector<std::string> arguments,
+                         const std::string& input, const std::string& progress) {
+    arguments.push_back("--json");
+    call = std::make_unique<AgentSeat::HarnessCall>(command, arguments, input);
+    running = step;
+    if(!progress.empty()) showStatus(progress, false);
+    refreshControls();
+}
+
+void AIModelsMenu::finish() {
+    const std::unique_ptr<AgentSeat::HarnessCall> finished = std::move(call);
+    const Step step = std::exchange(running, Step::None);
+    std::string problem;    // why the run gave no usable answer
+    try {
+        const AgentSeat::Json reply = AgentSeat::Json::parse(finished->output());
+        if(reply.has("error")) {
+            showStatus(reply.at("error").text(), true);
+        } else if(finished->status() != 0 && step != Step::Test) {
+            problem = failure(*finished, {});
+        } else {
+            // `test` exits with 1 when the model did not answer; its results say so.
+            answered(step, reply);
+        }
+    } catch(const std::exception& error) {
+        problem = failure(*finished, error.what());
+    }
+    if(!problem.empty()) showStatus(_("Could not run the AI setup: ") + problem, true);
+    refreshControls();
+}
+
+void AIModelsMenu::answered(Step step, const AgentSeat::Json& reply) {
+    switch(step) {
+        case Step::Load:
+        case Step::Refresh: {
+            std::vector<Provider> offered = readProviders(reply.at("providers"));
+            std::vector<Agent> saved = readAgents(reply.at("agents"));
+            const Agent* agent = selectedAgent();
+            const std::string selected = agent != nullptr ? agent->id : std::string();
+            showAgents(std::move(saved), selected);
+            loaded = true;
+            if(step == Step::Load) showStatus({}, false);
+            if(showProviders(std::move(offered))) {
+                // The form stays as the player left it; the provider's key state and hint may not.
+                hintText.setText(selectedProvider()->hint);
+                relayout = true;
+            } else {
+                onProviderChange();
+            }
+            break;
+        }
+        case Step::Models: {
+            std::vector<std::string> offered;
+            for(const auto& model : reply.at("models").items()) offered.push_back(model.text());
+            models = std::move(offered);
+            showModels();
+            showStatus(models.empty() ? _("No models listed: type the model's name.")
+                                      : fmt::sprintf(_("%d models: pick one or type its name."), static_cast<int>(models.size())), false);
+            break;
+        }
+        case Step::Add: {
+            const AgentSeat::Json& agent = reply.at("agent");
+            const std::string id = agent.at("id").text(), label = agent.at("label").text();
+            const std::string detail = optionalText(reply, "detail");
+            std::vector<Agent> saved = readAgents(reply.at("agents"));
+            showAgents(std::move(saved), id);
+            AgentSeat::reloadProfiles();
+            PlayerFactory::reload();
+            // Ready for the next model. A typed key is saved now: it leaves the screen.
+            keyTextBox.setText("");
+            nameEdited = false;
+            modelFilter.clear();
+            modelTextBox.setText("");
+            showModels();
+            updateName();
+            showStatus(detail.empty() ? fmt::sprintf(_("Added %s. Choose it in a house's player list."), label)
+                                      : fmt::sprintf(_("Added %s: %s. Choose it in a house's player list."), label, detail), false);
+            // List again without a word: the provider's key state and hint follow what was saved.
+            start(Step::Refresh, "list", {}, {}, {});
+            break;
+        }
+        case Step::Test: {
+            const auto& results = reply.at("results").items();
+            if(results.empty()) throw std::runtime_error("no test result");
+            const AgentSeat::Json& result = results.front();
+            const std::string label = result.at("label").text(), detail = optionalText(result, "detail");
+            if(flag(result, "ok")) showStatus(fmt::sprintf(_("%s works: %s."), label, detail), false);
+            else showStatus(fmt::sprintf(_("%s did not answer: %s"), label, detail), true);
+            break;
+        }
+        case Step::Remove: {
+            std::vector<Agent> saved = readAgents(reply.at("agents"));
+            showAgents(std::move(saved), {});
+            AgentSeat::reloadProfiles();
+            PlayerFactory::reload();
+            showStatus(fmt::sprintf(_("Removed %s."), removingLabel), false);
+            break;
+        }
+        case Step::None:
+            break;
+    }
+}
+
+std::vector<AIModelsMenu::Provider> AIModelsMenu::readProviders(const AgentSeat::Json& list) {
+    std::vector<Provider> offered;
+    for(const auto& item : list.items()) {
+        Provider provider;
+        provider.kind = item.at("kind").text();
+        // `command` providers are for scripts; a program is offered once it is installed.
+        const bool known = provider.kind == "api" || usesServer(provider.kind) || provider.kind == "program";
+        if(!known || (provider.kind == "program" && item.has("available") && !flag(item, "available"))) continue;
+        provider.id = item.at("id").text();
+        provider.name = item.at("name").text();
+        provider.key = optionalText(item, "key");
+        provider.keyPage = optionalText(item, "key_page");
+        provider.baseURL = optionalText(item, "base_url");
+        provider.hint = optionalText(item, "hint");
+        provider.models = optionalTexts(item, "models");
+        offered.push_back(std::move(provider));
+    }
+    return offered;
+}
+
+std::vector<AIModelsMenu::Agent> AIModelsMenu::readAgents(const AgentSeat::Json& list) {
+    std::vector<Agent> saved;
+    for(const auto& item : list.items()) {
+        Agent agent;
+        agent.id = item.at("id").text();
+        agent.label = item.at("label").text();
+        agent.summary = optionalText(item, "summary");
+        agent.problems = optionalTexts(item, "problems");
+        saved.push_back(std::move(agent));
+    }
+    return saved;
+}
+
+bool AIModelsMenu::showProviders(std::vector<Provider> offered) {
+    const Provider* provider = selectedProvider();
+    const std::string chosen = provider != nullptr ? provider->id : std::string();
+    providers = std::move(offered);
+    providerDropDown.clearAllEntries();
+    int kept = -1;
+    for(std::size_t i = 0; i < providers.size(); ++i) {
+        providerDropDown.addEntry(providers[i].name, static_cast<int>(i));
+        if(provider != nullptr && providers[i].id == chosen) kept = static_cast<int>(i);
+    }
+    providerDropDown.setSelectedItem(kept >= 0 ? kept : (providers.empty() ? -1 : 0));
+    return kept >= 0;
+}
+
+void AIModelsMenu::showAgents(std::vector<Agent> saved, const std::string& select) {
+    agents = std::move(saved);
+    agentList.clearAllEntries();
+    int selected = -1;
+    for(std::size_t i = 0; i < agents.size(); ++i) {
+        const Agent& agent = agents[i];
+        std::string row = agent.label;
+        if(!agent.problems.empty()) {
+            std::string problems;
+            for(const auto& problem : agent.problems) problems += (problems.empty() ? "" : "; ") + problem;
+            row = fmt::sprintf(_("%s (problem: %s)"), agent.label, problems);
+        } else if(!agent.summary.empty()) {
+            row += " - " + agent.summary;
+        }
+        agentList.addEntry(row);
+        if(agent.id == select) selected = static_cast<int>(i);
+    }
+    scrollToTop(agentList);
+    if(selected >= 0) agentList.setSelectedItem(selected);
+}
+
+void AIModelsMenu::showModels() {
+    modelList.clearAllEntries();
+    const std::string filter = strToLower(modelFilter);
+    for(const auto& model : models) {
+        if(filter.empty() || strToLower(model).find(filter) != std::string::npos) modelList.addEntry(model);
+    }
+    scrollToTop(modelList);
+}
+
+void AIModelsMenu::updateName() {
+    const Provider* provider = selectedProvider();
+    if(nameEdited || provider == nullptr) return;
+    // A program's name with its model; otherwise the model's last part.
+    const std::string model = trim(modelTextBox.getText());
+    std::string name = provider->name;
+    if(!model.empty() && provider->kind == "program") name += " " + model;
+    else if(!model.empty() && model.back() != '/') name = model.substr(model.rfind('/') + 1);
+    std::string allowed;
+    for(const char c : name) {
+        if(c >= ' ' && c <= '~' && c != '"') allowed += c;
+    }
+    nameTextBox.setText(trim(trim(allowed).substr(0, kNameLength)));
+}
+
+void AIModelsMenu::onProviderChange() {
+    const Provider* provider = selectedProvider();
+    const std::string kind = provider != nullptr ? provider->kind : std::string();
+    // A typed key belongs to the provider it was typed for.
+    keyTextBox.setText("");
+    serverTextBox.setText(usesServer(kind) ? provider->baseURL : std::string());
+    modelFilter.clear();
+    modelTextBox.setText("");
+    models = kind == "program" ? provider->models : std::vector<std::string>();
+    showModels();
+    updateName();
+    hintText.setText(provider != nullptr ? provider->hint : std::string());
+    relayout = true;
+    // Ask for the models at once when nothing more is needed to reach the provider.
+    const bool ready = (usesServer(kind) && !trim(serverTextBox.getText()).empty())
+                       || (kind == "api" && (provider->key == "stored" || provider->key == "environment"));
+    if(ready) onListModels();
+}
+
+void AIModelsMenu::onListModels() {
+    const Provider* provider = selectedProvider();
+    if(call || provider == nullptr || provider->kind == "program") return;
+    const std::string server = usesServer(provider->kind) ? trim(serverTextBox.getText()) : std::string();
+    const std::string key = usesKey(provider->kind) ? trim(keyTextBox.getText()) : std::string();
+    if(provider->kind == "server" && server.empty()) {
+        showStatus(_("Type the server's address first."), true);
+        return;
+    }
+    if(provider->kind == "api" && provider->key == "none" && key.empty()) {
+        showStatus(fmt::sprintf(_("Paste your %s API key first."), provider->name), true);
+        return;
+    }
+    std::vector<std::string> arguments{provider->id};
+    if(!server.empty()) arguments.push_back("--base-url=" + server);
+    if(!key.empty()) arguments.push_back("--api-key-stdin");
+    models.clear();
+    showModels();
+    start(Step::Models, "models", std::move(arguments), key.empty() ? std::string() : key + "\n",
+          fmt::sprintf(_("Asking %s for its models..."), provider->name));
+}
+
+void AIModelsMenu::onAdd() {
+    const Provider* provider = selectedProvider();
+    if(call || provider == nullptr) return;
+    const std::string model = trim(modelTextBox.getText()), label = trim(nameTextBox.getText());
+    const std::string server = usesServer(provider->kind) ? trim(serverTextBox.getText()) : std::string();
+    const std::string key = usesKey(provider->kind) ? trim(keyTextBox.getText()) : std::string();
+    std::string problem;
+    if(model.empty() && provider->kind != "program") problem = _("Choose a model: type its name or pick one from the list.");
+    else if(provider->kind == "server" && server.empty()) problem = _("Type the server's address first.");
+    else if(provider->kind == "api" && provider->key == "none" && key.empty()) problem = fmt::sprintf(_("Paste your %s API key first."), provider->name);
+    else if(label.empty()) problem = _("Give the model a name.");
+    if(!problem.empty()) {
+        showStatus(problem, true);
+        return;
+    }
+    // Values typed by the player follow '=': one starting with '-' is not taken for an option.
+    std::vector<std::string> arguments{"--provider=" + provider->id, "--label=" + label};
+    if(!model.empty()) arguments.push_back("--model=" + model);
+    if(!server.empty()) arguments.push_back("--base-url=" + server);
+    if(!key.empty()) arguments.push_back("--api-key-stdin");
+    start(Step::Add, "add", std::move(arguments), key.empty() ? std::string() : key + "\n",
+          fmt::sprintf(_("Asking %s for a test answer (up to a minute)..."), provider->name));
+}
+
+void AIModelsMenu::onTest() {
+    const Agent* agent = selectedAgent();
+    if(agent == nullptr) return;
+    start(Step::Test, "test", {agent->id}, {}, fmt::sprintf(_("Asking %s for a test answer (up to a minute)..."), agent->label));
+}
+
+void AIModelsMenu::onRemove() {
+    const Agent* agent = selectedAgent();
+    if(agent == nullptr) return;
+    removingID = agent->id;
+    removingLabel = agent->label;
+    openWindow(QstBox::create(fmt::sprintf(_("Remove %s? It is no longer offered as an AI player."), agent->label),
+                              _("Remove"), _("Cancel"), QSTBOX_BUTTON2));
+}
+
+const AIModelsMenu::Provider* AIModelsMenu::selectedProvider() const {
+    const int index = providerDropDown.getSelectedIndex();
+    return index >= 0 && index < static_cast<int>(providers.size()) ? &providers[index] : nullptr;
+}
+
+const AIModelsMenu::Agent* AIModelsMenu::selectedAgent() const {
+    const int index = agentList.getSelectedIndex();
+    return index >= 0 && index < static_cast<int>(agents.size()) ? &agents[index] : nullptr;
+}

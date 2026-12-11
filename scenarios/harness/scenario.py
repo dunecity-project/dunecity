@@ -341,7 +341,7 @@ def hosted_seat(build, out):
     profile = out / 'profile'
     command = ' '.join(shlex.quote(part) for part in (sys.executable, '-B', str(HERE / 'scripted-agent.py')))
     (profile / 'Dune City Agents.ini').write_text(f'[General]\npython = {sys.executable}\n\n[Agent scenario]\n'
-                                                  f'label = Scenario Agent\nengine = command\ncommand = {command}\n')
+                                                  f'label = Scenario Agent\nprovider = command\ncommand = {command}\n')
     env['DUNECITY_AGENT_DIR'] = str(HERE)
     binary = build_probe(build, 'hosted-agent-probe.inc', 'runHostedAgentProbe')
     with (out / 'run.log').open('w') as log:

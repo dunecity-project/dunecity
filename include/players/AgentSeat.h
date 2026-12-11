@@ -1,15 +1,18 @@
 // The agent seat: a model plays one house's construction, production and research through a
 // line-delimited JSON protocol while the house's QuantBot keeps its army, harvesters and defence.
 // The game hosts a seat for each AI player whose class is "llmAgent:<profile>"; the profiles are
-// the [Agent <id>] sections of "Dune City Agents.ini" in the user directory, written by
-// `dunecity-agent setup`. The scenario harness drives a seat headless through
-// scenarios/harness/campaign-balance-probe.inc. Desktop macOS and Linux only: elsewhere every hook
-// is an inline no-op and no profile exists, so no agent entry is offered.
+// the [Agent <id>] sections of "Dune City Agents.ini" in the user directory, written by the AI
+// Models screen in Options or by the `dunecity-agent` command. The scenario harness drives a seat
+// headless through scenarios/harness/campaign-balance-probe.inc. Desktop macOS and Linux only:
+// elsewhere every hook is an inline no-op and no profile exists, so no agent entry is offered.
 #pragma once
 #include <DataTypes.h>
 #include <cstdint>
 #include <string>
 #include <vector>
+#ifdef DUNECITY_AGENT_SEAT
+#include <sys/types.h>
+#endif
 
 class Game;
 class Player;
@@ -47,8 +50,11 @@ void commanderDecision(const Player* player, const std::string& event, const AIT
 void combatReward(const House* beneficiary, unsigned item, const CombatReward::Totals& reward, const ObjectBase* target);
 void commandArmy(QuantBot* bot);
 
-/// The configured profiles, read once per run of the game.
+/// The configured profiles, read on first use and again by reloadProfiles().
 const std::vector<Profile>& profiles();
+/// Reads Dune City Agents.ini again after the AI Models screen changed it; PlayerFactory::reload
+/// then offers the new entries. Only from the menus: a running game keeps the profiles it started with.
+void reloadProfiles();
 /// True when replays cannot record the game: a seat's orders bypass the command list.
 bool hostsAgents(const Game& game);
 /// Game::initializeGameLoop: start a seat for each llmAgent player. Never in replays or network games.
@@ -59,6 +65,34 @@ void stopSeats();
 void afterCycle(Game& game);
 /// Once per frame: serve the bridges' requests (not while paused) and stop finished seats.
 void serviceFrame(Game& game);
+
+/// One run of the harness for the AI Models screen: <python> -B <agent dir>/dunecity-agent.py
+/// <command> --config <Dune City Agents.ini> <arguments...> in its own process group, `input` on
+/// its stdin (then closed) and its stdout and stderr collected without blocking. Destroying an
+/// unfinished call terminates its process group.
+class HarnessCall {
+public:
+    HarnessCall(const std::string& command, const std::vector<std::string>& arguments, const std::string& input = {});
+    ~HarnessCall();
+    HarnessCall(const HarnessCall&) = delete;
+    HarnessCall& operator=(const HarnessCall&) = delete;
+    /// Reads what the harness printed so far, never blocking. True once it exited and both its
+    /// outputs ended, at once when it could not start.
+    bool poll();
+    /// Its exit code once poll() returned true; -1 when it could not start or a signal ended it.
+    int status() const { return exitStatus; }
+    /// Its stdout: the start, up to 16 MiB.
+    const std::string& output() const { return outputText; }
+    /// Its stderr (the end, up to 64 KiB), or why it could not start.
+    const std::string& errors() const { return errorsText; }
+private:
+    void closeOutput();
+    pid_t pid = -1;
+    int outputFD = -1, errorsFD = -1, exitStatus = -1;
+    bool exited = false;
+    std::uint32_t exitTime = 0;     // SDL_GetTicks() when it exited
+    std::string outputText, errorsText;
+};
 
 // One seat's settings: startSeats fills them for a game seat, the scenario harness from its
 // AGENT_SEAT_* environment.

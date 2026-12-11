@@ -33,6 +33,8 @@ USER_AGENT = 'dunecity-agent'
 
 def error_detail(data, raw):
     """The provider's own error message, else the start of the body."""
+    if isinstance(data, list) and data:  # Gemini's OpenAI-compatible API wraps its error in a list.
+        data = data[0]
     error = data.get('error') if isinstance(data, dict) else None
     if isinstance(error, dict):
         detail = error.get('message') or error.get('type') or error.get('code')

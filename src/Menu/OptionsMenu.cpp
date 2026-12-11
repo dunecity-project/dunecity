@@ -16,6 +16,9 @@
  */
 
 #include <Menu/OptionsMenu.h>
+#ifdef DUNECITY_AGENT_SEAT
+#include <Menu/AIModelsMenu.h>
+#endif
 #include <misc/WebRuntime.h>
 
 #include <globals.h>
@@ -270,6 +273,18 @@ OptionsMenu::OptionsMenu() : MenuBase()
     flagsHBox.addWidget(Spacer::create(), 0.5);
     pages[0].addWidget(&flagsHBox, 32);
     pages[0].addWidget(VSpacer::create(6));
+#ifdef DUNECITY_AGENT_SEAT
+    // Language models that can play a house (players/AgentSeat.h): their own screen.
+    aiModelsHBox.addWidget(Spacer::create(), 0.5);
+    aiModelsHBox.addWidget(optionLabel(_("AI Models")), 190);
+    aiModelsButton.setText(_("Set up..."));
+    aiModelsButton.setOnClick([] { AIModelsMenu().showMenu(); });
+    aiModelsHBox.addWidget(&aiModelsButton, 130);
+    aiModelsHBox.addWidget(Spacer::create(), 160);
+    aiModelsHBox.addWidget(Spacer::create(), 0.5);
+    pages[0].addWidget(&aiModelsHBox, 32);
+    pages[0].addWidget(VSpacer::create(6));
+#endif
     showHarvesterCountCheckbox.setText(_("Show Harvester Count"));
     showHarvesterCountCheckbox.setChecked(settings.video.showHarvesterCount);
     showHarvesterCountCheckbox.setOnClick(std::bind(&OptionsMenu::onChangeOption, this, true));

@@ -2,6 +2,7 @@
 // game hosts it for llmAgent players. Compiled with -fno-access-control (src/CMakeLists.txt): it
 // reads QuantBot's, the game's and the buildings' private state.
 #include <players/AgentSeat.h>
+#include <players/AgentJson.h>
 #include <players/AgentSeatFleet.h>
 #include <Game.h>
 #include <GameInitSettings.h>
@@ -211,135 +212,6 @@ void observeFleet(Game& game) {
 } // namespace DuneCityAudit
 
 namespace AgentSeat {
-// A deliberately small, bounded JSON value/parser for this test transport. JSON numbers are
-// finite; integer arguments are checked before conversion. Duplicate keys are rejected.
-struct Json {
-    using Array = std::vector<Json>;
-    using Object = std::map<std::string, Json>;
-    std::variant<std::nullptr_t, bool, double, std::string, Array, Object> value = nullptr;
-    Json() = default;
-    Json(bool v):value(v) {}
-    Json(int v):value(double(v)) {}
-    Json(unsigned v):value(double(v)) {}
-    Json(double v):value(v) {}
-    Json(const char* v):value(std::string(v)) {}
-    Json(std::string v):value(std::move(v)) {}
-    Json(Array v):value(std::move(v)) {}
-    Json(Object v):value(std::move(v)) {}
-    static Json object() { return Object{}; }
-    static Json array() { return Array{}; }
-    Json& operator[](const std::string& key) { return std::get<Object>(value)[key]; }
-    const Json& at(const std::string& key) const {
-        if(!std::holds_alternative<Object>(value)) throw std::runtime_error("expected object");
-        auto it=std::get<Object>(value).find(key);
-        if(it==std::get<Object>(value).end()) throw std::runtime_error("missing field: "+key);
-        return it->second;
-    }
-    bool has(const std::string& key) const {
-        return std::holds_alternative<Object>(value) && std::get<Object>(value).count(key);
-    }
-    std::string text() const {
-        if(!std::holds_alternative<std::string>(value)) throw std::runtime_error("expected string");
-        return std::get<std::string>(value);
-    }
-    int integer() const {
-        if(!std::holds_alternative<double>(value)) throw std::runtime_error("expected integer");
-        double d=std::get<double>(value);
-        if(d<INT_MIN || d>INT_MAX || std::floor(d)!=d) throw std::runtime_error("integer out of range");
-        return int(d);
-    }
-    const Array& items() const {
-        if(!std::holds_alternative<Array>(value)) throw std::runtime_error("expected array");
-        return std::get<Array>(value);
-    }
-    void push(Json v) { std::get<Array>(value).push_back(std::move(v)); }
-    std::string dump() const {
-        if(std::holds_alternative<std::nullptr_t>(value)) return "null";
-        if(auto p=std::get_if<bool>(&value)) return *p ? "true" : "false";
-        if(auto p=std::get_if<double>(&value)) { std::ostringstream s; s.precision(12); s<<*p; return s.str(); }
-        if(auto p=std::get_if<std::string>(&value)) {
-            std::string s="\"";
-            for(unsigned char c:*p) {
-                if(c=='"' || c=='\\') { s+='\\'; s+=char(c); }
-                else if(c<32) { char b[7]; std::snprintf(b,sizeof(b),"\\u%04x",c); s+=b; }
-                else s+=char(c);
-            }
-            return s+'"';
-        }
-        std::string s;
-        if(auto p=std::get_if<Array>(&value)) {
-            s="["; for(const auto& v:*p) { if(s.size()>1) s+=','; s+=v.dump(); } return s+']';
-        }
-        s="{"; for(const auto& kv:std::get<Object>(value)) {
-            if(s.size()>1) s+=','; s+=Json(kv.first).dump()+':'+kv.second.dump();
-        }
-        return s+'}';
-    }
-    struct Parser {
-        const std::string& s; size_t pos=0;
-        [[noreturn]] void fail() const { throw std::runtime_error("invalid JSON at byte "+std::to_string(pos)); }
-        void space() { while(pos<s.size() && (s[pos]==' ' || s[pos]=='\t' || s[pos]=='\r' || s[pos]=='\n')) ++pos; }
-        bool take(char c) { space(); if(pos<s.size() && s[pos]==c) { ++pos; return true; } return false; }
-        unsigned hex() {
-            unsigned v=0; for(int i=0;i<4;++i) {
-                if(pos>=s.size() || !std::isxdigit(static_cast<unsigned char>(s[pos]))) fail();
-                char c=s[pos++]; v=v*16+(c<='9' ? c-'0' : std::tolower(c)-'a'+10);
-            } return v;
-        }
-        std::string string() {
-            if(!take('"')) fail(); std::string out;
-            while(pos<s.size()) {
-                unsigned char c=s[pos++]; if(c=='"') return out; if(c<32) fail();
-                if(c!='\\') { out+=char(c); continue; }
-                if(pos==s.size()) fail(); c=s[pos++];
-                switch(c) {
-                    case '"': case '\\': case '/':out+=char(c);break;
-                    case 'b':out+='\b';break; case 'f':out+='\f';break; case 'n':out+='\n';break;
-                    case 'r':out+='\r';break; case 't':out+='\t';break;
-                    case 'u': {
-                        unsigned v=hex();
-                        if(v>=0xd800 && v<=0xdbff) {
-                            if(pos+2>s.size() || s[pos++]!='\\' || s[pos++]!='u') fail();
-                            unsigned low=hex(); if(low<0xdc00 || low>0xdfff) fail();
-                            v=0x10000+((v-0xd800)<<10)+(low-0xdc00);
-                        } else if(v>=0xdc00 && v<=0xdfff) fail();
-                        if(v<128) out+=char(v);
-                        else if(v<2048) { out+=char(0xc0|(v>>6)); out+=char(0x80|(v&63)); }
-                        else if(v<65536) { out+=char(0xe0|(v>>12)); out+=char(0x80|((v>>6)&63)); out+=char(0x80|(v&63)); }
-                        else { out+=char(0xf0|(v>>18)); out+=char(0x80|((v>>12)&63)); out+=char(0x80|((v>>6)&63)); out+=char(0x80|(v&63)); }
-                        break;
-                    }
-                    default:fail();
-                }
-            } fail();
-        }
-        Json parse(int depth=0) {
-            space(); if(depth>12 || pos==s.size()) fail();
-            if(s[pos]=='"') return string();
-            if(take('{')) {
-                Json out=Json::object(); if(take('}')) return out;
-                do { auto k=string(); if(!take(':') || out.has(k)) fail(); out[k]=parse(depth+1); } while(take(','));
-                if(!take('}')) fail(); return out;
-            }
-            if(take('[')) {
-                Json out=Json::array(); if(take(']')) return out;
-                do { out.push(parse(depth+1)); } while(take(',')); if(!take(']')) fail(); return out;
-            }
-            for(const auto& kv:std::vector<std::pair<std::string,Json>>{{"true",true},{"false",false},{"null",Json()}})
-                if(s.compare(pos,kv.first.size(),kv.first)==0) { pos+=kv.first.size(); return kv.second; }
-            size_t begin=pos; if(s[pos]=='-') ++pos; if(pos==s.size()) fail();
-            if(s[pos]=='0') ++pos;
-            else { if(s[pos]<'1' || s[pos]>'9') fail(); while(pos<s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) ++pos; }
-            if(pos<s.size() && s[pos]=='.') { ++pos; size_t b=pos; while(pos<s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) ++pos; if(b==pos) fail(); }
-            if(pos<s.size() && (s[pos]=='e' || s[pos]=='E')) { ++pos; if(pos<s.size() && (s[pos]=='+' || s[pos]=='-')) ++pos; size_t b=pos; while(pos<s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) ++pos; if(b==pos) fail(); }
-            double number=std::stod(s.substr(begin,pos-begin)); if(!std::isfinite(number)) fail(); return number;
-        }
-    };
-    static Json parse(const std::string& line) {
-        Parser p{line}; auto result=p.parse(); p.space(); if(p.pos!=line.size()) p.fail(); return result;
-    }
-};
-
 struct CommanderReceipt {
     std::string reason;
     int required=-1;
@@ -2428,33 +2300,37 @@ static bool validProfile(const Profile& profile) {
     const std::string label=lowered(profile.label);
     return label!="quantbot" && label!="smartbot" && label!="ai player" && label!="campaign ai";
 }
-// Dune City Agents.ini, read once: [General] python and path, and one [Agent <id>] per profile.
-static const Config& config() {
-    static const Config loaded=[] {
-        Config result;
-        char tmp[FILENAME_MAX];
-        fnkdat("Dune City Agents.ini",tmp,FILENAME_MAX,FNKDAT_USER|FNKDAT_CREAT);
-        result.file=tmp;
-        const INIFile ini(result.file);
-        result.python=ini.getStringValue("General","python");
-        result.path=ini.getStringValue("General","path");
-        std::set<std::string> labels;
-        for(auto section=ini.begin();section!=ini.end();++section) {
-            const std::string name=section->getSectionName();
-            if(name.size()<7 || lowered(name.substr(0,6))!="agent ") continue;
-            Profile profile{name.substr(6),ini.getStringValue(name,"label")};
-            if(!validProfile(profile) || !labels.insert(lowered(profile.label)).second) {
-                SDL_Log("Agent seat: skipping [%s] in %s: it needs an id of letters, digits, '.', '_' or '-'"
-                        " and its own label of 1..32 characters", name.c_str(), result.file.c_str());
-                continue;
-            }
-            result.profiles.push_back(std::move(profile));
+// Dune City Agents.ini: [General] python and path, and one [Agent <id>] per profile.
+static Config readConfig() {
+    Config result;
+    char tmp[FILENAME_MAX];
+    fnkdat("Dune City Agents.ini",tmp,FILENAME_MAX,FNKDAT_USER|FNKDAT_CREAT);
+    result.file=tmp;
+    const INIFile ini(result.file);
+    result.python=ini.getStringValue("General","python");
+    result.path=ini.getStringValue("General","path");
+    std::set<std::string> labels;
+    for(auto section=ini.begin();section!=ini.end();++section) {
+        const std::string name=section->getSectionName();
+        if(name.size()<7 || lowered(name.substr(0,6))!="agent ") continue;
+        Profile profile{name.substr(6),ini.getStringValue(name,"label")};
+        if(!validProfile(profile) || !labels.insert(lowered(profile.label)).second) {
+            SDL_Log("Agent seat: skipping [%s] in %s: it needs an id of letters, digits, '.', '_' or '-'"
+                    " and its own label of 1..32 characters", name.c_str(), result.file.c_str());
+            continue;
         }
-        return result;
-    }();
-    return loaded;
+        result.profiles.push_back(std::move(profile));
+    }
+    return result;
 }
+// Read on first use and again by reloadProfiles().
+static Config& storedConfig() {
+    static Config stored=readConfig();
+    return stored;
+}
+static const Config& config() { return storedConfig(); }
 const std::vector<Profile>& profiles() { return config().profiles; }
+void reloadProfiles() { storedConfig()=readConfig(); }
 static const Profile* profileOf(const Player& player) {
     const std::string playerclass=player.getPlayerclass();
     if(!isAgentClass(playerclass)) return nullptr;
@@ -2499,11 +2375,34 @@ struct SpawnAttributes {
 static void spawnCheck(int error, const std::string& what) {
     if(error) throw std::runtime_error(what+": "+std::strerror(error));
 }
+// Spawns argv[0] (a path: PATH is not searched) with `actions` in its own process group, SIGPIPE
+// at its default, no signal blocked and, where the system offers it, no descriptor but those the
+// actions set up.
+static pid_t spawnProcess(const std::vector<std::string>& argv, const std::vector<std::string>& environment,
+                          const SpawnActions& actions) {
+    SpawnAttributes attributes;
+    short flags=POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_SETSIGDEF|POSIX_SPAWN_SETSIGMASK;
+#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
+    flags|=POSIX_SPAWN_CLOEXEC_DEFAULT;
+#endif
+    spawnCheck(posix_spawnattr_setflags(&attributes.value,flags),"spawn attributes");
+    spawnCheck(posix_spawnattr_setpgroup(&attributes.value,0),"process group");
+    sigset_t defaults, mask; sigemptyset(&defaults); sigaddset(&defaults,SIGPIPE); sigemptyset(&mask);
+    spawnCheck(posix_spawnattr_setsigdefault(&attributes.value,&defaults),"spawn signals");
+    spawnCheck(posix_spawnattr_setsigmask(&attributes.value,&mask),"spawn signals");
+    std::vector<char*> args, env;
+    for(const auto& arg:argv) args.push_back(const_cast<char*>(arg.c_str()));
+    for(const auto& entry:environment) env.push_back(const_cast<char*>(entry.c_str()));
+    args.push_back(nullptr); env.push_back(nullptr);
+    pid_t pid=-1;
+    spawnCheck(posix_spawn(&pid,argv[0].c_str(),&actions.value,&attributes.value,args.data(),env.data()),argv[0]);
+    return pid;
+}
 // The bridge in its own process group, in `directory`, reading responses on fd 3 and writing
 // requests to fd 4; stdout and stderr append to `logPath`.
 static pid_t spawnBridge(const std::vector<std::string>& argv, const std::vector<std::string>& environment,
                          const std::string& directory, const std::string& logPath, int responses, int requests) {
-    SpawnActions actions; SpawnAttributes attributes;
+    SpawnActions actions;
     spawnCheck(posix_spawn_file_actions_addopen(&actions.value,0,"/dev/null",O_RDONLY,0),"bridge input");
     spawnCheck(posix_spawn_file_actions_addopen(&actions.value,1,logPath.c_str(),O_WRONLY|O_CREAT|O_APPEND,0644),logPath);
     spawnCheck(posix_spawn_file_actions_adddup2(&actions.value,1,2),"bridge output");
@@ -2512,22 +2411,7 @@ static pid_t spawnBridge(const std::vector<std::string>& argv, const std::vector
 #if defined(__APPLE__) || (defined(__GLIBC__) && (__GLIBC__>2 || (__GLIBC__==2 && __GLIBC_MINOR__>=29)))
     spawnCheck(posix_spawn_file_actions_addchdir_np(&actions.value,directory.c_str()),directory);
 #endif
-    short flags=POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_SETSIGDEF|POSIX_SPAWN_SETSIGMASK;
-#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
-    flags|=POSIX_SPAWN_CLOEXEC_DEFAULT;
-#endif
-    spawnCheck(posix_spawnattr_setflags(&attributes.value,flags),"bridge attributes");
-    spawnCheck(posix_spawnattr_setpgroup(&attributes.value,0),"bridge process group");
-    sigset_t defaults, mask; sigemptyset(&defaults); sigaddset(&defaults,SIGPIPE); sigemptyset(&mask);
-    spawnCheck(posix_spawnattr_setsigdefault(&attributes.value,&defaults),"bridge signals");
-    spawnCheck(posix_spawnattr_setsigmask(&attributes.value,&mask),"bridge signals");
-    std::vector<char*> args, env;
-    for(const auto& arg:argv) args.push_back(const_cast<char*>(arg.c_str()));
-    for(const auto& entry:environment) env.push_back(const_cast<char*>(entry.c_str()));
-    args.push_back(nullptr); env.push_back(nullptr);
-    pid_t pid=-1;
-    spawnCheck(posix_spawn(&pid,argv[0].c_str(),&actions.value,&attributes.value,args.data(),env.data()),argv[0]);
-    return pid;
+    return spawnProcess(argv,environment,actions);
 }
 // The game's environment for the bridge, with the configured PATH (an app opened from the Finder
 // has only the system's) and none of the game's own library or Python overrides.
@@ -2566,6 +2450,13 @@ static std::string agentDirectory() {
     std::string data=getDuneLegacyDataDir();
     if(!data.empty() && data.back()!='/') data+='/';
     return data+"agent";
+}
+// <python> -B <agent dir>/dunecity-agent.py <command> --config <Dune City Agents.ini>: the
+// configured python, else the system's.
+static std::vector<std::string> harnessArguments(const std::string& command) {
+    const Config& settings=config();
+    return {settings.python.empty() ? "/usr/bin/python3" : settings.python,"-B",agentDirectory()+"/dunecity-agent.py",
+            command,"--config",settings.file};
 }
 static void tell(Game& game, const std::string& text) {
     SDL_Log("Agent seat: %s",text.c_str());
@@ -2614,10 +2505,9 @@ static void startSeat(Game& game, House& house, const Profile& profile) {
     bridge->session=std::make_unique<Session>(game,houseID,UINT32_MAX,options);
     bridge->outbox=bridge->session->begin().dump()+"\n";
     const Config& settings=config();
-    const std::string python=settings.python.empty() ? "/usr/bin/python3" : settings.python;
-    const std::vector<std::string> argv{python,"-B",agentDirectory()+"/dunecity-agent.py","play",
-        "--config",settings.file,"--profile",profile.id,"--house",houseName,"--game-id",options.gameID,
-        "--results",bridge->results,"--read-fd","3","--write-fd","4"};
+    std::vector<std::string> argv=harnessArguments("play");
+    argv.insert(argv.end(),{"--profile",profile.id,"--house",houseName,"--game-id",options.gameID,
+        "--results",bridge->results,"--read-fd","3","--write-fd","4"});
     auto toGame=bridgePipe(), toBridge=bridgePipe();
     // Only the game's ends: the frame loop never blocks on the bridge.
     for(const int fd:{toGame.first.fd,toBridge.second.fd})
@@ -2734,5 +2624,86 @@ void serviceFrame(Game& game) {
         if(!decided) tell(game,bridge.label+" stopped"+(reason.empty() ? std::string() : " ("+reason+")")+"; QuantBot plays on");
         it=bridges.erase(it);
     }
+}
+
+// ---- Harness calls ----------------------------------------------------------------------------
+// The AI Models screen's commands (list, models, add, test and remove, each --json): one run of the
+// harness per call, read between frames so the menu never waits for it.
+
+// Reads what `fd` holds without blocking and closes it at end of file or on a read error. Keeps
+// the first `limit` bytes, or with `keepEnd` the last.
+static void drain(int& fd, std::string& text, size_t limit, bool keepEnd) {
+    char buffer[4096];
+    while(fd>=0) {
+        const ssize_t got=::read(fd,buffer,sizeof buffer);
+        if(got>0) {
+            text.append(buffer,size_t(got));
+            if(text.size()>limit) { if(keepEnd) text.erase(0,text.size()-limit); else text.resize(limit); }
+        } else if(got<0 && errno==EINTR) continue;
+        else if(got<0 && (errno==EAGAIN || errno==EWOULDBLOCK)) return;
+        else { ::close(fd); fd=-1; }
+    }
+}
+HarnessCall::HarnessCall(const std::string& command, const std::vector<std::string>& arguments, const std::string& input) {
+    try {
+        std::vector<std::string> argv=harnessArguments(command);
+        argv.insert(argv.end(),arguments.begin(),arguments.end());
+        auto in=bridgePipe(), out=bridgePipe(), err=bridgePipe();
+        // The input (a typed API key) goes into the pipe before the spawn: it fits the pipe's
+        // buffer, and nothing is left to write while the harness runs.
+        if(::fcntl(in.second.fd,F_SETFL,::fcntl(in.second.fd,F_GETFL)|O_NONBLOCK)<0) throw std::runtime_error(std::string("harness pipe: ")+std::strerror(errno));
+        for(size_t written=0;written<input.size();) {
+            const ssize_t wrote=::write(in.second.fd,input.data()+written,input.size()-written);
+            if(wrote>0) written+=size_t(wrote);
+            else if(wrote<0 && errno==EINTR) continue;
+            else throw std::runtime_error("the harness input does not fit its pipe");
+        }
+        in.second.reset();
+        // Only the game's ends: the frame loop never blocks on the harness.
+        for(const int fd:{out.first.fd,err.first.fd})
+            if(::fcntl(fd,F_SETFL,::fcntl(fd,F_GETFL)|O_NONBLOCK)<0) throw std::runtime_error(std::string("harness pipe: ")+std::strerror(errno));
+        SpawnActions actions;
+        spawnCheck(posix_spawn_file_actions_adddup2(&actions.value,in.first.fd,0),"harness input");
+        spawnCheck(posix_spawn_file_actions_adddup2(&actions.value,out.second.fd,1),"harness output");
+        spawnCheck(posix_spawn_file_actions_adddup2(&actions.value,err.second.fd,2),"harness output");
+        pid=spawnProcess(argv,bridgeEnvironment(config().path),actions);
+        outputFD=std::exchange(out.first.fd,-1); errorsFD=std::exchange(err.first.fd,-1);
+    } catch(const std::exception& error) {
+        errorsText=error.what(); exited=true;
+    }
+}
+HarnessCall::~HarnessCall() {
+    closeOutput();
+    if(pid<=0 || exited) return;
+    // Unfinished (the screen closed): terminate its process group, reaped off the frame loop and
+    // killed when it still runs after five seconds.
+    const pid_t child=pid;
+    ::kill(-child,SIGTERM);
+    std::thread([child] {
+        for(int tick=0;tick<50;++tick) {
+            if(::waitpid(child,nullptr,WNOHANG)!=0) return;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        ::kill(-child,SIGKILL); ::waitpid(child,nullptr,0);
+    }).detach();
+}
+bool HarnessCall::poll() {
+    drain(outputFD,outputText,16u<<20,false);
+    drain(errorsFD,errorsText,64u<<10,true);
+    if(!exited) {
+        int raw=0;
+        const pid_t done=::waitpid(pid,&raw,WNOHANG);
+        if(done==pid || (done<0 && errno!=EINTR)) {
+            exited=true; exitTime=SDL_GetTicks();
+            exitStatus=(done==pid && WIFEXITED(raw)) ? WEXITSTATUS(raw) : -1;
+        }
+    }
+    // A process the harness started and left running may hold its outputs open: two seconds
+    // after the harness exited, what it printed is all there is.
+    if(exited && SDL_GetTicks()-exitTime>=2000) closeOutput();
+    return exited && outputFD<0 && errorsFD<0;
+}
+void HarnessCall::closeOutput() {
+    for(int* fd:{&outputFD,&errorsFD}) if(*fd>=0) { ::close(*fd); *fd=-1; }
 }
 } // namespace AgentSeat

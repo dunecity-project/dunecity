@@ -341,32 +341,39 @@ Use **Save Game** when you want to continue the complete match.
 
 ## Let a language model play a house
 
-On macOS and Linux, a language model can play a house in a local game: through
-your Claude Code, Codex or OMP subscription, or an Anthropic, OpenAI or
-OpenAI-compatible API key. The model plans the house's buildings, production
-and research while the game runs; QuantBot commands its army and harvesters.
-Every decision is a model call that uses that subscription's or key's quota.
+On macOS and Linux, a language model can play a house in a local game. The
+model plans the house's buildings, production and research while the game
+runs; QuantBot commands its army and harvesters. Every decision is a model call
+on your own account with the model's provider.
 
-1. Set it up once in Terminal (it needs Python 3.9 or newer):
+1. Open **Options**, **General**, **AI Models: Set up**, and add a model:
+   - **Provider**: a hosted API on your API key (Anthropic, OpenAI, Google
+     Gemini, OpenRouter, xAI, Groq, DeepSeek or Mistral; **Get key** opens the
+     page that makes one), a model on your own computer through Ollama or LM
+     Studio, any other OpenAI-compatible server by its URL, or Claude Code,
+     Codex or OMP where installed, on the account they are signed in to.
+   - **Model**: **List** shows the provider's models; pick one or type its id.
+   - **Name**: how it appears in the game's AI lists.
 
-   ```
-   /Applications/dunecity.app/Contents/Resources/agent/dunecity-agent setup
-   ```
-
-   On Linux the command is `share/DuneCity/agent/dunecity-agent` under the
-   install prefix. Setup finds the `claude`, `codex` and `omp` commands and the
-   `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` variables and offers an AI entry
-   for each. `dunecity-agent add` adds another (`--engine openai --base-url URL`
-   for a compatible endpoint), `list` shows them and `test` asks each one for a
-   trivial answer. API keys are kept in your user folder, readable only by you.
-2. Restart Dune City. Each entry is now in the AI lists of **Custom Game**,
-   **Random Skirmish** and **Civilization Wars**; online games and the
-   **Campaign AI** option do not offer them.
+   **Test and add** asks the model one trivial question and adds it only if it
+   answers. Keys stay in your user folder, readable only by you. This needs
+   Python 3.9 or newer; on a Mac, the Command Line Tools
+   (`xcode-select --install`) provide it.
+2. The model is now in the AI lists of **Custom Game**, **Random Skirmish** and
+   **Civilization Wars**; online games and the **Campaign AI** option do not
+   offer it.
 3. Play. The game never waits for the model, and if the model stops answering,
    QuantBot plays on. Teammates and spectators see its decisions in the chat.
    With a model in the game, **Plan Building Sites** is on and no replay is
    recorded. Each game's log and score are saved in `agent-games` in your
    user folder.
+
+The same setup works in a terminal: `dunecity-agent providers`, `models`,
+`add`, `list`, `test`, `remove` and `key` (`dunecity-agent --help` explains
+them). On macOS the command is
+`/Applications/dunecity.app/Contents/Resources/agent/dunecity-agent`; on Linux,
+`share/DuneCity/agent/dunecity-agent` under the install prefix. Restart a
+running game after a change made there.
 
 
 ---
