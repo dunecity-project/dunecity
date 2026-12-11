@@ -6,12 +6,14 @@ from that state and prints one reply. It calls no model and keeps no memory betw
 order the seat rejected (decision_context.recent_rejections, order_fix) is never repeated.
 
 The rules are QuantBot's (docs/dune-bench/SUITE.md, "Builder guidance"): Construction Yards toward
-eight through MCVs, Heavy Factories to level 3 before they build combat units, about three harvesters
-per refinery on the spice-facing sites the seat lists first, Repair Yards by army size and QuantBot's
-unit mix by value. QuantBot keeps the army and launches the waves.
+eight through MCVs, Heavy Factories to level 3 before they build combat units and two more while three
+in four are busy below QuantBot's military budget, about three harvesters per refinery on the
+spice-facing sites the seat lists first, Repair Yards by army size and QuantBot's unit mix by value.
+A plan blocked for 20 seconds moves to another offered site or is cancelled. QuantBot keeps the army
+and launches the waves.
 
     tools/dune-bench/harness.py informed-v2 ... --informed 2 --preset builder --strategy direct \\
-        --command "python3 tools/dune-bench/quant_builder.py" --model quant-builder-v1
+        --command "python3 tools/dune-bench/quant_builder.py" --model quant-builder-v2
 """
 
 import json
@@ -37,6 +39,7 @@ LATE_MIX = {SONIC: .22, SIEGE: .20, LAUNCHER: .13, QUAD: .13, THOPTER: .13, TRIK
 UPGRADES = {HEAVY: 3, LIGHT: 1, HITECH: 1}
 REPAIR_ORDER = {YARD: 0, HEAVY: 1, REFINERY: 2, REPAIR: 3, LIGHT: 4, HITECH: 4, STARPORT: 4, IX: 5, PALACE: 5}
 MAX_HARVESTERS, MAX_YARDS, MAX_ORDERS = 100, 8, 64
+BLOCKED_SECONDS = 20
 
 
 def order_key(order):
@@ -71,6 +74,9 @@ class Turn:
         self.harvesters = len(state.get('harvesters') or ())
         self.army = {int(item): row for item, row in (state.get('army') or {}).items()}
         self.enemy_air = (state.get('enemy_army') or {}).get(str(THOPTER), {}).get('count', 0)
+        partner = state.get('partner') or {}
+        # QuantBot adds Heavy Factories only while its army is worth less than its military budget.
+        self.under_budget = partner.get('military_value', 0) < partner.get('military_budget', float('inf'))
         self.owned = Counter(row['item'] for row in self.buildings)
         self.queued = Counter(entry['item'] for row in self.builders for entry in row.get('queue') or ())
         self.value = Counter({item: row.get('value', 0) for item, row in self.army.items() if item not in NONCOMBAT})
@@ -124,6 +130,7 @@ class Turn:
         for mcv in self.mcvs:
             if mcv.get('can_deploy'):
                 self.add({'op': 'deploy', 'unit': mcv['id']})
+        self.unblock()
         self.repair()
         self.upgrade()
         self.produce(economy=True)
@@ -152,6 +159,23 @@ class Turn:
             cost = row.get('upgrade_cost', 0)
             if self.cash >= cost + 500:
                 self.add({'op': 'upgrade', 'builder': row['id']}, cost)
+
+    def unblock(self):
+        """Move a long-blocked plan to another offered site; cancel it when none is free."""
+        for yard in self.builders:
+            if yard['item'] != YARD:
+                continue
+            options = {option['item']: option for option in yard.get('options') or ()}
+            for entry in yard.get('queue') or ():
+                if not entry.get('blocked') or entry.get('plan_id') is None \
+                        or (entry.get('blocked_seconds') or 0) < BLOCKED_SECONDS:
+                    continue
+                order = {'builder': yard['id'], 'plan_id': entry['plan_id']}
+                at = self.site(yard, entry['item'], (options.get(entry['item']) or {}).get('sites') or ())
+                if at is not None and self.add(dict(order, op='move_plan', at=at)):
+                    self.cover(entry['item'], at)
+                elif self.add(dict(order, op='cancel')):
+                    self.queued[entry['item']] -= 1
 
     def mix(self):
         late = self.owned[IX] and any(row['item'] == HITECH and row.get('upgrade', 0) >= 1 for row in self.builders)
@@ -208,14 +232,27 @@ class Turn:
         credits, harvesters = self.credits, self.count(HARVESTER)
         return max(1, min(MAX_YARDS, int(max(min(credits / 4000, 1 + harvesters / 8), 1 + credits / 10000))))
 
+    def heavy_target(self):
+        """QuantBot's vanilla target: cash, two lanes more while three in four are busy, held to harvesters or surplus."""
+        credits = self.credits
+        heavy = [row for row in self.builders if row['item'] == HEAVY]
+        busy = len(heavy) > 0 and sum(bool(row.get('queue')) for row in heavy) * 4 >= len(heavy) * 3
+        target = 1 + max(0, credits) // 4000
+        if busy and credits >= 8000:
+            target = max(target, len(heavy) + 2)
+        target = min(target, max(self.harvesters // 3, 1 + max(0, credits - 10000) // 4000))
+        if busy and not self.queued[HEAVY] and credits >= 3600:
+            target = max(target, len(heavy) + 1)  # a funded backlog opens one more lane
+        return max(1, min(24, target))
+
     def construct(self):
         credits, harvesters = self.credits, self.count(HARVESTER)
         refineries = self.owned[REFINERY] + self.queued[REFINERY]
         refinery_target = max(1, (min(MAX_HARVESTERS, harvesters + 3) + 2) // 3)
         if refineries * 3.5 < harvesters:
             refinery_target = max(refinery_target, refineries + 1)
-        heavy = max(1, min(24, 1 + credits // 4000, max(1, harvesters // 3, 1 + (credits - 10000) // 4000)))
-        if credits >= 20000:
+        heavy = self.heavy_target() if self.under_budget else 1
+        if credits >= 20000:  # QuantBot's opening puts two per yard ahead of other buildings
             heavy = min(heavy, 2 * max(1, self.owned[YARD]))
         combat = sum(row.get('count', 0) for item, row in self.army.items() if item not in NONCOMBAT)
         late = bool(self.owned[IX])

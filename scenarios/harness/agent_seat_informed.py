@@ -171,11 +171,11 @@ REPLACEMENTS_V2 = (
 QUANTBOT_BUILD = """**How QuantBot builds when it holds this seat.** In the native control game on the benchmark page, QuantBot's own build code holds this seat. These are its rules, read from its source: one working recipe, not an optimal target.
 - Each producer keeps one item queued at a time.
 - Construction Yards: it aims for clamp(max(min(credits / 4,000, 1 + harvesters / 8), 1 + credits / 10,000), 1, 8) yards, which is 8 while it holds 70,000 credits or more. Its Heavy Factories build MCVs toward that number while it holds at least 1,900 credits; the MCV needs Heavy Factory upgrade 1. In this seat only your `deploy` turns an MCV into a yard.
-- Heavy Factories: up to about max(harvesters / 3, 1 + (credits - 10,000) / 4,000), at most 24, and at most 2 per yard while it holds 20,000 credits or more. Each is upgraded to level 3 before it builds combat units.
+- Heavy Factories: 1 + credits / 4,000, or two more than it has while three in four are busy and it holds 8,000 credits or more; held to max(harvesters / 3, 1 + (credits - 10,000) / 4,000), at most 24. While it holds 20,000 credits or more, the first two per yard come before other buildings. It adds none while its army is worth its military budget (`partner.military_budget`) or more. Each is upgraded to level 3 before it builds combat units.
 - Economy: about three harvesters per refinery, and another refinery whenever refineries x 3.5 is below harvesters. Its refineries go next to spice.
 - Repair Yards: one early, then one per 25 combat units.
 - Upgrades: Construction Yard to 1 at once and to 2 for Rocket Turrets; Light Factory to 1; High Tech Factory to 1 for Ornithopters.
-- Units by value before House IX: Siege Tank 31%, Launcher 20%, Quad 20%, Trike 15%, Tank 14%. With House IX and High Tech Factory level 1: Sonic Tank 22%, Siege Tank 20%, Launcher, Quad and Ornithopter 13% each, Trike 10%, Tank 9%. Launchers get at least 20% while enemy aircraft are visible.
+- Starting units by value before House IX: Siege Tank 31%, Launcher 20%, Quad 20%, Trike 15%, Tank 14%. With House IX and High Tech Factory level 1: Sonic Tank 22%, Siege Tank 20%, Launcher, Quad and Ornithopter 13% each, Trike 10%, Tank 9%. It then moves value toward the types whose kills and damage outweigh their losses and toward counters of the strongest enemy army; the benchmark's unit line shows what the native control built and killed. Launchers get at least 20% while enemy aircraft are visible.
 - Later: a Starport, House IX, a Palace once it holds 5,000 credits, and Rocket Turrets up to 1 + producers / 3.
 - It lays slabs under each building, repairs every damaged yard and producer at once, and keeps few Windtraps.
 """
