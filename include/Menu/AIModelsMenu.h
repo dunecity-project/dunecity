@@ -36,6 +36,7 @@
 
 #include <players/AgentSeat.h>
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -53,24 +54,38 @@ public:
     void onChildWindowClose(Window* pChildWindow) override;
 
 private:
+    /// A button that changes a subscription's sign-in: it opens a page or runs a harness command.
+    struct AccountButton {
+        std::string label, url;
+        std::vector<std::string> run;       ///< the command and its arguments
+        std::string progress;               ///< shown while the command runs
+    };
     /// A provider the harness offers.
     struct Provider {
         std::string id, name;
-        std::string kind;                   ///< api, local, server or program
+        std::string kind;                   ///< subscription, api, local, server or program
         std::string key;                    ///< stored, environment or none
         std::string keyPage, baseURL, hint;
-        std::vector<std::string> models;    ///< a program's own model names
+        std::string stem;                   ///< a suggested name's start, before the model
+        std::vector<std::string> models;    ///< the model names of a provider that lists none
+        bool listsModels = false;           ///< the harness asks the provider for its models
+        bool ready = true;                  ///< false: a subscription needs a sign-in first
+        std::vector<AccountButton> buttons; ///< a subscription's sign-in buttons
     };
     /// A saved model: an entry in the AI player lists.
     struct Agent {
         std::string id, label, summary;
         std::vector<std::string> problems;
     };
-    /// The harness command in flight.
-    enum class Step { None, Load, Refresh, Models, Add, Test, Remove };
+    /// The harness command in flight. SignIn waits on the player's browser and can be cancelled;
+    /// Account is any other sign-in command.
+    enum class Step { None, Load, Refresh, Models, Add, Test, Remove, SignIn, Account };
+    static constexpr std::size_t maxAccountButtons = 3;
 
     static std::vector<Provider> readProviders(const AgentSeat::Json& list);
     static std::vector<Agent> readAgents(const AgentSeat::Json& list);
+    /// What to do before a subscription plays: its first button, else its hint.
+    static std::string signInFirst(const Provider& provider);
 
     void layoutControls();
     void refreshControls();
@@ -83,12 +98,15 @@ private:
     bool showProviders(std::vector<Provider> offered);
     void showAgents(std::vector<Agent> saved, const std::string& select);
     void showModels();
+    /// The selected provider's hint and sign-in buttons.
+    void showProviderState();
     void updateName();
     void onProviderChange();
     void onListModels();
     void onAdd();
     void onTest();
     void onRemove();
+    void onAccountButton(std::size_t index);
     const Provider* selectedProvider() const;
     const Agent* selectedAgent() const;
 
@@ -102,6 +120,7 @@ private:
     bool nameEdited = false;            ///< the player typed the name: no more suggestions
     bool relayout = false;              ///< layoutControls() at the next update()
     std::string removingID, removingLabel;
+    std::size_t accountButton = 0;      ///< the sign-in button whose command runs
 
     StaticContainer windowWidget;
     Label           titleLabel;
@@ -117,6 +136,8 @@ private:
     Label           providerLabel;
     DropDownBox     providerDropDown;
     TextView        hintText;
+    Label           accountLabel;
+    std::array<TextButton, maxAccountButtons> accountButtons;
     Label           serverLabel;
     TextBox         serverTextBox;
     Label           keyLabel;

@@ -5,7 +5,9 @@ Every AI model added here is an entry in the game's AI player lists. When a game
 the game runs this script's play command for that house: the model plans the house's buildings,
 production and research in real time while QuantBot moves its army.
 
-  dunecity-agent providers                     where a model can come from, and the saved keys
+  dunecity-agent providers                     where a model can come from, the saved keys and sign-ins
+  dunecity-agent login PROVIDER                sign in to your Claude or ChatGPT subscription, in your browser
+  dunecity-agent logout chatgpt                sign out of ChatGPT
   dunecity-agent models PROVIDER               the models a provider offers
   dunecity-agent add --provider P --model M    ask the model one test question, then add it
   dunecity-agent list                          the models the game offers
@@ -13,14 +15,17 @@ production and research in real time while QuantBot moves its army.
   dunecity-agent remove ID                     remove one
   dunecity-agent key PROVIDER                  save or replace a provider's API key, or --remove it
 
-A model comes from a hosted API on your API key (Anthropic, OpenAI, Google Gemini, OpenRouter, xAI,
-Groq, DeepSeek, Mistral), from Ollama, LM Studio or another OpenAI-compatible server, or from Claude
-Code, Codex or OMP where installed, on the account they are signed in to. A key is read from standard
-input (--api-key-stdin; typed without echo at a terminal), never from the command line.
+A model plays on your Claude subscription through Claude Code, which keeps its own sign-in (login claude
+runs it), or on your ChatGPT subscription once signed in here (login chatgpt). It can also use a hosted
+API on your API key (Anthropic, OpenAI, Google Gemini, OpenRouter, xAI, Groq, DeepSeek, Mistral), Ollama,
+LM Studio or another OpenAI-compatible server, or Codex or OMP where installed, on the account they are
+signed in to. A key is read from standard input (--api-key-stdin; typed without echo at a terminal),
+never from the command line.
 
-The models are in "Dune City Agents.ini" in the game's user directory and the API keys in "Dune City
-Agent Keys.json" beside it, readable only by you. The game's AI Models screen updates the game's lists
-at once; after a change made here, restart a running game.
+The models are in "Dune City Agents.ini" in the game's user directory. The API keys in "Dune City Agent
+Keys.json" and the ChatGPT sign-in in "Dune City ChatGPT Sign-in.json" beside it are readable only by
+you. The game's AI Models screen updates the game's lists at once; after a change made here, restart a
+running game.
 """
 import sys
 
@@ -32,6 +37,7 @@ import argparse
 import configparser
 import contextlib
 from dataclasses import dataclass
+import functools
 import getpass
 import importlib.util
 import json
@@ -58,10 +64,11 @@ from agent_seat import AttachedGame, GameClosed  # noqa: E402  (after the harnes
 
 @dataclass(frozen=True)
 class Provider:
-    """Where a model comes from. kind: api (a hosted API on your key), local (a model server on this
-    computer), server (any OpenAI-compatible server), program (a model CLI on its own sign-in) or command
-    (a decision command, for scripts). protocol: how a decision is asked, through the anthropic or openai
-    API or, for the others, agent-seat-loop's engine of that name."""
+    """Where a model comes from. kind: subscription (a Claude or ChatGPT plan, signed in to), api (a hosted
+    API on your key), local (a model server on this computer), server (any OpenAI-compatible server),
+    program (a model CLI on its own sign-in) or command (a decision command, for scripts). protocol: how a
+    decision is asked, through the anthropic, openai or chatgpt API or, for the others, agent-seat-loop's
+    engine of that name."""
     id: str
     name: str
     kind: str
@@ -69,11 +76,20 @@ class Provider:
     base_url: str = ''
     key_variable: str = ''
     key_page: str = ''
-    models: tuple = ()  # A program's model names; the others list theirs.
+    models: tuple = ()  # The model names of a provider that lists none.
     key_check: str = '/models'  # A GET that fails on a key the provider refuses.
+    stem: str = ''  # A model's suggested name: this and the model, for a provider with short model names.
+
+    @property
+    def direct(self):
+        """Asked through an API client in this process, which lists the provider's models."""
+        return self.protocol in ('anthropic', 'openai', 'chatgpt')
 
 
 PROVIDERS = {provider.id: provider for provider in (
+    Provider('claude', 'Claude subscription', 'subscription', 'claude', models=('haiku', 'sonnet', 'opus'),
+             stem='Claude'),  # Through Claude Code, the one way its terms allow a plan's use.
+    Provider('chatgpt', 'ChatGPT subscription', 'subscription', 'chatgpt'),
     Provider('anthropic', 'Anthropic', 'api', 'anthropic', 'https://api.anthropic.com/v1', 'ANTHROPIC_API_KEY',
              'https://console.anthropic.com/settings/keys'),
     Provider('openai', 'OpenAI', 'api', 'openai', 'https://api.openai.com/v1', 'OPENAI_API_KEY',
@@ -92,12 +108,11 @@ PROVIDERS = {provider.id: provider for provider in (
     Provider('ollama', 'Ollama', 'local', 'openai', 'http://localhost:11434/v1'),
     Provider('lmstudio', 'LM Studio', 'local', 'openai', 'http://localhost:1234/v1'),
     Provider('server', 'Other OpenAI-compatible server', 'server', 'openai'),
-    Provider('claude', 'Claude Code', 'program', 'claude', models=('haiku', 'sonnet', 'opus')),
-    Provider('codex', 'Codex', 'program', 'codex'),
-    Provider('omp', 'OMP', 'program', 'omp'),
+    Provider('codex', 'Codex', 'program', 'codex', stem='Codex'),
+    Provider('omp', 'OMP', 'program', 'omp', stem='OMP'),
     Provider('command', 'Decision command', 'command', 'command'),
 )}
-API_KINDS = ('api', 'local', 'server')  # Asked through agent_seat_api; programs and commands run as processes.
+API_KINDS = ('api', 'local', 'server')  # Reached at a base URL; their effort is the model's own unless set.
 # Model list entries that cannot hold a chat: embeddings, speech, images, moderation and the like.
 NOT_CHAT = re.compile(r'embed|rerank|moderation|whisper|transcri|tts|speech|audio|realtime|-live|dall-e|image|imagen|'
                       r'veo|sora|lyria|aqa|ocr|guard|search|computer-use|davinci|babbage', re.I)
@@ -113,6 +128,8 @@ KEPT_GAMES = 20  # Result directories kept in agent-games, the current game's am
 THINK_SECONDS = 60
 TEST_SECONDS = 60
 TEST_GAME = 'dunecity-agent-test'
+SIGN_IN_SECONDS = 300  # A browser sign-in's limit.
+CLAUDE_CODE_PAGE = 'https://code.claude.com/docs/en/quickstart'
 HEADER = ("; Dune City AI models: every [Agent ID] section is an entry in the game's AI player lists.",
           "; Written by the game's AI Models screen (Options) and by dunecity-agent.",
           f'; API keys are in "{KEYS_NAME}" beside this file, never here.')
@@ -275,7 +292,7 @@ def check(settings):
             problems.append(f'the command cannot be split into words: {error}')
     elif command is not None:
         problems.append('a command belongs to the command provider')
-    if provider is not None and provider.kind in API_KINDS and not settings.get('model'):
+    if provider is not None and provider.direct and not settings.get('model'):
         problems.append(f'{provider.name} needs a model')
     for key in ('model', 'base_url', 'command'):
         if any(char in (settings.get(key) or '') for char in '"\r\n\0'):
@@ -399,12 +416,15 @@ class Profiles:
 
 
 def usable(profiles, keys):
-    """Every model in file order with what keeps it from playing, a missing API key included."""
+    """Every model in file order with what keeps it from playing, a missing API key or sign-in included."""
     rows = []
     for settings, problems in profiles.read_all():
         provider = PROVIDERS.get(settings['provider'])
         if not problems and provider.kind == 'api' and not keys.find(settings):
             problems = [f'no {provider.name} API key saved']
+        elif not problems and provider.kind == 'subscription':
+            state = sign_in_state(provider, profiles.path.parent)
+            problems = [] if state['ready'] else [state['problem']]
         rows.append((settings, problems))
     return rows
 
@@ -430,7 +450,8 @@ def agent_json(settings, problems):
 
 
 def program_path(provider):
-    return shutil.which(provider.protocol) if provider.kind == 'program' else None
+    """Where the model CLI a provider runs is installed, or None."""
+    return shutil.which(provider.protocol) if provider.protocol in ('claude', 'codex', 'omp') else None
 
 
 def hint(provider, keys, found):
@@ -452,13 +473,82 @@ def hint(provider, keys, found):
     return 'A command that reads the game state on standard input and writes the decision (for scripts).'
 
 
+@functools.lru_cache(maxsize=None)
+def claude_status():
+    """Claude Code's own report of its sign-in (claude auth status --json): loggedIn and, signed in to
+    claude.ai, email; None when it cannot say. Claude Code keeps its credentials to itself."""
+    try:
+        done = subprocess.run(['claude', 'auth', 'status', '--json'], stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    try:
+        status = json.loads(done.stdout)  # Signed out, it exits with status 1 and the same report.
+    except ValueError:
+        return None
+    return status if isinstance(status, dict) and isinstance(status.get('loggedIn'), bool) else None
+
+
+def sign_in_state(provider, directory):
+    """A subscription's sign-in, the ChatGPT one kept in directory: ready (a model may play on it), problem
+    (else why not), hint, and the buttons that change it, each running a command of this script or opening
+    a page."""
+    def sign_in(label, *extra):
+        return dict(label=label, run=['login', provider.id, *extra], progress=(
+            f'Finish signing in to {provider.name.split()[0]} in your browser (up to {SIGN_IN_SECONDS // 60} minutes)...'))
+
+    if provider.id == 'claude':
+        if program_path(provider) is None:
+            return dict(ready=False, problem='Claude Code is not installed: Get Claude Code on the AI Models screen',
+                        hint='Plays on your Claude plan through Claude Code, which is not installed: Get Claude Code '
+                             'shows how.', buttons=[dict(label='Get Claude Code', url=CLAUDE_CODE_PAGE)])
+        status = claude_status()
+        if status is None or not status['loggedIn']:
+            # A report Claude Code could not give keeps no model from playing.
+            return dict(ready=status is None, problem='Claude Code is not signed in: Sign in on the AI Models screen',
+                        hint="Plays on your Claude plan through Claude Code: Sign in opens Claude's sign-in in your "
+                             'browser.', buttons=[sign_in('Sign in')])
+        email = status.get('email') if isinstance(status.get('email'), str) else None
+        return dict(ready=True, problem=None, buttons=[], hint=f'Plays through Claude Code, signed in as {email}.' if email
+                    else 'Plays through Claude Code, on the account it is signed in to.')
+    from agent_seat_chatgpt import Account, FILE_NAME, PLAN_OFF, SIGNED_OUT, USAGE_URL
+    try:
+        status = Account(Path(directory) / FILE_NAME).status()
+    except RuntimeError as error:
+        return dict(ready=False, problem=str(error), hint=f'{str(error)[:1].upper()}{str(error)[1:]}.', buttons=[])
+    email, carry_on, other = status['email'], sign_in('Continue with ChatGPT'), sign_in('Other account', '--new-account')
+    sign_out = dict(label='Sign out', run=['logout', provider.id], progress='Signing out of ChatGPT...')
+    if status['plan']:
+        return dict(ready=True, problem=None, hint=f'Using ChatGPT plan as {email}.' if email else 'Using ChatGPT plan.',
+                    buttons=[sign_out, dict(label='Manage usage', url=USAGE_URL)])
+    if status['signed_in']:
+        return dict(ready=False, problem=PLAN_OFF, buttons=[carry_on, sign_out],
+                    hint=f"Signed in{' as ' + email if email else ''}, but Dune City may not use your ChatGPT plan: "
+                         'Continue with ChatGPT allows it.')
+    if status['declined']:
+        return dict(ready=False, problem=PLAN_OFF, buttons=[carry_on, other],
+                    hint=f"Dune City was not allowed to use your ChatGPT plan{' (' + email + ')' if email else ''}: "
+                         'Continue with ChatGPT allows it; Other account adds another.')
+    if status['registered']:
+        return dict(ready=False, problem=SIGNED_OUT, buttons=[carry_on, other],
+                    hint=f"Signed out of ChatGPT{' (' + email + ')' if email else ''}. Continue with ChatGPT signs in "
+                         'again; Other account adds another.')
+    return dict(ready=False, problem=SIGNED_OUT, buttons=[carry_on],
+                hint='Plays on your ChatGPT plan: Continue with ChatGPT signs in, in your browser.')
+
+
 def provider_json(provider, keys):
     found = program_path(provider)
     base_url = provider.base_url if provider.kind in ('api', 'local') else '' if provider.kind == 'server' else None
-    return dict(id=provider.id, name=provider.name, kind=provider.kind, needs_key=provider.kind == 'api',
+    state = sign_in_state(provider, keys.path.parent) if provider.kind == 'subscription' else None
+    data = dict(id=provider.id, name=provider.name, kind=provider.kind, needs_key=provider.kind == 'api',
                 key=keys.status(provider) if provider.kind == 'api' else 'none', key_page=provider.key_page or None,
                 base_url=base_url, available=provider.kind != 'program' or found is not None, program=found,
-                hint=hint(provider, keys, found), models=list(provider.models))
+                hint=state['hint'] if state else hint(provider, keys, found), models=list(provider.models),
+                lists_models=provider.direct, stem=provider.stem or None)
+    if state:
+        data['account'] = dict(ready=state['ready'], buttons=state['buttons'])
+    return data
 
 
 def report(options, data, text):
@@ -519,8 +609,15 @@ def listening(provider, url):
         raise Problem(f'nothing answers at {url} ({error.strerror or error}){running}') from None
 
 
-def api_client(provider, key, base_url=None):
-    """The client of an API, local or server provider."""
+def api_client(provider, key, base_url=None, directory=None):
+    """The client of a provider asked directly: an API, local or server provider's, or the ChatGPT plan's
+    signed in to beside the model file in directory."""
+    if provider.protocol == 'chatgpt':
+        state = sign_in_state(provider, directory)
+        if not state['ready']:
+            raise Problem(state['problem'])
+        from agent_seat_chatgpt import Account, FILE_NAME, PlanClient
+        return PlanClient(Account(Path(directory) / FILE_NAME))
     from agent_seat_api import make_client
     url = base_url or provider.base_url
     if not url:
@@ -556,8 +653,8 @@ def chat_models(ids):
 
 def default_label(provider, model):
     """The name a model gets unless given one; the game's AI Models screen proposes the same."""
-    if provider.kind == 'program':
-        name = f'{provider.name} {model}' if model else provider.name
+    if provider.stem:
+        name = f'{provider.stem} {model}' if model else provider.stem
     else:
         name = model.rstrip('/').rsplit('/', 1)[-1] if model else provider.name
     name = ''.join(char for char in name if ' ' <= char <= '~' and char != '"')
@@ -592,6 +689,8 @@ def list_providers(options):
         if row['kind'] == 'api':
             state = dict(stored='key saved', environment=f"key in {PROVIDERS[row['id']].key_variable}",
                          none=f"needs an API key ({row['key_page']})")[row['key']]
+        elif row['kind'] == 'subscription':
+            state = row['hint']
         elif row['kind'] == 'program':
             state = row['program'] or 'not installed'
         elif row['kind'] == 'command':
@@ -603,12 +702,18 @@ def list_providers(options):
     return 0
 
 
+def listing(profiles, keys, rows=None):
+    """What the list command answers: the model file, its models and every provider."""
+    rows = usable(profiles, keys) if rows is None else rows
+    return dict(config=str(profiles.path), agents=[agent_json(*row) for row in rows],
+                providers=[provider_json(provider, keys) for provider in PROVIDERS.values()])
+
+
 def list_profiles(options):
     profiles = Profiles(options.config)
     keys = Keys(profiles.keys_path)
     rows = usable(profiles, keys)
-    data = dict(config=str(profiles.path), agents=[agent_json(*row) for row in rows],
-                providers=[provider_json(provider, keys) for provider in PROVIDERS.values()])
+    data = listing(profiles, keys, rows)
     lines = [str(profiles.path),
              f"  python = {profiles.setting('python') or '(empty: /usr/bin/python3)'}",
              f"  path = {profiles.setting('path') or '(empty: the PATH the game has, and the usual places)'}"]
@@ -624,11 +729,13 @@ def list_profiles(options):
 
 def list_models(options):
     provider = PROVIDERS[options.provider]
-    if provider.kind in API_KINDS:
+    if provider.direct:
         base_url = server_url(options.base_url)
         key = given_key(options) or Keys(Path(options.config).with_name(KEYS_NAME)).lookup(provider, base_url)
-        client = api_client(provider, key, base_url)
-        names = chat_models(asking(provider, client.list_models))
+        client = api_client(provider, key, base_url, Path(options.config).parent)
+        names = asking(provider, client.list_models)
+        if provider.kind in API_KINDS:
+            names = chat_models(names)  # A subscription lists only models it plays.
     else:
         names = list(provider.models)
     report(options, dict(models=names), '\n'.join(names) or f'{provider.name} takes its own default model')
@@ -660,11 +767,15 @@ def add(options):
     key = given or keys.lookup(provider, base_url)
     if provider.kind == 'api' and not key:
         raise Problem(f'{provider.name} needs an API key: --api-key-stdin, or set {provider.key_variable}')
+    if provider.kind == 'subscription':
+        state = sign_in_state(provider, profiles.path.parent)
+        if not state['ready']:
+            raise Problem(state['problem'])
     detail = 'not tested'
     if not options.no_test:
         if not options.json:
             print(f'Asking {label} ({summary(settings)}) one test question ...', flush=True)
-        passed, detail = test_profile(load_live().loop, settings, key)
+        passed, detail = test_profile(load_live().loop, settings, key, profiles.path.parent)
         if not passed:
             raise Problem(f'{label} did not answer the test question, so it was not added: {detail}')
     if given:
@@ -722,6 +833,67 @@ def key(options):
     return 0
 
 
+def signed(options, detail, welcome=None):
+    """A sign-in command's answer: the list command's, with what happened and, the first time a plan may be
+    used, a welcome to show."""
+    claude_status.cache_clear()
+    profiles = Profiles(options.config)
+    report(options, dict(listing(profiles, Keys(profiles.keys_path)), detail=detail, welcome=welcome),
+           detail + (f'\n\n{welcome}' if welcome else ''))
+    return 0
+
+
+def login(options):
+    """Sign in to a subscription in the player's browser: ChatGPT here; Claude with Claude Code's own sign-in,
+    which keeps the credentials to itself."""
+    provider = PROVIDERS[options.provider]
+    if provider.id == 'chatgpt':
+        from agent_seat_chatgpt import Account, FILE_NAME, WELCOME
+        announce = None if options.json else lambda url: print(
+            f'Opening the ChatGPT sign-in in your browser. If it does not open, visit:\n{url}', flush=True)
+        try:
+            result = Account(Path(options.config).with_name(FILE_NAME)).sign_in(
+                new=options.new_account, announce=announce, seconds=SIGN_IN_SECONDS)
+        except RuntimeError as error:
+            raise Problem(str(error)) from None
+        email = result['email'] or 'your ChatGPT account'
+        return signed(options, f'Using ChatGPT plan as {email}.' if result['plan'] else
+                      f'Signed in as {email}, without allowing Dune City to use your ChatGPT plan: Continue with '
+                      'ChatGPT allows it.', WELCOME if result['welcome'] else None)
+    if options.new_account:
+        raise Problem('--new-account is for ChatGPT; Claude Code changes accounts after claude auth logout')
+    if program_path(provider) is None:
+        raise Problem(f'Claude Code is not installed: {CLAUDE_CODE_PAGE} shows how')
+    try:
+        # At a terminal, Claude Code's own prompts show and a code can be pasted; the game reads JSON only.
+        done = subprocess.run(['claude', 'auth', 'login', '--claudeai'], stdin=subprocess.DEVNULL if options.json else None,
+                              capture_output=options.json, text=True, timeout=SIGN_IN_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise Problem(f'the Claude sign-in did not finish within {SIGN_IN_SECONDS // 60} minutes') from None
+    except OSError as error:
+        raise Problem(f'Claude Code did not start: {error}') from None
+    claude_status.cache_clear()
+    status = claude_status()
+    if done.returncode != 0 or (status is not None and not status['loggedIn']):
+        said = re.sub(r'\S+://\S+|Paste code here if prompted >', ' ', (done.stderr or '').strip() or done.stdout or '')
+        said = ' '.join(said.split())[-200:]
+        raise Problem('Claude Code did not sign in' + (f': {said}' if said else f' (exit status {done.returncode})'))
+    email = (status or {}).get('email')
+    return signed(options, f'Claude Code is signed in as {email}.' if isinstance(email, str) and email
+                  else 'Claude Code is signed in.')
+
+
+def logout(options):
+    """Sign out of ChatGPT, at ChatGPT too when it answers."""
+    from agent_seat_chatgpt import Account, FILE_NAME
+    try:
+        confirmed = Account(Path(options.config).with_name(FILE_NAME)).sign_out()
+    except RuntimeError as error:
+        raise Problem(str(error)) from None
+    return signed(options, 'Signed out of ChatGPT.' if confirmed else
+                  'Signed out of ChatGPT on this computer; ChatGPT did not confirm it ended the sign-in.')
+
+
 def load_live():
     """agent-seat-live.py: the real-time seat (its file name cannot be imported)."""
     spec = importlib.util.spec_from_file_location('agent_seat_live', HERE / 'agent-seat-live.py')
@@ -739,8 +911,8 @@ def test_state(instructions):
                 management_report='', decision_context=dict(instructions=instructions))
 
 
-def test_profile(loop, settings, key):
-    """(passed, detail): one trivial decision, asked the way a game asks."""
+def test_profile(loop, settings, key, home):
+    """(passed, detail): one trivial decision, asked the way a game asks; home is the model file's directory."""
     provider = PROVIDERS[settings['provider']]
     expected = dict(game_id=TEST_GAME, turn_id=0, orders=[])
     system = ('This is a connection check for a Dune City AI model, not a game. Reply with exactly this JSON '
@@ -749,8 +921,8 @@ def test_profile(loop, settings, key):
     with tempfile.TemporaryDirectory(prefix='dunecity-agent-test-') as directory:
         directory = Path(directory)
         try:
-            if provider.kind in API_KINDS:
-                client = api_client(provider, key, settings['base_url'])
+            if provider.direct:
+                client = api_client(provider, key, settings['base_url'], home)
                 text, usage, model, latency = client.complete(settings['model'], system, prompt, TEST_SECONDS,
                                                               directory / 'reply.json', TEST_GAME, settings['effort'])
                 reply = loop.parse_decision(text, usage, model)
@@ -796,7 +968,7 @@ def test(options):
             if not options.json:
                 print(f"{pid}: asking {settings['label']} ({summary(settings)}) ...", flush=True)
             loop = loop or load_live().loop
-            passed, detail = test_profile(loop, settings, keys.find(settings))
+            passed, detail = test_profile(loop, settings, keys.find(settings), profiles.path.parent)
         results.append(dict(id=pid, label=settings['label'] if settings else pid, ok=passed, detail=detail))
         if not options.json:
             print(f"{'ok' if passed else 'FAILED'} {pid}: {detail}", flush=True)
@@ -836,8 +1008,9 @@ def play(options):
             raise Problem(f"model {options.profile}: {'; '.join(problems)}")
         provider = PROVIDERS[settings['provider']]
         client = None
-        if provider.kind in API_KINDS:
-            client = api_client(provider, Keys(profiles.keys_path).find(settings), settings['base_url'])
+        if provider.direct:
+            client = api_client(provider, Keys(profiles.keys_path).find(settings), settings['base_url'],
+                                profiles.path.parent)
         live = load_live()
         game = AttachedGame(options.read_fd, options.write_fd, options.game_id, results)
     except GameClosed as error:
@@ -924,6 +1097,15 @@ def parser():
     keys.add_argument('--api-key-env', metavar='VARIABLE', help='the key in this environment variable')
     keys.add_argument('--remove', action='store_true', help='forget the saved key')
     item.set_defaults(run=key)
+    item = commands.add_parser('login', parents=[common], help='sign in to your Claude or ChatGPT subscription, in '
+                               'your browser')
+    item.add_argument('provider', choices=[pid for pid, provider in PROVIDERS.items() if provider.kind == 'subscription'],
+                      metavar='PROVIDER', help='claude (through Claude Code) or chatgpt')
+    item.add_argument('--new-account', action='store_true', help='chatgpt: add another ChatGPT account')
+    item.set_defaults(run=login)
+    item = commands.add_parser('logout', parents=[common], help='sign out of ChatGPT (Claude Code: claude auth logout)')
+    item.add_argument('provider', choices=['chatgpt'], metavar='PROVIDER')
+    item.set_defaults(run=logout)
     item = commands.add_parser('play', parents=[common], help='(run by the game) play one house of a running game')
     item.add_argument('--profile', required=True)
     item.add_argument('--house', required=True)

@@ -21,6 +21,7 @@
 #include <FileClasses/TextManager.h>
 
 #include <GUI/GUIStyle.h>
+#include <GUI/MsgBox.h>
 #include <GUI/QstBox.h>
 
 #include <globals.h>
@@ -122,7 +123,7 @@ AIModelsMenu::AIModelsMenu() : MenuBase() {
     introText.setTextFontSize(12);
     introText.setText(_("A language model can play a house in Custom Game, Random Skirmish and Civilization Wars: "
                         "it plans buildings, production and research while QuantBot moves the army. "
-                        "Every decision is a call on your own account."));
+                        "Every decision is a call on your own subscription or account."));
 
     agentsTitle.setText(_("Your models"));
     agentsTitle.setTextFontSize(16);
@@ -142,12 +143,16 @@ AIModelsMenu::AIModelsMenu() : MenuBase() {
     keyLabel.setText(_("API key"));
     modelLabel.setText(_("Model"));
     nameLabel.setText(_("Name"));
-    for(Label* label : {&agentsTitle, &addTitle, &providerLabel, &serverLabel, &keyLabel, &modelLabel, &nameLabel}) {
+    accountLabel.setText(_("Account"));
+    for(Label* label : {&agentsTitle, &addTitle, &providerLabel, &accountLabel, &serverLabel, &keyLabel, &modelLabel, &nameLabel}) {
         label->setAlignment(static_cast<Alignment_Enum>(Alignment_Left | Alignment_VCenter));
     }
     providerDropDown.setNumVisibleEntries(10);
     providerDropDown.setOnSelectionChange([this](bool interactive) { if(interactive) onProviderChange(); });
     hintText.setTextFontSize(12);
+    for(std::size_t i = 0; i < accountButtons.size(); ++i) {
+        accountButtons[i].setOnClick([this, i]() { onAccountButton(i); });
+    }
     serverTextBox.setForbiddenChars("\"");
     serverTextBox.setOnReturn([this]() { onListModels(); });
     keyTextBox.setMasked(true);
@@ -256,6 +261,27 @@ void AIModelsMenu::layoutControls() {
     const int hintHeight = std::clamp(textViewHeight(hintText.getText(), rightWidth, 12), line + 4, 2 * line + 4);
     place(&hintText, rightX, y, rightWidth, hintHeight);
     y += hintHeight + 4;
+    // A subscription's sign-in buttons, each as wide as its text; without room beside the label they
+    // take its place.
+    const std::size_t shown = provider != nullptr ? std::min(provider->buttons.size(), maxAccountButtons) : 0;
+    if(shown > 0) {
+        std::array<int, maxAccountButtons> widths{};
+        int total = 4 * static_cast<int>(shown - 1);
+        for(std::size_t i = 0; i < shown; ++i) {
+            widths[i] = accountButtons[i].getMinimumSize().x + 8;
+            total += widths[i];
+        }
+        const bool labelled = total <= fieldWidth;
+        if(labelled) place(&accountLabel, rightX, y, 70, 26);
+        int buttonX = labelled ? fieldX : rightX;
+        const int room = x + w - buttonX;
+        for(std::size_t i = 0; i < shown; ++i) {
+            const int span = total <= room ? widths[i] : (room - 4 * static_cast<int>(shown - 1)) / static_cast<int>(shown);
+            place(&accountButtons[i], buttonX, y, span, 26);
+            buttonX += span + 4;
+        }
+        y += 30;
+    }
     if(usesServer(kind)) {
         place(&serverLabel, rightX, y, 70, 26);
         place(&serverTextBox, fieldX, y, fieldWidth, 26);
@@ -268,8 +294,8 @@ void AIModelsMenu::layoutControls() {
         if(keyPage) place(&keyPageButton, x + w - 72, y, 72, 26);
         y += 30;
     }
-    // A program names its own models: there is nothing to ask for.
-    const bool listed = kind != "program";
+    // A provider that lists no models names its own: there is nothing to ask for.
+    const bool listed = provider == nullptr || provider->listsModels;
     place(&modelLabel, rightX, y, 70, 26);
     place(&modelTextBox, fieldX, y, fieldWidth - (listed ? 58 : 0), 26);
     if(listed) place(&listButton, x + w - 54, y, 54, 26);
@@ -292,6 +318,10 @@ void AIModelsMenu::refreshControls() {
     removeButton.setEnabled(idle && chosen);
     providerDropDown.setEnabled(idle && !providers.empty());
     listButton.setEnabled(idle);
+    for(std::size_t i = 0; i < accountButtons.size(); ++i) {
+        // While a sign-in waits on the browser, its button cancels it.
+        accountButtons[i].setEnabled(idle || (running == Step::SignIn && i == accountButton));
+    }
     addButton.setEnabled(idle && selectedProvider() != nullptr);
     for(Widget* widget : std::initializer_list<Widget*>{&serverTextBox, &keyTextBox, &keyPageButton, &modelTextBox, &modelList, &nameTextBox}) {
         widget->setEnabled(loaded);
@@ -331,6 +361,8 @@ void AIModelsMenu::finish() {
         problem = failure(*finished, error.what());
     }
     if(!problem.empty()) showStatus(_("Could not run the AI setup: ") + problem, true);
+    // A sign-in's button stops being Cancel; after an error the provider shows as it was.
+    if(step == Step::SignIn || step == Step::Account) showProviderState();
     refreshControls();
 }
 
@@ -346,9 +378,8 @@ void AIModelsMenu::answered(Step step, const AgentSeat::Json& reply) {
             loaded = true;
             if(step == Step::Load) showStatus({}, false);
             if(showProviders(std::move(offered))) {
-                // The form stays as the player left it; the provider's key state and hint may not.
-                hintText.setText(selectedProvider()->hint);
-                relayout = true;
+                // The form stays as the player left it; the provider's key state, sign-in and hint may not.
+                showProviderState();
             } else {
                 onProviderChange();
             }
@@ -401,6 +432,22 @@ void AIModelsMenu::answered(Step step, const AgentSeat::Json& reply) {
             showStatus(fmt::sprintf(_("Removed %s."), removingLabel), false);
             break;
         }
+        case Step::SignIn:
+        case Step::Account: {
+            // A sign-in changes the subscription's buttons and whether its models may play.
+            std::vector<Provider> offered = readProviders(reply.at("providers"));
+            std::vector<Agent> saved = readAgents(reply.at("agents"));
+            const Agent* agent = selectedAgent();
+            const std::string selected = agent != nullptr ? agent->id : std::string();
+            showAgents(std::move(saved), selected);
+            showProviders(std::move(offered));
+            onProviderChange();
+            // Listing the models shows its own progress.
+            if(!call) showStatus(optionalText(reply, "detail"), false);
+            const std::string welcome = optionalText(reply, "welcome");
+            if(!welcome.empty()) openWindow(MsgBox::create(welcome));
+            break;
+        }
         case Step::None:
             break;
     }
@@ -412,7 +459,8 @@ std::vector<AIModelsMenu::Provider> AIModelsMenu::readProviders(const AgentSeat:
         Provider provider;
         provider.kind = item.at("kind").text();
         // `command` providers are for scripts; a program is offered once it is installed.
-        const bool known = provider.kind == "api" || usesServer(provider.kind) || provider.kind == "program";
+        const bool known = provider.kind == "subscription" || provider.kind == "api" || usesServer(provider.kind)
+                           || provider.kind == "program";
         if(!known || (provider.kind == "program" && item.has("available") && !flag(item, "available"))) continue;
         provider.id = item.at("id").text();
         provider.name = item.at("name").text();
@@ -420,7 +468,22 @@ std::vector<AIModelsMenu::Provider> AIModelsMenu::readProviders(const AgentSeat:
         provider.keyPage = optionalText(item, "key_page");
         provider.baseURL = optionalText(item, "base_url");
         provider.hint = optionalText(item, "hint");
+        provider.stem = optionalText(item, "stem");
         provider.models = optionalTexts(item, "models");
+        provider.listsModels = item.has("lists_models") && flag(item, "lists_models");
+        if(item.has("account")) {
+            const AgentSeat::Json& account = item.at("account");
+            provider.ready = flag(account, "ready");
+            for(const auto& entry : account.at("buttons").items()) {
+                if(provider.buttons.size() == maxAccountButtons) break;
+                AccountButton button;
+                button.label = entry.at("label").text();
+                button.url = optionalText(entry, "url");
+                button.run = optionalTexts(entry, "run");
+                button.progress = optionalText(entry, "progress");
+                provider.buttons.push_back(std::move(button));
+            }
+        }
         offered.push_back(std::move(provider));
     }
     return offered;
@@ -483,13 +546,27 @@ void AIModelsMenu::showModels() {
     scrollToTop(modelList);
 }
 
+void AIModelsMenu::showProviderState() {
+    const Provider* provider = selectedProvider();
+    hintText.setText(provider != nullptr ? provider->hint : std::string());
+    const std::size_t shown = provider != nullptr ? std::min(provider->buttons.size(), maxAccountButtons) : 0;
+    for(std::size_t i = 0; i < shown; ++i) {
+        accountButtons[i].setText(running == Step::SignIn && i == accountButton ? _("Cancel") : provider->buttons[i].label);
+    }
+    relayout = true;
+}
+
+std::string AIModelsMenu::signInFirst(const Provider& provider) {
+    return provider.buttons.empty() ? provider.hint : fmt::sprintf(_("%s first."), provider.buttons.front().label);
+}
+
 void AIModelsMenu::updateName() {
     const Provider* provider = selectedProvider();
     if(nameEdited || provider == nullptr) return;
-    // A program's name, with its model once one is chosen; otherwise the model's last part.
+    // The provider's stem, with the model once one is chosen; otherwise the model's last part.
     const std::string model = trim(modelTextBox.getText());
     std::string name;
-    if(provider->kind == "program") name = model.empty() ? provider->name : provider->name + " " + model;
+    if(!provider->stem.empty()) name = model.empty() ? provider->stem : provider->stem + " " + model;
     else if(!model.empty() && model.back() != '/') name = model.substr(model.rfind('/') + 1);
     std::string allowed;
     for(const char c : name) {
@@ -506,22 +583,27 @@ void AIModelsMenu::onProviderChange() {
     serverTextBox.setText(usesServer(kind) ? provider->baseURL : std::string());
     modelFilter.clear();
     modelTextBox.setText("");
-    models = kind == "program" ? provider->models : std::vector<std::string>();
+    // A provider that lists no models names its own.
+    models = provider != nullptr && !provider->listsModels ? provider->models : std::vector<std::string>();
     showModels();
     updateName();
-    hintText.setText(provider != nullptr ? provider->hint : std::string());
+    showProviderState();
     // What the last provider answered does not apply to this one.
     showStatus({}, false);
-    relayout = true;
     // Ask for the models at once when nothing more is needed to reach the provider.
     const bool ready = (usesServer(kind) && !trim(serverTextBox.getText()).empty())
-                       || (kind == "api" && (provider->key == "stored" || provider->key == "environment"));
+                       || (kind == "api" && (provider->key == "stored" || provider->key == "environment"))
+                       || (kind == "subscription" && provider->listsModels && provider->ready);
     if(ready) onListModels();
 }
 
 void AIModelsMenu::onListModels() {
     const Provider* provider = selectedProvider();
-    if(call || provider == nullptr || provider->kind == "program") return;
+    if(call || provider == nullptr || !provider->listsModels) return;
+    if(!provider->ready) {
+        showStatus(signInFirst(*provider), true);
+        return;
+    }
     const std::string server = usesServer(provider->kind) ? trim(serverTextBox.getText()) : std::string();
     const std::string key = usesKey(provider->kind) ? trim(keyTextBox.getText()) : std::string();
     if(provider->kind == "server" && server.empty()) {
@@ -541,6 +623,33 @@ void AIModelsMenu::onListModels() {
           fmt::sprintf(_("Asking %s for its models..."), provider->name));
 }
 
+void AIModelsMenu::onAccountButton(std::size_t index) {
+    if(running == Step::SignIn) {
+        if(index != accountButton) return;
+        // Stops the sign-in waiting on the browser, then reads what is saved: a sign-in finished there
+        // just before may have been kept.
+        call.reset();
+        running = Step::None;
+        showStatus(_("Sign-in cancelled."), false);
+        start(Step::Refresh, "list", {}, {}, {});
+        showProviderState();
+        return;
+    }
+    const Provider* provider = selectedProvider();
+    if(call || provider == nullptr || index >= provider->buttons.size()) return;
+    const AccountButton& button = provider->buttons[index];
+    if(!button.url.empty()) {
+        if(SDL_OpenURL(button.url.c_str()) != 0) {
+            showStatus(fmt::sprintf(_("Could not open %s: %s"), button.url, SDL_GetError()), true);
+        }
+    } else if(!button.run.empty()) {
+        accountButton = index;
+        start(button.run.front() == "login" ? Step::SignIn : Step::Account, button.run.front(),
+              std::vector<std::string>(button.run.begin() + 1, button.run.end()), {}, button.progress);
+        showProviderState();
+    }
+}
+
 void AIModelsMenu::onAdd() {
     const Provider* provider = selectedProvider();
     if(call || provider == nullptr) return;
@@ -548,7 +657,8 @@ void AIModelsMenu::onAdd() {
     const std::string server = usesServer(provider->kind) ? trim(serverTextBox.getText()) : std::string();
     const std::string key = usesKey(provider->kind) ? trim(keyTextBox.getText()) : std::string();
     std::string problem;
-    if(model.empty() && provider->kind != "program") problem = _("Choose a model: type its name or pick one from the list.");
+    if(!provider->ready) problem = signInFirst(*provider);
+    else if(model.empty() && provider->listsModels) problem = _("Choose a model: type its name or pick one from the list.");
     else if(provider->kind == "server" && server.empty()) problem = _("Type the server's address first.");
     else if(provider->kind == "api" && provider->key == "none" && key.empty()) problem = fmt::sprintf(_("Paste your %s API key first."), provider->name);
     else if(label.empty()) problem = _("Give the model a name.");

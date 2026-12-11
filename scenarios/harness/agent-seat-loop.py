@@ -24,8 +24,9 @@ MAX_ANALYST_BYTES = 4000
 MAX_PRIOR_MEMORY_BYTES = 14000
 # The informed seat reads the last complete JSON object holding this key, so prose around a reply is tolerated.
 TOLERANT_JSON_KEY = None
-# Engines called over HTTP inside the planner thread: no model process to start or kill.
-API_ENGINES = ('minimax', 'anthropic', 'openai')
+# Engines called over HTTP inside the planner thread: no model process to start or kill. chatgpt (a
+# ChatGPT plan's) needs a sign-in, so only dunecity-agent's play starts it.
+API_ENGINES = ('minimax', 'anthropic', 'openai', 'chatgpt')
 
 
 def read_prior_memory(path):
@@ -814,7 +815,7 @@ def main():
     global TOLERANT_JSON_KEY
     parser = argparse.ArgumentParser(description=__doc__)
     arguments(parser)
-    parser.add_argument('--engine', choices=('omp', 'claude', 'codex') + API_ENGINES, default='omp')
+    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax', 'anthropic', 'openai'), default='omp')
     parser.add_argument('--model', help='Explicit model; OMP defaults to openai-codex/gpt-6.1-sol; MiniMax requires an approved model ID; '
                         'anthropic and openai require one')
     parser.add_argument('--base-url', help='openai engine: an OpenAI-compatible endpoint instead of https://api.openai.com/v1 '
