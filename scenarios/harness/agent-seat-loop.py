@@ -332,6 +332,21 @@ def run_command(command, payload, stdout_path, stderr_path, timeout):
     return raw, time.monotonic() - started
 
 
+def run_cli(command, payload, stdout_path, stderr_path, timeout, engine):
+    """run_command for a model CLI: one that exits non-zero after printing its own error (a usage limit,
+    an expired login) raises that error, not only its exit status."""
+    try:
+        return run_command(command, payload, stdout_path, stderr_path, timeout)
+    except RuntimeError as failure:
+        try:
+            decode_reply(stdout_path.read_text(encoding='utf-8', errors='replace'), engine)
+        except RuntimeError as reported:
+            raise RuntimeError(f'{reported} ({failure})') from failure
+        except (ValueError, OSError):
+            pass
+        raise
+
+
 class DecisionFormatError(ValueError):
     def __init__(self, error, usage, model):
         super().__init__(str(error))
@@ -394,7 +409,9 @@ def decode_reply(raw, engine):
             if event.get('type') == 'turn.completed':
                 usage = event.get('usage')
             if event.get('type') in ('turn.failed', 'error'):
-                raise RuntimeError('Codex reported an error: ' + json.dumps(event))
+                failure = event.get('error')
+                message = event.get('message') or (failure.get('message') if isinstance(failure, dict) else None)
+                raise RuntimeError('Codex reported an error: ' + (message if isinstance(message, str) else json.dumps(event)))
         else:
             # OMP's JSON print stream carries complete assistant messages and their usage.
             message = event.get('message', {})
@@ -556,8 +573,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                     args.model, system, prompt, args.agent_timeout, raw_path, state['game_id'], effort)
                 response = parse_decision(text, usage, actual_model)
             else:
-                raw, latency = run_command(command, stdin, raw_path,
-                                           directory / f'turn-{turn}{suffix}.agent.stderr', args.agent_timeout)
+                raw, latency = run_cli(command, stdin, raw_path, directory / f'turn-{turn}{suffix}.agent.stderr',
+                                       args.agent_timeout, engine)
                 response, usage, actual_model = decode_reply(raw, engine)
             if (response.get('game_id') != state['game_id'] or
                     type(response.get('turn_id')) is not int or response.get('turn_id') != turn):

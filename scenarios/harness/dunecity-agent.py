@@ -581,8 +581,8 @@ def test_profile(loop, settings, key):
                                           effort=settings['effort'])
                 command, stdin, kind = loop.engine_command(call, system, prompt, directory,
                                                            lambda: json.dumps(test_state(system)))
-                raw, latency = loop.run_command(command, stdin, directory / 'reply.json', directory / 'reply.stderr',
-                                                TEST_SECONDS)
+                raw, latency = loop.run_cli(command, stdin, directory / 'reply.json', directory / 'reply.stderr',
+                                            TEST_SECONDS, kind)
                 reply, usage, model = loop.decode_reply(raw, kind)
         except subprocess.TimeoutExpired:
             return False, f'no reply within {TEST_SECONDS} s'
@@ -590,7 +590,8 @@ def test_profile(loop, settings, key):
             return False, f'{error.filename} is not on the configured path'
         except (ValueError, RuntimeError, OSError) as error:
             stderr = directory / 'reply.stderr'
-            tail = stderr.read_text(errors='replace').strip()[-400:] if stderr.exists() else ''
+            # An error with a cause already says why (a CLI's own message, bad JSON); a bare exit status gets stderr.
+            tail = stderr.read_text(errors='replace').strip()[-400:] if stderr.exists() and error.__cause__ is None else ''
             detail = str(error).replace(f'; see {stderr}', '')
             return False, detail + (f'\n    {tail}' if tail else '')
     if reply.get('game_id') != TEST_GAME or reply.get('turn_id') != 0 or not isinstance(reply.get('orders'), list):
