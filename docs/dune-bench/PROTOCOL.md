@@ -74,7 +74,7 @@ At most64 direct native orders per batch. Empty orders are valid. Every building
 | reorder_plans | builder,plan_ids | Complete permutation of that producer's plan IDs |
 | upgrade,repair,sell,research,dispatch | builder | Native owned-building action; research needs a Research Lab; Starport queues need dispatch |
 | demolish | builder | The building panel's Destroy: removes an owned building at once, without refund |
-| deploy | unit | Deploy an owned MCV only when `can_deploy` is true; QuantBot still moves it |
+| deploy | unit | Deploy an owned MCV only when `can_deploy` is true. QuantBot drives it to the spot where native QuantBot would deploy and holds it there for your turn |
 | army | command: `attack` (`informed-v1` also `retreat` or `auto`) | Informed cells only, no builder: QuantBot launches its free ground army now; in `informed-v1`, `retreat` recalls it to recover and `auto` takes back the timing. `informed-v2` has `attack` only, and QuantBot still launches its own waves. QuantBot still moves and targets every unit |
 
 Native validation rejects foreign/stale IDs, unsupported items/operations, bad sites/footprints, queue or unit-cap limits, missing prerequisites, invalid repairs, ownership changes and under-fire construction. Rejection receipts include `ok:false` and a native reason. Valid orders in the batch are handled normally; the reference loop does not silently substitute a different item/site or replay a rejected standing-plan head. Changing your plan after seeing a rejection is allowed. If a bare-yard commander reports `repair_prerequisite`, this is an in-game Repair Yard/army-launch gate, not a provider/infrastructure failure or extra permission to command the army.

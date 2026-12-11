@@ -20,6 +20,8 @@
 
 #include "QuantBotInternal.h"
 
+#include <players/AgentSeat.h>
+
 #include <FormationOrders.h>
 
 #include <array>
@@ -1380,6 +1382,9 @@ void QuantBot::manageMcv(const MCV* pMCV) {
     const int formationYards=report&&expansion ? yardsOnFormation(location) : 0;
     const bool colonyMission=report&&colonyMissionDue(pMCV);
     const bool deployed=ready&&doDeploy(pMCV);
+    // A builder seat deploys at its own turns: an MCV ready here waits for it where native QuantBot
+    // deploys, instead of being sent to another site every five seconds.
+    const bool seatHolds=ready&&!deployed&&botConfig().force.seatMcvHold&&AgentSeat::ownsBuild(this);
     bool clearing=false;
     if(deployed && currentGame->isCitySimEnabled() && economyLogEnabled()) {
         // MCV_DEPLOYED (EconomyFirst evidence): where a yard went up and how far the nearest enemy building is.
@@ -1419,7 +1424,7 @@ void QuantBot::manageMcv(const MCV* pMCV) {
         // given another site while they leave.
         mcvSurveyCycles[id]=cycle;
         clearing=true;
-    } else if(!expansion&&stale) {
+    } else if(!expansion&&stale&&!seatHolds) {
         mcvSurveyCycles[id]=cycle;
         const Coord pos=findMcvPlaceLocation(pMCV);
         if(pos.isValid()) doMove2Pos(pMCV,pos.x,pos.y,true);
