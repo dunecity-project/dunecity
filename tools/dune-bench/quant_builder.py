@@ -18,6 +18,15 @@ as QuantBot's capital planner does: with 8,000 banked and every Light or High Te
 of that type, with 15,000 and every Heavy Factory busy one more past the army budget. A plan blocked for
 20 seconds moves to another offered site or is cancelled. QuantBot keeps the army and launches the waves.
 
+Production cover (v4): QuantBot's build pass runs every 0.8 s and keeps one item queued per factory, but
+this seat acts only at turns, so each combat factory is queued to last until the next turn
+(decision_context.production.next_turn_seconds), least-covered factory first. A queued item draws its
+price only while it builds, so those queues are funded from credits plus the income due before the next
+turn (production.income_per_minute), less what queued work already draws by then and a reserve of 2,000
+credits for harvesters, refineries and repairs, instead of from credits at full price. Harvesters follow
+what the factories spend: the cap of 100 rises to the harvesters that spending needs at the measured
+income per harvester (production.harvesters_to_fund), up to 150.
+
 Three of QuantBot's rules are left out because they lost army on the benchmark game: its factories'
 harvester priority (harvesters only while the army is worth twice their cost) held harvesters near 66 at
 10:00 against 103 without it; its extra Light and High Tech Factories for the mix's shortfall gave this
@@ -26,7 +35,7 @@ banked; and its factories' unit choice counts only spendable credits, which left
 without orders while credits came in.
 
     tools/dune-bench/harness.py informed-v2 ... --informed 2 --preset builder --strategy direct \\
-        --command "python3 tools/dune-bench/quant_builder.py" --model quant-builder-v3
+        --command "python3 tools/dune-bench/quant_builder.py" --model quant-builder-v4
 """
 
 import json
@@ -53,10 +62,12 @@ LATE_MIX = {SONIC: .22, SIEGE: .20, LAUNCHER: .13, QUAD: .13, THOPTER: .13, TRIK
 # 'Thopters High Tech level 1. One yard goes to level 2 for Rocket Turrets.
 UPGRADES = {HEAVY: 3, LIGHT: 1, HITECH: 1}
 REPAIR_ORDER = {YARD: 0, HEAVY: 1, REFINERY: 2, REPAIR: 3, LIGHT: 4, HITECH: 4, STARPORT: 4, IX: 5, PALACE: 5}
-MAX_HARVESTERS, MAX_YARDS, MAX_ORDERS, MAX_LANES = 100, 8, 64, 8
+BASE_HARVESTERS, MAX_HARVESTERS, MAX_YARDS, MAX_ORDERS, MAX_LANES = 100, 150, 8, 64, 8
 BLOCKED_SECONDS = 20
 # Harvested credits banked before another busy factory is added: Light and High Tech, and Heavy past the budget.
 LANE_CREDITS, SURPLUS_CREDITS = 8000, 15000
+# Credits the combat queues leave for harvesters, refineries and repairs at the next turn.
+RESERVE_CREDITS = 2000
 
 
 def order_key(order):
@@ -91,6 +102,14 @@ class Turn:
         self.buildings = state.get('buildings') or []
         self.mcvs = state.get('mcvs') or []
         self.harvesters = len(state.get('harvesters') or ())
+        production = (state.get('decision_context') or {}).get('production') or {}
+        # The longest a factory waits for the next turn, and income per minute: the seat's Production line, else the
+        # informed turn windows (30 s for ten minutes, then 60 s) and the game-mean yield of today's harvesters.
+        self.window = production.get('next_turn_seconds') or (30 if self.now < 600 else 60)
+        self.income = production.get('income_per_minute')
+        if self.income is None:
+            self.income = self.harvesters * (economy.get('spice_per_harvester_minute') or 0)
+        self.harvester_cap = min(MAX_HARVESTERS, max(BASE_HARVESTERS, production.get('harvesters_to_fund') or 0))
         self.army = {int(item): row for item, row in (state.get('army') or {}).items()}
         self.enemy_air = (state.get('enemy_army') or {}).get(str(THOPTER), {}).get('count', 0)
         partner = state.get('partner') or {}
@@ -112,6 +131,11 @@ class Turn:
                     self.value[entry['item']] += entry.get('cost', 0)
                 if entry.get('at'):
                     self.cover(entry['item'], entry['at'])
+        # Credits the queues already draw before the next turn; the Starport pays in full when it queues.
+        self.drawn = sum(self.work(row)[1] for row in self.builders if row['item'] != STARPORT)
+        self.added = Counter()  # seconds of work this turn's orders add to each producer
+        self.covered = None
+        self.upgrading = {row['id'] for row in self.builders if row.get('upgrading')}  # these build nothing meanwhile
         self.targets = {}
 
     # Counts include queued items and this turn's orders.
@@ -132,6 +156,23 @@ class Turn:
     def money(self):
         """Spendable credits as QuantBot's build pass counts them: cash less the unpaid cost of queued orders."""
         return max(0, self.cash - self.committed)
+
+    def work(self, row):
+        """Seconds of queued work left at a producer's speed, and the credits it draws before the next turn."""
+        speed = row.get('build_speed') or 1
+        options = {option['item']: option for option in row.get('options') or ()}
+        seconds = drawn = 0.0
+        for entry in row.get('queue') or ():
+            option = options.get(entry['item']) or {}
+            cost = entry.get('cost') or option.get('cost') or 0
+            if entry.get('blocked') or not cost or not option.get('base_seconds'):
+                continue
+            left = max(0.0, cost - (entry.get('funded_credits') or 0))
+            span = option['base_seconds'] / speed * left / cost
+            if span:
+                drawn += left * min(1.0, max(0.0, self.window - seconds) / span)
+            seconds += span
+        return seconds, drawn
 
     def box(self, item, at):
         width, height = self.sizes.get(item, (2, 2))
@@ -161,9 +202,9 @@ class Turn:
         self.unblock()
         self.repair()
         self.upgrade()
-        self.produce(economy=True)
+        self.economy_units()
         self.construct()
-        self.produce(economy=False)
+        self.combat_units()
         return self.orders
 
     def repair(self):
@@ -185,8 +226,8 @@ class Turn:
             if row.get('upgrade', 0) >= level or row.get('upgrading') or not row.get('can_upgrade'):
                 continue
             cost = row.get('upgrade_cost', 0)
-            if self.cash >= cost + 500:
-                self.add({'op': 'upgrade', 'builder': row['id']}, cost)
+            if self.cash >= cost + 500 and self.add({'op': 'upgrade', 'builder': row['id']}, cost):
+                self.upgrading.add(row['id'])
 
     def unblock(self):
         """Move a long-blocked plan to another offered site; cancel it when none is free."""
@@ -219,45 +260,71 @@ class Turn:
             mix[LAUNCHER] = max(mix[LAUNCHER], .20)
         return mix
 
-    def produce(self, *, economy):
-        """MCVs, harvesters and Carryalls before the yards spend; combat units after them."""
+    def queue_options(self, row):
+        return {option['item']: option for option in row.get('options') or ()
+                if not option.get('at_unit_cap')
+                and order_key({'op': 'queue', 'builder': row['id'], 'item': option['item']}) not in self.rejected}
+
+    def economy_units(self):
+        """MCVs, harvesters and Carryalls before the yards spend, on the factories with the least queued work first."""
         harvester_cap = self.harvester_target()
         carryall_target = (self.count(HARVESTER) + 4) // 5 + 1
-        mix = self.mix()
-        for row in self.builders:
-            if row['item'] not in (HEAVY, LIGHT, HITECH):
+        for row in sorted(self.builders, key=lambda row: (row['id'] in self.upgrading, self.work(row)[0], row['id'])):
+            if row['item'] not in (HEAVY, HITECH):
                 continue
-            options = {option['item']: option for option in row.get('options') or ()
-                       if not option.get('at_unit_cap')
-                       and order_key({'op': 'queue', 'builder': row['id'], 'item': option['item']}) not in self.rejected}
-            mine = Counter(entry['item'] for entry in row.get('queue') or ())
+            options = self.queue_options(row)
+            mine = Counter(entry['item'] for entry in row.get('queue') or () if entry['item'] in NONCOMBAT)
             while sum(mine.values()) < (2 if self.cash >= 5000 else 1):
                 item = None
-                if economy and row['item'] == HEAVY:
+                if row['item'] == HEAVY:
                     if MCV in options and not mine[MCV] and self.count(YARD) < self.targets.get('yards', self.yard_target()) \
                             and self.cash >= 1900:
                         item = MCV
                     elif HARVESTER in options and self.count(HARVESTER) < harvester_cap \
                             and self.cash >= options[HARVESTER]['cost']:
                         item = HARVESTER
-                elif economy and row['item'] == HITECH:
-                    if CARRYALL in options and self.count(CARRYALL) < carryall_target and self.cash >= options[CARRYALL]['cost'] + 1000:
-                        item = CARRYALL
-                elif not economy and (row['item'] != HEAVY or row.get('upgrade', 0) >= 3):
-                    item = self.combat_unit(options, mix)
-                if item is None:
-                    break
-                cost = options[item].get('cost', 0)
-                if not self.add({'op': 'queue', 'builder': row['id'], 'item': item}, cost):
+                elif CARRYALL in options and self.count(CARRYALL) < carryall_target \
+                        and self.cash >= options[CARRYALL]['cost'] + 1000:
+                    item = CARRYALL
+                if item is None or not self.add({'op': 'queue', 'builder': row['id'], 'item': item}, options[item].get('cost', 0)):
                     break
                 mine[item] += 1
                 self.queued[item] += 1
-                if item not in NONCOMBAT:
-                    self.value[item] += cost
+                self.added[row['id']] += (options[item].get('base_seconds') or 0) / (row.get('build_speed') or 1)
 
-    def combat_unit(self, options, mix):
-        """The mix by value: the type the credits cover that is furthest below its share once built."""
-        choices = [item for item in options if item in mix and self.cash >= options[item].get('cost', 0)]
+    def combat_units(self):
+        """Each combat factory queued to last until the next turn, least-covered first, while credits plus the income due
+        by then, less what queued work draws before it and the reserve, pay for what each new item draws before it."""
+        mix = self.mix()
+        funds = self.cash - RESERVE_CREDITS + self.income * self.window / 60 - self.drawn
+        lanes = [[self.work(row)[0] + self.added[row['id']], row['id'], row] for row in self.builders
+                 if row['id'] not in self.upgrading
+                 and (row['item'] in (LIGHT, HITECH) or (row['item'] == HEAVY and row.get('upgrade', 0) >= 3))]
+        open_lanes = list(lanes)
+        while open_lanes:
+            lane = min(open_lanes, key=lambda lane: lane[:2])
+            start, _, row = lane
+            if start >= self.window:
+                break
+            speed = row.get('build_speed') or 1
+            options = {item: option for item, option in self.queue_options(row).items() if option.get('base_seconds')}
+
+            def draw(item):
+                return options[item].get('cost', 0) * min(1.0, (self.window - start) * speed / options[item]['base_seconds'])
+
+            item = self.combat_unit(options, mix, lambda item: draw(item) <= funds)
+            if item is None or not self.add({'op': 'queue', 'builder': row['id'], 'item': item}, options[item].get('cost', 0)):
+                open_lanes.remove(lane)
+                continue
+            funds -= draw(item)
+            lane[0] += options[item]['base_seconds'] / speed
+            self.queued[item] += 1
+            self.value[item] += options[item].get('cost', 0)
+        self.covered = sum(lane[0] >= self.window for lane in lanes), len(lanes)
+
+    def combat_unit(self, options, mix, affordable):
+        """The mix by value: the affordable type furthest below its share once built."""
+        choices = [item for item in options if item in mix and affordable(item)]
         if not choices:
             return None
         total = sum(self.value[item] for item in mix)
@@ -268,8 +335,8 @@ class Turn:
         return max(1, min(MAX_YARDS, int(max(min(credits / 4000, 1 + harvesters / 8), 1 + credits / 10000))))
 
     def harvester_target(self):
-        """About three harvesters per refinery, queued refineries included, up to the cap."""
-        return min(MAX_HARVESTERS, 3 * (self.owned[REFINERY] + self.queued[REFINERY]) + 3)
+        """About three harvesters per refinery, queued refineries included, up to the cap the factories' spending sets."""
+        return min(self.harvester_cap, 3 * (self.owned[REFINERY] + self.queued[REFINERY]) + 3)
 
     def heavy_target(self):
         """QuantBot's vanilla target from spendable credits, two lanes more while three in four are busy,
@@ -295,7 +362,7 @@ class Turn:
     def construct(self):
         credits, harvesters = self.credits, self.count(HARVESTER)
         refineries = self.owned[REFINERY] + self.queued[REFINERY]
-        refinery_target = max(1, (min(MAX_HARVESTERS, harvesters + 3) + 2) // 3)
+        refinery_target = max(1, (min(self.harvester_cap, harvesters + 3) + 2) // 3)
         if refineries * 3.5 < harvesters:
             refinery_target = max(refinery_target, refineries + 1)
         heavy = self.heavy_target() if self.under_budget else 1
@@ -364,18 +431,20 @@ class Turn:
         shares = sorted(((share, item) for item, share in self.mix().items() if share), reverse=True)[:4]
         mix = ', '.join(f'{NAMES.get(item, item)} {share:.0%}' for share, item in shares)
         source = ('learned' if self.unit_mix.get('learning') else 'starting') if self.unit_mix.get('ready') else 'static'
+        covered = f'{self.covered[0]}/{self.covered[1]}' if self.covered else '-'
         return (f"yards {self.count(YARD)}/{targets.get('yards', '-')}, Heavy Factories {len(heavy)} ({level3} at level 3)"
                 f"/{targets.get('heavy', '-')}, Light {self.owned[LIGHT]}/{targets.get('light', '-')}, High Tech "
                 f"{self.owned[HITECH]}/{targets.get('hitech', '-')}, refineries {self.owned[REFINERY]}/"
                 f"{targets.get('refineries', '-')}, harvesters {self.harvesters}/{targets.get('harvesters', '-')}, "
                 f"Repair Yards {self.owned[REPAIR]}/{targets.get('repair', '-')}, Rocket Turrets "
-                f"{self.owned[ROCKET_TURRET]}/{targets.get('turrets', '-')}, credits {round(self.credits)}; "
-                f"{source} mix {mix}")
+                f"{self.owned[ROCKET_TURRET]}/{targets.get('turrets', '-')}, credits {round(self.credits)}, "
+                f"factories queued for {self.window:.0f} s {covered}; {source} mix {mix}")
 
     def decision(self):
         return dict(decision='Apply QuantBot build targets: ' + self.summary(),
                     why="QuantBot's own build rules won this match natively; the targets follow its formulas from the "
-                        "current state and its unit mix from this house's combat results",
+                        "current state and its unit mix from this house's combat results, and each factory's queue "
+                        "lasts until the next turn because this seat acts only at turns",
                     assumptions=['Offered sites stay legal until the orders run',
                                  'QuantBot launches attack waves itself once a Repair Yard exists'],
                     expect=f"By {clock(self.now + 120)} the yards, Heavy Factories and refineries reach their targets or credits run short",

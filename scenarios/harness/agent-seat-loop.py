@@ -430,6 +430,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                                      for row, source in zip(visible_state['builders'], raw_state['builders'])]
     payload = json.dumps(visible_state, separators=(',', ':'))
     context['recent_rejections'] = getattr(args, 'recent_rejections', [])
+    if informed and getattr(args, 'production', None):
+        context['production'] = args.production  # informed-v2: INTELLIGENCE's Production line as numbers
     if getattr(args, 'realtime', None):
         context['realtime'] = args.realtime
     if report:
@@ -670,6 +672,13 @@ class DecisionCadence:
             now = time.monotonic()
         self.last_started = now
         return delay
+
+
+def turn_window(args, state, informed):
+    """The timer and the minimum decision window from this state; informed seats take 30 s turns for the first 10 minutes."""
+    if informed and state['seconds'] < 600:
+        return min(args.seconds, 30), min(args.min_decision_seconds, 30)
+    return args.seconds, args.min_decision_seconds
 
 
 def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing=None, automatic=None, reporter=None, cadence=None,
@@ -939,8 +948,10 @@ def main():
                                             usage_reported=False, latency_seconds=0.0, notes='')
             else:
                 if intel is not None:
-                    intel_text = intel.section(state)
+                    window, minimum = turn_window(args, state, informed=True)
+                    intel_text = intel.section(state, next_turn=minimum if args.wake_policy == 'all' else window)
                     args.intelligence = intel_text + '\n' + journal.view(intel.metrics)
+                    args.production = intel.funding
                 try:
                     args.plan_revision_due = turns % args.plan_refresh_turns == 0
                     args.recent_rejections = cadence.context()
@@ -1017,9 +1028,8 @@ def main():
                 pending, accepted = still, len(fixed) - len(still)
             automatic_batches = []
             if failure is None:
-                early = journal is not None and state['seconds'] < 600  # informed: 30 s turns for the first 10 minutes
-                next_state, segments = advance_window(game, state, min(args.seconds, 30) if early else args.seconds,
-                                                       min(args.min_decision_seconds, 30) if early else args.min_decision_seconds,
+                window, minimum = turn_window(args, state, informed=journal is not None)
+                next_state, segments = advance_window(game, state, window, minimum,
                                                        wake_policy=args.wake_policy, standing=standing, automatic=automatic_batches,
                                                        reporter=reporter, cadence=cadence, waker=waker)
             else:
