@@ -1,0 +1,159 @@
+#include <Menu/Dune2RLocalEditorMenu.h>
+#include <Menu/Dune2REditorPolicy.h>
+#include <Menu/Dune2RLocalFileMenu.h>
+#include <mod/Dune2RLocalImport.h>
+#include <mod/Dune2RLocalPack.h>
+#include <mod/Workshop.h>
+#include <mod/ModManager.h>
+#include <FileClasses/LoadSavePNG.h>
+
+static void requireLocalArt(bool ok, const char* message) {
+    if(!ok) throw std::runtime_error(message);
+}
+
+int runDune2RLocalArtProbe() {
+    auto& mods = ModManager::instance();
+    const auto previousMod = mods.getActiveModName();
+    requireLocalArt(mods.setActiveMod("Dune2R"), "Cannot select Dune2R for the local editor");
+    pGFXManager->reloadEnhancedUnitMounts();
+    const bool previousVisuals = pGFXManager->isDune2RVisualsEnabled();
+    pGFXManager->setDune2RVisualsEnabled(true);
+    SDL_Delay(400);
+    pGFXManager->prepareMissionGraphics();
+    const SDL_Rect target{0, 0, 32, 32};
+    pGFXManager->beginEnhancedTerrainFrame();
+    for(const int material : {Terrain_Sand, Terrain_Rock, Terrain_Spice}) {
+        for(int variant = 0; variant < 16; ++variant) {
+            requireLocalArt(pGFXManager->drawEnhancedTerrain(material, variant, target, variant, material, true),
+                        "Bundled terrain variant did not render");
+        }
+    }
+    requireLocalArt(!pGFXManager->drawEnhancedTerrain(Terrain_ThickSpice, 15, target, 0, 0, true),
+                "Thick spice lost its classic fallback");
+    pGFXManager->endEnhancedTerrainFrame();
+    // Mount a complete pack, preload it, then move its immutable object out of
+    // the way inside this disposable profile. Drawing must use resident pixels.
+    const auto gravel = std::filesystem::path(mods.getModPath("Dune2R")) / "graphics_hd/terrain/gravel/tile.ini";
+    std::filesystem::path installed;
+    std::string error;
+    const bool importedGravel = importDune2RLocalPack(gravel, error, &installed);
+    requireLocalArt(importedGravel, error.c_str());
+    pGFXManager->reloadEnhancedUnitMounts();
+    pGFXManager->prepareMissionGraphics();
+    const auto object = installed.parent_path();
+    const auto hidden = object.parent_path() / (object.filename().string() + "-unavailable");
+    std::filesystem::rename(object, hidden);
+    using Pixels = std::array<Uint32, 32 * 32>;
+    auto render = [&](Sint64 phase, bool interaction) {
+        Pixels pixels{};
+        requireLocalArt(pGFXManager->drawEnhancedTerrain(Terrain_Rock, 15, target, 0, 0, false, phase, interaction),
+                    "Resident gravel draw failed");
+        requireLocalArt(SDL_RenderReadPixels(renderer, &target, SDL_PIXELFORMAT_RGBA32, pixels.data(),
+                    32 * sizeof(Uint32)) == 0, "Cannot inspect terrain frame");
+        return pixels;
+    };
+    const auto still = render(-1, false);
+    for(const bool interaction : {false, true}) {
+        const int frameMs = interaction ? 70 : 415;
+        const int frames = interaction ? 8 : 12;
+        bool moved = false;
+        for(int frame = 0; frame < frames; ++frame) {
+            const auto pixels = render(frame * frameMs, interaction);
+            moved |= pixels != still;
+            for(int y = 0; y < 32; ++y) for(int x = 0; x < 32; ++x) {
+                if(x < 2 || x >= 30 || y < 2 || y >= 30)
+                    requireLocalArt(pixels[y * 32 + x] == still[y * 32 + x], "Rendered gravel seam moved");
+            }
+        }
+        requireLocalArt(moved && render(frames * frameMs, interaction) == still,
+                    "Rendered gravel clip lacks interior motion or fails its loop");
+    }
+    std::filesystem::rename(hidden, object);
+    pGFXManager->setDune2RVisualsEnabled(previousVisuals);
+    const auto revisions = Workshop::store().list("mod").size();
+    {
+        Dune2RLocalEditorMenu editor;
+        int target = -1;
+        for(int i = 0; i < editor.unitDropDown.getNumEntries(); ++i) {
+            if(editor.units[editor.unitDropDown.getEntryIntData(i)].itemID == Unit_Sandworm) target = i;
+        }
+        requireLocalArt(target >= 0, "Editor hides units without packaged animations");
+        editor.unitDropDown.setSelectedItem(target);
+        for(int i = 0; i < editor.houseDropDown.getNumEntries(); ++i) {
+            if(editor.houseDropDown.getEntryIntData(i) == HOUSE_ATREIDES) editor.houseDropDown.setSelectedItem(i);
+        }
+        requireLocalArt(editor.stateDropDown.getNumEntries() == static_cast<int>(GFXManager::EnhancedUnitState::Count),
+                    "Editor hides missing states");
+        editor.stateDropDown.setSelectedItem(static_cast<int>(GFXManager::EnhancedUnitState::DamageDissipation));
+        requireLocalArt(editor.directionDropDown.getNumEntries() == 8, "Editor hides missing directions");
+        editor.directionDropDown.setSelectedItem(7);
+        requireLocalArt(editor.selectedState() == GFXManager::EnhancedUnitState::DamageDissipation
+                    && editor.selectedDirection() == 7, "Missing target slot cannot be selected");
+        auto image = sdl2::surface_ptr{SDL_CreateRGBSurfaceWithFormat(0, 8, 8, 32, SDL_PIXELFORMAT_RGBA32)};
+        requireLocalArt(bool(image), "Cannot create local import image");
+        SDL_FillRect(image.get(), nullptr, SDL_MapRGBA(image->format, 255, 0, 255, 255));
+        const auto file = std::filesystem::path(std::getenv("SCENARIO_OUT")) / "local-editor.png";
+        requireLocalArt(SavePNG(image.get(), file.string().c_str()) == 0, "Cannot save local import fixture");
+        {
+            Dune2RLocalFileMenu browser(file.parent_path());
+            browser.openPath(file);
+            requireLocalArt(browser.selectedFile() == std::filesystem::absolute(file),
+                        "Local browser returned the wrong source file");
+        }
+        editor.fileBox.setText(file.u8string());
+        editor.scaleBox.setText("1.25");
+        editor.onImport();
+        requireLocalArt(pGFXManager->hasEnhancedUnitAnimation(Unit_Sandworm, HOUSE_ATREIDES,
+                    GFXManager::EnhancedUnitState::DamageDissipation, 7), "Local import did not mount the selected slot");
+        requireLocalArt(getDune2RLocalScale(Unit_Sandworm, HOUSE_ATREIDES, "DamageDissipation", 7) == 1.25f,
+                    "Import did not persist its scale");
+        requireLocalArt(editor.selectedUnit()->itemID == Unit_Sandworm && editor.selectedHouse() == HOUSE_ATREIDES
+                    && editor.selectedState() == GFXManager::EnhancedUnitState::DamageDissipation
+                    && editor.selectedDirection() == 7, "Import changed its target selection");
+        SDL_Delay(400); // Finish the existing classic/enhanced visual crossfade.
+        editor.draw();
+        const Dune2REditorLayout layout(getRendererWidth(), getRendererHeight());
+        const auto panel = layout.preview(true);
+        const SDL_Rect pixel{(getRendererWidth() - layout.width) / 2 + panel.x + panel.w / 2,
+                             (getRendererHeight() - layout.height) / 2 + panel.y + panel.h / 2, 1, 1};
+        Uint32 color = 0;
+        requireLocalArt(SDL_RenderReadPixels(renderer, &pixel, SDL_PIXELFORMAT_RGBA32, &color, sizeof(color)) == 0,
+                    "Cannot read imported art preview");
+        Uint8 r, g, b, a;
+        SDL_GetRGBA(color, image->format, &r, &g, &b, &a);
+        requireLocalArt(r == 255 && g == 0 && b == 255, "Imported preview does not show the selected local PNG");
+        auto previewWidth = [&]() {
+            editor.draw();
+            SDL_Rect scan{pixel.x - 48, pixel.y, 96, 1};
+            std::array<Uint32, 96> line{};
+            requireLocalArt(SDL_RenderReadPixels(renderer, &scan, SDL_PIXELFORMAT_RGBA32, line.data(), sizeof(line)) == 0,
+                        "Cannot measure imported sprite");
+            return std::count(line.begin(), line.end(), color);
+        };
+        const auto importedWidth = previewWidth();
+        editor.scaleBox.setText("2");
+        editor.onSaveScale(false);
+        requireLocalArt(getDune2RLocalScale(Unit_Sandworm, HOUSE_ATREIDES, "DamageDissipation", 7) == 2.0f,
+                    "Save Scale did not persist the edited value");
+        const auto enlargedWidth = previewWidth();
+        requireLocalArt(enlargedWidth > importedWidth, "Runtime scale did not enlarge the sprite");
+        editor.scaleBox.setText("invalid");
+        editor.onSaveScale(true);
+        requireLocalArt(getDune2RLocalScale(Unit_Sandworm, HOUSE_ATREIDES, "DamageDissipation", 7) == 1.0f,
+                    "Reset Scale did not restore the asset default");
+        requireLocalArt(previewWidth() < importedWidth, "Reset did not restore the rendered default width");
+    }
+    requireLocalArt(pGFXManager->isDune2RVisualsEnabled() == previousVisuals, "Editor changed the visual preference");
+    requireLocalArt(Workshop::store().list("mod").size() == revisions, "Local import captured publishable Workshop content");
+    requireLocalArt(mods.setActiveMod(previousMod), "Cannot restore the editor probe's previous mod");
+    pGFXManager->reloadEnhancedUnitMounts();
+    for(const char* mod : {"vanilla", "dunecity"}) {
+        requireLocalArt(mods.setActiveMod(mod), "Cannot activate comparison ruleset");
+        pGFXManager->reloadEnhancedUnitMounts();
+        pGFXManager->prepareMissionGraphics();
+        requireLocalArt(!pGFXManager->drawEnhancedTerrain(Terrain_Rock, 15, target, 0, 0, true),
+                        "Dune2R terrain leaked into another ruleset");
+    }
+    SDL_Log("SCENARIO_PASS: dune2r_local_art");
+    return MENU_QUIT_DEFAULT;
+}

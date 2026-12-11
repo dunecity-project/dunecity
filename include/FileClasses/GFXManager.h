@@ -22,6 +22,8 @@
 #include "Shpfile.h"
 #include "Wsafile.h"
 #include <DataTypes.h>
+#include <FileClasses/TerrainAnimationScheduler.h>
+#include <mod/Dune2RTerrainOptions.h>
 
 #include <misc/SDL2pp.h>
 #include <misc/Dune2RInfantryOverlay.h>
@@ -737,8 +739,15 @@ public:
                                                  int direction, Uint32 nowMs);
     bool             drawEnhancedInfantryFall(Uint32 token, int house,
                                                Uint32 nowMs, int x, int y);
+    void             prepareMissionGraphics();
+    void             preloadEnhancedTerrain();
+    void             beginEnhancedTerrainFrame();
+    void             endEnhancedTerrainFrame();
+    void             notifyVehicleOnGravel(const Coord& location);
     bool             drawEnhancedTerrain(int terrainType, int variant,
-                                         const SDL_Rect& destination);
+                                         const SDL_Rect& destination,
+                                         int tileX, int tileY, bool animationVisible,
+                                         Sint64 previewTime = -1, bool previewInteraction = false);
     bool             drawEnhancedBuilding(int itemID, int house, unsigned int z,
                                            EnhancedBuildingState state,
                                            Uint32 elapsedMs, int anchorX, int anchorY);
@@ -819,6 +828,7 @@ private:
     bool                loadHDObjPicOverride(unsigned int id);
     void                loadEnhancedUnitManifests();
     void                loadEnhancedWorldManifests();
+    void                resetEnhancedTerrainGraphics();
     void                loadDuneCityZoneManifests();
     void                loadDuneCityBuildingManifests();
     void                invalidateEnhancedUnitMountsIfChanged(bool force = false);
@@ -861,8 +871,12 @@ private:
         int anchorY = -1;
         bool loop = true;
         bool loadAttempted = false;
+        bool localImage = false;
+        unsigned localWidth = 0;
+        unsigned localHeight = 0;
     };
 
+    bool loadEnhancedUnitTexture(EnhancedUnitAnimation& animation);
     struct EnhancedUnitDefinition {
         EnhancedUnitDefinition() = default;
         EnhancedUnitDefinition(const EnhancedUnitDefinition&) = delete;
@@ -926,6 +940,7 @@ private:
 
         int itemID = -1;
         int houseID = -1;
+        bool localPack = false;
         int footprintWidth = 1;
         int footprintHeight = 1;
         std::string sourceUnit;
@@ -961,6 +976,21 @@ private:
         std::vector<DuneCityBuildingFrame> frames;
     };
 
+    struct EnhancedTerrainAnimation {
+        std::string atlasPath;
+        int frameCount = 0;
+        int columns = 1;
+        int frameMs = 100;
+        int frameWidth = 0;
+        int frameHeight = 0;
+    };
+
+    struct EnhancedTerrainImage {
+        sdl2::texture_ptr texture;
+        int width = 0;
+        int height = 0;
+    };
+
     struct EnhancedTerrainVariant {
         EnhancedTerrainVariant() = default;
         EnhancedTerrainVariant(const EnhancedTerrainVariant&) = delete;
@@ -969,8 +999,8 @@ private:
         EnhancedTerrainVariant& operator=(EnhancedTerrainVariant&&) noexcept = default;
 
         std::string imagePath;
-        sdl2::texture_ptr texture;
-        bool loadAttempted = false;
+        EnhancedTerrainAnimation ambient;
+        EnhancedTerrainAnimation interaction;
     };
 
     struct EnhancedTerrainDefinition {
@@ -1015,6 +1045,13 @@ private:
     std::vector<DuneCityBuildingDefinition> duneCityBuildingDefinitions;
     std::unique_ptr<EnhancedAtlasCache> enhancedBuildingAtlasCache;
     std::vector<EnhancedTerrainDefinition> enhancedTerrainDefinitions;
+    std::map<std::string, EnhancedTerrainImage> enhancedTerrainImages;
+    TerrainAnimationScheduler terrainScheduler;
+    std::vector<TerrainAnimationScheduler::Candidate> terrainCandidates;
+    Dune2RTerrainOptions terrainOptions{};
+    Uint32 terrainFrameTicks = 0;
+    bool terrainGraphicsReady = false;
+    bool terrainFrameOpen = false;
     bool enhancedUnitManifestsLoaded = false;
     bool enhancedWorldManifestsLoaded = false;
     bool duneCityZoneManifestsLoaded = false;
@@ -1022,6 +1059,7 @@ private:
     std::string enhancedUnitMountRevision;
     Uint32 enhancedUnitMountLastCheck = 0;
     std::map<int, EnhancedRenderMode> enhancedUnitRenderModes;
+    std::map<int, float> enhancedLocalUnitScales;
     bool enhancedRenderModesLoaded = false;
     bool dune2rVisualPreferenceLoaded = false;
     bool dune2rVisualTargetEnabled = true;

@@ -16,7 +16,7 @@ from probe_profile import discard_profile_assets, restore_fixture_revisions
 
 CASES = ('classic_4ai_skirmish', 'dunecity_4ai_skirmish', 'determinism_same_seed',
          'save_roundtrip', 'multiplayer_two_player', 'campaign_start', 'hospital_heals',
-         'garrison_release', 'garrison_capture_win', 'ai_planes', 'ai_turrets', 'spice_income',
+         'garrison_release', 'garrison_capture_win', 'ai_planes', 'ai_turrets', 'spice_income', 'dune2r_local_art',
          'agent_seat', 'dunecity_sit')
 SIDES = ','.join(f'{house}:{house + 1}:qBotHard' for house in range(4))
 
@@ -294,6 +294,7 @@ def main():
             'garrison_capture_win': ('garrison-hold-probe.inc', 'runGarrisonCaptureWinProbe'),
             'ai_planes': ('plane-spam-probe.inc', 'runPlaneSpamProbe'),
             'ai_turrets': ('turret-front-probe.inc', 'runTurretFrontProbe'),
+            'dune2r_local_art': ('dune2r-local-art.inc', 'runDune2RLocalArtProbe'),
             'spice_income': ('spice-income-probe.inc', 'runSpiceIncomeProbe'),
         }[args.scenario]
         feature(build, out, include, entry)

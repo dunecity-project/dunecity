@@ -266,6 +266,7 @@ target_sources(dunecity
         Menu/Dune2RAssetMenu.cpp
         Menu/Dune2REditorMenu.cpp
         Menu/Dune2RReadinessMenu.cpp
+        Menu/Dune2RLocalEditorMenu.cpp
         Menu/HowToPlayMenu.cpp
 
         # Network
@@ -330,6 +331,8 @@ target_sources(dunecity
 
         # Mod System
         mod/Dune2RAssetManager.cpp
+        mod/Dune2RLocalImport.cpp
+        mod/Dune2RLocalPack.cpp
         mod/WorkshopStore.cpp
         mod/Workshop.cpp
         mod/WorkshopDuplicates.cpp
@@ -787,12 +790,13 @@ if(NOT EMSCRIPTEN)
     # trigger that packaging step too, or the local app keeps stale weapon data.
     file(GLOB BUNDLED_OBJECT_DATA CONFIGURE_DEPENDS
         "${MODS_DIR}/*/ObjectData.ini" "${MODS_DIR}/*/checksums.sha256")
+    file(GLOB_RECURSE BUNDLED_TERRAIN CONFIGURE_DEPENDS "${MODS_DIR}/Dune2R/graphics_hd/terrain/*")
     file(GLOB_RECURSE COMMUNITY_MOD_FILES CONFIGURE_DEPENDS
         "${MODS_DIR}/community-*/*" "${MODS_DIR}/new/*")
     file(GLOB CIVWARS_MOD_FILES CONFIGURE_DEPENDS "${MODS_DIR}/CivWars/*")
     set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS
         "${CMAKE_SOURCE_DIR}/config/Achievements.ini"
-        "${CMAKE_SOURCE_DIR}/config/ObjectData.ini.default" ${BUNDLED_OBJECT_DATA} ${COMMUNITY_MOD_FILES} ${CIVWARS_MOD_FILES})
+        "${CMAKE_SOURCE_DIR}/config/ObjectData.ini.default" ${BUNDLED_OBJECT_DATA} ${COMMUNITY_MOD_FILES} ${CIVWARS_MOD_FILES} ${BUNDLED_TERRAIN})
 endif()
 
 function(add_copy_mods DEST_DIR)

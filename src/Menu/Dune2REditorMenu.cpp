@@ -8,6 +8,7 @@
  */
 
 #include <Menu/Dune2REditorMenu.h>
+#include <Menu/Dune2RLocalEditorMenu.h>
 #include <Menu/Dune2RAssetMenu.h>
 
 #include <Colors.h>
@@ -195,7 +196,11 @@ Dune2REditorMenu::Dune2REditorMenu() {
     backButton.setOnClick(std::bind(&Dune2REditorMenu::onBack, this));
     saveVersionButton.setText(_("Save Version"));
     saveVersionButton.setOnClick([this]() { onSaveVersion(); });
-    windowWidget.addWidget(&saveVersionButton, Point(originX + 25, originY + panelHeight - 80), Point(504,28));
+    windowWidget.addWidget(&saveVersionButton, Point(originX + 25, originY + panelHeight - 80), Point(245,28));
+    localImportButton.setText(_("Local art / terrain"));
+    localImportButton.setEnabled(ModManager::instance().usesDune2RRemasterPresentation());
+    localImportButton.setOnClick([this]() { Dune2RLocalEditorMenu menu; menu.showMenu(); onReloadMounts(); });
+    windowWidget.addWidget(&localImportButton, Point(originX + 284, originY + panelHeight - 80), Point(245,28));
     const int buttonY = originY + panelHeight - 42;
     windowWidget.addWidget(&assetsButton, Point(originX + 25, buttonY), Point(90, 28));
     windowWidget.addWidget(&reloadButton, Point(originX + 123, buttonY), Point(112, 28));

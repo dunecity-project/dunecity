@@ -84,3 +84,9 @@ add_test(NAME dunecity_sit
         --output-dir "${CMAKE_BINARY_DIR}/scenario-results/dunecity_sit")
 set_tests_properties(dunecity_sit PROPERTIES LABELS scenario TIMEOUT 300)
 
+
+add_test(NAME dune2r_local_art
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" dune2r_local_art
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/dune2r_local_art")
+set_tests_properties(dune2r_local_art PROPERTIES LABELS scenario TIMEOUT 300)
