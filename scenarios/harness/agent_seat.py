@@ -11,6 +11,7 @@ import gzip
 import json
 import os
 from pathlib import Path
+import select
 import selectors
 import shutil
 import signal
@@ -30,107 +31,6 @@ def request_bytes(request):
         raise ValueError('Request exceeds 64 KiB')
     return payload
 
-
-def probe_hook_sources(root):
-    """Generate private replacements, never edit or recompile the shipped game's sources.
-
-    The normal Both role retains its *full* harvester/army/defence controller. Only its
-    build pass and city construction are skipped; the common executor gates also stop
-    replacement/placement/upgrade orders from callbacks outside that pass.
-    """
-    header = '#include "' + (root / 'scenarios/harness/agent-seat-hooks.h').as_posix() + '"\n'
-    core = (root / 'src/players/QuantBot.cpp').read_text()
-    changes = {
-        'build(militaryValue);': 'if (AgentSeat::ownsBuild(this)) fighterPass(); else build(militaryValue);',
-        'manageCityBuilding();': 'if (!AgentSeat::ownsBuild(this)) manageCityBuilding();',
-        'updateRedevelopmentOrders();': 'if (!AgentSeat::ownsBuild(this)) updateRedevelopmentOrders();',
-        'keepParkPassages();': 'if (!AgentSeat::ownsBuild(this)) keepParkPassages();',
-        'updateArmyPosture();': 'updateArmyPosture();\n    AgentSeat::commandArmy(this);',
-    }
-    for old, new in changes.items():
-        expected = 2 if old == 'build(militaryValue);' else 1
-        if core.count(old) != expected:
-            raise RuntimeError('Agent seat QuantBot hook changed: ' + old)
-        core = core.replace(old, new)
-    damage_hook = 'void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID) {'
-    if core.count(damage_hook) != 1:
-        raise RuntimeError('Agent seat damage hook changed')
-    core = core.replace(damage_hook, damage_hook + '\n    AgentSeat::damage(this, pObject, damage);')
-    decision_hook = 'uint64_t QuantBot::traceDecision(const std::string& event, AITelemetry::Record details) const {'
-    if core.count(decision_hook) != 1:
-        raise RuntimeError('Agent seat commander observation hook changed')
-    core = core.replace(decision_hook, decision_hook + '\n    AgentSeat::commanderDecision(this, event, details);')
-    player = (root / 'src/players/Player.cpp').read_text()
-    import re
-    gates = {
-        'doProduceItem': False, 'doCancelItem': False, 'doSetOnHold': False,
-        'doSetBuildSpeedLimit': False, 'doBuildRandom': False, 'doPlaceOrder': False,
-        'doUpgrade': True, 'doUpgradeScoutpost': True, 'doPlaceStructure': True,
-        'doReservePlacement': True, 'doCancelReservation': True, 'doBuyCityAirplane': True,
-        'doDeploy': True,
-    }
-    for name, returns_bool in gates.items():
-        pattern = r'((?:void|bool) Player::' + name + r'\([^{}]*\)(?: const)? \{)'
-        suffix = '\n    if (AgentSeat::blockBuild(this)) return' + (' false;' if returns_bool else ';')
-        player, count = re.subn(pattern, lambda match: match[1] + suffix, player)
-        if count != 1:
-            raise RuntimeError('Agent seat Player hook changed: ' + name)
-    builder = (root / 'src/structures/BuilderBase.cpp').read_text()
-    paid_hook = '            if(currentProducedItem == Structure_RepairYard && AITelemetry::log().repairActive())'
-    if builder.count(paid_hook) != 1:
-        raise RuntimeError('Agent seat production payment hook changed')
-    builder = builder.replace(paid_hook,
-                              '            AgentSeat::productionPaid(this, (productionProgress - oldProgress).toDouble());\n'
-                              + paid_hook)
-    for old, new in {
-        '        FixPoint totalUpgradePrice = getUpgradeCost();':
-            '        const auto seatUpgradeBefore = upgradeProgress;\n        FixPoint totalUpgradePrice = getUpgradeCost();',
-        '        if(upgradeProgress >= totalUpgradePrice) {':
-            '        AgentSeat::buildingPaid(this, (upgradeProgress - seatUpgradeBefore).toDouble());\n'
-            '        if(upgradeProgress >= totalUpgradePrice) {',
-        '                    newUnit->getOwner()->informWasBuilt(newUnit);':
-            '                    newUnit->getOwner()->informWasBuilt(newUnit);\n'
-            '                    AgentSeat::produced(this, newUnit, builtItemID);',
-    }.items():
-        if builder.count(old) != 1:
-            raise RuntimeError('Agent seat production report hook changed: ' + old)
-        builder = builder.replace(old, new)
-    object_base = (root / 'src/ObjectBase.cpp').read_text()
-    reward_hook = '            beneficiary->addCombatReward(credit.rewardItemID, reward);'
-    if object_base.count(reward_hook) != 1:
-        raise RuntimeError('Agent seat visible combat reward hook changed')
-    object_base = object_base.replace(reward_hook, reward_hook +
-                                     '\n            AgentSeat::combatReward(beneficiary, credit.rewardItemID, reward, this);')
-    removal_hook = 'ObjectBase::~ObjectBase() {'
-    if object_base.count(removal_hook) != 1:
-        raise RuntimeError('Agent seat removal observation hook changed')
-    object_base = object_base.replace(removal_hook, removal_hook + '\n    AgentSeat::objectRemoved(this);')
-    starport = (root / 'src/structures/StarPort.cpp').read_text()
-    for old, new in {
-        '                    currentProductionQueue.emplace_back(itemID,buildItem.price,payment.fromStarting);':
-            '                    currentProductionQueue.emplace_back(itemID,buildItem.price,payment.fromStarting);\n'
-            '                    AgentSeat::importPaid(this, itemID, payment.total.toDouble());',
-        '    newUnit->getOwner()->informWasBuilt(newUnit, false);':
-            '    newUnit->getOwner()->informWasBuilt(newUnit, false);\n'
-            '    AgentSeat::produced(this, newUnit, currentProductionQueue.front().itemID);',
-    }.items():
-        if starport.count(old) != 1:
-            raise RuntimeError('Agent seat shipment report hook changed: ' + old)
-        starport = starport.replace(old, new)
-    structure = (root / 'src/structures/StructureBase.cpp').read_text()
-    for old, new in {
-        '                setHealth(getMaxHealth());\n                repairing = false;':
-            '                setHealth(getMaxHealth());\n                repairing = false;\n'
-            '                AgentSeat::repairReceipt(this, true);',
-        '        } else {\n            repairing = false;\n        }\n    } else if(owner->isAI()':
-            '        } else {\n            repairing = false;\n'
-            '            AgentSeat::repairReceipt(this, false);\n        }\n    } else if(owner->isAI()',
-    }.items():
-        if structure.count(old) != 1:
-            raise RuntimeError('Agent seat repair receipt hook changed: ' + old)
-        structure = structure.replace(old, new)
-    return {'QuantBot': header + core, 'Player': header + player, 'BuilderBase': header + builder,
-            'ObjectBase': header + object_base, 'StarPort': header + starport, 'StructureBase': header + structure}
 
 def live_native_probes(commands, probes):
     return sum(any(command == probe or command.startswith(probe + ' ') for probe in probes)
@@ -513,6 +413,144 @@ class VersusGame(Game):
 
     def send_orders(self, seats, **kwargs):
         return self.request('send_orders', seats=seats, **kwargs)
+
+
+class GameClosed(RuntimeError):
+    """The hosting game went away: it closed the agent connection or stopped the agent."""
+    def __init__(self, message='the game closed the agent connection'):
+        super().__init__(message)
+
+
+class AttachedGame:
+    """A seat in a game a player started. The game spawned this process (dunecity-agent play) and speaks
+    the agent-seat protocol over two inherited descriptors: newline-delimited JSON, its state line first.
+
+    The game runs in real time and never waits, so reads have no timeout; when the game goes away a read
+    sees end of file and raises GameClosed. There is no process to manage: close() only closes the
+    descriptors, and end_game() hands the house back to the game's own AI, which keeps playing."""
+    frames = None
+    process = None
+    MESSAGE_LIMIT = 16 * 1024 * 1024
+
+    def __init__(self, read_fd, write_fd, game_id, results):
+        self.read_fd, self.write_fd, self.game_id = read_fd, write_fd, game_id
+        self.results = Path(results).resolve()
+        self.closed, self.buffer, self.scanned = False, bytearray(), 0
+        self.state = self.turn_id = self.capabilities = None
+        try:
+            for fd in (read_fd, write_fd):
+                os.set_blocking(fd, True)
+            state = self._read()
+            if 'error' in state:
+                raise RuntimeError(f"The game refused the agent: {state['error']}")
+            if state.get('game_id') != game_id:
+                raise RuntimeError(f"The game sent game_id {state.get('game_id')!r}, expected {game_id!r}")
+            self.state, self.turn_id = state, state['turn_id']
+            self.capabilities = self.request('get_capabilities')
+            if self.capabilities.get('hosted') is not True:
+                raise RuntimeError('The agent connection is not a hosted seat')
+        except BaseException:
+            self.close()
+            raise
+
+    def _read(self):
+        while True:
+            end = self.buffer.find(b'\n', self.scanned)
+            if end >= 0:
+                break
+            self.scanned = len(self.buffer)
+            if self.scanned > self.MESSAGE_LIMIT:
+                raise RuntimeError('A game message exceeds 16 MiB')
+            chunk = os.read(self.read_fd, 1 << 16)
+            if not chunk:
+                raise GameClosed()
+            self.buffer += chunk
+        line = bytes(self.buffer[:end])
+        del self.buffer[:end + 1]
+        self.scanned = 0
+        message = json.loads(line)
+        if not isinstance(message, dict):
+            raise RuntimeError('The game sent a message that is not a JSON object')
+        return message
+
+    def request(self, method, *, turn_id=None, **parameters):
+        if self.closed:
+            raise GameClosed('the agent connection is closed')
+        payload = request_bytes(dict(schema=1, method=method, game_id=self.game_id,
+                                     turn_id=self.turn_id if turn_id is None else turn_id, **parameters))
+        view = memoryview(payload)
+        try:
+            while view:
+                view = view[os.write(self.write_fd, view):]
+        except (BrokenPipeError, ConnectionResetError) as error:
+            raise GameClosed() from error
+        response = self._read()
+        if 'error' in response:
+            raise ValueError(response['error'])
+        if 'cycle' in response and response.get('turn_id', -1) >= self.turn_id:
+            self.state = response
+            self.turn_id = response['turn_id']
+        return response
+
+    def get_state(self, **kwargs):
+        return self.request('get_state', **kwargs)
+
+    def send_orders(self, orders, **kwargs):
+        return self.request('send_orders', orders=orders, **kwargs)
+
+    def advance(self, seconds=30, **kwargs):
+        return self.request('advance', seconds=seconds, **kwargs)
+
+    def advance_cycles(self, cycles, **kwargs):
+        return self.request('advance', cycles=cycles, **kwargs)
+
+    def peek(self):
+        """A current state that leaves the alert window open for the next decision."""
+        return self.request('get_state', peek=True)
+
+    def idle(self, seconds, wake=None):
+        """Wait between requests for up to seconds, or until the wake descriptor is readable (then True).
+        The game sends nothing unprompted, so a connection that turns readable here has closed: GameClosed
+        now rather than at the next request. Bytes it did send stay buffered for the next reply."""
+        if self.closed:
+            raise GameClosed('the agent connection is closed')
+        ready = select.select([self.read_fd] if wake is None else [self.read_fd, wake], [], [], seconds)[0]
+        if self.read_fd in ready:
+            chunk = os.read(self.read_fd, 1 << 16)
+            if not chunk:
+                raise GameClosed()
+            self.buffer += chunk
+        return wake in ready
+
+    def announce(self, text, item=None):
+        """One line in the game's chat panel; the reply says whether the player can see it."""
+        return self.request('announce', text=text, **({} if item is None else dict(item=item)))
+
+    def end_game(self):
+        """The final state, at once; the game goes on with its own AI for this house."""
+        if self.closed:
+            return self.state
+        try:
+            self.state = self.request('end_game')
+            return self.state
+        finally:
+            self.close()
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        for fd in (self.read_fd, self.write_fd):
+            try:
+                os.close(fd)
+            except OSError:
+                pass  # Never opened, or closed by its owner already.
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
 
 
 def arguments(parser):

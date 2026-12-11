@@ -1,5 +1,6 @@
 #include <dunecity/CityFactionPolicy.h>
 #include <players/AIDecisionLog.h>
+#include <players/AgentSeat.h>
 /*
  *  This file is part of Dune Legacy.
  *
@@ -491,6 +492,7 @@ void BuilderBase::updateProductionProgress() {
                 }*/
 
             }
+            AgentSeat::productionPaid(this, (productionProgress - oldProgress).toDouble());
             if(currentProducedItem == Structure_RepairYard && AITelemetry::log().repairActive())
                 AITelemetry::log().repairCapitalPaid(owner->getHouseID(), (productionProgress - oldProgress).getRawValue());
             if (AITelemetry::log().enabled() && (currentProducedItem == Structure_WindTrap || currentProducedItem == Structure_NuclearPlant
@@ -1011,6 +1013,7 @@ bool BuilderBase::update() {
 
                     // inform owner of its new unit
                     newUnit->getOwner()->informWasBuilt(newUnit);
+                    AgentSeat::produced(this, newUnit, builtItemID);
                     ++placed;
                     AITelemetry::log().write(currentGame->getGameCycleCount(), owner->getHouseID(), -1, "unit_produced",
                         AITelemetry::Record().set("builder", getObjectID()).set("item", finishedItemID)
@@ -1045,6 +1048,7 @@ bool BuilderBase::update() {
     }
 
     if(upgrading == true) {
+        const auto seatUpgradeBefore = upgradeProgress;
         FixPoint totalUpgradePrice = getUpgradeCost();
         // The price is paid in equal per-tick shares over the nominal upgrade time.
         const FixPoint totalUpgradeGameTicks = 30 * 100 / 5;
@@ -1069,6 +1073,7 @@ bool BuilderBase::update() {
             upgradeProgressFromStartingCredits += payment.fromStarting;
         }
 
+        AgentSeat::buildingPaid(this, (upgradeProgress - seatUpgradeBefore).toDouble());
         if(upgradeProgress >= totalUpgradePrice) {
             upgrading = false;
             curUpgradeLev++;

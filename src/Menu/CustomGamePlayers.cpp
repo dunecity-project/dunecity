@@ -594,7 +594,7 @@ CustomGamePlayers::CustomGamePlayers(const GameInitSettings& newGameInitSettings
     } seatCols;
     seatCols.arrow = getTextureSize(pGFXManager->getUIGraphic(UI_CustomGamePlayersArrowNeutral)).x;
     seatCols.ai = std::max(entryWidth(_("open")), entryWidth(_("closed")));
-    for(const std::string& family : PlayerFactory::getAIFamilies()) {
+    for(const std::string& family : PlayerFactory::getAIFamilies(!isNetworkGameType(gameInitSettings.getGameType()))) {
         seatCols.ai = std::max(seatCols.ai, entryWidth(_(family)));
         for(const std::string& difficulty : PlayerFactory::getDifficulties(family)) {
             seatCols.difficulty = std::max(seatCols.difficulty,
@@ -810,7 +810,8 @@ CustomGamePlayers::CustomGamePlayers(const GameInitSettings& newGameInitSettings
             } else {
                 seat.selector.addSpecial(_("open"), PLAYER_OPEN);
                 seat.selector.addSpecial(_("closed"), PLAYER_CLOSED);
-                seat.selector.setFamilies();
+                // Agent profiles play only in local games.
+                seat.selector.setFamilies(PlayerFactory::getAIFamilies(!isNetworkGameType(gameInitSettings.getGameType())));
             }
             seat.selector.setOnChange(std::bind(&CustomGamePlayers::onChangePlayerDropDownBoxes, this, std::placeholders::_1, slot));
             seat.selector.aiBox.setOnClick(std::bind(&CustomGamePlayers::onClickPlayerDropDownBox, this, slot));

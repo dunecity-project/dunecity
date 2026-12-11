@@ -20,6 +20,7 @@
 
 #include <players/Player.h>
 #include <players/AIRole.h>
+#include <players/AgentSeat.h>
 
 #include <algorithm>
 #include <functional>
@@ -36,12 +37,14 @@ public:
             \param family       the AI the menus offer ("QuantBot"); empty for the human player
             \param difficulty   the difficulty label within the family; empty if it has none
             \param role         what the AI does for its house (docs/ai-roles.md)
+            \param localOnly    offered in local games only: network lobbies never list it
         */
         PlayerData( const std::string& playerclass, const std::string& name,
                     const std::function<std::unique_ptr<Player> (House*, const std::string&)>& pCreate,
                     const std::function<std::unique_ptr<Player> (InputStream&, House*)>& pLoad,
-                    const std::string& family = "", const std::string& difficulty = "", AIRole role = AIRole::Both)
-         : playerclass(playerclass), name(name), family(family), difficulty(difficulty), role(role), pCreate(pCreate), pLoad(pLoad) {
+                    const std::string& family = "", const std::string& difficulty = "", AIRole role = AIRole::Both,
+                    bool localOnly = false)
+         : playerclass(playerclass), name(name), family(family), difficulty(difficulty), role(role), localOnly(localOnly), pCreate(pCreate), pLoad(pLoad) {
         }
 
         const std::string& getPlayerClass() const {
@@ -55,6 +58,7 @@ public:
         const std::string& getFamily() const { return family; }
         const std::string& getDifficulty() const { return difficulty; }
         AIRole getRole() const { return role; }
+        bool isLocalOnly() const { return localOnly; }
 
         std::unique_ptr<Player> create(House* associatedHouse, const std::string& playername) const {
             auto pPlayer = pCreate(associatedHouse, playername);
@@ -74,6 +78,7 @@ public:
         std::string family;
         std::string difficulty;
         AIRole role;
+        bool localOnly;
         std::function<std::unique_ptr<Player>(House*, const std::string&)> pCreate;
         std::function<std::unique_ptr<Player>(InputStream&, House*)> pLoad;
     };
@@ -116,6 +121,12 @@ public:
             }
         }
 
+        // An agent profile this machine lacks (a save or setting from elsewhere) plays as the
+        // QuantBot Hard its entries create.
+        if(AgentSeat::isAgentClass(playerclass)) {
+            return getByPlayerClass("qBotHard");
+        }
+
         return nullptr;
     }
 
@@ -133,11 +144,12 @@ public:
         return -1;
     }
 
-    /// The AI families in registration order. The human player is not one.
-    static std::vector<std::string> getAIFamilies() {
+    /// The AI families in registration order. The human player is not one. Network lobbies
+    /// pass false: local-only entries (agent profiles) are not theirs to offer.
+    static std::vector<std::string> getAIFamilies(bool includeLocalOnly = true) {
         std::vector<std::string> families;
         for(const auto& data : getList()) {
-            if(!data.getFamily().empty()
+            if(!data.getFamily().empty() && (includeLocalOnly || !data.isLocalOnly())
                && std::find(families.begin(), families.end(), data.getFamily()) == families.end()) {
                 families.push_back(data.getFamily());
             }

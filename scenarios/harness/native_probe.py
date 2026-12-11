@@ -24,7 +24,7 @@ def compile_command(commands, source_name, source, obj):
     return command + ['-fno-access-control']
 
 
-def build_probe(build, include, entry, *, agent=False, rtc=False):
+def build_probe(build, include, entry, *, rtc=False):
     build = Path(build).resolve()
     subprocess.run(['python3', str(ROOT / 'scripts/check-build-deps.py'), str(build)], check=True, cwd=ROOT)
     commands = native_build_commands(build)
@@ -39,9 +39,6 @@ def build_probe(build, include, entry, *, agent=False, rtc=False):
     includes = ''.join(f'#include "{p}"\n' for p in native_probe_includes(ROOT))
     main = main[:at] + includes + f'#include "{HERE / include}"\n' + main[at:]
     overrides = {}
-    if agent:
-        from agent_seat import probe_hook_sources
-        overrides.update(probe_hook_sources(ROOT))
     if rtc:
         source = (ROOT / 'src/Network/DirectPeerConnectionLibdatachannel.cpp').read_text()
         marker = '        rtc::Configuration configuration;'

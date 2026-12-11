@@ -315,8 +315,8 @@ def prepare(root: Path, build_dir: Path, runtime_dir: Path, jobs: int = 4) -> di
     preparation_paths = [Path(__file__).resolve(), root / "scenarios/harness/run-campaign-balance.py",
                          root / "scenarios/harness/agent_seat.py", root / "scenarios/harness/source_provenance.py",
                          root / "scenarios/harness/probe_profile.py", root / "scripts/check-build-deps.py",
-                         root / "scenarios/harness/campaign-balance-probe.inc", root / "scenarios/harness/agent-seat.inc",
-                         root / "scenarios/harness/agent-seat-hooks.h", root / "scenarios/harness/robustlist-iterator-traits.inc"]
+                         root / "scenarios/harness/campaign-balance-probe.inc", root / "src/players/AgentSeat.cpp",
+                         root / "include/players/AgentSeat.h", root / "scenarios/harness/robustlist-iterator-traits.inc"]
     preparation_sources = {path.relative_to(root).as_posix() if path.is_relative_to(root) else "prepare.py": _hash(path)
                            for path in preparation_paths}
     runtime_dir.parent.mkdir(parents=True, exist_ok=True)

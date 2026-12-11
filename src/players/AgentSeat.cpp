@@ -1,5 +1,19 @@
-// Private headless simulation adapter; included only in the campaign probe main.
-#include "agent-seat-hooks.h"
+// The agent seat (include/players/AgentSeat.h): the scenario harness drives it headless, and the
+// game hosts it for llmAgent players. Compiled with -fno-access-control (src/CMakeLists.txt): it
+// reads QuantBot's, the game's and the buildings' private state.
+#include <players/AgentSeat.h>
+#include <players/AgentSeatFleet.h>
+#include <Game.h>
+#include <GameInitSettings.h>
+#include <House.h>
+#include <Map.h>
+#include <ScreenBorder.h>
+#include <sand.h>
+#include <globals.h>
+#include <players/QuantBot.h>
+#include <FileClasses/INIFile.h>
+#include <misc/FileSystem.h>
+#include <misc/fnkdat.h>
 #include <Command.h>
 #include <CommandAuthorization.h>
 #include <structures/ZoneStructure.h>
@@ -35,6 +49,166 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
+#include <algorithm>
+#include <climits>
+#include <ctime>
+#include <fstream>
+#include <limits>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+
+extern char** environ;
+
+namespace DuneCityAudit {
+FleetObservation fleet;
+
+static void censorFleetTrip(FleetHarvesterObservation& unit, Uint32 cycle) {
+    if (unit.owner<0) return;
+    auto& house=fleet.houses[unit.owner];
+    if (unit.unloadCycle>=0) {
+        ++house.tripCensored;
+        house.censoredTripCycles+=cycle-unit.unloadCycle;
+    } else {
+        ++house.unstartedCensored;
+        house.unstartedCensoredCycles+=cycle-unit.firstCycle;
+    }
+    unit.unloadCycle=-1; unit.owner=-1;
+}
+
+void observeFleet(Game& game) {
+    const Uint32 cycle=game.getGameCycleCount();
+    if (!fleet.initialized || fleet.game!=&game || fleet.map!=currentGameMap || cycle<fleet.cycle) {
+        fleet=FleetObservation{};
+        fleet.game=&game; fleet.map=currentGameMap;
+    } else if (cycle==fleet.cycle) return; // sample() can revisit the same tick.
+    const bool contiguous=fleet.initialized && cycle==fleet.cycle+1;
+    if (fleet.initialized) {
+        const Uint32 elapsed=cycle-fleet.cycle;
+        fleet.maxStep=std::max(fleet.maxStep,int64_t(elapsed));
+        if (contiguous) {
+            ++fleet.observedCycles;
+            // Left-endpoint integration of every observed tick, including bays
+            // waiting for a carryall after their cargo has become empty.
+            for (auto& house:fleet.houses) {
+                house.capitalCycles+=house.capital;
+                house.harvesterCycles+=house.harvesters;
+                house.bayCycles+=house.bays;
+                house.occupiedCycles+=house.occupied;
+                house.unloadingCycles+=house.unloading;
+            }
+        } else {
+            ++fleet.gaps; fleet.gapCycles+=elapsed;
+            for (auto& entry:fleet.harvesters) {
+                censorFleetTrip(entry.second,fleet.cycle);
+                entry.second.inBay=false;
+            }
+        }
+    }
+    for (auto& house:fleet.houses) {
+        house.harvesters=house.carryalls=house.refineries=house.repairYards=0;
+        house.bays=house.occupied=house.unloading=0;
+        house.capital=0;
+    }
+    for (const auto* unit:unitList) {
+        if (unit->getHealth()<=0) continue;
+        const int owner=unit->getOwner()->getHouseID();
+        const auto item=unit->getItemID();
+        auto& house=fleet.houses[owner];
+        if (isCarryallUnit(item)) {
+            ++house.carryalls;
+            house.capital+=game.objectData.data[item][owner].price;
+        }
+        if (!isHarvesterLikeUnit(item)) continue;
+        ++house.harvesters;
+        house.capital+=game.objectData.data[item][owner].price;
+        const auto inserted=fleet.harvesters.try_emplace(unit->getObjectID());
+        auto& seen=inserted.first->second;
+        seen.previous=!inserted.second && contiguous && seen.cycle==fleet.cycle && seen.owner==owner;
+        if (seen.owner!=owner) {
+            censorFleetTrip(seen,contiguous ? cycle : fleet.cycle);
+            seen.firstCycle=cycle;
+            seen.inBay=false;
+        }
+        seen.owner=owner; seen.cycle=cycle; seen.nowInBay=false;
+        seen.previousCargoRaw=seen.cargoRaw;
+        seen.cargoRaw=harvesterGetAmountOfSpice(unit).getRawValue();
+    }
+    for (const auto* structure:structureList) {
+        if (structure->getHealth()<=0) continue;
+        const int owner=structure->getOwner()->getHouseID();
+        auto& house=fleet.houses[owner];
+        if (structure->getItemID()==Structure_RepairYard) {
+            ++house.repairYards;
+            house.capital+=game.objectData.data[Structure_RepairYard][owner].price;
+        }
+        const auto* refinery=dynamic_cast<const Refinery*>(structure);
+        if (!refinery) continue;
+        ++house.refineries;
+        house.capital+=game.objectData.data[structure->getItemID()][owner].price;
+        auto& seen=fleet.refineries[structure->getObjectID()];
+        if (seen.owner!=owner) seen=FleetRefineryObservation{};
+        if (contiguous && seen.owner==owner && seen.cycle==fleet.cycle) {
+            seen.bayCycles+=seen.bays;
+            seen.occupiedCycles+=seen.occupied;
+            seen.unloadingCycles+=seen.unloading;
+        }
+        seen.owner=owner; seen.cycle=cycle; seen.bays=refinery->getNumBays();
+        seen.occupied=seen.unloading=0;
+        house.bays+=seen.bays;
+        for (int bay=0;bay<seen.bays;++bay) {
+            if (!refinery->extractingSpice[bay]) continue;
+            ++seen.occupied; ++house.occupied;
+            // getContainedHarvester() resolves a lazy ObjectPointer; use its
+            // stored ID and the object manager's read-only lookup instead.
+            const auto* object=game.getObjectManager().getObject(refinery->harvesters[bay].getObjectID());
+            if (!object || object->getHealth()<=0 || !isHarvesterLikeObject(object)) continue;
+            auto found=fleet.harvesters.find(object->getObjectID());
+            if (found==fleet.harvesters.end()) continue;
+            auto& unit=found->second;
+            unit.nowInBay=true;
+            if (unit.cargoRaw>0) { ++seen.unloading; ++house.unloading; }
+            // A small delivery can be fully extracted on its entry tick.
+            if (unit.cargoRaw<=0 && !(unit.previous && unit.previousCargoRaw>0)) continue;
+            if (unit.inBay) continue;
+            auto& ownerStats=fleet.houses[unit.owner];
+            if (!unit.previous) {
+                ++ownerStats.unloadCensored; // Already unloading at first sight or after a gap.
+                continue;
+            }
+            ++ownerStats.unloadStarts;
+            if (unit.unloadCycle>=0) {
+                const int64_t duration=cycle-unit.unloadCycle;
+                ++ownerStats.trips; ownerStats.tripCycles+=duration;
+                if (ownerStats.tripMin<0 || duration<ownerStats.tripMin) ownerStats.tripMin=duration;
+                ownerStats.tripMax=std::max(ownerStats.tripMax,duration);
+            } else {
+                ++ownerStats.tripLeftCensored; // No preceding observed unload start.
+                ownerStats.leftCensoredCycles+=cycle-unit.firstCycle;
+            }
+            unit.unloadCycle=cycle;
+        }
+    }
+    for (auto it=fleet.harvesters.begin();it!=fleet.harvesters.end();) {
+        if (it->second.cycle!=cycle) {
+            censorFleetTrip(it->second,contiguous ? cycle : fleet.cycle);
+            it=fleet.harvesters.erase(it);
+        } else {
+            it->second.inBay=it->second.nowInBay;
+            ++it;
+        }
+    }
+    for (auto it=fleet.refineries.begin();it!=fleet.refineries.end();)
+        if (it->second.cycle!=cycle) it=fleet.refineries.erase(it);
+        else ++it;
+    fleet.initialized=true; fleet.cycle=cycle; ++fleet.steps;
+}
+} // namespace DuneCityAudit
 
 namespace AgentSeat {
 // A deliberately small, bounded JSON value/parser for this test transport. JSON numbers are
@@ -203,34 +377,53 @@ struct SeatAudit {
     ArmyDirective directive;
 };
 static std::array<SeatAudit*,NUM_HOUSES> seatAudits{};
+static int registeredSeats=0;  // While 0 the hooks return before touching their arguments' houses.
 static SeatAudit* auditFor(const House* house) {
-    return house ? seatAudits[house->getHouseID()] : nullptr;
+    return registeredSeats && house ? seatAudits[house->getHouseID()] : nullptr;
 }
 struct AuditRegistration {
     const House* house;
     AuditRegistration(const House* owner,SeatAudit* audit):house(owner) {
-        if(auditFor(house)) throw std::runtime_error("house already has an agent seat");
-        seatAudits[house->getHouseID()]=audit;
+        if(seatAudits[house->getHouseID()]) throw std::runtime_error("house already has an agent seat");
+        seatAudits[house->getHouseID()]=audit; ++registeredSeats;
     }
-    ~AuditRegistration() { seatAudits[house->getHouseID()]=nullptr; }
+    ~AuditRegistration() { seatAudits[house->getHouseID()]=nullptr; --registeredSeats; }
 };
-inline bool versusEnabled() {
+void (*sampleProbe)(Game&)=nullptr;
+std::uint64_t (*digestProbe)(Game&)=nullptr;
+// Houses that take part: a team and at least one player (sandworm/neutral owners excluded).
+static std::vector<const House*> playingHouses(const Game& game) {
+    std::vector<const House*> houses;
+    for(int h=0;h<NUM_HOUSES;++h) {
+        const House* house=game.getHouse(h);
+        if(house && house->getTeamID()!=0 && !house->getPlayerList().empty()) houses.push_back(house);
+    }
+    return houses;
+}
+// The single team still alive, 0 while two or more teams remain, -1 if none is left.
+static int survivingTeam(const Game& game) {
+    std::set<int> teams;
+    for(const House* house:playingHouses(game)) if(house->isAlive()) teams.insert(house->getTeamID());
+    if(teams.empty()) return -1;
+    return teams.size()==1 ? *teams.begin() : 0;
+}
+bool versusEnabled() {
     const char* value=std::getenv("AGENT_SEAT_VERSUS");
     return value && value[0]=='1' && value[1]=='\0';
 }
-inline bool observerMode() {
+bool observerMode() {
     const char* value=std::getenv("AGENT_SEAT_OBSERVER");
     return value && value[0]=='1' && value[1]=='\0';
 }
 // AGENT_SEAT_LOSS_ON_LAST_BUILDING=1: the single seat loses as soon as its last building other than
 // walls and parks is destroyed, even with units left (Dune Bench 1.7.0 All against Atreides).
-inline bool lossOnLastBuildingMode() {
+static bool lossOnLastBuildingMode() {
     const char* value=std::getenv("AGENT_SEAT_LOSS_ON_LAST_BUILDING");
     return value && value[0]=='1' && value[1]=='\0';
 }
 // AGENT_SEAT_INFORMED: 1 = informed-v1 seat (army attack, retreat, auto), 2 = informed-v2
 // (army attack only, plus the cumulative wave count in partner.readiness); unset = not informed.
-inline int informedMode() {
+static int informedMode() {
     const char* value=std::getenv("AGENT_SEAT_INFORMED");
     if(!value || !*value) return 0;
     if((value[0]=='1' || value[0]=='2') && value[1]=='\0') return value[0]-'0';
@@ -238,7 +431,7 @@ inline int informedMode() {
 }
 // AGENT_SEAT_REALTIME=<speed>: the game runs on the wall clock at that multiple of normal speed
 // (0.25..8) and never waits for the agent; unset or empty keeps the paused lockstep seat.
-inline double realtimeSpeed() {
+static double realtimeSpeed() {
     const char* value=std::getenv("AGENT_SEAT_REALTIME");
     if(!value || !*value) return 0;
     char* end=nullptr;
@@ -247,7 +440,7 @@ inline double realtimeSpeed() {
     return speed;
 }
 // AGENT_SEAT_VIDEO_STRIDE: game cycles between recorded frames; default 16.
-inline Uint32 videoStride() {
+static Uint32 videoStrideSetting() {
     const char* value=std::getenv("AGENT_SEAT_VIDEO_STRIDE");
     if(!value || !*value) return 16;
     char* end=nullptr;
@@ -264,16 +457,34 @@ inline unsigned tinyPictureFor(int item) {
     if(item>=Unit_Carryall && item<=Unit_Troopers) return unsigned(item-Unit_Carryall+TinyPicture_Carryall);
     return TinyPicture_ConstructionYard;
 }
-inline std::string presetFromEnv(const char* key) {
+std::string presetFromEnv(const char* key) {
     const std::string preset=std::getenv(key) ? std::getenv(key) : "none";
     if(preset!="builder" && preset!="none" && preset!="scripted-rusher")
         throw std::runtime_error(std::string(key)+" must be builder, none or scripted-rusher");
     return preset;
 }
-inline HOUSETYPE opponentHouse(int house) {
+HOUSETYPE opponentHouse(int house) {
     if(house!=HOUSE_HARKONNEN && house!=HOUSE_ATREIDES)
         throw std::runtime_error("versus seats require Harkonnen and Atreides");
     return house==HOUSE_HARKONNEN ? HOUSE_ATREIDES : HOUSE_HARKONNEN;
+}
+Options Options::fromEnvironment() {
+    Options o;
+    o.versus=versusEnabled(); o.observer=observerMode(); o.lossOnLastBuilding=lossOnLastBuildingMode();
+    o.informed=informedMode(); o.realtime=realtimeSpeed(); o.videoStride=videoStrideSetting();
+    if(const char* path=std::getenv("AGENT_SEAT_VIDEO")) o.videoPath=path;
+    o.preset=presetFromEnv("AGENT_SEAT_PRESET"); o.opponentPreset=presetFromEnv("AGENT_SEAT_OPPONENT_PRESET");
+    if(const char* id=std::getenv("AGENT_SEAT_GAME_ID")) o.gameID=id;
+    if(const char* floor=std::getenv("AGENT_SEAT_CREDIT_FLOOR")) o.creditFloor=std::max(0,std::stoi(floor));
+    if(const char* configured=std::getenv("AGENT_SEAT_TEST_COHORT_UNITS")) {
+        if(std::string(configured)!="6" && std::string(configured)!="10")
+            throw std::runtime_error("fixed cohorts require the six/ten-unit research-only preset");
+        o.cohortUnits=std::stoi(configured);
+    }
+    if(const char* fd=std::getenv("AGENT_SEAT_READ_FD")) o.readFD=std::stoi(fd);
+    if(const char* fd=std::getenv("AGENT_SEAT_WRITE_FD")) o.writeFD=std::stoi(fd);
+    if(const char* path=std::getenv("AGENT_SEAT_LOG")) o.logPath=path;
+    return o;
 }
 static bool militaryItem(int item) {
     return isUnit(item) && !isHarvesterLikeUnit(item) && item!=Unit_Carryall && item!=Unit_MCV && item!=Unit_Sandworm;
@@ -503,13 +714,14 @@ class Session : private SeatAudit {
     House& house;
     AuditRegistration auditRegistration;
     QuantBot* partner=nullptr;
-    bool versus=versusEnabled();
-    bool observer=versus || observerMode();
-    bool lossOnLastBuilding=lossOnLastBuildingMode();
+    const Options seatOptions;
+    bool versus=seatOptions.versus;
+    bool observer=versus || seatOptions.observer;
+    bool lossOnLastBuilding=seatOptions.lossOnLastBuilding;
     // In real time the wall clock only paces cycles; each order receipt carries the cycle it was
     // applied at, so the same orders at the same cycles replay the game in lockstep.
-    const double realtime=realtimeSpeed();
-    const Uint32 videoStrideCycles=videoStride();
+    const double realtime=seatOptions.realtime;
+    const Uint32 videoStrideCycles=seatOptions.videoStride;
     std::unique_ptr<Session> opponent;
     Uint32 endCycle;
     std::string gameID, preset;
@@ -553,7 +765,7 @@ class Session : private SeatAudit {
     std::map<Uint32,bool> waiting;
     int previousCredits=0;
     bool previousFull=false, previousShort=false;
-    int creditFloor=500;
+    int creditFloor=seatOptions.creditFloor;
     Uint32 metricCycle=0;
     double metricSpice=0, metricTax=0, metricSales=0;
     double metricMilitaryPaid=0;
@@ -986,7 +1198,7 @@ class Session : private SeatAudit {
         // counters are never included in the scripted player's JSON input.
         if(scriptedRusher && cycle%MILLI2CYCLES(60000)==0 && lastScriptedSample!=cycle) {
             lastScriptedSample=cycle;
-            EliminationMatch::sample(game);
+            if(sampleProbe) sampleProbe(game);
         }
         for(const auto* s:structureList) if(s->getOwner()==&house) {
             Uint32 id=s->getObjectID();
@@ -1124,12 +1336,25 @@ class Session : private SeatAudit {
     }
     bool lostLastBuilding() const { return lossOnLastBuilding && ownedBuilding && ownBuildings()<=0; }
     std::string outcome() const {
+        if(seatOptions.hosted) {
+            // A game seat ends with its house, a team's victory or the game itself; never a deadline.
+            if(!house.isAlive()) return "lost";
+            const int survivor=survivingTeam(game);
+            if(survivor<0) return "draw";
+            if(survivor>0) return survivor==house.getTeamID() ? "won" : "lost";
+            if(game.finished) {
+                const int localTeam=pLocalHouse ? pLocalHouse->getTeamID() : 0;
+                if(localTeam!=0 && localTeam==house.getTeamID()) return game.won ? "won" : "lost";
+                return "ended";
+            }
+            return ended ? "ended" : "running";
+        }
         if(versus) {
             const bool own=house.isAlive(), other=game.getHouse(opponentHouse(house.getHouseID()))->isAlive();
             if(!own && !other) return "draw";
             if(!own || !other) return "elimination";
         } else if(observer && !game.getOutcomeHouse()) {
-            const int survivor=EliminationMatch::survivingTeam(game);
+            const int survivor=survivingTeam(game);
             if(survivor<0) return "draw";
             if(survivor>0) return survivor==house.getTeamID() ? "won" : "lost";
         }
@@ -1138,9 +1363,10 @@ class Session : private SeatAudit {
         return game.getGameCycleCount()>=endCycle ? "time_limit" : ended ? "ended" : "running";
     }
     bool hasEnded() const {
+        if(seatOptions.hosted) return ended || !house.isAlive() || game.finished || survivingTeam(game)!=0;
         if(ended || game.finished || game.getGameCycleCount()>=endCycle || lostLastBuilding()) return true;
         if(versus) return !house.isAlive() || !game.getHouse(opponentHouse(house.getHouseID()))->isAlive();
-        return observer && !game.getOutcomeHouse() && EliminationMatch::survivingTeam(game)!=0;
+        return observer && !game.getOutcomeHouse() && survivingTeam(game)!=0;
     }
     std::string seatID() const {
         return versus ? gameID+"-h"+std::to_string(house.getHouseID()) : gameID;
@@ -1151,11 +1377,25 @@ class Session : private SeatAudit {
         const std::string result=outcome();
         s["done"]=result!="running";
         s["outcome"]=versus && result=="elimination" ? (house.isAlive() ? "won" : "lost") : result;
-        Json match=Json::object(); match["deadline_seconds"]=endCycle*GAMESPEED_DEFAULT/1000.0;
-        match["remaining_seconds"]=std::max(0,int(endCycle)-int(game.getGameCycleCount()))*GAMESPEED_DEFAULT/1000.0;
-        match["objective"]=std::string("Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.")
-            +(lossOnLastBuilding ? " You lose as soon as your last building other than walls and parks is destroyed, even with units left." : "");
-        if(lossOnLastBuilding) match["loss_on_last_building"]=true;
+        Json match=Json::object();
+        if(seatOptions.hosted) {
+            match["deadline_seconds"]=Json(); match["remaining_seconds"]=Json(); match["hosted"]=true;
+            match["objective"]="Defeat every opposing house; there is no time limit and the game never waits for you.";
+            Json opponents=Json::array(), allies=Json::array();
+            for(const House* other:playingHouses(game)) if(other!=&house) {
+                Json row=Json::object();
+                row["house"]=getHouseNameByNumber(static_cast<HOUSETYPE>(other->getHouseID()));
+                row["name"]=other->getPlayerList().front()->getPlayername(); row["team"]=other->getTeamID();
+                (other->getTeamID()==house.getTeamID() ? allies : opponents).push(std::move(row));
+            }
+            match["opponents"]=std::move(opponents); match["allies"]=std::move(allies);
+        } else {
+            match["deadline_seconds"]=endCycle*GAMESPEED_DEFAULT/1000.0;
+            match["remaining_seconds"]=std::max(0,int(endCycle)-int(game.getGameCycleCount()))*GAMESPEED_DEFAULT/1000.0;
+            match["objective"]=std::string("Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.")
+                +(lossOnLastBuilding ? " You lose as soon as your last building other than walls and parks is destroyed, even with units left." : "");
+            if(lossOnLastBuilding) match["loss_on_last_building"]=true;
+        }
         s["match"]=std::move(match);
         s["digest"]=digest; s["house"]=int(house.getHouseID());
         s["map"]=Json::Array{currentGameMap->getSizeX(),currentGameMap->getSizeY()};
@@ -1469,7 +1709,7 @@ class Session : private SeatAudit {
         return result;
     }
     Json state() const {
-        const std::string digest=std::to_string(ProbeDigest::deep(game));
+        const std::string digest=digestProbe ? std::to_string(digestProbe(game)) : std::string();
         if(!versus) return seatState(digest);
         Json s=Json::object(); s["schema"]=1; s["mode"]="versus";
         s["game_id"]=gameID; s["turn_id"]=turn; s["cycle"]=game.getGameCycleCount();
@@ -1484,7 +1724,7 @@ class Session : private SeatAudit {
         return s;
     }
     Uint8 issuerID() const {
-        return observer || scriptedCohortUnits ? partner->getPlayerID() : pLocalPlayer->getPlayerID();
+        return observer || scriptedCohortUnits || seatOptions.hosted ? partner->getPlayerID() : pLocalPlayer->getPlayerID();
     }
     void command(CMDTYPE type, Uint32 id) { Command(issuerID(),type,id).executeCommand(); }
     Json editPlans(ConstructionYard* yard,const Json& o) {
@@ -1826,10 +2066,13 @@ class Session : private SeatAudit {
         Json row=Json::object(); row["text"]=text; row["item"]=item; row["cycle"]=game.getGameCycleCount();
         record("announce",row);
         bool shown=false;
-        if(!HeadlessAssets::enabled() && pGFXManager) {
+        // A game seat speaks to the people watching it or playing on its team, never to its opponents.
+        if(!HeadlessAssets::enabled() && pGFXManager
+           && (!seatOptions.hosted || game.isObserving() || (pLocalHouse && pLocalHouse->getTeamID()==house.getTeamID()))) {
             auto& chat=game.getGameInterface().getChatManager();
-            if(SDL_Texture* picture=pGFXManager->getTinyPicture(tinyPictureFor(item))) chat.addHintMessage(text,picture);
-            else chat.addChatMessage("Agent",text);
+            const std::string line=seatOptions.hosted ? seatOptions.label+": "+text : text;
+            if(SDL_Texture* picture=pGFXManager->getTinyPicture(tinyPictureFor(item))) chat.addHintMessage(line,picture);
+            else chat.addChatMessage(seatOptions.label,text);
             shown=true;
         }
         Json response=Json::object(); response["game_id"]=gameID; response["turn_id"]=turn;
@@ -1926,32 +2169,32 @@ class Session : private SeatAudit {
         }
     }
 public:
-    Session(Game& g, HOUSETYPE id, Uint32 end, bool secondary=false)
-        :game(g),house(*g.getHouse(id)),auditRegistration(&house,this),endCycle(end) {
-        gameID=std::getenv("AGENT_SEAT_GAME_ID") ? std::getenv("AGENT_SEAT_GAME_ID") : std::to_string(g.getGameInitSettings().getRandomSeed());
-        preset=presetFromEnv(secondary ? "AGENT_SEAT_OPPONENT_PRESET" : "AGENT_SEAT_PRESET");
+    Session(Game& g, HOUSETYPE id, Uint32 end, const Options& options, bool secondary=false)
+        :game(g),house(*g.getHouse(id)),auditRegistration(&house,this),seatOptions(options),endCycle(end) {
+        gameID=options.gameID.empty() ? std::to_string(g.getGameInitSettings().getRandomSeed()) : options.gameID;
+        preset=secondary ? options.opponentPreset : options.preset;
         scriptedRusher=preset=="scripted-rusher";
-        if(const char* configured=std::getenv("AGENT_SEAT_TEST_COHORT_UNITS")) {
-            if(!scriptedRusher || (std::string(configured)!="6" && std::string(configured)!="10"))
-                throw std::runtime_error("fixed cohorts require the six/ten-unit research-only preset");
-            scriptedCohortUnits=std::stoi(configured);
+        if(options.cohortUnits) {
+            if(!scriptedRusher) throw std::runtime_error("fixed cohorts require the six/ten-unit research-only preset");
+            scriptedCohortUnits=options.cohortUnits;
         }
         if(observer || scriptedCohortUnits) {
             if(!game.isObserving() || pLocalHouse || !pLocalPlayer || pLocalPlayer->getHouse())
                 throw std::runtime_error("observer seats need the houseless local observer");
-        } else if(!pLocalPlayer || pLocalPlayer->getHouse()!=&house) {
+        } else if(!options.hosted && (!pLocalPlayer || pLocalPlayer->getHouse()!=&house)) {
             throw std::runtime_error("agent seat needs the local human house");
         }
-        for(const auto& p:house.getPlayerList()) if(auto* bot=dynamic_cast<QuantBot*>(p.get())) partner=bot;
+        // A game seat's partner is its own llmAgent QuantBot.
+        for(const auto& p:house.getPlayerList()) if(auto* bot=dynamic_cast<QuantBot*>(p.get()))
+            if(!options.hosted || isAgentClass(bot->getPlayerclass())) partner=bot;
         if(!partner) throw std::runtime_error("agent seat needs its QuantBot partner");
         agentBuild=preset=="builder" || (scriptedRusher && !scriptedCohortUnits);
-        informedRevision=informedMode(); informed=informedRevision>0;
+        informedRevision=options.informed; informed=informedRevision>0;
         if(informed && (versus || secondary || !observer || scriptedRusher || !agentBuild))
             throw std::runtime_error("informed army directives need the single observer builder seat");
         if(lossOnLastBuilding && (versus || secondary)) throw std::runtime_error("the last-building loss rule needs a single seat");
         if(realtime>0 && (versus || informed || secondary))
             throw std::runtime_error("real time needs the single builder seat, not versus or informed");
-        if(const char* floor=std::getenv("AGENT_SEAT_CREDIT_FLOOR")) creditFloor=std::max(0,std::stoi(floor));
         if(scriptedRusher && (secondary || observer || (!scriptedCohortUnits && !dynamic_cast<HumanPlayer*>(pLocalPlayer))
                 || creditFloor!=0 || !game.getGameInitSettings().getGameOptions().fogOfWar))
             throw std::runtime_error("scripted-rusher needs its explicit research controller, fog and zero credit floor");
@@ -1969,7 +2212,7 @@ public:
             removedLossCounters[i]=house.getNumLostItems(i);
         }
         observe(true); alert("ready");
-        if(versus && !secondary) opponent=std::make_unique<Session>(game,opponentHouse(id),end,true);
+        if(versus && !secondary) opponent=std::make_unique<Session>(game,opponentHouse(id),end,options,true);
     }
     ~Session() {
         if(video) {
@@ -2026,7 +2269,8 @@ public:
             response["quantbot_ai_plan_building"]=getQuantBotConfig().force.aiPlanBuilding;
             response["game_id"]=gameID; response["turn_id"]=turn;
             if(versus) { response["mode"]="versus"; response["orders_per_seat_max"]=64; }
-            if(realtime>0) response["realtime_speed"]=realtime;
+            if(seatOptions.hosted) { response["hosted"]=true; response["game_speed_ms"]=game.getGameSpeed(); }
+            if(realtime>0) response["realtime_speed"]=seatOptions.hosted ? GAMESPEED_DEFAULT/double(game.getGameSpeed()) : realtime;
             return response;
         }
         if(method=="send_orders") {
@@ -2102,14 +2346,14 @@ public:
         throw std::runtime_error("unknown method");
     }
     void run() {
-        const int in=std::getenv("AGENT_SEAT_READ_FD") ? std::stoi(std::getenv("AGENT_SEAT_READ_FD")) : 0;
-        const int out=std::getenv("AGENT_SEAT_WRITE_FD") ? std::stoi(std::getenv("AGENT_SEAT_WRITE_FD")) : 1;
+        const int in=seatOptions.readFD, out=seatOptions.writeFD;
         input.reset(fdopen(in,"r")); output.reset(fdopen(out,"w"));
         if(!input || !output) throw std::runtime_error("cannot open agent transport");
-        log.open(std::getenv("AGENT_SEAT_LOG") ? std::getenv("AGENT_SEAT_LOG") : "agent-turns.jsonl",std::ios::trunc);
+        log.open(seatOptions.logPath,std::ios::trunc);
         if(!log) throw std::runtime_error("cannot create agent turn log");
         auto emit=[&](const Json& value) { auto text=value.dump(); std::fwrite(text.data(),1,text.size(),output.get()); std::fputc('\n',output.get()); if(std::fflush(output.get())!=0) throw std::runtime_error("agent transport closed"); };
-        if(const char* path=std::getenv("AGENT_SEAT_VIDEO")) {
+        if(!seatOptions.videoPath.empty()) {
+            const char* path=seatOptions.videoPath.c_str();
             SDL_GetRendererOutputSize(renderer,&videoWidth,&videoHeight);
             if(videoWidth!=960 || videoHeight!=640)
                 throw std::runtime_error("video capture requires the 960x640 viewport");
@@ -2123,10 +2367,7 @@ public:
             recordVideo();
         }
         Json initial=state(); record("state",initial); emit(initial);
-        auto serve=[&](const std::string& line) {
-            try { emit(request(Json::parse(line))); }
-            catch(const std::exception& error) { Json r=Json::object(); r["error"]=error.what(); r["game_id"]=gameID; r["turn_id"]=turn; record("rejected_request",r); emit(r); }
-        };
+        auto serve=[&](const std::string& line) { emit(answer(line)); };
         if(realtime>0) {
             snapshotCycles[0]=game.getGameCycleCount(); prepareAdvance(false);
             runRealtime(in,serve);
@@ -2140,8 +2381,358 @@ public:
         }
     }
     std::string result() const { return outcome(); }
+    // A game seat (startSeats): the first state, as run() opens a real-time seat.
+    Json begin() {
+        log.open(seatOptions.logPath,std::ios::trunc);
+        if(!log) throw std::runtime_error("cannot create agent turn log");
+        Json initial=state(); record("state",initial);
+        snapshotCycles[0]=game.getGameCycleCount(); prepareAdvance(false);
+        return initial;
+    }
+    // One request line: its response, or the error it was rejected with.
+    Json answer(const std::string& line) {
+        try { return request(Json::parse(line)); }
+        catch(const std::exception& error) {
+            Json r=Json::object(); r["error"]=error.what(); r["game_id"]=gameID; r["turn_id"]=turn;
+            record("rejected_request",r); return r;
+        }
+    }
+    void observeCycle() { observe(); }
+    bool closed() const { return ended; }          // end_game, or the bridge went away
+    bool decided() const { return hasEnded(); }    // nothing is left for the seat to play
+    void lost() { if(!ended) disconnect(); }
 };
-inline std::string run(Game& game,HOUSETYPE house,Uint32 end) {
-    Session session(game,house,end); session.run(); return session.result();
+std::string run(Game& game,HOUSETYPE house,Uint32 end,const Options& options) {
+    Session session(game,house,end,options); session.run(); return session.result();
+}
+
+// ---- Game seats -------------------------------------------------------------------------------
+// A house whose AI player is "llmAgent:<profile>" is a QuantBot (army, harvesters, defence) whose
+// construction, production and research the profile's model plays through its bridge,
+// <agent dir>/dunecity-agent.py play. The game never waits for the bridge: requests are served
+// between frames while the game runs, and orders apply at the cycle they arrive. Nothing here
+// enters a save or the lockstep; replays and network games never host a seat.
+
+struct Config {
+    std::string file, python, path;
+    std::vector<Profile> profiles;
+};
+static std::string lowered(std::string text) {
+    for(auto& c:text) c=char(std::tolower(static_cast<unsigned char>(c)));
+    return text;
+}
+static bool validProfile(const Profile& profile) {
+    if(profile.id.empty() || profile.id.size()>40 || profile.label.empty() || profile.label.size()>32) return false;
+    for(const unsigned char c:profile.id) if(!std::isalnum(c) && c!='.' && c!='_' && c!='-') return false;
+    for(const unsigned char c:profile.label) if(c<32 || c>126) return false;
+    const std::string label=lowered(profile.label);
+    return label!="quantbot" && label!="smartbot" && label!="ai player" && label!="campaign ai";
+}
+// Dune City Agents.ini, read once: [General] python and path, and one [Agent <id>] per profile.
+static const Config& config() {
+    static const Config loaded=[] {
+        Config result;
+        char tmp[FILENAME_MAX];
+        fnkdat("Dune City Agents.ini",tmp,FILENAME_MAX,FNKDAT_USER|FNKDAT_CREAT);
+        result.file=tmp;
+        const INIFile ini(result.file);
+        result.python=ini.getStringValue("General","python");
+        result.path=ini.getStringValue("General","path");
+        std::set<std::string> labels;
+        for(auto section=ini.begin();section!=ini.end();++section) {
+            const std::string name=section->getSectionName();
+            if(name.size()<7 || lowered(name.substr(0,6))!="agent ") continue;
+            Profile profile{name.substr(6),ini.getStringValue(name,"label")};
+            if(!validProfile(profile) || !labels.insert(lowered(profile.label)).second) {
+                SDL_Log("Agent seat: skipping [%s] in %s: it needs an id of letters, digits, '.', '_' or '-'"
+                        " and its own label of 1..32 characters", name.c_str(), result.file.c_str());
+                continue;
+            }
+            result.profiles.push_back(std::move(profile));
+        }
+        return result;
+    }();
+    return loaded;
+}
+const std::vector<Profile>& profiles() { return config().profiles; }
+static const Profile* profileOf(const Player& player) {
+    const std::string playerclass=player.getPlayerclass();
+    if(!isAgentClass(playerclass)) return nullptr;
+    for(const auto& profile:profiles()) if(playerClass(profile.id)==playerclass) return &profile;
+    return nullptr;
+}
+bool hostsAgents(const Game& game) {
+    if(game.isReplay() || pNetworkManager) return false;
+    for(int h=0;h<NUM_HOUSES;++h) if(const House* house=game.getHouse(h))
+        for(const auto& player:house->getPlayerList()) if(profileOf(*player)) return true;
+    return false;
+}
+
+struct Descriptor {
+    int fd=-1;
+    Descriptor()=default;
+    explicit Descriptor(int value):fd(value) {}
+    Descriptor(Descriptor&& other) noexcept:fd(std::exchange(other.fd,-1)) {}
+    Descriptor& operator=(Descriptor&& other) noexcept { if(this!=&other) { reset(); fd=std::exchange(other.fd,-1); } return *this; }
+    ~Descriptor() { reset(); }
+    void reset() { if(fd>=0) ::close(fd); fd=-1; }
+};
+// Both ends close-on-exec and at 10 or above, so the spawn's dup2 onto 3 and 4 cannot clobber one.
+static std::pair<Descriptor,Descriptor> bridgePipe() {
+    int ends[2];
+    if(::pipe(ends)!=0) throw std::runtime_error(std::string("cannot create the bridge pipes: ")+std::strerror(errno));
+    const Descriptor first(ends[0]), second(ends[1]);
+    std::pair<Descriptor,Descriptor> moved{Descriptor(::fcntl(first.fd,F_DUPFD_CLOEXEC,10)),Descriptor(::fcntl(second.fd,F_DUPFD_CLOEXEC,10))};
+    if(moved.first.fd<0 || moved.second.fd<0) throw std::runtime_error(std::string("cannot create the bridge pipes: ")+std::strerror(errno));
+    return moved;
+}
+struct SpawnActions {
+    posix_spawn_file_actions_t value;
+    SpawnActions() { posix_spawn_file_actions_init(&value); }
+    ~SpawnActions() { posix_spawn_file_actions_destroy(&value); }
+};
+struct SpawnAttributes {
+    posix_spawnattr_t value;
+    SpawnAttributes() { posix_spawnattr_init(&value); }
+    ~SpawnAttributes() { posix_spawnattr_destroy(&value); }
+};
+static void spawnCheck(int error, const std::string& what) {
+    if(error) throw std::runtime_error(what+": "+std::strerror(error));
+}
+// The bridge in its own process group, in `directory`, reading responses on fd 3 and writing
+// requests to fd 4; stdout and stderr append to `logPath`.
+static pid_t spawnBridge(const std::vector<std::string>& argv, const std::vector<std::string>& environment,
+                         const std::string& directory, const std::string& logPath, int responses, int requests) {
+    SpawnActions actions; SpawnAttributes attributes;
+    spawnCheck(posix_spawn_file_actions_addopen(&actions.value,0,"/dev/null",O_RDONLY,0),"bridge input");
+    spawnCheck(posix_spawn_file_actions_addopen(&actions.value,1,logPath.c_str(),O_WRONLY|O_CREAT|O_APPEND,0644),logPath);
+    spawnCheck(posix_spawn_file_actions_adddup2(&actions.value,1,2),"bridge output");
+    spawnCheck(posix_spawn_file_actions_adddup2(&actions.value,responses,3),"bridge pipe");
+    spawnCheck(posix_spawn_file_actions_adddup2(&actions.value,requests,4),"bridge pipe");
+#if defined(__APPLE__) || (defined(__GLIBC__) && (__GLIBC__>2 || (__GLIBC__==2 && __GLIBC_MINOR__>=29)))
+    spawnCheck(posix_spawn_file_actions_addchdir_np(&actions.value,directory.c_str()),directory);
+#endif
+    short flags=POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_SETSIGDEF|POSIX_SPAWN_SETSIGMASK;
+#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
+    flags|=POSIX_SPAWN_CLOEXEC_DEFAULT;
+#endif
+    spawnCheck(posix_spawnattr_setflags(&attributes.value,flags),"bridge attributes");
+    spawnCheck(posix_spawnattr_setpgroup(&attributes.value,0),"bridge process group");
+    sigset_t defaults, mask; sigemptyset(&defaults); sigaddset(&defaults,SIGPIPE); sigemptyset(&mask);
+    spawnCheck(posix_spawnattr_setsigdefault(&attributes.value,&defaults),"bridge signals");
+    spawnCheck(posix_spawnattr_setsigmask(&attributes.value,&mask),"bridge signals");
+    std::vector<char*> args, env;
+    for(const auto& arg:argv) args.push_back(const_cast<char*>(arg.c_str()));
+    for(const auto& entry:environment) env.push_back(const_cast<char*>(entry.c_str()));
+    args.push_back(nullptr); env.push_back(nullptr);
+    pid_t pid=-1;
+    spawnCheck(posix_spawn(&pid,argv[0].c_str(),&actions.value,&attributes.value,args.data(),env.data()),argv[0]);
+    return pid;
+}
+// The game's environment for the bridge, with the configured PATH (an app opened from the Finder
+// has only the system's) and none of the game's own library or Python overrides.
+static std::vector<std::string> bridgeEnvironment(const std::string& path) {
+    std::vector<std::string> environment;
+    std::string inherited="/usr/bin:/bin:/usr/sbin:/sbin";
+    for(char** entry=environ;entry && *entry;++entry) {
+        const std::string text(*entry), name=text.substr(0,text.find('='));
+        if(name=="PATH") inherited=text.substr(5);
+        else if(name!="PYTHONHOME" && name!="PYTHONPATH" && name!="PYTHONDONTWRITEBYTECODE" && name!="PYTHONUNBUFFERED"
+                && name!="LD_LIBRARY_PATH" && name!="LD_PRELOAD") environment.push_back(text);
+    }
+    environment.push_back("PATH="+(path.empty() ? inherited : path));
+    environment.push_back("PYTHONDONTWRITEBYTECODE=1");
+    environment.push_back("PYTHONUNBUFFERED=1");
+    return environment;
+}
+// <user dir>/agent-games/<local time>-<house>-<profile>, new for each seat.
+static std::string resultsDirectory(const std::string& houseName, const std::string& profile) {
+    char tmp[FILENAME_MAX];
+    fnkdat("agent-games",tmp,FILENAME_MAX,FNKDAT_USER|FNKDAT_CREAT);
+    const std::string root=tmp;
+    if(::mkdir(root.c_str(),0755)!=0 && errno!=EEXIST)
+        throw std::runtime_error("cannot create "+root+": "+std::strerror(errno));
+    char stamp[32]; const std::time_t now=std::time(nullptr); std::tm local{};
+    localtime_r(&now,&local); std::strftime(stamp,sizeof stamp,"%Y%m%d-%H%M%S",&local);
+    const std::string base=root+"/"+stamp+"-"+houseName+"-"+profile;
+    for(int attempt=1;;++attempt) {
+        const std::string directory=attempt==1 ? base : base+"-"+std::to_string(attempt);
+        if(::mkdir(directory.c_str(),0755)==0) return directory;
+        if(errno!=EEXIST || attempt==100) throw std::runtime_error("cannot create "+directory+": "+std::strerror(errno));
+    }
+}
+static std::string agentDirectory() {
+    if(const char* directory=std::getenv("DUNECITY_AGENT_DIR"); directory && *directory) return directory;
+    std::string data=getDuneLegacyDataDir();
+    if(!data.empty() && data.back()!='/') data+='/';
+    return data+"agent";
+}
+static void tell(Game& game, const std::string& text) {
+    SDL_Log("Agent seat: %s",text.c_str());
+    if(!HeadlessAssets::enabled() && pGFXManager) game.getGameInterface().getChatManager().addInfoMessage(text);
+}
+
+struct Bridge {
+    std::string label, results;
+    std::unique_ptr<Session> session;
+    pid_t pid=-1;
+    bool exited=false;
+    int status=0;
+    Descriptor requests, responses;  // read the bridge's requests, write its responses
+    std::string inbox, outbox, failure;
+};
+static std::vector<std::unique_ptr<Bridge>> bridges;
+
+// Close the pipes; a detached reaper gives the bridge 10 seconds to finish its report, then
+// terminates its process group and kills it after 30 seconds.
+static void release(Bridge& bridge) {
+    bridge.session.reset();  // QuantBot builds for the house again.
+    bridge.requests.reset(); bridge.responses.reset();
+    if(bridge.pid<=0 || bridge.exited) return;
+    const pid_t pid=bridge.pid;
+    std::thread([pid] {
+        for(int tick=0;tick<300;++tick) {
+            if(::waitpid(pid,nullptr,WNOHANG)!=0) return;
+            if(tick==100) ::kill(-pid,SIGTERM);
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        ::kill(-pid,SIGKILL); ::waitpid(pid,nullptr,0);
+    }).detach();
+}
+
+static void startSeat(Game& game, House& house, const Profile& profile) {
+    const auto houseID=static_cast<HOUSETYPE>(house.getHouseID());
+    const std::string houseName=getHouseNameByNumber(houseID);
+    auto bridge=std::make_unique<Bridge>();
+    bridge->label=profile.label;
+    bridge->results=resultsDirectory(houseName,profile.id);
+    Options options;
+    options.hosted=true; options.preset="builder"; options.label=profile.label;
+    options.realtime=GAMESPEED_DEFAULT/double(game.getGameSpeed());
+    options.gameID=std::to_string(game.getGameInitSettings().getRandomSeed())+"-h"+std::to_string(house.getHouseID());
+    options.logPath=bridge->results+"/agent-turns.jsonl";
+    bridge->session=std::make_unique<Session>(game,houseID,UINT32_MAX,options);
+    bridge->outbox=bridge->session->begin().dump()+"\n";
+    const Config& settings=config();
+    const std::string python=settings.python.empty() ? "/usr/bin/python3" : settings.python;
+    const std::vector<std::string> argv{python,"-B",agentDirectory()+"/dunecity-agent.py","play",
+        "--config",settings.file,"--profile",profile.id,"--house",houseName,"--game-id",options.gameID,
+        "--results",bridge->results,"--read-fd","3","--write-fd","4"};
+    auto toGame=bridgePipe(), toBridge=bridgePipe();
+    // Only the game's ends: the frame loop never blocks on the bridge.
+    for(const int fd:{toGame.first.fd,toBridge.second.fd})
+        if(::fcntl(fd,F_SETFL,::fcntl(fd,F_GETFL)|O_NONBLOCK)<0) throw std::runtime_error(std::string("bridge pipe: ")+std::strerror(errno));
+    bridge->pid=spawnBridge(argv,bridgeEnvironment(settings.path),bridge->results,bridge->results+"/bridge.log",
+                            toBridge.first.fd,toGame.second.fd);
+    bridge->requests=std::move(toGame.first); bridge->responses=std::move(toBridge.second);
+    SDL_Log("Agent seat: %s plays %s; results in %s",profile.label.c_str(),houseName.c_str(),bridge->results.c_str());
+    bridges.push_back(std::move(bridge));
+}
+
+void startSeats(Game& game) {
+    if(!hostsAgents(game)) return;
+    std::array<bool,NUM_HOUSES> seated{};
+    bool planned=game.getGameInitSettings().getGameOptions().planBuildingSites;
+    for(int h=0;h<NUM_HOUSES;++h) {
+        House* house=game.getHouse(h);
+        if(!house) continue;
+        for(const auto& player:house->getPlayerList()) {
+            if(!isAgentClass(player->getPlayerclass())) continue;
+            const Profile* profile=profileOf(*player);
+            if(!profile) {
+                tell(game,player->getPlayername()+" has no profile in Dune City Agents.ini; QuantBot plays it");
+                continue;
+            }
+            if(seated[h]) {
+                tell(game,profile->label+" cannot share a house with another agent; QuantBot plays it");
+                continue;
+            }
+            seated[h]=true;
+            if(!planned) {
+                // The agents place every building through planned sites.
+                auto options=game.gameInitSettings.getGameOptions(); options.planBuildingSites=true;
+                game.gameInitSettings.setGameOptions(options); planned=true;
+                tell(game,"Plan Building Sites is on for this game: the agents need it");
+            }
+            try { startSeat(game,*house,*profile); }
+            catch(const std::exception& error) {
+                tell(game,profile->label+" did not start ("+error.what()+"); QuantBot plays it");
+            }
+        }
+    }
+}
+
+void stopSeats() {
+    for(auto& bridge:bridges) release(*bridge);
+    bridges.clear();
+}
+
+void afterCycle(Game&) {
+    for(auto& bridge:bridges) {
+        if(!bridge->session || bridge->session->closed() || !bridge->failure.empty()) continue;
+        try { bridge->session->observeCycle(); }
+        catch(const std::exception& error) { bridge->failure=error.what(); }
+    }
+}
+
+// One frame of one bridge: read what it sent, answer complete requests while the game runs,
+// write what the pipe takes. True when the seat stops, with the reason when it failed.
+static bool pump(const Game& game, Bridge& bridge, std::string& reason) {
+    if(!bridge.failure.empty()) { reason=bridge.failure; return true; }
+    bool open=true;
+    char buffer[65536];
+    for(;;) {
+        const ssize_t got=::read(bridge.requests.fd,buffer,sizeof buffer);
+        if(got>0) { bridge.inbox.append(buffer,size_t(got)); if(bridge.inbox.size()>(1u<<20)) throw std::runtime_error("the bridge sent too much"); continue; }
+        if(got==0) { open=false; break; }
+        if(errno==EINTR) continue;
+        if(errno==EAGAIN || errno==EWOULDBLOCK) break;
+        throw std::runtime_error(std::string("bridge read failed: ")+std::strerror(errno));
+    }
+    if(!game.isGamePaused()) {
+        size_t start=0;
+        for(size_t end;!bridge.session->closed() && (end=bridge.inbox.find('\n',start))!=std::string::npos;start=end+1) {
+            if(end-start>65536) throw std::runtime_error("agent request exceeds 64 KiB");
+            bridge.outbox+=bridge.session->answer(bridge.inbox.substr(start,end-start)).dump(); bridge.outbox+='\n';
+        }
+        bridge.inbox.erase(0,start);
+    }
+    const size_t partial=bridge.inbox.size()-(bridge.inbox.rfind('\n')==std::string::npos ? 0 : bridge.inbox.rfind('\n')+1);
+    if(partial>65536) throw std::runtime_error("agent request exceeds 64 KiB");
+    while(!bridge.outbox.empty()) {
+        const ssize_t wrote=::write(bridge.responses.fd,bridge.outbox.data(),bridge.outbox.size());
+        if(wrote>0) { bridge.outbox.erase(0,size_t(wrote)); continue; }
+        if(wrote<0 && errno==EINTR) continue;
+        if(wrote<0 && (errno==EAGAIN || errno==EWOULDBLOCK)) break;
+        open=false; bridge.outbox.clear();  // EPIPE: the bridge has gone
+    }
+    if(!bridge.exited && ::waitpid(bridge.pid,&bridge.status,WNOHANG)==bridge.pid) bridge.exited=true;
+    if(bridge.session->closed()) return bridge.outbox.empty();  // end_game answered
+    if(!open || bridge.exited) {
+        bridge.session->lost();
+        if(bridge.exited && !(WIFEXITED(bridge.status) && WEXITSTATUS(bridge.status)==0))
+            reason=WIFEXITED(bridge.status) ? "its bridge exited with status "+std::to_string(WEXITSTATUS(bridge.status))
+                                            : "its bridge was stopped by signal "+std::to_string(WTERMSIG(bridge.status));
+        else reason="its bridge closed the connection";
+        return true;
+    }
+    return false;
+}
+
+void serviceFrame(Game& game) {
+    for(auto it=bridges.begin();it!=bridges.end();) {
+        Bridge& bridge=**it;
+        std::string reason;
+        bool stop;
+        try { stop=pump(game,bridge,reason); }
+        catch(const std::exception& error) { stop=true; reason=error.what(); }
+        if(!stop) { ++it; continue; }
+        const bool decided=bridge.session && bridge.session->decided();
+        SDL_Log("Agent seat: %s stopped%s%s; results in %s",bridge.label.c_str(),reason.empty() ? "" : ": ",
+                reason.c_str(),bridge.results.c_str());
+        release(bridge);
+        if(!decided) tell(game,bridge.label+" stopped"+(reason.empty() ? std::string() : " ("+reason+")")+"; QuantBot plays on");
+        it=bridges.erase(it);
+    }
 }
 } // namespace AgentSeat

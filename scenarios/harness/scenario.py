@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -332,6 +333,36 @@ def realtime_seat(build, out):
     (out / 'realtime' / 'summary.json').write_text(json.dumps(dict(final, lag_cycles=lags), indent=2) + '\n')
 
 
+def hosted_seat(build, out):
+    """The game hosts a configured agent profile: its bridge plays the house's builds while the game runs
+    and reports the game when it ends; a game with an agent seat records no replay."""
+    out = out / 'hosted'
+    env = profile_env(out, 'dunecity')
+    profile = out / 'profile'
+    command = ' '.join(shlex.quote(part) for part in (sys.executable, '-B', str(HERE / 'scripted-agent.py')))
+    (profile / 'Dune City Agents.ini').write_text(f'[General]\npython = {sys.executable}\n\n[Agent scenario]\n'
+                                                  f'label = Scenario Agent\nengine = command\ncommand = {command}\n')
+    env['DUNECITY_AGENT_DIR'] = str(HERE)
+    binary = build_probe(build, 'hosted-agent-probe.inc', 'runHostedAgentProbe')
+    with (out / 'run.log').open('w') as log:
+        subprocess.run([str(binary), '--window', '--showlog', '--non-interactive'], cwd=out, env=env,
+                       stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
+    if 'SCENARIO_PASS:' not in (out / 'run.log').read_text(errors='replace'):
+        raise AssertionError(f'The hosted agent game did not complete its assertions: {out / "run.log"}')
+    reports = list((profile / 'agent-games').glob('*/score.json'))
+    if len(reports) != 1:
+        raise AssertionError(f'The hosted game left {len(reports)} agent reports, not one')
+    results = reports[0].parent
+    if 'Traceback' in (results / 'bridge.log').read_text(errors='replace'):
+        raise AssertionError(f'The bridge failed: {results / "bridge.log"}')
+    score = json.loads(reports[0].read_text())
+    if score['activation']['placed_buildings'] <= 0:
+        raise AssertionError(f"The bridge's report counts {score['activation']['placed_buildings']} placed buildings")
+    if (profile / 'replay' / 'auto.rpl').exists():
+        raise AssertionError('A game with an agent seat recorded a replay')
+    discard_profile_assets(profile)
+
+
 def dunecity_sit(build, out):
     from agent_seat import Game
     spec = 'size=64,base=medium,army=0,city=1,seed=7301,tech=9,credits=3000,symmetric=1'
@@ -399,6 +430,7 @@ def main():
         informed_seat(build, out)
         last_building_loss(build, out)
         realtime_seat(build, out)
+        hosted_seat(build, out)
     elif args.scenario == 'dunecity_sit':
         dunecity_sit(build, out)
     else:

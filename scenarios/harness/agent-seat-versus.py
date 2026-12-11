@@ -668,7 +668,7 @@ def run_match(args, *, game_factory=None, invoke_fn=None, client_factory=None):
                 from agent_seat_minimax import MiniMaxClient
                 client = (client_factory or MiniMaxClient.from_environment)(args.minimax_budget)
                 for seat in minimax:
-                    seat.args.minimax_client = client
+                    seat.args.api_client = client
             phase = 'native_failure'
             if args.prebuilt_probe:
                 setup['native_probe_sha256'] = file_sha256(args.prebuilt_probe)

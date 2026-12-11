@@ -12,6 +12,9 @@ snapshot and applied cycle, so a lockstep game can replay the run exactly.
 Every landed decision appears in the game's chat panel. With --spectate (the default) the game
 renders at 960x640 and http://HOST:PORT/ streams it next to the decision feed.
 
+dunecity-agent play runs the same seat in a game a player started (play_hosted): the game spawns it
+for a house whose AI is an LLM agent profile and talks to it over two inherited descriptors.
+
 Example, from the staging checkout:
   python3 scenarios/harness/agent-seat-live.py --results /tmp/live-relay --mode relay
 """
@@ -41,7 +44,7 @@ _spec = importlib.util.spec_from_file_location('_agent_seat_live_loop', HERE / '
 loop = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(loop)
 
-from agent_seat import FRAME_HEIGHT, FRAME_WIDTH  # noqa: E402  (after the harness path is set)
+from agent_seat import FRAME_HEIGHT, FRAME_WIDTH, GameClosed  # noqa: E402  (after the harness path is set)
 
 CYCLES_PER_SECOND = 62.5  # GAMESPEED_DEFAULT: 16 ms per game cycle at normal speed.
 ERRORS = (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired)
@@ -50,6 +53,7 @@ COUNTS = ('decisions', 'timeouts', 'errors', 'discarded', 'skipped_starts', 'age
           'accepted_orders', 'rejected_orders', 'automatic_orders')
 PLAN_REFRESH_DECISIONS = 5
 FAILURE_STREAK = 3
+STOP_GRACE_SECONDS = 1.5  # A model call still running when play stops gets this long; then it is abandoned.
 CHAT_CHARACTERS = 96  # One chat line across the 960-pixel view; the spectator feed keeps the full text.
 
 PAGE = """<!doctype html>
@@ -241,6 +245,8 @@ class Seat:
         self.reasons, self.tokens = Counter(), Counter()
         self.thinks, self.lags = [], []
         self.failed_in_row, self.failure = 0, None
+        # A hosted game (AttachedGame.idle) is watched while the seat waits; a finished call wakes the wait.
+        self.wake = os.pipe() if hasattr(game, 'idle') else None
         self.report_file = game.results / 'report.md'
         self.report_file.write_text('# Game management report (real time)\n\n')
 
@@ -268,10 +274,21 @@ class Seat:
             elif not relay and not self.running:
                 self.start()
             left = max(0.0, (min(next_poll, next_start) if relay else next_poll) - time.monotonic())
-            if self.running:
-                wait(list(self.running), timeout=left, return_when=FIRST_COMPLETED)
-            else:
-                time.sleep(left)
+            self.idle(left)
+
+    def idle(self, seconds):
+        """Until the next poll or start, or until a model call lands. A hosted game that closes the agent
+        connection meanwhile ends the wait at once with GameClosed."""
+        if self.wake is not None:
+            if self.game.idle(seconds, self.wake[0] if self.running else None):
+                os.read(self.wake[0], 1 << 12)  # One byte per finished call: a read drains them all.
+        elif self.running:
+            wait(list(self.running), timeout=seconds, return_when=FIRST_COMPLETED)
+        else:
+            time.sleep(seconds)
+
+    def woken(self, _future):
+        os.write(self.wake[1], b'.')  # Never closed: an abandoned call may finish after play.
 
     def start(self):
         snapshot = self.game.get_state()
@@ -294,6 +311,8 @@ class Seat:
                                   standing=scratch)
         self.running[future] = dict(agent=self.started, state=snapshot, began=time.monotonic(),
                                     deciding=len(self.running) + 1)
+        if self.wake is not None:
+            future.add_done_callback(self.woken)
 
     def land(self, future):
         job = self.running.pop(future)
@@ -379,32 +398,32 @@ class Seat:
         return state
 
     def stop(self):
-        """End the model calls still running: their replies could no longer land."""
-        while self.running:
-            for process in list(loop.AGENT_PROCESSES):
-                if process.poll() is None:
-                    try:
-                        os.killpg(process.pid, signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
-            done, _ = wait(list(self.running), timeout=0.5)  # A call still being prepared is caught next round.
-            for future in done:
-                job = self.running.pop(future)
-                self.count['discarded'] += 1
-                self.write(dict(agent=job['agent'], kind='discarded', snapshot_turn=job['state']['turn_id'],
-                                snapshot_cycle=job['state']['cycle'], think_seconds=round(time.monotonic() - job['began'], 3),
-                                text='the game ended first'))
+        """End the model calls still running: their replies could no longer land. Model processes get
+        SIGTERM, then SIGKILL after the grace; a direct API call cannot be stopped, so it is abandoned
+        after the grace and its thread ends at its own timeout."""
+        loop.end_agent_processes(signal.SIGTERM)
+        done, abandoned = wait(list(self.running), timeout=STOP_GRACE_SECONDS)
+        now = time.monotonic()
+        for future in [*done, *abandoned]:
+            job = self.running.pop(future)
+            self.count['discarded'] += 1
+            self.write(dict(agent=job['agent'], kind='discarded', snapshot_turn=job['state']['turn_id'],
+                            snapshot_cycle=job['state']['cycle'], think_seconds=round(now - job['began'], 3),
+                            text='the game ended first'))
+        loop.end_agent_processes(signal.SIGKILL)
 
     def finish(self, interrupted):
         self.stop()
-        if interrupted:
-            final = self.game.state  # A request cut short by Ctrl-C leaves the transport unusable.
-        else:
+        if not interrupted:
             try:
                 final = self.game.end_game()
             except loop.NativeShutdownError as error:
                 final = error.final_state
                 final['native_shutdown_failure'] = dict(message=str(error), returncode=self.game.process.returncode)
+            except GameClosed:
+                interrupted = True  # The game went away first.
+        if interrupted:
+            final = self.game.state  # A request cut short leaves the transport unusable: the last state seen.
         standing = self.standing.context() if self.standing is not None else []
         with self.report_file.open('a') as report:
             report.write(self.reporter.render(final, self.notes, standing, self.goals, final=True) + '\n')
@@ -434,7 +453,10 @@ class Seat:
             refineries_start=start['refineries'], refineries_end=end['refineries'],
             buildings_placed=final['activation']['placed_buildings'], fighting=self.reporter.metrics)
         self.game.close()  # The score follows the flushed native recording.
-        (self.game.results / 'score.json').write_text(json.dumps(final, indent=2) + '\n')
+        # Whole or absent: the hosted scenario polls for this file.
+        score = self.game.results / 'score.json'
+        score.with_name('.score.json.tmp').write_text(json.dumps(final, indent=2) + '\n')
+        os.replace(score.with_name('.score.json.tmp'), score)
         self.feed.update(phase='ended', seconds=final['seconds'], outcome=final['outcome'], result=final['result'],
                          thinking=[], **self.count)
         return final
@@ -463,7 +485,8 @@ class Seat:
         self.log.flush()
 
 
-def main():
+def build_parser():
+    """This script's options; dunecity-agent play starts from the same defaults."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     loop.arguments(parser)
     live = parser.add_argument_group('real time')
@@ -482,12 +505,107 @@ def main():
     live.add_argument('--announce', action=argparse.BooleanOptionalAction, default=True,
                       help="show each decision in the game's chat panel")
     agent = parser.add_argument_group('agent')
-    agent.add_argument('--engine', choices=('omp', 'claude', 'codex'), default='omp')
-    agent.add_argument('--model', help='OMP defaults to openai-codex/gpt-6.1-sol')
+    agent.add_argument('--engine', choices=('omp', 'claude', 'codex', 'anthropic', 'openai'), default='omp',
+                       help='anthropic and openai call the API with ANTHROPIC_API_KEY or OPENAI_API_KEY')
+    agent.add_argument('--model', help='OMP defaults to openai-codex/gpt-6.1-sol; anthropic and openai need one')
+    agent.add_argument('--base-url', help='openai: an OpenAI-compatible endpoint instead of https://api.openai.com/v1')
     agent.add_argument('--effort', choices=('auto', 'low', 'medium', 'high'), default='low')
     agent.add_argument('--command', help="Decision command instead of an engine, as in agent-seat-loop.py; '{model}' expands")
     agent.add_argument('--strategy', choices=('direct', 'standing'), default='standing')
     parser.set_defaults(minutes=20)
+    return parser
+
+
+class Hangup:
+    """dunecity-agent play: the game sends SIGTERM when it goes away. While the seat plays, the signal
+    raises GameClosed in this thread, as end of file would; once play stops it is ignored, so the score
+    is always written."""
+    def __init__(self):
+        self.armed = True
+        signal.signal(signal.SIGTERM, self.received)
+
+    def received(self, *_):
+        if self.armed:
+            self.armed = False
+            raise GameClosed('the game stopped the agent')
+
+    def disarm(self):
+        self.armed = False
+
+
+def run(args, game, feed, think, settle=None):
+    """Play the seat until the game ends, end it and write score.json beside live-turns.jsonl and report.md.
+    Ctrl-C, or the game going away, ends play as interrupted, from the last state seen; settle(seat) runs
+    as soon as play stops. Returns the seat and the final state."""
+    relay = args.mode == 'relay'
+    # No with block: leaving one would wait for a direct API call, which cannot be stopped.
+    pool = ThreadPoolExecutor(max_workers=args.max_agents if relay else 1, thread_name_prefix='planner')
+    try:
+        with (game.results / 'live-turns.jsonl').open('w') as log:
+            seat = Seat(args, game, feed, pool, log, think)
+            interrupted = False
+            try:
+                try:
+                    seat.play()
+                finally:
+                    if settle is not None:
+                        settle(seat)
+            except KeyboardInterrupt:
+                interrupted = True
+                print('Interrupted: ending the game.', flush=True)
+            except GameClosed as error:
+                interrupted = True
+                print(f'Stopping: {error}.', flush=True)
+            finally:
+                seat.stop()
+            return seat, seat.finish(interrupted)
+    finally:
+        pool.shutdown(wait=False)
+
+
+def play_hosted(args, game):
+    """dunecity-agent play: the seat of a game a player started, until that game ends or goes away.
+
+    args come from build_parser() defaults plus the profile (engine, model, effort, mode, think_seconds,
+    poll_seconds, command, api_client) and house, profile and label; game is an agent_seat.AttachedGame.
+    The game names the opponents and has no deadline; nothing is rendered or served. Returns the final
+    state; score.json, live-turns.jsonl and report.md land in game.results."""
+    args.spectate, args.announce, args.management_report = False, True, True
+    args.observation_detail, args.planning_guidance = 6, 'hosted'
+    args.speed = float(game.capabilities['realtime_speed'])
+    os.environ.pop('AGENT_SEAT_MODEL_CLOCK', None)
+    relay = args.mode == 'relay'
+    think = args.relay_interval * args.max_agents if relay else args.think_seconds
+    setup = dict(harness='dunecity-agent', hosted=True, game_id=game.game_id, house=args.house,
+                 profile=getattr(args, 'profile', None), label=getattr(args, 'label', None), mode=args.mode,
+                 speed=args.speed, game_speed_ms=game.capabilities.get('game_speed_ms'), think_limit_seconds=think,
+                 relay_interval_seconds=args.relay_interval if relay else None, max_agents=args.max_agents if relay else 1,
+                 agent='command' if args.command else f'{args.engine} {args.model or "default model"}',
+                 engine='command' if args.command else args.engine, model=args.model, effort=args.effort,
+                 strategy=args.strategy, poll_seconds=args.poll_seconds, plan_refresh_decisions=PLAN_REFRESH_DECISIONS,
+                 observation_detail=6, planning_guidance='hosted', management_report=True,
+                 live_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                 loop_sha256=hashlib.sha256((HERE / 'agent-seat-loop.py').read_bytes()).hexdigest())
+    hangup = Hangup()
+
+    def settle(seat):
+        hangup.disarm()
+        if seat.failure is not None:
+            print(f"Stopped after {FAILURE_STREAK} failed replies; the last: {seat.failure['type']}: "
+                  f"{seat.failure['message']}", flush=True)
+            try:
+                game.announce(f'stopped after {FAILURE_STREAK} failed replies; QuantBot plays on')
+            except (ValueError, GameClosed):
+                pass  # Only the chat line is lost.
+
+    try:
+        return run(args, game, Feed(setup, False), think, settle)[1]
+    finally:
+        hangup.disarm()
+
+
+def main():
+    parser = build_parser()
     args = parser.parse_args()
     if args.preset != 'builder' or args.informed:
         parser.error('real time plays the plain builder seat: --preset builder without --informed')
@@ -503,8 +621,18 @@ def main():
         parser.error('--poll-seconds must be 0.2..10')
     if not 1 <= args.fps <= 30:
         parser.error('--fps must be 1..30')
+    if args.base_url and args.engine != 'openai':
+        parser.error('--base-url belongs to --engine openai')
     if args.engine == 'omp' and not args.model and not args.command:
         args.model = 'openai-codex/gpt-6.1-sol'
+    if args.engine in ('anthropic', 'openai') and not args.command:
+        if not args.model:
+            parser.error(f'--engine {args.engine} needs --model')
+        from agent_seat_api import client_from_environment
+        try:
+            args.api_client = client_from_environment(args.engine, args.base_url)
+        except (RuntimeError, ValueError) as error:
+            parser.error(str(error))
     args.management_report, args.observation_detail, args.planning_guidance = True, 6, 'tuned'
     # The shared model clock spaces every call 10 s apart behind one lock; relay planners must overlap.
     os.environ.pop('AGENT_SEAT_MODEL_CLOCK', None)
@@ -527,21 +655,10 @@ def main():
               flush=True)
     stride = max(1, round(CYCLES_PER_SECOND * args.speed / args.fps))
     with loop.game_from_args(args, realtime=args.speed, spectate=args.spectate,
-                             video_stride=stride if args.spectate else None) as game, \
-            ThreadPoolExecutor(max_workers=args.max_agents if relay else 1, thread_name_prefix='planner') as pool, \
-            (game.results / 'live-turns.jsonl').open('w') as log:
+                             video_stride=stride if args.spectate else None) as game:
         feed.frames = game.frames
         setup.update(game_id=game.state['game_id'], video_stride_cycles=stride if args.spectate else None)
-        seat = Seat(args, game, feed, pool, log, think)
-        interrupted = False
-        try:
-            seat.play()
-        except KeyboardInterrupt:
-            interrupted = True
-            print('Interrupted: ending the game.', flush=True)
-        finally:
-            seat.stop()
-        final = seat.finish(interrupted)
+        seat, final = run(args, game, feed, think)
     card = final['scorecard']
     print(json.dumps(dict(result=final['result'], outcome=final['outcome'], seconds=final['seconds'],
                           execution_status=final['execution_status'], decisions=card['decisions'],

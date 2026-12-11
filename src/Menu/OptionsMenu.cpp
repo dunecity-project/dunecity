@@ -147,8 +147,9 @@ OptionsMenu::OptionsMenu() : MenuBase()
         if(playerData == nullptr) {
             continue;
         }
-        // The campaign AI owns its house: Builders and Fighters only help another player.
-        if(playerData->getRole() != AIRole::Both) {
+        // The campaign AI owns its house: Builders and Fighters only help another player. Agent
+        // profiles are chosen per game, never as every mission's opponent.
+        if(playerData->getRole() != AIRole::Both || playerData->isLocalOnly()) {
             continue;
         }
         const std::string& playerClass = playerData->getPlayerClass();

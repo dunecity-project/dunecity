@@ -17,7 +17,7 @@ from agent_seat import trace_path
 
 DEFAULT_OUTPUT = Path('/Users/stefan/Documents/projects/outputs/agent-seat-dataset')
 VERSION = 1
-CYCLE_SECONDS = .016  # Native cycleTime in agent-seat.inc.
+CYCLE_SECONDS = .016  # Native cycleTime in src/players/AgentSeat.cpp.
 TABLES = ('games', 'decisions', 'orders', 'build_order', 'unparsed')
 IMPORTER_SHA = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 # These descriptions are also the exported schema; unknown values stay null.

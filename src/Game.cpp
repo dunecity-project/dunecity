@@ -77,6 +77,7 @@ std::mutex Game::performanceLogMutex;
 #include <players/QuantBot.h>
 #include <players/QuantBotConfig.h>
 #include <players/PlayerFactory.h>
+#include <players/AgentSeat.h>
 
 #include <CommandBufferPolicy.h>
 
@@ -670,6 +671,7 @@ void Game::reconcileTransportContainment() {
     The destructor frees up all the used memory.
 */
 Game::~Game() {
+    AgentSeat::stopSeats();
     MacTrackpad::setMapArea(nullptr);
     achievements::AchievementManager::instance().end();
     // No path task can be outstanding here -- runBatch joins before returning --
@@ -4197,6 +4199,7 @@ void Game::runMainLoop() {
                     throw;
                 }
                 const Uint64 simEnd = SDL_GetPerformanceCounter();
+                AgentSeat::afterCycle(*this);
                 const double simMs = getElapsedMs(simStart, simEnd);
                 
                 // Update exponential moving average (0.9/0.1 split ≈ 10-tick average)
@@ -4249,6 +4252,8 @@ void Game::runMainLoop() {
             }
         }
         
+        AgentSeat::serviceFrame(*this);
+
         // PHASE 1.3: DETECT GUARDRAIL TRIPS & REQUEST LOWER BUDGET
         if(cyclesExecuted >= kMaxCyclesPerFrame) {
             cycleGuardrailTrips++;
@@ -4533,6 +4538,7 @@ void Game::initializeGameLoop() {
     initializeReplay();
     initializeNetwork();
     musicPlayer->changeMusic(MUSIC_PEACE);
+    AgentSeat::startSeats(*this);
 }
 
 void Game::renderFrame() {
@@ -4748,7 +4754,8 @@ void Game::updateGameState() {
 void Game::initializeReplay() {
     if(bReplay) {
         cmdManager.setReadOnly(true);
-    } else {
+    } else if(!AgentSeat::hostsAgents(*this)) {
+        // A game with agent seats records no replay: their orders bypass the command list.
         char tmp[FILENAME_MAX];
         fnkdat("replay/auto.rpl", tmp, FILENAME_MAX, FNKDAT_USER | FNKDAT_CREAT);
         const std::string replayname(tmp);

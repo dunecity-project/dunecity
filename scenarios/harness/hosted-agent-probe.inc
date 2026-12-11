@@ -1,0 +1,117 @@
+// A configured agent profile plays inside the game: the AI player lists offer it in local games
+// only, starting the game starts its bridge (dunecity-agent.py play) and turns on Plan Building
+// Sites, the bridge's orders place a real building while the game runs at its own pace, and the
+// bridge reports the game once it ends. scenario.py writes the profile, a scripted decision command.
+#include <Game.h>
+#include <GameInitSettings.h>
+#include <House.h>
+#include <misc/fnkdat.h>
+#include <mod/ModManager.h>
+#include <players/AgentSeat.h>
+#include <players/PlayerFactory.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace HostedAgentProbe {
+
+void require(bool ok, const std::string& why) {
+    if(!ok) {
+        SDL_Log("HOSTED_AGENT_FAIL: %s", why.c_str());
+        throw std::runtime_error(why);
+    }
+}
+
+bool offered(bool includeLocalOnly) {
+    const auto families = PlayerFactory::getAIFamilies(includeLocalOnly);
+    return std::find(families.begin(), families.end(), "Scenario Agent") != families.end();
+}
+
+/// Whether a bridge has written its game's score.json under <user dir>/agent-games.
+bool reported() {
+    char tmp[FILENAME_MAX];
+    fnkdat("agent-games", tmp, FILENAME_MAX, FNKDAT_USER);
+    std::error_code error;
+    for(const auto& entry : std::filesystem::directory_iterator(tmp, error))
+        if(std::filesystem::exists(entry.path() / "score.json", error)) return true;
+    return false;
+}
+
+double millisecondsSince(std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+} // namespace HostedAgentProbe
+
+int runHostedAgentProbe() {
+    using namespace HostedAgentProbe;
+    const auto& profiles = AgentSeat::profiles();
+    require(profiles.size() == 1 && profiles.front().id == "scenario" && profiles.front().label == "Scenario Agent",
+            "Dune City Agents.ini did not yield the scenario profile");
+    const std::string agentClass = AgentSeat::playerClass("scenario");
+    const auto* choice = PlayerFactory::getByPlayerClass(agentClass);
+    require(choice && choice->getPlayerClass() == agentClass && choice->getName() == "Scenario Agent",
+            "The profile is not an AI player choice");
+    require(offered(true) && !offered(false), "Local games must offer the profile and network games must not");
+    const auto* removed = PlayerFactory::getByPlayerClass(AgentSeat::playerClass("removed"));
+    require(removed && removed->getPlayerClass() == "qBotHard", "A removed profile does not load as QuantBot Hard");
+
+    require(ModManager::instance().setActiveMod("dunecity"), "Missing dunecity mod");
+    auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+    options.concreteRequired = false; options.fogOfWar = false; options.planBuildingSites = false;
+    settings.gameOptions.gameSpeed = GAMESPEED_MIN;  // eight times normal speed, the seat's real time
+    std::string map = "[BASIC]\nVersion=2\nWinFlags=3\nLoseFlags=1\nTechLevel=8\n[MAP]\nSizeX=32\nSizeY=32\n";
+    for(int y = 0; y < 32; ++y) { char row[16]; std::snprintf(row, sizeof(row), "%03d=", y); map += row + std::string(32, '%') + "\n"; }
+    map += "[Harkonnen]\nCredits=5000\n[Atreides]\nCredits=5000\n[UNITS]\nID001=Harkonnen,MCV,256,1023,64,Guard\n";
+    GameInitSettings init("hosted-agent.ini", map, true, options);
+    init.randomSeed = 42;
+    GameInitSettings::HouseInfo human(HOUSE_HARKONNEN, 1);
+    human.addPlayerInfo({settings.general.playerName, "HumanPlayer"});
+    init.addHouseInfo(human);
+    GameInitSettings::HouseInfo agentHouse(HOUSE_ATREIDES, 2);
+    agentHouse.addPlayerInfo({"Scenario Agent", agentClass});
+    init.addHouseInfo(agentHouse);
+
+    auto game = std::make_unique<Game>();
+    currentGame = game.get();
+    game->bReplay = true;  // Private fixture, never a public match-analytics sample.
+    game->initGame(init);
+    game->bReplay = false;
+    game->initializeGameLoop();  // starts the seat's bridge
+    require(game->getGameInitSettings().getGameOptions().planBuildingSites, "The seat did not turn on Plan Building Sites");
+    House* agent = game->getHouse(HOUSE_ATREIDES);
+    require(agent->placeStructure(NONE_ID, Structure_ConstructionYard, 4, 4, true, true) != nullptr,
+            "Could not place the agent's Construction Yard");
+
+    // The game's own pace, a cycle every game-speed milliseconds with the seat served between frames:
+    // the game never waits for the bridge. The scripted agent's first choice is a Windtrap.
+    const auto started = std::chrono::steady_clock::now();
+    Uint32 cycles = 0;
+    while(agent->getNumItems(Structure_WindTrap) == 0) {
+        require(millisecondsSince(started) < 90000, "The agent placed no Windtrap in 90 seconds (12 game minutes)");
+        for(const auto due = Uint32(millisecondsSince(started) / game->getGameSpeed()); cycles < due; ++cycles) {
+            game->updateGameState();
+            AgentSeat::afterCycle(*game);
+        }
+        AgentSeat::serviceFrame(*game);
+        SDL_Delay(1);
+    }
+    SDL_Log("HOSTED_AGENT_BUILDING: cycle=%u wall_ms=%.0f", game->getGameCycleCount(), millisecondsSince(started));
+
+    game->finished = true;  // The seat tells its bridge the game is over; the bridge reports it.
+    const auto ended = std::chrono::steady_clock::now();
+    while(!reported()) {
+        require(millisecondsSince(ended) < 30000, "The bridge wrote no score.json within 30 seconds of the game's end");
+        AgentSeat::serviceFrame(*game);
+        SDL_Delay(5);
+    }
+    game.reset(); currentGame = nullptr; pLocalHouse = nullptr; pLocalPlayer = nullptr;
+    SDL_Log("SCENARIO_PASS: hosted_agent");
+    return MENU_QUIT_DEFAULT;
+}

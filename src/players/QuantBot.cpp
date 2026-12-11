@@ -17,6 +17,7 @@
 
 #include "QuantBotInternal.h"
 #include <dunecity/HospitalCare.h>
+#include <players/AgentSeat.h>
 
 using QuantBotInternal::mobileCombatItem;
 
@@ -810,6 +811,7 @@ void QuantBot::update() {
     // actually takes, at the unchanged cadence, before the phase split. Nothing
     // about which cycles a house evaluates on has changed.
     updateArmyPosture();
+    AgentSeat::commandArmy(this);
 
     if (phased) {
         if (phasedBuildDue) {
@@ -823,7 +825,7 @@ void QuantBot::update() {
                 fighterPass();
             }
             else if (buildTimer <= 0) {
-                build(militaryValue);
+                if (AgentSeat::ownsBuild(this)) fighterPass(); else build(militaryValue);
             }
             else {
                 buildTimer -= AIUPDATEINTERVAL;
@@ -885,8 +887,8 @@ void QuantBot::update() {
     checkAllUnits();
     if (!rushGarrisons) updateZoneGarrisons();
     // Redevelopment orders: placed at their site or lost, then their effect on the lots read.
-    updateRedevelopmentOrders();
-    keepParkPassages();
+    if (!AgentSeat::ownsBuild(this)) updateRedevelopmentOrders();
+    if (!AgentSeat::ownsBuild(this)) keepParkPassages();
     // After this pass's unit orders: whoever ended up idle on a planned site is asked off it.
     if (!fighterOnly()) keepPlannedSitesClear();
 
@@ -898,7 +900,7 @@ void QuantBot::update() {
 			fighterPass();
 		}
 		else if (buildTimer <= 0) {
-			build(militaryValue);
+			if (AgentSeat::ownsBuild(this)) fighterPass(); else build(militaryValue);
 		}
 		else {
 			buildTimer -= AIUPDATEINTERVAL;
@@ -921,7 +923,7 @@ void QuantBot::update() {
 	// A Fighter never builds city zones or services.
 	if (!fighterOnly()) {
 		if (cityBuildTimer <= 0) {
-			manageCityBuilding();
+			if (!AgentSeat::ownsBuild(this)) manageCityBuilding();
 			cityBuildTimer = AIUPDATEINTERVAL * 10;
 		} else {
 			cityBuildTimer -= AIUPDATEINTERVAL;
@@ -931,6 +933,7 @@ void QuantBot::update() {
 
 
 uint64_t QuantBot::traceDecision(const std::string& event, AITelemetry::Record details) const {
+    AgentSeat::commanderDecision(this, event, details);
     // Campaign attack timing and wave sizes also go to the ordinary game log, so one game can
     // be read start to finish without telemetry: the map trigger, each house's opening, every
     // wave with its cap, and (once a minute) why a house is not attacking.
@@ -1031,6 +1034,7 @@ void QuantBot::onHostileStructureDestroyed(Uint32 itemID, Uint32 originalHouseID
 }
 
 void QuantBot::onDamage(const ObjectBase* pObject, int damage, Uint32 damagerID) {
+    AgentSeat::damage(this, pObject, damage);
 	// Switched off: no repairs, no defence response (both would be orders).
 	if (switchedOff()) return;
     QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());

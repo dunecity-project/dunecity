@@ -536,6 +536,26 @@ if(IOS)
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 endif()
 
+# The agent seat (include/players/AgentSeat.h) lets a model play a house's building in a local
+# game through a Python bridge the game spawns: desktop macOS and Linux only. The seat reads the
+# game's and QuantBot's private state, so its one file drops C++ access control. The bridge ships
+# beside the game data as <data dir>/agent; an edit to it must re-run that packaging.
+set(DUNECITY_WITH_AGENT_SEAT OFF)
+if((APPLE AND NOT IOS) OR (UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN))
+    set(DUNECITY_WITH_AGENT_SEAT ON)
+    target_sources(dunecity PRIVATE ${CMAKE_SOURCE_DIR}/src/players/AgentSeat.cpp)
+    set_source_files_properties(${CMAKE_SOURCE_DIR}/src/players/AgentSeat.cpp
+        PROPERTIES COMPILE_FLAGS "-fno-access-control")
+    target_compile_definitions(dunecity PRIVATE DUNECITY_AGENT_SEAT)
+    set(AGENT_BRIDGE_DIR "${CMAKE_SOURCE_DIR}/scenarios/harness")
+    file(GLOB AGENT_BRIDGE_FILES CONFIGURE_DEPENDS
+        "${AGENT_BRIDGE_DIR}/agent-seat-*" "${AGENT_BRIDGE_DIR}/agent_seat*.py"
+        "${AGENT_BRIDGE_DIR}/dunecity-agent*")
+    # Harness drivers (Dune Bench versus/controls, dataset export) are not the bridge.
+    list(FILTER AGENT_BRIDGE_FILES EXCLUDE REGEX "/agent-seat-(controls|dataset|versus)\\.py$")
+    set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS ${AGENT_BRIDGE_FILES})
+endif()
+
 # Source groups for better organization in IDEs
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX "Source Files" FILES ${sources})
 
@@ -890,6 +910,17 @@ if(APPLE)
         )
     endif()
 
+    if(DUNECITY_WITH_AGENT_SEAT)
+        add_custom_command(
+            TARGET dunecity
+            POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${BUNDLE_RESOURCES_DIR}/agent"
+            COMMAND ${CMAKE_COMMAND} -E copy ${AGENT_BRIDGE_FILES} "${BUNDLE_RESOURCES_DIR}/agent/"
+            COMMAND chmod 755 "${BUNDLE_RESOURCES_DIR}/agent/dunecity-agent"
+            COMMENT "Copying the agent bridge into app bundle Resources"
+        )
+    endif()
+
     # Code sign the app bundle with ad-hoc signature
     # This is required for macOS Gatekeeper to allow the app to run when downloaded
     # Without proper signing, users get "app is damaged and can't be opened" error
@@ -944,6 +975,17 @@ elseif(NOT EMSCRIPTEN)
                 "${IMPORTED_SPRITES_SRC}"
                 "${BUILD_RUNTIME_DIR}/imported_sprites"
             COMMENT "Copying imported sprites to build output"
+        )
+    endif()
+
+    if(DUNECITY_WITH_AGENT_SEAT)
+        add_custom_command(
+            TARGET dunecity
+            POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${BUILD_RUNTIME_DIR}/agent"
+            COMMAND ${CMAKE_COMMAND} -E copy ${AGENT_BRIDGE_FILES} "${BUILD_RUNTIME_DIR}/agent/"
+            COMMAND chmod 755 "${BUILD_RUNTIME_DIR}/agent/dunecity-agent"
+            COMMENT "Copying the agent bridge to build output"
         )
     endif()
 endif()
@@ -1033,6 +1075,13 @@ elseif(NOT APPLE)
         DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}
         FILES_MATCHING PATTERN "*.*"
     )
+    if(DUNECITY_WITH_AGENT_SEAT)
+        set(AGENT_BRIDGE_DATA ${AGENT_BRIDGE_FILES})
+        list(REMOVE_ITEM AGENT_BRIDGE_DATA "${AGENT_BRIDGE_DIR}/dunecity-agent")
+        install(FILES ${AGENT_BRIDGE_DATA} DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent)
+        install(PROGRAMS "${AGENT_BRIDGE_DIR}/dunecity-agent"
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent)
+    endif()
 endif()
 
 # Install imported sprite assets (Micropolis-derived civic/zone PNGs).

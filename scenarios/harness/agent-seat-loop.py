@@ -13,6 +13,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
 from agent_seat import NativeShutdownError, arguments, game_from_args, request_bytes
 from agent_seat_report import ManagementReport, compact_state
@@ -23,6 +24,8 @@ MAX_ANALYST_BYTES = 4000
 MAX_PRIOR_MEMORY_BYTES = 14000
 # The informed seat reads the last complete JSON object holding this key, so prose around a reply is tolerated.
 TOLERANT_JSON_KEY = None
+# Engines called over HTTP inside the planner thread: no model process to start or kill.
+API_ENGINES = ('minimax', 'anthropic', 'openai')
 
 
 def read_prior_memory(path):
@@ -86,10 +89,7 @@ income_per_minute (game mean), army_value (surviving), army_value_built. These a
 own targets, not engine requirements; omit goals to keep them or use [] to clear them.
 """
 
-PLANNING_GUIDANCE = """
-Win the scenario before match.deadline_seconds. A time limit is NOT a win. Use remaining
-game time to choose investments that can repay and field an army before that deadline.
-Do not confuse spare refinery bays with adequate income: empty unload capacity earns nothing.
+ECONOMY_GUIDANCE = """Do not confuse spare refinery bays with adequate income: empty unload capacity earns nothing.
 Compare delivered income and income per harvester-minute, not just cargo or bank balance.
 Short interval income is lumpy; use cumulative income and observed trip/exposure data too.
 The reference is one measured control game, NOT an engine requirement or an optimal target.
@@ -110,6 +110,17 @@ Offered Refinery sites ALREADY pass the native sand-frontage/no-road rules; do n
 defer a legal offered site because you cannot separately inspect its terrain.
 Record your next income investment and its trigger in notes, not only a distant army target.
 """
+
+PLANNING_GUIDANCE = """
+Win the scenario before match.deadline_seconds. A time limit is NOT a win. Use remaining
+game time to choose investments that can repay and field an army before that deadline.
+""" + ECONOMY_GUIDANCE
+
+# A game a player started (dunecity-agent play): named opponents and no deadline.
+HOSTED_GUIDANCE = """
+Win the game by defeating every house in match.opponents, as match.objective says. There is no
+time limit and the game never waits for you: choose investments that repay and field an army that wins.
+""" + ECONOMY_GUIDANCE
 
 DEEP_QUEUE_GUIDANCE = """
 Target: no producer idle through lack of agent orders. Plan several legal non-overlapping
@@ -174,6 +185,8 @@ def planning_view(state, args):
         view['economy'] = {key: value for key, value in view['economy'].items()
                            if key not in ('mean_income_per_minute', 'harvester_seconds', 'spice_per_harvester_minute')}
         return view
+    if getattr(args, 'planning_guidance', 'tuned') == 'hosted':
+        return view  # The hosting game's own match block names the opponents and has no deadline.
     view = dict(view)
     deadline = args.minutes * 60
     skirmish = bool(getattr(args, 'skirmish', None) or getattr(args, 'custom_map', None))
@@ -246,6 +259,20 @@ def pace_model_start(path, spacing):
 
 # Agent/hook processes still running: a real-time game ends the calls whose replies can no longer land.
 AGENT_PROCESSES = set()
+AGENT_REGISTRY = threading.Lock()
+AGENTS_ENDED = threading.Event()  # Set once a real-time game is over: no agent process starts after it.
+
+
+def end_agent_processes(sig):
+    """Real time: the game is over. Signal every running agent process group; none starts afterwards."""
+    with AGENT_REGISTRY:
+        AGENTS_ENDED.set()
+        processes = list(AGENT_PROCESSES)
+    for process in processes:
+        try:
+            os.killpg(process.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass  # The group has gone already.
 
 
 def admitted_command(command, payload, stdout_path, stderr_path, timeout):
@@ -254,15 +281,17 @@ def admitted_command(command, payload, stdout_path, stderr_path, timeout):
     if command[0] == 'omp' and clock:
         pace_model_start(clock, float(os.environ.get('AGENT_SEAT_MODEL_START_SPACING', '10')))
     with stdout_path.open('wb') as stdout, stderr_path.open('wb') as stderr:
-        process = subprocess.Popen(command, stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
-                                   stdout=stdout, stderr=stderr, start_new_session=True)
-        AGENT_PROCESSES.add(process)
+        with AGENT_REGISTRY:
+            if AGENTS_ENDED.is_set():
+                raise RuntimeError('The game ended before the agent started')
+            process = subprocess.Popen(command, stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
+                                       stdout=stdout, stderr=stderr, start_new_session=True)
+            AGENT_PROCESSES.add(process)
         try:
             process.communicate(None if payload is None else payload.encode(), timeout=timeout)
             if process.returncode:
                 raise RuntimeError(f'Agent/hook exited {process.returncode}; see {stderr_path}')
         finally:
-            AGENT_PROCESSES.discard(process)
             try:
                 os.killpg(process.pid, signal.SIGTERM)
             except ProcessLookupError:
@@ -276,6 +305,8 @@ def admitted_command(command, payload, stdout_path, stderr_path, timeout):
             except ProcessLookupError:
                 pass
             process.wait()
+            with AGENT_REGISTRY:
+                AGENT_PROCESSES.discard(process)  # Only now: end_agent_processes still reaches a lingering group.
     if stdout_path.stat().st_size > 2 * 1024 * 1024:
         raise DecisionFormatError('Agent/hook response exceeds 2 MiB', None, None)
     try:
@@ -407,6 +438,39 @@ def observation_view(state, detail):
     return view
 
 
+def engine_command(args, system, prompt, directory, command_input):
+    """How a decision is asked for: (command, stdin, engine). A decision command reads command_input()
+    on stdin; a model CLI takes the prompt as its last argument; a direct-API engine has no command."""
+    if args.command:
+        return [part.replace('{model}', args.model or '') for part in shlex.split(args.command)], command_input(), 'command'
+    engine = args.engine
+    if engine in API_ENGINES:
+        return None, None, engine
+    if engine == 'claude':
+        command = ['claude', '-p', '--safe-mode', '--tools', '', '--strict-mcp-config',
+                   '--mcp-config', '{"mcpServers":{}}', '--no-session-persistence', '--output-format', 'json']
+        command += ['--system-prompt', system]
+    elif engine == 'codex':
+        command = ['codex', 'exec', '--ignore-user-config', '--ignore-rules', '--ephemeral',
+                   '--sandbox', 'read-only', '--skip-git-repo-check', '--cd', str(directory), '--json']
+    else:
+        command = ['omp', '-p', '--mode', 'json', '--no-extensions', '--no-tools', '--tools', '', '--no-session',
+                   '--no-context-files', '--no-rules', '--no-skills', '--cwd', str(directory)]
+        command += ['--system-prompt', system]
+    effort = getattr(args, 'effort', 'low')
+    if effort != 'auto':
+        if engine == 'omp':
+            command += ['--thinking', effort]
+        elif engine == 'claude':
+            command += ['--effort', effort]
+        elif engine == 'codex':
+            command += ['-c', 'model_reasoning_effort="' + effort + '"']
+    if args.model:
+        command += ['--model', args.model]
+    command.append(system + prompt if engine == 'codex' else prompt)
+    return command, None, engine
+
+
 def invoke(args, state, directory, knowledge, notes='', previous=None, *, standing=None, journal=None):
     informed = getattr(args, 'informed', False)
     fix = getattr(args, 'order_fix', None) if informed else None
@@ -442,8 +506,11 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
     prompt = lead + (('MANAGEMENT REPORT (native observations):\n' + report + '\n') if report else '') + (
         'PER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':')) + '\nSTATE:\n' + payload)
     instructions = INSTRUCTIONS
-    if getattr(args, 'planning_guidance', 'tuned') == 'tuned':
+    guidance = getattr(args, 'planning_guidance', 'tuned')
+    if guidance == 'tuned':
         instructions += PLANNING_GUIDANCE
+    elif guidance == 'hosted':
+        instructions += HOSTED_GUIDANCE
     if getattr(args, 'strategy', 'direct') in ('deep', 'deep-standing'):
         instructions += DEEP_QUEUE_GUIDANCE
     if getattr(args, 'strategy', 'direct') in ('standing', 'deep-standing'):
@@ -469,38 +536,8 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         return json.dumps(dict(extra, management_report=report, **visible_state,
                                decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
 
-    if args.command:
-        command = [part.replace('{model}', args.model or '') for part in shlex.split(args.command)]
-        stdin = command_input()
-        engine = 'command'
-    elif args.engine == 'minimax':
-        command, stdin, engine = None, None, args.engine
-    elif args.engine == 'claude':
-        command = ['claude', '-p', '--safe-mode', '--tools', '', '--strict-mcp-config',
-                   '--mcp-config', '{"mcpServers":{}}', '--no-session-persistence', '--output-format', 'json']
-        command += ['--system-prompt', system]
-        stdin, engine = None, args.engine
-    elif args.engine == 'codex':
-        command = ['codex', 'exec', '--ignore-user-config', '--ignore-rules', '--ephemeral',
-                   '--sandbox', 'read-only', '--skip-git-repo-check', '--cd', str(directory), '--json']
-        stdin, engine = None, args.engine
-    else:
-        command = ['omp', '-p', '--mode', 'json', '--no-extensions', '--no-tools', '--tools', '', '--no-session',
-                   '--no-context-files', '--no-rules', '--no-skills', '--cwd', str(directory)]
-        command += ['--system-prompt', system]
-        stdin, engine = None, args.engine
+    command, stdin, engine = engine_command(args, system, prompt, directory, command_input)
     effort = getattr(args, 'effort', 'low')
-    if not args.command and effort != 'auto':
-        if engine == 'omp':
-            command += ['--thinking', effort]
-        elif engine == 'claude':
-            command += ['--effort', effort]
-        elif engine == 'codex':
-            command += ['-c', 'model_reasoning_effort="' + effort + '"']
-    if not args.command and engine != 'minimax':
-        if args.model:
-            command += ['--model', args.model]
-        command.append(system + prompt if engine == 'codex' else prompt)
     turn = state['turn_id']
     tag = f".fix{fix['batch']}" if fix else ''
     attempts, checked = [], None
@@ -513,9 +550,9 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                 from agent_seat_informed import save_prompt
                 save_prompt(directory / f'turn-{turn}{suffix}.prompt.json.gz', dict(
                     engine=engine, turn_id=turn, attempt=attempt, brief_sha256=args.brief_sha256, instructions=instructions,
-                    input=stdin if stdin is not None else prompt if engine == 'minimax' else command[-1]))
-            if engine == 'minimax':
-                text, usage, actual_model, latency = args.minimax_client.complete(
+                    input=stdin if stdin is not None else prompt if engine in API_ENGINES else command[-1]))
+            if engine in API_ENGINES:
+                text, usage, actual_model, latency = args.api_client.complete(
                     args.model, system, prompt, args.agent_timeout, raw_path, state['game_id'], effort)
                 response = parse_decision(text, usage, actual_model)
             else:
@@ -564,7 +601,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                           '. Return only the required JSON object for this unchanged paused state, with ' +
                           json.dumps(dict(game_id=state['game_id'], turn_id=turn), separators=(',', ':')) +
                           '. No explanation or Markdown.')
-            if engine == 'minimax':
+            if engine in API_ENGINES:
                 prompt += correction
             elif stdin is None:
                 command[-1] += correction
@@ -758,8 +795,11 @@ def main():
     global TOLERANT_JSON_KEY
     parser = argparse.ArgumentParser(description=__doc__)
     arguments(parser)
-    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax'), default='omp')
-    parser.add_argument('--model', help='Explicit model; OMP defaults to openai-codex/gpt-6.1-sol; MiniMax requires an approved model ID')
+    parser.add_argument('--engine', choices=('omp', 'claude', 'codex') + API_ENGINES, default='omp')
+    parser.add_argument('--model', help='Explicit model; OMP defaults to openai-codex/gpt-6.1-sol; MiniMax requires an approved model ID; '
+                        'anthropic and openai require one')
+    parser.add_argument('--base-url', help='openai engine: an OpenAI-compatible endpoint instead of https://api.openai.com/v1 '
+                        '(keys: ANTHROPIC_API_KEY or OPENAI_API_KEY in the environment)')
     parser.add_argument('--minimax-budget', type=Path, help='Shared cache-aware USD accounting ledger; no spending cap')
     parser.add_argument('--describe-match', action='store_true', help='Give both learning-study arms the same known map, house and difficulty facts')
     parser.add_argument('--command', help='Alternative command: state plus decision_context on stdin; returns a decision, optionally wrapped with decision/model/usage')
@@ -815,11 +855,21 @@ def main():
         args.min_decision_seconds = min(60, args.seconds)
     if args.engine == 'omp' and not args.model and not args.command:
         args.model = 'openai-codex/gpt-6.1-sol'
+    if args.base_url and args.engine != 'openai':
+        parser.error('--base-url belongs to the openai engine')
     if args.engine == 'minimax' and not args.command and args.preset != 'none':
         from agent_seat_minimax import MiniMaxClient, PRICES
         if args.model not in PRICES or not args.minimax_budget:
             parser.error('MiniMax requires an approved --model and --minimax-budget')
-        args.minimax_client = MiniMaxClient.from_environment(args.minimax_budget)
+        args.api_client = MiniMaxClient.from_environment(args.minimax_budget)
+    elif args.engine in API_ENGINES and not args.command and args.preset != 'none':
+        from agent_seat_api import client_from_environment
+        if not args.model:
+            parser.error(f'--engine {args.engine} requires --model')
+        try:
+            args.api_client = client_from_environment(args.engine, args.base_url)
+        except (RuntimeError, ValueError) as error:
+            parser.error(str(error))
     if args.agent_timeout <= 0 or args.max_turns <= 0 or not 1 <= args.seconds <= 300 or not 0 <= args.min_decision_seconds <= args.seconds:
         parser.error('positive timeouts/turn bound, seconds in 1..300 and minimum interval in 0..seconds required')
     if args.min_decision_wall_seconds < 0 or not math.isfinite(args.min_decision_wall_seconds):

@@ -18,7 +18,7 @@
 #include <FileClasses/INIFile.h>
 #include "probe-digest.inc"
 #include "elimination-match.inc"
-#include "agent-seat.inc"
+#include <players/AgentSeat.h>
 #include "scenario-match.inc"
 
 int runCampaignBalanceProbe() {
@@ -190,6 +190,9 @@ int runCampaignBalanceProbe() {
     std::string outcome;
     if((std::getenv("AGENT_SEAT_PRESET") || agentVersus) && !std::getenv("AGENT_SEAT_PLAIN_CONTROL")) {
         if(agentObserver && constructionYardOnly) ScenarioMatch::deployMcvs(*game);
+        // The seat links from the game (src/players/AgentSeat.cpp); the probe adds its diagnostics.
+        AgentSeat::sampleProbe=[](Game& sampled) { EliminationMatch::sample(sampled); };
+        AgentSeat::digestProbe=&ProbeDigest::deep;
         outcome=AgentSeat::run(*game,humanHouse,end);
     } else {
         outcome=ScenarioMatch::run(*game,end,scenarioSides.empty(),humanHouse,constructionYardOnly);

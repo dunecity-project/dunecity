@@ -76,7 +76,7 @@ def main():
     if args.repeatable:
         out = Path(tempfile.mkdtemp(prefix='run-', dir=out))
     binary = args.prebuilt_probe.resolve() if args.prebuilt_probe else build_probe(
-        build, 'campaign-balance-probe.inc', 'runCampaignBalanceProbe', agent=bool(args.agent_seat))
+        build, 'campaign-balance-probe.inc', 'runCampaignBalanceProbe')
     (out / 'balance-probe-path.txt').write_text(str(binary) + '\n')
     # Preserve the public bench's historical probe_binary(out) interface on macOS.
     bundle = out / 'balance-probe.app'

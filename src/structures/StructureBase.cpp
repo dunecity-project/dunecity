@@ -29,6 +29,7 @@
 #include <SoundPlayer.h>
 
 #include <players/HumanPlayer.h>
+#include <players/AgentSeat.h>
 
 #include <misc/draw_util.h>
 
@@ -791,11 +792,13 @@ bool StructureBase::update() {
             if(newHealth >= getMaxHealth()) {
                 setHealth(getMaxHealth());
                 repairing = false;
+                AgentSeat::repairReceipt(this, true);
             } else {
                 setHealth(newHealth);
             }
         } else {
             repairing = false;
+            AgentSeat::repairReceipt(this, false);
         }
     } else if(owner->isAI() && (getHealth() < getMaxHealth()/2)) {
         doRepair();

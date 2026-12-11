@@ -20,6 +20,7 @@
 #include <players/Player.h>
 #include <players/HumanPlayer.h>
 #include <players/QuantBotMissionAuthority.h>
+#include <players/AgentSeat.h>
 #include <players/QuantBotKnowledge.h>
 #include <dunecity/CityConstants.h>
 
@@ -259,6 +260,7 @@ void Player::doSetDeployPosition(const StructureBase* pStructure, int x, int y) 
 }
 
 bool Player::doUpgrade(const BuilderBase* pBuilder) const {
+    if (AgentSeat::blockBuild(this)) return false;
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pBuilder->getOwner() == getHouse() && pBuilder->isActive()) {
         return const_cast<BuilderBase*>(pBuilder)->doUpgrade();
@@ -269,6 +271,7 @@ bool Player::doUpgrade(const BuilderBase* pBuilder) const {
 }
 
 void Player::doProduceItem(const BuilderBase* pBuilder, Uint32 itemID) const {
+    if (AgentSeat::blockBuild(this)) return;
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pBuilder->getOwner() == getHouse() && pBuilder->isActive()) {
         const_cast<BuilderBase*>(pBuilder)->doProduceItem(itemID);
@@ -278,6 +281,7 @@ void Player::doProduceItem(const BuilderBase* pBuilder, Uint32 itemID) const {
 }
 
 void Player::doCancelItem(const BuilderBase* pBuilder, Uint32 itemID) const {
+    if (AgentSeat::blockBuild(this)) return;
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pBuilder->getOwner() == getHouse() && pBuilder->isActive()) {
         const_cast<BuilderBase*>(pBuilder)->doCancelItem(itemID);
@@ -287,6 +291,7 @@ void Player::doCancelItem(const BuilderBase* pBuilder, Uint32 itemID) const {
 }
 
 void Player::doSetOnHold(const BuilderBase* pBuilder, bool bOnHold) const {
+    if (AgentSeat::blockBuild(this)) return;
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pBuilder->getOwner() == getHouse() && pBuilder->isActive()) {
         const_cast<BuilderBase*>(pBuilder)->doSetOnHold(bOnHold);
@@ -296,6 +301,7 @@ void Player::doSetOnHold(const BuilderBase* pBuilder, bool bOnHold) const {
 }
 
 void Player::doSetBuildSpeedLimit(const BuilderBase* pBuilder, FixPoint buildSpeedLimit) const {
+    if (AgentSeat::blockBuild(this)) return;
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pBuilder->getOwner() == getHouse() && pBuilder->isActive()) {
         const_cast<BuilderBase*>(pBuilder)->doSetBuildSpeedLimit(buildSpeedLimit);
@@ -305,6 +311,7 @@ void Player::doSetBuildSpeedLimit(const BuilderBase* pBuilder, FixPoint buildSpe
 }
 
 void Player::doBuildRandom(const BuilderBase* pBuilder) const {
+    if (AgentSeat::blockBuild(this)) return;
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pBuilder->getOwner() == getHouse() && pBuilder->isActive()) {
         const_cast<BuilderBase*>(pBuilder)->doBuildRandom();
@@ -439,6 +446,7 @@ Uint32 Player::chooseTornieStructure(const BuilderBase* pBuilder, Uint32 itemID,
 }
 
 bool Player::doUpgradeScoutpost(const StructureBase* pStructure, int spendable) const {
+    if (AgentSeat::blockBuild(this)) return false;
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(!ModManager::instance().isTornieFamilyContentActive() || !pStructure
         || pStructure->getOwner() != getHouse() || !pStructure->isActive()) return false;
@@ -449,6 +457,7 @@ bool Player::doUpgradeScoutpost(const StructureBase* pStructure, int spendable) 
 }
 
 void Player::doPlaceOrder(const StarPort* pStarport) const {
+    if (AgentSeat::blockBuild(this)) return;
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pStarport->getOwner() == getHouse() && pStarport->isActive()) {
         const_cast<StarPort*>(pStarport)->doPlaceOrder();
@@ -458,6 +467,7 @@ void Player::doPlaceOrder(const StarPort* pStarport) const {
 }
 
 bool Player::doPlaceStructure(const ConstructionYard* pConstYard, int x, int y) const {
+    if (AgentSeat::blockBuild(this)) return false;
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pConstYard->getOwner() == getHouse() && pConstYard->isActive()) {
         return const_cast<ConstructionYard*>(pConstYard)->doPlaceStructure(x, y);
@@ -475,6 +485,7 @@ void Player::doMoveOwnUnitsOffPlot(const ConstructionYard* pConstYard, Uint32 it
 }
 
 bool Player::doReservePlacement(const ConstructionYard* pConstYard, Uint32 itemID, int x, int y) const {
+    if (AgentSeat::blockBuild(this)) return false;
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     // CMD_BUILDER_RESERVE_PLACEMENT's executor: the match rule first, then the yard's own checks.
     if(!currentGame->getGameInitSettings().getGameOptions().planBuildingSites) return false;
@@ -486,6 +497,7 @@ bool Player::doReservePlacement(const ConstructionYard* pConstYard, Uint32 itemI
 }
 
 bool Player::doCancelReservation(const ConstructionYard* pConstYard, Uint32 reservationID) const {
+    if (AgentSeat::blockBuild(this)) return false;
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     // CMD_BUILDER_CANCEL_RESERVATION's executor.
     if(pConstYard->getOwner() != getHouse() || !pConstYard->isActive()) {
@@ -496,6 +508,7 @@ bool Player::doCancelReservation(const ConstructionYard* pConstYard, Uint32 rese
 }
 
 bool Player::doBuyCityAirplane(const Airport* airport) const {
+    if (AgentSeat::blockBuild(this)) return false;
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     return airport->getOwner() == getHouse() && airport->isActive() && const_cast<Airport*>(airport)->buyAirplane();
 }
@@ -779,6 +792,7 @@ void Player::doCaptureStructure(const InfantryBase* pInfantry, const StructureBa
 }
 
 bool Player::doDeploy(const MCV* pMCV) const {
+    if (AgentSeat::blockBuild(this)) return false;
     const QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
     if(pMCV->getOwner() == getHouse() && pMCV->isActive()) {
         return const_cast<MCV*>(pMCV)->doDeploy();
