@@ -189,7 +189,7 @@ QUANTBOT_BUILD = """**How QuantBot builds when it holds this seat.** In the nati
 - Economy: about three harvesters per refinery, and another refinery whenever refineries x 3.5 is below harvesters. Its refineries go next to spice, and each new refinery brings one harvester. Its factories build a harvester only while its army is worth at least twice what its harvesters cost, queued ones included (equal on Brutal when its team is not outnumbered), or while it has fewer than two harvesters or its army has reached `partner.planning_budget`; otherwise they build combat units, so its first army grows with its economy.
 - Repair Yards: one early, then one per 25 combat units.
 - Upgrades: Construction Yard to 1 at once and to 2 for Rocket Turrets; Light Factory to 1; High Tech Factory to 1 for Ornithopters.
-- Starting units by value before House IX: Siege Tank 31%, Launcher 20%, Quad 20%, Trike 15%, Tank 14%. With House IX and High Tech Factory level 1: Sonic Tank 22%, Siege Tank 20%, Launcher, Quad and Ornithopter 13% each, Trike 10%, Tank 9%. It then moves value toward the types whose kills and damage outweigh their losses and toward counters of the strongest enemy army; the benchmark's unit line shows what the native control built and killed. Launchers get at least 20% while enemy aircraft are visible. `partner.unit_mix` gives the shares its code sets now from your own units' results (`target_bps` per type), and INTELLIGENCE's UNIT TYPES block compares them with your army. Each factory builds the affordable type furthest below its share of army value plus spendable credits; when none is below, the type least over its share once this unit is counted, so the mix never idles a factory.
+- Starting units by value before House IX: Siege Tank 31%, Launcher 20%, Quad 20%, Trike 15%, Tank 14%. With House IX and High Tech Factory level 1: Sonic Tank 22%, Siege Tank 20%, Launcher, Quad and Ornithopter 13% each, Trike 10%, Tank 9%. It then moves value toward the types whose kills and damage outweigh their losses and toward counters of the strongest enemy army, so these starting shares are not what it ends up building: the benchmark page gives what the native control actually built of each type, its shares of army value and the units each type killed, and combat.md sets them beside your own types. Launchers get at least 20% while enemy aircraft are visible. `partner.unit_mix` gives the shares its code sets now from your own units' results (`target_bps` per type), and INTELLIGENCE's UNIT TYPES block compares them with your army. Each factory builds the affordable type furthest below its share of army value plus spendable credits; when none is below, the type least over its share once this unit is counted, so the mix never idles a factory.
 - Light and High Tech Factories: one of each, then another only while none is pending, three in four of that type are busy, the light vehicles' share of the funded army (army value plus spendable credits, up to `partner.planning_budget`) is short by at least a Light Factory's price (High Tech: the Ornithopter share by one Ornithopter, with budget room for it), and spendable credits cover the factory with 1,000 to spare (High Tech: and the Ornithopter).
 - Later: a Starport, House IX, a Palace once it holds 5,000 credits, and Rocket Turrets up to 1 + producers / 3.
 - It lays slabs under each building, repairs every damaged yard and producer at once, and keeps few Windtraps.
@@ -541,8 +541,9 @@ class Benchmark:
         pairs = '; '.join(f'{label} {number(point.get(key))} (you {number(own.get(key))})' for key, label in self.compared)
         return (f"Benchmark: native QuantBot building in this seat ({self.outcome()}) at {clock(point['seconds'])}: {pairs}.")
 
-    def facts(self):
-        """How the native game went, from its own series: waves, army traded and the enemy economy."""
+    def facts(self, prices=None):
+        """How the native game went, from its own series: waves, army traded, the army it built and the enemy
+        economy. prices (unit name to the seat's price) turns its units built into shares of army value."""
         launches, first, last = self.series.get('launches') or [], self.points[0], self.points[-1]
         if launches:
             text = (f'Its first ground wave left at {clock(launches[0])}; it launched {len(launches)} in all ('
@@ -564,6 +565,11 @@ class Benchmark:
         if units:
             text += (' It built ' + ', '.join(f"{number(row['built'])} {row['name']}" + (
                 f" ({number(row['kills'])} kills)" if row['kills'] else '') for row in units) + '.')
+            values = {row['name']: row['built'] * prices[row['name']] for row in units if (prices or {}).get(row['name'])}
+            total = sum(values.values())
+            if total:
+                text += (' Its combat units by value: ' + ', '.join(
+                    f'{name} {value / total:.0%}' for name, value in sorted(values.items(), key=lambda pair: -pair[1])) + '.')
         peak = max(self.points, key=lambda point: point.get('enemy_harvesters') or 0)
         return text + (f" Enemy harvesters went from {number(first.get('enemy_harvesters'))} at the start to "
                        f"{number(peak.get('enemy_harvesters'))} at {clock(peak['seconds'])} and "
@@ -571,12 +577,12 @@ class Benchmark:
                        f"{number(first.get('enemy_refineries'))} to {number(last.get('enemy_refineries'))}; enemy turrets "
                        f"from {number(first.get('enemy_turrets'))} to {number(last.get('enemy_turrets'))}.")
 
-    def page(self):
+    def page(self, prices=None):
         intro = (f'QuantBot played this seat in this same game, making its own build decisions, and {self.outcome()}. '
                  'It is one measured game, not an optimal target.')
         lines = ['## Benchmark: the native control game', '']
         if self.revision > 1:
-            lines += [intro + ' ' + self.facts(), '', 'Values at the first observation at or after each minute:', '']
+            lines += [intro + ' ' + self.facts(prices), '', 'Values at the first observation at or after each minute:', '']
         else:
             lines += [intro + ' Values at the first observation at or after each minute:', '']
         lines += ['| Minute | ' + ' | '.join(label for _, label in self.compared) + ' |',
@@ -712,7 +718,9 @@ def build_brief(catalog, state, *, deadline, benchmark=None, revision=1, manual=
              rules_page(catalog), initial_page(catalog, state, deadline), tech_page(catalog, catalog['seat_house']),
              enemy_page(catalog), terrain_page(catalog)]
     if benchmark is not None:
-        pages.append(benchmark.page())
+        house = catalog['seat_house']
+        pages.append(benchmark.page({item['name']: item['houses'][house]['price'] for item in catalog['items']
+                                     if combat_item(item) and (item['houses'].get(house) or {}).get('price')}))
     return '\n\n'.join(pages) + '\n'
 
 
@@ -1195,23 +1203,37 @@ class Intelligence:
                          f"{number(change['kills'])} | {number(change['buildings_killed'])} | "
                          f"{number(change['killed_value'])} | {number(change['lost'])} | {number(change['lost_value'])} | "
                          f"{kd_ratio(change['killed_value'], change['lost_value'])} | {native_kd} |")
-        lines += ['', '## By unit type', '',
-                  '| Type | Built | Lost | Value lost | Units killed | Buildings killed | Value destroyed | K/D by value '
-                  '| Damage dealt HP | Damage taken HP |', '|' + '---|' * 10]
+        combat_names = {self.name(ident) for ident in self.combat}
+        native_units = {row['name']: row for row in series.get('units') or () if row['name'] in combat_names}
+        compare = bool(native_units)
+        lines += ['', '## By unit type', '']
+        if compare:
+            lines += ['Native built and Native units killed: what native QuantBot built of each type in this seat in the '
+                      'same game, and the units those killed.', '']
+        lines += ['| Type | Built | Lost | Value lost | Units killed | Buildings killed | Value destroyed | K/D by value '
+                  '| Damage dealt HP | Damage taken HP |' + (' Native built | Native units killed |' if compare else ''),
+                  '|' + '---|' * (12 if compare else 10)]
         stats = (state.get('unit_stats') or {}).get('types') or {}
         dealt, taken = management.get('combat_types') or {}, management.get('damage_taken') or {}
         rows = []
         for key in set(stats) | set(dealt) | set(taken):
             if int(key) not in self.combat:
                 continue
+            name = self.name(int(key))
             stat, hit, hurt = stats.get(key) or {}, dealt.get(key) or {}, taken.get(key) or {}
             lost = (stat.get('lost') or 0) * (stat.get('price') or 0)
             killed = hit.get('killed_value') or 0
-            rows.append((-(killed + lost), self.name(int(key)),
-                         f"| {self.name(int(key))} | {number(stat.get('built'))} | {number(stat.get('lost'))} | "
-                         f"{number(lost)} | {number(hit.get('kills') or 0)} | {number(hit.get('buildings_killed') or 0)} | "
-                         f"{number(killed)} | {kd_ratio(killed, lost)} | {number(hit.get('damage_hp') or 0)} | "
-                         f"{number(hurt.get('damage_hp') or 0)} |"))
+            row = (f"| {name} | {number(stat.get('built'))} | {number(stat.get('lost'))} | "
+                   f"{number(lost)} | {number(hit.get('kills') or 0)} | {number(hit.get('buildings_killed') or 0)} | "
+                   f"{number(killed)} | {kd_ratio(killed, lost)} | {number(hit.get('damage_hp') or 0)} | "
+                   f"{number(hurt.get('damage_hp') or 0)} |")
+            if compare:
+                theirs = native_units.pop(name, None) or {}
+                row += f" {number(theirs.get('built', 0))} | {number(theirs.get('kills', 0))} |"
+            rows.append((-(killed + lost), name, row))
+        for name, theirs in native_units.items():  # types only native QuantBot built
+            rows.append((0, name, f"| {name} | 0 | 0 | 0 | 0 | 0 | 0 | n/a | 0 | 0 | {number(theirs['built'])} | "
+                                  f"{number(theirs['kills'])} |"))
         lines += [row for _, _, row in sorted(rows)] or ['No combat unit was built, lost or credited.']
         return '\n'.join(lines) + '\n'
 
@@ -1477,7 +1499,11 @@ REFLECTION_MEMORY_RULES = """Rules for strategy_memory. The harness keeps every 
 2. Mark every claim [checked] when a round's numbers or a decision verdict confirmed it, or [unchecked] while it is
    untested. Delete claims the logs refuted.
 3. Delete anything that contradicts the manual or brief.md: they state the real rules of this game.
-4. End with "TEST NEXT ROUND:" and at most 5 assumptions, each naming the number that would confirm it.
+4. When the round showed the benchmark, every claim about the opening, the economy, factories or the unit mix cites
+   what native QuantBot did in this seat in the same game: a number at a minute from benchmark, or a type's Native
+   built and Native units killed from combat.md (for example "native: 10 Heavy Factories by 6:00"). A claim that departs
+   from native's choice also names the round whose numbers beat it; without one it stays [unchecked].
+5. End with "TEST NEXT ROUND:" and at most 5 assumptions, each naming the number that would confirm it.
 
 """
 REFLECTION_RULES = """INFORMED SERIES. Each round-N/ folder also holds brief.md (the rules sheet, tech tree and initial
