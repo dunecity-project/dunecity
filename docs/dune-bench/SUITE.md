@@ -233,17 +233,15 @@ the shipped prompt and state, nor with each other.
   each combat type's results since 0:00 (also `unit_results` in the state) beside the share of army
   value QuantBot's own unit mix would give it now (`partner.unit_mix`, planned by QuantBot's code from
   the seat's own results) and the army budget QuantBot's build pass plans against
-  (`partner.planning_budget`); its Production line (also `decision_context.production`) gives the
-  longest a factory whose queue runs out waits for the next turn, the factories with less queued work
-  than that, and what the factories would spend building without a break against income, with the
-  harvesters that spending needs; the manual adds QuantBot's own build rules (yards, Heavy Factories,
-  Light and High Tech lanes, refineries, Repair Yards, upgrades, unit mix), how to queue and fund
-  factories between turns, and what a power shortage costs; the benchmark adds
+  (`partner.planning_budget`); its Production line gives the longest a factory whose queue runs out
+  waits for the next turn, the factories with less queued work than that, and what the factories
+  would spend building without a break against income; the manual adds QuantBot's own build rules
+  (yards, Heavy Factories, Light and High Tech lanes, refineries, Repair Yards, upgrades, unit mix),
+  how queues, credits and harvesters limit production, and what a power shortage costs; the benchmark adds
   Construction Yards, Heavy Factories and those at upgrade 3, Windtraps, and the units the native
   control built with their kills. [quant_builder.py](../../tools/dune-bench/quant_builder.py) plays
-  those rules, less the three its docstring names, with each factory queued to last until the next
-  turn and harvesters raised to what the factories spend, and fields that mix through `--command`
-  without a model: a scripted research harness, never a ranked entry.
+  those rules, less the three its docstring names, and fields that mix through `--command` without a
+  model: a scripted research harness, never a ranked entry.
 - **Grading (`scoring: "survival_series"`)**: strict lexicographic order — **Win** (earlier round
   beats later round: `R1 > R2 > R3 > R4 > R5`, faster win clock breaks ties) > **Draw** (survived
   full 90:00) > **Loss** (longest survival duration `simulated_seconds`) > **Reply failure** (`0s`).
@@ -647,10 +645,10 @@ manifests are immutable; retain the full manifest SHA-256 with each result.
   cell remains unchanged and keeps its 1.0.0 control record; the All against Atreides rounds keep
   their 1.2.0 native control records, since the native game wins without ever losing its last building.
   The `informed-v2` seat also guides the builder: Refinery sites face spice, INTELLIGENCE shows
-  producer upgrade levels and whether factory queues last until the next turn and income pays for
-  them, the manual adds QuantBot's own build rules, how to queue and fund factories between turns
-  and the cost of a power shortage, and the benchmark adds yards, Heavy Factories by upgrade,
-  Windtraps and the control's unit mix.
+  producer upgrade levels, which factory queues run dry before the next turn and how much of the
+  factories' spending income covers, the manual adds QuantBot's own build rules, how queues, credits
+  and harvesters limit production and the cost of a power shortage, and the benchmark adds yards,
+  Heavy Factories by upgrade, Windtraps and the control's unit mix.
 
 City mode needs an audited owned economy/roads/connectivity/workforce state and
 appropriate native management orders. The generator's city selector alone is not

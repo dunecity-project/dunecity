@@ -430,8 +430,6 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                                      for row, source in zip(visible_state['builders'], raw_state['builders'])]
     payload = json.dumps(visible_state, separators=(',', ':'))
     context['recent_rejections'] = getattr(args, 'recent_rejections', [])
-    if informed and getattr(args, 'production', None):
-        context['production'] = args.production  # informed-v2: INTELLIGENCE's Production line as numbers
     if getattr(args, 'realtime', None):
         context['realtime'] = args.realtime
     if report:
@@ -951,7 +949,6 @@ def main():
                     window, minimum = turn_window(args, state, informed=True)
                     intel_text = intel.section(state, next_turn=minimum if args.wake_policy == 'all' else window)
                     args.intelligence = intel_text + '\n' + journal.view(intel.metrics)
-                    args.production = intel.funding
                 try:
                     args.plan_revision_due = turns % args.plan_refresh_turns == 0
                     args.recent_rejections = cadence.context()

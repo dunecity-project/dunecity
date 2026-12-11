@@ -140,14 +140,10 @@ unit_results holds the same per-type numbers. Steer each factory toward the type
 below QuantBot's share, and away from those far above it.
 PRODUCTION, after Capacity, gives the longest a factory whose queue runs out waits for your
 next turn and, per factory type, how many factories hold less queued work than that; then what
-your factories would spend building without a break, your income, and the harvesters that
-spending needs at your measured income per harvester. decision_context.production holds the
-same numbers. QuantBot re-plans every 0.8 s, so one queued item keeps its factories busy; you
-act only at turns, so queue each factory enough to last until your next one. A queued item
-costs nothing until its factory starts it, then draws its price as it builds: fund the queues
-from credits plus the income due before the next turn. Factories spend only what harvesters
-bring in: while their spending outruns income, add harvesters and refineries before more
-factories.
+your factories would spend building without a break against your income. QuantBot re-plans
+every 0.8 s, so one queued item keeps its factories busy; you act only at turns, so queue each
+factory enough to last until your next one, as far as credits in hand pay for it. While income
+covers less than that spending, money and not queue depth sets what the factories build.
 When the benchmark is enabled, its page shows how native QuantBot played this seat: its
 Construction Yards, Heavy Factories and their upgrades, Windtraps, refineries and harvesters by
 minute, when its first wave left, how many waves it sent, which units it built and what they
@@ -233,11 +229,12 @@ MANUAL_V2 = (  # anchored edits that turn the informed-v1 manual into the inform
      'capacity is lost money.',
      '2. Keep every producer and yard busy within your funds. An idle lane is lost time, and income above storage '
      'capacity is lost money. A factory builds only what is queued and you act only at turns, so queue each factory '
-     "enough work to last until your next turn: an item takes `base_seconds` / `build_speed`, and INTELLIGENCE's "
-     'Production line gives the time to cover and the factories that fall short. A queued item costs nothing until '
-     'its factory starts it, then draws its price as it builds, so fund the queues from credits plus the income due '
-     'before the next turn, not from credits alone. Factories spend only what harvesters bring in: while their '
-     'spending outruns income, add harvesters and refineries before more factories.'),
+     "enough work to last until your next turn, as far as credits in hand pay for it: an item takes `base_seconds` / "
+     "`build_speed`, and INTELLIGENCE's Production line gives the time to cover and the factories that fall short. "
+     'A queued item draws its price as it builds, and with the bank empty every build stalls and building repairs '
+     'switch off. While income covers less than your factories would spend, money and not queue depth sets what '
+     'they build, and more factories add nothing. Harvesters raise income only while the spice fields and refineries '
+     'take them: when spice per harvester-minute falls as you add harvesters, more add little.'),
 )
 
 
@@ -734,7 +731,6 @@ class Intelligence:
         self.metrics = None
         self.waves_seen = self.raids_seen = 0  # informed-v2: waves and raids already shown
         self.army_last = None  # informed-v2: (seconds, army record) at the previous turn
-        self.funding = None  # informed-v2: the Production line's numbers, sent as decision_context.production
 
     def name(self, item):
         entry = self.items.get(item)
@@ -826,7 +822,7 @@ class Intelligence:
         lines += self.growth(state, income, rate, past, minutes)
         lines += self.capacity(state)
         if self.revision > 1:
-            lines += self.production_line(state, income, rate, next_turn)
+            lines += self.production_line(state, income, next_turn)
         lines += self.quantbot(state)
         if self.revision > 1:
             lines += self.army_combat(state, past)
@@ -983,7 +979,7 @@ class Intelligence:
             text += f'; power {number(power[0])} produced vs {number(power[1])} needed'
         return [text + '.']
 
-    def production_line(self, state, income, rate, next_turn):
+    def production_line(self, state, income, next_turn):
         """informed-v2: whether each factory's queue lasts until the next turn, and whether income pays for the factories."""
         groups = defaultdict(lambda: dict(count=0, short=0, empty=0))
         spend = 0.0
@@ -1014,17 +1010,11 @@ class Intelligence:
                               for label, group in sorted(groups.items()))
             text += (f' a factory whose queue runs out waits up to {next_turn:.0f} s for your next turn (one falling idle '
                      f'wakes you sooner, but not within 10 s of this turn); factories whose queued work ends sooner: {shown}.')
-        need = math.ceil(spend / rate) if rate and spend else None
         if spend:
             text += f' Building without a break, your factories would spend about {number(spend)} credits/min'
             if income > 0:
                 text += f'; income {number(income)}/min ' + ('covers it' if income >= spend else f'covers {income / spend:.0%} of it')
-            if need:
-                text += (f'. At your measured {rate:.0f} spice per harvester-minute that spending needs about {need} '
-                         f"harvesters; you have {state['economy'].get('harvesters') or 0}")
             text += '.'
-        self.funding = dict(next_turn_seconds=next_turn, income_per_minute=income,
-                            factory_spend_per_minute=round(spend), harvesters_to_fund=need)
         return [text]
 
     def quantbot(self, state):
