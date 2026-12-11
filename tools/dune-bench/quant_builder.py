@@ -10,22 +10,27 @@ QuantBot won:
 - Opening: every yard goes to level 1 for 2x2 concrete. The Heavy Factory stays at level 1 and builds only
   MCVs until eight yards stand (native: 5:10); the yards then add Heavy Factories, two per yard up to
   eleven (native: ten by 5:56), which go to level 3 and build only combat units.
-- The army gates the economy: harvesters while the army is worth twice their cost, at least two per
-  refinery and four more, at most three per refinery and three more (native: 28 at 7:00, 66 at 10:00);
-  one refinery per three harvesters, plus one.
+- Harvesters while the army is worth twice their cost, and at least as many as native had at that minute
+  (28 at 7:00, 66 at 10:00, 100 at 13:00); at least two per refinery and four more, at most three per
+  refinery and three more. Refineries: one per three harvesters, owned or at native's pace, plus one.
 - Repair Yards: one, and one more per 12,000 of army.
-- Tech waits for the army: Rocket Turrets on up to six level-2 yards, a Starport, House IX, a Palace and
-  two more Heavy Factories once the army is worth 35,000, or from 10:30 (native: from 10:04). From then
-  harvested credits the factories cannot spend (economy.stored) add lanes: with 8,000 banked and every
-  Light or High Tech Factory busy one more of that type, with 15,000 and every Heavy Factory busy one more.
+- Tech waits for the army: Rocket Turrets on up to six level-2 yards, a Starport, House IX and a Palace once
+  the army is worth 35,000, or from 10:30 (native: from 10:04). From then harvested credits the factories
+  cannot spend (economy.stored) add lanes: with 8,000 banked and every Light or High Tech Factory busy one
+  more of that type. From 13:30 (native: 13:37) two more Heavy Factories, a Windtrap per seven builders,
+  and with 15,000 banked and every Heavy Factory busy one more Heavy Factory.
 - The unit mix by value is the one QuantBot's own code sets each turn from this house's combat results
-  (partner.unit_mix); a factory builds the type the credits cover that is furthest below its share.
+  (partner.unit_mix). As in QuantBot's factories, every share is planned against the army the credits can
+  fund (army value plus credits), so the largest shares are built first: Siege Tanks and Quads before Tanks
+  and Trikes (native r1 by 7:00: Siege 14, Launcher 8, Tank 1, Quad 25, Trike 0). A factory builds the
+  affordable type furthest below its planned share; with every share met, a Heavy Factory builds the type
+  least over its share and the other factories wait.
 The slabs a yard lays for a building (Concrete first) do not count against its two queued buildings. A plan
 blocked for 20 seconds moves to another offered site or is cancelled. QuantBot keeps the army and launches
 the waves.
 
     tools/dune-bench/harness.py informed-v2 ... --informed 2 --preset builder --strategy direct \\
-        --concrete-first --command "python3 tools/dune-bench/quant_builder.py" --model quant-builder-v6
+        --concrete-first --command "python3 tools/dune-bench/quant_builder.py" --model quant-builder-v9
 """
 
 import json
@@ -55,12 +60,25 @@ REPAIR_ORDER = {YARD: 0, HEAVY: 1, REFINERY: 2, REPAIR: 3, LIGHT: 4, HITECH: 4, 
 MAX_HARVESTERS, MAX_YARDS, MAX_ORDERS, MAX_LANES, MAX_REPAIR, TURRET_YARDS = 100, 8, 64, 8, 16, 6
 SLABS = {14, 15}
 BLOCKED_SECONDS = 20
-# Native QuantBot's timeline: MCVs until 8:00 at the latest, eleven Heavy Factories, and tech once the army
-# is worth 35,000 or from 10:30. Army value per harvester (twice its cost) and per Repair Yard.
-OPENING_SECONDS, OPENING_HEAVY, LATE_HEAVY, LATE_ARMY, LATE_SECONDS = 480, 11, 13, 35000, 630
+# Native QuantBot's timeline: MCVs until 8:00 at the latest, eleven Heavy Factories, tech once the army is
+# worth 35,000 or from 10:30, and two more Heavy Factories and Windtraps from 13:30. Army value per harvester
+# (twice its cost) and per Repair Yard.
+OPENING_SECONDS, OPENING_HEAVY, LATE_HEAVY, LATE_ARMY, LATE_SECONDS, GROWTH_SECONDS = 480, 11, 13, 35000, 630, 810
 ARMY_PER_HARVESTER, ARMY_PER_REPAIR = 600, 12000
+# Native QuantBot's harvesters at each minute from 5:00 to 13:00 (seconds, harvesters).
+NATIVE_HARVESTERS = ((300, 3), (360, 16), (420, 28), (480, 42), (540, 58), (600, 66), (660, 82), (720, 89), (780, 100))
 # Harvested credits banked before another busy factory is added: Light and High Tech, and Heavy.
 LANE_CREDITS, SURPLUS_CREDITS = 8000, 15000
+
+
+def native_harvesters(seconds):
+    """Native QuantBot's harvester count at this game time, linear between its minutes."""
+    before_at, before = 0, 0
+    for at, count in NATIVE_HARVESTERS:
+        if seconds < at:
+            return before + int((count - before) * (seconds - before_at) / (at - before_at))
+        before_at, before = at, count
+    return before
 
 
 def order_key(order):
@@ -246,7 +264,7 @@ class Turn:
                     if CARRYALL in options and self.count(CARRYALL) < carryall_target and self.cash >= options[CARRYALL]['cost'] + 1000:
                         item = CARRYALL
                 elif not economy and (row['item'] != HEAVY or row.get('upgrade', 0) >= 3):
-                    item = self.combat_unit(options, mix)
+                    item = self.combat_unit(options, mix, fill=row['item'] == HEAVY)
                 if item is None:
                     break
                 cost = options[item].get('cost', 0)
@@ -257,23 +275,32 @@ class Turn:
                 if item not in NONCOMBAT:
                     self.value[item] += cost
 
-    def combat_unit(self, options, mix):
-        """The mix by value: the type the credits cover that is furthest below its share once built."""
-        choices = [item for item in options if item in mix and self.cash >= options[item].get('cost', 0)]
+    def combat_unit(self, options, mix, *, fill):
+        """QuantBot's allocation: each share of the army the credits can fund, largest deficit first."""
+        choices = [item for item in options if mix.get(item, 0) > 0 and self.cash >= options[item].get('cost', 0)]
         if not choices:
             return None
-        total = sum(self.value[item] for item in mix)
-        return max(choices, key=lambda item: (mix[item] * (total + options[item]['cost']) - self.value[item], -item))
+        plan = sum(self.value.values()) + self.cash
+        best = max(choices, key=lambda item: (mix[item] * plan - self.value[item], -item))
+        if mix[best] * plan > self.value[best]:
+            return best
+        if not fill:
+            return None
+        return min(choices, key=lambda item: ((self.value[item] + options[item]['cost']) / mix[item], item))
 
     def yard_target(self):
         credits, harvesters = self.credits, self.count(HARVESTER)
         return max(1, min(MAX_YARDS, int(max(min(credits / 4000, 1 + harvesters / 8), 1 + credits / 10000))))
 
+    def harvester_goal(self):
+        """Native's harvesters at this minute, or more while the army is worth twice their cost."""
+        return min(MAX_HARVESTERS, max(native_harvesters(self.now), self.army_value // ARMY_PER_HARVESTER))
+
     def harvester_target(self):
-        """While the army is worth twice their cost: at least two per refinery and four more, at most three per
-        refinery and three more, queued refineries included."""
+        """The goal, at least two per refinery and four more, at most three per refinery and three more, queued
+        refineries included."""
         refineries = self.owned[REFINERY] + self.queued[REFINERY]
-        return min(MAX_HARVESTERS, 3 * refineries + 3, max(2 * refineries + 4, self.army_value // ARMY_PER_HARVESTER))
+        return min(MAX_HARVESTERS, 3 * refineries + 3, max(2 * refineries + 4, self.harvester_goal()))
 
     def busy_lanes(self, item, banked):
         """One more factory of a type while every one is busy and that much harvested income is unspent; else 0."""
@@ -285,13 +312,13 @@ class Turn:
     def construct(self):
         late = self.late
         heavy = min(OPENING_HEAVY, 2 * max(1, self.owned[YARD]))
-        if late:
+        if self.now >= GROWTH_SECONDS:
             heavy = max(LATE_HEAVY, min(24, self.busy_lanes(HEAVY, SURPLUS_CREDITS)))
         producers = sum(row['item'] in FACTORIES or row['item'] == YARD for row in self.builders)
         turrets = any(ROCKET_TURRET in {option['item'] for option in row.get('options') or ()}
                       for row in self.builders if row['item'] == YARD)
         self.targets = targets = dict(
-            yards=self.yard_target(), heavy=heavy, refineries=self.count(HARVESTER) // 3 + 1,
+            yards=self.yard_target(), heavy=heavy, refineries=max(self.count(HARVESTER), native_harvesters(self.now)) // 3 + 1,
             harvesters=self.harvester_target(), repair=min(MAX_REPAIR, 1 + self.army_value // ARMY_PER_REPAIR),
             light=max(1, min(MAX_LANES, self.busy_lanes(LIGHT, LANE_CREDITS))) if late else 1,
             hitech=max(1, min(MAX_LANES, self.busy_lanes(HITECH, LANE_CREDITS))) if late else 1,
@@ -303,7 +330,7 @@ class Turn:
                  [(ROCKET_TURRET, targets['turrets'])],
                  [(STARPORT, int(late))], [(IX, int(late))], [(PALACE, int(late and self.credits > 5000))],
                  [(LIGHT, targets['light']), (HITECH, targets['hitech'])],
-                 [(WINDTRAP, max(1, len(self.builders) // 7) if late else 1)]]
+                 [(WINDTRAP, max(1, len(self.builders) // 7) if self.now >= GROWTH_SECONDS else 1)]]
         yards = sorted((row for row in self.builders if row['item'] == YARD),
                        key=lambda row: (len(row.get('queue') or ()), row['id']))
         for yard in yards:
