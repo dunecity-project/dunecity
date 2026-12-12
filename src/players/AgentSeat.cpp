@@ -2250,7 +2250,8 @@ public:
             Json response=state(); record("end",response); return response;
         }
         if(method=="get_catalog") {
-            if(!informed) throw std::runtime_error("the catalog belongs to the informed benchmark seat");
+            // The informed seat's brief and a hosted seat's game pages (rules, tech trees, weapons).
+            if(!informed && !seatOptions.hosted) throw std::runtime_error("the catalog belongs to informed and hosted seats");
             return catalog();
         }
         throw std::runtime_error("unknown method");

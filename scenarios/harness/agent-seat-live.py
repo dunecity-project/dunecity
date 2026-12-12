@@ -573,6 +573,9 @@ def play_hosted(args, game):
     args.spectate, args.announce, args.management_report = False, True, True
     args.observation_detail, args.planning_guidance = 6, 'hosted'
     args.speed = float(game.capabilities['realtime_speed'])
+    from agent_seat_informed import hosted_brief
+    args.brief = hosted_brief(game.request('get_catalog'))  # Every decision's system prompt ends with it.
+    (game.results / 'brief.md').write_text(args.brief, encoding='utf-8')
     os.environ.pop('AGENT_SEAT_MODEL_CLOCK', None)
     relay = args.mode == 'relay'
     think = args.relay_interval * args.max_agents if relay else args.think_seconds
@@ -584,6 +587,7 @@ def play_hosted(args, game):
                  engine='command' if args.command else args.engine, model=args.model, effort=args.effort,
                  strategy=args.strategy, poll_seconds=args.poll_seconds, plan_refresh_decisions=PLAN_REFRESH_DECISIONS,
                  observation_detail=6, planning_guidance='hosted', management_report=True,
+                 brief_sha256=hashlib.sha256(args.brief.encode('utf-8')).hexdigest(),
                  live_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                  loop_sha256=hashlib.sha256((HERE / 'agent-seat-loop.py').read_bytes()).hexdigest())
     hangup = Hangup()

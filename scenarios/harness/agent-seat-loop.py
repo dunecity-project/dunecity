@@ -117,10 +117,30 @@ Win the scenario before match.deadline_seconds. A time limit is NOT a win. Use r
 game time to choose investments that can repay and field an army before that deadline.
 """ + ECONOMY_GUIDANCE
 
-# A game a player started (dunecity-agent play): named opponents and no deadline.
+# A game a player started (dunecity-agent play): named opponents and no deadline. The game's own
+# pages (agent_seat_informed.hosted_brief) follow these instructions in the system prompt.
 HOSTED_GUIDANCE = """
 Win the game by defeating every house in match.opponents, as match.objective says. There is no
 time limit and the game never waits for you: choose investments that repay and field an army that wins.
+You are the house's only builder. QuantBot drives harvesters, moves and fights with the army, repairs
+buildings an enemy damages, sends damaged vehicles to a Repair Yard and fires the Palace. It never
+builds, upgrades or queues anything: "defence" in partner.ownership means its units fight off attacks.
+Turrets, the Repair Yard, upgrades and every other building exist only if you order them.
+Options list what a producer can make NOW. The tech tree in the pages below lists the rest: an item
+needs every building in Requires, house tech level Tech and its producer upgraded to level Upgrade.
+{"op":"upgrade","builder":ID} buys the next level for upgrade_cost while can_upgrade is true.
+The Rocket Turret (R-Turret, item 12) needs tech level 6 and Construction Yard level 2, two upgrades;
+Heavy Factory levels unlock the MCV, Launcher and Siege Tank. Buy an upgrade that unlocks an item you
+need: the advice below against upgrading idle factories does not cover it.
+At tech level 5 and above QuantBot holds its attacks while you own no Repair Yard (Repair, item 11):
+hold reason repair_prerequisite means the army waits for one, however large. Build it as soon as
+the Outpost and a Light Factory stand.
+Only Rocket Turrets, Launchers and Troopers can hit aircraft; enemy Ornithopters strike a base
+without them unopposed. Put Rocket Turrets by your yards, refineries and factories and keep some
+Launchers in the army.
+A Harkonnen or Sardaukar Palace fires the Death Hand, a missile that wrecks everything within
+about two tiles of where it lands: keep your yards, factories and refineries apart. An MCV deploys
+a second Construction Yard.
 """ + ECONOMY_GUIDANCE
 
 DEEP_QUEUE_GUIDANCE = """
@@ -550,9 +570,12 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         from agent_seat_informed import instructions as informed_instructions
         instructions = informed_instructions(instructions, args.informed)
         system = instructions + '\n\n' + args.brief
+    elif guidance == 'hosted':
+        system = instructions + '\n\n' + args.brief  # The game's own pages (play_hosted).
 
     def command_input():
-        extra = dict(brief=args.brief, intelligence=args.intelligence, order_fix=fix) if informed else {}
+        extra = (dict(brief=args.brief, intelligence=args.intelligence, order_fix=fix) if informed
+                 else dict(brief=args.brief) if guidance == 'hosted' else {})
         return json.dumps(dict(extra, management_report=report, **visible_state,
                                decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
 

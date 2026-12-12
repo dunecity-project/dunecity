@@ -724,6 +724,16 @@ def build_brief(catalog, state, *, deadline, benchmark=None, revision=1, manual=
     return '\n\n'.join(pages) + '\n'
 
 
+def hosted_brief(catalog):
+    """A hosted seat's pages, generated from its game: the rules, the seat's tech tree and the enemy's
+    weapons. Bases, holdings and terrain stay out: a player's game may hide them under fog of war."""
+    seat = next(house for house in catalog['houses'] if house['seat'])
+    return '\n\n'.join(('# Pages generated for this game',
+                        f"You play {catalog['seat_house']} at tech level {seat['tech_level']}: "
+                        'items of a higher Tech never appear.',
+                        rules_page(catalog), tech_page(catalog, catalog['seat_house']), enemy_page(catalog))) + '\n'
+
+
 class Intelligence:
     """The exact per-turn summary that replaces the raw enemy rows in the prompt."""
 
