@@ -18,6 +18,7 @@
 #include <Command.h>
 #include <CommandAuthorization.h>
 #include <structures/ZoneStructure.h>
+#include <dunecity/CityEffects.h>
 #include <dunecity/RefineryPlacement.h>
 #include <structures/BuilderBase.h>
 #include <structures/ConstructionYard.h>
@@ -857,6 +858,9 @@ class Session : private SeatAudit {
     // A bounded set of real legal sites, not a fabricated rectangular build area; a proposed
     // order may name any other site and is always revalidated at execution time. Informed-v2 and
     // real-time seats (a player's game and its harness stand-in) get Refinery sites ranked by spice.
+    // A real-time seat plans several buildings in one turn, so its sites do not overlap, and its
+    // Residential and Commercial zone sites pass over ground polluted enough to slow their growth
+    // while clean ground lies within zoneReach rings; polluted sites fill the list after that.
     Json sites(const ConstructionYard* yard, Uint32 item) const {
         if((informedRevision>1 || realtime>0) && RefineryPlacement::refinery(item)) {
             Json ranked=refinerySites(yard,item);
@@ -864,13 +868,34 @@ class Session : private SeatAudit {
         }
         Json out=Json::array(); const Coord size=getStructureSize(item);
         const Coord base=yard->getLocation();
+        const bool distinct=realtime>0;
+        const DuneCity::CitySimulation* sim=distinct && (item==Structure_ZoneResidential || item==Structure_ZoneCommercial)
+            ? game.getCitySimulation() : nullptr;
+        if(sim && !sim->isInitialized()) sim=nullptr;
+        constexpr int zoneReach=16;
+        std::vector<Coord> taken, polluted;
+        const auto overlaps=[&](Coord p) { return std::any_of(taken.begin(),taken.end(),[&](const Coord& t) {
+            return p.x<t.x+size.x && t.x<p.x+size.x && p.y<t.y+size.y && t.y<p.y+size.y; }); };
         for(int radius=0;radius<std::max(currentGameMap->getSizeX(),currentGameMap->getSizeY());++radius) {
+            if(sim && radius>zoneReach && !polluted.empty()) break;
             for(int dy=-radius;dy<=radius;++dy) for(int edge=0;edge<(std::abs(dy)==radius ? 2*radius+1 : 2);++edge) {
                 int dx=std::abs(dy)==radius ? edge-radius : edge==0 ? -radius : radius;
                 Coord p(base.x+dx,base.y+dy);
                 if(p.x<0 || p.y<0 || p.x>currentGameMap->getSizeX()-size.x || p.y>currentGameMap->getSizeY()-size.y) continue;
-                if(site(yard,item,p)) { out.push(point(p)); if(out.items().size()==6) return out; }
+                if((distinct && overlaps(p)) || !site(yard,item,p)) continue;
+                if(sim && sim->getPollutionDensityMap().worldGet(p.x,p.y)>=DuneCity::kPollutionGrowthThreshold) {
+                    if(polluted.size()<6) polluted.push_back(p);
+                    continue;
+                }
+                out.push(point(p));
+                if(distinct) taken.push_back(p);
+                if(out.items().size()==6) return out;
             }
+        }
+        for(const Coord& p:polluted) {
+            if(overlaps(p)) continue;
+            out.push(point(p)); taken.push_back(p);
+            if(out.items().size()==6) break;
         }
         return out;
     }
