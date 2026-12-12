@@ -131,13 +131,15 @@ credits on Refineries and city zones, its producers never wait for orders, and i
 buys more Refineries, Construction Yards, factories and zones until its city's tax adds thousands of
 credits a minute after about 20 minutes and its army outnumbers yours many times over. Each turn
 opens with an ECONOMY CHECK computed from STATE: your Harvesters, Refineries, Construction Yards,
-factories, army and city beside the enemy's in sight, what a Harvester earns and repays, power and
-storage, waiting credits and producers beside what QuantBot's own rules would run, and the producers
-whose work runs out before your next orders land.
+factories, army and city beside the enemy's in sight, what a Harvester earns and repays, power, your
+first Rocket Turrets and storage, waiting credits and producers beside what QuantBot's own rules
+would run, and the producers whose work runs out before your next orders land.
 QuantBot Hard's own opening from 2,000 credits: a Windtrap, three Refineries by 2 minutes, two more
-Windtraps, four zones and an Outpost by 4:30, five Refineries by 6 minutes, a Police Station, eight
-Refineries by about 8 minutes, then the Light and Heavy Factories, an MCV at about 10 minutes and
-only then the Repair Yard; its starting army defends it meanwhile. Out-produce it:
+Windtraps, two Construction Yard upgrades by 3 minutes, four zones, an Outpost and two Rocket Turrets
+by 5 minutes, five Refineries by 6 minutes, a Police Station, eight Refineries by about 8 minutes,
+then the Light and Heavy Factories, an MCV at about 10 minutes and only then the Repair Yard; its
+starting army and the turrets defend it meanwhile. Brutal opens the same way and owns twelve
+Refineries by 10 minutes. Out-produce it:
 - Refineries first. Each brings a free Harvester, the cheapest income you can buy. From the first
   Windtrap on, plan Refineries at their offered sites, which rank nearest spice first, several in a
   turn, and keep adding them until you own as many as the enemy.
@@ -146,7 +148,8 @@ only then the Repair Yard; its starting army defends it meanwhile. Out-produce i
   and Industrial, and a Police Station (item 26) once four zones stand. Every building placed gets a
   ring of road, so zones placed side by side share one network. Refineries, factories, the Repair
   Yard and Industrial zones pollute the ground within five tiles, where Residential and Commercial
-  zones grow slowly or not at all; their offered sites avoid polluted ground where they can.
+  zones grow slowly or not at all. Offered sites keep the two more than five tiles apart where they
+  can, as QuantBot's own placement does; keep them apart when you choose a site yourself.
   Every zone loses population whenever your buildings need more power than you make, and zones draw
   more as they grow: order the power the CHECK asks for before other buildings. Add zones each turn
   while the CHECK shows city demand, and the civic building it names when demand is capped.

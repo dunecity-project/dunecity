@@ -28,7 +28,7 @@ REVIEW_DELAY, DUE_SHOWINGS = 180, 3
 VERDICTS = ('correct', 'partly', 'wrong', 'unclear')
 
 CONSTRUCTION_YARD, PALACE, REPAIR_YARD, WALL, HARVESTER = 2, 8, 11, 17, 31
-HEAVY_FACTORY, STARPORT, WINDTRAP, MCV = 4, 16, 18, 34
+HEAVY_FACTORY, STARPORT, WINDTRAP, MCV, ROCKET_TURRET = 4, 16, 18, 34, 12
 ZONES = (20, 21, 22)  # Residential, Commercial and Industrial zones
 CIVICS = ((1, 'a Stadium (item 48) for Residential'), (2, 'an Airport (item 49) for Commercial'),
           (4, 'a Starport (item 16) for Industrial'))  # city.civic_demand_blocked_mask bits
@@ -758,7 +758,9 @@ class HostedEconomy:
         self.power = {item: row['power'] for item, row in rows.items() if row.get('power')}  # negative: made
         self.capacity = {item: row['capacity'] for item, row in rows.items() if row.get('capacity')}
         self.mcv_level = (rows.get(MCV) or {}).get('upgrade_level')
+        self.turret = rows.get(ROCKET_TURRET)
         self.names = {item['id']: item['name'] for item in catalog['items']}
+        self.ids = {name: item for item, name in self.names.items()}
         self.delivered = deque()  # (seconds, spice delivered plus tax) over about TREND_SECONDS
         self.lost = 0  # storage_lost at the previous check
 
@@ -796,6 +798,35 @@ class HostedEconomy:
                 f"{self.names[item]} (item {item}) x{-(-gap // -self.power[item])}, {number(cost)} credits and "
                 f"{-self.power[item]:,} power each" for item, cost in offers)
         return text + '.'
+
+    def turret_line(self, own, builders):
+        """Rocket Turrets until two stand or are queued: in test games QuantBot Hard and Brutal upgraded a
+        Construction Yard twice by 3 minutes and built two by 5, before their first attacks."""
+        row = self.turret
+        turrets = own[ROCKET_TURRET] + sum(entry['item'] == ROCKET_TURRET for builder in builders
+                                           for entry in builder.get('queue') or ())
+        yards = [builder for builder in builders if builder['item'] == CONSTRUCTION_YARD]
+        if turrets >= 2 or not yards:
+            return []
+        text = (f'- Rocket Turrets {turrets}: QuantBot Hard and Brutal upgrade a Construction Yard twice by 3 minutes '
+                'and build two Rocket Turrets by 5, before their first attacks')
+        needs = [name for name in row.get('requires') or () if not own[self.ids.get(name)]]
+        ready = next((yard for yard in yards if (yard.get('upgrade') or 0) >= row['upgrade_level']), None)
+        if not ready:
+            yard = max(yards, key=lambda builder: builder.get('upgrade') or 0)
+            level = (f"Construction Yard level {row['upgrade_level']} ({yard['name']} #{yard['id']} is at level "
+                     f"{yard.get('upgrade') or 0}")
+            if yard.get('upgrading'):
+                level += ' and upgrading'
+            elif yard.get('can_upgrade'):
+                level += f", upgrade it for {number(yard.get('upgrade_cost'))}"
+            needs.append(level + ')')
+        if needs:
+            text += '; they need ' + ' and '.join(needs)
+        elif ready:
+            text += (f"; build them (item {ROCKET_TURRET}, {number(row['price'])} credits each) at {ready['name']} "
+                     f"#{ready['id']} by your yards and Refineries")
+        return [text + '.']
 
     def render(self, state, lag=None, gap=None, standing=()):
         """lag: measured game seconds from a snapshot until the orders answering it land (None before the
@@ -854,6 +885,8 @@ class HostedEconomy:
         elif readiness.get('last_hold_reason') == 'army_threshold' and readiness.get('required_military_value'):
             text += f"; QuantBot attacks once it is worth {number(readiness['required_military_value'])}"
         lines.append(text + '.')
+        if self.turret and state['seconds'] >= 150 and (state.get('tech_level') or 0) >= self.turret['tech_level']:
+            lines += self.turret_line(own, builders)
         credits = economy.get('credits') or 0
         idle = [f"{b['name']} #{b['id']}" for b in builders if b.get('idle')]
         text = f'- Credits {number(credits)}' + (f' ({credits / income:.1f} minutes of income)' if income > 0 else '')
