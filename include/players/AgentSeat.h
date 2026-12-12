@@ -38,6 +38,8 @@ inline bool isAgentClass(const std::string& playerClass) { return playerClass.co
 #ifdef DUNECITY_AGENT_SEAT
 // Simulation hooks. Each returns at once while no seat is registered.
 bool ownsBuild(const Player* player);
+/// ownsBuild, and the seat plays in real time: a player's agent or its harness stand-in.
+bool realtimeBuilder(const Player* player);
 bool blockBuild(const Player* player);
 void damage(const Player* player, const ObjectBase* object, int amount);
 void productionPaid(const BuilderBase* builder, double credits);
@@ -126,6 +128,7 @@ extern void (*sampleProbe)(Game& game);
 extern std::uint64_t (*digestProbe)(Game& game);
 #else
 inline bool ownsBuild(const Player*) { return false; }
+inline bool realtimeBuilder(const Player*) { return false; }
 inline bool blockBuild(const Player*) { return false; }
 inline void damage(const Player*, const ObjectBase*, int) {}
 inline void productionPaid(const BuilderBase*, double) {}

@@ -231,6 +231,7 @@ struct ArmyDirective {
 };
 struct SeatAudit {
     bool agentBuild=false;
+    bool realtimeSeat=false;  // A builder seat in real time: a player's agent or its harness stand-in.
     unsigned blockedBuildOrders=0, quantbotBuildOrders=0;
     Json damageAlerts=Json::array(), reportEvents=Json::array();
     double militaryPaid=0, buildingPayments=0;
@@ -509,6 +510,10 @@ void importPaid(const BuilderBase* builder, unsigned item, double credits) {
 bool ownsBuild(const Player* player) {
     const auto* audit=player ? auditFor(player->getHouse()) : nullptr;
     return audit && audit->agentBuild && dynamic_cast<const QuantBot*>(player);
+}
+bool realtimeBuilder(const Player* player) {
+    const auto* audit=player ? auditFor(player->getHouse()) : nullptr;
+    return audit && audit->agentBuild && audit->realtimeSeat && dynamic_cast<const QuantBot*>(player);
 }
 bool blockBuild(const Player* player) {
     auto* audit=player ? auditFor(player->getHouse()) : nullptr;
@@ -2233,6 +2238,7 @@ public:
         if(lossOnLastBuilding && (versus || secondary)) throw std::runtime_error("the last-building loss rule needs a single seat");
         if(realtime>0 && (versus || informed || secondary))
             throw std::runtime_error("real time needs the single builder seat, not versus or informed");
+        realtimeSeat=agentBuild && realtime>0;
         if(scriptedRusher && (secondary || observer || (!scriptedCohortUnits && !dynamic_cast<HumanPlayer*>(pLocalPlayer))
                 || creditFloor!=0 || !game.getGameInitSettings().getGameOptions().fogOfWar))
             throw std::runtime_error("scripted-rusher needs its explicit research controller, fog and zero credit floor");
