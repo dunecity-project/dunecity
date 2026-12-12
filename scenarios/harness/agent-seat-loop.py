@@ -136,8 +136,10 @@ At tech level 5 and above QuantBot holds its attacks while you own no Repair Yar
 hold reason repair_prerequisite means the army waits for one, however large. Build it as soon as
 the Outpost and a Light Factory stand.
 Only Rocket Turrets, Launchers and Troopers can hit aircraft; enemy Ornithopters strike a base
-without them unopposed. Put Rocket Turrets by your yards, refineries and factories and keep some
-Launchers in the army.
+without them unopposed. Once the Repair Yard stands, prepare before they come: upgrade a Construction
+Yard twice (a producer pauses its production while it upgrades), then put Rocket Turrets by your
+yards, refineries and factories, and keep some Launchers in the army. When a turn opens with ENEMY
+AIRCRAFT IN SIGHT, order what you still lack of this first.
 A Harkonnen or Sardaukar Palace fires the Death Hand, a missile that wrecks everything within
 about two tiles of where it lands: keep your yards, factories and refineries apart. An MCV deploys
 a second Construction Yard.
@@ -538,15 +540,20 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         context['realtime'] = args.realtime
     if report:
         context = {key: value for key, value in context.items() if key not in ('notes', 'previous')}
+    guidance = getattr(args, 'planning_guidance', 'tuned')
     lead = ''
     if informed:
         if fix:
             lead = 'FIX REQUEST (same paused turn; answer it first):\n' + json.dumps(fix, separators=(',', ':')) + '\n'
         lead += args.intelligence + '\n'
+    elif guidance == 'hosted':
+        aircraft = [f"{row['count']} {row['name']}" for key, row in raw_state['enemy_army'].items()
+                    if key in getattr(args, 'aircraft', ())]
+        if aircraft:
+            lead = 'ENEMY AIRCRAFT IN SIGHT: ' + ', '.join(aircraft) + '.\n'
     prompt = lead + (('MANAGEMENT REPORT (native observations):\n' + report + '\n') if report else '') + (
         'PER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':')) + '\nSTATE:\n' + payload)
     instructions = INSTRUCTIONS
-    guidance = getattr(args, 'planning_guidance', 'tuned')
     if guidance == 'tuned':
         instructions += PLANNING_GUIDANCE
     elif guidance == 'hosted':

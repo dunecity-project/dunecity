@@ -1553,6 +1553,7 @@ class Session : private SeatAudit {
             }
             if(!any) continue;
             Json row=Json::object(); row["id"]=item; row["name"]=getItemNameByID(item); row["structure"]=isStructure(item);
+            if(isFlyingUnit(item)) row["air"]=true;
             if(isStructure(item)) row["size"]=point(getStructureSize(item));
             row["houses"]=std::move(perHouse); items.push(std::move(row));
         }

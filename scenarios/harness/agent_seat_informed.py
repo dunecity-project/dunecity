@@ -734,6 +734,13 @@ def hosted_brief(catalog):
                         rules_page(catalog), tech_page(catalog, catalog['seat_house']), enemy_page(catalog))) + '\n'
 
 
+def armed_aircraft(catalog):
+    """enemy_army keys of the aircraft that carry a weapon: a hosted turn that sees one opens with
+    ENEMY AIRCRAFT IN SIGHT."""
+    return frozenset(str(item['id']) for item in catalog['items']
+                     if item.get('air') and any(row.get('damage') for row in item['houses'].values()))
+
+
 class Intelligence:
     """The exact per-turn summary that replaces the raw enemy rows in the prompt."""
 

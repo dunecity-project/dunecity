@@ -573,8 +573,10 @@ def play_hosted(args, game):
     args.spectate, args.announce, args.management_report = False, True, True
     args.observation_detail, args.planning_guidance = 6, 'hosted'
     args.speed = float(game.capabilities['realtime_speed'])
-    from agent_seat_informed import hosted_brief
-    args.brief = hosted_brief(game.request('get_catalog'))  # Every decision's system prompt ends with it.
+    from agent_seat_informed import armed_aircraft, hosted_brief
+    catalog = game.request('get_catalog')
+    args.brief = hosted_brief(catalog)  # Every decision's system prompt ends with it.
+    args.aircraft = armed_aircraft(catalog)
     (game.results / 'brief.md').write_text(args.brief, encoding='utf-8')
     os.environ.pop('AGENT_SEAT_MODEL_CLOCK', None)
     relay = args.mode == 'relay'
