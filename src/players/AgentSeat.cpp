@@ -612,6 +612,11 @@ class Session : private SeatAudit {
     int scriptedCohortUnits=0;
     Coord scriptedCohortOrigin=Coord::Invalid();
     Json scriptedCohortGrants=Json::array();
+    // Fighter partner (BALANCE_PARTNER_ROLE=fighter): QuantBot only fights and pulls harvesters out of
+    // danger, so the agent moves its harvesters and MCVs. An MCV sent to a site deploys on arrival.
+    bool fighterPartner=false;
+    struct PendingDeploy { Coord at; Uint32 since=0, arrived=0; };
+    std::map<Uint32,PendingDeploy> pendingDeploys;
     using File=std::unique_ptr<FILE,decltype(&std::fclose)>;
     File input{nullptr,&std::fclose}, output{nullptr,&std::fclose};
     std::ofstream log;
@@ -863,6 +868,83 @@ class Session : private SeatAudit {
         }
         return out;
     }
+    static Coord coordinate(const Json& value) {
+        const auto& xy=value.items();
+        if(xy.size()!=2) throw std::runtime_error("at needs x,y");
+        return Coord(xy[0].integer(),xy[1].integer());
+    }
+    // A Construction Yard footprint an MCV can deploy on. MCV::canDeploy(x,y) exempts the MCV's own
+    // tile from the blocking check, so a mountain or building there is refused here.
+    bool deploySite(const MCV* mcv, Coord at) const {
+        if(!currentGameMap->tileExists(at.x,at.y) || !mcv->canDeploy(at.x,at.y)) return false;
+        const auto* tile=currentGameMap->getTile(at.x,at.y);
+        return tile->isExploredByHouse(house.getHouseID()) && !tile->isMountain() && !tile->hasAStructure();
+    }
+    // get_sites: legal sites in square rings around a point, none overlapping an earlier one.
+    template<class Legal> std::vector<Coord> siteSearch(Coord near, Coord size, int radius, size_t limit, Legal&& legal) const {
+        std::vector<Coord> found;
+        const int width=currentGameMap->getSizeX(), height=currentGameMap->getSizeY();
+        for(int ring=0;ring<=radius && found.size()<limit;++ring)
+            for(int dy=-ring;dy<=ring && found.size()<limit;++dy)
+                for(int edge=0;edge<(std::abs(dy)==ring ? 2*ring+1 : 2) && found.size()<limit;++edge) {
+                    const int dx=std::abs(dy)==ring ? edge-ring : edge==0 ? -ring : ring;
+                    const Coord p(near.x+dx,near.y+dy);
+                    if(p.x<0 || p.y<0 || p.x>width-size.x || p.y>height-size.y) continue;
+                    if(std::any_of(found.begin(),found.end(),[&](const Coord& t) {
+                           return p.x<t.x+size.x && t.x<p.x+size.x && p.y<t.y+size.y && t.y<p.y+size.y; })) continue;
+                    if(legal(p)) found.push_back(p);
+                }
+        return found;
+    }
+    // get_tiles: one character per tile, as the seat's house may see it.
+    char tileGlyph(const Tile* tile) const {
+        if(!tile->isExploredByHouse(house.getHouseID())) return '?';
+        if(const ObjectBase* object=tile->getGroundObject(); object && object->getOwner()
+           && (object->getOwner()==&house || visible(object))) {
+            const bool own=object->getOwner()==&house, ally=!own && object->getOwner()->getTeamID()==house.getTeamID();
+            if(object->isAStructure()) return own ? 'B' : ally ? 'A' : 'X';
+            if(own) return isHarvesterLikeObject(object) ? 'h' : object->getItemID()==Unit_MCV ? 'm' : 'u';
+            return ally ? 'a' : 'e';
+        }
+        if(tile->isMountain()) return 'M';
+        if(tile->isConcrete()) return 'C';
+        if(tile->isRock()) return 'R';
+        if(tile->isSpiceBloom()) return '*';
+        if(tile->isThickSpice()) return '$';
+        if(tile->isSpice()) return 's';
+        if(tile->isDunes()) return 'd';
+        return '.';
+    }
+    void deployReport(Uint32 id, Coord at, const char* result) {
+        Json row=Json::object(); row["event"]="mcv_deploy"; row["id"]=id; row["item"]=int(Unit_MCV);
+        row["name"]=getItemNameByID(Unit_MCV); row["cycle"]=game.getGameCycleCount(); row["at"]=point(at);
+        row["price"]=game.objectData.data[Unit_MCV][house.getHouseID()].price; row["military"]=militaryItem(Unit_MCV);
+        row["structure"]=false; row["harvester"]=false; row["result"]=result;
+        reportEvents.push(std::move(row));
+        if(std::strcmp(result,"deployed")!=0) alert("deploy_failed",id,Unit_MCV);
+    }
+    // An MCV the agent sent to a site deploys once it stands there; any other ending is reported.
+    void settlePendingDeploys(Uint32 cycle) {
+        for(auto it=pendingDeploys.begin();it!=pendingDeploys.end();) {
+            const Uint32 id=it->first; auto& pending=it->second;
+            auto* mcv=dynamic_cast<MCV*>(game.getObjectManager().getObject(id));
+            const char* result=nullptr;
+            if(!mcv || mcv->getOwner()!=&house) result="mcv_gone";
+            else if(!mcv->isActive()) {} // Carried: wait for the drop.
+            else if(mcv->getLocation()==pending.at && !mcv->isMoving()) {
+                const int before=house.getNumItems(Structure_ConstructionYard);
+                if(mcv->canDeploy()) command(CMD_MCV_DEPLOY,id);
+                // A unit passing over the footprint gets ten seconds to clear it.
+                if(house.getNumItems(Structure_ConstructionYard)==before+1) result="deployed";
+                else if(!pending.arrived) pending.arrived=cycle;
+                else if(cycle-pending.arrived>MILLI2CYCLES(10000)) result="site_blocked";
+            } else if(!mcv->isMoving() && mcv->getDestination()!=pending.at) result="stopped_short";
+            if(!result && cycle-pending.since>MILLI2CYCLES(180000)) result="timed_out";
+            if(!result) { ++it; continue; }
+            deployReport(id,pending.at,result);
+            it=pendingDeploys.erase(it);
+        }
+    }
     Json readiness() const {
         Json r=Json::object();
         r["current_military_value"]=partner->militaryUnitValue();
@@ -1072,6 +1154,7 @@ class Session : private SeatAudit {
         }
         damageAlerts=Json::array();
         const Uint32 cycle=game.getGameCycleCount();
+        if(!initial && !pendingDeploys.empty()) settlePendingDeploys(cycle);
         // Read-only measurement of both sides, to run.log only. Hidden observer
         // counters are never included in the scripted player's JSON input.
         if(scriptedRusher && cycle%MILLI2CYCLES(60000)==0 && lastScriptedSample!=cycle) {
@@ -1291,6 +1374,10 @@ class Session : private SeatAudit {
         if(scriptedRusher) ownership["army.control"]="test-script";
         if(informed) ownership["army.control"]=informedRevision>1 ? "quantbot; the agent may order an army attack"
                                                                    : "quantbot; the agent may order army attack, retreat or auto";
+        if(fighterPartner) {
+            ownership["economy.harvester_movement"]="agent; QuantBot only pulls harvesters out of danger";
+            ownership["mcv_movement"]="agent"; ownership["repair"]="agent";
+        }
         commander["ownership"]=ownership; commander["build_orders"]=quantbotBuildOrders; commander["blocked_build_orders"]=blockedBuildOrders;
         if(partner) {
             commander["posture"]=int(partner->armyPosture); commander["attack_timer_cycles"]=partner->attackTimer;
@@ -1414,12 +1501,17 @@ class Session : private SeatAudit {
                && (u->getOwner()==&house || (u->getOwner()->getTeamID()!=house.getTeamID() && visible(u)))) {
                 Json mobile=row(u);
                 mobile["can_deploy"]=u->isActive() && static_cast<const MCV*>(u)->canDeploy();
+                if(fighterPartner && u->getOwner()==&house && !u->isActive()) mobile["inside"]=true;
+                if(const auto pending=pendingDeploys.find(u->getObjectID()); pending!=pendingDeploys.end()) mobile["deploy_at"]=point(pending->second.at);
                 (u->getOwner()==&house ? mcvs : enemyMcvs).push(std::move(mobile));
             }
             if(u->getOwner()==&house) {
                 if(isHarvesterLikeObject(u)) {
                     Json r=row(u); r["cargo"]=harvesterGetAmountOfSpice(u).toDouble();
                     r["state"]=harvesterIsReturning(u) ? "returning" : harvesterIsHarvesting(u) ? "harvesting" : u->isMoving() ? "moving" : "idle";
+                    if(fighterPartner && u->getDestination().isValid()) r["heading"]=point(u->getDestination());
+                    // In a refinery or a carryall: it takes no unit orders until it is out.
+                    if(fighterPartner && !u->isActive()) r["inside"]=true;
                     r["nearest_refinery"]=nearestRefinery(u->getLocation()); harvesters.push(std::move(r));
                 } else {
                     addArmy(ownArmy,u,true);
@@ -1769,6 +1861,19 @@ class Session : private SeatAudit {
                 auto* mcv=id<0 ? nullptr : dynamic_cast<MCV*>(game.getObjectManager().getObject(Uint32(id)));
                 if(!mcv || mcv->getOwner()!=&house || !mcv->isActive())
                     throw std::runtime_error("not an active owned MCV");
+                pendingDeploys.erase(mcv->getObjectID());
+                if(o.has("at")) {
+                    if(!fighterPartner) throw std::runtime_error("deploy at a site needs the fighter partner seat");
+                    const Coord at=coordinate(o.at("at"));
+                    if(!deploySite(mcv,at))
+                        throw std::runtime_error("invalid deploy site: needs an explored 2x2 rock footprint with no mountain, building or unit on it, within the Construction Yard limit");
+                    if(mcv->getLocation()!=at) {
+                        Command(issuerID(),CMD_UNIT_MOVE2POS,mcv->getObjectID(),Uint32(at.x),Uint32(at.y),0u).executeCommand();
+                        if(mcv->getDestination()!=at) throw std::runtime_error("engine refused the MCV move");
+                        pendingDeploys[mcv->getObjectID()]={at,game.getGameCycleCount(),0};
+                        r["ok"]=true; r["status"]="driving"; r["at"]=point(at); return r;
+                    }
+                }
                 if(!mcv->canDeploy()) throw std::runtime_error("MCV cannot deploy at its current native position");
                 const int before=house.getNumItems(Structure_ConstructionYard);
                 command(CMD_MCV_DEPLOY,mcv->getObjectID());
@@ -1826,6 +1931,29 @@ class Session : private SeatAudit {
                 if(kind=="road" ? tile->isRoad() : game.getObjectManager().getObject(zoneID)!=nullptr)
                     throw std::runtime_error("engine refused city bulldoze");
                 r["ok"]=true; r["removed"]=kind; return r;
+            }
+            if(fighterPartner && (op=="move" || op=="return")) {
+                const int id=o.at("unit").integer();
+                auto* unit=id<0 ? nullptr : dynamic_cast<UnitBase*>(game.getObjectManager().getObject(Uint32(id)));
+                if(!unit || unit->getOwner()!=&house || !(isHarvesterLikeObject(unit) || unit->getItemID()==Unit_MCV))
+                    throw std::runtime_error("unit orders cover your harvesters and MCVs only; QuantBot commands the army");
+                if(!unit->isActive())
+                    throw std::runtime_error("the unit is in a refinery or a carryall; order it once it is out");
+                pendingDeploys.erase(unit->getObjectID());
+                if(op=="return") {
+                    if(!isHarvesterLikeObject(unit)) throw std::runtime_error("return needs a harvester");
+                    if(nearestRefinery(unit->getLocation())==NONE_ID) throw std::runtime_error("no refinery to return to");
+                    command(CMD_HARVESTER_RETURN,unit->getObjectID());
+                    if(!harvesterIsReturning(unit)) throw std::runtime_error("engine refused the return");
+                    r["ok"]=true; r["status"]="returning"; return r;
+                }
+                const Coord at=coordinate(o.at("at"));
+                if(!currentGameMap->tileExists(at.x,at.y)) throw std::runtime_error("move target is outside the map");
+                const auto* tile=currentGameMap->getTile(at.x,at.y);
+                Command(issuerID(),CMD_UNIT_MOVE2POS,unit->getObjectID(),Uint32(at.x),Uint32(at.y),0u).executeCommand();
+                if(unit->getDestination()!=at) throw std::runtime_error("engine refused the move");
+                // A player may send units into unexplored ground; what lies there stays hidden.
+                r["ok"]=true; if(tile->isExploredByHouse(house.getHouseID())) r["spice_at_target"]=tile->hasSpice(); return r;
             }
             if(op=="move" || op=="attack" || op=="hold") {
                 if(!scriptedRusher) throw std::runtime_error("unit control requires the distinct research-only scripted-rusher preset");
@@ -2098,6 +2226,7 @@ public:
         if(!partner) throw std::runtime_error("agent seat needs its QuantBot partner");
         agentBuild=preset=="builder" || (scriptedRusher && !scriptedCohortUnits);
         informedRevision=options.informed; informed=informedRevision>0;
+        fighterPartner=partner->fighterOnly() && observer && agentBuild && !scriptedRusher && !versus && !secondary && !options.hosted;
         if(informed && (versus || secondary || !observer || scriptedRusher || !agentBuild))
             throw std::runtime_error("informed army directives need the single observer builder seat");
         if(lossOnLastBuilding && (versus || secondary)) throw std::runtime_error("the last-building loss rule needs a single seat");
@@ -2174,10 +2303,71 @@ public:
             return realtimeRequest(method,request,unsigned(requested),fingerprint);
         if(unsigned(requested)!=turn) throw std::runtime_error("stale or future turn_id");
         if(method=="get_state") { Json response=state(); record("state",response); return response; }
+        if(method=="get_sites") {
+            if(!agentBuild) throw std::runtime_error("site search belongs to a builder seat");
+            const int limit=request.has("limit") ? request.at("limit").integer() : 8;
+            const int radius=request.has("radius") ? request.at("radius").integer() : 24;
+            if(limit<1 || limit>24) throw std::runtime_error("limit must be 1..24");
+            if(radius<0 || radius>64) throw std::runtime_error("radius must be 0..64");
+            Json response=Json::object(), rows=Json::array();
+            Coord near;
+            const auto row=[&](Coord p) {
+                Json r=Json::object(); r["at"]=point(p); r["distance"]=std::max(std::abs(p.x-near.x),std::abs(p.y-near.y));
+                return r;
+            };
+            if(request.has("unit")) {
+                const int id=request.at("unit").integer();
+                const auto* mcv=id<0 ? nullptr : dynamic_cast<const MCV*>(game.getObjectManager().getObject(Uint32(id)));
+                if(!mcv || mcv->getOwner()!=&house) throw std::runtime_error("unit is not an owned MCV");
+                near=request.has("near") ? coordinate(request.at("near")) : mcv->getLocation();
+                for(const Coord p:siteSearch(near,getStructureSize(Structure_ConstructionYard),radius,size_t(limit),
+                                             [&](Coord p) { return deploySite(mcv,p); })) rows.push(row(p));
+                response["unit"]=id; response["item"]=int(Structure_ConstructionYard);
+            } else {
+                const int id=request.at("builder").integer(), item=request.at("item").integer();
+                const auto* yard=id<0 ? nullptr : dynamic_cast<const ConstructionYard*>(game.getObjectManager().getObject(Uint32(id)));
+                if(!yard || yard->getOwner()!=&house || !yard->isActive()) throw std::runtime_error("builder is not an active owned Construction Yard");
+                if(!isStructure(item)) throw std::runtime_error("item must be a building");
+                near=request.has("near") ? coordinate(request.at("near")) : yard->getLocation();
+                const Coord size=getStructureSize(item);
+                const std::vector<int>* spice=RefineryPlacement::refinery(item) ? &spiceDistances() : nullptr;
+                for(const Coord p:siteSearch(near,size,radius,size_t(limit),[&](Coord p) { return site(yard,Uint32(item),p); })) {
+                    Json r=row(p);
+                    if(spice) {
+                        int nearest=INT_MAX;
+                        for(int y=p.y;y<p.y+size.y;++y) for(int x=p.x;x<p.x+size.x;++x)
+                            nearest=std::min(nearest,(*spice)[size_t(y)*currentGameMap->getSizeX()+x]);
+                        r["spice_distance"]=nearest==INT_MAX ? Json() : Json(nearest);
+                    }
+                    rows.push(std::move(r));
+                }
+                response["builder"]=id; response["item"]=item;
+            }
+            response["near"]=point(near); response["sites"]=std::move(rows); return response;
+        }
+        if(method=="get_tiles") {
+            const Coord centre=coordinate(request.at("at"));
+            const int radius=request.has("radius") ? request.at("radius").integer() : 8;
+            if(radius<1 || radius>16) throw std::runtime_error("radius must be 1..16");
+            if(!currentGameMap->tileExists(centre.x,centre.y)) throw std::runtime_error("at is outside the map");
+            const int x0=std::max(0,centre.x-radius), y0=std::max(0,centre.y-radius);
+            const int x1=std::min(currentGameMap->getSizeX()-1,centre.x+radius), y1=std::min(currentGameMap->getSizeY()-1,centre.y+radius);
+            Json rows=Json::array();
+            for(int y=y0;y<=y1;++y) {
+                std::string line;
+                for(int x=x0;x<=x1;++x) line+=tileGlyph(currentGameMap->getTile(x,y));
+                rows.push(std::move(line));
+            }
+            Json response=Json::object(); response["origin"]=point(Coord(x0,y0)); response["rows"]=std::move(rows);
+            return response;
+        }
         if(method=="get_capabilities") {
             Json response=Json::object(); response["advance_cycles_max"]=MILLI2CYCLES(300000);
             response["plan_building_sites"]=game.getGameInitSettings().getGameOptions().planBuildingSites;
             response["quantbot_ai_plan_building"]=getQuantBotConfig().force.aiPlanBuilding;
+            if(agentBuild) response["site_search"]=true;
+            response["tiles"]=true;
+            if(fighterPartner) response["unit_orders"]=Json::Array{"move","return","deploy_at"};
             response["game_id"]=gameID; response["turn_id"]=turn;
             if(versus) { response["mode"]="versus"; response["orders_per_seat_max"]=64; }
             if(seatOptions.hosted) { response["hosted"]=true; response["game_speed_ms"]=game.getGameSpeed(); }

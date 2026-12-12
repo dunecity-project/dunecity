@@ -167,7 +167,7 @@ class Game:
                  scenario_sides=None, enemy_style=None, observer=False, versus=False,
                  opponent_preset='builder', compact_log=False, game_options=None, informed=False,
                  loss_on_last_building=False, realtime=None, spectate=False, video_stride=None,
-                 concrete_first=False):
+                 concrete_first=False, partner_role='both'):
         if preset not in ('builder', 'none', 'scripted-rusher'):
             raise ValueError('Preset must be builder, none or research-only scripted-rusher')
         if opponent_preset not in ('builder', 'none'):
@@ -180,6 +180,11 @@ class Game:
             raise ValueError('Informed army directives require the single observer builder seat')
         if loss_on_last_building and versus:
             raise ValueError('The last-building loss rule needs a single seat')
+        if partner_role not in ('both', 'fighter'):
+            raise ValueError('Partner role must be both or fighter')
+        fighter = partner_role == 'fighter'
+        if fighter and (preset != 'builder' or not observer or versus):
+            raise ValueError('The fighter partner needs the single observer builder seat')
         if realtime is not None and not 0.25 <= realtime <= 8:
             raise ValueError('Real-time speed must be 0.25..8')
         if realtime is not None and (versus or informed):
@@ -203,12 +208,17 @@ class Game:
         if skirmish or custom_map:
             if house not in ('harkonnen', 'atreides'):
                 raise ValueError('Seat matches currently control Harkonnen or Atreides')
+            house_id = 0 if house == 'harkonnen' else 1
+            partner_class = f'qBot{"Fighter" if fighter else ""}{partner_difficulty.title()}'
             if scenario_sides:
                 sides = scenario_sides.split(',')
+                seat = [side.split(':') for side in sides
+                        if side.split(':')[0].strip().lower() in (house, str(house_id))]
+                if fighter and (len(seat) != 1 or len(seat[0]) != 3 or seat[0][2].strip() != partner_class):
+                    raise ValueError(f'The fighter partner needs the {house} side to name class {partner_class}')
             else:
-                house_id = 0 if house == 'harkonnen' else 1
                 other_id = 1 - house_id
-                sides = [f'{house_id}:1:qBot{partner_difficulty.title()}',
+                sides = [f'{house_id}:1:{partner_class}',
                          f'{other_id}:2:qBot{enemy_difficulty.title()}']
             if swap_starts:
                 sides.reverse()
@@ -259,6 +269,9 @@ class Game:
             self.env.pop('AGENT_SEAT_CONCRETE_FIRST', None)
             if concrete_first:
                 self.env['AGENT_SEAT_CONCRETE_FIRST'] = '1'
+            self.env.pop('BALANCE_PARTNER_ROLE', None)
+            if fighter:
+                self.env['BALANCE_PARTNER_ROLE'] = 'fighter'
             if enemy_style:
                 self.env['BALANCE_HOUSE_STYLES'] = f'{1 if house == "harkonnen" else 0}={enemy_style}'
             for key in ('AGENT_SEAT_REALTIME', 'AGENT_SEAT_VIDEO', 'AGENT_SEAT_VIDEO_FD', 'AGENT_SEAT_VIDEO_STRIDE'):
@@ -590,6 +603,10 @@ def arguments(parser):
     parser.add_argument('--concrete-first', action='store_true',
                         help="The seat's house plans the concrete slabs under each planned building first "
                              '(the Construction Yard switch; without it a seat plans with the switch off)')
+    parser.add_argument('--partner-role', choices=('both', 'fighter'), default='both',
+                        help="The observer seat's own QuantBot: both = the builder seat's usual partner; "
+                             'fighter = it commands only the army and pulls harvesters out of danger, and the seat '
+                             'also moves harvesters, deploys MCVs at chosen sites and orders every repair')
 
 
 def game_from_args(args, **extra):
@@ -602,7 +619,8 @@ def game_from_args(args, **extra):
                 swap_starts=args.swap_starts, scenario_sides=args.scenario_sides,
                 enemy_style=args.enemy_style, observer=args.observer, compact_log=not args.plain_trace,
                 game_options=args.game_options, informed=args.informed,
-                loss_on_last_building=args.loss_on_last_building, concrete_first=args.concrete_first, **extra)
+                loss_on_last_building=args.loss_on_last_building, concrete_first=args.concrete_first,
+                partner_role=args.partner_role, **extra)
 
 
 def main():

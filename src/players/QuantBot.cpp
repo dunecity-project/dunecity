@@ -890,7 +890,8 @@ void QuantBot::update() {
     if (!AgentSeat::ownsBuild(this)) updateRedevelopmentOrders();
     if (!AgentSeat::ownsBuild(this)) keepParkPassages();
     // After this pass's unit orders: whoever ended up idle on a planned site is asked off it.
-    if (!fighterOnly()) keepPlannedSitesClear();
+    // A Fighter whose agent seat builds still keeps that seat's planned sites clear.
+    if (!fighterOnly() || AgentSeat::ownsBuild(this)) keepPlannedSitesClear();
 
 	// Phased custom single-player handled the whole timer block on its own build
 	// phase above and returned; reaching here means this is the unit phase (or a
