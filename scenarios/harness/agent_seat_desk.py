@@ -32,6 +32,8 @@ from agent_seat_plans import StandingPlan
 
 HERE = Path(__file__).resolve().parent
 MANUAL = HERE / 'agent-seat-desk.md'
+ENEMY_SECTIONS = {'AIPlayerHard': 'agent-seat-desk-aiplayer.md',  # section 3 of the manual, by enemy player class
+                  **dict.fromkeys(('qBotEasy', 'qBotMedium', 'qBotHard', 'qBotBrutal'), 'agent-seat-desk-quantbot.md')}
 PROXY = HERE / 'agent_seat_desk_mcp.py'
 CARRYALL, SANDWORM = 27, 38
 CYCLES_PER_SECOND = 1 / CYCLE_SECONDS
@@ -963,6 +965,18 @@ def load_benchmark(directory):
     return seat_informed.Benchmark(series, 2)
 
 
+def desk_manual(enemy_classes):
+    """The manual with section 3 describing the AI that runs the seat's enemies in this game."""
+    if not enemy_classes:
+        raise SystemExit('agent-seat-desk: the manual covers skirmish and custom-map matches only')
+    unknown = sorted(set(enemy_classes) - ENEMY_SECTIONS.keys())
+    if unknown:
+        raise SystemExit(f"agent-seat-desk: the manual describes no enemy of class {', '.join(unknown)}")
+    sections = dict.fromkeys(ENEMY_SECTIONS[name] for name in enemy_classes)
+    enemy = '\n'.join((HERE / name).read_text(encoding='utf-8') for name in sections)
+    return MANUAL.read_text(encoding='utf-8').replace('<!-- enemy -->\n', enemy, 1)
+
+
 def turn_line(record):
     text = (f"turn {record['turn']} at {clock(record['seconds'])}: {record['tool_calls']} calls, {record['orders']} "
             f"orders ({record['rejected']} rejected), {record['wall_seconds']:.0f} s")
@@ -1037,8 +1051,10 @@ def run(args):
             initial = game.state
             intel = seat_informed.Intelligence(catalog, bench, 2)
             desk = Desk(game, catalog, intel, results, args.turn_seconds)
+            manual = results / 'manual.md'
+            manual.write_text(desk_manual(game.enemy_classes), encoding='utf-8')
             system = SYSTEM.format(seconds=args.turn_seconds, calls=TOOL_CALLS) + '\n' + seat_informed.build_brief(
-                catalog, initial, deadline=args.minutes * 60, benchmark=bench, revision=1, manual=MANUAL)
+                catalog, initial, deadline=args.minutes * 60, benchmark=bench, revision=1, manual=manual)
             (results / 'brief.md').write_text(system, encoding='utf-8')
             server = DeskServer(socket_path, desk)
             threading.Thread(target=server.serve_forever, name='desk', daemon=True).start()

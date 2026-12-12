@@ -1,4 +1,4 @@
-# Desk manual: the Atreides commander in "All against Atreides"
+# Desk manual: the Atreides commander
 
 You command the Atreides house. You make every decision except fighting: what is built and where, every factory queue, upgrades, repairs, the Starport, where the harvesters work, where MCVs deploy, and when the army attacks. QuantBot, the native AI, does the fighting.
 
@@ -6,7 +6,7 @@ This manual explains how the game and QuantBot actually behave. Everything here 
 
 ## 1. Your seat and the control split
 
-You are Atreides, alone on team 2. Harkonnen, Ordos, Fremen and Sardaukar are all on team 1: allied with each other, enemies only of you. `partner.ownership` in the state lists the split.
+You are Atreides. Every house on another team is your enemy: the Initial conditions page lists the teams, and section 3 says how the enemy plays. `partner.ownership` in the state lists the split.
 
 **You decide, and nothing of this happens unless you order it:**
 - Every Construction Yard item and its site: buildings, turrets, walls, concrete slabs (`plan`).
@@ -16,7 +16,7 @@ You are Atreides, alone on team 2. Harkonnen, Ordos, Fremen and Sardaukar are al
 - Where each MCV goes and where it becomes a Construction Yard (`deploy` with a site).
 - When the army attacks, if you want a wave sooner than QuantBot would send it (`army`).
 
-**QuantBot fights.** It runs in its fighter role at difficulty brutal. It commands every combat unit and aircraft (targets, base defence, wave timing), fires your Palace when it is ready, pulls harvesters out of danger when attackers come near them, and sends damaged ground vehicles (not infantry) below 60% health to a Repair Yard once you own one. It never builds, queues, upgrades, repairs a building, moves a harvester for income, or moves or deploys an MCV. You cannot move or target combat units.
+**QuantBot fights.** It runs in its fighter role, at the difficulty the Initial conditions page gives as your house's controller. It commands every combat unit and aircraft (targets, base defence, wave timing), fires your Palace when it is ready, pulls harvesters out of danger when attackers come near them, and sends damaged ground vehicles (not infantry) below 60% health to a Repair Yard once you own one. It never builds, queues, upgrades, repairs a building, moves a harvester for income, or moves or deploys an MCV. You cannot move or target combat units.
 
 **What the engine does by itself:**
 - It starts repairing any of your buildings that drops below half health, because your house counts as computer-controlled. Repair charges credits continuously, in proportion to the building's price, and stops when credits run out. There is no order that stops a repair.
@@ -67,7 +67,7 @@ QuantBot runs an attack check whenever its attack timer runs out (`partner.readi
 The check applies these gates in order. The first gate that holds the army is reported in `partner.readiness.last_hold_reason` ("not_checked" before the first check):
 
 1. `army_threshold`: `current_military_value` is below `required_military_value`. The requirement is derived from:
-   - brutal's share of its military budget (`partner.military_budget`);
+   - its difficulty's share of its military budget (`partner.military_budget`);
    - a cap for vanilla custom games;
    - a reduction to what your army, credits and remaining map spice can reach;
    - scaling by its wave readiness.
@@ -88,53 +88,15 @@ Ornithopters are run by a separate air planner and never join ground waves.
 
 ## 3. The enemy
 
-All four opponents run the classic Dune Legacy AI (AIPlayer) at Hard, not QuantBot. You are their only enemy, so everything they do is aimed at you. They think every 50 cycles.
-
-**Attack timing.**
-
-| House | First attack | Later attacks, about every |
-|---|---|---|
-| Harkonnen | 540 s | 240 s |
-| Ordos | 600 s | 272 s |
-| Fremen | 630 s | 288 s |
-| Sardaukar | 660 s | 304 s |
-
-The later interval is 15000 cycles plus 1000 per house id. Because the four intervals differ, the schedules drift apart and later waves overlap irregularly.
-
-**How they attack.** Every unit of the house in guard, area-guard or ambush mode joins, except harvesters, MCVs, carryalls and saboteurs. Each unit moves on its own to the building of yours nearest the first of them, then switches to hunt and keeps attacking the nearest targets. They never retreat. Units already hunting are not re-sent.
-
-**How they defend.** When one of their buildings or harvesters is hit, every idle combat unit of that house (not hunting, no target) goes for the attacker. A guard or ambush unit that is hit switches to hunt. One raid on a base or harvester therefore pulls that house's whole idle army onto the raiders.
-
-**Maintenance.** They repair every damaged building. They upgrade a producer when they hold more than 2000 credits and it is at full health. Their Construction Yard already upgrades above 900 credits, past the first level only once they own a Radar.
-
-**Yard build order**, in priority order:
-1. A Windtrap if they have none.
-2. Refineries up to three.
-3. Radar, Starport, one Rocket Turret, Light Factory, Heavy Factory.
-4. Below 1000 credits they stop here. Otherwise: Rocket Turrets up to three, House IX, Repair Yard, Palace, a fourth turret, WOR, High Tech Factory, a fifth turret, a second Heavy Factory.
-5. With more than 2000 credits: two Silos and a second Repair Yard.
-6. Refineries up to five, then a third Heavy Factory.
-7. Rocket Turrets up to ten above 2000 credits, and up to twenty above 3000.
-
-When concrete is required, they queue slabs under each new building's footprint before the building itself. Their bases harden with turrets as they get richer, and your site check refuses sites inside enemy Rocket Turret coverage.
-
-**Units.**
-- Heavy Factory: harvesters up to two per refinery. Then, above 1500 credits, the best tank the house has: Sonic Tank if available, else a Devastator, Deviator, Siege Tank or Launcher mix, else Tank.
-- Light Factory, Barracks and WOR produce only when the house has no Heavy Factory.
-- High Tech Factory: carryalls up to one per two harvesters, then Ornithopters above 2500 credits.
-- Starport: harvesters and carryalls first, then up to six cheaply priced tanks or light vehicles above 2000 credits.
-- They deploy their MCVs.
-
-**Palaces.** Harkonnen and Sardaukar fire the Death Hand at you. It aims at the building of yours closest to the average position of all your buildings. The Ordos palace sends a Saboteur that hunts the nearest building or vehicle. The Fremen palace calls Fremen troopers who hunt you.
+<!-- enemy -->
 
 ## 4. Game concepts
 
 **Win, loss and draw.**
 - A house stays alive while it has any building other than a wall or park, or any unit other than carryalls, harvesters, frigates and sandworms. MCVs and infantry count.
 - When `match.loss_on_last_building` is true, your house instead loses as soon as its last building other than a wall or park is destroyed, whatever units it still has.
-- You win when every house of team 1 is out.
+- You win when every enemy house is out.
 - If the deadline (`match.deadline_seconds`) comes first, the result is `time_limit`. That is a draw, not a win.
-- For scale: in the benchmark's reference run, native QuantBot brutal playing this whole seat on this map won in about 1900 s.
 
 **Visibility.** Fog of war is off and the map starts explored. You see every enemy building and unit, and the readiness fields show real values.
 
@@ -147,7 +109,7 @@ When concrete is required, they queue slabs under each new building's footprint 
 - Income comes only from harvesters unloading spice at refineries. You decide how many refineries and harvesters exist and where the harvesters work; QuantBot only pulls them out of danger.
 - A field far from every refinery costs driving time on each trip; carryalls shorten it.
 - Sandworms attack only ground units on non-rock tiles (sand, dunes, spice) in their own sand region. Harvesters are therefore exposed while they work; units on rock are safe from worms.
-- Sandworms respawn, and a killed sandworm leaves spice.
+- Sandworms respawn when the rules page shows `sandworms_respawn = true`, and a killed sandworm leaves spice when it shows `killed_sandworms_drop_spice = true`.
 
 **Production.**
 - A producer builds one item at a time from its queue. It pays progressively while building, so a producer stalls when credits run out. Starport items are the exception: they are paid in full when queued.
@@ -168,7 +130,7 @@ When concrete is required, they queue slabs under each new building's footprint 
 - Windtrap output scales with the Windtrap's own health, so damaged Windtraps deepen a shortage.
 - The loss is slow: at 1 hit point per 15 s a full-health Heavy Factory (200 hit points) takes 25 minutes to reach its half-health floor, and `repair` restores it. Windtraps add no production speed.
 
-**Concrete.** Concrete is required here.
+**Concrete.** The rules page says whether concrete is required (`concrete_required`). When it is:
 - Each footprint tile that is not on a slab (or road) takes max health / (2 x tiles) off a building when it is placed. A building with no slab at all therefore starts at half health. Walls, Construction Yards and Parks are exempt.
 - A building on an incomplete foundation also decays afterwards: 1 hit point per 180 s for Atreides, while it is above half health.
 - A half-health factory builds at half speed until repaired. The engine's own repair starts only below half health, so order `repair` yourself.
@@ -204,14 +166,14 @@ When concrete is required, they queue slabs under each new building's footprint 
 - Palace: the Fremen call.
 - Rocket Turret: defence that fires without power.
 
-**How native QuantBot builds when it holds this whole seat.** In the benchmark game, QuantBot's own build code held this seat and won. These are its rules, read from its source: one working recipe, not an optimal target.
+**How native QuantBot builds when it holds a whole seat.** These are its rules, read from its source: one working recipe, not an optimal target.
 - Each producer keeps one item queued at a time. Its build pass runs every 0.8 s, so a factory waits at most that long for its next item. You act only at turns, so queue enough to last until your next turn.
 - Construction Yards: it aims for clamp(max(min(credits / 4,000, 1 + harvesters / 8), 1 + credits / 10,000), 1, 8) yards, which is 8 while it holds 70,000 credits or more. Its Heavy Factories build MCVs toward that number while it holds at least 1,900 credits; the MCV needs Heavy Factory upgrade 1. It drives each MCV to a site it picks and deploys it there.
 - Heavy Factories: 1 + spendable credits / 4,000 (spendable = credits less the unpaid cost of queued orders), or two more than it has while three in four are busy and it holds 8,000 spendable credits or more; held to max(harvesters / 3, 1 + (spendable credits - 10,000) / 4,000), at most 24. While it holds 20,000 credits or more, the first two per yard come before other buildings. Each is upgraded to level 3 before it builds combat units.
 - Economy: about three harvesters per refinery, and another refinery whenever refineries x 3.5 is below harvesters. Its refineries go next to spice, and each new refinery brings one harvester. Its harvesters return early when threatened, are sent to fresh fields when theirs runs dry, and are freed when stuck.
 - Repair Yards: one early, then one per 25 combat units.
 - Upgrades: Construction Yard to 1 at once and to 2 for Rocket Turrets; Light Factory to 1; High Tech Factory to 1 for Ornithopters.
-- Starting units by value before House IX: Siege Tank 31%, Launcher 20%, Quad 20%, Trike 15%, Tank 14%. With House IX and High Tech Factory level 1: Sonic Tank 22%, Siege Tank 20%, Launcher, Quad and Ornithopter 13% each, Trike 10%, Tank 9%. It then moves value toward the types whose kills and damage outweigh their losses and toward counters of the strongest enemy army; the benchmark page gives what it actually built. Launchers get at least 20% while enemy aircraft are visible.
+- Starting units by value before House IX: Siege Tank 31%, Launcher 20%, Quad 20%, Trike 15%, Tank 14%. With House IX and High Tech Factory level 1: Sonic Tank 22%, Siege Tank 20%, Launcher, Quad and Ornithopter 13% each, Trike 10%, Tank 9%. It then moves value toward the types whose kills and damage outweigh their losses and toward counters of the strongest enemy army; the benchmark page, when there is one, gives what it actually built. Launchers get at least 20% while enemy aircraft are visible.
 - Later: a Starport, House IX, a Palace once it holds 5,000 credits, and Rocket Turrets up to 1 + producers / 3.
 - It lays slabs under each building, repairs every damaged yard and producer at once, and keeps few Windtraps.
 

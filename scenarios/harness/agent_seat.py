@@ -204,7 +204,7 @@ class Game:
             raise ValueError('Enemy-only styles require a two-sided skirmish match')
         if enemy_style and os.environ.get('BALANCE_HOUSE_STYLES'):
             raise ValueError('Enemy-only style cannot be mixed with inherited house overrides')
-        match_args = []
+        match_args, enemy_classes = [], None
         if skirmish or custom_map:
             if house not in ('harkonnen', 'atreides'):
                 raise ValueError('Seat matches currently control Harkonnen or Atreides')
@@ -220,6 +220,9 @@ class Game:
                 other_id = 1 - house_id
                 sides = [f'{house_id}:1:{partner_class}',
                          f'{other_id}:2:qBot{enemy_difficulty.title()}']
+            rows = [side.split(':') for side in sides]
+            seat_teams = {row[1] for row in rows if row[0].strip().lower() in (house, str(house_id))}
+            enemy_classes = sorted({row[2].strip() for row in rows if row[1] not in seat_teams})
             if swap_starts:
                 sides.reverse()
             match_args = ['--scenario', '--scenario-sides', ','.join(sides),
@@ -230,6 +233,7 @@ class Game:
         self.timeout = timeout
         self.closed = False
         self.frames = None
+        self.enemy_classes = enemy_classes  # player classes of the other teams; None on campaign levels
         self.results = Path(results).resolve()
         self.results.mkdir(parents=True, exist_ok=True)
         with native_launch(build_dir, self.results):
