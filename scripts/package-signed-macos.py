@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -109,6 +110,8 @@ def main():
         # Both final containers carry the already stapled app.
         run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, zip_path)
         (stage / "Applications").symlink_to("/Applications")
+        # Beside the app: how to install it and set up AI model players.
+        shutil.copyfile(Path(__file__).resolve().parents[1] / "docs/macos-read-me.txt", stage / "Read Me.txt")
         pending_dmg = root / dmg_path.name
         with phase('dmg-creation', args.output):
             run("hdiutil", "create", "-volname", f"Dune City {version}", "-srcfolder", stage, "-format", "UDZO", pending_dmg)

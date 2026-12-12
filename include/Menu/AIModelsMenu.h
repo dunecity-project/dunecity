@@ -19,7 +19,7 @@
 #define AIMODELSMENU_H
 
 /**
-    The AI Models screen (Options): the language models that can play a house.
+    The AI Models screen (Settings, General): the language models that can play a house.
 
     The bundled harness (players/AgentSeat.h) owns the provider catalog and Dune City Agents.ini.
     This screen shows what it returns and runs one of its commands at a time, between frames.
@@ -153,6 +153,7 @@ private:
 
     TextView        statusText;
     TextButton      backButton;
+    TextButton      guideButton;        ///< opens the setup guide on dunelegacy.com
 };
 
 #endif // AIMODELSMENU_H

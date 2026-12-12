@@ -352,7 +352,11 @@ model plans the house's buildings, production and research while the game
 runs; QuantBot commands its army and harvesters. Every decision is a model call
 on your own subscription or account with the model's provider.
 
-1. Open **Options**, **General**, **AI Models: Set up**, and add a model:
+The [AI model setup guide](https://dunelegacy.com/ai-models.html) covers every
+provider, costs, troubleshooting and how an AI assistant such as ChatGPT or
+Claude can walk you through the setup.
+
+1. Open **Settings**, **General**, **AI Models**, **Set up...**, and add a model:
    - **Provider**: first your subscriptions:
      - **Claude subscription** plays on your Claude plan through Claude Code.
        **Sign in** opens Claude's sign-in in your browser; without Claude
@@ -381,9 +385,9 @@ on your own subscription or account with the model's provider.
    offer it.
 3. Play. The game never waits for the model, and if the model stops answering,
    QuantBot plays on. Teammates and spectators see its decisions in the chat.
-   With a model in the game, **Plan Building Sites** is on and no replay is
-   recorded. Each game's log and score are saved in `agent-games` in your
-   user folder.
+   With a model in the game, **Plan building sites when ordering** is on and
+   no replay is recorded. Each game's log and score are saved in `agent-games`
+   in your user folder.
 
 The same setup works in a terminal: `dunecity-agent providers`, `login`,
 `logout`, `models`, `add`, `list`, `test`, `remove` and `key`

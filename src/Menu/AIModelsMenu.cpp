@@ -41,6 +41,8 @@ namespace {
 
 /// The longest name the harness saves.
 constexpr int kNameLength = 32;
+/// The setup guide, for players and the AI assistants that help them: docs/ai-models.md on the website.
+constexpr char kGuidePage[] = "https://dunelegacy.com/ai-models.html";
 
 bool usesServer(const std::string& kind) { return kind == "local" || kind == "server"; }
 bool usesKey(const std::string& kind) { return kind == "api" || kind == "server"; }
@@ -189,6 +191,12 @@ AIModelsMenu::AIModelsMenu() : MenuBase() {
     statusText.setTextFontSize(12);
     backButton.setText(_("Back"));
     backButton.setOnClick([this]() { quit(); });
+    guideButton.setText(_("Setup guide"));
+    guideButton.setOnClick([this]() {
+        if(SDL_OpenURL(kGuidePage) != 0) {
+            showStatus(fmt::sprintf(_("Could not open %s: %s"), kGuidePage, SDL_GetError()), true);
+        }
+    });
 
     layoutControls();
     start(Step::Load, "list", {}, {}, _("Loading..."));
@@ -310,6 +318,7 @@ void AIModelsMenu::layoutControls() {
     const int bottomX = std::max(x, crest);
     place(&statusText, bottomX, height - 76, x + w - bottomX, 36);
     place(&backButton, bottomX, height - 34, 95, 28);
+    place(&guideButton, x + w - 120, height - 34, 120, 28);
 }
 
 void AIModelsMenu::refreshControls() {

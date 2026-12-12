@@ -1,0 +1,35 @@
+Dune City for macOS
+
+INSTALL
+
+1. Drag dunecity.app onto the Applications folder in this window.
+2. Open Dune City from your Applications folder.
+
+
+LET AN AI MODEL PLAY
+
+A language model can play a house in Custom Game, Random Skirmish and
+Civilization Wars. It plans buildings, production and research while
+QuantBot, the game's own AI, commands the army.
+
+1. On the main menu, click Settings.
+2. On the General tab, find AI Models and click Set up...
+3. Choose a provider: a Claude or ChatGPT plan, an API key or a free
+   model on your own computer. Then click Test and add.
+
+The game needs Python 3.9 or newer for this. If the AI Models screen
+says it could not run the AI setup, open Terminal and run:
+
+    xcode-select --install
+
+Setup guide: https://dunelegacy.com/ai-models.html
+
+An AI assistant such as ChatGPT or Claude can walk you through it.
+Ask it: "Read https://dunelegacy.com/ai-models.md and help me set up
+an AI model player in Dune City." Never paste an API key into the chat.
+
+
+MORE
+
+How to play: https://dunelegacy.com/how-to-play.html
+Report a problem: https://github.com/dunecity-project/dunecity/issues

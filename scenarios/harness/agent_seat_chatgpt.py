@@ -53,7 +53,7 @@ ERROR_CODE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.:-]{0,99}\Z')
 ENDED = ('invalid_grant', 'invalid_refresh_token', 'token_expired', 'refresh_token_expired',
          'refresh_token_invalidated', 'refresh_token_reused')
 TOKEN_FIELDS = ('access_token', 'refresh_token', 'expires_at', 'earliest_refresh_at', 'refresh_by', 'saved_at')
-SIGNED_OUT = 'not signed in with ChatGPT: Continue with ChatGPT on the AI Models screen (Options, General)'
+SIGNED_OUT = 'not signed in with ChatGPT: Continue with ChatGPT on the AI Models screen (Settings, General)'
 PLAN_OFF = 'Dune City may not use your ChatGPT plan: Continue with ChatGPT on the AI Models screen to allow it'
 WELCOME = ("You're using your ChatGPT plan\n\nEligible usage in Dune City uses your ChatGPT plan.\n"
            'Manage usage in your ChatGPT settings.')

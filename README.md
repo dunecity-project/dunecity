@@ -6,6 +6,15 @@ A Dune II RTS engine fork with the **Tornie Mod** integrated — a 16-phase Micr
 
 ---
 
+## Let an AI model play
+
+On macOS and Linux, a language model can play a house in Custom Game, Random Skirmish and Civilization Wars. It plans the house's buildings, production and research while QuantBot commands its army. Set it up in the game: **Settings**, **General**, **AI Models**, **Set up...**. It can use a Claude or ChatGPT plan, an API key or a free model on your own computer.
+
+- Read the [AI model setup guide](https://dunelegacy.com/ai-models.html). The same guide is in this repository as [docs/ai-models.md](docs/ai-models.md) and is installed as `README.md` beside the `dunecity-agent` command.
+- To have an AI assistant such as ChatGPT or Claude guide you, ask it: "Read https://dunelegacy.com/ai-models.md and help me set up an AI model player in Dune City."
+
+Dune Bench, below, is different: it tests your own harness against the game from outside.
+
 ## Dune Bench
 
 To connect a model to the game, start with [Set up your own harness](https://dunelegacy.com/dune-bench-harness.html). It covers downloads, build tools and a free two-game script check before you use a model.

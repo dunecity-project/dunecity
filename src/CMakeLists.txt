@@ -554,7 +554,9 @@ if((APPLE AND NOT IOS) OR (UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN
         "${AGENT_BRIDGE_DIR}/dunecity-agent*")
     # Harness drivers (Dune Bench versus/controls, dataset export) are not the bridge.
     list(FILTER AGENT_BRIDGE_FILES EXCLUDE REGEX "/agent-seat-(controls|dataset|versus)\\.py$")
-    set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS ${AGENT_BRIDGE_FILES})
+    # The setup guide ships beside the bridge as agent/README.md.
+    set(AGENT_GUIDE "${CMAKE_SOURCE_DIR}/docs/ai-models.md")
+    set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS ${AGENT_BRIDGE_FILES} "${AGENT_GUIDE}")
 endif()
 
 # Source groups for better organization in IDEs
@@ -918,6 +920,7 @@ if(APPLE)
             COMMAND ${CMAKE_COMMAND} -E make_directory "${BUNDLE_RESOURCES_DIR}/agent"
             COMMAND ${CMAKE_COMMAND} -E copy ${AGENT_BRIDGE_FILES} "${BUNDLE_RESOURCES_DIR}/agent/"
             COMMAND chmod 755 "${BUNDLE_RESOURCES_DIR}/agent/dunecity-agent"
+            COMMAND ${CMAKE_COMMAND} -E copy "${AGENT_GUIDE}" "${BUNDLE_RESOURCES_DIR}/agent/README.md"
             COMMENT "Copying the agent bridge into app bundle Resources"
         )
     endif()
@@ -986,6 +989,7 @@ elseif(NOT EMSCRIPTEN)
             COMMAND ${CMAKE_COMMAND} -E make_directory "${BUILD_RUNTIME_DIR}/agent"
             COMMAND ${CMAKE_COMMAND} -E copy ${AGENT_BRIDGE_FILES} "${BUILD_RUNTIME_DIR}/agent/"
             COMMAND chmod 755 "${BUILD_RUNTIME_DIR}/agent/dunecity-agent"
+            COMMAND ${CMAKE_COMMAND} -E copy "${AGENT_GUIDE}" "${BUILD_RUNTIME_DIR}/agent/README.md"
             COMMENT "Copying the agent bridge to build output"
         )
     endif()
@@ -1082,6 +1086,7 @@ elseif(NOT APPLE)
         install(FILES ${AGENT_BRIDGE_DATA} DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent)
         install(PROGRAMS "${AGENT_BRIDGE_DIR}/dunecity-agent"
             DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent)
+        install(FILES "${AGENT_GUIDE}" DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent RENAME README.md)
     endif()
 endif()
 

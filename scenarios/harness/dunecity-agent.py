@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Language-model players for Dune City, set up here or in the game (Options, General, AI Models).
+"""Language-model players for Dune City, set up here or in the game (Settings, General, AI Models).
 
 Every AI model added here is an entry in the game's AI player lists. When a game starts with one,
 the game runs this script's play command for that house: the model plans the house's buildings,
@@ -26,6 +26,9 @@ The models are in "Dune City Agents.ini" in the game's user directory. The API k
 Keys.json" and the ChatGPT sign-in in "Dune City ChatGPT Sign-in.json" beside it are readable only by
 you. The game's AI Models screen updates the game's lists at once; after a change made here, restart a
 running game.
+
+The guide, for players and the AI assistants that help them: https://dunelegacy.com/ai-models.html
+(plain text: https://dunelegacy.com/ai-models.md; installed as README.md beside this command).
 """
 import sys
 
@@ -131,7 +134,7 @@ TEST_GAME = 'dunecity-agent-test'
 SIGN_IN_SECONDS = 300  # A browser sign-in's limit.
 CLAUDE_CODE_PAGE = 'https://code.claude.com/docs/en/quickstart'
 HEADER = ("; Dune City AI models: every [Agent ID] section is an entry in the game's AI player lists.",
-          "; Written by the game's AI Models screen (Options) and by dunecity-agent.",
+          "; Written by the game's AI Models screen (Settings) and by dunecity-agent.",
           f'; API keys are in "{KEYS_NAME}" beside this file, never here.')
 
 
@@ -718,7 +721,7 @@ def list_profiles(options):
              f"  python = {profiles.setting('python') or '(empty: /usr/bin/python3)'}",
              f"  path = {profiles.setting('path') or '(empty: the PATH the game has, and the usual places)'}"]
     if not rows:
-        lines.append('No AI models yet: add one in the game (Options, General, AI Models) or with dunecity-agent add.')
+        lines.append('No AI models yet: add one in the game (Settings, General, AI Models) or with dunecity-agent add.')
     for settings, problems in rows:
         lines.append(f"{settings['id']}: {settings['label'] or '(no name)'}: {summary(settings)}; effort "
                      f"{settings['effort']}, {settings['mode']} {settings['think_seconds']} s")
@@ -957,7 +960,7 @@ def test(options):
     rows = {settings['id']: (settings, problems) for settings, problems in usable(profiles, keys)}
     ids = options.ids or list(rows)
     if not ids:
-        raise Problem(f'no AI models in {profiles.path} yet: add one in the game (Options, General, AI Models) or '
+        raise Problem(f'no AI models in {profiles.path} yet: add one in the game (Settings, General, AI Models) or '
                       'with dunecity-agent add')
     loop, results = None, []
     for pid in ids:
