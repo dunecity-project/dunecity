@@ -31,6 +31,7 @@
 #include <players/CombatReward.h>
 #include <players/QuantBotBuildPolicy.h>
 #include <players/QuantBotBuildPass.h>
+#include <players/CityPlacementPolicy.h>
 #include <players/HumanPlayer.h>
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/HeadlessAssets.h>
@@ -826,6 +827,35 @@ class Session : private SeatAudit {
         }
         spiceFieldCycle=cycle; return spiceField;
     }
+    // QuantBot's city separation (CityPlacementPolicy::cityPlacementTier and pollutionSeparationScore):
+    // a Residential or Commercial building more than kPollutionRadius tiles from every own polluter, and
+    // a polluter that far from every own Residential or Commercial building. Planned plots count as
+    // built. Real-time seats only, while the city simulation runs.
+    const DuneCity::CitySimulation* citySim() const {
+        const DuneCity::CitySimulation* sim=realtime>0 && game.isCitySimEnabled() ? game.getCitySimulation() : nullptr;
+        return sim && sim->isInitialized() ? sim : nullptr;
+    }
+    struct Lot { Coord at, size; };
+    std::vector<Lot> cityLots(bool polluters) const {
+        const auto wanted=[polluters](int item) {
+            if(polluters) return DuneCity::getPollutionEmission(item,DuneCity::getStructureMaxLevel(item))>0;
+            const auto role=DuneCity::getStructureCityRole(item);
+            return role==DuneCity::CityRole::Residential || role==DuneCity::CityRole::Commercial;
+        };
+        std::vector<Lot> lots;
+        for(const auto* s:structureList) if(s->getOwner()==&house) {
+            if(wanted(s->getItemID())) lots.push_back({s->getLocation(),getStructureSize(s->getItemID())});
+            if(const auto* yard=dynamic_cast<const ConstructionYard*>(s))
+                for(const auto& q:yard->getProductionQueue())
+                    if(q.reservationID && wanted(q.itemID)) lots.push_back({Coord(q.plotX,q.plotY),getStructureSize(q.itemID)});
+        }
+        return lots;
+    }
+    static bool nearLot(const std::vector<Lot>& lots, Coord p, Coord size) {
+        return std::any_of(lots.begin(),lots.end(),[&](const Lot& lot) {
+            return CityPlacementPolicy::footprintDistance(p.x,p.y,size.x,size.y,lot.at.x,lot.at.y,lot.size.x,lot.size.y)
+                <=DuneCity::kPollutionRadius; });
+    }
     Json refinerySites(const ConstructionYard* yard, Uint32 item) const {
         constexpr int reach=32, nearSpice=16;
         const std::vector<int>& field=spiceDistances();
@@ -845,6 +875,12 @@ class Session : private SeatAudit {
                 candidates.push_back({6*touching-2*spice-int(blockDistance(base,Coord(x,y)).lround()),Coord(x,y)});
             }
         std::stable_sort(candidates.begin(),candidates.end(),[](const Candidate& a,const Candidate& b){ return a.score>b.score; });
+        // A real-time seat keeps QuantBot's city separation: sites by its own Residential and Commercial
+        // buildings follow every other site.
+        if(citySim()) {
+            const std::vector<Lot> homes=cityLots(false);
+            std::stable_partition(candidates.begin(),candidates.end(),[&](const Candidate& c) { return !nearLot(homes,c.at,size); });
+        }
         Json out=Json::array(); std::vector<Coord> taken;
         for(const auto& candidate:candidates) {
             const Coord p=candidate.at;
@@ -858,9 +894,11 @@ class Session : private SeatAudit {
     // A bounded set of real legal sites, not a fabricated rectangular build area; a proposed
     // order may name any other site and is always revalidated at execution time. Informed-v2 and
     // real-time seats (a player's game and its harness stand-in) get Refinery sites ranked by spice.
-    // A real-time seat plans several buildings in one turn, so its sites do not overlap, and its
-    // Residential and Commercial zone sites pass over ground polluted enough to slow their growth
-    // while clean ground lies within zoneReach rings; polluted sites fill the list after that.
+    // A real-time seat plans several buildings in one turn, so its sites do not overlap, and it keeps
+    // QuantBot's city separation: Residential and Commercial sites pass over ground polluted enough to
+    // slow their growth or near an own polluter, and polluter sites pass over ground near an own
+    // Residential or Commercial building, while other sites lie within cityReach rings; the sites
+    // passed over fill the list after that.
     Json sites(const ConstructionYard* yard, Uint32 item) const {
         if((informedRevision>1 || realtime>0) && RefineryPlacement::refinery(item)) {
             Json ranked=refinerySites(yard,item);
@@ -869,22 +907,25 @@ class Session : private SeatAudit {
         Json out=Json::array(); const Coord size=getStructureSize(item);
         const Coord base=yard->getLocation();
         const bool distinct=realtime>0;
-        const DuneCity::CitySimulation* sim=distinct && (item==Structure_ZoneResidential || item==Structure_ZoneCommercial)
-            ? game.getCitySimulation() : nullptr;
-        if(sim && !sim->isInitialized()) sim=nullptr;
-        constexpr int zoneReach=16;
-        std::vector<Coord> taken, polluted;
+        const auto role=DuneCity::getStructureCityRole(item);
+        const bool sensitive=role==DuneCity::CityRole::Residential || role==DuneCity::CityRole::Commercial;
+        const bool polluter=DuneCity::getPollutionEmission(item,DuneCity::getStructureMaxLevel(item))>0;
+        const DuneCity::CitySimulation* sim=sensitive || polluter ? citySim() : nullptr;
+        const std::vector<Lot> apart=sim ? cityLots(sensitive) : std::vector<Lot>();
+        constexpr int cityReach=16;
+        std::vector<Coord> taken, crowded;
         const auto overlaps=[&](Coord p) { return std::any_of(taken.begin(),taken.end(),[&](const Coord& t) {
             return p.x<t.x+size.x && t.x<p.x+size.x && p.y<t.y+size.y && t.y<p.y+size.y; }); };
         for(int radius=0;radius<std::max(currentGameMap->getSizeX(),currentGameMap->getSizeY());++radius) {
-            if(sim && radius>zoneReach && !polluted.empty()) break;
+            if(sim && radius>cityReach && !crowded.empty()) break;
             for(int dy=-radius;dy<=radius;++dy) for(int edge=0;edge<(std::abs(dy)==radius ? 2*radius+1 : 2);++edge) {
                 int dx=std::abs(dy)==radius ? edge-radius : edge==0 ? -radius : radius;
                 Coord p(base.x+dx,base.y+dy);
                 if(p.x<0 || p.y<0 || p.x>currentGameMap->getSizeX()-size.x || p.y>currentGameMap->getSizeY()-size.y) continue;
                 if((distinct && overlaps(p)) || !site(yard,item,p)) continue;
-                if(sim && sim->getPollutionDensityMap().worldGet(p.x,p.y)>=DuneCity::kPollutionGrowthThreshold) {
-                    if(polluted.size()<6) polluted.push_back(p);
+                if(sim && (nearLot(apart,p,size) || (sensitive
+                        && sim->getPollutionDensityMap().worldGet(p.x,p.y)>=DuneCity::kPollutionGrowthThreshold))) {
+                    if(crowded.size()<6) crowded.push_back(p);
                     continue;
                 }
                 out.push(point(p));
@@ -892,7 +933,7 @@ class Session : private SeatAudit {
                 if(out.items().size()==6) return out;
             }
         }
-        for(const Coord& p:polluted) {
+        for(const Coord& p:crowded) {
             if(overlaps(p)) continue;
             out.push(point(p)); taken.push_back(p);
             if(out.items().size()==6) break;
