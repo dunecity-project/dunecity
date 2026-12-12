@@ -754,9 +754,11 @@ def armed_aircraft(catalog):
 
 class HostedEconomy:
     """A hosted turn's ECONOMY CHECK, computed from the snapshot the turn answers: the seat's economy
-    beside the enemy's in sight, what a Harvester repays, power and storage, yards held by a building
-    they cannot place, waiting credits and producers beside what QuantBot's own rules would run, and
-    the producers whose work runs out before the seat's next orders land."""
+    beside the enemy's in sight, what a Harvester and a zone repay, the zones a yard can place before
+    the next orders land and the yards the enemy runs, power and storage, yards held by a building they
+    cannot place, waiting credits, the Heavy Factories an income above the factories' spending would
+    keep building, producers beside what QuantBot's own rules would run, and the producers whose work
+    runs out before the seat's next orders land."""
 
     def __init__(self, catalog):
         house = catalog['seat_house']
@@ -768,6 +770,8 @@ class HostedEconomy:
         self.turret = rows.get(ROCKET_TURRET)
         self.names = {item['id']: item['name'] for item in catalog['items']}
         self.ids = {name: item for item, name in self.names.items()}
+        self.heavy_units = [row for item, row in rows.items() if row.get('builder') == self.names.get(HEAVY_FACTORY)
+                            and item not in NONCOMBAT and row.get('price') and row.get('build_seconds')]
         self.delivered = deque()  # (seconds, spice delivered plus tax) over about TREND_SECONDS
         self.lost = 0  # storage_lost at the previous check
 
@@ -856,6 +860,29 @@ class HostedEconomy:
                          'for a refund.')
         return lines
 
+    @staticmethod
+    def work_seconds(builder, orders=()):
+        """Build seconds a producer has left: the unfunded part of each queue entry plus planned orders."""
+        speed = builder.get('build_speed') or 1
+        seconds = {o['item']: o['base_seconds'] / speed for o in builder.get('options') or () if o.get('base_seconds')}
+        work = sum(seconds.get(entry['item'], 0) * max(0.0, 1 - (entry.get('funded_credits') or 0) / entry['cost'])
+                   for entry in builder.get('queue') or () if entry.get('cost'))
+        return work + sum(seconds.get(order['item'], 0) * order.get('count', 1) for order in orders)
+
+    def mcv_text(self, builders):
+        """How the seat gets another Construction Yard: the MCV on offer, else the Heavy Factory upgrade it needs."""
+        mcv = next(((builder, option) for builder in builders for option in builder.get('options') or ()
+                    if option['item'] == MCV), None)
+        if mcv:
+            return (f"an MCV (item {MCV}, {number(mcv[1]['cost'])} credits at {mcv[0]['name']} #{mcv[0]['id']}) "
+                    'becomes another yard: QuantBot drives it to open ground, and you deploy it once can_deploy is true')
+        upgradable = next((builder for builder in builders
+                           if builder['item'] == HEAVY_FACTORY and builder.get('can_upgrade')), None)
+        if self.mcv_level and upgradable:
+            return (f"MCVs need Heavy Factory level {self.mcv_level}: upgrade {upgradable['name']} "
+                    f"#{upgradable['id']} for {number(upgradable.get('upgrade_cost'))}")
+        return ''
+
     def render(self, state, lag=None, gap=None, standing=()):
         """lag: measured game seconds from a snapshot until the orders answering it land (None before the
         first lands); gap: game seconds between landings; standing: the standing plans' context rows."""
@@ -899,6 +926,37 @@ class HostedEconomy:
                 text += (f'; pollution averages {pollution:.0f} across your city: Residential and Commercial zones '
                          f'grow slowly from {POLLUTION_SLOWS} and not at all from {POLLUTION_STOPS}')
             lines.append(text + '.')
+            zones, tax = sum(city.get('zones') or ()), (economy.get('per_minute') or {}).get('city_tax') or 0
+            offer = next(((builder, option) for builder in builders for option in builder.get('options') or ()
+                          if option['item'] in ZONES and option.get('cost')), None)
+            if zones >= 3 and tax > 0 and offer:
+                builder, option = offer
+                each = tax / zones
+                text = (f"- Your {zones} zones pay {number(tax)} a minute in tax, about {each:.0f} each, so a zone "
+                        f"({number(option['cost'])} credits) repays itself in about {option['cost'] / each:.1f} minutes")
+                rivals_zones = sum(seen[item] for item in ZONES)
+                if rivals_zones > zones:
+                    text += f'; the enemy has {rivals_zones} zones'
+                if option.get('base_seconds'):
+                    seconds = option['base_seconds'] / (builder.get('build_speed') or 1)
+                    text += f". {builder['name']} #{builder['id']} places one every {seconds:.0f} s"
+                    if lag:
+                        target = lag + (gap or lag)
+                        sites = {tuple(site) for other in builder.get('options') or () if other['item'] in ZONES
+                                 for site in other.get('sites') or ()}
+                        fit = min(len(sites), int(max(0.0, target - self.work_seconds(builder)) // seconds))
+                        if fit:
+                            text += (f'; beside its queued work about {fit} fill the {target:.0f} s until your next orders '
+                                     'land: plan that many at the offered sites while demand stays above 0')
+                    else:
+                        text += ': plan several each turn at the offered sites while demand stays above 0'
+                    if seen[CONSTRUCTION_YARD] > own[CONSTRUCTION_YARD]:
+                        text += (f'. Each Construction Yard is another such lane, and the enemy runs {seen[CONSTRUCTION_YARD]} '
+                                 f'to your {own[CONSTRUCTION_YARD]}')
+                        expand = self.mcv_text(builders)
+                        if expand:
+                            text += ': ' + expand
+                lines.append(text + '.')
         power = economy.get('power') or ()
         if len(power) == 2:
             lines.append(self.power_line(own, builders, *power))
@@ -943,9 +1001,33 @@ class HostedEconomy:
                 if options:  # the mean of its combat units, built without a break
                     spend += sum(o['cost'] / o['base_seconds'] for o in options) / len(options) * (builder.get('build_speed') or 1) * 60
         if spend:
-            lines.append(f'- Your factories building without a break would spend about {number(spend)} a minute; ' + (
-                f'your income covers {income / spend:.0%} of that.' if income < spend
-                else 'your income exceeds that, so more producers can turn it into units.'))
+            text = f'- Your factories building without a break would spend about {number(spend)} a minute; '
+            tax = (economy.get('per_minute') or {}).get('city_tax') or 0
+            # What the Harvesters standing now and the city bring, ahead of the trend that trails new Harvesters.
+            earning = harvesters * rate + tax if rate and (economy.get('harvester_seconds') or 0) >= 300 else 0
+            if max(income, earning) < spend:
+                text += f'your income covers {income / spend:.0%} of that.'
+            else:
+                surplus = max(income, earning) - spend
+                text += (f'your {harvesters} Harvesters and city tax bring about {number(earning)} a minute, '
+                         f'{number(surplus)} more than that' if earning > income else
+                         f'your income exceeds that by {number(surplus)} a minute')
+                rates = [row['price'] / row['build_seconds'] * 60 for row in self.heavy_units
+                         if (row.get('tech_level') or 0) <= (state.get('tech_level') or 0)
+                         and all(own[self.ids.get(name)] for name in row.get('requires') or ())]
+                factory = sum(rates) / len(rates) if rates else 0  # a Heavy Factory's units, built without a break
+                count = int(surplus / factory + 0.5) if factory else 0
+                if count:
+                    text += f": about {count} more Heavy {'Factory' if count == 1 else 'Factories'}"
+                    offer = next(((builder, option) for builder in builders for option in builder.get('options') or ()
+                                  if option['item'] == HEAVY_FACTORY), None)
+                    if offer:
+                        text += (f" (item {HEAVY_FACTORY}, {number(offer[1]['cost'])} credits at {offer[0]['name']} "
+                                 f"#{offer[0]['id']})")
+                    text += (f', each spending about {number(factory)} a minute on units, would turn it into army; '
+                             'until they stand it piles up as credits')
+                text += '.'
+            lines.append(text)
         heavy = ((state.get('production_lanes') or {}).get('heavy') or {}).get('policy_factory_target') or 0
         yards = min(8, max(min(credits // 4000, 1 + harvesters // 8), 1 + credits // 10000))  # QUANTBOT_BUILD's yard rule
         missing = []
@@ -956,16 +1038,9 @@ class HostedEconomy:
         if missing:
             text = f"- QuantBot's own rules would run {' and '.join(missing)} with your {number(credits)} credits"
             if own[CONSTRUCTION_YARD] < yards:
-                mcv = next(((builder, option) for builder in builders for option in builder.get('options') or ()
-                            if option['item'] == MCV), None)
-                upgradable = next((builder for builder in builders
-                                   if builder['item'] == HEAVY_FACTORY and builder.get('can_upgrade')), None)
-                if mcv:
-                    text += (f"; an MCV (item {MCV}, {number(mcv[1]['cost'])} credits at {mcv[0]['name']} #{mcv[0]['id']}) "
-                             'becomes another yard: QuantBot drives it to open ground, and you deploy it once can_deploy is true')
-                elif self.mcv_level and upgradable:
-                    text += (f"; MCVs need Heavy Factory level {self.mcv_level}: upgrade {upgradable['name']} "
-                             f"#{upgradable['id']} for {number(upgradable.get('upgrade_cost'))}")
+                expand = self.mcv_text(builders)
+                if expand:
+                    text += '; ' + expand
             lines.append(text + '.')
         if lag:
             target = lag + (gap or lag)
@@ -974,11 +1049,7 @@ class HostedEconomy:
             for builder in builders:
                 if builder.get('upgrading') or builder['item'] == STARPORT:
                     continue
-                speed = builder.get('build_speed') or 1
-                seconds = {o['item']: o['base_seconds'] / speed for o in builder.get('options') or () if o.get('base_seconds')}
-                work = sum(seconds.get(entry['item'], 0) * max(0.0, 1 - (entry.get('funded_credits') or 0) / entry['cost'])
-                           for entry in builder.get('queue') or () if entry.get('cost'))
-                work += sum(seconds.get(order['item'], 0) * order.get('count', 1) for order in plans.get(builder['id'], ()))
+                work = self.work_seconds(builder, plans.get(builder['id'], ()))
                 if work < target:
                     short.append(f"{builder['name']} #{builder['id']} {work:.0f} s")
             lines.append(f'- Your orders land about {lag:.0f} game seconds after the state they answer and the next ones '

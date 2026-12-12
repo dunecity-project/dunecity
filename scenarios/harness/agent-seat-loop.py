@@ -131,10 +131,11 @@ credits on Refineries and city zones, its producers never wait for orders, and i
 buys more Refineries, Construction Yards, factories and zones until its city's tax adds thousands of
 credits a minute after about 20 minutes and its army outnumbers yours many times over. Each turn
 opens with an ECONOMY CHECK computed from STATE: your Harvesters, Refineries, Construction Yards,
-factories, army and city beside the enemy's in sight, what a Harvester earns and repays, power, your
-first Rocket Turrets and storage, a yard held up by a finished building it cannot place, waiting
-credits and producers beside what QuantBot's own rules would run, and the producers whose work runs
-out before your next orders land.
+factories, army and city beside the enemy's in sight, what a Harvester and a zone earn and repay,
+power, your first Rocket Turrets and storage, a yard held up by a finished building it cannot place,
+waiting credits, the Heavy Factories an income above your factories' spending would keep building,
+producers beside what QuantBot's own rules would run, and the producers whose work runs out before
+your next orders land.
 QuantBot Hard's own opening from 2,000 credits: a Windtrap, three Refineries by 2 minutes, two more
 Windtraps, two Construction Yard upgrades by 3 minutes, four zones, an Outpost and two Rocket Turrets
 by 5 minutes, five Refineries by 6 minutes, a Police Station, eight Refineries by about 8 minutes,
@@ -154,15 +155,18 @@ Refineries by 10 minutes. Out-produce it:
   Every zone loses population whenever your buildings need more power than you make, and zones draw
   more as they grow: order the power the CHECK asks for before other buildings. Add zones each turn
   while the CHECK shows city demand, and the civic building it names when demand is capped.
+  QuantBot's city is where its late production comes from: in test games Hard placed about 30 zones
+  between 15 and 20 minutes and 40 more by 25, and its tax rose from about 250 to 4,400 a minute.
 - The Heavy Factory builds Harvesters: keep about three per Refinery while spice per harvester-minute
   holds up. A Harvester repays its price within minutes; QuantBot Hard and Brutal grow to dozens.
 - Expand: an MCV (Heavy Factory level 1) deploys another Construction Yard, another building lane
   with room for Refineries and zones by fresh spice. QuantBot drives your MCV to an open site; deploy
   it there once can_deploy is true. In test games QuantBot Hard built MCVs at about 10, 13 and 18
   minutes and Brutal at about 17, 18 and 22, four yards in all.
-- Spend what comes in: banked credits build nothing and full storage throws spice away. When credits
-  pile up while your producers are busy, add producers: the CHECK says how many Heavy Factories and
-  Construction Yards QuantBot's own rules would run with your credits.
+- Spend what comes in: banked credits build nothing and full storage throws spice away. Once your
+  income exceeds what your factories can spend, add Heavy Factories before credits pile up: the CHECK
+  says how many your income would keep building, and how many Heavy Factories and Construction Yards
+  QuantBot's own rules would run with your credits.
 - Give each producer queued or planned work that lasts until your next orders land, as the ECONOMY
   CHECK measures.
 - Army: in test games Hard attacked from about 11 minutes and Brutal from about 20, each wave larger
