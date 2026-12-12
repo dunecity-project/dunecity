@@ -170,7 +170,7 @@ Each model has these settings in `Dune City Agents.ini`:
 | `poll_seconds` | how often standing plans are checked, 0.2 to 10 seconds | `1` |
 | `effort` | how hard the model thinks: `auto`, `low`, `medium` or `high` | `auto` for API keys and servers, `low` for subscriptions, Codex and OMP |
 
-The **AI MODELS** screen adds models with these defaults. To change a model, edit its lines in `Dune City Agents.ini` and restart Dune City, or add it again with `dunecity-agent`:
+The **AI MODELS** screen adds models with these defaults. To change a model, edit its lines in `Dune City Agents.ini` and restart Dune City. Or replace it with `dunecity-agent`, set up as in [Set up from a terminal or with a coding agent](#set-up-from-a-terminal-or-with-a-coding-agent):
 
 ```sh
 "$A" list                                  # each model's ID
@@ -181,23 +181,24 @@ The **AI MODELS** screen adds models with these defaults. To change a model, edi
 
 The harness can also run a game by itself, from the game's source code, while you watch in a web browser. The page shows the game, the requests that are running and each decision with the model's notes. It needs a source build on macOS or Linux, so it suits developers.
 
-1. Install the build tools listed under **Dependencies** in https://dunelegacy.com/dune-bench/AGENTS.md. Then install Pillow, which draws the page: `python3 -m pip install --user Pillow`, or your Linux distribution's `python3-pil` package.
-2. Get the source and build it. The first build takes a while.
+First install the build tools listed under **Dependencies** in https://dunelegacy.com/dune-bench/AGENTS.md. Then install Pillow, which draws the page: `python3 -m pip install --user Pillow`, or your Linux distribution's `python3-pil` package.
 
-   ```sh
-   git clone https://github.com/dunecity-project/dunecity.git
-   cd dunecity
-   git checkout v1.0.885
-   python3 tools/dune-bench/prepare.py --build-dir "$PWD/../dunecity-build" --runtime-dir "$PWD/../dunecity-runtime"
-   ```
+Get the source and build it. The first build takes a while:
 
-3. Start a game. This one plays on your Claude plan through Claude Code:
+```sh
+git clone https://github.com/dunecity-project/dunecity.git
+cd dunecity
+git checkout v1.0.885
+python3 tools/dune-bench/prepare.py --build-dir "$PWD/../dunecity-build" --runtime-dir "$PWD/../dunecity-runtime"
+```
 
-   ```sh
-   python3 scenarios/harness/agent-seat-live.py --build-dir "$PWD/../dunecity-build" --results "$PWD/../live-game" --engine claude --model haiku
-   ```
+Start a game. This one plays on your Claude plan through Claude Code:
 
-4. Open http://localhost:8765/ to watch.
+```sh
+python3 scenarios/harness/agent-seat-live.py --build-dir "$PWD/../dunecity-build" --results "$PWD/../live-game" --engine claude --model haiku
+```
+
+Open http://localhost:8765/ to watch.
 
 The game runs for 20 minutes at normal speed. Other options:
 
