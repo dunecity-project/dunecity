@@ -850,9 +850,10 @@ class Session : private SeatAudit {
         return out;
     }
     // A bounded set of real legal sites, not a fabricated rectangular build area; a proposed
-    // order may name any other site and is always revalidated at execution time.
+    // order may name any other site and is always revalidated at execution time. Informed-v2 and
+    // real-time seats (a player's game and its harness stand-in) get Refinery sites ranked by spice.
     Json sites(const ConstructionYard* yard, Uint32 item) const {
-        if(informedRevision>1 && RefineryPlacement::refinery(item)) {
+        if((informedRevision>1 || realtime>0) && RefineryPlacement::refinery(item)) {
             Json ranked=refinerySites(yard,item);
             if(!ranked.items().empty()) return ranked;
         }
