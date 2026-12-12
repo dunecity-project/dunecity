@@ -47,7 +47,8 @@ jobs:
   publish:
     needs: [select]
     if: needs.select.outputs.eligible == 'true'
-    runs-on: ubuntu-latest
+    # Playwright 1.58.2 has no Chromium for Ubuntu 26.04, today's ubuntu-latest.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     concurrency:
       group: ${{ startsWith(needs.select.outputs.tag, 'staging-') && 'dunecity-staging-lifecycle' || format('stable-browser-{0}', github.run_id) }}
