@@ -207,7 +207,7 @@ The game runs for 20 minutes at normal speed. Other options:
 - `--port 8766` moves the page. `--no-spectate` plays without it.
 - `--help` lists every option.
 
-The results folder gets the same files as `agent-games`.
+The results folder holds `report.md`, `live-turns.jsonl` and `score.json`, as in `agent-games`, and each reply the model sent.
 
 ## Cost, limits and privacy
 
