@@ -872,15 +872,13 @@ jobs:
       contents: read
       actions: read
     steps:
+      # Keep this checkout whole. A sparse one stays in the runner's persistent
+      # checkout and leaves the next tag's build-macos without vcpkg.json.
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.select-inputs.outputs.sha }}
           persist-credentials: false
           fetch-depth: 1
-          sparse-checkout: |
-            scripts
-            cmake/update-public-key.txt
-          sparse-checkout-cone-mode: false
       - name: Download update inputs concurrently outside the source checkout
         uses: actions/download-artifact@v8
         with:
