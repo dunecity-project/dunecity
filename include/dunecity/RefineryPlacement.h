@@ -22,6 +22,10 @@ struct NativeOccupancy {
         return true;
     }
 };
+// A planner's view of the same ground: units are transient traffic, so only buildings occupy a tile.
+struct StandingOccupancy : NativeOccupancy {
+    template<class Tile> bool planningHasGroundObject(const Tile* tile) const { return tile->hasAStructure(); }
+};
 inline bool refinery(int item) {
     return item == Structure_Refinery || item == Structure_Doublefinery || item == Structure_Worfinery;
 }

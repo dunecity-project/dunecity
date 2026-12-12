@@ -799,9 +799,20 @@ class Session : private SeatAudit {
         const auto& fleet=DuneCityAudit::fleet.houses[house.getHouseID()];
         metricTrips=fleet.trips; metricTripCycles=fleet.tripCycles;
     }
-    bool site(const ConstructionYard* yard, Uint32 item, Coord p) const {
+    bool plotSite(const ConstructionYard* yard, Uint32 item, Coord p) const {
         if(!yard || !yard->mayReserveItem(item) || yard->checkReservationPlot(item,p.x,p.y)!=PlacementReservation::Verdict::Valid) return false;
         return !partner || !partner->rocketTurretRangeBans(p,getStructureSize(item),item);
+    }
+    // House::placeStructure refuses an AI house's Refinery without a city side while the city
+    // simulation runs, and a planned one then waits finished at its yard for good. Real-time seats
+    // plan by the same rule, ignoring units as a planner does; replacing is a plan being moved.
+    bool cityFrontage(Uint32 item, Coord p, Coord replacing=Coord::Invalid()) const {
+        return realtime<=0 || house.refineryKeepsCityFrontage(int(item),p.x,p.y,true,replacing);
+    }
+    static constexpr const char* noCitySide="a Refinery there would have no city side: the game places one only where "
+        "a tile beside it, off its own and your planned Refineries' sand sides, is road or open rock";
+    bool site(const ConstructionYard* yard, Uint32 item, Coord p) const {
+        return plotSite(yard,item,p) && cityFrontage(item,p);
     }
     // informed-v2: Refinery sites face spice. Legal sites near spice are ranked the way QuantBot's
     // placement ranks its own refineries: -2 per tile to the nearest spice, +6 per spice tile touched,
@@ -1193,6 +1204,8 @@ class Session : private SeatAudit {
             if(PlacementReservation::overlaps(plot,{at.x,at.y,1,1}))
                 return unit->getOwner()==&house ? "own_unit_on_site" : "visible_unit_on_site";
         }
+        if(realtime>0 && !house.refineryKeepsCityFrontage(int(plan.itemID),plan.plotX,plan.plotY,true))
+            return "refinery_without_city_side";
         if(game.getGameInitSettings().getGameOptions().fogOfWar) return "native_obstruction_visibility_limited";
         if(!ConstructionYard::plotTilesUsable(plan.itemID,plan.plotX,plan.plotY)) return "terrain_or_structure";
         auto reserved=ConstructionYard::reservedFootprints(&house);
@@ -1204,6 +1217,8 @@ class Session : private SeatAudit {
             [&](int x,int y){return currentGameMap->isWithinBuildRange(x,y,&house);},reserved,BUILDRANGE);
         if(verdict==PlacementReservation::Verdict::OutOfRange) return "build_range_lost";
         if(verdict==PlacementReservation::Verdict::Overlap) return "reserved_overlap";
+        if(realtime>0 && !house.refineryKeepsCityFrontage(int(plan.itemID),plan.plotX,plan.plotY))
+            return "units_on_refinery_city_side";
         return "native_placement_wait";
     }
     void observe(bool initial=false) {
@@ -1800,11 +1815,13 @@ class Session : private SeatAudit {
             if(plans.empty()) throw std::runtime_error("no plans to edit");
         }
         const auto op=o.at("op").text();
+        Uint32 movedID=0; Coord movedFrom;
         if(op=="move_plan") {
             int id=o.at("plan_id").integer(); bool found=false;
             if(concrete.count(Uint32(id))) throw std::runtime_error("concrete planned for a building moves with that building");
             for(auto& p:plans) if(p.reservationID==Uint32(id)) {
                 const auto& at=o.at("at").items(); if(at.size()!=2) throw std::runtime_error("at needs x,y");
+                movedID=p.reservationID; movedFrom=Coord(p.plotX,p.plotY);
                 p.plotX=at[0].integer(); p.plotY=at[1].integer(); found=true;
             }
             if(!found) throw std::runtime_error("unknown plan id");
@@ -1835,6 +1852,7 @@ class Session : private SeatAudit {
                || PlacementReservation::validate(plot,true,
                    [&](int x,int y){return currentGameMap->isWithinBuildRange(x,y,&house);},reserved,BUILDRANGE)!=PlacementReservation::Verdict::Valid)
                 throw std::runtime_error("edited plan has invalid terrain, range, overlap or Rocket Turret coverage");
+            if(p.reservationID==movedID && !cityFrontage(p.itemID,at,movedFrom)) throw std::runtime_error(noCitySide);
             reserved.push_back(plot);
         }
         // There is no engine move/reorder wire command. Explicitly cancel/replan through the
@@ -2085,7 +2103,8 @@ class Session : private SeatAudit {
                     int item=o.at("item").integer();
                     const auto& xy=o.at("at").items(); if(xy.size()!=2) throw std::runtime_error("at needs x,y");
                     Coord at(xy[0].integer(),xy[1].integer());
-                    if(item<ItemID_FirstID || item>=Num_ItemID || !site(yard,item,at)) throw std::runtime_error("invalid site: terrain, range, refinery sand frontage, reserved overlap or enemy Rocket Turret coverage");
+                    if(item<ItemID_FirstID || item>=Num_ItemID || !plotSite(yard,item,at)) throw std::runtime_error("invalid site: terrain, range, refinery sand frontage, reserved overlap or enemy Rocket Turret coverage");
+                    if(!cityFrontage(Uint32(item),at)) throw std::runtime_error(noCitySide);
                     size_t before=yard->getProductionQueue().size();
                     Command(issuerID(),CMD_BUILDER_RESERVE_PLACEMENT,b->getObjectID(),Uint32(item),Uint32(at.x),Uint32(at.y)).executeCommand();
                     if(yard->getProductionQueue().size()<before+1) throw std::runtime_error("engine refused planned build");

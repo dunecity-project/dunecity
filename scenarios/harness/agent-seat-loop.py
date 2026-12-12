@@ -132,8 +132,9 @@ buys more Refineries, Construction Yards, factories and zones until its city's t
 credits a minute after about 20 minutes and its army outnumbers yours many times over. Each turn
 opens with an ECONOMY CHECK computed from STATE: your Harvesters, Refineries, Construction Yards,
 factories, army and city beside the enemy's in sight, what a Harvester earns and repays, power, your
-first Rocket Turrets and storage, waiting credits and producers beside what QuantBot's own rules
-would run, and the producers whose work runs out before your next orders land.
+first Rocket Turrets and storage, a yard held up by a finished building it cannot place, waiting
+credits and producers beside what QuantBot's own rules would run, and the producers whose work runs
+out before your next orders land.
 QuantBot Hard's own opening from 2,000 credits: a Windtrap, three Refineries by 2 minutes, two more
 Windtraps, two Construction Yard upgrades by 3 minutes, four zones, an Outpost and two Rocket Turrets
 by 5 minutes, five Refineries by 6 minutes, a Police Station, eight Refineries by about 8 minutes,

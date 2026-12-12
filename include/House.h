@@ -365,6 +365,15 @@ public:
                        const QuantBotMissionAuthority::Origin& origin = QuantBotMissionAuthority::Origin());
     void freeHarvester(const Coord& coord) { freeHarvester(coord.x, coord.y); };
     StructureBase* placeStructure(Uint32 builderID, int itemID, int xPos, int yPos, bool byScenario = false, bool bForcePlacing = false, int productionHouseID = HOUSE_INVALID);
+    /// A tile on the sand side of one of this house's planned Refineries, plans at except aside: its
+    /// harvesters' way into the desert, which placeStructure keeps free of roads and of city frontage.
+    bool plannedRefinerySandFrontage(int x, int y, std::initializer_list<Coord> except = {}) const;
+    /// placeStructure's city rule for an AI house's Refinery at x,y while the city simulation runs: a
+    /// tile beside it, off its own and the planned Refineries' sand sides, is road or free city ground
+    /// (RefineryPlacement::cityFrontage). Every other item and house passes. ignoreUnits judges the
+    /// ground as a planner does, units being transient traffic; replacing treats a plan there as gone.
+    bool refineryKeepsCityFrontage(int itemID, int x, int y, bool ignoreUnits = false,
+                                   Coord replacing = Coord::Invalid()) const;
     UnitBase* createUnit(int itemID, bool byScenario = false, int productionHouseID = HOUSE_INVALID);
     UnitBase* placeUnit(int itemID, int xPos, int yPos, bool byScenario = false);
 

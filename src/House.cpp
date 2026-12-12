@@ -1584,8 +1584,40 @@ void House::freeHarvester(int xPos, int yPos, const QuantBotMissionAuthority::Or
     }
 }
 
+bool House::plannedRefinerySandFrontage(int x, int y, std::initializer_list<Coord> except) const {
+    int yardsLeft = getNumItems(Structure_ConstructionYard);
+    for (const auto* structure : structureList) {
+        if (!yardsLeft) break;
+        if (structure->getOwner() != this || structure->getItemID() != Structure_ConstructionYard) continue;
+        --yardsLeft;
+        for (const auto& entry : static_cast<const ConstructionYard*>(structure)->getProductionQueue()) {
+            if (!entry.reservationID || entry.reservationFailed || !RefineryPlacement::refinery(entry.itemID)) continue;
+            if (std::any_of(except.begin(), except.end(),
+                    [&](const Coord& at) { return entry.plotX == at.x && entry.plotY == at.y; })) continue;
+            const Coord size = getStructureSize(entry.itemID);
+            const unsigned sides = RefineryPlacement::sandSides(*currentGameMap,
+                entry.plotX, entry.plotY, size.x, size.y);
+            if (RefineryPlacement::overlapsSandSide(sides, entry.plotX, entry.plotY,
+                    size.x, size.y, x, y, 1, 1)) return true;
+        }
+    }
+    return false;
+}
 
-
+bool House::refineryKeepsCityFrontage(int itemID, int x, int y, bool ignoreUnits, Coord replacing) const {
+    if (!isAI() || !currentGame->isCitySimEnabled() || !RefineryPlacement::refinery(itemID)) return true;
+    const Coord size = getStructureSize(itemID);
+    const auto available = [&](int tx, int ty) {
+        return !plannedRefinerySandFrontage(tx, ty, {Coord(x, y), replacing});
+    };
+    if (!ignoreUnits) {
+        return RefineryPlacement::cityFrontage(*currentGameMap, x, y, size.x, size.y,
+            RefineryPlacement::sandSides(*currentGameMap, x, y, size.x, size.y), available);
+    }
+    const RefineryPlacement::StandingOccupancy standing;
+    return RefineryPlacement::cityFrontage(*currentGameMap, x, y, size.x, size.y,
+        RefineryPlacement::sandSides(*currentGameMap, x, y, size.x, size.y, &standing), available, &standing);
+}
 
 StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int yPos, bool byScenario, bool bForcePlacing, int productionHouseID) {
     if(!currentGameMap->tileExists(xPos,yPos)) {
@@ -1619,31 +1651,7 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
         }
     }
 
-    auto queuedSandFrontage = [&](int tx, int ty) {
-        int yardsLeft = getNumItems(Structure_ConstructionYard);
-        for (const auto* structure : structureList) {
-            if (!yardsLeft) break;
-            if (structure->getOwner() != this || structure->getItemID() != Structure_ConstructionYard) continue;
-            --yardsLeft;
-            for (const auto& entry : static_cast<const ConstructionYard*>(structure)->getProductionQueue()) {
-                if (!entry.reservationID || entry.reservationFailed || !RefineryPlacement::refinery(entry.itemID)) continue;
-                if (RefineryPlacement::refinery(itemID) && entry.plotX == xPos && entry.plotY == yPos) continue;
-                const Coord size = getStructureSize(entry.itemID);
-                const unsigned sides = RefineryPlacement::sandSides(*currentGameMap,
-                    entry.plotX, entry.plotY, size.x, size.y);
-                if (RefineryPlacement::overlapsSandSide(sides, entry.plotX, entry.plotY,
-                        size.x, size.y, tx, ty, 1, 1)) return true;
-            }
-        }
-        return false;
-    };
-    if (!byScenario && isAI() && currentGame->isCitySimEnabled() && RefineryPlacement::refinery(itemID)) {
-        const unsigned sides = RefineryPlacement::sandSides(*currentGameMap,
-            xPos, yPos, requestedStructureSize.x, requestedStructureSize.y);
-        if (!RefineryPlacement::cityFrontage(*currentGameMap, xPos, yPos, requestedStructureSize.x,
-                requestedStructureSize.y, sides, [&](int tx, int ty) { return !queuedSandFrontage(tx, ty); }))
-            return nullptr;
-    }
+    if (!byScenario && !refineryKeepsCityFrontage(itemID, xPos, yPos)) return nullptr;
 
     BuilderBase* pBuilder = (builderID == NONE_ID) ? nullptr : dynamic_cast<BuilderBase*>(currentGame->getObjectManager().getObject(builderID));
 
@@ -1681,7 +1689,7 @@ StructureBase* House::placeStructure(Uint32 builderID, int itemID, int xPos, int
 
         case (Structure_Road): {
             if (!byScenario && isAI()
-                && (RefineryPlacement::sandFrontageAt(*currentGameMap, xPos, yPos) || queuedSandFrontage(xPos, yPos)))
+                && (RefineryPlacement::sandFrontageAt(*currentGameMap, xPos, yPos) || plannedRefinerySandFrontage(xPos, yPos)))
                 return nullptr;
             // Road is a tile-state structure (like Slab1) — not selectable,
             // no StructureBase object, just a flag on the underlying rock.

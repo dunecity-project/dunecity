@@ -38,6 +38,13 @@ FACTORIES = {7: 'Light', 4: 'Heavy', 5: 'Hi-Tech', 16: 'Starport', 1: 'Barracks'
 TURRETS = {3: 'Gun', 12: 'Rocket'}
 NONCOMBAT = {27, 30, 31, 34, 38, 50, 51}  # Carryall, Frigate, Harvester, MCV, Sandworm, ambient aircraft
 POSTURES = {0: 'offensive', 1: 'withdrawing', 2: 'recovering'}
+BLOCKED_SECONDS = 20  # a finished building its yard has waited this long to place is no passing unit
+PLACEMENT_BLOCKS = {  # AgentSeat::blockedReason values that need words
+    'refinery_without_city_side': ("the game places a Refinery only where a tile beside it, off its own and your "
+                                   "planned Refineries' sand sides, is road or open rock, and none is"),
+    'units_on_refinery_city_side': 'units stand on every tile beside it that could be its city side',
+    'native_placement_wait': 'the game has not placed it',
+}
 COMPASS = ('E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE')
 GROUP_CELL, RAID_VALUE, RAID_NEAR, RAID_CLOSING_NEAR, IN_BASE, NEAR_STRUCTURE = 6, 1500, 25, 45, 8, 25
 TREND_SECONDS, PROJECTION_MINUTES = 180, 10
@@ -747,9 +754,9 @@ def armed_aircraft(catalog):
 
 class HostedEconomy:
     """A hosted turn's ECONOMY CHECK, computed from the snapshot the turn answers: the seat's economy
-    beside the enemy's in sight, what a Harvester repays, power and storage, waiting credits and
-    producers beside what QuantBot's own rules would run, and the producers whose work runs out
-    before the seat's next orders land."""
+    beside the enemy's in sight, what a Harvester repays, power and storage, yards held by a building
+    they cannot place, waiting credits and producers beside what QuantBot's own rules would run, and
+    the producers whose work runs out before the seat's next orders land."""
 
     def __init__(self, catalog):
         house = catalog['seat_house']
@@ -828,6 +835,27 @@ class HostedEconomy:
                      f"#{ready['id']} by your yards and Refineries")
         return [text + '.']
 
+    def blocked_lines(self, builders):
+        """A yard holding a finished building it cannot place builds nothing else: every order behind it
+        waits until the plan is moved or cancelled."""
+        lines = []
+        for builder in builders:
+            queue = builder.get('queue') or ()
+            head = queue[0] if queue else {}
+            if not head.get('blocked') or (head.get('blocked_seconds') or 0) < BLOCKED_SECONDS:
+                continue
+            reason = head.get('blocked_reason') or 'native_placement_wait'
+            text = (f"- {builder['name']} #{builder['id']} has held its finished {self.names.get(head['item'], head['item'])} "
+                    f"(plan {head.get('plan_id')}) at {','.join(map(str, head.get('at') or ()))} for "
+                    f"{head['blocked_seconds']:.0f} s and builds nothing else meanwhile: "
+                    f"{PLACEMENT_BLOCKS.get(reason, reason.replace('_', ' '))}")
+            if len(queue) > 1:
+                text += (f"; {len(queue) - 1} more orders worth {number(sum(entry.get('cost') or 0 for entry in queue[1:]))} "
+                         'credits wait behind it')
+            lines.append(text + '. Move it to an offered site with move_plan (it is built again there), or cancel it '
+                         'for a refund.')
+        return lines
+
     def render(self, state, lag=None, gap=None, standing=()):
         """lag: measured game seconds from a snapshot until the orders answering it land (None before the
         first lands); gap: game seconds between landings; standing: the standing plans' context rows."""
@@ -892,6 +920,7 @@ class HostedEconomy:
         text = f'- Credits {number(credits)}' + (f' ({credits / income:.1f} minutes of income)' if income > 0 else '')
         text += ('; idle now: ' + ', '.join(idle)) if idle else '; no producer idle'
         lines.append(text + '.')
+        lines += self.blocked_lines(builders)
         stored, capacity, lost = economy.get('stored') or 0, economy.get('capacity') or 0, economy.get('storage_lost') or 0
         recent, self.lost = lost - self.lost, lost
         if capacity and (stored >= 0.8 * capacity or recent > 0):
