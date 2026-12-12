@@ -130,6 +130,84 @@ During the game:
 - **Plan building sites when ordering** is switched on, and no replay is recorded.
 - Each game's log and score are saved in the `agent-games` folder in your user folder. The last 20 games are kept.
 
+## The real-time harness
+
+The real-time harness is the part of Dune City that plays for the model. It is installed with the game, in the `agent` folder with `dunecity-agent`, and the game starts it for each house a model plays. The game keeps running while the model thinks.
+
+### How it decides
+
+1. The harness sends the model a fresh view of the game: the house's buildings, credits and power, what it can build and what it can see of the enemy.
+2. The model replies with orders and notes. The orders apply when the reply arrives, a few game seconds after the view the model saw.
+3. The next request starts at once, with a new view.
+
+A reply can also leave standing plans, such as keeping a factory building Harvesters. Between replies, the harness checks every second and gives each idle factory its next item. Every fifth request asks the model to review its plans.
+
+There are two modes:
+
+- **Timebox**, the default: one request at a time. A reply that takes longer than the time limit, 60 seconds unless you change it, is dropped and the model is asked again.
+- **Relay**: a new request starts every 30 seconds, with up to 4 running at once. A slow model still sends orders every 30 seconds, and each request may take up to 2 minutes. Relay makes more requests than timebox.
+
+If 3 replies in a row fail with an error, the model stops and QuantBot plays the house for the rest of the game.
+
+### Follow its decisions
+
+- **In the chat:** each decision appears as a line such as `Agent #10 (saw 1:02, 8s late): build Light Fctry at 24,52`. **saw** is the game time of the view the model answered. **late** is how many game seconds passed before its orders applied. A late or failed reply says so.
+- **As a spectator:** in Random Skirmish or Civilization Wars, tick **Spectate** and choose the model for the house you watch.
+- **After the game:** the game's folder in `agent-games` holds:
+  - `report.md`: what the model was shown before each request;
+  - `live-turns.jsonl`: every request, its orders and how late they applied;
+  - `brief.md`: the rules the model was given;
+  - `score.json`: the result.
+
+### Change how it plays
+
+Each model has these settings in `Dune City Agents.ini`:
+
+| Setting | What it sets | Default |
+|---|---|---|
+| `mode` | `timebox` or `relay` | `timebox` |
+| `think_seconds` | the time limit in timebox mode, 5 to 300 seconds | `60` |
+| `poll_seconds` | how often standing plans are checked, 0.2 to 10 seconds | `1` |
+| `effort` | how hard the model thinks: `auto`, `low`, `medium` or `high` | `auto` for API keys and servers, `low` for subscriptions, Codex and OMP |
+
+The **AI MODELS** screen adds models with these defaults. To change a model, edit its lines in `Dune City Agents.ini` and restart Dune City, or add it again with `dunecity-agent`:
+
+```sh
+"$A" list                                  # each model's ID
+"$A" add --provider openai --model MODEL --id ID --replace --mode relay
+```
+
+### Watch a whole game in your browser
+
+The harness can also run a game by itself, from the game's source code, while you watch in a web browser. The page shows the game, the requests that are running and each decision with the model's notes. It needs a source build on macOS or Linux, so it suits developers.
+
+1. Install the build tools listed under **Dependencies** in https://dunelegacy.com/dune-bench/AGENTS.md. Then install Pillow, which draws the page: `python3 -m pip install --user Pillow`, or your Linux distribution's `python3-pil` package.
+2. Get the source and build it. The first build takes a while.
+
+   ```sh
+   git clone https://github.com/dunecity-project/dunecity.git
+   cd dunecity
+   git checkout v1.0.885
+   python3 tools/dune-bench/prepare.py --build-dir "$PWD/../dunecity-build" --runtime-dir "$PWD/../dunecity-runtime"
+   ```
+
+3. Start a game. This one plays on your Claude plan through Claude Code:
+
+   ```sh
+   python3 scenarios/harness/agent-seat-live.py --build-dir "$PWD/../dunecity-build" --results "$PWD/../live-game" --engine claude --model haiku
+   ```
+
+4. Open http://localhost:8765/ to watch.
+
+The game runs for 20 minutes at normal speed. Other options:
+
+- `--engine` takes `claude`, `codex` or `omp`, which use that program and its sign-in, or `anthropic` or `openai`, which use `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` and need `--model`.
+- `--mode relay`, `--think-seconds 60`, `--speed 2` (0.25 to 8) and `--minutes 10` change the harness and the game.
+- `--port 8766` moves the page. `--no-spectate` plays without it.
+- `--help` lists every option.
+
+The results folder gets the same files as `agent-games`.
+
 ## Cost, limits and privacy
 
 - **Every decision is a request to your provider, all game long.** A 20 minute game makes a few dozen requests with a slow model and a few hundred with a fast one.
@@ -246,6 +324,7 @@ For coding agents such as Claude Code, Codex or OMP:
 - `login claude` and `login chatgpt` open the player's browser. Ask the player to finish the sign-in there within 5 minutes.
 - `add` asks the model one test question and saves the model only when it answers. Exit status 0 means it was added.
 - Never edit `Dune City Agent Keys.json` or `Dune City ChatGPT Sign-in.json`. Prefer the commands to editing `Dune City Agents.ini`.
+- To change how a model plays, run `add` with `--id ID --replace` and the settings in [Change how it plays](#change-how-it-plays).
 - Tell the player to restart Dune City if it is running.
 
 ## Help

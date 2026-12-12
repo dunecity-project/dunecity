@@ -12,6 +12,7 @@ On macOS and Linux, a language model can play a house in Custom Game, Random Ski
 
 - Read the [AI model setup guide](https://dunelegacy.com/ai-models.html). The same guide is in this repository as [docs/ai-models.md](docs/ai-models.md) and is installed as `README.md` beside the `dunecity-agent` command.
 - To have an AI assistant such as ChatGPT or Claude guide you, ask it: "Read https://dunelegacy.com/ai-models.md and help me set up an AI model player in Dune City."
+- The real-time harness that plays for the model is installed with the game. The guide explains how it decides and how to [watch a whole game in your browser](docs/ai-models.md#watch-a-whole-game-in-your-browser) from a source build.
 
 Dune Bench, below, is different: it tests your own harness against the game from outside.
 
