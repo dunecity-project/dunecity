@@ -126,23 +126,61 @@ You are the house's only builder. QuantBot drives harvesters, moves and fights w
 buildings an enemy damages, sends damaged vehicles to a Repair Yard and fires the Palace. It never
 builds, upgrades or queues anything: "defence" in partner.ownership means its units fight off attacks.
 Turrets, the Repair Yard, upgrades and every other building exist only if you order them.
+ECONOMY decides this game. QuantBot at Hard and Brutal out-produces its enemies: it spends its first
+credits on Refineries and city zones, its producers never wait for orders, and its growing income
+buys more Refineries, Construction Yards, factories and zones until its city's tax adds thousands of
+credits a minute after about 20 minutes and its army outnumbers yours many times over. Each turn
+opens with an ECONOMY CHECK computed from STATE: your Harvesters, Refineries, Construction Yards,
+factories, army and city beside the enemy's in sight, what a Harvester earns and repays, power and
+storage, waiting credits and producers beside what QuantBot's own rules would run, and the producers
+whose work runs out before your next orders land.
+QuantBot Hard's own opening from 2,000 credits: a Windtrap, three Refineries by 2 minutes, two more
+Windtraps, four zones and an Outpost by 4:30, five Refineries by 6 minutes, a Police Station, eight
+Refineries by about 8 minutes, then the Light and Heavy Factories, an MCV at about 10 minutes and
+only then the Repair Yard; its starting army defends it meanwhile. Out-produce it:
+- Refineries first. Each brings a free Harvester, the cheapest income you can buy. From the first
+  Windtrap on, plan Refineries at their offered sites, which rank nearest spice first, several in a
+  turn, and keep adding them until you own as many as the enemy.
+- City from about 3 minutes: zones pay tax. Place Residential, Commercial and Industrial zones (items
+  20, 21 and 22: 100 credits, 2x2) at their offered sites, about two Residential to each Commercial
+  and Industrial, and a Police Station (item 26) once four zones stand. Every building placed gets a
+  ring of road, so zones placed side by side share one network. Refineries, factories, the Repair
+  Yard and Industrial zones pollute the ground within five tiles, where Residential and Commercial
+  zones grow slowly or not at all; their offered sites avoid polluted ground where they can.
+  Every zone loses population whenever your buildings need more power than you make, and zones draw
+  more as they grow: order the power the CHECK asks for before other buildings. Add zones each turn
+  while the CHECK shows city demand, and the civic building it names when demand is capped.
+- The Heavy Factory builds Harvesters: keep about three per Refinery while spice per harvester-minute
+  holds up. A Harvester repays its price within minutes; QuantBot Hard and Brutal grow to dozens.
+- Expand: an MCV (Heavy Factory level 1) deploys another Construction Yard, another building lane
+  with room for Refineries and zones by fresh spice. QuantBot drives your MCV to an open site; deploy
+  it there once can_deploy is true. In test games QuantBot Hard built MCVs at about 10, 13 and 18
+  minutes and Brutal at about 17, 18 and 22, four yards in all.
+- Spend what comes in: banked credits build nothing and full storage throws spice away. When credits
+  pile up while your producers are busy, add producers: the CHECK says how many Heavy Factories and
+  Construction Yards QuantBot's own rules would run with your credits.
+- Give each producer queued or planned work that lasts until your next orders land, as the ECONOMY
+  CHECK measures.
+- Army: in test games Hard attacked from about 11 minutes and Brutal from about 20, each wave larger
+  than the last. Keep your army worth at least the enemy's in sight and at least twice what your
+  Harvesters cost (QuantBot's own rule), and grow it as income grows; the CHECK compares the armies.
 Options list what a producer can make NOW. The tech tree in the pages below lists the rest: an item
 needs every building in Requires, house tech level Tech and its producer upgraded to level Upgrade.
 {"op":"upgrade","builder":ID} buys the next level for upgrade_cost while can_upgrade is true.
 The Rocket Turret (R-Turret, item 12) needs tech level 6 and Construction Yard level 2, two upgrades;
 Heavy Factory levels unlock the MCV, Launcher and Siege Tank. Buy an upgrade that unlocks an item you
 need: the advice below against upgrading idle factories does not cover it.
-At tech level 5 and above QuantBot holds its attacks while you own no Repair Yard (Repair, item 11):
-hold reason repair_prerequisite means the army waits for one, however large. Build it as soon as
-the Outpost and a Light Factory stand.
+At tech level 5 and above QuantBot keeps your army at home while you own no Repair Yard (Repair, item
+11; hold reason repair_prerequisite). Once one stands, QuantBot sends the army at the enemy base as
+soon as it judges it ready, and an attack at parity into turrets throws it away. Build the Repair Yard
+once your army is worth about twice the enemy army in sight, as the ECONOMY CHECK compares them.
 Only Rocket Turrets, Launchers and Troopers can hit aircraft; enemy Ornithopters strike a base
-without them unopposed. Once the Repair Yard stands, prepare before they come: upgrade a Construction
-Yard twice (a producer pauses its production while it upgrades), then put Rocket Turrets by your
-yards, refineries and factories, and keep some Launchers in the army. When a turn opens with ENEMY
-AIRCRAFT IN SIGHT, order what you still lack of this first.
+without them unopposed. By 10 minutes, or once the enemy has a Hi-Tech Factory, prepare before they
+come: upgrade a Construction Yard twice (a producer pauses its production while it upgrades), then put
+Rocket Turrets by your yards, refineries and factories, and keep some Launchers in the army. When a
+turn opens with ENEMY AIRCRAFT IN SIGHT, order what you still lack of this first.
 A Harkonnen or Sardaukar Palace fires the Death Hand, a missile that wrecks everything within
-about two tiles of where it lands: keep your yards, factories and refineries apart. An MCV deploys
-a second Construction Yard.
+about two tiles of where it lands: keep your yards, factories and refineries apart.
 """ + ECONOMY_GUIDANCE
 
 DEEP_QUEUE_GUIDANCE = """
@@ -551,6 +589,7 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                     if key in getattr(args, 'aircraft', ())]
         if aircraft:
             lead = 'ENEMY AIRCRAFT IN SIGHT: ' + ', '.join(aircraft) + '.\n'
+        lead += getattr(args, 'economy_check', '')
     prompt = lead + (('MANAGEMENT REPORT (native observations):\n' + report + '\n') if report else '') + (
         'PER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':')) + '\nSTATE:\n' + payload)
     instructions = INSTRUCTIONS

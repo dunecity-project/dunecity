@@ -301,8 +301,13 @@ class Seat:
                              think_limit_seconds=self.think, planners_deciding=len(self.running) + 1)
         call.standing_context = self.standing.context() if self.standing is not None else []
         call.current_report = self.reporter.render(snapshot, self.notes, call.standing_context, self.goals)
+        economy = getattr(self.args, 'economy', None)  # hosted seats: the ECONOMY CHECK leads the prompt
+        if economy is not None:
+            lag = mean(self.lags[-5:])
+            gap = self.args.relay_interval * self.args.speed if self.args.mode == 'relay' else lag
+            call.economy_check = economy.render(snapshot, lag, gap, call.standing_context)
         with self.report_file.open('a') as report:
-            report.write(call.current_report + '\n')
+            report.write(getattr(call, 'economy_check', '') + call.current_report + '\n')
         call.recent_rejections = self.cadence.context()
         call.plan_revision_due = (self.started - 1) % PLAN_REFRESH_DECISIONS == 0
         # The worker validates the reply's standing plan on a scratch plan; the real one changes on landing.
@@ -573,10 +578,11 @@ def play_hosted(args, game):
     args.spectate, args.announce, args.management_report = False, True, True
     args.observation_detail, args.planning_guidance = 6, 'hosted'
     args.speed = float(game.capabilities['realtime_speed'])
-    from agent_seat_informed import armed_aircraft, hosted_brief
+    from agent_seat_informed import HostedEconomy, armed_aircraft, hosted_brief
     catalog = game.request('get_catalog')
     args.brief = hosted_brief(catalog)  # Every decision's system prompt ends with it.
     args.aircraft = armed_aircraft(catalog)
+    args.economy = HostedEconomy(catalog)
     (game.results / 'brief.md').write_text(args.brief, encoding='utf-8')
     os.environ.pop('AGENT_SEAT_MODEL_CLOCK', None)
     relay = args.mode == 'relay'

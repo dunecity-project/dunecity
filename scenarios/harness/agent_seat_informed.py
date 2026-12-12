@@ -28,7 +28,11 @@ REVIEW_DELAY, DUE_SHOWINGS = 180, 3
 VERDICTS = ('correct', 'partly', 'wrong', 'unclear')
 
 CONSTRUCTION_YARD, PALACE, REPAIR_YARD, WALL, HARVESTER = 2, 8, 11, 17, 31
-HEAVY_FACTORY, STARPORT, WINDTRAP = 4, 16, 18
+HEAVY_FACTORY, STARPORT, WINDTRAP, MCV = 4, 16, 18, 34
+ZONES = (20, 21, 22)  # Residential, Commercial and Industrial zones
+CIVICS = ((1, 'a Stadium (item 48) for Residential'), (2, 'an Airport (item 49) for Commercial'),
+          (4, 'a Starport (item 16) for Industrial'))  # city.civic_demand_blocked_mask bits
+POLLUTION_SLOWS, POLLUTION_STOPS = 80, 160  # CityEffects.h kPollutionGrowthThreshold and kPollutionGrowthBlock
 REFINERIES = {10, 57, 76}  # Refinery, Worfinery, Doublefinery
 FACTORIES = {7: 'Light', 4: 'Heavy', 5: 'Hi-Tech', 16: 'Starport', 1: 'Barracks', 19: 'WOR'}
 TURRETS = {3: 'Gun', 12: 'Rocket'}
@@ -739,6 +743,186 @@ def armed_aircraft(catalog):
     ENEMY AIRCRAFT IN SIGHT."""
     return frozenset(str(item['id']) for item in catalog['items']
                      if item.get('air') and any(row.get('damage') for row in item['houses'].values()))
+
+
+class HostedEconomy:
+    """A hosted turn's ECONOMY CHECK, computed from the snapshot the turn answers: the seat's economy
+    beside the enemy's in sight, what a Harvester repays, power and storage, waiting credits and
+    producers beside what QuantBot's own rules would run, and the producers whose work runs out
+    before the seat's next orders land."""
+
+    def __init__(self, catalog):
+        house = catalog['seat_house']
+        rows = {item['id']: item['houses'][house] for item in catalog['items'] if house in item['houses']}
+        self.harvester_price = (rows.get(HARVESTER) or {}).get('price')
+        self.power = {item: row['power'] for item, row in rows.items() if row.get('power')}  # negative: made
+        self.capacity = {item: row['capacity'] for item, row in rows.items() if row.get('capacity')}
+        self.mcv_level = (rows.get(MCV) or {}).get('upgrade_level')
+        self.names = {item['id']: item['name'] for item in catalog['items']}
+        self.delivered = deque()  # (seconds, spice delivered plus tax) over about TREND_SECONDS
+        self.lost = 0  # storage_lost at the previous check
+
+    def income(self, state):
+        """Credits delivered per minute over about the last three minutes."""
+        economy, seconds = state['economy'], state['seconds']
+        delivered = (economy.get('spice_delivered') or 0) + (economy.get('tax_received') or 0)
+        self.delivered.append((seconds, delivered))
+        while len(self.delivered) > 2 and self.delivered[1][0] <= seconds - TREND_SECONDS:
+            self.delivered.popleft()
+        then, before = self.delivered[0]
+        if seconds - then >= 30:
+            return (delivered - before) * 60 / (seconds - then)
+        return economy.get('mean_income_per_minute') or 0
+
+    def power_line(self, own, builders, made, needed):
+        """Power beside the spare QuantBot keeps (QuantBotBuildPolicy::cityPowerReserve: a quarter of the
+        need, or its largest generator's output up to half the need), counting the queued buildings."""
+        queued = sum(self.power.get(entry['item'], 0) for builder in builders for entry in builder.get('queue') or ())
+        spare = made - needed - queued
+        largest = max((-power for item, power in self.power.items() if power < 0 and own[item]), default=0)
+        reserve = max(-(-needed // 4), min(largest, needed // 2))
+        text = f'- Power {made} made, {needed} needed'
+        if made < needed:
+            text += f': SHORT by {needed - made}, so every zone is losing population'
+        text += f"; {spare} spare{' once your queued buildings stand' if queued else ''}"
+        if spare >= reserve:
+            return text + f' (QuantBot keeps {reserve}).'
+        gap = reserve - spare
+        text += f'. QuantBot keeps {reserve} spare because zones draw more as they grow: add {gap} power before other buildings'
+        offers = sorted({o['item']: o['cost'] for builder in builders for o in builder.get('options') or ()
+                         if self.power.get(o['item'], 0) < 0}.items(), key=lambda offer: -self.power[offer[0]])
+        if offers:
+            text += ', with ' + ' or '.join(
+                f"{self.names[item]} (item {item}) x{-(-gap // -self.power[item])}, {number(cost)} credits and "
+                f"{-self.power[item]:,} power each" for item, cost in offers)
+        return text + '.'
+
+    def render(self, state, lag=None, gap=None, standing=()):
+        """lag: measured game seconds from a snapshot until the orders answering it land (None before the
+        first lands); gap: game seconds between landings; standing: the standing plans' context rows."""
+        economy, builders = state['economy'], state.get('builders') or ()
+        own = Counter(b['item'] for b in state.get('buildings') or ())
+        seen = Counter(b['item'] for b in state.get('enemy_buildings') or ())
+        harvesters = economy.get('harvesters') or 0
+        rivals = ((state.get('enemy_army') or {}).get(str(HARVESTER)) or {}).get('count', 0)
+        refineries = sum(own[item] for item in REFINERIES)
+        factories = ''.join(f', {label} {own[item]} vs {seen[item]}' for item, label in FACTORIES.items()
+                            if own[item] or seen[item])
+        lines = [f"ECONOMY CHECK at {clock(state['seconds'])} (from STATE; enemy counts cover only what you can see):",
+                 f'- Harvesters {harvesters} vs {rivals}, Refineries {refineries} vs {sum(seen[item] for item in REFINERIES)}, '
+                 f'Construction Yards {own[CONSTRUCTION_YARD]} vs {seen[CONSTRUCTION_YARD]}{factories}.']
+        income, rate, price = self.income(state), economy.get('spice_per_harvester_minute'), self.harvester_price
+        text = '- '
+        if rate and price and (economy.get('harvester_seconds') or 0) >= 300:  # five harvester-minutes observed
+            text += (f'A Harvester delivers about {rate:.0f} credits a minute, so one ({price} credits) repays itself '
+                     f'in {price / rate:.1f} minutes')
+            if rivals:
+                text += f"; at that rate the enemy's {rivals} Harvesters earn about {number(rivals * rate)} a minute"
+            text += '. '
+        text += f'Your income: {number(income)} a minute recently'
+        if refineries:
+            text += f', {harvesters / refineries:.1f} Harvesters per Refinery'
+        lines.append(text + '.')
+        city = economy.get('city')
+        if city:
+            text = (f"- City zones R/C/I {'/'.join(map(str, city.get('zones') or (0, 0, 0)))} vs "
+                    f"{'/'.join(str(seen[item]) for item in ZONES)}; tax "
+                    f"{number((economy.get('per_minute') or {}).get('city_tax'))} a minute")
+            demand = city.get('demand')
+            if demand:
+                text += ('; demand R/C/I ' + '/'.join(number(demand.get(key)) for key in ('residential', 'commercial', 'industrial'))
+                         + ' (above 0: the city wants more)')
+            capped = [civic for bit, civic in CIVICS if (city.get('civic_demand_blocked_mask') or 0) & bit]
+            if capped:
+                text += '; demand capped until you build ' + ' and '.join(capped)
+            pollution = (city.get('environment') or {}).get('pollution')
+            if pollution is not None and pollution >= POLLUTION_SLOWS:
+                text += (f'; pollution averages {pollution:.0f} across your city: Residential and Commercial zones '
+                         f'grow slowly from {POLLUTION_SLOWS} and not at all from {POLLUTION_STOPS}')
+            lines.append(text + '.')
+        power = economy.get('power') or ()
+        if len(power) == 2:
+            lines.append(self.power_line(own, builders, *power))
+        army, rival_army = (sum(row.get('value') or 0 for item, row in (state.get(key) or {}).items() if int(item) not in NONCOMBAT)
+                            for key in ('army', 'enemy_army'))
+        text = f'- Army {number(army)} vs {number(rival_army)} (combat units at their price)'
+        if harvesters and price:
+            text += f'; twice your Harvesters cost {number(2 * harvesters * price)}'
+        readiness = (state.get('partner') or {}).get('readiness') or {}
+        if readiness.get('last_hold_reason') == 'repair_prerequisite':
+            text += '; QuantBot keeps it home until a Repair Yard stands'
+        elif readiness.get('last_hold_reason') == 'army_threshold' and readiness.get('required_military_value'):
+            text += f"; QuantBot attacks once it is worth {number(readiness['required_military_value'])}"
+        lines.append(text + '.')
+        credits = economy.get('credits') or 0
+        idle = [f"{b['name']} #{b['id']}" for b in builders if b.get('idle')]
+        text = f'- Credits {number(credits)}' + (f' ({credits / income:.1f} minutes of income)' if income > 0 else '')
+        text += ('; idle now: ' + ', '.join(idle)) if idle else '; no producer idle'
+        lines.append(text + '.')
+        stored, capacity, lost = economy.get('stored') or 0, economy.get('capacity') or 0, economy.get('storage_lost') or 0
+        recent, self.lost = lost - self.lost, lost
+        if capacity and (stored >= 0.8 * capacity or recent > 0):
+            text = f'- Storage {number(stored)} of {number(capacity)} credits'
+            if lost:
+                text += f'; full storage has thrown away {number(lost)} of delivered spice' + (
+                    f', {number(recent)} since the last check' if 0 < recent < lost else '')
+            text += '. Spend it before storage fills: producers, zones and power'
+            stores = [(self.capacity[o['item']], o['item'], o['cost']) for builder in builders
+                      for o in builder.get('options') or () if self.capacity.get(o['item'])]
+            if stores:
+                size, item, cost = max(stores)
+                text += f'; a {self.names[item]} (item {item}, {number(cost)} credits) stores {number(size)} more'
+            lines.append(text + '.')
+        spend = 0.0
+        for builder in builders:
+            if builder['item'] in FACTORIES and builder['item'] != STARPORT:
+                options = [o for o in builder.get('options') or ()
+                           if o.get('base_seconds') and o.get('cost') and o['item'] not in NONCOMBAT]
+                if options:  # the mean of its combat units, built without a break
+                    spend += sum(o['cost'] / o['base_seconds'] for o in options) / len(options) * (builder.get('build_speed') or 1) * 60
+        if spend:
+            lines.append(f'- Your factories building without a break would spend about {number(spend)} a minute; ' + (
+                f'your income covers {income / spend:.0%} of that.' if income < spend
+                else 'your income exceeds that, so more producers can turn it into units.'))
+        heavy = ((state.get('production_lanes') or {}).get('heavy') or {}).get('policy_factory_target') or 0
+        yards = min(8, max(min(credits // 4000, 1 + harvesters // 8), 1 + credits // 10000))  # QUANTBOT_BUILD's yard rule
+        missing = []
+        if heavy >= 2 and own[HEAVY_FACTORY] < heavy:
+            missing.append(f'{heavy} Heavy Factories (you have {own[HEAVY_FACTORY]})')
+        if yards >= 2 and own[CONSTRUCTION_YARD] < yards:
+            missing.append(f'{yards} Construction Yards (you have {own[CONSTRUCTION_YARD]})')
+        if missing:
+            text = f"- QuantBot's own rules would run {' and '.join(missing)} with your {number(credits)} credits"
+            if own[CONSTRUCTION_YARD] < yards:
+                mcv = next(((builder, option) for builder in builders for option in builder.get('options') or ()
+                            if option['item'] == MCV), None)
+                upgradable = next((builder for builder in builders
+                                   if builder['item'] == HEAVY_FACTORY and builder.get('can_upgrade')), None)
+                if mcv:
+                    text += (f"; an MCV (item {MCV}, {number(mcv[1]['cost'])} credits at {mcv[0]['name']} #{mcv[0]['id']}) "
+                             'becomes another yard: QuantBot drives it to open ground, and you deploy it once can_deploy is true')
+                elif self.mcv_level and upgradable:
+                    text += (f"; MCVs need Heavy Factory level {self.mcv_level}: upgrade {upgradable['name']} "
+                             f"#{upgradable['id']} for {number(upgradable.get('upgrade_cost'))}")
+            lines.append(text + '.')
+        if lag:
+            target = lag + (gap or lag)
+            plans = {row['builder']: row['orders'] for row in standing or () if not row.get('blocked_reason')}
+            short = []
+            for builder in builders:
+                if builder.get('upgrading') or builder['item'] == STARPORT:
+                    continue
+                speed = builder.get('build_speed') or 1
+                seconds = {o['item']: o['base_seconds'] / speed for o in builder.get('options') or () if o.get('base_seconds')}
+                work = sum(seconds.get(entry['item'], 0) * max(0.0, 1 - (entry.get('funded_credits') or 0) / entry['cost'])
+                           for entry in builder.get('queue') or () if entry.get('cost'))
+                work += sum(seconds.get(order['item'], 0) * order.get('count', 1) for order in plans.get(builder['id'], ()))
+                if work < target:
+                    short.append(f"{builder['name']} #{builder['id']} {work:.0f} s")
+            lines.append(f'- Your orders land about {lag:.0f} game seconds after the state they answer and the next ones '
+                         f'about {gap or lag:.0f} s later: give each producer at least {target:.0f} s of queued or planned '
+                         'work. ' + (f"Short now: {', '.join(short)}." if short else 'Every producer has that now.'))
+        return '\n'.join(lines) + '\n'
 
 
 class Intelligence:
