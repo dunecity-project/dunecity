@@ -20,8 +20,11 @@
 
 #include <units/GroundUnit.h>
 
+namespace AgentSeat { class Access; }
+
 class MCV final : public GroundUnit
 {
+    friend class AgentSeat::Access; // the agent seat checks deploy sites (AgentSeat.cpp)
 public:
     explicit MCV(House* newOwner);
     explicit MCV(InputStream& stream);

@@ -10,12 +10,12 @@ import os
 from pathlib import Path
 import re
 import shlex
-import signal
 import subprocess
 import sys
 import threading
 import time
 from agent_seat import NativeShutdownError, arguments, game_from_args, request_bytes
+import agent_seat_platform
 from agent_seat_report import ManagementReport, compact_state
 from agent_seat_watch import write_watch_page
 
@@ -318,11 +318,10 @@ def planning_view(state, args):
 
 def pace_model_start(path, spacing):
     """Serialize subscription request starts across games, without changing simulation time."""
-    import fcntl
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open('a+') as clock:
-        fcntl.flock(clock, fcntl.LOCK_EX)
+        agent_seat_platform.lock(clock)
         clock.seek(0)
         prior = clock.read()
         delay = max(0, (float(prior) if prior else 0) + spacing - time.time())
@@ -340,16 +339,14 @@ AGENT_REGISTRY = threading.Lock()
 AGENTS_ENDED = threading.Event()  # Set once a real-time game is over: no agent process starts after it.
 
 
-def end_agent_processes(sig):
-    """Real time: the game is over. Signal every running agent process group; none starts afterwards."""
+def end_agent_processes(force=False):
+    """Real time: the game is over. Stop every running agent process group (SIGTERM, or SIGKILL with
+    force); none starts afterwards."""
     with AGENT_REGISTRY:
         AGENTS_ENDED.set()
         processes = list(AGENT_PROCESSES)
     for process in processes:
-        try:
-            os.killpg(process.pid, sig)
-        except (ProcessLookupError, PermissionError):
-            pass  # The group has gone already.
+        agent_seat_platform.end(process, force)
 
 
 def admitted_command(command, payload, stdout_path, stderr_path, timeout):
@@ -361,26 +358,21 @@ def admitted_command(command, payload, stdout_path, stderr_path, timeout):
         with AGENT_REGISTRY:
             if AGENTS_ENDED.is_set():
                 raise RuntimeError('The game ended before the agent started')
-            process = subprocess.Popen(command, stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
-                                       stdout=stdout, stderr=stderr, start_new_session=True)
+            process = subprocess.Popen(agent_seat_platform.command(command),
+                                       stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
+                                       stdout=stdout, stderr=stderr, **agent_seat_platform.NEW_GROUP)
             AGENT_PROCESSES.add(process)
         try:
             process.communicate(None if payload is None else payload.encode(), timeout=timeout)
             if process.returncode:
                 raise RuntimeError(f'Agent/hook exited {process.returncode}; see {stderr_path}')
         finally:
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+            agent_seat_platform.end(process)
             try:
                 process.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 pass
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            agent_seat_platform.end(process, force=True)
             process.wait()
             with AGENT_REGISTRY:
                 AGENT_PROCESSES.discard(process)  # Only now: end_agent_processes still reaches a lingering group.
@@ -399,12 +391,11 @@ def run_command(command, payload, stdout_path, stderr_path, timeout):
     clock = os.environ.get('AGENT_SEAT_MODEL_CLOCK')
     if not clock:
         return admitted_command(command, payload, stdout_path, stderr_path, timeout)
-    import fcntl
     started = time.monotonic()
     path = Path(clock)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_name(path.name + '.active').open('a') as active:
-        fcntl.flock(active, fcntl.LOCK_EX)
+        agent_seat_platform.lock(active)
         raw, _ = admitted_command(command, payload, stdout_path, stderr_path, timeout)
     return raw, time.monotonic() - started
 

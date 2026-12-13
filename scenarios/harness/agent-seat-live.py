@@ -246,7 +246,9 @@ class Seat:
         self.thinks, self.lags = [], []
         self.failed_in_row, self.failure = 0, None
         # A hosted game (AttachedGame.idle) is watched while the seat waits; a finished call wakes the wait.
-        self.wake = os.pipe() if hasattr(game, 'idle') else None
+        self.wake = socket.socketpair() if hasattr(game, 'idle') else None
+        if self.wake is not None:
+            self.wake[1].setblocking(False)  # A full buffer already wakes the wait: a byte more may go.
         self.report_file = game.results / 'report.md'
         self.report_file.write_text('# Game management report (real time)\n\n')
 
@@ -281,14 +283,17 @@ class Seat:
         connection meanwhile ends the wait at once with GameClosed."""
         if self.wake is not None:
             if self.game.idle(seconds, self.wake[0] if self.running else None):
-                os.read(self.wake[0], 1 << 12)  # One byte per finished call: a read drains them all.
+                self.wake[0].recv(1 << 12)  # One byte per finished call: a read drains them all.
         elif self.running:
             wait(list(self.running), timeout=seconds, return_when=FIRST_COMPLETED)
         else:
             time.sleep(seconds)
 
     def woken(self, _future):
-        os.write(self.wake[1], b'.')  # Never closed: an abandoned call may finish after play.
+        try:
+            self.wake[1].send(b'.')  # Never closed: an abandoned call may finish after play.
+        except BlockingIOError:
+            pass
 
     def start(self):
         snapshot = self.game.get_state()
@@ -406,7 +411,7 @@ class Seat:
         """End the model calls still running: their replies could no longer land. Model processes get
         SIGTERM, then SIGKILL after the grace; a direct API call cannot be stopped, so it is abandoned
         after the grace and its thread ends at its own timeout."""
-        loop.end_agent_processes(signal.SIGTERM)
+        loop.end_agent_processes()
         done, abandoned = wait(list(self.running), timeout=STOP_GRACE_SECONDS)
         now = time.monotonic()
         for future in [*done, *abandoned]:
@@ -415,7 +420,7 @@ class Seat:
             self.write(dict(agent=job['agent'], kind='discarded', snapshot_turn=job['state']['turn_id'],
                             snapshot_cycle=job['state']['cycle'], think_seconds=round(now - job['began'], 3),
                             text='the game ended first'))
-        loop.end_agent_processes(signal.SIGKILL)
+        loop.end_agent_processes(force=True)
 
     def finish(self, interrupted):
         self.stop()

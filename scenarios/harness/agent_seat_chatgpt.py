@@ -9,7 +9,6 @@ Decisions stream from the Responses API. No message, log or raw file holds a tok
 import base64
 import contextlib
 from datetime import datetime, timezone
-import fcntl
 import hashlib
 import hmac
 import http.client
@@ -31,6 +30,7 @@ import urllib.request
 import webbrowser
 
 from agent_seat_api import Client, RESPONSE_LIMIT, USER_AGENT
+import agent_seat_platform
 from agent_seat_minimax_transport import transient_error
 
 ISSUER = 'https://auth.openai.com'
@@ -346,7 +346,7 @@ class Account:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             descriptor = os.open(self.lock_path, os.O_CREAT | os.O_RDWR, 0o600)
             try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX)
+                agent_seat_platform.lock(descriptor)
                 yield
             finally:
                 os.close(descriptor)

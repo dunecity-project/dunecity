@@ -39,6 +39,7 @@ class InputStream;
 class OutputStream;
 class ObjectInterface;
 class Coord;
+namespace AgentSeat { class Access; }
 template<class WidgetData> class Container;
 
 #define VIS_ALL -1
@@ -48,6 +49,7 @@ template<class WidgetData> class Container;
 */
 class ObjectBase
 {
+    friend class AgentSeat::Access; // the agent seat reads targets without resolving them (AgentSeat.cpp)
 public:
 
     explicit ObjectBase(House* newOwner);

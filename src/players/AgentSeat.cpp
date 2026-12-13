@@ -1,6 +1,6 @@
 // The agent seat (include/players/AgentSeat.h): the scenario harness drives it headless, and the
-// game hosts it for llmAgent players. Compiled with -fno-access-control (src/CMakeLists.txt): it
-// reads QuantBot's, the game's and the buildings' private state.
+// game hosts it for llmAgent players. It reads QuantBot's, the game's and the buildings' private
+// state through AgentSeat::Access, which those classes befriend.
 #include <players/AgentSeat.h>
 #include <players/AgentJson.h>
 #include <players/AgentSeatFleet.h>
@@ -49,10 +49,13 @@
 #include <set>
 #include <stdexcept>
 #include <variant>
+#ifndef _WIN32
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
+#endif
 #include <algorithm>
+#include <filesystem>
 #include <climits>
 #include <ctime>
 #include <fstream>
@@ -61,12 +64,23 @@
 #include <thread>
 #include <utility>
 #include <vector>
-#include <signal.h>
-#include <spawn.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
 
-extern char** environ;
+namespace AgentSeat {
+// Game, QuantBot, ObjectBase, Refinery, MCV and AITelemetry::DecisionLog befriend Access, so the seat reads
+// their private state through its members: Session and these helpers.
+class Access {
+public:
+    class Session;
+    static void commandArmy(QuantBot* bot);
+    static void planBuildingSites(Game& game) {
+        auto options=game.gameInitSettings.getGameOptions(); options.planBuildingSites=true;
+        game.gameInitSettings.setGameOptions(options);
+    }
+    static bool extractingSpice(const Refinery& refinery, int bay) { return refinery.extractingSpice[bay]; }
+    static Uint32 bayHarvester(const Refinery& refinery, int bay) { return refinery.harvesters[bay].getObjectID(); }
+};
+using Session=Access::Session;
+} // namespace AgentSeat
 
 namespace DuneCityAudit {
 FleetObservation fleet;
@@ -165,11 +179,11 @@ void observeFleet(Game& game) {
         seen.occupied=seen.unloading=0;
         house.bays+=seen.bays;
         for (int bay=0;bay<seen.bays;++bay) {
-            if (!refinery->extractingSpice[bay]) continue;
+            if (!AgentSeat::Access::extractingSpice(*refinery,bay)) continue;
             ++seen.occupied; ++house.occupied;
             // getContainedHarvester() resolves a lazy ObjectPointer; use its
             // stored ID and the object manager's read-only lookup instead.
-            const auto* object=game.getObjectManager().getObject(refinery->harvesters[bay].getObjectID());
+            const auto* object=game.getObjectManager().getObject(AgentSeat::Access::bayHarvester(*refinery,bay));
             if (!object || object->getHealth()<=0 || !isHarvesterLikeObject(object)) continue;
             auto found=fleet.harvesters.find(object->getObjectID());
             if (found==fleet.harvesters.end()) continue;
@@ -400,7 +414,7 @@ static Json reportObject(const ObjectBase* object, const char* event) {
     row["event"]=event; row["id"]=object->getObjectID(); row["item"]=item;
     row["name"]=getItemNameByID(item); row["cycle"]=currentGame->getGameCycleCount();
     row["at"]=Json::Array{object->getLocation().x,object->getLocation().y};
-    row["price"]=currentGame->objectData.data[item][object->originalHouseID].price;
+    row["price"]=currentGame->objectData.data[item][object->getOriginalHouseID()].price;
     row["military"]=militaryItem(item); row["structure"]=isStructure(item);
     row["harvester"]=isHarvesterLikeUnit(item);
     return row;
@@ -489,7 +503,7 @@ void combatReward(const House* beneficiary, unsigned item, const CombatReward::T
     total.damageMilli+=reward.damageMilli; total.hits+=reward.hits; total.kills+=reward.kills;
     total.hpRemovedMilli+=reward.hpRemovedMilli;
     if(reward.hits && target->getHealth()<=0) {
-        audit->visibleKilledValue[item]+=currentGame->objectData.data[target->getItemID()][target->originalHouseID].price;
+        audit->visibleKilledValue[item]+=currentGame->objectData.data[target->getItemID()][target->getOriginalHouseID()].price;
         if(isStructure(target->getItemID())) ++audit->visibleBuildingKills[item];
     }
 }
@@ -527,7 +541,8 @@ bool blockBuild(const Player* player) {
 }
 // Called by the seat's own QuantBot right after its army posture pass and before attack(),
 // so an agent directive runs through QuantBot's real launch and recall code under its issuer.
-void commandArmy(QuantBot* bot) {
+void commandArmy(QuantBot* bot) { Access::commandArmy(bot); }
+void Access::commandArmy(QuantBot* bot) {
     auto* audit=bot ? auditFor(bot->getHouse()) : nullptr;
     if(!audit || !audit->informed) return;
     auto& directive=audit->directive;
@@ -595,7 +610,7 @@ void commandArmy(QuantBot* bot) {
     directive.lastResult=std::move(result);
 }
 
-class Session : private SeatAudit {
+class Access::Session : private SeatAudit {
     Game& game;
     House& house;
     AuditRegistration auditRegistration;
@@ -2244,6 +2259,10 @@ class Session : private SeatAudit {
     // Cycles run on the wall clock; requests are served between cycles. Nothing the clock
     // measures reaches the game: it only decides when the next cycle runs.
     template<class Serve> void runRealtime(int in, Serve&& serve) {
+#ifdef _WIN32
+        (void)in; (void)serve;
+        throw std::runtime_error("the scenario agent transport needs macOS or Linux");
+#else
         const int flags=fcntl(in,F_GETFL);
         if(flags<0 || fcntl(in,F_SETFL,flags|O_NONBLOCK)<0)
             throw std::runtime_error(std::string("agent transport: ")+std::strerror(errno));
@@ -2294,6 +2313,7 @@ class Session : private SeatAudit {
             if(::poll(&ready,1,wait)<0 && errno!=EINTR)
                 throw std::runtime_error(std::string("agent transport poll failed: ")+std::strerror(errno));
         }
+#endif
     }
 public:
     Session(Game& g, HOUSETYPE id, Uint32 end, const Options& options, bool secondary=false)
@@ -2541,7 +2561,13 @@ public:
     }
     void run() {
         const int in=seatOptions.readFD, out=seatOptions.writeFD;
+#ifdef _WIN32
+        // Scenario seats (Dune Bench) read and write inherited descriptors: macOS and Linux only.
+        (void)out;
+        throw std::runtime_error("the scenario agent transport needs macOS or Linux");
+#else
         input.reset(fdopen(in,"r")); output.reset(fdopen(out,"w"));
+#endif
         if(!input || !output) throw std::runtime_error("cannot open agent transport");
         log.open(seatOptions.logPath,std::ios::trunc);
         if(!log) throw std::runtime_error("cannot create agent turn log");
@@ -2666,89 +2692,17 @@ bool hostsAgents(const Game& game) {
     return false;
 }
 
-struct Descriptor {
-    int fd=-1;
-    Descriptor()=default;
-    explicit Descriptor(int value):fd(value) {}
-    Descriptor(Descriptor&& other) noexcept:fd(std::exchange(other.fd,-1)) {}
-    Descriptor& operator=(Descriptor&& other) noexcept { if(this!=&other) { reset(); fd=std::exchange(other.fd,-1); } return *this; }
-    ~Descriptor() { reset(); }
-    void reset() { if(fd>=0) ::close(fd); fd=-1; }
-};
-// Both ends close-on-exec and at 10 or above, so the spawn's dup2 onto 3 and 4 cannot clobber one.
-static std::pair<Descriptor,Descriptor> bridgePipe() {
-    int ends[2];
-    if(::pipe(ends)!=0) throw std::runtime_error(std::string("cannot create the bridge pipes: ")+std::strerror(errno));
-    const Descriptor first(ends[0]), second(ends[1]);
-    std::pair<Descriptor,Descriptor> moved{Descriptor(::fcntl(first.fd,F_DUPFD_CLOEXEC,10)),Descriptor(::fcntl(second.fd,F_DUPFD_CLOEXEC,10))};
-    if(moved.first.fd<0 || moved.second.fd<0) throw std::runtime_error(std::string("cannot create the bridge pipes: ")+std::strerror(errno));
-    return moved;
-}
-struct SpawnActions {
-    posix_spawn_file_actions_t value;
-    SpawnActions() { posix_spawn_file_actions_init(&value); }
-    ~SpawnActions() { posix_spawn_file_actions_destroy(&value); }
-};
-struct SpawnAttributes {
-    posix_spawnattr_t value;
-    SpawnAttributes() { posix_spawnattr_init(&value); }
-    ~SpawnAttributes() { posix_spawnattr_destroy(&value); }
-};
-static void spawnCheck(int error, const std::string& what) {
-    if(error) throw std::runtime_error(what+": "+std::strerror(error));
-}
-// Spawns argv[0] (a path: PATH is not searched) with `actions` in its own process group, SIGPIPE
-// at its default, no signal blocked and, where the system offers it, no descriptor but those the
-// actions set up.
-static pid_t spawnProcess(const std::vector<std::string>& argv, const std::vector<std::string>& environment,
-                          const SpawnActions& actions) {
-    SpawnAttributes attributes;
-    short flags=POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_SETSIGDEF|POSIX_SPAWN_SETSIGMASK;
-#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
-    flags|=POSIX_SPAWN_CLOEXEC_DEFAULT;
+// Changes to the game's environment for the bridge and the harness: the configured PATH (an app
+// opened from the Finder has only the system's), Python unbuffered, in UTF-8 and without bytecode
+// files, and none of the game's own library or Python overrides.
+static System::Environment bridgeEnvironment(const std::string& path) {
+    System::Environment environment;
+    if(!path.empty()) environment.set.emplace_back("PATH",path);
+#ifndef _WIN32
+    else if(!std::getenv("PATH")) environment.set.emplace_back("PATH","/usr/bin:/bin:/usr/sbin:/sbin");
 #endif
-    spawnCheck(posix_spawnattr_setflags(&attributes.value,flags),"spawn attributes");
-    spawnCheck(posix_spawnattr_setpgroup(&attributes.value,0),"process group");
-    sigset_t defaults, mask; sigemptyset(&defaults); sigaddset(&defaults,SIGPIPE); sigemptyset(&mask);
-    spawnCheck(posix_spawnattr_setsigdefault(&attributes.value,&defaults),"spawn signals");
-    spawnCheck(posix_spawnattr_setsigmask(&attributes.value,&mask),"spawn signals");
-    std::vector<char*> args, env;
-    for(const auto& arg:argv) args.push_back(const_cast<char*>(arg.c_str()));
-    for(const auto& entry:environment) env.push_back(const_cast<char*>(entry.c_str()));
-    args.push_back(nullptr); env.push_back(nullptr);
-    pid_t pid=-1;
-    spawnCheck(posix_spawn(&pid,argv[0].c_str(),&actions.value,&attributes.value,args.data(),env.data()),argv[0]);
-    return pid;
-}
-// The bridge in its own process group, in `directory`, reading responses on fd 3 and writing
-// requests to fd 4; stdout and stderr append to `logPath`.
-static pid_t spawnBridge(const std::vector<std::string>& argv, const std::vector<std::string>& environment,
-                         const std::string& directory, const std::string& logPath, int responses, int requests) {
-    SpawnActions actions;
-    spawnCheck(posix_spawn_file_actions_addopen(&actions.value,0,"/dev/null",O_RDONLY,0),"bridge input");
-    spawnCheck(posix_spawn_file_actions_addopen(&actions.value,1,logPath.c_str(),O_WRONLY|O_CREAT|O_APPEND,0644),logPath);
-    spawnCheck(posix_spawn_file_actions_adddup2(&actions.value,1,2),"bridge output");
-    spawnCheck(posix_spawn_file_actions_adddup2(&actions.value,responses,3),"bridge pipe");
-    spawnCheck(posix_spawn_file_actions_adddup2(&actions.value,requests,4),"bridge pipe");
-#if defined(__APPLE__) || (defined(__GLIBC__) && (__GLIBC__>2 || (__GLIBC__==2 && __GLIBC_MINOR__>=29)))
-    spawnCheck(posix_spawn_file_actions_addchdir_np(&actions.value,directory.c_str()),directory);
-#endif
-    return spawnProcess(argv,environment,actions);
-}
-// The game's environment for the bridge, with the configured PATH (an app opened from the Finder
-// has only the system's) and none of the game's own library or Python overrides.
-static std::vector<std::string> bridgeEnvironment(const std::string& path) {
-    std::vector<std::string> environment;
-    std::string inherited="/usr/bin:/bin:/usr/sbin:/sbin";
-    for(char** entry=environ;entry && *entry;++entry) {
-        const std::string text(*entry), name=text.substr(0,text.find('='));
-        if(name=="PATH") inherited=text.substr(5);
-        else if(name!="PYTHONHOME" && name!="PYTHONPATH" && name!="PYTHONDONTWRITEBYTECODE" && name!="PYTHONUNBUFFERED"
-                && name!="LD_LIBRARY_PATH" && name!="LD_PRELOAD") environment.push_back(text);
-    }
-    environment.push_back("PATH="+(path.empty() ? inherited : path));
-    environment.push_back("PYTHONDONTWRITEBYTECODE=1");
-    environment.push_back("PYTHONUNBUFFERED=1");
+    environment.set.insert(environment.set.end(),{{"PYTHONDONTWRITEBYTECODE","1"},{"PYTHONUNBUFFERED","1"},{"PYTHONUTF8","1"}});
+    environment.remove={"PYTHONHOME","PYTHONPATH","LD_LIBRARY_PATH","LD_PRELOAD"};
     return environment;
 }
 // <user dir>/agent-games/<local time>-<house>-<profile>, new for each seat.
@@ -2756,29 +2710,40 @@ static std::string resultsDirectory(const std::string& houseName, const std::str
     char tmp[FILENAME_MAX];
     fnkdat("agent-games",tmp,FILENAME_MAX,FNKDAT_USER|FNKDAT_CREAT);
     const std::string root=tmp;
-    if(::mkdir(root.c_str(),0755)!=0 && errno!=EEXIST)
-        throw std::runtime_error("cannot create "+root+": "+std::strerror(errno));
+    std::error_code error;
+    std::filesystem::create_directories(std::filesystem::u8path(root),error);
+    if(error) throw std::runtime_error("cannot create "+root+": "+error.message());
     char stamp[32]; const std::time_t now=std::time(nullptr); std::tm local{};
-    localtime_r(&now,&local); std::strftime(stamp,sizeof stamp,"%Y%m%d-%H%M%S",&local);
+#ifdef _WIN32
+    localtime_s(&local,&now);
+#else
+    localtime_r(&now,&local);
+#endif
+    std::strftime(stamp,sizeof stamp,"%Y%m%d-%H%M%S",&local);
     const std::string base=root+"/"+stamp+"-"+houseName+"-"+profile;
     for(int attempt=1;;++attempt) {
         const std::string directory=attempt==1 ? base : base+"-"+std::to_string(attempt);
-        if(::mkdir(directory.c_str(),0755)==0) return directory;
-        if(errno!=EEXIST || attempt==100) throw std::runtime_error("cannot create "+directory+": "+std::strerror(errno));
+        if(std::filesystem::create_directory(std::filesystem::u8path(directory),error)) return directory;
+        if(error || attempt==100) throw std::runtime_error("cannot create "+directory+(error ? ": "+error.message() : std::string()));
     }
 }
 static std::string agentDirectory() {
     if(const char* directory=std::getenv("DUNECITY_AGENT_DIR"); directory && *directory) return directory;
     std::string data=getDuneLegacyDataDir();
-    if(!data.empty() && data.back()!='/') data+='/';
+    if(!data.empty() && data.back()!='/' && data.back()!='\\') data+='/';
     return data+"agent";
 }
 // <python> -B <agent dir>/dunecity-agent.py <command> --config <Dune City Agents.ini>: the
-// configured python, else the system's.
+// configured python, else the system's (Windows: the one the game ships in <agent dir>/python).
 static std::vector<std::string> harnessArguments(const std::string& command) {
     const Config& settings=config();
-    return {settings.python.empty() ? "/usr/bin/python3" : settings.python,"-B",agentDirectory()+"/dunecity-agent.py",
-            command,"--config",settings.file};
+    const std::string agent=agentDirectory();
+#ifdef _WIN32
+    const std::string python=settings.python.empty() ? agent+"/python/python.exe" : settings.python;
+#else
+    const std::string python=settings.python.empty() ? "/usr/bin/python3" : settings.python;
+#endif
+    return {python,"-B","-u","-X","utf8",agent+"/dunecity-agent.py",command,"--config",settings.file};
 }
 static void tell(Game& game, const std::string& text) {
     SDL_Log("Agent seat: %s",text.c_str());
@@ -2788,29 +2753,18 @@ static void tell(Game& game, const std::string& text) {
 struct Bridge {
     std::string label, results;
     std::unique_ptr<Session> session;
-    pid_t pid=-1;
-    bool exited=false;
-    int status=0;
-    Descriptor requests, responses;  // read the bridge's requests, write its responses
+    System::Process process;
+    std::unique_ptr<System::Channel> channel;  // the bridge's requests in, the game's responses out
     std::string inbox, outbox, failure;
 };
 static std::vector<std::unique_ptr<Bridge>> bridges;
 
-// Close the pipes; a detached reaper gives the bridge 10 seconds to finish its report, then
-// terminates its process group and kills it after 30 seconds.
+// Close the connection; the bridge gets 10 seconds to finish its report, then its process group
+// is asked to stop and after 30 seconds killed (Windows: its job, killed after 30 seconds).
 static void release(Bridge& bridge) {
     bridge.session.reset();  // QuantBot builds for the house again.
-    bridge.requests.reset(); bridge.responses.reset();
-    if(bridge.pid<=0 || bridge.exited) return;
-    const pid_t pid=bridge.pid;
-    std::thread([pid] {
-        for(int tick=0;tick<300;++tick) {
-            if(::waitpid(pid,nullptr,WNOHANG)!=0) return;
-            if(tick==100) ::kill(-pid,SIGTERM);
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        }
-        ::kill(-pid,SIGKILL); ::waitpid(pid,nullptr,0);
-    }).detach();
+    bridge.channel.reset();
+    bridge.process.stopLater(10000,30000);
 }
 
 static void startSeat(Game& game, House& house, const Profile& profile) {
@@ -2826,17 +2780,14 @@ static void startSeat(Game& game, House& house, const Profile& profile) {
     options.logPath=bridge->results+"/agent-turns.jsonl";
     bridge->session=std::make_unique<Session>(game,houseID,UINT32_MAX,options);
     bridge->outbox=bridge->session->begin().dump()+"\n";
-    const Config& settings=config();
+    // The bridge connects to 127.0.0.1:<port> and sends the token from its environment first.
+    bridge->channel=std::make_unique<System::Channel>();
     std::vector<std::string> argv=harnessArguments("play");
     argv.insert(argv.end(),{"--profile",profile.id,"--house",houseName,"--game-id",options.gameID,
-        "--results",bridge->results,"--read-fd","3","--write-fd","4"});
-    auto toGame=bridgePipe(), toBridge=bridgePipe();
-    // Only the game's ends: the frame loop never blocks on the bridge.
-    for(const int fd:{toGame.first.fd,toBridge.second.fd})
-        if(::fcntl(fd,F_SETFL,::fcntl(fd,F_GETFL)|O_NONBLOCK)<0) throw std::runtime_error(std::string("bridge pipe: ")+std::strerror(errno));
-    bridge->pid=spawnBridge(argv,bridgeEnvironment(settings.path),bridge->results,bridge->results+"/bridge.log",
-                            toBridge.first.fd,toGame.second.fd);
-    bridge->requests=std::move(toGame.first); bridge->responses=std::move(toBridge.second);
+        "--results",bridge->results,"--port",std::to_string(bridge->channel->port())});
+    auto environment=bridgeEnvironment(config().path);
+    environment.set.emplace_back("DUNECITY_AGENT_TOKEN",bridge->channel->token());
+    bridge->process=System::Process::start(argv,environment,bridge->results,{},bridge->results+"/bridge.log");
     SDL_Log("Agent seat: %s plays %s; results in %s",profile.label.c_str(),houseName.c_str(),bridge->results.c_str());
     bridges.push_back(std::move(bridge));
 }
@@ -2862,8 +2813,7 @@ void startSeats(Game& game) {
             seated[h]=true;
             if(!planned) {
                 // The agents place every building through planned sites.
-                auto options=game.gameInitSettings.getGameOptions(); options.planBuildingSites=true;
-                game.gameInitSettings.setGameOptions(options); planned=true;
+                Access::planBuildingSites(game); planned=true;
                 tell(game,"Plan Building Sites is on for this game: the agents need it");
             }
             try { startSeat(game,*house,*profile); }
@@ -2888,19 +2838,11 @@ void afterCycle(Game&) {
 }
 
 // One frame of one bridge: read what it sent, answer complete requests while the game runs,
-// write what the pipe takes. True when the seat stops, with the reason when it failed.
+// write what the connection takes. True when the seat stops, with the reason when it failed.
 static bool pump(const Game& game, Bridge& bridge, std::string& reason) {
     if(!bridge.failure.empty()) { reason=bridge.failure; return true; }
-    bool open=true;
-    char buffer[65536];
-    for(;;) {
-        const ssize_t got=::read(bridge.requests.fd,buffer,sizeof buffer);
-        if(got>0) { bridge.inbox.append(buffer,size_t(got)); if(bridge.inbox.size()>(1u<<20)) throw std::runtime_error("the bridge sent too much"); continue; }
-        if(got==0) { open=false; break; }
-        if(errno==EINTR) continue;
-        if(errno==EAGAIN || errno==EWOULDBLOCK) break;
-        throw std::runtime_error(std::string("bridge read failed: ")+std::strerror(errno));
-    }
+    bool open=bridge.channel->receive(bridge.inbox);
+    if(bridge.inbox.size()>(1u<<20)) throw std::runtime_error("the bridge sent too much");
     if(!game.isGamePaused()) {
         size_t start=0;
         for(size_t end;!bridge.session->closed() && (end=bridge.inbox.find('\n',start))!=std::string::npos;start=end+1) {
@@ -2911,21 +2853,12 @@ static bool pump(const Game& game, Bridge& bridge, std::string& reason) {
     }
     const size_t partial=bridge.inbox.size()-(bridge.inbox.rfind('\n')==std::string::npos ? 0 : bridge.inbox.rfind('\n')+1);
     if(partial>65536) throw std::runtime_error("agent request exceeds 64 KiB");
-    while(!bridge.outbox.empty()) {
-        const ssize_t wrote=::write(bridge.responses.fd,bridge.outbox.data(),bridge.outbox.size());
-        if(wrote>0) { bridge.outbox.erase(0,size_t(wrote)); continue; }
-        if(wrote<0 && errno==EINTR) continue;
-        if(wrote<0 && (errno==EAGAIN || errno==EWOULDBLOCK)) break;
-        open=false; bridge.outbox.clear();  // EPIPE: the bridge has gone
-    }
-    if(!bridge.exited && ::waitpid(bridge.pid,&bridge.status,WNOHANG)==bridge.pid) bridge.exited=true;
+    if(!bridge.channel->send(bridge.outbox)) { open=false; bridge.outbox.clear(); }  // the bridge has gone
+    const bool exited=bridge.process.exited();
     if(bridge.session->closed()) return bridge.outbox.empty();  // end_game answered
-    if(!open || bridge.exited) {
+    if(!open || exited) {
         bridge.session->lost();
-        if(bridge.exited && !(WIFEXITED(bridge.status) && WEXITSTATUS(bridge.status)==0))
-            reason=WIFEXITED(bridge.status) ? "its bridge exited with status "+std::to_string(WEXITSTATUS(bridge.status))
-                                            : "its bridge was stopped by signal "+std::to_string(WTERMSIG(bridge.status));
-        else reason="its bridge closed the connection";
+        reason=exited && bridge.process.exitCode()!=0 ? "its bridge "+bridge.process.ending() : "its bridge closed the connection";
         return true;
     }
     return false;
@@ -2952,80 +2885,38 @@ void serviceFrame(Game& game) {
 // The AI Models screen's commands (list, models, add, test and remove, each --json): one run of the
 // harness per call, read between frames so the menu never waits for it.
 
-// Reads what `fd` holds without blocking and closes it at end of file or on a read error. Keeps
-// the first `limit` bytes, or with `keepEnd` the last.
-static void drain(int& fd, std::string& text, size_t limit, bool keepEnd) {
-    char buffer[4096];
-    while(fd>=0) {
-        const ssize_t got=::read(fd,buffer,sizeof buffer);
-        if(got>0) {
-            text.append(buffer,size_t(got));
-            if(text.size()>limit) { if(keepEnd) text.erase(0,text.size()-limit); else text.resize(limit); }
-        } else if(got<0 && errno==EINTR) continue;
-        else if(got<0 && (errno==EAGAIN || errno==EWOULDBLOCK)) return;
-        else { ::close(fd); fd=-1; }
-    }
-}
 HarnessCall::HarnessCall(const std::string& command, const std::vector<std::string>& arguments, const std::string& input) {
     try {
         std::vector<std::string> argv=harnessArguments(command);
         argv.insert(argv.end(),arguments.begin(),arguments.end());
-        auto in=bridgePipe(), out=bridgePipe(), err=bridgePipe();
-        // The input (a typed API key) goes into the pipe before the spawn: it fits the pipe's
-        // buffer, and nothing is left to write while the harness runs.
-        if(::fcntl(in.second.fd,F_SETFL,::fcntl(in.second.fd,F_GETFL)|O_NONBLOCK)<0) throw std::runtime_error(std::string("harness pipe: ")+std::strerror(errno));
-        for(size_t written=0;written<input.size();) {
-            const ssize_t wrote=::write(in.second.fd,input.data()+written,input.size()-written);
-            if(wrote>0) written+=size_t(wrote);
-            else if(wrote<0 && errno==EINTR) continue;
-            else throw std::runtime_error("the harness input does not fit its pipe");
-        }
-        in.second.reset();
-        // Only the game's ends: the frame loop never blocks on the harness.
-        for(const int fd:{out.first.fd,err.first.fd})
-            if(::fcntl(fd,F_SETFL,::fcntl(fd,F_GETFL)|O_NONBLOCK)<0) throw std::runtime_error(std::string("harness pipe: ")+std::strerror(errno));
-        SpawnActions actions;
-        spawnCheck(posix_spawn_file_actions_adddup2(&actions.value,in.first.fd,0),"harness input");
-        spawnCheck(posix_spawn_file_actions_adddup2(&actions.value,out.second.fd,1),"harness output");
-        spawnCheck(posix_spawn_file_actions_adddup2(&actions.value,err.second.fd,2),"harness output");
-        pid=spawnProcess(argv,bridgeEnvironment(config().path),actions);
-        outputFD=std::exchange(out.first.fd,-1); errorsFD=std::exchange(err.first.fd,-1);
+        // The input (a typed API key) goes in before the harness starts: nothing is left to write
+        // while it runs.
+        process=System::Process::start(argv,bridgeEnvironment(config().path),{},input,{});
+        outputOpen=errorsOpen=true;
     } catch(const std::exception& error) {
         errorsText=error.what(); exited=true;
     }
 }
-HarnessCall::~HarnessCall() {
-    closeOutput();
-    if(pid<=0 || exited) return;
-    // Unfinished (the screen closed): terminate its process group, reaped off the frame loop and
-    // killed when it still runs after five seconds.
-    const pid_t child=pid;
-    ::kill(-child,SIGTERM);
-    std::thread([child] {
-        for(int tick=0;tick<50;++tick) {
-            if(::waitpid(child,nullptr,WNOHANG)!=0) return;
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        }
-        ::kill(-child,SIGKILL); ::waitpid(child,nullptr,0);
-    }).detach();
-}
+// Unfinished (the screen closed): terminate its process group, killed off the frame loop when it
+// still runs after five seconds.
+HarnessCall::~HarnessCall() { process.stopLater(0,5000); }
 bool HarnessCall::poll() {
-    drain(outputFD,outputText,16u<<20,false);
-    drain(errorsFD,errorsText,64u<<10,true);
-    if(!exited) {
-        int raw=0;
-        const pid_t done=::waitpid(pid,&raw,WNOHANG);
-        if(done==pid || (done<0 && errno!=EINTR)) {
-            exited=true; exitTime=SDL_GetTicks();
-            exitStatus=(done==pid && WIFEXITED(raw)) ? WEXITSTATUS(raw) : -1;
-        }
+    if(outputOpen) {
+        outputOpen=process.read(1,outputText);
+        if(outputText.size()>(16u<<20)) outputText.resize(16u<<20);
     }
+    if(errorsOpen) {
+        errorsOpen=process.read(2,errorsText);
+        if(errorsText.size()>(64u<<10)) errorsText.erase(0,errorsText.size()-(64u<<10));
+    }
+    if(!exited && process.exited()) { exited=true; exitTime=SDL_GetTicks(); exitStatus=process.exitCode(); }
     // A process the harness started and left running may hold its outputs open: two seconds
     // after the harness exited, what it printed is all there is.
     if(exited && SDL_GetTicks()-exitTime>=2000) closeOutput();
-    return exited && outputFD<0 && errorsFD<0;
+    return exited && !outputOpen && !errorsOpen;
 }
 void HarnessCall::closeOutput() {
-    for(int* fd:{&outputFD,&errorsFD}) if(*fd>=0) { ::close(*fd); *fd=-1; }
+    process.closeOutputs();
+    outputOpen=errorsOpen=false;
 }
 } // namespace AgentSeat

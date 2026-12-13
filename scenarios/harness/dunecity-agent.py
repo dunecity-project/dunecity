@@ -47,7 +47,6 @@ import json
 import math
 import os
 from pathlib import Path
-import pwd
 import re
 import shlex
 import shutil
@@ -63,6 +62,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from agent_seat import AttachedGame, GameClosed  # noqa: E402  (after the harness path is set)
+import agent_seat_platform  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -126,7 +126,10 @@ EFFORTS = ('auto', 'low', 'medium', 'high')
 MODES = ('timebox', 'relay')
 RESERVED_LABELS = ('quantbot', 'smartbot', 'ai player', 'campaign ai')  # The game's own AI entries.
 PROFILE_KEYS = ('label', 'provider', 'model', 'effort', 'mode', 'think_seconds', 'poll_seconds', 'base_url', 'command')
-EXTRA_PATH = ('~/.local/bin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin')
+# Where model programs install themselves (Claude Code, npm, Homebrew): a game started from the Finder or
+# the Start menu may not have them on its PATH.
+EXTRA_PATH = (('~/.local/bin', '~/AppData/Roaming/npm', '~/AppData/Local/Programs/Ollama') if os.name == 'nt' else
+              ('~/.local/bin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'))
 KEPT_GAMES = 20  # Result directories kept in agent-games, the current game's among them.
 THINK_SECONDS = 60
 TEST_SECONDS = 60
@@ -146,9 +149,14 @@ def user_directory():
     """The game's user directory, found the way the game finds it."""
     override = os.environ.get('DUNECITY_USERDIR')
     if override:
-        if not override.startswith('/'):
+        if not os.path.isabs(override):
             raise Problem('DUNECITY_USERDIR must be an absolute path')
         return Path(override)
+    if os.name == 'nt':
+        if not os.environ.get('APPDATA'):
+            raise Problem('APPDATA is not set: the game keeps its files in %APPDATA%\\dunecity')
+        return Path(os.environ['APPDATA'], 'dunecity')
+    import pwd
     home = pwd.getpwuid(os.getuid()).pw_dir
     if sys.platform == 'darwin':
         return Path(home, 'Library', 'Application Support', 'Dune City')
@@ -481,8 +489,8 @@ def claude_status():
     """Claude Code's own report of its sign-in (claude auth status --json): loggedIn and, signed in to
     claude.ai, email; None when it cannot say. Claude Code keeps its credentials to itself."""
     try:
-        done = subprocess.run(['claude', 'auth', 'status', '--json'], stdin=subprocess.DEVNULL, capture_output=True,
-                              text=True, timeout=10)
+        done = subprocess.run(agent_seat_platform.command(['claude', 'auth', 'status', '--json']),
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None
     try:
@@ -718,7 +726,7 @@ def list_profiles(options):
     rows = usable(profiles, keys)
     data = listing(profiles, keys, rows)
     lines = [str(profiles.path),
-             f"  python = {profiles.setting('python') or '(empty: /usr/bin/python3)'}",
+             f"  python = {profiles.setting('python') or '(empty: the Python shipped with the game on Windows, else /usr/bin/python3)'}",
              f"  path = {profiles.setting('path') or '(empty: the PATH the game has, and the usual places)'}"]
     if not rows:
         lines.append('No AI models yet: add one in the game (main menu, Connect Your AI) or with dunecity-agent add.')
@@ -869,7 +877,8 @@ def login(options):
         raise Problem(f'Claude Code is not installed: {CLAUDE_CODE_PAGE} shows how')
     try:
         # At a terminal, Claude Code's own prompts show and a code can be pasted; the game reads JSON only.
-        done = subprocess.run(['claude', 'auth', 'login', '--claudeai'], stdin=subprocess.DEVNULL if options.json else None,
+        done = subprocess.run(agent_seat_platform.command(['claude', 'auth', 'login', '--claudeai']),
+                              stdin=subprocess.DEVNULL if options.json else None,
                               capture_output=options.json, text=True, timeout=SIGN_IN_SECONDS)
     except subprocess.TimeoutExpired:
         raise Problem(f'the Claude sign-in did not finish within {SIGN_IN_SECONDS // 60} minutes') from None
@@ -1015,7 +1024,10 @@ def play(options):
             client = api_client(provider, Keys(profiles.keys_path).find(settings), settings['base_url'],
                                 profiles.path.parent)
         live = load_live()
-        game = AttachedGame(options.read_fd, options.write_fd, options.game_id, results)
+        token = os.environ.pop('DUNECITY_AGENT_TOKEN', '')  # Model programs this starts need not see it.
+        if not token:
+            raise Problem('DUNECITY_AGENT_TOKEN is not set: only the game runs play')
+        game = AttachedGame(options.port, token, options.game_id, results)
     except GameClosed as error:
         print(f'dunecity-agent: {error} before play began', file=sys.stderr)
         return 0
@@ -1114,8 +1126,7 @@ def parser():
     item.add_argument('--house', required=True)
     item.add_argument('--game-id', required=True)
     item.add_argument('--results', required=True, type=Path)
-    item.add_argument('--read-fd', type=int, required=True)
-    item.add_argument('--write-fd', type=int, required=True)
+    item.add_argument('--port', type=int, required=True, help='the loopback port the game listens on')
     item.set_defaults(run=play)
     return top
 

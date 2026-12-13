@@ -22,8 +22,9 @@ Never paste an API key or a password into the chat. Keys go into the game only.
 
 ## What you need
 
-- **Dune City 1.0.885 or newer on macOS or Linux.** AI model players are not in the Windows version, the browser game or the mobile apps yet.
-- **Python 3.9 or newer.** The game uses it to talk to the model.
+- **Desktop Dune City on Windows (64-bit), macOS or Linux.** Windows support is in the current development build. macOS and Linux need 1.0.885 or newer. AI model players are not in the browser game or mobile apps yet.
+- **Python.** The game uses it to talk to the model.
+  - Windows: included with the game. Nothing to install.
   - Mac: install Apple's Command Line Tools once. Open Terminal, run `xcode-select --install` and follow the window that opens.
   - Linux: most systems have it already. If yours does not, install your distribution's `python3` package.
 - **A way to reach a model.** Any one of these:
@@ -228,6 +229,7 @@ The `dunecity-agent` command does everything the **CONNECT YOUR AI** screen does
 
 Where it is:
 
+- Windows: `agent\dunecity-agent.cmd` in the folder Dune City is installed in. In PowerShell, run `& "C:\path\to\DuneCity\agent\dunecity-agent.cmd" providers`, replacing the path with yours.
 - macOS: `/Applications/dunecity.app/Contents/Resources/agent/dunecity-agent`
 - Linux .deb and .rpm packages: `/usr/share/DuneCity/agent/dunecity-agent`
 - Other Linux installs: `share/DuneCity/agent/dunecity-agent` in the folder Dune City is installed in.
@@ -258,6 +260,7 @@ A=/Applications/dunecity.app/Contents/Resources/agent/dunecity-agent
 
 Everything is in your user folder:
 
+- Windows: `%APPDATA%\dunecity\`
 - macOS: `~/Library/Application Support/Dune City/`
 - Linux: `~/.config/DuneCity/`, or `$XDG_CONFIG_HOME/DuneCity/` where that is set
 
@@ -282,8 +285,8 @@ think_seconds = 60
 
 An optional `[General]` section takes two settings:
 
-- `python =` the Python 3.9 or newer the game runs. Empty means `/usr/bin/python3`.
-- `path =` the folders, separated by `:`, where the game looks for Claude Code, Codex and OMP. Empty means the game's own search path and the usual places.
+- `python =` the Python the game runs. Empty means the included Python on Windows, or `/usr/bin/python3` on macOS and Linux (3.9 or newer).
+- `path =` the folders where the game looks for Claude Code, Codex and OMP, separated by `;` on Windows or `:` elsewhere. Empty means the game's own search path and the usual places.
 
 ## Troubleshooting
 
@@ -291,6 +294,7 @@ An optional `[General]` section takes two settings:
 |---|---|
 | **Could not run the AI setup:** with a message about developer tools or `xcrun` (Mac) | Install the Command Line Tools: run `xcode-select --install` in Terminal. Then click **Back** and open **Connect Your AI** again. |
 | **Could not run the AI setup:** (Linux) | Install Python 3.9 or newer. If it is not `/usr/bin/python3`, set `python =` under `[General]` in `Dune City Agents.ini`. |
+| **Could not run the AI setup:** (Windows) | Check that `agent\python\python.exe` is beside the game. Reinstall the game if that folder is missing. |
 | **dunecity-agent needs Python 3.9 or newer** | Install a newer Python and set `python =` to it, as above. |
 | **Get Claude Code**, or **Claude Code is not installed** | Install Claude Code, then click **Back** and open **Connect Your AI** again. |
 | **Claude Code is not signed in** | Choose **Claude subscription** and click **Sign in**. |
@@ -306,7 +310,7 @@ An optional `[General]` section takes two settings:
 
 You are helping a player set up an AI model player in Dune City. Follow these rules.
 
-1. **Check the platform first.** Ask which computer the player uses. AI model players need Dune City 1.0.885 or newer on macOS or Linux. On Windows, in the browser game or on a phone or tablet, tell the player they are not available there yet, and stop.
+1. **Check the platform first.** AI model players run on desktop Windows (64-bit), macOS and Linux. Windows needs the current development build; macOS and Linux need 1.0.885 or newer. They are not in the browser game or mobile apps yet. Windows includes Python; macOS and Linux need Python 3.9 or newer.
 2. **Find the easiest route.** Ask what the player already has, then suggest one:
    - a ChatGPT plan: **ChatGPT subscription**, with nothing to install;
    - a Claude plan: **Claude subscription**, which needs Claude Code;

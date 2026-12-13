@@ -3,15 +3,15 @@
 // The game hosts a seat for each AI player whose class is "llmAgent:<profile>"; the profiles are
 // the [Agent <id>] sections of "Dune City Agents.ini" in the user directory, written by the AI
 // Models screen in Options or by the `dunecity-agent` command. The scenario harness drives a seat
-// headless through scenarios/harness/campaign-balance-probe.inc. Desktop macOS and Linux only:
-// elsewhere every hook is an inline no-op and no profile exists, so no agent entry is offered.
+// headless through scenarios/harness/campaign-balance-probe.inc. Desktop Windows, macOS and Linux
+// only: elsewhere every hook is an inline no-op and no profile exists, so no agent entry is offered.
 #pragma once
 #include <DataTypes.h>
 #include <cstdint>
 #include <string>
 #include <vector>
 #ifdef DUNECITY_AGENT_SEAT
-#include <sys/types.h>
+#include <players/AgentSeatSystem.h>
 #endif
 
 class Game;
@@ -24,6 +24,10 @@ namespace AITelemetry { class Record; }
 namespace CombatReward { struct Totals; }
 
 namespace AgentSeat {
+
+/// Game, QuantBot, ObjectBase, Refinery, MCV and AITelemetry::DecisionLog befriend it: the seat reads their
+/// private state through its members (AgentSeat.cpp).
+class Access;
 
 /// One [Agent <id>] section of Dune City Agents.ini: an AI player entry named `label`.
 struct Profile {
@@ -69,7 +73,7 @@ void afterCycle(Game& game);
 void serviceFrame(Game& game);
 
 /// One run of the harness for the AI Models screen: <python> -B <agent dir>/dunecity-agent.py
-/// <command> --config <Dune City Agents.ini> <arguments...> in its own process group, `input` on
+/// <command> --config <Dune City Agents.ini> <arguments...> in its own process group (Windows: job), `input` on
 /// its stdin (then closed) and its stdout and stderr collected without blocking. Destroying an
 /// unfinished call terminates its process group.
 class HarnessCall {
@@ -89,9 +93,9 @@ public:
     const std::string& errors() const { return errorsText; }
 private:
     void closeOutput();
-    pid_t pid = -1;
-    int outputFD = -1, errorsFD = -1, exitStatus = -1;
-    bool exited = false;
+    System::Process process;
+    int exitStatus = -1;
+    bool exited = false, outputOpen = false, errorsOpen = false;
     std::uint32_t exitTime = 0;     // SDL_GetTicks() when it exited
     std::string outputText, errorsText;
 };

@@ -6,7 +6,6 @@ plans, queues, turn IDs and retry receipts. This module owns its child and trans
 """
 import argparse
 from contextlib import contextmanager
-import fcntl
 import gzip
 import json
 import os
@@ -15,11 +14,14 @@ import select
 import selectors
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
 import time
 import uuid
+
+import agent_seat_platform
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -48,7 +50,7 @@ def native_launch(build_dir, results=None):
     announced = False
     while True:
         with policy.with_suffix('.lock').open('a') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            agent_seat_platform.lock(lock)
             settings = json.loads(policy.read_text())
             if result_dir is not None and any(result_dir.is_relative_to(Path(prefix).resolve())
                                               for prefix in settings.get('defer_results', [])):
@@ -443,24 +445,28 @@ class GameClosed(RuntimeError):
 
 
 class AttachedGame:
-    """A seat in a game a player started. The game spawned this process (dunecity-agent play) and speaks
-    the agent-seat protocol over two inherited descriptors: newline-delimited JSON, its state line first.
+    """A seat in a game a player started. The game spawned this process (dunecity-agent play) and listens
+    on a loopback port for it; this process connects, sends the token the game gave it in its environment
+    as the first line, and then speaks the agent-seat protocol: newline-delimited JSON, the game's state
+    line first.
 
     The game runs in real time and never waits, so reads have no timeout; when the game goes away a read
     sees end of file and raises GameClosed. There is no process to manage: close() only closes the
-    descriptors, and end_game() hands the house back to the game's own AI, which keeps playing."""
+    connection, and end_game() hands the house back to the game's own AI, which keeps playing."""
     frames = None
     process = None
     MESSAGE_LIMIT = 16 * 1024 * 1024
 
-    def __init__(self, read_fd, write_fd, game_id, results):
-        self.read_fd, self.write_fd, self.game_id = read_fd, write_fd, game_id
+    def __init__(self, port, token, game_id, results):
+        self.game_id = game_id
         self.results = Path(results).resolve()
         self.closed, self.buffer, self.scanned = False, bytearray(), 0
         self.state = self.turn_id = self.capabilities = None
+        self.connection = None
         try:
-            for fd in (read_fd, write_fd):
-                os.set_blocking(fd, True)
+            self.connection = socket.create_connection(('127.0.0.1', port), timeout=30)
+            self.connection.settimeout(None)
+            self.connection.sendall(token.encode('ascii') + b'\n')
             state = self._read()
             if 'error' in state:
                 raise RuntimeError(f"The game refused the agent: {state['error']}")
@@ -482,10 +488,7 @@ class AttachedGame:
             self.scanned = len(self.buffer)
             if self.scanned > self.MESSAGE_LIMIT:
                 raise RuntimeError('A game message exceeds 16 MiB')
-            chunk = os.read(self.read_fd, 1 << 16)
-            if not chunk:
-                raise GameClosed()
-            self.buffer += chunk
+            self._receive()
         line = bytes(self.buffer[:end])
         del self.buffer[:end + 1]
         self.scanned = 0
@@ -499,11 +502,9 @@ class AttachedGame:
             raise GameClosed('the agent connection is closed')
         payload = request_bytes(dict(schema=1, method=method, game_id=self.game_id,
                                      turn_id=self.turn_id if turn_id is None else turn_id, **parameters))
-        view = memoryview(payload)
         try:
-            while view:
-                view = view[os.write(self.write_fd, view):]
-        except (BrokenPipeError, ConnectionResetError) as error:
+            self.connection.sendall(payload)
+        except (BrokenPipeError, ConnectionError) as error:
             raise GameClosed() from error
         response = self._read()
         if 'error' in response:
@@ -529,19 +530,26 @@ class AttachedGame:
         """A current state that leaves the alert window open for the next decision."""
         return self.request('get_state', peek=True)
 
+    def _receive(self):
+        try:
+            chunk = self.connection.recv(1 << 16)
+        except ConnectionError as error:
+            raise GameClosed() from error
+        if not chunk:
+            raise GameClosed()
+        self.buffer += chunk
+
     def idle(self, seconds, wake=None):
-        """Wait between requests for up to seconds, or until the wake descriptor is readable (then True).
+        """Wait between requests for up to seconds, or until the wake socket is readable (then True).
         The game sends nothing unprompted, so a connection that turns readable here has closed: GameClosed
         now rather than at the next request. Bytes it did send stay buffered for the next reply."""
         if self.closed:
             raise GameClosed('the agent connection is closed')
-        ready = select.select([self.read_fd] if wake is None else [self.read_fd, wake], [], [], seconds)[0]
-        if self.read_fd in ready:
-            chunk = os.read(self.read_fd, 1 << 16)
-            if not chunk:
-                raise GameClosed()
-            self.buffer += chunk
-        return wake in ready
+        watched = [self.connection] if wake is None else [self.connection, wake]
+        ready = select.select(watched, [], [], seconds)[0]
+        if self.connection in ready:
+            self._receive()
+        return wake is not None and wake in ready
 
     def announce(self, text, item=None):
         """One line in the game's chat panel; the reply says whether the player can see it."""
@@ -561,11 +569,8 @@ class AttachedGame:
         if self.closed:
             return
         self.closed = True
-        for fd in (self.read_fd, self.write_fd):
-            try:
-                os.close(fd)
-            except OSError:
-                pass  # Never opened, or closed by its owner already.
+        if self.connection is not None:
+            self.connection.close()
 
     def __enter__(self):
         return self

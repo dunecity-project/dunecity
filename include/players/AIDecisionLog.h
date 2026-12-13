@@ -10,6 +10,8 @@
 #include <array>
 #include <limits>
 
+namespace AgentSeat { class Access; }
+
 namespace AITelemetry {
 
 // Small typed JSON builder: callers cannot insert unescaped text as JSON.
@@ -60,6 +62,7 @@ constexpr uint64_t kKeptBytes = 2ull * 1024 * 1024 * 1024;
 // One local stream per game/load. Never reads or changes simulation RNG/state.
 // Single game-thread writer; buffered, bounded and optional. SQLite is offline.
 class DecisionLog {
+    friend class AgentSeat::Access; // the agent seat reads the economy totals (AgentSeat.cpp)
 public:
     bool start(const std::string& directory, const Record& metadata,
                uint64_t byteLimit = kSessionByteLimit);
