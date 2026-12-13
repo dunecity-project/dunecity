@@ -29,6 +29,7 @@ VERDICTS = ('correct', 'partly', 'wrong', 'unclear')
 
 CONSTRUCTION_YARD, PALACE, REPAIR_YARD, WALL, HARVESTER = 2, 8, 11, 17, 31
 HEAVY_FACTORY, STARPORT, WINDTRAP, MCV, ROCKET_TURRET = 4, 16, 18, 34, 12
+SLAB1, SLAB4 = 14, 15  # Concrete (1x1) and Slab4 (2x2)
 ZONES = (20, 21, 22)  # Residential, Commercial and Industrial zones
 CIVICS = ((1, 'a Stadium (item 48) for Residential'), (2, 'an Airport (item 49) for Commercial'),
           (4, 'a Starport (item 16) for Industrial'))  # city.civic_demand_blocked_mask bits
@@ -755,8 +756,9 @@ def armed_aircraft(catalog):
 class HostedEconomy:
     """A hosted turn's ECONOMY CHECK, computed from the snapshot the turn answers: the seat's economy
     beside the enemy's in sight, what a Harvester and a zone repay, the zones a yard can place before
-    the next orders land and the yards the enemy runs, power and storage, yards held by a building they
-    cannot place, waiting credits, the Heavy Factories an income above the factories' spending would
+    the next orders land and the yards the enemy runs, power, the concrete a yard lays a tile at a time
+    until it is upgraded, storage, yards held by a building they cannot place, waiting credits, the
+    Heavy Factories an income above the factories' spending would
     keep building, producers beside what QuantBot's own rules would run, and the producers whose work
     runs out before the seat's next orders land."""
 
@@ -768,6 +770,7 @@ class HostedEconomy:
         self.capacity = {item: row['capacity'] for item, row in rows.items() if row.get('capacity')}
         self.mcv_level = (rows.get(MCV) or {}).get('upgrade_level')
         self.turret = rows.get(ROCKET_TURRET)
+        self.slabs = (rows.get(SLAB1), rows.get(SLAB4)) if (catalog.get('rules') or {}).get('concrete_required') else ()
         self.names = {item['id']: item['name'] for item in catalog['items']}
         self.ids = {name: item for item, name in self.names.items()}
         self.heavy_units = [row for item, row in rows.items() if row.get('builder') == self.names.get(HEAVY_FACTORY)
@@ -809,6 +812,34 @@ class HostedEconomy:
                 f"{self.names[item]} (item {item}) x{-(-gap // -self.power[item])}, {number(cost)} credits and "
                 f"{-self.power[item]:,} power each" for item, cost in offers)
         return text + '.'
+
+    def concrete_line(self, state, builders):
+        """Concrete while no Construction Yard lays 2x2 slabs. The yard plans the foundation under every
+        building it is ordered to place (ConstructionYard foundationOrders) with Slab4 once it may build one,
+        so the upgrade that unlocks Slab4 cuts the yard time every later building's concrete takes. QuantBot
+        buys that upgrade first (QuantBotBuildProducers: a yard upgrade that unlocks Slab4 under
+        concrete_required)."""
+        slab, slab4 = self.slabs or (None, None)
+        yards = [builder for builder in builders if builder['item'] == CONSTRUCTION_YARD]
+        if not (slab and slab4 and yards) or (state.get('tech_level') or 0) < slab4['tech_level'] \
+                or any((yard.get('upgrade') or 0) >= slab4['upgrade_level'] for yard in yards):
+            return []
+        yard = max(yards, key=lambda builder: builder.get('upgrade') or 0)
+        seconds = slab['build_seconds'] / (yard.get('build_speed') or 1)
+        text = (f"- Concrete: {yard['name']} #{yard['id']} lays the concrete under each building you plan one tile at a "
+                f"time, {seconds:.0f} s and {number(slab['price'])} credits a tile")
+        queued = sum(entry['item'] == SLAB1 for builder in yards for entry in builder.get('queue') or ())
+        if queued:
+            text += f'; the {queued} tiles queued now hold it {queued * seconds:.0f} s'
+        text += (f". At level {slab4['upgrade_level']} it lays 2x2 slabs (Slab4, item {SLAB4}), "
+                 f"{slab4['build_seconds'] / (yard.get('build_speed') or 1):.0f} s and {number(slab4['price'])} credits "
+                 f"for four tiles: {slab4['build_seconds'] / (4 * slab['build_seconds']):.0%} of the yard time, so QuantBot "
+                 'buys that level first')
+        if yard.get('upgrading'):
+            text += f"; {yard['name']} #{yard['id']} is upgrading now"
+        elif yard.get('upgrade_cost'):
+            text += f"; upgrade {yard['name']} #{yard['id']} for {number(yard['upgrade_cost'])}"
+        return [text + '.']
 
     def turret_line(self, own, builders):
         """Rocket Turrets until two stand or are queued: in test games QuantBot Hard and Brutal upgraded a
@@ -960,6 +991,7 @@ class HostedEconomy:
         power = economy.get('power') or ()
         if len(power) == 2:
             lines.append(self.power_line(own, builders, *power))
+        lines += self.concrete_line(state, builders)
         army, rival_army = (sum(row.get('value') or 0 for item, row in (state.get(key) or {}).items() if int(item) not in NONCOMBAT)
                             for key in ('army', 'enemy_army'))
         text = f'- Army {number(army)} vs {number(rival_army)} (combat units at their price)'

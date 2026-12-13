@@ -174,18 +174,23 @@ Refineries by 10 minutes. Out-produce it:
   Harvesters cost (QuantBot's own rule), and grow it as income grows; the CHECK compares the armies.
 Options list what a producer can make NOW. The tech tree in the pages below lists the rest: an item
 needs every building in Requires, house tech level Tech and its producer upgraded to level Upgrade.
-{"op":"upgrade","builder":ID} buys the next level for upgrade_cost while can_upgrade is true.
-The Rocket Turret (R-Turret, item 12) needs tech level 6 and Construction Yard level 2, two upgrades;
-Heavy Factory levels unlock the MCV, Launcher and Siege Tank. Buy an upgrade that unlocks an item you
-need: the advice below against upgrading idle factories does not cover it.
+{"op":"upgrade","builder":ID} buys the next level for upgrade_cost while can_upgrade is true. The
+producer's own queue waits while it upgrades, which is soon repaid when the level unlocks what you need.
+Construction Yard level 1 unlocks the 2x2 slab (Slab4, item 15): the yard then lays the concrete it
+plans under your buildings four tiles at a time, the same credits in a quarter of its time. QuantBot
+buys it straight away; buy it once your first Refinery is queued (the ECONOMY CHECK prices the concrete
+in yard seconds until you do). Level 2 unlocks the Rocket Turret (R-Turret, item 12, tech level 6);
+QuantBot Hard and Brutal own two by 5 minutes. Heavy Factory levels unlock the MCV, Launcher and
+Siege Tank. Buy an upgrade that unlocks an item you need: the advice below against upgrading idle
+factories does not cover it.
 At tech level 5 and above QuantBot keeps your army at home while you own no Repair Yard (Repair, item
 11; hold reason repair_prerequisite). Once one stands, QuantBot sends the army at the enemy base as
 soon as it judges it ready, and an attack at parity into turrets throws it away. Build the Repair Yard
 once your army is worth about twice the enemy army in sight, as the ECONOMY CHECK compares them.
 Only Rocket Turrets, Launchers and Troopers can hit aircraft; enemy Ornithopters strike a base
-without them unopposed. By 10 minutes, or once the enemy has a Hi-Tech Factory, prepare before they
-come: upgrade a Construction Yard twice (a producer pauses its production while it upgrades), then put
-Rocket Turrets by your yards, refineries and factories, and keep some Launchers in the army. When a
+without them unopposed. By 5 minutes, and at once when the enemy has a Hi-Tech Factory, prepare before
+they come: take a Construction Yard to level 2, then put Rocket Turrets by your yards, refineries and
+factories, and keep some Launchers in the army. When a
 turn opens with ENEMY AIRCRAFT IN SIGHT, order what you still lack of this first.
 A Harkonnen or Sardaukar Palace fires the Death Hand, a missile that wrecks everything within
 about two tiles of where it lands: keep your yards, factories and refineries apart.
