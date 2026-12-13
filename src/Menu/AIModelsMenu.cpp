@@ -16,6 +16,7 @@
  */
 
 #include <Menu/AIModelsMenu.h>
+#include <Menu/RandomSkirmishMenu.h>
 
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/TextManager.h>
@@ -119,13 +120,17 @@ AIModelsMenu::AIModelsMenu() : MenuBase() {
     resize(getTextureSize(pGFXManager->getUIGraphic(UI_MenuBackground)));
     setWindowWidget(&windowWidget);
 
-    titleLabel.setText(_("AI MODELS"));
+    titleLabel.setText(_("CONNECT YOUR AI"));
     titleLabel.setTextFontSize(22);
     titleLabel.setAlignment(Alignment_HCenter);
     introText.setTextFontSize(12);
-    introText.setText(_("A language model can play a house in Custom Game, Random Skirmish and Civilization Wars: "
-                        "it plans buildings, production and research while QuantBot moves the army. "
-                        "Every decision is a call on your own subscription or account."));
+    introText.setText(_("A language model can play a house: it plans buildings, production and upgrades while QuantBot "
+                        "moves its army. Every decision is a call on your own plan or key.\n"
+                        "1. Connect: on the right, sign in with a Claude or ChatGPT plan, or choose a provider such as "
+                        "Google Gemini, OpenAI, Anthropic or OpenRouter and paste its API key (Gemini plans cannot be "
+                        "used here: get a free key from Google AI Studio). Pick a model, then Test and add.\n"
+                        "2. Play: select your model and press Play to watch it or play against it, or choose it as a "
+                        "player in Custom Game, Random Skirmish or Civilization Wars. The Setup guide has more."));
 
     agentsTitle.setText(_("Your models"));
     agentsTitle.setTextFontSize(16);
@@ -137,6 +142,8 @@ AIModelsMenu::AIModelsMenu() : MenuBase() {
     testButton.setOnClick([this]() { onTest(); });
     removeButton.setText(_("Remove"));
     removeButton.setOnClick([this]() { onRemove(); });
+    playButton.setText(_("Play"));
+    playButton.setOnClick([this]() { onPlay(); });
 
     addTitle.setText(_("Add a model"));
     addTitle.setTextFontSize(16);
@@ -223,10 +230,17 @@ void AIModelsMenu::update() {
 
 void AIModelsMenu::onChildWindowClose(Window* pChildWindow) {
     auto* question = dynamic_cast<QstBox*>(pChildWindow);
-    if(question == nullptr || removingID.empty()) return;
-    const std::string id = std::exchange(removingID, {});
-    if(question->getPressedButtonID() == QSTBOX_BUTTON1) {
-        start(Step::Remove, "remove", {id}, {}, fmt::sprintf(_("Removing %s..."), removingLabel));
+    if(question == nullptr) return;
+    const int pressed = question->getPressedButtonID();
+    if(!removingID.empty()) {
+        const std::string id = std::exchange(removingID, {});
+        if(pressed == QSTBOX_BUTTON1) {
+            start(Step::Remove, "remove", {id}, {}, fmt::sprintf(_("Removing %s..."), removingLabel));
+        }
+    } else if(!playingID.empty()) {
+        // Escape closes the question without a choice.
+        const std::string id = std::exchange(playingID, {});
+        if(pressed == QSTBOX_BUTTON1 || pressed == QSTBOX_BUTTON2) play(id, playingLabel, pressed == QSTBOX_BUTTON1);
     }
 }
 
@@ -251,9 +265,10 @@ void AIModelsMenu::layoutControls() {
     place(&agentsTitle, x, top, leftWidth, 22);
     place(&agentList, x, top + 26, leftWidth, rowY - 4 - (top + 26));
     place(&noAgentsLabel, x + 8, top + 34, leftWidth - 16, 40);
-    const int buttonWidth = (leftWidth - 8) / 2;
+    const int buttonWidth = (leftWidth - 16) / 3;
     place(&testButton, x, rowY, buttonWidth, 28);
-    place(&removeButton, x + buttonWidth + 8, rowY, leftWidth - buttonWidth - 8, 28);
+    place(&removeButton, x + buttonWidth + 8, rowY, buttonWidth, 28);
+    place(&playButton, x + 2 * (buttonWidth + 8), rowY, leftWidth - 2 * (buttonWidth + 8), 28);
 
     // Only the rows the selected provider needs.
     const Provider* provider = selectedProvider();
@@ -327,6 +342,7 @@ void AIModelsMenu::refreshControls() {
     const bool chosen = selectedAgent() != nullptr;
     testButton.setEnabled(idle && chosen);
     removeButton.setEnabled(idle && chosen);
+    playButton.setEnabled(idle && chosen);
     providerDropDown.setEnabled(idle && !providers.empty());
     listButton.setEnabled(idle);
     for(std::size_t i = 0; i < accountButtons.size(); ++i) {
@@ -699,6 +715,32 @@ void AIModelsMenu::onRemove() {
     removingLabel = agent->label;
     openWindow(QstBox::create(fmt::sprintf(_("Remove %s? It is no longer offered as an AI player."), agent->label),
                               _("Remove"), _("Cancel"), QSTBOX_BUTTON2));
+}
+
+void AIModelsMenu::onPlay() {
+    const Agent* agent = selectedAgent();
+    if(agent == nullptr) return;
+    if(!agent->problems.empty()) {
+        std::string problems;
+        for(const auto& problem : agent->problems) problems += (problems.empty() ? "" : "; ") + problem;
+        showStatus(fmt::sprintf(_("%s cannot play yet: %s"), agent->label, problems), true);
+        return;
+    }
+    playingID = agent->id;
+    playingLabel = agent->label;
+    openWindow(QstBox::create(fmt::sprintf(_("Play a Random Skirmish with %s: watch it play your house, or play against it yourself?"),
+                                           agent->label),
+                              _("Watch it"), _("Play against it"), QSTBOX_BUTTON1));
+}
+
+void AIModelsMenu::play(const std::string& id, const std::string& label, bool watch) {
+    RandomSkirmishMenu skirmish;
+    if(!skirmish.seatAI(AgentSeat::playerClass(id), watch)) {
+        showStatus(fmt::sprintf(_("%s is not offered as an AI player: press Test, or add it again."), label), true);
+        return;
+    }
+    showStatus({}, false);
+    skirmish.showMenu();
 }
 
 const AIModelsMenu::Provider* AIModelsMenu::selectedProvider() const {

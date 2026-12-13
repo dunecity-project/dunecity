@@ -702,6 +702,223 @@ def enemy_page(catalog):
     return '\n'.join(lines)
 
 
+ROLES = {  # item id: what it is for; the generated lines add what builds it, what it builds and what it unlocks
+    1: 'Trains light infantry.',
+    2: 'Places every building, slab, wall and turret, one at a time: each yard is one building lane. '
+       'More yards come only from deploying MCVs; without a yard you build nothing.',
+    3: 'Gun turret: cheap base defence against ground units. It cannot hit aircraft.',
+    4: 'Builds Harvesters, MCVs and tanks.',
+    5: 'Builds aircraft.',
+    6: 'Research centre: the prerequisite for the advanced units in its Needed for list.',
+    7: 'Builds fast light vehicles for scouting, raids and hunting infantry.',
+    8: 'House superweapon that recharges and that QuantBot fires: the Death Hand missile (Harkonnen, '
+       'Sardaukar), Fremen warriors (Atreides, Fremen), a Saboteur (Ordos, Mercenary) or light vehicles (others).',
+    9: 'Radar: the prerequisite for most military buildings.',
+    10: 'Turns the spice Harvesters bring into credits and stores it; each comes with a free Harvester. '
+        'Your main income.',
+    11: 'Repairs vehicles: QuantBot sends damaged ones there. At tech level 5 and above QuantBot keeps the army '
+        'home until you own one.',
+    12: 'Rocket turret: long-range base defence against ground units and aircraft.',
+    13: 'Extra spice storage and nothing else: build one only when storage fills.',
+    14: '1x1 foundation slab. Where concrete is required, a building placed off concrete starts damaged.',
+    15: '2x2 foundation slab: the same credits per tile as Concrete in a quarter of the yard time.',
+    16: "Orders units from CHOAM at changing prices, delivered by Frigate. In a city it also lifts the "
+        "Industrial demand cap, and a city game may offer it only once your city has enough people.",
+    17: 'Blocks ground units; it has no weapon.',
+    18: 'Produces power (a negative Power value in the tech tree). Power never changes build speed. A shortage '
+        'drains city zones, silences Rocket Turrets where they need power, and wears every building down (see '
+        'Production speed); a Windtrap adds no speed.',
+    19: 'Trains Troopers, rocket infantry.',
+    20: 'City zone: grows population that pays tax. It needs power and the jobs of Commercial and Industrial '
+        'zones, and grows slowly or not at all near polluting buildings.',
+    21: 'City zone: jobs and tax. It grows slowly or not at all near polluting buildings.',
+    22: 'City zone: jobs and tax. It pollutes the ground within five tiles.',
+    23: 'Road tile. Every building placed gets a ring of road, so you rarely need it.',
+    24: 'Carries power to city zones.',
+    25: 'Large power plant for a big city.',
+    26: 'Police coverage, which keeps crime down in the zones around it.',
+    27: 'Unarmed aircraft that airlifts your Harvesters to spice and back and vehicles to repair.',
+    28: 'The heaviest and slowest tank.',
+    29: 'Fires gas that turns the enemy units it hits to your side for a time.',
+    30: "CHOAM's ship that delivers Starport orders.",
+    31: 'Gathers spice from the sand and unloads it at a Refinery: your income. Sandworms eat it on sand and '
+        'raiders hunt it.',
+    32: 'One light infantryman: cheap, weak against vehicles.',
+    33: 'Rocket artillery: long range and heavy damage, weak armour and poor up close. It hits aircraft. '
+        'Keep it behind tanks.',
+    34: 'Deploys into a new Construction Yard (another building lane) once can_deploy is true.',
+    35: 'Armed aircraft for fast strikes on units and bases. Only Rocket Turrets, Launchers and Troopers hit it.',
+    36: 'Light vehicle, tougher and harder-hitting than a Trike; good against infantry.',
+    37: 'Infantry that destroys the building it reaches.',
+    38: 'Neutral: swallows ground units on sand and spice, never on rock.',
+    39: 'Heavy tank: more armour and range than the Tank.',
+    40: 'Sonic wave that hurts every unit along its path, your own included.',
+    41: 'Main battle tank: the backbone of a ground army.',
+    42: 'Fast, lightly armed scout and raider.',
+    43: 'Faster, lighter Trike.',
+    44: 'One rocket infantryman: good against vehicles, and it hits aircraft.',
+    46: 'A squad of three Soldiers from one order.',
+    47: 'A squad of three Troopers from one order: good against vehicles, and they hit aircraft.',
+    48: 'Civic building: Residential demand stays capped until you own one.',
+    49: 'Civic building: Commercial demand stays capped until you own one.',
+    50: 'City air traffic from an Airport; harmless.',
+    51: 'City air traffic from an Airport; harmless.',
+    52: 'Trike armed with rockets.',
+    53: 'Tank firing fire missiles.',
+    54: 'Stronger Launcher.',
+    55: 'Stronger Siege Tank.',
+    56: 'Larger Windtrap.',
+    57: 'Refinery that also trains Troopers.',
+    58: 'Larger Windtrap.',
+    61: 'Larger Windtrap.',
+    62: 'Small power, defence and radar post.',
+    76: 'Larger Refinery.',
+    88: "Researches your house's next tech level.",
+    89: '1x1 park: raises the land value around it, so zones grow.',
+}
+CITY_ONLY = {20, 21, 22, 23, 24, 25, 26, 48, 49, 89}  # DuneCity::isCityOnlyStructure
+RESEARCH_LAB = 88
+UPGRADE_TICKS = 600  # BuilderBase::update: an upgrade is paid in 30 * 100 / 5 equal per-cycle shares
+
+
+def offer_block(item, rules):
+    """Why the game leaves an item a house owns data for out of every producer's options, or None
+    (BuilderBase::updateBuildList)."""
+    if item['id'] in CITY_ONLY and not rules.get('city_effects'):
+        return 'city effects are off in this game'
+    if item['id'] in (SLAB1, SLAB4) and not rules.get('concrete_required'):
+        return 'concrete is not required in this game, so yards never offer it'
+    if item['id'] == RESEARCH_LAB and not rules.get('research_lab'):
+        return 'the Research Lab rule is off in this game'
+    return None
+
+
+def _seat_tree(catalog):
+    """The seat's rows by item id, the reason each unreachable item is out of reach, and the reachable
+    products of each producer (item, row). An item is reachable when its producer and every building in
+    its Requires are; the Construction Yard comes from the start or an MCV."""
+    house = catalog['seat_house']
+    tech = next(h for h in catalog['houses'] if h['seat'])['tech_level']
+    rules = catalog.get('rules') or {}
+    rows = {item['id']: (item, item['houses'][house]) for item in catalog['items'] if house in item['houses']}
+    blocked = {}
+    for ident, (item, row) in rows.items():
+        reason = offer_block(item, rules) or (f"needs tech level {row['tech_level']}" if row['tech_level'] > tech else None)
+        if reason is None and not row.get('builder') and ident != CONSTRUCTION_YARD:
+            reason = 'no producer builds it'
+        if reason:
+            blocked[item['name']] = reason
+    names = {item['name'] for item, _ in rows.values()}
+    changed = True
+    while changed:  # a producer or prerequisite out of reach puts what depends on it out of reach
+        changed = False
+        for item, row in rows.values():
+            if item['name'] in blocked:
+                continue
+            missing = [name for name in [row.get('builder')] + row['requires'] if name and (name in blocked or name not in names)]
+            if missing:
+                blocked[item['name']] = f'needs {missing[0]}, which is out of your reach'
+                changed = True
+    built = defaultdict(list)
+    for item, row in rows.values():
+        if row.get('builder') and item['name'] not in blocked:
+            built[row['builder']].append((item, row))
+    return rows, blocked, built, tech, rules
+
+
+def roles_page(catalog):
+    """What every building and unit is for. The role texts ship with the game; producers, unlocks and the
+    reasons an item is out of reach come from this game's catalog and rules."""
+    rows, blocked, built, tech, rules = _seat_tree(catalog)
+    needed = defaultdict(set)
+    for products in built.values():
+        for item, row in products:
+            for name in row['requires']:
+                needed[name].add(item['name'])
+    lines = ['## What each building and unit does', '',
+             'Production speed: a producer builds at its health share (builders[].build_speed), so a damaged '
+             'factory or yard builds slower until repaired. Power has no effect on speed. A power shortage instead '
+             'costs every building 1 health per 15 seconds until it is down to half its health, or to the share of '
+             'the power you need that you make if that is more, and that damage is what slows your producers. '
+             'Repair restores the speed.', '',
+             'Items you can own in this game, with what they are for. "Built at": its producer and the producer '
+             'level it needs (see Upgrades). "Builds": what it produces, by level. "Needed for": items that list '
+             'it in Requires.', '']
+    out_of_reach = []
+    for item, row in sorted(rows.values(), key=lambda e: (not e[0].get('structure'), e[1]['tech_level'], e[0]['id'])):
+        name, role = item['name'], ROLES.get(item['id'], '')
+        head = f'- {name} (item {item["id"]}): {role + " " if role else ""}'
+        if name in blocked:
+            out_of_reach.append(f'{head}Out of reach: {blocked[name]}.')
+            continue
+        facts = []
+        if row.get('builder'):
+            level = row['upgrade_level']
+            facts.append(f"Built at: {row['builder']}" + (f' level {level}' if level else ''))
+        if built.get(name):
+            by_level = defaultdict(list)
+            for product, product_row in sorted(built[name], key=lambda e: (e[1]['upgrade_level'], e[1]['price'], e[0]['id'])):
+                by_level[product_row['upgrade_level']].append(product['name'])
+            facts.append('Builds: ' + '; '.join((f'level {level}: ' if level else '') + ', '.join(products)
+                                                for level, products in sorted(by_level.items())))
+        if needed.get(name):
+            facts.append('Needed for: ' + ', '.join(sorted(needed[name])))
+        if row.get('capacity') and item['id'] in REFINERIES | {13}:
+            facts.append(f"Stores {number(row['capacity'])} spice")
+        if item.get('air'):
+            facts.append('Aircraft')
+        lines.append(head + '. '.join(facts) + '.')
+    if out_of_reach:
+        lines += ['', 'In the game data but out of your reach in this game:', ''] + out_of_reach
+    return '\n'.join(lines)
+
+
+def upgrades_page(catalog):
+    """Each producer's upgrade levels in this game, what each unlocks, and how an upgrade works
+    (BuilderBase::getMaxUpgradeLevel, getUpgradeCost and update)."""
+    rows, blocked, built, tech, rules = _seat_tree(catalog)
+    by_name = {item['name']: (item, row) for item, row in rows.values()}
+    lines = ['## Upgrades', '',
+             'Each producer building has its own upgrade level, starting at 0; a new building starts at 0 again. '
+             '{"op":"upgrade","builder":ID} buys its next level while can_upgrade is true (STATE shows upgrade, '
+             'upgrade_cost, can_upgrade, upgrading and upgrade_progress_credits). A level costs half the '
+             f'producer\'s price, paid in equal parts over {UPGRADE_TICKS * CYCLE_SECONDS:.0f} game seconds while you '
+             'have the credits. The producer builds nothing while it upgrades. Levels are bought in order: '
+             'reaching level 3 means buying 1, 2 and 3.', '']
+    for producer in sorted(built, key=lambda name: by_name[name][0]['id'] if name in by_name else 0):
+        # The engine's top level counts every item enabled here at the seat's tech, buildable or not.
+        products = [(item, row) for item, row in rows.values() if row.get('builder') == producer
+                    and row['tech_level'] <= tech and not (item['id'] in CITY_ONLY and not rules.get('city_effects'))]
+        top = max((row['upgrade_level'] for _, row in products), default=0)
+        if top <= 0:
+            continue
+        unlocks = []
+        for level in range(1, top + 1):
+            here = [item['name'] for item, row in products if row['upgrade_level'] == level]
+            reachable = [name for name in here if name not in blocked]
+            text = ', '.join(reachable) or 'nothing you can build'
+            text += ''.join(f' ({name}: {blocked[name]})' for name in here if name in blocked)
+            unlocks.append(f'level {level}: {text}')
+        price = by_name[producer][1]['price'] if producer in by_name else 0
+        cost = f' ({number(price // 2)} credits a level)' if price else ''
+        lines.append(f'- {producer}{cost}: ' + '; '.join(unlocks) + '.')
+    return '\n'.join(lines)
+
+
+def city_note(catalog):
+    """The instructions' city and concrete advice, corrected for the rules of this game."""
+    rules = catalog.get('rules') or {}
+    notes = []
+    if not rules.get('city_effects'):
+        notes.append('City effects are off in this game: there are no zones, Police Station, Stadium, Airport, '
+                     'Park or city tax. Ignore the advice about the city and spend on Refineries, Harvesters, '
+                     'producers and the army.')
+    if not rules.get('concrete_required'):
+        notes.append('Concrete is not required in this game: buildings need no slabs, and Construction Yard '
+                     'level 1 matters only as the step to level 2.')
+    return ' '.join(notes)
+
+
 def terrain_page(catalog):
     cell = catalog.get('terrain_cell', 8)
     grid = [list(line) for line in catalog['terrain']]
@@ -737,13 +954,14 @@ def build_brief(catalog, state, *, deadline, benchmark=None, revision=1, manual=
 
 
 def hosted_brief(catalog):
-    """A hosted seat's pages, generated from its game: the rules, the seat's tech tree and the enemy's
-    weapons. Bases, holdings and terrain stay out: a player's game may hide them under fog of war."""
+    """A hosted seat's pages, generated from its game: the rules, what every building and unit is for, each
+    producer's upgrade levels, the seat's tech tree and the enemy's weapons. Bases, holdings and terrain stay
+    out: a player's game may hide them under fog of war."""
     seat = next(house for house in catalog['houses'] if house['seat'])
-    return '\n\n'.join(('# Pages generated for this game',
-                        f"You play {catalog['seat_house']} at tech level {seat['tech_level']}: "
-                        'items of a higher Tech never appear.',
-                        rules_page(catalog), tech_page(catalog, catalog['seat_house']), enemy_page(catalog))) + '\n'
+    intro = (f"You play {catalog['seat_house']} at tech level {seat['tech_level']}: items of a higher Tech never "
+             'appear. ' + city_note(catalog)).rstrip()
+    return '\n\n'.join(('# Pages generated for this game', intro, rules_page(catalog), roles_page(catalog),
+                        upgrades_page(catalog), tech_page(catalog, catalog['seat_house']), enemy_page(catalog))) + '\n'
 
 
 def armed_aircraft(catalog):

@@ -19,7 +19,8 @@
 #define AIMODELSMENU_H
 
 /**
-    The AI Models screen (Settings, General): the language models that can play a house.
+    Connect Your AI (the main menu; also Settings, General, AI Models): the language models that
+    can play a house, and Play, which starts a Random Skirmish with the selected one.
 
     The bundled harness (players/AgentSeat.h) owns the provider catalog and Dune City Agents.ini.
     This screen shows what it returns and runs one of its commands at a time, between frames.
@@ -106,6 +107,10 @@ private:
     void onAdd();
     void onTest();
     void onRemove();
+    /// Asks whether to watch the selected model or play against it.
+    void onPlay();
+    /// Opens Random Skirmish with the chosen model seated.
+    void play(const std::string& id, const std::string& label, bool watch);
     void onAccountButton(std::size_t index);
     const Provider* selectedProvider() const;
     const Agent* selectedAgent() const;
@@ -120,6 +125,7 @@ private:
     bool nameEdited = false;            ///< the player typed the name: no more suggestions
     bool relayout = false;              ///< layoutControls() at the next update()
     std::string removingID, removingLabel;
+    std::string playingID, playingLabel;  ///< the model Play asks about
     std::size_t accountButton = 0;      ///< the sign-in button whose command runs
 
     StaticContainer windowWidget;
@@ -131,6 +137,7 @@ private:
     Label           noAgentsLabel;
     TextButton      testButton;
     TextButton      removeButton;
+    TextButton      playButton;
 
     Label           addTitle;
     Label           providerLabel;

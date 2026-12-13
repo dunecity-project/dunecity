@@ -9,15 +9,15 @@ INSTALL
 LET AN AI MODEL PLAY
 
 A language model can play a house in Custom Game, Random Skirmish and
-Civilization Wars. It plans buildings, production and research while
+Civilization Wars. It plans buildings, production and upgrades while
 QuantBot, the game's own AI, commands the army.
 
-1. On the main menu, click Settings.
-2. On the General tab, find AI Models and click Set up...
-3. Choose a provider: a Claude or ChatGPT plan, an API key or a free
+1. On the main menu, click Connect Your AI.
+2. Choose a provider: a Claude or ChatGPT plan, an API key or a free
    model on your own computer. Then click Test and add.
+3. Select your model and click Play to watch it or play against it.
 
-The game needs Python 3.9 or newer for this. If the AI Models screen
+The game needs Python 3.9 or newer for this. If the Connect Your AI screen
 says it could not run the AI setup, open Terminal and run:
 
     xcode-select --install

@@ -77,6 +77,10 @@ public:
     const std::string& getCreatedMap() const { return createdMap; }
     /// Selected match rules, including the generated map's Research Lab setting.
     SettingsClass::GameOptionsClass getMatchRules() const;
+    /// Single player: a one-against-one match for an AI player, from Connect Your AI's Play. With
+    /// @a watch it plays the player's house (Spectate); otherwise it is the one enemy. False when
+    /// the AI lists do not offer @a playerClass.
+    bool seatAI(const std::string& playerClass, bool watch);
 
 private:
     RandomSkirmishMenu(bool multiplayer, const std::string& hostMod,

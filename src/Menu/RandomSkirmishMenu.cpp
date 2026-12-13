@@ -646,6 +646,16 @@ void RandomSkirmishMenu::onSpectateChanged() {
     if(playerHeader != nullptr) playerHeader->setText(watch ? _("Your house starts with") : _("You start with"));
 }
 
+bool RandomSkirmishMenu::seatAI(const std::string& playerClass, bool watch) {
+    if(multiplayer || !(watch ? spectateAI : enemyAI).selectPlayerClass(playerClass)) return false;
+    spectateBox.setChecked(watch);
+    onSpectateChanged();
+    selectData(alliesBox, 0);
+    selectData(enemiesBox, kMinEnemies);
+    onPlayersChanged(false);
+    return true;
+}
+
 void RandomSkirmishMenu::onNewSeed() {
     seedBox.setText(std::to_string(freshSeed()));
 }

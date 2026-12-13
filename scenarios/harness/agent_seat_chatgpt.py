@@ -53,8 +53,8 @@ ERROR_CODE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.:-]{0,99}\Z')
 ENDED = ('invalid_grant', 'invalid_refresh_token', 'token_expired', 'refresh_token_expired',
          'refresh_token_invalidated', 'refresh_token_reused')
 TOKEN_FIELDS = ('access_token', 'refresh_token', 'expires_at', 'earliest_refresh_at', 'refresh_by', 'saved_at')
-SIGNED_OUT = 'not signed in with ChatGPT: Continue with ChatGPT on the AI Models screen (Settings, General)'
-PLAN_OFF = 'Dune City may not use your ChatGPT plan: Continue with ChatGPT on the AI Models screen to allow it'
+SIGNED_OUT = 'not signed in with ChatGPT: Continue with ChatGPT on the Connect Your AI screen (main menu)'
+PLAN_OFF = 'Dune City may not use your ChatGPT plan: Continue with ChatGPT on the Connect Your AI screen to allow it'
 WELCOME = ("You're using your ChatGPT plan\n\nEligible usage in Dune City uses your ChatGPT plan.\n"
            'Manage usage in your ChatGPT settings.')
 # Responses API refusals of plan use: (what the player reads, whether waiting helps).
@@ -534,7 +534,7 @@ class Account:
         if not account.get('refresh_token'):
             forget_tokens(account)
             self.write(data)
-            raise SignInError('your ChatGPT sign-in has ended: Continue with ChatGPT on the AI Models screen')
+            raise SignInError('your ChatGPT sign-in has ended: Continue with ChatGPT on the Connect Your AI screen')
         status, body, headers = fetch(discovery()['token_endpoint'], dict(
             grant_type='refresh_token', client_id=account['client_id'], refresh_token=account['refresh_token'],
             resource=API_URL))
@@ -546,12 +546,12 @@ class Account:
         if code in ENDED:
             forget_tokens(account)
             self.write(data)
-            raise SignInError('your ChatGPT sign-in has ended: Continue with ChatGPT on the AI Models screen')
+            raise SignInError('your ChatGPT sign-in has ended: Continue with ChatGPT on the Connect Your AI screen')
         if status >= 500 or status == 429:
             raise transient_error(f'ChatGPT could not renew the sign-in (HTTP {status}); trying again',
                                   headers.get('Retry-After') if headers else None)
         if code == 'invalid_client':
-            raise SignInError('ChatGPT no longer knows this sign-in: sign in with Other account on the AI Models screen')
+            raise SignInError('ChatGPT no longer knows this sign-in: sign in with Other account on the Connect Your AI screen')
         raise SignInError(f"ChatGPT did not renew the sign-in ({code or f'HTTP {status}'}"
                           f"{': ' + message if message else ''})")
 
@@ -622,7 +622,7 @@ class PlanClient(Client):
             return self.send(self.account.access_token(refused=token), method, path, payload, deadline, raw_path,
                              label, timeout)
         except Unauthorized as error:
-            raise SignInError(f'ChatGPT did not accept the sign-in ({error}): Continue with ChatGPT on the AI Models '
+            raise SignInError(f'ChatGPT did not accept the sign-in ({error}): Continue with ChatGPT on the Connect Your AI '
                               'screen to sign in again') from None
 
     def send(self, token, method, path, payload, deadline, raw_path, label, timeout):

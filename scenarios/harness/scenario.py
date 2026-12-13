@@ -150,6 +150,18 @@ def informed_seat(build, out):
                    if page not in brief]
         if missing:
             raise AssertionError(f'Informed brief lacks {missing}')
+        # The hosted brief every player's model gets: a line for each item, and each producer's levels.
+        hosted, house = informed.hosted_brief(catalog), catalog['seat_house']
+        tech = next(h for h in catalog['houses'] if h['seat'])['tech_level']
+        unexplained = [item['name'] for item in catalog['items'] if house in item['houses']
+                       and f"- {item['name']} (item {item['id']}): " not in hosted]
+        upgrades = hosted.split('## Upgrades', 1)[-1].split('\n## ', 1)[0]
+        unlisted = [item['name'] for item in catalog['items'] if (row := item['houses'].get(house))
+                    and row['upgrade_level'] > 0 and row['tech_level'] <= tech and row.get('builder')
+                    and not any(line.startswith(f"- {row['builder']} ") and f"level {row['upgrade_level']}: " in line
+                                and item['name'] in line for line in upgrades.splitlines())]
+        if unexplained or unlisted or 'Power has no effect on speed' not in hosted:
+            raise AssertionError(f'Hosted brief lacks roles for {unexplained} or upgrade levels for {unlisted}')
         intel = informed.Intelligence(catalog)
         if '- Harkonnen: army ' not in intel.section(game.state):
             raise AssertionError('Intelligence does not report the enemy army')

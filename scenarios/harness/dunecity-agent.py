@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Language-model players for Dune City, set up here or in the game (Settings, General, AI Models).
+"""Language-model players for Dune City, set up here or in the game (main menu, Connect Your AI).
 
 Every AI model added here is an entry in the game's AI player lists. When a game starts with one,
 the game runs this script's play command for that house: the model plans the house's buildings,
@@ -24,7 +24,7 @@ never from the command line.
 
 The models are in "Dune City Agents.ini" in the game's user directory. The API keys in "Dune City Agent
 Keys.json" and the ChatGPT sign-in in "Dune City ChatGPT Sign-in.json" beside it are readable only by
-you. The game's AI Models screen updates the game's lists at once; after a change made here, restart a
+you. The game's Connect Your AI screen updates the game's lists at once; after a change made here, restart a
 running game.
 
 The guide, for players and the AI assistants that help them: https://dunelegacy.com/ai-models.html
@@ -134,7 +134,7 @@ TEST_GAME = 'dunecity-agent-test'
 SIGN_IN_SECONDS = 300  # A browser sign-in's limit.
 CLAUDE_CODE_PAGE = 'https://code.claude.com/docs/en/quickstart'
 HEADER = ("; Dune City AI models: every [Agent ID] section is an entry in the game's AI player lists.",
-          "; Written by the game's AI Models screen (Settings) and by dunecity-agent.",
+          "; Written by the game's Connect Your AI screen and by dunecity-agent.",
           f'; API keys are in "{KEYS_NAME}" beside this file, never here.')
 
 
@@ -458,7 +458,7 @@ def program_path(provider):
 
 
 def hint(provider, keys, found):
-    """One line about using a provider, for the game's AI Models screen."""
+    """One line about using a provider, for the game's Connect Your AI screen."""
     if provider.kind == 'api':
         status = keys.status(provider)
         if status == 'stored':
@@ -502,13 +502,13 @@ def sign_in_state(provider, directory):
 
     if provider.id == 'claude':
         if program_path(provider) is None:
-            return dict(ready=False, problem='Claude Code is not installed: Get Claude Code on the AI Models screen',
+            return dict(ready=False, problem='Claude Code is not installed: Get Claude Code on the Connect Your AI screen',
                         hint='Plays on your Claude plan through Claude Code, which is not installed: Get Claude Code '
                              'shows how.', buttons=[dict(label='Get Claude Code', url=CLAUDE_CODE_PAGE)])
         status = claude_status()
         if status is None or not status['loggedIn']:
             # A report Claude Code could not give keeps no model from playing.
-            return dict(ready=status is None, problem='Claude Code is not signed in: Sign in on the AI Models screen',
+            return dict(ready=status is None, problem='Claude Code is not signed in: Sign in on the Connect Your AI screen',
                         hint="Plays on your Claude plan through Claude Code: Sign in opens Claude's sign-in in your "
                              'browser.', buttons=[sign_in('Sign in')])
         email = status.get('email') if isinstance(status.get('email'), str) else None
@@ -655,7 +655,7 @@ def chat_models(ids):
 
 
 def default_label(provider, model):
-    """The name a model gets unless given one; the game's AI Models screen proposes the same."""
+    """The name a model gets unless given one; the game's Connect Your AI screen proposes the same."""
     if provider.stem:
         name = f'{provider.stem} {model}' if model else provider.stem
     else:
@@ -721,7 +721,7 @@ def list_profiles(options):
              f"  python = {profiles.setting('python') or '(empty: /usr/bin/python3)'}",
              f"  path = {profiles.setting('path') or '(empty: the PATH the game has, and the usual places)'}"]
     if not rows:
-        lines.append('No AI models yet: add one in the game (Settings, General, AI Models) or with dunecity-agent add.')
+        lines.append('No AI models yet: add one in the game (main menu, Connect Your AI) or with dunecity-agent add.')
     for settings, problems in rows:
         lines.append(f"{settings['id']}: {settings['label'] or '(no name)'}: {summary(settings)}; effort "
                      f"{settings['effort']}, {settings['mode']} {settings['think_seconds']} s")
@@ -960,7 +960,7 @@ def test(options):
     rows = {settings['id']: (settings, problems) for settings, problems in usable(profiles, keys)}
     ids = options.ids or list(rows)
     if not ids:
-        raise Problem(f'no AI models in {profiles.path} yet: add one in the game (Settings, General, AI Models) or '
+        raise Problem(f'no AI models in {profiles.path} yet: add one in the game (main menu, Connect Your AI) or '
                       'with dunecity-agent add')
     loop, results = None, []
     for pid in ids:

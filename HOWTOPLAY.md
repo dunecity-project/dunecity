@@ -348,7 +348,7 @@ Use **Save Game** when you want to continue the complete match.
 ## Let a language model play a house
 
 On macOS and Linux, a language model can play a house in a local game. The
-model plans the house's buildings, production and research while the game
+model plans the house's buildings, production and upgrades while the game
 runs; QuantBot commands its army and harvesters. Every decision is a model call
 on your own subscription or account with the model's provider.
 
@@ -356,7 +356,8 @@ The [AI model setup guide](https://dunelegacy.com/ai-models.html) covers every
 provider, costs, troubleshooting and how an AI assistant such as ChatGPT or
 Claude can walk you through the setup.
 
-1. Open **Settings**, **General**, **AI Models**, **Set up...**, and add a model:
+1. Click **Connect Your AI** on the main menu (or open **Settings**, **General**,
+   **AI Models**, **Set up...**), and add a model:
    - **Provider**: first your subscriptions:
      - **Claude subscription** plays on your Claude plan through Claude Code.
        **Sign in** opens Claude's sign-in in your browser; without Claude
@@ -369,7 +370,8 @@ Claude can walk you through the setup.
 
      Then a hosted API on your API key (Anthropic, OpenAI, Google Gemini,
      OpenRouter, xAI, Groq, DeepSeek or Mistral; **Get key** opens the page
-     that makes one), a model on your own computer through Ollama or LM
+     that makes one; a Gemini plan cannot play, a Google AI Studio key can), a
+     model on your own computer through Ollama or LM
      Studio, any other OpenAI-compatible server by its URL, or Codex or OMP
      where installed, on the account they are signed in to.
    - **Model**: **List** shows the provider's models; pick one or type its id.
@@ -382,7 +384,8 @@ Claude can walk you through the setup.
    it.
 2. The model is now in the AI lists of **Custom Game**, **Random Skirmish** and
    **Civilization Wars**; online games and the **Campaign AI** option do not
-   offer it.
+   offer it. **Play** beside it starts a **Random Skirmish** in which you watch
+   it play your house or play against it.
 3. Play. The game never waits for the model, and if the model stops answering,
    QuantBot plays on. Teammates and spectators see its decisions in the chat.
    With a model in the game, **Plan building sites when ordering** is on and
