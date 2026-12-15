@@ -11,6 +11,10 @@
 #include <FileClasses/TextManager.h>
 #include <globals.h>
 
+#ifdef __ANDROID__
+#include <SDL_system.h>
+#endif
+
 #include <algorithm>
 #include <filesystem>
 #include <vector>
@@ -55,7 +59,17 @@ public:
         container.addWidget(&choose, Point(x + 124, y + height - 38), Point(160, 28));
         container.addWidget(&cancel, Point(x + width - 124, y + height - 38), Point(112, 28));
         std::error_code error;
-        auto start = initial.empty() ? std::filesystem::current_path(error) : initial;
+        auto start = initial;
+#ifdef __ANDROID__
+        // Android's process working directory may be unreadable. Match the
+        // app storage used by the payload and user configuration.
+        if(start.empty()) {
+            const char* storage = SDL_AndroidGetExternalStoragePath();
+            if(!storage || !*storage) storage = SDL_AndroidGetInternalStoragePath();
+            if(storage && *storage) start = std::filesystem::u8path(storage);
+        }
+#endif
+        if(start.empty()) start = std::filesystem::current_path(error);
         if(!std::filesystem::is_directory(start, error)) start = start.parent_path();
         openPath(start);
     }
