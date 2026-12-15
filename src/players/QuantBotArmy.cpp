@@ -21,6 +21,7 @@
 #include "QuantBotInternal.h"
 
 #include <FormationOrders.h>
+#include <players/AgentSeat.h>
 #include <units/SandWorm.h>
 
 #include <tuple>
@@ -2159,8 +2160,8 @@ void QuantBot::attack(int militaryValue) {
 
 	// Campaign attacks must remain possible after losing a repair yard, or on
     // scenarios where it cannot be built. Repair remains useful, not mandatory.
-    // A Fighter cannot build one, so it never waits for one either.
-	if (!campaign && !exhausted && !fighterOnly() && !lightFirstOpening() && !mcvRushFirstWaveActive() && (difficulty!=Difficulty::Medium || initialItemCount[Structure_RepairYard]>0) && getHouse()->getNumItems(Structure_RepairYard) == 0 && getHouse()->getTechLevel() > 4) {
+    // A Fighter cannot build one, so it never waits for one either, unless an agent seat builds for it.
+	if (!campaign && !exhausted && (!fighterOnly() || AgentSeat::ownsBuild(this)) && !lightFirstOpening() && !mcvRushFirstWaveActive() && (difficulty!=Difficulty::Medium || initialItemCount[Structure_RepairYard]>0) && getHouse()->getNumItems(Structure_RepairYard) == 0 && getHouse()->getTechLevel() > 4) {
 		traceDecision("attack_deferred", AITelemetry::Record().set("reason", "repair_prerequisite"));
 		logDebug("Don't attack. Wait until you have a repair yard.");
 		return;

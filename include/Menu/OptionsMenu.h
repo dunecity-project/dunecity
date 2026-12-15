@@ -108,6 +108,10 @@ private:
     TextBox     nameTextBox;
     HBox        gameOptionsHBox;
     TextButton  gameOptionsButton;
+#ifdef DUNECITY_AGENT_SEAT
+    HBox        aiModelsHBox;
+    TextButton  aiModelsButton;
+#endif
 
     HBox        languageHBox;
     DropDownBox languageDropDownBox;

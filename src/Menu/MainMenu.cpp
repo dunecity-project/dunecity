@@ -45,6 +45,9 @@
 #include <Menu/Dune2REditorMenu.h>
 #include <Menu/AboutMenu.h>
 #include <Menu/HowToPlayMenu.h>
+#ifdef DUNECITY_AGENT_SEAT
+#include <Menu/AIModelsMenu.h>
+#endif
 
 #include <GUI/QstBox.h>
 #include <misc/DiscordManager.h>
@@ -170,6 +173,11 @@ MainMenu::MainMenu()
     randomSkirmishButton.setOnClick([]() { RandomSkirmishMenu().showMenu(); });
     civWarsButton.setText(_("Civilization Wars"));
     civWarsButton.setOnClick([]() { CivWarsMenu().showMenu(); });
+    // Stefan, 2026-12-13: language models are offered from the main menu, not only in Settings.
+    aiButton.setText(_("Connect Your AI"));
+#ifdef DUNECITY_AGENT_SEAT
+    aiButton.setOnClick([]() { AIModelsMenu().showMenu(); });
+#endif
     onlineButton.setText(_("Play Online"));
     onlineButton.setOnClick([]() { CrossplayMenu().showMenu(); });
     loadButton.setText(_("Load Game"));
@@ -229,7 +237,11 @@ MainMenu::MainMenu()
     }
     // Only visible destinations participate in keyboard navigation, in screen order.
     TextButton* allButtons[] = {&onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton,
-                                &civWarsButton, &loadButton, &optionsButton, &editorsButton, &modesButton
+                                &civWarsButton,
+#ifdef DUNECITY_AGENT_SEAT
+                                &aiButton,
+#endif
+                                &loadButton, &optionsButton, &editorsButton, &modesButton
 #ifndef DUNECITY_IOS
                                 , &quitButton
 #endif
@@ -281,7 +293,7 @@ void MainMenu::handleInput(SDL_Event& event)
                        || event.type == SDL_MOUSEBUTTONDOWN)) {
         const bool keyboard = event.type == SDL_KEYDOWN;
         for(auto* button : {&onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton, &civWarsButton,
-                            &loadButton, &optionsButton, &editorsButton, &modesButton, &quitButton, &updateButton}) {
+                            &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton, &quitButton, &updateButton}) {
             button->setKeyboardFocusVisible(keyboard);
             if(keyboard) button->handleMouseMovement(-1,-1,false);
         }
@@ -382,7 +394,7 @@ void MainMenu::update()
     // Native updater dialogs run their own event loop. Keep all game-entry
     // actions disabled for that entire session, including keyboard activation.
     for (auto* button : {&onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton, &civWarsButton,
-                         &loadButton, &optionsButton, &editorsButton, &modesButton}) {
+                         &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton}) {
         button->setEnabled(!updater.busy());
     }
     if (state == State::Restart) { quit(); return; }
@@ -491,7 +503,11 @@ void MainMenu::refreshContextButtons()
     aboutButton.setVisible(false);
     displayButton.setVisible(false);
     TextButton* const buttons[]{&onlineButton,&campaignButton,&duneCityCampaignButton,&customButton,&randomSkirmishButton,
-                                &civWarsButton,&loadButton,&optionsButton,&editorsButton,&modesButton
+                                &civWarsButton,
+#ifdef DUNECITY_AGENT_SEAT
+                                &aiButton,
+#endif
+                                &loadButton,&optionsButton,&editorsButton,&modesButton
 #ifndef DUNECITY_IOS
                                 , &quitButton
 #endif

@@ -47,6 +47,9 @@ public:
     /// The finished reserved front order is waiting for its plot to become usable.
     bool isReservedPlacementBlocked() const;
 
+    /// The finished reserved front building waits for concrete planned under it in another yard.
+    bool isAwaitingFoundation() const;
+
     /// A player may place the finished front order by hand: ready to place, or a blocked reservation.
     bool mayPlaceByHand() const override { return isWaitingToPlace() || isReservedPlacementBlocked(); }
 
@@ -70,22 +73,33 @@ public:
 
     /**
         Queues itemID and reserves its plot in one step (CMD_BUILDER_RESERVE_PLACEMENT).
+        \param  concreteFirst   the house's "Concrete first" switch: when concrete is required,
+                                the slabs the plot still lacks are planned in this yard first,
+                                so the building is placed on a full foundation
         \return true if the order was queued
     */
-    bool doReservePlacement(Uint32 itemID, int x, int y);
+    bool doReservePlacement(Uint32 itemID, int x, int y, bool concreteFirst = false);
 
     /**
         Cancels the order holding reservationID with the normal refund
-        (CMD_BUILDER_CANCEL_RESERVATION).
+        (CMD_BUILDER_CANCEL_RESERVATION). A planned building takes the concrete Concrete first
+        planned for it along, in whichever yard of the house it is queued.
         \return true if such an order existed
     */
     bool doCancelReservation(Uint32 reservationID);
+
+    /// The sidebar's cancel of the latest itemID orders (CMD_BUILDER_CANCELITEM). A planned
+    /// building it removes takes the concrete Concrete first planned for it along, as above.
+    void doCancelItem(Uint32 itemID, bool multipleMode = false) override;
 
     void handleReservePlacementClick(Uint32 itemID, int x, int y);
     void handleCancelReservationClick(Uint32 reservationID);
 
     /// Every plot the house has reserved in any of its yards, in structure-list order.
     static std::vector<PlacementReservation::Footprint> reservedFootprints(const House* house);
+
+    /// The plot itemID would take at x,y; slabs are marked as foundation a building may stand on.
+    static PlacementReservation::Footprint plannedPlot(Uint32 itemID, int x, int y);
 
     /// A planned plot of one of the house's yards, as the player sees it.
     struct HouseGhost {
@@ -112,6 +126,20 @@ public:
 private:
     /// The same placement the CMD_PLACE_STRUCTURE path performs.
     bool placeFinishedStructure(int x, int y);
+
+    /// Queues one order with its plot after the house's latest planned one.
+    bool reserveOne(Uint32 itemID, int x, int y);
+
+    /// Cancels the slabs Concrete first planned for building, in whichever yard of the house holds them.
+    void cancelFoundation(const ProductionQueueItem& building);
+
+    /**
+        A building planned on planned concrete waits until every slab under it that another
+        yard of the house still has queued ahead of it (lower planOrder) is laid. Slabs ahead of
+        it in its own yard are laid already; one behind it is never waited for, so a yard cannot
+        wait on itself, and the planOrder rule keeps waits between yards from forming a cycle.
+    */
+    bool foundationPending(const ProductionQueueItem& order) const;
 
     /// Places, retries, or cancels a finished reservation (legacy fallback when disabled).
     void updateReservedPlacement();

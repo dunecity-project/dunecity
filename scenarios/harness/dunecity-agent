@@ -1,0 +1,37 @@
+#!/bin/sh
+# dunecity-agent: LLM players for Dune City. Runs dunecity-agent.py, found beside this script's real
+# path (so a symlink in ~/.local/bin works), with the newest Python 3.9 or later: $DUNECITY_PYTHON,
+# then python3.14 ... python3.10 and python3 on PATH, then the usual install places.
+script=$0
+while [ -L "$script" ]; do
+    link=$(readlink "$script") || break
+    case $link in
+        /*) script=$link ;;
+        *) script=$(dirname "$script")/$link ;;
+    esac
+done
+here=$(cd "$(dirname "$script")" && pwd -P) || exit 1
+
+usable() {
+    "$1" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1
+}
+
+if [ -n "${DUNECITY_PYTHON:-}" ]; then
+    if usable "$DUNECITY_PYTHON"; then
+        exec "$DUNECITY_PYTHON" -B "$here/dunecity-agent.py" "$@"
+    fi
+    echo "dunecity-agent: DUNECITY_PYTHON ($DUNECITY_PYTHON) is not Python 3.9 or newer" >&2
+    exit 1
+fi
+for name in python3.14 python3.13 python3.12 python3.11 python3.10 python3 \
+        /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+    case $name in
+        */*) [ -x "$name" ] || continue; python=$name ;;
+        *) python=$(command -v "$name" 2>/dev/null) || continue ;;
+    esac
+    if usable "$python"; then
+        exec "$python" -B "$here/dunecity-agent.py" "$@"
+    fi
+done
+echo "dunecity-agent: needs Python 3.9 or newer (python3 on PATH, or set DUNECITY_PYTHON)" >&2
+exit 1

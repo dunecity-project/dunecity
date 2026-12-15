@@ -1,4 +1,4 @@
-"""Two native players, the real local signaling service, and matching live game digests."""
+"""Two native players and a late public viewer on the real local signaling service."""
 import os
 from pathlib import Path
 import shutil
@@ -58,6 +58,7 @@ def run(build, out):
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
+    roles = ('Host', 'Partner', 'Viewer')
     processes = []
     logs = []
     server_log = (out / 'signaling.log').open('w')
@@ -76,10 +77,10 @@ def run(build, out):
                 if server.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError(f'Signaling server did not start; see {out / "signaling.log"}')
                 time.sleep(0.05)
-        for role in ('Host', 'Partner'):
+        for role in roles:
             directory = out / role
             directory.mkdir()
-            env = profile_env(directory)
+            env = profile_env(directory, size=(1060, 600) if role == 'Viewer' else (640, 480))
             env.update(JOIN_ROLE=role, JOIN_OUT=str(out), JOIN_ENDPOINT=f'http://127.0.0.1:{port}',
                        JOIN_PEER_CASE='skirmish', JOIN_PEER_MOD='vanilla', JOIN_PEER_TIMEOUT_MS='150000')
             log = (out / (role + '.log')).open('w')
@@ -87,7 +88,7 @@ def run(build, out):
             processes.append(subprocess.Popen([str(binary), '--window', '--showlog', '--non-interactive'], cwd=directory, env=env,
                                                stdout=log, stderr=subprocess.STDOUT))
         deadline = time.monotonic() + 150
-        while not all((out / (role + '-digest')).exists() for role in ('Host', 'Partner')):
+        while not ((out / 'Viewer-live').exists() and all((out / (role + '-digest')).exists() for role in ('Host', 'Partner'))):
             if any(process.poll() is not None for process in processes) or time.monotonic() > deadline:
                 raise RuntimeError(f'Native multiplayer did not finish; see {out}')
             time.sleep(0.05)
@@ -100,6 +101,7 @@ def run(build, out):
             if process.wait(timeout=15):
                 raise AssertionError('Multiplayer game did not exit cleanly')
         print('SCENARIO_PASS: multiplayer_two_player checkpoints=13 moves=12/12')
+        print('SCENARIO_PASS: public_watch duplicate_name=resolved live_observer=1')
     finally:
         for process in processes:
             stop(process)
@@ -107,5 +109,5 @@ def run(build, out):
         for log in logs:
             log.close()
         server_log.close()
-        for role in ('Host', 'Partner'):
+        for role in roles:
             discard_profile_assets(out / role / 'profile')

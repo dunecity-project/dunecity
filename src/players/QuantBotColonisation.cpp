@@ -20,6 +20,8 @@
 
 #include "QuantBotInternal.h"
 
+#include <players/AgentSeat.h>
+
 #include <FormationOrders.h>
 
 #include <array>
@@ -822,17 +824,41 @@ Coord QuantBot::findOpeningShoreLocation(const MCV* mcv, bool avoidBlockedOrigin
         geometry.sortedFrom = from;
     }
     const auto danger = buildingSiteDanger();
-    for (const Coord at : geometry.sites)
-        if (openingRefineryReachable(at, technology, danger.get(), avoidBlockedOrigins ? mcv : nullptr)) {
-            // Ordinary selection and footprint clearance keep their old ordering.
-            // Only a proven stalled first-yard move excludes occupied origins.
-            if (avoidBlockedOrigins && stationaryOwnOriginBlocker(mcv, at)) continue;
-            if (AITelemetry::log().enabled())
-                traceDecision("mcv_opening_shore", AITelemetry::Record().set("mcv", mcv->getObjectID())
-                    .set("result", "shore_found").set("x", from.x).set("y", from.y)
-                    .set("target_x", at.x).set("target_y", at.y).set("local", distance(at) <= 25));
-            return at;
+    // The partner of a real-time builder seat (a player's agent) weighs spice: of the legal shores
+    // within three tiles of the nearest, it takes the one with the most spice tiles within ten.
+    // By distance alone ties fall to the lower x and then y, which on a symmetric map can park one
+    // side's first yard on the map edge, far from its field. QuantBot's own houses keep the nearest.
+    const bool weighSpice = AgentSeat::realtimeBuilder(this);
+    const bool honest = honestEnemyKnowledgeActive();
+    auto spiceTiles = [&](Coord at) {
+        int tiles = 0;
+        for (int y = std::max(0, at.y - 10); y < std::min(h, at.y + yardSize.y + 10); ++y)
+            for (int x = std::max(0, at.x - 10); x < std::min(w, at.x + yardSize.x + 10); ++x)
+                if (honest ? knownSpiceAmount(Coord(x, y)).value_or(0) > 0 : map.getTile(x, y)->hasSpice()) ++tiles;
+        return tiles;
+    };
+    Coord chosen = Coord::Invalid();
+    int nearest = -1, chosenSpice = -1;
+    for (const Coord at : geometry.sites) {
+        if (nearest >= 0 && distance(at) > nearest + 3) break;
+        if (!openingRefineryReachable(at, technology, danger.get(), avoidBlockedOrigins ? mcv : nullptr)) continue;
+        // Ordinary selection and footprint clearance keep their old ordering.
+        // Only a proven stalled first-yard move excludes occupied origins.
+        if (avoidBlockedOrigins && stationaryOwnOriginBlocker(mcv, at)) continue;
+        if (!weighSpice) { chosen = at; break; }
+        if (nearest < 0) nearest = distance(at);
+        if (const int spice = spiceTiles(at); spice > chosenSpice) { chosen = at; chosenSpice = spice; }
+    }
+    if (chosen.isValid()) {
+        if (AITelemetry::log().enabled()) {
+            auto record = AITelemetry::Record().set("mcv", mcv->getObjectID())
+                .set("result", "shore_found").set("x", from.x).set("y", from.y)
+                .set("target_x", chosen.x).set("target_y", chosen.y).set("local", distance(chosen) <= 25);
+            if (weighSpice) record.set("spice_tiles", chosenSpice);
+            traceDecision("mcv_opening_shore", record);
         }
+        return chosen;
+    }
     if (AITelemetry::log().enabled())
         traceDecision("mcv_opening_shore", AITelemetry::Record().set("mcv", mcv->getObjectID())
             .set("result", "no_legal_shore").set("x", from.x).set("y", from.y)
@@ -1380,6 +1406,9 @@ void QuantBot::manageMcv(const MCV* pMCV) {
     const int formationYards=report&&expansion ? yardsOnFormation(location) : 0;
     const bool colonyMission=report&&colonyMissionDue(pMCV);
     const bool deployed=ready&&doDeploy(pMCV);
+    // A builder seat deploys at its own turns: an MCV ready here waits for it where native QuantBot
+    // deploys, instead of being sent to another site every five seconds.
+    const bool seatHolds=ready&&!deployed&&botConfig().force.seatMcvHold&&AgentSeat::ownsBuild(this);
     bool clearing=false;
     if(deployed && currentGame->isCitySimEnabled() && economyLogEnabled()) {
         // MCV_DEPLOYED (EconomyFirst evidence): where a yard went up and how far the nearest enemy building is.
@@ -1419,7 +1448,7 @@ void QuantBot::manageMcv(const MCV* pMCV) {
         // given another site while they leave.
         mcvSurveyCycles[id]=cycle;
         clearing=true;
-    } else if(!expansion&&stale) {
+    } else if(!expansion&&stale&&!seatHolds) {
         mcvSurveyCycles[id]=cycle;
         const Coord pos=findMcvPlaceLocation(pMCV);
         if(pos.isValid()) doMove2Pos(pMCV,pos.x,pos.y,true);

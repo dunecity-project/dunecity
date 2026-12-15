@@ -32,6 +32,7 @@
 
 #include <players/HumanPlayer.h>
 #include <players/QuantBot.h>
+#include <players/AgentSeat.h>
 
 #include <units/Frigate.h>
 
@@ -195,6 +196,7 @@ void StarPort::doProduceItem(Uint32 itemID, bool multipleMode) {
                     // exactly that part to the same pool.
                     const auto payment = owner->payCredits(buildItem.price);
                     currentProductionQueue.emplace_back(itemID,buildItem.price,payment.fromStarting);
+                    AgentSeat::importPaid(this, itemID, payment.total.toDouble());
                     noteProductionOrder();
 
                     if(choam.setNumAvailable(itemID, numAvailable - 1) == false) {
@@ -355,6 +357,7 @@ bool StarPort::deploySingleUnit(Uint32 unitItemID, bool announce) {
     }
 
     newUnit->getOwner()->informWasBuilt(newUnit, false);
+    AgentSeat::produced(this, newUnit, currentProductionQueue.front().itemID);
     return true;
 }
 

@@ -24,7 +24,7 @@ def compile_command(commands, source_name, source, obj):
     return command + ['-fno-access-control']
 
 
-def build_probe(build, include, entry, *, agent=False, rtc=False):
+def build_probe(build, include, entry, *, rtc=False):
     build = Path(build).resolve()
     subprocess.run(['python3', str(ROOT / 'scripts/check-build-deps.py'), str(build)], check=True, cwd=ROOT)
     commands = native_build_commands(build)
@@ -39,9 +39,6 @@ def build_probe(build, include, entry, *, agent=False, rtc=False):
     includes = ''.join(f'#include "{p}"\n' for p in native_probe_includes(ROOT))
     main = main[:at] + includes + f'#include "{HERE / include}"\n' + main[at:]
     overrides = {}
-    if agent:
-        from agent_seat import probe_hook_sources
-        overrides.update(probe_hook_sources(ROOT))
     if rtc:
         source = (ROOT / 'src/Network/DirectPeerConnectionLibdatachannel.cpp').read_text()
         marker = '        rtc::Configuration configuration;'
@@ -101,12 +98,13 @@ def build_probe(build, include, entry, *, agent=False, rtc=False):
         return binary
 
 
-def profile_env(out, mod='vanilla', *, headless=False):
+def profile_env(out, mod='vanilla', *, headless=False, size=(640, 480)):
     out = Path(out).resolve()
     profile = out / 'profile'
     profile.mkdir(parents=True, exist_ok=True)
+    width, height = size
     (profile / 'Dune City.ini').write_text(
-        '[Video]\nPhysical Width = 640\nPhysical Height = 480\nWidth = 640\nHeight = 480\n'
+        f'[Video]\nPhysical Width = {width}\nPhysical Height = {height}\nWidth = {width}\nHeight = {height}\n'
         'Fullscreen = false\nPreferred Renderer = software\n[General]\nPlay Intro = false\n'
         f'Player Name = Scenario player\nCustom Game Mod = {mod}\n')
     env = dict(os.environ, DUNECITY_USERDIR=str(profile), SDL_VIDEODRIVER='dummy',

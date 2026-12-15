@@ -313,6 +313,7 @@ public:
         return false;
     }
     bool isSpectating() const { return (getDirectTransport() && getDirectTransport()->isSpectating()) || isSpectator(playerName); }
+    const std::string& localPlayerName() const { return playerName; }
     std::vector<Uint32> observersNeedingSnapshot() const;
     bool beginObserverSnapshot(Uint32 peer, const GameInitSettings& snapshot, const std::string& runtime, Uint32 cycle);
     void publishObserverCycle(Uint32 cycle, const std::string& bytes);

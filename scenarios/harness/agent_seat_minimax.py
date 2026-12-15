@@ -1,12 +1,12 @@
 """Direct MiniMax completions with a shared, cache-aware USD ledger (no fallback)."""
 from contextlib import contextmanager
-import fcntl
 import json
 import os
 from pathlib import Path
 import time
 import urllib.error
 import urllib.request
+import agent_seat_platform
 from agent_seat_minimax_transport import retry_transient, transient_error
 
 ENDPOINT = 'https://api.minimax.io/v1/chat/completions'
@@ -34,7 +34,7 @@ class SpendLedger:
     def locked(self):
         # Lock a stable inode; the JSON replacement must not replace the lock.
         with self.path.with_suffix('.lock').open('a') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            agent_seat_platform.lock(lock)
             state = json.loads(self.path.read_text()) if self.path.exists() else dict(
                 spent_nusd=0, in_flight=0, unknown_cost=False, games={})
             yield state

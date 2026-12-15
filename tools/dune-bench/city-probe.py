@@ -80,8 +80,9 @@ def main():
         runtime_manifest=str(args.runtime_manifest), runtime_manifest_sha256=sha256(args.runtime_manifest),
         probe_sha256=sha256(args.prebuilt_probe),
         driver_sha256=sha256(Path(__file__).resolve()),
-        source_files_sha256={name: sha256(args.runtime_source / 'scenarios/harness' / name)
-                             for name in ('agent_seat.py', 'agent-seat.inc', 'scenario-match.inc')},
+        source_files_sha256={name: sha256(args.runtime_source / name)
+                             for name in ('scenarios/harness/agent_seat.py', 'src/players/AgentSeat.cpp',
+                                          'scenarios/harness/scenario-match.inc')},
         model_calls=0, cost_usd=0))
     requested = time.monotonic()
     advances, observations, receipts = 0, [], []

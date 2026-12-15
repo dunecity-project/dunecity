@@ -1,7 +1,6 @@
 """Bounded, evidence-tagged playbooks; one current document per scope in dunecity-play."""
 import argparse
 from datetime import date
-import fcntl
 import hashlib
 import importlib.util
 import json
@@ -9,6 +8,7 @@ from pathlib import Path
 import re
 import sys
 from agent_seat import open_trace
+import agent_seat_platform
 
 MAX_LESSONS = 5
 MAX_TEXT = 260
@@ -164,7 +164,7 @@ def review_game(results, directory, *, model='openai-codex/gpt-6.1-sol', timeout
         selected.append(sections[-1])
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / '.lock').open('w') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        agent_seat_platform.lock(lock)
         books = read_books(directory)
         scope = scope_for(score['run'])
         current = {key: books.get(key, {}) for key in ('general', scope)}

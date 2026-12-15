@@ -1012,6 +1012,9 @@ struct QuantBotConfig {
         bool firstRefineryBridge;
         /// Default ON: retarget a stalled first MCV past its own stationary blocker.
         bool firstMcvSiteRecovery;
+        /// Default ON: with a builder seat, an MCV ready to deploy waits where QuantBot would deploy it
+        /// until the seat's turn, instead of being sent to another site every five seconds.
+        bool seatMcvHold;
         /// Stateless existing-composition/technology experiment, default OFF.
         /// Current paired outcome audits reject adoption; see HANDOVER.
         bool simpleTechSavings;

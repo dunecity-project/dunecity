@@ -11,8 +11,8 @@ ctest --test-dir build-int -L scenario -j4 --output-on-failure
 The whole suite is the `scenario` label. Each check starts a real headless game
 or a production-engine simulation; multiplayer starts two native players.
 Logs and results are under `build-int/scenario-results/`.
-The harness links private entry points against existing production objects;
-it does not add hooks to the shipped game or rebuild the engine.
+The harness links private entry points against existing production objects and does
+not rebuild the engine. The agent seat it drives is part of the game (`src/players/AgentSeat.cpp`).
 `harness/` also contains the runtime used by the public Dune Bench products.
 
 ## SIT / functional testing via the Dune Bench harness

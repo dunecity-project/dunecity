@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -13,11 +14,10 @@ import time
 
 from native_probe import HERE, ROOT, build_probe, profile_env
 from probe_profile import discard_profile_assets, restore_fixture_revisions
-
 CASES = ('classic_4ai_skirmish', 'dunecity_4ai_skirmish', 'determinism_same_seed',
          'save_roundtrip', 'multiplayer_two_player', 'campaign_start', 'hospital_heals',
          'garrison_release', 'garrison_capture_win', 'ai_planes', 'ai_turrets', 'spice_income', 'dune2r_local_art',
-         'agent_seat', 'dunecity_sit')
+         'agent_seat', 'dunecity_sit', 'planned_concrete')
 SIDES = ','.join(f'{house}:{house + 1}:qBotHard' for house in range(4))
 
 
@@ -150,6 +150,18 @@ def informed_seat(build, out):
                    if page not in brief]
         if missing:
             raise AssertionError(f'Informed brief lacks {missing}')
+        # The hosted brief every player's model gets: a line for each item, and each producer's levels.
+        hosted, house = informed.hosted_brief(catalog), catalog['seat_house']
+        tech = next(h for h in catalog['houses'] if h['seat'])['tech_level']
+        unexplained = [item['name'] for item in catalog['items'] if house in item['houses']
+                       and f"- {item['name']} (item {item['id']}): " not in hosted]
+        upgrades = hosted.split('## Upgrades', 1)[-1].split('\n## ', 1)[0]
+        unlisted = [item['name'] for item in catalog['items'] if (row := item['houses'].get(house))
+                    and row['upgrade_level'] > 0 and row['tech_level'] <= tech and row.get('builder')
+                    and not any(line.startswith(f"- {row['builder']} ") and f"level {row['upgrade_level']}: " in line
+                                and item['name'] in line for line in upgrades.splitlines())]
+        if unexplained or unlisted or 'Power has no effect on speed' not in hosted:
+            raise AssertionError(f'Hosted brief lacks roles for {unexplained} or upgrade levels for {unlisted}')
         intel = informed.Intelligence(catalog)
         if '- Harkonnen: army ' not in intel.section(game.state):
             raise AssertionError('Intelligence does not report the enemy army')
@@ -220,6 +232,357 @@ def informed_seat(build, out):
     (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
 
 
+def last_building_loss(build, out):
+    """1.7.0 All against Atreides rule: the seat loses the moment its last building is gone, even with units
+    left; an MCV-only start has not lost anything yet."""
+    from agent_seat import Game
+    out = out / 'last-building'
+    spec = 'size=64,base=none,army=4,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
+    with Game(build, out, skirmish=spec, house='atreides', partner_difficulty='brutal', enemy_difficulty='hard',
+              observer=True, minutes=2, seed=42, timeout=180, loss_on_last_building=True) as game:
+        state = game.state
+        if not state['match'].get('loss_on_last_building') or 'last building' not in state['match']['objective']:
+            raise AssertionError(f"The state does not announce the last-building rule: {state['match']}")
+        for _ in range(6):
+            if state['done'] or state['buildings']:
+                raise AssertionError(f"The MCV start ended or owned a building before deploying: {state['outcome']}")
+            mcv = next((row for row in state.get('mcvs', []) if row['can_deploy']), None)
+            if mcv:
+                break
+            state = game.advance(5)
+        else:
+            raise AssertionError('The starting MCV never became deployable')
+        deployed = game.send_orders([dict(op='deploy', unit=mcv['id'])])['results'][0]
+        state = game.advance(5)
+        if not deployed['ok'] or state['done'] or len(state['buildings']) != 1:
+            raise AssertionError(f"The deployed MCV did not leave one standing building: {deployed} {state['buildings']}")
+        seconds = state['seconds']
+        demolished = game.send_orders([dict(op='demolish', builder=state['buildings'][0]['id'])])['results'][0]
+        state = game.get_state()
+        units = sum(row['count'] for row in state['army'].values())
+        if (not demolished['ok'] or not state['done'] or state['outcome'] != 'lost' or state['buildings']
+                or not units or state['seconds'] != seconds):
+            raise AssertionError(f"Losing the last building with {units} units left did not end the game as lost at "
+                                 f"{seconds}s: {demolished} done={state['done']} outcome={state['outcome']} "
+                                 f"seconds={state['seconds']}")
+        try:
+            game.advance(5)
+        except ValueError as error:
+            if 'game has ended' not in str(error):
+                raise
+        else:
+            raise AssertionError('The game advanced after the last building was lost')
+        final = game.end_game()
+    if final['outcome'] != 'lost':
+        raise AssertionError(f"The ended game reports {final['outcome']}, not lost")
+    (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
+
+
+def fighter_desk(build, out):
+    """The LLM desk, with QuantBot fighting only: the seat drives an MCV to a site it chose and it deploys there;
+    every desk tool answers from a real game; a harvester goes to the spice tile it is sent to and home again; a
+    standing Windtrap goes out in the window while the yard is idle; a closed turn answers no tool."""
+    from agent_seat import Game
+    import agent_seat_desk
+    import agent_seat_informed as informed
+    yard_item, windtrap = 2, 18
+    out = out / 'fighter-desk'
+    options = dict(house='atreides', partner_difficulty='brutal', enemy_difficulty='hard', observer=True,
+                   informed=2, partner_role='fighter', minutes=3, seed=42, timeout=180)
+    spec = 'size=64,base={},army=4,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
+    with Game(build, out / 'deploy', skirmish=spec.format('none'), **options) as game:
+        capabilities = game.request('get_capabilities')
+        if (capabilities.get('unit_orders') != ['move', 'return', 'deploy_at'] or not capabilities.get('site_search')
+                or not capabilities.get('tiles')):
+            raise AssertionError(f'The fighter partner seat lacks unit orders, site search or tiles: {capabilities}')
+        state = game.state
+        for _ in range(6):
+            mcv = next((row for row in state.get('mcvs', []) if row['can_deploy']), None)
+            if mcv:
+                break
+            state = game.advance(5)
+        else:
+            raise AssertionError('The starting MCV never became deployable')
+        sites = game.request('get_sites', unit=mcv['id'], limit=24)['sites']
+        site = next((row['at'] for row in sites if row['distance'] >= 4), None)
+        if site is None:
+            raise AssertionError(f'No deploy site 4 or more tiles from the MCV: {sites}')
+        receipt = game.send_orders([dict(op='deploy', unit=mcv['id'], at=site)])['results'][0]
+        if not receipt['ok'] or receipt.get('status') != 'driving':
+            raise AssertionError(f'Deploying at a chosen site was not taken as a drive there: {receipt}')
+        deploys = []
+        for _ in range(12):
+            state = game.advance(5)
+            deploys = [row for row in state['management']['events'] if row['event'] == 'mcv_deploy']
+            if deploys:
+                break
+        yards = [row['at'] for row in state['buildings'] if row['item'] == yard_item]
+        if [row.get('result') for row in deploys] != ['deployed'] or yards != [site]:
+            raise AssertionError(f'The MCV did not deploy at its chosen site {site}: {deploys}, yards at {yards}')
+        final = game.end_game()
+    (out / 'deploy' / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
+    with Game(build, out / 'economy', skirmish=spec.format('medium'), **options) as game:
+        catalog = game.request('get_catalog')
+        desk = agent_seat_desk.Desk(game, catalog, informed.Intelligence(catalog, None, 2), game.results)
+        state = game.state
+        for _ in range(8):
+            harvester = next((row for row in state.get('harvesters') or () if not row.get('inside')), None)
+            if harvester is not None:
+                break
+            state = game.advance(5)
+        else:
+            raise AssertionError('No harvester of the medium base came out of its refinery in 40 s')
+        yard = next(row for row in state['buildings'] if row['item'] == yard_item)
+        cells = sorted((cell for cell in state.get('spice_cells') or () if informed.distance(cell, harvester['at']) >= 4),
+                       key=lambda cell: informed.distance(cell, harvester['at']))
+        if not cells:
+            raise AssertionError('No known spice 4 or more tiles from the harvester')
+        target = cells[0][:2]
+        site = game.request('get_sites', builder=yard['id'], item=windtrap, limit=1)['sites'][0]['at']
+        tiles = game.request('get_tiles', at=yard['at'], radius=4)
+        (x0, y0), rows = tiles['origin'], tiles['rows']
+        if len({len(row) for row in rows}) != 1 or rows[yard['at'][1] - y0][yard['at'][0] - x0] != 'B':
+            raise AssertionError(f"The tile map does not show the yard at {yard['at']}: {tiles}")
+        token = desk.open_turn()
+
+        def call(tool, **arguments):
+            reply = desk.handle(dict(token=token, tool=tool, arguments=arguments))
+            if reply['error']:
+                raise AssertionError(f'The desk tool {tool} failed: {reply}')
+            return reply['text']
+
+        desk.prompt(state, None)
+        for tool in ('status', 'producers', 'harvesters', 'spice', 'buildings', 'enemy', 'army', 'forecast'):
+            call(tool)
+        call('sites', item=windtrap)
+        call('map', at=yard['at'], radius=4)
+        view = game.request('get_tiles', at=target, radius=1)
+        explored = view['rows'][target[1] - view['origin'][1]][target[0] - view['origin'][0]] != '?'
+        call('order', orders=[dict(op='move', unit=harvester['id'], at=target)])
+        moved = desk.ordered[-1][1]
+        # The receipt says whether explored ground holds spice; unexplored ground stays hidden.
+        if not moved['ok'] or moved.get('spice_at_target') is not (True if explored else None):
+            raise AssertionError(f'The harvester was not sent to the spice at {target} (explored: {explored}): {moved}')
+        call('standing', plans=[dict(builder=yard['id'], orders=[dict(op='plan', item=windtrap, at=site)])])
+        call('end_turn', notes='Scenario turn.')
+        desk.close_turn()
+        if not desk.handle(dict(token=token, tool='status', arguments={}))['error']:
+            raise AssertionError('A closed turn still answered a tool call')
+        state, window = desk.window()
+        issued = [result for batch in window['issued'] for result in batch['results']]
+        if len(issued) != 1 or not issued[0]['ok'] or round(state['seconds'] - window['start']) != desk.turn_seconds:
+            raise AssertionError(f"The window did not run {desk.turn_seconds} s with the standing Windtrap: {issued}, "
+                                 f"{window['start']} to {state['seconds']} s")
+        line = f'standing orders issued: {desk.name(windtrap)} 1'
+        if line not in desk.prompt(state, window):
+            raise AssertionError(f'The turn report lacks "{line}"')
+        # A carryall lift or a long drive can take longer than the window.
+        for _ in range(4):
+            row = next((row for row in state['harvesters'] if row['id'] == harvester['id']), None)
+            if row is not None and row['state'] == 'harvesting' and informed.distance(row['at'], target) <= 3:
+                break
+            state = game.advance(10)
+        else:
+            raise AssertionError(f'The harvester is not harvesting at {target}: {row}')
+        back = desk.send([dict(op='return', unit=harvester['id'])])[0]
+        row = next(row for row in desk.refresh()['harvesters'] if row['id'] == harvester['id'])
+        if not back['ok'] or back.get('status') != 'returning' or row['state'] != 'returning':
+            raise AssertionError(f'The harvester did not head home: {back}, {row}')
+        final = game.end_game()
+    (out / 'economy' / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
+
+
+def planned_concrete(build, out):
+    """Concrete Required, from a bare MCV start: a Windtrap planned on four planned slabs, and one planned
+    with the house's Concrete first switch, which plans the slabs itself, are both placed at full health;
+    a planned building cancelled by its plan or from the sidebar takes its concrete along."""
+    from agent_seat import Game
+    yard_item, slab, windtrap = 2, 14, 18
+    spec = 'size=64,base=none,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
+
+    def deployed_yard(game):
+        state = game.state
+        for _ in range(8):
+            yard = next((row for row in state['builders'] if row['item'] == yard_item), None)
+            if yard:
+                return yard
+            mcv = next((row for row in state.get('mcvs', []) if row['can_deploy']), None)
+            if mcv:
+                game.send_orders([dict(op='deploy', unit=mcv['id'])])
+            state = game.advance(5)
+        raise AssertionError('The starting MCV never deployed a Construction Yard')
+
+    def current(game, yard):
+        return next(row for row in game.get_state()['builders'] if row['id'] == yard['id'])
+
+    def first_site(yard):
+        return next(option for option in yard['options'] if option['item'] == windtrap)['sites'][0]
+
+    def orders(game, *batch):
+        """One turn's orders, each of which must be accepted; a cycle on opens the turn for the next ones."""
+        results = game.send_orders(list(batch))['results']
+        for order, result in zip(batch, results):
+            if not result['ok']:
+                raise AssertionError(f'{order} was refused: {result}')
+        game.advance_cycles(1)
+        return results
+
+    def plan(yard, item, at):
+        return dict(op='plan', builder=yard['id'], item=item, at=at)
+
+    def placed_at_full_health(game, at):
+        state = game.state
+        for _ in range(60):
+            row = next((row for row in state['buildings'] if row['item'] == windtrap and row['at'] == at), None)
+            if row:
+                if row['hp'] != row['max_hp']:
+                    raise AssertionError(f"The Windtrap at {at} was placed at {row['hp']}/{row['max_hp']} HP")
+                return
+            if state['done']:
+                break
+            state = game.advance(3)
+        raise AssertionError(f'The Windtrap planned at {at} was never placed')
+
+    # The informed-v2 seat, as the benchmark plays it: only it is given the catalog with the match rules.
+    options = dict(skirmish=spec, house='atreides', partner_difficulty='brutal', enemy_difficulty='hard',
+                   observer=True, informed=2, minutes=4, seed=42, timeout=180)
+    with Game(build, out / 'planned-slabs', **options) as game:
+        rules = game.request('get_catalog')['rules']
+        if not rules['concrete_required'] or not rules['plan_building_sites']:
+            raise AssertionError(f'The match needs Concrete Required and planned sites: {rules}')
+        if game.state['match'].get('concrete_first'):
+            raise AssertionError('A seat without the option reports the Concrete first switch on')
+        yard = deployed_yard(game)
+        x, y = first_site(yard)
+        tiles = ([x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1])
+        *_, building = orders(game, *(plan(yard, slab, tile) for tile in tiles), plan(yard, windtrap, [x, y]))
+        if building.get('concrete_plan_ids'):
+            raise AssertionError('A seat with Concrete first off planned concrete itself')
+        placed_at_full_health(game, [x, y])
+        game.end_game()
+    with Game(build, out / 'concrete-first', concrete_first=True, **options) as game:
+        if not game.state['match'].get('concrete_first'):
+            raise AssertionError(f"The Concrete first seat does not report the switch: {game.state['match']}")
+        yard = deployed_yard(game)
+        at = first_site(yard)
+        building, = orders(game, plan(yard, windtrap, at))
+        queue = current(game, yard)['queue']
+        planned = [entry['plan_id'] for entry in queue]
+        sequence = next(entry['shared_sequence'] for entry in queue if entry['plan_id'] == building['plan_id'])
+        slabs = [entry['plan_id'] for entry in queue if entry.get('concrete_for') == sequence]
+        if not slabs or slabs != building.get('concrete_plan_ids'):
+            raise AssertionError(f'Concrete first did not plan the slabs under a Windtrap on bare rock: '
+                                 f'{building} {queue}')
+        for key in ('plan_id', 'item'):
+            yard = current(game, yard)
+            other, = orders(game, plan(yard, windtrap, first_site(yard)))
+            value = other['plan_id'] if key == 'plan_id' else windtrap
+            cancelled, = orders(game, {'op': 'cancel', 'builder': yard['id'], key: value})
+            left = [entry['plan_id'] for entry in current(game, yard)['queue']]
+            if not other.get('concrete_plan_ids') or left != planned:
+                raise AssertionError(f'Cancelling a planned Windtrap by {key} left plans {left}, not {planned}: '
+                                     f'{other} {cancelled}')
+        placed_at_full_health(game, at)
+        final = game.end_game()
+    (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
+
+
+def realtime_seat(build, out):
+    """Real time: the game runs on while orders are decided and applies them at the cycle they arrive;
+    the receipts' cycles replay in lockstep to the same final game."""
+    from agent_seat import Game, trace_rows
+    from builder_policy import scripted_orders
+    setup = dict(minutes=2, seed=42, level=4, timeout=180)  # 15 wall seconds at 8x.
+    lags = []
+    with Game(build, out / 'realtime', realtime=8, **setup) as game:
+        try:
+            game.advance(30)
+        except ValueError as error:
+            if 'real time' not in str(error):
+                raise
+        else:
+            raise AssertionError('A real-time game advanced on request')
+        while True:
+            seen = game.get_state()
+            if seen['done']:
+                break
+            time.sleep(0.5)  # The decision takes wall time; the game does not wait for it.
+            now = game.peek()
+            if now['cycle'] <= seen['cycle'] and not now['done']:
+                raise AssertionError(f"The game stood still while orders were decided at cycle {seen['cycle']}")
+            try:
+                receipt = game.send_orders(scripted_orders(seen), turn_id=seen['turn_id'])
+            except ValueError as error:
+                if 'game has ended' not in str(error):
+                    raise
+                break
+            if receipt['snapshot_cycle'] != seen['cycle'] or receipt['lag_cycles'] != receipt['applied_cycle'] - seen['cycle']:
+                raise AssertionError(f'The receipt misnames its cycles: {receipt}')
+            lags.append(receipt['lag_cycles'])
+        if not game.announce('Scenario builder: done', item=1)['announced']:
+            raise AssertionError('The decision notification was refused')
+        final = game.end_game()
+    if not lags or min(lags) <= 0:
+        raise AssertionError(f'Real-time orders did not land after their snapshot: lags {lags}')
+    if final['outcome'] != 'time_limit' or final['activation']['placed_buildings'] <= 0:
+        raise AssertionError(f"The real-time builder game ended {final['outcome']} with "
+                             f"{final['activation']['placed_buildings']} placed buildings")
+    batches, rows = [], list(trace_rows(out / 'realtime'))
+    for row, receipt in zip(rows, rows[1:]):
+        if row['kind'] == 'orders' and receipt['kind'] == 'results':
+            cycle = receipt['data']['applied_cycle']
+            if batches and batches[-1][0] == cycle:
+                batches[-1][1].extend(row['data']['orders'])
+                batches[-1][2].extend(receipt['data']['results'])
+            else:
+                batches.append((cycle, list(row['data']['orders']), list(receipt['data']['results'])))
+    if len(batches) != len(lags):
+        raise AssertionError(f'The trace recorded {len(batches)} order cycles for {len(lags)} receipts')
+    with Game(build, out / 'replay', **setup) as replay:
+        for cycle, orders, results in batches:
+            while replay.state['cycle'] < cycle:
+                replay.advance_cycles(cycle - replay.state['cycle'])
+            if replay.state['cycle'] != cycle or replay.send_orders(orders)['results'] != results:
+                raise AssertionError(f'The lockstep replay received the cycle-{cycle} orders differently')
+        while not replay.state['done']:
+            replay.advance(60)
+        again = replay.end_game()
+    if (again['cycle'], again['digest']) != (final['cycle'], final['digest']):
+        raise AssertionError(f"The lockstep replay ended at cycle {again['cycle']} digest {again['digest']}, "
+                             f"not cycle {final['cycle']} digest {final['digest']}")
+    (out / 'realtime' / 'summary.json').write_text(json.dumps(dict(final, lag_cycles=lags), indent=2) + '\n')
+
+
+def hosted_seat(build, out):
+    """The game hosts a configured agent profile: its bridge plays the house's builds while the game runs
+    and reports the game when it ends; a game with an agent seat records no replay."""
+    out = out / 'hosted'
+    env = profile_env(out, 'dunecity')
+    profile = out / 'profile'
+    command = ' '.join(shlex.quote(part) for part in (sys.executable, '-B', str(HERE / 'scripted-agent.py')))
+    (profile / 'Dune City Agents.ini').write_text(f'[General]\npython = {sys.executable}\n\n[Agent scenario]\n'
+                                                  f'label = Scenario Agent\nprovider = command\ncommand = {command}\n')
+    env['DUNECITY_AGENT_DIR'] = str(HERE)
+    binary = build_probe(build, 'hosted-agent-probe.inc', 'runHostedAgentProbe')
+    with (out / 'run.log').open('w') as log:
+        subprocess.run([str(binary), '--window', '--showlog', '--non-interactive'], cwd=out, env=env,
+                       stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
+    if 'SCENARIO_PASS:' not in (out / 'run.log').read_text(errors='replace'):
+        raise AssertionError(f'The hosted agent game did not complete its assertions: {out / "run.log"}')
+    reports = list((profile / 'agent-games').glob('*/score.json'))
+    if len(reports) != 1:
+        raise AssertionError(f'The hosted game left {len(reports)} agent reports, not one')
+    results = reports[0].parent
+    if 'Traceback' in (results / 'bridge.log').read_text(errors='replace'):
+        raise AssertionError(f'The bridge failed: {results / "bridge.log"}')
+    score = json.loads(reports[0].read_text())
+    if score['activation']['placed_buildings'] <= 0:
+        raise AssertionError(f"The bridge's report counts {score['activation']['placed_buildings']} placed buildings")
+    if (profile / 'replay' / 'auto.rpl').exists():
+        raise AssertionError('A game with an agent seat recorded a replay')
+    discard_profile_assets(profile)
+
+
 def dunecity_sit(build, out):
     from agent_seat import Game
     spec = 'size=64,base=medium,army=0,city=1,seed=7301,tech=9,credits=3000,symmetric=1'
@@ -285,8 +648,14 @@ def main():
     elif args.scenario == 'agent_seat':
         builder(build, out)
         informed_seat(build, out)
+        last_building_loss(build, out)
+        fighter_desk(build, out)
+        realtime_seat(build, out)
+        hosted_seat(build, out)
     elif args.scenario == 'dunecity_sit':
         dunecity_sit(build, out)
+    elif args.scenario == 'planned_concrete':
+        planned_concrete(build, out)
     else:
         include, entry = {
             'hospital_heals': ('hospital-care-probe.inc', 'runHospitalCareProbe'),

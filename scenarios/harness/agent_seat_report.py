@@ -12,6 +12,8 @@ def number(value):
 
 
 def clock(seconds):
+    if seconds is None:
+        return 'no deadline'  # A game a player started runs until one side wins.
     return f'{int(seconds) // 60}:{int(seconds) % 60:02d}'
 
 
@@ -289,8 +291,9 @@ class ManagementReport:
             total_lost = sum(e['event'] == 'lost' and predicate(e) for e in events(state))
             changes.append(f"{name} {economy[name.lower()]}: +{added}/-{lost} (total +{total_added}/-{total_lost})")
         heading = 'End-of-game summary' if final else f"Turn {state['turn_id']}"
+        remaining = state['match']['remaining_seconds']
         lines = [f"## {heading} — {clock(state['seconds'])}; period {elapsed:.1f}s; "
-                 f"{clock(state['match']['remaining_seconds'])} to deadline; {state['outcome']}",
+                 f"{clock(remaining)}{'' if remaining is None else ' to deadline'}; {state['outcome']}",
                  f"Economy: income {income:.0f} ({number(rate)}/min; previous {trend}; game {number(total_rate)}/min; "
                  f"total {cumulative_income:.0f}). Spent economy/military/buildings "
                  f"{spent - military - building_spent:.0f}/{military:.0f}/{building_spent:.0f} "

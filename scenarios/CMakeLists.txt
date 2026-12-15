@@ -28,7 +28,7 @@ add_test(NAME multiplayer_two_player
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" multiplayer_two_player
         --build-dir "${CMAKE_BINARY_DIR}"
         --output-dir "${CMAKE_BINARY_DIR}/scenario-results/multiplayer_two_player")
-set_tests_properties(multiplayer_two_player PROPERTIES LABELS scenario TIMEOUT 300 PROCESSORS 2)
+set_tests_properties(multiplayer_two_player PROPERTIES LABELS scenario TIMEOUT 300 PROCESSORS 3)
 
 add_test(NAME campaign_start
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" campaign_start
@@ -84,6 +84,11 @@ add_test(NAME dunecity_sit
         --output-dir "${CMAKE_BINARY_DIR}/scenario-results/dunecity_sit")
 set_tests_properties(dunecity_sit PROPERTIES LABELS scenario TIMEOUT 300)
 
+add_test(NAME planned_concrete
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" planned_concrete
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/planned_concrete")
+set_tests_properties(planned_concrete PROPERTIES LABELS scenario TIMEOUT 300)
 
 add_test(NAME dune2r_local_art
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" dune2r_local_art

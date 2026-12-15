@@ -119,6 +119,7 @@ When concrete is required, they queue slabs under each new building's footprint 
 
 **Win, loss and draw.**
 - A house stays alive while it has any building other than a wall or park, or any unit other than carryalls, harvesters, frigates and sandworms. MCVs and infantry count.
+- When `match.loss_on_last_building` is true, your house instead loses as soon as its last building other than a wall or park is destroyed, whatever units it still has.
 - You win when every house of team 1 is out.
 - If the deadline (`match.deadline_seconds`) comes first, the result is `time_limit`. That is a draw, not a win.
 - For scale: in the benchmark's reference run, native QuantBot brutal playing both of your roles on this map won in about 1900 s.
@@ -159,6 +160,7 @@ When concrete is required, they queue slabs under each new building's footprint 
 - A half-health factory builds at half speed until repaired. The engine's own repair starts only below half health, so order `repair` yourself.
 - Slabs are Construction Yard items. The 1x1 slab is always offered; the 2x2 slab needs yard upgrade level 1.
 - Every slab costs yard time that could build a structure. The trade-off is yard time against a repair bill and slower producers.
+- When `match.concrete_first` is true, the Construction Yard's Concrete first switch is on: each building you `plan` gets the slabs its footprint still lacks planned first, ahead of it in the same yard's queue and paid like any plan. The receipt's `concrete_plan_ids` lists them, and each of their queue entries carries `concrete_for`, the `shared_sequence` of its building. The building is placed at full health once they are laid; a finished building whose concrete another yard still lays shows `awaiting_concrete`. Do not plan slabs under it yourself. Cancelling or moving the building cancels or re-plans its concrete, and `move_plan` and `reorder_plans` name buildings and ordinary plans only.
 
 **Selling.** Impossible in this ruleset. Every `sell` fails with "selling is unavailable for this building/ruleset". Every credit spent on a building stays in it, so plan the base accordingly.
 

@@ -37,6 +37,7 @@ public:
         textcolor = COLOR_DEFAULT;
         textshadowcolor = COLOR_DEFAULT;
         maxTextLength = -1;
+        masked = false;
         pTextureWithoutCarret = nullptr;
         pTextureWithCarret = nullptr;
         lastCarretTime = SDL_GetTicks();
@@ -149,6 +150,15 @@ public:
     }
 
     /**
+        Shows one '*' per character instead of the text, e.g. for an API key.
+        \param  masked  true = mask the text, false = show it
+    */
+    virtual inline void setMasked(bool masked) {
+        this->masked = masked;
+        invalidateTextures();
+    }
+
+    /**
         Sets the function that should be called when the text of this text box changes.
         \param  pOnTextChange   A function to call on text change
     */
@@ -209,8 +219,9 @@ public:
         if(pTextureWithoutCarret == nullptr || pTextureWithCarret == nullptr) {
             invalidateTextures();
 
-            pTextureWithoutCarret = convertSurfaceToTexture(GUIStyle::getInstance().createTextBoxSurface(getSize().x, getSize().y, text, false, fontSize,  Alignment_Left, textcolor, textshadowcolor));
-            pTextureWithCarret = convertSurfaceToTexture(GUIStyle::getInstance().createTextBoxSurface(getSize().x, getSize().y, text, true, fontSize, Alignment_Left, textcolor, textshadowcolor));
+            const std::string shownText = masked ? std::string(utf8Length(text), '*') : text;
+            pTextureWithoutCarret = convertSurfaceToTexture(GUIStyle::getInstance().createTextBoxSurface(getSize().x, getSize().y, shownText, false, fontSize,  Alignment_Left, textcolor, textshadowcolor));
+            pTextureWithCarret = convertSurfaceToTexture(GUIStyle::getInstance().createTextBoxSurface(getSize().x, getSize().y, shownText, true, fontSize, Alignment_Left, textcolor, textshadowcolor));
         }
     }
 
@@ -298,6 +309,13 @@ public:
             if(pOnReturn) {
                 pOnReturn();
             }
+        } else if((key.keysym.sym == SDLK_v) && (key.keysym.mod & (KMOD_CTRL | KMOD_GUI))) {
+            // Paste the clipboard as if it was typed
+            char* clipboardText = SDL_GetClipboardText();
+            if(clipboardText != nullptr) {
+                insertText(clipboardText);
+                SDL_free(clipboardText);
+            }
         }
 
         invalidateTextures();
@@ -317,21 +335,7 @@ public:
             return true;
         }
 
-        std::string newText = textInput.text;
-
-        bool bChanged = false;
-        for(char c : newText) {
-            if(((maxTextLength < 0) || ((int) utf8Length(text) < maxTextLength))
-                && (allowedChars.empty() || allowedChars.find(c) != std::string::npos)
-                && (forbiddenChars.find(c) == std::string::npos)) {
-                text += c;
-                bChanged = true;
-            }
-        }
-
-        if(bChanged && pOnTextChange) {
-            pOnTextChange(true);
-        }
+        insertText(textInput.text);
 
         return true;
     }
@@ -390,11 +394,35 @@ private:
 #endif
     }
 
+    /**
+        Appends typed or pasted text within the maximum length and the allowed and forbidden
+        characters. Control characters such as line breaks are dropped. Calls pOnTextChange once
+        if the text changed.
+        \param  newText the text to append
+    */
+    void insertText(const std::string& newText) {
+        bool bChanged = false;
+        for(char c : newText) {
+            if((static_cast<unsigned char>(c) >= 32) && (c != 127)
+                && ((maxTextLength < 0) || ((int) utf8Length(text) < maxTextLength))
+                && (allowedChars.empty() || allowedChars.find(c) != std::string::npos)
+                && (forbiddenChars.find(c) == std::string::npos)) {
+                text += c;
+                bChanged = true;
+            }
+        }
+
+        if(bChanged && pOnTextChange) {
+            pOnTextChange(true);
+        }
+    }
+
     int fontSize;                               ///< the size of the font to use
     Uint32 textcolor;                           ///< Text color
     Uint32 textshadowcolor;                     ///< Text shadow color
     std::string text;                           ///< text in this text box
     int maxTextLength;                          ///< the maximum length of the typed text
+    bool masked;                                ///< show one '*' per character instead of the text
 
     std::string allowedChars;                   ///< a set of allowed characters, empty string for everything allowed
     std::string forbiddenChars;                 ///< a set of forbidden characters, empty string for everything allowed

@@ -539,6 +539,57 @@ if(IOS)
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 endif()
 
+# The agent seat (include/players/AgentSeat.h) lets a model play a house's building in a local
+# game through a Python bridge the game spawns: desktop Windows (x64), macOS and Linux. The
+# bridge ships beside the game data as <data dir>/agent; an edit to it must re-run that packaging.
+set(DUNECITY_WITH_AGENT_SEAT OFF)
+if((APPLE AND NOT IOS) OR (UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
+   OR (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$"))
+    set(DUNECITY_WITH_AGENT_SEAT ON)
+    target_sources(dunecity PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/players/AgentSeat.cpp
+        ${CMAKE_SOURCE_DIR}/src/players/AgentSeatSystem.cpp
+        ${CMAKE_SOURCE_DIR}/src/Menu/AIModelsMenu.cpp)
+    target_compile_definitions(dunecity PRIVATE DUNECITY_AGENT_SEAT)
+    set(AGENT_BRIDGE_DIR "${CMAKE_SOURCE_DIR}/scenarios/harness")
+    file(GLOB AGENT_BRIDGE_FILES CONFIGURE_DEPENDS
+        "${AGENT_BRIDGE_DIR}/agent-seat-*" "${AGENT_BRIDGE_DIR}/agent_seat*.py"
+        "${AGENT_BRIDGE_DIR}/dunecity-agent*")
+    # Harness drivers (Dune Bench versus/controls, dataset export) are not the bridge.
+    list(FILTER AGENT_BRIDGE_FILES EXCLUDE REGEX "/agent-seat-(controls|dataset|versus)\\.py$")
+    # The terminal command: a shell script, on Windows a batch file.
+    if(WIN32)
+        list(FILTER AGENT_BRIDGE_FILES EXCLUDE REGEX "/dunecity-agent$")
+    else()
+        list(FILTER AGENT_BRIDGE_FILES EXCLUDE REGEX "/dunecity-agent\\.cmd$")
+    endif()
+    if(WIN32)
+        # Windows has no system Python: the game ships CPython's embeddable build in agent/python,
+        # with agent/ (the bridge) on its import path.
+        set(AGENT_PYTHON_VERSION 3.13.17)
+        set(AGENT_PYTHON_ZIP "${CMAKE_BINARY_DIR}/_deps/python-${AGENT_PYTHON_VERSION}-embed-amd64.zip")
+        set(AGENT_PYTHON_DIR "${CMAKE_BINARY_DIR}/agent-python-${AGENT_PYTHON_VERSION}")
+        if(NOT EXISTS "${AGENT_PYTHON_DIR}/python.exe")
+            file(DOWNLOAD
+                "https://www.python.org/ftp/python/${AGENT_PYTHON_VERSION}/python-${AGENT_PYTHON_VERSION}-embed-amd64.zip"
+                "${AGENT_PYTHON_ZIP}"
+                EXPECTED_HASH SHA256=9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38
+                TLS_VERIFY ON)
+            file(MAKE_DIRECTORY "${AGENT_PYTHON_DIR}")
+            execute_process(COMMAND ${CMAKE_COMMAND} -E tar xf "${AGENT_PYTHON_ZIP}"
+                WORKING_DIRECTORY "${AGENT_PYTHON_DIR}" RESULT_VARIABLE AGENT_PYTHON_UNPACKED)
+            if(NOT AGENT_PYTHON_UNPACKED EQUAL 0)
+                message(FATAL_ERROR "Cannot unpack ${AGENT_PYTHON_ZIP}")
+            endif()
+        endif()
+        # Paths relative to python.exe: the standard library, then the bridge one folder up.
+        file(WRITE "${AGENT_PYTHON_DIR}/python313._pth" "python313.zip\n.\n..\n")
+    endif()
+    # The setup guide ships beside the bridge as agent/README.md.
+    set(AGENT_GUIDE "${CMAKE_SOURCE_DIR}/docs/ai-models.md")
+    set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS ${AGENT_BRIDGE_FILES} "${AGENT_GUIDE}")
+endif()
+
 # Source groups for better organization in IDEs
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX "Source Files" FILES ${sources})
 
@@ -894,6 +945,18 @@ if(APPLE)
         )
     endif()
 
+    if(DUNECITY_WITH_AGENT_SEAT)
+        add_custom_command(
+            TARGET dunecity
+            POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${BUNDLE_RESOURCES_DIR}/agent"
+            COMMAND ${CMAKE_COMMAND} -E copy ${AGENT_BRIDGE_FILES} "${BUNDLE_RESOURCES_DIR}/agent/"
+            COMMAND chmod 755 "${BUNDLE_RESOURCES_DIR}/agent/dunecity-agent"
+            COMMAND ${CMAKE_COMMAND} -E copy "${AGENT_GUIDE}" "${BUNDLE_RESOURCES_DIR}/agent/README.md"
+            COMMENT "Copying the agent bridge into app bundle Resources"
+        )
+    endif()
+
     # Code sign the app bundle with ad-hoc signature
     # This is required for macOS Gatekeeper to allow the app to run when downloaded
     # Without proper signing, users get "app is damaged and can't be opened" error
@@ -948,6 +1011,23 @@ elseif(NOT EMSCRIPTEN)
                 "${IMPORTED_SPRITES_SRC}"
                 "${BUILD_RUNTIME_DIR}/imported_sprites"
             COMMENT "Copying imported sprites to build output"
+        )
+    endif()
+
+    if(DUNECITY_WITH_AGENT_SEAT)
+        if(WIN32)
+            set(AGENT_PLATFORM_COMMAND COMMAND ${CMAKE_COMMAND} -E copy_directory "${AGENT_PYTHON_DIR}" "${BUILD_RUNTIME_DIR}/agent/python")
+        else()
+            set(AGENT_PLATFORM_COMMAND COMMAND chmod 755 "${BUILD_RUNTIME_DIR}/agent/dunecity-agent")
+        endif()
+        add_custom_command(
+            TARGET dunecity
+            POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${BUILD_RUNTIME_DIR}/agent"
+            COMMAND ${CMAKE_COMMAND} -E copy ${AGENT_BRIDGE_FILES} "${BUILD_RUNTIME_DIR}/agent/"
+            ${AGENT_PLATFORM_COMMAND}
+            COMMAND ${CMAKE_COMMAND} -E copy "${AGENT_GUIDE}" "${BUILD_RUNTIME_DIR}/agent/README.md"
+            COMMENT "Copying the agent bridge to build output"
         )
     endif()
 endif()
@@ -1030,6 +1110,12 @@ if(WIN32)
         FILES "${DATA_DIR}/Righteous-Regular.ttf" "${DATA_DIR}/Righteous-OFL.txt"
         DESTINATION data
     )
+    # The data dir is the installation folder: the bridge and its Python go to agent/.
+    if(DUNECITY_WITH_AGENT_SEAT)
+        install(FILES ${AGENT_BRIDGE_FILES} DESTINATION agent)
+        install(FILES "${AGENT_GUIDE}" DESTINATION agent RENAME README.md)
+        install(DIRECTORY "${AGENT_PYTHON_DIR}/" DESTINATION agent/python)
+    endif()
 elseif(NOT APPLE)
     # Linux: use FHS structure
     install(
@@ -1037,6 +1123,14 @@ elseif(NOT APPLE)
         DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}
         FILES_MATCHING PATTERN "*.*"
     )
+    if(DUNECITY_WITH_AGENT_SEAT)
+        set(AGENT_BRIDGE_DATA ${AGENT_BRIDGE_FILES})
+        list(REMOVE_ITEM AGENT_BRIDGE_DATA "${AGENT_BRIDGE_DIR}/dunecity-agent")
+        install(FILES ${AGENT_BRIDGE_DATA} DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent)
+        install(PROGRAMS "${AGENT_BRIDGE_DIR}/dunecity-agent"
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent)
+        install(FILES "${AGENT_GUIDE}" DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/agent RENAME README.md)
+    endif()
 endif()
 
 # Install imported sprite assets (Micropolis-derived civic/zone PNGs).

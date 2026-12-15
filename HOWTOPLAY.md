@@ -48,6 +48,12 @@ unloading receives the spice income even if deviation expires inside it.
 Before zoning, build the core infrastructure:
 
 - **Construction Yard** — your anchor. Place on rock first.
+- **Concrete** — when concrete is required, a building placed on bare rock
+  starts with less health for every tile without a slab. With **Plan building
+  sites when ordering** on, a building may be planned on slabs you have
+  planned, and the yard's **Concrete first** button (on by default) plans the
+  missing slabs under each building you plan, ahead of it, so it is placed at
+  full health. Cancelling the building cancels those slabs.
 - **Wind Traps / Nuclear Plants** — power everything else. Without
   surplus power, zones decay. In city-sim mode the AI also builds
   nuclear aggressively, so keep up.
@@ -338,6 +344,62 @@ Use **Save Game** when you want to continue the complete match.
   and edge scrolling, minimap clicks and touch controls are unchanged.
 - The map editor supports the same wheel zoom and middle-drag controls, using
   its three existing zoom levels. **Shift+wheel** over a unit rotates it.
+
+## Let a language model play a house
+
+On macOS and Linux, a language model can play a house in a local game. The
+model plans the house's buildings, production and upgrades while the game
+runs; QuantBot commands its army and harvesters. Every decision is a model call
+on your own subscription or account with the model's provider.
+
+The [AI model setup guide](https://dunelegacy.com/ai-models.html) covers every
+provider, costs, troubleshooting and how an AI assistant such as ChatGPT or
+Claude can walk you through the setup.
+
+1. Click **Connect Your AI** on the main menu (or open **Settings**, **General**,
+   **AI Models**, **Set up...**), and add a model:
+   - **Provider**: first your subscriptions:
+     - **Claude subscription** plays on your Claude plan through Claude Code.
+       **Sign in** opens Claude's sign-in in your browser; without Claude
+       Code, **Get Claude Code** shows how to install it.
+     - **ChatGPT subscription** plays on your ChatGPT plan. **Continue with
+       ChatGPT** signs in, in your browser, where you allow Dune City to use
+       your plan. **Manage usage** opens your ChatGPT usage settings, **Sign
+       out** ends the sign-in and **Other account** signs in to another
+       ChatGPT account.
+
+     Then a hosted API on your API key (Anthropic, OpenAI, Google Gemini,
+     OpenRouter, xAI, Groq, DeepSeek or Mistral; **Get key** opens the page
+     that makes one; a Gemini plan cannot play, a Google AI Studio key can), a
+     model on your own computer through Ollama or LM
+     Studio, any other OpenAI-compatible server by its URL, or Codex or OMP
+     where installed, on the account they are signed in to.
+   - **Model**: **List** shows the provider's models; pick one or type its id.
+   - **Name**: how it appears in the game's AI lists.
+
+   **Test and add** asks the model one trivial question and adds it only if it
+   answers. Keys and the ChatGPT sign-in stay in your user folder, readable
+   only by you; Claude Code keeps its own sign-in. This needs Python 3.9 or
+   newer; on a Mac, the Command Line Tools (`xcode-select --install`) provide
+   it.
+2. The model is now in the AI lists of **Custom Game**, **Random Skirmish** and
+   **Civilization Wars**; online games and the **Campaign AI** option do not
+   offer it. **Play** beside it starts a **Random Skirmish** in which you watch
+   it play your house or play against it.
+3. Play. The game never waits for the model, and if the model stops answering,
+   QuantBot plays on. Teammates and spectators see its decisions in the chat.
+   With a model in the game, **Plan building sites when ordering** is on and
+   no replay is recorded. Each game's log and score are saved in `agent-games`
+   in your user folder. The guide's **The real-time harness** section explains
+   how the model decides, how to change its mode and time limit and how to
+   watch a whole game in a browser.
+
+The same setup works in a terminal: `dunecity-agent providers`, `login`,
+`logout`, `models`, `add`, `list`, `test`, `remove` and `key`
+(`dunecity-agent --help` explains them). On macOS the command is
+`/Applications/dunecity.app/Contents/Resources/agent/dunecity-agent`; on Linux,
+`share/DuneCity/agent/dunecity-agent` under the install prefix. Restart a
+running game after a change made there.
 
 
 ---

@@ -19,6 +19,7 @@
 #include <ObjectBase.h>
 #include <Achievements/AchievementEvents.h>
 #include <players/QuantBot.h>
+#include <players/AgentSeat.h>
 #include <players/QuantBotMissionAuthority.h>
 #include <DynastyProjectile.h>
 
@@ -222,6 +223,7 @@ void ObjectBase::init() {
 }
 
 ObjectBase::~ObjectBase() {
+    AgentSeat::objectRemoved(this);
     if(currentGame != nullptr) currentGame->getQuantBotMissionAuthority().release(objectID);
     if(gridHandle.owner != nullptr) {
         gridHandle.owner->unregister(gridHandle);
@@ -385,6 +387,7 @@ void ObjectBase::handleDamage(int damage, Uint32 damagerID, House* damagerOwner,
             // A borrowed unit's damage pays its controller's Deviator and nothing else: the
             // natural type must not be credited a second time for the same hit.
             beneficiary->addCombatReward(credit.rewardItemID, reward);
+            AgentSeat::combatReward(beneficiary, credit.rewardItemID, reward, this);
             DeviationReward::recordOutgoing(credit, *beneficiary, reward, this);
             // Recovery decisions need actual hostile fatalities, irrespective
             // of whether telemetry is enabled. Legacy kill counters also count

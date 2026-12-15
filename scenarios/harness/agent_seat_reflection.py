@@ -10,12 +10,12 @@ import os
 from pathlib import Path
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import time
 
 from agent_seat import open_trace
+import agent_seat_platform
 
 MAX_DIAGNOSIS_CHARS = 3000
 MAX_STRATEGY_MEMORY_CHARS = 12000
@@ -397,22 +397,19 @@ def run_reflection_command(loop, command, payload, stdout_path, stderr_path, tim
             loop.pace_model_start(clock_path, float(os.environ.get('AGENT_SEAT_MODEL_START_SPACING', '10')))
         with stdout_path.open('wb') as stdout, stderr_path.open('wb') as stderr:
             process = subprocess.Popen(
-                command,
+                agent_seat_platform.command(command),
                 stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
-                stdout=stdout, stderr=stderr, cwd=str(cwd), start_new_session=True,
+                stdout=stdout, stderr=stderr, cwd=str(cwd), **agent_seat_platform.NEW_GROUP,
             )
             try:
                 process.communicate(None if payload is None else payload.encode(), timeout=timeout)
                 if process.returncode:
                     raise RuntimeError(f'Reflection command exited {process.returncode}; see {stderr_path}')
             finally:
-                for sig in (signal.SIGTERM, signal.SIGKILL):
+                for force in (False, True):
+                    agent_seat_platform.end(process, force)
                     try:
-                        os.killpg(process.pid, sig)
-                    except ProcessLookupError:
-                        pass
-                    try:
-                        process.wait(timeout=2 if sig == signal.SIGTERM else None)
+                        process.wait(timeout=None if force else 2)
                         break
                     except subprocess.TimeoutExpired:
                         pass
@@ -424,11 +421,10 @@ def run_reflection_command(loop, command, payload, stdout_path, stderr_path, tim
             raise loop.DecisionFormatError('Reflection response is not UTF-8 text', None, None) from error
 
     if command[0] == 'omp' and clock_path:
-        import fcntl
         lock_file = Path(clock_path).with_name(Path(clock_path).name + '.active')
         lock_file.parent.mkdir(parents=True, exist_ok=True)
         with lock_file.open('a') as active:
-            fcntl.flock(active, fcntl.LOCK_EX)
+            agent_seat_platform.lock(active)
             raw = _exec()
     else:
         raw = _exec()

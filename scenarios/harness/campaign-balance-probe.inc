@@ -18,7 +18,7 @@
 #include <FileClasses/INIFile.h>
 #include "probe-digest.inc"
 #include "elimination-match.inc"
-#include "agent-seat.inc"
+#include <players/AgentSeat.h>
 #include "scenario-match.inc"
 
 int runCampaignBalanceProbe() {
@@ -26,8 +26,12 @@ int runCampaignBalanceProbe() {
     const int minutes = std::atoi(std::getenv("BALANCE_MINUTES"));
     const auto seed = static_cast<Uint32>(std::stoul(std::getenv("BALANCE_SEED")));
     const std::string partner = std::getenv("BALANCE_PARTNER");
-    const std::string partnerClass = partner == "hard" ? "qBotHard" : partner == "medium" ? "qBotMedium"
-        : partner == "brutal" ? "qBotBrutal" : "qBotEasy";
+    // BALANCE_PARTNER_ROLE=fighter: the partner only fights; an agent builder seat does everything else.
+    const std::string partnerRole = std::getenv("BALANCE_PARTNER_ROLE") ? std::getenv("BALANCE_PARTNER_ROLE") : "both";
+    if(partnerRole != "both" && partnerRole != "fighter")
+        throw std::runtime_error("BALANCE_PARTNER_ROLE must be both or fighter");
+    const std::string partnerClass = std::string(partnerRole == "fighter" ? "qBotFighter" : "qBot")
+        + (partner == "hard" ? "Hard" : partner == "medium" ? "Medium" : partner == "brutal" ? "Brutal" : "Easy");
     const std::string enemy = std::getenv("BALANCE_ENEMY") ? std::getenv("BALANCE_ENEMY") : "easy";
     std::string enemyClass = enemy == "hard" ? "qBotHard" : enemy == "medium" ? "qBotMedium"
         : enemy == "brutal" ? "qBotBrutal" : enemy == "easiest" ? "qBotEasiest" : "qBotEasy";
@@ -190,6 +194,9 @@ int runCampaignBalanceProbe() {
     std::string outcome;
     if((std::getenv("AGENT_SEAT_PRESET") || agentVersus) && !std::getenv("AGENT_SEAT_PLAIN_CONTROL")) {
         if(agentObserver && constructionYardOnly) ScenarioMatch::deployMcvs(*game);
+        // The seat links from the game (src/players/AgentSeat.cpp); the probe adds its diagnostics.
+        AgentSeat::sampleProbe=[](Game& sampled) { EliminationMatch::sample(sampled); };
+        AgentSeat::digestProbe=&ProbeDigest::deep;
         outcome=AgentSeat::run(*game,humanHouse,end);
     } else {
         outcome=ScenarioMatch::run(*game,end,scenarioSides.empty(),humanHouse,constructionYardOnly);

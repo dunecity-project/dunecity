@@ -1,4 +1,5 @@
 * text=auto eol=lf
+*.cmd text eol=crlf
 *.pbxproj -crlf -diff
 mods/Tornie/**/*.ini text eol=lf
 mods/Tornie/**/*.json text eol=lf

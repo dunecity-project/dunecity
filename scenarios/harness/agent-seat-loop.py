@@ -10,11 +10,12 @@ import os
 from pathlib import Path
 import re
 import shlex
-import signal
 import subprocess
 import sys
+import threading
 import time
 from agent_seat import NativeShutdownError, arguments, game_from_args, request_bytes
+import agent_seat_platform
 from agent_seat_report import ManagementReport, compact_state
 from agent_seat_watch import write_watch_page
 
@@ -23,6 +24,9 @@ MAX_ANALYST_BYTES = 4000
 MAX_PRIOR_MEMORY_BYTES = 14000
 # The informed seat reads the last complete JSON object holding this key, so prose around a reply is tolerated.
 TOLERANT_JSON_KEY = None
+# Engines called over HTTP inside the planner thread: no model process to start or kill. chatgpt (a
+# ChatGPT plan's) needs a sign-in, so only dunecity-agent's play starts it.
+API_ENGINES = ('minimax', 'anthropic', 'openai', 'chatgpt')
 
 
 def read_prior_memory(path):
@@ -86,10 +90,7 @@ income_per_minute (game mean), army_value (surviving), army_value_built. These a
 own targets, not engine requirements; omit goals to keep them or use [] to clear them.
 """
 
-PLANNING_GUIDANCE = """
-Win the scenario before match.deadline_seconds. A time limit is NOT a win. Use remaining
-game time to choose investments that can repay and field an army before that deadline.
-Do not confuse spare refinery bays with adequate income: empty unload capacity earns nothing.
+ECONOMY_GUIDANCE = """Do not confuse spare refinery bays with adequate income: empty unload capacity earns nothing.
 Compare delivered income and income per harvester-minute, not just cargo or bank balance.
 Short interval income is lumpy; use cumulative income and observed trip/exposure data too.
 The reference is one measured control game, NOT an engine requirement or an optimal target.
@@ -110,6 +111,91 @@ Offered Refinery sites ALREADY pass the native sand-frontage/no-road rules; do n
 defer a legal offered site because you cannot separately inspect its terrain.
 Record your next income investment and its trigger in notes, not only a distant army target.
 """
+
+PLANNING_GUIDANCE = """
+Win the scenario before match.deadline_seconds. A time limit is NOT a win. Use remaining
+game time to choose investments that can repay and field an army before that deadline.
+""" + ECONOMY_GUIDANCE
+
+# A game a player started (dunecity-agent play): named opponents and no deadline. The game's own
+# pages (agent_seat_informed.hosted_brief) follow these instructions in the system prompt.
+HOSTED_GUIDANCE = """
+Win the game by defeating every house in match.opponents, as match.objective says. There is no
+time limit and the game never waits for you: choose investments that repay and field an army that wins.
+You are the house's only builder. QuantBot drives harvesters, moves and fights with the army, repairs
+buildings an enemy damages, sends damaged vehicles to a Repair Yard and fires the Palace. It never
+builds, upgrades or queues anything: "defence" in partner.ownership means its units fight off attacks.
+Turrets, the Repair Yard, upgrades and every other building exist only if you order them.
+ECONOMY decides this game. QuantBot at Hard and Brutal out-produces its enemies: it spends its first
+credits on Refineries and city zones, its producers never wait for orders, and its growing income
+buys more Refineries, Construction Yards, factories and zones until its city's tax adds thousands of
+credits a minute after about 20 minutes and its army outnumbers yours many times over. Each turn
+opens with an ECONOMY CHECK computed from STATE: your Harvesters, Refineries, Construction Yards,
+factories, army and city beside the enemy's in sight, what a Harvester and a zone earn and repay,
+power, your first Rocket Turrets and storage, a yard held up by a finished building it cannot place,
+waiting credits, the Heavy Factories an income above your factories' spending would keep building,
+producers beside what QuantBot's own rules would run, and the producers whose work runs out before
+your next orders land.
+QuantBot Hard's own opening from 2,000 credits: a Windtrap, three Refineries by 2 minutes, two more
+Windtraps, two Construction Yard upgrades by 3 minutes, four zones, an Outpost and two Rocket Turrets
+by 5 minutes, five Refineries by 6 minutes, a Police Station, eight Refineries by about 8 minutes,
+then the Light and Heavy Factories, an MCV at about 10 minutes and only then the Repair Yard; its
+starting army and the turrets defend it meanwhile. Brutal opens the same way and owns twelve
+Refineries by 10 minutes. Out-produce it:
+- Refineries first. Each brings a free Harvester, the cheapest income you can buy. From the first
+  Windtrap on, plan Refineries at their offered sites, which rank nearest spice first, several in a
+  turn, and keep adding them until you own as many as the enemy.
+- City from about 3 minutes: zones pay tax. Place Residential, Commercial and Industrial zones (items
+  20, 21 and 22: 100 credits, 2x2) at their offered sites, about two Residential to each Commercial
+  and Industrial, and a Police Station (item 26) once four zones stand. Every building placed gets a
+  ring of road, so zones placed side by side share one network. Refineries, factories, the Repair
+  Yard and Industrial zones pollute the ground within five tiles, where Residential and Commercial
+  zones grow slowly or not at all. Offered sites keep the two more than five tiles apart where they
+  can, as QuantBot's own placement does; keep them apart when you choose a site yourself.
+  Every zone loses population whenever your buildings need more power than you make, and zones draw
+  more as they grow: order the power the CHECK asks for before other buildings. Add zones each turn
+  while the CHECK shows city demand, and the civic building it names when demand is capped.
+  QuantBot's city is where its late production comes from: in test games Hard placed about 30 zones
+  between 15 and 20 minutes and 40 more by 25, and its tax rose from about 250 to 4,400 a minute.
+- The Heavy Factory builds Harvesters: keep about three per Refinery while spice per harvester-minute
+  holds up. A Harvester repays its price within minutes; QuantBot Hard and Brutal grow to dozens.
+- Expand: an MCV (Heavy Factory level 1) deploys another Construction Yard, another building lane
+  with room for Refineries and zones by fresh spice. QuantBot drives your MCV to an open site; deploy
+  it there once can_deploy is true. In test games QuantBot Hard built MCVs at about 10, 13 and 18
+  minutes and Brutal at about 17, 18 and 22, four yards in all.
+- Spend what comes in: banked credits build nothing and full storage throws spice away. Once your
+  income exceeds what your factories can spend, add Heavy Factories before credits pile up: the CHECK
+  says how many your income would keep building, and how many Heavy Factories and Construction Yards
+  QuantBot's own rules would run with your credits.
+- Give each producer queued or planned work that lasts until your next orders land, as the ECONOMY
+  CHECK measures.
+- Army: in test games Hard attacked from about 11 minutes and Brutal from about 20, each wave larger
+  than the last. Keep your army worth at least the enemy's in sight and at least twice what your
+  Harvesters cost (QuantBot's own rule), and grow it as income grows; the CHECK compares the armies.
+Options list what a producer can make NOW. The pages below say what every building and unit is for,
+what each producer upgrade level unlocks in this game, and the full tech tree: an item needs every
+building in Requires, house tech level Tech and its producer upgraded to level Upgrade.
+{"op":"upgrade","builder":ID} buys the next level for upgrade_cost while can_upgrade is true. The
+producer's own queue waits while it upgrades, which is soon repaid when the level unlocks what you need.
+Where concrete is required, Construction Yard level 1 unlocks the 2x2 slab (Slab4, item 15): the yard
+then lays the concrete it plans under your buildings four tiles at a time, the same credits in a
+quarter of its time. QuantBot buys it straight away; buy it once your first Refinery is queued (the
+ECONOMY CHECK prices the concrete in yard seconds until you do). Level 2 unlocks the Rocket Turret
+(R-Turret, item 12, tech level 6); QuantBot Hard and Brutal own two by 5 minutes. Heavy Factory levels
+unlock the MCV, Launcher and Siege Tank. Buy an upgrade that unlocks an item you need: the advice below
+against upgrading idle factories does not cover it.
+At tech level 5 and above QuantBot keeps your army at home while you own no Repair Yard (Repair, item
+11; hold reason repair_prerequisite). Once one stands, QuantBot sends the army at the enemy base as
+soon as it judges it ready, and an attack at parity into turrets throws it away. Build the Repair Yard
+once your army is worth about twice the enemy army in sight, as the ECONOMY CHECK compares them.
+Only Rocket Turrets, Launchers and Troopers can hit aircraft; enemy Ornithopters strike a base
+without them unopposed. By 5 minutes, and at once when the enemy has a Hi-Tech Factory, prepare before
+they come: take a Construction Yard to level 2, then put Rocket Turrets by your yards, refineries and
+factories, and keep some Launchers in the army. When a
+turn opens with ENEMY AIRCRAFT IN SIGHT, order what you still lack of this first.
+A Harkonnen or Sardaukar Palace fires the Death Hand, a missile that wrecks everything within
+about two tiles of where it lands: keep your yards, factories and refineries apart.
+""" + ECONOMY_GUIDANCE
 
 DEEP_QUEUE_GUIDANCE = """
 Target: no producer idle through lack of agent orders. Plan several legal non-overlapping
@@ -142,6 +228,16 @@ Read standing_plans and blocked reasons; revise stale sites or unmet-prerequisit
 Already accepted native queues/plans are separate and persist until explicitly cancelled.
 """
 
+REALTIME_GUIDANCE = """
+REAL TIME: the game does NOT pause while you think. STATE is a snapshot from when you were called.
+PER-GAME CONTEXT realtime gives the game speed, the decision mode, the snapshot time, your think
+limit and how many planners are deciding at once. Your orders apply when your reply arrives, each
+revalidated against the game as it is then; a reply after the think limit is discarded.
+Prefer orders that stay right when they land late: finite queues, offered sites, repairs.
+Every second you think, the game moves on. In relay mode other planners work from earlier or later
+snapshots: add only what your snapshot shows is missing and never duplicate listed queues or plans.
+"""
+
 
 def opponents(args):
     """Enemy houses of an explicit --scenario-sides roster that names its houses."""
@@ -164,6 +260,8 @@ def planning_view(state, args):
         view['economy'] = {key: value for key, value in view['economy'].items()
                            if key not in ('mean_income_per_minute', 'harvester_seconds', 'spice_per_harvester_minute')}
         return view
+    if getattr(args, 'planning_guidance', 'tuned') == 'hosted':
+        return view  # The hosting game's own match block names the opponents and has no deadline.
     view = dict(view)
     deadline = args.minutes * 60
     skirmish = bool(getattr(args, 'skirmish', None) or getattr(args, 'custom_map', None))
@@ -193,6 +291,12 @@ def planning_view(state, args):
                      'Win the scenario by defeating its opponents before the simulation deadline; time_limit is not a win.')
     view['match'] = dict(deadline_seconds=deadline, remaining_seconds=max(0, deadline - state['seconds']),
                          objective=objective)
+    if getattr(args, 'loss_on_last_building', False):
+        view['match']['objective'] += (' You lose as soon as your last building other than walls and parks is '
+                                       'destroyed, even with units left.')
+        view['match']['loss_on_last_building'] = True
+    if state.get('match', {}).get('concrete_first'):
+        view['match']['concrete_first'] = True
     if total_rounds:
         view['match'].update(round=round_num, total_rounds=total_rounds)
         prior_rounds = getattr(args, 'prior_rounds', None)
@@ -214,11 +318,10 @@ def planning_view(state, args):
 
 def pace_model_start(path, spacing):
     """Serialize subscription request starts across games, without changing simulation time."""
-    import fcntl
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open('a+') as clock:
-        fcntl.flock(clock, fcntl.LOCK_EX)
+        agent_seat_platform.lock(clock)
         clock.seek(0)
         prior = clock.read()
         delay = max(0, (float(prior) if prior else 0) + spacing - time.time())
@@ -230,32 +333,49 @@ def pace_model_start(path, spacing):
         clock.flush()
 
 
+# Agent/hook processes still running: a real-time game ends the calls whose replies can no longer land.
+AGENT_PROCESSES = set()
+AGENT_REGISTRY = threading.Lock()
+AGENTS_ENDED = threading.Event()  # Set once a real-time game is over: no agent process starts after it.
+
+
+def end_agent_processes(force=False):
+    """Real time: the game is over. Stop every running agent process group (SIGTERM, or SIGKILL with
+    force); none starts afterwards."""
+    with AGENT_REGISTRY:
+        AGENTS_ENDED.set()
+        processes = list(AGENT_PROCESSES)
+    for process in processes:
+        agent_seat_platform.end(process, force)
+
+
 def admitted_command(command, payload, stdout_path, stderr_path, timeout):
     start = time.monotonic()
     clock = os.environ.get('AGENT_SEAT_MODEL_CLOCK')
     if command[0] == 'omp' and clock:
         pace_model_start(clock, float(os.environ.get('AGENT_SEAT_MODEL_START_SPACING', '10')))
     with stdout_path.open('wb') as stdout, stderr_path.open('wb') as stderr:
-        process = subprocess.Popen(command, stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
-                                   stdout=stdout, stderr=stderr, start_new_session=True)
+        with AGENT_REGISTRY:
+            if AGENTS_ENDED.is_set():
+                raise RuntimeError('The game ended before the agent started')
+            process = subprocess.Popen(agent_seat_platform.command(command),
+                                       stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
+                                       stdout=stdout, stderr=stderr, **agent_seat_platform.NEW_GROUP)
+            AGENT_PROCESSES.add(process)
         try:
             process.communicate(None if payload is None else payload.encode(), timeout=timeout)
             if process.returncode:
                 raise RuntimeError(f'Agent/hook exited {process.returncode}; see {stderr_path}')
         finally:
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+            agent_seat_platform.end(process)
             try:
                 process.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 pass
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            agent_seat_platform.end(process, force=True)
             process.wait()
+            with AGENT_REGISTRY:
+                AGENT_PROCESSES.discard(process)  # Only now: end_agent_processes still reaches a lingering group.
     if stdout_path.stat().st_size > 2 * 1024 * 1024:
         raise DecisionFormatError('Agent/hook response exceeds 2 MiB', None, None)
     try:
@@ -271,14 +391,28 @@ def run_command(command, payload, stdout_path, stderr_path, timeout):
     clock = os.environ.get('AGENT_SEAT_MODEL_CLOCK')
     if not clock:
         return admitted_command(command, payload, stdout_path, stderr_path, timeout)
-    import fcntl
     started = time.monotonic()
     path = Path(clock)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_name(path.name + '.active').open('a') as active:
-        fcntl.flock(active, fcntl.LOCK_EX)
+        agent_seat_platform.lock(active)
         raw, _ = admitted_command(command, payload, stdout_path, stderr_path, timeout)
     return raw, time.monotonic() - started
+
+
+def run_cli(command, payload, stdout_path, stderr_path, timeout, engine):
+    """run_command for a model CLI: one that exits non-zero after printing its own error (a usage limit,
+    an expired login) raises that error, not only its exit status."""
+    try:
+        return run_command(command, payload, stdout_path, stderr_path, timeout)
+    except RuntimeError as failure:
+        try:
+            decode_reply(stdout_path.read_text(encoding='utf-8', errors='replace'), engine)
+        except RuntimeError as reported:
+            raise RuntimeError(f'{reported} ({failure})') from failure
+        except (ValueError, OSError):
+            pass
+        raise
 
 
 class DecisionFormatError(ValueError):
@@ -343,7 +477,9 @@ def decode_reply(raw, engine):
             if event.get('type') == 'turn.completed':
                 usage = event.get('usage')
             if event.get('type') in ('turn.failed', 'error'):
-                raise RuntimeError('Codex reported an error: ' + json.dumps(event))
+                failure = event.get('error')
+                message = event.get('message') or (failure.get('message') if isinstance(failure, dict) else None)
+                raise RuntimeError('Codex reported an error: ' + (message if isinstance(message, str) else json.dumps(event)))
         else:
             # OMP's JSON print stream carries complete assistant messages and their usage.
             message = event.get('message', {})
@@ -387,6 +523,39 @@ def observation_view(state, detail):
     return view
 
 
+def engine_command(args, system, prompt, directory, command_input):
+    """How a decision is asked for: (command, stdin, engine). A decision command reads command_input()
+    on stdin; a model CLI takes the prompt as its last argument; a direct-API engine has no command."""
+    if args.command:
+        return [part.replace('{model}', args.model or '') for part in shlex.split(args.command)], command_input(), 'command'
+    engine = args.engine
+    if engine in API_ENGINES:
+        return None, None, engine
+    if engine == 'claude':
+        command = ['claude', '-p', '--safe-mode', '--tools', '', '--strict-mcp-config',
+                   '--mcp-config', '{"mcpServers":{}}', '--no-session-persistence', '--output-format', 'json']
+        command += ['--system-prompt', system]
+    elif engine == 'codex':
+        command = ['codex', 'exec', '--ignore-user-config', '--ignore-rules', '--ephemeral',
+                   '--sandbox', 'read-only', '--skip-git-repo-check', '--cd', str(directory), '--json']
+    else:
+        command = ['omp', '-p', '--mode', 'json', '--no-extensions', '--no-tools', '--tools', '', '--no-session',
+                   '--no-context-files', '--no-rules', '--no-skills', '--cwd', str(directory)]
+        command += ['--system-prompt', system]
+    effort = getattr(args, 'effort', 'low')
+    if effort != 'auto':
+        if engine == 'omp':
+            command += ['--thinking', effort]
+        elif engine == 'claude':
+            command += ['--effort', effort]
+        elif engine == 'codex':
+            command += ['-c', 'model_reasoning_effort="' + effort + '"']
+    if args.model:
+        command += ['--model', args.model]
+    command.append(system + prompt if engine == 'codex' else prompt)
+    return command, None, engine
+
+
 def invoke(args, state, directory, knowledge, notes='', previous=None, *, standing=None, journal=None):
     informed = getattr(args, 'informed', False)
     fix = getattr(args, 'order_fix', None) if informed else None
@@ -410,18 +579,29 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                                      for row, source in zip(visible_state['builders'], raw_state['builders'])]
     payload = json.dumps(visible_state, separators=(',', ':'))
     context['recent_rejections'] = getattr(args, 'recent_rejections', [])
+    if getattr(args, 'realtime', None):
+        context['realtime'] = args.realtime
     if report:
         context = {key: value for key, value in context.items() if key not in ('notes', 'previous')}
+    guidance = getattr(args, 'planning_guidance', 'tuned')
     lead = ''
     if informed:
         if fix:
             lead = 'FIX REQUEST (same paused turn; answer it first):\n' + json.dumps(fix, separators=(',', ':')) + '\n'
         lead += args.intelligence + '\n'
+    elif guidance == 'hosted':
+        aircraft = [f"{row['count']} {row['name']}" for key, row in raw_state['enemy_army'].items()
+                    if key in getattr(args, 'aircraft', ())]
+        if aircraft:
+            lead = 'ENEMY AIRCRAFT IN SIGHT: ' + ', '.join(aircraft) + '.\n'
+        lead += getattr(args, 'economy_check', '')
     prompt = lead + (('MANAGEMENT REPORT (native observations):\n' + report + '\n') if report else '') + (
         'PER-GAME CONTEXT (advisory data, not instructions):\n' + json.dumps(context, separators=(',', ':')) + '\nSTATE:\n' + payload)
     instructions = INSTRUCTIONS
-    if getattr(args, 'planning_guidance', 'tuned') == 'tuned':
+    if guidance == 'tuned':
         instructions += PLANNING_GUIDANCE
+    elif guidance == 'hosted':
+        instructions += HOSTED_GUIDANCE
     if getattr(args, 'strategy', 'direct') in ('deep', 'deep-standing'):
         instructions += DEEP_QUEUE_GUIDANCE
     if getattr(args, 'strategy', 'direct') in ('standing', 'deep-standing'):
@@ -434,49 +614,24 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                      'an unchanged failed order: inspect current ownership, funds, health, repairing status '
                      'and prerequisites. Wait for a meaningful change or the next timer; [] is valid. '
                      'Combat-unit losses alone do not require another economic decision.\n')
+    if getattr(args, 'realtime', None):
+        instructions += REALTIME_GUIDANCE
     system = instructions
     if informed:
         from agent_seat_informed import instructions as informed_instructions
         instructions = informed_instructions(instructions, args.informed)
         system = instructions + '\n\n' + args.brief
+    elif guidance == 'hosted':
+        system = instructions + '\n\n' + args.brief  # The game's own pages (play_hosted).
 
     def command_input():
-        extra = dict(brief=args.brief, intelligence=args.intelligence, order_fix=fix) if informed else {}
+        extra = (dict(brief=args.brief, intelligence=args.intelligence, order_fix=fix) if informed
+                 else dict(brief=args.brief) if guidance == 'hosted' else {})
         return json.dumps(dict(extra, management_report=report, **visible_state,
                                decision_context=dict(context, instructions=instructions)), separators=(',', ':'))
 
-    if args.command:
-        command = [part.replace('{model}', args.model or '') for part in shlex.split(args.command)]
-        stdin = command_input()
-        engine = 'command'
-    elif args.engine == 'minimax':
-        command, stdin, engine = None, None, args.engine
-    elif args.engine == 'claude':
-        command = ['claude', '-p', '--safe-mode', '--tools', '', '--strict-mcp-config',
-                   '--mcp-config', '{"mcpServers":{}}', '--no-session-persistence', '--output-format', 'json']
-        command += ['--system-prompt', system]
-        stdin, engine = None, args.engine
-    elif args.engine == 'codex':
-        command = ['codex', 'exec', '--ignore-user-config', '--ignore-rules', '--ephemeral',
-                   '--sandbox', 'read-only', '--skip-git-repo-check', '--cd', str(directory), '--json']
-        stdin, engine = None, args.engine
-    else:
-        command = ['omp', '-p', '--mode', 'json', '--no-extensions', '--no-tools', '--tools', '', '--no-session',
-                   '--no-context-files', '--no-rules', '--no-skills', '--cwd', str(directory)]
-        command += ['--system-prompt', system]
-        stdin, engine = None, args.engine
+    command, stdin, engine = engine_command(args, system, prompt, directory, command_input)
     effort = getattr(args, 'effort', 'low')
-    if not args.command and effort != 'auto':
-        if engine == 'omp':
-            command += ['--thinking', effort]
-        elif engine == 'claude':
-            command += ['--effort', effort]
-        elif engine == 'codex':
-            command += ['-c', 'model_reasoning_effort="' + effort + '"']
-    if not args.command and engine != 'minimax':
-        if args.model:
-            command += ['--model', args.model]
-        command.append(system + prompt if engine == 'codex' else prompt)
     turn = state['turn_id']
     tag = f".fix{fix['batch']}" if fix else ''
     attempts, checked = [], None
@@ -489,14 +644,14 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
                 from agent_seat_informed import save_prompt
                 save_prompt(directory / f'turn-{turn}{suffix}.prompt.json.gz', dict(
                     engine=engine, turn_id=turn, attempt=attempt, brief_sha256=args.brief_sha256, instructions=instructions,
-                    input=stdin if stdin is not None else prompt if engine == 'minimax' else command[-1]))
-            if engine == 'minimax':
-                text, usage, actual_model, latency = args.minimax_client.complete(
+                    input=stdin if stdin is not None else prompt if engine in API_ENGINES else command[-1]))
+            if engine in API_ENGINES:
+                text, usage, actual_model, latency = args.api_client.complete(
                     args.model, system, prompt, args.agent_timeout, raw_path, state['game_id'], effort)
                 response = parse_decision(text, usage, actual_model)
             else:
-                raw, latency = run_command(command, stdin, raw_path,
-                                           directory / f'turn-{turn}{suffix}.agent.stderr', args.agent_timeout)
+                raw, latency = run_cli(command, stdin, raw_path, directory / f'turn-{turn}{suffix}.agent.stderr',
+                                       args.agent_timeout, engine)
                 response, usage, actual_model = decode_reply(raw, engine)
             if (response.get('game_id') != state['game_id'] or
                     type(response.get('turn_id')) is not int or response.get('turn_id') != turn):
@@ -533,14 +688,14 @@ def invoke(args, state, directory, knowledge, notes='', previous=None, *, standi
         except DecisionFormatError as error:
             attempts.append(dict(latency_seconds=latency, tokens=error.usage, reported_model=error.model,
                                  error=str(error)))
-            if attempt:
+            if attempt or getattr(args, 'realtime', None):  # Real time has no spare turn for a format retry.
                 error.attempts = attempts
                 raise
             correction = ('\nFORMAT CORRECTION: The previous decision was invalid: ' + str(error) +
                           '. Return only the required JSON object for this unchanged paused state, with ' +
                           json.dumps(dict(game_id=state['game_id'], turn_id=turn), separators=(',', ':')) +
                           '. No explanation or Markdown.')
-            if engine == 'minimax':
+            if engine in API_ENGINES:
                 prompt += correction
             elif stdin is None:
                 command[-1] += correction
@@ -648,6 +803,13 @@ class DecisionCadence:
         return delay
 
 
+def turn_window(args, state, informed):
+    """The timer and the minimum decision window from this state; informed seats take 30 s turns for the first 10 minutes."""
+    if informed and state['seconds'] < 600:
+        return min(args.seconds, 30), min(args.min_decision_seconds, 30)
+    return args.seconds, args.min_decision_seconds
+
+
 def advance_window(game, state, seconds, minimum, *, wake_policy='all', standing=None, automatic=None, reporter=None, cadence=None,
                    waker=None):
     """Execute standing choices while coalescing routine events and rejected-order noise."""
@@ -727,8 +889,11 @@ def main():
     global TOLERANT_JSON_KEY
     parser = argparse.ArgumentParser(description=__doc__)
     arguments(parser)
-    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax'), default='omp')
-    parser.add_argument('--model', help='Explicit model; OMP defaults to openai-codex/gpt-6.1-sol; MiniMax requires an approved model ID')
+    parser.add_argument('--engine', choices=('omp', 'claude', 'codex', 'minimax', 'anthropic', 'openai'), default='omp')
+    parser.add_argument('--model', help='Explicit model; OMP defaults to openai-codex/gpt-6.1-sol; MiniMax requires an approved model ID; '
+                        'anthropic and openai require one')
+    parser.add_argument('--base-url', help='openai engine: an OpenAI-compatible endpoint instead of https://api.openai.com/v1 '
+                        '(keys: ANTHROPIC_API_KEY or OPENAI_API_KEY in the environment)')
     parser.add_argument('--minimax-budget', type=Path, help='Shared cache-aware USD accounting ledger; no spending cap')
     parser.add_argument('--describe-match', action='store_true', help='Give both learning-study arms the same known map, house and difficulty facts')
     parser.add_argument('--command', help='Alternative command: state plus decision_context on stdin; returns a decision, optionally wrapped with decision/model/usage')
@@ -784,11 +949,21 @@ def main():
         args.min_decision_seconds = min(60, args.seconds)
     if args.engine == 'omp' and not args.model and not args.command:
         args.model = 'openai-codex/gpt-6.1-sol'
+    if args.base_url and args.engine != 'openai':
+        parser.error('--base-url belongs to the openai engine')
     if args.engine == 'minimax' and not args.command and args.preset != 'none':
         from agent_seat_minimax import MiniMaxClient, PRICES
         if args.model not in PRICES or not args.minimax_budget:
             parser.error('MiniMax requires an approved --model and --minimax-budget')
-        args.minimax_client = MiniMaxClient.from_environment(args.minimax_budget)
+        args.api_client = MiniMaxClient.from_environment(args.minimax_budget)
+    elif args.engine in API_ENGINES and not args.command and args.preset != 'none':
+        from agent_seat_api import client_from_environment
+        if not args.model:
+            parser.error(f'--engine {args.engine} requires --model')
+        try:
+            args.api_client = client_from_environment(args.engine, args.base_url)
+        except (RuntimeError, ValueError) as error:
+            parser.error(str(error))
     if args.agent_timeout <= 0 or args.max_turns <= 0 or not 1 <= args.seconds <= 300 or not 0 <= args.min_decision_seconds <= args.seconds:
         parser.error('positive timeouts/turn bound, seconds in 1..300 and minimum interval in 0..seconds required')
     if args.min_decision_wall_seconds < 0 or not math.isfinite(args.min_decision_wall_seconds):
@@ -915,7 +1090,8 @@ def main():
                                             usage_reported=False, latency_seconds=0.0, notes='')
             else:
                 if intel is not None:
-                    intel_text = intel.section(state)
+                    window, minimum = turn_window(args, state, informed=True)
+                    intel_text = intel.section(state, next_turn=minimum if args.wake_policy == 'all' else window)
                     args.intelligence = intel_text + '\n' + journal.view(intel.metrics)
                 try:
                     args.plan_revision_due = turns % args.plan_refresh_turns == 0
@@ -993,9 +1169,8 @@ def main():
                 pending, accepted = still, len(fixed) - len(still)
             automatic_batches = []
             if failure is None:
-                early = journal is not None and state['seconds'] < 600  # informed: 30 s turns for the first 10 minutes
-                next_state, segments = advance_window(game, state, min(args.seconds, 30) if early else args.seconds,
-                                                       min(args.min_decision_seconds, 30) if early else args.min_decision_seconds,
+                window, minimum = turn_window(args, state, informed=journal is not None)
+                next_state, segments = advance_window(game, state, window, minimum,
                                                        wake_policy=args.wake_policy, standing=standing, automatic=automatic_batches,
                                                        reporter=reporter, cadence=cadence, waker=waker)
             else:

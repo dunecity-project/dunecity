@@ -25,6 +25,8 @@ external/
 docs/*
 !docs/handover/
 !docs/dune-bench/
+!docs/ai-models.md
+!docs/macos-read-me.txt
 !docs/workshop.md
 !docs/test-budget.md
 !docs/test-selection.md

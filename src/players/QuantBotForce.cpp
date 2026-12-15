@@ -24,6 +24,7 @@
 // are a vector in creation order with ordered member sets, and only integer arithmetic decides.
 
 #include "QuantBotInternal.h"
+#include <players/AgentSeat.h>
 #include <players/QuantBotMapScopePolicy.h>
 
 using QuantBotInternal::mobileCombatItem;
@@ -1125,7 +1126,7 @@ bool QuantBot::teamAttackReady() const {
                 if (availableUnits < bot->minWaveUnits()
                     || availableValue < std::max<int64_t>(bot->minWaveValue(), freshRequired)) return false;
             }
-            if (!exhausted && !bot->fighterOnly() && !bot->lightFirstOpening() && !bot->mcvRushFirstWaveActive() && house->getTechLevel() > 4
+            if (!exhausted && (!bot->fighterOnly() || AgentSeat::ownsBuild(bot)) && !bot->lightFirstOpening() && !bot->mcvRushFirstWaveActive() && house->getTechLevel() > 4
                 && (bot->difficulty != Difficulty::Medium || bot->initialItemCount[Structure_RepairYard] > 0)
                 && house->getNumItems(Structure_RepairYard) == 0) return false;
             break;

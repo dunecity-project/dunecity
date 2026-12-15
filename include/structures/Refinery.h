@@ -28,9 +28,11 @@ class Harvester;
 class TrackedUnit;
 class UnitBase;
 class Carryall;
+namespace AgentSeat { class Access; }
 
 class Refinery final : public StructureBase
 {
+    friend class AgentSeat::Access; // the agent seat's fleet audit reads the bays (AgentSeat.cpp)
 public:
     explicit Refinery(House* newOwner, int newItemID = Structure_Refinery);
     explicit Refinery(InputStream& stream, int newItemID = Structure_Refinery);

@@ -10,10 +10,10 @@
 #
 # New features are part of the game, not a separate mod (Stefan: "i just want it as a
 # feature, not a mod"). Garrisoning and Capturing uses the normal default-on Dune City menu option.
-# Only DEV_SWITCHES are forced on in this copy's shipped defaults, then the app is re-signed.
+# Force DEV_SWITCHES in an offline-only copy. The shipped defaults identify online rooms.
 # Each temporary copy gets one local copy-time/source version in its resource and plist;
 # build-int and official package identities are never changed.
-# The game reseeds those defaults at launch; the script keeps built-in Dune City active.
+# The script keeps built-in Dune City active.
 #
 #   AGENT_OWNER=FRAMEWORK:SESSION:AGENT scripts/air-dev-install.sh [--no-build|--swap-staged] [--wait] [--switch NAME]...
 #
@@ -79,7 +79,8 @@ select_air_transport() {
 prepare_dev_app() {
     local source=$1 app=$2 sha=$3; shift 3
     ditto "$source" "$app"
-    local defaults="$app/Contents/Resources/config/QuantBot Config.ini.default"
+    local defaults="$app/Contents/Resources/config/air-dev-quantbot.ini"
+    cp "$app/Contents/Resources/config/QuantBot Config.ini.default" "$defaults"
     local key
     for key in "$@"; do
         grep -q "^$key=" "$defaults" || { echo "unknown switch $key" >&2; exit 1; }
@@ -169,7 +170,7 @@ elif ((!swap)); then
 fi
 
 if ((!swap)); then
-    # Turn the switches on in a copy's shipped defaults; build-int stays the tested default.
+    # Keep both build-int and the installed online rules unchanged.
     work=$(mktemp -d /private/tmp/dunecity-air-dev.XXXXXX)
     trap 'rm -rf "$work"' EXIT
     copy_dev_app "$BIN/dunecity.app" "$work" "$sha" "$HOST" "$dest" "${switches[@]+"${switches[@]}"}"

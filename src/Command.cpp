@@ -773,8 +773,10 @@ case CMD_INFANTRY_CAPTURE: {
             if(!mayActOnObject(playerID, commandID, parameter[0], pConstYard)) {
                 return;
             }
-            // Coordinates arrive as Uint32; a plot off the map is refused by the plot check.
-            pConstYard->doReservePlacement(parameter[1], static_cast<int>(parameter[2]), static_cast<int>(parameter[3]));
+            // Coordinates arrive as Uint32; a plot off the map is refused by the plot check. The
+            // owner's Concrete first switch, the same on every peer, plans the slabs it lacks first.
+            pConstYard->doReservePlacement(parameter[1], static_cast<int>(parameter[2]), static_cast<int>(parameter[3]),
+                pConstYard->getOwner()->isConcreteFirstEnabled());
         } break;
 
         case CMD_BUILDER_CANCEL_RESERVATION: {
@@ -986,6 +988,16 @@ case CMD_INFANTRY_CAPTURE: {
             if (!issuer || !issuer->getHouse()) return;
             auto* house = currentGame->getHouse(issuer->getHouse()->getHouseID());
             if (house) house->setRepairReturnEnabled(parameter[0] != 0);
+        } break;
+
+        case CMD_HOUSE_CONCRETE_FIRST: {
+            // The issuer's own house, like Return units: no object is named, so no player can
+            // switch another house's planning.
+            if (parameter.size() != 1 || parameter[0] > 1) return;
+            const auto* issuer = currentGame->getPlayerByID(playerID);
+            if (!issuer || !issuer->getHouse()) return;
+            auto* house = currentGame->getHouse(issuer->getHouse()->getHouseID());
+            if (house) house->setConcreteFirstEnabled(parameter[0] != 0);
         } break;
 
         case CMD_AI_SUPPORT_ROLE: {

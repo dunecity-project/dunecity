@@ -129,4 +129,15 @@ void PlayerFactory::registerAllPlayers() {
             return bot;
         },
         "QuantBot", "Easiest", AIRole::Both);
+
+    // Agent profiles (players/AgentSeat.h): one entry per [Agent <id>] of Dune City Agents.ini,
+    // named by its label: a QuantBot Hard whose building a model plays while the game runs.
+    // Appended after every lobby index and local-only, so network lobbies never send one and
+    // NETWORK_PROTOCOL_VERSION is unchanged. The class string is "llmAgent:<id>".
+    for(const auto& profile : AgentSeat::profiles()) {
+        playerDataList.emplace_back(AgentSeat::playerClass(profile.id), profile.label,
+            [](House* house, const std::string& playername) { return std::make_unique<QuantBot>(house, playername, QuantBot::Difficulty::Hard, AIRole::Both); },
+            [](InputStream& inputStream, House* house) { return std::make_unique<QuantBot>(inputStream, house); },
+            profile.label, "", AIRole::Both, true);
+    }
 }

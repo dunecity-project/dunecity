@@ -30,7 +30,7 @@ watch_publication() {
         for ID in $(gh run list --repo "$REPO" --workflow "$WORKFLOW" --event workflow_run --limit 200 --json databaseId,createdAt --jq ".[] | select(.createdAt >= \"$SINCE\") | .databaseId"); do
             JOB=$(gh run view "$ID" --repo "$REPO" --json jobs --jq '.jobs[] | select(.name == "select" and .conclusion == "success") | .databaseId')
             [ -n "$JOB" ] || continue
-            if gh api "repos/$REPO/actions/jobs/$JOB/logs" | grep -Eq "(^|[[:space:]])tag=${TAG//./[.]}([[:space:]]|$)"; then
+            if gh api --allow-escape-sequences "repos/$REPO/actions/jobs/$JOB/logs" | grep -Eq "(^|[[:space:]])tag=${TAG//./[.]}([[:space:]]|$)"; then
                 gh run watch "$ID" --repo "$REPO" --exit-status
                 FOUND=$ID
                 break

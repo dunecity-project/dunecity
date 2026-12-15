@@ -407,7 +407,8 @@ void DirectRoomTransport::handleSessionResult(const BoundedHttpClient::Result& r
         return;
     }
     if(!response.ok) {
-        finish(RoomRelay::Close::Unauthorized, response.errorMessage);
+        finish(RoomRelay::Close::Unauthorized, response.errorCode == "name_taken"
+            ? "That name is in use. Change your player name above and try again." : response.errorMessage);
         return;
     }
 

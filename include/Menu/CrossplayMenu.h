@@ -69,7 +69,11 @@ private:
         Finished        ///< the session ended; the reason is on screen
     };
 
+    enum class Page { Public, Private, Create };
+    Page page = Page::Public;
+    void selectPage(Page next);
     void refreshDirectory();
+    void initializeControls();
     void layoutControls();
     void onHostCustomGame();
     void onHostRandomSkirmish();
@@ -108,6 +112,7 @@ private:
     ChangeEventList preparedPlayers;
     bool allowLateJoin = true, joiningRunning = false, joiningAsSpectator = false;
     std::string joinTicket;
+    std::string watchRoom, sessionName;
     bool joinPollPending = false;
     Uint32 nextJoinPoll = 0, joinRequestDeadline = 0;
     bool autoHostRequested = false;
@@ -141,7 +146,6 @@ private:
     bool chatPending = false;
     bool visibilityPending = false;
     bool publicRoom = true;
-    bool showPrivateJoin = false;
     std::vector<std::string> chatLines;
     bool directoryPending = false;
     unsigned nextDirectoryPage = 0;
@@ -150,49 +154,41 @@ private:
     AdmissionResponse   grantedRoom;
 
     StaticContainer windowWidget;
-    VBox            mainVBox;
+    StaticContainer publicPane, privatePane, createPane;
+    TextButton      publicButton, createButton, applyNameButton;
+    Label           createLabel;
     Label           captionLabel;
 
-    HBox            playerNameHBox;
     Label           playerNameLabel;
-    Label           playerNameValue;
+    TextBox         playerNameValue;
     Label           chatTitle;
     TextButton      privateInviteButton;
     Label           chatLabel;
     TextView        chatHistory;
     Label           waitingLabel;
     TextView        waitingNames;
-    HBox            chatInputHBox;
     TextBox         chatInput;
     TextButton      chatSendButton;
-    HBox            visibilityHBox;
-    Label           visibilityLabel;
     DropDownBox     visibilityChoice;
-    HBox            directoryHBox;
     Label           directoryLabel;
     TextButton      refreshGamesButton;
     TextButton      moreGamesButton;
-    HBox            joinPublicHBox;
     TextButton      joinPublicButton;
     ListBox         publicGameList;
 
     Label           statusLabel;
     TextProgressBar joinProgress;
     Label           roomCodeLabel;
-    HBox            roomCodeHBox;
     TextButton      copyCodeButton;
 
-    HBox            hostHBox;
     TextButton      hostCustomGameButton;
     TextButton      hostRandomSkirmishButton;
     TextButton      hostCoopButton;
 
-    HBox            joinHBox;
     Label           joinLabel;
     TextBox         joinCodeTextBox;
     TextButton      joinButton;
 
-    HBox            buttonHBox;
     TextButton      backButton;
 };
 

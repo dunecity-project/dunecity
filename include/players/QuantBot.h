@@ -32,6 +32,7 @@
 #include <units/MCV.h>
 class Harvester;
 class ZoneStructure;
+namespace AgentSeat { class Access; }
 #include <players/QuantBotConfig.h>
 #include <players/QuantBotKnowledge.h>
 #include <players/QuantBotCityCampaignPolicy.h>
@@ -1706,6 +1707,7 @@ private:
     /// Object visibility also encodes deployment/cloaking, not current tile sight.
     bool currentlyObserves(const ObjectBase* object, int team, bool requireCurrent = false) const;
     friend class QuantBotMissionAuthority;
+    friend class AgentSeat::Access; // an agent seat directs its QuantBot's army (AgentSeat.cpp)
     const QuantBotKnowledge::Team& knownEnemyKnowledge() const;
     static Coord knownObjectivePoint(const QuantBotKnowledge::Contact& contact, Coord from);
     bool knownObjectiveReachable(const UnitBase* unit, const QuantBotKnowledge::Contact& contact) const;

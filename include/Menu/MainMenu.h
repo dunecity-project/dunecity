@@ -71,6 +71,7 @@ private:
     PictureLabel buttonBorder;
 
     TextButton      customButton, randomSkirmishButton, civWarsButton, onlineButton, loadButton;
+    TextButton      aiButton;       ///< Connect Your AI: the AI Models screen (agent seat builds only).
     TextButton      campaignButton;
     TextButton      duneCityCampaignButton; ///< The ten-mission DuneCity campaign (misc/DuneCityCampaign.h).
     TextButton      modesButton;

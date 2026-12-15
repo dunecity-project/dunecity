@@ -41,6 +41,9 @@
 #include <structures/StarPort.h>
 #include <structures/ChaosFactory.h>
 #include <structures/ConstructionYard.h>
+#include <Command.h>
+#include <CommandManager.h>
+#include <players/HumanPlayer.h>
 #include <algorithm>
 #include <sstream>
 #include <vector>
@@ -171,6 +174,16 @@ BuilderList::BuilderList(Uint32 builderObjectID) {
                 Point(Layout::BodyWidth, Layout::OrderButtonHeight));
     orderButton.setOnClick(std::bind(&BuilderList::onOrder, this));
     orderButton.setText(_("Order"));
+    // Construction Yards: the house's Concrete first switch (House::isConcreteFirstEnabled) in
+    // the Order button's place. The click is an ordinary command, so it takes effect a few
+    // cycles later on every peer and in replays.
+    addWidget(&concreteButton,
+                Point(Layout::BodyLeft, Layout::ArrowButtonHeight + 2*Layout::Spacing),
+                Point(Layout::BodyWidth, Layout::OrderButtonHeight));
+    concreteButton.setOnClick(std::bind(&BuilderList::onConcreteFirst, this));
+    concreteButton.setText(_("Concrete first on"));
+    concreteButton.setTooltipText(_("On: each building you plan gets concrete slabs planned under it first, so it is placed at full health. Off: it goes straight onto the ground."));
+    concreteButton.setVisible(false);
     const auto* builder = dynamic_cast<const BuilderBase*>(currentGame->getObjectManager().getObject(builderObjectID));
     if(builder && ModManager::instance().isTornieFamilyContentActive()
        && (builder->getItemID() == Structure_Barracks || builder->getItemID() == Structure_WOR
@@ -198,6 +211,7 @@ BuilderList::BuilderList(Uint32 builderObjectID) {
     pAlreadyBuiltTextTexture = createFittedOverlayText(_("ALREADY\nBUILT"));
     pPlaceItTextTexture = createFittedOverlayText(_("PLACE IT"));
     pBlockedTextTexture = createFittedOverlayText(_("BLOCKED"));
+    pConcreteTextTexture = createFittedOverlayText(_("CONCRETE"));
     pPlacingTextTexture = createFittedOverlayText(_("PLACING"));
     pPlanningTextTexture = createFittedOverlayText(_("PLANNING"));
     pOnHoldTextTexture = createFittedOverlayText(_("ON HOLD"));
@@ -378,6 +392,18 @@ void BuilderList::draw(Point position) {
         } else {
             orderButton.setVisible(false);
         }
+        // Only planned buildings get their concrete first, so the switch shows where concrete
+        // is required and buildings are planned.
+        const auto& rules = currentGame->getGameInitSettings().getGameOptions();
+        const auto* pYard = dynamic_cast<const ConstructionYard*>(pBuilder);
+        const bool concreteSwitch = pYard != nullptr && rules.concreteRequired && rules.planBuildingSites;
+        concreteButton.setVisible(concreteSwitch);
+        if(concreteSwitch) {
+            const House* owner = pYard->getOwner();
+            concreteButton.setEnabled(owner == pLocalHouse && pLocalPlayer != nullptr && !currentGame->isObserving());
+            const std::string text = owner->isConcreteFirstEnabled() ? _("Concrete first on") : _("Concrete first off");
+            if(concreteButton.getText() != text) concreteButton.setText(text);
+        }
 
         const int numItems = static_cast<int>(pBuilder->getBuildList().size());
         const int numSlots = getNumButtons(height);
@@ -488,6 +514,9 @@ void BuilderList::draw(Point position) {
                 } else if(pBuilder->mayPlaceByHand()) {
                     // A planned plot blocked by units: it waits, or the player places it elsewhere.
                     drawCentered(pBlockedTextTexture.get());
+                } else if(pYard != nullptr && pYard->isAwaitingFoundation()) {
+                    // Finished; another yard still lays the concrete planned under its plot.
+                    drawCentered(pConcreteTextTexture.get());
                 } else if(planningSelected) {
                     drawCentered(pPlanningTextTexture.get());
                 } else if(pBuilder->isOnHold()) {
@@ -552,6 +581,8 @@ void BuilderList::draw(Point position) {
 }
 
 void BuilderList::drawOverlay(Point position) {
+    // The Concrete first switch's tooltip; the grid's own follows.
+    StaticContainer::drawOverlay(position);
     if(SDL_GetTicks() - lastMouseMovement <= 800) return;
 
     // Draw tooltip
@@ -601,6 +632,9 @@ void BuilderList::resize(Uint32 width, Uint32 height) {
     setWidgetGeometry(  &orderButton,
                         Point(Layout::BodyLeft, realHeight - Layout::OrderButtonHeight + 2),
                         Point(Layout::BodyWidth, Layout::OrderButtonHeight));
+    setWidgetGeometry(  &concreteButton,
+                        Point(Layout::BodyLeft, realHeight - Layout::OrderButtonHeight + 2),
+                        Point(Layout::BodyWidth, Layout::OrderButtonHeight));
 
     StaticContainer::resize(width,height);
 
@@ -628,6 +662,15 @@ void BuilderList::onOrder() {
     if(pStarport) {
         pStarport->handlePlaceOrderClick();
     }
+}
+
+void BuilderList::onConcreteFirst() {
+    const auto* pYard = dynamic_cast<const ConstructionYard*>(currentGame->getObjectManager().getObject(builderObjectID));
+    if(pYard == nullptr || pLocalPlayer == nullptr || pYard->getOwner() != pLocalHouse) {
+        return;
+    }
+    currentGame->getCommandManager().addCommand(Command(pLocalPlayer->getPlayerID(), CMD_HOUSE_CONCRETE_FIRST,
+        pLocalHouse->isConcreteFirstEnabled() ? 0u : 1u));
 }
 
 int BuilderList::getNumButtons(int height) {

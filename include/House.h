@@ -98,6 +98,12 @@ public:
     /// only matters where the match rule Manual Carryall Drops allows the flight at all.
     bool isRepairReturnEnabled() const { return repairReturnEnabled; }
     void setRepairReturnEnabled(bool enabled) { repairReturnEnabled = enabled; }
+    /// The Construction Yard side panel's "Concrete first" switch (CMD_HOUSE_CONCRETE_FIRST). On:
+    /// with concrete required, each building the house plans gets the concrete slabs its plot
+    /// still lacks planned right before it, so it is placed at full health. Off: it is planned
+    /// alone. One switch for the house, because its plans run through all of its yards.
+    bool isConcreteFirstEnabled() const { return concreteFirstEnabled; }
+    void setConcreteFirstEnabled(bool enabled) { concreteFirstEnabled = enabled; }
     /// Bombs of enemy city airplanes on this house's buildings, and the Rocket Turrets its
     /// QuantBot ordered in answer (AirRaidTurrets, QuantBotAirDefencePolicy.h). Deterministic
     /// simulation state: the bomb's impact writes the hits (Bullet.cpp), QuantBot the orders.
@@ -359,6 +365,15 @@ public:
                        const QuantBotMissionAuthority::Origin& origin = QuantBotMissionAuthority::Origin());
     void freeHarvester(const Coord& coord) { freeHarvester(coord.x, coord.y); };
     StructureBase* placeStructure(Uint32 builderID, int itemID, int xPos, int yPos, bool byScenario = false, bool bForcePlacing = false, int productionHouseID = HOUSE_INVALID);
+    /// A tile on the sand side of one of this house's planned Refineries, plans at except aside: its
+    /// harvesters' way into the desert, which placeStructure keeps free of roads and of city frontage.
+    bool plannedRefinerySandFrontage(int x, int y, std::initializer_list<Coord> except = {}) const;
+    /// placeStructure's city rule for an AI house's Refinery at x,y while the city simulation runs: a
+    /// tile beside it, off its own and the planned Refineries' sand sides, is road or free city ground
+    /// (RefineryPlacement::cityFrontage). Every other item and house passes. ignoreUnits judges the
+    /// ground as a planner does, units being transient traffic; replacing treats a plan there as gone.
+    bool refineryKeepsCityFrontage(int itemID, int x, int y, bool ignoreUnits = false,
+                                   Coord replacing = Coord::Invalid()) const;
     UnitBase* createUnit(int itemID, bool byScenario = false, int productionHouseID = HOUSE_INVALID);
     UnitBase* placeUnit(int itemID, int xPos, int yPos, bool byScenario = false);
 
@@ -384,6 +399,7 @@ public:
 protected:
     bool autoRepairEnabled = false;
     bool repairReturnEnabled = true;   ///< saved from SAVEGAMEVERSION_REPAIR_RETURN; on is the behaviour before it
+    bool concreteFirstEnabled = true;  ///< saved from SAVEGAMEVERSION_CONCRETE_FIRST; an older save loads it on
     QuantBotAirDefencePolicy::RaidRecord airRaid;   ///< saved from SAVEGAMEVERSION_AIR_RAID_RECORD; an older save has none
     void decrementHarvesters(int itemID);
 

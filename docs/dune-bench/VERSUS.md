@@ -17,12 +17,12 @@ QuantBot's builder. It does not claim to measure general RTS skill.
 
 ## Mechanics and authority
 
-Before two-seat support, `scenarios/harness/agent-seat.inc` had one static `seatHouse`, one
+Before two-seat support, the seat (then `scenarios/harness/agent-seat.inc`) had one static `seatHouse`, one
 set of payment, combat and report counters, and one `Session`. Every order used
 `pLocalPlayer` and required its local human house. Its `game_id`, turn receipts,
-advance loop, pause, alerts and native victory flag all assumed one seat. `agent-seat-hooks.h` is only
-compiled into the private probe; no change enters the shipped game, save format or
-network protocol.
+advance loop, pause, alerts and native victory flag all assumed one seat. The seat now lives in
+`src/players/AgentSeat.cpp`; its hooks (`include/players/AgentSeat.h`) return at once while no seat
+is registered, and no change enters the save format or network protocol.
 
 The versus probe registers one seat per house, with separate audit state, remembered
 observations, notes, plans, reports, ownership checks and command actor. Hooks route

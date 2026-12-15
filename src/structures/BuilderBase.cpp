@@ -1,5 +1,6 @@
 #include <dunecity/CityFactionPolicy.h>
 #include <players/AIDecisionLog.h>
+#include <players/AgentSeat.h>
 /*
  *  This file is part of Dune Legacy.
  *
@@ -158,6 +159,15 @@ static bool savegameHasPlanOrder() {
         && (currentGame == nullptr || currentGame->getLoadedSavegameVersion() >= kPlanOrderSaveVersion);
 }
 
+// SAVEGAMEVERSION_CONCRETE_FIRST links each slab Concrete first planned to its building.
+// Older saves load it as 0: an ordinary planned slab.
+static constexpr bool kSavesFoundationFor = SAVEGAMEVERSION >= SAVEGAMEVERSION_CONCRETE_FIRST;
+
+static bool savegameHasFoundationFor() {
+    return kSavesFoundationFor
+        && (currentGame == nullptr || currentGame->getLoadedSavegameVersion() >= SAVEGAMEVERSION_CONCRETE_FIRST);
+}
+
 void ProductionQueueItem::save(OutputStream& stream) const {
     stream.writeUint32(itemID);
     stream.writeUint32(price);
@@ -172,6 +182,9 @@ void ProductionQueueItem::save(OutputStream& stream) const {
     }
     if(kSavesPlanOrder) {
         stream.writeUint32(planOrder);
+    }
+    if(kSavesFoundationFor) {
+        stream.writeUint32(foundationFor);
     }
 }
 
@@ -189,6 +202,7 @@ void ProductionQueueItem::load(InputStream& stream) {
     if(savegameHasPlanOrder()) {
         planOrder = stream.readUint32();
     }
+    foundationFor = savegameHasFoundationFor() ? stream.readUint32() : 0;
 }
 
 BuilderBase::BuilderBase(House* newOwner) : StructureBase(newOwner) {
@@ -491,6 +505,7 @@ void BuilderBase::updateProductionProgress() {
                 }*/
 
             }
+            AgentSeat::productionPaid(this, (productionProgress - oldProgress).toDouble());
             if(currentProducedItem == Structure_RepairYard && AITelemetry::log().repairActive())
                 AITelemetry::log().repairCapitalPaid(owner->getHouseID(), (productionProgress - oldProgress).getRawValue());
             if (AITelemetry::log().enabled() && (currentProducedItem == Structure_WindTrap || currentProducedItem == Structure_NuclearPlant
@@ -1011,6 +1026,7 @@ bool BuilderBase::update() {
 
                     // inform owner of its new unit
                     newUnit->getOwner()->informWasBuilt(newUnit);
+                    AgentSeat::produced(this, newUnit, builtItemID);
                     ++placed;
                     AITelemetry::log().write(currentGame->getGameCycleCount(), owner->getHouseID(), -1, "unit_produced",
                         AITelemetry::Record().set("builder", getObjectID()).set("item", finishedItemID)
@@ -1045,6 +1061,7 @@ bool BuilderBase::update() {
     }
 
     if(upgrading == true) {
+        const auto seatUpgradeBefore = upgradeProgress;
         FixPoint totalUpgradePrice = getUpgradeCost();
         // The price is paid in equal per-tick shares over the nominal upgrade time.
         const FixPoint totalUpgradeGameTicks = 30 * 100 / 5;
@@ -1069,6 +1086,7 @@ bool BuilderBase::update() {
             upgradeProgressFromStartingCredits += payment.fromStarting;
         }
 
+        AgentSeat::buildingPaid(this, (upgradeProgress - seatUpgradeBefore).toDouble());
         if(upgradeProgress >= totalUpgradePrice) {
             upgrading = false;
             curUpgradeLev++;

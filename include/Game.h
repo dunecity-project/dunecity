@@ -93,6 +93,7 @@ class MetaServerClient;
 
 
 namespace CursorAppearance { enum class Action; }
+namespace AgentSeat { class Access; }
 
 class Game
 {
@@ -137,6 +138,7 @@ public:
 
 
     friend class INIMapLoader; // loading INI Maps is done with a INIMapLoader helper object
+    friend class AgentSeat::Access; // the agent seat reads the game's state (AgentSeat.cpp)
 
 
     /**
