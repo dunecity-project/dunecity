@@ -16,6 +16,7 @@
  */
 
 #include <players/QuantBotConfig.h>
+#include <config.h>
 #include <players/CityLessonsPolicy.h>
 #include <players/CityExpansionPolicy.h>
 #include <players/QuantBotCoreDefencePolicy.h>
@@ -1304,7 +1305,8 @@ bool QuantBotConfig::load(const std::string& filepath) {
         const bool familyBundle = mods.isTornieFamilyContentActive()
             && (folder == std::filesystem::path(mods.getModPath(mods.getContentBase(mods.getActiveModName())))
                 || folder == std::filesystem::path(mods.getModPath("vanilla")));
-        const bool readOnly = immutable || familyBundle;
+        const bool readOnly = immutable || familyBundle || pNetworkManager
+            || std::filesystem::path(filepath).filename() == "air-dev-quantbot.ini";
         // Try to load from user directory, create defaults if not found
         if (!existsFile(filepath)) {
             SDL_Log("QuantBot config not found: %s", filepath.c_str());
@@ -1915,6 +1917,23 @@ static std::optional<QuantBotConfig> g_quantBotConfig;
 static std::string g_quantBotConfigPath;
 static std::string g_quantBotConfigRevision;
 static bool g_quantBotConfigInvalidated = false;
+static bool g_quantBotNetworked = false;
+
+static std::string runtimeQuantBotPath() {
+    const auto& mods = ModManager::instance();
+    if (mods.isInitialized()) {
+        // The online fingerprint covers the active mod, not the legacy user INI.
+        if (pNetworkManager) return mods.getActiveQuantBotConfigPath();
+#if !DUNECITY_RELEASE_BUILD
+        const auto path = getDuneLegacyDataDir() + "/config/air-dev-quantbot.ini";
+        if (existsFile(path)) {
+            const auto owner = mods.getRulesOwner(mods.getActiveModName());
+            if (owner == "dunecity" || owner == "vanilla") return path;
+        }
+#endif
+    }
+    return getQuantBotConfigFilepath();
+}
 
 static void loadQuantBotConfig(std::string path) {
     g_quantBotConfigInvalidated = true;
@@ -1927,6 +1946,8 @@ static void loadQuantBotConfig(std::string path) {
         g_quantBotConfig.emplace();
         g_quantBotConfig->load(path);
     }
+    g_quantBotNetworked = static_cast<bool>(pNetworkManager);
+    SDL_Log("Config file: %s", path.c_str());
     g_quantBotConfig->logSettings();
     g_quantBotConfigPath = std::move(path);
     g_quantBotConfigInvalidated = false;
@@ -1937,15 +1958,15 @@ void invalidateQuantBotConfig() {
 }
 
 QuantBotConfig& getQuantBotConfig() {
-    if (!g_quantBotConfig || g_quantBotConfigInvalidated) {
-        loadQuantBotConfig(getQuantBotConfigFilepath());
+    if (!g_quantBotConfig || g_quantBotConfigInvalidated || g_quantBotNetworked != static_cast<bool>(pNetworkManager)) {
+        loadQuantBotConfig(runtimeQuantBotPath());
         g_quantBotConfigRevision.clear();
     }
     return *g_quantBotConfig;
 }
 
 void refreshQuantBotConfig(const std::string& revisionHash) {
-    auto path = getQuantBotConfigFilepath();
+    auto path = runtimeQuantBotPath();
     if (!g_quantBotConfig || g_quantBotConfigInvalidated || g_quantBotConfigPath != path
         || (!g_quantBotConfigRevision.empty() && g_quantBotConfigRevision != revisionHash)) {
         // Start from constructor defaults: a legacy INI without GrowRelease must not inherit
@@ -2055,7 +2076,6 @@ std::string getObjectDataHash() {
 
 void QuantBotConfig::logSettings() const {
     SDL_Log("==================== QUANTBOT CONFIGURATION ====================");
-    SDL_Log("Config file: %s", getQuantBotConfigFilepath().c_str());
     SDL_Log("%s", "");
     
     SDL_Log("=== DIFFICULTY SETTINGS ===");

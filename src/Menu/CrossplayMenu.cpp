@@ -31,6 +31,7 @@
 #include <FileClasses/TextManager.h>
 
 #include <GUI/MsgBox.h>
+#include <FileClasses/INIFile.h>
 
 #include <Network/DirectPeerConnection.h>
 #include <Network/DirectRoomTransport.h>
@@ -85,6 +86,19 @@ CrossplayMenu::CrossplayMenu() : MenuBase() {
     captionLabel.setAlignment(Alignment_HCenter);
     playerNameLabel.setText(_("Player name"));
     playerNameValue.setText(settings.general.playerName);
+    playerNameValue.setMaximumTextLength(MAX_PLAYERNAMELENGHT);
+    playerNameValue.setOnTextChange([this](bool interactive) { if(interactive) refreshControls(); });
+    playerNameValue.setOnReturn([this]() { validatePlayerName(); });
+    applyNameButton.setText(_("Apply"));
+    applyNameButton.setOnClick([this]() { validatePlayerName(); });
+    publicButton.setText(_("Public games"));
+    privateInviteButton.setText(_("Private invite"));
+    createButton.setText(_("Create game"));
+    for(auto* button : {&publicButton, &privateInviteButton, &createButton}) button->setToggleButton(true);
+    publicButton.setOnClick([this]() { selectPage(Page::Public); });
+    privateInviteButton.setOnClick([this]() { selectPage(Page::Private); });
+    createButton.setOnClick([this]() { selectPage(Page::Create); });
+    createLabel.setText(_("What would you like to host?"));
     chatTitle.setText(_("Public chat"));
     chatTitle.setTextFontSize(18);
     chatLabel.setTextFontSize(12);
@@ -101,7 +115,7 @@ CrossplayMenu::CrossplayMenu() : MenuBase() {
         modFilter.addEntry(availableMods[i].displayName, static_cast<int>(i));
     modFilter.setSelectedItem(0);
     modFilter.setOnSelectionChange([this](bool interactive) { if(interactive) refreshDirectory(); });
-    waitingLabel.setText(_("Players waiting"));
+    waitingLabel.setText(_("In chat"));
     waitingLabel.setTextFontSize(14);
     waitingNames.setText(_("Connecting..."));
     waitingNames.setTextFontSize(12);
@@ -109,14 +123,16 @@ CrossplayMenu::CrossplayMenu() : MenuBase() {
     refreshGamesButton.setOnClick([this]() { refreshPublicGames(); });
     moreGamesButton.setText(_("More"));
     moreGamesButton.setOnClick([this]() { refreshPublicGames(nextDirectoryPage); });
-    publicGameList.setOnSelectionChange([this](bool) { refreshControls(); });
+    publicGameList.setOnSelectionChange([this](bool interactive) {
+        if(interactive) setStatus("");
+        refreshControls();
+    });
     publicGameList.setOnDoubleClick([this]() { joinPublicGame(); });
-    joinPublicButton.setText(_("Join selected game"));
     joinPublicButton.setOnClick([this]() { joinPublicGame(); });
-    joinLabel.setText(_("Invite code"));
+    joinLabel.setText(_("Enter the invite code from the host."));
     joinCodeTextBox.setMaximumTextLength(16);
     joinCodeTextBox.setOnReturn([this]() { onJoin(); });
-    joinButton.setText(_("Join code"));
+    joinButton.setText(_("Join private game"));
     joinButton.setOnClick([this]() { onJoin(); });
     hostCustomGameButton.setText(_("Create Custom Game"));
     hostCustomGameButton.setOnClick([this]() { onHostCustomGame(); });
@@ -143,13 +159,13 @@ CrossplayMenu::CrossplayMenu() : MenuBase() {
     statusLabel.setTextFontSize(12);
     preparedSummary.setTextFontSize(14);
     selectedGameDetails.setTextFontSize(12);
-    showPrivateJoin = true;
     layoutControls();
+    selectPage(Page::Public);
     if(settings.network.activeDirectEndpoint().empty() || !isDirectPeerConnectionAvailable()) {
         setStatus(_("Online play is unavailable in this build."));
         chatLabel.setText(_("Public chat is unavailable."));
         stage = Stage::Finished;
-    } else setStatus(_("Join a game, enter an invite code, or create your own."));
+    }
     refreshControls();
     if(stage == Stage::Choosing) refreshPublicGames();
 }
@@ -184,39 +200,50 @@ void CrossplayMenu::layoutControls() {
     // top-left and bottom-left corners: the controls in those rows start beside them.
     const int crestX = MenuTheme::isDesertUISkin() ? std::max(x, 11 + 53 + 6) : x;
     place(&playerNameLabel,crestX,49,95,24);
-    place(&playerNameValue,crestX+100,49,220,26);
+    const int chatWidth = std::clamp(w / 3, 220, 420);
+    const int leftWidth = w - chatWidth - 16;
+    const int nameWidth = std::min(280, leftWidth - 180 - (crestX-x));
+    place(&playerNameValue,crestX+100,48,nameWidth,28);
+    place(&applyNameButton,crestX+nameWidth+106,48,74,28);
     if(preparedGame) {
         place(&preparedSummary,x+20,110,w-40,150);
         place(&refreshGamesButton,x+20,280,160,30);
         refreshGamesButton.setText(_("Retry connection"));
         refreshGamesButton.setOnClick([this]() { if(stage == Stage::Choosing) beginAdmission(true); });
     } else {
-        const int chatWidth = std::clamp(w / 3, 220, 420);
-        const int leftWidth = w - chatWidth - 16;
         const int chatX = x + leftWidth + 16;
-        place(&modeFilter,x,88,150,28);
-        place(&modFilter,x+160,88,leftWidth-160,28);
-        place(&directoryLabel,x,120,leftWidth-170,26);
-        place(&refreshGamesButton,x+leftWidth-165,120,85,26);
-        place(&moreGamesButton,x+leftWidth-75,120,75,26);
-        place(&publicGameList,x,150,leftWidth,h-406);
-        place(&selectedGameDetails,x,h-252,leftWidth,40);
-        place(&joinLabel,x,h-208,95,26);
-        place(&joinPublicButton,x+leftWidth-130,h-208,130,28);
-        place(&joinCodeTextBox,x,h-172,leftWidth-130,28);
-        place(&joinButton,x+leftWidth-125,h-172,125,28);
+        const int tab = (leftWidth-12)/3;
+        place(&publicButton,x,88,tab,30);
+        place(&privateInviteButton,x+tab+6,88,tab,30);
+        place(&createButton,x+2*tab+12,88,leftWidth-2*tab-12,30);
+        const int paneHeight = h-204;
+        for(auto* pane : {&publicPane, &privatePane, &createPane}) place(pane,x,130,leftWidth,paneHeight);
+
+        publicPane.addWidget(&modeFilter,Point(0,0),Point(150,28));
+        publicPane.addWidget(&modFilter,Point(158,0),Point(leftWidth-158,28));
+        publicPane.addWidget(&directoryLabel,Point(0,34),Point(leftWidth-158,26));
+        publicPane.addWidget(&refreshGamesButton,Point(leftWidth-154,34),Point(84,26));
+        publicPane.addWidget(&moreGamesButton,Point(leftWidth-64,34),Point(64,26));
+        publicPane.addWidget(&publicGameList,Point(0,65),Point(leftWidth,paneHeight-151));
+        publicPane.addWidget(&selectedGameDetails,Point(0,paneHeight-81),Point(leftWidth,40));
+        publicPane.addWidget(&joinPublicButton,Point(0,paneHeight-35),Point(leftWidth,35));
+
+        privatePane.addWidget(&joinLabel,Point(0,12),Point(leftWidth,28));
+        privatePane.addWidget(&joinCodeTextBox,Point(0,46),Point(leftWidth,32));
+        privatePane.addWidget(&joinButton,Point(0,90),Point(leftWidth,35));
+
+        createPane.addWidget(&createLabel,Point(0,12),Point(leftWidth,28));
+        createPane.addWidget(&hostCoopButton,Point(0,46),Point(leftWidth,35));
+        createPane.addWidget(&hostCustomGameButton,Point(0,93),Point(leftWidth,35));
+        createPane.addWidget(&hostRandomSkirmishButton,Point(0,140),Point(leftWidth,35));
+
         place(&chatTitle,chatX,49,chatWidth,26);
-        place(&chatLabel,chatX,78,chatWidth,32);
-        place(&chatHistory,chatX,114,chatWidth,h-372);
-        place(&waitingLabel,chatX,h-252,chatWidth,24);
-        place(&waitingNames,chatX,h-226,chatWidth,46);
-        place(&chatInput,chatX,h-172,chatWidth-65,28);
-        place(&chatSendButton,chatX+chatWidth-60,h-172,60,28);
-        place(&visibilityChoice,x,h-133,std::min(w,300),28);
-        const int hostWidth = (w-20)/3;
-        place(&hostCoopButton,x,h-99,hostWidth,28);
-        place(&hostCustomGameButton,x+hostWidth+10,h-99,hostWidth,28);
-        place(&hostRandomSkirmishButton,x+2*(hostWidth+10),h-99,w-2*(hostWidth+10),28);
+        place(&chatLabel,chatX,78,chatWidth,44);
+        place(&chatHistory,chatX,130,chatWidth,h-332);
+        place(&waitingLabel,chatX,h-198,chatWidth,24);
+        place(&waitingNames,chatX,h-172,chatWidth,56);
+        place(&chatInput,chatX,h-109,chatWidth-65,35);
+        place(&chatSendButton,chatX+chatWidth-60,h-109,60,35);
 
     }
     place(&statusLabel,crestX,h-65,w-(crestX-x),26);
@@ -227,6 +254,19 @@ void CrossplayMenu::layoutControls() {
     // the LAN/direct connection screen; the button is the same MultiPlayerMenu
     // route either way.
     if(!preparedGame) place(&otherConnections,x+w-215,h-34,215,28);
+}
+
+void CrossplayMenu::selectPage(Page next) {
+    page = next;
+    publicButton.setToggleState(page == Page::Public);
+    privateInviteButton.setToggleState(page == Page::Private);
+    createButton.setToggleState(page == Page::Create);
+    publicPane.setVisible(page == Page::Public);
+    privatePane.setVisible(page == Page::Private);
+    createPane.setVisible(page == Page::Create);
+    setStatus(page == Page::Public ? _("Select a public game. No invite code needed.") : "");
+    refreshControls();
+    if(page == Page::Private) joinCodeTextBox.setActive();
 }
 
 void CrossplayMenu::refreshDirectory() {
@@ -253,16 +293,13 @@ void CrossplayMenu::refreshDirectory() {
         if(mapLabel.size()>22) mapLabel=mapLabel.substr(0,19)+"...";
         if(modLabel.size()>14) modLabel=modLabel.substr(0,11)+"...";
         if(mapLabel.empty()) mapLabel = _("Unknown map");
-        const std::string stateLabel = game.running
-            ? _("In progress") + ", " + std::to_string(game.elapsedSeconds/60)+_(" min") : _("Waiting");
-        std::string row = mapLabel + " - " + modLabel + " - " + stateLabel;
-        // On compact screens the state must not disappear off the clipped right edge.
-        if(game.running && static_cast<int>(GUIStyle::getInstance().getTextWidth(row,14)) > publicGameList.getSize().x-24)
-            row = stateLabel + " - " + mapLabel + " - " + modLabel;
-        publicGameList.addEntry(row);
+        const std::string state = game.running
+            ? _("Live") + "  " + std::to_string(game.elapsedSeconds/60) + _(" min") : _("Open lobby");
+        publicGameList.addEntry(state + "   |   " + mapLabel + "   |   " + modLabel);
         if(game.roomCode == selectedRoom) publicGameList.setSelectedItem(static_cast<int>(publicGames.size())-1);
     }
-    directoryLabel.setText(publicGames.empty() ? _("No games available") : _("Available games"));
+    if(selectedRoom.empty() && !publicGames.empty()) publicGameList.setSelectedItem(0);
+    directoryLabel.setText(publicGames.empty() ? _("No games available") : _("Double-click to watch or join"));
     refreshControls();
 }
 
@@ -297,16 +334,19 @@ void CrossplayMenu::refreshControls() {
     hostCustomGameButton.setEnabled(idle);
     hostRandomSkirmishButton.setEnabled(idle);
     hostCoopButton.setEnabled(idle);
-    const bool invite = idle && showPrivateJoin;
-    joinLabel.setVisible(invite);
-    joinButton.setVisible(invite);
-    joinCodeTextBox.setVisible(invite);
-    privateInviteButton.setVisible(idle);
-    privateInviteButton.setText(showPrivateJoin ? _("Hide private invite") : _("Join with invite code"));
-    joinButton.setEnabled(invite);
-    joinCodeTextBox.setEnabled(invite);
-    chatInput.setEnabled(!chatSession.empty());
-    chatSendButton.setEnabled(!chatSession.empty() && !chatPending);
+    playerNameValue.setEnabled(idle);
+    const bool editing = playerNameValue.getText() != settings.general.playerName;
+    applyNameButton.setEnabled(idle && editing);
+    publicButton.setEnabled(idle);
+    privateInviteButton.setEnabled(idle);
+    createButton.setEnabled(idle);
+    publicPane.setEnabled(idle && page == Page::Public);
+    privatePane.setEnabled(idle && page == Page::Private);
+    createPane.setEnabled(idle && page == Page::Create);
+    joinButton.setEnabled(idle);
+    joinCodeTextBox.setEnabled(idle);
+    chatInput.setEnabled(!editing && !chatSession.empty());
+    chatSendButton.setEnabled(!editing && !chatSession.empty() && !chatPending);
     visibilityChoice.setEnabled(idle || (stage == Stage::HostReady
         && !visibilityPending && !grantedRoom.controlToken.empty()));
     // A background directory refresh must not steal selection/keyboard focus.
@@ -317,14 +357,17 @@ void CrossplayMenu::refreshControls() {
     const int selected = publicGameList.getSelectedIndex();
     if(selected>=0 && static_cast<size_t>(selected)<publicGames.size()) {
         const auto& game=publicGames[selected];
-        selectedGameDetails.setText(game.hostName+" | "+game.mapName+" | "+game.modName+"\n"
-            + (game.running ? _("In progress") + ", " + std::to_string(game.elapsedSeconds/60)+_(" minutes played") : _("Waiting to start"))
-            + " | " + std::to_string(game.players)+_(" players"));
-    } else selectedGameDetails.setText(_("Select a game to see its details."));
-    joinPublicButton.setText(selected >= 0 && static_cast<std::size_t>(selected) < publicGames.size()
-        && publicGames[selected].running ? _("Spectate") : _("Join Game"));
-    joinPublicButton.setEnabled(idle && selected >= 0
-        && static_cast<std::size_t>(selected) < publicGames.size());
+        selectedGameDetails.setText(_("Host: ") + game.hostName + "   |   " + std::to_string(game.players)
+            + (game.players == 1 ? _(" player") : _(" players")) + "\n"
+            + (game.running ? _("Watch live without controlling a team.") : _("Join the lobby to play.")));
+        joinPublicButton.setText(game.running ? _("Watch live") : _("Join game"));
+        joinPublicButton.setEnabled(idle);
+    } else {
+        selectedGameDetails.setText(publicGames.empty() ? _("No matching games. Try other filters or create a game.")
+                                                       : _("Select a game from the list."));
+        joinPublicButton.setText(_("Select a game"));
+        joinPublicButton.setEnabled(false);
+    }
 
     // Once in a room as the host, the host buttons become "what do you want to play".
     if(stage == Stage::HostReady) {
@@ -392,7 +435,8 @@ void CrossplayMenu::refreshPublicGames(unsigned offset) {
 bool CrossplayMenu::activateGameContent(const std::string& fingerprint, bool running) {
     if(!OnlineModPolicy::approvedName(fingerprint).empty()) {
         if(OnlineModPolicy::activateApproved(fingerprint)) return true;
-        setStatus(_("This game needs the matching approved mod. Update the game to join."));
+        setStatus(_("Your copy of ") + OnlineModPolicy::approvedName(fingerprint)
+            + _(" differs from the host's. Restore the original mod files or update the game."));
         return false;
     }
     if(running) {
@@ -410,7 +454,7 @@ bool CrossplayMenu::activateGameContent(const std::string& fingerprint, bool run
 
 void CrossplayMenu::joinPublicGame() {
     const int index = publicGameList.getSelectedIndex();
-    if(stage != Stage::Choosing || index < 0
+    if(stage != Stage::Choosing || page != Page::Public || index < 0
        || static_cast<std::size_t>(index) >= publicGames.size()) return;
     const auto& game=publicGames[index];
     if(!activateGameContent(game.contentHash, game.running)) return;
@@ -456,7 +500,7 @@ void CrossplayMenu::enterLobbyChat() {
     const auto& name = settings.general.playerName;
     nextChatPoll = SDL_GetTicks() + 15000;
     if(!RoomRelay::isAcceptableDisplayName(name)) {
-        chatLabel.setText(_("Set your player name in Settings to chat."));
+        chatLabel.setText(_("Enter a player name above to chat."));
         return;
     }
     auto request = lobbyRequest();
@@ -471,7 +515,7 @@ void CrossplayMenu::enterLobbyChat() {
 }
 
 void CrossplayMenu::sendLobbyChat() {
-    if(chatSession.empty() || chatPending) return;
+    if(chatSession.empty() || chatPending || playerNameValue.getText() != settings.general.playerName) return;
     const auto text = trimmed(chatInput.getText());
     if(text.empty()) return;
     if(text.size() > 120) { chatLabel.setText(_("Message is too long. Please shorten it.")); return; }
@@ -492,13 +536,13 @@ void CrossplayMenu::updateLobbyChat() {
         if(chat.status() == RoomAdmissionClient::Status::Succeeded) {
             const auto& response = chat.response();
             if(response.hasPresence) {
-                waitingLabel.setText(_("Players waiting: ") + std::to_string(response.onlineCount));
+                waitingLabel.setText(_("In chat: ") + std::to_string(response.onlineCount));
                 std::string names;
                 for(const auto& name : response.waitingNames) { if(!names.empty()) names += ", "; names += name; }
                 if(response.onlineCount > response.waitingNames.size()) names += " (+" + std::to_string(response.onlineCount-response.waitingNames.size()) + ")";
                 waitingNames.setText(names.empty() ? _("No players waiting") : names);
             } else if(chatAction==AdmissionOperation::ChatPoll) {
-                waitingLabel.setText(_("Players waiting"));
+                waitingLabel.setText(_("In chat"));
                 waitingNames.setText(_("Online count unavailable"));
             }
             if(chatAction == AdmissionOperation::ChatEnter) {
@@ -528,8 +572,9 @@ void CrossplayMenu::updateLobbyChat() {
             if(!chatSession.empty()) chatLabel.setText(_("Chatting as ") + settings.general.playerName);
             nextChatPoll = SDL_GetTicks() + (chatAction == AdmissionOperation::ChatPoll ? 5000 : 0);
         } else {
-            chatLabel.setText(chat.errorMessage());
-            waitingLabel.setText(_("Players waiting"));
+            chatLabel.setText(chat.response().errorCode == "name_taken"
+                ? _("Name taken in chat. You can still watch.\nChange your name above to chat.") : chat.errorMessage());
+            waitingLabel.setText(_("In chat"));
             waitingNames.setText(_("Unable to refresh online players"));
             if(chat.response().errorCode == "session_expired") chatSession.clear();
             nextChatPoll = SDL_GetTicks() + 15000;
@@ -551,21 +596,40 @@ void CrossplayMenu::updateLobbyChat() {
 }
 
 bool CrossplayMenu::validatePlayerName() {
-    if(!RoomRelay::isAcceptableDisplayName(settings.general.playerName)) {
-        openWindow(MsgBox::create(_("Please set your player name in Settings.")));
+    const auto name = trimmed(playerNameValue.getText());
+    if(!RoomRelay::isAcceptableDisplayName(name)) {
+        setStatus(_("Enter a player name at the top of this screen."));
+        playerNameValue.setActive();
         return false;
     }
+    if(playerNameValue.getText() != name) playerNameValue.setText(name);
+    if(name != settings.general.playerName) {
+        settings.general.playerName = name;
+        INIFile config(getConfigFilepath());
+        config.setStringValue("General", "Player Name", name);
+        if(config.saveChangesTo(getConfigFilepath())) {
+            WebRuntime::syncPersistentFiles();
+            setStatus(_("Player name saved."));
+        } else setStatus(_("Using this name for this session only."));
+        chat.cancel();
+        chatPending = false;
+        chatSession.clear();
+        chatCursor = 0;
+        nextChatPoll = 0;
+        chatLabel.setText(_("Connecting to public chat..."));
+    }
+    refreshControls();
     return true;
 }
 
 void CrossplayMenu::onHostCustomGame() {
     if(!validatePlayerName()) return;
-    playCustomGame(true, visibilityChoice.getSelectedIndex() == 1);
+    playCustomGame(true, true);
     refreshPublicGames();
 }
 void CrossplayMenu::onHostRandomSkirmish() {
     if(!validatePlayerName()) return;
-    playCustomGame(true, visibilityChoice.getSelectedIndex() == 1, true);
+    playCustomGame(true, true, true);
     refreshPublicGames();
 }
 void CrossplayMenu::onHostCampaignCoop() {
@@ -575,6 +639,7 @@ void CrossplayMenu::onHostCampaignCoop() {
 }
 
 void CrossplayMenu::onJoin() {
+    if(stage != Stage::Choosing || page != Page::Private) return;
     std::string normalized;
     if(!RoomRelay::normalizeRoomCode(joinCodeTextBox.getText(), normalized)) {
         openWindow(MsgBox::create(_("That game code is not valid. Codes look like ABCD-EFGH-JKMN.")));
@@ -600,6 +665,8 @@ void CrossplayMenu::beginAdmission(bool hosting, bool publicJoin) {
         return;
     }
 
+    watchRoom.clear();
+    sessionName = settings.general.playerName;
     if(!hosting && !publicJoin && (!codeInspected || inspectedCode != joinCodeTextBox.getText())) {
         auto lookup = lobbyRequest();
         lookup.operation = AdmissionOperation::Inspect;
@@ -661,7 +728,12 @@ void CrossplayMenu::beginAdmission(bool hosting, bool publicJoin) {
     }
 
     joiningRunning = !hosting && (publicJoin ? publicGames[publicGameList.getSelectedIndex()].running : joiningRunning);
-    if(joiningRunning) { request.operation=AdmissionOperation::JoinRequest; request.displayName=settings.general.playerName; request.spectate=joiningAsSpectator; }
+    if(joiningRunning) {
+        request.operation = AdmissionOperation::JoinRequest;
+        request.displayName = sessionName;
+        request.spectate = joiningAsSpectator;
+        if(publicJoin && request.spectate) watchRoom = request.roomCode;
+    }
     pendingHosting = hosting;
     directory.cancel();
     directoryPending = false;
@@ -693,7 +765,7 @@ void CrossplayMenu::openDirectSession() {
     config.signalingBaseUrl = settings.network.activeDirectEndpoint();
     config.grant       = grantedRoom.grant;
     config.roomCode    = grantedRoom.roomCode;
-    config.displayName = settings.general.playerName;
+    config.displayName = sessionName;
     config.appVersion  = VERSIONSTRING;
     config.contentHash = fingerprint;
     config.gameProtocolVersion = static_cast<std::uint16_t>(NETWORK_PROTOCOL_VERSION);
@@ -821,7 +893,7 @@ void CrossplayMenu::update() {
             allPublicGames.clear();
             refreshDirectory();
             directoryLabel.setText(_("Public list unavailable"));
-            setStatus(directory.errorMessage());
+            if(page == Page::Public) setStatus(directory.errorMessage());
         }
         directory.cancel();
         refreshControls();
@@ -874,7 +946,25 @@ void CrossplayMenu::update() {
                 break;
             case RoomAdmissionClient::Status::Failed:
                 inspectingCode = false; codeInspected = false;
-                setStatus(admission.errorMessage());
+                if(admission.response().errorCode == "name_taken" || admission.response().errorCode == "request_pending") {
+                    // Only a passive public viewer can retry under a temporary identity.
+                    // Keep the original room and public-only check even if discovery changes.
+                    if(!watchRoom.empty()) {
+                        auto retry = lobbyRequest();
+                        retry.operation = AdmissionOperation::JoinRequest;
+                        retry.hosting = false;
+                        retry.roomCode = watchRoom;
+                        watchRoom.clear();
+                        retry.publicOnly = true;
+                        retry.spectate = true;
+                        sessionName = "Viewer " + std::to_string(SDL_GetPerformanceCounter() % 1000000);
+                        retry.displayName = sessionName;
+                        admission.begin(retry);
+                        setStatus(_("Connecting as ") + sessionName + "...");
+                        return;
+                    }
+                    setStatus(_("That name is in use. Change your player name above and try again."));
+                } else setStatus(admission.errorMessage());
                 // Compatibility failures need an acknowledged prompt, including replies from
                 // older services that group version and content mismatches together.
                 if(admission.response().errorCode == "version_mismatch"

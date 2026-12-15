@@ -7,6 +7,8 @@
 #include <Menu/RandomSkirmishMenu.h>
 #include <FileClasses/FileManager.h>
 #include <FileClasses/INIFile.h>
+#include <FileClasses/LoadSavePNG.h>
+#include <misc/draw_util.h>
 #include <sand.h>
 #include <algorithm>
 #include <array>
@@ -34,6 +36,85 @@ int runNativePeerProbe() {
     effectiveGameOptions = mods.loadEffectiveGameOptions(settings.gameOptions);
     settings.general.playerName = role;
     settings.network.metaServer = "http://127.0.0.1:1/";
+
+    if(role == "Viewer") {
+        // Join via the same directory and button as a player, without reading the room file.
+        wait([&] { return std::filesystem::exists(out + "/Host-trace"); });
+        settings.network.directDevelopmentEndpoint = endpoint;
+        settings.network.relayUseDevelopmentEndpoint = true;
+        require(mods.setActiveMod("dunecity"), "viewer starting mod unavailable");
+        auto menu = std::make_unique<CrossplayMenu>();
+        auto click = [&](Widget& widget) {
+            auto point = widget.getSize() / 2;
+            if(auto* child = menu->publicPane.getWidgetDataFromWidget(&widget))
+                point = point + child->position + menu->windowWidget.getWidgetDataFromWidget(&menu->publicPane)->position;
+            else point = point + menu->windowWidget.getWidgetDataFromWidget(&widget)->position;
+            menu->windowWidget.handleMouseLeft(point.x,point.y,true);
+            menu->windowWidget.handleMouseLeft(point.x,point.y,false);
+        };
+        auto capture = [&](const char* tab) {
+            menu->draw();
+            auto image = renderReadSurface(renderer);
+            require(image && SavePNG(image.get(), (out + "/" + tab + ".png").c_str()) == 0, "menu capture failed");
+        };
+        wait([&] {
+            menu->update();
+            return !menu->directoryPending && !menu->publicGames.empty() && menu->publicGames.front().running;
+        });
+        click(menu->privateInviteButton);
+        capture("private");
+        click(menu->createButton);
+        capture("create");
+        click(menu->publicButton);
+        // A chosen name already playing must not hand that player's seat to the observer.
+        auto claimed = menu->lobbyRequest();
+        claimed.operation = AdmissionOperation::ChatEnter;
+        claimed.displayName = "Host";
+        RoomAdmissionClient otherChat;
+        otherChat.begin(claimed);
+        wait([&] { otherChat.update(); return otherChat.status() != RoomAdmissionClient::Status::InProgress; });
+        require(otherChat.status() == RoomAdmissionClient::Status::Succeeded, otherChat.errorMessage());
+        click(menu->playerNameValue);
+        SDL_KeyboardEvent backspace{};
+        backspace.keysym.sym = SDLK_BACKSPACE;
+        for(size_t i = 0; i < role.size(); ++i) menu->playerNameValue.handleKeyPress(backspace);
+        SDL_TextInputEvent input{};
+        SDL_strlcpy(input.text, "Host", sizeof(input.text));
+        menu->playerNameValue.handleTextInput(input);
+        click(menu->applyNameButton);
+        require(settings.general.playerName == "Host", "name edit was not applied");
+        wait([&] { menu->update(); return !menu->chatPending; });
+        require(menu->chat.response().errorCode == "name_taken" && menu->joinPublicButton.isEnabled(),
+                "chat collision blocked watching or was not exercised");
+        capture("public");
+        click(menu->joinPublicButton);
+        wait([&] {
+            menu->update();
+            if(pNetworkManager) pNetworkManager->update();
+            require(menu->stage != CrossplayMenu::Stage::Choosing, menu->statusLabel.getText());
+            return pNetworkManager && pNetworkManager->lateJoinReady();
+        });
+        auto snapshot = pNetworkManager->takeLateJoin();
+        auto view = std::make_unique<Game>();
+        currentGame = view.get();
+        view->initGame(*snapshot);
+        view->initializeGameLoop();
+        require(view->isSpectating() && !pLocalHouse && view->getLocalPlayerName() != "Host"
+                && settings.general.playerName == "Host", "viewer took a seat or changed the saved name");
+        const auto start = view->getGameCycleCount();
+        wait([&] {
+            if(!view->handleNetworkUpdates()) view->updateGameState();
+            return view->getGameCycleCount() > start;
+        });
+        joinWrite(out + "/Viewer-live", std::to_string(view->getGameCycleCount()));
+        wait([&] {
+            if(!view->handleNetworkUpdates()) view->updateGameState();
+            return std::filesystem::exists(out + "/done");
+        });
+        view.reset();
+        currentGame = nullptr;
+        return MENU_QUIT_DEFAULT;
+    }
 
     GameInitSettings init;
     if(host) {
@@ -110,6 +191,7 @@ int runNativePeerProbe() {
     request.hosting = host;
     request.publicRoom = true;
     request.maxPeers = 2;
+    request.allowLateJoin = true;
     request.mode = vanillaCampaign ? "coop" : "custom";
     request.modName = modName;
     request.mapName = host ? init.getFilename() : which;
@@ -145,6 +227,7 @@ int runNativePeerProbe() {
     if(host) network.startServer(false, modName + " direct " + which + " probe", role, &init, 2, 2);
     DirectRoomTransport::Config config;
     config.signalingBaseUrl = endpoint;
+    config.allowLateJoin = host;
     config.allowLoopbackPlaintext = true;
     config.grant = admitted.grant;
     config.roomCode = admitted.roomCode;
@@ -272,6 +355,7 @@ int runNativePeerProbe() {
         }
     }
     joinWrite(out + "/" + role + "-details", details.str());
+    SDL_Log("Public game content: %s", request.contentHash.c_str());
     std::array<unsigned, 2> executedMoves{};
     std::array<bool, 2> moved{};
     Uint32 lastIssued = ~Uint32(0), lastTraced = ~Uint32(0);

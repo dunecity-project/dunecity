@@ -319,7 +319,8 @@ Game::Game() {
     // also when that match never reached its destructor's reset (see ~Game).
     pLocalPlayer = nullptr;
     pLocalHouse = nullptr;
-    localPlayerName = settings.general.playerName;
+    localPlayerName = pNetworkManager && pNetworkManager->isSpectating()
+        ? pNetworkManager->localPlayerName() : settings.general.playerName;
 
     // City-sim features are gated by the active mod. A savegame load may
     // re-enable this later if the save contains city-sim state.
