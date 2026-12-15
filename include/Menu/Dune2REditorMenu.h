@@ -63,6 +63,7 @@ private:
     Label directionLabel;
     Label modeLabel;
     Label statusLabel;
+    Label emptyLabel;
     DropDownBox unitDropDown;
     DropDownBox stateDropDown;
     DropDownBox directionDropDown;
@@ -73,6 +74,7 @@ private:
     TextButton assetsButton;
     TextButton backButton;
     TextButton saveVersionButton;
+    TextButton localImportButton;
     std::unique_ptr<Dune2RPreviewWidget> previewWidget;
     std::vector<GFXManager::EnhancedUnitEditorInfo> units;
 };

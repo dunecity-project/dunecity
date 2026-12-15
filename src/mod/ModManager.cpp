@@ -144,8 +144,10 @@ std::string bundledModFingerprint(const std::filesystem::path& source) {
 
     // Skin test APKs and desktop builds can replace artwork without changing
     // the game version or a PNG's byte count. Hash the bundled art itself.
-    if(source.filename() == "graphics_skins") {
+    const bool citySkins = source.filename() == "graphics_skins";
+    if(citySkins || source.filename() == DUNE2R_MOD_NAME) {
         for(const auto& entry : entries) {
+            if(!citySkins && entry.rfind("graphics_hd/terrain/", 0) != 0) continue;
             const auto relative = entry.substr(0, entry.find('\n'));
             std::ifstream file(source / relative, std::ios::binary);
             if(!file) return {};

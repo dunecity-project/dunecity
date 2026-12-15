@@ -90,3 +90,8 @@ add_test(NAME planned_concrete
         --output-dir "${CMAKE_BINARY_DIR}/scenario-results/planned_concrete")
 set_tests_properties(planned_concrete PROPERTIES LABELS scenario TIMEOUT 300)
 
+add_test(NAME dune2r_local_art
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" dune2r_local_art
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/dune2r_local_art")
+set_tests_properties(dune2r_local_art PROPERTIES LABELS scenario TIMEOUT 300)

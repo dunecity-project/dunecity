@@ -1194,6 +1194,7 @@ bool UnitBase::moveDynastyStep() {
         unassignFromMap(location); oldLocation=location; location=nextSpot;
         if(auto* grid=currentGame->getSpatialGrid()) grid->move(*this,getGridHandle(),oldLocation,location);
         currentGameMap->viewMap(owner->getHouseID(),location,getViewRange());
+        if(isAGroundUnit() && !isInfantry() && itemID != Unit_Sandworm && pGFXManager) pGFXManager->notifyVehicleOnGravel(location);
     }
     if(family ? progress >= 1 : now >= dynastyStepEnd) {
         realX=dynastyEndpoint.x; realY=dynastyEndpoint.y;
@@ -1277,6 +1278,9 @@ void UnitBase::move() {
 
                 if(isAFlyingUnit() == false && !isSandwormUnit(itemID)) {
                     currentGameMap->viewMap(owner->getHouseID(), location, getViewRange());
+                }
+                if(isAGroundUnit() && !isInfantry() && itemID != Unit_Sandworm && pGFXManager) {
+                    pGFXManager->notifyVehicleOnGravel(location);
                 }
             }
 

@@ -8,6 +8,7 @@
  */
 
 #include <Menu/Dune2REditorMenu.h>
+#include <Menu/Dune2RLocalEditorMenu.h>
 #include <Menu/Dune2RAssetMenu.h>
 
 #include <Colors.h>
@@ -134,8 +135,11 @@ Dune2REditorMenu::Dune2REditorMenu() {
     windowWidget.addWidget(&titleLabel, Point(originX + 10, originY + 10),
                            Point(panelWidth - 20, 30));
 
-    introLabel.setText(ModManager::instance().getModInfo(ModManager::instance().getActiveModName()).displayName
-        + " - " + _("Choose how packaged sprite animations are rendered."));
+    const auto& mods = ModManager::instance();
+    const bool local = mods.usesDune2RRemasterPresentation();
+    introLabel.setText(mods.getModInfo(mods.getActiveModName()).displayName
+        + " - " + (local ? _("Use Local art / terrain for classic sprites.")
+                         : _("For local art, go back and select Dune2R (bundled).")));
     introLabel.setTextFontSize(13);
     introLabel.setAlignment(Alignment_HCenter);
     windowWidget.addWidget(&introLabel, Point(originX + 20, originY + 42),
@@ -178,6 +182,13 @@ Dune2REditorMenu::Dune2REditorMenu() {
     windowWidget.addWidget(previewWidget.get(), Point(originX + panelWidth - 255, originY + 78),
                            Point(225, 225));
 
+    emptyLabel.setText(local
+        ? _("No full-unit animation packs are mounted.\n\nChoose Local art / terrain below to select a unit and facing.\nExport a classic PNG, redraw it in an image editor, then import it.")
+        : _("No full-unit animation packs are mounted.\n\nChoose Back and select Dune2R (bundled) for classic sprites.\nOpen Local art / terrain to export or import a PNG."));
+    emptyLabel.setTextFontSize(14);
+    emptyLabel.setAlignment(Alignment_HCenter);
+    windowWidget.addWidget(&emptyLabel, Point(originX + 20, originY + 112), Point(panelWidth - 40, 140));
+
     statusLabel.setTextFontSize(13);
     statusLabel.setAlignment(static_cast<Alignment_Enum>(Alignment_Left | Alignment_Top));
     windowWidget.addWidget(&statusLabel, Point(originX + 28, originY + 267),
@@ -195,7 +206,11 @@ Dune2REditorMenu::Dune2REditorMenu() {
     backButton.setOnClick(std::bind(&Dune2REditorMenu::onBack, this));
     saveVersionButton.setText(_("Save Version"));
     saveVersionButton.setOnClick([this]() { onSaveVersion(); });
-    windowWidget.addWidget(&saveVersionButton, Point(originX + 25, originY + panelHeight - 80), Point(504,28));
+    windowWidget.addWidget(&saveVersionButton, Point(originX + 25, originY + panelHeight - 80), Point(245,28));
+    localImportButton.setText(_("Local art / terrain"));
+    localImportButton.setEnabled(ModManager::instance().usesDune2RRemasterPresentation());
+    localImportButton.setOnClick([this]() { Dune2RLocalEditorMenu menu; menu.showMenu(); onReloadMounts(); });
+    windowWidget.addWidget(&localImportButton, Point(originX + 284, originY + panelHeight - 80), Point(245,28));
     const int buttonY = originY + panelHeight - 42;
     windowWidget.addWidget(&assetsButton, Point(originX + 25, buttonY), Point(90, 28));
     windowWidget.addWidget(&reloadButton, Point(originX + 123, buttonY), Point(112, 28));
@@ -227,6 +242,16 @@ void Dune2REditorMenu::rebuildUnitEntries() {
     }
 
     const bool hasUnits = !units.empty();
+    emptyLabel.setVisible(!hasUnits);
+    unitLabel.setVisible(hasUnits);
+    stateLabel.setVisible(hasUnits);
+    directionLabel.setVisible(hasUnits);
+    modeLabel.setVisible(hasUnits);
+    unitDropDown.setVisible(hasUnits);
+    stateDropDown.setVisible(hasUnits);
+    directionDropDown.setVisible(hasUnits);
+    modeDropDown.setVisible(hasUnits);
+    previewWidget->setVisible(hasUnits);
     unitDropDown.setEnabled(hasUnits);
     stateDropDown.setEnabled(hasUnits);
     directionDropDown.setEnabled(hasUnits);
@@ -238,7 +263,7 @@ void Dune2REditorMenu::rebuildUnitEntries() {
         rebuildStateEntries();
     } else {
         previewWidget->clearSelection();
-        refreshStatus(_("No packaged Dune2R full-unit assets were found."));
+        statusLabel.setText("");
     }
 }
 
@@ -405,7 +430,7 @@ void Dune2REditorMenu::onResetSlot() {
 void Dune2REditorMenu::onReloadMounts() {
     pGFXManager->reloadEnhancedUnitMounts();
     rebuildUnitEntries();
-    refreshStatus(_("Mounted Dune2R unit assets reloaded."));
+    if(!units.empty()) refreshStatus(_("Mounted Dune2R unit assets reloaded."));
 }
 
 void Dune2REditorMenu::onAssets() {
