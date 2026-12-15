@@ -63,6 +63,7 @@ private:
     Label directionLabel;
     Label modeLabel;
     Label statusLabel;
+    Label emptyLabel;
     DropDownBox unitDropDown;
     DropDownBox stateDropDown;
     DropDownBox directionDropDown;

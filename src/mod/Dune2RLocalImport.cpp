@@ -142,6 +142,17 @@ unsigned boundedZlib(unsigned char** out, size_t* size, const unsigned char* inp
 }
 }
 
+fs::path newExportFolder(const fs::path& parent, int unit, int direction) {
+    const auto root = localPath(parent);
+    require(fs::is_directory(root), "Select an existing local folder.");
+    const auto prefix = "Dune2R-unit-" + std::to_string(unit) + "-facing-" + std::to_string(direction) + "-";
+    for(int n = 1; n <= 10000; ++n) {
+        const auto folder = root / (prefix + std::to_string(n));
+        if(fs::create_directory(folder)) return folder;
+    }
+    throw std::runtime_error("Choose a different export folder.");
+}
+
 fs::path userRoot() {
     char path[FILENAME_MAX];
     require(fnkdat("dune2r-local", path, sizeof(path), FNKDAT_USER) >= 0,

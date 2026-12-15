@@ -18,7 +18,8 @@
 // In-game local browser: no shell commands, native-dialog dependencies or uploads.
 class Dune2RLocalFileMenu final : public MenuBase {
 public:
-    explicit Dune2RLocalFileMenu(const std::filesystem::path& initial) {
+    explicit Dune2RLocalFileMenu(const std::filesystem::path& initial, bool foldersOnly = false)
+        : folderMode(foldersOnly) {
         auto* background = pGFXManager->getUIGraphic(UI_MenuBackground);
         setBackground(background);
         resize(getTextureSize(background));
@@ -27,7 +28,7 @@ public:
         const int height = std::min(440, getRendererHeight() - 20);
         const int x = (getRendererWidth() - width) / 2;
         const int y = (getRendererHeight() - height) / 2;
-        title.setText(_("Import Asset - local files"));
+        title.setText(folderMode ? _("Export Classic PNG - choose folder") : _("Import Asset - local files"));
         title.setTextFontSize(20);
         container.addWidget(&title, Point(x + 12, y + 8), Point(width - 24, 28));
         container.addWidget(&pathBox, Point(x + 12, y + 44), Point(width - 108, 26));
@@ -46,8 +47,8 @@ public:
         container.addWidget(&message, Point(x + 12, y + height - 80), Point(width - 24, 32));
         up.setText(_("UP"));
         up.setOnClick([this]() { openPath(directory.parent_path()); });
-        choose.setText(_("SELECT FILE"));
-        choose.setOnClick([this]() { openSelected(); });
+        choose.setText(folderMode ? _("SAVE HERE") : _("SELECT FILE"));
+        choose.setOnClick([this]() { if(folderMode) chooseDirectory(); else openSelected(); });
         cancel.setText(_("CANCEL"));
         cancel.setOnClick([this]() { quit(); });
         container.addWidget(&up, Point(x + 12, y + height - 38), Point(100, 28));
@@ -64,6 +65,17 @@ public:
 private:
     struct Entry { std::filesystem::path path; bool directory; };
 
+    void chooseDirectory() {
+        std::error_code error;
+        const auto path = std::filesystem::absolute(std::filesystem::u8path(pathBox.getText()), error);
+        if(error || !std::filesystem::is_directory(path, error)) {
+            message.setText(_("Select an existing folder."));
+            return;
+        }
+        selected = path;
+        quit();
+    }
+
     void openSelected() {
         // Also permits a full filename pasted into the path field.
         openPath(std::filesystem::u8path(pathBox.getText()));
@@ -73,7 +85,7 @@ private:
         std::error_code error;
         const auto absolute = std::filesystem::absolute(path, error);
         if(error) { message.setText(error.message()); return; }
-        if(std::filesystem::is_regular_file(absolute, error)) {
+        if(!folderMode && std::filesystem::is_regular_file(absolute, error)) {
             selected = absolute;
             quit();
             return;
@@ -85,7 +97,7 @@ private:
             if(error) break;
             const bool isDirectory = it->is_directory(error);
             if(error) break;
-            if(isDirectory || it->is_regular_file(error)) next.push_back({it->path(), isDirectory});
+            if(isDirectory || (!folderMode && it->is_regular_file(error))) next.push_back({it->path(), isDirectory});
             if(error) break;
         }
         if(error) { message.setText(error.message()); return; }
@@ -101,9 +113,11 @@ private:
                            + entries[i].path.filename().u8string(), static_cast<int>(i));
         }
         pathBox.setText(directory.u8string());
-        message.setText(_("Choose a PNG, tile.ini, unit.ini or building.ini. You can also paste a full path."));
+        message.setText(folderMode ? _("Select a folder or paste its path. A new sprite folder will be created.")
+                                   : _("Choose a PNG, tile.ini, unit.ini or building.ini. You can also paste a full path."));
     }
 
+    bool folderMode;
     StaticContainer container;
     Label title, message;
     TextBox pathBox;

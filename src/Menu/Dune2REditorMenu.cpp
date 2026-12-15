@@ -135,8 +135,11 @@ Dune2REditorMenu::Dune2REditorMenu() {
     windowWidget.addWidget(&titleLabel, Point(originX + 10, originY + 10),
                            Point(panelWidth - 20, 30));
 
-    introLabel.setText(ModManager::instance().getModInfo(ModManager::instance().getActiveModName()).displayName
-        + " - " + _("Choose how packaged sprite animations are rendered."));
+    const auto& mods = ModManager::instance();
+    const bool local = mods.usesDune2RRemasterPresentation();
+    introLabel.setText(mods.getModInfo(mods.getActiveModName()).displayName
+        + " - " + (local ? _("Use Local art / terrain for classic sprites.")
+                         : _("For local art, go back and select Dune2R (bundled).")));
     introLabel.setTextFontSize(13);
     introLabel.setAlignment(Alignment_HCenter);
     windowWidget.addWidget(&introLabel, Point(originX + 20, originY + 42),
@@ -178,6 +181,13 @@ Dune2REditorMenu::Dune2REditorMenu() {
     previewWidget = std::make_unique<Dune2RPreviewWidget>();
     windowWidget.addWidget(previewWidget.get(), Point(originX + panelWidth - 255, originY + 78),
                            Point(225, 225));
+
+    emptyLabel.setText(local
+        ? _("No full-unit animation packs are mounted.\n\nChoose Local art / terrain below to select a unit and facing.\nExport a classic PNG, redraw it in an image editor, then import it.")
+        : _("No full-unit animation packs are mounted.\n\nChoose Back and select Dune2R (bundled) for classic sprites.\nOpen Local art / terrain to export or import a PNG."));
+    emptyLabel.setTextFontSize(14);
+    emptyLabel.setAlignment(Alignment_HCenter);
+    windowWidget.addWidget(&emptyLabel, Point(originX + 20, originY + 112), Point(panelWidth - 40, 140));
 
     statusLabel.setTextFontSize(13);
     statusLabel.setAlignment(static_cast<Alignment_Enum>(Alignment_Left | Alignment_Top));
@@ -232,6 +242,16 @@ void Dune2REditorMenu::rebuildUnitEntries() {
     }
 
     const bool hasUnits = !units.empty();
+    emptyLabel.setVisible(!hasUnits);
+    unitLabel.setVisible(hasUnits);
+    stateLabel.setVisible(hasUnits);
+    directionLabel.setVisible(hasUnits);
+    modeLabel.setVisible(hasUnits);
+    unitDropDown.setVisible(hasUnits);
+    stateDropDown.setVisible(hasUnits);
+    directionDropDown.setVisible(hasUnits);
+    modeDropDown.setVisible(hasUnits);
+    previewWidget->setVisible(hasUnits);
     unitDropDown.setEnabled(hasUnits);
     stateDropDown.setEnabled(hasUnits);
     directionDropDown.setEnabled(hasUnits);
@@ -243,7 +263,7 @@ void Dune2REditorMenu::rebuildUnitEntries() {
         rebuildStateEntries();
     } else {
         previewWidget->clearSelection();
-        refreshStatus(_("No packaged Dune2R full-unit assets were found."));
+        statusLabel.setText("");
     }
 }
 
@@ -410,7 +430,7 @@ void Dune2REditorMenu::onResetSlot() {
 void Dune2REditorMenu::onReloadMounts() {
     pGFXManager->reloadEnhancedUnitMounts();
     rebuildUnitEntries();
-    refreshStatus(_("Mounted Dune2R unit assets reloaded."));
+    if(!units.empty()) refreshStatus(_("Mounted Dune2R unit assets reloaded."));
 }
 
 void Dune2REditorMenu::onAssets() {

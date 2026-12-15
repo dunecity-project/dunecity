@@ -159,6 +159,46 @@ int runDune2RLocalArtProbe() {
     const auto revisions = Workshop::store().list("mod").size();
     {
         Dune2RLocalEditorMenu editor;
+        // Export must work before any local sprite exists and must never overwrite a redraw.
+        const auto out = std::filesystem::path(std::getenv("SCENARIO_OUT"));
+        Dune2RLocalFileMenu folders(out, true);
+        folders.chooseDirectory();
+        requireLocalArt(folders.selectedFile() == out, "Export folder selection failed");
+        requireLocalArt(editor.selectedUnit() && editor.selectedUnit()->itemID == Unit_Tank,
+                        "Default classic unit unavailable");
+        editor.exportClassic(out);
+        editor.draw();
+        const auto first = std::filesystem::u8path(editor.fileBox.getText());
+        auto view = sdl2::surface_ptr{SDL_CreateRGBSurfaceWithFormat(
+            0, getRendererWidth(), getRendererHeight(), 32, SDL_PIXELFORMAT_RGBA32)};
+        const SDL_Rect bounds{0, 0, getRendererWidth(), getRendererHeight()};
+        requireLocalArt(view && SDL_RenderReadPixels(renderer, &bounds, SDL_PIXELFORMAT_RGBA32,
+                        view->pixels, view->pitch) == 0
+                        && SavePNG(view.get(), (out / "editor-export.png").string().c_str()) == 0,
+                        "Cannot capture local editor after export");
+        requireLocalArt(first.parent_path().parent_path() == out, "Export escaped selected folder");
+        std::vector<unsigned char> pixels;
+        unsigned width = 0, height = 0;
+        Dune2RLocalImport::decodePNG(first, pixels, width, height);
+        bool clear = false, solid = false;
+        for(size_t i = 3; i < pixels.size(); i += 4) {
+            clear |= pixels[i] == 0;
+            solid |= pixels[i] == 255;
+        }
+        requireLocalArt(clear && solid && width > 0 && height > 0, "Classic export lost transparency or art");
+        editor.exportClassic(out);
+        requireLocalArt(std::filesystem::u8path(editor.fileBox.getText()) != first
+                        && std::filesystem::is_regular_file(first), "Second export overwrote a sprite");
+        for(const auto& sprite : dune2RClassicSprites) {
+            for(int direction = 0; direction < 8; ++direction) {
+                const int column = dune2RClassicDirection(sprite.columns, direction);
+                for(int row = 0; row < sprite.rows; ++row) {
+                    auto frame = pGFXManager->copyClassicUnitFrame(sprite.base, HOUSE_ATREIDES, column,
+                                                                  sprite.columns, row, sprite.rows);
+                    requireLocalArt(frame && frame->w > 0 && frame->h > 0, "Missing native classic sprite frame");
+                }
+            }
+        }
         int target = -1;
         for(int i = 0; i < editor.unitDropDown.getNumEntries(); ++i) {
             if(editor.units[editor.unitDropDown.getEntryIntData(i)].itemID == Unit_Sandworm) target = i;
@@ -170,6 +210,11 @@ int runDune2RLocalArtProbe() {
         }
         requireLocalArt(editor.stateDropDown.getNumEntries() == static_cast<int>(GFXManager::EnhancedUnitState::Count),
                     "Editor hides missing states");
+        editor.stateDropDown.setSelectedItem(static_cast<int>(GFXManager::EnhancedUnitState::Movement));
+        editor.exportClassic(out);
+        const auto movement = std::filesystem::u8path(editor.fileBox.getText()).parent_path();
+        requireLocalArt(std::filesystem::is_regular_file(movement / "frame-8.png"),
+                        "Sandworm movement export omitted classic rows");
         editor.stateDropDown.setSelectedItem(static_cast<int>(GFXManager::EnhancedUnitState::DamageDissipation));
         requireLocalArt(editor.directionDropDown.getNumEntries() == 8, "Editor hides missing directions");
         editor.directionDropDown.setSelectedItem(7);

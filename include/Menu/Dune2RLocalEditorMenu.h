@@ -19,6 +19,7 @@
 #include <GUI/TextButton.h>
 #include <GUI/TextBox.h>
 
+#include <filesystem>
 #include <memory>
 #include <vector>
 
@@ -43,6 +44,7 @@ private:
     void onReloadMounts();
     void onBrowse();
     void onImport();
+    void exportClassic(const std::filesystem::path& parent);
     void onSaveScale(bool reset);
     void onTerrainOptions();
     void onBack();
@@ -81,6 +83,7 @@ private:
     TextButton applyButton;
     TextButton reloadButton;
     TextButton terrainButton;
+    TextButton exportButton;
     TextButton browseButton;
     TextButton importButton;
     TextButton saveScaleButton;

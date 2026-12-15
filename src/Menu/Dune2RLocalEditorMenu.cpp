@@ -16,6 +16,7 @@
 #include <Tile.h>
 #include <misc/StructureGraphic.h>
 #include <FileClasses/TextManager.h>
+#include <FileClasses/LoadSavePNG.h>
 #include <GUI/Checkbox.h>
 #include <globals.h>
 #include <mod/Dune2RLocalImport.h>
@@ -332,7 +333,7 @@ Dune2RLocalEditorMenu::Dune2RLocalEditorMenu() {
     titleLabel.setTextFontSize(22);
     titleLabel.setAlignment(Alignment_HCenter);
     windowWidget.addWidget(&titleLabel, Point(x + 10, y + 6), Point(width - 20, 30));
-    introLabel.setText(_("Choose a unit PNG, or a pack: tile.ini, unit.ini or building.ini."));
+    introLabel.setText(_("Export PNG for a classic reference. Import a redrawn PNG or a pack manifest."));
     introLabel.setTextFontSize(13);
     windowWidget.addWidget(&introLabel, Point(x + 14, y + 38), Point(width - 28, 22));
     unitLabel.setText(_("Unit"));
@@ -386,7 +387,14 @@ Dune2RLocalEditorMenu::Dune2RLocalEditorMenu() {
     previewWidget = std::make_unique<Dune2RLocalPreviewWidget>(false);
     windowWidget.addWidget(classicWidget.get(), Point(x + left.x, y + left.y), Point(left.w, left.h));
     windowWidget.addWidget(previewWidget.get(), Point(x + right.x, y + right.y), Point(right.w, right.h));
-    windowWidget.addWidget(&fileBox, Point(x + 14, y + height - 130), Point(width - 296, 28));
+    exportButton.setText(_("Export PNG"));
+    exportButton.setOnClick([this]() {
+        Dune2RLocalFileMenu browser(std::filesystem::u8path(fileBox.getText()), true);
+        browser.showMenu();
+        if(!browser.selectedFile().empty()) exportClassic(browser.selectedFile());
+    });
+    windowWidget.addWidget(&exportButton, Point(x + 14, y + height - 130), Point(122, 28));
+    windowWidget.addWidget(&fileBox, Point(x + 148, y + height - 130), Point(width - 430, 28));
     browseButton.setText(_("Browse..."));
     browseButton.setOnClick([this]() { onBrowse(); });
     importButton.setText(_("Import Asset"));
@@ -512,6 +520,7 @@ void Dune2RLocalEditorMenu::refreshSelection() {
     const auto* unit = selectedUnit();
     const int direction = selectedDirection();
     const bool valid = unit && direction >= 0;
+    exportButton.setEnabled(valid && dune2RClassicSprite(unit->itemID));
     importButton.setEnabled(valid);
     saveScaleButton.setEnabled(valid);
     resetScaleButton.setEnabled(valid);
@@ -576,6 +585,45 @@ void Dune2RLocalEditorMenu::reloadSelection() {
 void Dune2RLocalEditorMenu::onReloadMounts() {
     reloadSelection();
     refreshStatus(_("Mounted Dune2R assets reloaded; target selection preserved."));
+}
+
+void Dune2RLocalEditorMenu::exportClassic(const std::filesystem::path& parent) {
+    const auto* unit = selectedUnit();
+    const auto* sprite = unit ? dune2RClassicSprite(unit->itemID) : nullptr;
+    const int direction = selectedDirection();
+    if(!sprite || direction < 0 || direction >= 8) return;
+    const int house = selectedHouse() < 0 ? HOUSE_HARKONNEN : selectedHouse();
+    const int column = dune2RClassicDirection(sprite->columns, direction);
+    const int count = selectedState() == GFXManager::EnhancedUnitState::Movement ? sprite->rows : 1;
+    try {
+        const auto folder = Dune2RLocalImport::newExportFolder(parent, unit->itemID, direction);
+        for(int row = 0; row < count; ++row) {
+            auto image = pGFXManager->copyClassicUnitFrame(sprite->base, house, column, sprite->columns,
+                                                          row, sprite->rows);
+            if(!image) throw std::runtime_error("Cannot read this classic facing.");
+            if(sprite->turret >= 0) {
+                auto turret = pGFXManager->copyClassicUnitFrame(sprite->turret, house, direction, 8, 0, 1);
+                if(!turret) throw std::runtime_error("Cannot read the classic turret.");
+                const int w = std::max(image->w, turret->w), h = std::max(image->h, turret->h);
+                sdl2::surface_ptr composite{SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32)};
+                SDL_Rect basePos{(w - image->w) / 2, (h - image->h) / 2, 0, 0};
+                SDL_Rect topPos{(w - turret->w) / 2, (h - turret->h) / 2, 0, 0};
+                if(!composite || SDL_FillRect(composite.get(), nullptr, 0)
+                   || SDL_BlitSurface(image.get(), nullptr, composite.get(), &basePos)
+                   || SDL_BlitSurface(turret.get(), nullptr, composite.get(), &topPos))
+                    throw std::runtime_error("Cannot assemble the classic tank.");
+                image = std::move(composite);
+            }
+            const auto path = folder / ("frame-" + std::to_string(row) + ".png");
+            if(SavePNG(image.get(), path.u8string().c_str()) != 0)
+                throw std::runtime_error("Cannot write PNG. Choose a writable folder.");
+        }
+        fileBox.setText((folder / "frame-0.png").u8string());
+        refreshStatus(_("Classic PNGs saved in ") + folder.filename().string()
+                      + _(".\nEdit externally, then use Import Asset for one frame or Browse for a pack."));
+    } catch(const std::exception& e) {
+        refreshStatus(e.what());
+    }
 }
 
 void Dune2RLocalEditorMenu::onBrowse() {

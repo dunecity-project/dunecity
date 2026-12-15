@@ -728,6 +728,7 @@ public:
     // and geometry are independent; retained interface layout assets stay exact.
     SDL_Texture*     getZoomedObjPic(unsigned int id, int house, unsigned int z);
     SDL_Texture*     getZoomedObjPic(unsigned int id, unsigned int z) { return getZoomedObjPic(id, HOUSE_HARKONNEN, z); };
+    sdl2::surface_ptr copyClassicUnitFrame(unsigned id, int house, int column, int columns, int row, int rows);
     zoomable_texture getObjPic(unsigned int id, int house=HOUSE_HARKONNEN, bool greenWindtrap=false);
     bool             drawHDObjPic(unsigned int id, int house, unsigned int z,
                                   int col, int numCols, int row, int numRows,

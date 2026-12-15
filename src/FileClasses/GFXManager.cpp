@@ -6593,6 +6593,22 @@ SDL_Texture* GFXManager::getZoomedObjPic(unsigned int id, int house, unsigned in
     return objPicTex[id][house][z].get();
 }
 
+// Read the native, house-coloured sheet before zoom or Dune2R replacement rendering.
+sdl2::surface_ptr GFXManager::copyClassicUnitFrame(unsigned id, int house, int column, int columns, int row, int rows) {
+    if(id >= NUM_OBJPICS || column < 0 || column >= columns || row < 0 || row >= rows
+       || !getZoomedObjPic(id, house, 0)) return {};
+    int slot = getHouseVisualHouse(house);
+    if(!isValidHouseColorSlot(slot)) slot = HOUSE_HARKONNEN;
+    auto* sheet = objPic[id][slot][0].get();
+    if(!sheet || sheet->w % columns || sheet->h % rows) return {};
+    const int w = sheet->w / columns, h = sheet->h / rows;
+    SDL_Rect source{column * w, row * h, w, h};
+    sdl2::surface_ptr frame{SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32)};
+    if(!frame || SDL_FillRect(frame.get(), nullptr, 0) || SDL_BlitSurface(sheet, &source, frame.get(), nullptr))
+        return {};
+    return frame;
+}
+
 zoomable_texture GFXManager::getObjPic(unsigned int id, int house, bool greenWindtrap) {
     if(id >= NUM_OBJPICS) {
         THROW(std::invalid_argument, "GFXManager::getObjPic(): Unit Picture with ID %u is not available!", id);

@@ -2,6 +2,20 @@
 
 In the Dune2R EditoR, open **Local art / terrain**. A local import belongs to the current player profile. The game copies the selected art, so you can move your original files after import. Workshop revisions use a separate directory.
 
+## Redraw a classic unit
+
+Choose **Dune2R (bundled)** in the asset editor’s mod list, then **Local art / terrain**. A draft like “1” can have no packaged units. The packaged animation controls only list complete mounted units. You do not need to create a mod copy or install an animation pack to browse classic facings.
+
+If you see only **Save Version** with no **Local art / terrain** button, your build predates local import. The export workflow also requires a build with **Export PNG**.
+
+1. Use the DOS Dune II data files from your own installation. The game reads the unit sheets from `UNITS.SHP`, `UNITS1.SHP` and `UNITS2.SHP` through its normal data loader. You do not need a separate extractor.
+2. Pick the unit, house and facing. The classic preview on the left is the redraw reference. **All houses** uses Harkonnen colors for this preview. **Missing** means the selected replacement slot is free.
+3. Choose **Export PNG**, select an existing writable local folder and press **Save Here**. Each export creates a fresh numbered subfolder. The editor puts the path to `frame-0.png` in the import box. The PNG is the native-size, house-colored game reference with transparency and any turret composited as in the preview.
+4. For **Movement**, the folder contains one PNG per classic sheet row for that facing. Other states export the first reference frame. The reference is not a separate classic animation for every remastered state. Units with four directions reuse the game’s facing rules.
+5. Redraw in a PNG editor such as Krita or GIMP. Preserve the transparent background and keep the unit centered. Save the edited PNG, use **Browse** if you saved it elsewhere, and choose **Import Asset**. Compare both sides before adjusting scale. Importing one PNG supplies a still. To play several frames, prepare a unit pack as described below.
+
+Export and import are local. Neither action uploads the DOS art or your redraw.
+
 ## Single sprites
 
 1. Select the unit, house, animation state and facing. “All houses” supplies a shared slot. A slot can be populated even when the installed packs have no art for it.

@@ -41,6 +41,7 @@ private:
     void save(const Slot& slot);
 };
 std::filesystem::path userRoot();
+std::filesystem::path newExportFolder(const std::filesystem::path& parent, int unit, int direction);
 // Throws on unsafe paths, malformed or oversized media. Output is RGBA8.
 void decodePNG(const std::filesystem::path& file, std::vector<unsigned char>& pixels,
                unsigned& width, unsigned& height);

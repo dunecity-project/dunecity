@@ -42,7 +42,7 @@ ModMenu::ModMenu(Purpose purpose) : purpose(purpose) {
         ? _("Choose a draft to edit, or make a copy of any mod below.")
         : purpose == Purpose::MapEditor
             ? _("Choose the units, buildings and rules to use while editing maps.")
-            : _("Choose a Dune2R mod to preview sprites and edit animation settings."));
+            : _("Select Dune2R (bundled) to export classic sprites and import local art."));
     instructionsLabel.setTextFontSize(13);
     instructionsLabel.setAlignment(Alignment_HCenter);
     windowWidget.addWidget(&instructionsLabel, Point(x,y+38), Point(width,36));
