@@ -10,10 +10,15 @@ param(
     [ValidateRange(1, 8)]
     [int]$NativeBuildJobs = 1,
     [switch]$BuildApk,
-    [switch]$ReleaseBuild
+    [switch]$ReleaseBuild,
+    [switch]$UpgradeApk
 )
 
 $ErrorActionPreference = "Stop"
+if ($UpgradeApk -and (-not $BuildApk -or -not $ReleaseBuild)) {
+    throw "Upgrade APKs require -BuildApk and -ReleaseBuild."
+}
+$apkVariant = if ($UpgradeApk) { "release" } else { "debug" }
 $MinimumAndroidNdkMajor = 26
 $GradleWrapperVersion = "8.9.0"
 $GradleWrapperSha256 = "498495120A03B9A6AB5D155F5DE3C8F0D986A449153702FB80FC80E134484F17"
@@ -412,6 +417,9 @@ if (-not (Test-Path -LiteralPath $nativeLib)) {
     throw "Missing native library: $nativeLib. Run this script with -BuildNative."
 }
 $nativeFingerprint = (Get-FileHash -LiteralPath $nativeLib -Algorithm SHA256).Hash.Substring(0, 16)
+if ($UpgradeApk -and -not (Select-String -Quiet -LiteralPath (Join-Path $nativeBuildPath "CMakeCache.txt") -Pattern '^DUNECITY_RELEASE_BUILD:BOOL=ON$')) {
+    throw "Rebuild the native library with -BuildNative -ReleaseBuild first."
+}
 $payloadVersion = "$payloadVersion`_$nativeFingerprint"
 
 $sdlSourceRoots = @(
@@ -510,6 +518,15 @@ android {
     sourceSets {
         main {
             jniLibs.srcDirs = ["src/main/jniLibs"]
+        }
+    }
+
+    // Sideload upgrades need the established Android signing identity.
+    // Keep the distribution variant non-debuggable and verify its signer below.
+    buildTypes {
+        release {
+            debuggable false
+            signingConfig signingConfigs.debug
         }
     }
 
@@ -829,16 +846,28 @@ if ($BuildApk) {
         if (-not (Test-Path -LiteralPath $gradleCommand)) {
             throw "Missing Gradle executable: $gradleCommand"
         }
-        & $gradleCommand assembleDebug --no-daemon --max-workers=1
+        $task = if ($UpgradeApk) { "assembleRelease" } else { "assembleDebug" }
+        & $gradleCommand $task --no-daemon --max-workers=1
         if ($LASTEXITCODE -ne 0) {
-            throw "Gradle assembleDebug failed with exit code $LASTEXITCODE"
+            throw "Gradle $task failed with exit code $LASTEXITCODE"
         }
 
-        $debugApk = Join-Path $stageDir "app\build\outputs\apk\debug\app-debug.apk"
-        $namedApk = Join-Path $stageDir "app\build\outputs\apk\debug\DuneLegacy.apk"
-        if (Test-Path -LiteralPath $debugApk) {
-            Copy-Item -LiteralPath $debugApk -Destination $namedApk -Force
+        $apkDir = Join-Path $stageDir "app\build\outputs\apk\$apkVariant"
+        $builtApk = Join-Path $apkDir "app-$apkVariant.apk"
+        if ($UpgradeApk) {
+            # Public certificate digest of the 0.2.36 GitHub release.
+            $expected = "a29825bfecef94665244e1963e3c7dc64eadb387ae52820a793d26e193c21b60"
+            $tools = Join-Path $AndroidSdk "build-tools\34.0.0"
+            $certs = & (Join-Path $tools "apksigner.bat") verify --print-certs $builtApk
+            if ($LASTEXITCODE -ne 0 -or $certs -notcontains "Signer #1 certificate SHA-256 digest: $expected") {
+                throw "APK is not signed for upgrades from Android 0.2.36."
+            }
+            $badging = & (Join-Path $tools "aapt.exe") dump badging $builtApk
+            if ($LASTEXITCODE -ne 0 -or ($badging -match '^application-debuggable')) {
+                throw "Cannot confirm a non-debuggable Android package."
+            }
         }
+        Copy-Item -LiteralPath $builtApk -Destination (Join-Path $apkDir "DuneLegacy.apk") -Force
     } finally {
         Pop-Location
     }
@@ -850,6 +879,6 @@ Write-Host "DuneCity payload version: $projectVersion"
 Write-Host "DuneCity graphics skins version: $duneCitySkinsVersion"
 Write-Host "Data payload staged: $payloadDir"
 Write-Host "Native libs staged: $jniLibsArm64"
-Write-Host "Install APK: adb install -r `"$stageDir\app\build\outputs\apk\debug\DuneLegacy.apk`""
+Write-Host "Install APK: adb install -r `"$stageDir\app\build\outputs\apk\$apkVariant\DuneLegacy.apk`""
 Write-Host "The APK contains the payload and stages it into Android app storage on first launch."
 Write-Host "Manual payload push, if needed for debugging: adb push `"$payloadDir\.`" /sdcard/Android/data/net.dunecity.dune2r/files/"

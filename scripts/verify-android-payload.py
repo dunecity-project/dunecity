@@ -17,6 +17,7 @@ def require(condition, message):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--upgrade-apk", action="store_true", help="Check the signed distribution variant")
     args = parser.parse_args()
     root = args.root.resolve()
     tracked = {}
@@ -27,7 +28,7 @@ def main():
             meta, name = entry.split(b"\t", 1)
             tracked[name.decode("utf-8")] = meta.split()[2].decode("ascii")
     require(tracked, "No canonical Git payload entries")
-    output = root / "build-android-apk/app/build/outputs/apk/debug"
+    output = root / "build-android-apk/app/build/outputs/apk" / ("release" if args.upgrade_apk else "debug")
     apk = output / "DuneLegacy.apk"
     payload = root / "build-android-payload"
     version = json.loads((root / "android-version.json").read_text(encoding="utf-8"))

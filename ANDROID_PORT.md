@@ -195,6 +195,22 @@ payload, and build the APK:
 powershell -ExecutionPolicy Bypass -File scripts\package-android-apk.ps1 -BuildNative -BuildApk -NativeBuildJobs 1
 ```
 
+For a sideload upgrade from Android 0.2.36, use the machine holding the
+original signing identity. Install Android SDK Build Tools 34.0.0 and the
+pinned p2pkit dependency in `platform/web` first. Run from the repository root.
+
+```powershell
+./scripts/package-android-apk.ps1 -BuildNative -ReleaseBuild -BuildApk -UpgradeApk
+python scripts/verify-android-payload.py --upgrade-apk
+```
+
+Use `build-android-apk/app/build/outputs/apk/release/DuneLegacy.apk` only
+after both steps succeed. The Android release variant disables debugging.
+It retains the historical local Android debug signing certificate so existing
+sideload installations can upgrade. The script checks the public certificate
+digest against 0.2.36 before naming the file. This is not a Play Store build.
+Without `-UpgradeApk`, the debug workflow and output location are unchanged.
+
 The script discovers Visual Studio's vcpkg component when `VCPKG_ROOT` is not
 set. NDK discovery ignores incomplete or cloud-placeholder installations that
 do not contain `android.toolchain.cmake`, then checks the selected SDK and the

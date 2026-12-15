@@ -7794,8 +7794,8 @@ void GFXManager::loadEnhancedUnitManifests() {
             // Managed mod upgrades preserve local download directories. Do not mount
             // the retired regular Ordos Tank from an older download or restore it
             // until a future catalog advertises and verifies its replacement.
-            if(activeMod == "Dune2R" && entry.path().filename() == "ordostank") {
-                const Dune2RAssetManager assets(unitsRoot.parent_path().parent_path().string());
+            if(activeMod == "Dune2R" && entry.path() == hd / "units" / "ordostank") {
+                const Dune2RAssetManager assets(hd.parent_path().string());
                 const auto& packs = assets.getPacks();
                 const auto pack = std::find_if(packs.begin(), packs.end(), [](const Dune2RAssetPack& value) {
                     return value.id == "ordostank" && value.unit == "ordostank";
