@@ -21,12 +21,10 @@ inline bool dune2rUsesRemasterPresentation(const std::string& activeMod,
         && dune2rIsWorkshopSnapshotName(activeMod);
 }
 
-// Presentation only: never change TILESIZE, gameplay footprints or network data.
-inline int dune2rPresentationScale(const std::string& activeMod, bool enhanced,
-                                   const std::string& verifiedContentBase = {},
-                                   bool verifiedCanonicalSnapshot = false) {
-    return enhanced && dune2rUsesRemasterPresentation(activeMod, verifiedContentBase,
-                                                     verifiedCanonicalSnapshot) ? 3 : 1;
+// Frame the map identically for classic and enhanced art. Presentation only:
+// never change TILESIZE, gameplay footprints or network data.
+inline constexpr int dune2rPresentationScale(bool usesRemasterPresentation) {
+    return usesRemasterPresentation ? 3 : 1;
 }
 
 // User render preferences must never change immutable Workshop payloads.

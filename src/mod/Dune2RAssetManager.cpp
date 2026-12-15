@@ -357,6 +357,32 @@ void Dune2RAssetManager::loadCatalog() {
     } else if(haveBundled) {
         chosen = &bundled;
     }
+    // This asset publication is presentation-only. Keep asset-catalog.ini
+    // byte-identical to desktop 1.0.881: the installed copy is part of its
+    // approved multiplayer identity. Seed the newer optional publication
+    // without writing it over that installer file or changing Workshop snapshots.
+    Dune2RAssetManager release(*this);
+    auto workingMod = std::filesystem::path(modPath).lexically_normal();
+    if(!workingMod.has_filename()) workingMod = workingMod.parent_path();
+    if(haveBundled && !readOnly && workingMod.filename() == "Dune2R"
+       && bundled.catalogVersion == 1795918201
+       && bundled.revision == "d21599873336ef04edd0238197ce18249b023809") {
+        try {
+            static constexpr const char releaseCatalog[] =
+#include "Dune2RReleaseCatalog.inc"
+            ;
+            release.parseCatalog(releaseCatalog);
+            const bool newer = chosen == nullptr || release.catalogVersion > chosen->catalogVersion;
+            const bool conflictingSameVersion = chosen != nullptr
+                && release.catalogVersion == chosen->catalogVersion
+                && release.targetIdentity != chosen->targetIdentity;
+            if(release.missingRequiredPackID().empty() && (newer || conflictingSameVersion)) {
+                chosen = &release;
+            }
+        } catch(const std::exception& error) {
+            SDL_Log("Dune2R optional release catalog rejected: %s", error.what());
+        }
+    }
     if(chosen == nullptr) {
         THROW(std::runtime_error, "No valid Dune2R asset catalog is available");
     }
