@@ -73,6 +73,7 @@ private:
     Page page = Page::Public;
     void selectPage(Page next);
     void refreshDirectory();
+    void initializeControls();
     void layoutControls();
     void onHostCustomGame();
     void onHostRandomSkirmish();

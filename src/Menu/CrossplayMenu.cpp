@@ -77,7 +77,12 @@ std::string CrossplayMenu::contentFingerprint() const {
     }
 }
 
-CrossplayMenu::CrossplayMenu() : MenuBase() {
+CrossplayMenu::CrossplayMenu() {
+    initializeControls();
+    if(stage == Stage::Choosing) refreshPublicGames();
+}
+
+void CrossplayMenu::initializeControls() {
     setBackground(pGFXManager->getUIGraphic(UI_MenuBackground));
     resize(getTextureSize(pGFXManager->getUIGraphic(UI_MenuBackground)));
     setWindowWidget(&windowWidget);
@@ -159,23 +164,21 @@ CrossplayMenu::CrossplayMenu() : MenuBase() {
     statusLabel.setTextFontSize(12);
     preparedSummary.setTextFontSize(14);
     selectedGameDetails.setTextFontSize(12);
+    // Attach each widget once. Refresh belongs to the public pane or to the
+    // prepared host window as Retry, never to both containers.
     layoutControls();
-    selectPage(Page::Public);
+    if(!preparedGame) selectPage(Page::Public);
     if(settings.network.activeDirectEndpoint().empty() || !isDirectPeerConnectionAvailable()) {
         setStatus(_("Online play is unavailable in this build."));
         chatLabel.setText(_("Public chat is unavailable."));
         stage = Stage::Finished;
     }
     refreshControls();
-    if(stage == Stage::Choosing) refreshPublicGames();
 }
 
 CrossplayMenu::CrossplayMenu(const GameInitSettings& game, bool publicGame, const ChangeEventList& players, bool allowLateJoin, bool startImmediately)
-    : CrossplayMenu() {
-    directory.cancel();
-    directoryPending = false;
-    preparedGame = std::make_unique<GameInitSettings>(game);
-    preparedPlayers = players;
+    : preparedGame(std::make_unique<GameInitSettings>(game)), preparedPlayers(players) {
+    initializeControls();
     this->allowLateJoin = allowLateJoin && OnlineModPolicy::approved();
     this->startImmediately = startImmediately && OnlineModPolicy::approved();
     hostingCoop = isCoopGameType(game.getGameType());
@@ -184,12 +187,10 @@ CrossplayMenu::CrossplayMenu(const GameInitSettings& game, bool publicGame, cons
     captionLabel.setText(hostingCoop ? _("Campaign co-op") : _("Custom Game"));
     preparedSummary.setText(game.getModName() + "\n" + game.getFilename()
         + "\n" + (publicGame ? _("Public game") : _("Private game - invite by code")));
-    layoutControls();
     refreshControls();
 }
 
 void CrossplayMenu::layoutControls() {
-    windowWidget.removeAllChildWidgets();
     const int x = 20, w = getSize().x - 40;
     const int h = getSize().y;
     auto place = [this](Widget* widget, int x, int y, int width, int height) {

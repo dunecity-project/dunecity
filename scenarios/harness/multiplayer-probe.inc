@@ -208,6 +208,8 @@ int runNativePeerProbe() {
     SDL_Log("NATIVE_PEER_ADMITTED: mode=%s mod=%s role=%s operation=%s",
             which.c_str(), modName.c_str(), role.c_str(), host ? "host" : "join");
 
+    // The hosting screen owns the session until the match returns to the menu.
+    auto hostMenu = host ? std::make_unique<CrossplayMenu>(init, request.publicRoom) : nullptr;
     pNetworkManager = std::make_unique<NetworkManager>(NetworkManager::Transport::DirectP2P);
     auto& network = *pNetworkManager;
     bool gotSettings = host, partnerReady = false, started = false, readySent = false;
@@ -432,7 +434,12 @@ int runNativePeerProbe() {
     network.setOnPeerDisconnected({});
     game.reset();
     currentGame = nullptr;
-    pNetworkManager.reset();
+    if(host) {
+        hostMenu.reset();
+        require(!pNetworkManager, "host returned to the menu with a live room");
+    } else {
+        pNetworkManager.reset();
+    }
     SDL_Log("NATIVE_PEER_PROBE_PASS: mode=%s mod=%s role=%s guest=Partner cycles=%u moves=12/12",
             which.c_str(), modName.c_str(), role.c_str(), finalCycle);
     if(modName == "Tornie") SDL_Log("TORNIE_PEER_PROBE_PASS: %s %s cycles=%u", which.c_str(), role.c_str(), finalCycle);
