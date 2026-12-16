@@ -508,7 +508,7 @@ QuantBotConfig::QuantBotConfig() {
     force.campaignHelperUnitCapLaunch = true;
     force.campaignHelperPowerPayback = 0;
     force.campaignHelperLateConcrete = 0;
-    force.campaignHelperTurretConcrete = false;
+    force.campaignHelperTurretConcrete = true;
     force.vanillaPowerPayback = 25;
     force.vanillaYardUpgradeTiming = 0;
     force.vanillaOpeningBare = false;

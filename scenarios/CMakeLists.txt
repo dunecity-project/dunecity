@@ -90,3 +90,9 @@ add_test(NAME planned_concrete
         --output-dir "${CMAKE_BINARY_DIR}/scenario-results/planned_concrete")
 set_tests_properties(planned_concrete PROPERTIES LABELS scenario TIMEOUT 300)
 
+add_test(NAME ai_turret_upkeep
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" ai_turret_upkeep
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/ai_turret_upkeep")
+set_tests_properties(ai_turret_upkeep PROPERTIES LABELS scenario TIMEOUT 300)
+

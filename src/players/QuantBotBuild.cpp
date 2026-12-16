@@ -102,7 +102,7 @@ bool QuantBot::campaignHelperNoConcrete(Uint32 item) const {
         && item != Structure_LightFactory && item != Structure_HeavyFactory && item != Structure_HighTechFactory
         && item != Structure_WOR && item != Structure_Barracks && item != Structure_ConstructionYard
         && item != Structure_GunTurret && item != Structure_RocketTurret) return true;
-    // CampaignHelperTurretConcrete (default off): a turret's one slab is cheaper than fighting
+    // CampaignHelperTurretConcrete (default on): a turret's one slab is cheaper than fighting
     // at half health or repairing it.
     if ((item == Structure_GunTurret || item == Structure_RocketTurret)
         && botConfig().force.campaignHelperTurretConcrete && campaignEconomySupport()) return false;

@@ -40,7 +40,8 @@ void QuantBot::buildRepair(BuildPass& pass, const StructureBase* pStructure) {
     // anything whose output follows its health — every factory, the
     // yard itself, refineries, the whole windtrap family and the city
     // reactor — is repaired as soon as the engine can be paid at all,
-    // as is everything the engine's integer formula repairs for free.
+    // as are turrets and outposts (their health is their armour) and
+    // everything the engine's integer formula repairs for free.
     // City mode extends that to the entire colony, walls included,
     // because a damaged footprint lowers its own land value. The rest
     // waits for a comfortable treasury, and survival and engaged

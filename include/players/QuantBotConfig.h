@@ -552,7 +552,7 @@ struct QuantBotConfig {
         int campaignHelperLateConcrete;
         /// Classic campaign support with CampaignHelperNoConcrete still lays the one-tile
         /// foundation under Gun and Rocket Turrets: 5 credits against starting at half health
-        /// (repairing that costs 20-39). Hashed; default off.
+        /// (repairing that costs 20-39). Hashed; default on.
         bool campaignHelperTurretConcrete;
         /// Vanilla custom/skirmish QuantBots (no campaign, no city, vanilla power rules) buy the
         /// windtraps that close a power shortage when its running cost (repairs plus lost refinery

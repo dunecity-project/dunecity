@@ -3788,10 +3788,13 @@ bool QuantBot::placeYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
             return true;
         }
         size_t foundationsQueued=0;
+        // Only this order's slabs and sites go: an order already in the
+        // queue keeps the site it was planned for.
         auto cancelFoundations=[&]() {
-            for (size_t i=0;i<foundationsQueued;++i)
+            for (size_t i=0;i<foundationsQueued;++i) {
                 doCancelItem(turn.pBuilder,foundations[i].item);
-            yardTurn.placeLocations->clear();
+                yardTurn.placeLocations->pop_back();
+            }
         };
         for (const auto& foundation : foundations) {
             // These slabs belong to the validated blackout recovery site.
@@ -4473,9 +4476,9 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
         }
         // Stefan's Rocket Turret range rule (TacticalSafetyPolicy.h): whichever search chose this site, nothing
         // but a Rocket Turret goes up within an enemy Rocket Turret's range, and no Rocket Turret within two.
+        // A stored site was already taken off the queue above; the next entry belongs to the next
+        // order, even where it names the same tile (a turret behind its own slab).
         if (location.isValid() && rocketTurretRangeBans(location, getStructureSize(itemToBePlaced), itemToBePlaced)) {
-            if (!yardTurn.placeLocations->empty() && yardTurn.placeLocations->front() == location)
-                yardTurn.placeLocations->pop_front();
             invalidatePlacementCache(itemToBePlaced);
             turretSiteCache.erase(itemToBePlaced);
             cityTurretSearch.invalidate();
@@ -4488,13 +4491,15 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
         // pre-placement queue asks them off a planned plot, and the building waits
         // for them instead of moving elsewhere. A unit that was ordered off and
         // cannot leave makes the site illegal (placeableAmongOwnUnits), so the
-        // next pass plans another one.
+        // next pass plans another one. The site goes back to the front of the
+        // queue even when the next entry names the same tile: that entry is the
+        // next order's (a turret behind its own slab), and taking it would leave
+        // that order without a site.
         if (location.isValid()) {
             const Coord span = getStructureSize(itemToBePlaced);
             if (ownUnitsOnFootprint(location.x, location.y, span.x, span.y)) {
                 doMoveOwnUnitsOffPlot(yardTurn.pConstYard, itemToBePlaced, location.x, location.y);
-                if (yardTurn.placeLocations->empty() || yardTurn.placeLocations->front() != location)
-                    yardTurn.placeLocations->push_front(location);
+                yardTurn.placeLocations->push_front(location);
                 if (!placingSlab && itemToBePlaced != Structure_Road)
                     reservedStructures[planningBuilder] = {itemToBePlaced, location};
                 waitReason = "own_units_leaving_site";
@@ -4509,9 +4514,9 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                 .set("threat_tolerated", threatTolerant).set("site_threat", dangerAt(location, getStructureSize(itemToBePlaced)))
                 .set("held_cycles", held != heldWithoutSiteSince.end() ? getGameCycleCount() - held->second : 0));
             const bool placed = doPlaceStructure(yardTurn.pConstYard, location.x, location.y);
-            // A road retry keeps its place ahead of the remaining
+            // A refused placement keeps its site ahead of the remaining
             // queue; do not accidentally consume the next plan.
-            if (!placed && itemToBePlaced == Structure_Road) yardTurn.placeLocations->push_front(location);
+            if (!placed) yardTurn.placeLocations->push_front(location);
             traceDecision("placement_result", AITelemetry::Record().set("builder", planningBuilder)
                 .set("item", itemToBePlaced).set("x", location.x).set("y", location.y).set("success", placed));
             if (!placed) waitReason = "placement_refused";
@@ -4535,8 +4540,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
             }
             if (itemToBePlaced != Structure_Slab1 && itemToBePlaced != Structure_Slab4) {
                 if (placed) { reservedStructures.erase(planningBuilder); heldWithoutSiteSince.erase(yardID); }
-                else { reservedStructures[planningBuilder] = {itemToBePlaced, location};
-                    if (yardTurn.placeLocations->empty()) yardTurn.placeLocations->push_front(location); }
+                else reservedStructures[planningBuilder] = {itemToBePlaced, location};
             }
             clearPlacementCache();
             logDebug("PRODUCTION: Placed structure itemID: %d at (%d,%d)", itemToBePlaced, location.x, location.y);

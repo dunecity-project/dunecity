@@ -271,8 +271,20 @@ inline std::string run(Game& game, Uint32 end, bool campaign, int trackedHouse, 
                 armyValue += currentGame->objectData.data[unit->getItemID()][house->getHouseID()].price;
                 ++armyUnits;
             }
-        for (const auto* structure : structureList)
-            if (structure->getOwner() == house && structure->getHealth() > 0) ++structures;
+        // Gun and Rocket Turrets: how many stand on an incomplete foundation, and their condition.
+        int turrets = 0, bareTurrets = 0, damagedTurrets = 0, neglectedTurrets = 0;
+        FixPoint turretHealth = 0, turretMaxHealth = 0;
+        for (const auto* structure : structureList) {
+            if (structure->getOwner() != house || structure->getHealth() <= 0) continue;
+            ++structures;
+            if (structure->getItemID() != Structure_GunTurret && structure->getItemID() != Structure_RocketTurret) continue;
+            ++turrets;
+            bareTurrets += structure->foundationDegrades;
+            damagedTurrets += structure->getHealth() < structure->getMaxHealth();
+            neglectedTurrets += structure->getHealth() < structure->getMaxHealth() && !structure->isRepairing();
+            turretHealth += structure->getHealth();
+            turretMaxHealth += structure->getMaxHealth();
+        }
         const HouseTrack& track = tracks[house->getHouseID()];
         const int population = city && game.isCitySimEnabled() && city->isInitialized()
             ? city->getHouseState(house->getHouseID()).getTotalPop() * DuneCity::CitySimulation::kPopDisplayMultiplier : -1;
@@ -287,6 +299,9 @@ inline std::string run(Game& game, Uint32 end, bool campaign, int trackedHouse, 
                 house->getKillValue(), house->getLossValue(), house->getNumDestroyedStructures(),
                 house->getNumDestroyedUnits(), structures, armyValue, armyUnits, track.awayPeak, track.sortieMinutes,
                 track.start.x, track.start.y, EliminationMatch::crushCount.of(house->getHouseID()), population, landValue);
+        SDL_Log("SCENARIO_TURRETS: house=%d players=%s turrets=%d bare=%d damaged=%d unrepaired=%d health_pct=%d",
+                house->getHouseID(), classesOf(house).c_str(), turrets, bareTurrets, damagedTurrets, neglectedTurrets,
+                turrets ? (turretHealth * 100 / turretMaxHealth).lround() : 100);
         // What the house's QuantBot redevelopment switches did (houses.csv switch_activity).
         for (const auto& player : house->getPlayerList())
             if (const auto* bot = dynamic_cast<const QuantBot*>(player.get())) {

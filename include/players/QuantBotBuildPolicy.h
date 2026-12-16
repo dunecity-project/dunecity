@@ -681,10 +681,12 @@ inline bool repairsForFree(int maxHealth, int price) {
 // Condition is worth real credits on these buildings, so they are repaired
 // whenever the engine can be paid at all. In city mode every footprint scales
 // its own land value by its health, so that is the whole colony, walls
-// included. Everything else waits for a comfortable treasury.
+// included. Turrets and outposts spend health as armour: one left damaged
+// after a raid starts the next one weaker, and its repair costs a fraction of
+// a credit per hitpoint. Everything else waits for a comfortable treasury.
 inline bool repairMaintainsValue(Uint32 item, bool citySim, int maxHealth, int price) {
     return citySim || healthScaledProduction(item) || healthScaledOutput(item, citySim)
-        || repairsForFree(maxHealth, price);
+        || defensiveEmplacement(item) || repairsForFree(maxHealth, price);
 }
 
 // The engine charges per repair tick, so it must have something to charge.

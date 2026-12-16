@@ -17,7 +17,7 @@ from probe_profile import discard_profile_assets, restore_fixture_revisions
 CASES = ('classic_4ai_skirmish', 'dunecity_4ai_skirmish', 'determinism_same_seed',
          'save_roundtrip', 'multiplayer_two_player', 'campaign_start', 'hospital_heals',
          'garrison_release', 'garrison_capture_win', 'ai_planes', 'ai_turrets', 'spice_income',
-         'agent_seat', 'dunecity_sit', 'planned_concrete')
+         'agent_seat', 'dunecity_sit', 'planned_concrete', 'ai_turret_upkeep')
 SIDES = ','.join(f'{house}:{house + 1}:qBotHard' for house in range(4))
 
 
@@ -73,6 +73,20 @@ def four_ai(build, out, mod):
                 failed.append(dict(house=number, zones=zones, income=income))
         if failed:
             raise AssertionError(f'DuneCity AI did not zone and earn income: {failed}')
+
+
+def turret_upkeep(build, out):
+    """Concrete Required campaign with a support partner: every turret an AI places stands on concrete,
+    and no AI leaves a damaged turret unrepaired while it has the credits to repair it."""
+    text, _ = campaign(build, out, '--scenario', '--level', '8', '--minutes', '25', '--seed', '7301')
+    houses = {row['house']: row for row in rows(text, 'SCENARIO_HOUSE')}
+    turrets = [row for row in rows(text, 'SCENARIO_TURRETS') if 'qBot' in row['players']]
+    if not any(int(row['turrets']) for row in turrets):
+        raise AssertionError('No AI house built a turret, so the scenario measured nothing')
+    bare = [row for row in turrets if int(row['bare'])]
+    neglected = [row for row in turrets if int(row['unrepaired']) and int(houses[row['house']]['credits']) >= 5]
+    if bare or neglected:
+        raise AssertionError(f'AI turrets on bare rock {bare} or left damaged {neglected}')
 
 
 def deterministic(build, out):
@@ -656,6 +670,8 @@ def main():
         dunecity_sit(build, out)
     elif args.scenario == 'planned_concrete':
         planned_concrete(build, out)
+    elif args.scenario == 'ai_turret_upkeep':
+        turret_upkeep(build, out)
     else:
         include, entry = {
             'hospital_heals': ('hospital-care-probe.inc', 'runHospitalCareProbe'),
