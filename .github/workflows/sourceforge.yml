@@ -10,6 +10,11 @@ on:
         description: 'Exact already-published stable release to mirror, without rebuilding.'
         required: true
         type: string
+  # SourceForge's upload server can be down for days (every project, from 14 Dec 2026). A release
+  # never waits for it: this daily run copies the latest stable release once SourceForge is back,
+  # and stops after the select job while SourceForge already offers it.
+  schedule:
+    - cron: '23 4 * * *'
 
 permissions:
   contents: read
@@ -24,7 +29,7 @@ jobs:
     # Publication may have succeeded before an unrelated website step failed.
     # Inspect its frozen receipt/release instead of requiring the whole run green.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
       (github.event.workflow_run.head_repository.full_name == github.repository &&
        github.event.workflow_run.event == 'push' &&
        startsWith(github.event.workflow_run.head_branch, 'v'))
@@ -42,7 +47,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_TAG: ${{ inputs.tag }}
-        run: python3 scripts/release-automation.py select-publication --stable-only --tag "$REQUESTED_TAG"
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            REQUESTED_TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            current=$(curl -fsS --max-time 30 https://sourceforge.net/projects/dunelegacy/best_release.json |
+              jq -r --arg dir "/dunecity/${REQUESTED_TAG#v}/" \
+                '[.platform_releases[("windows", "mac", "linux")].filename // "" | startswith($dir)] | all' ||
+              echo false)
+            if [ "$current" = true ]; then
+              { echo eligible=false; echo "tag=$REQUESTED_TAG"; } | tee -a "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          python3 scripts/release-automation.py select-publication --stable-only --tag "$REQUESTED_TAG"
 
   mirror:
     needs: [select]
@@ -70,7 +88,20 @@ jobs:
           if jq -e '.assets[] | select(.name == "publication-inputs.json")' "$RUNNER_TEMP/sourceforge-inputs/release.json" >/dev/null; then
             gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern publication-inputs.json --dir "$RUNNER_TEMP/sourceforge-inputs"
           fi
+      - name: Check that SourceForge accepts uploads
+        id: frs
+        run: |
+          for _ in 1 2 3; do
+            if ssh-keyscan -T 20 -t ed25519 frs.sourceforge.net 2>/dev/null | grep -q ssh-ed25519; then
+              echo up=true >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::warning::SourceForge's upload server (frs.sourceforge.net) is not answering. The daily run of this workflow copies $RELEASE_TAG once it is back."
+          echo up=false >> "$GITHUB_OUTPUT"
       - name: Configure SourceForge authentication
+        if: steps.frs.outputs.up == 'true'
         env:
           SF_KEY: ${{ secrets.SOURCEFORGE_SSH_KEY }}
           SF_HOSTS: ${{ secrets.SOURCEFORGE_KNOWN_HOSTS }}
@@ -91,6 +122,7 @@ jobs:
           ssh-keygen -F git.code.sf.net -f ~/.ssh/sourceforge_known_hosts >/dev/null
           echo "GIT_SSH_COMMAND=ssh -i $HOME/.ssh/sourceforge_release -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/sourceforge_known_hosts" >> "$GITHUB_ENV"
       - name: Resume copy and verify downloads/defaults, never compile
+        if: steps.frs.outputs.up == 'true'
         run: |
           set -euo pipefail
           python3 scripts/sourceforge-release.py "$RELEASE_TAG" \
