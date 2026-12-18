@@ -29,7 +29,10 @@ workflows, then checks the published downloads and live website.
   `VR48/dunelegacy.com`; that repository deploys the website.
 - Signed desktop update feeds, archive SHA-256 hashes and a publication manifest
   accompany the GitHub release. SourceForge mirrors those exact desktop bytes
-  and changes the platform defaults only after upload.
+  and changes the platform defaults only after upload. It never fails a
+  release: when SourceForge's upload server is down, the mirror run warns and
+  a daily scheduled run of `sourceforge.yml` copies the latest release once
+  it is back.
 - Android candidates and internal-only iOS exports remain separate builds.
   iOS exports never upload to TestFlight. CI has no game test jobs.
 

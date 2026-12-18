@@ -1497,10 +1497,13 @@ def verify(args):
     if args.live:
         verify_live_browser('https://dunelegacy.com/play', version, sha)
         defaults = get_json('https://sourceforge.net/projects/dunelegacy/best_release.json').get('platform_releases', {})
-        for platform, name in [('windows', f'DuneCity-{version}-Windows-x64.exe'), ('mac', f'DuneCity-{version}-macOS.dmg'), ('linux', f'DuneCity-{version}-Linux-x86_64.AppImage')]:
-            if defaults.get(platform, {}).get('filename') != f'/dunecity/{version}/{name}':
-                raise ValueError('Observed SourceForge default differs: ' + platform)
-        print(f'Observed SourceForge Windows/macOS/Linux defaults for {version}')
+        # SourceForge is a mirror with its own outages; report it behind instead of failing the release.
+        behind = [platform for platform, name in [('windows', f'DuneCity-{version}-Windows-x64.exe'), ('mac', f'DuneCity-{version}-macOS.dmg'), ('linux', f'DuneCity-{version}-Linux-x86_64.AppImage')]
+                  if defaults.get(platform, {}).get('filename') != f'/dunecity/{version}/{name}']
+        if behind:
+            print(f'SourceForge not yet on {version} ({", ".join(behind)}); the daily sourceforge.yml run copies it')
+        else:
+            print(f'Observed SourceForge Windows/macOS/Linux defaults for {version}')
         stale = []
         for page in ('index.html', 'dune-city.html'):
             with urllib.request.urlopen('https://dunelegacy.com/' + page, timeout=15) as response:

@@ -47,7 +47,8 @@ watch_publication sourceforge.yml &
 SF=$!
 STATUS=0
 wait "$WEB" || STATUS=1
-wait "$SF" || STATUS=1
+# The SourceForge mirror never fails a release; its daily scheduled run retries until it is current.
+wait "$SF" || echo "SourceForge copy of $TAG did not finish; the daily sourceforge.yml run retries it" >&2
 exit "$STATUS"
 '''.strip()
 RELEASE = '''!f() {
