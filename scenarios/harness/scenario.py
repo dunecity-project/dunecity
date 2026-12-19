@@ -73,6 +73,12 @@ def four_ai(build, out, mod):
                 failed.append(dict(house=number, zones=zones, income=income))
         if failed:
             raise AssertionError(f'DuneCity AI did not zone and earn income: {failed}')
+        tech_samples = [row for row in rows(text, 'DUNECITY_TECH_SAMPLE') if row.get('allocation_ready') == '1']
+        if not tech_samples:
+            raise AssertionError('Expected at least one ready DUNECITY_TECH_SAMPLE allocation snapshot')
+        bad_totals = [row for row in tech_samples if int(row.get('display_goal_total_bps', -1)) != 10000]
+        if bad_totals:
+            raise AssertionError(f'Army allocation Goal % did not sum to 100.00%: {bad_totals[:4]}')
 
 
 def turret_upkeep(build, out):
@@ -635,13 +641,13 @@ def dunecity_sit(build, out):
 
 
 def street_fight_map(build, out):
-    """Street Fight 2v2 64x64 DuneCity map: opposite-corner teams, tech 3 with research disabled,
-    strict Starport catalogue (no Sonic Tanks), no Airports, positive power, and clean deployment."""
+    """Street Fight 2v2 64x64 DuneCity map: opposite-corner teams, tech 9 with research disabled,
+    all units enabled in Starport, 2 Nuclear Plants per house (4200 power), no Airports."""
     from agent_seat import Game
 
     map_path = ROOT / 'data/maps/multiplayer/4P - 64x64 - 2v2 - Street Fight.ini'
     sides = '0:1:qBotHard,1:2:qBotHard,2:2:qBotHard,3:1:qBotHard'
-    expected_starport = {27, 28, 34, 36, 42, 47}  # Carryall, Devastator, MCV, Quad, Trike, Troopers
+    expected_starport = {27, 28, 29, 31, 32, 33, 34, 35, 36, 39, 40, 41, 42, 43, 44, 46, 47}
     opts = out / 'options.ini'
     opts.write_text('[Game Options]\nResearch Lab = true\nAll Units for All Houses = true\n')
 
@@ -653,8 +659,8 @@ def street_fight_map(build, out):
             state = game.advance(1)
             catalog = game.request('get_catalog')
             seat_house = next(h for h in catalog['houses'] if h['seat'])
-            if seat_house['tech_level'] != 3:
-                raise AssertionError(f'Expected tech level 3, got {seat_house["tech_level"]}')
+            if seat_house['tech_level'] != 9:
+                raise AssertionError(f'Expected tech level 9, got {seat_house["tech_level"]}')
             if catalog['rules'].get('research_lab'):
                 raise AssertionError('Map Research=false did not disable Research Lab')
 
@@ -664,15 +670,15 @@ def street_fight_map(build, out):
             if len(yards) != 1 or len(starports) != 1:
                 raise AssertionError(f'Expected 1 yard and 1 starport, got {len(yards)} and {len(starports)}')
             yard_opts = {o['item'] for o in yards[0].get('options') or ()}
-            if 88 in yard_opts or 4 in yard_opts:
-                raise AssertionError(f'Construction Yard exposed forbidden tech/research item: {sorted(yard_opts)}')
+            if 88 in yard_opts:
+                raise AssertionError(f'Construction Yard exposed forbidden Research Lab: {sorted(yard_opts)}')
             sp_opts = {o['item'] for o in starports[0].get('options') or ()}
             if sp_opts != expected_starport:
                 raise AssertionError(f'Starport catalogue mismatch: got {sorted(sp_opts)}, expected {sorted(expected_starport)}')
 
             made, needed = state['economy']['power']
-            if made != 2200 or needed > made:
-                raise AssertionError(f'Unexpected power balance: made={made}, needed={needed}')
+            if made != 4200 or needed > made:
+                raise AssertionError(f'Unexpected power balance (expected 4200 from 2 Nuclear + 2 Windtraps): made={made}, needed={needed}')
 
             if seed == 42:
                 sp_id = starports[0]['id']
