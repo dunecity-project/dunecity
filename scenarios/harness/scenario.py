@@ -636,12 +636,12 @@ def dunecity_sit(build, out):
 
 def street_fight_map(build, out):
     """Street Fight 2v2 64x64 DuneCity map: opposite-corner teams, tech 3 with research disabled,
-    strict Starport catalogue, 4x4 Airports, positive power, and clean deployment."""
+    strict Starport catalogue (no Sonic Tanks), no Airports, positive power, and clean deployment."""
     from agent_seat import Game
 
     map_path = ROOT / 'data/maps/multiplayer/4P - 64x64 - 2v2 - Street Fight.ini'
     sides = '0:1:qBotHard,1:2:qBotHard,2:2:qBotHard,3:1:qBotHard'
-    expected_starport = {27, 28, 34, 36, 40, 42, 47}  # Carryall, Devastator, MCV, Quad, Sonic Tank, Trike, Troopers
+    expected_starport = {27, 28, 34, 36, 42, 47}  # Carryall, Devastator, MCV, Quad, Trike, Troopers
     opts = out / 'options.ini'
     opts.write_text('[Game Options]\nResearch Lab = true\nAll Units for All Houses = true\n')
 
@@ -678,7 +678,6 @@ def street_fight_map(build, out):
                 sp_id = starports[0]['id']
                 receipt = game.send_orders([
                     dict(op='queue', builder=sp_id, item=28),
-                    dict(op='queue', builder=sp_id, item=40),
                     dict(op='queue', builder=sp_id, item=27),
                     dict(op='queue', builder=sp_id, item=47),
                     dict(op='dispatch', builder=sp_id),
@@ -692,8 +691,8 @@ def street_fight_map(build, out):
                 if city.get('population', 0) <= 0:
                     raise AssertionError(f'Expected city population > 0 after scan: {city}')
                 civic = city.get('civic') or {}
-                if not (civic.get('airport') and civic.get('stadium') and civic.get('starport')):
-                    raise AssertionError(f'Expected airport, stadium, and starport active: {civic}')
+                if civic.get('airport') or not (civic.get('stadium') and civic.get('starport')):
+                    raise AssertionError(f'Expected stadium and starport without airport: {civic}')
                 env = city.get('environment') or {}
                 if env.get('crime', 999) >= 40:
                     raise AssertionError(f'Expected strong police coverage (low crime), got {env}')
@@ -704,8 +703,8 @@ def street_fight_map(build, out):
             if 'INIMapLoader' in line and ('Warning' in line or 'Invalid' in line):
                 raise AssertionError(f'Map loader warning on Street Fight: {line}')
         airports = rows(log_text, 'AIRPORT_FOOTPRINT')
-        if len(airports) != 4 or any(a.get('placed_size') != '4x4' for a in airports):
-            raise AssertionError(f'Expected four 4x4 Airports: {airports}')
+        if airports:
+            raise AssertionError(f'Expected no Airports on Street Fight: {airports}')
         setup = {}
         for line in log_text.splitlines():
             m = re.search(r'INIMapLoader: player setup .*resolvedHouse=(\d+).*section=(player\d+)', line)
