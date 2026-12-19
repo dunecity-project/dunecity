@@ -28,6 +28,7 @@
 #include <dunecity/CityAircraftPolicy.h>
 #include <dunecity/RefineryPlacement.h>
 #include <players/QuantBotArmyCounterPolicy.h>
+#include <players/StarportBuyingPolicy.h>
 #include <cstdlib>
 #include <map>
 #include <string_view>
@@ -3422,7 +3423,7 @@ void QuantBot::planUnitMix(BuildPass& pass) {
                 && !getHouse()->isUnitLimitReached(mixItems[i])
                 && (builder->getItemID() != Structure_StarPort
                     || (getHouse()->getChoam().getNumAvailable(mixItems[i]) > 0
-                        && purchasePrice(builder, mixItems[i]) < data[mixItems[i]][houseID].price)))
+                        && purchasePrice(builder, mixItems[i]) <= data[mixItems[i]][houseID].price)))
                 pass.compositionAvailable[i] = true;
             if (i == 2 && builder->getItemID() != Structure_StarPort
                 && builder->getHealth() > 0 && builder->isActive())
@@ -6236,11 +6237,16 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
             const Uint32 orderItem = infantrySingleEmergency(pass, builder, item)
                 ? item : infantryOrderFor(builder, item);
             const int value=data[item][houseID].price;
+            const int fairPrice = !ModManager::instance().isTornieFamilyContentActive()
+                ? getHouse()->radarUnitPrice(item,
+                    currentGame->getGameInitSettings().campaignPurchasePrice(value, houseID))
+                : value;
             const int price=int(offer.price);
             int bps=0;
             // Every special has its own mix slot (and so its own share) since 9868.
             for (size_t i=0;i<mixItems.size();++i) if (mixItems[i]==item) bps=pass.unitMix[i];
             if (item==Unit_Soldier || item==Unit_Infantry || item==Unit_Trooper || item==Unit_Troopers) bps=pass.infantryPercent*100;
+            if (port) bps = StarportBuyingPolicy::effectiveTargetBps(bps, price, fairPrice);
             // A squad's men are fielded as singles: count them, at the single's value, as the squad's commitment.
             const Uint32 squadSingle = item==Unit_Infantry ? Unit_Soldier : item==Unit_Troopers ? Unit_Trooper : item;
             const int64_t committed = squadSingle==item || !botConfig().force.squadOrders ? int64_t(pass.itemCount[item])*value
@@ -6252,9 +6258,9 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
             else if (const char* squad = squadOrderRefusal(pass, builder, orderItem)) reason=squad;
             else if (getHouse()->isUnitLimitReached(item)) reason="unit_limit";
             else if (port && getHouse()->getChoam().getNumAvailable(item)<=0) reason="sold_out";
-            else if (port && price >= value) reason="not_discounted";
+            else if (port && price > fairPrice) reason="above_fair_price";
             else if (pass.techSavings && !compositionAdmits(pass, item)) reason="existing_composition_satisfied";
-            else if (!pass.techSavings && !port && (bps<=0 || deficit<=0)) reason="mix_satisfied";
+            else if (!pass.techSavings && (bps<=0 || deficit<=0)) reason="mix_satisfied";
             // City infantry answer an observed wing and claim the aggregate infantry
             // share, not a full share each. Without this a finished air raid would go
             // on reserving cash for troops nobody is going to order.

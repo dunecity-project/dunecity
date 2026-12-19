@@ -727,6 +727,19 @@ def street_fight_map(build, out):
         airports = rows(log_text, 'AIRPORT_FOOTPRINT')
         if airports:
             raise AssertionError(f'Expected no Airports on Street Fight: {airports}')
+        if seed == 42:
+            sp_buys = rows(log_text, 'STARPORT_RATIO_BUY')
+            if not sp_buys:
+                raise AssertionError('Expected AI Starport combat purchases on Street Fight')
+            for buy in sp_buys:
+                price, fair = int(buy['price']), int(buy['fair'])
+                base_bps, eff_bps = int(buy['base_bps']), int(buy['effective_bps'])
+                if price > fair or base_bps <= 0:
+                    raise AssertionError(f'Invalid Starport ratio buy: {buy}')
+                if price == fair and eff_bps != base_bps:
+                    raise AssertionError(f'Fair-price Starport buy did not match base ratio: {buy}')
+                if price < fair and base_bps < 10000 and eff_bps <= base_bps:
+                    raise AssertionError(f'Discounted Starport buy did not scale above base ratio: {buy}')
         setup = {}
         for line in log_text.splitlines():
             m = re.search(r'INIMapLoader: player setup .*resolvedHouse=(\d+).*section=(player\d+)', line)
