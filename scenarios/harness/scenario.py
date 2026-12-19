@@ -642,7 +642,8 @@ def dunecity_sit(build, out):
 
 def street_fight_map(build, out):
     """Street Fight 2v2 64x64 DuneCity map: opposite-corner teams, tech 9 with research disabled,
-    all units enabled in Starport, 2 Nuclear Plants per house (4200 power), and 4x4 Airports."""
+    all units enabled in Starport, 2 Nuclear Plants per house (4200 power), central Stadium & Palace,
+    layered Rocket Turrets, and 4x4 Airports."""
     from agent_seat import Game
 
     map_path = ROOT / 'data/maps/multiplayer/4P - 64x64 - 2v2 - Street Fight.ini'
@@ -697,8 +698,8 @@ def street_fight_map(build, out):
                 if city.get('population', 0) <= 0:
                     raise AssertionError(f'Expected city population > 0 after scan: {city}')
                 civic = city.get('civic') or {}
-                if not (civic.get('airport') and civic.get('stadium') and civic.get('starport')):
-                    raise AssertionError(f'Expected airport, stadium, and starport active: {civic}')
+                if not (civic.get('airport') and civic.get('stadium') and civic.get('palace') and civic.get('starport')):
+                    raise AssertionError(f'Expected airport, stadium, palace, and starport active: {civic}')
                 env = city.get('environment') or {}
                 if env.get('crime', 999) >= 40:
                     raise AssertionError(f'Expected strong police coverage (low crime), got {env}')
