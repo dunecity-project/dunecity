@@ -913,6 +913,25 @@ bool GameInitSettings::isCivilizationWars() const {
     return civilizationWars;
 }
 
+bool GameInitSettings::hasStrictChoam() const {
+    if(gameType != GameType::CustomGame && gameType != GameType::CustomMultiplayer) return false;
+    if(!strictChoamCached) {
+        strictChoam = false;
+        if(!filedata.empty() && filedata.size() <= static_cast<size_t>(std::numeric_limits<int>::max())) {
+            try {
+                auto source = sdl2::RWops_ptr{SDL_RWFromConstMem(filedata.data(), static_cast<int>(filedata.size()))};
+                if(source) {
+                    INIFile map(source.get());
+                    strictChoam = map.getBoolValue("BASIC", "StrictChoam", false);
+                }
+            } catch(const std::exception&) {
+            }
+        }
+        strictChoamCached = true;
+    }
+    return strictChoam;
+}
+
 const std::optional<coop::Context>& GameInitSettings::getCoopCampaignContext() const {
     if(!coopContextCached) {
         coopContext.reset();

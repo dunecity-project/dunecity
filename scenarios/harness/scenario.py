@@ -17,7 +17,7 @@ from probe_profile import discard_profile_assets, restore_fixture_revisions
 CASES = ('classic_4ai_skirmish', 'dunecity_4ai_skirmish', 'determinism_same_seed',
          'save_roundtrip', 'multiplayer_two_player', 'campaign_start', 'hospital_heals',
          'garrison_release', 'garrison_capture_win', 'ai_planes', 'ai_turrets', 'spice_income',
-         'agent_seat', 'dunecity_sit', 'planned_concrete', 'ai_turret_upkeep')
+         'agent_seat', 'dunecity_sit', 'planned_concrete', 'ai_turret_upkeep', 'street_fight_map')
 SIDES = ','.join(f'{house}:{house + 1}:qBotHard' for house in range(4))
 
 
@@ -634,6 +634,92 @@ def dunecity_sit(build, out):
     (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
 
 
+def street_fight_map(build, out):
+    """Street Fight 2v2 64x64 DuneCity map: opposite-corner teams, tech 3 with research disabled,
+    strict Starport catalogue, 4x4 Airports, positive power, and clean deployment."""
+    from agent_seat import Game
+
+    map_path = ROOT / 'data/maps/multiplayer/4P - 64x64 - 2v2 - Street Fight.ini'
+    sides = '0:1:qBotHard,1:2:qBotHard,2:2:qBotHard,3:1:qBotHard'
+    expected_starport = {27, 28, 34, 36, 40, 42, 47}  # Carryall, Devastator, MCV, Quad, Sonic Tank, Trike, Troopers
+    opts = out / 'options.ini'
+    opts.write_text('[Game Options]\nResearch Lab = true\nAll Units for All Houses = true\n')
+
+    for seed in (42, 101, 7301):
+        run_out = out / f'seed-{seed}'
+        with Game(build, run_out, mod='dunecity', custom_map=map_path, scenario_sides=sides,
+                  house='harkonnen', minutes=2, seed=seed, game_options=opts,
+                  observer=True, informed=True, timeout=180) as game:
+            state = game.advance(1)
+            catalog = game.request('get_catalog')
+            seat_house = next(h for h in catalog['houses'] if h['seat'])
+            if seat_house['tech_level'] != 3:
+                raise AssertionError(f'Expected tech level 3, got {seat_house["tech_level"]}')
+            if catalog['rules'].get('research_lab'):
+                raise AssertionError('Map Research=false did not disable Research Lab')
+
+            builders = state.get('builders') or []
+            yards = [b for b in builders if b['item'] == 2]
+            starports = [b for b in builders if b['item'] == 16]
+            if len(yards) != 1 or len(starports) != 1:
+                raise AssertionError(f'Expected 1 yard and 1 starport, got {len(yards)} and {len(starports)}')
+            yard_opts = {o['item'] for o in yards[0].get('options') or ()}
+            if 88 in yard_opts or 4 in yard_opts:
+                raise AssertionError(f'Construction Yard exposed forbidden tech/research item: {sorted(yard_opts)}')
+            sp_opts = {o['item'] for o in starports[0].get('options') or ()}
+            if sp_opts != expected_starport:
+                raise AssertionError(f'Starport catalogue mismatch: got {sorted(sp_opts)}, expected {sorted(expected_starport)}')
+
+            made, needed = state['economy']['power']
+            if made != 2200 or needed > made:
+                raise AssertionError(f'Unexpected power balance: made={made}, needed={needed}')
+
+            if seed == 42:
+                sp_id = starports[0]['id']
+                receipt = game.send_orders([
+                    dict(op='queue', builder=sp_id, item=28),
+                    dict(op='queue', builder=sp_id, item=40),
+                    dict(op='queue', builder=sp_id, item=27),
+                    dict(op='queue', builder=sp_id, item=47),
+                    dict(op='dispatch', builder=sp_id),
+                ])
+                if not all(r['ok'] for r in receipt['results']):
+                    raise AssertionError(f'Starport order/dispatch failed: {receipt}')
+                after = game.advance(60)
+                if after['economy']['power'][0] < after['economy']['power'][1]:
+                    raise AssertionError(f'Power fell into deficit during play: {after["economy"]["power"]}')
+                city = after['economy'].get('city') or {}
+                if city.get('population', 0) <= 0:
+                    raise AssertionError(f'Expected city population > 0 after scan: {city}')
+                civic = city.get('civic') or {}
+                if not (civic.get('airport') and civic.get('stadium') and civic.get('starport')):
+                    raise AssertionError(f'Expected airport, stadium, and starport active: {civic}')
+                env = city.get('environment') or {}
+                if env.get('crime', 999) >= 40:
+                    raise AssertionError(f'Expected strong police coverage (low crime), got {env}')
+            final = game.end_game()
+
+        log_text = (run_out / 'game' / 'run.log').read_text(errors='replace')
+        for line in log_text.splitlines():
+            if 'INIMapLoader' in line and ('Warning' in line or 'Invalid' in line):
+                raise AssertionError(f'Map loader warning on Street Fight: {line}')
+        airports = rows(log_text, 'AIRPORT_FOOTPRINT')
+        if len(airports) != 4 or any(a.get('placed_size') != '4x4' for a in airports):
+            raise AssertionError(f'Expected four 4x4 Airports: {airports}')
+        setup = {}
+        for line in log_text.splitlines():
+            m = re.search(r'INIMapLoader: player setup .*resolvedHouse=(\d+).*section=(player\d+)', line)
+            if m:
+                setup[int(m.group(1))] = m.group(2)
+        team1_slots = {setup.get(0), setup.get(3)}
+        team2_slots = {setup.get(1), setup.get(2)}
+        opposite_pairs = ({'player1', 'player4'}, {'player2', 'player3'})
+        if team1_slots not in opposite_pairs or team2_slots not in opposite_pairs or team1_slots == team2_slots:
+            raise AssertionError(f'Seed {seed}: 2v2 allies not in opposite corners: {setup}')
+        if seed == 42:
+            (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('scenario', choices=CASES)
@@ -672,6 +758,8 @@ def main():
         planned_concrete(build, out)
     elif args.scenario == 'ai_turret_upkeep':
         turret_upkeep(build, out)
+    elif args.scenario == 'street_fight_map':
+        street_fight_map(build, out)
     else:
         include, entry = {
             'hospital_heals': ('hospital-care-probe.inc', 'runHospitalCareProbe'),

@@ -322,6 +322,8 @@ public:
     void setSavedGameVersion(const std::string& version) { savedGameVersion = version; }
     inline void setGameSpeed(int gameSpeed) { gameOptions.gameSpeed = gameSpeed; };
     inline void setImmortalHumanPlayer(bool immortal) { gameOptions.immortalHumanPlayer = immortal; };
+    inline void disableResearch() { gameOptions.researchLab = false; };
+    bool hasStrictChoam() const;
 
     inline void addHouseInfo(const HouseInfo& newHouseInfo) { houseInfoList.push_back(newHouseInfo); };
     inline void clearHouseInfo() { houseInfoList.clear(); };
@@ -369,6 +371,8 @@ private:
     mutable CoopHarvestObjective coopHarvestObjective;
     mutable bool    civilizationWarsCached = false;
     mutable bool    civilizationWars = false;
+    mutable bool    strictChoamCached = false;
+    mutable bool    strictChoam = false;
     mutable int     initialSpiceTilePermille = -2;
     mutable bool    initialTerrainCached = false;
     mutable InitialTerrain initialTerrain;

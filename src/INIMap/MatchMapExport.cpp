@@ -405,7 +405,7 @@ std::string currentMap(const Game& game, const INIFile& source) {
     INIFile result(false, std::string("Current match exported as an editable map, not a saved game."));
     // Whitelist descriptive fields instead of copying executable scenario/startup sections.
     // Research, production queues, AI teams, timeout and scheduled reinforcements start afresh.
-    copyKeys(source, result, "BASIC", {"Name", "Description", "Author", "License", "LosePicture", "WinPicture", "BriefPicture"});
+    copyKeys(source, result, "BASIC", {"Name", "Description", "Author", "License", "LosePicture", "WinPicture", "BriefPicture", "Research", "StrictChoam"});
     result.setIntValue("BASIC", "Version", 2);
     result.setIntValue("BASIC", "MapVersion", 1);
     if(result.getStringValue("BASIC", "Name").empty()) result.setStringValue("BASIC", "Name", suggestedName(game, source));
