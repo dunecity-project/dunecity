@@ -655,7 +655,7 @@ def street_fight_map(build, out):
         run_out = out / f'seed-{seed}'
         with Game(build, run_out, mod='dunecity', custom_map=map_path, scenario_sides=sides,
                   house='harkonnen', minutes=2, seed=seed, game_options=opts,
-                  observer=True, informed=True, timeout=180) as game:
+                  observer=True, informed=2, timeout=180) as game:
             state = game.advance(1)
             catalog = game.request('get_catalog')
             seat_house = next(h for h in catalog['houses'] if h['seat'])
@@ -702,6 +702,22 @@ def street_fight_map(build, out):
                 env = city.get('environment') or {}
                 if env.get('crime', 999) >= 40:
                     raise AssertionError(f'Expected strong police coverage (low crime), got {env}')
+                # Starport-supplied units (Launchers, Devastators, Tanks, Quads, etc.) must
+                # participate in QuantBot's unit performance ratio and Goal % allocation even
+                # when the house has no Heavy Factory.
+                unit_mix = (after.get('partner') or {}).get('unit_mix') or {}
+                if not unit_mix.get('ready'):
+                    raise AssertionError(f'Expected partner unit_mix snapshot to be ready: {unit_mix}')
+                slots_by_item = {slot['item']: slot for slot in unit_mix.get('slots') or ()}
+                for item_id in (28, 29, 33, 35, 36, 39, 40, 41):
+                    slot = slots_by_item.get(item_id)
+                    if not slot or not slot.get('available') or slot.get('target_bps', 0) <= 0:
+                        raise AssertionError(
+                            f'Starport unit {item_id} missing from unit_mix allocation without Heavy Factory: {slot}'
+                        )
+                total_bps = sum(slot.get('target_bps', 0) for slot in unit_mix.get('slots') or ())
+                if total_bps != 10000:
+                    raise AssertionError(f'Expected unit_mix slots to sum to 10000 bps, got {total_bps}')
             final = game.end_game()
 
         log_text = (run_out / 'game' / 'run.log').read_text(errors='replace')

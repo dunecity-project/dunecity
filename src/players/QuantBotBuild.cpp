@@ -3413,7 +3413,7 @@ void QuantBot::planUnitMix(BuildPass& pass) {
         if (!builder || builder->getOwner() != getHouse()
             || (builder->getItemID() != Structure_LightFactory && builder->getItemID() != Structure_HeavyFactory
                 && builder->getItemID() != Structure_HighTechFactory
-                && !(pass.techSavings && builder->getItemID() == Structure_StarPort))) continue;
+                && builder->getItemID() != Structure_StarPort)) continue;
         for (size_t i=0; i<kSlots; ++i) {
             const bool producible = campaignAvailableToBuild(builder,mixItems[i]);
             available[i] |= producible;
@@ -3424,7 +3424,8 @@ void QuantBot::planUnitMix(BuildPass& pass) {
                     || (getHouse()->getChoam().getNumAvailable(mixItems[i]) > 0
                         && purchasePrice(builder, mixItems[i]) < data[mixItems[i]][houseID].price)))
                 pass.compositionAvailable[i] = true;
-            if (i == 2 && builder->getHealth() > 0 && builder->isActive())
+            if (i == 2 && builder->getItemID() != Structure_StarPort
+                && builder->getHealth() > 0 && builder->isActive())
                 launcherProductionAvailable |= producible;
         }
     }
@@ -3460,8 +3461,10 @@ void QuantBot::planUnitMix(BuildPass& pass) {
         rewardMilli[i] = getHouse()->getCombatReward(item).total();
         killBonusMilli[i] = getHouse()->getCombatReward(item).killBonusMilli;
         lostValue[i] = int64_t(getHouse()->getNumLostItems(item)) * data[item][houseID].price;
+        const bool strictChoamAvailable = currentGame->getGameInitSettings().hasStrictChoam()
+            && getHouse()->getChoam().getNumAvailable(item) != INVALID;
         const bool enabled = data[item][houseID].enabled && data[item][houseID].price > 0
-            && data[item][houseID].techLevel <= getHouse()->getTechLevel();
+            && (data[item][houseID].techLevel <= getHouse()->getTechLevel() || strictChoamAvailable);
         totalDamage += damage[i];
         totalRewardMilli += rewardMilli[i];
         totalLostValue += lostValue[i];

@@ -1,5 +1,6 @@
 #include <MapEditor/SkirmishGenerator.h>
 #include <dunecity/CitySimulation.h>
+#include <dunecity/StructureDegradation.h>
 #include <Menu/RandomSkirmishMenu.h>
 #include <players/PlayerFactory.h>
 #include <units/MCV.h>
@@ -281,7 +282,12 @@ inline std::string run(Game& game, Uint32 end, bool campaign, int trackedHouse, 
             ++turrets;
             bareTurrets += structure->foundationDegrades;
             damagedTurrets += structure->getHealth() < structure->getMaxHealth();
-            neglectedTurrets += structure->getHealth() < structure->getMaxHealth() && !structure->isRepairing();
+            // A single 1-HP power-degradation tick fires asynchronously every 15s and is
+            // repaired on QuantBot's next ~1.6s build pass; only count a turret as neglected
+            // when it has lost more than one power tick without being repaired.
+            neglectedTurrets += structure->getHealth() + DuneCity::Degradation::kPowerDamagePerInterval
+                                    < structure->getMaxHealth()
+                                && !structure->isRepairing();
             turretHealth += structure->getHealth();
             turretMaxHealth += structure->getMaxHealth();
         }
