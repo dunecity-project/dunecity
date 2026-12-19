@@ -704,6 +704,12 @@ def street_fight_map(build, out):
                 civic = city.get('civic') or {}
                 if civic.get('airport') or civic.get('palace') or not (civic.get('stadium') and civic.get('starport')):
                     raise AssertionError(f'Expected stadium and starport without airport or palace: {civic}')
+                if city.get('civic_demand_blocked_mask', 0) != 0:
+                    raise AssertionError(f'Civic demand cap tripped on Street Fight: {city}')
+                demand = city.get('demand') or {}
+                if not (demand.get('residential', 0) > 0 and demand.get('commercial', 0) > 0
+                        and demand.get('industrial', 0) > 0):
+                    raise AssertionError(f'Expected positive live R/C/I demand valves: {demand}')
                 env = city.get('environment') or {}
                 if env.get('crime', 999) >= 40:
                     raise AssertionError(f'Expected strong police coverage (low crime), got {env}')
