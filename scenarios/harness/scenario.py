@@ -642,7 +642,7 @@ def dunecity_sit(build, out):
 
 def street_fight_map(build, out):
     """Street Fight 2v2 64x64 DuneCity map: opposite-corner teams, tech 9 with research disabled,
-    all units enabled in Starport, 2 Nuclear Plants per house (4200 power), no Airports."""
+    all units enabled in Starport, 2 Nuclear Plants per house (4200 power), and 4x4 Airports."""
     from agent_seat import Game
 
     map_path = ROOT / 'data/maps/multiplayer/4P - 64x64 - 2v2 - Street Fight.ini'
@@ -697,8 +697,8 @@ def street_fight_map(build, out):
                 if city.get('population', 0) <= 0:
                     raise AssertionError(f'Expected city population > 0 after scan: {city}')
                 civic = city.get('civic') or {}
-                if civic.get('airport') or not (civic.get('stadium') and civic.get('starport')):
-                    raise AssertionError(f'Expected stadium and starport without airport: {civic}')
+                if not (civic.get('airport') and civic.get('stadium') and civic.get('starport')):
+                    raise AssertionError(f'Expected airport, stadium, and starport active: {civic}')
                 env = city.get('environment') or {}
                 if env.get('crime', 999) >= 40:
                     raise AssertionError(f'Expected strong police coverage (low crime), got {env}')
@@ -725,8 +725,8 @@ def street_fight_map(build, out):
             if 'INIMapLoader' in line and ('Warning' in line or 'Invalid' in line):
                 raise AssertionError(f'Map loader warning on Street Fight: {line}')
         airports = rows(log_text, 'AIRPORT_FOOTPRINT')
-        if airports:
-            raise AssertionError(f'Expected no Airports on Street Fight: {airports}')
+        if len(airports) != 4 or any(a.get('placed_size') != '4x4' for a in airports):
+            raise AssertionError(f'Expected four 4x4 Airports on Street Fight: {airports}')
         if seed == 42:
             sp_buys = rows(log_text, 'STARPORT_RATIO_BUY')
             if not sp_buys:
