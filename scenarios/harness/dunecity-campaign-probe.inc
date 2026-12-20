@@ -36,18 +36,18 @@ int runDuneCityCampaignProbe() {
     require(DuneCityCampaign::isAvailable(), "Not all 16 DuneCity campaign maps are bundled");
 
     static constexpr std::array<int, 16> kExpectedSize = {
-        32, 32, 48, 48, 64, 64, 96, 96, 128, 128, 192, 192, 256, 256, 256, 256
+        64, 32, 96, 48, 128, 64, 160, 96, 192, 128, 224, 192, 256, 256, 256, 256
     };
     static constexpr std::array<int, 16> kExpectedPlayers = {
         2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 8, 8
     };
     // Computer allies beside Atreides (scripts/gen_city_campaign.py ALLIES).
     static constexpr std::array<int, 16> kExpectedAllies = {
-        0, 0, 1, 1, 1, 1, 2, 2, 3, 2, 2, 2, 1, 1, 0, 0
+        0, 0, 0, 0, 0, 0, 2, 2, 3, 2, 2, 2, 1, 1, 0, 0
     };
     // Build-mission enemy starting credits (scripts/gen_city_campaign.py BUILD_ENEMY_CREDITS).
     static constexpr std::array<int, 16> kBuildEnemyCredits = {
-        5000, 0, 5000, 0, 5000, 0, 5000, 0, 5000, 0, 5000, 0, 10000, 0, 12500, 0
+        7500, 0, 7500, 0, 7500, 0, 7500, 0, 7500, 0, 7500, 0, 10000, 0, 12500, 0
     };
 
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);

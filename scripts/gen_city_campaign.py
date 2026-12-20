@@ -168,7 +168,7 @@ class MissionSpec:
 
 MISSIONS: List[MissionSpec] = [
     MissionSpec(
-        1, "Frontier Outpost", "build", 32, 2, 5, 6, 0xDC01,
+        1, "Frontier Outpost", "build", 64, 2, 5, 6, 0xDC01,
         "Establish a city foothold on a contested rock basin and eliminate the Harkonnen outpost. "
         "Spice is scarce - grow your city tax base to fund your forces.",
         "The frontier basin belongs to House Atreides.",
@@ -182,35 +182,35 @@ MISSIONS: List[MissionSpec] = [
         "Harkonnen forces overran your quarter.",
     ),
     MissionSpec(
-        3, "Three-Way Foothold", "build", 48, 3, 6, 5, 0xDC03,
-        "Ordos forces have deployed on a neighbouring shelf. Build your city from scratch, "
-        "secure the central ridges, and destroy the hostile house.",
-        "The enemy foothold is cleared.",
-        "The Ordos assault overwhelmed your city.",
+        3, "Three-Way Foothold", "build", 96, 3, 6, 5, 0xDC03,
+        "Harkonnen and Ordos have deployed on neighbouring shelves. Build your city from scratch, "
+        "secure the central ridges, and destroy both hostile houses.",
+        "Both enemy footholds are cleared.",
+        "The Harkonnen-Ordos assault overwhelmed your city.",
     ),
     MissionSpec(
         4, "Three Districts", "street_fight", 48, 3, 9, 4, 0xDC04,
         "Three dense city districts border one another across narrow streets. "
-        "Ordos is as well funded as you - strike before it mobilizes.",
+        "Harkonnen and Ordos are as well funded as you and fight together.",
         "All three districts fly the Atreides banner.",
         "Your district fell to the enemy coalition.",
     ),
     MissionSpec(
-        5, "Basin Expansion", "build", 64, 4, 7, 4, 0xDC05,
-        "Ordos and Fremen hold the far corners of this arid basin. "
+        5, "Basin Expansion", "build", 128, 4, 7, 4, 0xDC05,
+        "Harkonnen, Ordos and Fremen hold the other corners of this arid basin. "
         "Grow a strong city economy and eliminate every enemy base.",
         "The four-corner basin is secured.",
         "The hostile houses crushed your settlement.",
     ),
     MissionSpec(
         6, "Street Fight", "street_fight", 64, 4, 9, 5, 0xDC06,
-        "Four mirrored cities fill every tile of the 64x64 grid. "
-        "Ordos and Fremen are hostile - fight block by block and seize the Starports.",
+        "Four mirrored cities fill every tile of the grid. "
+        "Harkonnen, Ordos and Fremen are all hostile - fight block by block and seize the Starports.",
         "The city grid is pacified under Atreides control.",
         "Enemy forces breached your core and destroyed your Construction Yard.",
     ),
     MissionSpec(
-        7, "Five Strongholds", "build", 96, 5, 8, 3, 0xDC07,
+        7, "Five Strongholds", "build", 160, 5, 8, 3, 0xDC07,
         "Two enemy houses including the Emperor's Sardaukar have landed across a 96x96 expanse. "
         "Build from scratch on the rock shelves and crush all four rivals.",
         "Both enemy strongholds have fallen.",
@@ -224,7 +224,7 @@ MISSIONS: List[MissionSpec] = [
         "Enemy armour collapsed your urban perimeter.",
     ),
     MissionSpec(
-        9, "Six-House Scramble", "build", 128, 6, 9, 2, 0xDC09,
+        9, "Six-House Scramble", "build", 192, 6, 9, 2, 0xDC09,
         "Two enemy houses have established claims across a 128x128 sector. "
         "With full technology unlocked, out-build and out-fight every rival.",
         "Six-house supremacy achieved. Only Atreides remains.",
@@ -238,7 +238,7 @@ MISSIONS: List[MissionSpec] = [
         "Your sector was consumed by the siege.",
     ),
     MissionSpec(
-        11, "Seven Houses", "build", 192, 7, 9, 1, 0xDC0B,
+        11, "Seven Houses", "build", 224, 7, 9, 1, 0xDC0B,
         "Six rival houses span a vast 192x192 frontier. "
         "Expand onto outer rock shelves, scale your urban economy, and defeat every challenger.",
         "Four hostile houses have been swept from the frontier.",
@@ -284,12 +284,12 @@ MISSIONS: List[MissionSpec] = [
 # Computer houses on Atreides' team per mission: uneven sides, a smaller Atreides share as the
 # campaign hardens (M15/M16 are 1v7). The rest are enemies.
 ALLIES: Dict[int, int] = {
-    1: 0, 2: 0, 3: 1, 4: 1, 5: 1, 6: 1, 7: 2, 8: 2,
+    1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 2, 8: 2,
     9: 3, 10: 2, 11: 2, 12: 2, 13: 1, 14: 1, 15: 0, 16: 0,
 }
 
 # Build-mission enemy starting credits: late open maps otherwise let Atreides outgrow them.
-BUILD_ENEMY_CREDITS: Dict[int, int] = {13: 10000, 15: 12500}
+BUILD_ENEMY_CREDITS: Dict[int, int] = {1: 7500, 3: 7500, 5: 7500, 7: 7500, 9: 7500, 11: 7500, 13: 10000, 15: 12500}
 
 # Street Fights whose enemies keep the full district, so the ramp to M14 is not a cliff.
 FULL_ENEMY_DISTRICTS = {10, 12}
