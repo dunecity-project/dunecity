@@ -142,7 +142,7 @@ struct QuantBotConfig {
     /// FinishWeakest, FortifiedWaves, SonicClearLane, SpendAtCap, SiegeStandoff, MassAssault,
     /// FinishWhenLeading, JoinAllyWaves, OpeningCombatBudget, CampaignCombatBudget,
     /// SingleMissionCampaignPolicy, CampaignPlayerHouse, CapacityMcvRunway,
-    /// RespectServiceOwnership, ClearMcvFootprint, HousingBeforeJobs, SmallMapYardCap, DeathHandTurrets,
+    /// RespectServiceOwnership, ClearMcvFootprint, HousingBeforeJobs, HousingDemandGrowth, SmallMapYardCap, DeathHandTurrets,
     /// SpreadVsDeathHand, DefencePrerequisites, HardCityMatch, ResearchLab, ResearchLabProgression,
     /// CityGrowthPower, CityPowerSizing, CityOpeningCapital, CityConstructionCapital, CityProductionPrerequisites,
     /// CityFirstFactorySaving, ThreatTurrets, MoreRocketTurrets, CityStarportSupply,
@@ -644,6 +644,9 @@ struct QuantBotConfig {
         /// plots and housing has demand, R ranks first. Without it the opening's maxed C/I
         /// valves built a dozen job zones before any housing. On by default: a bug fix.
         bool housingBeforeJobs;
+        /// Housing demand at 1500+ takes the capital turn from non-urgent spending when a
+        /// powered R lot is affordable. On by default: a bug fix (allies starved housing).
+        bool housingDemandGrowth;
         /// 2026-10-31 tuning candidates (off until same-build acceptance).
         /// Short-map ladder: Hard/Brutal on small maps keep Medium's city-yard target and
         /// opening tempo instead of buying MCVs for a third yard.

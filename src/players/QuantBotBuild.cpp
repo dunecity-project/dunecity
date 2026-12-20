@@ -6662,6 +6662,23 @@ void QuantBot::chooseCapitalPlan(BuildPass& pass) {
                 && (growth<0 || pass.capitalCandidates[i].score>pass.capitalCandidates[growth].score)) growth=int(i);
         if (growth>=0) {pass.capitalChoice=growth;pass.cityGrowthProtected=true;}
     }
+    // HousingDemandGrowth: strong housing demand takes the capital turn from routine (non-urgent)
+    // military and service spending. A 100-credit lot otherwise lost to every army candidate,
+    // so a single-yard ally sat at 11 R plots with R demand pinned at its maximum.
+    if (botConfig().force.housingDemandGrowth && !pass.cityGrowthProtected && pass.citySimEnabled
+        && !pass.protectionCapital && !pass.airEngaged && pass.ownResValve >= 1500
+        && getHouse()->getProducedPower()-getHouse()->getPowerRequirement() >= 24
+        && (pass.capitalChoice < 0 || !pass.capitalCandidates[pass.capitalChoice].urgent)) {
+        for (size_t i=0;i<pass.capitalCandidates.size();++i) {
+            auto& growth = pass.capitalCandidates[i];
+            if (growth.item != Structure_ZoneResidential || growth.score <= 0
+                || pass.money < int64_t(growth.price)+growth.foundationCost) continue;
+            growth.reason = "housing_demand_growth";
+            pass.capitalChoice = int(i);
+            pass.cityGrowthProtected = true;
+            break;
+        }
+    }
     if (pass.vanillaBoldCapital >= 0 && !pass.defendingEconomy
         && !(pass.protectionCapital && pass.airEngaged)) {
         pass.capitalChoice = pass.vanillaBoldCapital;
