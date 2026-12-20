@@ -6665,16 +6665,22 @@ void QuantBot::chooseCapitalPlan(BuildPass& pass) {
     // HousingDemandGrowth: strong housing demand takes the capital turn from routine (non-urgent)
     // military and service spending. A 100-credit lot otherwise lost to every army candidate,
     // so a single-yard ally sat at 11 R plots with R demand pinned at its maximum.
+    // The lot is offered whether or not the economy ranking listed R this pass.
     if (botConfig().force.housingDemandGrowth && !pass.cityGrowthProtected && pass.citySimEnabled
-        && !pass.protectionCapital && !pass.airEngaged && pass.ownResValve >= 1500
+        && !pass.airEngaged && pass.ownResValve >= 1500
         && getHouse()->getProducedPower()-getHouse()->getPowerRequirement() >= 24
         && (pass.capitalChoice < 0 || !pass.capitalCandidates[pass.capitalChoice].urgent)) {
-        for (size_t i=0;i<pass.capitalCandidates.size();++i) {
-            auto& growth = pass.capitalCandidates[i];
-            if (growth.item != Structure_ZoneResidential || growth.score <= 0
-                || pass.money < int64_t(growth.price)+growth.foundationCost) continue;
-            growth.reason = "housing_demand_growth";
-            pass.capitalChoice = int(i);
+        for (const auto* builder : pass.capitalBuilders) {
+            if (builder->getItemID() != Structure_ConstructionYard || builder->isUpgrading() || builder->isOnHold()
+                || pass.money < int64_t(purchasePrice(builder, Structure_ZoneResidential))) continue;
+            CapitalCandidate growth;
+            growth.builder = builder->getObjectID(); growth.item = Structure_ZoneResidential;
+            growth.price = purchasePrice(builder, Structure_ZoneResidential);
+            growth.cost = buildingCapitalCost(pass, Structure_ZoneResidential);
+            growth.kind = "city_growth"; growth.reason = "housing_demand_growth";
+            growth.score = 1;
+            pass.capitalChoice = int(pass.capitalCandidates.size()); pass.capitalCandidates.push_back(growth);
+            pass.protectionCapital = false;
             pass.cityGrowthProtected = true;
             break;
         }
