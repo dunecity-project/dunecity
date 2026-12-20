@@ -142,7 +142,7 @@ struct QuantBotConfig {
     /// FinishWeakest, FortifiedWaves, SonicClearLane, SpendAtCap, SiegeStandoff, MassAssault,
     /// FinishWhenLeading, JoinAllyWaves, OpeningCombatBudget, CampaignCombatBudget,
     /// SingleMissionCampaignPolicy, CampaignPlayerHouse, CapacityMcvRunway,
-    /// RespectServiceOwnership, ClearMcvFootprint, SmallMapYardCap, DeathHandTurrets,
+    /// RespectServiceOwnership, ClearMcvFootprint, HousingBeforeJobs, SmallMapYardCap, DeathHandTurrets,
     /// SpreadVsDeathHand, DefencePrerequisites, HardCityMatch, ResearchLab, ResearchLabProgression,
     /// CityGrowthPower, CityPowerSizing, CityOpeningCapital, CityConstructionCapital, CityProductionPrerequisites,
     /// CityFirstFactorySaving, ThreatTurrets, MoreRocketTurrets, CityStarportSupply,
@@ -640,6 +640,10 @@ struct QuantBotConfig {
         /// An undeployed MCV steps its own units off its Construction Yard footprint (and the
         /// ring hemming them in) instead of waiting for ever. On by default: a bug fix.
         bool clearMcvFootprint;
+        /// City zoning keeps housing ahead of jobs: while committed C+I plots outnumber R
+        /// plots and housing has demand, R ranks first. Without it the opening's maxed C/I
+        /// valves built a dozen job zones before any housing. On by default: a bug fix.
+        bool housingBeforeJobs;
         /// 2026-10-31 tuning candidates (off until same-build acceptance).
         /// Short-map ladder: Hard/Brutal on small maps keep Medium's city-yard target and
         /// opening tempo instead of buying MCVs for a third yard.

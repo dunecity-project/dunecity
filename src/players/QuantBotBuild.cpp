@@ -2781,7 +2781,8 @@ Uint32 QuantBot::chooseCityZone(BuildPass& pass, const BuilderBase* builder, boo
 
     auto ranked = QuantBotBuildPolicy::rankZones(
         pass.itemCount[Structure_ZoneResidential], pass.itemCount[Structure_ZoneCommercial],
-        pass.itemCount[Structure_ZoneIndustrial], pass.ownResValve, pass.ownComValve, pass.ownIndValve, bootstrap);
+        pass.itemCount[Structure_ZoneIndustrial], pass.ownResValve, pass.ownComValve, pass.ownIndValve, bootstrap,
+        botConfig().force.housingBeforeJobs);
     // The site scorer still rewards residential infill. It must not
     // override the chosen zone type and suppress stronger jobs demand.
     Uint32 selected = NONE_ID;

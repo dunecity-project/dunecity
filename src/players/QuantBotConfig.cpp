@@ -528,6 +528,7 @@ QuantBotConfig::QuantBotConfig() {
     force.capacityMcvRunway = false;
     force.respectServiceOwnership = false;
     force.clearMcvFootprint = true;
+    force.housingBeforeJobs = true;
     force.smallMapYardCap = false;
     force.deathHandTurrets = false;
     force.palaceValueTarget = 0;
@@ -1142,6 +1143,7 @@ bool QuantBotConfig::save(const std::string& filepath) const {
         iniFile.setBoolValue("Force Concentration", "CapacityMcvRunway", force.capacityMcvRunway);
         iniFile.setBoolValue("Force Concentration", "RespectServiceOwnership", force.respectServiceOwnership);
         iniFile.setBoolValue("Force Concentration", "ClearMcvFootprint", force.clearMcvFootprint);
+        iniFile.setBoolValue("Force Concentration", "HousingBeforeJobs", force.housingBeforeJobs);
         iniFile.setBoolValue("Force Concentration", "SmallMapYardCap", force.smallMapYardCap);
         iniFile.setBoolValue("Force Concentration", "DeathHandTurrets", force.deathHandTurrets);
         iniFile.setIntValue("Force Concentration", "PalaceValueTarget", force.palaceValueTarget);
@@ -1608,6 +1610,7 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
     force.capacityMcvRunway = iniFile.getBoolValue("Force Concentration", "CapacityMcvRunway", force.capacityMcvRunway);
     force.respectServiceOwnership = iniFile.getBoolValue("Force Concentration", "RespectServiceOwnership", force.respectServiceOwnership);
     force.clearMcvFootprint = iniFile.getBoolValue("Force Concentration", "ClearMcvFootprint", force.clearMcvFootprint);
+    force.housingBeforeJobs = iniFile.getBoolValue("Force Concentration", "HousingBeforeJobs", force.housingBeforeJobs);
     force.smallMapYardCap = iniFile.getBoolValue("Force Concentration", "SmallMapYardCap", force.smallMapYardCap);
     force.deathHandTurrets = iniFile.getBoolValue("Force Concentration", "DeathHandTurrets", force.deathHandTurrets);
     force.palaceValueTarget = std::clamp(iniFile.getIntValue("Force Concentration", "PalaceValueTarget", force.palaceValueTarget), 0, 2);
@@ -2469,6 +2472,7 @@ std::string QuantBotConfig::getConfigHash() const {
     addNamed("capacityMcvRunway", force.capacityMcvRunway);
     addNamed("respectServiceOwnership", force.respectServiceOwnership);
     addNamed("clearMcvFootprint", force.clearMcvFootprint);
+    addNamed("housingBeforeJobs", force.housingBeforeJobs);
     addNamed("smallMapYardCap", force.smallMapYardCap);
     addNamed("deathHandTurrets", force.deathHandTurrets);
     addNamed("palaceValueTarget", force.palaceValueTarget);
