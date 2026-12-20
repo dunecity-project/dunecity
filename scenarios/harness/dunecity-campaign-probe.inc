@@ -43,7 +43,11 @@ int runDuneCityCampaignProbe() {
     };
     // Computer allies beside Atreides (scripts/gen_city_campaign.py ALLIES).
     static constexpr std::array<int, 16> kExpectedAllies = {
-        0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1
+        0, 0, 1, 1, 1, 1, 2, 1, 2, 1, 2, 1, 1, 1, 0, 0
+    };
+    // Build-mission enemy starting credits (scripts/gen_city_campaign.py BUILD_ENEMY_CREDITS).
+    static constexpr std::array<int, 16> kBuildEnemyCredits = {
+        5000, 0, 5000, 0, 5000, 0, 5000, 0, 5000, 0, 7500, 0, 10000, 0, 12500, 0
     };
 
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
@@ -98,7 +102,8 @@ int runDuneCityCampaignProbe() {
             ++activeHouses;
             if(h != HOUSE_ATREIDES) {
                 if(house->getTeamID() == atreides->getTeamID()) ++allies;
-                const int wantCredits = isStreetFight ? 0 : 5000;
+                const bool ally = house->getTeamID() == atreides->getTeamID();
+                const int wantCredits = isStreetFight ? 0 : ally ? 5000 : kBuildEnemyCredits[mission - 1];
                 require(house->getCredits() == wantCredits,
                         "Mission " + std::to_string(mission) + " house " + std::to_string(h)
                         + " credits=" + std::to_string(house->getCredits())

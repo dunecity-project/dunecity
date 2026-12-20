@@ -9,9 +9,9 @@ Writes data/maps/singleplayer/DCITY_M01.INI .. DCITY_M14.INI, alternating betwee
 
 Every mission ends at 90 minutes: the team of the most populous house wins (TimeoutTrigger).
 Atreides fights beside computer allies (ALLIES; uneven sides whose Atreides share shrinks
-towards the end, down to 2v6 in M15/M16). Street Fight enemy districts are weakened (one factory
-of each kind, half the rocket turrets, zones one level lower) and enemies wait out a grace period;
-allied districts keep the full template.
+towards the end, down to 1v7 in M15/M16). Street Fight computer districts are weakened (one
+factory of each kind, half the rocket turrets, zones one level lower) and enemies wait out a
+grace period. Late Build enemies start richer (BUILD_ENEMY_CREDITS).
 
 Escalates progressively across 7 tiers:
   Tier 1:  32x32,  2 players (M01 Build, M02 Street Fight)
@@ -282,11 +282,14 @@ MISSIONS: List[MissionSpec] = [
 ]
 
 # Computer houses on Atreides' team per mission: uneven sides, a smaller Atreides share as the
-# campaign hardens (M15/M16 are 2v6). The rest are enemies.
+# campaign hardens (M15/M16 are 1v7). The rest are enemies.
 ALLIES: Dict[int, int] = {
-    1: 0, 2: 0, 3: 1, 4: 1, 5: 1, 6: 1, 7: 2, 8: 2,
-    9: 2, 10: 2, 11: 2, 12: 2, 13: 2, 14: 2, 15: 1, 16: 1,
+    1: 0, 2: 0, 3: 1, 4: 1, 5: 1, 6: 1, 7: 2, 8: 1,
+    9: 2, 10: 1, 11: 2, 12: 1, 13: 1, 14: 1, 15: 0, 16: 0,
 }
+
+# Build-mission enemy starting credits: late open maps otherwise let Atreides outgrow them.
+BUILD_ENEMY_CREDITS: Dict[int, int] = {11: 7500, 13: 10000, 15: 12500}
 
 
 # ---------------------------------------------------------------------------
@@ -611,7 +614,8 @@ def build_scratch_mission(spec: MissionSpec) -> str:
         spec=spec,
         grid=grid,
         houses=houses,
-        credits_by_house={h: 5000 for h in houses},
+        credits_by_house={h: 5000 if i <= ALLIES[spec.number] else BUILD_ENEMY_CREDITS.get(spec.number, 5000)
+                          for i, h in enumerate(houses)},
         allies=houses[1: 1 + ALLIES[spec.number]],
         structures=structures,
         roads=[],
@@ -1168,7 +1172,7 @@ def build_street_fight_mission(spec: MissionSpec) -> str:
     friends = [PLAYER_HOUSE] + houses[1: 1 + ALLIES[spec.number]]
     for owner, ox, oy, fx, fy in placements:
         cy = stamp_city_block(
-            owner, t_structs if owner in friends else enemy_structs, t_roads, tw, th, ox, oy, fx, fy,
+            owner, t_structs if owner == PLAYER_HOUSE else enemy_structs, t_roads, tw, th, ox, oy, fx, fy,
             all_structs, all_roads, grid, protected_rock,
         )
         cy_points.append(cy)
