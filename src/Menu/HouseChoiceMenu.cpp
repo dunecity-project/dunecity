@@ -470,7 +470,7 @@ void HouseChoiceMenu::updateConnection() {
         onlineDescription.setText(_("Play separate allied factions.\nChoose your allies and controllers in the next screen."));
     if(duneCityOnly)
         onlineDescription.setText(duneCityCampaignAllowed()
-            ? _("Ten Atreides city missions, one after another.\nA lost mission is played again.")
+            ? _("Fourteen Atreides city missions, alternating build and street fight.\nA lost mission is played again.")
             : _("The DuneCity mod or its campaign maps are missing."));
     visibilityDropDown.setEnabled(s_online && !separate);
     visibilityDropDown.setVisible(s_online && !separate);

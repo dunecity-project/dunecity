@@ -945,7 +945,10 @@ void startSinglePlayerGame(const GameInitSettings& init)
 
                         SDL_Log("Game statistics...");
                         {
-                            CampaignStatsMenu campaignStats(missionNumberToLevelNumber(currentGameInitInfo.getMission()));
+                            const int statsLevel = currentGameInitInfo.isDuneCityCampaign()
+                                ? currentGameInitInfo.getMission()
+                                : missionNumberToLevelNumber(currentGameInitInfo.getMission());
+                            CampaignStatsMenu campaignStats(statsLevel);
                             campaignStats.showMenu();
                         }
 

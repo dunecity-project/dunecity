@@ -949,7 +949,7 @@ case CMD_INFANTRY_CAPTURE: {
             if(CampaignControls::maySkip(init.getGameType(), init.getHouseID(),
                     issuer && issuer->getHouse() ? issuer->getHouse()->getHouseID() : -1,
                     issuer != nullptr)) {
-                currentGame->setGameWon();
+                currentGame->setGameSkipped();
             }
         } break;
 

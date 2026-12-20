@@ -108,3 +108,9 @@ add_test(NAME bench_log_budget
         --output-dir "${CMAKE_BINARY_DIR}/scenario-results/bench_log_budget")
 set_tests_properties(bench_log_budget PROPERTIES LABELS scenario TIMEOUT 300)
 
+add_test(NAME dunecity_campaign
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" dunecity_campaign
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/dunecity_campaign")
+set_tests_properties(dunecity_campaign PROPERTIES LABELS scenario TIMEOUT 300)
+

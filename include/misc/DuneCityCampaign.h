@@ -9,12 +9,14 @@
 #include <utility>
 
 /**
-    The DuneCity campaign (docs/city-campaign.md): ten Atreides city-sim missions,
-    DCITY_M01.INI .. DCITY_M10.INI in data/maps/singleplayer, started from the main menu's
-    DuneCity Campaign and played through the normal campaign flow (briefing, debriefing, retry).
-    There is no region choice; each win colours more of the planet (MapChoice::DuneCityConquest).
-    Like the reworked campaign, a game belongs to it when its scenario filename carries the
-    prefix, so saves, the next mission and retries need no other state.
+    The DuneCity campaign: fourteen Atreides city-sim missions (DCITY_M01.INI .. DCITY_M14.INI)
+    in data/maps/singleplayer, alternating between build-from-scratch and urban street fight across
+    seven escalating map sizes and enemy counts (32x32 2P up to 256x256 8P). Started from the main
+    menu's DuneCity Campaign and played through the normal campaign flow (briefing, debriefing,
+    retry). There is no region choice; each win colours more of the planet
+    (MapChoice::DuneCityConquest). Like the reworked campaign, a game belongs to it when its
+    scenario filename carries the prefix, so saves, the next mission and retries need no other
+    state.
 
     The missions are authored as Custom-Game city maps, so the campaign keeps their rules:
     the INI TechLevel (not the mission number), their Brain=TeamN rivalries, and Custom QuantBot
@@ -23,11 +25,20 @@
 namespace DuneCityCampaign {
 
 inline constexpr const char* kPrefix = "DCITY_M";
-inline constexpr int kMissions = 10;
+inline constexpr int kMissions = 14;
 inline constexpr HOUSETYPE kHouse = HOUSE_ATREIDES;
 inline constexpr const char* kMapDirectory = "maps/singleplayer";
 /// The mod the campaign plays: its QuantBot city tiers and the [DIFFICULTY] strengths were tuned on it.
 inline constexpr const char* kMod = "dunecity";
+
+/// Even missions (2, 4, ..., 14) are urban street fights; odd missions are build-from-scratch.
+inline constexpr bool isStreetFightMission(int mission) {
+    return mission >= 1 && mission <= kMissions && (mission % 2) == 0;
+}
+
+inline constexpr const char* missionMode(int mission) {
+    return isStreetFightMission(mission) ? "street_fight" : "build";
+}
 
 /// True for "DCITY_M03.INI" (any case); false for paths and other names.
 inline bool isCampaignFilename(const std::string& filename) {

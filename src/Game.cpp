@@ -702,7 +702,7 @@ Game::~Game() {
                 .set("deviation_rewards", house[h]->deviationRewardStats()));
         }
         AITelemetry::log().write(gameCycleCount, -1, -1, "game_summary", AITelemetry::Record()
-            .set("local_result", finished ? (watchedWinnerTeam >= 0 ? "watched_to_end" : won ? "victory" : "defeat") : "ended_without_result")
+            .set("local_result", finished ? (missionSkipped ? "skipped" : watchedWinnerTeam >= 0 ? "watched_to_end" : won ? "victory" : "defeat") : "ended_without_result")
             .set("winner_team", watchedWinnerTeam)
             .set("local_house", pLocalHouse ? pLocalHouse->getHouseID() : -1).set("houses", roster));
     }
@@ -1199,7 +1199,8 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
     int winningTeam = -1;
     // `won` only describes the local player. Derive the winner from the game
     // state so a host that lost still records the actual winning team.
-    if (finishedMatch) {
+    // A skipped campaign mission is never a victory.
+    if (finishedMatch && !missionSkipped) {
         std::set<int> survivingTeams;
         for (const auto& currentHouse : house) {
             // The Natives house (NATIVES_TEAM) is never a survivor (see survivingTeams below).
@@ -1290,7 +1291,10 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
                     << ",\"research_remaining\":" << currentHouse->getTechResearchRemaining();
 
             if (finishedMatch) {
-                row << ",\"result\":\"" << (winningTeam >= 0 && currentHouse->getTeamID() == winningTeam ? "winner" : currentHouse->isAlive() ? "alive" : "defeated") << '"'
+                const char* playerResult = (missionSkipped && player.get() == pLocalPlayer) ? "skipped"
+                    : (!missionSkipped && winningTeam >= 0 && currentHouse->getTeamID() == winningTeam) ? "winner"
+                    : currentHouse->isAlive() ? "alive" : "defeated";
+                row << ",\"result\":\"" << playerResult << '"'
                     << ",\"final_credits\":" << currentHouse->getCredits()
                     << ",\"spice_harvested\":" << currentHouse->getHarvestedSpice().lround()
                     << ",\"units_built\":" << currentHouse->getNumBuiltUnits()
@@ -1305,6 +1309,7 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
                     const auto& city = citySimulation_->getHouseState(currentHouse->getHouseID());
                     row << ",\"city_population\":" << city.getTotalPop() * DuneCity::CitySimulation::kPopDisplayMultiplier
                         << ",\"city_value\":" << city.avgLandValue
+                        << ",\"city_tax_collected\":" << currentHouse->getCityTaxReceipts().lround()
                         << ",\"city_residential_population\":" << city.resPop * DuneCity::CitySimulation::kPopDisplayMultiplier
                         << ",\"city_commercial_population\":" << city.comPop * DuneCity::CitySimulation::kPopDisplayMultiplier
                         << ",\"city_industrial_population\":" << city.indPop * DuneCity::CitySimulation::kPopDisplayMultiplier
@@ -1367,14 +1372,57 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
             << ",\"seed\":" << gameInitSettings.getRandomSeed() << '}'
             << ",\"mod\":{\"name\":" << AITelemetry::Record::quote(gameInitSettings.getModName()) << '}'
             << ",\"players\":" << analyticsArray(playerRows);
+    if (isScenarioGameType(gameInitSettings.getGameType())) {
+        const bool isDuneCity = gameInitSettings.isDuneCityCampaign();
+        const int mission = gameInitSettings.getMission();
+        const char* campaignKind = isDuneCity ? "dunecity"
+            : gameInitSettings.isReworkedCampaign() ? "reworked" : "original";
+        payload << ",\"campaign\":{\"kind\":" << AITelemetry::Record::quote(campaignKind)
+                << ",\"mission\":" << mission
+                << ",\"total_missions\":" << (isDuneCity ? DuneCityCampaign::kMissions : 9)
+                << ",\"skipped\":" << (missionSkipped ? "true" : "false");
+        if (isDuneCity) {
+            payload << ",\"mode\":" << AITelemetry::Record::quote(DuneCityCampaign::missionMode(mission))
+                    << ",\"mission_name\":" << AITelemetry::Record::quote(DuneCityCampaign::missionName(mission));
+        }
+        payload << '}';
+    }
     if (finishedMatch) {
-        payload << ",\"outcome\":" << AITelemetry::Record::quote(finished ? "finished" : "abandoned")
+        const char* outcome = missionSkipped ? "skipped" : (finished ? "finished" : "abandoned");
+        payload << ",\"outcome\":" << AITelemetry::Record::quote(outcome)
+                << ",\"skipped\":" << (missionSkipped ? "true" : "false")
                 << ",\"duration_cycles\":" << gameCycleCount
                 << ",\"duration_seconds\":" << getGameTime() / 1000
                 << ",\"winning_house\":" << winnerHouse
                 << ",\"total_spice_harvested\":" << totalSpice
                 << ",\"total_units_destroyed\":" << totalUnitsDestroyed
                 << ",\"total_structures_destroyed\":" << totalStructuresDestroyed;
+        if (isScenarioGameType(gameInitSettings.getGameType()) && !missionSkipped && won && pLocalHouse) {
+            const int scoreLevel = gameInitSettings.isDuneCityCampaign()
+                ? gameInitSettings.getMission()
+                : missionNumberToLevelNumber(gameInitSettings.getMission());
+            const int localTeam = pLocalHouse->getTeamID();
+            int campaignScore = scoreLevel * 45;
+            double teamCredits = 0.0;
+            for (int h = 0; h < NUM_HOUSES; ++h) {
+                const House* currentHouse = house[h].get();
+                if (!currentHouse || currentHouse->isNatives()) continue;
+                if (currentHouse->getTeamID() != localTeam) {
+                    campaignScore -= currentHouse->getDestroyedValue();
+                } else {
+                    campaignScore += currentHouse->getDestroyedValue();
+                    teamCredits += currentHouse->getCredits();
+                }
+            }
+            campaignScore += static_cast<int>(teamCredits) / 100;
+            for (const StructureBase* pStructure : structureList) {
+                if (pStructure->getOwner()->getTeamID() == localTeam) {
+                    campaignScore += objectData.data[pStructure->getItemID()][pStructure->getOriginalHouseID()].price / 100;
+                }
+            }
+            campaignScore -= (static_cast<int>(getGameTime() / 1000) / 60) + 1;
+            payload << ",\"campaign_score\":" << campaignScore;
+        }
     }
     payload << '}';
     return payload.str();
@@ -3183,6 +3231,8 @@ void Game::drawScreen()
         if(watchedWinnerTeam >= 0) {
             // Nobody here had a side left: name the winner instead.
             message = watchedResultText();
+        } else if(missionSkipped) {
+            message = _("Mission Skipped.");
         } else if(won) {
             message = _("You Have Completed Your Mission.");
         } else {
@@ -5354,7 +5404,7 @@ void Game::onSkipMission() {
     public:
         Confirmation() : Window(0, 0, getRendererWidth(), getRendererHeight()) {
             setTransparentBackground(true);
-            openWindow(QstBox::create(_("Skip this mission and continue to the next level?"),
+            openWindow(QstBox::create(_("Skip this mission and continue to the next level?\n(Skipped missions do not count as a victory.)"),
                                      _("Skip mission"), _("Cancel"), QSTBOX_BUTTON2));
         }
         void onChildWindowClose(Window* child) override {
@@ -5419,14 +5469,15 @@ GameInitSettings Game::getNextGameInitSettings()
         case GameType::CampaignCoop:
         case GameType::Campaign: {
             int currentMission = gameInitSettings.getMission();
-            if(!won) {
+            const bool advanceMission = won || missionSkipped;
+            if(!advanceMission) {
                 currentMission -= (currentMission >= 22) ? 1 : 3;
             }
             int nextMission = gameInitSettings.getMission();
             Uint32 alreadyPlayedRegions = gameInitSettings.getAlreadyPlayedRegions();
             if(gameInitSettings.isDuneCityCampaign()) {
-                // A fixed mission list: the next one after a win, the same one again after a loss.
-                if(won) nextMission = std::min(gameInitSettings.getMission() + 1, DuneCityCampaign::kMissions);
+                // A fixed mission list: the next one after a win or skip, the same one again after a loss.
+                if(advanceMission) nextMission = std::min(gameInitSettings.getMission() + 1, DuneCityCampaign::kMissions);
             } else if(currentMission >= -1) {
                 // do map choice
                 SDL_Log("Map Choice...");
@@ -5436,7 +5487,7 @@ GameInitSettings Game::getNextGameInitSettings()
                 alreadyPlayedRegions = mapChoice.getAlreadyPlayedRegions();
             }
 
-            Uint32 alreadyShownTutorialHints = won ? pLocalPlayer->getAlreadyShownTutorialHints() : gameInitSettings.getAlreadyShownTutorialHints();
+            Uint32 alreadyShownTutorialHints = advanceMission ? pLocalPlayer->getAlreadyShownTutorialHints() : gameInitSettings.getAlreadyShownTutorialHints();
             GameInitSettings next(gameInitSettings, nextMission, alreadyPlayedRegions, alreadyShownTutorialHints);
             if(next.getGameType() == GameType::CampaignCoop) {
                 auto file = pFileManager->openCampaignFile(next.getFilename());
@@ -5475,6 +5526,13 @@ int Game::whatNext()
         case GameType::Campaign: {
             if(bQuitGame == true) {
                 return GAME_RETURN_TO_MENU;
+            } else if(missionSkipped == true) {
+                // Skipped missions advance to the next mission without victory debriefing or stats.
+                if(gameInitSettings.getMission() == 22
+                   || (gameInitSettings.isDuneCityCampaign() && gameInitSettings.getMission() >= DuneCityCampaign::kMissions)) {
+                    return GAME_RETURN_TO_MENU;
+                }
+                return GAME_NEXTMISSION;
             } else if(won == true) {
                 if(gameInitSettings.getMission() == 22
                    || (gameInitSettings.isDuneCityCampaign() && gameInitSettings.getMission() >= DuneCityCampaign::kMissions)) {
@@ -5496,6 +5554,8 @@ int Game::whatNext()
         case GameType::SkirmishCoop:
         case GameType::Skirmish: {
             if(bQuitGame == true) {
+                return GAME_RETURN_TO_MENU;
+            } else if(missionSkipped == true) {
                 return GAME_RETURN_TO_MENU;
             } else if(watchedWinnerTeam >= 0) {
                 // Watched to the end: the winner's statistics, not this side's debriefing.
@@ -6586,6 +6646,20 @@ void Game::setGameLost() {
     }
 }
 
+void Game::setGameSkipped() {
+    const bool observing = isObserving();
+    if(observing && !(localObserver
+        && (gameType == GameType::Campaign || gameType == GameType::Skirmish))) return;
+    if(!bQuitGame && !finished) {
+        if(!observing) AchievementEvents::finish(false);
+        won = false;
+        missionSkipped = true;
+        finished = true;
+        finishedLevelCycle = gameCycleCount;
+        if(observing) watchedWinnerTeam = 0;
+    }
+}
+
 namespace {
 /// Teams with a house still alive: the houses House::lose() counts (team 0 never dies). The
 /// Natives house (worms, crime troopers, NATIVES_TEAM) is skipped by name, so its units never
@@ -6644,7 +6718,8 @@ void Game::setWatchedGameOver(int winningTeam, bool timeUp) {
 std::string Game::watchedResultText() const {
     if(localObserver && (gameType == GameType::Campaign || gameType == GameType::Skirmish) && finished) {
         const std::string name = getHouseNameByNumber(gameInitSettings.getHouseID());
-        return fmt::sprintf(won ? _("House %s completed its mission") : _("House %s failed its mission"), name);
+        return fmt::sprintf(missionSkipped ? _("House %s skipped its mission")
+            : won ? _("House %s completed its mission") : _("House %s failed its mission"), name);
     }
     if(watchedWinnerTeam <= 0) return watchedTimeUp ? _("Time is up - no winner") : _("No house is left standing");
     // The houses that took part (a player each); a map's spare houses only as a fallback.

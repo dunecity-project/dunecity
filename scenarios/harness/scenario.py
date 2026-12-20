@@ -18,7 +18,7 @@ CASES = ('classic_4ai_skirmish', 'dunecity_4ai_skirmish', 'determinism_same_seed
          'save_roundtrip', 'multiplayer_two_player', 'campaign_start', 'hospital_heals',
          'garrison_release', 'garrison_capture_win', 'ai_planes', 'ai_turrets', 'spice_income',
          'agent_seat', 'dunecity_sit', 'planned_concrete', 'ai_turret_upkeep', 'street_fight_map',
-         'bench_log_budget')
+         'bench_log_budget', 'dunecity_campaign')
 SIDES = ','.join(f'{house}:{house + 1}:qBotHard' for house in range(4))
 
 
@@ -897,6 +897,7 @@ def main():
             'ai_planes': ('plane-spam-probe.inc', 'runPlaneSpamProbe'),
             'ai_turrets': ('turret-front-probe.inc', 'runTurretFrontProbe'),
             'spice_income': ('spice-income-probe.inc', 'runSpiceIncomeProbe'),
+            'dunecity_campaign': ('dunecity-campaign-probe.inc', 'runDuneCityCampaignProbe'),
         }[args.scenario]
         feature(build, out, include, entry)
     elapsed = time.monotonic() - start
