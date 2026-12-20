@@ -82,7 +82,10 @@ int runCampaignBalanceProbe() {
         if(value!="0" && value!="1") throw std::runtime_error("AGENT_SEAT_PLAN_BUILDING_SITES must be 0 or 1");
         settings.gameOptions.planBuildingSites=value=="1";
     }
-    GameInitSettings init(humanHouse, settings.gameOptions, level);
+    // BALANCE_DUNECITY_CAMPAIGN: DuneCity campaign mission `level` (1..14) as the campaign screen starts it.
+    GameInitSettings init = std::getenv("BALANCE_DUNECITY_CAMPAIGN")
+        ? GameInitSettings::duneCityCampaign(level, true, settings.gameOptions)
+        : GameInitSettings(humanHouse, settings.gameOptions, level);
     const char* customMap=std::getenv("BALANCE_CUSTOM_MAP");
     if(customMap) {
         std::ifstream file(customMap);

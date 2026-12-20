@@ -1235,10 +1235,9 @@ def render_ini(
         else:
             lines.append(f"ID{sid:04d}={owner},{sname},256,{pos}")
         sid += 1
+    # The loader lays roads only from GEN lines; an ID line places nothing.
     for owner, x, y in roads:
-        pos = y * size + x
-        lines.append(f"ID{sid:04d}={owner},Road,256,{pos}")
-        sid += 1
+        lines.append(f"GEN{y * size + x}={owner},Road")
     lines.append("")
 
     lines.append("[UNITS]")
