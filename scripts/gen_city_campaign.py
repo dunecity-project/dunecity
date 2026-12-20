@@ -284,8 +284,8 @@ MISSIONS: List[MissionSpec] = [
 # Computer houses on Atreides' team per mission: uneven sides, a smaller Atreides share as the
 # campaign hardens (M15/M16 are 1v7). The rest are enemies.
 ALLIES: Dict[int, int] = {
-    1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 2, 8: 2,
-    9: 3, 10: 2, 11: 2, 12: 2, 13: 1, 14: 1, 15: 0, 16: 0,
+    1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 1, 8: 1,
+    9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 0, 16: 0,
 }
 
 # Build-mission enemy starting credits: late open maps otherwise let Atreides outgrow them.
