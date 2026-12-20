@@ -32,14 +32,18 @@ int runDuneCityCampaignProbe() {
     using namespace DuneCityCampaignProbe;
 
     require(ModManager::instance().setActiveMod(DuneCityCampaign::kMod), "Missing dunecity mod");
-    require(DuneCityCampaign::kMissions == 14, "Expected 14 DuneCity campaign missions");
-    require(DuneCityCampaign::isAvailable(), "Not all 14 DuneCity campaign maps are bundled");
+    require(DuneCityCampaign::kMissions == 16, "Expected 16 DuneCity campaign missions");
+    require(DuneCityCampaign::isAvailable(), "Not all 16 DuneCity campaign maps are bundled");
 
-    static constexpr std::array<int, 14> kExpectedSize = {
-        32, 32, 48, 48, 64, 64, 96, 96, 128, 128, 192, 192, 256, 256
+    static constexpr std::array<int, 16> kExpectedSize = {
+        32, 32, 48, 48, 64, 64, 96, 96, 128, 128, 192, 192, 256, 256, 256, 256
     };
-    static constexpr std::array<int, 14> kExpectedPlayers = {
-        2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8
+    static constexpr std::array<int, 16> kExpectedPlayers = {
+        2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 8, 8
+    };
+    // Computer allies beside Atreides (scripts/gen_city_campaign.py ALLIES).
+    static constexpr std::array<int, 16> kExpectedAllies = {
+        0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1
     };
 
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
@@ -86,8 +90,7 @@ int runDuneCityCampaignProbe() {
                 "Mission " + std::to_string(mission) + " Atreides credits != 5000: "
                 + std::to_string(atreides->getCredits()));
 
-        // Build missions give Atreides players/2 - 1 computer allies (5 players: 2v3); Street Fights none.
-        const int wantAllies = isStreetFight ? 0 : expectedPlayers / 2 - 1;
+        const int wantAllies = kExpectedAllies[mission - 1];
         int allies = 0;
         for(int h = 0; h < NUM_HOUSES; ++h) {
             const House* house = game->getHouse(h);
@@ -160,12 +163,12 @@ int runDuneCityCampaignProbe() {
             require(contains(payload, "\"result\":\"skipped\""), "Skipped analytics missing player result=skipped");
             require(!contains(payload, "\"result\":\"winner\""), "Skipped analytics must never mark any winner");
             require(contains(payload, "\"kind\":\"dunecity\"")
-                    && contains(payload, "\"total_missions\":14"),
+                    && contains(payload, "\"total_missions\":16"),
                     "Skipped analytics missing DuneCity campaign metadata");
         }
 
         // Verify a genuine victory records full leaderboard stats and campaign progression.
-        if(mission == 6 || mission == 14) {
+        if(mission == 6 || mission == 16) {
             game->setGameWon();
             require(game->hasWon() && !game->wasMissionSkipped(),
                     "Genuine win should set hasWon() and not missionSkipped");
@@ -180,7 +183,7 @@ int runDuneCityCampaignProbe() {
                     && contains(payload, "\"mode\":\"street_fight\""),
                     "Win analytics missing DuneCity street_fight metadata");
             require(game->whatNext() == GAME_DEBRIEFING_WIN, "Win should enter GAME_DEBRIEFING_WIN");
-            if(mission == 14) {
+            if(mission == 16) {
                 require(game->whatNext() == GAME_RETURN_TO_MENU, "Final mission win should return to menu");
             }
         }

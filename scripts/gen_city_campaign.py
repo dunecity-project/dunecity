@@ -8,9 +8,10 @@ Writes data/maps/singleplayer/DCITY_M01.INI .. DCITY_M14.INI, alternating betwee
                    enemy districts; Atreides starts with 5000 credits, enemies start with 0)
 
 Every mission ends at 90 minutes: the team of the most populous house wins (TimeoutTrigger).
-Build missions split the houses (players/2 - 1 computer allies beside Atreides: 5 players is 2v3).
-Street Fights keep Atreides alone, but enemy districts are weakened (one factory of each kind,
-half the rocket turrets, zones one level lower) and enemies wait out a grace period.
+Atreides fights beside computer allies (ALLIES; uneven sides whose Atreides share shrinks
+towards the end, down to 2v6 in M15/M16). Street Fight enemy districts are weakened (one factory
+of each kind, half the rocket turrets, zones one level lower) and enemies wait out a grace period;
+allied districts keep the full template.
 
 Escalates progressively across 7 tiers:
   Tier 1:  32x32,  2 players (M01 Build, M02 Street Fight)
@@ -182,21 +183,21 @@ MISSIONS: List[MissionSpec] = [
     ),
     MissionSpec(
         3, "Three-Way Foothold", "build", 48, 3, 6, 5, 0xDC03,
-        "Harkonnen and Ordos forces have deployed on neighbouring shelves. Build your city from scratch, "
-        "secure the central ridges, and destroy both hostile houses.",
-        "Both enemy footholds are cleared.",
-        "The allied Harkonnen and Ordos assault overwhelmed your city.",
+        "Ordos forces have deployed on a neighbouring shelf. Build your city from scratch, "
+        "secure the central ridges, and destroy the hostile house.",
+        "The enemy foothold is cleared.",
+        "The Ordos assault overwhelmed your city.",
     ),
     MissionSpec(
         4, "Three Districts", "street_fight", 48, 3, 9, 4, 0xDC04,
         "Three dense city districts border one another across narrow streets. "
-        "Harkonnen and Ordos start with empty treasuries - press your opening advantage before they mobilize.",
+        "Ordos starts with an empty treasury - press your opening advantage before they mobilize.",
         "All three districts fly the Atreides banner.",
         "Your district fell to the enemy coalition.",
     ),
     MissionSpec(
         5, "Basin Expansion", "build", 64, 4, 7, 4, 0xDC05,
-        "Three hostile houses - Harkonnen, Ordos, and Fremen - hold the corners of this arid basin. "
+        "Ordos and Fremen hold the far corners of this arid basin. "
         "Grow a strong city economy and eliminate every enemy base.",
         "The four-corner basin is secured.",
         "The hostile houses crushed your settlement.",
@@ -204,35 +205,35 @@ MISSIONS: List[MissionSpec] = [
     MissionSpec(
         6, "Street Fight", "street_fight", 64, 4, 9, 5, 0xDC06,
         "Four mirrored cities fill every tile of the 64x64 grid. "
-        "Harkonnen, Ordos, and Fremen are all hostile - fight block by block and seize the Starports.",
+        "Ordos and Fremen are hostile - fight block by block and seize the Starports.",
         "The city grid is pacified under Atreides control.",
         "Enemy forces breached your core and destroyed your Construction Yard.",
     ),
     MissionSpec(
         7, "Five Strongholds", "build", 96, 5, 8, 3, 0xDC07,
-        "Four enemy houses including the Emperor's Sardaukar have landed across a 96x96 expanse. "
+        "Two enemy houses including the Emperor's Sardaukar have landed across a 96x96 expanse. "
         "Build from scratch on the rock shelves and crush all four rivals.",
-        "All four enemy strongholds have fallen.",
+        "Both enemy strongholds have fallen.",
         "The combined enemy forces destroyed your base.",
     ),
     MissionSpec(
         8, "Urban Encirclement", "street_fight", 96, 5, 9, 5, 0xDC08,
         "Five adjoining urban districts form a dense battleground ringed by desert ridges. "
-        "Four hostile cities surround your flank - hold your boulevards and push through each sector.",
+        "Three hostile cities surround your flank - hold your boulevards and push through each sector.",
         "The encircled megacity has been conquered.",
         "Enemy armour collapsed your urban perimeter.",
     ),
     MissionSpec(
         9, "Six-House Scramble", "build", 128, 6, 9, 2, 0xDC09,
-        "Five enemy houses have established claims across a 128x128 sector. "
+        "Three enemy houses have established claims across a 128x128 sector. "
         "With full technology unlocked, out-build and out-fight every rival.",
         "Six-house supremacy achieved. Only Atreides remains.",
-        "Your colony could not withstand five hostile houses.",
+        "Your colony could not withstand three hostile houses.",
     ),
     MissionSpec(
         10, "Metropolis Siege", "street_fight", 128, 6, 9, 6, 0xDC0A,
         "Six full cities stand locked together in a sprawling metropolis. "
-        "Five enemy houses will mobilize as soon as their grace period ends.",
+        "Three enemy houses will mobilize as soon as their grace period ends.",
         "The metropolis has fallen to House Atreides.",
         "Your sector was consumed by the siege.",
     ),
@@ -240,31 +241,52 @@ MISSIONS: List[MissionSpec] = [
         11, "Seven Houses", "build", 192, 7, 9, 1, 0xDC0B,
         "Six rival houses span a vast 192x192 frontier. "
         "Expand onto outer rock shelves, scale your urban economy, and defeat every challenger.",
-        "Six hostile houses have been swept from the frontier.",
+        "Four hostile houses have been swept from the frontier.",
         "The rival coalition overwhelmed your cities.",
     ),
     MissionSpec(
         12, "Megacity War", "street_fight", 192, 7, 9, 6, 0xDC0C,
         "Seven full urban fortresses lock horns across a 192x192 theatre. "
-        "Fight through dense streets and flanking desert passes to topple all six enemies.",
+        "Fight through dense streets and flanking desert passes to topple all four enemies.",
         "The megacity belongs to House Atreides.",
-        "Six hostile cities ground down your defences.",
+        "Four hostile cities ground down your defences.",
     ),
     MissionSpec(
         13, "Arrakis Ascendant", "build", 256, 8, 9, 0, 0xDC0D,
-        "Seven hostile houses oppose you across an immense 256x256 desert expanse. "
+        "Five hostile houses oppose you across an immense 256x256 desert expanse. "
         "Build from scratch with zero grace period and conquer the entire sector.",
-        "Seven Great Houses defeated. Arrakis bows to Atreides.",
+        "Five Great Houses defeated. Arrakis bows to Atreides.",
         "Your expedition was overwhelmed on the open sands.",
     ),
     MissionSpec(
         14, "Imperial Street Fight", "street_fight", 256, 8, 9, 7, 0xDC0E,
         "The final reckoning: eight complete cities packed into an imperial megacity across 256x256. "
-        "Defeat all seven hostile houses to claim total victory over Arrakis.",
-        "All seven enemy houses have fallen. Arrakis belongs to House Atreides!",
+        "Defeat all five hostile houses to claim total victory over Arrakis.",
+        "All five enemy houses have fallen. Arrakis belongs to House Atreides!",
         "The imperial megacity claimed your army.",
     ),
+    MissionSpec(
+        15, "Last Stand of the Duke", "build", 256, 8, 9, 0, 0xDC0F,
+        "Only one house still stands with you. Six hostile houses rise across the open desert. "
+        "Build fast, outgrow them, and hold until the Emperor's deadline.",
+        "Six houses broken against two. The desert remembers House Atreides.",
+        "The coalition buried your last stand in the sand.",
+    ),
+    MissionSpec(
+        16, "Siege of Arrakeen", "street_fight", 256, 8, 9, 7, 0xDC10,
+        "Arrakeen itself is the battlefield: you and one ally hold two districts against six. "
+        "Survive the grace period, then break the coalition street by street.",
+        "Arrakeen is yours. No house remains to challenge Atreides.",
+        "Arrakeen fell around you.",
+    ),
 ]
+
+# Computer houses on Atreides' team per mission: uneven sides, a smaller Atreides share as the
+# campaign hardens (M15/M16 are 2v6). The rest are enemies.
+ALLIES: Dict[int, int] = {
+    1: 0, 2: 0, 3: 1, 4: 1, 5: 1, 6: 1, 7: 2, 8: 2,
+    9: 2, 10: 2, 11: 2, 12: 2, 13: 2, 14: 2, 15: 1, 16: 1,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -590,7 +612,7 @@ def build_scratch_mission(spec: MissionSpec) -> str:
         grid=grid,
         houses=houses,
         credits_by_house={h: 5000 for h in houses},
-        allies=houses[1: spec.players // 2],
+        allies=houses[1: 1 + ALLIES[spec.number]],
         structures=structures,
         roads=[],
         choam=SCRATCH_CHOAM,
@@ -1143,9 +1165,10 @@ def build_street_fight_mission(spec: MissionSpec) -> str:
             raise ValueError(f"Unsupported street fight layout: {size}x{size}, {spec.players}P")
 
     enemy_structs = weaken_enemy_block(t_structs)
+    friends = [PLAYER_HOUSE] + houses[1: 1 + ALLIES[spec.number]]
     for owner, ox, oy, fx, fy in placements:
         cy = stamp_city_block(
-            owner, t_structs if owner == PLAYER_HOUSE else enemy_structs, t_roads, tw, th, ox, oy, fx, fy,
+            owner, t_structs if owner in friends else enemy_structs, t_roads, tw, th, ox, oy, fx, fy,
             all_structs, all_roads, grid, protected_rock,
         )
         cy_points.append(cy)
@@ -1167,7 +1190,7 @@ def build_street_fight_mission(spec: MissionSpec) -> str:
         grid=grid,
         houses=houses,
         credits_by_house={h: (5000 if h == PLAYER_HOUSE else 0) for h in houses},
-        allies=[],
+        allies=friends[1:],
         structures=all_structs,
         roads=all_roads,
         choam=ALL_STARPORT_CHOAM,
