@@ -1222,7 +1222,9 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
         totalSpice += currentHouse->getHarvestedSpice().lround();
         totalUnitsDestroyed += currentHouse->getNumDestroyedUnits();
         totalStructuresDestroyed += currentHouse->getNumDestroyedStructures();
-        if (finishedMatch && winningTeam >= 0 && currentHouse->getTeamID() == winningTeam && winnerHouse < 0)
+        // The local house names a winning team it belongs to, ahead of its computer allies.
+        if (finishedMatch && winningTeam >= 0 && currentHouse->getTeamID() == winningTeam
+            && (winnerHouse < 0 || currentHouse == pLocalHouse))
             winnerHouse = currentHouse->getHouseID();
 
         int unitsLost = 0;
