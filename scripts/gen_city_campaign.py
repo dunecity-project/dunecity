@@ -274,7 +274,7 @@ MISSIONS: List[MissionSpec] = [
     ),
     MissionSpec(
         16, "Siege of Arrakeen", "street_fight", 256, 8, 9, 7, 0xDC10,
-        "Arrakeen itself is the battlefield: you hold one district against seven. "
+        "Arrakeen itself is the battlefield: you and one ally hold two districts against six. "
         "Survive the grace period, then break the coalition street by street.",
         "Arrakeen is yours. No house remains to challenge Atreides.",
         "Arrakeen fell around you.",
@@ -285,14 +285,15 @@ MISSIONS: List[MissionSpec] = [
 # campaign hardens (M15/M16 are 1v7). The rest are enemies.
 ALLIES: Dict[int, int] = {
     1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 1, 8: 1,
-    9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 0, 16: 0,
+    9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 0, 16: 1,
 }
 
 # Build-mission enemy starting credits: late open maps otherwise let Atreides outgrow them.
 BUILD_ENEMY_CREDITS: Dict[int, int] = {}
 
-# Street Fights whose enemies keep the full district, so the ramp to M14 is not a cliff.
-FULL_ENEMY_DISTRICTS = {2, 4, 6, 8, 10, 12, 14, 16}
+# Street Fights whose enemies keep the full district. M06 (1v3) and M16 (2v6) keep the weakened one:
+# with full districts Brutal lost them even to Easiest.
+FULL_ENEMY_DISTRICTS = {2, 4, 8, 10, 12, 14}
 
 
 # ---------------------------------------------------------------------------

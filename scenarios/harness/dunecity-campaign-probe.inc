@@ -43,7 +43,7 @@ int runDuneCityCampaignProbe() {
     };
     // Computer allies beside Atreides (scripts/gen_city_campaign.py ALLIES).
     static constexpr std::array<int, 16> kExpectedAllies = {
-        0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0
+        0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1
     };
     // Build-mission enemy starting credits (scripts/gen_city_campaign.py BUILD_ENEMY_CREDITS).
     static constexpr std::array<int, 16> kBuildEnemyCredits = {
