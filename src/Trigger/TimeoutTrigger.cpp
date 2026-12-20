@@ -21,6 +21,7 @@
 #include <Game.h>
 #include <House.h>
 #include <SoundPlayer.h>
+#include <dunecity/CitySimulation.h>
 
 TimeoutTrigger::TimeoutTrigger(Uint32 triggerCycleNumber) : Trigger(triggerCycleNumber)
 {
@@ -43,6 +44,29 @@ void TimeoutTrigger::trigger()
         // Nothing here has a side the time limit could favour: the match ends, won only by a
         // team that is already alone on the map (a time-out is otherwise a draw).
         currentGame->setWatchedGameOver(currentGame->soleSurvivingTeam(), true);
+        return;
+    }
+    if(currentGame->getGameInitSettings().isDuneCityCampaign() && pLocalHouse) {
+        // DuneCity campaign: at the time limit the team of the most populous surviving house wins.
+        const auto* city = currentGame->getCitySimulation();
+        int bestPop = -1, bestTeam = 0;
+        for(int h = 0; h < NUM_HOUSES; ++h) {
+            const House* house = currentGame->getHouse(h);
+            if(!house || !house->isAlive() || house->getTeamID() == 0) continue;
+            const int pop = city && city->isInitialized() ? city->getHouseState(h).getTotalPop() : 0;
+            if(pop > bestPop || (pop == bestPop && house->getTeamID() == pLocalHouse->getTeamID())) {
+                bestPop = pop;
+                bestTeam = house->getTeamID();
+            }
+        }
+        SDL_Log("DUNECITY_TIMEOUT: winning_team=%d population=%d", bestTeam, bestPop);
+        if(bestTeam == pLocalHouse->getTeamID()) {
+            currentGame->setGameWon();
+            soundPlayer->playVoice(YourMissionIsComplete, pLocalHouse->getHouseID());
+        } else {
+            currentGame->setGameLost();
+            soundPlayer->playVoice(YouHaveFailedYourMission, pLocalHouse->getHouseID());
+        }
         return;
     }
     if((currentGame->loseFlags & WINLOSEFLAGS_TIMEOUT) != 0) {

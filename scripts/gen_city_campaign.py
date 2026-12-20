@@ -7,7 +7,12 @@ Writes data/maps/singleplayer/DCITY_M01.INI .. DCITY_M14.INI, alternating betwee
   - Even missions: Street Fight (dense pre-built SimCity-balanced urban districts flush against
                    enemy districts; Atreides starts with 5000 credits, enemies start with 0)
 
-Escalates progressively across 7 tiers (all AI houses are enemies of Atreides on Team2):
+Every mission ends at 90 minutes: the team of the most populous house wins (TimeoutTrigger).
+Build missions split the houses (players/2 - 1 computer allies beside Atreides: 5 players is 2v3).
+Street Fights keep Atreides alone, but enemy districts are weakened (one factory of each kind,
+half the rocket turrets, zones one level lower) and enemies wait out a grace period.
+
+Escalates progressively across 7 tiers:
   Tier 1:  32x32,  2 players (M01 Build, M02 Street Fight)
   Tier 2:  48x48,  3 players (M03 Build, M04 Street Fight)
   Tier 3:  64x64,  4 players (M05 Build, M06 Street Fight)
@@ -169,7 +174,7 @@ MISSIONS: List[MissionSpec] = [
         "Your outpost has fallen to the Harkonnen.",
     ),
     MissionSpec(
-        2, "Alley Brawl", "street_fight", 32, 2, 9, 2, 0xDC02,
+        2, "Alley Brawl", "street_fight", 32, 2, 9, 3, 0xDC02,
         "Urban warfare at point-blank range. Two full cities stand wall to wall against each other. "
         "Use your 5,000-credit war chest and Starport to break the Harkonnen line before their tax base recovers.",
         "The streets are yours. Harkonnen resistance is broken.",
@@ -183,7 +188,7 @@ MISSIONS: List[MissionSpec] = [
         "The allied Harkonnen and Ordos assault overwhelmed your city.",
     ),
     MissionSpec(
-        4, "Three Districts", "street_fight", 48, 3, 9, 2, 0xDC04,
+        4, "Three Districts", "street_fight", 48, 3, 9, 4, 0xDC04,
         "Three dense city districts border one another across narrow streets. "
         "Harkonnen and Ordos start with empty treasuries - press your opening advantage before they mobilize.",
         "All three districts fly the Atreides banner.",
@@ -197,7 +202,7 @@ MISSIONS: List[MissionSpec] = [
         "The hostile houses crushed your settlement.",
     ),
     MissionSpec(
-        6, "Street Fight", "street_fight", 64, 4, 9, 1, 0xDC06,
+        6, "Street Fight", "street_fight", 64, 4, 9, 5, 0xDC06,
         "Four mirrored cities fill every tile of the 64x64 grid. "
         "Harkonnen, Ordos, and Fremen are all hostile - fight block by block and seize the Starports.",
         "The city grid is pacified under Atreides control.",
@@ -211,7 +216,7 @@ MISSIONS: List[MissionSpec] = [
         "The combined enemy forces destroyed your base.",
     ),
     MissionSpec(
-        8, "Urban Encirclement", "street_fight", 96, 5, 9, 1, 0xDC08,
+        8, "Urban Encirclement", "street_fight", 96, 5, 9, 5, 0xDC08,
         "Five adjoining urban districts form a dense battleground ringed by desert ridges. "
         "Four hostile cities surround your flank - hold your boulevards and push through each sector.",
         "The encircled megacity has been conquered.",
@@ -225,9 +230,9 @@ MISSIONS: List[MissionSpec] = [
         "Your colony could not withstand five hostile houses.",
     ),
     MissionSpec(
-        10, "Metropolis Siege", "street_fight", 128, 6, 9, 0, 0xDC0A,
+        10, "Metropolis Siege", "street_fight", 128, 6, 9, 6, 0xDC0A,
         "Six full cities stand locked together in a sprawling metropolis. "
-        "No grace period - five enemy houses will mobilize as soon as tax revenue flows.",
+        "Five enemy houses will mobilize as soon as their grace period ends.",
         "The metropolis has fallen to House Atreides.",
         "Your sector was consumed by the siege.",
     ),
@@ -239,7 +244,7 @@ MISSIONS: List[MissionSpec] = [
         "The rival coalition overwhelmed your cities.",
     ),
     MissionSpec(
-        12, "Megacity War", "street_fight", 192, 7, 9, 0, 0xDC0C,
+        12, "Megacity War", "street_fight", 192, 7, 9, 6, 0xDC0C,
         "Seven full urban fortresses lock horns across a 192x192 theatre. "
         "Fight through dense streets and flanking desert passes to topple all six enemies.",
         "The megacity belongs to House Atreides.",
@@ -253,7 +258,7 @@ MISSIONS: List[MissionSpec] = [
         "Your expedition was overwhelmed on the open sands.",
     ),
     MissionSpec(
-        14, "Imperial Street Fight", "street_fight", 256, 8, 9, 0, 0xDC0E,
+        14, "Imperial Street Fight", "street_fight", 256, 8, 9, 7, 0xDC0E,
         "The final reckoning: eight complete cities packed into an imperial megacity across 256x256. "
         "Defeat all seven hostile houses to claim total victory over Arrakis.",
         "All seven enemy houses have fallen. Arrakis belongs to House Atreides!",
@@ -585,6 +590,7 @@ def build_scratch_mission(spec: MissionSpec) -> str:
         grid=grid,
         houses=houses,
         credits_by_house={h: 5000 for h in houses},
+        allies=houses[1: spec.players // 2],
         structures=structures,
         roads=[],
         choam=SCRATCH_CHOAM,
@@ -1136,9 +1142,10 @@ def build_street_fight_mission(spec: MissionSpec) -> str:
         else:
             raise ValueError(f"Unsupported street fight layout: {size}x{size}, {spec.players}P")
 
+    enemy_structs = weaken_enemy_block(t_structs)
     for owner, ox, oy, fx, fy in placements:
         cy = stamp_city_block(
-            owner, t_structs, t_roads, tw, th, ox, oy, fx, fy,
+            owner, t_structs if owner == PLAYER_HOUSE else enemy_structs, t_roads, tw, th, ox, oy, fx, fy,
             all_structs, all_roads, grid, protected_rock,
         )
         cy_points.append(cy)
@@ -1160,6 +1167,7 @@ def build_street_fight_mission(spec: MissionSpec) -> str:
         grid=grid,
         houses=houses,
         credits_by_house={h: (5000 if h == PLAYER_HOUSE else 0) for h in houses},
+        allies=[],
         structures=all_structs,
         roads=all_roads,
         choam=ALL_STARPORT_CHOAM,
@@ -1172,11 +1180,33 @@ def build_street_fight_mission(spec: MissionSpec) -> str:
 # INI serialization
 # ---------------------------------------------------------------------------
 
+def weaken_enemy_block(
+    structs: List[Tuple[str, int, int, Optional[int]]],
+) -> List[Tuple[str, int, int, Optional[int]]]:
+    """An enemy district: one Light Factory, WOR and Barracks, every other Rocket Turret, and
+    zones one level lower. Removed buildings become park, so the block stays fully occupied."""
+    out: List[Tuple[str, int, int, Optional[int]]] = []
+    seen: Counter = Counter()
+    for sname, x, y, lvl in structs:
+        seen[sname] += 1
+        drop = (sname in ("Light Fctry", "WOR", "Barracks") and seen[sname] > 1) \
+            or (sname == "R-Turret" and seen[sname] % 2 == 0)
+        if drop:
+            fw, fh = FOOTPRINT[sname]
+            out.extend(("Park", x + dx, y + dy, None) for dy in range(fh) for dx in range(fw))
+        elif sname.endswith(" Zone") and lvl is not None:
+            out.append((sname, x, y, max(1, lvl - 1)))
+        else:
+            out.append((sname, x, y, lvl))
+    return out
+
+
 def render_ini(
     spec: MissionSpec,
     grid: List[List[str]],
     houses: Sequence[str],
     credits_by_house: Dict[str, int],
+    allies: Sequence[str],
     structures: Sequence[Tuple[str, str, int, int, Optional[int]]],
     roads: Sequence[Tuple[str, int, int]],
     choam: Sequence[Tuple[str, int]],
@@ -1186,7 +1216,8 @@ def render_ini(
     size = spec.size
     lines: List[str] = [
         f"; DuneCity campaign, mission {spec.number}: {spec.title}.",
-        f"; Mode: {spec.mode} | Size: {size}x{size} | Players: {spec.players} (Atreides vs {spec.players - 1} enemies).",
+        f"; Mode: {spec.mode} | Size: {size}x{size} | Players: {spec.players} "
+        f"(Atreides and {len(allies)} allies vs {spec.players - 1 - len(allies)} enemies).",
         "; Generated by scripts/gen_city_campaign.py -- do not hand-edit.",
         "",
         "[BASIC]",
@@ -1196,12 +1227,12 @@ def render_ini(
         f"TechLevel={spec.tech}",
         f"Research={'true' if research else 'false'}",
         f"StrictChoam={'true' if strict_choam else 'false'}",
-        "WinFlags=3",
+        "WinFlags=11",
         "LoseFlags=1",
         "LosePicture=LOSTBILD.WSA",
         "WinPicture=WIN1.WSA",
         "BriefPicture=ATTACK.WSA",
-        "TimeOut=0",
+        "TimeOut=90",
         "",
         "[MAP]",
         f"SizeX={size}",
@@ -1212,7 +1243,7 @@ def render_ini(
     lines.append("")
 
     for h in houses:
-        brain = "Human" if h == PLAYER_HOUSE else "Team2"
+        brain = "Human" if h == PLAYER_HOUSE else "Team1" if h in allies else "Team2"
         lines.extend([
             f"[{h}]",
             "Quota=0",
@@ -1253,7 +1284,9 @@ def render_ini(
     lines.extend([
         "[BRIEFING]",
         f"Name={spec.title}",
-        f"Text={spec.briefing}",
+        f"Text={spec.briefing}"
+        + (f" Allies: {', '.join(allies)} fight beside you." if allies else "")
+        + " After 90 minutes the side with the largest city wins.",
         f"Win={spec.win}",
         f"Lose={spec.lose}",
         "",

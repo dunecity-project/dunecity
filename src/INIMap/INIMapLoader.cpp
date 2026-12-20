@@ -794,12 +794,13 @@ void INIMapLoader::loadHouses()
             }
         }
 
-        // The DuneCity campaign keeps a map's rivalries: the campaign roster puts every computer
-        // house on team 2, but Brain=Team3 / Team4 houses there fight each other too.
+        // The DuneCity campaign keeps a map's teams: the campaign roster puts every computer
+        // house on team 2, but Brain=Team1 houses fight beside the player and Brain=Team3 /
+        // Team4 houses fight each other too.
         if(pGame->getGameInitSettings().isDuneCityCampaign() && houseID != pGame->getGameInitSettings().getHouseID()) {
             const std::string brain = strToLower(inifile->getStringValue(houseName, "Brain", ""));
             int brainTeam = 0;
-            if(brain.rfind("team", 0) == 0 && parseString(brain.substr(4), brainTeam) && brainTeam >= 2 && brainTeam < NUM_TEAMS)
+            if(brain.rfind("team", 0) == 0 && parseString(brain.substr(4), brainTeam) && brainTeam >= 1 && brainTeam < NUM_TEAMS)
                 resolvedHouseInfo.team = brainTeam;
         }
         // Keep only fully resolved entries. A skipped Random entry used to remain

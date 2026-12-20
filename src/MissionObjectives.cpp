@@ -186,7 +186,10 @@ std::vector<std::pair<std::string, bool>> MissionObjectives::describe(const Game
     }
     if(deadlineCycle > 0) {
         const Uint32 left = deadlineCycle > now ? deadlineCycle - now : 0;
-        lines.emplace_back(fmt::sprintf(deadlineWins ? _("Hold out: %s left") : _("Time left: %s"), clock(left)), deadlineWins);
+        lines.emplace_back(fmt::sprintf(game.getGameInitSettings().isDuneCityCampaign()
+                                            ? _("Largest city population wins in %s")
+                                            : deadlineWins ? _("Hold out: %s left") : _("Time left: %s"), clock(left)),
+                           deadlineWins);
     }
     return lines;
 }

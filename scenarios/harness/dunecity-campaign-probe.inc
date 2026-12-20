@@ -86,13 +86,15 @@ int runDuneCityCampaignProbe() {
                 "Mission " + std::to_string(mission) + " Atreides credits != 5000: "
                 + std::to_string(atreides->getCredits()));
 
+        // Build missions give Atreides players/2 - 1 computer allies (5 players: 2v3); Street Fights none.
+        const int wantAllies = isStreetFight ? 0 : expectedPlayers / 2 - 1;
+        int allies = 0;
         for(int h = 0; h < NUM_HOUSES; ++h) {
             const House* house = game->getHouse(h);
             if(!house || house->isNatives()) continue;
             ++activeHouses;
             if(h != HOUSE_ATREIDES) {
-                require(house->getTeamID() != atreides->getTeamID(),
-                        "Mission " + std::to_string(mission) + " enemy house allied with player");
+                if(house->getTeamID() == atreides->getTeamID()) ++allies;
                 const int wantCredits = isStreetFight ? 0 : 5000;
                 require(house->getCredits() == wantCredits,
                         "Mission " + std::to_string(mission) + " house " + std::to_string(h)
@@ -100,6 +102,9 @@ int runDuneCityCampaignProbe() {
                         + " expected=" + std::to_string(wantCredits));
             }
         }
+        require(allies == wantAllies,
+                "Mission " + std::to_string(mission) + " allies=" + std::to_string(allies)
+                + " expected=" + std::to_string(wantAllies));
         require(activeHouses == expectedPlayers,
                 "Mission " + std::to_string(mission) + " activeHouses=" + std::to_string(activeHouses)
                 + " expected=" + std::to_string(expectedPlayers));
