@@ -219,16 +219,16 @@ MISSIONS: List[MissionSpec] = [
     MissionSpec(
         8, "Urban Encirclement", "street_fight", 96, 5, 9, 5, 0xDC08,
         "Five adjoining urban districts form a dense battleground ringed by desert ridges. "
-        "Three hostile cities surround your flank - hold your boulevards and push through each sector.",
+        "Two hostile cities surround your flank - hold your boulevards and push through each sector.",
         "The encircled megacity has been conquered.",
         "Enemy armour collapsed your urban perimeter.",
     ),
     MissionSpec(
         9, "Six-House Scramble", "build", 128, 6, 9, 2, 0xDC09,
-        "Three enemy houses have established claims across a 128x128 sector. "
+        "Two enemy houses have established claims across a 128x128 sector. "
         "With full technology unlocked, out-build and out-fight every rival.",
         "Six-house supremacy achieved. Only Atreides remains.",
-        "Your colony could not withstand three hostile houses.",
+        "Your colony could not withstand two hostile houses.",
     ),
     MissionSpec(
         10, "Metropolis Siege", "street_fight", 128, 6, 9, 6, 0xDC0A,
@@ -253,28 +253,28 @@ MISSIONS: List[MissionSpec] = [
     ),
     MissionSpec(
         13, "Arrakis Ascendant", "build", 256, 8, 9, 0, 0xDC0D,
-        "Five hostile houses oppose you across an immense 256x256 desert expanse. "
+        "Six hostile houses oppose you across an immense 256x256 desert expanse. "
         "Build from scratch with zero grace period and conquer the entire sector.",
-        "Five Great Houses defeated. Arrakis bows to Atreides.",
+        "Six Great Houses defeated. Arrakis bows to Atreides.",
         "Your expedition was overwhelmed on the open sands.",
     ),
     MissionSpec(
         14, "Imperial Street Fight", "street_fight", 256, 8, 9, 7, 0xDC0E,
         "The final reckoning: eight complete cities packed into an imperial megacity across 256x256. "
-        "Defeat all five hostile houses to claim total victory over Arrakis.",
-        "All five enemy houses have fallen. Arrakis belongs to House Atreides!",
+        "Defeat all six hostile houses to claim total victory over Arrakis.",
+        "All six enemy houses have fallen. Arrakis belongs to House Atreides!",
         "The imperial megacity claimed your army.",
     ),
     MissionSpec(
         15, "Last Stand of the Duke", "build", 256, 8, 9, 0, 0xDC0F,
-        "Only one house still stands with you. Six hostile houses rise across the open desert. "
+        "You stand alone. Seven hostile houses rise across the open desert. "
         "Build fast, outgrow them, and hold until the Emperor's deadline.",
-        "Six houses broken against two. The desert remembers House Atreides.",
+        "Seven houses broken against one. The desert remembers House Atreides.",
         "The coalition buried your last stand in the sand.",
     ),
     MissionSpec(
         16, "Siege of Arrakeen", "street_fight", 256, 8, 9, 7, 0xDC10,
-        "Arrakeen itself is the battlefield: you and one ally hold two districts against six. "
+        "Arrakeen itself is the battlefield: you hold one district against seven. "
         "Survive the grace period, then break the coalition street by street.",
         "Arrakeen is yours. No house remains to challenge Atreides.",
         "Arrakeen fell around you.",
@@ -284,12 +284,12 @@ MISSIONS: List[MissionSpec] = [
 # Computer houses on Atreides' team per mission: uneven sides, a smaller Atreides share as the
 # campaign hardens (M15/M16 are 1v7). The rest are enemies.
 ALLIES: Dict[int, int] = {
-    1: 0, 2: 0, 3: 1, 4: 1, 5: 1, 6: 1, 7: 2, 8: 1,
-    9: 2, 10: 1, 11: 2, 12: 1, 13: 1, 14: 1, 15: 0, 16: 0,
+    1: 0, 2: 0, 3: 1, 4: 1, 5: 1, 6: 1, 7: 2, 8: 2,
+    9: 3, 10: 2, 11: 2, 12: 2, 13: 1, 14: 1, 15: 0, 16: 0,
 }
 
 # Build-mission enemy starting credits: late open maps otherwise let Atreides outgrow them.
-BUILD_ENEMY_CREDITS: Dict[int, int] = {11: 7500, 13: 10000, 15: 12500}
+BUILD_ENEMY_CREDITS: Dict[int, int] = {13: 10000, 15: 12500}
 
 
 # ---------------------------------------------------------------------------

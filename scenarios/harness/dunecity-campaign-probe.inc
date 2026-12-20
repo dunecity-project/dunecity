@@ -43,11 +43,11 @@ int runDuneCityCampaignProbe() {
     };
     // Computer allies beside Atreides (scripts/gen_city_campaign.py ALLIES).
     static constexpr std::array<int, 16> kExpectedAllies = {
-        0, 0, 1, 1, 1, 1, 2, 1, 2, 1, 2, 1, 1, 1, 0, 0
+        0, 0, 1, 1, 1, 1, 2, 2, 3, 2, 2, 2, 1, 1, 0, 0
     };
     // Build-mission enemy starting credits (scripts/gen_city_campaign.py BUILD_ENEMY_CREDITS).
     static constexpr std::array<int, 16> kBuildEnemyCredits = {
-        5000, 0, 5000, 0, 5000, 0, 5000, 0, 5000, 0, 7500, 0, 10000, 0, 12500, 0
+        5000, 0, 5000, 0, 5000, 0, 5000, 0, 5000, 0, 5000, 0, 10000, 0, 12500, 0
     };
 
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
