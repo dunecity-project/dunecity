@@ -9,8 +9,8 @@ Writes data/maps/singleplayer/DCITY_M01.INI .. DCITY_M14.INI, alternating betwee
 
 Every mission ends at 90 minutes: the team of the most populous house wins (TimeoutTrigger).
 Atreides fights beside computer allies (ALLIES; uneven sides whose Atreides share shrinks
-towards the end, down to 1v7 in M15/M16). Street Fight computer districts are weakened (one
-factory of each kind, half the rocket turrets, zones one level lower) and enemies wait out a
+towards the end, down to 1v7 in M15/M16). Street Fight allied districts are weakened (one
+factory of each kind, half the rocket turrets, zones one level lower); enemy districts are full and wait out a
 grace period. Every house starts with 5000 credits.
 
 Escalates progressively across 7 tiers:
@@ -292,7 +292,7 @@ ALLIES: Dict[int, int] = {
 BUILD_ENEMY_CREDITS: Dict[int, int] = {}
 
 # Street Fights whose enemies keep the full district, so the ramp to M14 is not a cliff.
-FULL_ENEMY_DISTRICTS = {10, 12}
+FULL_ENEMY_DISTRICTS = {2, 4, 6, 8, 10, 12, 14, 16}
 
 
 # ---------------------------------------------------------------------------
