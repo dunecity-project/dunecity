@@ -419,6 +419,16 @@ bool QuantBot::buildCustomYard(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
         yardTurn.structureRule = "economy_first_turret";
         releaseUnfundedChoice();
     }
+    // HousingDemandGrowth: the housing lot that took the capital turn is zoned before the
+    // economy project's saving can hold the yard.
+    if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic && capitalPending(pass)
+        && std::string_view(pass.capitalCandidates[pass.capitalChoice].reason) == "housing_demand_growth"
+        && campaignAvailableToBuild(turn.pBuilder, Structure_ZoneResidential)
+        && findPlaceLocation(Structure_ZoneResidential).isValid()) {
+        yardTurn.itemID = Structure_ZoneResidential;
+        yardTurn.structureRule = "housing_demand_growth";
+        yardTurn.skipRemainingStructureLogic = true;
+    }
     if (pass.economyProject != NONE_ID) {
         // NuclearConsolidation / PalaceDistricts (default off): the city economy project.
         chooseYardEconomyProject(pass, turn, yardTurn);
