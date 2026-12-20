@@ -572,24 +572,35 @@ void GameInterface::refreshAircraftButtons() {
 }
 
 void GameInterface::updateBuilderButtons(bool nothingSelected) {
-    // Below the skip-mission row when it shows; a row that would run off the sidebar is left out.
-    int y = builderRowsTop + (skipMissionButton.isVisible() ? kSidebarRowPitch : 0);
-    const int x = getRendererWidth() - sideBar.getSize().x + 24;
+    // Below the skip-mission row when it shows. When one per row would run off the sidebar the
+    // shortcuts pair up two per row; only a row that still does not fit is left out.
+    const int top = builderRowsTop + (skipMissionButton.isVisible() ? kSidebarRowPitch : 0);
+    const int x0 = getRendererWidth() - sideBar.getSize().x + 24;
+    int owned = 0;
+    for(const int type : kBuilderShortcutTypes)
+        owned += nothingSelected && pLocalHouse != nullptr && pLocalHouse->getNumItems(type) > 0;
+    const int rowsAvailable = std::max(0, (getRendererHeight() - 2 - top + kSidebarRowPitch - kSidebarRowHeight) / kSidebarRowPitch);
+    const bool paired = owned > rowsAvailable;
+    const int width = paired ? (builderRowWidth - 2) / 2 : builderRowWidth;
+    int slot = 0;
     for(std::size_t i = 0; i < kBuilderShortcutTypes.size(); ++i) {
         TextButton& button = builderButtons[i];
         const int count = nothingSelected && pLocalHouse != nullptr ? pLocalHouse->getNumItems(kBuilderShortcutTypes[i]) : 0;
+        const int y = top + (paired ? slot / 2 : slot) * kSidebarRowPitch;
+        const int x = x0 + (paired && slot % 2 ? width + 2 : 0);
         const bool fits = y + kSidebarRowHeight <= getRendererHeight() - 2;
         button.setVisible(count > 0 && fits);
         if(!button.isVisible()) continue;
+        ++slot;
         const std::string label = builderShortcutLabel(kBuilderShortcutTypes[i]);
         const std::string text = count > 1 ? fmt::sprintf("%s (%d)", label, count) : label;
         if(button.getText() != text) button.setText(text);
-        if(builderButtonY[i] != y) {
-            // Repositioning resizes, which rebuilds the textures: only when the row moves.
-            windowWidget.setWidgetGeometry(&button, Point(x, y), Point(builderRowWidth, kSidebarRowHeight));
-            builderButtonY[i] = y;
+        const int geometry = y * 4 + (x != x0) * 2 + paired;
+        if(builderButtonY[i] != geometry) {
+            // Repositioning resizes, which rebuilds the textures: only when the slot moves.
+            windowWidget.setWidgetGeometry(&button, Point(x, y), Point(width, kSidebarRowHeight));
+            builderButtonY[i] = geometry;
         }
-        y += kSidebarRowPitch;
     }
 }
 
