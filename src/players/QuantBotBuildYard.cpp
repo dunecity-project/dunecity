@@ -823,8 +823,16 @@ void QuantBot::startYardSelection(BuildPass& pass, BuilderTurn& turn, YardTurn& 
     if (yardTurn.itemID==NONE_ID && pass.cityGrowthProtected && capitalPending(pass)
         && pass.capitalCandidates[pass.capitalChoice].builder==turn.pBuilder->getObjectID()
         && !yardTurn.civicClaimsYard && !productionLaneDue) {
-        yardTurn.itemID=affordableCityZone(pass, turn.pBuilder,pass.money);
-        if (yardTurn.itemID!=NONE_ID) yardTurn.structureRule="dedicated_city_growth";
+        const auto& growth=pass.capitalCandidates[pass.capitalChoice];
+        if (std::string_view(growth.reason)=="housing_demand_growth") {
+            if (findPlaceLocation(Structure_ZoneResidential).isValid()) {
+                yardTurn.itemID=Structure_ZoneResidential;
+                yardTurn.structureRule="housing_demand_growth";
+            }
+        } else {
+            yardTurn.itemID=affordableCityZone(pass, turn.pBuilder,pass.money);
+            if (yardTurn.itemID!=NONE_ID) yardTurn.structureRule="dedicated_city_growth";
+        }
     }
 
     // Skip build order if something is already queued. AiPlanBuilding: a yard holding only its
