@@ -407,7 +407,6 @@ void PerformanceScope::next(const char* nextScope) {
 }
 PerformanceScope::~PerformanceScope() { next(scope); }
 void DecisionLog::account(int house, const std::string& category, int64_t rawCredits) {
-    if (!enabled()) return;
     auto& total = economy[house][category];
     if (rawCredits > 0 && total > std::numeric_limits<int64_t>::max() - rawCredits)
         total = std::numeric_limits<int64_t>::max();
@@ -472,6 +471,7 @@ size_t pruneSessions(const std::string& directory, size_t keepSessions, uint64_t
 }
 void startGame(const Record& metadata, bool decisionLogSetting) {
     log().stop();
+    log().resetEconomy();
     bool enabled = decisionLogSetting;
     if (const char* forced = std::getenv("DUNECITY_AI_TELEMETRY"); forced && *forced)
         enabled = std::string(forced) != "0";

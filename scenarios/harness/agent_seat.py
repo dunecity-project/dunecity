@@ -87,7 +87,7 @@ class NativeTrace:
 
     def _copy(self):
         try:
-            with os.fdopen(self.read_fd, 'rb') as source, gzip.open(self.path, 'wb', compresslevel=1) as target:
+            with os.fdopen(self.read_fd, 'rb') as source, gzip.open(self.path, 'wb', compresslevel=6) as target:
                 shutil.copyfileobj(source, target, length=65536)
         except OSError as error:
             self.error = error
@@ -169,7 +169,7 @@ class Game:
                  scenario_sides=None, enemy_style=None, observer=False, versus=False,
                  opponent_preset='builder', compact_log=False, game_options=None, informed=False,
                  loss_on_last_building=False, realtime=None, spectate=False, video_stride=None,
-                 concrete_first=False, partner_role='both'):
+                 concrete_first=False, partner_role='both', ai_telemetry=False):
         if preset not in ('builder', 'none', 'scripted-rusher'):
             raise ValueError('Preset must be builder, none or research-only scripted-rusher')
         if opponent_preset not in ('builder', 'none'):
@@ -240,13 +240,14 @@ class Game:
         self.results.mkdir(parents=True, exist_ok=True)
         with native_launch(build_dir, self.results):
             self.log = (self.results / 'launcher.log').open('wb')
+            telemetry_args = () if ai_telemetry or '--no-ai-telemetry' in extra_args else ('--no-ai-telemetry',)
             self.command = [sys.executable, str(ROOT / 'scenarios/harness/run-campaign-balance.py'),
                             '--build-dir', str(Path(build_dir).resolve()), '--output-dir', str(self.results / 'game'),
                             '--agent-seat', preset, *(('--viewport', '960x640') if spectate else ('--headless-assets',)),
                             '--house', house,
                             '--seed', str(seed), '--minutes', str(minutes), '--mod', mod, '--level', str(level),
                             '--partner-difficulty', partner_difficulty, '--enemy-difficulty', enemy_difficulty,
-                            '--wall-timeout', '0', *match_args, *extra_args,
+                            '--wall-timeout', '0', *telemetry_args, *match_args, *extra_args,
                             *(('--game-options', str(Path(game_options).resolve())) if game_options else ())]
             native_read, self.write_fd = os.pipe()
             self.read_fd, native_write = os.pipe()
@@ -590,6 +591,7 @@ def arguments(parser):
     parser.add_argument('--fog', action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument('--observer', action='store_true', help='Use the test-only houseless observer; authorize building as the own QuantBot')
     parser.add_argument('--plain-trace', action='store_true', help='Record legacy uncompressed turns.jsonl for external consumers')
+    parser.add_argument('--ai-telemetry', action='store_true', help='Keep raw native AI decision telemetry (events.jsonl) for debugging')
     parser.add_argument('--credit-floor', type=int, default=500)
     parser.add_argument('--timeout', type=int, default=180)
     parser.add_argument('--prebuilt-probe', type=Path, help='Reuse an explicitly pinned native seat probe')
@@ -629,7 +631,7 @@ def game_from_args(args, **extra):
                 enemy_style=args.enemy_style, observer=args.observer, compact_log=not args.plain_trace,
                 game_options=args.game_options, informed=args.informed,
                 loss_on_last_building=args.loss_on_last_building, concrete_first=args.concrete_first,
-                partner_role=args.partner_role, **extra)
+                partner_role=args.partner_role, ai_telemetry=getattr(args, 'ai_telemetry', False), **extra)
 
 
 def main():

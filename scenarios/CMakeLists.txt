@@ -102,3 +102,9 @@ add_test(NAME street_fight_map
         --output-dir "${CMAKE_BINARY_DIR}/scenario-results/street_fight_map")
 set_tests_properties(street_fight_map PROPERTIES LABELS scenario TIMEOUT 300)
 
+add_test(NAME bench_log_budget
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" bench_log_budget
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/bench_log_budget")
+set_tests_properties(bench_log_budget PROPERTIES LABELS scenario TIMEOUT 300)
+

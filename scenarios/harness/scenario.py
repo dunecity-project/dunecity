@@ -17,7 +17,8 @@ from probe_profile import discard_profile_assets, restore_fixture_revisions
 CASES = ('classic_4ai_skirmish', 'dunecity_4ai_skirmish', 'determinism_same_seed',
          'save_roundtrip', 'multiplayer_two_player', 'campaign_start', 'hospital_heals',
          'garrison_release', 'garrison_capture_win', 'ai_planes', 'ai_turrets', 'spice_income',
-         'agent_seat', 'dunecity_sit', 'planned_concrete', 'ai_turret_upkeep', 'street_fight_map')
+         'agent_seat', 'dunecity_sit', 'planned_concrete', 'ai_turret_upkeep', 'street_fight_map',
+         'bench_log_budget')
 SIDES = ','.join(f'{house}:{house + 1}:qBotHard' for house in range(4))
 
 
@@ -765,6 +766,87 @@ def street_fight_map(build, out):
             (out / 'summary.json').write_text(json.dumps(final, indent=2) + '\n')
 
 
+def bench_log_budget(build, out):
+    """Dune Bench disk-size guard rail: compact turns.jsonl.gz (delta management.events, no observed
+    duplicates, no repeated builder options/sites or enemy_units/spice_cells), no raw events.jsonl
+    written by default, while keeping economy ledger, watch timeline, benchmark series and QuantBot
+    reflection summary intact."""
+    from agent_seat import Game, trace_rows
+    import agent_seat_informed as informed
+    from agent_seat_watch import watch_data
+    from builder_policy import scripted_orders
+
+    spec = 'size=64,base=medium,army=4,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
+    order_turns = set()
+    with Game(build, out, skirmish=spec, house='atreides', partner_difficulty='brutal', enemy_difficulty='hard',
+              observer=True, informed=2, compact_log=True, minutes=4, seed=42, timeout=180) as game:
+        orders = scripted_orders(game.state) + [dict(op='army', command='attack')]
+        order_turns.add(game.turn_id)
+        game.send_orders(orders)
+        while not game.state['done']:
+            state = game.advance(30)
+            if state['done']:
+                break
+            batch = scripted_orders(state)
+            if batch:
+                order_turns.add(game.turn_id)
+                game.send_orders(batch)
+        final = game.end_game()
+    (out / 'score.json').write_text(json.dumps(final, indent=2) + '\n')
+
+    # 1. No raw events.jsonl telemetry written by default, yet economy ledger still works.
+    raw_telemetry = list((out / 'game' / 'profile').rglob('events.jsonl'))
+    if raw_telemetry:
+        raise AssertionError(f'Agent seat wrote raw events.jsonl by default: {raw_telemetry}')
+    if final['economy'].get('spent_total', 0) <= 0:
+        raise AssertionError(f"Economy ledger spent_total missing without events.jsonl: {final['economy']}")
+
+    # 2. Compact turns.jsonl.gz invariants and size budget.
+    trace = out / 'turns.jsonl.gz'
+    if not trace.is_file():
+        raise AssertionError('Expected compressed turns.jsonl.gz')
+    trace_bytes = trace.stat().st_size
+    if trace_bytes > 256 * 1024:
+        raise AssertionError(f'turns.jsonl.gz exceeded 256 KiB budget for 4-min combat game: {trace_bytes} bytes')
+    trace_event_count = 0
+    seen_option_items = set()
+    state_turns = set()
+    for row in trace_rows(out):
+        kind, data = row['kind'], row['data']
+        if kind == 'observed':
+            raise AssertionError('Trace still records redundant observed snapshots')
+        if kind in ('state', 'end', 'disconnect'):
+            if kind == 'state':
+                state_turns.add(row['turn_id'])
+            if 'enemy_units' in data or 'spice_cells' in data:
+                raise AssertionError('Trace still dumps enemy_units or spice_cells on disk')
+            trace_event_count += len((data.get('management') or {}).get('events') or ())
+            for b in data.get('builders') or ():
+                for opt in b.get('options') or ():
+                    if 'sites' in opt or 'cost' in opt:
+                        raise AssertionError(f'Trace builder option still carries full payload: {opt}')
+                    if opt['item'] in seen_option_items:
+                        raise AssertionError(f"Trace repeated already-logged option item {opt['item']}")
+                    seen_option_items.add(opt['item'])
+    missing_order_states = order_turns - state_turns
+    if missing_order_states:
+        raise AssertionError(f'Order turns missing pre-decision state rows: {sorted(missing_order_states)}')
+    expected_events = len((final.get('management') or {}).get('events') or ())
+    if expected_events <= 0 or trace_event_count != expected_events:
+        raise AssertionError(f'Trace delta event count {trace_event_count} != final event count {expected_events}')
+
+    # 3. Downstream consumers (watch_data, quantbot_page, benchmark_series) all work without events.jsonl.
+    watch = watch_data(out)
+    if watch['cycle'] != final['cycle'] or watch['digest'] != final['digest'] or not watch['events']:
+        raise AssertionError(f"watch_data mismatch: cycle={watch['cycle']} events={len(watch['events'])}")
+    qb_page = informed.quantbot_page(out, 1, final, revision=2)
+    if 'No QuantBot decision log' in qb_page or 'ground attacks 0' in qb_page:
+        raise AssertionError(f'quantbot_page did not populate from seat summary:\n{qb_page}')
+    series = informed.benchmark_series(out)
+    if not series.get('launches'):
+        raise AssertionError(f'benchmark_series missed wave launches without events.jsonl: {series}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('scenario', choices=CASES)
@@ -805,6 +887,8 @@ def main():
         turret_upkeep(build, out)
     elif args.scenario == 'street_fight_map':
         street_fight_map(build, out)
+    elif args.scenario == 'bench_log_budget':
+        bench_log_budget(build, out)
     else:
         include, entry = {
             'hospital_heals': ('hospital-care-probe.inc', 'runHospitalCareProbe'),
