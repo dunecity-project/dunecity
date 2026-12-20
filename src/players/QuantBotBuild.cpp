@@ -6666,6 +6666,12 @@ void QuantBot::chooseCapitalPlan(BuildPass& pass) {
     // military and service spending. A 100-credit lot otherwise lost to every army candidate,
     // so a single-yard ally sat at 11 R plots with R demand pinned at its maximum.
     // The lot is offered whether or not the economy ranking listed R this pass.
+    if (botConfig().force.housingDemandGrowth && pass.citySimEnabled && AITelemetry::log().enabled())
+        traceDecision("housing_demand_gate", AITelemetry::Record().set("res_valve", pass.ownResValve)
+            .set("protected", pass.cityGrowthProtected).set("air", pass.airEngaged)
+            .set("urgent", pass.capitalChoice >= 0 && pass.capitalCandidates[pass.capitalChoice].urgent)
+            .set("surplus", getHouse()->getProducedPower()-getHouse()->getPowerRequirement())
+            .set("money", pass.money).set("builders", int(pass.capitalBuilders.size())));
     if (botConfig().force.housingDemandGrowth && !pass.cityGrowthProtected && pass.citySimEnabled
         && !pass.airEngaged && pass.ownResValve >= 1500
         && getHouse()->getProducedPower()-getHouse()->getPowerRequirement() >= 24
