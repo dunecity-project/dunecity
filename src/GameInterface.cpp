@@ -379,7 +379,7 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
         aiRoleButton.setText(aiRoleLabel(partner->getRole()));
         const int rowsBelow = 1 + (currentGame->isCitySimEnabled() ? 3 : 0) + 1
             + (currentGame->canSkipMission() ? 1 : 0);
-        aiRoleInSidebar = sidebarRowY + rowsBelow * kSidebarRowPitch + kSidebarRowHeight <= SCREEN_MIN_HEIGHT;
+        aiRoleInSidebar = sidebarRowY + rowsBelow * kSidebarRowPitch + kSidebarRowHeight <= getRendererHeight() - 2;
         if(aiRoleInSidebar) {
             windowWidget.addWidget(&aiRoleButton,
                 Point(getRendererWidth() - sideBar.getSize().x + 24, nextSidebarRow()),
