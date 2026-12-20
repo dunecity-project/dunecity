@@ -103,7 +103,7 @@ int runDuneCityCampaignProbe() {
             if(h != HOUSE_ATREIDES) {
                 if(house->getTeamID() == atreides->getTeamID()) ++allies;
                 const bool ally = house->getTeamID() == atreides->getTeamID();
-                const int wantCredits = isStreetFight ? 0 : ally ? 5000 : kBuildEnemyCredits[mission - 1];
+                const int wantCredits = isStreetFight || ally ? 5000 : kBuildEnemyCredits[mission - 1];
                 require(house->getCredits() == wantCredits,
                         "Mission " + std::to_string(mission) + " house " + std::to_string(h)
                         + " credits=" + std::to_string(house->getCredits())

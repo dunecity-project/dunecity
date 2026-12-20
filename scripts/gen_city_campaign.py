@@ -5,7 +5,7 @@ Writes data/maps/singleplayer/DCITY_M01.INI .. DCITY_M14.INI, alternating betwee
   - Odd missions:  Build from Scratch (all houses start with 1 Construction Yard + 5000 credits;
                    natural terrain with 5-10% mountains, 30-40% sand, low spice, and buildable rock)
   - Even missions: Street Fight (dense pre-built SimCity-balanced urban districts flush against
-                   enemy districts; Atreides starts with 5000 credits, enemies start with 0)
+                   enemy districts; Atreides starts with 5000 credits, computer houses start with 5000 too)
 
 Every mission ends at 90 minutes: the team of the most populous house wins (TimeoutTrigger).
 Atreides fights beside computer allies (ALLIES; uneven sides whose Atreides share shrinks
@@ -177,7 +177,7 @@ MISSIONS: List[MissionSpec] = [
     MissionSpec(
         2, "Alley Brawl", "street_fight", 32, 2, 9, 3, 0xDC02,
         "Urban warfare at point-blank range. Two full cities stand wall to wall against each other. "
-        "Use your 5,000-credit war chest and Starport to break the Harkonnen line before their tax base recovers.",
+        "Both sides hold 5,000 credits and a Starport - break the Harkonnen line first.",
         "The streets are yours. Harkonnen resistance is broken.",
         "Harkonnen forces overran your quarter.",
     ),
@@ -191,7 +191,7 @@ MISSIONS: List[MissionSpec] = [
     MissionSpec(
         4, "Three Districts", "street_fight", 48, 3, 9, 4, 0xDC04,
         "Three dense city districts border one another across narrow streets. "
-        "Ordos starts with an empty treasury - press your opening advantage before they mobilize.",
+        "Ordos is as well funded as you - strike before it mobilizes.",
         "All three districts fly the Atreides banner.",
         "Your district fell to the enemy coalition.",
     ),
@@ -1197,7 +1197,7 @@ def build_street_fight_mission(spec: MissionSpec) -> str:
         spec=spec,
         grid=grid,
         houses=houses,
-        credits_by_house={h: (5000 if h == PLAYER_HOUSE else 0) for h in houses},
+        credits_by_house={h: 5000 for h in houses},
         allies=friends[1:],
         structures=all_structs,
         roads=all_roads,
