@@ -11,7 +11,7 @@ Every mission ends at 90 minutes: the team of the most populous house wins (Time
 Atreides fights beside computer allies (ALLIES; uneven sides whose Atreides share shrinks
 towards the end, down to 1v7 in M15/M16). Street Fight computer districts are weakened (one
 factory of each kind, half the rocket turrets, zones one level lower) and enemies wait out a
-grace period. Late Build enemies start richer (BUILD_ENEMY_CREDITS).
+grace period. Every house starts with 5000 credits.
 
 Escalates progressively across 7 tiers:
   Tier 1:  32x32,  2 players (M01 Build, M02 Street Fight)
@@ -211,45 +211,45 @@ MISSIONS: List[MissionSpec] = [
     ),
     MissionSpec(
         7, "Five Strongholds", "build", 160, 5, 8, 3, 0xDC07,
-        "Two enemy houses including the Emperor's Sardaukar have landed across a 96x96 expanse. "
-        "Build from scratch on the rock shelves and crush all four rivals.",
-        "Both enemy strongholds have fallen.",
+        "Three enemy houses including the Emperor's Sardaukar have landed across this expanse. "
+        "Build from scratch on the rock shelves and crush all three rivals.",
+        "Every enemy stronghold has fallen.",
         "The combined enemy forces destroyed your base.",
     ),
     MissionSpec(
         8, "Urban Encirclement", "street_fight", 96, 5, 9, 5, 0xDC08,
         "Five adjoining urban districts form a dense battleground ringed by desert ridges. "
-        "Two hostile cities surround your flank - hold your boulevards and push through each sector.",
+        "Three hostile cities surround your flank - hold your boulevards and push through each sector.",
         "The encircled megacity has been conquered.",
         "Enemy armour collapsed your urban perimeter.",
     ),
     MissionSpec(
         9, "Six-House Scramble", "build", 192, 6, 9, 2, 0xDC09,
-        "Two enemy houses have established claims across a 128x128 sector. "
+        "Four enemy houses have established claims across this sector. "
         "With full technology unlocked, out-build and out-fight every rival.",
         "Six-house supremacy achieved. Only Atreides remains.",
-        "Your colony could not withstand two hostile houses.",
+        "Your colony could not withstand four hostile houses.",
     ),
     MissionSpec(
         10, "Metropolis Siege", "street_fight", 128, 6, 9, 6, 0xDC0A,
         "Six full cities stand locked together in a sprawling metropolis. "
-        "Three enemy houses will mobilize as soon as their grace period ends.",
+        "Four enemy houses will mobilize as soon as their grace period ends.",
         "The metropolis has fallen to House Atreides.",
         "Your sector was consumed by the siege.",
     ),
     MissionSpec(
         11, "Seven Houses", "build", 224, 7, 9, 1, 0xDC0B,
-        "Six rival houses span a vast 192x192 frontier. "
+        "Five rival houses span this vast frontier. "
         "Expand onto outer rock shelves, scale your urban economy, and defeat every challenger.",
-        "Four hostile houses have been swept from the frontier.",
+        "Five hostile houses have been swept from the frontier.",
         "The rival coalition overwhelmed your cities.",
     ),
     MissionSpec(
         12, "Megacity War", "street_fight", 192, 7, 9, 6, 0xDC0C,
-        "Seven full urban fortresses lock horns across a 192x192 theatre. "
-        "Fight through dense streets and flanking desert passes to topple all four enemies.",
+        "Seven full urban fortresses lock horns across this theatre. "
+        "Fight through dense streets and flanking desert passes to topple all five enemies.",
         "The megacity belongs to House Atreides.",
-        "Four hostile cities ground down your defences.",
+        "Five hostile cities ground down your defences.",
     ),
     MissionSpec(
         13, "Arrakis Ascendant", "build", 256, 8, 9, 0, 0xDC0D,
@@ -289,7 +289,7 @@ ALLIES: Dict[int, int] = {
 }
 
 # Build-mission enemy starting credits: late open maps otherwise let Atreides outgrow them.
-BUILD_ENEMY_CREDITS: Dict[int, int] = {1: 7500, 3: 7500, 5: 7500, 7: 7500, 9: 7500, 11: 7500, 13: 10000, 15: 12500}
+BUILD_ENEMY_CREDITS: Dict[int, int] = {}
 
 # Street Fights whose enemies keep the full district, so the ramp to M14 is not a cliff.
 FULL_ENEMY_DISTRICTS = {10, 12}

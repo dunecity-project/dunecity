@@ -47,7 +47,7 @@ int runDuneCityCampaignProbe() {
     };
     // Build-mission enemy starting credits (scripts/gen_city_campaign.py BUILD_ENEMY_CREDITS).
     static constexpr std::array<int, 16> kBuildEnemyCredits = {
-        7500, 0, 7500, 0, 7500, 0, 7500, 0, 7500, 0, 7500, 0, 10000, 0, 12500, 0
+        5000, 0, 5000, 0, 5000, 0, 5000, 0, 5000, 0, 5000, 0, 5000, 0, 5000, 0
     };
 
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
