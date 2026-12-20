@@ -291,6 +291,9 @@ ALLIES: Dict[int, int] = {
 # Build-mission enemy starting credits: late open maps otherwise let Atreides outgrow them.
 BUILD_ENEMY_CREDITS: Dict[int, int] = {13: 10000, 15: 12500}
 
+# Street Fights whose enemies keep the full district, so the ramp to M14 is not a cliff.
+FULL_ENEMY_DISTRICTS = {10, 12}
+
 
 # ---------------------------------------------------------------------------
 # Terrain autogeneration (5-10% mountain, 30-40% sand, low spice, rock rest)
@@ -1172,7 +1175,8 @@ def build_street_fight_mission(spec: MissionSpec) -> str:
     friends = [PLAYER_HOUSE] + houses[1: 1 + ALLIES[spec.number]]
     for owner, ox, oy, fx, fy in placements:
         cy = stamp_city_block(
-            owner, t_structs if owner == PLAYER_HOUSE else enemy_structs, t_roads, tw, th, ox, oy, fx, fy,
+            owner, t_structs if owner == PLAYER_HOUSE or (owner not in friends and spec.number in FULL_ENEMY_DISTRICTS)
+            else enemy_structs, t_roads, tw, th, ox, oy, fx, fy,
             all_structs, all_roads, grid, protected_rock,
         )
         cy_points.append(cy)
