@@ -63,6 +63,8 @@
 #include <mod/ModInfo.h>
 #include <config.h>
 
+#include <algorithm>
+#include <initializer_list>
 #include <cstdio>
 #include <cctype>
 #include <fstream>
@@ -157,6 +159,38 @@ private:
 
 std::unique_ptr<MenuBase> createExtrasMenu(bool editors) {
     return std::make_unique<ModesMenu>(editors);
+}
+
+// Dynasty's title menu is a list of shadowed text on a single bevel. Keep
+// the full row as the hit target, including the space after shorter labels.
+void MainMenu::MenuAction::updateTextures() {
+    if(!MenuTheme::isClassic()) {
+        TextButton::updateTextures();
+        return;
+    }
+    if(pUnpressedTexture) return;
+
+    const auto size = getSize();
+    int font = std::min(26, size.y - 2);
+    while(font > 8 && (pFontManager->getRetroTextWidth(getText(), font) > size.x - 8
+                    || pFontManager->getRetroTextHeight(getText(), font) > size.y - 2))
+        --font;
+    const auto shadow = pFontManager->createRetroSurfaceWithText(getText(), COLOR_BLACK, font);
+    const auto row = [&](Uint32 ink) {
+        sdl2::surface_ptr image{SDL_CreateRGBSurfaceWithFormat(0, size.x, size.y, 32, SCREEN_FORMAT)};
+        auto label = pFontManager->createRetroSurfaceWithText(getText(), ink, font);
+        if(!image || !label || !shadow) THROW(sdl_error, "Cannot draw menu action: %s", SDL_GetError());
+        SDL_FillRect(image.get(), nullptr, COLOR_TRANSPARENT);
+        SDL_SetSurfaceBlendMode(image.get(), SDL_BLENDMODE_BLEND);
+        const int y = (size.y - label->h)/2;
+        const int offset = std::max(1, font/9);
+        SDL_Rect back{offset, y + offset, label->w, label->h};
+        SDL_Rect front{0, y, label->w, label->h};
+        SDL_BlitSurface(shadow.get(), nullptr, image.get(), &back);
+        SDL_BlitSurface(label.get(), nullptr, image.get(), &front);
+        return image;
+    };
+    setSurfaces(row(COLOR_WHITE), row(COLOR_RGB(255,0,0)), row(COLOR_RGB(255,85,85)));
 }
 
 bool MainMenu::updatePromptOfferedThisLaunch = false;
@@ -254,13 +288,30 @@ MainMenu::MainMenu()
         auto title = LoadCPS_RW(pFileManager->openFile(pFileManager->exists(file) ? file : "TITLE.ENG").get());
         // The runtime Rebels ramp replaces the original title reds with grey.
         // Restore IBM.PAL only on this image, never on the shared palette.
-        LoadPalette_RW(pFileManager->openFile("IBM.PAL").get()).applyToSurface(title.get());
+        const auto titlePalette = LoadPalette_RW(pFileManager->openFile("IBM.PAL").get());
+        titlePalette.applyToSurface(title.get());
         auto logo = getSubPicture(title.get(), 0, 20, 320, 84);
         SDL_SetColorKey(logo.get(), SDL_TRUE, 0);
         titlePicture.setSurface(std::move(logo));
         windowWidget.addWidget(&titlePicture, Point(0,4), Point(w,top-46));
-        buttonBorder.setSurface(GUIStyle::getInstance().createBackground(width+16, rows*height+16));
-        windowWidget.addWidget(&buttonBorder, Point(left-8,top-8), Point(width+16,rows*height+16));
+        const int bevel = std::max(2, height/5);
+        const int padding = 4*bevel;
+        const int panelWidth = width + 2*padding;
+        const int panelHeight = rows*height + 16;
+        sdl2::surface_ptr panel{SDL_CreateRGBSurfaceWithFormat(0, panelWidth, panelHeight, 32, SCREEN_FORMAT)};
+        if(!panel) THROW(sdl_error, "Cannot draw menu panel: %s", SDL_GetError());
+        SDL_FillRect(panel.get(), nullptr, SDL2RGB(titlePalette[233]));
+        const auto light = SDL2RGB(titlePalette[232]);
+        const auto dark = SDL2RGB(titlePalette[235]);
+        for(int i = 0; i < bevel; ++i) {
+            const int right = panelWidth-1-i, bottom = panelHeight-1-i;
+            drawHLine(panel.get(), i, i, right-1, light);
+            drawVLine(panel.get(), i, i, bottom-1, light);
+            drawHLine(panel.get(), i+1, bottom, right, dark);
+            drawVLine(panel.get(), right, i+1, bottom, dark);
+        }
+        buttonBorder.setSurface(std::move(panel));
+        windowWidget.addWidget(&buttonBorder, Point(left-padding,top-8), Point(panelWidth,panelHeight));
     } else {
         titlePicture.setTexture(pGFXManager->getUIGraphic(UI_PlanetBackground));
         windowWidget.addWidget(&titlePicture, Point((w-176)/2,top-122), Point(176,80));
@@ -324,8 +375,10 @@ void MainMenu::handleInput(SDL_Event& event)
     if(!pChildWindow && (event.type == SDL_KEYDOWN || event.type == SDL_MOUSEMOTION
                        || event.type == SDL_MOUSEBUTTONDOWN)) {
         const bool keyboard = event.type == SDL_KEYDOWN;
-        for(auto* button : {&onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton, &civWarsButton,
-                            &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton, &quitButton, &skinButton, &updateButton}) {
+        for(auto* button : std::initializer_list<TextButton*>{
+                &onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton,
+                &civWarsButton, &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton,
+                &quitButton, &skinButton, &updateButton}) {
             button->setKeyboardFocusVisible(keyboard);
             if(keyboard) button->handleMouseMovement(-1,-1,false);
         }
@@ -424,8 +477,9 @@ void MainMenu::update()
     updateButton.setEnabled(state != State::Checking && state != State::Installing);
     // Native updater dialogs run their own event loop. Keep all game-entry
     // actions disabled for that entire session, including keyboard activation.
-    for (auto* button : {&onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton, &civWarsButton,
-                         &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton, &skinButton}) {
+    for (auto* button : std::initializer_list<TextButton*>{
+            &onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton,
+            &civWarsButton, &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton, &skinButton}) {
         button->setEnabled(!updater.busy());
     }
     if (state == State::Restart) { quit(); return; }
