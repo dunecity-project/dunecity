@@ -93,17 +93,19 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
     setWindowWidget(&windowWidget);
 
 
-    titleLabel.setText(duneCityOnly ? _("Dune City Campaign") : _("Campaign"));
+    const int titleWidth = duneCityOnly ? 544 : 174;
+    titleLabel.setText(duneCityOnly ? _("Select Your Dune City Campaign") : _("Campaign"));
     titleLabel.setTextColor(COLOR_WHITE);
     int titleSize = 20;
-    while(titleSize > 12 && GUIStyle::getInstance().getMinimumLabelSize(titleLabel.getText(), titleSize).x > 174) --titleSize;
+    while(titleSize > 12 && GUIStyle::getInstance().getMinimumLabelSize(titleLabel.getText(), titleSize).x > titleWidth) --titleSize;
     titleLabel.setTextFontSize(titleSize);
     titleLabel.setAlignment(Alignment_HCenter);
-    windowWidget.addWidget(&titleLabel, Point(48,0), Point(174,26));
-    onlineDescription.setTextFontSize(10);
+    windowWidget.addWidget(&titleLabel, Point(48,0), Point(titleWidth,26));
+    onlineDescription.setTextFontSize(duneCityOnly ? 12 : 10);
     onlineDescription.setTextColor(COLOR_WHITE);
     onlineDescription.setAlignment(Alignment_Left);
-    windowWidget.addWidget(&onlineDescription, Point(232,0), Point(360,28));
+    if(duneCityOnly) windowWidget.addWidget(&onlineDescription, Point(416,30), Point(176,24));
+    else windowWidget.addWidget(&onlineDescription, Point(232,0), Point(360,28));
     populateConnections();
     connectionDropDown.setOnSelectionChange([this](bool interactive) {
         const int connection = connectionDropDown.getSelectedEntryIntData();
@@ -114,10 +116,22 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
         updateConnection();
     });
     if(duneCityOnly) {
+        // Keep the guide clear of the open dropdown, which covers the Atreides crest.
+        auto addChoice = [this](const std::string& name, int id, const char* description) {
+            const int y = 64 + 56 * campaignMapsDropDown.getNumEntries();
+            campaignMapsDropDown.addEntry(name, id);
+            auto* heading = Label::create(name, COLOR_RGB(255, 195, 92));
+            heading->setAlignment(Alignment_Left);
+            windowWidget.addWidget(heading, Point(232, y), Point(360, 20));
+            auto* detail = Label::create(_(description), COLOR_WHITE);
+            detail->setTextFontSize(12);
+            detail->setAlignment(Alignment_Left);
+            windowWidget.addWidget(detail, Point(232, y + 20), Point(360, 20));
+        };
         int index = 0;
         for(const auto& campaign : DuneCityCampaign::campaigns)
-            campaignMapsDropDown.addEntry(campaign.name, index++);
-        campaignMapsDropDown.addEntry(_("Civilization Wars"), kCivilizationWars);
+            addChoice(campaign.name, index++, campaign.description);
+        addChoice(_("Civilization Wars"), kCivilizationWars, "Research new weapons and fight across three lanes.");
         campaignMapsDropDown.setSelectedItem(s_cityIndex);
         campaignMapsDropDown.setOnSelectionChange([this](bool interactive) {
             if(!interactive) return;
@@ -150,18 +164,18 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
     visibilityDropDown.addEntry(_("Public - anyone"), 1);
     visibilityDropDown.setSelectedItem(s_publicGame ? 1 : 0);
     visibilityDropDown.setOnSelectionChange([this](bool) { s_publicGame = visibilityDropDown.getSelectedIndex() == 1; });
-    windowWidget.addWidget(&visibilityDropDown, Point(416,30), Point(176,24));
+    if(!duneCityOnly) windowWidget.addWidget(&visibilityDropDown, Point(416,30), Point(176,24));
     selectedHouseLabel.setTextColor(COLOR_WHITE);
     selectedHouseLabel.setTextFontSize(12);
     selectedHouseLabel.setAlignment(Alignment_HCenter);
-    windowWidget.addWidget(&selectedHouseLabel, Point(232,250), Point(176,40));
+    windowWidget.addWidget(&selectedHouseLabel, Point(duneCityOnly ? 48 : 232,250), Point(176,40));
 
     // set up buttons
     house1Button.setOnClick(std::bind(&HouseChoiceMenu::onHouseButton, this, 0));
     windowWidget.addWidget(&house1Button, Point(40,60),    Point(168,182));
 
     house2Button.setOnClick(std::bind(&HouseChoiceMenu::onHouseButton, this, 1));
-    windowWidget.addWidget(&house2Button, Point(235,60),   Point(168,182));
+    windowWidget.addWidget(&house2Button, Point(duneCityOnly ? 51 : 235,60), Point(168,182));
 
     house3Button.setOnClick(std::bind(&HouseChoiceMenu::onHouseButton, this, 2));
     windowWidget.addWidget(&house3Button, Point(430,60),   Point(168,182));
@@ -489,19 +503,20 @@ void HouseChoiceMenu::populateConnections() {
 void HouseChoiceMenu::updateConnection() {
     const bool lobby = showLobby || !OnlineModPolicy::approved();
     const bool separate = isSeparateFactionCoop();
-    onlineDescription.setText(s_online
-        ? _("Public: others can watch or ask to join.\nChoose Private for invite-only play.")
-        : _("Play the campaign on this computer.\nStart directly with your chosen house and rules."));
     hostCoopButton.setText(separate ? _("Choose faction co-op")
         : s_online && lobby ? _("Create Lobby") : s_singleMission ? _("Start Mission") : _("Start Campaign"));
-    if(s_online && !OnlineModPolicy::approved())
-        onlineDescription.setText(_("New mods use a pregame lobby.\nPlayers must join before the game starts."));
-    if(separate)
-        onlineDescription.setText(_("Play separate allied factions.\nChoose your allies and controllers in the next screen."));
     if(duneCityOnly)
         onlineDescription.setText(duneCityCampaignAllowed()
-            ? fmt::sprintf(_("%s\n%d missions as House Atreides."), cityCampaign().description, cityCampaign().count)
-            : _("The DuneCity mod or its campaign maps are missing."));
+            ? fmt::sprintf(_("%d missions as Atreides"), cityCampaign().count)
+            : _("Missing mod or maps"));
+    else if(separate)
+        onlineDescription.setText(_("Play separate allied factions.\nChoose your allies and controllers in the next screen."));
+    else if(s_online && !OnlineModPolicy::approved())
+        onlineDescription.setText(_("New mods use a pregame lobby.\nPlayers must join before the game starts."));
+    else
+        onlineDescription.setText(s_online
+            ? _("Public: others can watch or ask to join.\nChoose Private for invite-only play.")
+            : _("Play the campaign on this computer.\nStart directly with your chosen house and rules."));
     visibilityDropDown.setEnabled(s_online && !separate);
     visibilityDropDown.setVisible(s_online && !separate);
     journeyDropDown.setEnabled(!separate);
