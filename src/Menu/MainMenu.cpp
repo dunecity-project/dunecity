@@ -27,6 +27,7 @@
 #include <FileClasses/Cpsfile.h>
 #include <FileClasses/FileManager.h>
 #include <FileClasses/FontManager.h>
+#include <FileClasses/Palfile.h>
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/TextManager.h>
 #include <FileClasses/music/MusicPlayer.h>
@@ -176,7 +177,7 @@ MainMenu::MainMenu()
     }
 
     setWindowWidget(&windowWidget);
-    enlargedStartMenus = validatedStartMenuMode(settings.video.startMenuMode) == 1;
+    const bool enlargedStartMenus = validatedStartMenuMode(settings.video.startMenuMode) == 1;
 
     customButton.setText(_("Custom Game"));
     customButton.setOnClick([]() { playCustomGame(settings.general.customGameOnline); });
@@ -249,7 +250,12 @@ MainMenu::MainMenu()
         // subtitle strip free for the live mod name, as in Dynasty.
         const auto file = "TITLE." + _("LanguageFileExtension");
         auto title = LoadCPS_RW(pFileManager->openFile(pFileManager->exists(file) ? file : "TITLE.ENG").get());
-        titlePicture.setSurface(getSubPicture(title.get(), 0, 20, 320, 84));
+        // The runtime Rebels ramp replaces the original title reds with grey.
+        // Restore IBM.PAL only on this image, never on the shared palette.
+        LoadPalette_RW(pFileManager->openFile("IBM.PAL").get()).applyToSurface(title.get());
+        auto logo = getSubPicture(title.get(), 0, 20, 320, 84);
+        SDL_SetColorKey(logo.get(), SDL_TRUE, 0);
+        titlePicture.setSurface(std::move(logo));
         windowWidget.addWidget(&titlePicture, Point(0,4), Point(w,top-46));
         buttonBorder.setSurface(GUIStyle::getInstance().createBackground(width+16, rows*height+16));
         windowWidget.addWidget(&buttonBorder, Point(left-8,top-8), Point(width+16,rows*height+16));

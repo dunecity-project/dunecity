@@ -206,13 +206,10 @@ sdl2::surface_ptr DuneStyle::createLabelSurface(Uint32 width, Uint32 height, con
     // Explicit black outlines identify labels intentionally drawn over terrain
     // or original dark artwork, not a gold menu surface. Preserve those colors
     // so population, demand, watermark and Mentat text retain their contrast.
-    else if(backgroundcolor == COLOR_TRANSPARENT
-            && !(MenuTheme::isDesertUISkin(uiSkin) && textshadowcolor == COLOR_BLACK))
+    else if(backgroundcolor == COLOR_TRANSPARENT && textshadowcolor != COLOR_BLACK)
         textcolor = MenuTheme::readableText(textcolor, uiSkin);
+    const bool allowDisplay = !(backgroundcolor == COLOR_TRANSPARENT && textshadowcolor == COLOR_BLACK);
     if(textshadowcolor == COLOR_DEFAULT) textshadowcolor = textPalette.shadow;
-
-    const bool allowDisplay = !(MenuTheme::isDesertUISkin(uiSkin) && backgroundcolor == COLOR_TRANSPARENT
-                                && textshadowcolor == COLOR_BLACK);
     int fontheight = !allowDisplay && pFontManager ? pFontManager->getTextHeight(fontSize)
                                                   : getTextHeight(fontSize);
     int spacing = 2;
@@ -396,7 +393,7 @@ sdl2::surface_ptr DuneStyle::createDropDownBoxButton(Uint32 size, bool pressed, 
     if(pressed == false) {
         // normal mode
         SDL_FillRect(surface.get(), nullptr, theme.control);
-        drawRect(surface.get(), 0, 0, surface->w-1, surface->h-1, activated && MenuTheme::isDesertUISkin(uiSkin) ? theme.accent : theme.border);
+        drawRect(surface.get(), 0, 0, surface->w-1, surface->h-1, activated ? theme.accent : theme.border);
         drawHLine(surface.get(), 1, 1, surface->w-2, theme.edgeLight);
         drawVLine(surface.get(), 1, 1, surface->h-2, theme.edgeLight);
         drawHLine(surface.get(), 1, surface->h-2, surface->w-2, theme.edgeDark);
@@ -447,7 +444,8 @@ sdl2::surface_ptr DuneStyle::createButtonSurface(Uint32 width, Uint32 height, co
     const bool display = cinematic && height >= 26 && pFontManager;
     const bool retro = !cinematic && pFontManager;
     int fontsize = height >= 48 ? 22 : height >= 38 ? 20 : height >= 30 ? 18 : height >= 24 ? 16 : 14;
-    if(display) fontsize -= 3;
+    // Keep short labels on narrow tabs at the same scale as their neighbours.
+    if(display) fontsize = width < 100 ? 10 : fontsize-3;
     const auto textWidth = [&](int size) {
         if(retro) return pFontManager->getRetroTextWidth(labelText, size);
         return display ? pFontManager->getDisplayTextWidth(labelText, size)
@@ -589,7 +587,7 @@ sdl2::surface_ptr DuneStyle::createScrollBarArrowButton(bool down, bool pressed,
     if(pressed == false) {
         // normal mode
         SDL_FillRect(surface.get(), nullptr, theme.control);
-        drawRect(surface.get(), 0, 0, surface->w-1, surface->h-1, activated && MenuTheme::isDesertUISkin(uiSkin) ? theme.accent : theme.border);
+        drawRect(surface.get(), 0, 0, surface->w-1, surface->h-1, activated ? theme.accent : theme.border);
         drawHLine(surface.get(), 1, 1, surface->w-2, theme.edgeLight);
         drawVLine(surface.get(), 1, 1, surface->h-2, theme.edgeLight);
         drawHLine(surface.get(), 1, surface->h-2, surface->w-2, theme.edgeDark);

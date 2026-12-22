@@ -75,7 +75,6 @@ private:
     TextButton      modesButton;
     TextButton      editorsButton;
     TextButton      dune2rEditorButton;
-    bool            enlargedStartMenus = false;
     TextButton      optionsButton;
     TextButton      displayButton;
     TextButton      howToPlayButton;
