@@ -55,11 +55,19 @@ int runDuneCityCampaignProbe() {
     options.fogOfWar = false;
 
     const std::string out = std::getenv("SCENARIO_OUT");
+    const auto capture = [&](MenuBase& menu, const std::string& name) {
+        // Match MenuBase::showMenu: the transparent campaign screen needs a fresh frame.
+        if(menu.bClearScreen) {
+            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+            SDL_RenderClear(renderer);
+        }
+        menu.draw();
+        auto image = renderReadSurface(renderer);
+        require(image && SavePNG(image.get(), (out + "/" + name + ".png").c_str()) == 0, name + " capture failed");
+    };
     {
         MainMenu main;
-        main.draw();
-        auto image = renderReadSurface(renderer);
-        require(image && SavePNG(image.get(), (out + "/main.png").c_str()) == 0, "main menu capture failed");
+        capture(main, "main");
     }
     {
         HouseChoiceMenu menu(false, false, false, true);
@@ -73,10 +81,12 @@ int runDuneCityCampaignProbe() {
             menu.startLevelDropDown.handleMouseWheel(5, 5, false);
             require(menu.getStartLevel() == 2, "Cannot choose a later mission");
         }
+        picker.handleMouseWheel(5, 5, true);
+        for(int i = 1; i < 5; ++i) menu.startLevelDropDown.handleMouseWheel(5, 5, false);
+        require(menu.getStartLevel() == 5 && menu.cityCampaign().code == 'U', "Could not select Metropolis");
+        capture(menu, "metropolis");
         picker.handleMouseLeft(5, 5, true);
-        menu.draw();
-        auto image = renderReadSurface(renderer);
-        require(image && SavePNG(image.get(), (out + "/selector.png").c_str()) == 0, "campaign capture failed");
+        capture(menu, "selector");
     }
 
     std::set<std::string> maps;
