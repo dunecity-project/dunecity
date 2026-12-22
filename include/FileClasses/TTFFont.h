@@ -34,7 +34,7 @@ typedef sdl2::implementation::unique_ptr_deleter<TTF_Font, TTF_CloseFont> font_p
 class TTFFont : public Font
 {
 public:
-    TTFFont(sdl2::RWops_ptr pRWOP, int fontsize, int widthPercentage = 100);
+    TTFFont(sdl2::RWops_ptr pRWOP, int fontsize, bool antialias = false);
     virtual ~TTFFont();
 
     void drawTextOnSurface(SDL_Surface* pSurface, const std::string& text, Uint32 baseColor = 0xFFFFFFFF) override;
@@ -52,7 +52,7 @@ public:
 private:
     font_ptr pTTFFont;
     int characterHeight;
-    int widthPercentage;
+    bool antialias;
 };
 
 #endif //TTFFONT_H

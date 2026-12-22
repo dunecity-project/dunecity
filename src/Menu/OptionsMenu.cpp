@@ -343,6 +343,7 @@ OptionsMenu::OptionsMenu() : MenuBase()
     uiSkinDropDownBox.addEntry(_("Modern"), 0);
     uiSkinDropDownBox.addEntry(_("Lapis Enamel"), 1);
     uiSkinDropDownBox.addEntry(_("Classic Desert"), 2);
+    uiSkinDropDownBox.addEntry(_("Classic"), 3);
     uiSkinDropDownBox.setSelectedItem(validatedUISkin(settings.video.uiSkin));
     uiSkinDropDownBox.setOnSelectionChange([this](bool interactive) {
         updatePalettePreview();

@@ -20,7 +20,6 @@
 
 #include <Colors.h>
 
-#include <algorithm>
 #include <cstdint>
 
 /// Constructor
@@ -28,14 +27,11 @@
     The constructor reads the font from the ttf file given via rwop.
     \param  pRWOP        The file which contains the font
     \param  fontsize    The size of the font in pixels
-    \param  widthPercentage  Horizontal compression (1-100); metrics and rendering agree.
+    \param  antialias  Render smooth display lettering into an RGBA surface.
 */
-TTFFont::TTFFont(sdl2::RWops_ptr pRWOP, int fontsize, int widthPercentage)
-    : widthPercentage(widthPercentage)
+TTFFont::TTFFont(sdl2::RWops_ptr pRWOP, int fontsize, bool antialias)
+    : antialias(antialias)
 {
-    if(widthPercentage < 1 || widthPercentage > 100) {
-        THROW(std::invalid_argument, "TTFFont::TTFFont(): widthPercentage must be between 1 and 100!");
-    }
     if(!pRWOP) {
         THROW(std::invalid_argument, "TTFFont::TTFFont(): pRWOP == nullptr!");
     }
@@ -45,7 +41,7 @@ TTFFont::TTFFont(sdl2::RWops_ptr pRWOP, int fontsize, int widthPercentage)
         THROW(std::invalid_argument, "TTFFont::TTFFont(): TTF_OpenFontRW() failed: %s!", TTF_GetError());
     }
 
-    TTF_SetFontHinting(pTTFFont.get(), widthPercentage == 100 ? TTF_HINTING_MONO : TTF_HINTING_LIGHT);
+    TTF_SetFontHinting(pTTFFont.get(), antialias ? TTF_HINTING_LIGHT : TTF_HINTING_MONO);
 
     characterHeight = TTF_FontHeight(pTTFFont.get());
 }
@@ -60,30 +56,17 @@ TTFFont::~TTFFont() = default;
 void TTFFont::drawTextOnSurface(SDL_Surface* pSurface, const std::string& text, Uint32 baseColor) {
 
     if(pSurface != nullptr && !text.empty()) {
-        sdl2::surface_ptr pTextSurface { widthPercentage == 100
-            ? TTF_RenderUTF8_Solid(pTTFFont.get(), text.c_str(), RGBA2SDL(baseColor))
-            : TTF_RenderUTF8_Blended(pTTFFont.get(), text.c_str(), RGBA2SDL(baseColor)) };
+        sdl2::surface_ptr pTextSurface { antialias
+            ? TTF_RenderUTF8_Blended(pTTFFont.get(), text.c_str(), RGBA2SDL(baseColor))
+            : TTF_RenderUTF8_Solid(pTTFFont.get(), text.c_str(), RGBA2SDL(baseColor)) };
         if(!pTextSurface) {
             THROW(std::invalid_argument, "TTFFont::drawTextOnSurface(): TTF_RenderUTF8() failed: %s!", TTF_GetError());
         }
 
         SDL_Rect dest { 0, -2, pTextSurface->w, pTextSurface->h };
-        if(widthPercentage == 100) {
-            SDL_BlitSurface(pTextSurface.get(), nullptr, pSurface, &dest);
-        } else {
-            // Keep straight RGB/alpha through the compression step. Blending
-            // into a keyed/magenta intermediate would bake a colored fringe
-            // into antialiased edges before the final label composition.
-            sdl2::surface_ptr scalableText { SDL_ConvertSurface(pTextSurface.get(), pSurface->format, 0) };
-            if(!scalableText) {
-                THROW(std::invalid_argument, "TTFFont::drawTextOnSurface(): SDL_ConvertSurface() failed: %s!", SDL_GetError());
-            }
-            dest.w = getTextWidth(text);
-            SDL_SetSurfaceBlendMode(scalableText.get(), SDL_BLENDMODE_NONE);
-            if(SDL_BlitScaled(scalableText.get(), nullptr, pSurface, &dest) < 0) {
-                THROW(std::invalid_argument, "TTFFont::drawTextOnSurface(): SDL_BlitScaled() failed: %s!", SDL_GetError());
-            }
-        }
+        // Preserve straight alpha until the label is composited on its control.
+        if(antialias) SDL_SetSurfaceBlendMode(pTextSurface.get(), SDL_BLENDMODE_NONE);
+        SDL_BlitSurface(pTextSurface.get(), nullptr, pSurface, &dest);
     }
 }
 
@@ -100,9 +83,7 @@ int TTFFont::getTextWidth(const std::string& text) const {
         THROW(std::invalid_argument, "TTFFont::getTextWidth(): TTF_SizeText() failed: %s!", TTF_GetError());
     }
 
-    return widthPercentage == 100 || width == 0
-        ? width
-        : std::max(1, static_cast<int>((static_cast<std::int64_t>(width) * widthPercentage + 50) / 100));
+    return width;
 }
 
 bool TTFFont::canRenderText(const std::string& text) const {

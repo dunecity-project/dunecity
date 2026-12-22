@@ -2510,12 +2510,25 @@ GFXManager::GFXManager() {
     uiGraphic[UI_GreyPlace_Zoomlevel2][HOUSE_HARKONNEN] = PicFactory->createPlacingGrid(48, PALCOLOR_LIGHTGREY);
     // Use the original FAME.CPS sand artwork while the graphics manager is
     // still being constructed (the global manager is not available yet).
-    auto classicMenuTexture = PicFactory->createBackground();
+    auto classicMenuTexture = MenuTheme::isDesertUISkin() ? PicFactory->createBackground() : nullptr;
     DuneStyle menuStyle(settings.video.menuPalette, settings.video.uiSkin,
                         classicMenuTexture.get());
-    uiGraphic[UI_MenuBackground][HOUSE_HARKONNEN] = MenuTheme::isDesertUISkin()
-        ? PicFactory->createMainBackground()
-        : menuStyle.createBackground(getRendererWidth(),getRendererHeight());
+    auto& menu = uiGraphic[UI_MenuBackground][HOUSE_HARKONNEN];
+    if(MenuTheme::isDesertUISkin()) {
+        menu = PicFactory->createMainBackground();
+    } else if(MenuTheme::isCinematic()) {
+        // Cover the viewport, keeping the aircraft and sun at the upper quarter.
+        auto art = LoadPNG_RW(pFileManager->openFile("Arrakis.png").get());
+        const int w = getRendererWidth(), h = getRendererHeight();
+        const int cropW = std::min(art->w, art->h * w / h);
+        const int cropH = std::min(art->h, art->w * h / w);
+        SDL_Rect crop{(art->w-cropW)/2, (art->h-cropH)/4, cropW, cropH};
+        menu.reset(SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SCREEN_FORMAT));
+        if(!menu || SDL_BlitScaled(art.get(), &crop, menu.get(), nullptr) < 0)
+            THROW(sdl_error, "Cannot scale Arrakis menu artwork: %s", SDL_GetError());
+    } else {
+        menu = menuStyle.createBackground(getRendererWidth(), getRendererHeight());
+    }
     uiGraphic[UI_GameStatsBackground][HOUSE_HARKONNEN] = PicFactory->createGameStatsBackground(HOUSE_HARKONNEN);
     uiGraphic[UI_GameStatsBackground][HOUSE_ATREIDES] = PicFactory->createGameStatsBackground(HOUSE_ATREIDES);
     uiGraphic[UI_GameStatsBackground][HOUSE_ORDOS] = PicFactory->createGameStatsBackground(HOUSE_ORDOS);
@@ -6850,6 +6863,10 @@ SDL_Texture* GFXManager::getUIGraphic(unsigned int id, int house) {
             uiGraphicTex[id][visualHouse] = convertSurfaceToTexture(generateMapChoiceArrowFrames(pSurface, visualHouse));
         } else {
             uiGraphicTex[id][visualHouse] = convertSurfaceToTexture(pSurface);
+            // Dense setup screens need contrast even on the sun. The title
+            // screen uses the unshaded surface, not this shared texture.
+            if(id == UI_MenuBackground && MenuTheme::isCinematic())
+                SDL_SetTextureColorMod(uiGraphicTex[id][visualHouse].get(), 65, 65, 65);
         }
     }
 

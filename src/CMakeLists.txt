@@ -1099,11 +1099,9 @@ if(WIN32)
         DESTINATION data
     )
 
-    # The optional Classic Desert face is loose data, not a LEGACY.PAK entry.
-    # Ship its unchanged binary and full OFL notice in portable/installer builds
-    # as well as development outputs, otherwise only packaged users fall back.
+    # Cinematic menu artwork and display type are loose files, not PAK entries.
     install(
-        FILES "${DATA_DIR}/Righteous-Regular.ttf" "${DATA_DIR}/Righteous-OFL.txt"
+        FILES "${DATA_DIR}/Arrakis.png" "${DATA_DIR}/michroma.ttf" "${DATA_DIR}/michroma-OFL.txt"
         DESTINATION data
     )
     # The data dir is the installation folder: the bridge and its Python go to agent/.

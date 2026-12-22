@@ -63,11 +63,9 @@ private:
     /// Refresh the footer mod/version label from the current
     /// active mod. Cheap; no-op when the displayed mod hasn't changed.
     void refreshModVersionLabel();
-    void refreshContextButtons();
 
     StaticContainer windowWidget;
-    PictureLabel planetPicture;
-    PictureLabel logoPicture;
+    PictureLabel titlePicture;
     PictureLabel buttonBorder;
 
     TextButton      customButton, randomSkirmishButton, civWarsButton, onlineButton, loadButton;
