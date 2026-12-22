@@ -669,11 +669,30 @@ void INIMapLoader::loadHouses()
         housename2house[playSection] = HOUSE_UNUSED;
     }
 
+    // A campaign fixes the player's position before any computer can draw it. For a
+    // named house, exchange sections so all units, roads, structures and credits follow.
+    const auto& init = pGame->getGameInitSettings();
+    const auto* cityMap = init.isDuneCityCampaign() ? DuneCityCampaign::mapFor(init.getFilename()) : nullptr;
+    const bool fixedStart = cityMap && cityMap->playerSection;
+    if(fixedStart && !playerSectionsOnMap.empty()) {
+        const auto player = std::find(playerSectionsOnMap.begin(), playerSectionsOnMap.end(), cityMap->playerSection);
+        if(player == playerSectionsOnMap.end() || playerSectionsOnMap.size() <= HOUSE_ATREIDES)
+            logError("Missing city campaign starting slot");
+        std::iter_swap(player, playerSectionsOnMap.begin() + HOUSE_ATREIDES);
+    }
+    const auto mapTeam = [&](const std::string& section, int fallback) {
+        const auto brain = strToLower(inifile->getStringValue(section, "Brain", ""));
+        int team = 0;
+        return brain.rfind("team", 0) == 0 && parseString(brain.substr(4), team) && team >= 1 && team < NUM_TEAMS
+            ? team : fallback;
+    };
+    const int playerTeam = fixedStart ? mapTeam(cityMap->playerSection, 1) : 1;
+
     // Team-authored PlayerN maps (e.g. 2v2 with Brain=Team1/Team2 on opposite corners):
     // keep teammates together in the same map team group when the lobby team sizes match.
     std::map<int, std::vector<std::string>> teamPlayerBuckets;
     bool useTeamPlayerBuckets = false;
-    if(!coopContext && !playerSectionsOnMap.empty()
+    if(!coopContext && !fixedStart && !playerSectionsOnMap.empty()
        && houseInfoList.size() == playerSectionsOnMap.size()) {
         bool anyNamedSection = false;
         for(int i = 0; i < NUM_HOUSES; ++i) {
@@ -770,6 +789,14 @@ void INIMapLoader::loadHouses()
             const auto section = std::find(playerSectionsOnMap.begin(), playerSectionsOnMap.end(), houseName);
             if(section == playerSectionsOnMap.end()) throw std::runtime_error("Missing co-op map player section.");
             playerSectionsOnMap.erase(section);
+        } else if(fixedStart && !playerSectionsOnMap.empty()) {
+            if(static_cast<size_t>(houseID) >= playerSectionsOnMap.size()) continue;
+            houseName = playerSectionsOnMap[houseID];
+        } else if(fixedStart && houseID == HOUSE_ATREIDES) {
+            houseName = cityMap->playerSection;
+        } else if(fixedStart && houseName == cityMap->playerSection) {
+            if(!inifile->hasSection("Atreides")) continue;
+            houseName = "atreides";
         } else if(inifile->hasSection(houseName) == false) {
             // select one of the Player sections
             if(useTeamPlayerBuckets) {
@@ -794,14 +821,10 @@ void INIMapLoader::loadHouses()
             }
         }
 
-        // The DuneCity campaign keeps a map's teams: the campaign roster puts every computer
-        // house on team 2, but Brain=Team1 houses fight beside the player and Brain=Team3 /
-        // Team4 houses fight each other too.
-        if(pGame->getGameInitSettings().isDuneCityCampaign() && houseID != pGame->getGameInitSettings().getHouseID()) {
-            const std::string brain = strToLower(inifile->getStringValue(houseName, "Brain", ""));
-            int brainTeam = 0;
-            if(brain.rfind("team", 0) == 0 && parseString(brain.substr(4), brainTeam) && brainTeam >= 1 && brainTeam < NUM_TEAMS)
-                resolvedHouseInfo.team = brainTeam;
+        // Preserve map alliances and rivalries while making the player's team number 1.
+        if(cityMap && houseID != init.getHouseID()) {
+            const int team = mapTeam(houseName, resolvedHouseInfo.team);
+            resolvedHouseInfo.team = team == playerTeam ? 1 : team == 1 ? playerTeam : team;
         }
         // Keep only fully resolved entries. A skipped Random entry used to remain
         // in houseInfoListSetup and could later bind local vision to the wrong slot.
@@ -823,9 +846,8 @@ void INIMapLoader::loadHouses()
                 startingCredits = inifile->getIntValue("Player1", "Credits", DEFAULT_STARTINGCREDITS);
         }
 
-        // DuneCity campaign [DIFFICULTY] (docs/city-campaign.md): an enemy house's strength for its AI's
-        // difficulty. The grace period follows the strongest enemy (loadObjectivesAndEvents).
-        if(pGame->getGameInitSettings().isDuneCityCampaign() && houseID != pGame->getGameInitSettings().getHouseID()) {
+        // The grace period follows the strongest enemy (loadObjectivesAndEvents).
+        if(cityMap && houseID != init.getHouseID()) {
             std::string difficulty;
             for(const auto& info : resolvedHouseInfo.playerInfoList) {
                 const auto* data = PlayerFactory::getByPlayerClass(info.playerClass);

@@ -8,6 +8,9 @@
 #include <globals.h>
 #include <misc/FileSystem.h>
 #include <misc/draw_util.h>
+#include <cctype>
+#include <iterator>
+#include <stdexcept>
 
 namespace ReworkedCampaign {
 
@@ -49,11 +52,103 @@ void drawWatermark(int right, int y, bool fromBottom) {
 
 namespace DuneCityCampaign {
 
-bool isAvailable() {
-    for(int mission = 1; mission <= kMissions; ++mission) {
+namespace {
+// Keep the original map IDs independent of the order on the campaign screen.
+constexpr Mission original[] = {
+    {"DCITY_M01.INI"}, {"DCITY_M02.INI"}, {"DCITY_M03.INI"}, {"DCITY_M04.INI"},
+    {"DCITY_M05.INI"}, {"DCITY_M06.INI"}, {"DCITY_M07.INI"}, {"DCITY_M08.INI"},
+    {"DCITY_M09.INI"}, {"DCITY_M10.INI"}, {"DCITY_M11.INI"}, {"DCITY_M12.INI"},
+    {"DCITY_M13.INI"}, {"DCITY_M14.INI"}, {"DCITY_M15.INI"}, {"DCITY_M16.INI"}
+};
+
+// Fix the weakest opening on each imported map, rather than rolling a lobby slot.
+// For equal treasuries and forces, prefer less room to build around the yard or MCV.
+constexpr Mission duneCity[] = {
+    original[0], original[2], original[4],
+    {"4P - 384x384 - BigCityMap.ini", "BigCityMap v2",
+     "Your northern yard has four missile turrets and no power. Get them online before the other three houses cross the dunes.", "player1"},
+    original[6], original[8],
+    {"Alkozeltser 4 Cities.ini", "Alkozeltser 4 Cities",
+     "You inherit the smallest treasury. Defend your northern yards and build up while the five richer houses fight each other.", "rebels"},
+    {"8P - 256x256 - Colonists.ini", "Colonists v2",
+     "Your western shelf has little room for a city. Claim a second site before the other seven colonies close the gap.", "neutral"},
+    {"4P - 384x384 - new beginning.ini", "New Beginning v3",
+     "Deploy your MCV on the eastern rim. Establish a tax base before you push inland. Two of the rival colonies have joined forces.", "player7"}
+};
+
+constexpr Mission urban[] = {
+    original[1],
+    {"2P - 192x192 - City.ini", "City",
+     "You hold the southern city. Keep the factories running and break the northern defences before the enemy reaches your yard.", "player2"},
+    original[3], original[5],
+    {"4P - 192x192 - Metropolis.ini", "Metropolis",
+     "The spice is gone. Your northwestern district is the smallest of four. Cut power to the enemy turret belts and open a road into the other cities.",
+     "player1", "maps/multiplayer"},
+    original[7], original[11], original[13], original[15]
+};
+
+constexpr Mission sprawl[] = {
+    {"2P - 128x128 - Sihaya Basin.ini", "Sihaya Basin",
+     "Your shelf is full. Send your two MCVs to the islands of open rock and build a second town to challenge the Harkonnen."},
+    {"2P - 256x256 - Twin Cities.ini", "Twin Cities",
+     "Two cities stand at opposite ends of the desert. Expand beyond your walls and take the far corner.", "player1"},
+    {"3P - 128x128 - Habbanya Narrows.ini", "Habbanya Narrows",
+     "Unpack your convoy at the Narrows. The Harkonnen and Ordos hold both approaches, but they are also at war with each other."},
+    {"4P - 128x128 - 4 corners.ini", "Four Corners",
+     "Your two yards control the northwest. Defend the inner yard while you expand into the centre against three rivals.", "player1"},
+    {"4P - 192x192 - BigCityLife.ini", "BigCityLife",
+     "Three rival cities lie beyond your southwestern district. Grow the tax base behind your turrets before sending armour across the desert.", "player2"},
+    original[9], original[10], original[12], original[14]
+};
+static_assert(std::size(duneCity) == 9 && std::size(urban) == 9 && std::size(sprawl) == 9);
+
+int number(const std::string& filename) {
+    return (filename[7] - '0') * 10 + filename[8] - '0';
+}
+} // namespace
+
+const Campaign campaigns[] = {
+    {'D', "DuneCity", "Build a city from your first construction yard.", duneCity, std::size(duneCity)},
+    {'U', "Urban Terror", "Fight street by street through established cities.", urban, std::size(urban)},
+    {'S', "City Sprawl", "Expand across rock shelves and link distant towns.", sprawl, std::size(sprawl)}
+};
+const Campaign legacy{'M', "DuneCity", "", original, std::size(original)};
+
+std::string Campaign::filename(int mission) const {
+    if(mission < 1 || mission > count) throw std::invalid_argument("Invalid city campaign mission");
+    std::string key = "DCITY_M00.INI";
+    key[6] = code;
+    key[7] = static_cast<char>('0' + mission / 10);
+    key[8] = static_cast<char>('0' + mission % 10);
+    return key;
+}
+
+const Campaign* find(const std::string& filename) {
+    if(filename.size() != 13) return nullptr;
+    const auto upper = [&](size_t i) { return std::toupper(static_cast<unsigned char>(filename[i])); };
+    constexpr char pattern[] = "DCITY_M00.INI";
+    for(size_t i = 0; i < filename.size(); ++i)
+        if((i < 6 || i > 8) && upper(i) != pattern[i]) return nullptr;
+    if(filename[7] < '0' || filename[7] > '9' || filename[8] < '0' || filename[8] > '9') return nullptr;
+    const int mission = number(filename);
+    if(mission == 0) return nullptr;
+    if(upper(6) == legacy.code && mission <= legacy.count) return &legacy;
+    for(const auto& campaign : campaigns)
+        if(upper(6) == campaign.code && mission <= campaign.count) return &campaign;
+    return nullptr;
+}
+
+const Mission* mapFor(const std::string& filename) {
+    const auto* campaign = find(filename);
+    return campaign ? &campaign->maps[number(filename) - 1] : nullptr;
+}
+
+bool Campaign::available() const {
+    const auto paths = FileManager::getSearchPath();
+    for(int i = 0; i < count; ++i) {
         bool found = false;
-        for(const auto& searchPath : FileManager::getSearchPath()) {
-            std::string path = searchPath + "/" + kMapDirectory + "/" + scenarioFilename(mission);
+        for(const auto& searchPath : paths) {
+            std::string path = searchPath + "/" + maps[i].directory + "/" + maps[i].file;
             if(getCaseInsensitiveFilename(path)) {
                 found = true;
                 break;
@@ -64,10 +159,12 @@ bool isAvailable() {
     return true;
 }
 
-std::string missionName(int mission) {
-    if(mission < 1 || mission > kMissions) return {};
+std::string missionName(const std::string& filename) {
+    const auto* map = mapFor(filename);
+    if(!map) return {};
+    if(map->title) return map->title;
     try {
-        auto file = pFileManager->openCampaignFile(scenarioFilename(mission));
+        auto file = pFileManager->openCampaignFile(filename);
         INIFile ini(file.get());
         return ini.getStringValue("BRIEFING", "Name", "");
     } catch(const std::exception&) {

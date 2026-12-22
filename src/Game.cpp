@@ -1375,17 +1375,21 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
             << ",\"mod\":{\"name\":" << AITelemetry::Record::quote(gameInitSettings.getModName()) << '}'
             << ",\"players\":" << analyticsArray(playerRows);
     if (isScenarioGameType(gameInitSettings.getGameType())) {
-        const bool isDuneCity = gameInitSettings.isDuneCityCampaign();
+        const auto* campaign = gameInitSettings.cityCampaign();
         const int mission = gameInitSettings.getMission();
-        const char* campaignKind = isDuneCity ? "dunecity"
+        const char* campaignKind = campaign ? "dunecity"
             : gameInitSettings.isReworkedCampaign() ? "reworked" : "original";
         payload << ",\"campaign\":{\"kind\":" << AITelemetry::Record::quote(campaignKind)
                 << ",\"mission\":" << mission
-                << ",\"total_missions\":" << (isDuneCity ? DuneCityCampaign::kMissions : 9)
+                << ",\"total_missions\":" << (campaign ? campaign->count : 9)
                 << ",\"skipped\":" << (missionSkipped ? "true" : "false");
-        if (isDuneCity) {
-            payload << ",\"mode\":" << AITelemetry::Record::quote(DuneCityCampaign::missionMode(mission))
-                    << ",\"mission_name\":" << AITelemetry::Record::quote(DuneCityCampaign::missionName(mission));
+        if (campaign) {
+            const char* mode = campaign->code == 'S' ? "sprawl"
+                : campaign->code == 'U' || (campaign == &DuneCityCampaign::legacy && mission % 2 == 0)
+                    ? "street_fight" : "build";
+            payload << ",\"name\":" << AITelemetry::Record::quote(campaign->name)
+                    << ",\"mode\":" << AITelemetry::Record::quote(mode)
+                    << ",\"mission_name\":" << AITelemetry::Record::quote(DuneCityCampaign::missionName(gameInitSettings.getFilename()));
         }
         payload << '}';
     }
@@ -5477,9 +5481,9 @@ GameInitSettings Game::getNextGameInitSettings()
             }
             int nextMission = gameInitSettings.getMission();
             Uint32 alreadyPlayedRegions = gameInitSettings.getAlreadyPlayedRegions();
-            if(gameInitSettings.isDuneCityCampaign()) {
+            if(const auto* campaign = gameInitSettings.cityCampaign()) {
                 // A fixed mission list: the next one after a win or skip, the same one again after a loss.
-                if(advanceMission) nextMission = std::min(gameInitSettings.getMission() + 1, DuneCityCampaign::kMissions);
+                if(advanceMission) nextMission = std::min(nextMission + 1, campaign->count);
             } else if(currentMission >= -1) {
                 // do map choice
                 SDL_Log("Map Choice...");
@@ -5526,18 +5530,18 @@ int Game::whatNext()
     switch(gameType) {
         case GameType::CampaignCoop:
         case GameType::Campaign: {
+            const auto* campaign = gameInitSettings.cityCampaign();
+            const bool last = gameInitSettings.getMission() >= (campaign ? campaign->count : 22);
             if(bQuitGame == true) {
                 return GAME_RETURN_TO_MENU;
             } else if(missionSkipped == true) {
                 // Skipped missions advance to the next mission without victory debriefing or stats.
-                if(gameInitSettings.getMission() == 22
-                   || (gameInitSettings.isDuneCityCampaign() && gameInitSettings.getMission() >= DuneCityCampaign::kMissions)) {
+                if(last) {
                     return GAME_RETURN_TO_MENU;
                 }
                 return GAME_NEXTMISSION;
             } else if(won == true) {
-                if(gameInitSettings.getMission() == 22
-                   || (gameInitSettings.isDuneCityCampaign() && gameInitSettings.getMission() >= DuneCityCampaign::kMissions)) {
+                if(last) {
                     // there is no mission after this mission
                     whatNextParam = GAME_RETURN_TO_MENU;
                 } else {

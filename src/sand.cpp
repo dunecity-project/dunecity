@@ -954,14 +954,15 @@ void startSinglePlayerGame(const GameInitSettings& init)
 
                         const int houseID = currentGameInitInfo.getHouseID();
 
-                        if(currentGameInitInfo.isDuneCityCampaign()) {
+                        if(const auto* campaign = currentGameInitInfo.cityCampaign()) {
                             // No region map: the planet takes the house's colour, a share per win.
                             SDL_Log("DuneCity campaign conquest...");
                             const int mission = currentGameInitInfo.getMission();
                             MapChoice::DuneCityConquest won;
                             won.missionWon = mission;
-                            won.missionName = DuneCityCampaign::missionName(mission);
-                            if(mission < DuneCityCampaign::kMissions) won.nextName = DuneCityCampaign::missionName(mission + 1);
+                            won.missionCount = campaign->count;
+                            won.missionName = DuneCityCampaign::missionName(currentGameInitInfo.getFilename());
+                            if(mission < campaign->count) won.nextName = DuneCityCampaign::missionName(campaign->filename(mission + 1));
                             MapChoice(houseID, won).showMenu();
                         }
 

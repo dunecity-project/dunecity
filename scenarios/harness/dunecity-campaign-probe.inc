@@ -3,6 +3,11 @@
 #include <House.h>
 #include <Map.h>
 #include <Tile.h>
+#include <FileClasses/LoadSavePNG.h>
+#include <Menu/HouseChoiceMenu.h>
+#include <misc/draw_util.h>
+#include <structures/StructureBase.h>
+#include <set>
 #include <misc/DuneCityCampaign.h>
 #include <mod/ModManager.h>
 #include <players/HumanPlayer.h>
@@ -32,30 +37,59 @@ int runDuneCityCampaignProbe() {
     using namespace DuneCityCampaignProbe;
 
     require(ModManager::instance().setActiveMod(DuneCityCampaign::kMod), "Missing dunecity mod");
-    require(DuneCityCampaign::kMissions == 16, "Expected 16 DuneCity campaign missions");
-    require(DuneCityCampaign::isAvailable(), "Not all 16 DuneCity campaign maps are bundled");
-
-    static constexpr std::array<int, 16> kExpectedSize = {
-        64, 32, 96, 48, 128, 64, 160, 96, 192, 128, 224, 192, 256, 256, 256, 256
+    using namespace DuneCityCampaign;
+    struct Start {
+        int size, players, allies;
+        int position = -1; // Original map tile occupied by the player's yard or MCV.
     };
-    static constexpr std::array<int, 16> kExpectedPlayers = {
-        2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 8, 8
+    constexpr Start starts[][9] = {
+        {{64,2,0}, {96,3,0}, {128,4,0}, {384,4,0,3472}, {160,5,1}, {192,6,1},
+         {256,6,0,7368}, {256,8,0,25608}, {384,8,0,63355}},
+        {{32,2,0}, {192,2,0,26257}, {48,3,0}, {64,4,0}, {192,4,0,1366}, {96,5,1},
+         {192,7,1}, {256,8,1}, {256,8,1}},
+        {{128,2,0,3863}, {256,2,0,1799}, {128,3,0,8593}, {128,4,0,128}, {192,4,0,34950},
+         {128,6,1}, {224,7,1}, {256,8,1}, {256,8,0}}
     };
-    // Computer allies beside Atreides (scripts/gen_city_campaign.py ALLIES).
-    static constexpr std::array<int, 16> kExpectedAllies = {
-        0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1
-    };
-    // Build-mission enemy starting credits (scripts/gen_city_campaign.py BUILD_ENEMY_CREDITS).
-    static constexpr std::array<int, 16> kBuildEnemyCredits = {
-        5000, 0, 5000, 0, 5000, 0, 5000, 0, 5000, 0, 5000, 0, 5000, 0, 5000, 0
-    };
-
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
     options.concreteRequired = false;
     options.fogOfWar = false;
 
-    for(int mission = 1; mission <= DuneCityCampaign::kMissions; ++mission) {
-        GameInitSettings init = GameInitSettings::duneCityCampaign(mission, false, options);
+    const std::string out = std::getenv("SCENARIO_OUT");
+    {
+        MainMenu main;
+        main.draw();
+        auto image = renderReadSurface(renderer);
+        require(image && SavePNG(image.get(), (out + "/main.png").c_str()) == 0, "main menu capture failed");
+    }
+    {
+        HouseChoiceMenu menu(false, false, false, true);
+        auto& picker = menu.campaignMapsDropDown;
+        require(picker.getNumEntries() == 3, "Expected three city campaigns");
+        for(int index = 0; index < 3; ++index) {
+            if(index) picker.handleMouseWheel(5, 5, false);
+            require(&menu.cityCampaign() == &campaigns[index] && menu.hostCoopButton.isEnabled()
+                    && menu.startLevelDropDown.getNumEntries() == 9 && menu.getStartLevel() == 1,
+                    "Campaign selection did not offer nine playable missions from the start");
+            menu.startLevelDropDown.handleMouseWheel(5, 5, false);
+            require(menu.getStartLevel() == 2, "Cannot choose a later mission");
+        }
+        picker.handleMouseLeft(5, 5, true);
+        menu.draw();
+        auto image = renderReadSurface(renderer);
+        require(image && SavePNG(image.get(), (out + "/selector.png").c_str()) == 0, "campaign capture failed");
+    }
+
+    std::set<std::string> maps;
+    for(int index = 0; index < 3; ++index) {
+      const auto& campaign = campaigns[index];
+      for(int mission = 1; mission <= campaign.count; ++mission) {
+        const auto& start = starts[index][mission - 1];
+        GameInitSettings init = GameInitSettings::duneCityCampaign(campaign, mission, false, options);
+        const auto& entry = campaign.maps[mission - 1];
+        require(maps.insert(entry.file).second, "Repeated map: " + std::string(entry.file));
+        require(!missionName(init.getFilename()).empty(), "Missing briefing: " + init.getFilename());
+        require(GameInitSettings::duneCityCampaign(campaign, mission, true, options).getFilename() == init.getFilename(),
+                "Single mission and full campaign disagree");
         init.randomSeed = 42 + mission;
         for(int h = 0; h < NUM_HOUSES; ++h) {
             if(!isHouseAvailable(static_cast<HOUSETYPE>(h))) continue;
@@ -77,9 +111,11 @@ int runDuneCityCampaignProbe() {
         game->bReplay = false;
         game->initializeGameLoop();
 
-        const int expectedSize = kExpectedSize[mission - 1];
-        const int expectedPlayers = kExpectedPlayers[mission - 1];
-        const bool isStreetFight = DuneCityCampaign::isStreetFightMission(mission);
+        const int expectedSize = start.size;
+        const int expectedPlayers = start.players;
+        const bool isStreetFight = campaign.code == 'U' || (campaign.code == 'S' && mission == 6);
+        const bool generated = !entry.title;
+        require(game->getNextGameInitSettings().getFilename() == init.getFilename(), "Retry changed map");
 
         require(currentGameMap != nullptr
                 && currentGameMap->getSizeX() == expectedSize
@@ -90,11 +126,14 @@ int runDuneCityCampaignProbe() {
         const House* atreides = game->getHouse(HOUSE_ATREIDES);
         require(atreides != nullptr && atreides->getTeamID() == 1,
                 "Mission " + std::to_string(mission) + " missing Atreides on Team 1");
-        require(atreides->getCredits() == 5000,
-                "Mission " + std::to_string(mission) + " Atreides credits != 5000: "
-                + std::to_string(atreides->getCredits()));
-
-        const int wantAllies = kExpectedAllies[mission - 1];
+        require(pLocalHouse == atreides && (atreides->getNumItems(Structure_ConstructionYard)
+                    || atreides->getNumItems(Unit_MCV)), init.getFilename() + ": no playable Atreides start");
+        if(start.position >= 0) {
+            const auto* object = currentGameMap->getTile(start.position % start.size, start.position / start.size)->getGroundObject();
+            require(object && object->getOwner() == atreides, init.getFilename() + ": wrong starting slot");
+        }
+        if(generated) require(atreides->getCredits() == 5000, "Unexpected starting credits");
+        const int wantAllies = start.allies;
         int allies = 0;
         for(int h = 0; h < NUM_HOUSES; ++h) {
             const House* house = game->getHouse(h);
@@ -102,12 +141,7 @@ int runDuneCityCampaignProbe() {
             ++activeHouses;
             if(h != HOUSE_ATREIDES) {
                 if(house->getTeamID() == atreides->getTeamID()) ++allies;
-                const bool ally = house->getTeamID() == atreides->getTeamID();
-                const int wantCredits = isStreetFight || ally ? 5000 : kBuildEnemyCredits[mission - 1];
-                require(house->getCredits() == wantCredits,
-                        "Mission " + std::to_string(mission) + " house " + std::to_string(h)
-                        + " credits=" + std::to_string(house->getCredits())
-                        + " expected=" + std::to_string(wantCredits));
+                if(generated) require(house->getCredits() == 5000, "Unexpected computer credits");
             }
         }
         require(allies == wantAllies,
@@ -117,7 +151,7 @@ int runDuneCityCampaignProbe() {
                 "Mission " + std::to_string(mission) + " activeHouses=" + std::to_string(activeHouses)
                 + " expected=" + std::to_string(expectedPlayers));
 
-        if(!isStreetFight) {
+        if(generated && !isStreetFight) {
             int mountains = 0, sand = 0, spice = 0;
             const int total = expectedSize * expectedSize;
             for(int y = 0; y < expectedSize; ++y) {
@@ -137,7 +171,7 @@ int runDuneCityCampaignProbe() {
                     "Mission " + std::to_string(mission) + " sand pct out of [30,40]: " + std::to_string(sandPct));
             require(spicePct <= 5.0,
                     "Mission " + std::to_string(mission) + " spice pct too high: " + std::to_string(spicePct));
-        } else {
+        } else if(generated) {
             require(atreides->getProducedPower() >= atreides->getPowerRequirement(),
                     "Mission " + std::to_string(mission) + " Street Fight power deficit");
             require(atreides->getNumItems(Structure_StarPort) >= 1
@@ -147,7 +181,7 @@ int runDuneCityCampaignProbe() {
         }
 
         // Verify Skip Mission never counts as a victory in game state, flow, or leaderboard stats.
-        if(mission == 1 || mission == 2) {
+        if(mission < campaign.count && mission != 6) {
             require(game->canSkipMission(), "Mission " + std::to_string(mission) + " should allow skip");
             game->confirmSkipMission();
             for(int step = 0; step < 32 && !game->hasFinished(); ++step) {
@@ -158,8 +192,8 @@ int runDuneCityCampaignProbe() {
             require(!game->hasWon(), "Skipped mission must NOT set hasWon()");
             require(game->whatNext() == GAME_NEXTMISSION,
                     "Skipped mission must advance via GAME_NEXTMISSION, not GAME_DEBRIEFING_WIN");
-            require(game->getNextGameInitSettings().getMission() == mission + 1,
-                    "Skipped mission did not advance to next mission number");
+            require(game->getNextGameInitSettings().getFilename() == campaign.filename(mission + 1),
+                    "Skipped mission did not advance within the selected campaign");
 
             const std::string payload = game->buildMatchAnalyticsPayload(true);
             require(contains(payload, "\"outcome\":\"skipped\""), "Skipped analytics missing outcome=skipped: " + payload);
@@ -168,12 +202,12 @@ int runDuneCityCampaignProbe() {
             require(contains(payload, "\"result\":\"skipped\""), "Skipped analytics missing player result=skipped");
             require(!contains(payload, "\"result\":\"winner\""), "Skipped analytics must never mark any winner");
             require(contains(payload, "\"kind\":\"dunecity\"")
-                    && contains(payload, "\"total_missions\":16"),
+                    && contains(payload, "\"total_missions\":9"),
                     "Skipped analytics missing DuneCity campaign metadata");
         }
 
         // Verify a genuine victory records full leaderboard stats and campaign progression.
-        if(mission == 6 || mission == 16) {
+        if(mission == 6 || mission == campaign.count) {
             game->setGameWon();
             require(game->hasWon() && !game->wasMissionSkipped(),
                     "Genuine win should set hasWon() and not missionSkipped");
@@ -185,11 +219,15 @@ int runDuneCityCampaignProbe() {
             require(contains(payload, "\"campaign_score\":"), "Win analytics missing campaign_score");
             require(contains(payload, "\"city_tax_collected\":"), "Win analytics missing city_tax_collected");
             require(contains(payload, "\"kind\":\"dunecity\"")
-                    && contains(payload, "\"mode\":\"street_fight\""),
-                    "Win analytics missing DuneCity street_fight metadata");
+                    && contains(payload, campaign.name) && contains(payload, missionName(init.getFilename())),
+                    "Win analytics missing selected campaign or map");
             require(game->whatNext() == GAME_DEBRIEFING_WIN, "Win should enter GAME_DEBRIEFING_WIN");
-            if(mission == 16) {
+            if(mission == campaign.count) {
                 require(game->whatNext() == GAME_RETURN_TO_MENU, "Final mission win should return to menu");
+            } else {
+                require(game->whatNext() == GAME_NEXTMISSION
+                        && game->getNextGameInitSettings().getFilename() == campaign.filename(mission + 1),
+                        "Victory advanced to the wrong map");
             }
         }
 
@@ -198,7 +236,10 @@ int runDuneCityCampaignProbe() {
         pLocalHouse = nullptr;
         pLocalPlayer = nullptr;
         resetHouseVisualHouseMapping();
+      }
     }
+    GameInitSettings old = GameInitSettings::duneCityCampaign(legacy, 15, false, options);
+    require(GameInitSettings(old, 16, 0, 0).getFilename() == "DCITY_M16.INI", "Old saves lost their campaign");
 
     SDL_Log("SCENARIO_PASS: dunecity_campaign");
     return MENU_QUIT_DEFAULT;

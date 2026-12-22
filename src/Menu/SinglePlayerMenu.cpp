@@ -154,10 +154,9 @@ void SinglePlayerMenu::runCampaign(bool showLobby, bool duneCity) {
     const auto* partner = PlayerFactory::getByPlayerClass(partnerClass);
     const bool supportSelected = (partner != nullptr) && (!HouseChoiceMenu::isOnline() || (!showLobby && OnlineModPolicy::approved()));
 
-    // The DuneCity campaign's missions are not the original campaign's levels: its Mission 10 has no
-    // level, and mapping it through one threw before the game began (Stefan, 2026-11-26).
     GameInitSettings init = HouseChoiceMenu::isDuneCityCampaign()
-        ? GameInitSettings::duneCityCampaign(HouseChoiceMenu::getStartLevel(), HouseChoiceMenu::isSingleMission(), gameOptions)
+        ? GameInitSettings::duneCityCampaign(HouseChoiceMenu::cityCampaign(), HouseChoiceMenu::getStartLevel(),
+                                             HouseChoiceMenu::isSingleMission(), gameOptions)
         : HouseChoiceMenu::isSingleMission()
         ? GameInitSettings((HOUSETYPE) player, HouseChoiceMenu::getStartLevel(), gameOptions)
         : GameInitSettings((HOUSETYPE) player, gameOptions, HouseChoiceMenu::getStartLevel());

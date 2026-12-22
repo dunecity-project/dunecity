@@ -49,6 +49,7 @@ public:
     /// blend in, and a click or a few seconds continue. There is no region to choose.
     struct DuneCityConquest {
         int missionWon = 1;
+        int missionCount;
         std::string missionName;  ///< the mission just won ([BRIEFING] Name)
         std::string nextName;     ///< the next mission, empty after the last
     };

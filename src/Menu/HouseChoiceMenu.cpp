@@ -58,6 +58,7 @@ std::string HouseChoiceMenu::s_enemyClass = EnemyDifficultyPolicy::kDefaultEnemy
 int HouseChoiceMenu::s_campaignSkin = 0;
 bool HouseChoiceMenu::s_reworkedMaps = false;
 bool HouseChoiceMenu::s_duneCityCampaign = false;
+int HouseChoiceMenu::s_cityIndex = 0;
 SettingsClass::GameOptionsClass HouseChoiceMenu::s_currentGameOptions;
 
 HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bool duneCity)
@@ -89,7 +90,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
     setWindowWidget(&windowWidget);
 
 
-    titleLabel.setText(duneCityOnly ? _("DuneCity Campaign") : _("Campaign"));
+    titleLabel.setText(duneCityOnly ? _("Select Your Campaign") : _("Campaign"));
     titleLabel.setTextColor(COLOR_WHITE);
     int titleSize = 20;
     while(titleSize > 12 && GUIStyle::getInstance().getMinimumLabelSize(titleLabel.getText(), titleSize).x > 174) --titleSize;
@@ -109,12 +110,28 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
         if(interactive) rememberPlayMode(PlayModeScope::Campaign, s_online);
         updateConnection();
     });
-    if(!duneCityOnly) windowWidget.addWidget(&connectionDropDown, Point(48,30), Point(174,24));
+    if(duneCityOnly) {
+        int index = 0;
+        for(const auto& campaign : DuneCityCampaign::campaigns)
+            campaignMapsDropDown.addEntry(campaign.name, index++);
+        campaignMapsDropDown.setSelectedItem(s_cityIndex);
+        campaignMapsDropDown.setOnSelectionChange([this](bool interactive) {
+            if(!interactive) return;
+            s_cityIndex = campaignMapsDropDown.getSelectedEntryIntData();
+            s_startLevel = 1;
+            populateLevels();
+            updateConnection();
+            updateHouseChoice();
+        });
+        windowWidget.addWidget(&campaignMapsDropDown, Point(48,30), Point(174,24));
+    } else {
+        windowWidget.addWidget(&connectionDropDown, Point(48,30), Point(174,24));
+    }
     journeyDropDown.addEntry(_("Full campaign"), 0);
     journeyDropDown.addEntry(_("Single mission"), 1);
     journeyDropDown.setSelectedItem(s_singleMission ? 1 : 0);
     journeyDropDown.setOnSelectionChange([this](bool interactive) { if(interactive) { s_singleMission = journeyDropDown.getSelectedIndex() == 1; populateLevels(); updateConnection(); } });
-    windowWidget.addWidget(&journeyDropDown, Point(duneCityOnly ? 48 : 232,30), Point(174,24));
+    windowWidget.addWidget(&journeyDropDown, Point(232,30), Point(174,24));
     visibilityDropDown.addEntry(_("Private - invite code"), 0);
     visibilityDropDown.addEntry(_("Public - anyone"), 1);
     visibilityDropDown.setSelectedItem(s_publicGame ? 1 : 0);
@@ -164,7 +181,6 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
     });
     windowWidget.addWidget(&startLevelDropDown, Point(48, 315), Point(124, 22));
     // Reworked maps: the RWRK_ missions, played like the campaign (same AI, briefings and map choice).
-    // The DuneCity campaign has its own screen (duneCityOnly), so it is no choice here.
     if(!duneCityOnly) {
         auto* mapsLabel = Label::create(_("Maps"));
         mapsLabel->setTextFontSize(12);
@@ -280,13 +296,15 @@ HouseChoiceMenu::~HouseChoiceMenu() = default;
 
 void HouseChoiceMenu::updateMissionDescription() {
     if(!duneCityOnly) return;
-    const int mission = std::clamp(s_startLevel, 1, DuneCityCampaign::kMissions);
+    const auto& campaign = cityCampaign();
+    const int mission = std::clamp(s_startLevel, 1, campaign.count);
     std::string name;
     std::string goals;
     try {
-        auto file = pFileManager->openCampaignFile(DuneCityCampaign::scenarioFilename(mission));
+        auto file = pFileManager->openCampaignFile(campaign.filename(mission));
         INIFile ini(file.get());
-        name = ini.getStringValue("BRIEFING", "Name", "");
+        const auto& map = campaign.maps[mission - 1];
+        name = map.title ? map.title : ini.getStringValue("BRIEFING", "Name", "");
         // The enemy AI's difficulty sets the enemy strength, and with it the first attack.
         const auto* enemy = PlayerFactory::getByPlayerClass(s_enemyClass);
         const std::string difficulty = enemy != nullptr ? enemy->getDifficulty() : std::string();
@@ -300,8 +318,7 @@ void HouseChoiceMenu::updateMissionDescription() {
 }
 
 bool HouseChoiceMenu::duneCityCampaignAllowed() const {
-    // City-sim missions: they need the DuneCity mod and the ten bundled maps.
-    return ModManager::instance().getActiveModName() == DuneCityCampaign::kMod && DuneCityCampaign::isAvailable();
+    return ModManager::instance().getActiveModName() == DuneCityCampaign::kMod && cityCampaign().available();
 }
 
 bool HouseChoiceMenu::reworkedMapsAllowed() const {
@@ -434,8 +451,7 @@ void HouseChoiceMenu::onHouseButton(int button) {
 
 void HouseChoiceMenu::populateLevels() {
     startLevelDropDown.clearAllEntries();
-    // The DuneCity campaign has one mission per level, ten of them.
-    const int levels = s_duneCityCampaign ? DuneCityCampaign::kMissions : s_singleMission ? 22 : 9;
+    const int levels = s_duneCityCampaign ? cityCampaign().count : s_singleMission ? 22 : 9;
     s_startLevel = std::clamp(s_startLevel, 1, levels);
     for(int i = 1; i <= levels; ++i)
         startLevelDropDown.addEntry((s_singleMission || s_duneCityCampaign ? _("Mission ") : _("Level ")) + std::to_string(i), i);
@@ -470,7 +486,7 @@ void HouseChoiceMenu::updateConnection() {
         onlineDescription.setText(_("Play separate allied factions.\nChoose your allies and controllers in the next screen."));
     if(duneCityOnly)
         onlineDescription.setText(duneCityCampaignAllowed()
-            ? _("Fourteen Atreides city missions, alternating build and street fight.\nA lost mission is played again.")
+            ? fmt::sprintf(_("%s\n%d missions as House Atreides."), cityCampaign().description, cityCampaign().count)
             : _("The DuneCity mod or its campaign maps are missing."));
     visibilityDropDown.setEnabled(s_online && !separate);
     visibilityDropDown.setVisible(s_online && !separate);

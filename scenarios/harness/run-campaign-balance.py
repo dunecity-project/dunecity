@@ -62,7 +62,7 @@ def main():
     parser.add_argument('--skirmish')
     parser.add_argument('--local-spectator', action='store_true')
     parser.add_argument('--dunecity-campaign', action='store_true',
-                        help='Play DuneCity campaign mission --level (1..14) as Atreides')
+                        help='Play DuneCity campaign mission --level (1..9) as Atreides')
     parser.add_argument('--no-ai-telemetry', action='store_true')
     parser.add_argument('--path-workers', type=int, default=1)
     parser.add_argument('--wall-timeout', type=float, default=300)

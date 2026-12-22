@@ -78,8 +78,13 @@ BriefingMenu::BriefingMenu(int newHouse,int mission,int type,const std::string& 
     }
 
 
-    if(DuneCityCampaign::isCampaignFilename(scenarioFilename)) {
-        // DuneCity campaign: the mission's own words, written into the map ([BRIEFING]).
+    const auto* map = DuneCityCampaign::mapFor(scenarioFilename);
+    if(map && map->title) {
+        missionName = map->title;
+        if(type == DEBRIEFING_WIN) text = fmt::sprintf(_("%s is under Atreides control."), missionName);
+        else if(type == DEBRIEFING_LOST) text = fmt::sprintf(_("House Atreides has lost %s."), missionName);
+        else text = map->briefing;
+    } else if(map) {
         try {
             auto file = pFileManager->openCampaignFile(scenarioFilename);
             INIFile ini(file.get());

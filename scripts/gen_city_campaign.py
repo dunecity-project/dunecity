@@ -1,26 +1,14 @@
 #!/usr/bin/env python3
-"""Deterministic autogenerator for the 14-mission DuneCity campaign.
+"""Generate the original maps shared by the three city campaigns and legacy saves.
 
-Writes data/maps/singleplayer/DCITY_M01.INI .. DCITY_M14.INI, alternating between:
+Stable file IDs in data/maps/singleplayer/DCITY_M01.INI .. DCITY_M16.INI alternate between:
   - Odd missions:  Build from Scratch (all houses start with 1 Construction Yard + 5000 credits;
                    natural terrain with 5-10% mountains, 30-40% sand, low spice, and buildable rock)
   - Even missions: Street Fight (dense pre-built SimCity-balanced urban districts flush against
                    enemy districts; Atreides starts with 5000 credits, computer houses start with 5000 too)
 
 Every mission ends at 90 minutes: the team of the most populous house wins (TimeoutTrigger).
-Atreides fights beside computer allies (ALLIES; uneven sides whose Atreides share shrinks
-towards the end, down to 1v7 in M15/M16). Street Fight allied districts are weakened (one
-factory of each kind, half the rocket turrets, zones one level lower); enemy districts are full and wait out a
-grace period. Every house starts with 5000 credits.
-
-Escalates progressively across 7 tiers:
-  Tier 1:  32x32,  2 players (M01 Build, M02 Street Fight)
-  Tier 2:  48x48,  3 players (M03 Build, M04 Street Fight)
-  Tier 3:  64x64,  4 players (M05 Build, M06 Street Fight)
-  Tier 4:  96x96,  5 players (M07 Build, M08 Street Fight)
-  Tier 5: 128x128, 6 players (M09 Build, M10 Street Fight)
-  Tier 6: 192x192, 7 players (M11 Build, M12 Street Fight)
-  Tier 7: 256x256, 8 players (M13 Build, M14 Street Fight)
+The campaign catalogue chooses the play order; never renumber the files.
 
 Run:  python3 scripts/gen_city_campaign.py
 """

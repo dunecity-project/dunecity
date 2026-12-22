@@ -194,10 +194,9 @@ MainMenu::MainMenu()
     onlineButton.setOnClick([]() { CrossplayMenu().showMenu(); });
     loadButton.setText(_("Load Game"));
     loadButton.setOnClick([]() { showGameLibrary(); });
-    campaignButton.setText(_("Campaign"));
+    campaignButton.setText(_("Classic Campaign"));
     campaignButton.setOnClick([]() { SinglePlayerMenu::playCampaign(); });
-    // Stefan, 2026-11-21: the DuneCity campaign is its own menu item, in place of Continue.
-    duneCityCampaignButton.setText(_("DuneCity Campaign"));
+    duneCityCampaignButton.setText(_("Select Your Campaign"));
     duneCityCampaignButton.setOnClick([]() { SinglePlayerMenu::playDuneCityCampaign(); });
     editorsButton.setText(_("Editors"));
     editorsButton.setOnClick([]() { createExtrasMenu(true)->showMenu(); });

@@ -30,12 +30,12 @@
 #include <DataTypes.h>
 #include <GUI/TextView.h>
 #include <mod/ModInfo.h>
+#include <misc/DuneCityCampaign.h>
 #include <Network/CustomGamePlayerPolicy.h>
 
 class HouseChoiceMenu : public MenuBase {
 public:
-    /// @a duneCity: the main menu's DuneCity Campaign (Stefan, 2026-11-21): the same choices
-    /// without the connection, maps and mod choices; offline, Atreides, the DuneCity mod.
+    /// City campaigns are offline, as Atreides, on the DuneCity mod.
     explicit HouseChoiceMenu(bool online = true, bool keepRules = false, bool showLobby = false, bool duneCity = false);
     virtual ~HouseChoiceMenu();
 
@@ -54,7 +54,7 @@ public:
     static int getCampaignSkin() { return s_campaignSkin; }
     /// Play the reworked RWRK_ maps (misc/ReworkedCampaign.h) instead of the original missions.
     static bool isReworkedMaps() { return s_reworkedMaps && !s_duneCityCampaign; }
-    /// Maps: DuneCity - the ten-mission Atreides city campaign (misc/DuneCityCampaign.h).
+    static const DuneCityCampaign::Campaign& cityCampaign() { return DuneCityCampaign::campaigns[s_cityIndex]; }
     static bool isDuneCityCampaign() { return s_duneCityCampaign; }
     static const SettingsClass::GameOptionsClass& getGameOptions() { return s_currentGameOptions; }
 
@@ -127,6 +127,7 @@ private:
     static int s_campaignSkin;
     static bool s_reworkedMaps;
     static bool s_duneCityCampaign;
+    static int s_cityIndex;
     static SettingsClass::GameOptionsClass s_currentGameOptions;
 };
 

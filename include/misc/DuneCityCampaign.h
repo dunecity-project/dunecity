@@ -3,72 +3,47 @@
 #define DUNECITYCAMPAIGN_H
 
 #include <DataTypes.h>
-
-#include <cctype>
 #include <string>
 #include <utility>
 
-/**
-    The DuneCity campaign: sixteen Atreides city-sim missions (DCITY_M01.INI .. DCITY_M16.INI)
-    in data/maps/singleplayer, alternating between build-from-scratch and urban street fight across
-    escalating map sizes and team splits (32x32 1v1 up to 256x256 2v6). Started from the main
-    menu's DuneCity Campaign and played through the normal campaign flow (briefing, debriefing,
-    retry). There is no region choice; each win colours more of the planet
-    (MapChoice::DuneCityConquest). Like the reworked campaign, a game belongs to it when its
-    scenario filename carries the prefix, so saves, the next mission and retries need no other
-    state.
-
-    The missions are authored as Custom-Game city maps, so the campaign keeps their rules:
-    the INI TechLevel (not the mission number), their Brain=TeamN rivalries, and Custom QuantBot
-    behaviour rather than the original-campaign difficulty rules.
-*/
 namespace DuneCityCampaign {
 
-inline constexpr const char* kPrefix = "DCITY_M";
-inline constexpr int kMissions = 16;
 inline constexpr HOUSETYPE kHouse = HOUSE_ATREIDES;
-inline constexpr const char* kMapDirectory = "maps/singleplayer";
-/// The mod the campaign plays: its QuantBot city tiers and the [DIFFICULTY] strengths were tuned on it.
 inline constexpr const char* kMod = "dunecity";
+inline constexpr const char* kMapDirectory = "maps/singleplayer";
 
-/// Even missions (2, 4, ..., 16) are urban street fights; odd missions are build-from-scratch.
-inline constexpr bool isStreetFightMission(int mission) {
-    return mission >= 1 && mission <= kMissions && (mission % 2) == 0;
-}
+struct Mission {
+    const char* file;
+    // Standalone maps have no [BRIEFING]. Keep their campaign setup out of custom games.
+    const char* title = nullptr;
+    const char* briefing = nullptr;
+    const char* playerSection = nullptr;
+    const char* directory = kMapDirectory;
+};
 
-inline constexpr const char* missionMode(int mission) {
-    return isStreetFightMission(mission) ? "street_fight" : "build";
-}
+// The saved scenario name is a stable campaign + mission key, not the map's display name.
+// DCITY_M01..16 remain the original alternating sequence for existing saves and replays.
+struct Campaign {
+    char code;
+    const char* name;
+    const char* description;
+    const Mission* maps;
+    int count;
 
-/// True for "DCITY_M03.INI" (any case); false for paths and other names.
-inline bool isCampaignFilename(const std::string& filename) {
-    const std::string prefix = kPrefix;
-    if(filename.size() < prefix.size() || filename.find_first_of("/\\") != std::string::npos) return false;
-    for(size_t i = 0; i < prefix.size(); ++i) {
-        if(std::toupper(static_cast<unsigned char>(filename[i])) != prefix[i]) return false;
-    }
-    return true;
-}
+    std::string filename(int mission) const;
+    bool available() const;
+};
 
-/// "DCITY_M01.INI" for mission 1 (1..kMissions).
-inline std::string scenarioFilename(int mission) {
-    std::string name = "DCITY_M00.INI";
-    name[7] = static_cast<char>('0' + (mission / 10) % 10);
-    name[8] = static_cast<char>('0' + mission % 10);
-    return name;
-}
+extern const Campaign campaigns[3];
+extern const Campaign legacy;
+const Campaign* find(const std::string& filename);
+inline bool isCampaignFilename(const std::string& filename) { return find(filename) != nullptr; }
+const Mission* mapFor(const std::string& filename);
+std::string missionName(const std::string& filename);
 
-/// Every mission file is bundled in the data search path.
-bool isAvailable();
-
-/// The mission's [BRIEFING] Name ("Sihaya Basin"); empty when it has none or cannot be read.
-std::string missionName(int mission);
-
-/// The planet's regions taken by winning @a mission (1..kMissions), as [first, last) indices into
-/// the conquest order of @a regions regions: every mission takes its share, the last one the rest.
-inline std::pair<int, int> conquestRange(int mission, int regions) {
-    const auto at = [regions](int m) { return regions * (m < 0 ? 0 : m > kMissions ? kMissions : m) / kMissions; };
-    return {at(mission - 1), at(mission)};
+/// The planet's regions taken by a win, as [first, last) indices in conquest order.
+inline std::pair<int, int> conquestRange(int mission, int regions, int count) {
+    return {regions * (mission - 1) / count, regions * mission / count};
 }
 
 } // namespace DuneCityCampaign
