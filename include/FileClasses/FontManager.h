@@ -49,7 +49,7 @@ public:
     int getDisplayTextHeight(const std::string& text, unsigned int fontSize);
     sdl2::surface_ptr createDisplaySurfaceWithText(const std::string& text, Uint32 color, unsigned int fontSize);
 
-    // Classic Desert's original bitmap lettering. All three methods choose the
+    // Dune Legacy Classic's original bitmap lettering. All three methods choose the
     // same whole-label fallback for localized/unsupported text.
     int getRetroTextWidth(const std::string& text, unsigned int fontSize);
     int getRetroTextHeight(const std::string& text, unsigned int fontSize);

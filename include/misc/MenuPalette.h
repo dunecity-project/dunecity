@@ -2,15 +2,33 @@
 #define DUNECITY_MENU_PALETTE_H
 
 #include <Colors.h>
+#include <array>
 #include <cmath>
 
 inline constexpr int validatedMenuPalette(int value) {
     return value == 1 ? 1 : 0;
 }
 
-// Appearance is a local UI preference, not a mod, sprite skin or world scale.
+// Keep saved IDs stable. The first entry is also the fallback for retired IDs.
+struct UISkinChoice {
+    int id;
+    const char* name;
+    const char* switchLabel;
+};
+inline constexpr std::array<UISkinChoice, 3> uiSkins{{
+    {3, "Classic", "Switch to Classic"},
+    {0, "Modern", "Switch to Modern"},
+    {2, "Dune Legacy Classic", "Switch to Dune Legacy Classic"},
+}};
+
+inline constexpr std::size_t uiSkinIndex(int value) {
+    for(std::size_t i = 0; i < uiSkins.size(); ++i)
+        if(uiSkins[i].id == value) return i;
+    return 0;
+}
+
 inline constexpr int validatedUISkin(int value) {
-    return value >= 0 && value <= 3 ? value : 0;
+    return uiSkins[uiSkinIndex(value)].id;
 }
 
 namespace MenuTheme {
@@ -35,27 +53,24 @@ inline constexpr Theme themeForUISkin(int value) {
         return Theme{COLOR_RGB(12,12,16), COLOR_RGB(55,55,64), COLOR_RGB(29,29,36),
                      COLOR_RGB(116,116,128), COLOR_RGB(255,224,92), COLOR_RGB(255,204,116),
                      COLOR_RGB(201,195,182), COLOR_RGB(157,157,169), COLOR_RGB(9,9,14)};
-    return validatedUISkin(value) == 1
-        ? Theme{COLOR_RGB(7,15,32), COLOR_RGB(14,35,68), COLOR_RGB(28,63,109),
-                COLOR_RGB(126,182,226), COLOR_RGB(255,211,136), COLOR_RGB(224,244,255),
-                COLOR_RGB(164,195,222), COLOR_RGB(70,111,163), COLOR_RGB(6,15,36)}
-        : Theme{COLOR_RGB(20,15,12), COLOR_RGB(47,29,19), COLOR_RGB(94,49,21),
-                COLOR_RGB(212,156,96), COLOR_RGB(255,208,139), COLOR_RGB(255,242,208),
-                COLOR_RGB(195,175,160), COLOR_RGB(137,92,55), COLOR_RGB(25,14,9)};
+    return Theme{COLOR_RGB(20,15,12), COLOR_RGB(47,29,19), COLOR_RGB(94,49,21),
+                 COLOR_RGB(212,156,96), COLOR_RGB(255,208,139), COLOR_RGB(255,242,208),
+                 COLOR_RGB(195,175,160), COLOR_RGB(137,92,55), COLOR_RGB(25,14,9)};
 }
 
 // Keep these names available to menu/HUD consumers that draw outside GUIStyle.
 // DuneStyle captures its own Theme so preview instances never change live colors.
-inline int uiSkin = 0;
-inline Uint32 background = themeForUISkin(0).background;
-inline Uint32 control = themeForUISkin(0).control;
-inline Uint32 pressed = themeForUISkin(0).pressed;
-inline Uint32 border = themeForUISkin(0).border;
-inline Uint32 accent = themeForUISkin(0).accent;
-inline Uint32 text = themeForUISkin(0).text;
-inline Uint32 muted = themeForUISkin(0).muted;
-inline Uint32 edgeLight = themeForUISkin(0).edgeLight;
-inline Uint32 edgeDark = themeForUISkin(0).edgeDark;
+inline int uiSkin = uiSkins.front().id;
+inline constexpr Theme defaultTheme = themeForUISkin(uiSkins.front().id);
+inline Uint32 background = defaultTheme.background;
+inline Uint32 control = defaultTheme.control;
+inline Uint32 pressed = defaultTheme.pressed;
+inline Uint32 border = defaultTheme.border;
+inline Uint32 accent = defaultTheme.accent;
+inline Uint32 text = defaultTheme.text;
+inline Uint32 muted = defaultTheme.muted;
+inline Uint32 edgeLight = defaultTheme.edgeLight;
+inline Uint32 edgeDark = defaultTheme.edgeDark;
 
 inline void setUISkin(int value) {
     uiSkin = validatedUISkin(value);
@@ -72,7 +87,7 @@ inline void setUISkin(int value) {
 }
 
 inline constexpr bool isCinematic(int value = uiSkin) {
-    return validatedUISkin(value) < 2;
+    return value == 0;
 }
 
 inline constexpr bool isDesertUISkin(int value = uiSkin) {
@@ -138,7 +153,7 @@ inline constexpr MenuPalette menuPalette(int value, int skin = MenuTheme::uiSkin
 
 inline constexpr MenuPalette buttonPalette(int value, int skin = MenuTheme::uiSkin,
                                            bool pressed = false) {
-    // Classic Desert's brighter sandy alloy supports lighter copper lettering.
+    // Dune Legacy Classic's brighter sandy alloy supports lighter copper lettering.
     // Body text stays darker for the original FAME backdrop; this palette is
     // only used on textured controls, whose grain has a contrast-safe floor.
     if(MenuTheme::isDesertUISkin(skin))

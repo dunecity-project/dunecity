@@ -23,6 +23,9 @@
 #include <GUI/dune/AchievementsWindow.h>
 
 #include <globals.h>
+#include <main.h>
+#include <misc/WebRuntime.h>
+#include <FileClasses/INIFile.h>
 
 #include <FileClasses/Cpsfile.h>
 #include <FileClasses/FileManager.h>
@@ -275,27 +278,42 @@ MainMenu::MainMenu()
     windowWidget.addWidget(&activeModLabel, Point(24,top-40), Point(w-48,30));
     modVersionLabel.setTextFontSize(14);
     modVersionLabel.setTextColor(COLOR_WHITE, COLOR_BLACK);
-    modVersionLabel.setAlignment(enlargedStartMenus
-        ? Alignment_HCenter
-        : static_cast<Alignment_Enum>(Alignment_Left | Alignment_VCenter));
+    modVersionLabel.setAlignment(static_cast<Alignment_Enum>(Alignment_Left | Alignment_VCenter));
     refreshModVersionLabel();
-    // Desert skins draw the original background's house crest (53x54 at 11 px) in the
-    // bottom-left corner: start the version label beside it.
-    const int versionX = MenuTheme::isDesertUISkin() ? 11 + 53 + 6 : 12;
-    if(enlargedStartMenus) {
-        windowWidget.addWidget(&modVersionLabel, Point(24, getSize().y - 30), Point(getSize().x - 48, 24));
-    } else {
-        windowWidget.addWidget(&modVersionLabel, Point(versionX, getSize().y - 58),
-                               Point(getSize().x - versionX - 12, 50));
-    }
+    // Leave the bottom-left house crest clear on Dune Legacy Classic.
+    const int versionX = MenuTheme::isDesertUISkin() ? 70 : 12;
+    const int versionWidth = modVersionLabel.getMinimumSize().x;
+    windowWidget.addWidget(&modVersionLabel, Point(versionX,h-38), Point(versionWidth,28));
+
+    const auto& nextSkin = uiSkins[(uiSkinIndex(settings.video.uiSkin) + 1) % uiSkins.size()];
+    skinButton.setKeyboardFocusVisible(false);
+    skinButton.setText(_(nextSkin.switchLabel));
+    skinButton.setOnClick([this, id = nextSkin.id]() {
+        const auto path = getConfigFilepath();
+        INIFile config(path);
+        config.setIntValue("Video", "UI Skin", id);
+        if(!config.saveChangesTo(path)) {
+            openWindow(MsgBox::create(_("Could not save the menu skin.")));
+            return;
+        }
+        WebRuntime::syncPersistentFiles();
+        quit(MENU_QUIT_REINITIALIZE);
+    });
+
+    const int footerLeft = versionX + versionWidth + 12;
+    int footerRight = w - 12;
+#if defined(DUNECITY_DESKTOP_UPDATER)
+    const int updateWidth = std::min(220, w/4);
+    footerRight -= updateWidth + 12;
+#endif
+    const int skinWidth = std::min(cinematic ? 360 : width, footerRight - footerLeft);
+    const int skinX = std::clamp((w-skinWidth)/2, footerLeft, footerRight-skinWidth);
+    windowWidget.addWidget(&skinButton, Point(skinX,h-38), Point(skinWidth,28));
 #if defined(DUNECITY_DESKTOP_UPDATER)
     updateButton.setKeyboardFocusVisible(false);
     updateButton.setText(_("Check for updates"));
     updateButton.setOnClick([this]() { onUpdate(); });
-    windowWidget.addWidget(&updateButton, Point(getSize().x-232, getSize().y-38), Point(220,28));
-    windowWidget.setWidgetGeometry(&modVersionLabel, Point(versionX,getSize().y-38),
-                                   Point(getSize().x - versionX - 244,28));
-    modVersionLabel.setAlignment(Alignment_Left);
+    windowWidget.addWidget(&updateButton, Point(w-12-updateWidth,h-38), Point(updateWidth,28));
 #endif
     onlineButton.setActive();
 }
@@ -307,7 +325,7 @@ void MainMenu::handleInput(SDL_Event& event)
                        || event.type == SDL_MOUSEBUTTONDOWN)) {
         const bool keyboard = event.type == SDL_KEYDOWN;
         for(auto* button : {&onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton, &civWarsButton,
-                            &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton, &quitButton, &updateButton}) {
+                            &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton, &quitButton, &skinButton, &updateButton}) {
             button->setKeyboardFocusVisible(keyboard);
             if(keyboard) button->handleMouseMovement(-1,-1,false);
         }
@@ -407,7 +425,7 @@ void MainMenu::update()
     // Native updater dialogs run their own event loop. Keep all game-entry
     // actions disabled for that entire session, including keyboard activation.
     for (auto* button : {&onlineButton, &campaignButton, &duneCityCampaignButton, &customButton, &randomSkirmishButton, &civWarsButton,
-                         &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton}) {
+                         &aiButton, &loadButton, &optionsButton, &editorsButton, &modesButton, &skinButton}) {
         button->setEnabled(!updater.busy());
     }
     if (state == State::Restart) { quit(); return; }

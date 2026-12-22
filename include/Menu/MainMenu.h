@@ -80,6 +80,7 @@ private:
     TextButton      howToPlayButton;
     TextButton      aboutButton;
     TextButton      quitButton;
+    TextButton      skinButton;
 
 
     Label           activeModLabel;  ///< Prominent active mod banner above the menu buttons.

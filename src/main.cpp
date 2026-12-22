@@ -714,7 +714,7 @@ void createDefaultConfigFile(const std::string& configfilepath, const std::strin
                                 "Interface Height = 0       # 0 = automatic; 480/600/768 = fixed UI size; -1 = native 1:1; Width keeps 4:3 or 16:9\n"
                                 "Start Menu Mode = 0        # 0 = classic; 1 = enlarged TV/tablet/accessibility layout\n"
                                 "Menu Palette = 0           # 0 = standard skin text; 1 = high contrast\n"
-                                "UI Skin = 2                # 0 = modern; 1 = lapis enamel; 2 = classic desert (default); 3 = classic\n"
+                                "UI Skin = 3                # 3 = Classic (default); 0 = Modern; 2 = Dune Legacy Classic\n"
                                 "Fullscreen = true\n"
                                 "FrameLimit = true           # Enable VSync for smooth, tear-free rendering.\n"
                                 "Preferred Zoom Level = 1    # 0 = no zooming, 1 = 2x, 2 = 3x\n"
@@ -1369,7 +1369,7 @@ int main(int argc, char *argv[]) {
             settings.video.showHarvesterCount = myINIFile.getBoolValue("Video", "Show Harvester Count", true);
             settings.video.cursorVisibility = myINIFile.getIntValue("Video","Cursor Visibility",0);
             settings.video.menuPalette = validatedMenuPalette(myINIFile.getIntValue("Video", "Menu Palette", 0));
-            settings.video.uiSkin = validatedUISkin(myINIFile.getIntValue("Video", "UI Skin", 2));
+            settings.video.uiSkin = validatedUISkin(myINIFile.getIntValue("Video", "UI Skin", uiSkins.front().id));
             // Set appearance before asynchronous GFX loading caches any UI.
             MenuTheme::setUISkin(settings.video.uiSkin);
             settings.video.startMenuMode = validatedStartMenuMode(myINIFile.getIntValue("Video", "Start Menu Mode", 0));

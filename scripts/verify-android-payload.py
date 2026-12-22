@@ -66,8 +66,8 @@ def main():
         require(sum(name.startswith(prefix) for name in names) == count, "Unexpected APK payload entries")
         for relative in ("data/Arrakis.png", "data/michroma.ttf", "data/michroma-OFL.txt"):
             require(prefix + relative in names, f"Missing interface asset: {relative}")
-        require(re.search(rb"UI Skin\s*=\s*2\b", archive.read(prefix + "config/Dune City.ini")),
-                "Classic Desert default missing")
+        require(re.search(rb"UI Skin\s*=\s*3\b", archive.read(prefix + "config/Dune City.ini")),
+                "Classic default missing")
         for name in ("libmain.so", "libc++_shared.so"):
             binary = archive.read("lib/arm64-v8a/" + name)
             require(binary[:4] == b"\x7fELF" and int.from_bytes(binary[18:20], "little") == 183,

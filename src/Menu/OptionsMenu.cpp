@@ -339,17 +339,15 @@ OptionsMenu::OptionsMenu() : MenuBase()
     pages[1].addWidget(&paletteHBox, 32);
     pages[1].addWidget(VSpacer::create(6));
     uiSkinHBox.addWidget(Spacer::create(), 0.5);
-    uiSkinHBox.addWidget(optionLabel(_("UI Skin")), 190);
-    uiSkinDropDownBox.addEntry(_("Modern"), 0);
-    uiSkinDropDownBox.addEntry(_("Lapis Enamel"), 1);
-    uiSkinDropDownBox.addEntry(_("Classic Desert"), 2);
-    uiSkinDropDownBox.addEntry(_("Classic"), 3);
-    uiSkinDropDownBox.setSelectedItem(validatedUISkin(settings.video.uiSkin));
+    uiSkinHBox.addWidget(optionLabel(_("UI Skin")), 140);
+    for(const auto& skin : uiSkins)
+        uiSkinDropDownBox.addEntry(_(skin.name), skin.id);
+    uiSkinDropDownBox.setSelectedItem(uiSkinIndex(settings.video.uiSkin));
     uiSkinDropDownBox.setOnSelectionChange([this](bool interactive) {
         updatePalettePreview();
         onChangeOption(interactive);
     });
-    uiSkinHBox.addWidget(&uiSkinDropDownBox, 170);
+    uiSkinHBox.addWidget(&uiSkinDropDownBox, 220);
     uiSkinHBox.addWidget(Spacer::create(), 10);
     palettePreview.setFitToSize(true);
     uiSkinHBox.addWidget(&palettePreview, 110);
