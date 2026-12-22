@@ -18,6 +18,8 @@
 #include <Menu/HouseChoiceMenu.h>
 #include <sand.h>
 #include <Menu/PlaySetup.h>
+#include <Menu/CivWarsMenu.h>
+#include <Menu/RandomSkirmishMenu.h>
 #include <Menu/SinglePlayerSkirmishMenu.h>
 #include <mod/ModManager.h>
 #include <Network/OnlineModPolicy.h>
@@ -44,6 +46,7 @@
 namespace {
 
 constexpr int kVisibleHouseButtons = 3;
+constexpr int kCivilizationWars = -1;
 }
 
 // Static member definitions
@@ -90,7 +93,7 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
     setWindowWidget(&windowWidget);
 
 
-    titleLabel.setText(duneCityOnly ? _("Select Your Campaign") : _("Campaign"));
+    titleLabel.setText(duneCityOnly ? _("Dune City Campaign") : _("Campaign"));
     titleLabel.setTextColor(COLOR_WHITE);
     int titleSize = 20;
     while(titleSize > 12 && GUIStyle::getInstance().getMinimumLabelSize(titleLabel.getText(), titleSize).x > 174) --titleSize;
@@ -114,10 +117,21 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bo
         int index = 0;
         for(const auto& campaign : DuneCityCampaign::campaigns)
             campaignMapsDropDown.addEntry(campaign.name, index++);
+        campaignMapsDropDown.addEntry(_("Civilization Wars"), kCivilizationWars);
         campaignMapsDropDown.setSelectedItem(s_cityIndex);
         campaignMapsDropDown.setOnSelectionChange([this](bool interactive) {
             if(!interactive) return;
-            s_cityIndex = campaignMapsDropDown.getSelectedEntryIntData();
+            const int choice = campaignMapsDropDown.getSelectedEntryIntData();
+            if(choice == kCivilizationWars) {
+                // Generated games have their own setup, not a numbered mission list.
+                campaignMapsDropDown.setSelectedItem(s_cityIndex);
+                CivWarsMenu().showMenu();
+                RandomSkirmish::activateMod(DuneCityCampaign::kMod);
+                updateConnection();
+                refreshHouseChoices();
+                return;
+            }
+            s_cityIndex = choice;
             s_startLevel = 1;
             populateLevels();
             updateConnection();

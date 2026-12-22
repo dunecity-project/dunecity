@@ -4,6 +4,7 @@
 #include <Map.h>
 #include <Tile.h>
 #include <FileClasses/LoadSavePNG.h>
+#include <Menu/CivWarsMenu.h>
 #include <Menu/HouseChoiceMenu.h>
 #include <misc/draw_util.h>
 #include <structures/StructureBase.h>
@@ -72,7 +73,7 @@ int runDuneCityCampaignProbe() {
     {
         HouseChoiceMenu menu(false, false, false, true);
         auto& picker = menu.campaignMapsDropDown;
-        require(picker.getNumEntries() == 3, "Expected three city campaigns");
+        require(picker.getNumEntries() == 4, "Missing Civilization Wars after the three city campaigns");
         for(int index = 0; index < 3; ++index) {
             if(index) picker.handleMouseWheel(5, 5, false);
             require(&menu.cityCampaign() == &campaigns[index] && menu.hostCoopButton.isEnabled()
@@ -81,6 +82,16 @@ int runDuneCityCampaignProbe() {
             menu.startLevelDropDown.handleMouseWheel(5, 5, false);
             require(menu.getStartLevel() == 2, "Cannot choose a later mission");
         }
+        // Choose the fourth entry and exit the nested generator with Escape.
+        SDL_Event back{};
+        back.type = SDL_KEYDOWN;
+        back.key.keysym.sym = SDLK_ESCAPE;
+        require(SDL_PushEvent(&back) == 1, "Could not queue Back");
+        picker.handleMouseWheel(5, 5, false);
+        require(!SDL_HasEvent(SDL_KEYDOWN) && !menu.isQuiting() && picker.getSelectedIndex() == 2
+                && menu.getStartLevel() == 2 && menu.hostCoopButton.isEnabled()
+                && ModManager::instance().getActiveModName() == kMod,
+                "Returning from Civilization Wars lost the selected campaign, mission or mod");
         picker.handleMouseWheel(5, 5, true);
         for(int i = 1; i < 5; ++i) menu.startLevelDropDown.handleMouseWheel(5, 5, false);
         require(menu.getStartLevel() == 5 && menu.cityCampaign().code == 'U', "Could not select Metropolis");
@@ -250,6 +261,12 @@ int runDuneCityCampaignProbe() {
     }
     GameInitSettings old = GameInitSettings::duneCityCampaign(legacy, 15, false, options);
     require(GameInitSettings(old, 16, 0, 0).getFilename() == "DCITY_M16.INI", "Old saves lost their campaign");
+
+    CivWarsMenu generator;
+    capture(generator, "civilization-wars");
+    GameInitSettings generated;
+    require(generator.prepareStart(generated) && generated.isCivilizationWars()
+            && generated.getGameOptions().researchLab, "Civilization Wars did not generate a research match");
 
     SDL_Log("SCENARIO_PASS: dunecity_campaign");
     return MENU_QUIT_DEFAULT;

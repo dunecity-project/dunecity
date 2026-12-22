@@ -233,7 +233,7 @@ MainMenu::MainMenu()
     loadButton.setOnClick([]() { showGameLibrary(); });
     campaignButton.setText(_("Classic Campaign"));
     campaignButton.setOnClick([]() { SinglePlayerMenu::playCampaign(); });
-    duneCityCampaignButton.setText(_("Select Your Campaign"));
+    duneCityCampaignButton.setText(_("Dune City Campaign"));
     duneCityCampaignButton.setOnClick([]() { SinglePlayerMenu::playDuneCityCampaign(); });
     editorsButton.setText(_("Editors"));
     editorsButton.setOnClick([]() { createExtrasMenu(true)->showMenu(); });
