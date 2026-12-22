@@ -18,7 +18,7 @@ CASES = ('classic_4ai_skirmish', 'dunecity_4ai_skirmish', 'determinism_same_seed
          'save_roundtrip', 'multiplayer_two_player', 'campaign_start', 'hospital_heals',
          'garrison_release', 'garrison_capture_win', 'ai_planes', 'ai_turrets', 'spice_income',
          'agent_seat', 'dunecity_sit', 'planned_concrete', 'ai_turret_upkeep', 'street_fight_map',
-         'bench_log_budget', 'dunecity_campaign')
+         'bench_log_budget', 'dunecity_campaign', 'menu_skin_modern')
 SIDES = ','.join(f'{house}:{house + 1}:qBotHard' for house in range(4))
 
 
@@ -105,9 +105,9 @@ def deterministic(build, out):
         raise AssertionError(f'Same-seed games have different final state digests: {digests}')
 
 
-def feature(build, out, include, entry):
+def feature(build, out, include, entry, *, skin=3):
     binary = build_probe(build, include, entry)
-    env = profile_env(out, 'dunecity')
+    env = profile_env(out, 'dunecity', skin=skin)
     env.update(SCENARIO_OUT=str(out), BALANCE_SEED='42')
     with (out / 'run.log').open('w') as log:
         subprocess.run([str(binary), '--window', '--showlog', '--non-interactive'], cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
@@ -898,8 +898,9 @@ def main():
             'ai_turrets': ('turret-front-probe.inc', 'runTurretFrontProbe'),
             'spice_income': ('spice-income-probe.inc', 'runSpiceIncomeProbe'),
             'dunecity_campaign': ('dunecity-campaign-probe.inc', 'runDuneCityCampaignProbe'),
+            'menu_skin_modern': ('menu-skin-probe.inc', 'runMenuSkinProbe'),
         }[args.scenario]
-        feature(build, out, include, entry)
+        feature(build, out, include, entry, skin=0 if args.scenario == 'menu_skin_modern' else 3)
     elapsed = time.monotonic() - start
     result = dict(scenario=args.scenario, passed=True, seconds=round(elapsed, 3), output=str(out))
     (out / 'scenario-result.json').write_text(json.dumps(result) + '\n')

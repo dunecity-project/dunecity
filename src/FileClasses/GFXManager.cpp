@@ -2518,7 +2518,8 @@ GFXManager::GFXManager() {
         menu = PicFactory->createMainBackground();
     } else if(MenuTheme::isCinematic()) {
         // Cover the viewport, keeping the aircraft and sun at the upper quarter.
-        auto art = LoadPNG_RW(pFileManager->openFile("Arrakis.png").get());
+        // SDL2 cannot scale an 8-bit palette surface, so convert it first.
+        auto art = convertSurfaceToDisplayFormat(LoadPNG_RW(pFileManager->openFile("Arrakis.png").get()).get());
         const int w = getRendererWidth(), h = getRendererHeight();
         const int cropW = std::min(art->w, art->h * w / h);
         const int cropH = std::min(art->h, art->w * h / w);

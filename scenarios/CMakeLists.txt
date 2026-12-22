@@ -114,3 +114,8 @@ add_test(NAME dunecity_campaign
         --output-dir "${CMAKE_BINARY_DIR}/scenario-results/dunecity_campaign")
 set_tests_properties(dunecity_campaign PROPERTIES LABELS scenario TIMEOUT 300)
 
+add_test(NAME menu_skin_modern
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/harness/scenario.py" menu_skin_modern
+        --build-dir "${CMAKE_BINARY_DIR}"
+        --output-dir "${CMAKE_BINARY_DIR}/scenario-results/menu_skin_modern")
+set_tests_properties(menu_skin_modern PROPERTIES LABELS scenario TIMEOUT 300)
