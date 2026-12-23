@@ -296,7 +296,7 @@ ALLIES: Dict[int, int] = {
 ENEMY_ALLIANCE_SIZE: Dict[int, int] = {3: 1, 4: 1, 6: 1, 7: 1, 8: 2, 9: 2, 10: 3, 12: 3, 14: 3, 16: 4}
 
 # Street fights whose equal treasuries let the first enemy push win: (player, each enemy).
-STREET_CREDITS: Dict[int, Tuple[int, int]] = {6: (10000, 1000), 8: (20000, 1000)}
+STREET_CREDITS: Dict[int, Tuple[int, int]] = {2: (8000, 2000), 6: (10000, 1000), 8: (20000, 1000)}
 
 # Build-mission enemy starting credits: late open maps otherwise let Atreides outgrow them.
 BUILD_ENEMY_CREDITS: Dict[int, int] = {}

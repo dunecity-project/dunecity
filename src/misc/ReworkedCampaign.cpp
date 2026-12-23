@@ -88,8 +88,8 @@ constexpr Setting sihayaBasin[] = {
     {"Harkonnen", "Credits", "5000"}, {"EVENTS", "FirstEnemyAttack", "12"}, {}
 };
 constexpr Setting habbanyaNarrows[] = {
-    {"Atreides", "Credits", "20000"}, {"Harkonnen", "Credits", "5000"}, {"Ordos", "Credits", "5000"},
-    {"EVENTS", "FirstEnemyAttack", "20"}, {}
+    {"Atreides", "Credits", "30000"}, {"Harkonnen", "Credits", "2000"}, {"Ordos", "Credits", "2000"},
+    {"EVENTS", "FirstEnemyAttack", "30"}, {}
 };
 
 // Enemies per mission: 1, 1, 2, 3, 3, 3, 5, 6, 6. Their largest alliance grows: rivals to mission 5, then 2, 3, 3, 4.
