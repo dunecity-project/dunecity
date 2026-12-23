@@ -18,7 +18,7 @@ enum class Icon {
     // The whole game.
     Pause, Play, Options, Mentat, Stats, Budget, Feedback, ZoomOut, ZoomIn,
     // Tools, map views and building controls.
-    RepairAndUpgrade, AiPartner, Skip, LandValue, Crime, Pollution, Sell, Upgrade, Bloom
+    AiPartner, Skip, LandValue, Crime, Pollution, Sell, Upgrade, Bloom
 };
 
 inline float circle(SDL_FPoint p, float x, float y, float radius) {
@@ -84,10 +84,6 @@ inline float shape(Icon icon, SDL_FPoint p) {
                                           segmentDistance(p, {8,11.5f}, {15,11.5f}) - 1.2f});
             return icon == Icon::ZoomOut ? glass : std::min(glass, segmentDistance(p, {11.5f,8}, {11.5f,15}) - 1.2f);
         }
-        case Icon::RepairAndUpgrade:
-            // The wrench moved to the left, an arrow up beside it.
-            return std::min(shapeDistance(Action::Repair, {p.x * 1.25f + 1, p.y * 1.25f - 3}),
-                            polygonDistance(p, {{21,2},{27,10},{23,10},{23,18},{19,18},{19,10},{15,10}}));
         case Icon::AiPartner:
             return std::min({std::max(polygonDistance(p, {{5,9},{23,9},{23,23},{5,23}}),
                                       -std::min({circle(p, 10, 14.5f, 2.1f), circle(p, 18, 14.5f, 2.1f),

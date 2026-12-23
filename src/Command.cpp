@@ -1000,6 +1000,15 @@ case CMD_INFANTRY_CAPTURE: {
             if (house) house->setConcreteFirstEnabled(parameter[0] != 0);
         } break;
 
+        case CMD_HOUSE_AUTO_UPGRADE: {
+            // The issuer's own house, like auto repair.
+            if (parameter.size() != 1 || parameter[0] > 1) return;
+            const auto* issuer = currentGame->getPlayerByID(playerID);
+            if (!issuer || !issuer->getHouse()) return;
+            auto* house = currentGame->getHouse(issuer->getHouse()->getHouseID());
+            if (house) house->setAutoUpgradeEnabled(parameter[0] != 0);
+        } break;
+
         case CMD_AI_SUPPORT_ROLE: {
             // A human switches the QuantBot partner sharing its own house (docs/ai-roles.md);
             // the role is decided here, on every peer, from the issuer and the parameter only.

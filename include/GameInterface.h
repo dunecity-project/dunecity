@@ -118,7 +118,6 @@ public:
 private:
     /// Counts what the empty sidebar shows, once per game cycle: aircraft and upgrades.
     void refreshSidebarCounts();
-    void updateUpgradeButton();
     void removeOldContainer();
     /// Disables the freshly created object panel while observing, so every panel type is
     /// read-only from one place. See the definition for why disabling the container is enough.
@@ -132,9 +131,6 @@ private:
     void updateSidebar();
     /// Gives the shown buttons their places: the roomiest density that fits the screen.
     void layoutSidebar();
-    /// Repair & upgrade all: automatic repair on, then CMD_BUILDER_UPGRADE for every own
-    /// builder that can be upgraded now, cheapest first, while the credits cover the total.
-    void repairAndUpgradeAll();
 
 
     ObjectInterface*    pObjectContainer;       ///< The container holding information about the currently selected unit/structure
@@ -166,10 +162,11 @@ private:
     bool                joinRequestFlash = false;
     // The sidebar while nothing is selected. Tools first.
     SidebarButton       bulldozeButton;         ///< Opens and closes the Bulldoze cursor (BulldozeTool.h)
-    SidebarButton       repairAllButton;        ///< The house's automatic repair
-    SidebarButton       upgradeAllButton;       ///< Automatic repair on, and every affordable upgrade; lit while upgrades run
     SidebarButton       aiRoleButton;           ///< The house's AI partner's role
-    SidebarButton       skipMissionButton;      ///< On a row of its own below the tools
+    // On rows of their own: their captions need the width.
+    SidebarButton       autoRepairButton;       ///< The house's automatic repair, on or off
+    SidebarButton       autoUpgradeButton;      ///< The house's automatic upgrades, on or off
+    SidebarButton       skipMissionButton;
     // Map views.
     SidebarButton       movementPathsButton;
     SidebarButton       landValueOverlayButton;
@@ -181,11 +178,7 @@ private:
     int                 ornithopterCount = 0;
     int                 chemicalCarryallCount = 0;
     bool                tornieFamilyPresentation = false;
-    /// The house's builders that can start an upgrade, cheapest first: cost, builder.
-    std::vector<std::pair<int, Uint32>> pendingUpgrades;
-    int                 runningUpgrades = 0;
-    float               upgradeProgress = 0.0f; ///< Of the running upgrades together, 0 to 1
-    std::string         upgradeTooltip;
+    float               upgradeProgress = -1.0f; ///< Of the running upgrades together, 0 to 1; negative without any
     Uint32              sidebarCountCycle = static_cast<Uint32>(-1);
     const House*        sidebarCountHouse = nullptr;
     /// Builder types with a shortcut on the empty-selection sidebar, in build order. The
@@ -197,7 +190,8 @@ private:
         Structure_LightFactory, Structure_HeavyFactory, Structure_HighTechFactory,
         Structure_StarPort, Structure_ChaosFactory};
     std::array<SidebarButton, kBuilderShortcutTypes.size()> builderButtons; ///< Opens a builder's build menu
-    std::array<SidebarButton*, 8> toolTiles{};  ///< The four tools, then the four views
+    std::array<SidebarButton*, 6> toolTiles{};  ///< The two tools, then the four views
+    std::array<SidebarButton*, 3> toolRows{};   ///< Below the tools, each as wide as the sidebar
     std::array<SidebarButton*, kBuilderShortcutTypes.size() + 2> placeTiles{};
     Uint32              shownSidebarTiles = 0;  ///< One bit per tile layoutSidebar placed
 

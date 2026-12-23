@@ -300,7 +300,11 @@
 // 9926: Concrete first: each house's switch (House::concreteFirstEnabled, after repairReturnEnabled)
 //       and each queued order's foundationFor (ProductionQueueItem, after planOrder), the building a
 //       planned slab was planned for. An older save loads the switch on and no links.
-#define SAVEGAMEVERSION     9926
+// 9927: Auto upgrade: each house's switch (House::autoUpgradeEnabled, after concreteFirstEnabled).
+//       An older save loads it off.
+#define SAVEGAMEVERSION     9927
+/// First save with the Auto upgrade switch.
+#define SAVEGAMEVERSION_AUTO_UPGRADE 9927
 /// First save with the Concrete first switch and each planned slab's building.
 #define SAVEGAMEVERSION_CONCRETE_FIRST 9926
 /// The only save with each structure's last-hit cycle (retired in SAVEGAMEVERSION_STRUCTURE_NO_LAST_HIT).

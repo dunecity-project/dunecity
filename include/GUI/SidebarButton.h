@@ -54,6 +54,7 @@ public:
     enum class Layout {
         IconAbove,      ///< icon with the caption under it
         IconBeside,     ///< icon with the caption to its right
+        IconRow,        ///< the same from the left edge, so rows under each other line up
         IconOnly,
         CaptionOnly,
         PictureAbove,   ///< item picture with the caption under it
@@ -81,8 +82,6 @@ public:
     void setPicture(SDL_Texture* texture) { picture = texture; }
     /// Red: this button destroys or abandons something.
     void setDanger(bool isDanger) { change(danger, isDanger); }
-    /// Drawn like a disabled button, but it still answers a click with the reason.
-    void setDimmed(bool isDimmed) { dimmed = isDimmed; }
     /// A bar along the upper edge while the button's work is running; 0 to 1, negative for none.
     void setProgress(float fraction) { progress = fraction; }
 
@@ -96,7 +95,7 @@ public:
 
     /// The caption width this button leaves beside its frame and icon.
     int captionSpace(int width) const {
-        return width - 6 - (layout == Layout::IconBeside ? iconSize(getSize().y) + 4 : 0);
+        return width - 6 - (layout == Layout::IconBeside || layout == Layout::IconRow ? iconSize(getSize().y) + 4 : 0);
     }
 
     static int captionWidth(const std::string& text, int size) { return pFontManager->getTextWidth(text, size); }
@@ -138,7 +137,7 @@ public:
             renderFillRect(renderer, &track, COLOR_RGB(24, 16, 12));
             if(done.w > 0) renderFillRect(renderer, &done, COLOR_RGB(255, 211, 116));
         }
-        if(!isEnabled() || dimmed) {
+        if(!isEnabled()) {
             SDL_Rect face{position.x, position.y, getSize().x, getSize().y};
             renderFillRect(renderer, &face, COLOR_RGBA(0, 0, 0, 120));
         }
@@ -225,11 +224,12 @@ private:
                 stampIcon((width - size) / 2, 3, size);
                 stampCaption(width / 2, height - 1 - captionHeight() / 2, space);
                 break;
-            case Layout::IconBeside: {
+            case Layout::IconBeside:
+            case Layout::IconRow: {
                 const int text = std::min(space, captionWidth(caption, fontSize));
-                const int left = (width - size - 4 - text) / 2;
+                const int left = layout == Layout::IconRow ? 3 : (width - size - 4 - text) / 2;
                 stampIcon(left, (height - size) / 2, size);
-                stampCaption(left + size + 4 + text / 2, height / 2, space);
+                stampCaption(left + size + 4 + text / 2, height / 2 + 1, space);   // the letters sit high in their line
                 break;
             }
             case Layout::IconOnly:
@@ -267,7 +267,6 @@ private:
     Layout layout = Layout::IconAbove;
     int fontSize = kFontSize;
     bool danger = false;
-    bool dimmed = false;
     float progress = -1.0f;
     SDL_Texture* picture = nullptr;
     sdl2::texture_ptr badgeTexture;
