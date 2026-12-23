@@ -1811,8 +1811,7 @@ int main(int argc, char *argv[]) {
                     pGFXManager = gfxManagerFut.get();
                 } catch(const std::exception& e) {
                     std::string msg = std::string("GFXManager failed to initialize:\n\n") + e.what()
-                                    + "\n\nA required data file is probably missing or the bundled PAK is corrupt."
-                                    + "\nSee dunecity-crash.log next to the executable for the full SDL log.";
+                                    + "\n\nThe log file is:\n" + getLogFilepath();
                     SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION, "%s", msg.c_str());
                     if(errorDialogsEnabled()) {
                         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DuneCity — graphics load failed", msg.c_str(), nullptr);
@@ -1822,7 +1821,7 @@ int main(int argc, char *argv[]) {
                     SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION, "GFXManager failed to initialize: unknown exception");
                     if(errorDialogsEnabled()) {
                         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DuneCity — graphics load failed",
-                                                  "GFXManager threw an unknown exception. See dunecity-crash.log.", nullptr);
+                                                  ("GFXManager threw an unknown exception.\n\nThe log file is:\n" + getLogFilepath()).c_str(), nullptr);
                     }
                     THROW(std::runtime_error, "GFXManager unknown exception");
                 }

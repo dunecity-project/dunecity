@@ -99,6 +99,11 @@ inline sdl2::texture_ptr convertSurfaceToTexture(sdl2::surface_ptr inSurface) {
 
 sdl2::surface_ptr   scaleSurface(SDL_Surface *surf, double ratio);
 
+// Use instead of SDL_BlitScaled, which rejects every 8-bit palette surface on
+// SDL2 (sdl2-compat accepts them). The destination must not be 8-bit.
+int blitScaled(SDL_Surface* source, const SDL_Rect* sourceRect,
+               SDL_Surface* destination, SDL_Rect* destinationRect);
+
 sdl2::surface_ptr   getSubPicture(SDL_Surface* Pic, int left, int top, int width, int height);
 
 sdl2::surface_ptr   getSubFrame(SDL_Surface* Pic, int i, int j, int numX, int numY);
