@@ -63,11 +63,12 @@ constexpr Mission original[] = {
 
 // Fix the weakest opening on each imported map, rather than rolling a lobby slot.
 // For equal treasuries and forces, prefer less room to build around the yard or MCV.
+// Enemies per mission: 1, 1, 2, 3, 3, 4, 5, 7, 7. They are allied only in mission 6, and two of them in mission 9.
 constexpr Mission duneCity[] = {
-    original[0], original[2], original[4],
+    original[0], {"DCITY_M17.INI"}, original[2], original[6],
     {"4P - 384x384 - BigCityMap.ini", "BigCityMap v2",
      "Your northern yard has four missile turrets and no power. Get them online before the other three houses cross the dunes.", "player1"},
-    original[6], original[8],
+    original[8],
     {"Alkozeltser 4 Cities.ini", "Alkozeltser 4 Cities",
      "You inherit the smallest treasury. Defend your northern yards and build up while the five richer houses fight each other.", "rebels"},
     {"8P - 256x256 - Colonists.ini", "Colonists v2",

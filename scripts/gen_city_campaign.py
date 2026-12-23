@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Generate the original maps shared by the three city campaigns and legacy saves.
 
-Stable file IDs in data/maps/singleplayer/DCITY_M01.INI .. DCITY_M16.INI alternate between:
+Stable file IDs in data/maps/singleplayer/DCITY_M01.INI .. DCITY_M16.INI, the original campaign,
+alternate between (DCITY_M17.INI, added later, is also a Build from Scratch map):
   - Odd missions:  Build from Scratch (all houses start with 1 Construction Yard + 5000 credits;
                    natural terrain with 5-10% mountains, 30-40% sand, low spice, and buildable rock)
   - Even missions: Street Fight (dense pre-built SimCity-balanced urban districts flush against
@@ -152,6 +153,7 @@ class MissionSpec:
     briefing: str
     win: str
     lose: str
+    enemies: Tuple[str, ...] = ()  # default: the first houses in ENEMY_ORDER
 
 
 MISSIONS: List[MissionSpec] = [
@@ -171,10 +173,10 @@ MISSIONS: List[MissionSpec] = [
     ),
     MissionSpec(
         3, "Three-Way Foothold", "build", 96, 3, 6, 5, 0xDC03,
-        "Harkonnen and Ordos have deployed on neighbouring shelves. Build your city from scratch, "
-        "secure the central ridges, and destroy both hostile houses.",
+        "Harkonnen and Ordos have deployed on neighbouring shelves, and they are at war with each other "
+        "as well as with you. Build your city from scratch, secure the central ridges, and outlast them both.",
         "Both enemy footholds are cleared.",
-        "The Harkonnen-Ordos assault overwhelmed your city.",
+        "Your foothold was lost to a rival house.",
     ),
     MissionSpec(
         4, "Three Districts", "street_fight", 48, 3, 9, 4, 0xDC04,
@@ -200,9 +202,9 @@ MISSIONS: List[MissionSpec] = [
     MissionSpec(
         7, "Five Strongholds", "build", 160, 5, 8, 3, 0xDC07,
         "Three enemy houses including the Emperor's Sardaukar have landed across this expanse. "
-        "Build from scratch on the rock shelves and crush all three rivals.",
+        "They are at war with each other too: build up with your ally, then finish them one at a time.",
         "Every enemy stronghold has fallen.",
-        "The combined enemy forces destroyed your base.",
+        "The rival armies destroyed your base.",
     ),
     MissionSpec(
         8, "Urban Encirclement", "street_fight", 96, 5, 9, 5, 0xDC08,
@@ -267,14 +269,25 @@ MISSIONS: List[MissionSpec] = [
         "Arrakeen is yours. No house remains to challenge Atreides.",
         "Arrakeen fell around you.",
     ),
+    MissionSpec(
+        17, "The Ordos Claim", "build", 96, 2, 5, 6, 0xDC11,
+        "House Ordos has staked a claim across the basin. You have more room to build than you did "
+        "at the outpost, so raise a larger city and drive them out.",
+        "The Ordos claim is void. The basin is yours.",
+        "The Ordos bought the basin with your blood.",
+        enemies=("Ordos",),
+    ),
 ]
 
 # Computer houses on Atreides' team per mission: uneven sides, a smaller Atreides share as the
 # campaign hardens (M15/M16 are 1v7). The rest are enemies.
 ALLIES: Dict[int, int] = {
     1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 1, 8: 1,
-    9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 0, 16: 1,
+    9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 0, 16: 1, 17: 0,
 }
+
+# Missions whose enemies also fight each other.
+RIVAL_ENEMIES = {3, 7}
 
 # Build-mission enemy starting credits: late open maps otherwise let Atreides outgrow them.
 BUILD_ENEMY_CREDITS: Dict[int, int] = {}
@@ -565,7 +578,7 @@ def ring_start_positions(size: int, players: int) -> List[Tuple[int, int]]:
 def build_scratch_mission(spec: MissionSpec) -> str:
     size = spec.size
     rng = Rng(spec.seed)
-    houses = [PLAYER_HOUSE] + ENEMY_ORDER[: spec.players - 1]
+    houses = [PLAYER_HOUSE, *(spec.enemies or ENEMY_ORDER[: spec.players - 1])]
     starts = ring_start_positions(size, spec.players)
 
     grid = [[SAND for _ in range(size)] for _ in range(size)]
@@ -1262,8 +1275,9 @@ def render_ini(
         lines.append(f"{y:03d}={''.join(row)}")
     lines.append("")
 
-    for h in houses:
-        brain = "Human" if h == PLAYER_HOUSE else "Team1" if h in allies else "Team2"
+    for i, h in enumerate(houses, 1):
+        brain = ("Human" if h == PLAYER_HOUSE else "Team1" if h in allies
+                 else f"Team{i}" if spec.number in RIVAL_ENEMIES else "Team2")
         lines.extend([
             f"[{h}]",
             "Quota=0",
