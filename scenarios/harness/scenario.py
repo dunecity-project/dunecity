@@ -900,7 +900,7 @@ def main():
             'dunecity_campaign': ('dunecity-campaign-probe.inc', 'runDuneCityCampaignProbe'),
             'menu_skin_modern': ('menu-skin-probe.inc', 'runMenuSkinProbe'),
         }[args.scenario]
-        feature(build, out, include, entry, skin=0 if args.scenario == 'menu_skin_modern' else 3)
+        feature(build, out, include, entry, skin=None if args.scenario == 'menu_skin_modern' else 3)
     elapsed = time.monotonic() - start
     result = dict(scenario=args.scenario, passed=True, seconds=round(elapsed, 3), output=str(out))
     (out / 'scenario-result.json').write_text(json.dumps(result) + '\n')

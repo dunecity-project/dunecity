@@ -18,6 +18,7 @@ extern "C" __attribute__((weak)) int SDL_UpperBlitScaled(SDL_Surface* src, const
     return real(src, srcRect, dst, dstRect);
 }
 
+// The profile saves no UI Skin, so this also proves that a new player starts on Modern.
 // The graphics manager has already loaded the Modern artwork when this runs.
 int runMenuSkinProbe() {
     if(!MenuTheme::isCinematic()) throw std::runtime_error("The Modern skin is not active");

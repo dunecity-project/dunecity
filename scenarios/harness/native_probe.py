@@ -103,9 +103,10 @@ def profile_env(out, mod='vanilla', *, headless=False, size=(640, 480), skin=3):
     profile = out / 'profile'
     profile.mkdir(parents=True, exist_ok=True)
     width, height = size
+    skin_line = '' if skin is None else f'UI Skin = {skin}\n'  # None: the game's own default
     (profile / 'Dune City.ini').write_text(
         f'[Video]\nPhysical Width = {width}\nPhysical Height = {height}\nWidth = {width}\nHeight = {height}\n'
-        f'UI Skin = {skin}\n'
+        f'{skin_line}'
         'Fullscreen = false\nPreferred Renderer = software\n[General]\nPlay Intro = false\n'
         f'Player Name = Scenario player\nCustom Game Mod = {mod}\n')
     env = dict(os.environ, DUNECITY_USERDIR=str(profile), SDL_VIDEODRIVER='dummy',

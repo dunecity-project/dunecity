@@ -16,8 +16,8 @@ struct UISkinChoice {
     const char* switchLabel;
 };
 inline constexpr std::array<UISkinChoice, 3> uiSkins{{
-    {3, "Classic", "Switch to Classic"},
     {0, "Modern", "Switch to Modern"},
+    {3, "Classic", "Switch to Classic"},
     {2, "Dune Legacy Classic", "Switch to Dune Legacy Classic"},
 }};
 
