@@ -356,15 +356,12 @@ OptionsMenu::OptionsMenu() : MenuBase()
     pages[1].addWidget(&uiSkinHBox, 32);
     pages[1].addWidget(VSpacer::create(6));
 
+#ifndef DUNECITY_MOBILE
     interfaceHBox.addWidget(Spacer::create(), 0.5);
     interfaceHBox.addWidget(optionLabel(_("Interface Size")), 190);
     const char* sizes[] = {"Large", "Medium", "Small", "Automatic", "Native (1:1)"};
     const int heights[] = {480, 600, 768, 0, INTERFACE_HEIGHT_NATIVE};
     for(int size = 0; size < 5; ++size) {
-#ifdef DUNECITY_MOBILE
-        // Phones and tablets need a fixed logical interface across surface changes.
-        if(size >= 3) continue;
-#endif
         interfaceSizeDropDownBox.addEntry(_(sizes[size]), heights[size]);
         if(heights[size] == settings.video.interfaceHeight) interfaceSizeDropDownBox.setSelectedItem(size);
     }
@@ -378,7 +375,7 @@ OptionsMenu::OptionsMenu() : MenuBase()
     aspectDropDownBox.setSelectedItem(settings.video.width * 3 > settings.video.height * 4 ? 1 : 0);
 #endif
     aspectDropDownBox.setOnSelectionChange(std::bind(&OptionsMenu::onChangeOption, this, std::placeholders::_1));
-#if defined(DUNECITY_MOBILE) || defined(__EMSCRIPTEN__)
+#ifdef __EMSCRIPTEN__
     interfaceHBox.addWidget(optionLabel(_("Shape")), 80);
     interfaceHBox.addWidget(&aspectDropDownBox, 80);
 #else
@@ -387,6 +384,7 @@ OptionsMenu::OptionsMenu() : MenuBase()
     interfaceHBox.addWidget(Spacer::create(), 0.5);
     pages[1].addWidget(&interfaceHBox, 32);
     pages[1].addWidget(VSpacer::create(6));
+#endif
 
     scrollHBox.addWidget(Spacer::create(), 0.5);
     scrollHBox.addWidget(optionLabel(_("Scroll Speed")), 190);
@@ -617,8 +615,10 @@ void OptionsMenu::onChangeOption(bool bInteractive) {
     bChanged |= settings.general.formationMoves != formationMovesCheckbox.isChecked();
     bChanged |= settings.general.diagnosticLogs != diagnosticLogsCheckbox.isChecked();
     bChanged |= settings.general.aiDecisionLog != aiDecisionLogCheckbox.isChecked();
+#ifndef DUNECITY_MOBILE
     bChanged |= settings.video.interfaceHeight != interfaceSizeDropDownBox.getSelectedEntryIntData();
-#if defined(DUNECITY_MOBILE) || defined(__EMSCRIPTEN__)
+#endif
+#ifdef __EMSCRIPTEN__
     bChanged |= (settings.video.width * 3 > settings.video.height * 4) != (aspectDropDownBox.getSelectedEntryIntData() == 1);
 #endif
     bChanged |= (settings.general.playIntro != introCheckbox.isChecked());
@@ -726,18 +726,15 @@ void OptionsMenu::onOptionsOK() {
         return;
     }
     
+#ifndef DUNECITY_MOBILE
     settings.video.interfaceHeight = interfaceSizeDropDownBox.getSelectedEntryIntData();
 
-#if defined(DUNECITY_MOBILE) || defined(__EMSCRIPTEN__)
-    const bool widescreen = aspectDropDownBox.getSelectedEntryIntData() == 1;
 #ifdef __EMSCRIPTEN__
+    const bool widescreen = aspectDropDownBox.getSelectedEntryIntData() == 1;
     // The backing surface takes the chosen shape before the interface size is
     // derived from it.
     settings.video.physicalWidth = interfaceWidthForHeight(settings.video.physicalHeight, widescreen);
 #endif
-#endif
-
-#ifndef DUNECITY_MOBILE
     // The interface size decides how much the chosen resolution is enlarged:
     // Native keeps it 1:1, Automatic applies the enlargement factor, a preset
     // takes the shape of the window. setVideoMode() derives the same size from
@@ -751,8 +748,8 @@ void OptionsMenu::onOptionsOK() {
     }
 #endif
 
-#if defined(DUNECITY_MOBILE) || defined(__EMSCRIPTEN__)
-    // A fixed preset keeps its exact 4:3 or 16:9 width on the platforms where
+#ifdef __EMSCRIPTEN__
+    // A fixed preset keeps its exact 4:3 or 16:9 width in the browser, where
     // the player chooses the screen shape.
     if(settings.video.interfaceHeight > 0) {
         settings.video.width = interfaceWidthForHeight(settings.video.interfaceHeight, widescreen);

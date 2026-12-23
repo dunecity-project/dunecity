@@ -22,7 +22,11 @@
 class FormationBar : public StaticContainer {
 public:
     static constexpr int kChoices = 1 + FormationPlanner::kShapeCount;
-    static constexpr int kPitch = 22;
+    static constexpr int kWidth = 110;  ///< The unit panel's inner width: a wider row is cut off
+    static constexpr int kGap = 1;
+    static constexpr int kPitch = (kWidth + kGap) / kChoices;
+    static constexpr int kButtonWidth = kPitch - kGap;
+    static constexpr int kButtonHeight = 20;
 
     FormationBar() {
         enableResizing(true, false);
@@ -35,7 +39,7 @@ public:
                 currentGame->chooseFormation(choice > 0, choice > 0 ? static_cast<int>(FormationPlanner::shapeAt(choice - 1))
                                                                   : settings.general.formationShape);
             });
-            addWidget(&button, Point(choice * kPitch, 0), Point(kPitch - 2, kPitch - 2));
+            addWidget(&button, Point(choice * kPitch, 0), Point(kButtonWidth, kButtonHeight));
         }
     }
 
@@ -46,7 +50,7 @@ public:
     }
 
     Point getMinimumSize() const override {
-        return Point(kChoices * kPitch, shown ? kPitch : 0);
+        return Point(kWidth, shown ? kButtonHeight + 2 : 0);
     }
 
     /// Shows or hides the row and holds down the current choice.
@@ -62,21 +66,21 @@ public:
     }
 
 private:
-    /// The dots of a choice's symbol (20x20, the formation seen from above, its front at the top).
+    /// The dots of a choice's symbol (the size of its button, the formation seen from above, its front at the top).
     static std::vector<SDL_Point> iconDots(int choice) {
-        if(choice <= 0) return {{3,4},{12,2},{7,9},{15,10},{3,15},{11,15}};                  // off: scattered
+        if(choice <= 0) return {{2,3},{9,1},{5,7},{11,9},{2,13},{8,14}};                     // off: scattered
         switch(FormationPlanner::shapeAt(choice - 1)) {
-            case FormationPlanner::Shape::Pincer:    return {{0,4},{4,4},{0,9},{4,9},{13,4},{17,4},{13,9},{17,9}};
-            case FormationPlanner::Shape::Column:    return {{6,1},{11,1},{6,6},{11,6},{6,11},{11,11},{6,16},{11,16}};
-            case FormationPlanner::Shape::Staggered: return {{1,2},{9,2},{17,2},{5,9},{13,9},{1,16},{9,16},{17,16}};
-            case FormationPlanner::Shape::Echelon:   return {{1,2},{5,5},{9,8},{13,11},{17,14}};
+            case FormationPlanner::Shape::Pincer:    return {{1,2},{1,7},{1,12},{12,2},{12,7},{12,12}};
+            case FormationPlanner::Shape::Column:    return {{4,1},{9,1},{4,6},{9,6},{4,11},{9,11},{4,16},{9,16}};
+            case FormationPlanner::Shape::Staggered: return {{1,2},{7,2},{13,2},{4,9},{10,9},{1,16},{7,16},{13,16}};
+            case FormationPlanner::Shape::Echelon:   return {{0,2},{3,5},{6,8},{9,11},{12,14}};
             case FormationPlanner::Shape::Box:
-            default:                                 return {{4,4},{9,4},{14,4},{4,9},{9,9},{14,9},{4,14},{9,14},{14,14}};
+            default:                                 return {{2,4},{7,4},{12,4},{2,9},{7,9},{12,9},{2,14},{7,14},{12,14}};
         }
     }
 
     static SDL_Surface* createIcon(int choice) {
-        SDL_Surface* icon = SDL_CreateRGBSurfaceWithFormat(0, 20, 20, 32, SDL_PIXELFORMAT_RGBA32);
+        SDL_Surface* icon = SDL_CreateRGBSurfaceWithFormat(0, kButtonWidth, kButtonHeight, 32, SDL_PIXELFORMAT_RGBA32);
         if(icon == nullptr) return nullptr;
         SDL_FillRect(icon, nullptr, SDL_MapRGBA(icon->format, 0, 0, 0, 0));
         for(const SDL_Point& dot : iconDots(choice)) {
