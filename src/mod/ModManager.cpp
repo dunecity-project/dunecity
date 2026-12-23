@@ -960,6 +960,11 @@ std::vector<ModInfo> ModManager::listMods() const {
             mods.push_back(getModInfo(entry));
         }
     }
+
+    // Keep Vanilla at the top of every mod selection list.
+    std::stable_partition(mods.begin(), mods.end(), [](const ModInfo& mod) {
+        return mod.name == VANILLA_MOD_NAME;
+    });
     
     SDL_Log("ModManager::listMods() - returning %zu mods", mods.size());
     return mods;

@@ -119,6 +119,8 @@ void SinglePlayerMenu::onCampaign() {
 }
 
 void SinglePlayerMenu::playCampaign(bool showLobby) {
+    // Classic Campaign opens on Vanilla by default; the player can still switch mods inside.
+    RandomSkirmish::activateMod("vanilla");
     runCampaign(showLobby, false);
 }
 

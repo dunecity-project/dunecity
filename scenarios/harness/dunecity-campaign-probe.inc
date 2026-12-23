@@ -6,6 +6,8 @@
 #include <FileClasses/LoadSavePNG.h>
 #include <Menu/CivWarsMenu.h>
 #include <Menu/HouseChoiceMenu.h>
+#include <Menu/RandomSkirmishMenu.h>
+#include <Menu/SinglePlayerMenu.h>
 #include <misc/draw_util.h>
 #include <structures/StructureBase.h>
 #include <set>
@@ -102,6 +104,31 @@ int runDuneCityCampaignProbe() {
         capture(menu, "metropolis");
         picker.handleMouseLeft(5, 5, true);
         capture(menu, "selector");
+    }
+    {
+        auto& mods = ModManager::instance();
+        const auto allMods = mods.listMods();
+        const auto choices = mods.listModChoices();
+        require(allMods.size() > 1 && allMods.front().name == "vanilla",
+                "Vanilla is not first in ModManager::listMods()");
+        require(choices.size() > 1 && choices.front().name == "vanilla",
+                "Vanilla is not first in ModManager::listModChoices()");
+
+        SDL_Event back{};
+        back.type = SDL_KEYDOWN;
+        back.key.keysym.sym = SDLK_ESCAPE;
+        require(SDL_PushEvent(&back) == 1, "Could not queue Back for Classic Campaign");
+        SinglePlayerMenu::playCampaign();
+        require(mods.getActiveModName() == "vanilla" && !mods.isCityModeActive(),
+                "Classic Campaign did not default to Vanilla");
+
+        HouseChoiceMenu classic(false, false, false, false);
+        require(!classic.availableMods.empty() && classic.availableMods.front().name == "vanilla"
+                && classic.modDropDown.getSelectedIndex() == 0
+                && !classic.campaignSkinDropDown.isEnabled(),
+                "Classic Campaign menu did not open with Vanilla first and selected");
+
+        require(RandomSkirmish::activateMod(kMod), "Could not restore dunecity mod after Classic Campaign check");
     }
 
     std::set<std::string> maps;
