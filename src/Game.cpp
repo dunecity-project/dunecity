@@ -5410,8 +5410,8 @@ void Game::onSkipMission() {
     public:
         Confirmation() : Window(0, 0, getRendererWidth(), getRendererHeight()) {
             setTransparentBackground(true);
-            openWindow(QstBox::create(_("Skip this mission and continue to the next level?\n(Skipped missions do not count as a victory.)"),
-                                     _("Skip mission"), _("Cancel"), QSTBOX_BUTTON2));
+            openWindow(QstBox::create(_("Skip this level and continue to the next one?\n(Skipped levels do not count as a victory.)"),
+                                     _("Skip level"), _("Cancel"), QSTBOX_BUTTON2));
         }
         void onChildWindowClose(Window* child) override {
             const auto* question = dynamic_cast<QstBox*>(child);

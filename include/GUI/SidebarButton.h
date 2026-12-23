@@ -81,6 +81,10 @@ public:
     void setPicture(SDL_Texture* texture) { picture = texture; }
     /// Red: this button destroys or abandons something.
     void setDanger(bool isDanger) { change(danger, isDanger); }
+    /// Drawn like a disabled button, but it still answers a click with the reason.
+    void setDimmed(bool isDimmed) { dimmed = isDimmed; }
+    /// A bar along the upper edge while the button's work is running; 0 to 1, negative for none.
+    void setProgress(float fraction) { progress = fraction; }
 
     Point getMinimumSize() const override { return Point(16, 16); }
     void resize(Point newSize) override { resize(newSize.x, newSize.y); }
@@ -126,7 +130,15 @@ public:
             }
             if(!badge.empty()) drawPlate(badgeTexture, badge, 11, position.x + getSize().x - 2, position.y + 2, 1, 0);
         }
-        if(!isEnabled()) {
+        if(progress >= 0.0f) {
+            // Above the icon and the caption, never across them.
+            const int room = getSize().x - 2;
+            SDL_Rect track{position.x + 1, position.y + 1, room, 3};
+            SDL_Rect done{track.x, track.y, int(room * std::min(progress, 1.0f)), track.h};
+            renderFillRect(renderer, &track, COLOR_RGB(24, 16, 12));
+            if(done.w > 0) renderFillRect(renderer, &done, COLOR_RGB(255, 211, 116));
+        }
+        if(!isEnabled() || dimmed) {
             SDL_Rect face{position.x, position.y, getSize().x, getSize().y};
             renderFillRect(renderer, &face, COLOR_RGBA(0, 0, 0, 120));
         }
@@ -255,6 +267,8 @@ private:
     Layout layout = Layout::IconAbove;
     int fontSize = kFontSize;
     bool danger = false;
+    bool dimmed = false;
+    float progress = -1.0f;
     SDL_Texture* picture = nullptr;
     sdl2::texture_ptr badgeTexture;
     sdl2::texture_ptr overlayTexture;

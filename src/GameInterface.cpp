@@ -262,8 +262,8 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
                                                                         pLocalHouse->isAutoRepairEnabled() ? 0u : 1u));
             });
     addTile(upgradeAllButton, Icon::RepairAndUpgrade, _("Upgrade"),
-            _("Repair & upgrade all: switch automatic repair on and start every upgrade your credits cover, cheapest first."),
-            false, [this]() { repairAndUpgradeAll(); });
+            "", // updateUpgradeButton
+            true, [this]() { repairAndUpgradeAll(); });
     // The house's AI partner's role; only a house with a QuantBot partner gets it (docs/ai-roles.md).
     addTile(aiRoleButton, Icon::AiPartner, aiRoleLabel(AIRole::Fighter),
             _("AI behaviour: what your AI partner does. Click to switch: None, Build (economy only), Fight (army only), Both."),
@@ -272,10 +272,10 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
                     currentGame->getCommandManager().addCommand(Command(pLocalPlayer->getPlayerID(),
                         CMD_AI_SUPPORT_ROLE, static_cast<Uint32>(nextAiRole(partner->getRole()))));
             });
-    addTile(skipMissionButton, Icon::Skip, _("Skip"),
-            _("Skip this mission and continue to the next level (confirmation required)."),
+    addTile(skipMissionButton, Icon::Skip, _("Skip level"),
+            _("Skip this level and continue to the next one (asks first)."),
             false, std::bind(&Game::onSkipMission, currentGame));
-    skipMissionButton.setDanger(true);
+    skipMissionButton.setLayout(SidebarButton::Layout::IconBeside);
 
     addTile(movementPathsButton, Icon::Paths, _("Paths"), UnitCommandTooltips::movementPaths(),
             true, []() { currentGame->toggleMovementPaths(); });
@@ -312,7 +312,7 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     addTile(chemicalCarryallSelectButton, Icon::None, _("Chem."), _("Select all chemical carryalls"),
             false, std::bind(&Game::selectAllChemicalCarryalls, currentGame));
 
-    toolTiles = {&bulldozeButton, &repairAllButton, &upgradeAllButton, &aiRoleButton, &skipMissionButton,
+    toolTiles = {&bulldozeButton, &repairAllButton, &upgradeAllButton, &aiRoleButton,
                  &movementPathsButton, &landValueOverlayButton, &crimeOverlayButton, &pollutionOverlayButton};
     for(std::size_t i = 0; i < builderButtons.size(); ++i) placeTiles[i] = &builderButtons[i];
     placeTiles[builderButtons.size()] = &ornithopterSelectButton;
@@ -471,7 +471,8 @@ void GameInterface::updateSidebar() {
     crimeOverlayButton.setToggleState(overlay == DuneCity::CityOverlayMode::CrimeRate);
     pollutionOverlayButton.setToggleState(overlay == DuneCity::CityOverlayMode::Pollution);
 
-    if(nothingSelected) refreshAircraftCounts();
+    if(nothingSelected) refreshSidebarCounts();
+    if(commands) updateUpgradeButton();
     const HOUSETYPE pictureHouse = pLocalHouse ? static_cast<HOUSETYPE>(pLocalHouse->getHouseID())
                                                : static_cast<HOUSETYPE>(currentGame->getInterfaceHouseID());
     const auto updatePlace = [&](SidebarButton& button, int itemID, int count) {
@@ -492,17 +493,23 @@ void GameInterface::updateSidebar() {
 void GameInterface::layoutSidebar() {
     // Moving a button rebuilds its textures: only when another set of them shows.
     Uint32 shown = 0;
-    std::array<std::vector<SidebarButton*>, 3> groups;  // tools, views, places
+    std::array<std::vector<SidebarButton*>, 4> groups;  // tools, skip level, views, places
+    constexpr std::size_t kSkip = 1, kPlaces = 3;
     int bit = 0;
     for(std::size_t i = 0; i < toolTiles.size(); ++i, ++bit) {
         if(!toolTiles[i]->isVisible()) continue;
         shown |= 1u << bit;
-        groups[i < 5 ? 0 : 1].push_back(toolTiles[i]);
+        groups[i < 4 ? 0 : 2].push_back(toolTiles[i]);
     }
+    if(skipMissionButton.isVisible()) {
+        shown |= 1u << bit;
+        groups[kSkip].push_back(&skipMissionButton);
+    }
+    ++bit;
     for(SidebarButton* tile : placeTiles) {
         if(tile->isVisible()) {
             shown |= 1u << bit;
-            groups[2].push_back(tile);
+            groups[kPlaces].push_back(tile);
         }
         ++bit;
     }
@@ -511,8 +518,9 @@ void GameInterface::layoutSidebar() {
 
     const auto groupHeight = [&](std::size_t group, const SidebarDensity& density) {
         const int count = static_cast<int>(groups[group].size());
-        return group == 2 ? SidebarGrid::height(count, density.pictureColumns, density.pictureRow)
-                          : SidebarGrid::height(count, density.iconColumns, density.iconRow);
+        if(group == kSkip) return SidebarGrid::kStanceRow;
+        return group == kPlaces ? SidebarGrid::height(count, density.pictureColumns, density.pictureRow)
+                                : SidebarGrid::height(count, density.iconColumns, density.iconRow);
     };
     const int available = getRendererHeight() - 2 - kSidebarTop;
     const SidebarDensity* density = std::begin(kSidebarDensities);
@@ -525,8 +533,10 @@ void GameInterface::layoutSidebar() {
     const int left = getRendererWidth() - sideBar.getSize().x + 24;
     int top = kSidebarTop;
     for(std::size_t group = 0; group < groups.size(); ++group) {
-        const bool places = group == 2;
-        for(std::size_t i = 0; i < groups[group].size(); ++i) {
+        const bool places = group == kPlaces;
+        if(group == kSkip && !groups[group].empty())   // one full-width row: its caption never gives way
+            windowWidget.setWidgetGeometry(&skipMissionButton, Point(left, top), Point(SidebarGrid::kWidth, SidebarGrid::kStanceRow));
+        else for(std::size_t i = 0; i < groups[group].size(); ++i) {
             const SDL_Rect place = places ? SidebarGrid::cell(static_cast<int>(i), density->pictureColumns, density->pictureRow)
                                           : SidebarGrid::cell(static_cast<int>(i), density->iconColumns, density->iconRow);
             groups[group][i]->setLayout(places ? density->pictureLayout : density->iconLayout);
@@ -536,47 +546,81 @@ void GameInterface::layoutSidebar() {
     }
 }
 
-void GameInterface::refreshAircraftCounts() {
-    if(aircraftCountCycle == currentGame->getGameCycleCount() && aircraftCountHouse == pLocalHouse) return;
-    aircraftCountCycle = currentGame->getGameCycleCount();
-    aircraftCountHouse = pLocalHouse;
+void GameInterface::refreshSidebarCounts() {
+    if(sidebarCountCycle == currentGame->getGameCycleCount() && sidebarCountHouse == pLocalHouse) return;
+    sidebarCountCycle = currentGame->getGameCycleCount();
+    sidebarCountHouse = pLocalHouse;
     ornithopterCount = chemicalCarryallCount = 0;
     for(const auto* unit : unitList) {
         if(!currentGame->canControlHouse(unit->getOwner()) || !unit->isRespondable()) continue;
         if(isOrnithopterUnit(unit->getItemID())) ++ornithopterCount;
         else if(unit->getItemID() == Unit_ChemicalCarryall) ++chemicalCarryallCount;
     }
+
+    // Every own builder the house's technology lets upgrade that is not upgrading already
+    // (BuilderBase::canStartUpgrade, which the command checks again when it runs).
+    pendingUpgrades.clear();
+    runningUpgrades = 0;
+    float paid = 0.0f, price = 0.0f;
+    if(pLocalHouse) {
+        for(const StructureBase* structure : structureList) {
+            if(structure->getOwner() != pLocalHouse || !structure->isABuilder()) continue;
+            const auto* builder = static_cast<const BuilderBase*>(structure);
+            if(builder->isUpgrading()) {
+                ++runningUpgrades;
+                paid += builder->getUpgradeProgress().toFloat();
+                price += builder->getUpgradeCost();
+            } else if(builder->isAllowedToUpgrade()) {
+                pendingUpgrades.emplace_back(builder->getUpgradeCost(), builder->getObjectID());
+            }
+        }
+    }
+    std::sort(pendingUpgrades.begin(), pendingUpgrades.end());
+    upgradeProgress = price > 0.0f ? paid / price : 0.0f;
+}
+
+void GameInterface::updateUpgradeButton() {
+    // Lit with a progress bar while upgrades run, dimmed while a click could not start one.
+    const bool affordable = !pendingUpgrades.empty() && pLocalHouse && pendingUpgrades.front().first <= pLocalHouse->getCredits();
+    upgradeAllButton.setToggleState(runningUpgrades > 0);
+    upgradeAllButton.setProgress(runningUpgrades > 0 ? upgradeProgress : -1.0f);
+    upgradeAllButton.setDimmed(runningUpgrades == 0 && !affordable);
+
+    std::string tooltip;
+    if(runningUpgrades > 0) tooltip = fmt::sprintf(_("Upgrades running: %d. Ready to start: %d."), runningUpgrades, static_cast<int>(pendingUpgrades.size()));
+    else if(pendingUpgrades.empty()) tooltip = _("Upgrade all: none of your buildings has an upgrade available.");
+    else if(!affordable) tooltip = fmt::sprintf(_("Upgrade all: not enough credits, the cheapest upgrade costs %d."), pendingUpgrades.front().first);
+    else tooltip = _("Repair & upgrade all: switch automatic repair on and start every upgrade your credits cover, cheapest first.");
+    if(tooltip == upgradeTooltip) return;   // setting one renders it
+    upgradeTooltip = tooltip;
+    upgradeAllButton.setTooltipText(tooltip);
 }
 
 void GameInterface::repairAndUpgradeAll() {
     if(!pLocalHouse || !pLocalPlayer || currentGame->isObserving()) return;
+    refreshSidebarCounts();
+    int credits = pLocalHouse->getCredits();
+    if(pendingUpgrades.empty() || pendingUpgrades.front().first > credits) {
+        currentGame->addUrgentMessageToNewsTicker(!pendingUpgrades.empty()
+            ? fmt::sprintf(_("Not enough credits: upgrade costs %d"), pendingUpgrades.front().first)
+            : runningUpgrades > 0 ? _("Already upgrading") : _("Nothing to upgrade"));
+        return;
+    }
     auto& commands = currentGame->getCommandManager();
     const Uint8 player = pLocalPlayer->getPlayerID();
     if(!pLocalHouse->isAutoRepairEnabled()) commands.addCommand(Command(player, CMD_HOUSE_AUTO_REPAIR, 1u));
-    // Every own builder the house's technology lets upgrade that is not upgrading already
-    // (BuilderBase::canStartUpgrade, which the command checks again when it runs).
-    std::vector<std::pair<int, Uint32>> upgrades;   // cost, builder
-    for(const StructureBase* structure : structureList) {
-        if(structure->getOwner() != pLocalHouse || !structure->isABuilder()) continue;
-        const auto* builder = static_cast<const BuilderBase*>(structure);
-        if(!builder->isUpgrading() && builder->isAllowedToUpgrade())
-            upgrades.emplace_back(builder->getUpgradeCost(), builder->getObjectID());
-    }
-    std::sort(upgrades.begin(), upgrades.end());
     // Cheapest first, while the balance covers every upgrade started so far: an upgrade is
     // paid over time, so starting more than the credits cover only leaves them paused.
-    int credits = pLocalHouse->getCredits();
     int started = 0;
-    for(const auto& [cost, builderID] : upgrades) {
+    for(const auto& [cost, builderID] : pendingUpgrades) {
         if(cost > credits) break;
         credits -= cost;
         commands.addCommand(Command(player, CMD_BUILDER_UPGRADE, builderID));
         ++started;
     }
-    const int eligible = static_cast<int>(upgrades.size());
-    currentGame->addUrgentMessageToNewsTicker(eligible == 0 ? _("Repair all on. Nothing to upgrade")
-        : fmt::sprintf(_("Repair all on. Upgrading %d of %d"), started, eligible)
-          + (started < eligible ? _(" (credits)") : ""));
+    const int eligible = static_cast<int>(pendingUpgrades.size());
+    currentGame->addUrgentMessageToNewsTicker(fmt::sprintf(_("Repair all on. Upgrading %d of %d"), started, eligible)
+        + (started < eligible ? _(" (credits)") : ""));
 }
 
 void GameInterface::draw(Point position) {

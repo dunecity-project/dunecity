@@ -30,6 +30,8 @@
 
 #include <array>
 #include <data.h>
+#include <string>
+#include <utility>
 #include <vector>
 #include <functional>
 #include <climits>
@@ -114,7 +116,9 @@ public:
     void toggleCityStatsOverlay() { showCityStatsOverlay = !showCityStatsOverlay; }
 
 private:
-    void refreshAircraftCounts();
+    /// Counts what the empty sidebar shows, once per game cycle: aircraft and upgrades.
+    void refreshSidebarCounts();
+    void updateUpgradeButton();
     void removeOldContainer();
     /// Disables the freshly created object panel while observing, so every panel type is
     /// read-only from one place. See the definition for why disabling the container is enough.
@@ -163,9 +167,9 @@ private:
     // The sidebar while nothing is selected. Tools first.
     SidebarButton       bulldozeButton;         ///< Opens and closes the Bulldoze cursor (BulldozeTool.h)
     SidebarButton       repairAllButton;        ///< The house's automatic repair
-    SidebarButton       upgradeAllButton;       ///< Automatic repair on, and every affordable upgrade
+    SidebarButton       upgradeAllButton;       ///< Automatic repair on, and every affordable upgrade; lit while upgrades run
     SidebarButton       aiRoleButton;           ///< The house's AI partner's role
-    SidebarButton       skipMissionButton;
+    SidebarButton       skipMissionButton;      ///< On a row of its own below the tools
     // Map views.
     SidebarButton       movementPathsButton;
     SidebarButton       landValueOverlayButton;
@@ -177,8 +181,13 @@ private:
     int                 ornithopterCount = 0;
     int                 chemicalCarryallCount = 0;
     bool                tornieFamilyPresentation = false;
-    Uint32              aircraftCountCycle = static_cast<Uint32>(-1);
-    const House*        aircraftCountHouse = nullptr;
+    /// The house's builders that can start an upgrade, cheapest first: cost, builder.
+    std::vector<std::pair<int, Uint32>> pendingUpgrades;
+    int                 runningUpgrades = 0;
+    float               upgradeProgress = 0.0f; ///< Of the running upgrades together, 0 to 1
+    std::string         upgradeTooltip;
+    Uint32              sidebarCountCycle = static_cast<Uint32>(-1);
+    const House*        sidebarCountHouse = nullptr;
     /// Builder types with a shortcut on the empty-selection sidebar, in build order. The
     /// Airport is no builder but sells city airplanes from its panel, and one Airport among
     /// thousands of city buildings is hard to find on the map (Stefan, 2026-11-23: "make airport
@@ -188,7 +197,7 @@ private:
         Structure_LightFactory, Structure_HeavyFactory, Structure_HighTechFactory,
         Structure_StarPort, Structure_ChaosFactory};
     std::array<SidebarButton, kBuilderShortcutTypes.size()> builderButtons; ///< Opens a builder's build menu
-    std::array<SidebarButton*, 9> toolTiles{};  ///< The five tools, then the four views
+    std::array<SidebarButton*, 8> toolTiles{};  ///< The four tools, then the four views
     std::array<SidebarButton*, kBuilderShortcutTypes.size() + 2> placeTiles{};
     Uint32              shownSidebarTiles = 0;  ///< One bit per tile layoutSidebar placed
 
