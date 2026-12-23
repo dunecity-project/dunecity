@@ -218,6 +218,8 @@ INIMapLoader::~INIMapLoader() {
 */
 void INIMapLoader::load() {
     checkFeatures();
+    const auto& init = pGame->getGameInitSettings();
+    if(init.isDuneCityCampaign()) DuneCityCampaign::applySettings(init.getFilename(), *inifile);
 
     loadMap();
     loadHouses();

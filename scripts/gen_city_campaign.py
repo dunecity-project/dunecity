@@ -181,9 +181,9 @@ MISSIONS: List[MissionSpec] = [
     MissionSpec(
         4, "Three Districts", "street_fight", 48, 3, 9, 4, 0xDC04,
         "Three dense city districts border one another across narrow streets. "
-        "Harkonnen and Ordos are as well funded as you and fight together.",
+        "Harkonnen and Ordos are as well funded as you, but they are also at war with each other.",
         "All three districts fly the Atreides banner.",
-        "Your district fell to the enemy coalition.",
+        "Your district fell to a rival house.",
     ),
     MissionSpec(
         5, "Basin Expansion", "build", 128, 4, 7, 4, 0xDC05,
@@ -195,7 +195,8 @@ MISSIONS: List[MissionSpec] = [
     MissionSpec(
         6, "Street Fight", "street_fight", 64, 4, 9, 5, 0xDC06,
         "Four mirrored cities fill every tile of the grid. "
-        "Harkonnen, Ordos and Fremen are all hostile - fight block by block and seize the Starports.",
+        "Harkonnen, Ordos and Fremen fight you and each other with almost empty treasuries. "
+        "Spend yours well, advance block by block and seize the Starports.",
         "The city grid is pacified under Atreides control.",
         "Enemy forces breached your core and destroyed your Construction Yard.",
     ),
@@ -209,13 +210,14 @@ MISSIONS: List[MissionSpec] = [
     MissionSpec(
         8, "Urban Encirclement", "street_fight", 96, 5, 9, 5, 0xDC08,
         "Five adjoining urban districts form a dense battleground ringed by desert ridges. "
-        "Three hostile cities surround your flank - hold your boulevards and push through each sector.",
+        "Three hostile cities surround your flank, and two of them are allied. They are short of money and "
+        "you are not - hold your boulevards and push through each sector.",
         "The encircled megacity has been conquered.",
         "Enemy armour collapsed your urban perimeter.",
     ),
     MissionSpec(
         9, "Six-House Scramble", "build", 192, 6, 9, 2, 0xDC09,
-        "Four enemy houses have established claims across this sector. "
+        "Four enemy houses have established claims across this sector, in two rival pairs. "
         "With full technology unlocked, out-build and out-fight every rival.",
         "Six-house supremacy achieved. Only Atreides remains.",
         "Your colony could not withstand four hostile houses.",
@@ -223,7 +225,8 @@ MISSIONS: List[MissionSpec] = [
     MissionSpec(
         10, "Metropolis Siege", "street_fight", 128, 6, 9, 6, 0xDC0A,
         "Six full cities stand locked together in a sprawling metropolis. "
-        "Four enemy houses will mobilize as soon as their grace period ends.",
+        "Three enemy houses have joined forces and a fourth fights alone. "
+        "All of them mobilize as soon as their grace period ends.",
         "The metropolis has fallen to House Atreides.",
         "Your sector was consumed by the siege.",
     ),
@@ -237,7 +240,8 @@ MISSIONS: List[MissionSpec] = [
     MissionSpec(
         12, "Megacity War", "street_fight", 192, 7, 9, 6, 0xDC0C,
         "Seven full urban fortresses lock horns across this theatre. "
-        "Fight through dense streets and flanking desert passes to topple all five enemies.",
+        "Three enemies hold one alliance and two hold another. "
+        "Fight through dense streets and flanking desert passes to topple all five.",
         "The megacity belongs to House Atreides.",
         "Five hostile cities ground down your defences.",
     ),
@@ -251,7 +255,7 @@ MISSIONS: List[MissionSpec] = [
     MissionSpec(
         14, "Imperial Street Fight", "street_fight", 256, 8, 9, 7, 0xDC0E,
         "The final reckoning: eight complete cities packed into an imperial megacity across 256x256. "
-        "Defeat all six hostile houses to claim total victory over Arrakis.",
+        "Your six enemies stand in two alliances of three. Defeat them all to claim total victory over Arrakis.",
         "All six enemy houses have fallen. Arrakis belongs to House Atreides!",
         "The imperial megacity claimed your army.",
     ),
@@ -265,7 +269,8 @@ MISSIONS: List[MissionSpec] = [
     MissionSpec(
         16, "Siege of Arrakeen", "street_fight", 256, 8, 9, 7, 0xDC10,
         "Arrakeen itself is the battlefield: you and one ally hold two districts against six. "
-        "Survive the grace period, then break the coalition street by street.",
+        "Four of them fight as one and the other two have their own pact. "
+        "Survive the grace period, then break both alliances street by street.",
         "Arrakeen is yours. No house remains to challenge Atreides.",
         "Arrakeen fell around you.",
     ),
@@ -286,15 +291,19 @@ ALLIES: Dict[int, int] = {
     9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 0, 16: 1, 17: 0,
 }
 
-# Missions whose enemies also fight each other.
-RIVAL_ENEMIES = {3, 7}
+# How many enemies share each alliance; 1 means every enemy fights every other one. Missions not
+# listed face one alliance of all enemies.
+ENEMY_ALLIANCE_SIZE: Dict[int, int] = {3: 1, 4: 1, 6: 1, 7: 1, 8: 2, 9: 2, 10: 3, 12: 3, 14: 3, 16: 4}
+
+# Street fights whose equal treasuries let the first enemy push win: (player, each enemy).
+STREET_CREDITS: Dict[int, Tuple[int, int]] = {6: (10000, 1000), 8: (20000, 1000)}
 
 # Build-mission enemy starting credits: late open maps otherwise let Atreides outgrow them.
 BUILD_ENEMY_CREDITS: Dict[int, int] = {}
 
-# Street Fights whose enemies keep the full district. M06 (1v3) and M16 (2v6) keep the weakened one:
-# with full districts Brutal lost them even to Easiest.
-FULL_ENEMY_DISTRICTS = {2, 4, 8, 10, 12, 14}
+# Street Fights whose enemies keep the full district. The rest get the weakened one, or the first
+# enemy push ends the game before the player can answer it.
+FULL_ENEMY_DISTRICTS = {4, 14, 16}
 
 
 # ---------------------------------------------------------------------------
@@ -1199,7 +1208,8 @@ def build_street_fight_mission(spec: MissionSpec) -> str:
         spec=spec,
         grid=grid,
         houses=houses,
-        credits_by_house={h: 5000 for h in houses},
+        credits_by_house={h: 5000 if h in friends and h != PLAYER_HOUSE
+                          else STREET_CREDITS.get(spec.number, (5000, 5000))[h != PLAYER_HOUSE] for h in houses},
         allies=friends[1:],
         structures=all_structs,
         roads=all_roads,
@@ -1275,9 +1285,11 @@ def render_ini(
         lines.append(f"{y:03d}={''.join(row)}")
     lines.append("")
 
+    alliance = ENEMY_ALLIANCE_SIZE.get(spec.number)
     for i, h in enumerate(houses, 1):
+        nth_enemy = i - 2 - len(allies)
         brain = ("Human" if h == PLAYER_HOUSE else "Team1" if h in allies
-                 else f"Team{i}" if spec.number in RIVAL_ENEMIES else "Team2")
+                 else f"Team{i - nth_enemy % alliance}" if alliance else "Team2")
         lines.extend([
             f"[{h}]",
             "Quota=0",

@@ -14,7 +14,9 @@
 #include <players/HumanPlayer.h>
 #include <sand.h>
 
+#include <algorithm>
 #include <array>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -41,15 +43,17 @@ int runDuneCityCampaignProbe() {
     using namespace DuneCityCampaign;
     struct Start {
         int size, players, allies;
+        int alliance; // Largest enemy alliance; 1 means every enemy fights every other one.
         int position = -1; // Original map tile occupied by the player's yard or MCV.
+        int credits = 0, enemyCredits = 0, grace = 0; // Checked where the campaign tunes them.
     };
     constexpr Start starts[][9] = {
-        {{64,2,0}, {96,2,0}, {96,3,0}, {160,5,1}, {384,4,0,3472}, {192,6,1},
-         {256,6,0,7368}, {256,8,0,25608}, {384,8,0,63355}},
-        {{32,2,0}, {192,2,0,26257}, {48,3,0}, {64,4,0}, {192,4,0,1366}, {96,5,1},
-         {192,7,1}, {256,8,1}, {256,8,1}},
-        {{128,2,0,3863}, {256,2,0,1799}, {128,3,0,8593}, {128,4,0,128}, {192,4,0,34950},
-         {128,6,1}, {224,7,1}, {256,8,1}, {256,8,0}}
+        {{64,2,0,1}, {96,2,0,1}, {96,3,0,1}, {160,5,1,1}, {384,4,0,1,3472}, {192,6,1,2},
+         {256,6,0,1,7368}, {256,8,0,1,25608}, {384,8,0,2,63355}},
+        {{32,2,0,1}, {192,2,0,1,26257,40000,5000,10}, {48,3,0,1}, {64,4,0,1,-1,10000,1000,5},
+         {192,4,0,1,1512}, {96,5,1,2,-1,20000,1000,5}, {192,7,1,3}, {256,8,1,3}, {256,8,1,4}},
+        {{128,2,0,1,3863,7000,5000,12}, {256,2,0,1,1799}, {128,3,0,1,8593,20000,5000,20}, {128,4,0,1,128},
+         {192,4,0,1,34950}, {128,6,1,3}, {224,7,1,5}, {256,8,1,6}, {256,8,0,7}}
     };
     auto options = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
     options.concreteRequired = false;
@@ -153,18 +157,30 @@ int runDuneCityCampaignProbe() {
             const auto* object = currentGameMap->getTile(start.position % start.size, start.position / start.size)->getGroundObject();
             require(object && object->getOwner() == atreides, init.getFilename() + ": wrong starting slot");
         }
-        if(generated) require(atreides->getCredits() == 5000, "Unexpected starting credits");
+        const int wantCredits = start.credits ? start.credits : generated ? 5000 : 0;
+        const int wantEnemyCredits = start.enemyCredits ? start.enemyCredits : generated ? 5000 : 0;
+        if(wantCredits) require(atreides->getCredits() == wantCredits, init.getFilename() + ": unexpected starting credits");
+        if(start.grace) require(game->getMissionObjectives().enemyFirstAttackCycle == MILLI2CYCLES(start.grace * 60 * 1000),
+                                init.getFilename() + ": unexpected first enemy attack");
         const int wantAllies = start.allies;
         int allies = 0;
+        std::map<int, int> alliances;
         for(int h = 0; h < NUM_HOUSES; ++h) {
             const House* house = game->getHouse(h);
             if(!house || house->isNatives()) continue;
             ++activeHouses;
             if(h != HOUSE_ATREIDES) {
-                if(house->getTeamID() == atreides->getTeamID()) ++allies;
-                if(generated) require(house->getCredits() == 5000, "Unexpected computer credits");
+                const bool ally = house->getTeamID() == atreides->getTeamID();
+                if(ally) ++allies;
+                else ++alliances[house->getTeamID()];
+                const int want = ally ? (generated ? 5000 : 0) : wantEnemyCredits;
+                if(want) require(house->getCredits() == want, init.getFilename() + ": unexpected computer credits");
             }
         }
+        int largestAlliance = 0;
+        for(const auto& [team, size] : alliances) largestAlliance = std::max(largestAlliance, size);
+        require(largestAlliance == start.alliance, init.getFilename() + ": largest enemy alliance is "
+                + std::to_string(largestAlliance) + ", expected " + std::to_string(start.alliance));
         require(allies == wantAllies,
                 "Mission " + std::to_string(mission) + " allies=" + std::to_string(allies)
                 + " expected=" + std::to_string(wantAllies));

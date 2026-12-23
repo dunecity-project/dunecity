@@ -63,7 +63,7 @@ constexpr Mission original[] = {
 
 // Fix the weakest opening on each imported map, rather than rolling a lobby slot.
 // For equal treasuries and forces, prefer less room to build around the yard or MCV.
-// Enemies per mission: 1, 1, 2, 3, 3, 4, 5, 7, 7. They are allied only in mission 6, and two of them in mission 9.
+// Enemies per mission: 1, 1, 2, 3, 3, 4, 5, 7, 7. They are rivals, except for two pairs in mission 6 and one pair in mission 9.
 constexpr Mission duneCity[] = {
     original[0], {"DCITY_M17.INI"}, original[2], original[6],
     {"4P - 384x384 - BigCityMap.ini", "BigCityMap v2",
@@ -77,24 +77,43 @@ constexpr Mission duneCity[] = {
      "Deploy your MCV on the eastern rim. Establish a tax base before you push inland. Two of the rival colonies have joined forces.", "player7"}
 };
 
+// An equal or richer enemy wins these openings, so the campaign gives the player a head start.
+constexpr Setting city[] = {
+    {"Player2", "Credits", "40000"}, {"Player1", "Credits", "5000"}, {"EVENTS", "FirstEnemyAttack", "10"}, {}
+};
+constexpr Setting metropolis[] = {
+    {"Player1", "Brain", "Team2"}, {"Player3", "Brain", "Team3"}, {"Player4", "Brain", "Team4"}, {}
+};
+constexpr Setting sihayaBasin[] = {
+    {"Harkonnen", "Credits", "5000"}, {"EVENTS", "FirstEnemyAttack", "12"}, {}
+};
+constexpr Setting habbanyaNarrows[] = {
+    {"Atreides", "Credits", "20000"}, {"Harkonnen", "Credits", "5000"}, {"Ordos", "Credits", "5000"},
+    {"EVENTS", "FirstEnemyAttack", "20"}, {}
+};
+
+// Enemies per mission: 1, 1, 2, 3, 3, 3, 5, 6, 6. Their largest alliance grows: rivals to mission 5, then 2, 3, 3, 4.
 constexpr Mission urban[] = {
     original[1],
     {"2P - 192x192 - City.ini", "City",
-     "You hold the southern city. Keep the factories running and break the northern defences before the enemy reaches your yard.", "player2"},
+     "You hold the southern city and the larger treasury. Keep the factories running and break the northern defences before the enemy can rebuild its funds.",
+     "player2", kMapDirectory, city},
     original[3], original[5],
     {"4P - 192x192 - Metropolis.ini", "Metropolis",
-     "The spice is gone. Your northwestern district is the smallest of four. Cut power to the enemy turret belts and open a road into the other cities.",
-     "player1", "maps/multiplayer"},
+     "The spice is gone. You hold the northeastern district, the largest of four, and the other three are at war with each other. Cut power to the enemy turret belts and open a road into their cities.",
+     "player2", "maps/multiplayer", metropolis},
     original[7], original[11], original[13], original[15]
 };
 
 constexpr Mission sprawl[] = {
     {"2P - 128x128 - Sihaya Basin.ini", "Sihaya Basin",
-     "Your shelf is full. Send your two MCVs to the islands of open rock and build a second town to challenge the Harkonnen."},
+     "Your shelf is full. Send your two MCVs to the islands of open rock and build a second town to challenge the Harkonnen.",
+     nullptr, kMapDirectory, sihayaBasin},
     {"2P - 256x256 - Twin Cities.ini", "Twin Cities",
      "Two cities stand at opposite ends of the desert. Expand beyond your walls and take the far corner.", "player1"},
     {"3P - 128x128 - Habbanya Narrows.ini", "Habbanya Narrows",
-     "Unpack your convoy at the Narrows. The Harkonnen and Ordos hold both approaches, but they are also at war with each other."},
+     "Unpack your convoy at the Narrows and spend your treasury on a yard and defences. The Harkonnen and Ordos hold both approaches, but they are also at war with each other.",
+     nullptr, kMapDirectory, habbanyaNarrows},
     {"4P - 128x128 - 4 corners.ini", "Four Corners",
      "Your two yards control the northwest. Defend the inner yard while you expand into the centre against three rivals.", "player1"},
     {"4P - 192x192 - BigCityLife.ini", "BigCityLife",
@@ -142,6 +161,12 @@ const Campaign* find(const std::string& filename) {
 const Mission* mapFor(const std::string& filename) {
     const auto* campaign = find(filename);
     return campaign ? &campaign->maps[number(filename) - 1] : nullptr;
+}
+
+void applySettings(const std::string& filename, INIFile& map) {
+    const auto* mission = mapFor(filename);
+    if(!mission || !mission->settings) return;
+    for(const Setting* s = mission->settings; s->section; ++s) map.setStringValue(s->section, s->key, s->value);
 }
 
 bool Campaign::available() const {

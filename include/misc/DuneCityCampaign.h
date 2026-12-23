@@ -6,11 +6,20 @@
 #include <string>
 #include <utility>
 
+class INIFile;
+
 namespace DuneCityCampaign {
 
 inline constexpr HOUSETYPE kHouse = HOUSE_ATREIDES;
 inline constexpr const char* kMod = "dunecity";
 inline constexpr const char* kMapDirectory = "maps/singleplayer";
+
+// A map value the campaign replaces, leaving the same map unchanged in custom games.
+struct Setting {
+    const char* section = nullptr;
+    const char* key = nullptr;
+    const char* value = nullptr;
+};
 
 struct Mission {
     const char* file;
@@ -19,6 +28,7 @@ struct Mission {
     const char* briefing = nullptr;
     const char* playerSection = nullptr;
     const char* directory = kMapDirectory;
+    const Setting* settings = nullptr; // Ends with an empty Setting.
 };
 
 // The saved scenario name is a stable campaign + mission key, not the map's display name.
@@ -39,6 +49,7 @@ extern const Campaign legacy;
 const Campaign* find(const std::string& filename);
 inline bool isCampaignFilename(const std::string& filename) { return find(filename) != nullptr; }
 const Mission* mapFor(const std::string& filename);
+void applySettings(const std::string& filename, INIFile& map);
 std::string missionName(const std::string& filename);
 
 /// The planet's regions taken by a win, as [first, last) indices in conquest order.

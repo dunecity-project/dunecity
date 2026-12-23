@@ -331,6 +331,7 @@ void HouseChoiceMenu::updateMissionDescription() {
     try {
         auto file = pFileManager->openCampaignFile(campaign.filename(mission));
         INIFile ini(file.get());
+        DuneCityCampaign::applySettings(campaign.filename(mission), ini);
         const auto& map = campaign.maps[mission - 1];
         name = map.title ? map.title : ini.getStringValue("BRIEFING", "Name", "");
         // The enemy AI's difficulty sets the enemy strength, and with it the first attack.
