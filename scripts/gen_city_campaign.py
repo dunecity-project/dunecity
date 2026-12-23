@@ -231,8 +231,8 @@ MISSIONS: List[MissionSpec] = [
         "Your sector was consumed by the siege.",
     ),
     MissionSpec(
-        11, "Seven Houses", "build", 224, 7, 9, 1, 0xDC0B,
-        "Five rival houses span this vast frontier. "
+        11, "Seven Houses", "build", 224, 7, 9, 8, 0xDB22,
+        "Five hostile houses span this vast frontier: three in one alliance, two in another. "
         "Expand onto outer rock shelves, scale your urban economy, and defeat every challenger.",
         "Five hostile houses have been swept from the frontier.",
         "The rival coalition overwhelmed your cities.",
@@ -246,9 +246,10 @@ MISSIONS: List[MissionSpec] = [
         "Five hostile cities ground down your defences.",
     ),
     MissionSpec(
-        13, "Arrakis Ascendant", "build", 256, 8, 9, 0, 0xDC0D,
+        13, "Arrakis Ascendant", "build", 256, 8, 9, 5, 0xDC0D,
         "Six hostile houses oppose you across an immense 256x256 desert expanse. "
-        "Build from scratch with zero grace period and conquer the entire sector.",
+        "Four of them fight as one and the other two have their own pact. "
+        "Build from scratch before they march, then conquer the entire sector.",
         "Six Great Houses defeated. Arrakis bows to Atreides.",
         "Your expedition was overwhelmed on the open sands.",
     ),
@@ -260,8 +261,8 @@ MISSIONS: List[MissionSpec] = [
         "The imperial megacity claimed your army.",
     ),
     MissionSpec(
-        15, "Last Stand of the Duke", "build", 256, 8, 9, 0, 0xDC0F,
-        "You stand alone. Seven hostile houses rise across the open desert. "
+        15, "Last Stand of the Duke", "build", 256, 8, 9, 5, 0xDC0F,
+        "You stand alone. Seven hostile houses rise across the open desert, and six of them have sworn a pact. "
         "Build fast, outgrow them, and hold until the Emperor's deadline.",
         "Seven houses broken against one. The desert remembers House Atreides.",
         "The coalition buried your last stand in the sand.",
@@ -293,7 +294,8 @@ ALLIES: Dict[int, int] = {
 
 # How many enemies share each alliance; 1 means every enemy fights every other one. Missions not
 # listed face one alliance of all enemies.
-ENEMY_ALLIANCE_SIZE: Dict[int, int] = {3: 1, 4: 1, 6: 1, 7: 1, 8: 2, 9: 2, 10: 3, 12: 3, 14: 3, 16: 4}
+ENEMY_ALLIANCE_SIZE: Dict[int, int] = {3: 1, 4: 1, 6: 1, 7: 1, 8: 2, 9: 2, 10: 3, 11: 3, 12: 3, 13: 4, 14: 3,
+                                   15: 6, 16: 4}
 
 # Street fights whose equal treasuries let the first enemy push win: (player, each enemy).
 STREET_CREDITS: Dict[int, Tuple[int, int]] = {2: (8000, 2000), 6: (10000, 1000), 8: (20000, 1000)}

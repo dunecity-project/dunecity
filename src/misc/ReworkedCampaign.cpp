@@ -61,20 +61,31 @@ constexpr Mission original[] = {
     {"DCITY_M13.INI"}, {"DCITY_M14.INI"}, {"DCITY_M15.INI"}, {"DCITY_M16.INI"}
 };
 
+// On these 384x384 maps the last enemies outlasted any lead, so matches never ended.
+constexpr Setting bigCityMap[] = {
+    {"Player2", "Credits", "12000"}, {"Player3", "Credits", "12000"}, {"Player4", "Credits", "12000"},
+    {"EVENTS", "FirstEnemyAttack", "10"}, {}
+};
+constexpr Setting newBeginning[] = {
+    {"BASIC", "WinFlags", "11"}, {"BASIC", "TimeOut", "120"}, {}
+};
+
 // Fix the weakest opening on each imported map, rather than rolling a lobby slot.
 // For equal treasuries and forces, prefer less room to build around the yard or MCV.
 // Enemies per mission: 1, 1, 2, 3, 3, 4, 5, 7, 7. They are rivals, except for two pairs in mission 6 and one pair in mission 9.
 constexpr Mission duneCity[] = {
     original[0], {"DCITY_M17.INI"}, original[2], original[6],
     {"4P - 384x384 - BigCityMap.ini", "BigCityMap v2",
-     "Your northern yard has four missile turrets and no power. Get them online before the other three houses cross the dunes.", "player1"},
+     "Your northern yard has four missile turrets and no power. Get them online before the other three houses cross the dunes.", "player1",
+     kMapDirectory, bigCityMap},
     original[8],
     {"Alkozeltser 4 Cities.ini", "Alkozeltser 4 Cities",
      "You inherit the smallest treasury. Defend your northern yards and build up while the five richer houses fight each other.", "rebels"},
     {"8P - 256x256 - Colonists.ini", "Colonists v2",
      "Your western shelf has little room for a city. Claim a second site before the other seven colonies close the gap.", "neutral"},
     {"4P - 384x384 - new beginning.ini", "New Beginning v3",
-     "Deploy your MCV on the eastern rim. Establish a tax base before you push inland. Two of the rival colonies have joined forces.", "player7"}
+     "Deploy your MCV on the eastern rim. Establish a tax base before you push inland. Two of the rival colonies have joined forces. After two hours the side with the largest city wins.",
+     "player7", kMapDirectory, newBeginning}
 };
 
 // An equal or richer enemy wins these openings, so the campaign gives the player a head start.
@@ -105,6 +116,12 @@ constexpr Mission urban[] = {
     original[7], original[11], original[13], original[15]
 };
 
+constexpr Setting fourCorners[] = {
+    {"Player2", "Credits", "10000"}, {"Player3", "Credits", "10000"}, {"Player4", "Credits", "10000"},
+    {"EVENTS", "FirstEnemyAttack", "10"}, {}
+};
+
+// Enemies per mission: 1, 1, 2, 3, 3, 4, 5, 6, 7. Their largest alliance grows: rivals to mission 5, then 3, 3, 4, 6.
 constexpr Mission sprawl[] = {
     {"2P - 128x128 - Sihaya Basin.ini", "Sihaya Basin",
      "Your shelf is full. Send your two MCVs to the islands of open rock and build a second town to challenge the Harkonnen.",
@@ -115,7 +132,8 @@ constexpr Mission sprawl[] = {
      "Unpack your convoy at the Narrows and spend your treasury on a yard and defences. The Harkonnen and Ordos hold both approaches, but they are also at war with each other.",
      nullptr, kMapDirectory, habbanyaNarrows},
     {"4P - 128x128 - 4 corners.ini", "Four Corners",
-     "Your two yards control the northwest. Defend the inner yard while you expand into the centre against three rivals.", "player1"},
+     "Your two yards control the northwest. Defend the inner yard while you expand into the centre against three rivals.", "player1",
+     kMapDirectory, fourCorners},
     {"4P - 192x192 - BigCityLife.ini", "BigCityLife",
      "Three rival cities lie beyond your southwestern district. Grow the tax base behind your turrets before sending armour across the desert.", "player2"},
     original[9], original[10], original[12], original[14]
