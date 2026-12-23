@@ -8,7 +8,6 @@
 #include <GUI/SymbolButton.h>
 #include <GUI/ObjectInterfaces/UnitCommandTooltips.h>
 
-#include <algorithm>
 #include <array>
 #include <vector>
 
@@ -22,7 +21,7 @@
 class FormationBar : public StaticContainer {
 public:
     static constexpr int kChoices = 1 + FormationPlanner::kShapeCount;
-    static constexpr int kWidth = 110;  ///< The unit panel's inner width: a wider row is cut off
+    static constexpr int kWidth = SIDEBARWIDTH - 25;
     static constexpr int kGap = 1;
     static constexpr int kPitch = (kWidth + kGap) / kChoices;
     static constexpr int kButtonWidth = kPitch - kGap;
@@ -49,20 +48,12 @@ public:
             ? 1 + FormationPlanner::positionOf(FormationPlanner::shapeFromId(settings.general.formationShape)) : 0;
     }
 
-    Point getMinimumSize() const override {
-        return Point(kWidth, shown ? kButtonHeight + 2 : 0);
-    }
+    Point getMinimumSize() const override { return Point(kWidth, kButtonHeight); }
 
-    /// Shows or hides the row and holds down the current choice.
-    void refresh(bool show) {
+    /// Holds down the current choice.
+    void refresh() {
         const int current = currentChoice();
         for(int choice = 0; choice < kChoices; ++choice) buttons[choice].setToggleState(choice == current);
-        setVisible(show);
-        if(show != shown) {
-            shown = show;
-            resize(std::max(getMinimumSize().x, getSize().x), getMinimumSize().y);
-            resizeAll();
-        }
     }
 
 private:
@@ -84,9 +75,9 @@ private:
         if(icon == nullptr) return nullptr;
         SDL_FillRect(icon, nullptr, SDL_MapRGBA(icon->format, 0, 0, 0, 0));
         for(const SDL_Point& dot : iconDots(choice)) {
-            const SDL_Rect shadow{dot.x, dot.y, 4, 4};
+            const SDL_Rect shadow{dot.x + 1, dot.y, 4, 4};
             SDL_FillRect(icon, &shadow, SDL_MapRGBA(icon->format, 20, 16, 10, 200));
-            const SDL_Rect body{dot.x, dot.y, 3, 3};
+            const SDL_Rect body{dot.x + 1, dot.y, 3, 3};
             SDL_FillRect(icon, &body, SDL_MapRGBA(icon->format, 250, 248, 240, 255));
         }
         SDL_SetSurfaceBlendMode(icon, SDL_BLENDMODE_BLEND);
@@ -94,7 +85,6 @@ private:
     }
 
     std::array<SymbolButton, kChoices> buttons;
-    bool shown = true;
 };
 
 #endif

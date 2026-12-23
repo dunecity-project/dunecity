@@ -19,13 +19,9 @@
 #define GAMEINTERFACE_H
 
 #include <GUI/Window.h>
-#include <GUI/HBox.h>
 #include <GUI/StaticContainer.h>
-#include <GUI/Spacer.h>
 #include <GUI/TextButton.h>
-#include <GUI/AircraftCountButton.h>
-#include <GUI/PictureButton.h>
-#include <GUI/SymbolButton.h>
+#include <GUI/SidebarButton.h>
 #include <GUI/PictureLabel.h>
 #include <GUI/Label.h>
 #include <GUI/dune/ChatManager.h>
@@ -42,12 +38,6 @@
 
 class ObjectInterface;
 class House;
-
-/// Deliberately distinct from the routine sidebar controls.
-class SkipMissionButton : public TextButton {
-protected:
-    void updateTextures() override;
-};
 
 /// This class represents the in-game interface.
 class GameInterface : public Window {
@@ -124,22 +114,23 @@ public:
     void toggleCityStatsOverlay() { showCityStatsOverlay = !showCityStatsOverlay; }
 
 private:
-    void refreshAircraftButtons();
+    void refreshAircraftCounts();
     void removeOldContainer();
     /// Disables the freshly created object panel while observing, so every panel type is
     /// read-only from one place. See the definition for why disabling the container is enough.
     void makeContainerReadOnlyWhileObserving();
     void drawCityStatsOverlay();
     void updateJoinRequestButton();
-    /// Shows a shortcut for each builder type the local house owns below the stacked controls.
-    void updateBuilderButtons(bool nothingSelected);
-    /// The repair row's main button performs the chosen option: "Repair all" switches the
-    /// house's automatic repair; "Repair & upgrade all" switches it on and starts upgrades.
-    void onRepairButton();
+    /// The news ticker and, right-aligned, the buttons that are shown: with captions when there is room.
+    void layoutTopBar();
+    void showBudgetButton(bool show);
+    /// Shows the empty sidebar's buttons that apply now, with their pressed states and counts.
+    void updateSidebar();
+    /// Gives the shown buttons their places: the roomiest density that fits the screen.
+    void layoutSidebar();
     /// Repair & upgrade all: automatic repair on, then CMD_BUILDER_UPGRADE for every own
     /// builder that can be upgraded now, cheapest first, while the credits cover the total.
     void repairAndUpgradeAll();
-    void refreshRepairRow();
 
 
     ObjectInterface*    pObjectContainer;       ///< The container holding information about the currently selected unit/structure
@@ -147,17 +138,19 @@ private:
 
     StaticContainer     windowWidget;           ///< The main widget of this interface
 
-    HBox                topBarHBox;             ///< The container for the top bar containing newsticker, options button and mentat button
+    // The top bar: the windows about the whole game.
     NewsTicker          newsticker;             ///< The newsticker showing news on the game (e.g. new starport prices, harvester fill level, etc.)
-    TextButton          pauseButton;
-    TextButton          optionsButton;          ///< Button for accessing the ingame menu
-    TextButton          mentatButton;           ///< Button for accessing the mentat menu
-    TextButton          budgetButton;           ///< City sim mode only: opens the budget mini-window
+    SidebarButton       pauseButton;
+    SidebarButton       optionsButton;          ///< Button for accessing the ingame menu
+    SidebarButton       mentatButton;           ///< Button for accessing the mentat menu
+    SidebarButton       statsButton;            ///< Opens the read-only match statistics window
+    SidebarButton       budgetButton;           ///< City sim mode only: opens the budget mini-window
+    SidebarButton       feedbackButton;
+    SidebarButton       zoomOutButton;          ///< One zoom step out (Game::zoomOut)
+    SidebarButton       zoomInButton;           ///< One zoom step in (Game::zoomIn)
     TextButton          dune2rZoomButton;       ///< Dune2R only: cycles local presentation zoom
     TextButton          dune2rVisualButton;     ///< Dune2R only: crossfades classic/enhanced visuals
-    SDL_Rect            mapViewControlsRect{};  ///< Excluded from touch edge scrolling.
-    TextButton          zoomOutButton;          ///< One zoom step out (Game::zoomOut)
-    TextButton          zoomInButton;           ///< One zoom step in (Game::zoomIn)
+    SDL_Rect            mapViewControlsRect{};  ///< The buttons on the map, excluded from touch edge scrolling.
     PictureLabel        topBar;                 ///< The background of the top bar
 
     PictureLabel        sideBar;                ///< The background of the side bar
@@ -165,46 +158,39 @@ private:
     RadarView           radarView;              ///< This is the minimap/radar in the side bar
 
     ChatManager         chatManager;            ///< Manages chat manages shown overlayed with the main map
-    TextButton          feedbackButton;
     TextButton          joinRequestButton;
     bool                joinRequestFlash = false;
-    /// The tool row at the top of the empty-selection stack: small icon buttons for map tools,
-    /// with room for three more beside Bulldoze. Only a playing human gets it (Game::mayUseBulldozeTool).
-    SymbolButton        bulldozeButton;         ///< Opens and closes the Bulldoze cursor (BulldozeTool.h)
-    bool                toolRowShown = false;   ///< the stack below starts under the tool row
-    /// The repair row, a split button (Stefan, 2026-11-29: "the repair button should have repair
-    /// all and repair & upgrade all as options"): the main button performs the option, the
-    /// narrow button beside it switches the option, like the AI behaviour row cycles its roles.
-    TextButton          autoRepairButton;
-    SymbolButton        repairOptionButton;
-    bool                repairUpgradeOption = false; ///< false: Repair all (the default)
-    std::string         repairUpgradeStatus;    ///< The last Repair & upgrade all result, also in the news ticker
-    TextButton          aiRoleButton;           ///< "AI behaviour": the house's AI partner's role
-    bool                aiRoleInSidebar = false;///< sidebar row, or beside the zoom controls when the sidebar is full
-    TextButton movementPathsButton;
-    TextButton          landValueOverlayButton;
-    TextButton          crimeOverlayButton;
-    TextButton          pollutionOverlayButton;
-    TextButton          statsButton;            ///< Opens the read-only match statistics window
-    SkipMissionButton   skipMissionButton;
-    AircraftCountButton ornithopterSelectButton;///< Select all controllable, responding ornithopters
-    AircraftCountButton chemicalCarryallSelectButton;///< Select all controllable, responding chemical carryalls
+    // The sidebar while nothing is selected. Tools first.
+    SidebarButton       bulldozeButton;         ///< Opens and closes the Bulldoze cursor (BulldozeTool.h)
+    SidebarButton       repairAllButton;        ///< The house's automatic repair
+    SidebarButton       upgradeAllButton;       ///< Automatic repair on, and every affordable upgrade
+    SidebarButton       aiRoleButton;           ///< The house's AI partner's role
+    SidebarButton       skipMissionButton;
+    // Map views.
+    SidebarButton       movementPathsButton;
+    SidebarButton       landValueOverlayButton;
+    SidebarButton       crimeOverlayButton;
+    SidebarButton       pollutionOverlayButton;
+    // Places and units to jump to: builderButtons, then the aircraft.
+    SidebarButton       ornithopterSelectButton;///< Select all controllable, responding ornithopters
+    SidebarButton       chemicalCarryallSelectButton;///< Select all controllable, responding chemical carryalls
+    int                 ornithopterCount = 0;
+    int                 chemicalCarryallCount = 0;
     bool                tornieFamilyPresentation = false;
     Uint32              aircraftCountCycle = static_cast<Uint32>(-1);
     const House*        aircraftCountHouse = nullptr;
     /// Builder types with a shortcut on the empty-selection sidebar, in build order. The
     /// Airport is no builder but sells city airplanes from its panel, and one Airport among
     /// thousands of city buildings is hard to find on the map (Stefan, 2026-11-23: "make airport
-    /// available on the side menu so you can find it"); it comes second so it is not the row
-    /// a short sidebar leaves out.
+    /// available on the side menu so you can find it"); it comes second so it is easy to spot.
     static constexpr std::array<int, 10> kBuilderShortcutTypes{
         Structure_ConstructionYard, Structure_Airport, Structure_Barracks, Structure_WOR, Structure_Worfinery,
         Structure_LightFactory, Structure_HeavyFactory, Structure_HighTechFactory,
         Structure_StarPort, Structure_ChaosFactory};
-    std::array<TextButton, kBuilderShortcutTypes.size()> builderButtons; ///< Opens a builder's build menu
-    int                 builderRowsTop = 0;     ///< First row below the stacked controls (the skip-mission row)
-    int                 builderRowWidth = 0;
-    std::array<int, kBuilderShortcutTypes.size()> builderButtonY{}; ///< Current row of each shortcut
+    std::array<SidebarButton, kBuilderShortcutTypes.size()> builderButtons; ///< Opens a builder's build menu
+    std::array<SidebarButton*, 9> toolTiles{};  ///< The five tools, then the four views
+    std::array<SidebarButton*, kBuilderShortcutTypes.size() + 2> placeTiles{};
+    Uint32              shownSidebarTiles = 0;  ///< One bit per tile layoutSidebar placed
 
     bool                showCityStatsOverlay;   ///< Whether to show the city stats overlay
 

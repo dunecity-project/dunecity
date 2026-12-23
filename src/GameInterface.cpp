@@ -34,8 +34,6 @@
 #include <GUI/ObjectInterfaces/ObjectInterface.h>
 #include <GUI/ObjectInterfaces/MultiUnitInterface.h>
 
-#include <misc/CursorAppearance.h>
-#include <misc/draw_util.h>
 #include <misc/SDL2pp.h>
 #include <misc/format.h>
 #include <misc/MobilePlatform.h>
@@ -58,28 +56,37 @@
 #include <structures/BuilderBase.h>
 
 namespace {
-// The stacked sidebar controls are laid out from one cursor rather than from
-// hardcoded offsets. Adding the Stats item made an eight-row city stack, so
-// the row pitch is tightened from 40 to 38 - the buttons keep their full
-// 36-pixel click target and the whole stack still ends above the 480-line
-// minimum supported interface height.
-constexpr int kSidebarRowHeight = 36;
-constexpr int kSidebarRowPitch = 38;
-// The tool row's icon buttons: the 26-pixel action icons of the unit panels (UnitActionBar),
-// on every platform, so the whole stack below still ends above the 480-line minimum.
-constexpr int kToolIconSize = 26;
-constexpr int kToolRowGap = 2;
+/// How the empty sidebar's buttons are drawn, roomiest first: layoutSidebar takes the first that fits.
+struct SidebarDensity {
+    int iconColumns, iconRow;
+    SidebarButton::Layout iconLayout;
+    int pictureColumns, pictureRow;
+    SidebarButton::Layout pictureLayout;
+};
+constexpr SidebarDensity kSidebarDensities[]{
+    {2, SidebarGrid::kIconRow, SidebarButton::Layout::IconAbove,
+     2, SidebarGrid::kPictureRow, SidebarButton::Layout::PictureAbove},
+    {2, SidebarGrid::kIconRow, SidebarButton::Layout::IconAbove,
+     2, SidebarGrid::kFlatPictureRow, SidebarButton::Layout::PictureOverlay},
+    {SidebarGrid::kBareIconColumns, SidebarGrid::kBareIconRow, SidebarButton::Layout::IconOnly,
+     2, SidebarGrid::kFlatPictureRow, SidebarButton::Layout::PictureOverlay},
+    {SidebarGrid::kBareIconColumns, SidebarGrid::kBareIconRow, SidebarButton::Layout::IconOnly,
+     3, SidebarGrid::kFlatPictureRow, SidebarButton::Layout::PictureOnly},
+};
+constexpr int kSidebarTop = 146;    // below the radar and the credits
 
-/// Short sidebar labels: the full names ("Heavy Vehicle Factory (5)") only fit the row at an
-/// unreadable font size. The tooltip keeps the full name.
+/// Short captions: the full names ("Heavy Vehicle Factory") only fit a tile at an unreadable
+/// font size. The tooltip keeps the full name.
 std::string builderShortcutLabel(int itemID) {
     switch(itemID) {
         case Structure_ConstructionYard:  return _("Con. Yard");
-        case Structure_LightFactory:      return _("Light Factory");
-        case Structure_HeavyFactory:      return _("Heavy Factory");
+        case Structure_LightFactory:      return _("Light");
+        case Structure_Barracks:          return _("Barracks");
+        case Structure_WOR:               return _("WOR");
+        case Structure_HeavyFactory:      return _("Heavy");
         case Structure_HighTechFactory:   return _("Hi-Tech");
         case Structure_StarPort:          return _("Starport");
-        case Structure_ChaosFactory:      return _("Chaos Factory");
+        case Structure_ChaosFactory:      return _("Chaos");
         default:                          return resolveItemName(itemID);
     }
 }
@@ -113,42 +120,6 @@ AIRole nextAiRole(AIRole role) {
     }
 }
 
-/// The repair row's option switch: an up and a down arrow, the sign for "switch the option".
-sdl2::surface_ptr createOptionSwitchSymbol() {
-    constexpr int width = 11, arrowRows = 6, gap = 3, height = 2 * arrowRows + gap;
-    sdl2::surface_ptr symbol{SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGBA32)};
-    if(!symbol) return symbol;
-    SDL_FillRect(symbol.get(), nullptr, SDL_MapRGBA(symbol->format, 0, 0, 0, 0));
-    const Uint32 white = SDL_MapRGBA(symbol->format, 255, 255, 255, 255);
-    for(int row = 0; row < arrowRows; ++row) {
-        drawHLine(symbol.get(), width / 2 - row, row, width / 2 + row, white);
-        drawHLine(symbol.get(), width / 2 - row, height - 1 - row, width / 2 + row, white);
-    }
-    return symbol;
-}
-}
-
-void SkipMissionButton::updateTextures() {
-    Button::updateTextures();
-    if(pUnpressedTexture) return;
-    auto surface = [&](bool pressed, bool active) {
-        auto& style = GUIStyle::getInstance();
-        auto result = sdl2::surface_ptr(SDL_CreateRGBSurfaceWithFormat(
-            0, getSize().x, getSize().y, 32, SCREEN_FORMAT));
-        if(!result) return result;
-        SDL_FillRect(result.get(), nullptr, pressed ? COLOR_RGB(92, 34, 42) : COLOR_RGB(132, 46, 56));
-        drawRect(result.get(), 0, 0, getSize().x - 1, getSize().y - 1,
-                 active ? COLOR_RGB(255, 211, 116) : COLOR_RGB(205, 119, 116));
-        int fontSize = 18;
-        while(fontSize > 8 && (static_cast<int>(style.getTextWidth(getText(), fontSize)) + 12 > getSize().x
-              || static_cast<int>(style.getTextHeight(fontSize)) + 4 > getSize().y)) --fontSize;
-        auto label = pFontManager->createSurfaceWithText(getText(), COLOR_RGB(255, 244, 232), fontSize);
-        auto rect = calcDrawingRect(label.get(), getSize().x / 2 + (pressed ? 1 : 0),
-                                   getSize().y / 2 + (pressed ? 1 : 0), HAlign::Center, VAlign::Center);
-        SDL_BlitSurface(label.get(), nullptr, result.get(), &rect);
-        return result;
-    };
-    setSurfaces(surface(false, false), surface(true, true), surface(false, true));
 }
 
 GameInterface::GameInterface() : Window(0,0,0,0) {
@@ -175,47 +146,38 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     SDL_Rect dest = calcAlignedDrawingRect(pSideBarTex, HAlign::Right, VAlign::Top);
     windowWidget.addWidget(&sideBar, dest);
 
-    // add buttons
-    windowWidget.addWidget(&topBarHBox,Point(5,2),
-                            Point(getRendererWidth() - sideBar.getSize().x, topBar.getSize().y - 4));
-
-    topBarHBox.addWidget(&newsticker, 3.0);
-
-    topBarHBox.addWidget(Spacer::create());
-
-    pauseButton.setText(_("Pause"));
-    pauseButton.setTooltipText(_("Pause or resume the match (Space). Any active player can use this."));
-    pauseButton.setOnClick(std::bind(&Game::toggleMatchPause, currentGame));
-    topBarHBox.addWidget(&pauseButton);
-    topBarHBox.addWidget(Spacer::create());
-
-    optionsButton.setText(_("Options"));
-    optionsButton.setOnClick(std::bind(&Game::onOptions, currentGame));
-    topBarHBox.addWidget(&optionsButton);
-
-    topBarHBox.addWidget(Spacer::create());
-
-    mentatButton.setText(_("Mentat"));
-    mentatButton.setOnClick(std::bind(&Game::onMentat, currentGame));
-    topBarHBox.addWidget(&mentatButton);
-
-    topBarHBox.addWidget(Spacer::create());
-
-    feedbackButton.setText(_("Give feedback"));
-    feedbackButton.setTooltipText(_("Send a feature request or report an issue."));
-    feedbackButton.setOnClick(std::bind(&Game::onFeedback, currentGame));
-    topBarHBox.addWidget(&feedbackButton);
-    topBarHBox.addWidget(Spacer::create());
-
-    // City sim only: a "Budget" text button next to Mentat. There's no
-    // dedicated UI texture so we use a TextButton; it's hidden in
-    // non-city games via setVisible() in draw().
-    budgetButton.setText(_("Budget"));
-    budgetButton.setTooltipText(_("Open city budget") + UnitCommandTooltips::hotkeySuffix(Hotkeys::Action::CityBudget));
-    budgetButton.setOnClick(std::bind(&Game::onCityBudget, currentGame));
-    topBarHBox.addWidget(&budgetButton);
-
-    topBarHBox.addWidget(Spacer::create());
+    // The top bar: the news ticker and the windows about the whole game (layoutTopBar).
+    using SidebarIcons::Icon;
+    windowWidget.addWidget(&newsticker, Point(5, 2), Point(newsticker.getMinimumSize().x, topBar.getSize().y - 4));
+    const auto addBarButton = [this](SidebarButton& button, Icon icon, const std::string& caption,
+                                     const std::string& tooltip, std::function<void()> action) {
+        button.setIcon(icon);
+        button.setCaption(caption);
+        button.setTooltipText(tooltip);
+        button.setOnClick(std::move(action));
+        windowWidget.addWidget(&button, Point(0, 2), Point(32, topBar.getSize().y - 4));
+    };
+    addBarButton(pauseButton, Icon::Pause, _("Pause"),
+                 _("Pause or resume the match (Space). Any active player can use this."),
+                 std::bind(&Game::toggleMatchPause, currentGame));
+    addBarButton(optionsButton, Icon::Options, _("Options"), _("Game menu: save, load, settings and leaving the match."),
+                 std::bind(&Game::onOptions, currentGame));
+    addBarButton(mentatButton, Icon::Mentat, _("Mentat"), _("Ask your Mentat about buildings, units and the mission."),
+                 std::bind(&Game::onMentat, currentGame));
+    // Read-only match statistics, in every mode and while observing.
+    addBarButton(statsButton, Icon::Stats, _("Stats"), _("Match statistics: production, spice, kills, losses and damage."),
+                 std::bind(&Game::onHouseStats, currentGame));
+    // City sim only: draw() shows it once the city is running.
+    addBarButton(budgetButton, Icon::Budget, _("Budget"),
+                 _("Open city budget") + UnitCommandTooltips::hotkeySuffix(Hotkeys::Action::CityBudget),
+                 std::bind(&Game::onCityBudget, currentGame));
+    budgetButton.setVisible(false);
+    addBarButton(feedbackButton, Icon::Feedback, _("Feedback"), _("Send a feature request or report an issue."),
+                 std::bind(&Game::onFeedback, currentGame));
+    addBarButton(zoomOutButton, Icon::ZoomOut, "", _("Zoom out"), std::bind(&Game::zoomOut, currentGame));
+    addBarButton(zoomInButton, Icon::ZoomIn, "", _("Zoom in"), std::bind(&Game::zoomIn, currentGame));
+    for(SidebarButton* zoom : {&zoomOutButton, &zoomInButton}) zoom->setLayout(SidebarButton::Layout::IconOnly);
+    layoutTopBar();
 
     dune2rZoomButton.setText(_("Zoom"));
     dune2rZoomButton.setTooltipText(_("Cycle Dune2R view: Action, Tactical, Strategic"));
@@ -245,29 +207,21 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     dune2rZoomButton.setVisible(showViewControls);
     dune2rVisualButton.setVisible(showViewControls);
 
-    // Zoom out and in (misc/ZoomSteps.h) in every mode, left of the Dune2R view controls.
-    zoomOutButton.setText("-");
-    zoomOutButton.setTooltipText(_("Zoom out"));
-    zoomOutButton.setOnClick(std::bind(&Game::zoomOut, currentGame));
-    zoomInButton.setText("+");
-    zoomInButton.setTooltipText(_("Zoom in"));
-    zoomInButton.setOnClick(std::bind(&Game::zoomIn, currentGame));
+    if(showViewControls)
+        mapViewControlsRect = SDL_Rect{viewControlsRight - 2 * viewButtonWidth - viewButtonGap, viewControlsY,
+                                       2 * viewButtonWidth + viewButtonGap, viewButtonHeight};
 #ifdef DUNECITY_MOBILE
-    const int zoomButtonSize = std::max(44, viewButtonHeight);   // a fingertip
-#else
-    const int zoomButtonSize = viewButtonHeight;
+    // Zooming has no wheel here: the two buttons stay on the map, a fingertip in size, left of
+    // the Dune2R view controls.
+    {
+        const int zoomSize = std::max(44, viewButtonHeight);
+        const int right = showViewControls ? mapViewControlsRect.x - viewButtonGap : viewControlsRight;
+        const int left = right - 2 * zoomSize - 6;
+        windowWidget.setWidgetGeometry(&zoomOutButton, Point(left, viewControlsY), Point(zoomSize, zoomSize));
+        windowWidget.setWidgetGeometry(&zoomInButton, Point(right - zoomSize, viewControlsY), Point(zoomSize, zoomSize));
+        mapViewControlsRect = SDL_Rect{left, viewControlsY, viewControlsRight - left, zoomSize};
+    }
 #endif
-    const int zoomControlsRight = showViewControls
-        ? viewControlsRight - 2 * viewButtonWidth - 2 * viewButtonGap
-        : viewControlsRight;
-    mapViewControlsRect = SDL_Rect{zoomControlsRight - 2 * zoomButtonSize - 6, viewControlsY,
-        viewControlsRight - (zoomControlsRight - 2 * zoomButtonSize - 6), zoomButtonSize};
-    windowWidget.addWidget(&zoomOutButton,
-        Point(zoomControlsRight - 2 * zoomButtonSize - 6, viewControlsY),
-        Point(zoomButtonSize, zoomButtonSize));
-    windowWidget.addWidget(&zoomInButton,
-        Point(zoomControlsRight - zoomButtonSize, viewControlsY),
-        Point(zoomButtonSize, zoomButtonSize));
 
     // A persistent map-screen notice, clear of the population and view controls.
     joinRequestButton.setText("Waiting for join requests");
@@ -276,7 +230,7 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     joinRequestButton.setOnClick(std::bind(&Game::onJoinRequests, currentGame));
     joinRequestButton.setVisible(false);
     windowWidget.addWidget(&joinRequestButton,
-        Point(std::max(8, viewControlsRight - 600), viewControlsY + viewButtonHeight + 12),
+        Point(std::max(8, viewControlsRight - 600), viewControlsY + (mapViewControlsRect.h > 0 ? mapViewControlsRect.h + 12 : 0)),
         Point(std::min(600, viewControlsRight - 8), 44));
 
     // add radar
@@ -285,193 +239,96 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
     windowWidget.addWidget(&radarView, radarOrigin, radarSize);
     radarView.setOnRadarClick(std::bind(&Game::onRadarClick, currentGame, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
 
-    // Tool row: small icon buttons at the top of the empty-selection stack, with room for three
-    // more beside Bulldoze. Stefan: "need a little set of icons at top of menu one for bulldoze.
-    // for mass destroying buildings when renovating for human". Observers and replays have no
-    // tools, so their stack keeps its place.
-    int stackTop = 146;
-    toolRowShown = currentGame->mayUseBulldozeTool();
-    bulldozeButton.setSymbol(sdl2::surface_ptr{CursorAppearance::createIcon(CursorAppearance::Action::Bulldoze, 1.0f)});
-    bulldozeButton.setToggleButton(true);
-    bulldozeButton.setTooltipText(_("Bulldoze: drag over your own buildings, zones and roads to demolish them. "
-                                    "Right click or Esc stops."));
-    bulldozeButton.setOnClick([]() { currentGame->toggleBulldozeTool(); });
-    bulldozeButton.setVisible(toolRowShown);
-    windowWidget.addWidget(&bulldozeButton, Point(getRendererWidth() - sideBar.getSize().x + 24, stackTop),
-                           Point(kToolIconSize, kToolIconSize));
-    if(toolRowShown) stackTop += kToolIconSize + kToolRowGap;
-
-    // add ornithopter selection shortcut button just below the radar
-    ornithopterSelectButton.setText(_("Ornithopter"));
-    tornieFamilyPresentation = ModManager::instance().isTornieFamilyContentActive();
-    if(tornieFamilyPresentation) {
-        ornithopterSelectButton.setCountedText(_("Ornithopter"), 0);
-    }
-    ornithopterSelectButton.setTooltipText(_("Select all ornithopters")
-        + UnitCommandTooltips::hotkeySuffix(Hotkeys::Action::SelectOrnithopters));
-    ornithopterSelectButton.setOnClick(std::bind(&Game::selectAllOrnithopters, currentGame));
-
-    const int ornithopterButtonWidth = sideBar.getSize().x - 25;
-    const int ornithopterButtonHeight = std::max(ornithopterSelectButton.getMinimumSize().y, 36);
-    const Point ornithopterButtonSize(ornithopterButtonWidth, ornithopterButtonHeight);
-    const Point ornithopterButtonPos(
-        getRendererWidth() - sideBar.getSize().x + 24,
-        stackTop
-    );
-    ornithopterSelectButton.resize(ornithopterButtonSize.x, ornithopterButtonSize.y);
-    windowWidget.addWidget(&ornithopterSelectButton, ornithopterButtonPos, ornithopterButtonSize);
-    chemicalCarryallSelectButton.setText(_("Chemical Carryall"));
-    if(tornieFamilyPresentation) {
-        chemicalCarryallSelectButton.setCountedText(_("Chemical Carryall"), 0);
-        refreshAircraftButtons();
-    }
-    chemicalCarryallSelectButton.setTooltipText(_("Select all chemical carryalls"));
-    chemicalCarryallSelectButton.setOnClick(std::bind(&Game::selectAllChemicalCarryalls, currentGame));
-    const int chemicalCarryallButtonHeight = std::max(chemicalCarryallSelectButton.getMinimumSize().y, 36);
-    const Point chemicalCarryallButtonSize(ornithopterButtonWidth, chemicalCarryallButtonHeight);
-    const Point chemicalCarryallButtonPos(
-        getRendererWidth() - sideBar.getSize().x + 24,
-        stackTop + ornithopterButtonHeight + 4
-    );
-    chemicalCarryallSelectButton.resize(chemicalCarryallButtonSize.x, chemicalCarryallButtonSize.y);
-    windowWidget.addWidget(&chemicalCarryallSelectButton, chemicalCarryallButtonPos, chemicalCarryallButtonSize);
-    chemicalCarryallSelectButton.setVisible(tornieFamilyPresentation);
-
-    // The repair row: the main button performs the chosen option; the narrow switch beside it
-    // chooses between Repair all (the default) and Repair & upgrade all.
-    autoRepairButton.setOnClick([this]() { onRepairButton(); });
-    repairOptionButton.setSymbol(createOptionSwitchSymbol());
-    repairOptionButton.setOnClick([this]() {
-        repairUpgradeOption = !repairUpgradeOption;
-        refreshRepairRow();
-    });
-    refreshRepairRow();
-    const int autoRepairY = stackTop + ornithopterButtonHeight + 4
-        + (ModManager::instance().isTornieContentActive() ? chemicalCarryallButtonHeight + 4 : 0);
-    int sidebarRowY = autoRepairY;
-    const auto nextSidebarRow = [&]() {
-        const int y = sidebarRowY;
-        sidebarRowY += kSidebarRowPitch;
-        return y;
+    // The empty sidebar, in groups (layoutSidebar): tools, map views, places.
+    const auto addTile = [this](SidebarButton& button, Icon icon, const std::string& caption,
+                                const std::string& tooltip, bool toggles, std::function<void()> action) {
+        button.setIcon(icon);
+        button.setCaption(caption);
+        button.setTooltipText(tooltip);
+        button.setToggleButton(toggles);
+        button.setOnClick(std::move(action));
+        button.setVisible(false);
+        windowWidget.addWidget(&button, Point(getRendererWidth() - sideBar.getSize().x + 24, kSidebarTop),
+                               Point(SidebarGrid::columnWidth(2), SidebarGrid::kIconRow));
     };
-    const int repairRowY = nextSidebarRow();
-    constexpr int kRepairOptionWidth = 22;
-    windowWidget.addWidget(&autoRepairButton,
-        Point(getRendererWidth() - sideBar.getSize().x + 24, repairRowY),
-        Point(ornithopterButtonWidth - kRepairOptionWidth - 2, kSidebarRowHeight));
-    windowWidget.addWidget(&repairOptionButton,
-        Point(getRendererWidth() - sideBar.getSize().x + 24 + ornithopterButtonWidth - kRepairOptionWidth, repairRowY),
-        Point(kRepairOptionWidth, kSidebarRowHeight));
+    addTile(bulldozeButton, Icon::Bulldoze, _("Bulldoze"),
+            _("Bulldoze: drag over your own buildings, zones and roads to demolish them. Right click or Esc stops."),
+            true, []() { currentGame->toggleBulldozeTool(); });
+    addTile(repairAllButton, Icon::Repair, _("Repair"),
+            _("Repair all: automatically start paid building repairs. Click to switch on or off."),
+            true, []() {
+                if(pLocalHouse && pLocalPlayer && !currentGame->isObserving())
+                    currentGame->getCommandManager().addCommand(Command(pLocalPlayer->getPlayerID(), CMD_HOUSE_AUTO_REPAIR,
+                                                                        pLocalHouse->isAutoRepairEnabled() ? 0u : 1u));
+            });
+    addTile(upgradeAllButton, Icon::RepairAndUpgrade, _("Upgrade"),
+            _("Repair & upgrade all: switch automatic repair on and start every upgrade your credits cover, cheapest first."),
+            false, [this]() { repairAndUpgradeAll(); });
+    // The house's AI partner's role; only a house with a QuantBot partner gets it (docs/ai-roles.md).
+    addTile(aiRoleButton, Icon::AiPartner, aiRoleLabel(AIRole::Fighter),
+            _("AI behaviour: what your AI partner does. Click to switch: None, Build (economy only), Fight (army only), Both."),
+            false, []() {
+                if(const auto* partner = localAiPartner())
+                    currentGame->getCommandManager().addCommand(Command(pLocalPlayer->getPlayerID(),
+                        CMD_AI_SUPPORT_ROLE, static_cast<Uint32>(nextAiRole(partner->getRole()))));
+            });
+    addTile(skipMissionButton, Icon::Skip, _("Skip"),
+            _("Skip this mission and continue to the next level (confirmation required)."),
+            false, std::bind(&Game::onSkipMission, currentGame));
+    skipMissionButton.setDanger(true);
 
-    // AI behaviour: switch the house's AI partner between None, Build, Fight and Both. Only a
-    // house with a QuantBot partner gets it. It takes the row under Auto repair when the whole
-    // stack below still ends above the 480-line minimum, as every stacked control must; when it
-    // would not (city overlays with Skip mission, or the Tornie chemical row) it sits beside the
-    // zoom controls instead, so no sidebar control is pushed down.
-    aiRoleButton.setTooltipText(_("AI behaviour: what your AI partner does. Click to switch: "
-                                  "None, Build (economy only), Fight (army only), Both."));
-    aiRoleButton.setOnClick([]() {
-        if(const auto* partner = localAiPartner())
-            currentGame->getCommandManager().addCommand(Command(pLocalPlayer->getPlayerID(),
-                CMD_AI_SUPPORT_ROLE, static_cast<Uint32>(nextAiRole(partner->getRole()))));
-    });
-    if(const auto* partner = localAiPartner()) {
-        aiRoleButton.setText(aiRoleLabel(partner->getRole()));
-        const int rowsBelow = 1 + (currentGame->isCitySimEnabled() ? 3 : 0) + 1
-            + (currentGame->canSkipMission() ? 1 : 0);
-        aiRoleInSidebar = sidebarRowY + rowsBelow * kSidebarRowPitch + kSidebarRowHeight <= getRendererHeight() - 2;
-        if(aiRoleInSidebar) {
-            windowWidget.addWidget(&aiRoleButton,
-                Point(getRendererWidth() - sideBar.getSize().x + 24, nextSidebarRow()),
-                Point(ornithopterButtonWidth, kSidebarRowHeight));
-        } else {
-            const int x = mapViewControlsRect.x - viewButtonGap - viewButtonWidth;
-            windowWidget.addWidget(&aiRoleButton, Point(x, viewControlsY), Point(viewButtonWidth, zoomButtonSize));
-            mapViewControlsRect.w += mapViewControlsRect.x - x;
-            mapViewControlsRect.x = x;
-        }
-    } else {
-        aiRoleButton.setVisible(false);
-    }
-
-    movementPathsButton.setText(_("Movement paths"));
-    movementPathsButton.setTooltipText(UnitCommandTooltips::movementPaths());
-    movementPathsButton.setToggleButton(true);
-    movementPathsButton.setOnClick([]() { currentGame->toggleMovementPaths(); });
-    windowWidget.addWidget(&movementPathsButton,
-        Point(getRendererWidth()-sideBar.getSize().x+24,nextSidebarRow()),
-        Point(ornithopterButtonWidth,kSidebarRowHeight));
-
+    addTile(movementPathsButton, Icon::Paths, _("Paths"), UnitCommandTooltips::movementPaths(),
+            true, []() { currentGame->toggleMovementPaths(); });
     // Local display controls: no simulation command or save-state change needed.
-    auto addOverlayButton = [&](TextButton& button, const char* label,
-                                const char* tooltip, DuneCity::CityOverlayMode mode) {
-        button.setText(_(label));
-        button.setTooltipText(_(tooltip));
-        button.setToggleButton(true);
-        button.setOnClick([mode]() {
+    const auto addOverlayTile = [&](SidebarButton& button, Icon icon, const std::string& caption,
+                                    const std::string& tooltip, DuneCity::CityOverlayMode mode) {
+        addTile(button, icon, caption, tooltip, true, [mode]() {
             currentGame->setCityOverlayMode(currentGame->getCityOverlayMode() == mode
                 ? DuneCity::CityOverlayMode::None : mode);
         });
-        button.setVisible(currentGame->isCitySimEnabled());
-        windowWidget.addWidget(&button,
-            Point(getRendererWidth() - sideBar.getSize().x + 24, nextSidebarRow()),
-            Point(ornithopterButtonWidth, kSidebarRowHeight));
     };
-    if(currentGame->isCitySimEnabled()) {
-        addOverlayButton(landValueOverlayButton, "Land Value",
-            "Show land value: green is high, red is low. Click again to hide (Shift+5; Shift+1 off).",
-            DuneCity::CityOverlayMode::LandValue);
-        addOverlayButton(crimeOverlayButton, "Crime",
-            "Show crime: red is high, green is low. Click again to hide (Shift+6; Shift+1 off).",
-            DuneCity::CityOverlayMode::CrimeRate);
-        addOverlayButton(pollutionOverlayButton, "Pollution",
-            "Show pollution: green is clean, purple is polluted. Click again to hide (Shift+4; Shift+1 off).",
-            DuneCity::CityOverlayMode::Pollution);
-    } else {
-        // Outside city mode these three were already hidden; keep them out of the
-        // layout entirely so the rows below move up instead of leaving gaps.
-        for(auto* overlay : {&landValueOverlayButton,&crimeOverlayButton,&pollutionOverlayButton})
-            overlay->setVisible(false);
-    }
+    addOverlayTile(landValueOverlayButton, Icon::LandValue, _("Value"),
+        _("Show land value: green is high, red is low. Click again to hide (Shift+5; Shift+1 off)."),
+        DuneCity::CityOverlayMode::LandValue);
+    addOverlayTile(crimeOverlayButton, Icon::Crime, _("Crime"),
+        _("Show crime: red is high, green is low. Click again to hide (Shift+6; Shift+1 off)."),
+        DuneCity::CityOverlayMode::CrimeRate);
+    addOverlayTile(pollutionOverlayButton, Icon::Pollution, _("Pollution"),
+        _("Show pollution: green is clean, purple is polluted. Click again to hide (Shift+4; Shift+1 off)."),
+        DuneCity::CityOverlayMode::Pollution);
 
-    // Read-only match statistics. Available in every mode and while observing,
-    // which is why it sits with the ordinary sidebar controls rather than with
-    // the city overlays.
-    statsButton.setText(_("Stats"));
-    statsButton.setTooltipText(_("Match statistics: production, spice, kills, losses and damage."));
-    statsButton.setOnClick(std::bind(&Game::onHouseStats, currentGame));
-    windowWidget.addWidget(&statsButton,
-        Point(getRendererWidth() - sideBar.getSize().x + 24, nextSidebarRow()),
-        Point(ornithopterButtonWidth, kSidebarRowHeight));
-
-    skipMissionButton.setText(_("Skip mission"));
-    skipMissionButton.setTooltipText(_("Skip this mission and continue to the next level (confirmation required)."));
-    skipMissionButton.setOnClick(std::bind(&Game::onSkipMission, currentGame));
-    skipMissionButton.setVisible(currentGame->canSkipMission());
-    builderRowsTop = nextSidebarRow();
-    windowWidget.addWidget(&skipMissionButton,
-        Point(getRendererWidth() - sideBar.getSize().x + 24, builderRowsTop),
-        Point(ornithopterButtonWidth, kSidebarRowHeight));
-
-    // Builder shortcuts: one per builder type the house owns, stacked below the controls
-    // above by updateBuilderButtons(). Each opens the build menu of the least busy builder.
-    builderRowWidth = ornithopterButtonWidth;
+    // Builder shortcuts: one per builder type the house owns. Each opens the build menu of the
+    // least busy builder.
     for(std::size_t i = 0; i < kBuilderShortcutTypes.size(); ++i) {
         const int itemID = kBuilderShortcutTypes[i];
-        TextButton& button = builderButtons[i];
-        button.setText(builderShortcutLabel(itemID));
-        button.setTooltipText(itemID == Structure_Airport
-            ? _("Select your Airport: buy city airplanes there")
-            : fmt::sprintf(_("Open the build menu of your least busy %s"), resolveItemName(itemID)));
-        button.setOnClick([itemID]() { currentGame->selectBuilderOfType(itemID); });
-        button.setVisible(false);
-        windowWidget.addWidget(&button, Point(getRendererWidth() - sideBar.getSize().x + 24, builderRowsTop),
-                               Point(builderRowWidth, kSidebarRowHeight));
+        addTile(builderButtons[i], Icon::None, builderShortcutLabel(itemID), itemID == Structure_Airport
+                    ? _("Select your Airport: buy city airplanes there")
+                    : fmt::sprintf(_("Open the build menu of your least busy %s"), resolveItemName(itemID)),
+                false, [itemID]() { currentGame->selectBuilderOfType(itemID); });
     }
+    addTile(ornithopterSelectButton, Icon::None, _("Ornis"),
+            _("Select all ornithopters") + UnitCommandTooltips::hotkeySuffix(Hotkeys::Action::SelectOrnithopters),
+            false, std::bind(&Game::selectAllOrnithopters, currentGame));
+    addTile(chemicalCarryallSelectButton, Icon::None, _("Chem."), _("Select all chemical carryalls"),
+            false, std::bind(&Game::selectAllChemicalCarryalls, currentGame));
 
-    // add chat manager; in city mode below the population and RCI readouts (added next, at
-    // topBar - 4 .. topBar - 4 + 22 + 18), which the first chat lines otherwise overwrite.
-    const int chatTop = currentGame->isCitySimEnabled() ? std::max(60, topBar.getSize().y - 4 + 22 + 18 + 4) : 60;
+    toolTiles = {&bulldozeButton, &repairAllButton, &upgradeAllButton, &aiRoleButton, &skipMissionButton,
+                 &movementPathsButton, &landValueOverlayButton, &crimeOverlayButton, &pollutionOverlayButton};
+    for(std::size_t i = 0; i < builderButtons.size(); ++i) placeTiles[i] = &builderButtons[i];
+    placeTiles[builderButtons.size()] = &ornithopterSelectButton;
+    placeTiles[builderButtons.size() + 1] = &chemicalCarryallSelectButton;
+    const auto shareFontSize = [](const auto& tiles) {
+        const int size = SidebarButton::commonFontSize(tiles, SidebarGrid::columnWidth(2));
+        for(SidebarButton* tile : tiles) tile->setFontSize(size);
+    };
+    shareFontSize(toolTiles);
+    shareFontSize(placeTiles);
+    tornieFamilyPresentation = ModManager::instance().isTornieFamilyContentActive();
+
+    // add chat manager; in city mode below the population and RCI readouts (added next),
+    // which the first chat lines otherwise overwrite. All of it clears the bar's 12 px border.
+    const int readoutTop = topBar.getSize().y + 12;
+    const int chatTop = currentGame->isCitySimEnabled() ? readoutTop + 22 + 18 + 4 : 60;
     windowWidget.addWidget(&chatManager, Point(20, chatTop), Point(getRendererWidth() - sideBar.getSize().x, 360));
 
     // Always-visible population pill (city sim mode only). Sits just below
@@ -486,7 +343,7 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
         const int labelWidth  = 140;
         const int labelHeight = 22;
         windowWidget.addWidget(&populationLabel,
-                               Point(12, topBar.getSize().y - 4),
+                               Point(12, readoutTop),
                                Point(labelWidth, labelHeight));
 
         // RCI demand readout immediately below the population pill. Same
@@ -499,7 +356,7 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
         const int rciWidth  = 200;
         const int rciHeight = 18;
         windowWidget.addWidget(&rciDemandLabel,
-                               Point(12, topBar.getSize().y - 4 + labelHeight),
+                               Point(12, readoutTop + labelHeight),
                                Point(rciWidth, rciHeight));
     }
 
@@ -550,85 +407,149 @@ GameInterface::~GameInterface() {
     removeOldContainer();
 }
 
-void GameInterface::refreshAircraftButtons() {
-    if(!tornieFamilyPresentation
-       || (aircraftCountCycle == currentGame->getGameCycleCount() && aircraftCountHouse == pLocalHouse)) return;
-    if(aircraftCountHouse != pLocalHouse && pLocalHouse != nullptr) {
-        const auto color = getHouseColorRGB(getHouseVisualHouse(pLocalHouse->getHouseID()), 3);
-        ornithopterSelectButton.setTextColor(color);
-        chemicalCarryallSelectButton.setTextColor(color);
+void GameInterface::showBudgetButton(bool show) {
+    if(budgetButton.isVisible() == show) return;
+    budgetButton.setVisible(show);
+    layoutTopBar();
+}
+
+void GameInterface::layoutTopBar() {
+    constexpr int left = 5, gap = 4, bareButton = 36, zoomButton = 30, readableTicker = 240;
+    const int height = topBar.getSize().y - 4;
+    int right = getRendererWidth() - sideBar.getSize().x - 4;
+#ifndef DUNECITY_MOBILE
+    for(SidebarButton* zoom : {&zoomInButton, &zoomOutButton}) {
+        right -= zoomButton;
+        windowWidget.setWidgetGeometry(zoom, Point(right, 2), Point(zoomButton, height));
+        right -= gap;
     }
+#endif
+    std::vector<SidebarButton*> buttons;
+    int captionWidth = SidebarButton::captionWidth(_("Resume"), SidebarButton::kFontSize);
+    for(SidebarButton* button : {&pauseButton, &optionsButton, &mentatButton, &statsButton, &budgetButton, &feedbackButton}) {
+        if(!button->isVisible()) continue;
+        buttons.push_back(button);
+        captionWidth = std::max(captionWidth, SidebarButton::captionWidth(button->getCaption(), SidebarButton::kFontSize));
+    }
+    // Captions beside the icons while the news ticker keeps a readable width.
+    const int captioned = captionWidth + height + 8;
+    const int count = static_cast<int>(buttons.size());
+    const bool captions = right - left - count * (captioned + gap) >= readableTicker;
+    const int width = captions ? captioned : bareButton;
+    right -= count * (width + gap) - gap;
+    windowWidget.setWidgetGeometry(&newsticker, Point(left, 2), Point(right - gap - left, height));
+    for(SidebarButton* button : buttons) {
+        button->setLayout(captions ? SidebarButton::Layout::IconBeside : SidebarButton::Layout::IconOnly);
+        windowWidget.setWidgetGeometry(button, Point(right, 2), Point(width, height));
+        right += width + gap;
+    }
+}
+
+void GameInterface::updateSidebar() {
+    const bool nothingSelected = currentGame->getSelectedList().empty();
+    // Repairs, upgrades and demolition are orders about a house, so they are not an observer's to give.
+    const bool commands = nothingSelected && pLocalHouse && pLocalPlayer && !currentGame->isObserving();
+    const QuantBot* partner = localAiPartner();
+    bulldozeButton.setVisible(nothingSelected && currentGame->mayUseBulldozeTool());
+    repairAllButton.setVisible(commands);
+    upgradeAllButton.setVisible(commands);
+    aiRoleButton.setVisible(nothingSelected && partner);
+    skipMissionButton.setVisible(nothingSelected && currentGame->canSkipMission());
+    // Views only change what this machine draws.
+    movementPathsButton.setVisible(nothingSelected);
+    for(SidebarButton* overlay : {&landValueOverlayButton, &crimeOverlayButton, &pollutionOverlayButton})
+        overlay->setVisible(nothingSelected && currentGame->isCitySimEnabled());
+
+    // Pressed states follow keyboard shortcuts and the network too.
+    bulldozeButton.setToggleState(currentGame->currentCursorMode == Game::CursorMode_Bulldoze);
+    repairAllButton.setToggleState(pLocalHouse && pLocalHouse->isAutoRepairEnabled());
+    // The partner's live role, which a command changes a few cycles after the click.
+    if(partner) aiRoleButton.setCaption(aiRoleLabel(partner->getRole()));
+    movementPathsButton.setToggleState(settings.general.showMovementPaths);
+    const auto overlay = currentGame->getCityOverlayMode();
+    landValueOverlayButton.setToggleState(overlay == DuneCity::CityOverlayMode::LandValue);
+    crimeOverlayButton.setToggleState(overlay == DuneCity::CityOverlayMode::CrimeRate);
+    pollutionOverlayButton.setToggleState(overlay == DuneCity::CityOverlayMode::Pollution);
+
+    if(nothingSelected) refreshAircraftCounts();
+    const HOUSETYPE pictureHouse = pLocalHouse ? static_cast<HOUSETYPE>(pLocalHouse->getHouseID())
+                                               : static_cast<HOUSETYPE>(currentGame->getInterfaceHouseID());
+    const auto updatePlace = [&](SidebarButton& button, int itemID, int count) {
+        button.setVisible(nothingSelected && count > 0);
+        if(!button.isVisible()) return;
+        button.setPicture(resolveItemPicture(itemID, pictureHouse));
+        button.setBadge(count > 1 ? "x" + std::to_string(count) : "");
+    };
+    for(std::size_t i = 0; i < kBuilderShortcutTypes.size(); ++i)
+        updatePlace(builderButtons[i], kBuilderShortcutTypes[i],
+                    pLocalHouse ? pLocalHouse->getNumItems(kBuilderShortcutTypes[i]) : 0);
+    updatePlace(ornithopterSelectButton, Unit_Ornithopter, ornithopterCount);
+    updatePlace(chemicalCarryallSelectButton, Unit_ChemicalCarryall, chemicalCarryallCount);
+
+    if(nothingSelected) layoutSidebar();
+}
+
+void GameInterface::layoutSidebar() {
+    // Moving a button rebuilds its textures: only when another set of them shows.
+    Uint32 shown = 0;
+    std::array<std::vector<SidebarButton*>, 3> groups;  // tools, views, places
+    int bit = 0;
+    for(std::size_t i = 0; i < toolTiles.size(); ++i, ++bit) {
+        if(!toolTiles[i]->isVisible()) continue;
+        shown |= 1u << bit;
+        groups[i < 5 ? 0 : 1].push_back(toolTiles[i]);
+    }
+    for(SidebarButton* tile : placeTiles) {
+        if(tile->isVisible()) {
+            shown |= 1u << bit;
+            groups[2].push_back(tile);
+        }
+        ++bit;
+    }
+    if(shown == shownSidebarTiles) return;
+    shownSidebarTiles = shown;
+
+    const auto groupHeight = [&](std::size_t group, const SidebarDensity& density) {
+        const int count = static_cast<int>(groups[group].size());
+        return group == 2 ? SidebarGrid::height(count, density.pictureColumns, density.pictureRow)
+                          : SidebarGrid::height(count, density.iconColumns, density.iconRow);
+    };
+    const int available = getRendererHeight() - 2 - kSidebarTop;
+    const SidebarDensity* density = std::begin(kSidebarDensities);
+    for(; density != std::end(kSidebarDensities) - 1; ++density) {
+        int total = -SidebarGrid::kGroupGap;
+        for(std::size_t group = 0; group < groups.size(); ++group)
+            if(!groups[group].empty()) total += groupHeight(group, *density) + SidebarGrid::kGroupGap;
+        if(total <= available) break;
+    }
+    const int left = getRendererWidth() - sideBar.getSize().x + 24;
+    int top = kSidebarTop;
+    for(std::size_t group = 0; group < groups.size(); ++group) {
+        const bool places = group == 2;
+        for(std::size_t i = 0; i < groups[group].size(); ++i) {
+            const SDL_Rect place = places ? SidebarGrid::cell(static_cast<int>(i), density->pictureColumns, density->pictureRow)
+                                          : SidebarGrid::cell(static_cast<int>(i), density->iconColumns, density->iconRow);
+            groups[group][i]->setLayout(places ? density->pictureLayout : density->iconLayout);
+            windowWidget.setWidgetGeometry(groups[group][i], Point(left + place.x, top + place.y), Point(place.w, place.h));
+        }
+        if(!groups[group].empty()) top += groupHeight(group, *density) + SidebarGrid::kGroupGap;
+    }
+}
+
+void GameInterface::refreshAircraftCounts() {
+    if(aircraftCountCycle == currentGame->getGameCycleCount() && aircraftCountHouse == pLocalHouse) return;
     aircraftCountCycle = currentGame->getGameCycleCount();
     aircraftCountHouse = pLocalHouse;
-    int ornithopters = 0;
-    int chemicalCarryalls = 0;
+    ornithopterCount = chemicalCarryallCount = 0;
     for(const auto* unit : unitList) {
         if(!currentGame->canControlHouse(unit->getOwner()) || !unit->isRespondable()) continue;
-        if(isOrnithopterUnit(unit->getItemID())) ++ornithopters;
-        else if(unit->getItemID() == Unit_ChemicalCarryall) ++chemicalCarryalls;
+        if(isOrnithopterUnit(unit->getItemID())) ++ornithopterCount;
+        else if(unit->getItemID() == Unit_ChemicalCarryall) ++chemicalCarryallCount;
     }
-    ornithopterSelectButton.setCount(ornithopters);
-    chemicalCarryallSelectButton.setCount(chemicalCarryalls);
-}
-
-void GameInterface::updateBuilderButtons(bool nothingSelected) {
-    // Below the skip-mission row when it shows. When one per row would run off the sidebar the
-    // shortcuts pair up two per row; only a row that still does not fit is left out.
-    const int top = builderRowsTop + (skipMissionButton.isVisible() ? kSidebarRowPitch : 0);
-    const int x0 = getRendererWidth() - sideBar.getSize().x + 24;
-    int owned = 0;
-    for(const int type : kBuilderShortcutTypes)
-        owned += nothingSelected && pLocalHouse != nullptr && pLocalHouse->getNumItems(type) > 0;
-    const int rowsAvailable = std::max(0, (getRendererHeight() - 2 - top + kSidebarRowPitch - kSidebarRowHeight) / kSidebarRowPitch);
-    const bool paired = owned > rowsAvailable;
-    const int width = paired ? (builderRowWidth - 2) / 2 : builderRowWidth;
-    int slot = 0;
-    for(std::size_t i = 0; i < kBuilderShortcutTypes.size(); ++i) {
-        TextButton& button = builderButtons[i];
-        const int count = nothingSelected && pLocalHouse != nullptr ? pLocalHouse->getNumItems(kBuilderShortcutTypes[i]) : 0;
-        const int y = top + (paired ? slot / 2 : slot) * kSidebarRowPitch;
-        const int x = x0 + (paired && slot % 2 ? width + 2 : 0);
-        const bool fits = y + kSidebarRowHeight <= getRendererHeight() - 2;
-        button.setVisible(count > 0 && fits);
-        if(!button.isVisible()) continue;
-        ++slot;
-        const std::string label = builderShortcutLabel(kBuilderShortcutTypes[i]);
-        const std::string text = count > 1 ? fmt::sprintf("%s (%d)", label, count) : label;
-        if(button.getText() != text) button.setText(text);
-        const int geometry = y * 4 + (x != x0) * 2 + paired;
-        if(builderButtonY[i] != geometry) {
-            // Repositioning resizes, which rebuilds the textures: only when the slot moves.
-            windowWidget.setWidgetGeometry(&button, Point(x, y), Point(width, kSidebarRowHeight));
-            builderButtonY[i] = geometry;
-        }
-    }
-}
-
-void GameInterface::refreshRepairRow() {
-    const bool on = pLocalHouse && pLocalHouse->isAutoRepairEnabled();
-    const std::string text = repairUpgradeOption ? _("Repair & upgrade")
-                                                 : on ? _("Repair all: on") : _("Repair all: off");
-    if(autoRepairButton.getText() == text) return;
-    autoRepairButton.setText(text);
-    autoRepairButton.setTooltipText(repairUpgradeOption
-        ? _("Repair & upgrade all: switch automatic repair on and start every upgrade your credits "
-            "cover, cheapest first.")
-        : _("Repair all: automatically start paid building repairs. Click to switch on or off."));
-    repairOptionButton.setTooltipText(repairUpgradeOption ? _("Options: switch back to Repair all")
-                                                          : _("Options: switch to Repair & upgrade all"));
-}
-
-void GameInterface::onRepairButton() {
-    if(!pLocalHouse || !pLocalPlayer || currentGame->isObserving()) return;
-    if(repairUpgradeOption) {
-        repairAndUpgradeAll();
-        return;
-    }
-    currentGame->getCommandManager().addCommand(Command(pLocalPlayer->getPlayerID(), CMD_HOUSE_AUTO_REPAIR,
-                                                        pLocalHouse->isAutoRepairEnabled() ? 0u : 1u));
 }
 
 void GameInterface::repairAndUpgradeAll() {
+    if(!pLocalHouse || !pLocalPlayer || currentGame->isObserving()) return;
     auto& commands = currentGame->getCommandManager();
     const Uint8 player = pLocalPlayer->getPlayerID();
     if(!pLocalHouse->isAutoRepairEnabled()) commands.addCommand(Command(player, CMD_HOUSE_AUTO_REPAIR, 1u));
@@ -653,15 +574,13 @@ void GameInterface::repairAndUpgradeAll() {
         ++started;
     }
     const int eligible = static_cast<int>(upgrades.size());
-    repairUpgradeStatus = eligible == 0 ? _("Repair all on. Nothing to upgrade")
+    currentGame->addUrgentMessageToNewsTicker(eligible == 0 ? _("Repair all on. Nothing to upgrade")
         : fmt::sprintf(_("Repair all on. Upgrading %d of %d"), started, eligible)
-          + (started < eligible ? _(" (credits)") : "");
-    currentGame->addUrgentMessageToNewsTicker(repairUpgradeStatus);
+          + (started < eligible ? _(" (credits)") : ""));
 }
 
 void GameInterface::draw(Point position) {
     if(tornieFamilyPresentation) {
-        if(currentGame->getSelectedList().empty()) refreshAircraftButtons();
         const bool showCount = settings.video.showHarvesterCount && pLocalHouse != nullptr;
         harvesterCountLabel.setVisible(showCount);
         if(showCount) {
@@ -672,9 +591,9 @@ void GameInterface::draw(Point position) {
             }
         }
     }
-    const std::string pauseText=currentGame->isGamePaused() ? _("Resume")
-        : (currentGame->isPauseRequestPending() ? _("Pausing...") : _("Pause"));
-    if(pauseButton.getText()!=pauseText) pauseButton.setText(pauseText);
+    pauseButton.setCaption(currentGame->isGamePaused() ? _("Resume")
+        : (currentGame->isPauseRequestPending() ? _("Pausing") : _("Pause")));
+    pauseButton.setIcon(currentGame->isGamePaused() ? SidebarIcons::Icon::Play : SidebarIcons::Icon::Pause);
     pauseButton.setEnabled(currentGame->canToggleMatchPause() && (currentGame->isGamePaused() || !currentGame->isPauseRequestPending()));
     updateJoinRequestButton();
     const bool dune2rActive = ModManager::instance().isInitialized()
@@ -722,11 +641,11 @@ void GameInterface::draw(Point position) {
                 lastShownIndValve = i;
             }
             rciDemandLabel.setVisible(true);
-            budgetButton.setVisible(true);
+            showBudgetButton(true);
         } else {
             populationLabel.setVisible(false);
             rciDemandLabel.setVisible(false);
-            budgetButton.setVisible(false);
+            showBudgetButton(false);
         }
     }
 
@@ -738,7 +657,7 @@ void GameInterface::draw(Point position) {
         const int notificationHeight = 44;
         const int notificationSpacing = 4;
         const int stackX = (getRendererWidth() - notificationWidth) / 2;
-        int stackY = 4;
+        int stackY = topBar.getSize().y + 16;  // Below the bar: its buttons stay in reach.
 
         // Remove dismissed notifications
         disasterNotifications_.erase(
@@ -888,51 +807,22 @@ void GameInterface::updateJoinRequestButton() {
 void GameInterface::updateObjectInterface() {
     const auto& selection = currentGame->getSelectedList();
 
-    // The tool row yields the sidebar to a selection like the stack below it; the pressed
-    // Bulldoze button shows its cursor is open.
-    bulldozeButton.setVisible(toolRowShown && selection.empty() && currentGame->mayUseBulldozeTool());
-    bulldozeButton.setToggleState(currentGame->currentCursorMode == Game::CursorMode_Bulldoze);
-
-    refreshRepairRow();
-    // Repairs and upgrades are orders about a house's credits, so they are not an observer's to give.
-    const bool showRepairRow = selection.empty() && pLocalHouse && pLocalPlayer && !currentGame->isObserving();
-    autoRepairButton.setVisible(showRepairRow);
-    repairOptionButton.setVisible(showRepairRow);
-    // The partner's live role, which a command changes a few cycles after the click.
-    const QuantBot* partner = localAiPartner();
-    if(partner) {
-        const std::string roleText = aiRoleLabel(partner->getRole());
-        if(aiRoleButton.getText() != roleText) aiRoleButton.setText(roleText);
+    // A type picked from the selected group's pictures: narrowing the selection replaces the
+    // panel, so it happens here rather than inside the panel's own click.
+    if(auto* group = dynamic_cast<MultiUnitInterface*>(pObjectContainer)) {
+        const int itemID = group->takeChosenType();
+        if(itemID != ItemID_Invalid) {
+            currentGame->keepOnlyUnitType(itemID);
+            return;
+        }
     }
-    aiRoleButton.setVisible(partner && (!aiRoleInSidebar || selection.empty()));
-    // Movement paths and the city overlays only change what this machine draws.
-    movementPathsButton.setVisible(selection.empty());
-    movementPathsButton.setToggleState(settings.general.showMovementPaths);
-    const std::string pathsText=settings.general.showMovementPaths ? _("Paths on") : _("Paths off");
-    if(movementPathsButton.getText()!=pathsText) movementPathsButton.setText(pathsText);
-    const bool showOverlayButtons = selection.empty() && currentGame->isCitySimEnabled();
-    landValueOverlayButton.setVisible(showOverlayButtons);
-    crimeOverlayButton.setVisible(showOverlayButtons);
-    pollutionOverlayButton.setVisible(showOverlayButtons);
-    // Statistics are a readout, so an observer gets the button as well; it only
-    // yields the sidebar while something is selected, like the controls above.
-    statsButton.setVisible(selection.empty());
-    skipMissionButton.setVisible(selection.empty() && currentGame->canSkipMission());
-    updateBuilderButtons(selection.empty());
-    // Keep pressed states in sync with keyboard shortcuts and other overlays.
-    landValueOverlayButton.setToggleState(currentGame->getCityOverlayMode() == DuneCity::CityOverlayMode::LandValue);
-    crimeOverlayButton.setToggleState(currentGame->getCityOverlayMode() == DuneCity::CityOverlayMode::CrimeRate);
-    pollutionOverlayButton.setToggleState(currentGame->getCityOverlayMode() == DuneCity::CityOverlayMode::Pollution);
+
+    // The empty sidebar yields its place to a selection's panel.
+    updateSidebar();
     if(selection.empty()) {
-        refreshAircraftButtons();
-        ornithopterSelectButton.setVisible(true);
-        chemicalCarryallSelectButton.setVisible(tornieFamilyPresentation);
         removeOldContainer();
         return;
     }
-
-    ornithopterSelectButton.setVisible(false);
-    chemicalCarryallSelectButton.setVisible(false);
 
     if(selection.size() == 1) {
         ObjectBase* pObject = currentGame->getObjectManager().getObject(*selection.begin());

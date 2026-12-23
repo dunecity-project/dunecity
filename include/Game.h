@@ -594,6 +594,8 @@ public:
         Selects all currently active ornithopters owned by the local house.
     */
     void selectAllOrnithopters();
+    /// Keeps only this type of the selected units (a click on its picture in the group panel).
+    void keepOnlyUnitType(int itemID);
     void selectAllChemicalCarryalls();
     /// Selects the local house's least busy builder of @a itemID (a sidebar shortcut).
     void selectBuilderOfType(int itemID);

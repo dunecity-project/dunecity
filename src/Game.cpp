@@ -7941,6 +7941,20 @@ void Game::selectSameUnitTypes(bool wholeMap) {
     currentCursorMode=CursorMode_Normal;
 }
 
+void Game::keepOnlyUnitType(int itemID) {
+    std::set<Uint32> kept;
+    for(Uint32 id:selectedList) {
+        const auto* object=objectManager.getObject(id);
+        if(object && object->getItemID()==itemID) kept.insert(id);
+    }
+    if(kept.empty()) return;
+    unselectAll(selectedList);
+    selectedList=std::move(kept);
+    selectAll(selectedList);
+    selectionChanged();
+    currentCursorMode=CursorMode_Normal;
+}
+
 void Game::selectAllCombatUnits() {
     if(pLocalHouse == nullptr || isObserving()) return;
     std::set<Uint32> combat;

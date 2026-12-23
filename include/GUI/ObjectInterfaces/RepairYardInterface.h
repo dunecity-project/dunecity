@@ -23,7 +23,6 @@
 
 #include <GUI/HBox.h>
 #include <GUI/ProgressBar.h>
-#include <GUI/TextButton.h>
 #include <GUI/VBox.h>
 
 #include <Command.h>
@@ -64,7 +63,10 @@ protected:
         // released beside the yard. One switch for the house (House::isRepairReturnEnabled),
         // shown on every Repair Yard; the click is an ordinary command, so it takes effect a
         // few cycles later on every peer and in replays.
-        returnButton.setText(_("Return units on"));
+        returnButton.setIcon(SidebarIcons::Icon::Return);
+        returnButton.setLayout(SidebarButton::Layout::IconBeside);
+        returnButton.setCaption(_("Return units"));
+        returnButton.setToggleButton(true);
         returnButton.setTooltipText(_("On: a Carryall flies a repaired unit back to where it was picked up. Off: it stays beside the Repair Yard."));
         returnButton.setOnClick([objectID] {
             const auto* yard = currentGame->getObjectManager().getObject(objectID);
@@ -74,6 +76,7 @@ protected:
                         pLocalHouse->isRepairReturnEnabled() ? 0u : 1u));
         });
         returnButton.setVisible(false);
+        textVBox.addWidget(VSpacer::create(6));
         textVBox.addWidget(&returnButton, returnButtonHeight);
 
         textVBox.addWidget(Spacer::create(), 0.5);
@@ -118,8 +121,7 @@ protected:
         returnButton.setVisible(flights);
         returnButton.setEnabled(flights && owner == pLocalHouse && pLocalPlayer != nullptr
                                 && !currentGame->isObserving());
-        const std::string text = owner->isRepairReturnEnabled() ? _("Return units on") : _("Return units off");
-        if(returnButton.getText() != text) returnButton.setText(text);
+        returnButton.setToggleState(owner->isRepairReturnEnabled());
 
         cityStats_.update(dynamic_cast<StructureBase*>(pObject));
 
@@ -131,7 +133,7 @@ private:
     static constexpr Sint32 repairUnitRowHeight = 60;
     static constexpr Sint32 returnButtonHeight = 20;
 
-    TextButton          returnButton;
+    SidebarButton returnButton;
     PictureProgressBar  repairUnitProgressBar;
     HBox                repairUnitRow;
     VBox                textVBox;

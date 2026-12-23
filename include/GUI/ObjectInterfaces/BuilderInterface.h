@@ -23,7 +23,6 @@
 #include <FileClasses/FontManager.h>
 #include <FileClasses/TextManager.h>
 
-#include <GUI/TextButton.h>
 #include <GUI/ProgressBar.h>
 #include <GUI/Label.h>
 #include <GUI/dune/BuilderList.h>
@@ -35,6 +34,7 @@
 #include <structures/ChaosFactory.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 
 class BuilderInterface : public DefaultStructureInterface {
@@ -58,8 +58,8 @@ protected:
     explicit BuilderInterface(int objectID) : DefaultStructureInterface(objectID) {
         Uint32 color = ownerAccentColor();
 
-        upgradeButton.setText(_("Upgrade"));
-        upgradeButton.setTextColor(color);
+        upgradeButton.setIcon(SidebarIcons::Icon::Upgrade);
+        upgradeButton.setLayout(SidebarButton::Layout::IconBeside);
         upgradeButton.setVisible(false);
         upgradeButton.setTooltipText(_("Upgrade this structure") + UnitCommandTooltips::hotkeySuffix(Hotkeys::Action::Upgrade));
         upgradeButton.setOnClick(std::bind(&BuilderInterface::onUpgrade, this));
@@ -67,9 +67,12 @@ protected:
         upgradeProgressBar.setText("0 %");
         upgradeProgressBar.setTextColor(color);
         upgradeProgressBar.setVisible(false);
-        const int upgradeWidth = ModManager::instance().isTornieFamilyContentActive() ? 75 : 83;
-        topBox.addWidget(&upgradeButton,Point(18,2),Point(upgradeWidth,18));
-        topBox.addWidget(&upgradeProgressBar,Point(24,2),Point(upgradeWidth - 6,18));
+        // The whole strip, but for the Sell button where buildings can be sold. A damaged
+        // building shows Repair there instead.
+        const int upgradeWidth = ModManager::instance().isTornieFamilyContentActive()
+            ? kRemoveButtonLeft - SidebarGrid::kGap : SidebarGrid::kWidth;
+        topBox.addWidget(&upgradeButton, Point(0, 1), Point(upgradeWidth, kHeaderButtonHeight));
+        topBox.addWidget(&upgradeProgressBar, Point(0, 1), Point(upgradeWidth, kHeaderButtonHeight));
         int upgradeRow = 20;
         for(Label* label : {&upgradeStatusLabel, &upgradeTotalLabel, &upgradePaidLabel}) {
             label->setTextFontSize(11);
@@ -175,6 +178,8 @@ protected:
             if(displayedUpgradeCost != cost || displayedTechnologyInstallments != installments) {
                 displayedUpgradeCost = cost;
                 displayedTechnologyInstallments = installments;
+                upgradeButton.setCaption(_("Upgrade") + " " + std::to_string(cost));
+                upgradeButton.setFontSize(SidebarButton::commonFontSize(std::array{&upgradeButton}, upgradeButton.getSize().x));
                 upgradeButton.setTooltipText(_("Upgrade: ") + std::to_string(cost)
                     + (installments ? _(" cr, paid per tick. No full balance needed.")
                                     : _(" cr balance needed to start; paid per tick."))
@@ -196,7 +201,7 @@ protected:
     }
 
 
-    TextButton      upgradeButton;
+    SidebarButton   upgradeButton;
     TextProgressBar upgradeProgressBar;
     Label           upgradeStatusLabel;
     Label           upgradeTotalLabel;

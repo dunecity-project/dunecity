@@ -24,6 +24,7 @@
 #include <FileClasses/FontManager.h>
 #include <FileClasses/TextManager.h>
 
+#include <GUI/PictureButton.h>
 #include <GUI/Label.h>
 #include <GUI/ProgressBar.h>
 #include <GUI/VBox.h>
@@ -46,7 +47,7 @@ protected:
     explicit PalaceInterface(int objectID) : DefaultStructureInterface(objectID) {
         mainHBox.addWidget(&palaceVBox);
 
-        palaceVBox.addWidget(&weaponBox);
+        palaceVBox.addWidget(&weaponBox, (Sint32)65);
 
         SDL_Texture* pTexture = pGFXManager->getSmallDetailPic(Picture_DeathHand);
         weaponBox.addWidget(&weaponProgressBar, Point((SIDEBARWIDTH - 25 - getWidth(pTexture))/2,5), getTextureSize(pTexture));

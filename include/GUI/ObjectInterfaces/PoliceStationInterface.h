@@ -25,6 +25,7 @@
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/TextManager.h>
 
+#include <GUI/PictureButton.h>
 #include <GUI/Label.h>
 #include <GUI/ProgressBar.h>
 #include <GUI/VBox.h>
@@ -69,17 +70,11 @@ protected:
 
         Uint32 color = ownerAccentColor();
 
-        levelLabel.setTextFontSize(11);
-        levelLabel.setTextColor(color);
-        policeStationVBox.addWidget(&levelLabel, (Sint32)22);
-
-        vehiclesLabel.setTextFontSize(11);
-        vehiclesLabel.setTextColor(color);
-        policeStationVBox.addWidget(&vehiclesLabel, (Sint32)22);
-
-        poweredLabel.setTextFontSize(11);
-        poweredLabel.setTextColor(color);
-        policeStationVBox.addWidget(&poweredLabel, (Sint32)22);
+        for(Label* label : {&levelLabel, &vehiclesLabel, &poweredLabel}) {
+            label->setTextFontSize(12);
+            label->setTextColor(color);
+            policeStationVBox.addWidget(label, (Sint32)18);
+        }
 
         cityStats_.attachTo(policeStationVBox, color, /*isZone=*/false);
         policeStationVBox.addWidget(Spacer::create(), 0.99);
@@ -103,9 +98,9 @@ protected:
                                                               : "Army target\nreached");
             reinforcementStatusLabel.setVisible(unitLimitReached || armyTargetReached);
 
-            levelLabel.setText("3 Troopers");
-            vehiclesLabel.setText("1 Trike");
-            poweredLabel.setText("Free / " + std::to_string(pPoliceStation->getMaxSpawnTimer() / MILLI2CYCLES(1000)) + "s");
+            levelLabel.setText(" 3 Troopers");
+            vehiclesLabel.setText(" 1 Trike");
+            poweredLabel.setText(" Free / " + std::to_string(pPoliceStation->getMaxSpawnTimer() / MILLI2CYCLES(1000)) + "s");
 
             cityStats_.update(pPoliceStation);
         }
