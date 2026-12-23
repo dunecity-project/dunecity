@@ -473,10 +473,19 @@ std::string getObjectDataConfigFilepath()
     return std::string(tmp);
 }
 
+static std::string getActiveObjectDataTemplateRelativePath()
+{
+    if (ModManager::instance().isInitialized()
+        && ModManager::instance().getRulesOwner(ModManager::instance().getActiveModName()) == "dunecity") {
+        return "config/ObjectData.dunecity.default";
+    }
+    return "config/ObjectData.ini.default";
+}
+
 std::string getObjectDataTemplateFilepath()
 {
-    // Template ObjectData.ini.default is in config subdirectory of game directory
-    return getDuneLegacyDataDir() + "/config/ObjectData.ini.default";
+    // Template ObjectData default is in config subdirectory of game directory
+    return getDuneLegacyDataDir() + "/" + getActiveObjectDataTemplateRelativePath();
 }
 
 static std::string getQuantBotTemplateFilepath()
@@ -611,9 +620,10 @@ bool restoreDefaultConfigs() {
     {
         try {
             std::string userPath = getObjectDataConfigFilepath();
-            SDL_Log("Restoring ObjectData.ini to: %s", userPath.c_str());
+            const std::string templateRelative = getActiveObjectDataTemplateRelativePath();
+            SDL_Log("Restoring ObjectData.ini to: %s (from %s)", userPath.c_str(), templateRelative.c_str());
             
-            if (copyTemplateFile("config/ObjectData.ini.default", userPath)) {
+            if (copyTemplateFile(templateRelative, userPath)) {
                 SDL_Log("  ✓ ObjectData.ini restored successfully");
             } else {
                 SDL_Log("  ✗ Failed to restore ObjectData.ini");

@@ -982,14 +982,14 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
                 objectData.applyAllUnitsForAllHouses();
             AmbientAirplane::applyBalance(objectData);   // the city airplane's hit points (and test overrides)
 
-            // City zones must not be buildable when the active mod doesn't
-            // opt into DuneCity city-sim features. Force-disable them in the
-            // loaded ObjectData so every consumer (build lists, prerequisites,
-            // AI, save/load) sees them as unavailable, regardless of what the
-            // mod's ObjectData.ini says.
+            // City-only structures (zones, roads, civic and extended city buildings
+            // such as Stadium, Airport and Park) must not be buildable when the
+            // active mod doesn't opt into DuneCity city-sim features. Force-disable
+            // them across the full ItemID range so every consumer (build lists,
+            // catalog, prerequisites, AI, save/load) sees them as unavailable.
             if (!citySimEnabled_) {
                 for (int h = 0; h < NUM_HOUSES; h++) {
-                    for (int item = Structure_FirstID; item <= Structure_LastID; ++item)
+                    for (int item = ItemID_FirstID; item <= ItemID_LastID; ++item)
                         if (DuneCity::isCityOnlyStructure(item)) objectData.data[item][h].enabled = false;
                 }
             }
@@ -6138,14 +6138,13 @@ bool Game::loadSaveGame(InputStream& stream) {
         }
     }
 
-    // Mirror the new-game gate: if the loaded save's ObjectData has zones
-    // enabled but city sim is off, force them off so vanilla saves can't
-    // surface zone build entries.
+    // Mirror the new-game gate: if the loaded save's ObjectData has city-only
+    // structures enabled but city sim is off, force them off so vanilla saves
+    // can't surface city build entries.
     if (!citySimEnabled_) {
         for (int h = 0; h < NUM_HOUSES; h++) {
-            objectData.data[Structure_ZoneResidential][h].enabled = false;
-            objectData.data[Structure_ZoneCommercial][h].enabled  = false;
-            objectData.data[Structure_ZoneIndustrial][h].enabled  = false;
+            for (int item = ItemID_FirstID; item <= ItemID_LastID; ++item)
+                if (DuneCity::isCityOnlyStructure(item)) objectData.data[item][h].enabled = false;
         }
     }
 

@@ -83,14 +83,41 @@ def four_ai(build, out, mod):
 
 
 def turret_upkeep(build, out):
-    """Concrete Required campaign with a support partner: every turret an AI places stands on concrete,
+    """Concrete Required campaign with a support partner: every turret an AI places stands on concrete
+    (or had its own concrete slab laid on that tile right before combat blew it up mid-build),
     and no AI leaves a damaged turret unrepaired while it has the credits to repair it."""
     text, _ = campaign(build, out, '--scenario', '--level', '8', '--minutes', '25', '--seed', '7301')
     houses = {row['house']: row for row in rows(text, 'SCENARIO_HOUSE')}
     turrets = [row for row in rows(text, 'SCENARIO_TURRETS') if 'qBot' in row['players']]
     if not any(int(row['turrets']) for row in turrets):
         raise AssertionError('No AI house built a turret, so the scenario measured nothing')
-    bare = [row for row in turrets if int(row['bare'])]
+    bare = []
+    if any(int(row['bare']) for row in turrets):
+        slabs_laid = {}
+        turrets_built = {}
+        for telemetry in (out / 'profile').rglob('events.jsonl'):
+            for line in telemetry.read_text(errors='replace').splitlines():
+                record = json.loads(line)
+                house_id = str(record.get('house'))
+                event = record.get('event')
+                data = record.get('data') or {}
+                if event == 'placement_result' and data.get('item') == 14 and data.get('success') == 1:
+                    slabs_laid.setdefault((house_id, data.get('x'), data.get('y')), []).append(record['cycle'])
+                elif event == 'object_built' and data.get('item') in (3, 12):
+                    turrets_built.setdefault((house_id, data.get('x'), data.get('y')), []).append(record['cycle'])
+        for row in turrets:
+            if not int(row['bare']):
+                continue
+            coords = [tuple(int(part) for part in pair.split(':'))
+                      for pair in row.get('bare_at', '-').split(',') if ':' in pair]
+            unprepared = []
+            for x, y in coords:
+                built_cycles = turrets_built.get((row['house'], x, y), [])
+                slab_cycles = slabs_laid.get((row['house'], x, y), [])
+                if not built_cycles or not any(0 < built_cycles[-1] - s <= 2500 for s in slab_cycles):
+                    unprepared.append((x, y))
+            if not coords or unprepared:
+                bare.append(dict(row, unprepared=unprepared))
     neglected = [row for row in turrets if int(row['unrepaired']) and int(houses[row['house']]['credits']) >= 5]
     if bare or neglected:
         raise AssertionError(f'AI turrets on bare rock {bare} or left damaged {neglected}')
@@ -606,6 +633,56 @@ def hosted_seat(build, out):
 
 def dunecity_sit(build, out):
     from agent_seat import Game
+
+    # Vanilla and DuneCity must keep separate pricing and availability tables.
+    catalog_spec = 'size=64,base=medium,army=0,city=0,seed=7301,tech=9,credits=3000,symmetric=1'
+    catalog_sides = '0:1:qBotHard,1:2:qBotHard,2:2:qBotHard'
+    city_only_ids = (20, 21, 22, 23, 25, 26, 48, 49, 89)
+
+    def load_catalog(mod):
+        with Game(build, out / f'catalog-{mod}', mod=mod, skirmish=catalog_spec, scenario_sides=catalog_sides,
+                  house='atreides', observer=True, informed=2, minutes=1, seed=42, timeout=120) as game:
+            cat = game.request('get_catalog')
+            game.end_game()
+        return {item['id']: item['houses'] for item in cat['items']}
+
+    vanilla = load_catalog('vanilla')
+    dunecity = load_catalog('dunecity')
+
+    # Vanilla retains classic prices, stats, and house/unit availability.
+    if (vanilla[8]['Atreides']['price'], vanilla[8]['Atreides']['power']) != (999, 80):
+        raise AssertionError(f"Vanilla Palace drifted from 999/80: {vanilla[8]['Atreides']}")
+    if (vanilla[13]['Atreides']['price'], vanilla[13]['Atreides']['capacity']) != (150, 1000):
+        raise AssertionError(f"Vanilla Spice Silo drifted from 150/1000: {vanilla[13]['Atreides']}")
+    if vanilla[2]['Atreides']['capacity'] != 0:
+        raise AssertionError(f"Vanilla Construction Yard should have 0 capacity: {vanilla[2]['Atreides']}")
+    if (vanilla[32]['Atreides']['price'], vanilla[32]['Atreides']['range']) != (60, 2):
+        raise AssertionError(f"Vanilla Soldier drifted from price 60 / range 2: {vanilla[32]['Atreides']}")
+    if 46 in vanilla or 47 in vanilla:
+        raise AssertionError('Vanilla should not expose DuneCity Infantry/Troopers squads')
+    if vanilla[33]['Ordos']['builder'] is not None or vanilla[33]['Atreides']['builder'] is None:
+        raise AssertionError(f"Vanilla Launcher availability wrong: {vanilla[33]}")
+    leaked_city = [item_id for item_id in city_only_ids if item_id in vanilla]
+    if leaked_city:
+        raise AssertionError(f'Vanilla exposed DuneCity-only structures: {leaked_city}')
+
+    # DuneCity keeps its own pricing, stats, squads, and city-only structures.
+    if (dunecity[8]['Atreides']['price'], dunecity[8]['Atreides']['power']) != (2000, 100):
+        raise AssertionError(f"DuneCity Palace drifted from 2000/100: {dunecity[8]['Atreides']}")
+    if (dunecity[13]['Atreides']['price'], dunecity[13]['Atreides']['capacity']) != (300, 10000):
+        raise AssertionError(f"DuneCity Spice Silo drifted from 300/10000: {dunecity[13]['Atreides']}")
+    if dunecity[2]['Atreides']['capacity'] != 1000:
+        raise AssertionError(f"DuneCity Construction Yard should have 1000 capacity: {dunecity[2]['Atreides']}")
+    if (dunecity[32]['Atreides']['price'], dunecity[32]['Atreides']['range']) != (30, 3):
+        raise AssertionError(f"DuneCity Soldier drifted from price 30 / range 3: {dunecity[32]['Atreides']}")
+    if (dunecity[46]['Atreides']['price'], dunecity[46]['Atreides']['range']) != (50, 3) or dunecity[47]['Atreides']['price'] != 200:
+        raise AssertionError(f"DuneCity squads drifted: {dunecity.get(46)} / {dunecity.get(47)}")
+    if dunecity[33]['Ordos']['builder'] is None:
+        raise AssertionError(f"DuneCity Ordos should be able to build Launchers: {dunecity[33]}")
+    missing_city = [item_id for item_id in city_only_ids if item_id not in dunecity]
+    if missing_city:
+        raise AssertionError(f'DuneCity missing expected city structures: {missing_city}')
+
     spec = 'size=64,base=medium,army=0,city=1,seed=7301,tech=9,credits=3000,symmetric=1'
     with Game(build, out, mod='dunecity', skirmish=spec, minutes=2, seed=42, timeout=180) as game:
         city = game.state['economy'].get('city')

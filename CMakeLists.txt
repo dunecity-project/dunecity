@@ -320,6 +320,7 @@ if(NOT APPLE)
     else()
         install(FILES 
             config/ObjectData.ini.default
+            config/ObjectData.dunecity.default
             config/Achievements.ini
             "config/QuantBot Config.ini.default"
             "config/Dune City.ini"

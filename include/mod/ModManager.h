@@ -280,7 +280,8 @@ public:
 
     /**
      * Seed the built-in "dunecity" mod from install defaults.
-     * Same config files as vanilla, but mod.ini sets `Enables City Mode = true`.
+     * Uses DuneCity's own ObjectData.dunecity.default (separate from vanilla's
+     * ObjectData.ini.default), and mod.ini sets `Enables City Mode = true`.
      */
     void seedDunecityFromDefaults();
 
