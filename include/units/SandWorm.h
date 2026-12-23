@@ -169,6 +169,7 @@ private:
     bool   palaceWormSpent = false;         ///< Burst or left (transient: set just before destroy())
     void   noteBloomCancelled(const char* order);
     bool   takingDamage = false;            ///< Inside handleDamage() (transient): its retaliation orders do not cancel a bloom trip
+    bool   choked = false;                  ///< Bit an immortal unit (transient): update() ends the worm, attack() must not destroy it
 
     /// Ends a Palace worm that burst or left on its own. Calls destroy(): return false from update().
     void palaceWormLeave(const char* why);
