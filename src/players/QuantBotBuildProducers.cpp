@@ -132,16 +132,18 @@ bool QuantBot::buildRushArmy(BuildPass& pass, BuilderTurn& turn) {
     const auto& data = currentGame->objectData.data;
     const int house = getHouse()->getHouseID();
     std::array<QuantBotBuildPolicy::AllocationCandidate, UnitMixPolicy::kSlots> choices{};
+    std::array<Uint32, UnitMixPolicy::kSlots> types{};
     for (size_t i = 0; i < choices.size(); ++i) {
-        const Uint32 item = kMixItems[i];
-        choices[i] = {purchasePrice(turn.pBuilder, item), data[item][house].price * pass.itemCount[item],
-            pass.unitMix[i], i != UnitMixPolicy::kOrnithopterSlot && campaignAvailableToBuild(turn.pBuilder, item)};
+        const MixChoice choice = mixItem(pass, i, turn.pBuilder);
+        const Uint32 item = types[i] = choice.item;
+        choices[i] = {purchasePrice(turn.pBuilder, item), int(choice.value),
+            choice.targetBps, i != UnitMixPolicy::kOrnithopterSlot && campaignAvailableToBuild(turn.pBuilder, item)};
     }
     int slot = QuantBotBuildPolicy::largestAffordableDeficit(
         choices, pass.militaryValue, pass.money, pass.militaryBudget);
     if (slot < 0) slot = QuantBotBuildPolicy::capacityFill(choices, pass.militaryValue, pass.money, pass.militaryBudget);
     if (slot < 0) return false;
-    const Uint32 item = kMixItems[size_t(slot)];
+    const Uint32 item = types[size_t(slot)];
     const int price = purchasePrice(turn.pBuilder, item);
     const char* rule = pass.rushMcvArmySpending ? "rush_mcv_army_spending" : "rush_army_spending";
     if (!produceItemWithLogging(pass, turn, item, __LINE__, rule)) return false;
@@ -1506,7 +1508,11 @@ bool QuantBot::buildCapitalUnits(BuildPass& pass, BuilderTurn& turn) {
 
     if (turn.pBuilder->getItemID() != Structure_StarPort && !turn.transportProducer && !turn.workerProducer && !turn.expansionProducer && !turn.pBuilder->isUpgrading() && turn.pBuilder->getProductionQueueSize() < 1
         && pass.money > 1500) {
-        const int customItem = chooseLowPriorityCustomUnit(turn.pBuilder);
+        // Combat units compete in the unit mix instead (mixItem, measuredChoice).
+        const int customItem = chooseLowPriorityCustomUnit(turn.pBuilder, 5, [](Uint32 item) {
+            return (compositionSlot(item) < UnitMixPolicy::kSlots && item != Unit_TameSandworm)
+                || (isInfantryUnit(item) && item != Unit_Saboteur);
+        });
         if (customItem != ItemID_Invalid) {
             const int value = data[customItem][turn.pBuilder->getTechnologyHouseID()].price;
             const bool military = QuantBotBuildPolicy::militaryItem(customItem);
@@ -1533,8 +1539,13 @@ bool QuantBot::buildCapitalUnits(BuildPass& pass, BuilderTurn& turn) {
 void QuantBot::buildLightFactory(BuildPass& pass, BuilderTurn& turn) {
     int houseID = getHouse()->getHouseID();
     auto& data = currentGame->objectData.data;
-    constexpr auto& mixItems = kMixItems;
     constexpr size_t kSlots = UnitMixPolicy::kSlots;
+    std::array<MixChoice, kSlots> choices{};
+    std::array<Uint32, kSlots> mixItems{};
+    for (size_t i = UnitMixPolicy::kFirstLightSlot; i < kSlots; ++i) {
+        choices[i] = mixItem(pass, i, turn.pBuilder);
+        mixItems[i] = choices[i].item;
+    }
     // Only the Razor mod's Moto-Factory offers harvesters.
     if (pass.itemCount[Unit_Harvester] < pass.spiceHarvesterTarget && getAIRefineryBays() > 0
         && !turn.pBuilder->isUpgrading() && turn.pBuilder->getProductionQueueSize() == 0
@@ -1596,8 +1607,8 @@ void QuantBot::buildLightFactory(BuildPass& pass, BuilderTurn& turn) {
                             pass.compositionPrice, pass.compositionAvailable)) itemID = candidate;
                     continue;
                 }
-                const auto deficit = UnitMixPolicy::deficit(pass.unitMix[i], lightPlanValue,
-                    pass.itemCount[candidate], data[candidate][houseID].price);
+                const int64_t deficit = int64_t(choices[i].targetBps) * std::max(0, lightPlanValue)
+                    - (int64_t(pass.itemCount[candidate]) * data[candidate][houseID].price) * 10000;
                 if ((pass.vanillaBoomArmy && itemID == NONE_ID) || deficit > bestDeficit) { bestDeficit = deficit; itemID = candidate; }
             }
             if (itemID == NONE_ID && pass.techSavings && (pass.militaryEmergency || pass.vanillaBoomArmy))
@@ -1685,6 +1696,7 @@ void QuantBot::buildWOR(BuildPass& pass, BuilderTurn& turn) {
         Uint32 itemID = NONE_ID;
         // A wanted single is replaced unconditionally by its available squad. Demand uses the
         // original single; cash and accounting charge the full actual squad, preserving working cash.
+        std::vector<Uint32> offered;
         for (Uint32 candidate : {Unit_Trooper, Unit_Troopers, Unit_Troopers5, Unit_GasInfantry, Unit_FlameTrooper}) {
             if (!ModManager::instance().supportsItem(candidate)) continue;
             if (!campaignAvailableToBuild(turn.pBuilder,candidate) || squadOrderRefusal(pass, turn.pBuilder, candidate)) continue;
@@ -1696,11 +1708,15 @@ void QuantBot::buildWOR(BuildPass& pass, BuilderTurn& turn) {
             if (pass.citySimEnabled
                 && (purchasePrice(turn.pBuilder,candidate) > pass.money - pass.cityWorkingReserve
                     || !infantryQuotaAdmits(pass, infantryDemandValue(candidate, value)))) continue;
+            offered.push_back(candidate);
             if (botConfig().force.squadOrders) {
                 if (itemID == NONE_ID || DuneCity::InfantrySquad::threeManSquad(candidate)) itemID = candidate;
             } else if (itemID == NONE_ID || pass.itemCount[candidate] < pass.itemCount[itemID]
                 || (candidate == Unit_Troopers5 && pass.itemCount[candidate] == pass.itemCount[itemID])) itemID = candidate;
         }
+        // Mods with more foot types learn which of them fights best, as the vehicle mix does.
+        if (ModManager::instance().usesExtendedUnits() && !botConfig().force.squadOrders && !offered.empty())
+            itemID = measuredChoice(pass, offered, std::vector<bool>(offered.size(), true)).item;
         const char* worReason = cityShare ? "city_infantry_share"
             : !pass.citySimEnabled && pass.infantryCount < 3 ? "wor_opening_sample" : "wor_existing_infantry_share";
         if (itemID != NONE_ID && produceItemWithLogging(pass, turn, itemID, __LINE__, worReason)) {
@@ -1761,6 +1777,7 @@ void QuantBot::buildBarracks(BuildPass& pass, BuilderTurn& turn) {
         && ((!pass.citySimEnabled && pass.infantryCount < 3)
             || pass.infantryValue * 100 < std::max(pass.militaryValue, 1) * pass.infantryPercent)) {
         Uint32 itemID = NONE_ID;
+        std::vector<Uint32> offered;
         for (Uint32 candidate : {Unit_Soldier, Unit_Infantry, Unit_Infantry5, Unit_GasInfantry, Unit_FlameTrooper}) {
             if (!ModManager::instance().supportsItem(candidate)) continue;
             if (squadOrderRefusal(pass, turn.pBuilder, candidate)) continue;
@@ -1774,6 +1791,7 @@ void QuantBot::buildBarracks(BuildPass& pass, BuilderTurn& turn) {
                     || int64_t(pass.militaryValue) + infantryDemandValue(candidate, data[candidate][houseID].price) > pass.lightBudget
                     || !infantryQuotaAdmits(pass, data[candidate][houseID].price))) continue;
             if (!campaignAvailableToBuild(turn.pBuilder,candidate)) continue;
+            offered.push_back(candidate);
             if (botConfig().force.squadOrders) {
                 if (itemID == NONE_ID || DuneCity::InfantrySquad::threeManSquad(candidate)) itemID = candidate;
             } else if (itemID == NONE_ID || pass.itemCount[candidate] < pass.itemCount[itemID]
@@ -1781,6 +1799,9 @@ void QuantBot::buildBarracks(BuildPass& pass, BuilderTurn& turn) {
                 itemID = candidate;
             }
         }
+        // Mods with more foot types learn which of them fights best, as the vehicle mix does.
+        if (ModManager::instance().usesExtendedUnits() && !botConfig().force.squadOrders && !offered.empty())
+            itemID = measuredChoice(pass, offered, std::vector<bool>(offered.size(), true)).item;
         const char* barracksReason = cityShare ? "city_infantry_share"
             : pass.infantryCount < 3 ? "barracks_opening_sample" : "barracks_existing_infantry_share";
         if (itemID != NONE_ID && int64_t(pass.militaryValue)+infantryDemandValue(itemID, data[itemID][houseID].price)<=pass.lightBudget
@@ -1801,15 +1822,13 @@ void QuantBot::buildHighTechFactory(BuildPass& pass, BuilderTurn& turn) {
     int houseID = getHouse()->getHouseID();
     auto& data = currentGame->objectData.data;
     constexpr size_t kOrnithopterSlot = UnitMixPolicy::kOrnithopterSlot;
-    const Uint32 ornithopter = ModManager::instance().supportsItem(Unit_EliteOrnithopter)
-        && campaignAvailableToBuild(turn.pBuilder, Unit_EliteOrnithopter) ? Unit_EliteOrnithopter : Unit_Ornithopter;
+    const MixChoice airChoice = mixItem(pass, kOrnithopterSlot, turn.pBuilder);
+    const Uint32 ornithopter = airChoice.item;
     const int technology = ModManager::instance().isTornieFamilyContentActive()
         ? turn.pBuilder->getTechnologyHouseID() : houseID;
     const int ornithopterPrice = data[ornithopter][technology].price;
     const int carryallPrice = data[Unit_Carryall][technology].price;
-    const int ornithopterValue = data[Unit_Ornithopter][houseID].price * pass.itemCount[Unit_Ornithopter]
-        + (ModManager::instance().isTornieFamilyContentActive()
-            ? data[Unit_EliteOrnithopter][houseID].price * pass.itemCount[Unit_EliteOrnithopter] : 0);
+    const int ornithopterValue = int(airChoice.value);
     QuantBotBuildPolicy::AirProductionState air;
     air.busy = turn.pBuilder->getProductionQueueSize() > 0;
     air.upgrading = turn.pBuilder->isUpgrading();
@@ -1843,7 +1862,7 @@ void QuantBot::buildHighTechFactory(BuildPass& pass, BuilderTurn& turn) {
     air.armyLimit = pass.lightBudget;
     air.vehiclePlanValue = pass.vehiclePlanValue;
     air.airCommittedValue = ornithopterValue;
-    air.airTargetBps = pass.unitMix[kOrnithopterSlot];
+    air.airTargetBps = airChoice.targetBps;
     air.airStrategy = pass.strategyMixProfile && strategyStart[kOrnithopterSlot] > 0;
     air.credits = getHouse()->getCredits();
     bool growthHeld = false;
@@ -1918,7 +1937,6 @@ void QuantBot::buildHeavyFactory(BuildPass& pass, BuilderTurn& turn) {
     int houseID = ModManager::instance().isTornieFamilyContentActive()
         ? turn.pBuilder->getTechnologyHouseID() : getHouse()->getHouseID();
     auto& data = currentGame->objectData.data;
-    constexpr auto& mixItems = kMixItems;
     // Log HF status when idle with money (Custom mode diagnostics)
     if (gameMode == GameMode::Custom && pass.emitStatsLog) {
         logDebug("HF=%u: upgrading=%d queue=%d buildList=%d upgLv=%d/%d unitLimit=%d spendable=%d hold=%d military=%d/%d reserve=%d",
@@ -2107,7 +2125,9 @@ void QuantBot::buildHeavyFactory(BuildPass& pass, BuilderTurn& turn) {
                 doRepair(turn.pBuilder);
             }
         }
-        else if (pass.money > (pass.vanillaBoomArmy || pass.techSavings ? 0 : pass.citySimEnabled || pass.vanillaEconomy ? 500 : 2000)
+        // Starports stock only standard types, so a mod's own vehicles need the factory at a normal bank balance.
+        else if (pass.money > (pass.vanillaBoomArmy || pass.techSavings ? 0 : pass.citySimEnabled || pass.vanillaEconomy
+                || ModManager::instance().usesExtendedUnits() ? 500 : 2000)
             && pass.militaryValue < pass.militaryBudget && !getHouse()->isGroundUnitLimitReached()) {
             // Every heavy mix slot is a candidate with its own learned share and
             // committed value - each special its own slot since 9868, so a house
@@ -2117,10 +2137,11 @@ void QuantBot::buildHeavyFactory(BuildPass& pass, BuilderTurn& turn) {
             std::array<QuantBotBuildPolicy::AllocationCandidate,kHeavy> candidates;
             AITelemetry::Record choices;
             for (size_t i=0; i<types.size(); ++i) {
-                const auto item = types[i] = mixItems[i];
-                candidates[i] = {data[item][houseID].price, data[item][houseID].price * pass.itemCount[item],
-                    pass.unitMix[i], campaignAvailableToBuild(turn.pBuilder,item)
-                        && (item!=Unit_Tank || !pass.surplusArmy
+                const MixChoice choice = mixItem(pass, i, turn.pBuilder);
+                const auto item = types[i] = choice.item;
+                candidates[i] = {data[item][houseID].price, int(choice.value),
+                    choice.targetBps, campaignAvailableToBuild(turn.pBuilder,item)
+                        && (i!=0 || !pass.surplusArmy
                             || int64_t(pass.militaryValue)+data[item][houseID].price<=militaryValueLimit)};
             }
             const int normalHorizon = pass.vehiclePlanValue;
@@ -2421,7 +2442,7 @@ void QuantBot::buildStarPort(BuildPass& pass, BuilderTurn& turn) {
             candidates.push_back({unit, slot, infantry, price, fairPrice, value, baseBps, effectiveBps, false});
         }
         std::array<int64_t, UnitMixPolicy::kSlots> slotCommitted{};
-        for (Uint32 item = Unit_FirstID; item <= Unit_LastID; ++item) {
+        for (Uint32 item = Unit_FirstID; item <= ItemID_LastID; ++item) {
             const size_t s = compositionSlot(item);
             if (s < UnitMixPolicy::kSlots)
                 slotCommitted[s] += int64_t(pass.itemCount[item]) * data[item][houseID].price;

@@ -107,12 +107,9 @@ void QuantBot::planYardLanes(BuildPass& pass, BuilderTurn& turn, YardTurn& yardT
     // Cash targets must not hide a heavy-unit production bottleneck.
     const int fundedArmy = pass.vehiclePlanValue;
     int heavyValue = 0;
-    for (const auto unit : {Unit_Tank, Unit_SiegeTank, Unit_Launcher,
-            Unit_Devastator, Unit_SonicTank, Unit_Deviator})
-        heavyValue += pass.itemCount[unit] * data[unit][houseID].price;
+    for (size_t slot = 0; slot < UnitMixPolicy::kOrnithopterSlot; ++slot) heavyValue += int(mixSlotValue(pass, slot));
     if (ModManager::instance().isTornieFamilyContentActive())
-        for (const Uint32 unit : {Unit_RangedTank, Unit_SlowTank, Unit_TameSandworm})
-            heavyValue += pass.itemCount[unit] * data[unit][houseID].price;
+        heavyValue += pass.itemCount[Unit_TameSandworm] * data[Unit_TameSandworm][houseID].price;
     yardTurn.heavyDeficit = std::max(0,
         (fundedArmy * (pass.tankPercent + pass.siegePercent + pass.launcherPercent + pass.specialPercent)).lround() - heavyValue);
     yardTurn.lightDeficit = std::max<int64_t>(0,int64_t(fundedArmy)*pass.lightVehicleBps/10000-pass.lightVehicleValue);
@@ -121,9 +118,7 @@ void QuantBot::planYardLanes(BuildPass& pass, BuilderTurn& turn, YardTurn& yardT
             pass.itemCount[Structure_LightFactory],pass.activeLightFactoryCount,yardTurn.lightDeficit,
             pass.money,pass.economyReserve,data[Structure_LightFactory][houseID].price);
     yardTurn.airDeficit = std::max(0, (fundedArmy * pass.ornithopterPercent).lround()
-        - pass.itemCount[Unit_Ornithopter] * data[Unit_Ornithopter][houseID].price
-        - (ModManager::instance().isTornieFamilyContentActive()
-            ? pass.itemCount[Unit_EliteOrnithopter] * data[Unit_EliteOrnithopter][houseID].price : 0));
+        - int(mixSlotValue(pass, UnitMixPolicy::kOrnithopterSlot)));
     yardTurn.heavyBacklog = !getHouse()->isGroundUnitLimitReached()
         && QuantBotBuildPolicy::needsProductionLane(getHouse()->getNumItems(Structure_HeavyFactory),
             pass.itemCount[Structure_HeavyFactory], pass.activeHeavyFactoryCount, yardTurn.heavyDeficit,

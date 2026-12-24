@@ -1295,7 +1295,7 @@ void QuantBot::planBuildInventory(BuildPass& pass) {
                 if (pBuilder->getItemID() == Structure_HighTechFactory && pBuilder->getHealth() > 0
                     && !pBuilder->isUpgrading() && !pBuilder->isOnHold()
                     && (campaignAvailableToBuild(pBuilder,Unit_Ornithopter)
-                        || (ModManager::instance().isTornieFamilyContentActive()
+                        || (ModManager::instance().supportsItem(Unit_EliteOrnithopter)
                             && campaignAvailableToBuild(pBuilder,Unit_EliteOrnithopter)))) ++pass.ornithopterCapableFactoryCount;
                 // The Razor mod builds its harvesters in the Moto-Factory.
                 if ((pBuilder->getItemID() == Structure_HeavyFactory || pBuilder->getItemID() == Structure_LightFactory)
@@ -3419,18 +3419,21 @@ void QuantBot::planUnitMix(BuildPass& pass) {
                 && builder->getItemID() != Structure_HighTechFactory
                 && builder->getItemID() != Structure_StarPort)) continue;
         for (size_t i=0; i<kSlots; ++i) {
-            const bool producible = campaignAvailableToBuild(builder,mixItems[i]);
-            available[i] |= producible;
-            if ((pass.techSavings || AITelemetry::log().enabled()) && producible
-                && builder->getHealth() > 0 && builder->isActive()
-                && !getHouse()->isUnitLimitReached(mixItems[i])
-                && (builder->getItemID() != Structure_StarPort
-                    || (getHouse()->getChoam().getNumAvailable(mixItems[i]) > 0
-                        && purchasePrice(builder, mixItems[i]) <= data[mixItems[i]][houseID].price)))
-                pass.compositionAvailable[i] = true;
-            if (i == 2 && builder->getItemID() != Structure_StarPort
-                && builder->getHealth() > 0 && builder->isActive())
-                launcherProductionAvailable |= producible;
+            for (const Uint32 item : mixSlotItems(i)) {
+                const bool producible = campaignAvailableToBuild(builder,item);
+                available[i] |= producible;
+                if (producible) pass.mixProducible.set(item);
+                if ((pass.techSavings || AITelemetry::log().enabled()) && producible
+                    && builder->getHealth() > 0 && builder->isActive()
+                    && !getHouse()->isUnitLimitReached(item)
+                    && (builder->getItemID() != Structure_StarPort
+                        || (getHouse()->getChoam().getNumAvailable(item) > 0
+                            && purchasePrice(builder, item) <= data[item][houseID].price)))
+                    pass.compositionAvailable[i] = true;
+                if (i == 2 && builder->getItemID() != Structure_StarPort
+                    && builder->getHealth() > 0 && builder->isActive())
+                    launcherProductionAvailable |= producible;
+            }
         }
     }
     // Losing a producer is a rebuilding need, not evidence that its units
@@ -3448,7 +3451,8 @@ void QuantBot::planUnitMix(BuildPass& pass) {
                     && getHouse()->getNumLostItems(prerequisite) == 0) return false;
             return true;
         };
-        for (size_t i = 0; i < UnitMixPolicy::kOrnithopterSlot; ++i) available[i] |= recoverableHeavyUnit(mixItems[i]);
+        for (size_t i = 0; i < UnitMixPolicy::kOrnithopterSlot; ++i)
+            for (const Uint32 item : mixSlotItems(i)) available[i] |= recoverableHeavyUnit(item);
     }
     if (getHouse()->isAirUnitLimitReached()) available[kOrnithopterSlot]=false;
     // The starting mix (QuantBot::startingPrior): the configured opening or the strategy's prior in
@@ -3456,19 +3460,25 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     defaults = startingPrior(available);
     int64_t totalDamage = 0, totalRewardMilli = 0, totalLostValue = 0;
     for (size_t i=0; i<kSlots; ++i) {
-        const Uint32 item = mixItems[i];
         // Each special keeps the special group's former prior price, so a house with one special
         // learns exactly as it did when the three shared one slot.
         const bool special = i >= UnitMixPolicy::kFirstSpecialSlot && i < kOrnithopterSlot;
-        int priorPrice = special ? 700 : std::max(1, data[item][houseID].price);
-        damage[i] = std::max(0, getHouse()->getNumItemDamageInflicted(item));
-        rewardMilli[i] = getHouse()->getCombatReward(item).total();
-        killBonusMilli[i] = getHouse()->getCombatReward(item).killBonusMilli;
-        lostValue[i] = int64_t(getHouse()->getNumLostItems(item)) * data[item][houseID].price;
-        const bool strictChoamAvailable = currentGame->getGameInitSettings().hasStrictChoam()
-            && getHouse()->getChoam().getNumAvailable(item) != INVALID;
-        const bool enabled = data[item][houseID].enabled && data[item][houseID].price > 0
-            && (data[item][houseID].techLevel <= getHouse()->getTechLevel() || strictChoamAvailable);
+        // Types that share a slot are priced at the mean of those a factory offers.
+        int offers = 0, offeredPrice = 0;
+        for (const Uint32 item : mixSlotItems(i))
+            if (pass.mixProducible.test(item)) { ++offers; offeredPrice += data[item][houseID].price; }
+        int priorPrice = special ? 700 : std::max(1, offers ? offeredPrice / offers : data[mixItems[i]][houseID].price);
+        bool enabled = false;
+        for (const Uint32 item : mixSlotItems(i)) {
+            damage[i] += std::max(0, getHouse()->getNumItemDamageInflicted(item));
+            rewardMilli[i] += getHouse()->getCombatReward(item).total();
+            killBonusMilli[i] += getHouse()->getCombatReward(item).killBonusMilli;
+            lostValue[i] += int64_t(getHouse()->getNumLostItems(item)) * data[item][houseID].price;
+            const bool strictChoamAvailable = currentGame->getGameInitSettings().hasStrictChoam()
+                && getHouse()->getChoam().getNumAvailable(item) != INVALID;
+            enabled |= data[item][houseID].enabled && data[item][houseID].price > 0
+                && (data[item][houseID].techLevel <= getHouse()->getTechLevel() || strictChoamAvailable);
+        }
         totalDamage += damage[i];
         totalRewardMilli += rewardMilli[i];
         totalLostValue += lostValue[i];
@@ -3573,7 +3583,11 @@ void QuantBot::planUnitMix(BuildPass& pass) {
                 reward += std::max<int64_t>(0, getHouse()->getCombatReward(item).total());
                 loss += int64_t(getHouse()->getNumLostItems(item)) * std::max(0, data[item][houseID].price) * 1000;
             };
-            if (trooperFielded) for (const Uint32 item : troopers) add(item);
+            if (trooperFielded) {
+                for (const Uint32 item : troopers) add(item);
+                if (ModManager::instance().usesExtendedUnits())
+                    for (const Uint32 item : {Unit_GasInfantry, Unit_FlameTrooper}) add(item);
+            }
             else for (const Uint32 item : soldiers) add(item);
             infantryScore = UnitMixPolicy::performanceScore(reward, loss, int64_t(infantryPrice) * 1000);
             bps = UnitMixPolicy::measuredInfantryBps(scores, available, infantryScore, reward + loss, int64_t(infantryPrice) * 1000);
@@ -3604,12 +3618,14 @@ void QuantBot::planUnitMix(BuildPass& pass) {
     pass.lightVehicleCount = pass.itemCount[Unit_Trike] + pass.itemCount[Unit_RaiderTrike] + pass.itemCount[Unit_Quad];
     pass.infantryCount = pass.itemCount[Unit_Soldier] + pass.itemCount[Unit_Infantry]
         + pass.itemCount[Unit_Trooper] + pass.itemCount[Unit_Troopers];
-    if (ModManager::instance().isTornieFamilyContentActive()) {
+    if (ModManager::instance().usesExtendedUnits()) {
         for (const Uint32 item : {Unit_Troopers5, Unit_Infantry5, Unit_GasInfantry, Unit_FlameTrooper}) {
             pass.infantryValue += data[item][houseID].price * pass.itemCount[item];
             pass.infantryCount += pass.itemCount[item];
         }
-        for (const Uint32 item : {Unit_FlameQuad, Unit_RaiderQuad}) {
+        for (const Uint32 item : kMixVariants) {
+            const size_t slot = compositionSlot(item);
+            if (slot < UnitMixPolicy::kFirstLightSlot || slot >= kSlots) continue;
             pass.lightVehicleValue += data[item][houseID].price * pass.itemCount[item];
             pass.lightVehicleCount += pass.itemCount[item];
         }
@@ -3621,7 +3637,7 @@ void QuantBot::planUnitMix(BuildPass& pass) {
             pass.compositionValue[slot] += int64_t(pass.itemCount[item]) * data[item][houseID].price;
         }
         for (size_t i = 0; i < kSlots; ++i) {
-            pass.compositionPrice[i] = data[mixItems[i]][houseID].price;
+            pass.compositionPrice[i] = data[mixItem(pass, i, nullptr).item][houseID].price;
             pass.compositionArmyValue += int(pass.compositionValue[i]);
         }
     }
@@ -5138,12 +5154,74 @@ size_t QuantBot::compositionSlot(Uint32 item) {
     switch (item) {
     case Unit_EliteOrnithopter: return UnitMixPolicy::kOrnithopterSlot;
     case Unit_FlameQuad: case Unit_RaiderQuad: return UnitMixPolicy::kQuadSlot;
-    case Unit_SonicTrike: return UnitMixPolicy::kFirstLightSlot;
+    case Unit_RocketTrike: return UnitMixPolicy::kFirstLightSlot;
+    // Razor's Stingray is a Heavy Factory unit beside the Sonic Tank.
+    case Unit_SonicTrike: return ModManager::instance().isRazorContentActive()
+        ? UnitMixPolicy::kFirstSpecialSlot + 1 : UnitMixPolicy::kFirstLightSlot;
     case Unit_RangedTank: case Unit_SlowTank: return 0;
-    case Unit_ChemicalSiegeTank: return 1;
+    case Unit_FlameTank: case Unit_EliteSiegeTank: case Unit_ChemicalSiegeTank: return 1;
+    case Unit_EliteLauncher: return 2;
     case Unit_TameSandworm: return UnitMixPolicy::kFirstSpecialSlot;
     default: return UnitMixPolicy::kSlots;
     }
+}
+
+std::vector<Uint32> QuantBot::mixSlotItems(size_t slot) {
+    std::vector<Uint32> items{kMixItems[slot]};
+    const auto& mods = ModManager::instance();
+    if (mods.usesExtendedUnits())
+        for (const Uint32 item : kMixVariants)
+            if (compositionSlot(item) == slot && mods.supportsItem(item)) items.push_back(item);
+    return items;
+}
+
+int64_t QuantBot::mixSlotValue(const BuildPass& pass, size_t slot) const {
+    int64_t value = 0;
+    for (const Uint32 item : mixSlotItems(slot))
+        value += int64_t(pass.itemCount[item]) * currentGame->objectData.data[item][getHouse()->getHouseID()].price;
+    return value;
+}
+
+QuantBot::MixChoice QuantBot::mixItem(const BuildPass& pass, size_t slot, const BuilderBase* builder) const {
+    const auto items = mixSlotItems(slot);
+    if (items.size() == 1) return {items.front(), pass.unitMix[slot], mixSlotValue(pass, slot)};
+    std::vector<bool> offered;
+    for (const Uint32 item : items)
+        offered.push_back(builder ? campaignAvailableToBuild(builder, item) : pass.mixProducible.test(item));
+    // Each type has its own part of the slot's share, so a full stock of one never keeps another untried.
+    auto choice = measuredChoice(pass, items, offered);
+    choice.targetBps = int(int64_t(choice.targetBps) * pass.unitMix[slot] / 10000);
+    return choice;
+}
+
+QuantBot::MixChoice QuantBot::measuredChoice(const BuildPass& pass, const std::vector<Uint32>& items, const std::vector<bool>& offered) const {
+    const int houseID = getHouse()->getHouseID();
+    const auto& data = currentGame->objectData.data;
+    UnitMixPolicy::Weights reward{}, loss{}, prices{}, value{}, scores{}, equal{};
+    UnitMixPolicy::Slots available{};
+    int64_t lostValue = 0, fieldedValue = 0;
+    const size_t count = std::min(items.size(), UnitMixPolicy::kSlots);
+    for (size_t i = 0; i < count; ++i) {
+        const int price = std::max(1, data[items[i]][houseID].price);
+        available[i] = offered[i];
+        prices[i] = price;
+        value[i] = int64_t(pass.itemCount[items[i]]) * price;
+        reward[i] = getHouse()->getCombatReward(items[i]).total();
+        loss[i] = int64_t(getHouse()->getNumLostItems(items[i])) * price * 1000;
+        equal[i] = available[i] ? 1 : 0;
+        if (!available[i]) continue;
+        lostValue += loss[i] / 1000;
+        fieldedValue += value[i];
+        scores[i] = UnitMixPolicy::performanceScore(reward[i], loss[i], price * 1000);
+    }
+    if (std::count(available.begin(), available.end(), true) == 0) return {items.front(), 10000, value[0]};
+    UnitMixPolicy::Weights evidencePrices{};
+    for (size_t i = 0; i < count; ++i) evidencePrices[i] = prices[i] * 1000;
+    if (pass.learningUnitMix) scores = UnitMixPolicy::exploredScores(scores, reward, loss, evidencePrices, available);
+    const auto mix = UnitMixPolicy::allocate(scores, equal, pass.learningUnitMix, true, lostValue, fieldedValue);
+    size_t choice = UnitMixPolicy::nextExistingSlot(mix, value, prices, available);
+    if (choice >= count) choice = std::max_element(mix.begin(), mix.begin() + count) - mix.begin();
+    return {items[choice], mix[choice], value[choice]};
 }
 
 bool QuantBot::compositionAdmits(BuildPass& pass, Uint32 item) {
@@ -5580,7 +5658,6 @@ void QuantBot::planTechSavings(BuildPass& pass) {
 void QuantBot::planCapitalCandidates(BuildPass& pass) {
     int houseID = getHouse()->getHouseID();
     auto& data = currentGame->objectData.data;
-    constexpr auto& mixItems = kMixItems;
     if (pass.cityLandValueServices && cityFirstPoliceAllocationReady()
         && !pass.militaryEmergency && !pass.defendingEconomy && !pass.airEngaged
         && !pass.groundThreatAsset.isValid() && pass.civicStructuralNeed==0
@@ -6247,12 +6324,14 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
             const int price=int(offer.price);
             int bps=0;
             // Every special has its own mix slot (and so its own share) since 9868.
-            for (size_t i=0;i<mixItems.size();++i) if (mixItems[i]==item) bps=pass.unitMix[i];
+            const size_t slot = compositionSlot(item);
+            const MixChoice choice = slot < UnitMixPolicy::kSlots ? mixItem(pass, slot, builder) : MixChoice{NONE_ID, 0, 0};
+            if (choice.item==item) bps=choice.targetBps;
             if (item==Unit_Soldier || item==Unit_Infantry || item==Unit_Trooper || item==Unit_Troopers) bps=pass.infantryPercent*100;
             if (port) bps = StarportBuyingPolicy::effectiveTargetBps(bps, price, fairPrice);
             // A squad's men are fielded as singles: count them, at the single's value, as the squad's commitment.
             const Uint32 squadSingle = item==Unit_Infantry ? Unit_Soldier : item==Unit_Troopers ? Unit_Trooper : item;
-            const int64_t committed = squadSingle==item || !botConfig().force.squadOrders ? int64_t(pass.itemCount[item])*value
+            const int64_t committed = choice.item==item ? choice.value : squadSingle==item || !botConfig().force.squadOrders ? int64_t(pass.itemCount[item])*value
                 : (int64_t(pass.itemCount[squadSingle]) + 3*int64_t(pass.itemCount[item]))*data[squadSingle][houseID].price;
             const int64_t deficit=int64_t(pass.vehiclePlanValue)*bps-committed*10000;
             int score=QuantBotSpendingPolicy::militaryScore(price,value,pass.militaryValue,pass.militaryBudget,pass.defendingEconomy);

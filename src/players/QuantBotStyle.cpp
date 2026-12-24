@@ -94,7 +94,8 @@ UnitMixPolicy::Slots QuantBot::fieldableMixSlots(int tech) const {
         return true;
     };
     UnitMixPolicy::Slots slots{};
-    for (size_t i = 0; i < slots.size(); ++i) slots[i] = buildable(kMixItems[i]);
+    for (size_t i = 0; i < slots.size(); ++i)
+        for (const Uint32 item : mixSlotItems(i)) slots[i] = slots[i] || buildable(item);
     if (houseTech) {
         fieldableSlots = slots;
         fieldableSlotsTech = tech;

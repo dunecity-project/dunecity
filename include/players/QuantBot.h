@@ -189,6 +189,11 @@ public:
     static constexpr std::array<Uint32, UnitMixPolicy::kSlots> kMixItems = {Unit_Tank, Unit_SiegeTank,
         Unit_Launcher, Unit_Devastator, Unit_SonicTank, Unit_Deviator, Unit_Ornithopter, Unit_Trike,
         Unit_RaiderTrike, Unit_Quad};
+    /// Units only the Razor and Tornie-family mods have. Each shares the mix slot of its Dune II relative
+    /// (compositionSlot); mixItem() divides the slot between the types a house can build.
+    static constexpr std::array<Uint32, 11> kMixVariants = {Unit_RangedTank, Unit_SlowTank, Unit_FlameTank,
+        Unit_EliteSiegeTank, Unit_ChemicalSiegeTank, Unit_EliteLauncher, Unit_EliteOrnithopter, Unit_RocketTrike,
+        Unit_SonicTrike, Unit_FlameQuad, Unit_RaiderQuad};
 
     /**
         Read-only record of the allocation the last production pass actually used: the
@@ -3036,6 +3041,17 @@ private:
     bool incomeTechAdmits(BuildPass& pass, Uint32 item, int cost, bool upgrade = false);
     bool spendingAdmits(BuildPass& pass, Uint32 item, int cost, bool upgrade = false);
     static size_t compositionSlot(Uint32 item);
+    /// The unit types that share mix slot \a slot under the active mod, the kMixItems one first.
+    static std::vector<Uint32> mixSlotItems(size_t slot);
+    /// List value of the fielded and queued units of mix slot \a slot.
+    int64_t mixSlotValue(const BuildPass& pass, size_t slot) const;
+    /// A unit type, its share of the army in basis points and the value of it fielded and queued.
+    struct MixChoice { Uint32 item; int targetBps; int64_t value; };
+    /// The type of mix slot \a slot that \a builder should make next (nullptr: any factory of the house).
+    MixChoice mixItem(const BuildPass& pass, size_t slot, const BuilderBase* builder) const;
+    /// Divides \a items by combat reward per value lost, exactly as the mix divides the slots, and returns
+    /// the \a offered type furthest below its share.
+    MixChoice measuredChoice(const BuildPass& pass, const std::vector<Uint32>& items, const std::vector<bool>& offered) const;
     bool compositionAdmits(BuildPass& pass, Uint32 item);
     /// Scores every producer's candidate purchases.
     void planCapitalCandidates(BuildPass& pass);

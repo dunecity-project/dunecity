@@ -320,7 +320,7 @@ void Player::doBuildRandom(const BuilderBase* pBuilder) const {
     }
 }
 
-int Player::chooseLowPriorityCustomUnit(const BuilderBase* pBuilder, int chanceDenominator) const {
+int Player::chooseLowPriorityCustomUnit(const BuilderBase* pBuilder, int chanceDenominator, bool (*skip)(Uint32)) const {
     if(!ModManager::instance().usesExtendedUnits()
        || pBuilder == nullptr || pBuilder->getOwner() != getHouse() || !pBuilder->isActive()) {
         return ItemID_Invalid;
@@ -345,6 +345,7 @@ int Player::chooseLowPriorityCustomUnit(const BuilderBase* pBuilder, int chanceD
     int numAvailable = 0;
 
     for(const Uint32 itemID : customUnits) {
+        if(skip && skip(itemID)) continue;
         if(!pBuilder->isAvailableToBuild(itemID) || pBuilder->isUnitLimitReached(itemID)) {
             continue;
         }

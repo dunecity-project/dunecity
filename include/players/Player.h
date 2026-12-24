@@ -224,7 +224,7 @@ protected:
         Active ObjectData and factory prerequisites keep unrelated mods and
         unavailable captured technology out of this path.
     */
-    int chooseLowPriorityCustomUnit(const BuilderBase* pBuilder, int chanceDenominator = 5) const;
+    int chooseLowPriorityCustomUnit(const BuilderBase* pBuilder, int chanceDenominator = 5, bool (*skip)(Uint32 itemID) = nullptr) const;
     bool hasTornieProductionUpgradeGoal(const BuilderBase* pBuilder) const;
     Uint32 chooseTornieHarvester(const BuilderBase* pBuilder, int money) const;
 

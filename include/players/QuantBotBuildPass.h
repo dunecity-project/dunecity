@@ -266,6 +266,7 @@ struct QuantBot::BuildPass {
     bool techFundingPriority{};
     UnitMixPolicy::Weights compositionValue{};
     UnitMixPolicy::Weights compositionPrice{};
+    std::bitset<Num_ItemID> mixProducible;      ///< Mix units one of the house's factories offers now.
     UnitMixPolicy::Slots compositionAvailable{};
     int compositionArmyValue{};
 
