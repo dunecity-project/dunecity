@@ -16,7 +16,7 @@ from native_probe import HERE, ROOT, build_probe, profile_env
 from probe_profile import discard_profile_assets, restore_fixture_revisions
 CASES = ('classic_4ai_skirmish', 'dunecity_4ai_skirmish', 'determinism_same_seed',
          'save_roundtrip', 'multiplayer_two_player', 'campaign_start', 'hospital_heals',
-         'garrison_release', 'garrison_capture_win', 'ai_planes', 'ai_turrets', 'spice_income',
+         'garrisons', 'ai_planes', 'ai_turrets', 'spice_income',
          'agent_seat', 'dunecity_sit', 'planned_concrete', 'ai_turret_upkeep', 'street_fight_map',
          'bench_log_budget', 'dunecity_campaign', 'menu_skin_modern', 'dune2r_local_art')
 SIDES = ','.join(f'{house}:{house + 1}:qBotHard' for house in range(4))
@@ -956,6 +956,10 @@ def main():
         fighter_desk(build, out)
         realtime_seat(build, out)
         hosted_seat(build, out)
+    elif args.scenario == 'garrisons':
+        for name, entry in (('release', 'runGarrisonHoldProbe'), ('capture_win', 'runGarrisonCaptureWinProbe')):
+            (out / name).mkdir()
+            feature(build, out / name, 'garrison-hold-probe.inc', entry)
     elif args.scenario == 'dunecity_sit':
         dunecity_sit(build, out)
     elif args.scenario == 'planned_concrete':
@@ -969,8 +973,6 @@ def main():
     else:
         include, entry = {
             'hospital_heals': ('hospital-care-probe.inc', 'runHospitalCareProbe'),
-            'garrison_release': ('garrison-hold-probe.inc', 'runGarrisonHoldProbe'),
-            'garrison_capture_win': ('garrison-hold-probe.inc', 'runGarrisonCaptureWinProbe'),
             'ai_planes': ('plane-spam-probe.inc', 'runPlaneSpamProbe'),
             'ai_turrets': ('turret-front-probe.inc', 'runTurretFrontProbe'),
             'dune2r_local_art': ('dune2r-local-art.inc', 'runDune2RLocalArtProbe'),

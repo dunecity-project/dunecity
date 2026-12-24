@@ -7943,13 +7943,15 @@ void GFXManager::loadEnhancedUnitManifests() {
                 value.itemID = slot.itemId;
                 value.houseID = slot.houseId;
                 value.sourceUnit = "Local unit " + std::to_string(slot.itemId);
-                value.baseWidth = D2_TILESIZE;
-                value.baseHeight = D2_TILESIZE;
+                // Remastered missions draw the classic sprite this replaces at three times its size.
+                const int worldScale = ModManager::instance().usesDune2RRemasterPresentation() ? 3 : 1;
+                value.baseWidth = D2_TILESIZE * worldScale;
+                value.baseHeight = D2_TILESIZE * worldScale;
                 if(const auto* art = dune2RClassicSprite(slot.itemId)) {
                     const auto* sheet = objPic[art->base][HOUSE_HARKONNEN][0].get();
                     if(sheet && art->columns > 0 && art->rows > 0) {
-                        value.baseWidth = std::max(1, sheet->w / art->columns);
-                        value.baseHeight = std::max(1, sheet->h / art->rows);
+                        value.baseWidth = std::max(1, sheet->w / art->columns) * worldScale;
+                        value.baseHeight = std::max(1, sheet->h / art->rows) * worldScale;
                     }
                 }
                 const auto shared = std::find_if(enhancedUnitDefinitions.begin(), enhancedUnitDefinitions.end(),

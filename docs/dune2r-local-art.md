@@ -20,7 +20,7 @@ Export and import are local. Neither action uploads the DOS art or your redraw.
 
 1. Select the unit, house, animation state and facing. “All houses” supplies a shared slot. A slot can be populated even when the installed packs have no art for it.
 2. Choose **Browse**, select a local PNG, and press **Import Asset**. The left preview shows the classic facing. The right preview shows the mounted replacement.
-3. Enter a scale multiplier from 0.1 to 8 and choose **Save Scale**. A single sprite retains its aspect ratio and stays centered on its anchor. **Reset Scale** restores the pack’s default size. The scale applies to the selected slot and persists across missions.
+3. Enter a scale multiplier from 0.1 to 8 and choose **Save Scale**. A single sprite retains its aspect ratio and stays centered on its anchor. **Reset Scale** restores the pack’s default size. Without a pack, scale 1 matches the classic sprite in a mission. The scale applies to the selected slot and persists across missions.
 
 The single-sprite importer accepts still PNGs up to 2048 × 2048 and 16 MiB. For animation, arrange the frames in a PNG atlas and describe the grid, direction, frame count and timing in a pack manifest.
 

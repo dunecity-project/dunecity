@@ -85,6 +85,27 @@ void runLocalTerrainMission() {
     pGFXManager->beginEnhancedTerrainFrame();
     requireLocalArt(pixels(true) == pixels(false), "Offscreen gravel resumed on camera return");
     pGFXManager->endEnhancedTerrainFrame();
+    // A replacement at the default scale must be as wide as the classic tank it replaces in the mission.
+    const auto art = std::filesystem::path(std::getenv("SCENARIO_OUT")) / "local-editor.png";
+    requireLocalArt(importDune2RLocalSprite(art, Unit_Tank, -1, "Idle", 0, 1.0f, error), error.c_str());
+    pGFXManager->reloadEnhancedUnitMounts();
+    SDL_Rect classic{};
+    {
+        const Dune2RWorldDrawingScope missionScale(3);
+        classic = calcSpriteDrawingRect(pGFXManager->getZoomedObjPic(ObjPic_Tank_Base, HOUSE_ATREIDES, currentZoomlevel),
+                                        160, 160, 8, 1, HAlign::Center, VAlign::Center);
+    }
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    requireLocalArt(pGFXManager->drawEnhancedUnit(Unit_Tank, HOUSE_ATREIDES, currentZoomlevel,
+                    GFXManager::EnhancedUnitState::Idle, 0, 0, 160, 160), "Imported tank did not draw");
+    std::array<Uint32, 320> row{};
+    const SDL_Rect line{0, 160, 320, 1};
+    requireLocalArt(SDL_RenderReadPixels(renderer, &line, SDL_PIXELFORMAT_RGBA32, row.data(), sizeof(row)) == 0,
+                    "Cannot measure the imported tank");
+    const auto drawn = std::count_if(row.begin(), row.end(), [](Uint32 pixel) { return (pixel & 0x00FFFFFF) != 0; });
+    SDL_Log("LOCAL_ART_SIZE imported=%d classic=%d", static_cast<int>(drawn), classic.w);
+    requireLocalArt(drawn == classic.w, "An imported sprite is not the size of the classic one in a mission");
     game.reset();
     currentGame = nullptr;
     pLocalPlayer = nullptr;

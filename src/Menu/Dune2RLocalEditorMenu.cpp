@@ -14,7 +14,9 @@
 
 #include <Colors.h>
 #include <Tile.h>
+#include <misc/Dune2RPresentation.h>
 #include <misc/StructureGraphic.h>
+#include <mod/ModManager.h>
 #include <FileClasses/TextManager.h>
 #include <FileClasses/LoadSavePNG.h>
 #include <GUI/Checkbox.h>
@@ -175,7 +177,7 @@ public:
             } else {
                 const Uint32 duration = pGFXManager->getEnhancedUnitAnimationDuration(itemID, house, state, direction);
                 const Uint32 elapsed = duration > 0 ? SDL_GetTicks() % duration : 0;
-                drawn = pGFXManager->drawEnhancedUnit(itemID, house, 1, state, direction, elapsed, x, y);
+                drawn = pGFXManager->drawEnhancedUnit(itemID, house, 0, state, direction, elapsed, x, y);
             }
             if(!drawn) {
                 // Empty slots stay visibly empty; never substitute classic art on the imported side.
@@ -230,8 +232,10 @@ private:
     static void drawClassicLayer(int graphic, int house, int column, int columns,
                                  int row, int rows, int x, int y) {
         // getObjPic is the classic sheet. drawHDObjPic would pick up replacement art.
-        SDL_Texture* texture = pGFXManager->getObjPic(graphic, house)[1];
+        SDL_Texture* texture = pGFXManager->getObjPic(graphic, house)[0];
         if(!texture) return;
+        // Same size as in a mission, so both previews compare like for like.
+        const Dune2RWorldDrawingScope missionScale(ModManager::instance().usesDune2RRemasterPresentation() ? 3 : 1);
         SDL_Rect source = calcSpriteSourceRect(texture, column, columns, row, rows);
         SDL_Rect destination = calcSpriteDrawingRect(texture, x, y, columns, rows, HAlign::Center, VAlign::Center);
         SDL_RenderCopy(renderer, texture, &source, &destination);
