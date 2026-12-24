@@ -757,6 +757,35 @@ const UnitBase* QuantBot::stationaryOwnOriginBlocker(const MCV* mcv, Coord at) c
     return nullptr;
 }
 
+int QuantBot::rockFormationBuildTiles(Coord at, int cap) const {
+    const auto& map = getMap();
+    const int w = map.getSizeX(), h = map.getSizeY();
+    if (!map.tileExists(at) || cap <= 0) return 0;
+    std::vector<uint8_t> seen(static_cast<size_t>(w) * h, 0);
+    std::vector<int> q;
+    q.reserve(static_cast<size_t>(cap));
+    const Coord yardSize = getStructureSize(Structure_ConstructionYard);
+    auto push = [&](int x, int y) {
+        if (!map.tileExists(x, y)) return;
+        const size_t idx = static_cast<size_t>(y) * w + x;
+        if (seen[idx]) return;
+        const auto* tile = map.getTile(x, y);
+        if (!tile->isRock() || tile->isMountain() || planningHasStructure(tile)) return;
+        seen[idx] = 1;
+        q.push_back(static_cast<int>(idx));
+    };
+    for (int dy = 0; dy < yardSize.y; ++dy)
+        for (int dx = 0; dx < yardSize.x; ++dx)
+            push(at.x + dx, at.y + dy);
+    for (size_t i = 0; i < q.size() && static_cast<int>(q.size()) < cap; ++i) {
+        const int p = q[i], x = p % w, y = p / w;
+        for (int dy = -1; dy <= 1 && static_cast<int>(q.size()) < cap; ++dy)
+            for (int dx = -1; dx <= 1 && static_cast<int>(q.size()) < cap; ++dx)
+                if (dx || dy) push(x + dx, y + dy);
+    }
+    return static_cast<int>(q.size());
+}
+
 Coord QuantBot::findOpeningShoreLocation(const MCV* mcv, bool avoidBlockedOrigins) {
     const auto& map = getMap();
     const Coord from = mcv->getLocation(), yardSize = getStructureSize(Structure_ConstructionYard);
@@ -837,18 +866,28 @@ Coord QuantBot::findOpeningShoreLocation(const MCV* mcv, bool avoidBlockedOrigin
                 if (honest ? knownSpiceAmount(Coord(x, y)).value_or(0) > 0 : map.getTile(x, y)->hasSpice()) ++tiles;
         return tiles;
     };
-    Coord chosen = Coord::Invalid();
+    // A tiny rock islet fits a refinery and a windtrap, then strands the base with no room for
+    // factories. When a first yard starts on one, prefer a nearby plateau with room for a real base.
+    constexpr int kOpeningPlateauTiles = 60;
+    const bool firstYard = getHouse()->getNumItems(Structure_ConstructionYard) == 0;
+    Coord chosen = Coord::Invalid(), fallback = Coord::Invalid();
     int nearest = -1, chosenSpice = -1;
     for (const Coord at : geometry.sites) {
-        if (nearest >= 0 && distance(at) > nearest + 3) break;
+        if (chosen.isValid() && nearest >= 0 && distance(at) > nearest + 3) break;
+        if (fallback.isValid() && distance(at) > 25) break;
         if (!openingRefineryReachable(at, technology, danger.get(), avoidBlockedOrigins ? mcv : nullptr)) continue;
         // Ordinary selection and footprint clearance keep their old ordering.
         // Only a proven stalled first-yard move excludes occupied origins.
         if (avoidBlockedOrigins && stationaryOwnOriginBlocker(mcv, at)) continue;
+        if (firstYard && rockFormationBuildTiles(at, kOpeningPlateauTiles) < kOpeningPlateauTiles) {
+            if (fallback.isInvalid()) fallback = at;
+            continue;
+        }
         if (!weighSpice) { chosen = at; break; }
         if (nearest < 0) nearest = distance(at);
         if (const int spice = spiceTiles(at); spice > chosenSpice) { chosen = at; chosenSpice = spice; }
     }
+    if (chosen.isInvalid()) chosen = fallback;
     if (chosen.isValid()) {
         if (AITelemetry::log().enabled()) {
             auto record = AITelemetry::Record().set("mcv", mcv->getObjectID())
@@ -1151,9 +1190,21 @@ bool QuantBot::mcvSiteRulesAllow(const MCV* pMCV, bool expansion) {
         || rocketTurretRangeBans(at,getStructureSize(Structure_ConstructionYard),Structure_ConstructionYard)) return false;
     // Tax/no-spice/authored exemptions skip shore, never the first yard's
     // no-fire rule. Later yards retain their existing expansion checklist.
-    if(!expansion) return (getHouse()->getNumItems(Structure_ConstructionYard) > 0
-            || siteDangerAt(at, getStructureSize(Structure_ConstructionYard), Structure_ConstructionYard) == 0)
-        && (!openingNeedsRefineryShore() || openingRefineryReachable(at));
+    if(!expansion) {
+        const bool firstYard = getHouse()->getNumItems(Structure_ConstructionYard) == 0;
+        if (firstYard && siteDangerAt(at, getStructureSize(Structure_ConstructionYard), Structure_ConstructionYard) != 0)
+            return false;
+        if (openingNeedsRefineryShore()) {
+            if (!openingRefineryReachable(at)) return false;
+            constexpr int kOpeningPlateauTiles = 60;
+            if (firstYard && rockFormationBuildTiles(at, kOpeningPlateauTiles) < kOpeningPlateauTiles) {
+                const Coord roomy = const_cast<QuantBot*>(this)->findOpeningShoreLocation(pMCV, false);
+                if (roomy.isValid() && rockFormationBuildTiles(roomy, kOpeningPlateauTiles) >= kOpeningPlateauTiles)
+                    return false;
+            }
+        }
+        return true;
+    }
     if(dangerAt(at,Coord(2,2))>0
         || lostYardsNear(at.x,at.y,kRepeatedYardLossRadius)>=kRepeatedYardLossLimit) return false;
     // Growth on the rock the base already holds is ordinary building work. It

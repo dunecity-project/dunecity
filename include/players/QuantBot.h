@@ -614,6 +614,8 @@ private:
     bool openingPairPreservesAccess(Coord yardOrigin, Uint32 refineryItem, Coord refineryOrigin);
     const UnitBase* stationaryOwnOriginBlocker(const MCV* mcv, Coord at) const;
     Coord findOpeningShoreLocation(const MCV* mcv, bool avoidBlockedOrigins);
+    /// Buildable non-mountain rock tiles contiguous with a 2x2 yard footprint at \a at, capped at \a cap.
+    int rockFormationBuildTiles(Coord at, int cap) const;
     /// Derived geometry only: no orders, safety verdicts or retry state are cached.
     struct OpeningShoreGeometry {
         const Map* map = nullptr;
@@ -1443,6 +1445,13 @@ private:
     /// is enabled, priced and has a builder, its tech level is at most \a tech, and its builder
     /// and every prerequisite structure can be obtained at \a tech (ObjectData, recursively).
     UnitMixPolicy::Slots fieldableMixSlots(int tech = -1) const;
+    /// Whether this house can get \a item (a structure) at \a tech: enabled, priced, within the tech
+    /// level, and its builder and every prerequisite structure obtainable too.
+    bool structureObtainable(int item, int tech) const;
+    /// A house outside the city game that has no Heavy Factory and cannot get one at its tech level
+    /// (early missions): light vehicles and infantry are its whole army, refineries and the Light
+    /// Factory its only source of harvesters.
+    bool lightWarfareHouse() const;
     /// The first tech level of the current house tech band: the lowest level at which the
     /// house fields the same slots as now (tests/ai/tech-bands.py).
     int techBand() const;
@@ -3025,6 +3034,14 @@ private:
     bool rushThirdRefineryActive(const BuildPass& pass) const;
     bool rushThirdRefineryHold(const BuildPass& pass) const;
     bool rushThirdRefineryInteriorSite(Uint32 item) const;
+    /// Whether \a item, a refinery, may stand away from the sand. Outside the city game any house may
+    /// once no site by the sand is left: a base on a rock plateau earned from one refinery for ever.
+    bool refineryInteriorSiteAllowed(Uint32 item) const;
+    /// Outside the city game: four refineries stand and no Light or Heavy Factory yet, though the
+    /// house can get and place one. A refinery's free harvester outbid the factory for ever.
+    bool factoryBeforeRefineries(const BuildPass& pass);
+    /// More than three harvesters to a refinery outside the city game, and room for another one.
+    bool refineryShortage(const BuildPass& pass);
     bool rushTransportDelayActive(int completedArmyValue) const;
     bool rushOpeningActive(int completedArmyValue) const;
     bool rushStartKitAllowsOpening() const;

@@ -1356,6 +1356,13 @@ void QuantBot::reserveBuilderCash(BuildPass& pass, BuilderTurn& turn) {
             && producer != Structure_HeavyFactory && producer != Structure_Barracks
             && producer != Structure_WOR)))
         protectedCash = std::max(protectedCash, campaignRefineryReplacementCost(pass));
+    // Bays for a queueing fleet (> 3 harvesters per refinery) come before more units or extra
+    // carryalls, unless the base is actively under attack with multiple bays already standing.
+    if (producer != Structure_ConstructionYard && !turn.transportProducer && refineryShortage(pass)
+        && (pass.itemCount[Structure_Refinery] <= 1
+            || (!pass.defendingEconomy && !pass.vanillaFfaThreatProduction))
+        && (!pass.militaryEmergency || pass.militaryValue >= 1000))
+        protectedCash = std::max(protectedCash, buildingCapitalCost(pass, Structure_Refinery));
     // Optional capital ownership must not let another army producer consume
     // the replacement wallet; live emergencies make this floor inactive.
     if (producer != Structure_ConstructionYard
@@ -1546,13 +1553,20 @@ void QuantBot::buildLightFactory(BuildPass& pass, BuilderTurn& turn) {
         choices[i] = mixItem(pass, i, turn.pBuilder);
         mixItems[i] = choices[i].item;
     }
-    // Only the Razor mod's Moto-Factory offers harvesters.
-    if (pass.itemCount[Unit_Harvester] < pass.spiceHarvesterTarget && getAIRefineryBays() > 0
+    // Only the Razor mod's Moto-Factory offers harvesters. Two per refinery come first; a third
+    // waits until a small defending force stands, and past three they only queue. Once every
+    // refinery has a worker, do not idle the factory waiting on 500 credits while a light army can build.
+    const int lightHarvesterCap = (pass.militaryValue >= 2500 ? 3 : 2) * pass.itemCount[Structure_Refinery];
+    if (pass.itemCount[Unit_Harvester] < std::min(pass.spiceHarvesterTarget, lightHarvesterCap)
+        && getAIRefineryBays() > 0
         && !turn.pBuilder->isUpgrading() && turn.pBuilder->getProductionQueueSize() == 0
         && !getHouse()->isGroundUnitLimitReached() && campaignAvailableToBuild(turn.pBuilder, Unit_Harvester)) {
         if (pass.money >= purchasePrice(turn.pBuilder, Unit_Harvester)
-            && produceItemWithLogging(pass, turn, Unit_Harvester, __LINE__, "light_factory_harvester")) ++pass.itemCount[Unit_Harvester];
-        return;
+            && produceItemWithLogging(pass, turn, Unit_Harvester, __LINE__, "light_factory_harvester")) {
+            ++pass.itemCount[Unit_Harvester];
+            return;
+        }
+        if (pass.itemCount[Unit_Harvester] < pass.itemCount[Structure_Refinery]) return;
     }
     // A finite opening raid, not a permanent light-unit composition.
     if (duelOpeningPlan() == 2 && pass.lightVehicleCount < 4
@@ -1574,7 +1588,7 @@ void QuantBot::buildLightFactory(BuildPass& pass, BuilderTurn& turn) {
         : pass.vehiclePlanValue;
     if (!turn.pBuilder->isUpgrading()
         && pass.money > (pass.vanillaBoomArmy || (pass.techSavings && pass.militaryEmergency) ? 0
-            : (turn.campaignLightWorkingCash || pass.vanillaFfaLightWorkingCash) ? 0
+            : (turn.campaignLightWorkingCash || pass.vanillaFfaLightWorkingCash || pass.lightWarfare) ? 0
             : pass.citySimEnabled ? 500 : 700)
         && turn.pBuilder->getProductionQueueSize() < 1
         && turn.pBuilder->getBuildListSize() > 0
@@ -1692,6 +1706,7 @@ void QuantBot::buildWOR(BuildPass& pass, BuilderTurn& turn) {
         && pass.militaryValue < pass.lightBudget
         && !getHouse()->isGroundUnitLimitReached()
         && ((!pass.citySimEnabled && pass.infantryCount < 3)
+            || pass.infantryPercent >= 100
             || pass.infantryValue * 100 < std::max(pass.militaryValue, 1) * pass.infantryPercent)) {
         Uint32 itemID = NONE_ID;
         // A wanted single is replaced unconditionally by its available squad. Demand uses the
@@ -1775,6 +1790,7 @@ void QuantBot::buildBarracks(BuildPass& pass, BuilderTurn& turn) {
         && pass.militaryValue < pass.lightBudget
         && !getHouse()->isGroundUnitLimitReached()
         && ((!pass.citySimEnabled && pass.infantryCount < 3)
+            || pass.infantryPercent >= 100
             || pass.infantryValue * 100 < std::max(pass.militaryValue, 1) * pass.infantryPercent)) {
         Uint32 itemID = NONE_ID;
         std::vector<Uint32> offered;

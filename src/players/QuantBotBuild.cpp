@@ -36,6 +36,9 @@
 using QuantBotInternal::rocketCoverageTier;
 
 namespace {
+// The army a house without heavy industry keeps at home before it saves for its next refinery.
+constexpr int kLightGuardValue = 1000;
+
 // CampaignHelperBeeline: visit the goal and every structure it still lacks, at any depth,
 // each once; true at the first visit that returns true.
 template <typename Visit>
@@ -174,6 +177,37 @@ bool QuantBot::rushThirdRefineryInteriorSite(Uint32 item) const {
     // purchase window closes; later refineries use the ordinary frontage rule.
     return item == Structure_Refinery && botConfig().force.rushThirdRefinery && rushReadyFactoryStart()
         && initialItemCount[Structure_Refinery] == 2 && getHouse()->getNumItems(Structure_Refinery) < 3;
+}
+
+bool QuantBot::factoryBeforeRefineries(const BuildPass& pass) {
+    const int minRefineries = currentGame->objectData.data[Structure_Refinery][getHouse()->getHouseID()].price >= 600
+        && !rushThirdRefineryActive(pass) ? 2 : 4;
+    if (pass.citySimEnabled || pass.itemCount[Structure_Refinery] < minRefineries) return false;
+    const int tech = getHouse()->getTechLevel();
+    // If Heavy Factory is obtainable at this tech level, get it before adding more refineries
+    // (in Razor, Light Factory is a prerequisite for Heavy Factory, so LF alone is not done yet).
+    if (pass.itemCount[Structure_HeavyFactory] == 0
+        && structureObtainable(Structure_HeavyFactory, tech) && campaignPermitsStructure(Structure_HeavyFactory)
+        && findPlaceLocation(Structure_HeavyFactory).isValid()) return true;
+    if (pass.itemCount[Structure_LightFactory] + pass.itemCount[Structure_HeavyFactory] == 0
+        && structureObtainable(Structure_LightFactory, tech) && campaignPermitsStructure(Structure_LightFactory)
+        && findPlaceLocation(Structure_LightFactory).isValid()) return true;
+    return false;
+}
+
+bool QuantBot::refineryShortage(const BuildPass& pass) {
+    return !pass.citySimEnabled && pass.anyConstructionYardCanBuildRefinery && lastCalculatedSpice > 0
+        && pass.itemCount[Unit_Harvester] > 3 * pass.itemCount[Structure_Refinery]
+        && findPlaceLocation(Structure_Refinery).isValid();
+}
+
+bool QuantBot::refineryInteriorSiteAllowed(Uint32 item) const {
+    if (!RefineryPlacement::refinery(item)) return false;
+    if (rushThirdRefineryInteriorSite(item)) return true;
+    // Enough bays for the fleet and no more: inland rock is endless, the sand's edge was not.
+    const int refineries = getHouse()->getNumItems(Structure_Refinery);
+    return !currentGame->isCitySimEnabled()
+        && refineries < std::clamp((getHouse()->getNumItems(Unit_Harvester) + 2) / 3, 4, 6);
 }
 
 bool QuantBot::rushThirdRefineryActive(const BuildPass& pass) const {
@@ -1638,6 +1672,7 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
     // ordinary production retains its existing economic cash buffer.
     pass.economyReserve = pass.vanillaEconomy && !pass.techSavings ? std::max(2000,
         data[Structure_Refinery][houseID].price + 2 * data[Unit_Harvester][houseID].price) : 0;
+    pass.lightWarfare = lightWarfareHouse();
 }
 
 QuantBot::CityBoomKind QuantBot::cityBoomSpiceKind(const CitySpiceShare* share) const {
@@ -2223,6 +2258,28 @@ void QuantBot::planSpiceEconomy(BuildPass& pass) {
             pass.strategicReserveItem = NONE_ID;
             pass.strategicReserveCost = 0;
         }
+    }
+    // A house without heavy industry earns and fights with what it can get now. The working capital
+    // of the vehicle economy left it saving 2,000 credits for factories its tech level never offers.
+    // Behind a small guard it saves for its second refinery; once two stand, factories spend freely.
+    if (pass.lightWarfare) {
+        const int refineries = pass.itemCount[Structure_Refinery];
+        pass.economyReserve = refineries < 2 && pass.militaryValue >= kLightGuardValue
+            ? data[Structure_Refinery][houseID].price : 0;
+    } else if (!pass.citySimEnabled && pass.economyReserve > 0
+        && data[Structure_Refinery][houseID].price >= 600
+        && pass.itemCount[Structure_Refinery] >= 2 && pass.itemCount[Unit_Harvester] >= 2
+        && pass.itemCount[Structure_HeavyFactory] > 0 && pass.militaryValue < 2500) {
+        // On expensive-refinery mods, once a working economy and Heavy Factory stand, do not freeze
+        // production at 2,000 credits while the base is nearly undefended.
+        pass.economyReserve = 0;
+    }
+    // Keep a finite unit cap from filling up with harvesters and leaving no room for an army.
+    if (!pass.citySimEnabled && getHouse()->getMaxUnits() > 0) {
+        const int cap = std::max(2, getHouse()->getMaxUnits() * 3 / 10);
+        pass.mapSpiceHarvesterTarget = std::min(pass.mapSpiceHarvesterTarget, cap);
+        pass.spiceHarvesterTarget = std::min(pass.spiceHarvesterTarget, cap);
+        pass.fundedHarvesterTarget = std::min(pass.fundedHarvesterTarget, cap);
     }
     if (pass.cityBoomWorkers > 0) pass.spiceHarvesterTarget = pass.fundedHarvesterTarget = pass.cityBoomWorkers;
     if (pass.cityBoom == CityBoomKind::Reactive && lastCalculatedSpice <= 0)
@@ -3595,6 +3652,11 @@ void QuantBot::planUnitMix(BuildPass& pass) {
             bps = UnitMixPolicy::measuredInfantryBps(defaults, available, 0, 0, int64_t(infantryPrice) * 1000);
         }
         pass.infantryPercent = UnitMixPolicy::measuredInfantryPercent(bps);
+        // Nothing but infantry to buy: the share's 80% cap would stop at the third man.
+        const auto none = [](const UnitMixPolicy::Slots& slots) {
+            return std::none_of(slots.begin(), slots.end(), [](bool slot) { return slot; });
+        };
+        if (!pass.citySimEnabled && none(available) && none(fieldableMixSlots())) pass.infantryPercent = 100;
         mixBps = bps; mixReward = reward; mixLoss = loss; mixScore = infantryScore; mixTroopers = trooperFielded;
     }
     allocationSnapshot.infantryQuotaBps = pass.infantryPercent * 100;
@@ -5867,7 +5929,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
                 const bool useful=CityEconomyInvestmentPolicy::considerRefinery(pass.unloadingBacklog
                     || CityEconomyInvestmentPolicy::processingCapacityNeeded(refs,workers,workerAnnualIncome(pass),pass.bayAnnualIncome),
                     freeWorker,!pass.harvesterFactories.empty(),workers<2);
-                if (!useful && !rushRefinery) economy.proceeds=0;
+                if ((!useful && !rushRefinery) || factoryBeforeRefineries(pass)) economy.proceeds=0;
                 if (rushRefinery && economy.proceeds > economy.cost) economy.kind = "rush_third_refinery";
                 if (pass.unloadingBacklog) economy.proceeds=std::max(economy.proceeds,std::min(pass.waitingCargo,2*int(HARVESTERMAXSPICE)));
             }
@@ -5879,6 +5941,10 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
                 if (std::string_view(economy.kind) == "rush_third_refinery") {
                     economy.score = std::max(economy.score, 20000);
                     economy.reason = "one_parallel_refinery";
+                }
+                if (economy.item == Structure_Refinery && refineryShortage(pass)) {
+                    economy.score = std::max(economy.score, 7000);
+                    economy.reason = "refinery_shortage";
                 }
                 if (pass.cityBoomFunding
                     && ((economy.item == Structure_Refinery && pass.itemCount[economy.item] < pass.cityBoomBays)
@@ -6121,6 +6187,7 @@ void QuantBot::planCapitalCandidates(BuildPass& pass) {
             // or repeat zoning; pending High Tech factories already cover it.
             if (pass.itemCount[Unit_Carryall]<pass.transportTarget && pass.itemCount[Structure_HighTechFactory]==0
                 && pass.itemCount[Structure_HeavyFactory]>0 && !openingWorkersNeeded(pass)
+                && (data[Structure_HighTechFactory][houseID].price <= 1000 || pass.militaryValue >= 2500)
                 && (getHouse()->getChoam().getNumAvailable(Unit_Carryall)<=0 || pass.itemCount[Structure_StarPort]==0)
                 && ((pass.actualHarvesters>0 && lastCalculatedSpice>0)
                     || (pass.combatVehicles>0 && getHouse()->getNumItems(Structure_RepairYard)>0))

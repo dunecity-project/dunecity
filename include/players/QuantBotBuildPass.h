@@ -144,6 +144,7 @@ struct QuantBot::BuildPass {
     bool campaignEconomyPush{};
     int clearanceCommitmentShortfall{};
     int economyReserve{};
+    bool lightWarfare{}; ///< lightWarfareHouse(): no Heavy Factory to save for
     int civWarsResearchReserve{};
 
     // planCityState()
@@ -531,6 +532,7 @@ struct QuantBot::YardTurn {
     const char* structureRule = nullptr;
     Coord crimeServiceSite{};
     bool serviceSavingHold{};
+    bool unfundedHold{};
     bool skipRemainingStructureLogic{};
     CivicPlan civicPlan{};
     bool civicClaimsYard{};

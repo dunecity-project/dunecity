@@ -1250,6 +1250,8 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
     // reservation and fire check below remain unchanged.
     const bool rushRefineryInterior = rushThirdRefineryInteriorSite(itemID)
         && getGameCycleCount() < MILLI2CYCLES(20000);
+    // Outside the city game an inland site is the last resort: every site by the sand outranks it.
+    const bool refineryInterior = rushRefineryInterior || refineryInteriorSiteAllowed(itemID);
 	// Pre-collect spice tile positions for refinery placement (avoids O(N^2) inner loop)
 	std::vector<Coord> spiceTiles;
     int spStartX = 0, spStartY = 0, spEndX = -1, spEndY = -1;
@@ -1534,7 +1536,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
                     && !planningOkayToPlaceStructure(placeLocationX,placeLocationY,newSizeX,newSizeY,false,getHouse(),true)) continue;
                 const unsigned sandSides = refineryPlacement
                     ? RefineryPlacement::roadFreeSandSides(getMap(), placeLocationX, placeLocationY, newSizeX, newSizeY, planningOccupancy()) : 0;
-                if (refineryPlacement && !sandSides && !rushRefineryInterior) { ++sandRejected; continue; }
+                if (refineryPlacement && !sandSides && !refineryInterior) { ++sandRejected; continue; }
                 if (refineryPlacement) {
                     bool edgeReserved = false;
                     for (const auto& entry : plannedStructures()) {
@@ -2140,6 +2142,7 @@ Coord QuantBot::findPlaceLocation(Uint32 itemID, PlacementPurpose purpose) {
 				if (rankThreat && siteThreat != bestThreat ? siteThreat < bestThreat
                     : spreadVsDeathHand && spread != bestSpread ? spread
                     : bootstrapZonePlacement && bestLocation.isValid() && productionPlotFallback != bestProductionPlotFallback ? !productionPlotFallback
+                    : refineryPlacement && !rushRefineryInterior && (sandSides > 0) != (bestSandSides > 0) ? sandSides > 0
                     : refineryPlacement && spiceDistance != bestSpiceDistance ? spiceDistance < bestSpiceDistance
                     : itemID == Structure_NuclearPlant ? reactorRank > bestReactorRank
                     : factoryPlacement ? factoryRank > bestFactoryRank

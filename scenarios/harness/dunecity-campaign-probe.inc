@@ -347,14 +347,18 @@ int runDuneCityCampaignProbe() {
         researching.researchLab = true;
         require(!ModManager::instance().loadEffectiveGameOptions(researching).researchLab,
                 "The Research Lab must stay a Dune City rule");
-        const auto start = [&](HOUSETYPE chosen, int mission) {
+        const auto start = [&](HOUSETYPE chosen, int mission, bool helper = false) {
             GameInitSettings init = GameInitSettings::razorMissionsCampaign(chosen, mission, false, razorOptions);
             init.randomSeed = 100 + mission;
             for(int h = 0; h < NUM_HOUSES; ++h) {
                 if(!isHouseAvailable(static_cast<HOUSETYPE>(h))) continue;
                 GameInitSettings::HouseInfo info(static_cast<HOUSETYPE>(h), h == chosen ? 1 : 2);
-                if(h == chosen) info.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
-                else info.addPlayerInfo({getHouseNameByNumber(static_cast<HOUSETYPE>(h)), "qBotHard"});
+                if(h == chosen) {
+                    info.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+                    if(helper) info.addPlayerInfo({getHouseNameByNumber(static_cast<HOUSETYPE>(h)), "qBotBrutal"});
+                } else {
+                    info.addPlayerInfo({getHouseNameByNumber(static_cast<HOUSETYPE>(h)), "qBotHard"});
+                }
                 init.addHouseInfo(info);
             }
             auto game = std::make_unique<Game>();
@@ -450,6 +454,26 @@ int runDuneCityCampaignProbe() {
                 }
                 finish(game);
             }
+        }
+        // Guard rail: early-tech Razor missions build infantry producers and train infantry,
+        // and an MCV on a tiny rock islet relocates to a plateau with room for a base.
+        {
+            auto game = start(HOUSE_HARKONNEN, 1, true);
+            run(*game, 12000);
+            const House* player = game->getHouse(HOUSE_HARKONNEN);
+            const int infProducers = player->getNumItems(Structure_WOR) + player->getNumItems(Structure_Barracks);
+            const int infBuilt = player->getNumBuiltItems(Unit_Trooper) + player->getNumBuiltItems(Unit_Soldier);
+            require(infProducers > 0 && infBuilt >= 6,
+                    "Razor Harkonnen 1 helper did not build infantry infrastructure/troops");
+            finish(game);
+        }
+        {
+            auto game = start(HOUSE_HARKONNEN, 4, true);
+            run(*game, 4000);
+            const House* player = game->getHouse(HOUSE_HARKONNEN);
+            require(player->getNumItems(Structure_ConstructionYard) >= 1 && player->getNumItems(Structure_Refinery) >= 2,
+                    "Razor Harkonnen 4 helper stranded on the tiny islet instead of building two refineries");
+            finish(game);
         }
     }
 

@@ -355,6 +355,7 @@ bool QuantBot::buildCustomYard(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
         yardTurn.itemID = NONE_ID;
         yardTurn.structureRule = boomAdmitted ? "technology_plan_hold" : "vanilla_boom_hold";
         yardTurn.crimeServiceSite = Coord::Invalid();
+        yardTurn.unfundedHold = true;
         yardTurn.skipRemainingStructureLogic = yardTurn.serviceSavingHold = false;
         turn.installmentProject = NONE_ID;
         turn.installmentProjectStartBudget = 0;
@@ -570,6 +571,19 @@ bool QuantBot::buildCustomYard(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
             yardTurn.structureRule = yardTurn.itemID == NONE_ID
                 ? "save_campaign_refinery_replacement" : "campaign_refinery_replacement";
         }
+    }
+    // More than three harvesters queueing per refinery: hold the yard until a new bay is funded
+    // instead of spending the savings on spare concrete or optional structures.
+    if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic && getHouse()->hasPower()
+        && refineryShortage(pass)
+        && (pass.itemCount[Structure_Refinery] <= 1 || !pass.defendingEconomy)
+        && campaignAvailableToBuild(turn.pBuilder, Structure_Refinery)) {
+        const int cost = buildingCapitalCost(pass, Structure_Refinery);
+        yardTurn.skipRemainingStructureLogic = true;
+        yardTurn.itemID = pass.money >= cost ? Structure_Refinery : NONE_ID;
+        yardTurn.serviceSavingHold = yardTurn.itemID == NONE_ID;
+        yardTurn.structureRule = yardTurn.itemID == NONE_ID
+            ? "save_refinery_shortage" : "refinery_shortage";
     }
     // A campaign's small starting army needs replacements before the
     // economy can compound. The normal refinery/starport ladders otherwise
@@ -2555,10 +2569,20 @@ void QuantBot::chooseYardServicesAndRefineries(BuildPass& pass, BuilderTurn& tur
     }
 
 
+    // A house without heavy industry gets its army's producers right after its second refinery.
+    if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic && pass.lightWarfare
+        && pass.itemCount[Structure_Refinery] >= 2)
+        for (const Uint32 producer : {Structure_LightFactory, Structure_WOR, Structure_Barracks})
+            if (pass.itemCount[producer] == 0 && campaignAvailableToBuild(turn.pBuilder, producer)
+                && findPlaceLocation(producer).isValid()) {
+                yardTurn.itemID = producer; yardTurn.structureRule = "light_warfare_production";
+                break;
+            }
     // 3. Refinery (ratio: 1 refinery per 3 harvesters) — non-city-sim only.
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && !yardTurn.isCitySim
         && !yardTurn.lowSpiceEconomy
+        && !factoryBeforeRefineries(pass)
         && pass.itemCount[Structure_Refinery] < (pass.vanillaEconomy
             ? QuantBotBuildPolicy::desiredSpiceRefineries(pass.spiceHarvesterTarget, pass.itemCount[Unit_Harvester])
                 + style().extraRefineries
@@ -2573,6 +2597,7 @@ void QuantBot::chooseYardServicesAndRefineries(BuildPass& pass, BuilderTurn& tur
         && !yardTurn.isCitySim
         && !yardTurn.lowSpiceEconomy
         && gameMode != GameMode::Campaign
+        && !factoryBeforeRefineries(pass)
         && pass.itemCount[Structure_Refinery] < 4
         && campaignAvailableToBuild(turn.pBuilder,Structure_Refinery)
         && pass.money < 2000
@@ -2823,7 +2848,7 @@ void QuantBot::chooseYardMilitaryInfrastructure(BuildPass& pass, BuilderTurn& tu
     // Custom vanilla invests in vehicle production; retain infantry
     // infrastructure for campaign and other-mod build policies.
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic && !yardTurn.isCitySim
-        && (!(pass.vanillaEconomy && gameMode == GameMode::Custom) || infantryStrategy())
+        && (!(pass.vanillaEconomy && gameMode == GameMode::Custom) || infantryStrategy() || pass.lightWarfare)
         && pass.itemCount[Structure_Barracks] == 0
         && campaignAvailableToBuild(turn.pBuilder,Structure_Barracks)
         && pass.money > 400) {
@@ -2839,7 +2864,7 @@ void QuantBot::chooseYardMilitaryInfrastructure(BuildPass& pass, BuilderTurn& tu
     // founding at all.
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && !pass.trooperSupport
-        && (!(pass.vanillaEconomy && gameMode == GameMode::Custom) || infantryStrategy())
+        && (!(pass.vanillaEconomy && gameMode == GameMode::Custom) || infantryStrategy() || pass.lightWarfare)
         && (!yardTurn.isCitySim || (pass.cityAntiAirInfantryDemand && troopContentExists(pass, turn.pBuilder)
             && !openingWorkersNeeded(pass)
             && int64_t(pass.money) >= data[Structure_WOR][houseID].price + pass.cityWorCashReserve))
@@ -3118,6 +3143,7 @@ void QuantBot::chooseYardTechAndExpansion(BuildPass& pass, BuilderTurn& turn, Ya
     // 13. Vanilla refinery ratio. City mode compares capacity and tax returns.
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic && !yardTurn.isCitySim
             && !yardTurn.lowSpiceEconomy
+            && !factoryBeforeRefineries(pass)
             && ((pass.itemCount[Structure_Refinery] * 3.5_fix < pass.itemCount[Unit_Harvester])
         || (currentGame && getHouse()->getTechLevel() < 4))
             && campaignAvailableToBuild(turn.pBuilder,Structure_Refinery)
@@ -3509,6 +3535,7 @@ void QuantBot::vetYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yardT
             .set("rule", yardTurn.structureRule).set("reason", "committed_cash")
             .set("spendable", pass.money).set("queued_production_cost", pass.queuedProductionCost));
         yardTurn.itemID = NONE_ID;
+        yardTurn.unfundedHold = true;
     }
     // Paid imports must still be delivered. If they fill the last slots,
     // wait before adding a refinery that could spawn another worker first.
@@ -3996,7 +4023,8 @@ void QuantBot::useSpareYardCapacity(BuildPass& pass, BuilderTurn& turn, YardTurn
     // Outside city mode an otherwise idle yard can extend concrete, but
     // only where concrete means something.
     if (!yardTurn.isCitySim && getGameInitSettings().getGameOptions().concreteRequired && !campaignHelperNoConcrete()
-        && !yardTurn.skipRemainingStructureLogic && pass.money > 500 && turn.pBuilder->getProductionQueueSize() < 1
+        && !yardTurn.skipRemainingStructureLogic && !yardTurn.unfundedHold && pass.money > 500
+        && turn.pBuilder->getProductionQueueSize() < 1
         && yardTurn.itemID == NONE_ID && campaignAvailableToBuild(turn.pBuilder,Structure_Slab1)) {
         Coord slabLocation = findSlabPlaceLocation(Structure_Slab1);
         if (slabLocation.isValid()) produceItemWithLogging(pass, turn, Structure_Slab1,__LINE__,"concrete_expansion");
@@ -4158,7 +4186,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
             // Verify the location is still valid
             if (!industryCrowded && (!placingSlab || plannedSlabLegal(itemToBePlaced, location))
                 && !rocketTurretRangeBans(location, itemsize, itemToBePlaced)
-                && (!RefineryPlacement::refinery(itemToBePlaced) || rushThirdRefineryInteriorSite(itemToBePlaced)
+                && (!RefineryPlacement::refinery(itemToBePlaced) || refineryInteriorSiteAllowed(itemToBePlaced)
                     || RefineryPlacement::roadFreeSandSides(getMap(), location.x, location.y, itemsize.x, itemsize.y, planningOccupancy()))
                 && placeableAmongOwnUnits(location.x, location.y, itemsize.x, itemsize.y, itemToBePlaced)
                 && (itemToBePlaced != Structure_Road || !getMap().getTile(location.x,location.y)->isRoadConnection())
@@ -4440,7 +4468,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
                     return footprintPrepared(site)
                         && planningOkayToPlaceStructure(site.x,site.y,span.x,span.y,
                             false,getHouse(),false,itemToBePlaced)
-                        && (!RefineryPlacement::refinery(itemToBePlaced) || rushThirdRefineryInteriorSite(itemToBePlaced)
+                        && (!RefineryPlacement::refinery(itemToBePlaced) || refineryInteriorSiteAllowed(itemToBePlaced)
                             || RefineryPlacement::roadFreeSandSides(getMap(), site.x, site.y, span.x, span.y, planningOccupancy()))
                         && !overlapsReservedStructure(site.x,site.y,span.x,span.y)
                         && preservesGroundAccess(itemToBePlaced,site)
@@ -4477,7 +4505,7 @@ bool QuantBot::placeYardStructure(BuildPass& pass, BuilderTurn& turn, YardTurn& 
         if (location.isValid() && RefineryPlacement::refinery(itemToBePlaced)) {
             const Coord size = getStructureSize(itemToBePlaced);
             const unsigned sides = RefineryPlacement::roadFreeSandSides(getMap(), location.x, location.y, size.x, size.y, planningOccupancy());
-            if ((!sides && !rushThirdRefineryInteriorSite(itemToBePlaced)) || siteDangerAt(location, size, itemToBePlaced) > 0
+            if ((!sides && !refineryInteriorSiteAllowed(itemToBePlaced)) || siteDangerAt(location, size, itemToBePlaced) > 0
                 || (currentGame->isCitySimEnabled()
                     && !RefineryPlacement::cityFrontage(getMap(), location.x, location.y, size.x, size.y, sides, planningOccupancy()))) {
                 invalidatePlacementCache(itemToBePlaced);
@@ -4742,7 +4770,7 @@ bool QuantBot::planBuilding(BuildPass& pass, BuilderTurn& turn, Uint32 item, Coo
     if (RefineryPlacement::refinery(item)) {
         const Coord size = getStructureSize(item);
         const unsigned sides = RefineryPlacement::roadFreeSandSides(getMap(), site.x, site.y, size.x, size.y, planningOccupancy());
-        if (!sides || siteDangerAt(site, size, item) > 0
+        if ((!sides && !refineryInteriorSiteAllowed(item)) || siteDangerAt(site, size, item) > 0
             || (currentGame->isCitySimEnabled()
                 && !RefineryPlacement::cityFrontage(getMap(), site.x, site.y, size.x, size.y, sides, planningOccupancy()))) return false;
     }
@@ -4837,7 +4865,7 @@ void QuantBot::managePlans(BuildPass& pass) {
             const unsigned refinerySides = RefineryPlacement::refinery(item)
                 ? RefineryPlacement::roadFreeSandSides(getMap(), at.x, at.y, size.x, size.y, planningOccupancy()) : 0;
             const bool refineryBanned = RefineryPlacement::refinery(item)
-                && (!refinerySides || siteDangerAt(at, size, item) > 0 || (currentGame->isCitySimEnabled()
+                && ((!refinerySides && !refineryInteriorSiteAllowed(item)) || siteDangerAt(at, size, item) > 0 || (currentGame->isCitySimEnabled()
                     && !RefineryPlacement::cityFrontage(getMap(), at.x, at.y, size.x, size.y, refinerySides, planningOccupancy())));
             // Stale: its plot is blocked (finished and waiting on it, or no longer usable) or the
             // building is no longer in the yard's list.

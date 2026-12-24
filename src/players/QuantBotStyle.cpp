@@ -62,6 +62,31 @@ const QuantBot::PlayStyle& QuantBot::style() const {
     return autonomousCustomArmy() ? playStyle : inert;
 }
 
+bool QuantBot::structureObtainable(int item, int tech) const {
+    const auto& data = currentGame->objectData.data;
+    const int houseID = getHouse()->getHouseID();
+    std::bitset<Structure_LastID + 1> seen;
+    // The Construction Yard is where a game starts.
+    std::function<bool(int)> obtainable = [&](int structure) {
+        if (structure == Structure_ConstructionYard) return true;
+        if (structure < Structure_FirstID || structure > Structure_LastID || seen[structure]) return false;
+        const auto& spec = data[structure][houseID];
+        if (!spec.enabled || spec.price <= 0 || spec.builder == ItemID_Invalid || spec.techLevel > tech) return false;
+        seen[structure] = true;
+        bool ok = obtainable(spec.builder);
+        for (int prerequisite = Structure_FirstID; ok && prerequisite <= Structure_LastID; ++prerequisite)
+            if (spec.prerequisiteStructuresSet[prerequisite]) ok = obtainable(prerequisite);
+        seen[structure] = false;
+        return ok;
+    };
+    return obtainable(item);
+}
+
+bool QuantBot::lightWarfareHouse() const {
+    return currentGame && !currentGame->isCitySimEnabled() && getHouse()->getNumItems(Structure_HeavyFactory) == 0
+        && !structureObtainable(Structure_HeavyFactory, getHouse()->getTechLevel());
+}
+
 UnitMixPolicy::Slots QuantBot::fieldableMixSlots(int tech) const {
     const bool houseTech = tech < 0;
     if (houseTech) {
@@ -70,27 +95,12 @@ UnitMixPolicy::Slots QuantBot::fieldableMixSlots(int tech) const {
     }
     const int houseID = getHouse()->getHouseID();
     const auto& data = currentGame->objectData.data;
-    // A structure can be obtained at `tech` when it is enabled, priced, built somewhere obtainable
-    // and its own prerequisites can be obtained too; the Construction Yard is where a game starts.
-    std::function<bool(int, std::bitset<Structure_LastID + 1>&)> obtainable = [&](int item, std::bitset<Structure_LastID + 1>& seen) {
-        if (item == Structure_ConstructionYard) return true;
-        if (item < Structure_FirstID || item > Structure_LastID || seen[item]) return false;
-        const auto& spec = data[item][houseID];
-        if (!spec.enabled || spec.price <= 0 || spec.builder == ItemID_Invalid || spec.techLevel > tech) return false;
-        seen[item] = true;
-        bool ok = obtainable(spec.builder, seen);
-        for (int prerequisite = Structure_FirstID; ok && prerequisite <= Structure_LastID; ++prerequisite)
-            if (spec.prerequisiteStructuresSet[prerequisite]) ok = obtainable(prerequisite, seen);
-        seen[item] = false;
-        return ok;
-    };
     auto buildable = [&](Uint32 item) {
         const auto& spec = data[item][houseID];
         if (!spec.enabled || spec.price <= 0 || spec.builder == ItemID_Invalid || spec.techLevel > tech) return false;
-        std::bitset<Structure_LastID + 1> seen;
-        if (!obtainable(spec.builder, seen)) return false;
+        if (!structureObtainable(spec.builder, tech)) return false;
         for (int prerequisite = Structure_FirstID; prerequisite <= Structure_LastID; ++prerequisite)
-            if (spec.prerequisiteStructuresSet[prerequisite] && !obtainable(prerequisite, seen)) return false;
+            if (spec.prerequisiteStructuresSet[prerequisite] && !structureObtainable(prerequisite, tech)) return false;
         return true;
     };
     UnitMixPolicy::Slots slots{};

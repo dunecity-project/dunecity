@@ -1563,6 +1563,12 @@ bool QuantBot::exhaustedArmyEconomy() const {
     exhaustedEconomyCredits = cash.getRawValue();
     exhaustedEconomyResult = false;
 
+    // No factory, yard or MCV: what is in the bank buys nothing any more, and nothing is left to guard.
+    const auto producer = [this](const ObjectBase* object, bool builds) { return builds && object->getOwner() == getHouse(); };
+    if (std::none_of(getStructureList().begin(), getStructureList().end(), [&](const StructureBase* s) { return producer(s, s->isABuilder()); })
+        && std::none_of(getUnitList().begin(), getUnitList().end(), [&](const UnitBase* u) { return producer(u, u->getItemID() == Unit_MCV); }))
+        return exhaustedEconomyResult = true;
+
     const int house = getHouse()->getHouseID();
     int cheapest = std::numeric_limits<int>::max();
     for (Uint32 item = Unit_FirstID; item < Num_ItemID; ++item) {
