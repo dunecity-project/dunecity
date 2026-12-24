@@ -1031,7 +1031,9 @@ void House::updateBuildLists() {
 
 bool House::meetsStarportPopulation() const {
     if(!currentGame->getGameInitSettings().getGameOptions().starportPopulation
-       || (isCampaignGameType(currentGame->gameType) && !currentGame->getGameInitSettings().isDuneCityCampaign())
+       || (isCampaignGameType(currentGame->gameType)
+           && !currentGame->getGameInitSettings().isDuneCityCampaign()
+           && !currentGame->getGameInitSettings().isRazorMissionsCampaign())
        || !currentGame->isCitySimEnabled()) return true;
     // Mission AI permissions follow each controller's hashed policy; a human-only
     // Single mission and every custom game retain their population requirement.

@@ -264,9 +264,10 @@ int QuantBot::campaignAllyHarvesterLimit() const {
 }
 
 bool QuantBot::campaignPolicyApplies() const {
-    // The DuneCity campaign's missions are Custom-Game city maps: its QuantBots keep the Custom
-    // rules those maps were balanced for (misc/DuneCityCampaign.h).
-    if(currentGame && currentGame->getGameInitSettings().isDuneCityCampaign()) return false;
+    // The DuneCity and Razor Missions campaigns' missions are build-from-scratch skirmish maps:
+    // their QuantBots keep Custom rules instead of Classic Campaign's fixed-base rebuild cap.
+    if(currentGame && (currentGame->getGameInitSettings().isDuneCityCampaign()
+                       || currentGame->getGameInitSettings().isRazorMissionsCampaign())) return false;
     return currentGame && (isCampaignGameType(currentGame->gameType)
         || (isScenarioGameType(currentGame->gameType) && botConfig().force.singleMissionCampaignPolicy));
 }
@@ -282,7 +283,8 @@ bool QuantBot::customRulesGame() const {
     if (!currentGame) return false;
     const auto& init = currentGame->getGameInitSettings();
     const auto type = init.getGameType();
-    return type == GameType::CustomGame || type == GameType::CustomMultiplayer || init.isDuneCityCampaign();
+    return type == GameType::CustomGame || type == GameType::CustomMultiplayer
+        || init.isDuneCityCampaign() || init.isRazorMissionsCampaign();
 }
 
 bool QuantBot::objectiveGracePeriod() const {

@@ -68,8 +68,9 @@ void RocketTurret::updateStructureSpecificStuff() {
     revalidateMissionTarget();
     if( ( DuneCity::rocketTurretPowered(currentGame->getGameInitSettings().getGameOptions().rocketTurretsNeedPower, getOwner()->getProducedPower(), getOwner()->getPowerRequirement()) )
         || ( ((isCampaignGameType(currentGame->gameType)) || ((currentGame->gameType == GameType::Skirmish || currentGame->gameType == GameType::SkirmishCoop))) && getOwner()->isAI() && getOwner()->isPowerRequired()
-             // The DuneCity campaign plays its Custom city maps' rules: every turret needs power.
-             && !currentGame->getGameInitSettings().isDuneCityCampaign()) ) {
+             // The DuneCity and Razor Missions campaigns play Custom map rules: every turret needs power.
+             && !currentGame->getGameInitSettings().isDuneCityCampaign()
+             && !currentGame->getGameInitSettings().isRazorMissionsCampaign()) ) {
         // City Plane Defence: a turret without a target takes an enemy city airplane the cycle
         // it comes into reach, instead of at its next search up to a second later; the plane
         // flies ten tiles in that second. Nothing is looked at while no city airplane exists.

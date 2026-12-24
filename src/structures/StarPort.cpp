@@ -284,9 +284,10 @@ void StarPort::updateBuildList() {
 
         const ObjectData::ObjectDataStruct& objData = currentGame->objectData.data[itemOrder[i]][getTechnologyHouseID()];
 
-        // Exclude ornithopters from starport in campaign games (can still build from factory)
+        // Exclude ornithopters from starport in classic campaign games (can still build from factory)
         bool isOrnithopterInCampaign = (itemOrder[i] == Unit_Ornithopter && isCampaignGameType(currentGame->gameType)
-                                        && !currentGame->getGameInitSettings().isDuneCityCampaign());
+                                        && !currentGame->getGameInitSettings().isDuneCityCampaign()
+                                        && !currentGame->getGameInitSettings().isRazorMissionsCampaign());
         // The expanded city catalogue is not a shortcut past a product's normal
         // technology or prerequisite structures. Starports have no factory upgrades.
         // Maps with StrictChoam=true explicitly author their Starport catalogue.

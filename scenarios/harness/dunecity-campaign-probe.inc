@@ -380,6 +380,23 @@ int runDuneCityCampaignProbe() {
                     "Razor mission " + std::to_string(mission) + " houses/alliance mismatch");
 
             if(mission == 1) {
+                // Step mission 1 far enough for the air-dropped MCV to deploy and the enemy QuantBot
+                // to build beyond its Construction Yard (catches Campaign fixed-base mode stalling MCV starts).
+                for(int step = 0; step < 4500 && !game->hasFinished(); ++step) {
+                    game->updateGameState();
+                }
+                const House* enemyHouse = nullptr;
+                for(int h = 0; h < NUM_HOUSES; ++h) {
+                    const House* house = game->getHouse(h);
+                    if(house && !house->isNatives() && house->getTeamID() != playerHouse->getTeamID()) {
+                        enemyHouse = house;
+                        break;
+                    }
+                }
+                require(enemyHouse && enemyHouse->getNumStructures() >= 2,
+                        "Razor mission 1 enemy AI failed to build structures after MCV deployment (got "
+                        + std::to_string(enemyHouse ? enemyHouse->getNumStructures() : 0) + ")");
+
                 require(game->canSkipMission(), "Razor mission 1 should allow skip");
                 game->confirmSkipMission();
                 for(int step = 0; step < 32 && !game->hasFinished(); ++step) {

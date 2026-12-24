@@ -73,6 +73,36 @@ QuantBot::QuantBot(InputStream& stream, House* associatedHouse, RetiredMentatSav
         gameMode = GameMode::Custom;
         attackTimer = std::numeric_limits<Sint32>::max();
     }
+
+    // Razor Missions start every house from scratch (MCV drop, no prebuilt base) like Custom maps.
+    // Recover saves created before Razor Missions used Custom rules so stalled AIs resume building.
+    if (currentGame && currentGame->getGameInitSettings().isRazorMissionsCampaign()
+        && gameMode == GameMode::Campaign) {
+        gameMode = GameMode::Custom;
+        const auto& diffSettings = botConfig().getSettings(static_cast<int>(difficulty));
+        const int mapsize = currentGameMap ? currentGameMap->getSizeX() * currentGameMap->getSizeY() : 4096;
+        if (mapsize <= 1024) {
+            harvesterLimit = diffSettings.harvesterLimitCustomSmallMap;
+            militaryValueLimit = diffSettings.militaryValueLimitCustomSmallMap;
+        } else if (mapsize <= 4096) {
+            harvesterLimit = diffSettings.harvesterLimitCustomMediumMap;
+            militaryValueLimit = diffSettings.militaryValueLimitCustomMediumMap;
+        } else if (mapsize <= 16384) {
+            harvesterLimit = diffSettings.harvesterLimitCustomLargeMap;
+            militaryValueLimit = diffSettings.militaryValueLimitCustomLargeMap;
+        } else {
+            harvesterLimit = diffSettings.harvesterLimitCustomHugeMap;
+            militaryValueLimit = diffSettings.militaryValueLimitCustomHugeMap;
+        }
+        const int harvesterCeiling = currentGame->getGameInitSettings().getGameOptions().harvesterCeiling();
+        if (harvesterCeiling > 0 && harvesterCeiling < harvesterLimit) {
+            harvesterLimit = harvesterCeiling;
+        }
+        if (attackTimer > MILLI2CYCLES(botConfig().attackTimerMs)) {
+            attackTimer = SimpleArmyPolicy::attackDelay(MILLI2CYCLES(botConfig().attackTimerMs),
+                currentGame->getGameInitSettings().getRandomSeed(), getGameCycleCount(), getHouse()->getHouseID());
+        }
+    }
 }
 
 QuantBot::QuantBot(InputStream& stream, House* associatedHouse) : Player(stream, associatedHouse) {
@@ -292,6 +322,36 @@ QuantBot::QuantBot(InputStream& stream, House* associatedHouse) : Player(stream,
     if (builderOnly()) {
         gameMode = GameMode::Custom;
         attackTimer = std::numeric_limits<Sint32>::max();
+    }
+
+    // Razor Missions start every house from scratch (MCV drop, no prebuilt base) like Custom maps.
+    // Recover saves created before Razor Missions used Custom rules so stalled AIs resume building.
+    if (currentGame && currentGame->getGameInitSettings().isRazorMissionsCampaign()
+        && gameMode == GameMode::Campaign) {
+        gameMode = GameMode::Custom;
+        const auto& diffSettings = botConfig().getSettings(static_cast<int>(difficulty));
+        const int mapsize = currentGameMap ? currentGameMap->getSizeX() * currentGameMap->getSizeY() : 4096;
+        if (mapsize <= 1024) {
+            harvesterLimit = diffSettings.harvesterLimitCustomSmallMap;
+            militaryValueLimit = diffSettings.militaryValueLimitCustomSmallMap;
+        } else if (mapsize <= 4096) {
+            harvesterLimit = diffSettings.harvesterLimitCustomMediumMap;
+            militaryValueLimit = diffSettings.militaryValueLimitCustomMediumMap;
+        } else if (mapsize <= 16384) {
+            harvesterLimit = diffSettings.harvesterLimitCustomLargeMap;
+            militaryValueLimit = diffSettings.militaryValueLimitCustomLargeMap;
+        } else {
+            harvesterLimit = diffSettings.harvesterLimitCustomHugeMap;
+            militaryValueLimit = diffSettings.militaryValueLimitCustomHugeMap;
+        }
+        const int harvesterCeiling = currentGame->getGameInitSettings().getGameOptions().harvesterCeiling();
+        if (harvesterCeiling > 0 && harvesterCeiling < harvesterLimit) {
+            harvesterLimit = harvesterCeiling;
+        }
+        if (attackTimer > MILLI2CYCLES(botConfig().attackTimerMs)) {
+            attackTimer = SimpleArmyPolicy::attackDelay(MILLI2CYCLES(botConfig().attackTimerMs),
+                currentGame->getGameInitSettings().getRandomSeed(), getGameCycleCount(), getHouse()->getHouseID());
+        }
     }
 }
 
