@@ -136,14 +136,21 @@ public:
     bool modExists(const std::string& name) const;
     
     /**
+     * True for bundled graphics-only layers (Dune2R and its immutable snapshots)
+     * that are selected via Graphics Style instead of gameplay mod pickers.
+     */
+    bool isGraphicsOnlyMod(const std::string& name) const;
+
+    /**
      * List all available mods.
      * \return Vector of ModInfo for each mod
      */
     std::vector<ModInfo> listMods() const;
 
-    /// User-facing choices, with redundant cached revisions represented by their source mod.
+    /// User-facing gameplay choices, excluding graphics-only packs (such as Dune2R)
+    /// and redundant cached revisions. Pass includeGraphicsPacks=true for Asset Editors.
     /// listMods() remains the complete registry for saved games and pinned dependencies.
-    std::vector<ModInfo> listModChoices() const;
+    std::vector<ModInfo> listModChoices(bool includeGraphicsPacks = false) const;
     
     /**
      * Get info for a specific mod.

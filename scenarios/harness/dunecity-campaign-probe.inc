@@ -110,10 +110,19 @@ int runDuneCityCampaignProbe() {
         auto& mods = ModManager::instance();
         const auto allMods = mods.listMods();
         const auto choices = mods.listModChoices();
-        require(allMods.size() > 1 && allMods.front().name == "vanilla",
-                "Vanilla is not first in ModManager::listMods()");
-        require(choices.size() > 1 && choices.front().name == "vanilla",
-                "Vanilla is not first in ModManager::listModChoices()");
+        const auto editorChoices = mods.listModChoices(true);
+        require(allMods.size() >= 3 && allMods[0].name == "vanilla"
+                && allMods[1].name == "dunecity" && allMods[2].name == "Tornie",
+                "ModManager::listMods() must start with Vanilla, Dune City, Tornie");
+        require(choices.size() >= 3 && choices[0].name == "vanilla"
+                && choices[1].name == "dunecity" && choices[2].name == "Tornie",
+                "ModManager::listModChoices() must start with Vanilla, Dune City, Tornie");
+        require(std::none_of(choices.begin(), choices.end(),
+                             [](const ModInfo& mod) { return mod.name == "Dune2R"; }),
+                "Dune2R must not appear in gameplay mod choices");
+        require(std::any_of(editorChoices.begin(), editorChoices.end(),
+                            [](const ModInfo& mod) { return mod.name == "Dune2R"; }),
+                "Dune2R must remain available for Asset Editors");
 
         SDL_Event back{};
         back.type = SDL_KEYDOWN;

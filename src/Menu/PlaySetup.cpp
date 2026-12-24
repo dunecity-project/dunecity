@@ -132,7 +132,8 @@ void rememberPlayMode(PlayModeScope scope, bool online) {
 }
 
 void rememberCustomGameMod(const std::string& modName) {
-    if(modName.empty() || settings.general.customGameMod == modName) return;
+    if(modName.empty() || ModManager::instance().isGraphicsOnlyMod(modName)
+       || settings.general.customGameMod == modName) return;
     settings.general.customGameMod = modName;
     INIFile config(getConfigFilepath());
     config.setStringValue("General", "Custom Game Mod", modName);
@@ -151,7 +152,8 @@ SettingsClass::GameOptionsClass initialCustomGameRules() {
     // even when that mod is already active. Back/Next keeps setup.rules instead.
     auto& mods = ModManager::instance();
     const auto& preferred = settings.general.customGameMod;
-    if(!preferred.empty() && preferred != mods.getActiveModName() && mods.modExists(preferred))
+    if(!preferred.empty() && preferred != mods.getActiveModName()
+       && !mods.isGraphicsOnlyMod(preferred) && mods.modExists(preferred))
         mods.setActiveMod(preferred);
     effectiveGameOptions = mods.loadEffectiveGameOptions(settings.gameOptions);
     return effectiveGameOptions;

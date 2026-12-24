@@ -643,7 +643,7 @@ void MainMenu::showFirstLaunchCityPromptIfNeeded()
     message += "\n\n";
     message += _("To play it, start a Campaign, Custom Game or\nRandom Skirmish and choose Dune City in the Mod list.");
     message += "\n\n";
-    message += _("Other mods, such as Tornie and Dune2R,\nare chosen the same way.");
+    message += _("Other mods, such as Tornie,\nare chosen the same way.");
 
     openWindow(MsgBox::create(message));
 }

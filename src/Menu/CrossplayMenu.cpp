@@ -114,7 +114,7 @@ void CrossplayMenu::initializeControls() {
     modeFilter.addEntry(_("Custom games"), 2);
     modeFilter.setSelectedItem(0);
     modeFilter.setOnSelectionChange([this](bool interactive) { if(interactive) refreshDirectory(); });
-    availableMods = ModManager::instance().listMods();
+    availableMods = ModManager::instance().listModChoices();
     modFilter.addEntry(_("All mods"), -1);
     for(size_t i=0; i<availableMods.size(); ++i)
         modFilter.addEntry(availableMods[i].displayName, static_cast<int>(i));

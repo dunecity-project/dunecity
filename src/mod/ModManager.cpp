@@ -31,6 +31,7 @@
 #include <misc/FileSystem.h>
 #include <misc/exceptions.h>
 #include <misc/Dune2RPresentation.h>
+#include <misc/MegaDriveGraphics.h>
 #include <Definitions.h>
 #include <globals.h>
 #include <main.h>
@@ -41,6 +42,7 @@
 #include <SDL.h>
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -659,6 +661,18 @@ void ModManager::initialize() {
         } catch(const std::exception&) { /* Not a stored revision: verified below like any other mod. */ }
     }
 
+    // Dune 2R is now a Graphics Style rather than a gameplay mod. Migrate any
+    // profile still pointing at it onto Vanilla with Dune 2R graphics enabled.
+    if(isGraphicsOnlyMod(activeMod)) {
+        SDL_Log("ModManager: Active mod '%s' is now a Graphics Style; migrating to vanilla",
+                activeMod.c_str());
+        if(validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_CLASSIC) {
+            settings.video.graphicsStyle = GRAPHICS_STYLE_DUNE2R;
+        }
+        activeMod = VANILLA_MOD_NAME;
+        saveActiveMod();
+    }
+
     // A failed refresh must never leave startup pointing at a stale bundled
     // payload. Preserve user data, but disable the managed mod until a later
     // launch can refresh it successfully.
@@ -943,6 +957,20 @@ bool ModManager::isValidModName(const std::string& name) const {
     return ModTransferValidation::isValidModName(name);
 }
 
+bool ModManager::isGraphicsOnlyMod(const std::string& name) const {
+    if(name == DUNE2R_MOD_NAME) return true;
+    if(!isWorkshopSnapshotMod(name)) return false;
+    try {
+        std::string verifiedModPath;
+        const std::string base = resolveContentBase(name, &verifiedModPath);
+        if(base != DUNE2R_MOD_NAME) return false;
+        const ModInfo info = readModIni(verifiedModPath.empty() ? getModPath(name) : verifiedModPath);
+        return info.baseMod.empty();
+    } catch(const std::exception&) {
+        return false;
+    }
+}
+
 std::vector<ModInfo> ModManager::listMods() const {
     std::vector<ModInfo> mods;
     
@@ -963,9 +991,29 @@ std::vector<ModInfo> ModManager::listMods() const {
         }
     }
 
-    // Keep Vanilla at the top of every mod selection list.
-    std::stable_partition(mods.begin(), mods.end(), [](const ModInfo& mod) {
-        return mod.name == VANILLA_MOD_NAME;
+    // Keep Vanilla, Dune City, and Tornie at the top of every mod selection list,
+    // followed by remaining mods sorted case-insensitively by display name.
+    const auto priorityRank = [](const ModInfo& mod) -> int {
+        if(mod.name == VANILLA_MOD_NAME) return 0;
+        if(mod.name == DUNECITY_MOD_NAME) return 1;
+        if(mod.name == TORNIE_MOD_NAME) return 2;
+        return 3;
+    };
+    const auto lowerStr = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        return s;
+    };
+    std::stable_sort(mods.begin(), mods.end(), [&](const ModInfo& a, const ModInfo& b) {
+        const int rankA = priorityRank(a);
+        const int rankB = priorityRank(b);
+        if(rankA != rankB) return rankA < rankB;
+        if(rankA < 3) return false;
+        const std::string nameA = lowerStr(a.displayName.empty() ? a.name : a.displayName);
+        const std::string nameB = lowerStr(b.displayName.empty() ? b.name : b.displayName);
+        if(nameA != nameB) return nameA < nameB;
+        return lowerStr(a.name) < lowerStr(b.name);
     });
     
     SDL_Log("ModManager::listMods() - returning %zu mods", mods.size());
@@ -989,7 +1037,7 @@ std::string ModManager::shippedModOfSnapshot(const Workshop::Revision& revision,
     return sameNameOnly ? std::string() : byBase;
 }
 
-std::vector<ModInfo> ModManager::listModChoices() const {
+std::vector<ModInfo> ModManager::listModChoices(bool includeGraphicsPacks) const {
     auto mods = listMods();
     const auto revisions = Workshop::store().list("mod"); // Metadata only; activation verifies file bytes.
     std::map<std::string, const Workshop::Revision*> byHash;
@@ -1011,7 +1059,9 @@ std::vector<ModInfo> ModManager::listModChoices() const {
         const bool alias = std::any_of(mods.begin(), mods.end(), [&](const ModInfo& owner) {
             return owner.name != mod.name && owner.matchesSelectionName(mod.name);
         });
-        if(!alias) choices.push_back(mod);
+        if(alias) continue;
+        if(!includeGraphicsPacks && isGraphicsOnlyMod(mod.name)) continue;
+        choices.push_back(mod);
     }
     return withoutRedundantWorkshopSnapshots(choices, [this, &byHash](const ModInfo& owner, const std::string& hash) {
         try {

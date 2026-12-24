@@ -79,7 +79,7 @@ ModMenu::~ModMenu() = default;
 void ModMenu::refreshModList(const std::string& select) {
     modListBox.clearAllEntries();
     mods.clear();
-    for(const auto& mod : ModManager::instance().listModChoices()) {
+    for(const auto& mod : ModManager::instance().listModChoices(purpose == Purpose::AssetEditors)) {
         if(purpose == Purpose::AssetEditors && ModManager::instance().getContentBase(mod.name) != "Dune2R") continue;
         mods.push_back(mod);
     }
