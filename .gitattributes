@@ -9,3 +9,5 @@ mods/community-*/** -text
 mods/new/** -text
 # Catalogue maps keep their published bytes (data/maps/community-maps.json pins SHA-256).
 data/maps/multiplayer/*Colonist.ini -text
+data/maps/multiplayer/*SMD*.ini -text
+data/maps/multiplayer/*GMD.ini -text
