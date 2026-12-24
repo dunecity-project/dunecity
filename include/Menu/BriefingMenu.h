@@ -33,8 +33,7 @@
 class BriefingMenu : public MentatMenu
 {
 public:
-    /// `scenarioFilename` names the mission's map: a DuneCity campaign mission (DCITY_M??) takes
-    /// its text from the map's [BRIEFING] section (Text, Win, Lose) instead of the TEXT files.
+    /// City missions use the campaign catalogue or the map's own [BRIEFING] text.
     BriefingMenu(int newHouse,int mission, int type, const std::string& scenarioFilename = "");
     virtual ~BriefingMenu();
 

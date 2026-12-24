@@ -753,7 +753,10 @@
 //      switches the issuer's house; with it on a planned building gets its concrete slabs planned
 //      first. A building may be planned on planned concrete and waits for slabs queued ahead of it
 //      in another yard; cancelling it cancels its slabs. Save change (SAVEGAMEVERSION 9926).
-#define NETWORK_PROTOCOL_VERSION            264
+// 265: Auto upgrade. CMD_HOUSE_AUTO_UPGRADE(ENABLED), appended after CMD_HOUSE_CONCRETE_FIRST,
+//      switches the issuer's house; with it on its builders start their next upgrade by
+//      themselves (House::updateAutoUpgrades). Save change (SAVEGAMEVERSION 9927).
+#define NETWORK_PROTOCOL_VERSION            265
 
 // Mod transfer limits
 #define MAX_MOD_TRANSFER_SIZE   (12 * 1024 * 1024)  // Complete 546 payload (~10.3 MiB) plus framing/margin

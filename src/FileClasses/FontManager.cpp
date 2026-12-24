@@ -126,14 +126,14 @@ Font* FontManager::getDisplayFont(const std::string& text, unsigned int fontSize
         auto iter = displayFonts.find(fontSize);
         if(iter == displayFonts.end()) {
             try {
-                auto font = std::make_unique<TTFFont>(pFileManager->openFile("Righteous-Regular.ttf"), fontSize, 80);
+                auto font = std::make_unique<TTFFont>(pFileManager->openFile("michroma.ttf"), fontSize, true);
                 iter = displayFonts.emplace(fontSize, std::move(font)).first;
             } catch(const std::exception& error) {
                 // This face is optional: old installations and damaged optional
                 // files keep usable labels. Avoid repeating the warning per size.
                 displayFontUnavailable = true;
                 SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
-                    "Lapis Enamel display font unavailable; using the normal font: %s", error.what());
+                    "Menu display font unavailable; using the normal font: %s", error.what());
             }
         }
         if(!displayFontUnavailable && iter->second->canRenderText(text)) {

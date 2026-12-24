@@ -22,6 +22,7 @@
 #include <GUI/StaticContainer.h>
 #include <GUI/VBox.h>
 #include <GUI/HBox.h>
+#include <GUI/Spacer.h>
 #include <GUI/Label.h>
 #include <GUI/TextButton.h>
 #include <GUI/ProgressBar.h>

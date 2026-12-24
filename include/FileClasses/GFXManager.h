@@ -786,6 +786,7 @@ public:
     bool             isDuneCityHouseUsingDune2(int house) const;
     SDL_Texture* getFactionTrooperPortrait(int itemID, int technologyHouse);
     SDL_Texture* getFactionTrooperProductionPortrait(int itemID, int technologyHouse);
+    SDL_Texture* getTornieProductionPortrait(int itemID, int technologyHouse);
 
     // DuneCity 1.0.487: invalidate sprite texture cache
     // (objPicTex + objPic, NOT uiGraphic). Re-applied per
@@ -1071,6 +1072,7 @@ private:
     std::array<sdl2::texture_ptr, NUM_SMALLDETAILPICS> smallDetailPicTex;
     std::array<std::array<sdl2::texture_ptr, 3>, 2> factionTrooperProductionPortraits;
     std::array<sdl2::texture_ptr, 2> factionTrooperSelectionPortraits;
+    std::array<sdl2::texture_ptr, 9> tornieProductionPortraits;
     std::array<std::array<sdl2::texture_ptr, NUM_HOUSE_COLOR_SLOTS>, NUM_SMALLDETAILPICS> houseSmallDetailPicTex;
     std::array<std::array<sdl2::texture_ptr, NUM_HOUSES>, NUM_SMALLDETAILPICS> duneCityDune2DetailPicTex;
     std::array<sdl2::texture_ptr, NUM_TINYPICTURE> tinyPictureTex;

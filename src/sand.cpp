@@ -32,6 +32,7 @@
 #include <Menu/CustomGameStatsMenu.h>
 #include <Menu/MapChoice.h>
 #include <misc/DuneCityCampaign.h>
+#include <misc/RazorMissionsCampaign.h>
 
 #include <CutScenes/Meanwhile.h>
 #include <CutScenes/Finale.h>
@@ -945,24 +946,40 @@ void startSinglePlayerGame(const GameInitSettings& init)
 
                         SDL_Log("Game statistics...");
                         {
-                            CampaignStatsMenu campaignStats(missionNumberToLevelNumber(currentGameInitInfo.getMission()));
+                            const int statsLevel = (currentGameInitInfo.isDuneCityCampaign() || currentGameInitInfo.isRazorMissionsCampaign())
+                                ? currentGameInitInfo.getMission()
+                                : missionNumberToLevelNumber(currentGameInitInfo.getMission());
+                            CampaignStatsMenu campaignStats(statsLevel);
                             campaignStats.showMenu();
                         }
 
                         const int houseID = currentGameInitInfo.getHouseID();
 
-                        if(currentGameInitInfo.isDuneCityCampaign()) {
+                        if(const auto* campaign = currentGameInitInfo.cityCampaign()) {
                             // No region map: the planet takes the house's colour, a share per win.
                             SDL_Log("DuneCity campaign conquest...");
                             const int mission = currentGameInitInfo.getMission();
                             MapChoice::DuneCityConquest won;
                             won.missionWon = mission;
-                            won.missionName = DuneCityCampaign::missionName(mission);
-                            if(mission < DuneCityCampaign::kMissions) won.nextName = DuneCityCampaign::missionName(mission + 1);
+                            won.missionCount = campaign->count;
+                            won.missionName = DuneCityCampaign::missionName(currentGameInitInfo.getFilename());
+                            if(mission < campaign->count) won.nextName = DuneCityCampaign::missionName(campaign->filename(mission + 1));
+                            MapChoice(houseID, won).showMenu();
+                        } else if(currentGameInitInfo.isRazorMissionsCampaign()) {
+                            SDL_Log("Razor Missions campaign conquest...");
+                            const int mission = currentGameInitInfo.getMission();
+                            MapChoice::DuneCityConquest won;
+                            won.missionWon = mission;
+                            won.missionCount = RazorMissionsCampaign::kMissionCount;
+                            won.missionName = RazorMissionsCampaign::missionName(currentGameInitInfo.getFilename());
+                            if(mission < RazorMissionsCampaign::kMissionCount)
+                                won.nextName = RazorMissionsCampaign::missionName(RazorMissionsCampaign::filename(mission + 1));
                             MapChoice(houseID, won).showMenu();
                         }
 
-                        if(currentGameInitInfo.getGameType() == GameType::Campaign && !currentGameInitInfo.isDuneCityCampaign()) {
+                        if(currentGameInitInfo.getGameType() == GameType::Campaign
+                           && !currentGameInitInfo.isDuneCityCampaign()
+                           && !currentGameInitInfo.isRazorMissionsCampaign()) {
                             const int level = missionNumberToLevelNumber(currentGameInitInfo.getMission());
 
                             if(level == 4 && (ModManager::instance().isTornieFamilyContentActive() || houseID == HOUSE_HARKONNEN || houseID == HOUSE_ATREIDES || houseID == HOUSE_ORDOS)) {

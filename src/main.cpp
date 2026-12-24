@@ -473,10 +473,19 @@ std::string getObjectDataConfigFilepath()
     return std::string(tmp);
 }
 
+static std::string getActiveObjectDataTemplateRelativePath()
+{
+    if (ModManager::instance().isInitialized()
+        && ModManager::instance().getRulesOwner(ModManager::instance().getActiveModName()) == "dunecity") {
+        return "config/ObjectData.dunecity.default";
+    }
+    return "config/ObjectData.ini.default";
+}
+
 std::string getObjectDataTemplateFilepath()
 {
-    // Template ObjectData.ini.default is in config subdirectory of game directory
-    return getDuneLegacyDataDir() + "/config/ObjectData.ini.default";
+    // Template ObjectData default is in config subdirectory of game directory
+    return getDuneLegacyDataDir() + "/" + getActiveObjectDataTemplateRelativePath();
 }
 
 static std::string getQuantBotTemplateFilepath()
@@ -611,9 +620,10 @@ bool restoreDefaultConfigs() {
     {
         try {
             std::string userPath = getObjectDataConfigFilepath();
-            SDL_Log("Restoring ObjectData.ini to: %s", userPath.c_str());
+            const std::string templateRelative = getActiveObjectDataTemplateRelativePath();
+            SDL_Log("Restoring ObjectData.ini to: %s (from %s)", userPath.c_str(), templateRelative.c_str());
             
-            if (copyTemplateFile("config/ObjectData.ini.default", userPath)) {
+            if (copyTemplateFile(templateRelative, userPath)) {
                 SDL_Log("  ✓ ObjectData.ini restored successfully");
             } else {
                 SDL_Log("  ✗ Failed to restore ObjectData.ini");
@@ -714,7 +724,7 @@ void createDefaultConfigFile(const std::string& configfilepath, const std::strin
                                 "Interface Height = 0       # 0 = automatic; 480/600/768 = fixed UI size; -1 = native 1:1; Width keeps 4:3 or 16:9\n"
                                 "Start Menu Mode = 0        # 0 = classic; 1 = enlarged TV/tablet/accessibility layout\n"
                                 "Menu Palette = 0           # 0 = standard skin text; 1 = high contrast\n"
-                                "UI Skin = 2                # 0 = modern; 1 = lapis enamel; 2 = classic desert (default; presentation only)\n"
+                                "UI Skin = 0                # 0 = Modern (default); 3 = Classic; 2 = Dune Legacy Classic\n"
                                 "Fullscreen = true\n"
                                 "FrameLimit = true           # Enable VSync for smooth, tear-free rendering.\n"
                                 "Preferred Zoom Level = 1    # 0 = no zooming, 1 = 2x, 2 = 3x\n"
@@ -1369,7 +1379,7 @@ int main(int argc, char *argv[]) {
             settings.video.showHarvesterCount = myINIFile.getBoolValue("Video", "Show Harvester Count", true);
             settings.video.cursorVisibility = myINIFile.getIntValue("Video","Cursor Visibility",0);
             settings.video.menuPalette = validatedMenuPalette(myINIFile.getIntValue("Video", "Menu Palette", 0));
-            settings.video.uiSkin = validatedUISkin(myINIFile.getIntValue("Video", "UI Skin", 2));
+            settings.video.uiSkin = validatedUISkin(myINIFile.getIntValue("Video", "UI Skin", uiSkins.front().id));
             // Set appearance before asynchronous GFX loading caches any UI.
             MenuTheme::setUISkin(settings.video.uiSkin);
             settings.video.startMenuMode = validatedStartMenuMode(myINIFile.getIntValue("Video", "Start Menu Mode", 0));
@@ -1811,8 +1821,7 @@ int main(int argc, char *argv[]) {
                     pGFXManager = gfxManagerFut.get();
                 } catch(const std::exception& e) {
                     std::string msg = std::string("GFXManager failed to initialize:\n\n") + e.what()
-                                    + "\n\nA required data file is probably missing or the bundled PAK is corrupt."
-                                    + "\nSee dunecity-crash.log next to the executable for the full SDL log.";
+                                    + "\n\nThe log file is:\n" + getLogFilepath();
                     SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION, "%s", msg.c_str());
                     if(errorDialogsEnabled()) {
                         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DuneCity — graphics load failed", msg.c_str(), nullptr);
@@ -1822,7 +1831,7 @@ int main(int argc, char *argv[]) {
                     SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION, "GFXManager failed to initialize: unknown exception");
                     if(errorDialogsEnabled()) {
                         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DuneCity — graphics load failed",
-                                                  "GFXManager threw an unknown exception. See dunecity-crash.log.", nullptr);
+                                                  ("GFXManager threw an unknown exception.\n\nThe log file is:\n" + getLogFilepath()).c_str(), nullptr);
                     }
                     THROW(std::runtime_error, "GFXManager unknown exception");
                 }

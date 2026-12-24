@@ -412,8 +412,17 @@ void Bullet::blitToScreen() const
     if(bulletID == Bullet_Sonic || bulletID == Bullet_SonicTrike) {
         static const int shimmerOffset[]  = { 1, 3, 2, 5, 4, 3, 2, 1 };
 
-        SDL_Texture* shimmerTex = pGFXManager->getZoomedObjPic(ObjPic_Bullet_SonicTemp, currentZoomlevel);
         SDL_Texture* shimmerMaskTex = pGFXManager->getZoomedObjPic(ObjPic_Bullet_Sonic, currentZoomlevel);
+        SDL_Rect source = dest;
+        int shimmerOffsetIndex = ((currentGame->getGameCycleCount() + getBulletID()) % 24)/3;
+        source.x += shimmerOffset[shimmerOffsetIndex%8]*2;
+
+        if(currentGame != nullptr && currentGame->isShimmerBatchActive()) {
+            currentGame->queueShimmer(shimmerMaskTex, source, dest);
+            return;
+        }
+
+        SDL_Texture* shimmerTex = pGFXManager->getZoomedObjPic(ObjPic_Bullet_SonicTemp, currentZoomlevel);
 
         // switch to texture 'shimmerTex' for rendering; the shimmer samples the
         // target the map is being drawn into (the offscreen zoom board between sprite levels)
@@ -430,9 +439,6 @@ void Bullet::blitToScreen() const
 
         // now copy r,g,b colors from screen but don't change alpha values in mask
         SDL_SetTextureBlendMode(sceneTex, SDL_BLENDMODE_ADD);
-        SDL_Rect source = dest;
-        int shimmerOffsetIndex = ((currentGame->getGameCycleCount() + getBulletID()) % 24)/3;
-        source.x += shimmerOffset[shimmerOffsetIndex%8]*2;
         SDL_RenderCopy(renderer, sceneTex, &source, nullptr);
         SDL_SetTextureBlendMode(sceneTex, SDL_BLENDMODE_NONE);
 

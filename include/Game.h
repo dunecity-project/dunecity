@@ -79,6 +79,8 @@ class UnitBase;
 class Carryall;
 class ConstructionYard;
 class MetaServerClient;
+class Sandworm;
+struct GroundRenderLists;
 
 
 #define END_WAIT_TIME               (6*1000)
@@ -240,6 +242,13 @@ public:
     void setGameLost();
 
     /**
+        The local player skipped the current campaign mission. Advances to the
+        next mission without counting as a victory in stats, leaderboard, or
+        achievements.
+    */
+    void setGameSkipped();
+
+    /**
         Ends the game for a local view that has no side in it any more - an observer (offline
         Spectate or a network spectator), or a player whose whole team is out on a map that lets
         it keep watching - once the match is decided for everybody: one team is left (or none)
@@ -359,6 +368,10 @@ public:
 
     void setupSpectatorView();
 
+    bool isShimmerBatchActive() const noexcept { return shimmerBatchActive; }
+    void queueShimmer(SDL_Texture* maskTex, const SDL_Rect& source, const SDL_Rect& dest);
+    void queueDeferredSandwormJaws(const Sandworm* worm);
+
     /**
         This method starts the game. Will return when the game is finished or aborted.
     */
@@ -473,6 +486,7 @@ public:
     bool isCoopCampaign() const { return getCoopCampaignContext().has_value(); }
     bool hasFinished() const { return finished && !bQuitGame; }
     bool hasWon() const { return hasFinished() && won; }
+    bool wasMissionSkipped() const { return hasFinished() && missionSkipped; }
     void updateCoopParticipants(const std::string& mapData,
                                const GameInitSettings::HouseInfoList& participants) {
         gameInitSettings.setScenarioData(mapData);
@@ -586,6 +600,8 @@ public:
         Selects all currently active ornithopters owned by the local house.
     */
     void selectAllOrnithopters();
+    /// Keeps only this type of the selected units (a click on its picture in the group panel).
+    void keepOnlyUnitType(int itemID);
     void selectAllChemicalCarryalls();
     /// Selects the local house's least busy builder of @a itemID (a sidebar shortcut).
     void selectBuilderOfType(int itemID);
@@ -779,11 +795,12 @@ public:
     bool mayUseBulldozeTool() const;
     /// The sidebar Bulldoze button: opens the Bulldoze cursor, or closes it when it is open.
     void toggleBulldozeTool();
+    /// Builds the match analytics / leaderboard JSON payload (start or end).
+    std::string buildMatchAnalyticsPayload(bool finishedMatch) const;
 private:
 
     void startMatchAnalytics();
     void finishMatchAnalytics();
-    std::string buildMatchAnalyticsPayload(bool finishedMatch) const;
 
     /// Two-finger pan and pinch over the game view on phones and tablets.
     void handleMapGesture(const TouchInput::MapGesture& gesture);
@@ -1334,6 +1351,24 @@ private:
     int zoomStep = 1;                           ///< ZoomSteps::kScales index; local view only
     sdl2::texture_ptr zoomBoardTexture;         ///< offscreen map for steps between sprite levels (ScreenBorder::drawsOffscreen)
 
+    struct QueuedShimmer {
+        SDL_Texture* maskTex;
+        SDL_Rect source;
+        SDL_Rect dest;
+    };
+    std::unique_ptr<GroundRenderLists> groundRenderLists;
+    bool shimmerBatchActive = false;
+    int shimmerTargetW = 0;
+    int shimmerTargetH = 0;
+    std::vector<QueuedShimmer> queuedShimmers;
+    std::vector<const Sandworm*> deferredSandwormJaws;
+    sdl2::texture_ptr shimmerAtlasTexture;
+    SDL_Renderer* shimmerAtlasRenderer = nullptr;
+    int shimmerAtlasCellW = 0;
+    int shimmerAtlasCellH = 0;
+    void beginShimmerBatch();
+    void flushShimmerBatch();
+
 
     std::unique_ptr<SpatialGrid>    spatialGrid;            ///< Spatial partition for fast proximity queries
     std::unique_ptr<DuneCity::CitySimulation> citySimulation_; ///< City-building simulation layer
@@ -1385,6 +1420,7 @@ private:
 
     bool    finished = false;                   ///< Is the game finished (won or lost) and we are just waiting for the end message to be shown
     bool    won = false;                        ///< If the game is finished, is it won or lost
+    bool    missionSkipped = false;             ///< True when ended via CMD_CAMPAIGN_SKIP (never counts as a victory)
     // Local profile checkpoint identity only; never serialized or used by simulation.
     std::string achievementCheckpointKey;
     bool achievementResumed = false;

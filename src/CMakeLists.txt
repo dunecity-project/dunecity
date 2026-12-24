@@ -479,6 +479,7 @@ target_sources(dunecity
         misc/FrameYield.cpp
         misc/IFileStream.cpp
         misc/ReworkedCampaign.cpp
+        misc/RazorMissionsCampaign.cpp
         misc/md5.cpp
         misc/OFileStream.cpp
 
@@ -778,7 +779,10 @@ if(EMSCRIPTEN)
     )
     file(GLOB_RECURSE WEB_MOD_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/mods/*")
     list(FILTER WEB_MOD_FILES EXCLUDE REGEX "/graphics_hd/units/|/graphics_compact/objpics/")
-    set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS ${WEB_MOD_FILES})
+    set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS
+        "${CMAKE_SOURCE_DIR}/config/ObjectData.ini.default"
+        "${CMAKE_SOURCE_DIR}/config/ObjectData.dunecity.default"
+        ${WEB_MOD_FILES})
 else()
     # vcpkg provides modern CMake targets for SDL2.
     target_link_libraries(dunecity
@@ -847,7 +851,9 @@ if(NOT EMSCRIPTEN)
     file(GLOB CIVWARS_MOD_FILES CONFIGURE_DEPENDS "${MODS_DIR}/CivWars/*")
     set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS
         "${CMAKE_SOURCE_DIR}/config/Achievements.ini"
-        "${CMAKE_SOURCE_DIR}/config/ObjectData.ini.default" ${BUNDLED_OBJECT_DATA} ${COMMUNITY_MOD_FILES} ${CIVWARS_MOD_FILES} ${BUNDLED_TERRAIN})
+        "${CMAKE_SOURCE_DIR}/config/ObjectData.ini.default"
+        "${CMAKE_SOURCE_DIR}/config/ObjectData.dunecity.default"
+        ${BUNDLED_OBJECT_DATA} ${COMMUNITY_MOD_FILES} ${CIVWARS_MOD_FILES} ${BUNDLED_TERRAIN})
 endif()
 
 function(add_copy_mods DEST_DIR)
@@ -921,6 +927,7 @@ if(APPLE)
         # Copy config template files (.ini.default and .ini) to Resources/config/
         COMMAND ${CMAKE_COMMAND} -E copy
             "${CMAKE_SOURCE_DIR}/config/ObjectData.ini.default"
+            "${CMAKE_SOURCE_DIR}/config/ObjectData.dunecity.default"
             "${CMAKE_SOURCE_DIR}/config/Achievements.ini"
             "${CMAKE_SOURCE_DIR}/config/QuantBot Config.ini.default"
             "${CMAKE_SOURCE_DIR}/config/Dune City.ini"
@@ -992,6 +999,7 @@ elseif(NOT EMSCRIPTEN)
         COMMAND ${CMAKE_COMMAND} -E make_directory "${BUILD_RUNTIME_DIR}/config"
         COMMAND ${CMAKE_COMMAND} -E copy
             "${CMAKE_SOURCE_DIR}/config/ObjectData.ini.default"
+            "${CMAKE_SOURCE_DIR}/config/ObjectData.dunecity.default"
             "${CMAKE_SOURCE_DIR}/config/Achievements.ini"
             "${CMAKE_SOURCE_DIR}/config/QuantBot Config.ini.default"
             "${CMAKE_SOURCE_DIR}/config/Dune City.ini"
@@ -1103,11 +1111,9 @@ if(WIN32)
         DESTINATION data
     )
 
-    # The optional Classic Desert face is loose data, not a LEGACY.PAK entry.
-    # Ship its unchanged binary and full OFL notice in portable/installer builds
-    # as well as development outputs, otherwise only packaged users fall back.
+    # Cinematic menu artwork and display type are loose files, not PAK entries.
     install(
-        FILES "${DATA_DIR}/Righteous-Regular.ttf" "${DATA_DIR}/Righteous-OFL.txt"
+        FILES "${DATA_DIR}/Arrakis.png" "${DATA_DIR}/michroma.ttf" "${DATA_DIR}/michroma-OFL.txt"
         DESTINATION data
     )
     # The data dir is the installation folder: the bridge and its Python go to agent/.

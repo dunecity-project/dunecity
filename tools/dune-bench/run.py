@@ -14,7 +14,7 @@ import time
 import uuid
 
 from common import (ROOT, cell_definition, fighter_difficulty, scenario_sides, shown, suite_versions, wld, atomic_json, evidence, first_resolved, game_block, harness_block,
-                    load, lock, money, now, object_digest, sha256, summarize, validate_document,
+                    load, lock, money, now, object_digest, public_reason, reject_local_paths, sha256, summarize, validate_document,
                     validate_manifest, validate_result)
 
 HERE = Path(__file__).resolve().parent
@@ -359,7 +359,7 @@ def play_cell(cell, runtime, args, results, environment, *, prior_memory=None, p
                            outcome=outcome, started_at=started.get('started_at'),
                            wall_seconds=process['wall_seconds'], model_calls=calls,
                            reply_failures=failures, cost_usd=cost,
-                           reason=(score.get('failure', {}).get('message') if score else
+                           reason=(public_reason(score.get('failure', {}).get('message'), results) if score else
                                    'Interrupted execution' if interrupted else f"Process exited {process['returncode']} without a score"),
                            evidence=game_evidence(directory, results),
                            score_path=str((directory / 'score.json').relative_to(results)) if score else None,
@@ -619,6 +619,7 @@ def main():
     if args.validate_result:
         checked = load(args.validate_result)
         validate_result(checked, manifest)
+        reject_local_paths(checked)
         if checked['suite']['manifest_sha256'] != sha256(manifest_path):
             raise ValueError('Result does not identify the exact manifest bytes')
         print('VALID ' + str(args.validate_result))

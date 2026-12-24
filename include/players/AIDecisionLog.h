@@ -72,6 +72,7 @@ public:
                    const Record& details);
     // Accumulate Q32 credit amounts without dropping fractional payouts.
     void account(int house, const std::string& category, int64_t rawCredits);
+    void resetEconomy() { economy.clear(); }
     Record economyTotals(int house) const;
     // Inclusive scope timings, aggregated in memory; never drive simulation decisions.
     // "count" samples are gauges/work counters; "us" samples are durations.

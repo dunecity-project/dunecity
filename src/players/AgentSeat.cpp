@@ -245,18 +245,25 @@ struct ArmyDirective {
     Json captured, lastResult;
     unsigned attacks=0, launched=0, retreats=0;
 };
+struct QuantBotSummary {
+    std::map<std::string,uint64_t> counts;
+    std::map<std::string,uint64_t> deferred;
+    std::map<std::string,double> firstSeconds;
+    std::map<int,std::map<std::string,uint64_t>> periods;
+};
 struct SeatAudit {
     bool agentBuild=false;
     bool realtimeSeat=false;  // A builder seat in real time: a player's agent or its harness stand-in.
     unsigned blockedBuildOrders=0, quantbotBuildOrders=0;
     Json damageAlerts=Json::array(), reportEvents=Json::array();
-    double militaryPaid=0, buildingPayments=0;
+    double militaryPaid=0, buildingPayments=0, lostValue=0;
     std::set<Uint32> deliveryCarriers;
     std::map<int,int> removedLossCounters;
     std::map<Uint32,double> visibleKilledValue;
     std::map<Uint32,int> visibleBuildingKills;
     std::map<Uint32,bool> requestedRepairs;
     CommanderReceipt commanderReceipt;
+    QuantBotSummary quantbotSummary;
     std::map<Uint32,CombatReward::Totals> visibleRewards;
     std::map<Uint32,CombatReward::Totals> damageTaken;  // Hostile hits on this house's own objects, by their type.
     std::map<Uint32,int> initialLosses;  // The house's loss counters when the seat started.
@@ -439,7 +446,9 @@ void objectRemoved(const ObjectBase* object) {
     audit->requestedRepairs.erase(object->getObjectID());
     const int item=object->getItemID(), count=owner->getNumLostItems(item);
     const bool departure=audit->deliveryCarriers.erase(object->getObjectID()) && object->getHealth()>0;
-    Json row=reportObject(object,departure ? "delivery_departed" : count>audit->removedLossCounters[item] ? "lost" : "removed");
+    const bool lost=!departure && count>audit->removedLossCounters[item];
+    Json row=reportObject(object,departure ? "delivery_departed" : lost ? "lost" : "removed");
+    if(lost) audit->lostValue+=currentGame->objectData.data[item][object->getOriginalHouseID()].price;
     audit->removedLossCounters[item]=count;
     audit->reportEvents.push(std::move(row));
 }
@@ -453,13 +462,34 @@ void produced(const BuilderBase* builder, const ObjectBase* object, unsigned ord
 void buildingPaid(const BuilderBase* builder, double credits) {
     if(auto* audit=auditFor(builder->getOwner())) audit->buildingPayments+=credits;
 }
+static bool isQuantBotSummaryEvent(const std::string& event) {
+    return event=="attack_schedule" || event=="attack_deferred" || event=="ground_hunt"
+        || event=="launcher_wave_resumed" || event=="airlift_raid"
+        || event=="defence_response" || event=="defence_declined" || event=="base_scramble"
+        || event=="structure_lost" || event=="unit_lost";
+}
 void commanderDecision(const Player* player, const std::string& event, const AITelemetry::Record& record) {
     auto* audit=player ? auditFor(player->getHouse()) : nullptr;
-    if(!audit || (event!="attack_deferred" && event!="ground_hunt" && event!="airlift_raid")) return;
-    const Json details=Json::parse(record.json());
+    if(!audit) return;
+    const bool summarized=isQuantBotSummaryEvent(event);
+    const bool detailed=event=="attack_deferred" || event=="ground_hunt" || event=="airlift_raid";
+    if(!summarized && !detailed) return;
     const Uint32 cycle=currentGame->getGameCycleCount();
+    const double seconds=cycle*GAMESPEED_DEFAULT/1000.0;
+    if(summarized) {
+        auto& qs=audit->quantbotSummary;
+        ++qs.counts[event];
+        qs.firstSeconds.emplace(event,seconds);
+        ++qs.periods[int(seconds/300.0)][event];
+    }
+    if(!detailed) return;
+    const Json details=Json::parse(record.json());
+    if(event=="attack_deferred") {
+        const std::string reason=details.has("reason") ? details.at("reason").text() : "unknown";
+        ++audit->quantbotSummary.deferred[reason];
+    }
     if(event=="airlift_raid") {
-        Json raid=Json::object(); raid["cycle"]=cycle; raid["seconds"]=cycle*GAMESPEED_DEFAULT/1000.0;
+        Json raid=Json::object(); raid["cycle"]=cycle; raid["seconds"]=seconds;
         raid["kind"]=details.at("kind"); raid["units"]=details.at("units");
         raid["target"]=getItemNameByID(details.at("target_item").integer());
         audit->raids.push(std::move(raid));
@@ -642,6 +672,17 @@ class Access::Session : private SeatAudit {
     using File=std::unique_ptr<FILE,decltype(&std::fclose)>;
     File input{nullptr,&std::fclose}, output{nullptr,&std::fclose};
     std::ofstream log;
+    // Disk trace compaction: turns.jsonl[.gz] stores delta management.events, deduplicated builder
+    // option names, and coalesced alert-only advances (flushed before any orders or every 10s),
+    // while keeping the live IPC state() contract unchanged.
+    static constexpr Uint32 kTraceStateIntervalCycles=MILLI2CYCLES(10000);
+    size_t loggedReportEvents=0;
+    std::set<int> loggedOptionItems;
+    Uint32 lastLoggedStateCycle=0;
+    bool hasLoggedState=false;
+    bool hasPendingTraceState=false;
+    Json pendingTraceState;
+    unsigned pendingTraceTurn=0;
     FILE* video=nullptr;
     int videoWidth=0, videoHeight=0;
     Uint32 videoNext=0, videoLast=UINT32_MAX;
@@ -1646,6 +1687,7 @@ class Access::Session : private SeatAudit {
         s["production_time"]=producerTimeState();
         Json management=Json::object(), combat=Json::object();
         management["events"]=reportEvents; management["building_spent"]=buildingPayments;
+        management["lost_value"]=lostValue;
         management["army_value"]=partner ? partner->militaryUnitValue() : 0;
         int hunting=0;
         for(const auto* unit:unitList) if(unit->getOwner()==&house && militaryItem(unit->getItemID()) && unit->getAttackMode()==HUNT) ++hunting;
@@ -1667,7 +1709,28 @@ class Access::Session : private SeatAudit {
             taken[std::to_string(item)]=std::move(type);
         }
         management["damage_taken"]=std::move(taken); management["army_record"]=armyRecord(house,*this);
-        management["waves"]=waves; management["raids"]=raids; s["management"]=std::move(management);
+        management["waves"]=waves; management["raids"]=raids;
+        if(ended || hasEnded()) {
+            Json qs=Json::object(), strat=Json::object(), counts=Json::object(),
+                 def=Json::object(), first=Json::object(), periods=Json::object();
+            if(partner && partner->strategyPicked) {
+                strat["mix"]=QuantBotStrategy::name(partner->strategy.mix);
+                strat["tempo"]=QuantBotStrategy::name(partner->strategy.tempo);
+            }
+            for(const auto& [k,v]:quantbotSummary.counts) counts[k]=double(v);
+            for(const auto& [k,v]:quantbotSummary.deferred) def[k]=double(v);
+            for(const auto& [k,v]:quantbotSummary.firstSeconds) first[k]=v;
+            for(const auto& [bucket,entries]:quantbotSummary.periods) {
+                Json row=Json::object();
+                for(const auto& [k,v]:entries) row[k]=double(v);
+                periods[std::to_string(bucket)]=std::move(row);
+            }
+            qs["strategy"]=std::move(strat); qs["counts"]=std::move(counts);
+            qs["deferred"]=std::move(def); qs["first"]=std::move(first);
+            qs["periods"]=std::move(periods);
+            management["quantbot_summary"]=std::move(qs);
+        }
+        s["management"]=std::move(management);
         s["unit_cap"]=Json::Array{house.getNumUnits(),house.getMaxUnits()}; s["losses"]=losses; s["committed_credits"]=committed;
         // Coarse known spice patches, grouped into 8x8 cells. No hidden tile is disclosed.
         struct Patch { double amount=0; int x=0,y=0; };
@@ -2186,18 +2249,84 @@ class Access::Session : private SeatAudit {
         if(!ordersSubmitted) beginMetrics();
         for(int i=ItemID_FirstID;i<Num_ItemID;++i) lossBaseline[i]=house.getNumLostItems(i);
     }
-    void record(const char* kind,const Json& value) {
+    Json compactTraceSeat(const Json& seat) {
+        Json out=seat;
+        if(!std::holds_alternative<Json::Object>(out.value)) return out;
+        auto& obj=std::get<Json::Object>(out.value);
+        // Live IPC sends enemy_units and spice_cells for informed/desk turns; trace consumers do not read them.
+        obj.erase("enemy_units");
+        obj.erase("spice_cells");
+        if(auto it=obj.find("management"); it!=obj.end() && std::holds_alternative<Json::Object>(it->second.value)) {
+            auto& mgmt=std::get<Json::Object>(it->second.value);
+            if(auto evIt=mgmt.find("events"); evIt!=mgmt.end() && std::holds_alternative<Json::Array>(evIt->second.value)) {
+                const auto& all=std::get<Json::Array>(evIt->second.value);
+                Json::Array delta;
+                if(loggedReportEvents<all.size()) {
+                    delta.assign(all.begin()+std::ptrdiff_t(loggedReportEvents),all.end());
+                    loggedReportEvents=all.size();
+                }
+                evIt->second=Json(std::move(delta));
+            }
+        }
+        if(auto it=obj.find("builders"); it!=obj.end() && std::holds_alternative<Json::Array>(it->second.value)) {
+            for(auto& builder:std::get<Json::Array>(it->second.value)) {
+                if(!std::holds_alternative<Json::Object>(builder.value)) continue;
+                auto& bObj=std::get<Json::Object>(builder.value);
+                auto optIt=bObj.find("options");
+                if(optIt==bObj.end() || !std::holds_alternative<Json::Array>(optIt->second.value)) continue;
+                Json::Array unseen;
+                for(const auto& option:std::get<Json::Array>(optIt->second.value)) {
+                    if(!option.has("item") || !option.has("name")) continue;
+                    const int item=option.at("item").integer();
+                    if(loggedOptionItems.insert(item).second) {
+                        Json entry=Json::object(); entry["item"]=item; entry["name"]=option.at("name");
+                        unseen.push_back(std::move(entry));
+                    }
+                }
+                if(unseen.empty()) bObj.erase(optIt);
+                else optIt->second=Json(std::move(unseen));
+            }
+        }
+        return out;
+    }
+    Json compactTraceState(const Json& value) {
+        if(!versus) return compactTraceSeat(value);
+        Json out=value;
+        if(out.has("seats") && std::holds_alternative<Json::Array>(out["seats"].value)) {
+            auto& seats=std::get<Json::Array>(out["seats"].value);
+            if(seats.size()>=1) seats[0]=compactTraceSeat(seats[0]);
+            if(seats.size()>=2 && opponent) seats[1]=opponent->compactTraceSeat(seats[1]);
+        }
+        return out;
+    }
+    void writeRecord(const char* kind,const Json& value,unsigned recordTurn) {
+        const bool isState=std::strcmp(kind,"state")==0 || std::strcmp(kind,"end")==0 || std::strcmp(kind,"disconnect")==0;
+        const Json payload=isState ? compactTraceState(value) : value;
+        if(std::strcmp(kind,"state")==0 && payload.has("cycle")) {
+            hasLoggedState=true;
+            lastLoggedStateCycle=Uint32(payload.at("cycle").integer());
+        }
         auto append=[&](const std::string& event,const std::string& id,const Json& data) {
-            Json r=Json::object(); r["kind"]=event; r["game_id"]=id; r["turn_id"]=turn; r["data"]=data;
+            Json r=Json::object(); r["kind"]=event; r["game_id"]=id; r["turn_id"]=recordTurn; r["data"]=data;
             if(versus) r["match_id"]=gameID;
             log<<r.dump()<<'\n';
         };
-        append(kind,gameID,value);
-        if(versus && value.has("seats")) for(const auto& seat:value.at("seats").items()) {
+        append(kind,gameID,payload);
+        if(versus && payload.has("seats")) for(const auto& seat:payload.at("seats").items()) {
             const int id=seat.at("house").integer();
             append(std::string("seat_")+kind,gameID+"-h"+std::to_string(id),seat);
         }
         log.flush(); if(!log) throw std::runtime_error("turn log write failed");
+    }
+    void flushPendingTrace() {
+        if(!hasPendingTraceState) return;
+        hasPendingTraceState=false;
+        Json pending=std::move(pendingTraceState);
+        pendingTraceState=Json();
+        writeRecord("state",pending,pendingTraceTurn);
+    }
+    void record(const char* kind,const Json& value) {
+        writeRecord(kind,value,turn);
     }
     // A line in the spectator's chat panel with the item's sidebar picture; display only, never game state.
     Json announce(const Json& request) {
@@ -2255,7 +2384,7 @@ class Access::Session : private SeatAudit {
         response["lag_cycles"]=cycle-snapshot->second;
         submitted[requested]={fingerprint,response}; record("orders",request); record("results",response); return response;
     }
-    void disconnect() { ended=true; if(opponent) opponent->ended=true; record("disconnect",state()); }
+    void disconnect() { ended=true; if(opponent) opponent->ended=true; hasPendingTraceState=false; record("disconnect",state()); }
     // Cycles run on the wall clock; requests are served between cycles. Nothing the clock
     // measures reaches the game: it only decides when the next cycle runs.
     template<class Serve> void runRealtime(int in, Serve&& serve) {
@@ -2404,7 +2533,7 @@ public:
             if(orders.size()>64) throw std::runtime_error("maximum 64 orders per turn");
             Json response=Json::object(); response["game_id"]=gameID; response["turn_id"]=turn; response["batch"]=batch;
             response["results"]=applyOrders(orders);
-            followups[key]={fingerprint,response}; record("orders",request); record("results",response); return response;
+            followups[key]={fingerprint,response}; flushPendingTrace(); record("orders",request); record("results",response); return response;
         }
         if(method=="send_orders" && submitted.count(unsigned(requested))) {
             const auto& receipt=submitted.at(unsigned(requested));
@@ -2414,7 +2543,7 @@ public:
         if(realtime>0 && (method=="get_state" || method=="send_orders" || method=="advance"))
             return realtimeRequest(method,request,unsigned(requested),fingerprint);
         if(unsigned(requested)!=turn) throw std::runtime_error("stale or future turn_id");
-        if(method=="get_state") { Json response=state(); record("state",response); return response; }
+        if(method=="get_state") { Json response=state(); hasPendingTraceState=false; record("state",response); return response; }
         if(method=="get_sites") {
             if(!agentBuild) throw std::runtime_error("site search belongs to a builder seat");
             const int limit=request.has("limit") ? request.at("limit").integer() : 8;
@@ -2522,7 +2651,7 @@ public:
                 if(orders.size()>64) throw std::runtime_error("maximum 64 orders per turn");
                 beginMetrics(); response["results"]=applyOrders(orders);
             }
-            submitted[turn]={fingerprint,response}; record("orders",request); record("results",response); return response;
+            submitted[turn]={fingerprint,response}; flushPendingTrace(); record("orders",request); record("results",response); return response;
         }
         if(method=="advance") {
             if(hasEnded()) throw std::runtime_error("game has ended");
@@ -2535,7 +2664,6 @@ public:
                 if(cycles<1 || cycles>int(MILLI2CYCLES(300000))) throw std::runtime_error("cycles outside 1..five minutes");
                 span=Uint32(cycles);
             }
-            record("observed",state());
             prepareAdvance(submitted.count(turn));
             if(opponent) opponent->prepareAdvance(submitted.count(turn));
             const Uint32 until=std::min(endCycle,game.getGameCycleCount()+span);
@@ -2546,10 +2674,22 @@ public:
                 if(!alerts.items().empty() || (opponent && !opponent->alerts.items().empty())) break;
             }
             ++turn; if(opponent) opponent->turn=turn;
-            Json response=state(); advanced[unsigned(requested)]={fingerprint,response}; record("state",response); return response;
+            Json response=state(); advanced[unsigned(requested)]={fingerprint,response};
+            const Uint32 nowCycle=game.getGameCycleCount();
+            if(!hasLoggedState || turn==0 || hasEnded() || realtime>0
+               || nowCycle-lastLoggedStateCycle>=kTraceStateIntervalCycles) {
+                hasPendingTraceState=false;
+                record("state",response);
+            } else {
+                hasPendingTraceState=true;
+                pendingTraceState=response;
+                pendingTraceTurn=turn;
+            }
+            return response;
         }
         if(method=="end_game") {
             recordVideo(true); ended=true; if(opponent) opponent->ended=true;
+            hasPendingTraceState=false;
             Json response=state(); record("end",response); return response;
         }
         if(method=="get_catalog") {

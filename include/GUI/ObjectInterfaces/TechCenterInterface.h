@@ -25,6 +25,7 @@
 #include <FileClasses/GFXManager.h>
 #include <FileClasses/TextManager.h>
 
+#include <GUI/PictureButton.h>
 #include <GUI/Label.h>
 #include <GUI/ProgressBar.h>
 #include <GUI/VBox.h>

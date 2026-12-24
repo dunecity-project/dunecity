@@ -218,6 +218,8 @@ INIMapLoader::~INIMapLoader() {
 */
 void INIMapLoader::load() {
     checkFeatures();
+    const auto& init = pGame->getGameInitSettings();
+    if(init.isDuneCityCampaign()) DuneCityCampaign::applySettings(init.getFilename(), *inifile);
 
     loadMap();
     loadHouses();
@@ -249,6 +251,10 @@ void INIMapLoader::loadMap() {
 
     if(pGame->techLevel == 0) {
         pGame->techLevel = authoredTechLevel(*inifile.get());
+    }
+
+    if(!inifile->getBoolValue("BASIC", "Research", true)) {
+        pGame->gameInitSettings.disableResearch();
     }
 
     int timeout = inifile->getIntValue("BASIC","TIMEOUT",0);
@@ -665,6 +671,100 @@ void INIMapLoader::loadHouses()
         housename2house[playSection] = HOUSE_UNUSED;
     }
 
+    // A campaign fixes the player's position before any computer can draw it. For a
+    // named house, exchange sections so all units, roads, structures and credits follow.
+    const auto& init = pGame->getGameInitSettings();
+    const auto* cityMap = init.isDuneCityCampaign() ? DuneCityCampaign::mapFor(init.getFilename()) : nullptr;
+    const bool razorMap = init.isRazorMissionsCampaign();
+    const bool fixedStart = cityMap && cityMap->playerSection;
+    if(fixedStart && !playerSectionsOnMap.empty()) {
+        const auto player = std::find(playerSectionsOnMap.begin(), playerSectionsOnMap.end(), cityMap->playerSection);
+        if(player == playerSectionsOnMap.end() || playerSectionsOnMap.size() <= HOUSE_ATREIDES)
+            logError("Missing city campaign starting slot");
+        std::iter_swap(player, playerSectionsOnMap.begin() + HOUSE_ATREIDES);
+    }
+    // Razor Missions binds Player1 to the chosen human house and Player2..N in order to enemies.
+    std::vector<std::string> razorEnemySections;
+    if(razorMap) {
+        for(const std::string& sec : playerSectionsOnMap) {
+            if(sec != "player1") razorEnemySections.push_back(sec);
+        }
+        std::sort(razorEnemySections.begin(), razorEnemySections.end());
+    }
+    const auto mapTeam = [&](const std::string& section, int fallback) {
+        const auto brain = strToLower(inifile->getStringValue(section, "Brain", ""));
+        int team = 0;
+        return brain.rfind("team", 0) == 0 && parseString(brain.substr(4), team) && team >= 1 && team < NUM_TEAMS
+            ? team : fallback;
+    };
+    const int playerTeam = fixedStart ? mapTeam(cityMap->playerSection, 1) : 1;
+
+    // Team-authored PlayerN maps (e.g. 2v2 with Brain=Team1/Team2 on opposite corners):
+    // keep teammates together in the same map team group when the lobby team sizes match.
+    std::map<int, std::vector<std::string>> teamPlayerBuckets;
+    bool useTeamPlayerBuckets = false;
+    if(!coopContext && !fixedStart && !playerSectionsOnMap.empty()
+       && houseInfoList.size() == playerSectionsOnMap.size()) {
+        bool anyNamedSection = false;
+        for(int i = 0; i < NUM_HOUSES; ++i) {
+            if(!isCustomGameHouseAvailable(static_cast<HOUSETYPE>(i))) continue;
+            if(inifile->hasSection(getHouseNameByNumber(static_cast<HOUSETYPE>(i)))) {
+                anyNamedSection = true;
+                break;
+            }
+        }
+        if(!anyNamedSection) {
+            struct BrainGroup {
+                std::string label;
+                std::vector<std::string> sections;
+            };
+            std::vector<BrainGroup> mapGroups;
+            bool allTeamBrains = true;
+            for(const std::string& sec : playerSectionsOnMap) {
+                const std::string brain = strToLower(inifile->getStringValue(sec, "Brain", ""));
+                if(brain.rfind("team", 0) != 0) {
+                    allTeamBrains = false;
+                    break;
+                }
+                auto it = std::find_if(mapGroups.begin(), mapGroups.end(),
+                    [&](const BrainGroup& g) { return g.label == brain; });
+                if(it != mapGroups.end()) it->sections.push_back(sec);
+                else mapGroups.push_back(BrainGroup{brain, {sec}});
+            }
+            const bool hasMultiPlayerTeam = std::any_of(mapGroups.begin(), mapGroups.end(),
+                [](const BrainGroup& g) { return g.sections.size() >= 2; });
+            if(allTeamBrains && mapGroups.size() >= 2 && hasMultiPlayerTeam) {
+                std::vector<std::pair<int, size_t>> lobbyTeamCounts;
+                for(const GameInitSettings::HouseInfo& hi : houseInfoList) {
+                    auto it = std::find_if(lobbyTeamCounts.begin(), lobbyTeamCounts.end(),
+                        [&](const auto& p) { return p.first == hi.team; });
+                    if(it != lobbyTeamCounts.end()) ++it->second;
+                    else lobbyTeamCounts.emplace_back(hi.team, 1);
+                }
+                std::vector<size_t> mapSizes, lobbySizes;
+                for(const auto& g : mapGroups) mapSizes.push_back(g.sections.size());
+                for(const auto& p : lobbyTeamCounts) lobbySizes.push_back(p.second);
+                std::sort(mapSizes.begin(), mapSizes.end());
+                std::sort(lobbySizes.begin(), lobbySizes.end());
+                if(mapSizes == lobbySizes) {
+                    std::vector<bool> usedGroup(mapGroups.size(), false);
+                    for(const auto& [lobbyTeam, teamSize] : lobbyTeamCounts) {
+                        std::vector<size_t> candidates;
+                        for(size_t gi = 0; gi < mapGroups.size(); ++gi) {
+                            if(!usedGroup[gi] && mapGroups[gi].sections.size() == teamSize)
+                                candidates.push_back(gi);
+                        }
+                        const size_t pick = candidates[static_cast<size_t>(
+                            pGame->randomGen.rand(0, static_cast<int>(candidates.size()) - 1))];
+                        usedGroup[pick] = true;
+                        teamPlayerBuckets[lobbyTeam] = mapGroups[pick].sections;
+                    }
+                    useTeamPlayerBuckets = true;
+                }
+            }
+        }
+    }
+
     // now set up all the houses
     resetHouseVisualHouseMapping();
     for(const GameInitSettings::HouseInfo& houseInfo : houseInfoList) {
@@ -700,25 +800,50 @@ void INIMapLoader::loadHouses()
             const auto section = std::find(playerSectionsOnMap.begin(), playerSectionsOnMap.end(), houseName);
             if(section == playerSectionsOnMap.end()) throw std::runtime_error("Missing co-op map player section.");
             playerSectionsOnMap.erase(section);
+        } else if(razorMap) {
+            if(houseID == init.getHouseID()) {
+                houseName = "player1";
+            } else {
+                if(razorEnemySections.empty()) continue;
+                houseName = razorEnemySections.front();
+                razorEnemySections.erase(razorEnemySections.begin());
+            }
+        } else if(fixedStart && !playerSectionsOnMap.empty()) {
+            if(static_cast<size_t>(houseID) >= playerSectionsOnMap.size()) continue;
+            houseName = playerSectionsOnMap[houseID];
+        } else if(fixedStart && houseID == HOUSE_ATREIDES) {
+            houseName = cityMap->playerSection;
+        } else if(fixedStart && houseName == cityMap->playerSection) {
+            if(!inifile->hasSection("Atreides")) continue;
+            houseName = "atreides";
         } else if(inifile->hasSection(houseName) == false) {
             // select one of the Player sections
-            if(playerSectionsOnMap.empty()) {
-                // skip this house
-                continue;
-            }
+            if(useTeamPlayerBuckets) {
+                auto& bucket = teamPlayerBuckets[resolvedHouseInfo.team];
+                if(bucket.empty()) {
+                    continue;
+                }
+                const int randomIndex = pGame->randomGen.rand(0, static_cast<int>(bucket.size()) - 1);
+                houseName = bucket[randomIndex];
+                bucket.erase(bucket.begin() + randomIndex);
+                const auto flat = std::find(playerSectionsOnMap.begin(), playerSectionsOnMap.end(), houseName);
+                if(flat != playerSectionsOnMap.end()) playerSectionsOnMap.erase(flat);
+            } else {
+                if(playerSectionsOnMap.empty()) {
+                    // skip this house
+                    continue;
+                }
 
-            int randomIndex = pGame->randomGen.rand(0, (int) playerSectionsOnMap.size() - 1);
-            houseName = playerSectionsOnMap[randomIndex];
-            playerSectionsOnMap.erase(playerSectionsOnMap.begin() + randomIndex);
+                int randomIndex = pGame->randomGen.rand(0, (int) playerSectionsOnMap.size() - 1);
+                houseName = playerSectionsOnMap[randomIndex];
+                playerSectionsOnMap.erase(playerSectionsOnMap.begin() + randomIndex);
+            }
         }
 
-        // The DuneCity campaign keeps a map's rivalries: the campaign roster puts every computer
-        // house on team 2, but Brain=Team3 / Team4 houses there fight each other too.
-        if(pGame->getGameInitSettings().isDuneCityCampaign() && houseID != pGame->getGameInitSettings().getHouseID()) {
-            const std::string brain = strToLower(inifile->getStringValue(houseName, "Brain", ""));
-            int brainTeam = 0;
-            if(brain.rfind("team", 0) == 0 && parseString(brain.substr(4), brainTeam) && brainTeam >= 2 && brainTeam < NUM_TEAMS)
-                resolvedHouseInfo.team = brainTeam;
+        // Preserve map alliances and rivalries while making the player's team number 1.
+        if((cityMap || razorMap) && houseID != init.getHouseID()) {
+            const int team = mapTeam(houseName, resolvedHouseInfo.team);
+            resolvedHouseInfo.team = team == playerTeam ? 1 : team == 1 ? playerTeam : team;
         }
         // Keep only fully resolved entries. A skipped Random entry used to remain
         // in houseInfoListSetup and could later bind local vision to the wrong slot.
@@ -740,9 +865,8 @@ void INIMapLoader::loadHouses()
                 startingCredits = inifile->getIntValue("Player1", "Credits", DEFAULT_STARTINGCREDITS);
         }
 
-        // DuneCity campaign [DIFFICULTY] (docs/city-campaign.md): an enemy house's strength for its AI's
-        // difficulty. The grace period follows the strongest enemy (loadObjectivesAndEvents).
-        if(pGame->getGameInitSettings().isDuneCityCampaign() && houseID != pGame->getGameInitSettings().getHouseID()) {
+        // The grace period follows the strongest enemy (loadObjectivesAndEvents).
+        if((cityMap || razorMap) && houseID != init.getHouseID()) {
             std::string difficulty;
             for(const auto& info : resolvedHouseInfo.playerInfoList) {
                 const auto* data = PlayerFactory::getByPlayerClass(info.playerClass);
@@ -836,8 +960,10 @@ void INIMapLoader::loadHouses()
 */
 void INIMapLoader::loadChoam()
 {
-    const auto addMissingCityStock = [this]() {
-        if(!pGame->isCitySimEnabled()
+    const bool strictChoam = inifile->getBoolValue("BASIC", "StrictChoam", false);
+    const auto addMissingCityStock = [this, strictChoam]() {
+        if(strictChoam
+           || !pGame->isCitySimEnabled()
            || !pGame->getGameInitSettings().getGameOptions().allUnitsForAllHouses) return;
         // An authored quantity (including sold out) is kept. Newly offered products
         // start with one unit and use the ordinary CHOAM price/restock cycle.

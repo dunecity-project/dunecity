@@ -471,6 +471,20 @@ void Tile::assignUndergroundUnit(Uint32 newObjectID) {
     Map::noteObjectAssigned(*this);
 }
 
+void Tile::drawEnhancedGround(int terrainTile, bool observing, int localTeam, const SDL_Rect& drawLocation) const {
+    // Animated art replaces the enhanced still only while a visible clip is
+    // active. The classic terrain below remains the underlying fallback.
+    const int topology = terrainTile >= TerrainTile_Rock && terrainTile < TerrainTile_SpiceBloom
+        ? (terrainTile - TerrainTile_Rock) % 16 : 15;
+    const ObjectBase* groundObject = hasANonInfantryGroundObject() ? getNonInfantryGroundObject() : nullptr;
+    const bool animationVisible = screenborder->isTileInsideScreen(location)
+        && (observing || !isFoggedByTeam(localTeam))
+        && !isRoad_ && destroyedStructureTile == DestroyedStructure_None
+        && !(groundObject && groundObject->isAStructure());
+    pGFXManager->drawEnhancedTerrain(type, topology, drawLocation,
+                                     location.x, location.y, animationVisible);
+}
+
 void Tile::blitGround(int xPos, int yPos) {
     // Skip terrain rendering when a regular Dune building occupies this
     // tile (the building sprite is opaque and fully covers the tile —
@@ -517,17 +531,8 @@ void Tile::blitGround(int xPos, int yPos) {
         SDL_RenderCopy(renderer, terrainSprite, &source, &drawLocation);
 
         if(ModManager::instance().usesDune2RRemasterPresentation() && pGFXManager->getDune2RVisualBlend() > 0) {
-            // Animated art replaces the enhanced still only while a visible clip is
-            // active. The classic terrain above remains the underlying fallback.
-            const int topology = terrainTile >= TerrainTile_Rock && terrainTile < TerrainTile_SpiceBloom
-                ? (terrainTile - TerrainTile_Rock) % 16 : 15;
-            const ObjectBase* groundObject = hasANonInfantryGroundObject() ? getNonInfantryGroundObject() : nullptr;
-            const bool animationVisible = screenborder->isTileInsideScreen(location)
-                && (currentGame->isObserving() || !isFoggedByTeam(pLocalHouse->getTeamID()))
-                && !isRoad_ && destroyedStructureTile == DestroyedStructure_None
-                && !(groundObject && groundObject->isAStructure());
-            pGFXManager->drawEnhancedTerrain(type, topology, drawLocation,
-                                            location.x, location.y, animationVisible);
+            drawEnhancedGround(terrainTile, currentGame->isObserving(),
+                               pLocalHouse ? pLocalHouse->getTeamID() : -1, drawLocation);
         }
     }
 
@@ -643,6 +648,239 @@ void Tile::blitGround(int xPos, int yPos) {
             SDL_RenderDrawRect(renderer, &borderRect);
         }
         
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+    }
+}
+
+void Tile::collectAndBlitBaseGround(int xPos, int yPos, Uint8 dune2rBlend, bool observing,
+                                    int localTeam, bool citySimEnabled, Uint32 gameCycle,
+                                    int zoomedTileSize, int drawnTileSize, GroundRenderLists& lists) {
+    bool hasAnyObject = false;
+    if(hasANonInfantryGroundObject()) {
+        lists.nonInfantryTiles.push_back(this);
+        hasAnyObject = true;
+    }
+    if(hasAnUndergroundUnit()) {
+        lists.undergroundTiles.push_back(this);
+        hasAnyObject = true;
+    }
+    if(!deadUnits.empty()) {
+        lists.deadUnitTiles.push_back(this);
+    }
+    if(hasInfantry()) {
+        lists.infantryTiles.push_back(this);
+        hasAnyObject = true;
+    }
+    if(hasAnAirUnit()) {
+        lists.airUnitTiles.push_back(this);
+        hasAnyObject = true;
+    }
+    if(hasAnyObject) {
+        lists.occupiedTiles.push_back(this);
+    }
+
+    if(hasANonInfantryGroundObject()) {
+        const ObjectBase* groundObject = getNonInfantryGroundObject();
+        if(groundObject != nullptr && groundObject->isAStructure()
+           && !hasCityZone()
+           && dune2rBlend == 0
+           && !DuneCity::shouldDrawTerrainBelowStructure(groundObject->getItemID())) {
+            return;
+        }
+    }
+
+    const int tileIndex = getTerrainTile();
+    const unsigned int terrainObjPic = getTerrainObjPic(type);
+    if(terrainObjPic == ObjPic_Terrain) {
+        SDL_Rect source = {
+            (tileIndex % NUM_TERRAIN_TILES_X) * zoomedTileSize,
+            (tileIndex / NUM_TERRAIN_TILES_X) * zoomedTileSize,
+            zoomedTileSize, zoomedTileSize
+        };
+        SDL_Rect drawLocation = { xPos, yPos, drawnTileSize, drawnTileSize };
+        SDL_RenderCopy(renderer, sprite[currentZoomlevel], &source, &drawLocation);
+    } else {
+        lists.specialTerrain.push_back({this, xPos, yPos, tileIndex});
+    }
+
+    if(dune2rBlend != 0) {
+        lists.enhancedTerrain.push_back({this, xPos, yPos, tileIndex});
+    }
+
+    if(isRoad_ && citySimEnabled) {
+        lists.roads.push_back({this, xPos, yPos, 0});
+    }
+
+    if(destroyedStructureTile != DestroyedStructure_None) {
+        lists.destroyedStructures.push_back({this, xPos, yPos, destroyedStructureTile});
+    }
+
+    if(!observing && isFoggedByTeam(localTeam)) {
+        return;
+    }
+
+    for(int i = 0; i < NUM_ANGLES; ++i) {
+        if(tracksCreationTime[i] != 0 && static_cast<int>(gameCycle - tracksCreationTime[i]) < TRACKSTIME) {
+            lists.tracks.push_back({this, xPos, yPos, 0});
+            break;
+        }
+    }
+
+    if(!damage.empty()) {
+        bool hasRock = false;
+        bool hasSand = false;
+        for(const auto& item : damage) {
+            if(item.damageType == Terrain_RockDamage) hasRock = true;
+            else hasSand = true;
+        }
+        if(hasRock) lists.rockDamage.push_back({this, xPos, yPos, 0});
+        if(hasSand) lists.sandDamage.push_back({this, xPos, yPos, 0});
+    }
+
+    if(hasCityZone()) {
+        lists.cityZones.push_back({this, xPos, yPos, 0});
+    }
+}
+
+void Tile::flushGroundRenderLists(const GroundRenderLists& lists, bool observing,
+                                  int localTeam, Uint32 gameCycle,
+                                  int zoomedTileSize, int drawnTileSize) {
+    if(!lists.specialTerrain.empty()) {
+        for(const auto& entry : lists.specialTerrain) {
+            SDL_Texture* terrainSprite = pGFXManager->getZoomedObjPic(
+                getTerrainObjPic(entry.tile->type), currentZoomlevel);
+            SDL_Rect source = {
+                (entry.tileIndex % NUM_TERRAIN_TILES_X) * zoomedTileSize,
+                (entry.tileIndex / NUM_TERRAIN_TILES_X) * zoomedTileSize,
+                zoomedTileSize, zoomedTileSize
+            };
+            SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
+            SDL_RenderCopy(renderer, terrainSprite, &source, &drawLocation);
+        }
+    }
+
+    if(!lists.enhancedTerrain.empty()) {
+        for(const auto& entry : lists.enhancedTerrain) {
+            SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
+            entry.tile->drawEnhancedGround(entry.tileIndex, observing, localTeam, drawLocation);
+        }
+    }
+
+    if(!lists.roads.empty()) {
+        if(SDL_Texture* cityRoadTex = pGFXManager->getZoomedObjPic(ObjPic_CityRoad, currentZoomlevel)) {
+            const auto* city = currentGame->getCitySimulation();
+            const bool cityInit = city != nullptr && city->isInitialized();
+            for(const auto& entry : lists.roads) {
+                const Tile* t = entry.tile;
+                const int lx = t->location.x;
+                const int ly = t->location.y;
+                const bool up    = !currentGameMap->tileExists(lx, ly - 1) || currentGameMap->getTile(lx, ly - 1)->isRoadConnection();
+                const bool right = !currentGameMap->tileExists(lx + 1, ly) || currentGameMap->getTile(lx + 1, ly)->isRoadConnection();
+                const bool down  = !currentGameMap->tileExists(lx, ly + 1) || currentGameMap->getTile(lx, ly + 1)->isRoadConnection();
+                const bool left  = !currentGameMap->tileExists(lx - 1, ly) || currentGameMap->getTile(lx - 1, ly)->isRoadConnection();
+                const int mask = ((int)up) | ((int)right << 1) | ((int)down << 2) | ((int)left << 3);
+                const int traffic = cityInit ? city->getTrafficDensityMap().worldGet(lx, ly) : 0;
+                const bool visible = observing || !t->isFoggedByTeam(localTeam);
+                const int row = DuneCity::CitySprites::roadRow(traffic, gameCycle, visible);
+                SDL_Rect roadSrc = { mask * zoomedTileSize, row * zoomedTileSize, zoomedTileSize, zoomedTileSize };
+                SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
+                SDL_RenderCopy(renderer, cityRoadTex, &roadSrc, &drawLocation);
+            }
+        }
+    }
+
+    if(!lists.destroyedStructures.empty()) {
+        SDL_Texture* pDestroyedStructureTex = pGFXManager->getZoomedObjPic(ObjPic_DestroyedStructure, currentZoomlevel);
+        for(const auto& entry : lists.destroyedStructures) {
+            SDL_Rect source2 = { entry.tileIndex * zoomedTileSize, 0, zoomedTileSize, zoomedTileSize };
+            SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
+            SDL_RenderCopy(renderer, pDestroyedStructureTex, &source2, &drawLocation);
+        }
+    }
+
+    if(!lists.tracks.empty()) {
+        SDL_Texture* pTracks = pGFXManager->getZoomedObjPic(ObjPic_Terrain_Tracks, currentZoomlevel);
+        for(const auto& entry : lists.tracks) {
+            const Tile* t = entry.tile;
+            SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
+            for(int i = 0; i < NUM_ANGLES; ++i) {
+                const auto tracktime = static_cast<int>(gameCycle - t->tracksCreationTime[i]);
+                if(t->tracksCreationTime[i] != 0 && tracktime < TRACKSTIME) {
+                    SDL_Rect source = { ((10 - i) % 8) * zoomedTileSize, 0, zoomedTileSize, zoomedTileSize };
+                    SDL_SetTextureAlphaMod(pTracks, std::min(255, 256 * (TRACKSTIME - tracktime) / TRACKSTIME));
+                    SDL_RenderCopy(renderer, pTracks, &source, &drawLocation);
+                }
+            }
+        }
+        SDL_SetTextureAlphaMod(pTracks, 255);
+    }
+
+    if(!lists.rockDamage.empty()) {
+        SDL_Texture* pRockDamage = pGFXManager->getZoomedObjPic(ObjPic_RockDamage, currentZoomlevel);
+        for(const auto& entry : lists.rockDamage) {
+            for(const auto& damageItem : entry.tile->damage) {
+                if(damageItem.damageType != Terrain_RockDamage) continue;
+                SDL_Rect source = { damageItem.tile * zoomedTileSize, 0, zoomedTileSize, zoomedTileSize };
+                SDL_Rect dest = {
+                    screenborder->world2screenX(damageItem.realPos.x) - drawnTileSize / 2,
+                    screenborder->world2screenY(damageItem.realPos.y) - drawnTileSize / 2,
+                    drawnTileSize, drawnTileSize
+                };
+                SDL_RenderCopy(renderer, pRockDamage, &source, &dest);
+            }
+        }
+    }
+
+    if(!lists.sandDamage.empty()) {
+        SDL_Texture* pSandDamage = pGFXManager->getZoomedObjPic(ObjPic_SandDamage, currentZoomlevel);
+        for(const auto& entry : lists.sandDamage) {
+            SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
+            for(const auto& damageItem : entry.tile->damage) {
+                if(damageItem.damageType == Terrain_RockDamage) continue;
+                SDL_Rect source = { damageItem.tile * zoomedTileSize, 0, zoomedTileSize, zoomedTileSize };
+                SDL_RenderCopy(renderer, pSandDamage, &source, &drawLocation);
+            }
+        }
+    }
+
+    if(!lists.cityZones.empty()) {
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        for(const auto& entry : lists.cityZones) {
+            const Tile* t = entry.tile;
+            const ObjectBase* zoneObject = t->getNonInfantryGroundObject();
+            const House* zoneOwner = zoneObject ? zoneObject->getOwner() : nullptr;
+            if(zoneOwner && pGFXManager->isDuneCityHouseUsingDune2(zoneOwner->getHouseID())) {
+                continue;
+            }
+            Uint8 baseR = 0, baseG = 0, baseB = 0;
+            Uint8 borderR = 0, borderG = 0, borderB = 0;
+            switch(t->cityZoneType_) {
+                case DuneCity::ZoneType::Residential:
+                    baseR = 0; baseG = 200; baseB = 0;
+                    borderR = 0; borderG = 255; borderB = 0;
+                    break;
+                case DuneCity::ZoneType::Commercial:
+                    baseR = 0; baseG = 0; baseB = 200;
+                    borderR = 0; borderG = 100; borderB = 255;
+                    break;
+                case DuneCity::ZoneType::Industrial:
+                    baseR = 200; baseG = 200; baseB = 0;
+                    borderR = 255; borderG = 255; borderB = 0;
+                    break;
+                default:
+                    break;
+            }
+            const Uint8 alpha = 80 + t->cityZoneDensity_ * 10;
+            SDL_Rect drawLocation = { entry.xPos, entry.yPos, drawnTileSize, drawnTileSize };
+            SDL_SetRenderDrawColor(renderer, baseR, baseG, baseB, alpha);
+            SDL_RenderFillRect(renderer, &drawLocation);
+            SDL_SetRenderDrawColor(renderer, borderR, borderG, borderB, 255);
+            for(int i = 0; i < 2; ++i) {
+                SDL_Rect borderRect = { drawLocation.x + i, drawLocation.y + i,
+                                        drawLocation.w - 2 * i, drawLocation.h - 2 * i };
+                SDL_RenderDrawRect(renderer, &borderRect);
+            }
+        }
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
     }
 }

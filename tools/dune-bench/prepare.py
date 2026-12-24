@@ -482,8 +482,8 @@ def _signal_control_group(pid: int, signum: int) -> None:
     """Only the dedicated group created by this module's control worker."""
     try:
         os.killpg(pid, signum)
-    except ProcessLookupError:
-        pass
+    except (ProcessLookupError, PermissionError):
+        pass  # The group already exited; macOS reports that as EPERM.
 
 
 def verify_control(runtime: dict, root: Path, output: Path) -> dict:

@@ -17,6 +17,7 @@
 
 #include <Menu/BriefingMenu.h>
 #include <misc/DuneCityCampaign.h>
+#include <misc/RazorMissionsCampaign.h>
 #include <FileClasses/FileManager.h>
 #include <FileClasses/INIFile.h>
 
@@ -78,8 +79,14 @@ BriefingMenu::BriefingMenu(int newHouse,int mission,int type,const std::string& 
     }
 
 
-    if(DuneCityCampaign::isCampaignFilename(scenarioFilename)) {
-        // DuneCity campaign: the mission's own words, written into the map ([BRIEFING]).
+    const auto* map = DuneCityCampaign::mapFor(scenarioFilename);
+    const bool isRazor = !map && RazorMissionsCampaign::isCampaignFilename(scenarioFilename);
+    if(map && map->title) {
+        missionName = map->title;
+        if(type == DEBRIEFING_WIN) text = fmt::sprintf(_("%s is under Atreides control."), missionName);
+        else if(type == DEBRIEFING_LOST) text = fmt::sprintf(_("House Atreides has lost %s."), missionName);
+        else text = map->briefing;
+    } else if(map || isRazor) {
         try {
             auto file = pFileManager->openCampaignFile(scenarioFilename);
             INIFile ini(file.get());

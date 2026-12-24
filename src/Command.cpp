@@ -949,7 +949,7 @@ case CMD_INFANTRY_CAPTURE: {
             if(CampaignControls::maySkip(init.getGameType(), init.getHouseID(),
                     issuer && issuer->getHouse() ? issuer->getHouse()->getHouseID() : -1,
                     issuer != nullptr)) {
-                currentGame->setGameWon();
+                currentGame->setGameSkipped();
             }
         } break;
 
@@ -998,6 +998,15 @@ case CMD_INFANTRY_CAPTURE: {
             if (!issuer || !issuer->getHouse()) return;
             auto* house = currentGame->getHouse(issuer->getHouse()->getHouseID());
             if (house) house->setConcreteFirstEnabled(parameter[0] != 0);
+        } break;
+
+        case CMD_HOUSE_AUTO_UPGRADE: {
+            // The issuer's own house, like auto repair.
+            if (parameter.size() != 1 || parameter[0] > 1) return;
+            const auto* issuer = currentGame->getPlayerByID(playerID);
+            if (!issuer || !issuer->getHouse()) return;
+            auto* house = currentGame->getHouse(issuer->getHouse()->getHouseID());
+            if (house) house->setAutoUpgradeEnabled(parameter[0] != 0);
         } break;
 
         case CMD_AI_SUPPORT_ROLE: {

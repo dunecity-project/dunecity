@@ -58,10 +58,6 @@ InGameMenu::InGameMenu(bool bMultiplayer, int color)
     const int width = std::min(440,getRendererWidth()-32);
     const int height = 92 + buttons*40 + (buttons-1)*6;
     auto background = GUIStyle::getInstance().createBackground(width, height);
-    // Retain the Modern menu's existing outline. Both desert skins use the selected
-    // style's authentic sand texture and raised gold frame.
-    if(!MenuTheme::isDesertUISkin())
-        drawRect(background.get(),0,0,width-1,height-1,COLOR_RGB(190,153,77));
     setBackground(std::move(background));
     setCurrentPosition((getRendererWidth()-width)/2,(getRendererHeight()-height)/2,width,height);
     setWindowWidget(&mainHBox);
@@ -99,7 +95,7 @@ InGameMenu::InGameMenu(bool bMultiplayer, int color)
         });
     }
     if(canSkip) {
-        gap();addButton(skipMissionButton,_("Skip mission..."),std::bind(&InGameMenu::onSkipMission,this));
+        gap();addButton(skipMissionButton,_("Skip level..."),std::bind(&InGameMenu::onSkipMission,this));
     }
     gap();addButton(saveGameButton,_("Save Game"),std::bind(&InGameMenu::onSave,this));
     saveMapButton.setVisible(canSaveMap);saveMapButton.setEnabled(canSaveMap);
@@ -225,7 +221,7 @@ void InGameMenu::onChildWindowClose(Window* pChildWindow) {
                 if(pQstBox->getText() == _("Do you really want to quit this game?")) {
                     // quit
                     currentGame->quitGame();
-                } else if (pQstBox->getText()==_("Skip this mission and continue to the next level?")) {
+                } else if (pQstBox->getText()==_("Skip this level and continue to the next one?")) {
                     currentGame->confirmSkipMission();
                     currentGame->resumeGame();
                 } else {
@@ -307,8 +303,8 @@ void InGameMenu::onQuit()
 
 void InGameMenu::onSkipMission() {
     if(!currentGame->canSkipMission())return;
-    auto* confirmation=QstBox::create(_("Skip this mission and continue to the next level?"),
-        _("Skip mission"),_("Cancel"),QSTBOX_BUTTON2);
+    auto* confirmation=QstBox::create(_("Skip this level and continue to the next one?"),
+        _("Skip level"),_("Cancel"),QSTBOX_BUTTON2);
     confirmation->setTextColor(color);
     openWindow(confirmation);
 }

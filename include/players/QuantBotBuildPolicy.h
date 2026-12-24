@@ -556,8 +556,10 @@ inline int normalizedZoneDemand(Uint32 item, int demand) {
 
 inline std::array<Uint32, 3> rankZones(int residential, int commercial, int industrial,
                                       int resDemand, int comDemand, int indDemand,
-                                      bool bootstrap) {
+                                      bool bootstrap, bool housingBeforeJobs = false) {
     struct Candidate { Uint32 item; int count; int demand; int weight; };
+    // Jobs without residents earn nothing: housing first while job plots outnumber it.
+    const bool housingFirst = housingBeforeJobs && resDemand > 0 && commercial + industrial > residential;
     std::array<Candidate, 3> candidates{{
         {Structure_ZoneResidential, residential, resDemand, 3},
         {Structure_ZoneIndustrial, industrial, indDemand, 1},
@@ -570,10 +572,12 @@ inline std::array<Uint32, 3> rankZones(int residential, int commercial, int indu
     // plot balance. Includes queued plots so multiple yards do not repeat the
     // same order. Weaker demands remain fallbacks if stronger types lack sites.
     // A shared strongest-demand reference keeps the sort ordering transitive.
-    std::stable_sort(candidates.begin(), candidates.end(), [bootstrap,strongestDemand](const auto& a, const auto& b) {
+    std::stable_sort(candidates.begin(), candidates.end(), [bootstrap,strongestDemand,housingFirst](const auto& a, const auto& b) {
         const bool hedgeA = bootstrap && a.item == Structure_ZoneResidential && a.count == 0 && a.demand > 0;
         const bool hedgeB = bootstrap && b.item == Structure_ZoneResidential && b.count == 0 && b.demand > 0;
         if (hedgeA != hedgeB) return hedgeA;
+        if (housingFirst && (a.item == Structure_ZoneResidential) != (b.item == Structure_ZoneResidential))
+            return a.item == Structure_ZoneResidential;
         const int demandA = normalizedZoneDemand(a.item,a.demand);
         const int demandB = normalizedZoneDemand(b.item,b.demand);
         const bool urgentA = demandA > 0 && demandA*5 >= strongestDemand*4;
@@ -681,10 +685,12 @@ inline bool repairsForFree(int maxHealth, int price) {
 // Condition is worth real credits on these buildings, so they are repaired
 // whenever the engine can be paid at all. In city mode every footprint scales
 // its own land value by its health, so that is the whole colony, walls
-// included. Everything else waits for a comfortable treasury.
+// included. Turrets and outposts spend health as armour: one left damaged
+// after a raid starts the next one weaker, and its repair costs a fraction of
+// a credit per hitpoint. Everything else waits for a comfortable treasury.
 inline bool repairMaintainsValue(Uint32 item, bool citySim, int maxHealth, int price) {
     return citySim || healthScaledProduction(item) || healthScaledOutput(item, citySim)
-        || repairsForFree(maxHealth, price);
+        || defensiveEmplacement(item) || repairsForFree(maxHealth, price);
 }
 
 // The engine charges per repair tick, so it must have something to charge.

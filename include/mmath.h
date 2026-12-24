@@ -191,12 +191,32 @@ inline int mirrorAngleVertical(int angle) {
     }
 }
 
+extern int currentZoomlevel;
+
 /**
     This method converts between world coordinates and zoomed world coordinates.
     \param  x   a coordinate in world coordinates
     \return a coordinate which is converted by the current zoom level
 */
-int world2zoomedWorld(int x);
+inline int world2zoomedWorld(int x) {
+    if(x < 0) {
+        switch(currentZoomlevel) {
+            case 0:     return (x - 3) / 4;
+            case 1:     return (x - 1) / 2;
+            case 2:     return ((x - 1) * 3) / 4;
+            case 3:
+            default:    return x;
+        }
+    } else {
+        switch(currentZoomlevel) {
+            case 0:     return x / 4;
+            case 1:     return x / 2;
+            case 2:     return (x * 3) / 4;
+            case 3:
+            default:    return x;
+        }
+    }
+}
 
 /**
     This method converts between world coordinates and zoomed world coordinates.
@@ -210,21 +230,33 @@ int world2zoomedWorld(float x);
     \param  coord   a coordinate in world coordinates
     \return a coordinate which is converted by the current zoom level
 */
-Coord world2zoomedWorld(const Coord& coord);
+inline Coord world2zoomedWorld(const Coord& coord) {
+    return Coord(world2zoomedWorld(coord.x), world2zoomedWorld(coord.y));
+}
 
 /**
     This method converts between world coordinates and zoomed world coordinates.
     \param  x   a coordinate in world coordinates
     \return a coordinate which is converted by the current zoom level
 */
-int zoomedWorld2world(int x);
+inline int zoomedWorld2world(int x) {
+    switch(currentZoomlevel) {
+        case 0:     return x * 4;
+        case 1:     return x * 2;
+        case 2:     return (x * 4) / 3;
+        case 3:
+        default:    return x;
+    }
+}
 
 /**
     This method converts between world coordinates and zoomed world coordinates.
     \param  coord   a coordinate in world coordinates
     \return a coordinate which is converted by the current zoom level
 */
-Coord zoomedWorld2world(const Coord& coord);
+inline Coord zoomedWorld2world(const Coord& coord) {
+    return Coord(zoomedWorld2world(coord.x), zoomedWorld2world(coord.y));
+}
 
 
 #endif //MMATH_H

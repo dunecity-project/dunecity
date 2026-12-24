@@ -454,7 +454,7 @@ GFXManager::GFXManager() {
     // Prebuilt Micropolis atlases include every model and animation phase.
     // Only texture/source-rectangle selection happens during gameplay.
     {
-        // Scale a 32-bit surface by an integer factor using SDL_BlitScaled
+        // Scale a 32-bit surface by an integer factor using blitScaled
         // (nearest-neighbour).  This avoids the legacy 8-bit Scaler path.
         auto scaleRGBASurface = [](SDL_Surface* src, int factor) -> sdl2::surface_ptr {
             sdl2::surface_ptr dst{ SDL_CreateRGBSurface(0,
@@ -463,7 +463,7 @@ GFXManager::GFXManager() {
                 src->format->Rmask, src->format->Gmask,
                 src->format->Bmask, src->format->Amask) };
             if (dst) {
-                SDL_BlitScaled(src, nullptr, dst.get(), nullptr);
+                blitScaled(src, nullptr, dst.get(), nullptr);
             }
             return dst;
         };
@@ -620,7 +620,7 @@ GFXManager::GFXManager() {
                 SDL_SetSurfaceBlendMode(policeSrc.get(), SDL_BLENDMODE_NONE);
                 for (int f = 0; f < numFrames; ++f) {
                     SDL_Rect dst{ f * frameW, 0, frameW, frameH };
-                    SDL_BlitScaled(policeSrc.get(), nullptr, atlas.get(), &dst);
+                    blitScaled(policeSrc.get(), nullptr, atlas.get(), &dst);
                 }
 
                 objPic[ObjPic_PoliceStation][HOUSE_HARKONNEN][0] = std::move(atlas);
@@ -710,7 +710,7 @@ GFXManager::GFXManager() {
                         SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
                     if (scaled) {
                         SDL_SetSurfaceBlendMode(cell.get(), SDL_BLENDMODE_NONE);
-                        SDL_BlitScaled(cell.get(), nullptr, scaled.get(), nullptr);
+                        blitScaled(cell.get(), nullptr, scaled.get(), nullptr);
                         cell = std::move(scaled);
                     }
                 }
@@ -1350,7 +1350,7 @@ GFXManager::GFXManager() {
                                 src->format->BitsPerPixel,
                                 src->format->Rmask, src->format->Gmask,
                                 src->format->Bmask, src->format->Amask) };
-                            if(dst) SDL_BlitScaled(src, nullptr, dst.get(), nullptr);
+                            if(dst) blitScaled(src, nullptr, dst.get(), nullptr);
                             return dst;
                         };
                         objPic[ObjPic_RocketTrike][HOUSE_HARKONNEN][0] = std::move(rtSurf);
@@ -1407,7 +1407,7 @@ GFXManager::GFXManager() {
                                 src->format->Rmask, src->format->Gmask,
                                 src->format->Bmask, src->format->Amask) };
                             if(dst) {
-                                SDL_BlitScaled(src, nullptr, dst.get(), nullptr);
+                                blitScaled(src, nullptr, dst.get(), nullptr);
                             }
                             return dst;
                         };
@@ -2009,7 +2009,7 @@ GFXManager::GFXManager() {
             SDL_BlendMode prevMode;
             SDL_GetSurfaceBlendMode(zoneSrc, &prevMode);
             SDL_SetSurfaceBlendMode(zoneSrc, SDL_BLENDMODE_NONE);
-            SDL_BlitScaled(zoneSrc, &srcRect, canvas.get(), &destRect);
+            blitScaled(zoneSrc, &srcRect, canvas.get(), &destRect);
             SDL_SetSurfaceBlendMode(zoneSrc, prevMode);
 
             auto tex = convertSurfaceToTexture(canvas.get());
@@ -2045,7 +2045,7 @@ GFXManager::GFXManager() {
                     int destY = topMargin  + (usableH - destH) / 2;
                     SDL_Rect destRect = { destX, destY, destW, destH };
                     SDL_SetSurfaceBlendMode(crossTile.get(), SDL_BLENDMODE_NONE);
-                    SDL_BlitScaled(crossTile.get(), nullptr, canvas.get(), &destRect);
+                    blitScaled(crossTile.get(), nullptr, canvas.get(), &destRect);
                     auto tex = convertSurfaceToTexture(canvas.get());
                     if (tex) {
                         SDL_SetTextureBlendMode(tex.get(), SDL_BLENDMODE_BLEND);
@@ -2081,7 +2081,7 @@ GFXManager::GFXManager() {
             int destY = topMargin  + (usableH - destH) / 2;
             SDL_Rect destRect = { destX, destY, destW, destH };
             SDL_SetSurfaceBlendMode(cell.get(), SDL_BLENDMODE_NONE);
-            SDL_BlitScaled(cell.get(), nullptr, canvas.get(), &destRect);
+            blitScaled(cell.get(), nullptr, canvas.get(), &destRect);
             auto tex = convertSurfaceToTexture(canvas.get());
             if (tex) SDL_SetTextureBlendMode(tex.get(), SDL_BLENDMODE_BLEND);
             return tex;
@@ -2253,7 +2253,7 @@ GFXManager::GFXManager() {
             SDL_BlendMode oldMode;
             SDL_GetSurfaceBlendMode(portraitSource, &oldMode);
             SDL_SetSurfaceBlendMode(portraitSource, SDL_BLENDMODE_NONE);
-            SDL_BlitScaled(portraitSource, &portraitRect, canvas.get(), &destination);
+            blitScaled(portraitSource, &portraitRect, canvas.get(), &destination);
             SDL_SetSurfaceBlendMode(portraitSource, oldMode);
             auto texture = convertSurfaceToTexture(canvas.get());
             if(texture) SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_BLEND);
@@ -2519,12 +2519,25 @@ GFXManager::GFXManager() {
     uiGraphic[UI_GreyPlace_Zoomlevel2][HOUSE_HARKONNEN] = PicFactory->createPlacingGrid(48, PALCOLOR_LIGHTGREY);
     // Use the original FAME.CPS sand artwork while the graphics manager is
     // still being constructed (the global manager is not available yet).
-    auto classicMenuTexture = PicFactory->createBackground();
+    auto classicMenuTexture = MenuTheme::isDesertUISkin() ? PicFactory->createBackground() : nullptr;
     DuneStyle menuStyle(settings.video.menuPalette, settings.video.uiSkin,
                         classicMenuTexture.get());
-    uiGraphic[UI_MenuBackground][HOUSE_HARKONNEN] = MenuTheme::isDesertUISkin()
-        ? PicFactory->createMainBackground()
-        : menuStyle.createBackground(getRendererWidth(),getRendererHeight());
+    auto& menu = uiGraphic[UI_MenuBackground][HOUSE_HARKONNEN];
+    if(MenuTheme::isDesertUISkin()) {
+        menu = PicFactory->createMainBackground();
+    } else if(MenuTheme::isCinematic()) {
+        // Cover the viewport, keeping the aircraft and sun at the upper quarter.
+        auto art = LoadPNG_RW(pFileManager->openFile("Arrakis.png").get());
+        const int w = getRendererWidth(), h = getRendererHeight();
+        const int cropW = std::min(art->w, art->h * w / h);
+        const int cropH = std::min(art->h, art->w * h / w);
+        SDL_Rect crop{(art->w-cropW)/2, (art->h-cropH)/4, cropW, cropH};
+        menu.reset(SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SCREEN_FORMAT));
+        if(!menu || blitScaled(art.get(), &crop, menu.get(), nullptr) < 0)
+            THROW(sdl_error, "Cannot scale Arrakis menu artwork: %s", SDL_GetError());
+    } else {
+        menu = menuStyle.createBackground(getRendererWidth(), getRendererHeight());
+    }
     uiGraphic[UI_GameStatsBackground][HOUSE_HARKONNEN] = PicFactory->createGameStatsBackground(HOUSE_HARKONNEN);
     uiGraphic[UI_GameStatsBackground][HOUSE_ATREIDES] = PicFactory->createGameStatsBackground(HOUSE_ATREIDES);
     uiGraphic[UI_GameStatsBackground][HOUSE_ORDOS] = PicFactory->createGameStatsBackground(HOUSE_ORDOS);
@@ -4669,7 +4682,21 @@ static sdl2::surface_ptr resizeSurfaceNearest(SDL_Surface* source, int width, in
     SDL_GetSurfaceBlendMode(source, &blendMode);
     SDL_SetSurfaceBlendMode(source, SDL_BLENDMODE_NONE);
     SDL_SetSurfaceBlendMode(resized.get(), SDL_BLENDMODE_NONE);
-    SDL_BlitScaled(source, nullptr, resized.get(), nullptr);
+    if(source->format->BytesPerPixel == 1) {
+        // SDL2 cannot scale 8-bit surfaces, so sample the palette indexes here.
+        sdl2::surface_lock lockSource{ source };
+        sdl2::surface_lock lockResized{ resized.get() };
+        for(int y = 0; y < height; ++y) {
+            const auto* from = static_cast<const Uint8*>(source->pixels)
+                             + static_cast<int>((2LL * y + 1) * source->h / (2LL * height)) * source->pitch;
+            auto* to = static_cast<Uint8*>(resized->pixels) + y * resized->pitch;
+            for(int x = 0; x < width; ++x) {
+                to[x] = from[(2LL * x + 1) * source->w / (2LL * width)];
+            }
+        }
+    } else {
+        blitScaled(source, nullptr, resized.get(), nullptr);
+    }
     SDL_SetSurfaceBlendMode(source, blendMode);
     SDL_SetSurfaceBlendMode(resized.get(), blendMode);
 
@@ -4939,7 +4966,7 @@ static std::unique_ptr<Animation> loadFittedMentatAnimation(
                 if(source.x + source.w > right - left || source.y + source.h > strip->h) return false;
                 SDL_Rect from{left + source.x, source.y, source.w, source.h};
                 SDL_Rect to{destination.x, destination.y, destination.w, destination.h};
-                return SDL_BlitScaled(strip.get(), &from, composite.get(), &to) == 0;
+                return blitScaled(strip.get(), &from, composite.get(), &to) == 0;
             };
             if(patches.empty()) {
                 if(!drawPatch({0, cropY, right - left, cropHeight}, {0, 0, width, height})) return nullptr;
@@ -5002,7 +5029,7 @@ sdl2::surface_ptr GFXManager::createFactionFrameBackground(unsigned int id, int 
     if(frame && frame->format->BytesPerPixel == 1)
         frame.reset(SDL_ConvertSurfaceFormat(frame.get(), SDL_PIXELFORMAT_ARGB8888, 0));
     sdl2::surface_ptr emblem{SDL_CreateRGBSurfaceWithFormat(0, 106, 106, 32, SDL_PIXELFORMAT_ARGB8888)};
-    if(!frame || !emblem || SDL_BlitScaled(frame.get(), nullptr, emblem.get(), nullptr) != 0)
+    if(!frame || !emblem || blitScaled(frame.get(), nullptr, emblem.get(), nullptr) != 0)
         THROW(sdl_error, "Cannot scale faction frame: %s", SDL_GetError());
     {
         sdl2::surface_lock lock{emblem.get()};
@@ -5883,6 +5910,18 @@ void GFXManager::reloadRuntimeModPortraits() {
             if(surface) texture = convertSurfaceToTexture(surface.get());
         }
     }
+    const char* tornieProdFiles[9] = {
+        "ProductionSoldier.png", "ProductionInfantry3.png", "ProductionInfantry5.png",
+        "ProductionTrooper.png", "ProductionTroopers3.png", "ProductionTroopers5.png",
+        "ProductionTrooperFlames.png", "ProductionTroopersFlames3.png", "ProductionTroopersFlames5.png"};
+    for(int slot = 0; slot < 9; ++slot) {
+        auto& texture = tornieProductionPortraits[slot];
+        texture.reset();
+        if(tornieContentActive && pFileManager->exists(tornieProdFiles[slot])) {
+            auto surface = LoadPNG_RW(pFileManager->openFile(tornieProdFiles[slot]).get());
+            if(surface) texture = convertSurfaceToTexture(surface.get());
+        }
+    }
 
     loadPortrait(Picture_RocketTrike, "RocketTrikeIcon.png", "TRIKE.WSA", tornieContentActive);
     loadPortrait(Picture_SonicTrike, "SonicTrikeIcon.png", "TRIKE.WSA", tornieContentActive);
@@ -6191,6 +6230,7 @@ void GFXManager::reloadAllObjectGraphicsForActiveMod() {
     greenWindtrapTex = std::move(refreshedGraphics->greenWindtrapTex);
     factionTrooperProductionPortraits = std::move(refreshedGraphics->factionTrooperProductionPortraits);
     factionTrooperSelectionPortraits = std::move(refreshedGraphics->factionTrooperSelectionPortraits);
+    tornieProductionPortraits = std::move(refreshedGraphics->tornieProductionPortraits);
     scoutpostBaseGraphics = std::move(refreshedGraphics->scoutpostBaseGraphics);
     chaosFactoryBaseGraphics = std::move(refreshedGraphics->chaosFactoryBaseGraphics);
     // Family spice icons are generated with the active palette. Unlike the
@@ -6664,6 +6704,23 @@ SDL_Texture* GFXManager::getFactionTrooperProductionPortrait(int itemID, int tec
     return faction < 0 ? nullptr : factionTrooperProductionPortraits[faction][size].get();
 }
 
+SDL_Texture* GFXManager::getTornieProductionPortrait(int itemID, int technologyHouse) {
+    if(!ModManager::instance().isTornieFamilyContentActive()) return nullptr;
+    const bool flame = technologyHouse >= 0 && technologyHouse < NUM_HOUSES
+        && isHouseFaction(static_cast<HOUSETYPE>(technologyHouse), HOUSE_KLESHMERSH);
+    int slot = -1;
+    switch(itemID) {
+        case Unit_Soldier:   slot = 0; break;
+        case Unit_Infantry:  slot = 1; break;
+        case Unit_Infantry5: slot = 2; break;
+        case Unit_Trooper:   slot = flame ? 6 : 3; break;
+        case Unit_Troopers:  slot = flame ? 7 : 4; break;
+        case Unit_Troopers5: slot = flame ? 8 : 5; break;
+        default: return nullptr;
+    }
+    return tornieProductionPortraits[slot].get();
+}
+
 SDL_Texture* GFXManager::getSmallDetailPic(unsigned int id) {
     if(id >= NUM_SMALLDETAILPICS) {
         return nullptr;
@@ -6744,7 +6801,7 @@ SDL_Texture* GFXManager::getSmallDetailPic(unsigned int id, int house) {
         }
 
         SDL_Rect destination = { (91 - width) / 2, (55 - height) / 2, width, height };
-        if(SDL_BlitScaled(icon, nullptr, canvas.get(), &destination) != 0) {
+        if(blitScaled(icon, nullptr, canvas.get(), &destination) != 0) {
             return smallDetailPicTex[id].get();
         }
 
@@ -6876,6 +6933,10 @@ SDL_Texture* GFXManager::getUIGraphic(unsigned int id, int house) {
             uiGraphicTex[id][visualHouse] = convertSurfaceToTexture(generateMapChoiceArrowFrames(pSurface, visualHouse));
         } else {
             uiGraphicTex[id][visualHouse] = convertSurfaceToTexture(pSurface);
+            // Dense setup screens need contrast even on the sun. The title
+            // screen uses the unshaded surface, not this shared texture.
+            if(id == UI_MenuBackground && MenuTheme::isCinematic())
+                SDL_SetTextureColorMod(uiGraphicTex[id][visualHouse].get(), 65, 65, 65);
         }
     }
 
@@ -7278,7 +7339,7 @@ void GFXManager::loadDuneCitySkinOverrides() {
                 SDL_Rect destination{density * cellW, value * cellH, cellW, cellH};
                 const Uint32 transparent = SDL_MapRGBA(target->format, 0, 0, 0, 0);
                 SDL_FillRect(target, &destination, transparent);
-                SDL_BlitScaled(cell.get(), &source, target, &destination);
+                blitScaled(cell.get(), &source, target, &destination);
                 ++loadedCells;
             }
             duneCityDune2ZonePic[zoneIndex][house][1] =
@@ -7348,7 +7409,7 @@ void GFXManager::loadDuneCitySkinOverrides() {
                 SDL_Rect destination{(frame % columns) * cellW, (frame / columns) * cellH, cellW, cellH};
                 const Uint32 transparent = SDL_MapRGBA(target->format, 0, 0, 0, 0);
                 SDL_FillRect(target, &destination, transparent);
-                SDL_BlitScaled(cell.get(), &source, target, &destination);
+                blitScaled(cell.get(), &source, target, &destination);
                 ++loadedBuildingFrames;
             }
             duneCityDune2BuildingPic[buildingIndex][house][1] =
@@ -7694,8 +7755,7 @@ void GFXManager::loadDune2RVisualPreference() {
 }
 
 Uint8 GFXManager::getDune2RVisualBlend() {
-    if(!ModManager::instance().isInitialized()
-       || ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) != "Dune2R") {
+    if(!ModManager::instance().isDune2RContentActive()) {
         return 0;
     }
     loadDune2RVisualPreference();
@@ -7725,8 +7785,7 @@ bool GFXManager::isDune2RVisualsEnabled() {
 }
 
 void GFXManager::setDune2RVisualsEnabled(bool enabled) {
-    if(!ModManager::instance().isInitialized()
-       || ModManager::instance().getContentBase(ModManager::instance().getActiveModName()) != "Dune2R") {
+    if(!ModManager::instance().isDune2RContentActive()) {
         return;
     }
     const Uint8 currentBlend = getDune2RVisualBlend();

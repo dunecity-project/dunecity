@@ -25,6 +25,7 @@
 #include <GUI/Spacer.h>
 #include <GUI/PictureButton.h>
 #include <GUI/PictureLabel.h>
+#include <Menu/HouseChoiceMenu.h>
 
 class SinglePlayerMenu : public MenuBase
 {
@@ -44,11 +45,12 @@ private:
     // Shared entry point for the opening menu and Single Player menu.
 public:
     static void playCampaign(bool showLobby = false);
-    /// The main menu's DuneCity Campaign (misc/DuneCityCampaign.h): the campaign screen without
-    /// connection, maps or mod choices, on the DuneCity mod.
+    /// Play the 10-mission Razor Missions campaign on Vanilla.
+    static void playRazorMissionsCampaign();
+    /// Select a city campaign on the DuneCity mod.
     static void playDuneCityCampaign();
 private:
-    static void runCampaign(bool showLobby, bool duneCity);
+    static void runCampaign(bool showLobby, HouseChoiceMenu::CampaignMode mode);
     void onCampaign();
     void onCustom();
     void onSkirmish();

@@ -121,11 +121,16 @@ def shared_headless_mods(binary, build, env, fingerprint, lock_exclusive, *, cac
             raise RuntimeError('Bundled artwork escapes the configured runtime')
         art_files = payload_hashes(artwork)
         templates = {}
-        for name in ('ObjectData.ini', 'QuantBot Config.ini'):
-            path = trusted / 'config' / (name + '.default')
+        for key, template_name in (
+            ('vanilla/ObjectData.ini', 'ObjectData.ini.default'),
+            ('dunecity/ObjectData.ini', 'ObjectData.dunecity.default'),
+            ('vanilla/QuantBot Config.ini', 'QuantBot Config.ini.default'),
+            ('dunecity/QuantBot Config.ini', 'QuantBot Config.ini.default'),
+        ):
+            path = trusted / 'config' / template_name
             if path.is_symlink() or not path.resolve(strict=True).is_relative_to(trusted):
                 raise RuntimeError('Bundled rules escape the configured runtime')
-            templates[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+            templates[key] = hashlib.sha256(path.read_bytes()).hexdigest()
         bundled = hashlib.sha256(json.dumps({'artwork': art_files, 'templates': templates},
                                            sort_keys=True).encode()).hexdigest()
         identity = {'format': 2, 'binary': hashlib.sha256(binary.read_bytes()).hexdigest(),
@@ -171,9 +176,9 @@ def shared_headless_mods(binary, build, env, fingerprint, lock_exclusive, *, cac
                     for name in ('ObjectData.ini', 'QuantBot Config.ini', 'GameOptions.ini', 'mod.ini'):
                         if mod + '/' + name not in native_files:
                             raise RuntimeError('Native seed omitted required rules or metadata')
-                    for name, digest in templates.items():
-                        if native_files[mod + '/' + name] != digest:
-                            raise RuntimeError('Native seed rules differ from the trusted bundle')
+                for relpath, digest in templates.items():
+                    if native_files[relpath] != digest:
+                        raise RuntimeError('Native seed rules differ from the trusted bundle')
                 staged = Path(tempfile.mkdtemp(prefix=key + '.incoming-', dir=cache))
                 for name in ('vanilla', 'dunecity'):
                     clone_tree(native / name, staged / 'mods' / name, **subprocess_options)

@@ -20,8 +20,10 @@
 
 #include "ObjectInterface.h"
 
+#include <GUI/HBox.h>
 #include <GUI/Label.h>
 #include <GUI/PictureLabel.h>
+#include <GUI/Spacer.h>
 
 #include <globals.h>
 

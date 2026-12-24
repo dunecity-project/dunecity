@@ -483,7 +483,10 @@ def benchmark_series(control_dir):
     points, last = [], None
     with gzip.open(control_dir / 'turns.jsonl.gz', 'rt', encoding='utf-8') as stream:
         for line in stream:
-            if '"kind":"state"' not in line[-200:]:
+            tail = line[-200:]
+            if '"kind":"state"' not in tail:
+                if '"kind":"end"' in tail:
+                    last = line
                 continue
             last = line
             match = STATE_SECONDS.search(line)
@@ -494,12 +497,14 @@ def benchmark_series(control_dir):
                 continue
             minute_points(points, series_point(record['data']))
     score = json.loads((control_dir / 'score.json').read_text(encoding='utf-8'))
-    launches = wave_launches(control_dir, score.get('house'))
+    final = json.loads(last) if last else {}
+    data = (final.get('data') or {}) if final.get('kind') in ('state', 'end') else {}
+    management = data.get('management') or {}
+    waves = management.get('waves')
+    launches = (sorted(row['seconds'] for row in waves if 'seconds' in row)
+                if waves is not None else wave_launches(control_dir, score.get('house')))
     for point in points:
         point['waves'] = bisect.bisect_right(launches, point['seconds'])
-    final = json.loads(last) if last else {}
-    data = (final.get('data') or {}) if final.get('kind') == 'state' else {}
-    management = data.get('management') or {}
     kills = management.get('combat_types') or {}
     units = sorted(({'name': row['name'], 'built': row['built'], 'kills': (kills.get(item) or {}).get('kills', 0)}
                     for item, row in ((data.get('unit_stats') or {}).get('types') or {}).items() if row.get('built')),
@@ -2130,28 +2135,39 @@ def bounded(text, limit):
 
 
 def quantbot_page(attempt_dir, round_number, score, revision=1):
-    """What QuantBot's army did for the seat's house, counted from its decision log."""
+    """What QuantBot's army did for the seat's house, from its seat summary or decision log."""
     house, strategy = score.get('house'), {}
     counts, deferred, periods, first = Counter(), Counter(), defaultdict(Counter), {}
-    logs = sorted((attempt_dir / 'game' / 'profile' / 'ai-decisions').glob('*/events.jsonl'))
-    for path in logs:
-        with path.open(encoding='utf-8') as stream:
-            for line in stream:
-                row = json.loads(line)
-                if row.get('house') != house:
-                    continue
-                event = row.get('event')
-                if event == 'strategy':
-                    strategy = row.get('data') or {}
-                elif event in ARMY_EVENTS:
-                    seconds = row['cycle'] * CYCLE_SECONDS
-                    counts[event] += 1
-                    first.setdefault(event, seconds)
-                    periods[int(seconds // (PERIOD_MINUTES * 60))][event] += 1
-                    if event == 'attack_deferred':
-                        deferred[(row.get('data') or {}).get('reason', 'unknown')] += 1
+    summary = (score.get('management') or {}).get('quantbot_summary')
+    if isinstance(summary, dict):
+        strategy = summary.get('strategy') or {}
+        counts.update({key: int(value) for key, value in (summary.get('counts') or {}).items()})
+        deferred.update({key: int(value) for key, value in (summary.get('deferred') or {}).items()})
+        first.update(summary.get('first') or {})
+        for period, rows in (summary.get('periods') or {}).items():
+            periods[int(period)].update({key: int(value) for key, value in (rows or {}).items()})
+        has_log = True
+    else:
+        logs = sorted((attempt_dir / 'game' / 'profile' / 'ai-decisions').glob('*/events.jsonl'))
+        has_log = bool(logs)
+        for path in logs:
+            with path.open(encoding='utf-8') as stream:
+                for line in stream:
+                    row = json.loads(line)
+                    if row.get('house') != house:
+                        continue
+                    event = row.get('event')
+                    if event == 'strategy':
+                        strategy = row.get('data') or {}
+                    elif event in ARMY_EVENTS:
+                        seconds = row['cycle'] * CYCLE_SECONDS
+                        counts[event] += 1
+                        first.setdefault(event, seconds)
+                        periods[int(seconds // (PERIOD_MINUTES * 60))][event] += 1
+                        if event == 'attack_deferred':
+                            deferred[(row.get('data') or {}).get('reason', 'unknown')] += 1
     lines = [f"# QuantBot's army in round {round_number}", '']
-    if not logs:
+    if not has_log:
         return '\n'.join(lines + ['No QuantBot decision log was recorded for this round.']) + '\n'
     directive = (score.get('partner') or {}).get('army_directive') or {}
     launches = ', '.join(f'{label} {counts[event]}' + (f' (first at {clock(first[event])})' if event in first else '')

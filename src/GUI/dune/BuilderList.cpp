@@ -54,18 +54,6 @@ namespace {
 
 constexpr int ArrowX = Layout::BodyLeft + (Layout::BodyWidth - Layout::ArrowButtonWidth)/2;
 
-int productionPortraitSlot(int itemID) {
-    switch(itemID) {
-        case Unit_Soldier: return 0;
-        case Unit_Infantry: return 1;
-        case Unit_Infantry5: return 2;
-        case Unit_Trooper: return 3;
-        case Unit_Troopers: return 4;
-        case Unit_Troopers5: return 5;
-        default: return -1;
-    }
-}
-
 /// Overlay text, lines centred, at the largest font size whose lines fit inside a grid button.
 /// Composed per line so the texture is exactly as large as the text (FontManager's multiline
 /// surface is as wide as the whole string on one line).
@@ -173,7 +161,8 @@ BuilderList::BuilderList(Uint32 builderObjectID) {
                 Point(Layout::BodyLeft, Layout::ArrowButtonHeight + 2*Layout::Spacing),
                 Point(Layout::BodyWidth, Layout::OrderButtonHeight));
     orderButton.setOnClick(std::bind(&BuilderList::onOrder, this));
-    orderButton.setText(_("Order"));
+    orderButton.setCaption(_("Order"));
+    orderButton.setLayout(SidebarButton::Layout::CaptionOnly);
     // Construction Yards: the house's Concrete first switch (House::isConcreteFirstEnabled) in
     // the Order button's place. The click is an ordinary command, so it takes effect a few
     // cycles later on every peer and in replays.
@@ -181,25 +170,16 @@ BuilderList::BuilderList(Uint32 builderObjectID) {
                 Point(Layout::BodyLeft, Layout::ArrowButtonHeight + 2*Layout::Spacing),
                 Point(Layout::BodyWidth, Layout::OrderButtonHeight));
     concreteButton.setOnClick(std::bind(&BuilderList::onConcreteFirst, this));
-    concreteButton.setText(_("Concrete first on"));
+    concreteButton.setCaption(_("Concrete first"));
+    concreteButton.setLayout(SidebarButton::Layout::CaptionOnly);
+    concreteButton.setToggleButton(true);
     concreteButton.setTooltipText(_("On: each building you plan gets concrete slabs planned under it first, so it is placed at full health. Off: it goes straight onto the ground."));
     concreteButton.setVisible(false);
     const auto* builder = dynamic_cast<const BuilderBase*>(currentGame->getObjectManager().getObject(builderObjectID));
-    if(builder && ModManager::instance().isTornieFamilyContentActive()
-       && (builder->getItemID() == Structure_Barracks || builder->getItemID() == Structure_WOR
-           || builder->getItemID() == Structure_Worfinery)) {
-        const char* files[] = {"ProductionSoldier.png", "ProductionInfantry3.png", "ProductionInfantry5.png",
-                               "ProductionTrooper.png", "ProductionTroopers3.png", "ProductionTroopers5.png"};
-        if(isHouseFaction(static_cast<HOUSETYPE>(builder->getTechnologyHouseID()), HOUSE_KLESHMERSH)) {
-            files[3] = "ProductionTrooperFlames.png";
-            files[4] = "ProductionTroopersFlames3.png";
-            files[5] = "ProductionTroopersFlames5.png";
-        }
-        for(int slot = 0; slot < 6; ++slot) if(pFileManager->exists(files[slot])) {
-            auto surface = LoadPNG_RW(pFileManager->openFile(files[slot]).get());
-            if(surface) productionPortraits[slot] = convertSurfaceToTexture(surface.get());
-        }
-    }
+    usesTornieProductionPortraits = builder != nullptr
+        && ModManager::instance().isTornieFamilyContentActive()
+        && (builder->getItemID() == Structure_Barracks || builder->getItemID() == Structure_WOR
+            || builder->getItemID() == Structure_Worfinery);
 
     currentListPos = 0;
 
@@ -229,8 +209,9 @@ BuilderList::~BuilderList() = default;
 
 SDL_Texture* BuilderList::getProductionPortrait(int itemID, int technologyHouse) const {
     if(auto* portrait = pGFXManager->getFactionTrooperProductionPortrait(itemID, technologyHouse)) return portrait;
-    const int slot = productionPortraitSlot(itemID);
-    return slot < 0 ? nullptr : productionPortraits[slot].get();
+    return usesTornieProductionPortraits
+        ? pGFXManager->getTornieProductionPortrait(itemID, technologyHouse)
+        : nullptr;
 }
 
 void BuilderList::handleMouseMovement(Sint32 x, Sint32 y, bool insideOverlay) {
@@ -401,8 +382,7 @@ void BuilderList::draw(Point position) {
         if(concreteSwitch) {
             const House* owner = pYard->getOwner();
             concreteButton.setEnabled(owner == pLocalHouse && pLocalPlayer != nullptr && !currentGame->isObserving());
-            const std::string text = owner->isConcreteFirstEnabled() ? _("Concrete first on") : _("Concrete first off");
-            if(concreteButton.getText() != text) concreteButton.setText(text);
+            concreteButton.setToggleState(owner->isConcreteFirstEnabled());
         }
 
         const int numItems = static_cast<int>(pBuilder->getBuildList().size());

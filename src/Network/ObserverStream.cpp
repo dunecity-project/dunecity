@@ -243,7 +243,7 @@ void NetworkManager::receiveObserverPacket(Uint32 peer, Uint32 op, Uint32 epoch,
         joinSnapshot.reset(); observerRuntime.clear(); observerNextCycle=0;
         joinStage=JoinStage::Receiving; joinStatus="Downloading game state";
         observerCatchup=false; observerResyncPending=false; observerStartCycle=observerHostCycle=observerAppliedCycle=0;
-        observerEndCycle=0;
+        observerEndCycle=0; observerAckedCycle=0;
         joinFailureReason.clear();
         SDL_Log("Spectator checkpoint receiving: bytes=%u decoded=%u epoch=%u",offset,observerDecodedSize ? observerDecodedSize : offset,epoch);
         bGameInProgress=false;
@@ -324,7 +324,7 @@ bool NetworkManager::observerStreamsDelivered() const {
 void NetworkManager::observerLoaded(Uint32 cycle) {
     if(!isSpectating()) return;
     observerBytes.clear(); joinStatus="Synchronizing with the host";
-    observerStartCycle=observerAppliedCycle=cycle; observerHostCycle=0; observerCatchup=true;
+    observerStartCycle=observerAppliedCycle=observerAckedCycle=cycle; observerHostCycle=0; observerCatchup=true;
     SDL_Log("Spectator checkpoint loaded locally: cycle=%u bytes=%u",cycle,observerTotal);
     sendObserverPacket(relayHostPeerId(),13,observerEpoch,cycle,{});
 }
@@ -332,7 +332,13 @@ void NetworkManager::observerLoaded(Uint32 cycle) {
 bool NetworkManager::takeObserverCycle(Uint32 cycle, std::string& bytes) {
     if(observerIncoming.empty() || observerIncoming.front().first!=cycle) return false;
     bytes=std::move(observerIncoming.front().second); observerIncoming.pop_front();
-    sendObserverPacket(relayHostPeerId(),14,observerEpoch,cycle+1,{});
+    const Uint32 nextAck = cycle + 1;
+    // op=14 is a cumulative ack; coalescing while queued cycles remain cuts per-tick
+    // SCTP/DTLS sends during catch-up and steady-state playback without delaying drainage.
+    if(observerIncoming.empty() || observerAckedCycle == 0 || nextAck >= observerAckedCycle + 8) {
+        observerAckedCycle = nextAck;
+        sendObserverPacket(relayHostPeerId(),14,observerEpoch,nextAck,{});
+    }
     return true;
 }
 

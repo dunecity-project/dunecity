@@ -95,6 +95,7 @@ typedef enum {
     CMD_ZONE_EVACUATE,                ///< ZONE_EVACUATE(ZONE_OBJECT_ID): the soldiers garrisoning an own zone come out (Zone Garrisons)
     CMD_SANDWORM_SPICEBLOOM,          ///< SANDWORM_SPICEBLOOM(OBJECT_ID, X, Y): the Fremen Palace worm bursts into spice there (Fremen Palace Worm)
     CMD_HOUSE_CONCRETE_FIRST,         ///< HOUSE_CONCRETE_FIRST(ENABLED), issuing player's house only: planned buildings get their concrete planned first
+    CMD_HOUSE_AUTO_UPGRADE,           ///< HOUSE_AUTO_UPGRADE(ENABLED), issuing player's house only: its factories and yards upgrade by themselves
 
     CMD_MAX
 } CMDTYPE;

@@ -98,6 +98,7 @@ std::mutex Game::performanceLogMutex;
 #include <Menu/MapChoice.h>
 #include <misc/ReworkedCampaign.h>
 #include <misc/DuneCityCampaign.h>
+#include <misc/RazorMissionsCampaign.h>
 
 #include <House.h>
 #include <Map.h>
@@ -702,7 +703,7 @@ Game::~Game() {
                 .set("deviation_rewards", house[h]->deviationRewardStats()));
         }
         AITelemetry::log().write(gameCycleCount, -1, -1, "game_summary", AITelemetry::Record()
-            .set("local_result", finished ? (watchedWinnerTeam >= 0 ? "watched_to_end" : won ? "victory" : "defeat") : "ended_without_result")
+            .set("local_result", finished ? (missionSkipped ? "skipped" : watchedWinnerTeam >= 0 ? "watched_to_end" : won ? "victory" : "defeat") : "ended_without_result")
             .set("winner_team", watchedWinnerTeam)
             .set("local_house", pLocalHouse ? pLocalHouse->getHouseID() : -1).set("houses", roster));
     }
@@ -982,14 +983,14 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
                 objectData.applyAllUnitsForAllHouses();
             AmbientAirplane::applyBalance(objectData);   // the city airplane's hit points (and test overrides)
 
-            // City zones must not be buildable when the active mod doesn't
-            // opt into DuneCity city-sim features. Force-disable them in the
-            // loaded ObjectData so every consumer (build lists, prerequisites,
-            // AI, save/load) sees them as unavailable, regardless of what the
-            // mod's ObjectData.ini says.
+            // City-only structures (zones, roads, civic and extended city buildings
+            // such as Stadium, Airport and Park) must not be buildable when the
+            // active mod doesn't opt into DuneCity city-sim features. Force-disable
+            // them across the full ItemID range so every consumer (build lists,
+            // catalog, prerequisites, AI, save/load) sees them as unavailable.
             if (!citySimEnabled_) {
                 for (int h = 0; h < NUM_HOUSES; h++) {
-                    for (int item = Structure_FirstID; item <= Structure_LastID; ++item)
+                    for (int item = ItemID_FirstID; item <= ItemID_LastID; ++item)
                         if (DuneCity::isCityOnlyStructure(item)) objectData.data[item][h].enabled = false;
                 }
             }
@@ -1012,8 +1013,8 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
             chaosMode.generate(objectData.data, gameInitSettings.isChaosModeEnabled(), randomGen);
             objectData.logSettings();
 
-            // DuneCity campaign missions keep their authored TechLevel (misc/DuneCityCampaign.h).
-            if(gameInitSettings.getMission() != 0 && !gameInitSettings.isDuneCityCampaign()) {
+            // DuneCity and Razor Missions campaigns keep their authored TechLevel.
+            if(gameInitSettings.getMission() != 0 && !gameInitSettings.isDuneCityCampaign() && !gameInitSettings.isRazorMissionsCampaign()) {
                 techLevel = ((gameInitSettings.getMission() + 1)/3) + 1 ;
             } else if(gameInitSettings.getMission() == 0
                       && gameInitSettings.getGameOptions().startTechLevel != 0) {
@@ -1049,8 +1050,8 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
                 /* do briefing */
                 SDL_Log("Briefing...");
                 BriefingMenu briefing(gameInitSettings.getHouseID(), gameInitSettings.getMission(),BRIEFING,gameInitSettings.getFilename());
-                // DuneCity campaign: the Mentat ends on the mission's goals (Stefan, 2026-11-21).
-                if(gameInitSettings.isDuneCityCampaign()) briefing.setObjectives(missionObjectives.briefing());
+                // DuneCity and Razor Missions campaigns: the Mentat ends on the mission's goals.
+                if(gameInitSettings.isDuneCityCampaign() || gameInitSettings.isRazorMissionsCampaign()) briefing.setObjectives(missionObjectives.briefing());
                 briefing.showMenu();
             }
         } break;
@@ -1200,7 +1201,8 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
     int winningTeam = -1;
     // `won` only describes the local player. Derive the winner from the game
     // state so a host that lost still records the actual winning team.
-    if (finishedMatch) {
+    // A skipped campaign mission is never a victory.
+    if (finishedMatch && !missionSkipped) {
         std::set<int> survivingTeams;
         for (const auto& currentHouse : house) {
             // The Natives house (NATIVES_TEAM) is never a survivor (see survivingTeams below).
@@ -1222,7 +1224,9 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
         totalSpice += currentHouse->getHarvestedSpice().lround();
         totalUnitsDestroyed += currentHouse->getNumDestroyedUnits();
         totalStructuresDestroyed += currentHouse->getNumDestroyedStructures();
-        if (finishedMatch && winningTeam >= 0 && currentHouse->getTeamID() == winningTeam && winnerHouse < 0)
+        // The local house names a winning team it belongs to, ahead of its computer allies.
+        if (finishedMatch && winningTeam >= 0 && currentHouse->getTeamID() == winningTeam
+            && (winnerHouse < 0 || currentHouse == pLocalHouse))
             winnerHouse = currentHouse->getHouseID();
 
         int unitsLost = 0;
@@ -1291,7 +1295,10 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
                     << ",\"research_remaining\":" << currentHouse->getTechResearchRemaining();
 
             if (finishedMatch) {
-                row << ",\"result\":\"" << (winningTeam >= 0 && currentHouse->getTeamID() == winningTeam ? "winner" : currentHouse->isAlive() ? "alive" : "defeated") << '"'
+                const char* playerResult = (missionSkipped && player.get() == pLocalPlayer) ? "skipped"
+                    : (!missionSkipped && winningTeam >= 0 && currentHouse->getTeamID() == winningTeam) ? "winner"
+                    : currentHouse->isAlive() ? "alive" : "defeated";
+                row << ",\"result\":\"" << playerResult << '"'
                     << ",\"final_credits\":" << currentHouse->getCredits()
                     << ",\"spice_harvested\":" << currentHouse->getHarvestedSpice().lround()
                     << ",\"units_built\":" << currentHouse->getNumBuiltUnits()
@@ -1306,6 +1313,7 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
                     const auto& city = citySimulation_->getHouseState(currentHouse->getHouseID());
                     row << ",\"city_population\":" << city.getTotalPop() * DuneCity::CitySimulation::kPopDisplayMultiplier
                         << ",\"city_value\":" << city.avgLandValue
+                        << ",\"city_tax_collected\":" << currentHouse->getCityTaxReceipts().lround()
                         << ",\"city_residential_population\":" << city.resPop * DuneCity::CitySimulation::kPopDisplayMultiplier
                         << ",\"city_commercial_population\":" << city.comPop * DuneCity::CitySimulation::kPopDisplayMultiplier
                         << ",\"city_industrial_population\":" << city.indPop * DuneCity::CitySimulation::kPopDisplayMultiplier
@@ -1368,14 +1376,66 @@ std::string Game::buildMatchAnalyticsPayload(bool finishedMatch) const {
             << ",\"seed\":" << gameInitSettings.getRandomSeed() << '}'
             << ",\"mod\":{\"name\":" << AITelemetry::Record::quote(gameInitSettings.getModName()) << '}'
             << ",\"players\":" << analyticsArray(playerRows);
+    if (isScenarioGameType(gameInitSettings.getGameType())) {
+        const auto* campaign = gameInitSettings.cityCampaign();
+        const bool razor = gameInitSettings.isRazorMissionsCampaign();
+        const int mission = gameInitSettings.getMission();
+        const char* campaignKind = campaign ? "dunecity"
+            : razor ? "razor"
+            : gameInitSettings.isReworkedCampaign() ? "reworked" : "original";
+        payload << ",\"campaign\":{\"kind\":" << AITelemetry::Record::quote(campaignKind)
+                << ",\"mission\":" << mission
+                << ",\"total_missions\":" << (campaign ? campaign->count : razor ? RazorMissionsCampaign::kMissionCount : 9)
+                << ",\"skipped\":" << (missionSkipped ? "true" : "false");
+        if (campaign) {
+            const char* mode = campaign->code == 'S' ? "sprawl"
+                : campaign->code == 'U' || (campaign == &DuneCityCampaign::legacy && mission % 2 == 0)
+                    ? "street_fight" : "build";
+            payload << ",\"name\":" << AITelemetry::Record::quote(campaign->name)
+                    << ",\"mode\":" << AITelemetry::Record::quote(mode)
+                    << ",\"mission_name\":" << AITelemetry::Record::quote(DuneCityCampaign::missionName(gameInitSettings.getFilename()));
+        } else if (razor) {
+            payload << ",\"name\":" << AITelemetry::Record::quote(RazorMissionsCampaign::kName)
+                    << ",\"mission_name\":" << AITelemetry::Record::quote(RazorMissionsCampaign::missionName(gameInitSettings.getFilename()));
+        }
+        payload << '}';
+    }
     if (finishedMatch) {
-        payload << ",\"outcome\":" << AITelemetry::Record::quote(finished ? "finished" : "abandoned")
+        const char* outcome = missionSkipped ? "skipped" : (finished ? "finished" : "abandoned");
+        payload << ",\"outcome\":" << AITelemetry::Record::quote(outcome)
+                << ",\"skipped\":" << (missionSkipped ? "true" : "false")
                 << ",\"duration_cycles\":" << gameCycleCount
                 << ",\"duration_seconds\":" << getGameTime() / 1000
                 << ",\"winning_house\":" << winnerHouse
                 << ",\"total_spice_harvested\":" << totalSpice
                 << ",\"total_units_destroyed\":" << totalUnitsDestroyed
                 << ",\"total_structures_destroyed\":" << totalStructuresDestroyed;
+        if (isScenarioGameType(gameInitSettings.getGameType()) && !missionSkipped && won && pLocalHouse) {
+            const int scoreLevel = (gameInitSettings.isDuneCityCampaign() || gameInitSettings.isRazorMissionsCampaign())
+                ? gameInitSettings.getMission()
+                : missionNumberToLevelNumber(gameInitSettings.getMission());
+            const int localTeam = pLocalHouse->getTeamID();
+            int campaignScore = scoreLevel * 45;
+            double teamCredits = 0.0;
+            for (int h = 0; h < NUM_HOUSES; ++h) {
+                const House* currentHouse = house[h].get();
+                if (!currentHouse || currentHouse->isNatives()) continue;
+                if (currentHouse->getTeamID() != localTeam) {
+                    campaignScore -= currentHouse->getDestroyedValue();
+                } else {
+                    campaignScore += currentHouse->getDestroyedValue();
+                    teamCredits += currentHouse->getCredits();
+                }
+            }
+            campaignScore += static_cast<int>(teamCredits) / 100;
+            for (const StructureBase* pStructure : structureList) {
+                if (pStructure->getOwner()->getTeamID() == localTeam) {
+                    campaignScore += objectData.data[pStructure->getItemID()][pStructure->getOriginalHouseID()].price / 100;
+                }
+            }
+            campaignScore -= (static_cast<int>(getGameTime() / 1000) / 60) + 1;
+            payload << ",\"campaign_score\":" << campaignScore;
+        }
     }
     payload << '}';
     return payload.str();
@@ -2668,14 +2728,35 @@ void Game::drawScreen()
     const auto x2 = BottomRightTile.x + 1;
     const auto y2 = BottomRightTile.y + 1;
 
-    /* draw ground */
-    const bool animateTerrain = ModManager::instance().usesDune2RRemasterPresentation() && pGFXManager->getDune2RVisualBlend() > 0;
+    if(!groundRenderLists) {
+        groundRenderLists = std::make_unique<GroundRenderLists>();
+    }
+    GroundRenderLists& drawLists = *groundRenderLists;
+    drawLists.clear();
+
+    const Uint8 dune2rBlend = pGFXManager->getDune2RVisualBlend();
+    const bool observing = isObserving();
+    const int localTeam = pLocalHouse ? pLocalHouse->getTeamID() : -1;
+    const bool citySimActive = isCitySimEnabled();
+    const int zoomedTileSize = world2zoomedWorld(TILESIZE);
+    const int drawnTileSize = dune2rWorldExtent(zoomedTileSize);
+
+    const bool animateTerrain = dune2rBlend != 0 && ModManager::instance().usesDune2RRemasterPresentation();
     if(animateTerrain) pGFXManager->beginEnhancedTerrainFrame();
+
+    /* draw base ground in one uninterrupted batch and record overlays + occupied tiles */
     currentGameMap->for_each(x1, y1, x2, y2,
-        [](Tile& t) {
-            t.blitGround(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                screenborder->world2screenY(t.getLocation().y*TILESIZE));
+        [&](Tile& t) {
+            t.collectAndBlitBaseGround(
+                screenborder->world2screenX(t.getLocation().x * TILESIZE),
+                screenborder->world2screenY(t.getLocation().y * TILESIZE),
+                dune2rBlend, observing, localTeam, citySimActive, gameCycleCount,
+                zoomedTileSize, drawnTileSize, drawLists);
         });
+
+    /* flush ground overlays grouped by texture/pipeline */
+    Tile::flushGroundRenderLists(drawLists, observing, localTeam, gameCycleCount,
+                                 zoomedTileSize, drawnTileSize);
     if(animateTerrain) pGFXManager->endEnhancedTerrainFrame();
 
     /* draw city overlay */
@@ -2687,43 +2768,45 @@ void Game::drawScreen()
     drawCityRoads(x1, y1, x2, y2);
 
     /* draw structures */
-    currentGameMap->for_each(x1, y1, x2, y2,
-        [](Tile& t) {
-            t.blitStructures(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                screenborder->world2screenY(t.getLocation().y*TILESIZE));
-        });
+    for(Tile* pTile : drawLists.nonInfantryTiles) {
+        pTile->blitStructures(0, 0);
+    }
 
-    /* draw underground units */
-    currentGameMap->for_each(x1, y1, x2, y2,
-        [](Tile& t) {
-            t.blitUndergroundUnits(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                screenborder->world2screenY(t.getLocation().y*TILESIZE));
-        });
+    /* draw underground units (batched sandworm shimmers, then worm jaws on top) */
+    if(!drawLists.undergroundTiles.empty()) {
+        beginShimmerBatch();
+        for(Tile* pTile : drawLists.undergroundTiles) {
+            pTile->blitUndergroundUnits(0, 0);
+        }
+        flushShimmerBatch();
+        for(const Sandworm* worm : deferredSandwormJaws) {
+            worm->blitJawsToScreen();
+        }
+        deferredSandwormJaws.clear();
+    }
 
     /* draw dead objects */
-    currentGameMap->for_each(x1, y1, x2, y2,
-        [](Tile& t) {
-            t.blitDeadUnits(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                screenborder->world2screenY(t.getLocation().y*TILESIZE));
-        });
+    for(Tile* pTile : drawLists.deadUnitTiles) {
+        pTile->blitDeadUnits(0, 0);
+    }
 
     /* draw infantry */
-    currentGameMap->for_each(x1, y1, x2, y2,
-        [](Tile& t) {
-            t.blitInfantry(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                screenborder->world2screenY(t.getLocation().y*TILESIZE));
-        });
+    for(Tile* pTile : drawLists.infantryTiles) {
+        pTile->blitInfantry(0, 0);
+    }
 
     /* draw non-infantry ground units */
-    currentGameMap->for_each(x1, y1, x2, y2,
-        [](Tile& t) {
-            t.blitNonInfantryGroundUnits(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                screenborder->world2screenY(t.getLocation().y*TILESIZE));
-        });
+    for(Tile* pTile : drawLists.nonInfantryTiles) {
+        pTile->blitNonInfantryGroundUnits(0, 0);
+    }
 
-    /* draw bullets */
-    for(const Bullet* pBullet : bulletList) {
-        pBullet->blitToScreen();
+    /* draw bullets (batch sonic shimmers into a single render-target switch) */
+    if(!bulletList.empty()) {
+        beginShimmerBatch();
+        for(const Bullet* pBullet : bulletList) {
+            pBullet->blitToScreen();
+        }
+        flushShimmerBatch();
     }
 
 
@@ -2733,11 +2816,9 @@ void Game::drawScreen()
     }
 
     /* draw air units */
-    currentGameMap->for_each(x1, y1, x2, y2,
-        [&](Tile& t) {
-            t.blitAirUnits(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                screenborder->world2screenY(t.getLocation().y*TILESIZE));
-        });
+    for(Tile* pTile : drawLists.airUnitTiles) {
+        pTile->blitAirUnits(0, 0);
+    }
 
     if(settings.general.showMovementPaths)drawMovementPaths();
     drawQueuedOrders();
@@ -2751,13 +2832,13 @@ void Game::drawScreen()
     }
 
     /* draw selection rectangles */
-    currentGameMap->for_each(x1, y1, x2, y2,
-        [](Tile& t) {
-            if (debug || currentGame->isObserving() || t.isExploredByTeam(pLocalHouse->getTeamID())) {
-                t.blitSelectionRects(screenborder->world2screenX(t.getLocation().x*TILESIZE),
-                    screenborder->world2screenY(t.getLocation().y*TILESIZE));
+    if(!selectedList.empty()) {
+        for(Tile* pTile : drawLists.occupiedTiles) {
+            if (debug || observing || pTile->isExploredByTeam(localTeam)) {
+                pTile->blitSelectionRects(0, 0);
             }
-        });
+        }
+    }
 
 
 //////////////////////////////draw unexplored/shade
@@ -3187,6 +3268,8 @@ void Game::drawScreen()
         if(watchedWinnerTeam >= 0) {
             // Nobody here had a side left: name the winner instead.
             message = watchedResultText();
+        } else if(missionSkipped) {
+            message = _("Mission Skipped.");
         } else if(won) {
             message = _("You Have Completed Your Mission.");
         } else {
@@ -4219,8 +4302,10 @@ void Game::runMainLoop() {
             
             Uint64 networkWaitStart = SDL_GetPerformanceCounter();
             bool bWaitForNetwork = false;
+            double networkUpdateMs = 0.0;
             if(pNetworkManager != nullptr) {
                 bWaitForNetwork = handleNetworkUpdates();
+                networkUpdateMs = getElapsedMs(networkWaitStart, SDL_GetPerformanceCounter());
             }
 
             const Uint64 inputStart=SDL_GetPerformanceCounter();
@@ -4279,13 +4364,12 @@ void Game::runMainLoop() {
                     frameTime -= getGameSpeed();
                 }
             } else if(bWaitForNetwork || isGamePaused() || (pNetworkManager && pNetworkManager->lateJoinPaused())) {
-                // When waiting for network or paused, measure the wait time
+                // When waiting for network or paused, measure only the network poll itself
+                // (not processInput/Cocoa event pumping).
                 if(bWaitForNetwork) {
-                    Uint64 networkWaitEnd = SDL_GetPerformanceCounter();
-                    const double networkWaitMs = getElapsedMs(networkWaitStart, networkWaitEnd);
-                    frameTiming.networkWaitMs += networkWaitMs;
-                    frameTiming.networkWaitMsThisFrame += networkWaitMs;
-                    if(networkWaitMs > frameTiming.maxNetworkWaitMs) frameTiming.maxNetworkWaitMs = networkWaitMs;
+                    frameTiming.networkWaitMs += networkUpdateMs;
+                    frameTiming.networkWaitMsThisFrame += networkUpdateMs;
+                    if(networkUpdateMs > frameTiming.maxNetworkWaitMs) frameTiming.maxNetworkWaitMs = networkUpdateMs;
                     
                     // Don't reset frameTime - let the game catch up naturally.
                     // The guardrail (10 cycles/frame max) prevents excessive catch-up.
@@ -5358,8 +5442,8 @@ void Game::onSkipMission() {
     public:
         Confirmation() : Window(0, 0, getRendererWidth(), getRendererHeight()) {
             setTransparentBackground(true);
-            openWindow(QstBox::create(_("Skip this mission and continue to the next level?"),
-                                     _("Skip mission"), _("Cancel"), QSTBOX_BUTTON2));
+            openWindow(QstBox::create(_("Skip this level and continue to the next one?\n(Skipped levels do not count as a victory.)"),
+                                     _("Skip level"), _("Cancel"), QSTBOX_BUTTON2));
         }
         void onChildWindowClose(Window* child) override {
             const auto* question = dynamic_cast<QstBox*>(child);
@@ -5423,14 +5507,17 @@ GameInitSettings Game::getNextGameInitSettings()
         case GameType::CampaignCoop:
         case GameType::Campaign: {
             int currentMission = gameInitSettings.getMission();
-            if(!won) {
+            const bool advanceMission = won || missionSkipped;
+            if(!advanceMission) {
                 currentMission -= (currentMission >= 22) ? 1 : 3;
             }
             int nextMission = gameInitSettings.getMission();
             Uint32 alreadyPlayedRegions = gameInitSettings.getAlreadyPlayedRegions();
-            if(gameInitSettings.isDuneCityCampaign()) {
-                // A fixed mission list: the next one after a win, the same one again after a loss.
-                if(won) nextMission = std::min(gameInitSettings.getMission() + 1, DuneCityCampaign::kMissions);
+            if(const auto* campaign = gameInitSettings.cityCampaign()) {
+                // A fixed mission list: the next one after a win or skip, the same one again after a loss.
+                if(advanceMission) nextMission = std::min(nextMission + 1, campaign->count);
+            } else if(gameInitSettings.isRazorMissionsCampaign()) {
+                if(advanceMission) nextMission = std::min(nextMission + 1, RazorMissionsCampaign::kMissionCount);
             } else if(currentMission >= -1) {
                 // do map choice
                 SDL_Log("Map Choice...");
@@ -5440,7 +5527,7 @@ GameInitSettings Game::getNextGameInitSettings()
                 alreadyPlayedRegions = mapChoice.getAlreadyPlayedRegions();
             }
 
-            Uint32 alreadyShownTutorialHints = won ? pLocalPlayer->getAlreadyShownTutorialHints() : gameInitSettings.getAlreadyShownTutorialHints();
+            Uint32 alreadyShownTutorialHints = advanceMission ? pLocalPlayer->getAlreadyShownTutorialHints() : gameInitSettings.getAlreadyShownTutorialHints();
             GameInitSettings next(gameInitSettings, nextMission, alreadyPlayedRegions, alreadyShownTutorialHints);
             if(next.getGameType() == GameType::CampaignCoop) {
                 auto file = pFileManager->openCampaignFile(next.getFilename());
@@ -5477,11 +5564,20 @@ int Game::whatNext()
     switch(gameType) {
         case GameType::CampaignCoop:
         case GameType::Campaign: {
+            const auto* campaign = gameInitSettings.cityCampaign();
+            const int totalMissions = campaign ? campaign->count
+                : gameInitSettings.isRazorMissionsCampaign() ? RazorMissionsCampaign::kMissionCount : 22;
+            const bool last = gameInitSettings.getMission() >= totalMissions;
             if(bQuitGame == true) {
                 return GAME_RETURN_TO_MENU;
+            } else if(missionSkipped == true) {
+                // Skipped missions advance to the next mission without victory debriefing or stats.
+                if(last) {
+                    return GAME_RETURN_TO_MENU;
+                }
+                return GAME_NEXTMISSION;
             } else if(won == true) {
-                if(gameInitSettings.getMission() == 22
-                   || (gameInitSettings.isDuneCityCampaign() && gameInitSettings.getMission() >= DuneCityCampaign::kMissions)) {
+                if(last) {
                     // there is no mission after this mission
                     whatNextParam = GAME_RETURN_TO_MENU;
                 } else {
@@ -5500,6 +5596,8 @@ int Game::whatNext()
         case GameType::SkirmishCoop:
         case GameType::Skirmish: {
             if(bQuitGame == true) {
+                return GAME_RETURN_TO_MENU;
+            } else if(missionSkipped == true) {
                 return GAME_RETURN_TO_MENU;
             } else if(watchedWinnerTeam >= 0) {
                 // Watched to the end: the winner's statistics, not this side's debriefing.
@@ -6076,14 +6174,13 @@ bool Game::loadSaveGame(InputStream& stream) {
         }
     }
 
-    // Mirror the new-game gate: if the loaded save's ObjectData has zones
-    // enabled but city sim is off, force them off so vanilla saves can't
-    // surface zone build entries.
+    // Mirror the new-game gate: if the loaded save's ObjectData has city-only
+    // structures enabled but city sim is off, force them off so vanilla saves
+    // can't surface city build entries.
     if (!citySimEnabled_) {
         for (int h = 0; h < NUM_HOUSES; h++) {
-            objectData.data[Structure_ZoneResidential][h].enabled = false;
-            objectData.data[Structure_ZoneCommercial][h].enabled  = false;
-            objectData.data[Structure_ZoneIndustrial][h].enabled  = false;
+            for (int item = ItemID_FirstID; item <= ItemID_LastID; ++item)
+                if (DuneCity::isCityOnlyStructure(item)) objectData.data[item][h].enabled = false;
         }
     }
 
@@ -6590,6 +6687,20 @@ void Game::setGameLost() {
     }
 }
 
+void Game::setGameSkipped() {
+    const bool observing = isObserving();
+    if(observing && !(localObserver
+        && (gameType == GameType::Campaign || gameType == GameType::Skirmish))) return;
+    if(!bQuitGame && !finished) {
+        if(!observing) AchievementEvents::finish(false);
+        won = false;
+        missionSkipped = true;
+        finished = true;
+        finishedLevelCycle = gameCycleCount;
+        if(observing) watchedWinnerTeam = 0;
+    }
+}
+
 namespace {
 /// Teams with a house still alive: the houses House::lose() counts (team 0 never dies). The
 /// Natives house (worms, crime troopers, NATIVES_TEAM) is skipped by name, so its units never
@@ -6648,7 +6759,8 @@ void Game::setWatchedGameOver(int winningTeam, bool timeUp) {
 std::string Game::watchedResultText() const {
     if(localObserver && (gameType == GameType::Campaign || gameType == GameType::Skirmish) && finished) {
         const std::string name = getHouseNameByNumber(gameInitSettings.getHouseID());
-        return fmt::sprintf(won ? _("House %s completed its mission") : _("House %s failed its mission"), name);
+        return fmt::sprintf(missionSkipped ? _("House %s skipped its mission")
+            : won ? _("House %s completed its mission") : _("House %s failed its mission"), name);
     }
     if(watchedWinnerTeam <= 0) return watchedTimeUp ? _("Time is up - no winner") : _("No house is left standing");
     // The houses that took part (a player each); a map's spare houses only as a fallback.
@@ -7864,6 +7976,20 @@ void Game::selectSameUnitTypes(bool wholeMap) {
     currentCursorMode=CursorMode_Normal;
 }
 
+void Game::keepOnlyUnitType(int itemID) {
+    std::set<Uint32> kept;
+    for(Uint32 id:selectedList) {
+        const auto* object=objectManager.getObject(id);
+        if(object && object->getItemID()==itemID) kept.insert(id);
+    }
+    if(kept.empty()) return;
+    unselectAll(selectedList);
+    selectedList=std::move(kept);
+    selectAll(selectedList);
+    selectionChanged();
+    currentCursorMode=CursorMode_Normal;
+}
+
 void Game::selectAllCombatUnits() {
     if(pLocalHouse == nullptr || isObserving()) return;
     std::set<Uint32> combat;
@@ -8985,7 +9111,116 @@ void Game::dumpCombatStats() {
     SDL_Log("[Combat Stats] ================================================================================");
 }
 
+void Game::beginShimmerBatch() {
+    queuedShimmers.clear();
+    deferredSandwormJaws.clear();
+    shimmerBatchActive = true;
+    SDL_Texture* target = SDL_GetRenderTarget(renderer);
+    if(target != nullptr) {
+        SDL_QueryTexture(target, nullptr, nullptr, &shimmerTargetW, &shimmerTargetH);
+    } else {
+        shimmerTargetW = getRendererWidth();
+        shimmerTargetH = getRendererHeight();
+    }
+}
+
+void Game::queueShimmer(SDL_Texture* maskTex, const SDL_Rect& source, const SDL_Rect& dest) {
+    if(maskTex == nullptr) return;
+    if(dest.x + dest.w <= 0 || dest.y + dest.h <= 0
+       || dest.x >= shimmerTargetW || dest.y >= shimmerTargetH) {
+        return;
+    }
+    queuedShimmers.push_back({maskTex, source, dest});
+}
+
+void Game::queueDeferredSandwormJaws(const Sandworm* worm) {
+    if(worm != nullptr) {
+        deferredSandwormJaws.push_back(worm);
+    }
+}
+
+void Game::flushShimmerBatch() {
+    shimmerBatchActive = false;
+    if(queuedShimmers.empty()) {
+        return;
+    }
+
+    constexpr int kCols = 8;
+    constexpr int kRows = 8;
+    constexpr size_t kCapacity = static_cast<size_t>(kCols * kRows);
+
+    SDL_Texture* oldRenderTarget = SDL_GetRenderTarget(renderer);
+    SDL_Texture* const sceneTex = oldRenderTarget != nullptr ? oldRenderTarget : screenTexture;
+    if(sceneTex == nullptr) {
+        queuedShimmers.clear();
+        return;
+    }
+
+    size_t idx = 0;
+    while(idx < queuedShimmers.size()) {
+        SDL_Texture* maskTex = queuedShimmers[idx].maskTex;
+        int cellW = 0;
+        int cellH = 0;
+        if(SDL_QueryTexture(maskTex, nullptr, nullptr, &cellW, &cellH) != 0 || cellW <= 0 || cellH <= 0) {
+            ++idx;
+            continue;
+        }
+
+        size_t groupEnd = idx + 1;
+        while(groupEnd < queuedShimmers.size()
+              && queuedShimmers[groupEnd].maskTex == maskTex
+              && (groupEnd - idx) < kCapacity) {
+            ++groupEnd;
+        }
+        const size_t count = groupEnd - idx;
+
+        if(!shimmerAtlasTexture || shimmerAtlasRenderer != renderer
+           || shimmerAtlasCellW != cellW || shimmerAtlasCellH != cellH) {
+            shimmerAtlasTexture.reset(SDL_CreateTexture(
+                renderer, SCREEN_FORMAT, SDL_TEXTUREACCESS_TARGET, cellW * kCols, cellH * kRows));
+            shimmerAtlasRenderer = renderer;
+            shimmerAtlasCellW = cellW;
+            shimmerAtlasCellH = cellH;
+        }
+        if(!shimmerAtlasTexture) {
+            idx = groupEnd;
+            continue;
+        }
+
+        SDL_SetRenderTarget(renderer, shimmerAtlasTexture.get());
+
+        SDL_SetTextureBlendMode(maskTex, SDL_BLENDMODE_NONE);
+        for(size_t k = 0; k < count; ++k) {
+            SDL_Rect slot{ static_cast<int>(k % kCols) * cellW, static_cast<int>(k / kCols) * cellH, cellW, cellH };
+            SDL_RenderCopy(renderer, maskTex, nullptr, &slot);
+        }
+        SDL_SetTextureBlendMode(maskTex, SDL_BLENDMODE_BLEND);
+
+        SDL_SetTextureBlendMode(sceneTex, SDL_BLENDMODE_ADD);
+        for(size_t k = 0; k < count; ++k) {
+            SDL_Rect slot{ static_cast<int>(k % kCols) * cellW, static_cast<int>(k / kCols) * cellH, cellW, cellH };
+            SDL_RenderCopy(renderer, sceneTex, &queuedShimmers[idx + k].source, &slot);
+        }
+        SDL_SetTextureBlendMode(sceneTex, SDL_BLENDMODE_NONE);
+
+        SDL_SetRenderTarget(renderer, oldRenderTarget);
+
+        SDL_SetTextureBlendMode(shimmerAtlasTexture.get(), SDL_BLENDMODE_BLEND);
+        for(size_t k = 0; k < count; ++k) {
+            SDL_Rect slot{ static_cast<int>(k % kCols) * cellW, static_cast<int>(k / kCols) * cellH, cellW, cellH };
+            SDL_RenderCopy(renderer, shimmerAtlasTexture.get(), &slot, &queuedShimmers[idx + k].dest);
+        }
+
+        idx = groupEnd;
+    }
+
+    queuedShimmers.clear();
+}
+
 void Game::drawMovementPaths() {
+    if(selectedList.empty()) {
+        return;
+    }
     SDL_Rect previousClip{};
     const bool clipped=SDL_RenderIsClipEnabled(renderer);
     SDL_RenderGetClipRect(renderer,&previousClip);

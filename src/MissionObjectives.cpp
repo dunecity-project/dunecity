@@ -152,7 +152,7 @@ void MissionObjectives::update(Game& game) {
 std::vector<std::pair<std::string, bool>> MissionObjectives::describe(const Game& game) const {
     std::vector<std::pair<std::string, bool>> lines;
     // Other maps keep their old screen unless they set city goals.
-    if(!isActive() && !game.getGameInitSettings().isDuneCityCampaign()) return lines;
+    if(!isActive() && !game.getGameInitSettings().isDuneCityCampaign() && !game.getGameInitSettings().isRazorMissionsCampaign()) return lines;
     const House* house = game.getOutcomeHouse();
     if(house == nullptr) return lines;
     const Metrics m = measure(game, *house);
@@ -186,7 +186,10 @@ std::vector<std::pair<std::string, bool>> MissionObjectives::describe(const Game
     }
     if(deadlineCycle > 0) {
         const Uint32 left = deadlineCycle > now ? deadlineCycle - now : 0;
-        lines.emplace_back(fmt::sprintf(deadlineWins ? _("Hold out: %s left") : _("Time left: %s"), clock(left)), deadlineWins);
+        lines.emplace_back(fmt::sprintf(game.getGameInitSettings().isDuneCityCampaign()
+                                            ? _("Largest city population wins in %s")
+                                            : deadlineWins ? _("Hold out: %s left") : _("Time left: %s"), clock(left)),
+                           deadlineWins);
     }
     return lines;
 }

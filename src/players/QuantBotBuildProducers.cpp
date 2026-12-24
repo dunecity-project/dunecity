@@ -40,7 +40,8 @@ void QuantBot::buildRepair(BuildPass& pass, const StructureBase* pStructure) {
     // anything whose output follows its health — every factory, the
     // yard itself, refineries, the whole windtrap family and the city
     // reactor — is repaired as soon as the engine can be paid at all,
-    // as is everything the engine's integer formula repairs for free.
+    // as are turrets and outposts (their health is their armour) and
+    // everything the engine's integer formula repairs for free.
     // City mode extends that to the entire colony, walls included,
     // because a damaged footprint lowers its own land value. The rest
     // waits for a comfortable treasury, and survival and engaged
@@ -2362,48 +2363,126 @@ void QuantBot::buildStarPort(BuildPass& pass, BuilderTurn& turn) {
                 if (!buyEconomicImport(Unit_Carryall, "starport_transport_capacity")) break;
         }
 
-        // Imports are opportunistic: every discounted combat type
-        // is eligible, regardless of the factory composition targets.
-        // Buy the best percentage discount first, with stable item-ID
-        // tie breaking. Keep the military-value budget and normal caps.
-        std::vector<Uint32> bargains;
+        // Combat imports follow the army ratio at fair price (market == fair), and
+        // scale their allowed share above the base ratio proportionately to the
+        // discount when market < fair (StarportBuyingPolicy::effectiveTargetBps).
+        // Overpriced offers (market > fair) are skipped. Units are picked one at a
+        // time by shortfall * (fair / market) so deficits update after each buy.
+        struct StarportCandidate {
+            Uint32 unit;
+            size_t slot;
+            bool isInfantry;
+            int price;
+            int fairPrice;
+            int value;
+            int baseBps;
+            int effectiveBps;
+            bool blocked = false;
+        };
+        const auto& trooperData = data[Unit_Trooper][houseID];
+        const bool trooperFielded = trooperData.enabled && trooperData.price > 0
+            && trooperData.techLevel <= getHouse()->getTechLevel();
+        const bool applyResearchPrice = !ModManager::instance().isTornieFamilyContentActive();
+        std::vector<StarportCandidate> candidates;
         for (const auto& offer : pStarPort->getBuildList()) {
             const Uint32 unit = offer.itemID;
-            const int factory = priceLevel == 0 ? data[unit][houseID].price
-                : getHouse()->radarUnitPrice(unit,data[unit][houseID].price);
-            // CityLauncherArmy (default off): no Ornithopter from the market either (on rs192 its bargains were
-            // every Ornithopter the switch's houses fielded, 20261128T110127-cla-orni).
             if (!isUnit(unit) || unit == Unit_Harvester || unit == Unit_Carryall
-                || unit == Unit_MCV || (unit == Unit_Ornithopter && pass.citySimEnabled && cityLauncherArmyEnabled())
-                || !StarportBuyingPolicy::admitted(
-                    purchasePrice(turn.pBuilder,unit),factory,priceLevel)) continue;
-            bargains.push_back(unit);
+                || unit == Unit_MCV || (unit == Unit_Ornithopter && pass.citySimEnabled && cityLauncherArmyEnabled()))
+                continue;
+            const int value = data[unit][houseID].price;
+            const int fairPrice = applyResearchPrice
+                ? getHouse()->radarUnitPrice(unit,
+                    currentGame->getGameInitSettings().campaignPurchasePrice(value, houseID))
+                : value;
+            const int price = purchasePrice(turn.pBuilder, unit);
+            if (!StarportBuyingPolicy::admitted(price, fairPrice, priceLevel)) continue;
+            const size_t slot = compositionSlot(unit);
+            const bool infantry = slot == UnitMixPolicy::kSlots && isInfantryUnit(unit);
+            int baseBps = 0;
+            if (slot < UnitMixPolicy::kSlots) {
+                baseBps = pass.unitMix[slot];
+            } else if (infantry) {
+                if (trooperFielded && !QuantBotBuildPolicy::rocketInfantry(unit)) continue;
+                if (infantryOrderFor(turn.pBuilder, unit) != unit) continue;
+                baseBps = pass.infantryPercent * 100;
+            } else {
+                continue;
+            }
+            const int effectiveBps = StarportBuyingPolicy::effectiveTargetBps(baseBps, price, fairPrice);
+            if (effectiveBps <= 0) continue;
+            candidates.push_back({unit, slot, infantry, price, fairPrice, value, baseBps, effectiveBps, false});
         }
-        std::sort(bargains.begin(), bargains.end(), [&](Uint32 a, Uint32 b) {
-            const int64_t left = int64_t(purchasePrice(turn.pBuilder,a)) * data[b][houseID].price;
-            const int64_t right = int64_t(purchasePrice(turn.pBuilder,b)) * data[a][houseID].price;
-            return left != right ? left < right : a < b;
-        });
-        // A bargain is still optional spending: it may not come
+        std::array<int64_t, UnitMixPolicy::kSlots> slotCommitted{};
+        for (Uint32 item = Unit_FirstID; item <= Unit_LastID; ++item) {
+            const size_t s = compositionSlot(item);
+            if (s < UnitMixPolicy::kSlots)
+                slotCommitted[s] += int64_t(pass.itemCount[item]) * data[item][houseID].price;
+        }
+        // Combat imports are still optional spending: they may not come
         // out of the cash a no-spice city needs to start earning.
         // EconomyFirst's hold stays too: the bargains used to add the whole reserve back (smoke run 3 at 251bb9ba8).
         const int bargainReserve = pass.vanillaBoomArmy ? turn.reserve.reserved
             : std::max({harvesterInvestmentReserve(pass),
                 capitalReserve(pass, turn.pBuilder->getObjectID()),cityBootstrapReserve(pass), pass.economyFirstHold});
-        for (Uint32 unit : bargains) {
-            const int price = purchasePrice(turn.pBuilder,unit);
-            const int value = data[unit][houseID].price;
-            while (pass.money + turn.reserve.reserved - bargainReserve >= price && choam.getNumAvailable(unit) > 0
-                && int64_t(pass.militaryValue) + value <= pass.militaryBudget
-                && !getHouse()->isUnitLimitReached(unit)) {
-                const int availableReserve=std::max(0,turn.reserve.reserved - bargainReserve);
-                pass.money+=availableReserve;
-                const bool accepted=produceItemWithLogging(pass, turn, unit,__LINE__,"starport_bargain");
-                pass.money-=availableReserve;
-                if (!accepted) break;
-                ++pass.itemCount[unit];
-
-                pass.militaryValue += value;
+        for (int purchases = 0; purchases < 64 && !candidates.empty(); ++purchases) {
+            const int spendable = std::max(0, pass.money + turn.reserve.reserved - bargainReserve);
+            if (spendable <= 0) break;
+            const int portFundedArmy = QuantBotBuildPolicy::fundedArmyTarget(
+                pass.militaryValue, pass.militaryBudget, spendable);
+            const int portInfantryTarget = int(std::min<int64_t>(
+                portFundedArmy, int64_t(portFundedArmy) * pass.infantryPercent / 100));
+            const int portVehicleHorizon = std::max(0,
+                portFundedArmy - std::max(pass.infantryValue, portInfantryTarget));
+            int bestIndex = -1;
+            int64_t bestPriority = 0;
+            for (int idx = 0; idx < static_cast<int>(candidates.size()); ++idx) {
+                const auto& c = candidates[idx];
+                if (c.blocked || spendable < c.price || choam.getNumAvailable(c.unit) <= 0
+                    || int64_t(pass.militaryValue) + c.value > pass.militaryBudget
+                    || getHouse()->isUnitLimitReached(c.unit)) continue;
+                if (c.isInfantry && !infantryCapAdmits(turn.pBuilder, c.unit)) continue;
+                const int horizon = c.isInfantry ? portFundedArmy : portVehicleHorizon;
+                const int64_t committed = c.isInfantry ? int64_t(pass.infantryValue) : slotCommitted[c.slot];
+                const int64_t deficitScaled = int64_t(horizon) * c.effectiveBps - committed * 10000;
+                if (deficitScaled <= 0) continue;
+                const int64_t priority = StarportBuyingPolicy::purchasePriority(
+                    deficitScaled, horizon, c.price, c.fairPrice);
+                if (priority <= 0) continue;
+                bool better = bestIndex < 0 || priority > bestPriority;
+                if (!better && priority == bestPriority) {
+                    const auto& prev = candidates[bestIndex];
+                    const int64_t left = int64_t(c.price) * prev.fairPrice;
+                    const int64_t right = int64_t(prev.price) * c.fairPrice;
+                    better = left != right ? left < right : c.unit < prev.unit;
+                }
+                if (better) { bestIndex = idx; bestPriority = priority; }
+            }
+            if (bestIndex < 0) break;
+            auto& chosen = candidates[bestIndex];
+            const int availableReserve = std::max(0, turn.reserve.reserved - bargainReserve);
+            pass.money += availableReserve;
+            const bool accepted = produceItemWithLogging(pass, turn, chosen.unit, __LINE__,
+                chosen.price < chosen.fairPrice ? "starport_discount_ratio" : "starport_fair_ratio");
+            pass.money -= availableReserve;
+            if (!accepted) {
+                chosen.blocked = true;
+                continue;
+            }
+            ++pass.itemCount[chosen.unit];
+            pass.militaryValue += chosen.value;
+            SDL_Log("STARPORT_RATIO_BUY: house=%d item=%u price=%d fair=%d base_bps=%d effective_bps=%d cycle=%u",
+                houseID, chosen.unit, chosen.price, chosen.fairPrice, chosen.baseBps, chosen.effectiveBps,
+                currentGame->getGameCycleCount());
+            if (chosen.isInfantry) {
+                pass.infantryValue += chosen.value;
+                pass.infantryCount += ModManager::instance().isTornieFamilyContentActive()
+                    ? 1 : std::max(1, DuneCity::InfantrySquad::orderSize(chosen.unit));
+            } else {
+                slotCommitted[chosen.slot] += chosen.value;
+                if (chosen.slot >= UnitMixPolicy::kFirstLightSlot) {
+                    pass.lightVehicleValue += chosen.value;
+                    ++pass.lightVehicleCount;
+                }
             }
         }
 

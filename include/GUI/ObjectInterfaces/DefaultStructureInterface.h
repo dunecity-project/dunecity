@@ -23,7 +23,7 @@
 #include <globals.h>
 #include <Command.h>
 #include <misc/MenuPalette.h>
-#include <GUI/TextButton.h>
+#include <GUI/SidebarButton.h>
 #include <mod/ModManager.h>
 #include <GUI/ObjectInterfaces/UnitCommandTooltips.h>
 
@@ -42,32 +42,35 @@ public:
 
 protected:
     explicit DefaultStructureInterface(int objectID) : DefaultObjectInterface(objectID) {
-        SDL_Texture* pUIRepair = pGFXManager->getUIGraphic(UI_Repair);
-        SDL_Texture* pUIRepairPressed = pGFXManager->getUIGraphic(UI_Repair_Pressed);
-
-        repairButton.setTextures(pUIRepair, pUIRepairPressed);
+        // The strip above the portrait: repairing at its left end, removing the building at its
+        // right end, small and red (a slip there costs a building).
+        repairButton.setIcon(SidebarIcons::Icon::Repair);
+        repairButton.setLayout(SidebarButton::Layout::IconOnly);
         repairButton.setToggleButton(true);
         repairButton.setVisible(false);
         repairButton.setTooltipText(_("Repair this structure") + UnitCommandTooltips::hotkeySuffix(Hotkeys::Action::Repair));
         repairButton.setOnClick(std::bind(&DefaultStructureInterface::OnRepair, this));
+        topBox.addWidget(&repairButton, Point(0, 1), Point(kHeaderButtonWidth, kHeaderButtonHeight));
 
-        topBox.addWidget(&repairButton, Point(2,2), getTextureSize(pUIRepair));
-        destroyButton.setText(_("Destroy"));
+        destroyButton.setIcon(SidebarIcons::Icon::Destruct);
+        destroyButton.setLayout(SidebarButton::Layout::IconOnly);
+        destroyButton.setDanger(true);
         destroyButton.setTooltipText(_("Destroy this building. No building refund. Nuclear plants explode."));
         destroyButton.setOnClick([this]() {
             if (pLocalPlayer) currentGame->getCommandManager().addCommand(
                 Command(pLocalPlayer->getPlayerID(), CMD_STRUCTURE_DEMOLISH, this->objectID));
         });
         destroyButton.setVisible(false);
-        topBox.addWidget(&destroyButton, Point(28,0), Point(SIDEBARWIDTH-53,22));
-        sellButton.setText("$");
+        topBox.addWidget(&destroyButton, Point(kRemoveButtonLeft, 1), Point(kHeaderButtonWidth, kHeaderButtonHeight));
+        sellButton.setIcon(SidebarIcons::Icon::Sell);
+        sellButton.setLayout(SidebarButton::Layout::IconOnly);
         sellButton.setVisible(false);
         sellButton.setOnClick([this]() {
             auto* structure = dynamic_cast<StructureBase*>(
                 currentGame->getObjectManager().getObject(this->objectID));
             if(structure) structure->handleSellClick();
         });
-        topBox.addWidget(&sellButton, Point(SIDEBARWIDTH - 47, 2), Point(20, 18));
+        topBox.addWidget(&sellButton, Point(kRemoveButtonLeft, 1), Point(kHeaderButtonWidth, kHeaderButtonHeight));
     }
 
     void draw(Point position) override {
@@ -141,9 +144,13 @@ protected:
         return true;
     }
 
-    PictureButton   repairButton;
-    TextButton destroyButton;
-    TextButton sellButton;
+    static constexpr int kHeaderButtonWidth = 28;
+    static constexpr int kHeaderButtonHeight = 20;
+    static constexpr int kRemoveButtonLeft = SidebarGrid::kWidth - kHeaderButtonWidth;
+
+    SidebarButton repairButton;
+    SidebarButton destroyButton;
+    SidebarButton sellButton;   ///< In the Destroy button's place where buildings can be sold
 };
 
 #endif // DEFAULTSTRUCTUREINTERFACE_H

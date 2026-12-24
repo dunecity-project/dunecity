@@ -64,10 +64,10 @@ def main():
             count += 1
         require(count > 0, "Empty Android payload")
         require(sum(name.startswith(prefix) for name in names) == count, "Unexpected APK payload entries")
-        for relative in ("data/Righteous-Regular.ttf", "data/Righteous-OFL.txt"):
+        for relative in ("data/Arrakis.png", "data/michroma.ttf", "data/michroma-OFL.txt"):
             require(prefix + relative in names, f"Missing interface asset: {relative}")
-        require(re.search(rb"UI Skin\s*=\s*2\b", archive.read(prefix + "config/Dune City.ini")),
-                "Classic Desert default missing")
+        require(re.search(rb"UI Skin\s*=\s*0\b", archive.read(prefix + "config/Dune City.ini")),
+                "Modern default missing")
         for name in ("libmain.so", "libc++_shared.so"):
             binary = archive.read("lib/arm64-v8a/" + name)
             require(binary[:4] == b"\x7fELF" and int.from_bytes(binary[18:20], "little") == 183,
@@ -77,7 +77,7 @@ def main():
         require(not any(name.startswith(prefix + "mods/Dune2R/graphics_hd/units/") for name in names),
                 "Optional HD unit downloads were embedded")
     print(f"APK {version['versionName']} / {version['versionCode']}: {count} payload files match staging, source and canonical Git blobs")
-    print("ZIP CRC, application ID, ARM64 libraries, Classic default, font/license and optional-asset exclusion passed")
+    print("ZIP CRC, application ID, ARM64 libraries, Modern default, font/license and optional-asset exclusion passed")
     print(f"APK bytes: {apk.stat().st_size}; SHA-256: {digest(apk.read_bytes())}")
 
 

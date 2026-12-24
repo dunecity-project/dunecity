@@ -5,6 +5,7 @@
 #include <sand.h>
 #include <mod/ModManager.h>
 #include <misc/CampaignControls.h>
+#include <misc/DuneCityCampaign.h>
 #include <players/QuantBotConfig.h>
 #include <players/HumanPlayer.h>
 #include <units/HarvesterHelpers.h>
@@ -41,7 +42,9 @@ int runCampaignBalanceProbe() {
     if(std::getenv("BALANCE_ENEMY_AI") && std::string(std::getenv("BALANCE_ENEMY_AI")) == "campaign")
         enemyClass = "CampaignAIPlayer";
     const int percent = std::atoi(std::getenv("BALANCE_ATTACK_PERCENT"));
-    const auto humanHouse=static_cast<HOUSETYPE>(std::getenv("BALANCE_HOUSE") ? std::atoi(std::getenv("BALANCE_HOUSE")) : HOUSE_HARKONNEN);
+    const auto* city = std::getenv("BALANCE_DUNECITY_CAMPAIGN");
+    const auto humanHouse = city ? HOUSE_ATREIDES
+        : static_cast<HOUSETYPE>(std::getenv("BALANCE_HOUSE") ? std::atoi(std::getenv("BALANCE_HOUSE")) : HOUSE_HARKONNEN);
     const std::string requestedMod=std::getenv("BALANCE_MOD") ? std::getenv("BALANCE_MOD") : "vanilla";
     if(!ModManager::instance().setActiveMod(requestedMod)
        || ModManager::instance().getActiveModName()!=requestedMod)
@@ -82,7 +85,11 @@ int runCampaignBalanceProbe() {
         if(value!="0" && value!="1") throw std::runtime_error("AGENT_SEAT_PLAN_BUILDING_SITES must be 0 or 1");
         settings.gameOptions.planBuildingSites=value=="1";
     }
-    GameInitSettings init(humanHouse, settings.gameOptions, level);
+    const auto* cityCampaign = &DuneCityCampaign::campaigns[0];
+    if(city) for(const auto& campaign : DuneCityCampaign::campaigns) if(campaign.code == city[0]) cityCampaign = &campaign;
+    GameInitSettings init = city
+        ? GameInitSettings::duneCityCampaign(*cityCampaign, level, true, settings.gameOptions)
+        : GameInitSettings(humanHouse, settings.gameOptions, level);
     const char* customMap=std::getenv("BALANCE_CUSTOM_MAP");
     if(customMap) {
         std::ifstream file(customMap);

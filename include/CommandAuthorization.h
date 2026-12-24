@@ -180,6 +180,7 @@ inline bool actsOnOwnedObject(CMDTYPE commandID) {
         case CMD_HOUSE_AUTO_REPAIR:
         case CMD_HOUSE_REPAIR_RETURN:
         case CMD_HOUSE_CONCRETE_FIRST:
+        case CMD_HOUSE_AUTO_UPGRADE:
         case CMD_AI_SUPPORT_ROLE:
         case CMD_CAMPAIGN_SKIP:
         case CMD_MATCH_PAUSE:

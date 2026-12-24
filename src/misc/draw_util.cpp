@@ -365,6 +365,27 @@ sdl2::surface_ptr scaleSurface(SDL_Surface *surf, double ratio) {
 }
 
 
+int blitScaled(SDL_Surface* source, const SDL_Rect* sourceRect,
+               SDL_Surface* destination, SDL_Rect* destinationRect) {
+    if(source == nullptr || destination == nullptr || source->format->palette == nullptr) {
+        return SDL_BlitScaled(source, sourceRect, destination, destinationRect);
+    }
+
+    sdl2::surface_ptr converted{ SDL_ConvertSurfaceFormat(source, destination->format->format, 0) };
+    if(converted == nullptr) {
+        return -1;
+    }
+    // The conversion turns a colour key into alpha, so only unkeyed art may
+    // keep a mode that ignores alpha.
+    if(!SDL_HasColorKey(source)) {
+        SDL_BlendMode mode;
+        SDL_GetSurfaceBlendMode(source, &mode);
+        SDL_SetSurfaceBlendMode(converted.get(), mode);
+    }
+    return SDL_BlitScaled(converted.get(), sourceRect, destination, destinationRect);
+}
+
+
 sdl2::surface_ptr getSubPicture(SDL_Surface* pic, int left, int top, int width, int height) {
     if(pic == nullptr) {
         THROW(std::invalid_argument, "getSubPicture(): pic == nullptr!");
@@ -408,7 +429,16 @@ sdl2::surface_ptr getSubPicture(SDL_Surface* pic, int left, int top, int width, 
     }
 
     SDL_Rect srcRect = {left,top,width,height};
+    // SDL2 cannot blend one 8-bit surface onto another; copy the indexes.
+    SDL_BlendMode sourceMode = SDL_BLENDMODE_NONE;
+    if(pic->format->BitsPerPixel == 8) {
+        SDL_GetSurfaceBlendMode(pic, &sourceMode);
+        SDL_SetSurfaceBlendMode(pic, SDL_BLENDMODE_NONE);
+    }
     SDL_BlitSurface(pic,&srcRect,returnPic.get(),nullptr);
+    if(pic->format->BitsPerPixel == 8) {
+        SDL_SetSurfaceBlendMode(pic, sourceMode);
+    }
 
     if(protectOpaqueBlack) {
         pic->format->palette->colors[PALCOLOR_BLACK] = sourceBlack;

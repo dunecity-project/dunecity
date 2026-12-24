@@ -36,6 +36,7 @@
 #include <Menu/CoopCampaignMenu.h>
 #include <Menu/RandomSkirmishMenu.h>
 #include <misc/DuneCityCampaign.h>
+#include <misc/RazorMissionsCampaign.h>
 #include <mod/ModManager.h>
 #include <Network/OnlineModPolicy.h>
 
@@ -119,22 +120,30 @@ void SinglePlayerMenu::onCampaign() {
 }
 
 void SinglePlayerMenu::playCampaign(bool showLobby) {
-    runCampaign(showLobby, false);
+    // Classic Campaign opens on Vanilla by default; the player can still switch mods inside.
+    RandomSkirmish::activateMod("vanilla");
+    runCampaign(showLobby, HouseChoiceMenu::CampaignMode::Classic);
+}
+
+void SinglePlayerMenu::playRazorMissionsCampaign() {
+    RandomSkirmish::activateMod(RazorMissionsCampaign::kMod);
+    runCampaign(false, HouseChoiceMenu::CampaignMode::RazorMissions);
 }
 
 void SinglePlayerMenu::playDuneCityCampaign() {
     // No mod choice: like Civilization Wars, the campaign switches to its own mod and leaves it
     // active. The screen says so and offers no start when the mod or the maps are missing.
     RandomSkirmish::activateMod(DuneCityCampaign::kMod);
-    runCampaign(false, true);
+    runCampaign(false, HouseChoiceMenu::CampaignMode::DuneCity);
 }
 
-void SinglePlayerMenu::runCampaign(bool showLobby, bool duneCity) {
+void SinglePlayerMenu::runCampaign(bool showLobby, HouseChoiceMenu::CampaignMode mode) {
+  const bool offlineCampaign = mode != HouseChoiceMenu::CampaignMode::Classic;
   // Hosting from the online lobby is always online; otherwise start from the last choice.
-  bool online = !duneCity && (showLobby || settings.general.campaignOnline);
+  bool online = !offlineCampaign && (showLobby || settings.general.campaignOnline);
   bool keepRules = false;
   for(;;) {
-    int player = HouseChoiceMenu(online, keepRules, showLobby, duneCity).showMenu();
+    int player = HouseChoiceMenu(online, keepRules, showLobby, mode).showMenu();
     keepRules = true;
 
     if(player < 0) {
@@ -154,14 +163,16 @@ void SinglePlayerMenu::runCampaign(bool showLobby, bool duneCity) {
     const auto* partner = PlayerFactory::getByPlayerClass(partnerClass);
     const bool supportSelected = (partner != nullptr) && (!HouseChoiceMenu::isOnline() || (!showLobby && OnlineModPolicy::approved()));
 
-    // The DuneCity campaign's missions are not the original campaign's levels: its Mission 10 has no
-    // level, and mapping it through one threw before the game began (Stefan, 2026-11-26).
     GameInitSettings init = HouseChoiceMenu::isDuneCityCampaign()
-        ? GameInitSettings::duneCityCampaign(HouseChoiceMenu::getStartLevel(), HouseChoiceMenu::isSingleMission(), gameOptions)
+        ? GameInitSettings::duneCityCampaign(HouseChoiceMenu::cityCampaign(), HouseChoiceMenu::getStartLevel(),
+                                             HouseChoiceMenu::isSingleMission(), gameOptions)
+        : HouseChoiceMenu::isRazorMissionsCampaign()
+        ? GameInitSettings::razorMissionsCampaign((HOUSETYPE) player, HouseChoiceMenu::getStartLevel(),
+                                                  HouseChoiceMenu::isSingleMission(), gameOptions)
         : HouseChoiceMenu::isSingleMission()
         ? GameInitSettings((HOUSETYPE) player, HouseChoiceMenu::getStartLevel(), gameOptions)
         : GameInitSettings((HOUSETYPE) player, gameOptions, HouseChoiceMenu::getStartLevel());
-    if(!HouseChoiceMenu::isDuneCityCampaign() && HouseChoiceMenu::isReworkedMaps()) init.useReworkedMaps();
+    if(!HouseChoiceMenu::isDuneCityCampaign() && !HouseChoiceMenu::isRazorMissionsCampaign() && HouseChoiceMenu::isReworkedMaps()) init.useReworkedMaps();
     const auto campaignSkin = GameInitSettings::sanitizeGraphicsSkin(HouseChoiceMenu::getCampaignSkin());
     init.setCampaignGraphicsSkin(campaignSkin);
     if(supportSelected) {
@@ -191,8 +202,8 @@ void SinglePlayerMenu::runCampaign(bool showLobby, bool duneCity) {
         }
     }
 
-    // The DuneCity campaign is offline only for now (its co-op has not been played).
-    if(HouseChoiceMenu::isOnline() && !HouseChoiceMenu::isDuneCityCampaign()) {
+    // DuneCity and Razor Missions campaigns are offline only for now.
+    if(HouseChoiceMenu::isOnline() && !HouseChoiceMenu::isDuneCityCampaign() && !HouseChoiceMenu::isRazorMissionsCampaign()) {
         init.enableCoop(!HouseChoiceMenu::isSingleMission(), settings.general.playerName + "'s co-op game");
         auto file = pFileManager->openCampaignFile(init.getFilename());
         const auto size = SDL_RWsize(file.get());

@@ -2,15 +2,33 @@
 #define DUNECITY_MENU_PALETTE_H
 
 #include <Colors.h>
+#include <array>
 #include <cmath>
 
 inline constexpr int validatedMenuPalette(int value) {
     return value == 1 ? 1 : 0;
 }
 
-// Appearance is a local UI preference, not a mod, sprite skin or world scale.
+// Keep saved IDs stable. The first entry is also the fallback for retired IDs.
+struct UISkinChoice {
+    int id;
+    const char* name;
+    const char* switchLabel;
+};
+inline constexpr std::array<UISkinChoice, 3> uiSkins{{
+    {0, "Modern", "Switch to Modern"},
+    {3, "Classic", "Switch to Classic"},
+    {2, "Dune Legacy Classic", "Switch to Dune Legacy Classic"},
+}};
+
+inline constexpr std::size_t uiSkinIndex(int value) {
+    for(std::size_t i = 0; i < uiSkins.size(); ++i)
+        if(uiSkins[i].id == value) return i;
+    return 0;
+}
+
 inline constexpr int validatedUISkin(int value) {
-    return value >= 0 && value <= 2 ? value : 0;
+    return uiSkins[uiSkinIndex(value)].id;
 }
 
 namespace MenuTheme {
@@ -31,27 +49,28 @@ inline constexpr Theme themeForUISkin(int value) {
         return Theme{COLOR_RGB(207,157,47), COLOR_RGB(230,183,68), COLOR_RGB(220,169,44),
                      COLOR_RGB(112,70,13), COLOR_RGB(100,37,0), COLOR_RGB(100,37,0),
                      COLOR_RGB(105,69,21), COLOR_RGB(255,220,128), COLOR_RGB(133,85,18)};
-    return validatedUISkin(value) == 1
-        ? Theme{COLOR_RGB(207,157,47), COLOR_RGB(223,177,66), COLOR_RGB(188,135,34),
-                COLOR_RGB(112,70,13), COLOR_RGB(103,45,6), COLOR_RGB(60,32,7),
-                COLOR_RGB(105,69,21), COLOR_RGB(255,220,128), COLOR_RGB(133,85,18)}
-        : Theme{COLOR_RGB(20,24,32), COLOR_RGB(39,45,57), COLOR_RGB(63,70,83),
-                COLOR_RGB(94,104,120), COLOR_RGB(245,199,103), COLOR_RGB(250,248,240),
-                COLOR_RGB(197,204,217), COLOR_RGB(94,104,120), COLOR_RGB(94,104,120)};
+    if(validatedUISkin(value) == 3)
+        return Theme{COLOR_RGB(12,12,16), COLOR_RGB(55,55,64), COLOR_RGB(29,29,36),
+                     COLOR_RGB(116,116,128), COLOR_RGB(255,224,92), COLOR_RGB(255,204,116),
+                     COLOR_RGB(201,195,182), COLOR_RGB(157,157,169), COLOR_RGB(9,9,14)};
+    return Theme{COLOR_RGB(20,15,12), COLOR_RGB(47,29,19), COLOR_RGB(94,49,21),
+                 COLOR_RGB(212,156,96), COLOR_RGB(255,208,139), COLOR_RGB(255,242,208),
+                 COLOR_RGB(195,175,160), COLOR_RGB(137,92,55), COLOR_RGB(25,14,9)};
 }
 
 // Keep these names available to menu/HUD consumers that draw outside GUIStyle.
 // DuneStyle captures its own Theme so preview instances never change live colors.
-inline int uiSkin = 0;
-inline Uint32 background = themeForUISkin(0).background;
-inline Uint32 control = themeForUISkin(0).control;
-inline Uint32 pressed = themeForUISkin(0).pressed;
-inline Uint32 border = themeForUISkin(0).border;
-inline Uint32 accent = themeForUISkin(0).accent;
-inline Uint32 text = themeForUISkin(0).text;
-inline Uint32 muted = themeForUISkin(0).muted;
-inline Uint32 edgeLight = themeForUISkin(0).edgeLight;
-inline Uint32 edgeDark = themeForUISkin(0).edgeDark;
+inline int uiSkin = uiSkins.front().id;
+inline constexpr Theme defaultTheme = themeForUISkin(uiSkins.front().id);
+inline Uint32 background = defaultTheme.background;
+inline Uint32 control = defaultTheme.control;
+inline Uint32 pressed = defaultTheme.pressed;
+inline Uint32 border = defaultTheme.border;
+inline Uint32 accent = defaultTheme.accent;
+inline Uint32 text = defaultTheme.text;
+inline Uint32 muted = defaultTheme.muted;
+inline Uint32 edgeLight = defaultTheme.edgeLight;
+inline Uint32 edgeDark = defaultTheme.edgeDark;
 
 inline void setUISkin(int value) {
     uiSkin = validatedUISkin(value);
@@ -67,16 +86,16 @@ inline void setUISkin(int value) {
     edgeDark = theme.edgeDark;
 }
 
+inline constexpr bool isCinematic(int value = uiSkin) {
+    return value == 0;
+}
+
 inline constexpr bool isDesertUISkin(int value = uiSkin) {
-    return validatedUISkin(value) != 0;
-}
-
-inline constexpr bool isLapisEnamel(int value = uiSkin) {
-    return validatedUISkin(value) == 1;
-}
-
-inline constexpr bool isClassicDesert(int value = uiSkin) {
     return validatedUISkin(value) == 2;
+}
+
+inline constexpr bool isClassic(int value = uiSkin) {
+    return validatedUISkin(value) == 3;
 }
 
 inline double textLuminance(Uint32 color) {
@@ -126,30 +145,24 @@ inline constexpr MenuPalette menuPalette(int value, int skin = MenuTheme::uiSkin
     return MenuTheme::isDesertUISkin(skin)
         ? MenuPalette{validatedMenuPalette(value) == 1 ? COLOR_RGB(20,12,0)
                                                      : MenuTheme::themeForUISkin(skin).text,
-                      MenuTheme::isClassicDesert(skin) ? COLOR_RGB(255,225,144) : COLOR_TRANSPARENT}
+                      COLOR_RGB(255,225,144)}
         : MenuPalette{validatedMenuPalette(value) == 1 ? COLOR_WHITE
-                                                     : MenuTheme::themeForUISkin(0).text,
-                      COLOR_TRANSPARENT};
+                                                     : MenuTheme::themeForUISkin(skin).text,
+                      MenuTheme::isClassic(skin) ? COLOR_BLACK : COLOR_TRANSPARENT};
 }
 
-// Lapis Enamel separates deep blue letter faces from the brass controls with
-// a fine pale-gold relief. High Contrast retains its dark foreground ink.
-// Unlike the previous decorative copper, the blue face itself is readable
-// against both normal and recessed central brass surfaces.
 inline constexpr MenuPalette buttonPalette(int value, int skin = MenuTheme::uiSkin,
                                            bool pressed = false) {
-    // Classic Desert's brighter sandy alloy supports lighter copper lettering.
+    // Dune Legacy Classic's brighter sandy alloy supports lighter copper lettering.
     // Body text stays darker for the original FAME backdrop; this palette is
     // only used on textured controls, whose grain has a contrast-safe floor.
-    if(MenuTheme::isClassicDesert(skin))
+    if(MenuTheme::isDesertUISkin(skin))
         return MenuPalette{validatedMenuPalette(value) == 1 ? COLOR_RGB(20,12,0)
                            : pressed ? COLOR_RGB(100,37,0) : COLOR_RGB(116,48,6),
                            COLOR_RGB(255,225,144)};
-    return validatedUISkin(skin) == 1
-        ? MenuPalette{validatedMenuPalette(value) == 1 ? COLOR_RGB(20,12,0)
-                      : pressed ? COLOR_RGB(11,20,82) : COLOR_RGB(18,29,111),
-                      pressed ? COLOR_RGB(255,220,128) : COLOR_RGB(255,235,176)}
-        : menuPalette(value, skin);
+    if(MenuTheme::isClassic(skin) && !validatedMenuPalette(value))
+        return {pressed ? COLOR_WHITE : COLOR_RGB(255,159,83), COLOR_BLACK};
+    return menuPalette(value, skin);
 }
 
 #endif

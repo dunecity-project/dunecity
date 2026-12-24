@@ -30,13 +30,18 @@
 #include <DataTypes.h>
 #include <GUI/TextView.h>
 #include <mod/ModInfo.h>
+#include <misc/DuneCityCampaign.h>
 #include <Network/CustomGamePlayerPolicy.h>
 
 class HouseChoiceMenu : public MenuBase {
 public:
-    /// @a duneCity: the main menu's DuneCity Campaign (Stefan, 2026-11-21): the same choices
-    /// without the connection, maps and mod choices; offline, Atreides, the DuneCity mod.
-    explicit HouseChoiceMenu(bool online = true, bool keepRules = false, bool showLobby = false, bool duneCity = false);
+    enum class CampaignMode { Classic, RazorMissions, DuneCity };
+
+    /// City and Razor Missions campaigns are offline on their dedicated campaign maps.
+    explicit HouseChoiceMenu(bool online = true, bool keepRules = false, bool showLobby = false,
+                             CampaignMode mode = CampaignMode::Classic);
+    HouseChoiceMenu(bool online, bool keepRules, bool showLobby, bool duneCity)
+        : HouseChoiceMenu(online, keepRules, showLobby, duneCity ? CampaignMode::DuneCity : CampaignMode::Classic) {}
     virtual ~HouseChoiceMenu();
 
     void onChildWindowClose(Window* pChildWindow) override;
@@ -53,9 +58,10 @@ public:
     static const std::string& getEnemyClass() { return s_enemyClass; }
     static int getCampaignSkin() { return s_campaignSkin; }
     /// Play the reworked RWRK_ maps (misc/ReworkedCampaign.h) instead of the original missions.
-    static bool isReworkedMaps() { return s_reworkedMaps && !s_duneCityCampaign; }
-    /// Maps: DuneCity - the ten-mission Atreides city campaign (misc/DuneCityCampaign.h).
-    static bool isDuneCityCampaign() { return s_duneCityCampaign; }
+    static bool isReworkedMaps() { return s_reworkedMaps && s_campaignMode == CampaignMode::Classic; }
+    static const DuneCityCampaign::Campaign& cityCampaign() { return DuneCityCampaign::campaigns[s_cityIndex]; }
+    static bool isDuneCityCampaign() { return s_campaignMode == CampaignMode::DuneCity; }
+    static bool isRazorMissionsCampaign() { return s_campaignMode == CampaignMode::RazorMissions; }
     static const SettingsClass::GameOptionsClass& getGameOptions() { return s_currentGameOptions; }
 
 private:
@@ -69,9 +75,10 @@ private:
     void refreshHouseChoices();
     bool reworkedMapsAllowed() const;
     bool duneCityCampaignAllowed() const;
-    /// The DuneCity Campaign screen: the start mission's name and goals for the enemy AI chosen.
+    bool razorMissionsCampaignAllowed() const;
+    /// DuneCity and Razor Missions screens: the start mission's name and goals for the enemy AI chosen.
     void updateMissionDescription();
-    bool showsRemasteredWatermark() const override { return s_reworkedMaps && !duneCityOnly; }
+    bool showsRemasteredWatermark() const override { return s_reworkedMaps && campaignMode == CampaignMode::Classic; }
 
     void onHouseLeft();
     void onHouseRight();
@@ -112,7 +119,9 @@ private:
     TextButton      gameOptionsButton;
 
     bool showLobby;
+    CampaignMode campaignMode;
     bool duneCityOnly; ///< the DuneCity Campaign screen
+    bool razorOnly;    ///< the Razor Missions Campaign screen
     CustomGamePlayerPolicy::HouseRoster houseChoices;
     std::vector<int> reworkedHouses; ///< houses with all 22 reworked missions
     int currentHouseChoiceScrollPos;
@@ -126,7 +135,8 @@ private:
     static std::string s_enemyClass;
     static int s_campaignSkin;
     static bool s_reworkedMaps;
-    static bool s_duneCityCampaign;
+    static CampaignMode s_campaignMode;
+    static int s_cityIndex;
     static SettingsClass::GameOptionsClass s_currentGameOptions;
 };
 

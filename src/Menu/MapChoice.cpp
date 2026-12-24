@@ -135,8 +135,8 @@ MapChoice::MapChoice(int newHouse, const DuneCityConquest& won) : MenuBase() {
     conquest = true;
 
     const std::vector<int> order = conquestOrder();
-    const int mission = std::clamp(won.missionWon, 1, DuneCityCampaign::kMissions);
-    const auto [first, last] = DuneCityCampaign::conquestRange(mission, static_cast<int>(order.size()));
+    const int mission = std::clamp(won.missionWon, 1, won.missionCount);
+    const auto [first, last] = DuneCityCampaign::conquestRange(mission, static_cast<int>(order.size()), won.missionCount);
     conqueredRegions.assign(order.begin(), order.begin() + first);
     newRegions.assign(order.begin() + first, order.begin() + last);
 
@@ -149,11 +149,11 @@ MapChoice::MapChoice(int newHouse, const DuneCityConquest& won) : MenuBase() {
     mapChoiceState = MAPCHOICESTATE_FADEINPLANET;
 
     const std::string houseName = getHouseNameByNumber(static_cast<HOUSETYPE>(house));
-    const std::string title = fmt::sprintf(_("Mission %d of %d won"), mission, DuneCityCampaign::kMissions);
+    const std::string title = fmt::sprintf(_("Mission %d of %d won"), mission, won.missionCount);
     conquestTitle = pFontManager->createTextureWithText(title, getHouseColorRGB(house, 2), 24);
     conquestTitleShadow = pFontManager->createTextureWithText(title, COLOR_RGB(60, 36, 0), 24);
     if(!won.missionName.empty()) msgticker.addMessage(fmt::sprintf(_("%s is won."), won.missionName));
-    if(mission >= DuneCityCampaign::kMissions) conquestClosing = fmt::sprintf(_("Arrakis belongs to House %s."), houseName);
+    if(mission >= won.missionCount) conquestClosing = fmt::sprintf(_("Arrakis belongs to House %s."), houseName);
     else if(!won.nextName.empty()) conquestClosing = fmt::sprintf(_("Next: %s."), won.nextName);
     else conquestClosing = fmt::sprintf(_("Next: mission %d."), mission + 1);
 }

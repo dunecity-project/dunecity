@@ -410,6 +410,18 @@ void HouseStatsWindow::refreshAllocation(const House* house) {
         + fmt::sprintf(" | %s %d | ", _("cycle"), static_cast<int>(snapshot.cycle))
         + (snapshot.learning ? _("measured") : _("opening")));
 
+    const int houseID = house->getHouseID();
+    const auto& trooper = currentGame->objectData.data[Unit_Trooper][houseID];
+    const bool showTrooper = trooper.enabled && trooper.price > 0;
+    UnitMixPolicy::Mix rawVehicleBps{};
+    UnitMixPolicy::Slots allocatedSlots{};
+    for(size_t slot = 0; slot < snapshot.slots.size(); ++slot) {
+        rawVehicleBps[slot] = snapshot.slots[slot].targetBps;
+        allocatedSlots[slot] = snapshot.slots[slot].allocated;
+    }
+    const auto displayShares = UnitMixPolicy::displayArmyShares(
+        rawVehicleBps, allocatedSlots, snapshot.infantryQuotaBps, showTrooper);
+
     for(auto* label : {&allocationNameHeader, &allocationPerformanceHeader, &allocationGoalHeader})
         label->setVisible(true);
     for(size_t slot = 0; slot < snapshot.slots.size(); ++slot) {
@@ -423,24 +435,17 @@ void HouseStatsWindow::refreshAllocation(const House* house) {
             row.performance.setText("-");
             row.goal.setText("-");
         } else {
+            const int goalBps = displayShares.slots[slot];
             row.performance.setText(fmt::sprintf("x%.1f", static_cast<double>(entry.score) / 1000000.0));
-            row.goal.setText(fmt::sprintf("%d.%02d", entry.targetBps / 100, entry.targetBps % 100));
+            row.goal.setText(fmt::sprintf("%d.%02d", goalBps / 100, goalBps % 100));
         }
     }
 
-    // Two types the unit mix does not allocate, each with a row of its own under the ten slots
-    // (Stefan, 2026-11-23: "i can't see the % for troopers or airplanes"). Neither has a goal
-    // share of army value, so the last column holds the number that does govern it and the note
-    // below says which.
-    const int houseID = house->getHouseID();
+    // Troopers are budgeted alongside vehicles as part of the 100% army value share above.
     {
-        // The Trooper is the infantry the house raises beside its vehicles. It is scored as a
-        // slot is (credits destroyed per credit of Troopers lost, one price of prior); its per
-        // cent is the infantry cap, the most of the army's value infantry may be.
         auto& row = allocationRows[kTrooperRow];
-        const auto& trooper = currentGame->objectData.data[Unit_Trooper][houseID];
         row.name.setText(fitText(unitName(Unit_Trooper), kAllocationNameWidth - 4, 11));
-        if(!trooper.enabled || trooper.price <= 0) {
+        if(!showTrooper) {
             row.performance.setText("-");
             row.goal.setText("-");
         } else {
@@ -448,7 +453,7 @@ void HouseStatsWindow::refreshAllocation(const House* house) {
                 house->getCombatReward(Unit_Trooper).total(),
                 int64_t(house->getNumLostItems(Unit_Trooper)) * trooper.price * 1000, trooper.price * 1000);
             row.performance.setText(fmt::sprintf("x%.1f", static_cast<double>(score) / 1000000.0));
-            row.goal.setText(fmt::sprintf("%d.%02d", snapshot.infantryQuotaBps / 100, snapshot.infantryQuotaBps % 100));
+            row.goal.setText(fmt::sprintf("%d.%02d", displayShares.trooperBps / 100, displayShares.trooperBps % 100));
         }
     }
     // The city airplane is scored the same way (the value its bombs and crashes destroyed per
@@ -478,9 +483,8 @@ void HouseStatsWindow::refreshAllocation(const House* house) {
         }
     }
 
-    // Three short lines, so the meaning is stated without a paragraph of text in a narrow column.
-    std::string note = std::string(_("Performance x: score. Goal %: share of army value."))
-        + "\n" + _("Trooper %: infantry cap.") + " ";
+    // Short legend matching the table above.
+    std::string note = std::string(_("Performance x: score. Goal %: share of army value.")) + "\n";
     if(snapshot.antiAirFloorBps > 0)
         note += fmt::sprintf("%s %d.%02d%%", _("Anti-air floor:"),
                              snapshot.antiAirFloorBps / 100, snapshot.antiAirFloorBps % 100);
