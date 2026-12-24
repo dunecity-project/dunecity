@@ -247,14 +247,14 @@ HouseChoiceMenu::HouseChoiceMenu(bool online, bool keepRules, bool showLobby, Ca
 
     if(duneCityOnly || razorOnly) {
         // Dedicated campaign screens show the selected mission's title and goals in place of a mod picker.
-        const int labelY = razorOnly ? 345 : 365;
-        const int descY = razorOnly ? 365 : 385;
-        const int descH = razorOnly ? 84 : 66;
+        const int labelY = razorOnly ? 342 : 365;
+        const int descY = razorOnly ? 360 : 385;
+        const int descH = razorOnly ? 90 : 66;
         missionLabel.setTextFontSize(12);
         missionLabel.setTextColor(COLOR_WHITE);
         missionLabel.setAlignment(Alignment_Left);
         windowWidget.addWidget(&missionLabel, Point(48, labelY), Point(256, 18));
-        missionDescription.setTextFontSize(11);
+        missionDescription.setTextFontSize(razorOnly ? 10 : 11);
         missionDescription.setTextColor(COLOR_WHITE);
         windowWidget.addWidget(&missionDescription, Point(48, descY), Point(256, descH));
     } else {
