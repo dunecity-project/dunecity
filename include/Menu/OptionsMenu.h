@@ -48,6 +48,7 @@ public:
 private:
     void    showPage(int page);
     void    updatePalettePreview();
+    void    updateGraphicsStylePreview();
     void    onChangeOption(bool bInteractive);
     void    onOptionsOK();
     void    onOptionsCancel();
@@ -143,6 +144,9 @@ private:
     HBox        uiSkinHBox;
     DropDownBox uiSkinDropDownBox;
     PictureLabel palettePreview;
+    HBox        graphicsStyleHBox;
+    DropDownBox graphicsStyleDropDownBox;
+    PictureLabel graphicsStylePreview;
 
     HBox        audioHBox;
     Checkbox    playSFXCheckbox;

@@ -49,6 +49,7 @@
 #include <misc/FileSystem.h>
 #include <misc/DisplayVersion.h>
 #include <misc/Scaler.h>
+#include <misc/MegaDriveGraphics.h>
 #include <misc/MenuLayout.h>
 #include <misc/string_util.h>
 #include <misc/exceptions.h>
@@ -725,6 +726,7 @@ void createDefaultConfigFile(const std::string& configfilepath, const std::strin
                                 "Start Menu Mode = 0        # 0 = classic; 1 = enlarged TV/tablet/accessibility layout\n"
                                 "Menu Palette = 0           # 0 = standard skin text; 1 = high contrast\n"
                                 "UI Skin = 0                # 0 = Modern (default); 3 = Classic; 2 = Dune Legacy Classic\n"
+                                "Graphics Style = 0         # 0 = Classic (default); 1 = Mega Drive 16-bit palette\n"
                                 "Fullscreen = true\n"
                                 "FrameLimit = true           # Enable VSync for smooth, tear-free rendering.\n"
                                 "Preferred Zoom Level = 1    # 0 = no zooming, 1 = 2x, 2 = 3x\n"
@@ -1380,6 +1382,7 @@ int main(int argc, char *argv[]) {
             settings.video.cursorVisibility = myINIFile.getIntValue("Video","Cursor Visibility",0);
             settings.video.menuPalette = validatedMenuPalette(myINIFile.getIntValue("Video", "Menu Palette", 0));
             settings.video.uiSkin = validatedUISkin(myINIFile.getIntValue("Video", "UI Skin", uiSkins.front().id));
+            settings.video.graphicsStyle = validatedGraphicsStyle(myINIFile.getIntValue("Video", "Graphics Style", GRAPHICS_STYLE_CLASSIC));
             // Set appearance before asynchronous GFX loading caches any UI.
             MenuTheme::setUISkin(settings.video.uiSkin);
             settings.video.startMenuMode = validatedStartMenuMode(myINIFile.getIntValue("Video", "Start Menu Mode", 0));
@@ -1783,6 +1786,9 @@ int main(int argc, char *argv[]) {
                 pTextManager->loadData();
 
                 palette = LoadPalette_RW(pFileManager->openFile("IBM.PAL").get());
+                if(validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE) {
+                    MegaDriveGraphics::applyToPalette(palette);
+                }
                 loadCustomPalette();
                 applyCustomPaletteRuntimeHouseRamps();
 

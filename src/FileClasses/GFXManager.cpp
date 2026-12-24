@@ -43,6 +43,7 @@
 #include <FileClasses/Icnfile.h>
 #include <FileClasses/Wsafile.h>
 #include <FileClasses/Palfile.h>
+#include <misc/MegaDriveGraphics.h>
 
 #include <Colors.h>
 
@@ -834,6 +835,9 @@ GFXManager::GFXManager() {
     try {
         if(pFileManager->exists("IBM.PAL")) {
             ibmPalette = LoadPalette_RW(pFileManager->openFile("IBM.PAL").get());
+            if(validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE) {
+                MegaDriveGraphics::applyToPalette(ibmPalette);
+            }
             ibmPaletteLoaded = true;
         }
         SDL_Log("GFXManager: ibmPalette loaded (%d colors, source=%s)",
