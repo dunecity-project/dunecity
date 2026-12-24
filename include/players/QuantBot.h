@@ -1445,10 +1445,15 @@ private:
     /// is enabled, priced and has a builder, its tech level is at most \a tech, and its builder
     /// and every prerequisite structure can be obtained at \a tech (ObjectData, recursively).
     UnitMixPolicy::Slots fieldableMixSlots(int tech = -1) const;
+    /// Outside the city game, a mod whose refineries cost well above Dune II's 400 (Razor: 1,000, like its
+    /// wind traps). Its economy, opening and tech rules are its own; every other mod keeps the stock ones.
+    bool costlyEconomy() const;
+    /// Construction Yard upgrade level that sells Rocket Turrets.
+    int rocketYardLevel() const;
     /// Whether this house can get \a item (a structure) at \a tech: enabled, priced, within the tech
     /// level, and its builder and every prerequisite structure obtainable too.
     bool structureObtainable(int item, int tech) const;
-    /// A house outside the city game that has no Heavy Factory and cannot get one at its tech level
+    /// A costlyEconomy() house that has no Heavy Factory and cannot get one at its tech level
     /// (early missions): light vehicles and infantry are its whole army, refineries and the Light
     /// Factory its only source of harvesters.
     bool lightWarfareHouse() const;
@@ -3034,14 +3039,20 @@ private:
     bool rushThirdRefineryActive(const BuildPass& pass) const;
     bool rushThirdRefineryHold(const BuildPass& pass) const;
     bool rushThirdRefineryInteriorSite(Uint32 item) const;
-    /// Whether \a item, a refinery, may stand away from the sand. Outside the city game any house may
+    /// Whether \a item, a refinery, may stand away from the sand. With a costlyEconomy() any house may
     /// once no site by the sand is left: a base on a rock plateau earned from one refinery for ever.
     bool refineryInteriorSiteAllowed(Uint32 item) const;
-    /// Outside the city game: four refineries stand and no Light or Heavy Factory yet, though the
-    /// house can get and place one. A refinery's free harvester outbid the factory for ever.
-    bool factoryBeforeRefineries(const BuildPass& pass);
-    /// More than three harvesters to a refinery outside the city game, and room for another one.
-    bool refineryShortage(const BuildPass& pass);
+    /// costlyEconomy(): light vehicles are behind their share of the unit mix and there is money for one factory only.
+    bool lightVehiclesFirst(const BuildPass& pass) const;
+    /// costlyEconomy(): the base in order - two refineries, wind trap, Light Factory, harvesters, Heavy
+    /// Factory, then refineries, Radar, Repair Yard and Hi-Tech as the army grows. Light vehicles used to
+    /// eat every credit above 700, so the 1,000-credit Heavy Factory was never affordable.
+    void planCostlyOpening(BuildPass& pass);
+    void chooseYardCostlyOpening(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn);
+    /// Opening refineries and wind traps go on bare rock: the engine repairs a building of more than 512
+    /// hit points for free, and their concrete left the house a few credits short of its next building,
+    /// which then waited 7,000 cycles for the first harvest.
+    bool costlyOpeningBare(Uint32 item) const;
     bool rushTransportDelayActive(int completedArmyValue) const;
     bool rushOpeningActive(int completedArmyValue) const;
     bool rushStartKitAllowsOpening() const;

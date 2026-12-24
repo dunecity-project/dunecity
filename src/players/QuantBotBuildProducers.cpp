@@ -1356,13 +1356,6 @@ void QuantBot::reserveBuilderCash(BuildPass& pass, BuilderTurn& turn) {
             && producer != Structure_HeavyFactory && producer != Structure_Barracks
             && producer != Structure_WOR)))
         protectedCash = std::max(protectedCash, campaignRefineryReplacementCost(pass));
-    // Bays for a queueing fleet (> 3 harvesters per refinery) come before more units or extra
-    // carryalls, unless the base is actively under attack with multiple bays already standing.
-    if (producer != Structure_ConstructionYard && !turn.transportProducer && refineryShortage(pass)
-        && (pass.itemCount[Structure_Refinery] <= 1
-            || (!pass.defendingEconomy && !pass.vanillaFfaThreatProduction))
-        && (!pass.militaryEmergency || pass.militaryValue >= 1000))
-        protectedCash = std::max(protectedCash, buildingCapitalCost(pass, Structure_Refinery));
     // Optional capital ownership must not let another army producer consume
     // the replacement wallet; live emergencies make this floor inactive.
     if (producer != Structure_ConstructionYard
@@ -1383,6 +1376,12 @@ void QuantBot::reserveBuilderCash(BuildPass& pass, BuilderTurn& turn) {
         protectedCash = std::max(protectedCash, pass.economyFirstHold);
     if (producer != Structure_ConstructionYard && pass.parallelYardsHold > 0)
         protectedCash = std::max(protectedCash, pass.parallelYardsHold);
+    // The opening's harvesters come first, its next building second, everything else after both.
+    if (producer == Structure_ConstructionYard && pass.costlyStep != NONE_ID) protectedCash = 0;
+    else if (pass.costlyReserve > 0) {
+        const bool worker = producer == Structure_LightFactory && pass.itemCount[Unit_Harvester] < pass.costlyWorkers;
+        protectedCash = worker ? 0 : std::max(protectedCash, pass.costlyReserve);
+    }
     turn.reserve.reserved = pass.money - QuantBotBuildPolicy::spendableCredits(pass.money,protectedCash);
     pass.money -= turn.reserve.reserved;
 }
@@ -1559,7 +1558,8 @@ void QuantBot::buildLightFactory(BuildPass& pass, BuilderTurn& turn) {
     // Only the Razor mod's Moto-Factory offers harvesters. Two per refinery come first; a third
     // waits until a small defending force stands, and past three they only queue. Once every
     // refinery has a worker, do not idle the factory waiting on 500 credits while a light army can build.
-    const int lightHarvesterCap = (pass.militaryValue >= 2500 ? 3 : 2) * pass.itemCount[Structure_Refinery];
+    const int lightHarvesterCap = std::max((pass.militaryValue >= 2500 ? 3 : 2) * pass.itemCount[Structure_Refinery],
+        pass.costlyWorkers);
     if (pass.itemCount[Unit_Harvester] < std::min(pass.spiceHarvesterTarget, lightHarvesterCap)
         && getAIRefineryBays() > 0
         && !turn.pBuilder->isUpgrading() && turn.pBuilder->getProductionQueueSize() == 0
@@ -1569,7 +1569,7 @@ void QuantBot::buildLightFactory(BuildPass& pass, BuilderTurn& turn) {
             ++pass.itemCount[Unit_Harvester];
             return;
         }
-        if (pass.itemCount[Unit_Harvester] < pass.itemCount[Structure_Refinery]) return;
+        if (pass.itemCount[Unit_Harvester] < std::max(pass.itemCount[Structure_Refinery], pass.costlyWorkers)) return;
     }
     // A finite opening raid, not a permanent light-unit composition.
     if (duelOpeningPlan() == 2 && pass.lightVehicleCount < 4
@@ -1592,6 +1592,7 @@ void QuantBot::buildLightFactory(BuildPass& pass, BuilderTurn& turn) {
     if (!turn.pBuilder->isUpgrading()
         && pass.money > (pass.vanillaBoomArmy || (pass.techSavings && pass.militaryEmergency) ? 0
             : (turn.campaignLightWorkingCash || pass.vanillaFfaLightWorkingCash || pass.lightWarfare) ? 0
+            : costlyEconomy() ? data[Unit_Quad][houseID].price
             : pass.citySimEnabled ? 500 : 700)
         && turn.pBuilder->getProductionQueueSize() < 1
         && turn.pBuilder->getBuildListSize() > 0
@@ -1952,6 +1953,14 @@ void QuantBot::buildHighTechFactory(BuildPass& pass, BuilderTurn& turn) {
     }
 }
 
+bool QuantBot::lightVehiclesFirst(const BuildPass& pass) const {
+    // The Heavy Factory used to take every credit first, so Razor armies were all Tanks whatever the mix said.
+    return costlyEconomy() && getHouse()->getNumItems(Structure_LightFactory) > 0
+        && pass.money < 2 * currentGame->objectData.data[Unit_Tank][getHouse()->getHouseID()].price
+        && int64_t(pass.lightVehicleValue) * 10000
+            < int64_t(pass.militaryValue - pass.infantryValue) * pass.lightVehicleBps;
+}
+
 void QuantBot::buildHeavyFactory(BuildPass& pass, BuilderTurn& turn) {
     int houseID = ModManager::instance().isTornieFamilyContentActive()
         ? turn.pBuilder->getTechnologyHouseID() : getHouse()->getHouseID();
@@ -2147,6 +2156,7 @@ void QuantBot::buildHeavyFactory(BuildPass& pass, BuilderTurn& turn) {
         // Starports stock only standard types, so a mod's own vehicles need the factory at a normal bank balance.
         else if (pass.money > (pass.vanillaBoomArmy || pass.techSavings ? 0 : pass.citySimEnabled || pass.vanillaEconomy
                 || ModManager::instance().usesExtendedUnits() ? 500 : 2000)
+            && !lightVehiclesFirst(pass)
             && pass.militaryValue < pass.militaryBudget && !getHouse()->isGroundUnitLimitReached()) {
             // Every heavy mix slot is a candidate with its own learned share and
             // committed value - each special its own slot since 9868, so a house

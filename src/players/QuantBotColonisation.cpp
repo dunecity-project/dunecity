@@ -869,7 +869,7 @@ Coord QuantBot::findOpeningShoreLocation(const MCV* mcv, bool avoidBlockedOrigin
     // A tiny rock islet fits a refinery and a windtrap, then strands the base with no room for
     // factories. When a first yard starts on one, prefer a nearby plateau with room for a real base.
     constexpr int kOpeningPlateauTiles = 60;
-    const bool firstYard = getHouse()->getNumItems(Structure_ConstructionYard) == 0;
+    const bool firstYard = costlyEconomy() && getHouse()->getNumItems(Structure_ConstructionYard) == 0;
     Coord chosen = Coord::Invalid(), fallback = Coord::Invalid();
     int nearest = -1, chosenSpice = -1;
     for (const Coord at : geometry.sites) {
@@ -1197,7 +1197,7 @@ bool QuantBot::mcvSiteRulesAllow(const MCV* pMCV, bool expansion) {
         if (openingNeedsRefineryShore()) {
             if (!openingRefineryReachable(at)) return false;
             constexpr int kOpeningPlateauTiles = 60;
-            if (firstYard && rockFormationBuildTiles(at, kOpeningPlateauTiles) < kOpeningPlateauTiles) {
+            if (firstYard && costlyEconomy() && rockFormationBuildTiles(at, kOpeningPlateauTiles) < kOpeningPlateauTiles) {
                 const Coord roomy = const_cast<QuantBot*>(this)->findOpeningShoreLocation(pMCV, false);
                 if (roomy.isValid() && rockFormationBuildTiles(roomy, kOpeningPlateauTiles) >= kOpeningPlateauTiles)
                     return false;

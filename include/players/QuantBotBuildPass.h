@@ -145,6 +145,9 @@ struct QuantBot::BuildPass {
     int clearanceCommitmentShortfall{};
     int economyReserve{};
     bool lightWarfare{}; ///< lightWarfareHouse(): no Heavy Factory to save for
+    Uint32 costlyStep{NONE_ID};  ///< planCostlyOpening(): the base's next building, NONE_ID once it stands
+    int costlyReserve{};         ///< what unit factories leave in the bank for costlyStep
+    int costlyWorkers{};         ///< harvesters the opening buys before costlyStep
     int civWarsResearchReserve{};
 
     // planCityState()

@@ -355,15 +355,17 @@ bool QuantBot::buildCustomYard(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
         yardTurn.itemID = NONE_ID;
         yardTurn.structureRule = boomAdmitted ? "technology_plan_hold" : "vanilla_boom_hold";
         yardTurn.crimeServiceSite = Coord::Invalid();
-        yardTurn.unfundedHold = true;
+        yardTurn.unfundedHold = costlyEconomy();
         yardTurn.skipRemainingStructureLogic = yardTurn.serviceSavingHold = false;
         turn.installmentProject = NONE_ID;
         turn.installmentProjectStartBudget = 0;
     };
+    if (pass.itemCount[Structure_HeavyFactory] == 0) chooseYardCostlyOpening(pass, turn, yardTurn);
     chooseYardAirDefence(pass, turn, yardTurn);
     releaseUnfundedChoice();
     chooseYardEssentials(pass, turn, yardTurn);
     releaseUnfundedChoice();
+    chooseYardCostlyOpening(pass, turn, yardTurn);
     if (pass.vanillaCoreDefence.active) {
         // VanillaCoreDefence (default off): live-threat cover after power recovery and
         // the essentials, ahead of optional growth. Off or out of scope it never runs.
@@ -571,19 +573,6 @@ bool QuantBot::buildCustomYard(BuildPass& pass, BuilderTurn& turn, YardTurn& yar
             yardTurn.structureRule = yardTurn.itemID == NONE_ID
                 ? "save_campaign_refinery_replacement" : "campaign_refinery_replacement";
         }
-    }
-    // More than three harvesters queueing per refinery: hold the yard until a new bay is funded
-    // instead of spending the savings on spare concrete or optional structures.
-    if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic && getHouse()->hasPower()
-        && refineryShortage(pass)
-        && (pass.itemCount[Structure_Refinery] <= 1 || !pass.defendingEconomy)
-        && campaignAvailableToBuild(turn.pBuilder, Structure_Refinery)) {
-        const int cost = buildingCapitalCost(pass, Structure_Refinery);
-        yardTurn.skipRemainingStructureLogic = true;
-        yardTurn.itemID = pass.money >= cost ? Structure_Refinery : NONE_ID;
-        yardTurn.serviceSavingHold = yardTurn.itemID == NONE_ID;
-        yardTurn.structureRule = yardTurn.itemID == NONE_ID
-            ? "save_refinery_shortage" : "refinery_shortage";
     }
     // A campaign's small starting army needs replacements before the
     // economy can compound. The normal refinery/starport ladders otherwise
@@ -927,17 +916,17 @@ void QuantBot::chooseYardAirDefence(BuildPass& pass, BuilderTurn& turn, YardTurn
     // An enemy wing seen elsewhere on the map is a plan, not a
     // present loss: it buys the baseline emplacements and its own
     // prerequisites, then waits behind the production core.
+    const bool costly = costlyEconomy();
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && (!pass.vanillaBoomArmy || pass.airEngaged)
         && yardTurn.counterAirTurrets > 0
         && pass.routineRocketsAllowed
-        && data[Structure_RocketTurret][houseID].enabled
-        && data[Structure_RocketTurret][houseID].techLevel <= getHouse()->getTechLevel()
+        && (!costly || (data[Structure_RocketTurret][houseID].enabled
+            && data[Structure_RocketTurret][houseID].techLevel <= getHouse()->getTechLevel()))
         && pass.itemCount[Structure_RocketTurret] < yardTurn.activeRocketTurretGoal) {
-        const int rocketUpgrade = data[Structure_RocketTurret][houseID].upgradeLevel;
+        const int rocketUpgrade = rocketYardLevel();
 
-        if (turn.pBuilder->getCurrentUpgradeLevel() < rocketUpgrade
-            && turn.pBuilder->getMaxUpgradeLevel() >= rocketUpgrade) {
+        if (turn.pBuilder->getCurrentUpgradeLevel() < rocketUpgrade) {
             if (!vanillaBoomUpgradeAdmitted(pass, turn.pBuilder)) return;
             if (turn.pBuilder->getHealth() < turn.pBuilder->getMaxHealth() && !turn.pBuilder->isRepairing()) {
                 doRepair(turn.pBuilder);
@@ -946,7 +935,15 @@ void QuantBot::chooseYardAirDefence(BuildPass& pass, BuilderTurn& turn, YardTurn
                 upgradeWithLogging(pass, turn, __LINE__);
                 logDebug("COUNTER-ORNITHOPTER: Upgrading CY (level %d -> %d)", turn.pBuilder->getCurrentUpgradeLevel(), turn.pBuilder->getCurrentUpgradeLevel() + 1);
             }
-        } else if (!campaignAvailableToBuild(turn.pBuilder, Structure_RocketTurret)) {
+        } else if (!costly && pass.itemCount[Structure_WindTrap] == 0
+            && !powerGenerationPending(pass) && campaignAvailableToBuild(turn.pBuilder,Structure_WindTrap)) {
+            yardTurn.itemID = Structure_WindTrap; yardTurn.structureRule = "power";
+            logDebug("COUNTER-ORNITHOPTER: Building windtrap prerequisite (enemy ornis: %d)", yardTurn.maxEnemyOrnithopters);
+        } else if (!costly && pass.itemCount[Structure_Radar] == 0
+            && campaignAvailableToBuild(turn.pBuilder,Structure_Radar) && getHouse()->hasPower()) {
+            yardTurn.itemID = Structure_Radar; yardTurn.structureRule = "radar_prerequisite";
+            logDebug("COUNTER-ORNITHOPTER: Building radar prerequisite (enemy ornis: %d)", yardTurn.maxEnemyOrnithopters);
+        } else if (costly && !campaignAvailableToBuild(turn.pBuilder, Structure_RocketTurret)) {
             Uint32 step = Structure_RocketTurret;
             for (int depth = 0; depth < Structure_LastID && step != NONE_ID; ++depth) {
                 if (step != Structure_RocketTurret && pass.itemCount[step] > getHouse()->getNumItems(step)) {
@@ -995,7 +992,7 @@ void QuantBot::chooseYardAirDefence(BuildPass& pass, BuilderTurn& turn, YardTurn
             && hasPowerBufferForTurret(pass)
             && findEffectiveTurretPlaceLocation(Structure_RocketTurret).isValid()) {
             const int cost = buildingCapitalCost(pass, Structure_RocketTurret);
-            if (pass.money >= cost) {
+            if (!costly || pass.money >= cost) {
                 yardTurn.itemID = Structure_RocketTurret; yardTurn.structureRule = "rocket_defense";
                 logDebug("COUNTER-ORNITHOPTER: Building rocket turret (enemy ornis: %d, target turrets: %d)", yardTurn.maxEnemyOrnithopters, yardTurn.activeRocketTurretGoal);
             } else if (pass.antiAirReserve > 0) {
@@ -1085,7 +1082,7 @@ void QuantBot::planTurretClusters(BuildPass& pass) {
     const BuilderBase* upgradable = nullptr;
     const BuilderBase* gunYard = nullptr;
     if (!reason) {
-        const int rocketUpgrade = currentGame->objectData.data[Structure_RocketTurret][getHouse()->getHouseID()].upgradeLevel;
+        const int rocketUpgrade = rocketYardLevel();
         for (const auto* structure : getStructureList()) {
             if (structure->getOwner() != getHouse() || structure->getHealth() <= 0
                 || structure->getItemID() != Structure_ConstructionYard) continue;
@@ -1095,8 +1092,7 @@ void QuantBot::planTurretClusters(BuildPass& pass) {
                 break;
             }
             // Only an upgrade the yard is actually allowed now (the tech level caps it).
-            if (!upgradable && yard->getCurrentUpgradeLevel() < rocketUpgrade
-                && yard->getMaxUpgradeLevel() >= rocketUpgrade && yard->isAllowedToUpgrade() && !yard->isUpgrading())
+            if (!upgradable && yard->getCurrentUpgradeLevel() < rocketUpgrade && yard->isAllowedToUpgrade() && !yard->isUpgrading())
                 upgradable = yard;
             if (!gunYard && campaignAvailableToBuild(yard, Structure_GunTurret)) gunYard = yard;
         }
@@ -1151,7 +1147,7 @@ void QuantBot::planPalaceTurrets(BuildPass& pass) {
     const char* reason = unguarded == 0 ? "goal_met" : nullptr;
     Uint32 item = NONE_ID;
     if (!reason) {
-        const int rocketUpgrade = currentGame->objectData.data[Structure_RocketTurret][getHouse()->getHouseID()].upgradeLevel;
+        const int rocketUpgrade = rocketYardLevel();
         for (const auto* structure : getStructureList()) {
             if (structure->getOwner() != getHouse() || structure->getHealth() <= 0
                 || structure->getItemID() != Structure_ConstructionYard) continue;
@@ -1482,7 +1478,7 @@ void QuantBot::chooseYardTurretCluster(BuildPass& pass, BuilderTurn& turn, YardT
     const bool rocket = item == Structure_RocketTurret;
     const auto& data = currentGame->objectData.data;
     const int houseID = getHouse()->getHouseID();
-    const int rocketUpgrade = data[Structure_RocketTurret][houseID].upgradeLevel;
+    const int rocketUpgrade = rocketYardLevel();
     if (pass.turretClusterSite.isInvalid() || item == NONE_ID || pass.orderedThisTick.count(item)
         || (rocket && turn.pBuilder->getCurrentUpgradeLevel() < rocketUpgrade)
         || !campaignAvailableToBuild(turn.pBuilder, item)) return;
@@ -1687,6 +1683,24 @@ void QuantBot::chooseYardEconomyProject(BuildPass& pass, BuilderTurn& turn, Yard
         .set("money", pass.money).set("spare_only", pass.economyProjectSpareOnly)
         .set("wind_traps", getHouse()->getNumItems(Structure_WindTrap))
         .set("palaces", pass.itemCount[Structure_Palace]));
+}
+
+void QuantBot::chooseYardCostlyOpening(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn) {
+    if (pass.costlyStep == NONE_ID || yardTurn.itemID != NONE_ID || yardTurn.skipRemainingStructureLogic) return;
+    // One yard walks the ladder; its step, funded or still being saved for, owns the slot.
+    yardTurn.skipRemainingStructureLogic = true;
+    const bool workersFirst = pass.itemCount[Unit_Harvester] < pass.costlyWorkers;
+    if (!workersFirst && campaignAvailableToBuild(turn.pBuilder, pass.costlyStep)
+        && pass.money * 10 >= buildingCapitalCost(pass, pass.costlyStep) * 9) {
+        // The engine charges as it builds; the last tenth arrives meanwhile.
+        yardTurn.itemID = pass.costlyStep;
+        turn.installmentProject = pass.costlyStep;
+        turn.installmentProjectStartBudget = 0;
+        yardTurn.structureRule = "costly_opening";
+    } else {
+        yardTurn.serviceSavingHold = true;
+        yardTurn.structureRule = workersFirst ? "costly_opening_workers" : "save_costly_opening";
+    }
 }
 
 void QuantBot::chooseYardEssentials(BuildPass& pass, BuilderTurn& turn, YardTurn& yardTurn) {
@@ -2194,7 +2208,7 @@ void QuantBot::chooseYardCoreEconomy(BuildPass& pass, BuilderTurn& turn, YardTur
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && !cityBootstrapNeeded(pass)
         && pass.starportMarketAvailable && !pass.fundedFactoryOpening
-        && !expensiveStarportOpening && !factoryBeforeRefineries(pass)
+        && !expensiveStarportOpening
         && data[Structure_StarPort][houseID].enabled
         && getHouse()->getTechLevel() >= data[Structure_StarPort][houseID].techLevel) {
         Uint32 step = NONE_ID;
@@ -2627,7 +2641,6 @@ void QuantBot::chooseYardServicesAndRefineries(BuildPass& pass, BuilderTurn& tur
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && !yardTurn.isCitySim
         && !yardTurn.lowSpiceEconomy
-        && !factoryBeforeRefineries(pass)
         && pass.itemCount[Structure_Refinery] < (pass.vanillaEconomy
             ? QuantBotBuildPolicy::desiredSpiceRefineries(pass.spiceHarvesterTarget, pass.itemCount[Unit_Harvester])
                 + style().extraRefineries
@@ -2642,7 +2655,6 @@ void QuantBot::chooseYardServicesAndRefineries(BuildPass& pass, BuilderTurn& tur
         && !yardTurn.isCitySim
         && !yardTurn.lowSpiceEconomy
         && gameMode != GameMode::Campaign
-        && !factoryBeforeRefineries(pass)
         && pass.itemCount[Structure_Refinery] < 4
         && campaignAvailableToBuild(turn.pBuilder,Structure_Refinery)
         && pass.money < 2000
@@ -2865,7 +2877,6 @@ void QuantBot::chooseYardProductionLanes(BuildPass& pass, BuilderTurn& turn, Yar
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && yardTurn.cityIncomeReady
         && !pass.vanillaFfaStarportDeferred
-        && !factoryBeforeRefineries(pass)
         && (!luxuryStarport || (pass.itemCount[Structure_HeavyFactory] > 0
             && pass.money >= data[Structure_StarPort][houseID].price))
         && pass.itemCount[Structure_StarPort] == 0
@@ -2875,12 +2886,9 @@ void QuantBot::chooseYardProductionLanes(BuildPass& pass, BuilderTurn& turn, Yar
         && pass.starportMarketAvailable) {
         yardTurn.itemID = Structure_StarPort; yardTurn.structureRule = "starport_supply";
     }
-    // 6. Radar (when a house is building its first factory before extra refineries,
-    // let Light Factory come before Radar if Radar is not a prerequisite of Light Factory).
+    // 6. Radar
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && yardTurn.cityIncomeReady
-        && !(factoryBeforeRefineries(pass) && pass.itemCount[Structure_LightFactory] == 0
-            && campaignAvailableToBuild(turn.pBuilder, Structure_LightFactory))
         && pass.itemCount[Structure_Radar] == 0
         && campaignAvailableToBuild(turn.pBuilder,Structure_Radar)
         && pass.money > 500) {
@@ -2891,7 +2899,7 @@ void QuantBot::chooseYardProductionLanes(BuildPass& pass, BuilderTurn& turn, Yar
         && yardTurn.cityIncomeReady
         && pass.itemCount[Structure_LightFactory] == 0
         && campaignAvailableToBuild(turn.pBuilder,Structure_LightFactory)
-        && pass.money >= std::min(501, data[Structure_LightFactory][houseID].price)) {
+        && pass.money >= (costlyEconomy() ? data[Structure_LightFactory][houseID].price : 501)) {
         yardTurn.itemID = Structure_LightFactory; yardTurn.structureRule = "light_production";
     }
 }
@@ -2902,7 +2910,7 @@ void QuantBot::chooseYardMilitaryInfrastructure(BuildPass& pass, BuilderTurn& tu
     // Custom vanilla invests in vehicle production; retain infantry
     // infrastructure for campaign and other-mod build policies.
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic && !yardTurn.isCitySim
-        && (!(pass.vanillaEconomy && gameMode == GameMode::Custom) || infantryStrategy() || pass.lightWarfare)
+        && (!(pass.vanillaEconomy && gameMode == GameMode::Custom) || infantryStrategy() || pass.lightWarfare || costlyEconomy())
         && pass.itemCount[Structure_Barracks] == 0
         && campaignAvailableToBuild(turn.pBuilder,Structure_Barracks)
         && pass.money > 400) {
@@ -2918,7 +2926,7 @@ void QuantBot::chooseYardMilitaryInfrastructure(BuildPass& pass, BuilderTurn& tu
     // founding at all.
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && !pass.trooperSupport
-        && (!(pass.vanillaEconomy && gameMode == GameMode::Custom) || infantryStrategy() || pass.lightWarfare)
+        && (!(pass.vanillaEconomy && gameMode == GameMode::Custom) || infantryStrategy() || pass.lightWarfare || costlyEconomy())
         && (!yardTurn.isCitySim || (pass.cityAntiAirInfantryDemand && troopContentExists(pass, turn.pBuilder)
             && !openingWorkersNeeded(pass)
             && int64_t(pass.money) >= data[Structure_WOR][houseID].price + pass.cityWorCashReserve))
@@ -2942,10 +2950,9 @@ void QuantBot::chooseYardMilitaryInfrastructure(BuildPass& pass, BuilderTurn& tu
     // 8a. Upgrade CY for rocket turrets (mod's own Rocket-Turret upgrade level)
     //     City sim: upgrade early (no repair yard needed) so turrets protect the colony
     //     Non-city: requires repair yard + starport/heavy factory
-    const int rocketUpgrade = data[Structure_RocketTurret][houseID].upgradeLevel;
+    const int rocketUpgrade = rocketYardLevel();
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic
         && turn.pBuilder->getCurrentUpgradeLevel() < rocketUpgrade
-        && turn.pBuilder->getMaxUpgradeLevel() >= rocketUpgrade
         && (!yardTurn.isCitySim || (!openingWorkersNeeded(pass)
             && pass.money >= turn.pBuilder->getUpgradeCost() + data[Structure_ZoneResidential][houseID].price))
         && !turn.pBuilder->isUpgrading()
@@ -3199,7 +3206,6 @@ void QuantBot::chooseYardTechAndExpansion(BuildPass& pass, BuilderTurn& turn, Ya
     // 13. Vanilla refinery ratio. City mode compares capacity and tax returns.
     if (yardTurn.itemID == NONE_ID && !yardTurn.skipRemainingStructureLogic && !yardTurn.isCitySim
             && !yardTurn.lowSpiceEconomy
-            && !factoryBeforeRefineries(pass)
             && ((pass.itemCount[Structure_Refinery] * 3.5_fix < pass.itemCount[Unit_Harvester])
         || (currentGame && getHouse()->getTechLevel() < 4))
             && campaignAvailableToBuild(turn.pBuilder,Structure_Refinery)
@@ -3339,7 +3345,7 @@ void QuantBot::chooseYardCivicAndDefence(BuildPass& pass, BuilderTurn& turn, Yar
             pass.orderedThisTick.count(Structure_RocketTurret) ? 1 : 0)
         && RocketTurretPolicy::proactiveCoverageTurn(pass.airEngaged, pass.uncoveredCoreAssets,
             nonServiceConstructionOrders)
-        && turn.pBuilder->getCurrentUpgradeLevel() >= data[Structure_RocketTurret][houseID].upgradeLevel
+        && turn.pBuilder->getCurrentUpgradeLevel() >= rocketYardLevel()
         && hasPowerBufferForTurret(pass)
         && campaignAvailableToBuild(turn.pBuilder,Structure_RocketTurret)
         && pass.money >= pass.economyReserve + data[Structure_RocketTurret][houseID].price
@@ -3591,7 +3597,7 @@ void QuantBot::vetYardChoice(BuildPass& pass, BuilderTurn& turn, YardTurn& yardT
             .set("rule", yardTurn.structureRule).set("reason", "committed_cash")
             .set("spendable", pass.money).set("queued_production_cost", pass.queuedProductionCost));
         yardTurn.itemID = NONE_ID;
-        yardTurn.unfundedHold = true;
+        yardTurn.unfundedHold = costlyEconomy();
     }
     // Paid imports must still be delivered. If they fill the last slots,
     // wait before adding a refinery that could spawn another worker first.

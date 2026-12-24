@@ -62,6 +62,15 @@ const QuantBot::PlayStyle& QuantBot::style() const {
     return autonomousCustomArmy() ? playStyle : inert;
 }
 
+bool QuantBot::costlyEconomy() const {
+    return currentGame && !currentGame->isCitySimEnabled()
+        && currentGame->objectData.data[Structure_Refinery][getHouse()->getHouseID()].price >= 600;
+}
+
+int QuantBot::rocketYardLevel() const {
+    return costlyEconomy() ? currentGame->objectData.data[Structure_RocketTurret][getHouse()->getHouseID()].upgradeLevel : 2;
+}
+
 bool QuantBot::structureObtainable(int item, int tech) const {
     const auto& data = currentGame->objectData.data;
     const int houseID = getHouse()->getHouseID();
@@ -83,7 +92,7 @@ bool QuantBot::structureObtainable(int item, int tech) const {
 }
 
 bool QuantBot::lightWarfareHouse() const {
-    return currentGame && !currentGame->isCitySimEnabled() && getHouse()->getNumItems(Structure_HeavyFactory) == 0
+    return costlyEconomy() && getHouse()->getNumItems(Structure_HeavyFactory) == 0
         && !structureObtainable(Structure_HeavyFactory, getHouse()->getTechLevel());
 }
 

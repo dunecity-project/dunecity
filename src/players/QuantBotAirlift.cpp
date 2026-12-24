@@ -148,6 +148,9 @@ bool QuantBot::airliftable(const UnitBase* unit) const {
 bool QuantBot::airliftHarvesterDropActive() const {
     const auto& force = botConfig().force;
     if (!force.airliftHarvesterDrop || gameMode != GameMode::Custom) return false;
+    // Razor: 33 seconds into the game every bot flew its only tank to a rival's harvesters. The rivals
+    // did the same, no income was left on the map and nobody built a base. An army comes first.
+    if (costlyEconomy() && ownGroundArmyValue() < 5000) return false;
     if (force.airliftHarvesterDropEverywhere) return true;
     // The default's scope is where the raid was measured to win (docs/formations.md, "Mass
     // Carryall manoeuvres", rounds 7 to 9): vanilla Construction Yard starts, 1v1 Hard +0.54 and

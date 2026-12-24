@@ -477,16 +477,16 @@ int runDuneCityCampaignProbe() {
                     "Razor Harkonnen 4 helper stranded on the tiny islet instead of building two refineries");
             finish(game);
         }
-        // Guard rail: Razor custom skirmish Brutal builds Refinery #2 before Silo, builds factories
-        // and combat units instead of stalling for the 5,000-credit Starport, and counters enemy
-        // ornithopters by unlocking Hi-Tech Factory and placing Rocket Turrets without CY upgrades.
+        // Guard rail: four Brutal houses with 2,000 credits on a 128x128 Razor skirmish each build a base
+        // (Refinery #2 before a Silo, a Heavy Factory by 45,000 cycles, then a growing base and army), and
+        // the first one counters enemy ornithopters with a Hi-Tech Factory and Rocket Turrets.
         {
             SkirmishGenerator::Params params;
             params.multiplayer = true;
-            params.starts = 2;
+            params.starts = 4;
             params.mod = "Razor";
             params.mode = RandomSkirmish::modeForMod(params.mod);
-            params.mapSize = 96;
+            params.mapSize = 128;
             params.startSide = SkirmishGenerator::Side{"", SkirmishGenerator::BaseSize::None, 0, 0};
             params.seed = 7301;
             params.techLevel = 9;
@@ -495,13 +495,13 @@ int runDuneCityCampaignProbe() {
             const auto gen = SkirmishGenerator::generate(params, RandomSkirmish::loadCatalogue(params.mode));
             GameInitSettings init(gen.name, gen.ini, true, razorOptions);
             init.randomSeed = 7301;
-            GameInitSettings::HouseInfo h1(HOUSE_ORDOS, 1);
-            h1.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
-            h1.addPlayerInfo({"Ordos", "qBotBrutal"});
-            GameInitSettings::HouseInfo h2(HOUSE_SARDAUKAR, 2);
-            h2.addPlayerInfo({"Sardaukar", "qBotBrutal"});
-            init.addHouseInfo(h1);
-            init.addHouseInfo(h2);
+            const std::vector<HOUSETYPE> houses{HOUSE_ORDOS, HOUSE_SARDAUKAR, HOUSE_HARKONNEN, HOUSE_ATREIDES};
+            for(size_t i = 0; i < houses.size(); ++i) {
+                GameInitSettings::HouseInfo info(houses[i], int(i) + 1);
+                if(i == 0) info.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+                info.addPlayerInfo({"Brutal " + std::to_string(i + 1), "qBotBrutal"});
+                init.addHouseInfo(info);
+            }
             auto game = std::make_unique<Game>();
             currentGame = game.get();
             game->bReplay = true;
@@ -515,18 +515,23 @@ int runDuneCityCampaignProbe() {
             for(int step = 0; step < 65000 && !game->hasFinished(); ++step) {
                 game->updateGameState();
                 if((step + 1) % 250 == 0) {
-                    for(HOUSETYPE h : {HOUSE_ORDOS, HOUSE_SARDAUKAR}) {
+                    for(HOUSETYPE h : houses) {
                         const House* house = game->getHouse(h);
+                        const std::string counts = " (house " + std::to_string(h) + ": " + std::to_string(house->getNumItems(Structure_LightFactory))
+                            + " Light, " + std::to_string(house->getNumItems(Structure_HeavyFactory)) + " Heavy Factory, "
+                            + std::to_string(house->getNumItems(Structure_Refinery)) + " Refineries, " + std::to_string(house->getNumItems(Unit_Harvester))
+                            + " Harvesters, " + std::to_string(house->getNumStructures()) + " buildings, " + std::to_string(house->getNumBuiltUnits()) + " units built)";
                         require(!(house->getNumItems(Structure_Silo) > 0 && house->getNumItems(Structure_Refinery) < 2),
                                 "Razor custom skirmish AI built a Spice Silo before Refinery #2");
+                        if(step + 1 == 45000)
+                            require(house->getNumItems(Structure_LightFactory) > 0 && house->getNumItems(Structure_HeavyFactory) > 0
+                                    && house->getNumItems(Structure_Refinery) >= 2 && house->getNumItems(Unit_Harvester) >= 4,
+                                    "Razor custom skirmish Brutal AI stalled instead of building a Heavy Factory economy" + counts);
+                        if(step + 1 == 65000)
+                            require(house->getNumItems(Structure_Refinery) >= 3 && house->getNumStructures() >= 8 && house->getNumBuiltUnits() >= 10,
+                                    "Razor custom skirmish Brutal AI did not grow a base and army" + counts);
                     }
                 }
-            }
-            for(HOUSETYPE h : {HOUSE_ORDOS, HOUSE_SARDAUKAR}) {
-                const House* house = game->getHouse(h);
-                require(house->getNumItems(Structure_LightFactory) > 0 && house->getNumItems(Structure_HeavyFactory) > 0
-                        && house->getNumBuiltUnits() >= 3,
-                        "Razor custom skirmish Brutal AI stalled instead of building factories and units");
             }
             // Spawn an enemy ornithopter and fund Ordos to verify anti-air unlock + Rocket Turret.
             House* ordos = game->getHouse(HOUSE_ORDOS);

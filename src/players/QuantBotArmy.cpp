@@ -1573,7 +1573,7 @@ bool QuantBot::exhaustedArmyEconomy() const {
             if (u->getItemID() == Unit_MCV && u->getOwner() == getHouse()) { hasProducer = true; break; }
         }
     }
-    if (!hasProducer)
+    if (!hasProducer && costlyEconomy())
         return exhaustedEconomyResult = true;
 
     const int house = getHouse()->getHouseID();
