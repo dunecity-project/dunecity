@@ -152,20 +152,22 @@ inline void applyToPalette(Palette& pal) {
     });
     setColor(59, 36, 0, 36);
 
-    // 5. Sand/spice UI & accent ramp (IBM.PAL 105-116).
+    // 5. Sidebar marble & top message-bar sandstone ramp (IBM.PAL 105-116).
+    // Keep this smooth golden-ochre in 9-bit VDP steps so FAME.CPS/SCREEN.CPS
+    // sidebar backgrounds and message-bar text stay clean and high-contrast.
     setRamp(105, {
         {255, 219, 109, 255}, // 105 PALCOLOR_DESERTSAND
-        {255, 219,  73, 255}, // 106
-        {255, 182,  73, 255}, // 107
-        {255, 182,  36, 255}, // 108
-        {255, 146,  36, 255}, // 109
-        {219, 146,  36, 255}, // 110
-        {219, 109,   0, 255}, // 111 PALCOLOR_SPICE
-        {219,  73,   0, 255}, // 112
-        {182,  73,   0, 255}, // 113
-        {182,  36,   0, 255}, // 114
-        {146,  36,   0, 255}, // 115
-        {146,   0,   0, 255}, // 116 PALCOLOR_THICKSPICE
+        {255, 219, 109, 255}, // 106
+        {255, 219,  73, 255}, // 107
+        {255, 182,  73, 255}, // 108
+        {255, 182,  73, 255}, // 109
+        {255, 182,  36, 255}, // 110
+        {219, 182,  36, 255}, // 111 PALCOLOR_SPICE (sidebar stone mid)
+        {219, 146,  36, 255}, // 112
+        {219, 146,  36, 255}, // 113
+        {182, 146,  36, 255}, // 114
+        {182, 109,   0, 255}, // 115
+        {146, 109,   0, 255}, // 116 PALCOLOR_THICKSPICE (sidebar stone shadow)
     });
 
     // 6. Spice & thick spice terrain tiles (IBM.PAL 215-220): vivid burnt-orange to crimson-rust.
