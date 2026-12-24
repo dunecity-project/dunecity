@@ -264,10 +264,13 @@ int QuantBot::campaignAllyHarvesterLimit() const {
 }
 
 bool QuantBot::campaignPolicyApplies() const {
-    // The DuneCity and Razor Missions campaigns' missions are build-from-scratch skirmish maps:
-    // their QuantBots keep Custom rules instead of Classic Campaign's fixed-base rebuild cap.
+    // The DuneCity campaign's missions are build-from-scratch skirmish maps: their QuantBots
+    // keep Custom rules instead of Classic Campaign's fixed-base rebuild cap. So does a Razor
+    // house that starts without a base, and the Razor maps of old saved games.
     if(currentGame && (currentGame->getGameInitSettings().isDuneCityCampaign()
-                       || currentGame->getGameInitSettings().isRazorMissionsCampaign())) return false;
+                       || currentGame->getGameInitSettings().isLegacyRazorCampaign()
+                       || (currentGame->getGameInitSettings().isRazorMissionsCampaign()
+                           && gameMode == GameMode::Custom))) return false;
     return currentGame && (isCampaignGameType(currentGame->gameType)
         || (isScenarioGameType(currentGame->gameType) && botConfig().force.singleMissionCampaignPolicy));
 }
@@ -284,7 +287,8 @@ bool QuantBot::customRulesGame() const {
     const auto& init = currentGame->getGameInitSettings();
     const auto type = init.getGameType();
     return type == GameType::CustomGame || type == GameType::CustomMultiplayer
-        || init.isDuneCityCampaign() || init.isRazorMissionsCampaign();
+        || init.isDuneCityCampaign() || init.isLegacyRazorCampaign()
+        || (init.isRazorMissionsCampaign() && gameMode == GameMode::Custom);
 }
 
 bool QuantBot::objectiveGracePeriod() const {
@@ -508,8 +512,9 @@ void QuantBot::updateCampaignWave() {
         // their existing troops an explicit four-minute opening signal rather
         // than adding free units. Easy/Medium then stagger within minutes 4–6.
         const auto& setup=getGameInitSettings();
-        const bool earlyCoreMap=setup.getMission()>=1 && setup.getMission()<=4
-            && (setup.getModName()=="vanilla" || ModManager::instance().isDuneCityContentActive());
+        // So do the Razor missions without an offensive reinforcement.
+        const bool earlyCoreMap=setup.isRazorMissionsCampaign() || (setup.getMission()>=1 && setup.getMission()<=4
+            && (setup.getModName()=="vanilla" || ModManager::instance().isDuneCityContentActive()));
         const bool earlySignal=anchor==std::numeric_limits<Uint32>::max() && earlyCoreMap;
         if (earlySignal) anchor=MILLI2CYCLES(4*60000);
         // An unknown missing trigger must never authorize an immediate attack.

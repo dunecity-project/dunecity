@@ -261,7 +261,8 @@ void UnitBase::setProductionHouseID(int houseID) {
 
 bool UnitBase::canCaptureStructures() const {
     return itemID == Unit_Soldier || itemID == Unit_Trooper
-        || (ModManager::instance().isTornieFamilyContentActive() && itemID == Unit_FlameTrooper);
+        || (ModManager::instance().isTornieFamilyContentActive() && itemID == Unit_FlameTrooper)
+        || (itemID == Unit_GasInfantry && ModManager::instance().isRazorContentActive());
 }
 
 UnitBase::~UnitBase() {
@@ -2921,7 +2922,7 @@ void UnitBase::targeting() {
             // Acquire new target if we don't have one
             if(!target && !attackPos && ((!moving && !justStoppedMoving)
                || (attackMode == HUNT && missionTargetSearchScoped())
-               || (ModManager::instance().isTornieFamilyContentActive() && isOrnithopterUnit(getItemID()))) && !forced) {
+               || (ModManager::instance().usesExtendedUnits() && isOrnithopterUnit(getItemID()))) && !forced) {
                 const ObjectBase* pNewTarget = findTarget();
                 
                 if(pNewTarget != nullptr) {

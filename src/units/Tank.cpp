@@ -67,6 +67,10 @@ bool Tank::canAttack(const ObjectBase* object) const {
 
 
 void Tank::blitToScreen() {
+    if(ModManager::instance().isRazorContentActive()) {
+        blitRazorTank();
+        return;
+    }
     int x = screenborder->world2screenX(realX);
     int y = screenborder->world2screenY(realY);
 

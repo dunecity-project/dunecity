@@ -66,6 +66,7 @@ static const char* DUNECITY_MOD_NAME = "dunecity";
 static const char* CIVWARS_MOD_NAME = "CivWars";
 static const char* TORNIE_MOD_NAME = "Tornie";
 static const char* DUNE2R_MOD_NAME = "Dune2R";
+static const char* RAZOR_MOD_NAME = "Razor";
 static const char* MANAGED_MOD_STAMP = ".dunecity-managed";
 static const char* TORNIE_ENGINE_COMPATIBILITY = "dunecity-tornie-engine/2-save9878-protocol108";
 static constexpr const char* TORNIE_FAMILY_MOD_NAMES[] = {
@@ -456,7 +457,7 @@ ModManager::~ModManager() = default;
 
 std::string ModManager::installerContentHash(const std::string& name) const {
     namespace fs = std::filesystem;
-    if(name != VANILLA_MOD_NAME && name != DUNECITY_MOD_NAME && name != CIVWARS_MOD_NAME
+    if(name != VANILLA_MOD_NAME && name != DUNECITY_MOD_NAME && name != CIVWARS_MOD_NAME && name != RAZOR_MOD_NAME
        && !isTornieFamilyBase(name) && name != DUNE2R_MOD_NAME) return {};
     try {
         // Cache individual file digests, not approval: every check enumerates the
@@ -606,11 +607,12 @@ void ModManager::initialize() {
         refreshBundledDunecityGraphicsSkins();
     }
 
-    // Rules-only DuneCity derivative: arbitrary scenarios retain their authored starts and tech.
-    const auto civWarsBundle = findBundledModPath(CIVWARS_MOD_NAME);
-    if(seedOtherMods && (!modExists(CIVWARS_MOD_NAME)
-       || managedModNeedsRefresh(getModPath(CIVWARS_MOD_NAME), civWarsBundle))) {
-        refreshManagedMod(CIVWARS_MOD_NAME, getModPath(CIVWARS_MOD_NAME), civWarsBundle);
+    // Rules-only mods. CivWars derives from DuneCity: arbitrary scenarios retain their authored
+    // starts and tech. Razor is the Mega Drive hack "Razor Missions".
+    for(const char* name : {CIVWARS_MOD_NAME, RAZOR_MOD_NAME}) {
+        const auto bundle = findBundledModPath(name);
+        if(seedOtherMods && (!modExists(name) || managedModNeedsRefresh(getModPath(name), bundle)))
+            refreshManagedMod(name, getModPath(name), bundle);
     }
 
     if(seedOtherMods) {
@@ -679,8 +681,8 @@ void ModManager::initialize() {
     const bool activeManagedModInvalid =
         (isTornieFamilyBase(activeMod) && tornieFamilyNeedsReseed(activeMod))
         || (activeMod == DUNE2R_MOD_NAME && dune2rNeedsReseed())
-        || (activeMod == CIVWARS_MOD_NAME
-            && managedModNeedsRefresh(getModPath(CIVWARS_MOD_NAME), civWarsBundle));
+        || ((activeMod == CIVWARS_MOD_NAME || activeMod == RAZOR_MOD_NAME)
+            && managedModNeedsRefresh(getModPath(activeMod), findBundledModPath(activeMod)));
 
     // Verify the selected mod before any of its metadata or assets are read.
     if (!modExists(activeMod) || activeManagedModInvalid) {
@@ -1028,7 +1030,7 @@ std::string ModManager::shippedModOfSnapshot(const Workshop::Revision& revision,
     manifest.replace(field + 4, revision.id.size(), std::string(32, '0'));
     if(Workshop::hashBytes(manifest).substr(0,32) != revision.id) return {};   // an authored mod
     std::string byBase;
-    for(const char* shipped : {VANILLA_MOD_NAME, DUNECITY_MOD_NAME, CIVWARS_MOD_NAME, TORNIE_MOD_NAME, DUNE2R_MOD_NAME}) {
+    for(const char* shipped : {VANILLA_MOD_NAME, DUNECITY_MOD_NAME, CIVWARS_MOD_NAME, TORNIE_MOD_NAME, DUNE2R_MOD_NAME, RAZOR_MOD_NAME}) {
         if(!modExists(shipped) || resolveContentBase(shipped) != revision.base) continue;
         const std::string displayName = readModIni(getModPath(shipped)).displayName;
         if(revision.name == (displayName.empty() ? std::string(shipped) : displayName)) return shipped;

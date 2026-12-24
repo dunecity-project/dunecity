@@ -1,0 +1,505 @@
+#!/usr/bin/env python3
+"""Generate the Razor mod and its 45 campaign missions from the original ROM hack patch.
+
+Input is the IPS patch of "Dune - The Battle for Arrakis: Razor Missions" (R82 V23,
+https://www.romhacking.net/hacks/1863/). The commercial base ROM is not needed: every
+table, map, text and tile read here lies inside the patch, and a read outside it stops
+the import. Nothing in the output is written by hand except the engine mapping below.
+
+Writes data/maps/singleplayer/RAZOR_<H|A|O|F|S>0<1-9>.INI, mods/Razor/ObjectData.ini
+and imported_sprites/megadrive/razor/*.png.
+
+    uv run --no-project --with pillow python3 scripts/import-razor-missions.py PATCH.ips
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import re
+import struct
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# --- ROM addresses (the hack relocates most of the original game) ---------------------------
+MAPS, MISSIONS, TEXTS = 0x838D8, 0x8398C, 0x83A40
+TERRAIN_TYPES = 0x268
+UNIT_INFO, STRUCTURE_INFO, FACTORY_LISTS = 0x821C2, 0x82EE2, 0x25BBE
+TURRET_WEAPONS, TURRET_RANGES = 0x25B8E, 0x25B9A
+SPRITES, PALETTE = 0x8424A, 0x25C70
+METATILES, TERRAIN_TILES = 0x59FBE, (0x14A656, 0, 924)
+SHARED_TILES = ((0x152B66, 0x39C, 605), (0x151F46, 0x6C0, 41), (0x152466, 0x7CC, 36))  # source, first tile, count
+
+# --- What each ROM item is in DuneCity --------------------------------------------------------
+HOUSES = ("Harkonnen", "Atreides", "Ordos", "Fremen", "Sardaukar")
+LETTERS = "HAOFS"
+TEXT_ORDER = (2, 0, 1, 3, 4)                 # the texts are stored Atreides, Ordos, Harkonnen, Fremen, Sardaukar
+HOUSE_SECTIONS = {2: 0, 3: 1, 4: 2, 11: 3, 5: 4}
+UNITS = {
+    0: "Carryall", 1: "Ornithopter", 2: "Infantry", 3: "Troopers", 4: "Gas Infantry", 5: "Elite Siege Tank",
+    6: "Saboteur", 7: "Launcher", 8: "Deviator", 9: "Tank", 10: "Siege Tank", 11: "Devastator", 12: "Sonic Tank",
+    13: "Trike", 14: "Flame Tank", 15: "Quad", 16: "Harvester", 17: "MCV", 25: "Tame Sandworm", 26: "Frigate",
+    27: "Elite Launcher", 28: "Rocket Trike", 29: "Chemical Siege Tank", 30: "Sonic Trike", 31: "Elite Ornithopter",
+}
+STRUCTURES = (
+    "Slab1", "Slab4", "Palace", "Light Factory", "Heavy Factory", "Hightech Factory", "House IX", "WOR",
+    "Construction Yard", "Windtrap", "Barracks", "Starport", "Refinery", "Repair Yard", "Wall", "Gun-Turret",
+    "Rocket-Turret", "Spice Silo", "Radar",
+)
+MAP_NAMES = {"Slab1": "Concrete", "Construction Yard": "Const Yard", "Radar": "Outpost"}
+MODES = {3: "Guard", 4: "Area Guard", 7: "Stop", 8: "Ambush", 11: "Hunt"}
+TEAM_MODES = {78: "Normal", 75: "Kamikaze", 71: "Guard", 83: "Staging", 70: "Flee"}
+TEAM_TYPES = {70: "Foot", 87: "Wheeled", 84: "Tracked"}
+LAYOUTS = {0: (1, 1), 3: (2, 2), 5: (3, 2), 6: (3, 3)}
+SANDY = "-^~+"
+DROPS = {0: "North", 1: "East", 2: "South", 3: "West", 4: "Air", 5: "Visible", 6: "Enemybase", 7: "Homebase"}
+# Landscape type -> map character. 15 is the hack's boulder-strewn mountain: only infantry crosses it, as on
+# full mountain. Type 7 (foothills) is open to every vehicle in the hack, so it is rock here.
+TERRAIN = {0: "-", 1: "%", 2: "^", 3: "^", 4: "%", 5: "%", 6: "@", 7: "%", 8: "~", 9: "+", 10: "%", 11: "%",
+           12: "%", 13: "%", 14: "O", 15: "@"}
+
+
+class Rom:
+    """The part of the hacked ROM the patch contains."""
+
+    def __init__(self, patch: bytes):
+        if patch[:5] != b"PATCH":
+            raise SystemExit("not an IPS patch")
+        self.data, self.known = bytearray(0x200000), bytearray(0x200000)
+        p = 5
+        while patch[p:p + 3] != b"EOF":
+            at, size = int.from_bytes(patch[p:p + 3], "big"), int.from_bytes(patch[p + 3:p + 5], "big")
+            p += 5
+            if size:
+                chunk = patch[p:p + size]
+                p += size
+            else:
+                chunk = patch[p + 2:p + 3] * int.from_bytes(patch[p:p + 2], "big")
+                p += 3
+            self.data[at:at + len(chunk)] = chunk
+            self.known[at:at + len(chunk)] = b"\1" * len(chunk)
+
+    def bytes(self, at: int, size: int) -> bytes:
+        if not all(self.known[at:at + size]):
+            raise SystemExit(f"0x{at:x} is not in the patch: is this Razor Missions R82 V23?")
+        return bytes(self.data[at:at + size])
+
+    def u8(self, at: int) -> int:
+        return self.bytes(at, 1)[0]
+
+    def u16(self, at: int) -> int:
+        return int.from_bytes(self.bytes(at, 2), "big")
+
+    def s16(self, at: int) -> int:
+        return int.from_bytes(self.bytes(at, 2), "big", signed=True)
+
+    def u32(self, at: int) -> int:
+        return int.from_bytes(self.bytes(at, 4), "big")
+
+    def text(self, index: int) -> str:
+        at = self.u32(TEXTS + 4 * index)
+        raw = self.bytes(at, self.data.index(0, at) - at).decode("latin1").replace("`", "'")
+        text = re.sub(r"\s+", " ", raw).strip()
+        text = re.sub(r"([.!?,;:])(?=[A-Za-z])", r"\1 ", text)        # the ROM breaks lines after punctuation
+        for name in HOUSES + ("Arrakis",):
+            text = re.sub(rf"\b{name}\b", name, text, flags=re.I)
+        text = re.sub(r"\bhouse (?=" + "|".join(HOUSES) + ")", "House ", text)
+        text = re.sub(r"\bshai[- ]hulud", "Shai-Hulud", text, flags=re.I)
+        return re.sub(r"(^|[.!?] )([a-z])", lambda m: m[1] + m[2].upper(), text)
+
+
+# --- Missions ---------------------------------------------------------------------------------
+
+def parse_mission(rom: Rom, p: int) -> dict:
+    d: dict = dict(basic={}, houses={}, teams=[], units=[], structures=[], reinforcements=[], choam={}, bloom=[], seed=0)
+    while not rom.u8(p) & 0x80:
+        section, key = rom.u8(p), rom.u8(p + 1)
+        p += 2
+        words = lambda n: [rom.u16(p + 2 * i) for i in range(n)]
+        if section == 0 and key <= 2:
+            size = rom.u16(p)
+            d["basic"][("LosePicture", "WinPicture", "BriefPicture")[key]] = \
+                rom.bytes(p + 2, size).split(b"\0")[0].decode("latin1")
+            p += 2 + size
+        elif section == 0 and key <= 8:
+            d["basic"][("timeout", "scale", "cursor", "tactical", "lose", "win")[key - 3]] = rom.u16(p)
+            p += 2
+        elif section == 1 and key in b"BF":
+            size = rom.u16(p)
+            if key == ord("B"):
+                d["bloom"] = [rom.u16(p + 2 + 2 * i) for i in range(size)]
+            p += 2 + 2 * size
+        elif section == 1 and key == ord("S"):
+            d["seed"] = rom.u16(p)
+            p += 2
+        elif section in HOUSE_SECTIONS:
+            d["houses"].setdefault(HOUSE_SECTIONS[section], {})[chr(key)] = rom.u16(p)
+            p += 2
+        elif section == 6:
+            d["choam"][key] = rom.s16(p)
+            p += 2
+        elif section == 7:
+            d["teams"].append(words(5))
+            p += 10
+        elif section == 8:
+            d["units"].append(words(6))
+            p += 12
+        elif section == 9 and key == ord("G"):
+            d["structures"].append((None, *words(3)))
+            p += 6
+        elif section == 9:
+            d["structures"].append(tuple(words(5)))
+            p += 10
+        elif section == 10:
+            d["reinforcements"].append((*words(3), rom.u8(p + 6), rom.u8(p + 7)))
+            p += 8
+        else:
+            raise SystemExit(f"unknown mission record {section}/{key} at 0x{p - 2:x}")
+    return d
+
+
+def mission_ini(rom: Rom, house: int, number: int) -> str:
+    d = parse_mission(rom, rom.u32(MISSIONS + 4 * (house * 9 + number - 1)))
+    basic, small = d["basic"], d["basic"]["scale"] == 1
+    size, first, stride = (32, 0, 32) if small else (62, 1, 64)      # the large maps have a one-cell frame
+    at = rom.u32(MAPS + 4 * (d["seed"] - 1))
+    types = rom.bytes(TERRAIN_TYPES, 256)
+    rows = [[TERRAIN[types[rom.u8(at + (y + first) * stride + x + first)]] for x in range(size)] for y in range(size)]
+
+    def cell(pos: int) -> int | None:
+        x, y = (pos & 63) - first, (pos >> 6) - first
+        return y * size + x if 0 <= x < size and 0 <= y < size else None
+
+    def must(pos: int) -> int:
+        found = cell(pos)
+        if found is None:
+            raise SystemExit(f"{HOUSES[house]} {number}: position {pos} is outside the map")
+        return found
+
+    def delivery(pos: int) -> int:
+        """Deliveries count 32 cells to a row on the small maps; on the large ones a few name the frame."""
+        x, y = (min(max((pos & 63) - first, 0), size - 1), min(max((pos >> 6) - first, 0), size - 1))
+        return pos if small else y * size + x
+
+    for pos in d["bloom"]:                       # a few of the hack's blooms lie outside its small maps
+        spot = cell(pos)
+        if spot is not None:
+            rows[spot // size][spot % size] = "O"
+
+    out = [
+        f"; Razor Missions, House {HOUSES[house]}, mission {number}. Generated by scripts/import-razor-missions.py",
+        "; from the ROM hack by Razor, Ti_ and Zenon (https://www.romhacking.net/hacks/1863/). Do not edit by hand.",
+        "", "[BASIC]", "Version=2", "Author=Razor", f"TechLevel={number}",
+        # The hack's own win and lose rules (include/misc/RazorMissionRules.h) sit above the classic flags.
+        f"WinFlags={basic['win'] << 16}", f"LoseFlags={basic['lose'] << 16}",
+        f"TimeoutSeconds={basic['timeout'] * 5}",
+        *(f"{key}={basic[key]}" for key in ("LosePicture", "WinPicture", "BriefPicture")),
+        f"Name=House {HOUSES[house]}, mission {number}", "Mod=Razor",
+        "", "[MAP]", f"SizeX={size}", f"SizeY={size}", *(f"{y:03}={''.join(row)}" for y, row in enumerate(rows)),
+    ]
+
+    side = {house} | ({1, 3} if house in (1, 3) else set())      # the hack allies Atreides and Fremen with each other
+    # A house that only owns a worm has no section in the ROM; DuneCity needs one to know its side.
+    extras = {h for h, *_ in d["units"]} - set(d["houses"])
+    for h, info in sorted((d["houses"] | {h: {"B": 0, "C": 0, "Q": 0, "M": 0} for h in extras}).items()):
+        if chr(info["B"]) == "H" and h != house:
+            raise SystemExit(f"{HOUSES[house]} {number}: unexpected human house {h}")
+        out += ["", f"[{HOUSES[h]}]", f"Credits={info['C']}", f"Quota={info['Q']}", f"MaxUnit={info['M']}",
+                f"Brain=Team{1 if h in side else 2}"]
+    out += ["", "[CHOAM]", *(f"{UNITS[unit]}={count}" for unit, count in sorted(d["choam"].items()))]
+    out += ["", "[TEAMS]", *(f"{i}={HOUSES[h]},{TEAM_MODES[ai]},{TEAM_TYPES[kind]},{low},{high}"
+                             for i, (h, ai, kind, low, high) in enumerate(d["teams"], 1))]
+    def start(unit: str, pos: int) -> int:
+        """One worm of the hack starts on a rocky cell; DuneCity's worms need sand, so it takes the nearest."""
+        at = must(pos)
+        if unit != "Tame Sandworm" or rows[at // size][at % size] in SANDY:
+            return at
+        return min((y * size + x for y in range(size) for x in range(size) if rows[y][x] in SANDY),
+                   key=lambda c: ((c % size - at % size) ** 2 + (c // size - at // size) ** 2, c))
+
+    out += ["", "[UNITS]", *(f"ID{i:03}={HOUSES[h]},{UNITS[unit]},{health},{start(UNITS[unit], pos)},{angle & 255},{MODES[mode]}"
+                             for i, (h, unit, health, pos, angle, mode) in enumerate(d["units"], 1))]
+    out += ["", "[STRUCTURES]"]
+    covered = set()                              # a building replaces the walls and slabs drawn beneath it
+    for _, _, kind, health, pos in (r for r in d["structures"] if r[0] is not None):
+        wide, high = LAYOUTS[rom.u16(rom.u32(STRUCTURE_INFO + 4 * kind) + 0x3C)]
+        covered |= {must(pos) + y * size + x for y in range(high) for x in range(wide) if health}
+    for record in d["structures"]:
+        if record[0] is None:
+            _, pos, h, kind = record
+            if must(pos) in covered:
+                continue
+            out.append(f"GEN{must(pos)}={HOUSES[h]},{'Wall' if STRUCTURES[kind] == 'Wall' else 'Concrete'}")
+    for index, h, kind, health, pos in (r for r in d["structures"] if r[0] is not None):
+        # Health 0 marks the hack's planned buildings: the house has to build them itself, from its MCV.
+        if health:
+            out.append(f"ID{index:03}={HOUSES[h]},{MAP_NAMES.get(STRUCTURES[kind], STRUCTURES[kind])},{health},{must(pos)}")
+    out += ["", "[REINFORCEMENTS]"]
+    count = 0
+    for h, unit, pos, delay, repeat in d["reinforcements"]:
+        where = DROPS[pos] if pos < 8 else f"Cell:{delivery(pos)}"
+        endless = repeat >= 10
+        for turn in range(1 if endless else repeat + 1):
+            count += 1
+            out.append(f"{count}={HOUSES[h]},{UNITS[unit]},{where},{delay * (turn + 1)}{'+' if endless else ''}")
+
+    brief, win, lose, advice = (rom.text(5 + (TEXT_ORDER[house] * 9 + number - 1) * 4 + k) for k in range(4))
+    out += ["", "[BRIEFING]", f"Text={brief} {advice}",
+            f"Win={win}", f"Lose={lose}", ""]
+    return "\n".join(out)
+
+
+# --- Object data ------------------------------------------------------------------------------
+
+def object_data(rom: Rom) -> str:
+    """mods/Razor/ObjectData.ini: the hack's numbers in DuneCity's units."""
+
+    def requires(mask: int, skip: tuple[str, ...] = ()) -> str:
+        return ", ".join(s for i, s in enumerate(STRUCTURES) if mask >> i & 1 and s not in skip) or "Invalid"
+
+    factory = {unit: STRUCTURES[row]                     # the first factory that lists a unit builds it
+               for row in (10, 7, 5, 3, 4) for unit in rom.bytes(FACTORY_LISTS + (row - 3) * 16, 16) if unit != 255}
+    factory[3] = "WOR"                                   # both squads come from either infantry building
+    factory[2] = "Barracks"
+
+    out = [
+        "# Razor mod: units and structures of the Mega Drive hack \"Razor Missions\" (R82 V23).",
+        "# Generated by scripts/import-razor-missions.py from the hack's own tables. Do not edit by hand.",
+        "", "[Map Settings]", "UnitLimitSmallMap = 50", "UnitLimitMediumMap = 50", "UnitLimitLargeMap = 100",
+        "UnitLimitHugeMap = 200", "",
+        "[default structure]", "Enabled = false", "BuildTime = 80", "Builder = Invalid", "TechLevel = -1", "",
+        "[default unit]", "Enabled = false", "MaxSpeed = 2.0", "TurnSpeed = 0.0625", "BuildTime = 80",
+        "Builder = Invalid", "TechLevel = 1", "",
+    ]
+
+    guns = [rom.u16(TURRET_WEAPONS + 2 * i) for i in range(6)]       # damage, delay: rocket, rocket up close, gun
+    ranges = [rom.u16(TURRET_RANGES + 2 * i) for i in range(2)]      # gun, rocket
+    for i, name in enumerate(STRUCTURES):
+        a = rom.u32(STRUCTURE_INFO + 4 * i)
+        yard = name == "Construction Yard"
+        entry = {
+            "Enabled": "true", "HitPoints": rom.u16(a + 0x10), "Price": rom.u16(a + 0x16),
+            "Power": rom.s16(a + 0x3A), "ViewRange": rom.u16(a + 0x12), "Capacity": rom.u16(a + 0x38),
+            "BuildTime": rom.u16(a + 0x18), "InfSpawnProp": 0 if name in ("Wall", "Spice Silo") else 25,
+            "Builder": "Invalid" if yard else "Construction Yard", "TechLevel": max(1, rom.u16(a + 0x1A)),
+            "Prerequisite": "Invalid" if yard else requires(rom.u32(a + 0x1C)),
+        }
+        if yard:
+            del entry["TechLevel"]                # it is never built, only unpacked from an MCV
+        if name.startswith("Slab"):
+            entry = {k: v for k, v in entry.items() if k not in ("HitPoints", "Capacity", "InfSpawnProp")}
+        if name == "Gun-Turret":
+            entry |= {"WeaponDamage": guns[4], "WeaponRange": ranges[0], "WeaponReloadTime": guns[5] * 3, "TurnSpeed": 0.03}
+        if name == "Rocket-Turret":
+            entry |= {"WeaponDamage": guns[0], "WeaponRange": ranges[1], "WeaponReloadTime": guns[1] * 3, "TurnSpeed": 0.05}
+        out += [f"[{name}]", *(f"{k} = {v}" for k, v in entry.items()), ""]
+
+    squads = {"Infantry": "Soldier", "Troopers": "Trooper"}
+    fires_twice = {"Trike", "Quad", "Siege Tank", "Devastator", "Launcher"}      # DuneCity classes with two barrels
+    for i, name in sorted(UNITS.items()):
+        a = rom.u32(UNIT_INFO + 4 * i)
+        air = rom.u16(a + 0x3E) == 4
+        speed = rom.u16(a + 0x42)
+        twice = bool(rom.u16(a + 0x38) & 0x400)
+        damage = rom.u16(a + 0x54)
+        if name in fires_twice and not twice:
+            damage //= 2
+        built = i in factory
+        entry = {
+            "Enabled": "true", "HitPoints": rom.u16(a + 0x10), "Price": rom.u16(a + 0x16),
+            "ViewRange": max(rom.u16(a + 0x12), 5 if air else 1), "WeaponDamage": damage,
+            "WeaponRange": min(rom.u16(a + 0x52), 9), "WeaponReloadTime": rom.u16(a + 0x50) * 3,
+            # The original engine moves ground units in steps of 16; air units are linear.
+            "MaxSpeed": round(speed * 0.0768 if air else 1.28 * (speed // 16 if speed >= 16 else speed / 16), 4),
+            "TurnSpeed": round(0.03 * rom.u16(a + 0x44), 2), "BuildTime": rom.u16(a + 0x18),
+            "InfSpawnProp": 25 if rom.u16(a + 0x3E) in (1, 2, 3) else 0,
+            "Builder": factory.get(i, "Invalid"), "TechLevel": max(1, rom.u16(a + 0x1A)),
+            "Prerequisite": requires(rom.u32(a + 0x1C)),
+        }
+        if name in ("Ornithopter", "Elite Ornithopter"):
+            entry |= {"WeaponRange": 5, "WeaponReloadTime": 150}       # the hack keeps the scripted attack run
+        if name == "Tame Sandworm":
+            entry |= {"WeaponDamage": 5000, "WeaponRange": 0, "WeaponReloadTime": 60, "TurnSpeed": 0.09}
+        if name == "Frigate":
+            entry |= {"HitPoints": 10000, "Price": 0, "MaxSpeed": 10.24, "TurnSpeed": 0.06}
+        if name == "Saboteur":
+            entry |= {"WeaponRange": 0}
+        if built:
+            houses = rom.u8(a + 0x32)
+            entry |= {f"Builder({LETTERS[h]})": "Invalid" for h in range(5) if not houses >> h & 1}
+        if name in squads:
+            # The hack's squads are one unit of three men; DuneCity delivers the three men.
+            man = dict(entry, HitPoints=entry["HitPoints"] // 3, Price=entry["Price"] // 3, Builder="Invalid",
+                       WeaponDamage=round(damage * (2 if twice else 1) / 3))
+            out += [f"[{squads[name]}]", *(f"{k} = {v}" for k, v in man.items()), ""]
+            entry |= {"HitPoints": man["HitPoints"], "WeaponDamage": man["WeaponDamage"]}
+        out += [f"[{name}]", *(f"{k} = {v}" for k, v in entry.items()), ""]
+    out += ["[Sandworm]", "Enabled = true", "HitPoints = 3000", "ViewRange = 2", "WeaponDamage = 5000",
+            "WeaponReloadTime = 60", "MaxSpeed = 3.84", "TurnSpeed = 0.09", ""]
+    return "\n".join(out)
+
+
+# --- Sprites ----------------------------------------------------------------------------------
+
+OCTANTS = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (1, 0, 1), (0, 0, 1), (1, 1, 1), (2, 1, 0), (1, 1, 0)]
+SECTORS = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0), (4, 0, 0), (3, 0, 1), (2, 0, 1), (1, 0, 1),
+           (0, 0, 1), (1, 1, 1), (2, 1, 1), (3, 1, 1), (4, 1, 0), (3, 1, 0), (2, 1, 0), (1, 1, 0)]
+TURRETED = {"tank": 111, "rhino": 116, "siegetank": 121, "wolverine": 126, "devastator": 131, "eradicator": 383}
+VEHICLES = {"sonictank_gun": 141, "launcher_gun": 146, "stingray": 367, "deviator": 391, "hurricane": 394,
+            "harvester": 248, "mcv": 253, "frigate": 298}
+WHEELED = {"quad": 238, "trike": 243, "pitbull": 378}
+FOOT = {"soldier": 311, "trooper": 320, "fedaykin": 311, "saboteur": 301}      # the squads' single men
+ICONS = {**{f"structure_{name}": 64 + k for k, name in enumerate(
+    ("", "slab1", "palace", "light_factory", "heavy_factory", "hightech_factory", "ix", "wor", "construction_yard",
+     "windtrap", "barracks", "starport", "refinery", "repair_yard", "wall", "gun_turret", "rocket_turret", "silo",
+     "radar", "slab4")) if name},
+    "siegetank": 84, "launcher": 85, "quad": 86, "devastator": 87, "wolverine": 88, "carryall": 89, "tank": 90,
+    "sonictank": 91, "trike": 92, "infantry": 93, "saboteur": 96, "ornithopter": 97, "deviator": 98, "rhino": 99,
+    "harvester": 100, "mcv": 101, "fedaykin": 102, "troopers": 103, "sandworm": 105, "deathhand": 106,
+    "hurricane": 357, "stingray": 370, "orka": 371, "eradicator": 397, "pitbull": 398}
+
+# The hack's own buildings: 32x32 metatiles left to right, top to bottom. Its Moto-Factory is 3x2 and its
+# Hi-Tech 2x2 (getStructureSize). The third number is the frame count of DuneCity's sheet.
+BUILDINGS = {
+    "palace": (3, 3, 4, range(210, 219)), "light_factory": (3, 2, 6, range(223, 229)),
+    "heavy_factory": (3, 2, 8, range(233, 239)), "construction_yard": (2, 2, 4, range(243, 247)),
+    "barracks": (2, 2, 4, range(247, 251)), "wor": (2, 2, 4, range(247, 251)),
+    "starport": (3, 3, 10, range(255, 264)), "refinery": (3, 2, 10, range(264, 270)),
+    "repair_yard": (3, 2, 10, range(270, 276)), "hightech_factory": (2, 2, 8, range(292, 296)),
+    "radar": (2, 2, 6, range(296, 300)), "windtrap": (2, 2, 4, range(358, 362)),
+    "ix": (2, 2, 4, range(362, 366)), "silo": (2, 2, 4, range(366, 370)),
+}
+BUILDING_SITES = {(3, 3): range(318, 327), (3, 2): range(327, 333), (2, 2): range(333, 337)}
+
+
+def megadrive_importer():
+    spec = importlib.util.spec_from_file_location("megadrive", ROOT / "scripts/import-megadrive-sprites.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def export_sprites(rom: Rom, out: Path) -> None:
+    """Sheets in the layout of scripts/import-megadrive-sprites.py: palette 0-63 CRAM, 64-66 house colours."""
+    out.mkdir(parents=True, exist_ok=True)
+    tiles = {}
+    for source, first, count in (TERRAIN_TILES, *SHARED_TILES):
+        raw = rom.bytes(source, count * 32)
+        tiles.update((first + t, raw[t * 32:t * 32 + 32]) for t in range(count))
+    level = (0, 36, 72, 109, 145, 182, 218, 255)
+    palette = []
+    for i in range(64):
+        word = rom.u16(PALETTE + 2 * i)
+        palette += [level[word >> 1 & 7], level[word >> 5 & 7], level[word >> 9 & 7]]
+    palette += [255, 182, 0, 182, 0, 0, 36, 0, 0]
+
+    def load(sid: int):
+        source, at = rom.u32(SPRITES + 8 * sid), rom.u32(SPRITES + 8 * sid + 4) & 0xFFFFFF
+        pieces = [struct.unpack(">hhhHHh", rom.bytes(at + 2 + 12 * k, 12)) for k in range(rom.u16(at) + 1)]
+        own = {}
+        if source not in (1, 0x7F000000):                 # own tiles, uploaded at the first piece's tile number
+            cols, high = (pieces[0][3] >> 10 & 3) + 1, (pieces[0][3] >> 8 & 3) + 1
+            raw = rom.bytes(source & 0xFFFFFF, cols * high * 32)
+            own = {(pieces[0][4] & 0x7FF) + t: raw[t * 32:t * 32 + 32] for t in range(cols * high)}
+        return pieces, own
+
+    def pixels(pieces, own, flip_x=0, flip_y=0, house=True):
+        """Colour index per (x, y) from the sprite's centre; piece 0 is on top."""
+        shown = {}
+        for _, _, py, size, tile, px in reversed(pieces):
+            cols, high = (size >> 10 & 3) + 1, (size >> 8 & 3) + 1
+            fx, fy, line = bool(tile & 0x800) ^ flip_x, bool(tile & 0x1000) ^ flip_y, tile >> 13 & 3
+            left, top = (-px - cols * 8 if flip_x else px), (-py - high * 8 if flip_y else py)
+            for y in range(high * 8):
+                for x in range(cols * 8):
+                    sx, sy = cols * 8 - 1 - x if fx else x, high * 8 - 1 - y if fy else y
+                    number = (tile & 0x7FF) + sx // 8 * high + sy // 8
+                    raw = own.get(number) or tiles[number]
+                    value = raw[sy % 8 * 4 + (sx % 8 >> 1)] >> (0 if sx & 1 else 4) & 15
+                    if value:
+                        shown[left + x, top + y] = 64 + value - 13 if house and value >= 13 else line * 16 + value
+        return shown
+
+    def sheet(name: str, grid: list[list[dict]], least: int = 32) -> None:
+        reach = max((max(-x, x + 1, -y, y + 1) for row in grid for c in row for x, y in c), default=16)
+        cell = max(least, -(-reach * 2 // 4) * 4)
+        img = Image.new("P", (cell * len(grid[0]), cell * len(grid)), 0)
+        img.putpalette(palette)
+        for r, row in enumerate(grid):
+            for c, shape in enumerate(row):
+                for (x, y), value in shape.items():
+                    img.putpixel((c * cell + cell // 2 + x, r * cell + cell // 2 + y), value)
+        img.save(out / f"{name}.png", optimize=True)
+
+    def facing(sid: int) -> list[dict]:                      # columns E, NE, N, NW, W, SW, S, SE
+        return [pixels(*load(sid + v), fx, fy) for v, fx, fy in (OCTANTS[(2 - a) % 8] for a in range(8))]
+
+    for name, sid in TURRETED.items():
+        at = rom.u32(SPRITES + 8 * sid + 4) & 0xFFFFFF       # 64 frames: body octant * 8 + turret octant
+        parts = [[], []]
+        for angle in range(8):
+            octant = (2 - angle) % 8
+            for k in (0, 1):                                 # piece 0 is the turret, piece 1 the chassis
+                parts[k].append(pixels([struct.unpack(">hhhHHh", rom.bytes(at + octant * 9 * 26 + 2 + 12 * k, 12))], {}))
+        sheet(f"{name}_gun", [parts[0]])
+        sheet(f"{name}_base", [parts[1]])
+    for name, sid in VEHICLES.items():
+        sheet(name, [facing(sid)])
+    for name, sid in WHEELED.items():
+        sheet(name, [[pixels(*load(sid + v), fx, fy) for v, fx, fy in (SECTORS[(4 - 2 * a) % 16] for a in range(8))]])
+    sheet("carryall", [facing(283), facing(286)])
+    sheet("ornithopter", [facing(419 + 3 * frame) for frame in range(3)])      # wing frames
+    sheet("orka", [facing(372)] * 3)
+    for name, sid in FOOT.items():                           # columns E, N, W, S; rows are the walk frames
+        sheet(name, [[pixels(*load(sid + 3 * v + frame), fx) for v, fx in ((1, 0), (0, 0), (1, 1), (2, 0))]
+                     for frame in range(3)], 20)
+    worm = [222, 221, 218, 219, 220, 219, 218, 221, 222]
+    sheet("sandworm", [[pixels(*load(sid), house=False)] for sid in worm], 48)
+
+    stamp_livery = megadrive_importer().stamp_building_house_trim
+    for name, (wide, high, frames, idle) in BUILDINGS.items():
+        img = Image.new("P", (frames * wide * 32, high * 32), 0)
+        img.putpalette(palette)
+        for frame in range(frames):
+            for cell, number in enumerate(BUILDING_SITES[wide, high] if frame < 2 else idle):
+                for k in range(16):
+                    word = rom.u16(METATILES + number * 32 + 2 * k)
+                    raw = tiles[word & 0x7FF]
+                    for y in range(8):
+                        for x in range(8):
+                            sx, sy = 7 - x if word & 0x800 else x, 7 - y if word & 0x1000 else y
+                            value = raw[sy * 4 + (sx >> 1)] >> (0 if sx & 1 else 4) & 15
+                            img.putpixel(((frame * wide + cell % wide) * 32 + k % 4 * 8 + x, (cell // wide) * 32 + k // 4 * 8 + y),
+                                         (word >> 13 & 3) * 16 + value if value else 12)
+            if frame >= 2:
+                stamp_livery(img, frame * wide * 32, wide * 32, high * 32)
+        img.save(out / f"{name}.png", optimize=True)
+
+    for name, sid in ICONS.items():
+        shape = pixels(*load(sid), house=False)
+        left, top = min(x for x, _ in shape), min(y for _, y in shape)
+        small = Image.new("P", (32, 24), 0)
+        small.putpalette(palette)
+        for (x, y), value in shape.items():
+            small.putpixel((x - left, y - top), value)
+        small.save(out / f"icon_{name}.png", optimize=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("patch", type=Path, help="the hack's IPS patch, e.g. dune_razor_missions.ips")
+    rom = Rom(parser.parse_args().patch.read_bytes())
+    for house in range(5):
+        for number in range(1, 10):
+            path = ROOT / "data/maps/singleplayer" / f"RAZOR_{LETTERS[house]}{number:02}.INI"
+            path.write_text(mission_ini(rom, house, number))
+    (ROOT / "mods/Razor").mkdir(exist_ok=True)
+    (ROOT / "mods/Razor/ObjectData.ini").write_text(object_data(rom))
+    export_sprites(rom, ROOT / "imported_sprites/megadrive/razor")
+
+
+if __name__ == "__main__":
+    main()

@@ -99,7 +99,7 @@
 namespace QuantBotInternal {
 inline bool ornithopterItem(Uint32 item) {
     return item == Unit_Ornithopter
-        || (item == Unit_EliteOrnithopter && ModManager::instance().isTornieFamilyContentActive());
+        || (item == Unit_EliteOrnithopter && ModManager::instance().usesExtendedUnits());
 }
 // A zone its current owner did not build: taken by a garrison (handed back when the garrison
 // leaves, getGarrisonOriginalOwner()) or captured empty from outside (permanent, no return

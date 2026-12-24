@@ -74,9 +74,9 @@ QuantBot::QuantBot(InputStream& stream, House* associatedHouse, RetiredMentatSav
         attackTimer = std::numeric_limits<Sint32>::max();
     }
 
-    // Razor Missions start every house from scratch (MCV drop, no prebuilt base) like Custom maps.
-    // Recover saves created before Razor Missions used Custom rules so stalled AIs resume building.
-    if (currentGame && currentGame->getGameInitSettings().isRazorMissionsCampaign()
+    // The old Razor maps started every house from scratch (MCV drop, no prebuilt base) like Custom maps.
+    // Recover saves created before they used Custom rules so stalled AIs resume building.
+    if (currentGame && currentGame->getGameInitSettings().isLegacyRazorCampaign()
         && gameMode == GameMode::Campaign) {
         gameMode = GameMode::Custom;
         const auto& diffSettings = botConfig().getSettings(static_cast<int>(difficulty));
@@ -324,9 +324,9 @@ QuantBot::QuantBot(InputStream& stream, House* associatedHouse) : Player(stream,
         attackTimer = std::numeric_limits<Sint32>::max();
     }
 
-    // Razor Missions start every house from scratch (MCV drop, no prebuilt base) like Custom maps.
-    // Recover saves created before Razor Missions used Custom rules so stalled AIs resume building.
-    if (currentGame && currentGame->getGameInitSettings().isRazorMissionsCampaign()
+    // The old Razor maps started every house from scratch (MCV drop, no prebuilt base) like Custom maps.
+    // Recover saves created before they used Custom rules so stalled AIs resume building.
+    if (currentGame && currentGame->getGameInitSettings().isLegacyRazorCampaign()
         && gameMode == GameMode::Campaign) {
         gameMode = GameMode::Custom;
         const auto& diffSettings = botConfig().getSettings(static_cast<int>(difficulty));

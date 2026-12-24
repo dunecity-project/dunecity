@@ -20,6 +20,7 @@
 
 #include <mod/ModInfo.h>
 #include <DataTypes.h>
+#include <data.h>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -87,6 +88,17 @@ public:
     }
     bool isVanillaContentActive() const {
         return initialized && activeContentBase == "vanilla";
+    }
+    /// The Razor mod (the Mega Drive hack "Razor Missions") or a copy based on it.
+    bool isRazorContentActive() const {
+        return initialized && activeContentBase == "Razor";
+    }
+    /// Mods whose rosters use object IDs above Unit_LastID.
+    bool usesExtendedUnits() const { return activeTornieFamily || isRazorContentActive(); }
+    /// False for a mod-only item the active mod does not have.
+    bool supportsItem(int itemID) const {
+        return !isTornieExclusiveItem(itemID) || activeTornieFamily
+            || (isRazorContentActive() && isRazorUnit(itemID));
     }
     const std::string& getActiveContentBase() const {
         return activeContentBase;

@@ -10,11 +10,12 @@
 namespace OnlineModPolicy {
 // These are the approved mods shipped with the game. Editable copies never
 // inherit approval from Base Mod; they must synchronize in a pregame lobby.
-inline const std::array<std::string, 10>& approvedMods() {
+inline const std::array<std::string, 11>& approvedMods() {
     // Keep existing token indices stable; each approved mod owns one hexadecimal slot.
-    static const std::array<std::string, 10> names{{
+    static const std::array<std::string, 11> names{{
         "vanilla", "dunecity", "Tornie", "Dune2R",
-        "TornieLite", "Jericho", "JerichoLite", "ArcaKev", "ArcaKevLite", "CivWars"
+        "TornieLite", "Jericho", "JerichoLite", "ArcaKev", "ArcaKevLite", "CivWars",
+        "Razor"
     }};
     return names;
 }

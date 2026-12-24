@@ -137,7 +137,8 @@ ReinforcementsWindow::ReinforcementsWindow(MapEditor* pMapEditor, HOUSETYPE curr
         Unit_FlameTank, Unit_EliteLauncher, Unit_EliteSiegeTank, Unit_ChemicalSiegeTank
     };
     for(int itemID : reinforcementUnits) {
-        if(isTornieExclusiveItem(itemID) && !ModManager::instance().isTornieCustomUnitsAndBuildingsEnabled()) {
+        if(isTornieExclusiveItem(itemID) && !ModManager::instance().isTornieCustomUnitsAndBuildingsEnabled()
+           && !(ModManager::instance().isRazorContentActive() && isRazorUnit(itemID))) {
             continue;
         }
         if(itemID == Unit_Carryall || itemID == Unit_Ornithopter || itemID == Unit_Frigate) {

@@ -25,6 +25,7 @@
 #include <Map.h>
 #include <Explosion.h>
 #include <SoundPlayer.h>
+#include <mod/ModManager.h>
 
 Trike::Trike(House* newOwner) : GroundUnit(newOwner) {
     Trike::init();
@@ -40,7 +41,7 @@ void Trike::init() {
     itemID = Unit_Trike;
     registerUnit();
 
-    numWeapons = 2;
+    numWeapons = ModManager::instance().isRazorContentActive() ? 1 : 2;       // the Mongoose has one gun
     bulletType = Bullet_ShellSmall;
 
     graphicID = ObjPic_Trike;

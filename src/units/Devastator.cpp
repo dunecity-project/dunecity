@@ -93,6 +93,18 @@ void Devastator::save(OutputStream& stream) const
 
 void Devastator::blitToScreen()
 {
+    if(ModManager::instance().isRazorContentActive()) {
+        // Hull and turret sheets are both centred on the unit.
+        const int x = screenborder->world2screenX(realX);
+        const int y = screenborder->world2screenY(realY);
+        for(SDL_Texture* sheet : {graphic[currentZoomlevel], turretGraphic[currentZoomlevel]}) {
+            const SDL_Rect source = calcSpriteSourceRect(sheet, drawnAngle, numImagesX);
+            const SDL_Rect dest = calcSpriteDrawingRect(sheet, x, y, numImagesX, 1, HAlign::Center, VAlign::Center);
+            SDL_RenderCopy(renderer, sheet, &source, &dest);
+        }
+        if(isBadlyDamaged()) drawSmoke(x, y);
+        return;
+    }
     int x1 = screenborder->world2screenX(realX);
     int y1 = screenborder->world2screenY(realY);
 

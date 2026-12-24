@@ -115,10 +115,11 @@ QuantBot::QuantBot(House* associatedHouse, const std::string& playername, Diffic
 
     // Single missions already use campaign mode, including the legacy OFF arm.
     // Policy scope is separate from campaign progression and saved AI mode.
-    // The DuneCity and Razor Missions campaigns' maps are build-from-scratch maps: every QuantBot keeps Custom rules there.
+    // The DuneCity campaign's maps are build-from-scratch maps: every QuantBot keeps Custom rules there.
+    // A Razor mission is a Dune II mission; only a house that must first found its base switches
+    // to Custom rules (update()).
     if ((isScenarioGameType(currentGame->gameType) || currentGame->gameType == GameType::LoadSavegame)
-        && !currentGame->getGameInitSettings().isDuneCityCampaign()
-        && !currentGame->getGameInitSettings().isRazorMissionsCampaign()) {
+        && !currentGame->getGameInitSettings().isDuneCityCampaign()) {
 		gameMode = GameMode::Campaign;
 	}
 	else {
@@ -299,7 +300,7 @@ bool QuantBot::permitsPoliceReinforcement(int unitValue) const {
     if (!currentGame || militaryValueLimit <= 0) return false;
     int value = 0;
     // Match the production allocator's military valuation, including new batch members.
-    if (ModManager::instance().isTornieFamilyContentActive()) value = militaryUnitValue();
+    if (ModManager::instance().usesExtendedUnits()) value = militaryUnitValue();
     else
     for (Uint32 item = Unit_FirstID; item <= Unit_LastID; ++item) {
         if (item != Unit_Carryall && item != Unit_Harvester && item != Unit_MCV && item != Unit_Sandworm)
@@ -381,6 +382,16 @@ void QuantBot::update() {
 	// Switched off by its human partner: no orders, no building, no planning.
 	if (switchedOff()) return;
     QuantBotMissionAuthority::IssuerScope issuer(*currentGame, getPlayerID());
+
+    // A Razor house that starts with an MCV and no building founds its base during the mission,
+    // as in a custom game. Classic Campaign's rebuild limits would leave it with nothing.
+    if (initialMilitaryValue < 0 && gameMode == GameMode::Campaign
+        && currentGame->getGameInitSettings().isRazorMissionsCampaign()
+        && getHouse()->getNumStructures() == 0 && getHouse()->getNumItems(Unit_MCV) > 0) {
+        gameMode = GameMode::Custom;
+        attackTimer = SimpleArmyPolicy::attackDelay(MILLI2CYCLES(botConfig().attackTimerMs),
+            currentGame->getGameInitSettings().getRandomSeed(), getGameCycleCount(), getHouse()->getHouseID());
+    }
 
     // Both co-controllers and separate human-allied houses develop an economy;
     // only opponents use the campaign enemy rebuild/pressure restrictions.
@@ -467,7 +478,7 @@ void QuantBot::update() {
 		// Calculate the total military value of the player
 		initialMilitaryValue = 0;
 		if (currentGame) {
-            if (ModManager::instance().isTornieFamilyContentActive()) initialMilitaryValue = militaryUnitValue();
+            if (ModManager::instance().usesExtendedUnits()) initialMilitaryValue = militaryUnitValue();
             else
 			for (Uint32 i = Unit_FirstID; i <= Unit_LastID; i++) {
 				if (i != Unit_Carryall
@@ -1662,8 +1673,10 @@ int QuantBot::militaryUnitValue() const {
                     && !isAmbientUnit(unit->getItemID()))
                     militaryValue += currentGame->objectData.data[unit->getItemID()][unit->getProductionHouseID()].price;
         } else {
-            for (Uint32 i = Unit_FirstID; i <= Unit_LastID; i++) {
-                if (i != Unit_Carryall && i != Unit_Harvester && i != Unit_MCV && i != Unit_Sandworm)
+            const Uint32 last = ModManager::instance().usesExtendedUnits() ? ItemID_LastID : Unit_LastID;
+            for (Uint32 i = Unit_FirstID; i <= last; i++) {
+                if (i <= Unit_LastID ? i != Unit_Carryall && i != Unit_Harvester && i != Unit_MCV && i != Unit_Sandworm
+                                     : isRazorUnit(i))
                     militaryValue += getHouse()->getNumItems(i) * currentGame->objectData.data[i][getHouse()->getHouseID()].price;
             }
         }
@@ -1701,7 +1714,7 @@ void QuantBot::infantryCapState(int64_t& infantry, int64_t& army) const {
             if (unit->getOwner() == getHouse() && infantryCapItem(unit->getItemID()))
                 infantry += data[unit->getItemID()][unit->getProductionHouseID()].price;
     } else {
-        for (const Uint32 item : {Unit_Soldier, Unit_Infantry, Unit_Trooper, Unit_Troopers})
+        for (const Uint32 item : {Unit_Soldier, Unit_Infantry, Unit_Trooper, Unit_Troopers, Unit_GasInfantry})
             infantry += int64_t(getHouse()->getNumItems(item)) * data[item][houseID].price;
     }
     // Orders already in production count as if fielded.

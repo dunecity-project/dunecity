@@ -26,6 +26,7 @@
 #include <Explosion.h>
 #include <ScreenBorder.h>
 #include <SoundPlayer.h>
+#include <mod/ModManager.h>
 
 SiegeTank::SiegeTank(House* newOwner) : TankBase(newOwner) {
     SiegeTank::init();
@@ -56,6 +57,10 @@ void SiegeTank::init() {
 SiegeTank::~SiegeTank() = default;
 
 void SiegeTank::blitToScreen() {
+    if(ModManager::instance().isRazorContentActive()) {
+        blitRazorTank();
+        return;
+    }
     int x1 = screenborder->world2screenX(realX);
     int y1 = screenborder->world2screenY(realY);
 

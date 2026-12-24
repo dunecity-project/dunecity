@@ -94,6 +94,7 @@ BriefingMenu::BriefingMenu(int newHouse,int mission,int type,const std::string& 
             const std::string authored = ini.getStringValue("BRIEFING", key, "");
             if(!authored.empty()) text = authored;
             missionName = ini.getStringValue("BRIEFING", "Name", "");
+            if(isRazor) briefingGoals = MissionObjectivePolicy::briefingFromINI(ini, {});
         } catch(const std::exception& e) {
             SDL_Log("BriefingMenu: no briefing for '%s': %s", scenarioFilename.c_str(), e.what());
         }
@@ -108,9 +109,10 @@ BriefingMenu::~BriefingMenu() = default;
 
 void BriefingMenu::setObjectives(const MissionObjectivePolicy::Briefing& briefing) {
     if(type != BRIEFING) return;
+    const auto& goals = briefingGoals.authored.empty() ? briefing : briefingGoals;
     std::string overview = missionName.empty() ? fmt::sprintf(_("Mission %d"), mission)
                                                : fmt::sprintf(_("Mission %d: %s"), mission, missionName);
-    for(const std::string& line : MissionObjectivePolicy::briefingLines(briefing)) overview += "\n" + line;
+    for(const std::string& line : MissionObjectivePolicy::briefingLines(goals)) overview += "\n" + line;
     setFinalText(overview);
 }
 

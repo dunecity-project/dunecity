@@ -149,6 +149,7 @@ struct Briefing {
     int deadlineSeconds = 0;    ///< the TimeOut, 0 for none
     bool deadlineWins = false;  ///< the TimeOut is a survival victory, not a deadline
     int firstAttackSeconds = 0; ///< [EVENTS] FirstEnemyAttack after the enemy strength, 0 for none
+    std::vector<std::string> authored; ///< finished lines that stand in for all of the above (Razor Missions)
 };
 
 /// A few short lines: "Goal: 20,000 people, held for 1 minute.", "Or destroy every enemy house.",

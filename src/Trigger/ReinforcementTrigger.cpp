@@ -78,7 +78,8 @@ void ReinforcementTrigger::trigger()
         return unit;
     };
 
-    switch(dropLocation) {
+    const bool fixedTile = dropLocation >= Drop_FirstCell;
+    switch(fixedTile ? Drop_FirstCell : dropLocation) {
         case Drop_North:
         case Drop_East:
         case Drop_South:
@@ -161,10 +162,17 @@ void ReinforcementTrigger::trigger()
         case Drop_Air:
         case Drop_Visible:
         case Drop_Enemybase:
-        case Drop_Homebase: {
+        case Drop_Homebase:
+        case Drop_FirstCell: {
             Coord dropCoord = Coord::Invalid();
 
-            switch(dropLocation) {
+            switch(fixedTile ? Drop_FirstCell : dropLocation) {
+                case Drop_FirstCell: {
+                    const int cell = dropLocation - Drop_FirstCell;
+                    dropCoord = Coord(cell % currentGameMap->getSizeX(), cell / currentGameMap->getSizeX());
+                    if(!currentGameMap->tileExists(dropCoord)) dropCoord.invalidate();
+                } break;
+
                 case Drop_Air: {
                     int x = currentGame->randomGen.rand(0,currentGameMap->getSizeX()-1);
                     int y = currentGame->randomGen.rand(0,currentGameMap->getSizeY()-1);
@@ -230,10 +238,16 @@ void ReinforcementTrigger::trigger()
             }
 
             // try 32 times
+            const Coord aim = dropCoord;
             for(int i=0;i<32;i++) {
                 int r = currentGame->randomGen.rand(0,7);
                 FixPoint angle = 2*FixPt_PI*currentGame->randomGen.randFixPoint();
 
+                // A fixed tile is taken as given, and a blocked one is searched around instead of walked away from.
+                if(fixedTile) {
+                    r = std::min(r, (i + 3) / 4);
+                    dropCoord = aim;
+                }
                 dropCoord += Coord( lround(r*FixPoint::sin(angle)), lround(-r*FixPoint::cos(angle)));
 
                 if(currentGameMap->tileExists(dropCoord) && currentGameMap->getTile(dropCoord)->hasAGroundObject() == false) {

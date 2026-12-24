@@ -26,6 +26,7 @@
 #include <Explosion.h>
 #include <ScreenBorder.h>
 #include <SoundPlayer.h>
+#include <mod/ModManager.h>
 
 Launcher::Launcher(House* newOwner) : TrackedUnit(newOwner) {
     Launcher::init();
@@ -40,7 +41,8 @@ void Launcher::init() {
     itemID = Unit_Launcher;
     registerUnit();
 
-    graphicID = ObjPic_Tank_Base;
+    // The Razor mod draws it as one picture without a separate chassis.
+    graphicID = ModManager::instance().isRazorContentActive() ? ObjPic_Launcher_Gun : ObjPic_Tank_Base;
     gunGraphicID = ObjPic_Launcher_Gun;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
     turretGraphic = pGFXManager->getObjPic(gunGraphicID,getOwner()->getHouseID());
@@ -62,6 +64,10 @@ void Launcher::refreshGraphics() {
 }
 
 void Launcher::blitToScreen() {
+    if(ModManager::instance().isRazorContentActive()) {
+        UnitBase::blitToScreen();
+        return;
+    }
     int x1 = screenborder->world2screenX(realX);
     int y1 = screenborder->world2screenY(realY);
 
@@ -109,7 +115,9 @@ void Launcher::destroy() {
 }
 
 bool Launcher::canAttack(const ObjectBase* object) const {
+    // Only the Razor mod keeps launchers from firing at aircraft.
     return ((object != nullptr)
+            && !(object->isAFlyingUnit() && ModManager::instance().isRazorContentActive())
             && ((object->getOwner()->getTeamID() != owner->getTeamID()) || object->isWildSandworm())
             && object->isVisible(getOwner()->getTeamID()));
 }

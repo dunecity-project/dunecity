@@ -47,6 +47,7 @@ public:
 private:
     std::string text;
     std::string missionName; ///< [BRIEFING] Name of a DuneCity campaign mission
+    MissionObjectivePolicy::Briefing briefingGoals; ///< Win and lose lines the mission file itself brings
 
     void onRepeat();
     void onProcced();

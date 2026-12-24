@@ -228,7 +228,10 @@ bool Palace::usesKleshmershNapalm() const {
 }
 
 bool Palace::usesPalaceWorm() const {
-    if(currentGame == nullptr || !currentGame->getGameInitSettings().getGameOptions().fremenPalaceWorm) return false;
+    if(currentGame == nullptr) return false;
+    // Razor Missions: the Fremen palace always calls three worms the house commands.
+    if(ModManager::instance().isRazorContentActive()) return getTechnologyHouseID() == HOUSE_FREMEN;
+    if(!currentGame->getGameInitSettings().getGameOptions().fremenPalaceWorm) return false;
     // The Tornie family keeps its own Palace rules (and has its own tame worm).
     if(ModManager::instance().isTornieFamilyContentActive()) return false;
     return getHouseFallbackHouse(static_cast<HOUSETYPE>(getTechnologyHouseID())) == HOUSE_FREMEN;
@@ -244,6 +247,7 @@ Sandworm* Palace::findPalaceWorm(const House* house) {
 }
 
 int Palace::countPalaceWorms(const House* house) {
+    if(ModManager::instance().isRazorContentActive()) return house->getNumItems(Unit_TameSandworm);
     int out = 0;
     for(const auto* unit : unitList) {
         if(unit->getItemID() != Unit_Sandworm || unit->getOwner() != house) continue;
@@ -253,9 +257,13 @@ int Palace::countPalaceWorms(const House* house) {
     return out;
 }
 
+int Palace::wormsPerPalace() {
+    return ModManager::instance().isRazorContentActive() ? 3 : PalaceWorm::kWormsPerPalace;
+}
+
 bool Palace::palaceWormsAllOut(const House* house) {
     if(house == nullptr) return true;
-    return countPalaceWorms(house) >= house->getNumItems(Structure_Palace) * PalaceWorm::kWormsPerPalace;
+    return countPalaceWorms(house) >= house->getNumItems(Structure_Palace) * wormsPerPalace();
 }
 
 bool Palace::usesLightVehicleCall() const {
@@ -404,6 +412,7 @@ void Palace::doLaunchDeathhand(int x, int y) {
             .set("destination_x_pixels", dest.x).set("destination_y_pixels", dest.y));
     const bool napalm = usesKleshmershNapalm();
     int damage = napalm ? PALACE_DEATHHAND_WEAPONDAMAGE/2 : PALACE_DEATHHAND_WEAPONDAMAGE;
+    if(ModManager::instance().isRazorContentActive()) damage = 5000;   // the hack's own Death Hand
     if(ModManager::instance().isTornieFamilyContentActive()) damage = owner->radarAttackDamage(Structure_Palace, damage);
     bulletList.push_back(new Bullet(objectID, &centerPoint, &dest, napalm ? Bullet_Napalm : Bullet_LargeRocket, damage, false, nullptr));
     AchievementEvents::missile(getOwner());
@@ -554,33 +563,43 @@ bool Palace::summonPalaceWorm() {
     const auto freeSand = [](const Tile* tile) {
         return !tile->isRock() && !tile->hasAnUndergroundUnit() && !tile->hasAGroundObject();
     };
-    int candidates = 0;
-    for(int y = 0; y < currentGameMap->getSizeY(); ++y)
-        for(int x = 0; x < currentGameMap->getSizeX(); ++x)
-            if(freeSand(currentGameMap->getTile(x, y))) ++candidates;
-    if(candidates == 0) {
+    const bool razor = ModManager::instance().isRazorContentActive();
+    const auto summonOne = [&]() -> Sandworm* {
+        int candidates = 0;
+        for(int y = 0; y < currentGameMap->getSizeY(); ++y)
+            for(int x = 0; x < currentGameMap->getSizeX(); ++x)
+                if(freeSand(currentGameMap->getTile(x, y))) ++candidates;
+        if(candidates == 0) {
+            return nullptr;
+        }
+        int ordinal = currentGame->randomGen.rand(0, candidates - 1);
+        Coord spot = Coord::Invalid();
+        for(int y = 0; y < currentGameMap->getSizeY() && spot.isInvalid(); ++y)
+            for(int x = 0; x < currentGameMap->getSizeX(); ++x)
+                if(freeSand(currentGameMap->getTile(x, y)) && ordinal-- == 0) { spot = Coord(x, y); break; }
+        Sandworm* worm = razor ? static_cast<Sandworm*>(getOwner()->createUnit(Unit_TameSandworm))
+                               : Sandworm::createPalaceWorm(getOwner());
+        worm->deploy(spot);
+        // An AI house's worm hunts from the start: an AI Player has no orders for it, and QuantBot
+        // sets its own on its next pass (QuantBot::managePalaceWorm).
+        if(getOwner()->isAI()) worm->doSetAttackMode(HUNT);
+        SDL_Log("PALACE_WORM: event=summoned house=%d object=%u x=%d y=%d palace=%u cycle=%u", getOwner()->getHouseID(),
+                worm->getObjectID(), spot.x, spot.y, objectID, currentGame->getGameCycleCount());
+        recordPalaceSpawn(this, worm, NONE_ID);
+        return worm;
+    };
+    int summoned = 0;
+    for(int i = 0; i < wormsPerPalace() && !palaceWormsAllOut(getOwner()) && summonOne() != nullptr; ++i) ++summoned;
+    if(summoned == 0) {
         if(getOwner() == pLocalHouse) currentGame->addToNewsTicker(_("No sand for the worm"));
         return false;
     }
-    int ordinal = currentGame->randomGen.rand(0, candidates - 1);
-    Coord spot = Coord::Invalid();
-    for(int y = 0; y < currentGameMap->getSizeY() && spot.isInvalid(); ++y)
-        for(int x = 0; x < currentGameMap->getSizeX(); ++x)
-            if(freeSand(currentGameMap->getTile(x, y)) && ordinal-- == 0) { spot = Coord(x, y); break; }
-    Sandworm* worm = Sandworm::createPalaceWorm(getOwner());
-    worm->deploy(spot);
-    // An AI house's worm hunts from the start: an AI Player has no orders for it, and QuantBot
-    // sets its own on its next pass (QuantBot::managePalaceWorm).
-    if(getOwner()->isAI()) worm->doSetAttackMode(HUNT);
-    SDL_Log("PALACE_WORM: event=summoned house=%d object=%u x=%d y=%d palace=%u cycle=%u", getOwner()->getHouseID(),
-            worm->getObjectID(), spot.x, spot.y, objectID, currentGame->getGameCycleCount());
     if(getOwner() == pLocalHouse) {
         currentGame->addToNewsTicker(_("The worm has come"));
     } else {
         // Every other player hears the worm sign, as a wild worm's prey does.
         soundPlayer->playVoice(WarningWormSign, currentGame->getInterfaceHouseID());
     }
-    recordPalaceSpawn(this, worm, NONE_ID);
     return true;
 }
 

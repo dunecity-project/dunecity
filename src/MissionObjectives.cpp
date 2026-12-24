@@ -152,7 +152,7 @@ void MissionObjectives::update(Game& game) {
 std::vector<std::pair<std::string, bool>> MissionObjectives::describe(const Game& game) const {
     std::vector<std::pair<std::string, bool>> lines;
     // Other maps keep their old screen unless they set city goals.
-    if(!isActive() && !game.getGameInitSettings().isDuneCityCampaign() && !game.getGameInitSettings().isRazorMissionsCampaign()) return lines;
+    if(!isActive() && !game.getGameInitSettings().isDuneCityCampaign() && !game.getGameInitSettings().isLegacyRazorCampaign()) return lines;
     const House* house = game.getOutcomeHouse();
     if(house == nullptr) return lines;
     const Metrics m = measure(game, *house);

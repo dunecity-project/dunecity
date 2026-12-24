@@ -173,6 +173,9 @@ typedef enum {
     ObjPic_NapalmRocket,
     ObjPic_SlowRocket,
     ObjPic_Park,           ///< DuneCity: Micropolis park tiles (WOODS2-5 + fountain, 1x1 footprint)
+    ObjPic_RhinoBase,      ///< Razor: tank hulls that exist only as Mega Drive sheets
+    ObjPic_WolverineBase,
+    ObjPic_EradicatorBase,
     NUM_OBJPICS
 } ObjPic_enum;
 
@@ -194,7 +197,7 @@ static const std::array<std::string, NUM_OBJPICS> ObjPicNames =  { { "Tank_Base"
     "CityHelicopter", "CityAirplane", "Doublefinery", "FlameQuad", "GasInfantry",
     "EliteOrnithopter", "RaiderQuad", "RangedTankBase", "RangedTankTurret", "SlowTankBase",
     "SlowTankTurret", "Slowpost", "CapacityHarvester", "FastHarvester", "TameSandworm",
-    "NapalmRocket", "SlowRocket", "Park" } };
+    "NapalmRocket", "SlowRocket", "Park", "RhinoBase", "WolverineBase", "EradicatorBase" } };
 
 #define GROUNDUNIT_ROW(i) (i+2)|TILE_NORMAL,(i+1)|TILE_NORMAL,i|TILE_NORMAL,(i+1)|TILE_FLIPV,(i+2)|TILE_FLIPV,(i+3)|TILE_FLIPV, (i+4)|TILE_NORMAL,(i+3)|TILE_NORMAL
 #define AIRUNIT_ROW(i) (i+2)|TILE_NORMAL,(i+1)|TILE_NORMAL,i|TILE_NORMAL,(i+1)|TILE_FLIPV,(i+2)|TILE_FLIPV,(i+1)|TILE_ROTATE, i|TILE_FLIPH,(i+1)|TILE_FLIPH
@@ -291,6 +294,7 @@ typedef enum {
     Picture_Park,                  ///< DuneCity: Micropolis park portrait (park atlas cells)
     Picture_CityAirplane,          ///< DuneCity: the city airplane's own sprite, heading east
     Picture_CityHelicopter,        ///< DuneCity: the traffic helicopter's own sprite
+    Picture_Orka,                  ///< Razor: the hack's second aircraft
     NUM_SMALLDETAILPICS
 } SmallDetailPics_Enum;
 
@@ -767,6 +771,8 @@ public:
     void             setDune2RVisualsEnabled(bool enabled, bool immediate = false);
     void             toggleDune2RVisuals();
     void             ensureMegaDriveSpritesLoaded();
+    /// The style in use: the player's choice, except that the Razor mod is always Mega Drive.
+    static int       activeGraphicsStyle();
     Uint32           getEnhancedUnitAnimationDuration(int itemID, int house,
                                                       EnhancedUnitState state,
                                                       int direction);
@@ -1027,6 +1033,10 @@ private:
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> megaDriveObjPic;
     std::array<std::array<std::array<sdl2::texture_ptr, NUM_ZOOMLEVEL>, NUM_HOUSE_COLOR_SLOTS>, NUM_OBJPICS> megaDriveObjPicTex;
     bool megaDriveLoaded = false;
+    bool megaDriveRazorSheets = false;      ///< the loaded sheets include the Razor mod's own
+    std::map<unsigned int, sdl2::texture_ptr> razorDetailPicTex;    ///< the hack's build icons by Picture id
+    SDL_Texture* getRazorDetailPic(unsigned int id);
+    static std::string findMegaDriveDirectory();
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCitySimCityZonePic;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 3> duneCityDune2ZonePic;
     std::array<std::array<std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL>, NUM_HOUSES>, 6> duneCitySimCityBuildingPic;

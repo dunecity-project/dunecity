@@ -35,6 +35,7 @@
 #include <misc/exceptions.h>
 #include <misc/SpiceGeneration.h>
 #include <misc/ModContentPolicy.h>
+#include <misc/RazorMissionRules.h>
 #include <INIMap/SpiceVariants.h>
 #include <dunecity/AllUnitsRules.h>
 
@@ -55,46 +56,6 @@ namespace {
 bool isTornieContentActive() {
     return ModManager::instance().isInitialized()
         && ModManager::instance().isTornieFamilyContentActive();
-}
-
-bool isTornieMapObject(int itemID) {
-    switch(itemID) {
-        case Unit_Troopers5:
-        case Unit_Infantry5:
-        case Structure_Doublefinery:
-        case Unit_FlameQuad:
-        case Unit_GasInfantry:
-        case Unit_FlameTrooper:
-        case Unit_EliteOrnithopter:
-        case Unit_RaiderQuad:
-        case Unit_RangedTank:
-        case Unit_SlowTank:
-        case Structure_Slowpost:
-        case Unit_CapacityHarvester:
-        case Unit_FastHarvester:
-        case Unit_TameSandworm:
-        case Unit_RocketTrike:
-        case Unit_SonicTrike:
-        case Unit_FlameTank:
-        case Unit_EliteLauncher:
-        case Unit_EliteSiegeTank:
-        case Unit_ChemicalSiegeTank:
-        case Unit_ChemicalCarryall:
-        case Unit_RebelHarvester:
-        case Structure_AdvancedWindTrap:
-        case Structure_Worfinery:
-        case Structure_AdvancedWindTrapMK2:
-        case Structure_TechCenter:
-        case Structure_AdvancedWindTrapMK3:
-        case Structure_Scoutpost:
-        case Structure_LoveFactory:
-        case Structure_Flamepost:
-        case Structure_ChaosFactory:
-        case Structure_Chemipost:
-            return true;
-        default:
-            return false;
-    }
 }
 
 int chooseSpecialVehicle(Game* pGame, int houseID) {
@@ -683,14 +644,6 @@ void INIMapLoader::loadHouses()
             logError("Missing city campaign starting slot");
         std::iter_swap(player, playerSectionsOnMap.begin() + HOUSE_ATREIDES);
     }
-    // Razor Missions binds Player1 to the chosen human house and Player2..N in order to enemies.
-    std::vector<std::string> razorEnemySections;
-    if(razorMap) {
-        for(const std::string& sec : playerSectionsOnMap) {
-            if(sec != "player1") razorEnemySections.push_back(sec);
-        }
-        std::sort(razorEnemySections.begin(), razorEnemySections.end());
-    }
     const auto mapTeam = [&](const std::string& section, int fallback) {
         const auto brain = strToLower(inifile->getStringValue(section, "Brain", ""));
         int team = 0;
@@ -800,14 +753,6 @@ void INIMapLoader::loadHouses()
             const auto section = std::find(playerSectionsOnMap.begin(), playerSectionsOnMap.end(), houseName);
             if(section == playerSectionsOnMap.end()) throw std::runtime_error("Missing co-op map player section.");
             playerSectionsOnMap.erase(section);
-        } else if(razorMap) {
-            if(houseID == init.getHouseID()) {
-                houseName = "player1";
-            } else {
-                if(razorEnemySections.empty()) continue;
-                houseName = razorEnemySections.front();
-                razorEnemySections.erase(razorEnemySections.begin());
-            }
         } else if(fixedStart && !playerSectionsOnMap.empty()) {
             if(static_cast<size_t>(houseID) >= playerSectionsOnMap.size()) continue;
             houseName = playerSectionsOnMap[houseID];
@@ -988,7 +933,7 @@ void INIMapLoader::loadChoam()
             logWarning(key.getLineNumber(), "Invalid unit string: '" + key.getKeyName() + "'");
             continue;
         }
-        if((unitID >= Unit_Troopers5 && !familyContent)
+        if((unitID >= Unit_Troopers5 && !ModManager::instance().supportsItem(unitID))
            || (familyContent && !customUnitsEnabled && isTornieExclusiveItem(unitID))) continue;
 
         int num = key.getIntValue(-2);
@@ -1075,7 +1020,7 @@ void INIMapLoader::loadUnits()
                 itemID = neutralVanillaMapItem(itemID);
             }
 
-            if(isTornieMapObject(itemID) && !isTornieContentActive()) {
+            if(!ModManager::instance().supportsItem(itemID)) {
                 continue;
             }
 
@@ -1105,7 +1050,7 @@ void INIMapLoader::loadUnits()
                 itemID = neutralVanillaMapItem(itemID);
             }
 
-            if(isTornieMapObject(itemID) && !isTornieContentActive()) {
+            if(!ModManager::instance().supportsItem(itemID)) {
                 continue;
             }
             if(guestCopy) {
@@ -1228,7 +1173,7 @@ void INIMapLoader::loadStructures()
                 itemID = getItemIDByName(BuildingStr);
                 if((itemID == ItemID_Invalid) || !isStructure(itemID)) return false;
                 if(neutralContent) itemID = neutralVanillaMapItem(itemID);
-                if(isTornieMapObject(itemID) && !isTornieContentActive()) return false;
+                if(!ModManager::instance().supportsItem(itemID)) return false;
                 if(itemID == Structure_Slab1 || itemID == Structure_Slab4) return false;
             }
             if(itemID == 0 || !pGame->objectData.data[itemID][House::factionForRuntimeHouse(houseID)].enabled) return false;
@@ -1382,7 +1327,7 @@ void INIMapLoader::loadStructures()
                 itemID = neutralVanillaMapItem(itemID);
             }
 
-            if(isTornieMapObject(itemID) && !isTornieContentActive()) {
+            if(!ModManager::instance().supportsItem(itemID)) {
                 continue;
             }
 
@@ -1534,7 +1479,7 @@ void INIMapLoader::loadReinforcements()
             itemID = neutralVanillaMapItem(itemID);
         }
 
-        if(isTornieMapObject(static_cast<int>(itemID)) && !isTornieContentActive()) {
+        if(!ModManager::instance().supportsItem(static_cast<int>(itemID))) {
             continue;
         }
 
@@ -1801,6 +1746,12 @@ void INIMapLoader::loadObjectivesAndEvents() {
     }
     objectives.conquestWins = (pGame->winFlags & WINLOSEFLAGS_AI_NO_BUILDINGS) != 0
         && (pGame->loseFlags & WINLOSEFLAGS_AI_NO_BUILDINGS) != 0;
+    if(RazorMissionRules::active(*pGame)) {
+        // RazorMissionRules reads the deadline; the classic TimeoutTrigger stays out of it.
+        const Uint32 seconds = std::max(0, inifile->getIntValue("BASIC", "TimeoutSeconds", 0));
+        objectives.deadlineCycle = MILLI2CYCLES(seconds * 1000);
+        objectives.deadlineWins = ((pGame->winFlags >> RazorMissionRules::kFlagShift) & RazorMissionRules::Survive) != 0;
+    }
     const int timeout = inifile->getIntValue("BASIC", "TIMEOUT", 0);
     if(timeout > 0 && (pGame->winFlags & WINLOSEFLAGS_TIMEOUT) != 0) {
         objectives.deadlineCycle = MILLI2CYCLES(timeout * 60 * 1000);

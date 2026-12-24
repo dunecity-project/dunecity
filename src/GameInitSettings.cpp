@@ -260,7 +260,7 @@ GameInitSettings::GameInitSettings(const GameInitSettings& prevGameInitInfoClass
     if(const auto* campaign = prevGameInitInfoClass.cityCampaign()) {
         filename = campaign->filename(mission);
     } else if(prevGameInitInfoClass.isRazorMissionsCampaign()) {
-        filename = RazorMissionsCampaign::filename(mission);
+        filename = RazorMissionsCampaign::filename(houseID, mission);
     } else {
         filename = getScenarioFilename(houseID, mission);
         // A reworked campaign continues (or retries) with the reworked map of the next mission.
@@ -1043,12 +1043,16 @@ bool GameInitSettings::isRazorMissionsCampaign() const {
     return isScenarioGameType(gameType) && RazorMissionsCampaign::isCampaignFilename(filename);
 }
 
+bool GameInitSettings::isLegacyRazorCampaign() const {
+    return isScenarioGameType(gameType) && RazorMissionsCampaign::isLegacyFilename(filename);
+}
+
 GameInitSettings GameInitSettings::razorMissionsCampaign(HOUSETYPE house, int mission,
                                                          bool singleMission, const SettingsClass::GameOptionsClass& gameOptions) {
     GameInitSettings init = singleMission ? GameInitSettings(house, 1, gameOptions)
                                           : GameInitSettings(house, gameOptions, 1);
     init.mission = mission;
-    init.filename = RazorMissionsCampaign::filename(mission);
+    init.filename = RazorMissionsCampaign::filename(house, mission);
     return init;
 }
 

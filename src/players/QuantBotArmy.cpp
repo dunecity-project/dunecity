@@ -1708,7 +1708,7 @@ int QuantBot::campaignRequiredArmy(int configuredThreshold) const {
             if (!house || house->isNatives() || (!honestEnemyKnowledgeActive() && !house->isAlive())
                 || house->getTeamID()==getHouse()->getTeamID()) continue;
             int value = 0;
-            for (Uint32 item = Unit_FirstID; item <= (ModManager::instance().isTornieFamilyContentActive() ? ItemID_LastID : Unit_LastID); ++item)
+            for (Uint32 item = Unit_FirstID; item <= (ModManager::instance().usesExtendedUnits() ? ItemID_LastID : Unit_LastID); ++item)
                 if (QuantBotBuildPolicy::militaryItem(item) && item != Unit_Frigate
                     && !isAmbientUnit(item))
                     value += (honestEnemyKnowledgeActive()

@@ -290,6 +290,25 @@ inline bool isTornieExclusiveItem(int itemID) {
 }
 
 
+/// The Razor mod's own units. They reuse object IDs that only the Tornie mods used before;
+/// the names, statistics, weapons and pictures are the Razor Missions hack's.
+inline bool isRazorUnit(int itemID) {
+    switch(itemID) {
+        case Unit_RocketTrike:          // Pitbull
+        case Unit_FlameTank:            // Rhino
+        case Unit_EliteLauncher:        // Hurricane
+        case Unit_EliteSiegeTank:       // Wolverine
+        case Unit_SonicTrike:           // Stingray
+        case Unit_ChemicalSiegeTank:    // Eradicator
+        case Unit_GasInfantry:          // Fedaykin
+        case Unit_EliteOrnithopter:     // Orka
+        case Unit_TameSandworm:         // Shai-Hulud
+            return true;
+        default:
+            return false;
+    }
+}
+
 /**
     This function determines if the specified itemID is a flying unit or not.
     \param itemID   the ID of the item (e.g. Unit_Carryall)

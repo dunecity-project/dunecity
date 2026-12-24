@@ -45,7 +45,7 @@ private:
     // Shared entry point for the opening menu and Single Player menu.
 public:
     static void playCampaign(bool showLobby = false);
-    /// Play the 10-mission Razor Missions campaign on Vanilla.
+    /// Play Razor Missions: five houses, nine missions each, on the Razor mod.
     static void playRazorMissionsCampaign();
     /// Select a city campaign on the DuneCity mod.
     static void playDuneCityCampaign();

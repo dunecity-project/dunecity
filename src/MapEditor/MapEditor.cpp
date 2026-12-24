@@ -1138,7 +1138,7 @@ std::string MapEditor::getItemCategory(int itemID) {
         return MapMetadata::ModDuneCity;
     }
 
-    if(isTornieExclusiveItem(itemID)) {
+    if(isTornieExclusiveItem(itemID) && !(ModManager::instance().isRazorContentActive() && isRazorUnit(itemID))) {
         return MapMetadata::ModTornie;
     }
 

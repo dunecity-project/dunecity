@@ -18,6 +18,7 @@
 #include <structures/HighTechFactory.h>
 
 #include <globals.h>
+#include <sand.h>
 
 #include <FileClasses/GFXManager.h>
 #include <House.h>
@@ -37,8 +38,7 @@ void HighTechFactory::init() {
     itemID = Structure_HighTechFactory;
     owner->incrementStructures(itemID);
 
-    structureSize.x = 3;
-    structureSize.y = 2;
+    structureSize = ::getStructureSize(itemID);
 
     graphicID = ObjPic_HighTechFactory;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());

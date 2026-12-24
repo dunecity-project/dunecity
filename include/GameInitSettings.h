@@ -253,6 +253,8 @@ public:
     static GameInitSettings duneCityCampaign(const DuneCityCampaign::Campaign& campaign, int mission,
                                              bool singleMission, const SettingsClass::GameOptionsClass& gameOptions);
     bool isRazorMissionsCampaign() const;
+    /// A saved game on one of the "Razor Missions" maps of DuneCity 1.0.893 and earlier.
+    bool isLegacyRazorCampaign() const;
     static GameInitSettings razorMissionsCampaign(HOUSETYPE house, int mission,
                                                   bool singleMission, const SettingsClass::GameOptionsClass& gameOptions);
     inline const std::string& getFiledata() const { return filedata; };

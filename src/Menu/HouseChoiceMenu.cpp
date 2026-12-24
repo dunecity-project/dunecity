@@ -338,7 +338,7 @@ void HouseChoiceMenu::updateMissionDescription() {
     std::string name;
     std::string goals;
     try {
-        const std::string fileKey = duneCityOnly ? cityCampaign().filename(mission) : RazorMissionsCampaign::filename(mission);
+        const std::string fileKey = duneCityOnly ? cityCampaign().filename(mission) : RazorMissionsCampaign::filename(static_cast<HOUSETYPE>(s_house), mission);
         auto file = pFileManager->openCampaignFile(fileKey);
         INIFile ini(file.get());
         if(duneCityOnly) {
@@ -541,7 +541,7 @@ void HouseChoiceMenu::updateConnection() {
             : _("Missing mod or maps"));
     else if(razorOnly)
         onlineDescription.setText(razorMissionsCampaignAllowed()
-            ? fmt::sprintf(_("%d Mega Drive Razor Missions.\nChoose your house and difficulty."), RazorMissionsCampaign::kMissionCount)
+            ? fmt::sprintf(_("%d missions for each house, with the\nRazor mod's units. Choose your house."), RazorMissionsCampaign::kMissionCount)
             : _("Missing Razor Missions maps"));
     else if(separate)
         onlineDescription.setText(_("Play separate allied factions.\nChoose your allies and controllers in the next screen."));
@@ -565,6 +565,7 @@ void HouseChoiceMenu::updateConnection() {
 
 void HouseChoiceMenu::updateHouseChoice() {
     if(!houseChoices.contains(s_house) && houseChoices.count > 0) s_house = houseChoices[0];
+    if(razorOnly) updateMissionDescription();       // every house has its own missions
     selectedHouseLabel.setText(_("Selected:") + std::string("\n") + getHouseNameByNumber(static_cast<HOUSETYPE>(s_house)));
 
     PictureButton* buttons[] = {&house1Button, &house2Button, &house3Button};

@@ -174,7 +174,20 @@ const ItemArray<int, Num_ItemID> targetPriorityMap = []() {
     return data;
 }();
 
+/// The Razor mod's units rank as the Dune II unit each one resembles.
+inline int priorityItem(int itemID) {
+    if(!ModManager::instance().isRazorContentActive()) return itemID;
+    switch(itemID) {
+        case Unit_RocketTrike: case Unit_SonicTrike:            return Unit_Quad;
+        case Unit_FlameTank:                                    return Unit_Tank;
+        case Unit_EliteSiegeTank: case Unit_ChemicalSiegeTank:  return Unit_SiegeTank;
+        case Unit_EliteLauncher:                                return Unit_Launcher;
+        default:                                                return itemID;
+    }
+}
+
 inline int getBuildPriority(int itemID) {
+    itemID = priorityItem(itemID);
     if(itemID < 0 || itemID >= static_cast<int>(buildPriorityMap.size())) {
         return 0;
     }
@@ -182,6 +195,7 @@ inline int getBuildPriority(int itemID) {
 }
 
 inline int getTargetPriority(int itemID) {
+    itemID = priorityItem(itemID);
     if(itemID < 0 || itemID >= static_cast<int>(targetPriorityMap.size())) {
         return 0;
     }

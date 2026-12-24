@@ -287,6 +287,9 @@ static const Coord objPicTiles[] {
     { 16, 1 },  // ObjPic_NapalmRocket
     { 16, 1 },  // ObjPic_SlowRocket
     { DuneCity::CitySprites::parkFrames, 1 }, // ObjPic_Park (WOODS2-5, fountain x4)
+    { 8, 1 },   // ObjPic_RhinoBase
+    { 8, 1 },   // ObjPic_WolverineBase
+    { 8, 1 },   // ObjPic_EradicatorBase
 };
 static_assert(sizeof(objPicTiles) / sizeof(objPicTiles[0]) == NUM_OBJPICS,
               "objPicTiles must have one entry per ObjPic enum value");
@@ -6238,6 +6241,7 @@ void GFXManager::reloadAllObjectGraphicsForActiveMod() {
     megaDriveObjPic = std::move(refreshedGraphics->megaDriveObjPic);
     megaDriveObjPicTex = std::move(refreshedGraphics->megaDriveObjPicTex);
     megaDriveLoaded = refreshedGraphics->megaDriveLoaded;
+    megaDriveRazorSheets = refreshedGraphics->megaDriveRazorSheets;
     greenWindtrapTex = std::move(refreshedGraphics->greenWindtrapTex);
     factionTrooperProductionPortraits = std::move(refreshedGraphics->factionTrooperProductionPortraits);
     factionTrooperSelectionPortraits = std::move(refreshedGraphics->factionTrooperSelectionPortraits);
@@ -6461,7 +6465,7 @@ SDL_Texture* GFXManager::getZoomedObjPic(unsigned int id, int house, unsigned in
         house = HOUSE_HARKONNEN;
     }
 
-    if(validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE) {
+    if(activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE) {
         ensureMegaDriveSpritesLoaded();
         if(megaDriveObjPic[id][house][z] != nullptr) {
             if(megaDriveObjPicTex[id][house][z] == nullptr) {
@@ -6691,7 +6695,7 @@ zoomable_texture GFXManager::getObjPic(unsigned int id, int house, bool greenWin
         visualHouse = HOUSE_HARKONNEN;
     }
 
-    if(validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE) {
+    if(activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE) {
         ensureMegaDriveSpritesLoaded();
         if(megaDriveObjPic[id][visualHouse][0] != nullptr) {
             for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
@@ -6771,6 +6775,7 @@ SDL_Texture* GFXManager::getSmallDetailPic(unsigned int id) {
     if(id >= NUM_SMALLDETAILPICS) {
         return nullptr;
     }
+    if(auto* icon = getRazorDetailPic(id)) return icon;
     return smallDetailPicTex[id].get();
 }
 
@@ -6779,6 +6784,7 @@ SDL_Texture* GFXManager::getSmallDetailPic(unsigned int id, int house) {
     if(id >= NUM_SMALLDETAILPICS) {
         return nullptr;
     }
+    if(auto* icon = getRazorDetailPic(id)) return icon;
 
     if(house >= 0 && house < static_cast<int>(NUM_HOUSES)
        && duneCityHouseUsesDune2[house]
@@ -7289,22 +7295,20 @@ sdl2::surface_ptr GFXManager::generateMapChoiceArrowFrames(SDL_Surface* arrowPic
     return returnPic;
 }
 
+int GFXManager::activeGraphicsStyle() {
+    return ModManager::instance().isRazorContentActive() ? GRAPHICS_STYLE_MEGADRIVE
+                                                         : validatedGraphicsStyle(settings.video.graphicsStyle);
+}
+
 void GFXManager::ensureMegaDriveSpritesLoaded() {
-    if(megaDriveLoaded) {
+    if(megaDriveLoaded && megaDriveRazorSheets == ModManager::instance().isRazorContentActive()) {
         return;
     }
+    megaDriveLoaded = false;
     loadMegaDriveSpriteOverrides();
 }
 
-void GFXManager::loadMegaDriveSpriteOverrides() {
-    if(validatedGraphicsStyle(settings.video.graphicsStyle) != GRAPHICS_STYLE_MEGADRIVE) {
-        return;
-    }
-    if(megaDriveLoaded) {
-        return;
-    }
-    megaDriveLoaded = true;
-
+std::string GFXManager::findMegaDriveDirectory() {
     char* sdlBasePath = SDL_GetBasePath();
     std::string binDir = sdlBasePath ? sdlBasePath : "./";
     if(sdlBasePath) SDL_free(sdlBasePath);
@@ -7322,13 +7326,68 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         searchDirs.push_back(srcDir + "imported_sprites/megadrive/");
     }
 
-    std::string mdDir;
     for(const auto& dir : searchDirs) {
-        if(std::filesystem::is_regular_file(dir + "terrain.png")) {
-            mdDir = dir;
-            break;
-        }
+        if(std::filesystem::is_regular_file(dir + "terrain.png")) return dir;
     }
+    return {};
+}
+
+/// The hack's 32x24 build icon for a Picture id, or nullptr outside the Razor mod.
+SDL_Texture* GFXManager::getRazorDetailPic(unsigned int id) {
+    if(!ModManager::instance().isRazorContentActive() || HeadlessAssets::enabled()) return nullptr;
+    if(const auto it = razorDetailPicTex.find(id); it != razorDetailPicTex.end()) return it->second.get();
+
+    static const std::map<unsigned int, const char*> icons = {
+        { Picture_Barracks, "structure_barracks" }, { Picture_ConstructionYard, "structure_construction_yard" },
+        { Picture_GunTurret, "structure_gun_turret" }, { Picture_HeavyFactory, "structure_heavy_factory" },
+        { Picture_HighTechFactory, "structure_hightech_factory" }, { Picture_IX, "structure_ix" },
+        { Picture_LightFactory, "structure_light_factory" }, { Picture_Palace, "structure_palace" },
+        { Picture_Radar, "structure_radar" }, { Picture_Refinery, "structure_refinery" },
+        { Picture_RepairYard, "structure_repair_yard" }, { Picture_RocketTurret, "structure_rocket_turret" },
+        { Picture_Silo, "structure_silo" }, { Picture_Slab1, "structure_slab1" }, { Picture_Slab4, "structure_slab4" },
+        { Picture_StarPort, "structure_starport" }, { Picture_Wall, "structure_wall" },
+        { Picture_WindTrap, "structure_windtrap" }, { Picture_WOR, "structure_wor" },
+        { Picture_Carryall, "carryall" }, { Picture_Devastator, "devastator" }, { Picture_Deviator, "deviator" },
+        { Picture_Harvester, "harvester" }, { Picture_Launcher, "launcher" }, { Picture_MCV, "mcv" },
+        { Picture_Ornithopter, "ornithopter" }, { Picture_Orka, "orka" }, { Picture_Quad, "quad" },
+        { Picture_SiegeTank, "siegetank" }, { Picture_SonicTank, "sonictank" }, { Picture_Tank, "tank" },
+        { Picture_Trike, "trike" }, { Picture_Saboteur, "saboteur" }, { Picture_Sandworm, "sandworm" },
+        { Picture_DeathHand, "deathhand" }, { Picture_Soldier, "infantry" }, { Picture_Trooper, "troopers" },
+        { Picture_RocketTrike, "pitbull" }, { Picture_SonicTrike, "stingray" }, { Picture_FlameTank, "rhino" },
+        { Picture_EliteLauncher, "hurricane" }, { Picture_EliteSiegeTank, "wolverine" },
+        { Picture_ChemicalSiegeTank, "eradicator" }, { Picture_GasInfantry, "fedaykin" },
+    };
+    auto& texture = razorDetailPicTex[id];
+    const auto icon = icons.find(id);
+    if(icon == icons.end()) return nullptr;
+    const std::string path = findMegaDriveDirectory() + "razor/icon_" + icon->second + ".png";
+    const auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") };
+    if(!rw) return nullptr;
+    const auto indexed = LoadPNG_RW(rw.get());
+    sdl2::surface_ptr canvas{ SDL_CreateRGBSurface(0, 91, 55, SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
+    if(!indexed || !canvas) return nullptr;
+    sdl2::surface_ptr rgba{ SDL_ConvertSurface(indexed.get(), canvas->format, 0) };
+    if(!rgba) return nullptr;
+    SDL_SetSurfaceBlendMode(rgba.get(), SDL_BLENDMODE_NONE);
+    SDL_Rect destination = { (91 - 73) / 2, 0, 73, 55 };
+    SDL_BlitScaled(rgba.get(), nullptr, canvas.get(), &destination);
+    texture = convertSurfaceToTexture(canvas.get());
+    if(texture) SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_BLEND);
+    return texture.get();
+}
+
+void GFXManager::loadMegaDriveSpriteOverrides() {
+    if(activeGraphicsStyle() != GRAPHICS_STYLE_MEGADRIVE) {
+        return;
+    }
+    if(megaDriveLoaded) {
+        return;
+    }
+    megaDriveLoaded = true;
+
+    megaDriveRazorSheets = ModManager::instance().isRazorContentActive();
+
+    const std::string mdDir = findMegaDriveDirectory();
     if(mdDir.empty()) {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                     "GFXManager: Mega Drive graphics selected, but imported_sprites/megadrive/terrain.png was not found");
@@ -7532,10 +7591,33 @@ void GFXManager::loadMegaDriveSpriteOverrides() {
         { ObjPic_Bullet_LargeRocket,   "bullet_large_rocket.png",  true,  false },
     };
 
+    // The Razor mod's units. Its other sheets (razor/<name>) replace the ones above.
+    static const MegaDriveSheetSpec razorSpecs[] = {
+        { ObjPic_RhinoBase,                   "rhino_base.png",      true, true  },
+        { ObjPic_FlameTankGunTornie,          "rhino_gun.png",       true, true  },
+        { ObjPic_WolverineBase,               "wolverine_base.png",  true, true  },
+        { ObjPic_EliteSiegeTankGunTornie,     "wolverine_gun.png",   true, true  },
+        { ObjPic_EradicatorBase,              "eradicator_base.png", true, true  },
+        { ObjPic_ChemicalSiegeTankGunTornie,  "eradicator_gun.png",  true, true  },
+        { ObjPic_EliteLauncherGunTornie,      "hurricane.png",       true, true  },
+        { ObjPic_SonicTrike,                  "stingray.png",        true, true  },
+        { ObjPic_RocketTrike,                 "pitbull.png",         true, true  },
+        { ObjPic_DeviatorGunTornie,           "deviator.png",        true, true  },
+        { ObjPic_GasInfantry,                 "fedaykin.png",        true, true  },
+        { ObjPic_EliteOrnithopter,            "orka.png",            true, true  },
+        { ObjPic_TameSandworm,                "sandworm.png",        true, false },
+    };
+    std::vector<MegaDriveSheetSpec> sheets(std::begin(specs), std::end(specs));
+    if(megaDriveRazorSheets) sheets.insert(sheets.end(), std::begin(razorSpecs), std::end(razorSpecs));
+
     int loadedCount = 0;
     sdl2::surface_ptr terrainIndexed;
-    for(const auto& spec : specs) {
-        auto rw = sdl2::RWops_ptr{ SDL_RWFromFile((mdDir + spec.file).c_str(), "rb") };
+    for(const auto& spec : sheets) {
+        std::string path = mdDir + spec.file;
+        if(megaDriveRazorSheets && std::filesystem::is_regular_file(mdDir + "razor/" + spec.file)) {
+            path = mdDir + "razor/" + spec.file;
+        }
+        auto rw = sdl2::RWops_ptr{ SDL_RWFromFile(path.c_str(), "rb") };
         if(!rw) continue;
         auto indexed = LoadPNG_RW(rw.get());
         if(!indexed) continue;
@@ -8160,7 +8242,7 @@ void GFXManager::loadDune2RVisualPreference() {
 }
 
 bool GFXManager::isDune2RGraphicsActive() {
-    const int style = validatedGraphicsStyle(settings.video.graphicsStyle);
+    const int style = activeGraphicsStyle();
     if(style == GRAPHICS_STYLE_DUNE2R) {
         return true;
     }
@@ -8176,7 +8258,7 @@ bool GFXManager::isDune2RGraphicsActive() {
 }
 
 Uint8 GFXManager::getDune2RVisualBlend() {
-    const int style = validatedGraphicsStyle(settings.video.graphicsStyle);
+    const int style = activeGraphicsStyle();
     if(style == GRAPHICS_STYLE_MEGADRIVE) {
         return 0;
     }

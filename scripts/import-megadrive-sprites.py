@@ -65,6 +65,50 @@ def md_rgb(word: int) -> tuple[int, int, int]:
     )
 
 
+# Build a crisp house-marker beacon + high-contrast 2px perimeter livery trim
+# on completed buildings so house ownership reads immediately at a glance.
+def stamp_house_badge(img: Image.Image, bx: int, by: int) -> None:
+    # 11x11 glowing Mega Drive house emblem with black rim
+    badge = [
+        "   .....   ",
+        "  .ddddd.  ",
+        " .ddmmmdd. ",
+        ".ddmhhhmdd.",
+        ".dmwhhhmmd.",
+        ".dmwhhhmmd.",
+        ".dmmhhmmmd.",
+        ".ddmmmmmdd.",
+        " .ddddddd. ",
+        "  .ddddd.  ",
+        "   .....   ",
+    ]
+    cmap = {".": 12, "d": 66, "m": 65, "h": 64, "w": 9}
+    for ry, row in enumerate(badge):
+        for rx, ch in enumerate(row):
+            if ch in cmap:
+                px, py = bx + rx, by + ry
+                if 0 <= px < img.width and 0 <= py < img.height:
+                    img.putpixel((px, py), cmap[ch])
+
+def stamp_building_house_trim(img: Image.Image, fx0: int, fw: int, fh: int) -> None:
+    # Crisp 2px beveled house-colored perimeter trim + corner brackets
+    for x in range(fx0, fx0 + fw):
+        img.putpixel((x, 0), 12)
+        img.putpixel((x, 1), 64)
+        img.putpixel((x, 2), 65)
+        img.putpixel((x, fh - 3), 65)
+        img.putpixel((x, fh - 2), 66)
+        img.putpixel((x, fh - 1), 12)
+    for y in range(0, fh):
+        img.putpixel((fx0, y), 12)
+        img.putpixel((fx0 + 1, y), 64)
+        img.putpixel((fx0 + 2, y), 65)
+        img.putpixel((fx0 + fw - 3, y), 65)
+        img.putpixel((fx0 + fw - 2, y), 66)
+        img.putpixel((fx0 + fw - 1, y), 12)
+    stamp_house_badge(img, fx0 + 3, 3)
+
+
 def detect_rom_layout(rom: bytes) -> dict:
     """Locate the battlefield tables cleanly for both USA and Europe 1 MiB ROMs."""
     if len(rom) != 1 << 20:
@@ -273,49 +317,6 @@ def main() -> None:
                     out_ci = (pal_line * 16 + ci) if ci != 0 else (0 if transparent0 else 12)
                     lx = 31 - (tx + x) if flip_x else (tx + x)
                     img.putpixel((dx + lx, dy + ty + y), out_ci)
-
-    # Build a crisp house-marker beacon + high-contrast 2px perimeter livery trim
-    # on completed buildings so house ownership reads immediately at a glance.
-    def stamp_house_badge(img: Image.Image, bx: int, by: int) -> None:
-        # 11x11 glowing Mega Drive house emblem with black rim
-        badge = [
-            "   .....   ",
-            "  .ddddd.  ",
-            " .ddmmmdd. ",
-            ".ddmhhhmdd.",
-            ".dmwhhhmmd.",
-            ".dmwhhhmmd.",
-            ".dmmhhmmmd.",
-            ".ddmmmmmdd.",
-            " .ddddddd. ",
-            "  .ddddd.  ",
-            "   .....   ",
-        ]
-        cmap = {".": 12, "d": 66, "m": 65, "h": 64, "w": 9}
-        for ry, row in enumerate(badge):
-            for rx, ch in enumerate(row):
-                if ch in cmap:
-                    px, py = bx + rx, by + ry
-                    if 0 <= px < img.width and 0 <= py < img.height:
-                        img.putpixel((px, py), cmap[ch])
-
-    def stamp_building_house_trim(img: Image.Image, fx0: int, fw: int, fh: int) -> None:
-        # Crisp 2px beveled house-colored perimeter trim + corner brackets
-        for x in range(fx0, fx0 + fw):
-            img.putpixel((x, 0), 12)
-            img.putpixel((x, 1), 64)
-            img.putpixel((x, 2), 65)
-            img.putpixel((x, fh - 3), 65)
-            img.putpixel((x, fh - 2), 66)
-            img.putpixel((x, fh - 1), 12)
-        for y in range(0, fh):
-            img.putpixel((fx0, y), 12)
-            img.putpixel((fx0 + 1, y), 64)
-            img.putpixel((fx0 + 2, y), 65)
-            img.putpixel((fx0 + fw - 3, y), 65)
-            img.putpixel((fx0 + fw - 2, y), 66)
-            img.putpixel((fx0 + fw - 1, y), 12)
-        stamp_house_badge(img, fx0 + 3, 3)
 
     # 1. Terrain (11x8 of 32x32 = tiles 124..209)
     # In the Mega Drive ROM, mountain slots 160..175 store sculpted mesa pieces

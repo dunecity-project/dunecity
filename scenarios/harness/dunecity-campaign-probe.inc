@@ -13,6 +13,9 @@
 #include <set>
 #include <misc/DuneCityCampaign.h>
 #include <misc/RazorMissionsCampaign.h>
+#include <misc/RazorMissionRules.h>
+#include <FileClasses/FileManager.h>
+#include <FileClasses/INIFile.h>
 #include <mod/ModManager.h>
 #include <players/HumanPlayer.h>
 #include <sand.h>
@@ -321,44 +324,33 @@ int runDuneCityCampaignProbe() {
     require(generator.prepareStart(generated) && generated.isCivilizationWars()
             && generated.getGameOptions().researchLab, "Civilization Wars did not generate a research match");
 
-    // Verify Razor Missions Campaign: 10 missions across all 5 playable houses on Vanilla.
+    // Razor Missions: the 45 missions converted from the hack, on the Razor mod.
     {
-        require(RandomSkirmish::activateMod(RazorMissionsCampaign::kMod), "Could not activate vanilla for Razor Missions");
+        require(RandomSkirmish::activateMod(RazorMissionsCampaign::kMod), "Could not activate the Razor mod");
         require(RazorMissionsCampaign::available(), "Missing Razor Missions campaign maps");
         HouseChoiceMenu razorMenu(false, false, false, HouseChoiceMenu::CampaignMode::RazorMissions);
-        require(razorMenu.hostCoopButton.isEnabled()
-                && razorMenu.startLevelDropDown.getNumEntries() == RazorMissionsCampaign::kMissionCount
-                && razorMenu.houseChoices.count == static_cast<int>(RazorMissionsCampaign::kPlayableHouses.size()),
-                "Razor Missions menu did not offer 5 houses and 10 playable missions");
+        require(razorMenu.startLevelDropDown.getNumEntries() == 9 && razorMenu.houseChoices.count == 5,
+                "Razor Missions menu did not offer 5 houses with 9 missions each");
         capture(razorMenu, "razor-missions");
 
-        auto razorOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
-        razorOptions.concreteRequired = false;
-        razorOptions.fogOfWar = false;
-        struct RazorExpect { int players; int alliance; int tech; };
-        constexpr RazorExpect razorExpected[RazorMissionsCampaign::kMissionCount] = {
-            {2, 1, 3}, {2, 1, 4}, {3, 1, 5}, {4, 1, 6}, {4, 2, 7},
-            {5, 1, 7}, {5, 2, 8}, {6, 1, 8}, {6, 3, 8}, {6, 4, 8}
+        // Numbers of the hack's own unit table: the hull points, price and damage of five units.
+        struct Stats { int item; const char* name; int hitPoints, price, damage; };
+        constexpr Stats stats[] = {
+            {Unit_FlameTank, "Rhino", 1000, 600, 90}, {Unit_ChemicalSiegeTank, "Eradicator", 2000, 6000, 1000},
+            {Unit_RocketTrike, "Pitbull", 500, 500, 45}, {Unit_SonicTrike, "Stingray", 400, 1500, 150},
+            {Unit_SiegeTank, "Mammoth", 1000, 1200, 90}
         };
-        for(int mission = 1; mission <= RazorMissionsCampaign::kMissionCount; ++mission) {
-            const HOUSETYPE chosen = RazorMissionsCampaign::kPlayableHouses[(mission - 1) % RazorMissionsCampaign::kPlayableHouses.size()];
+
+        auto razorOptions = ModManager::instance().loadEffectiveGameOptions(settings.gameOptions);
+        const auto start = [&](HOUSETYPE chosen, int mission) {
             GameInitSettings init = GameInitSettings::razorMissionsCampaign(chosen, mission, false, razorOptions);
-            require(init.isRazorMissionsCampaign() && !init.isDuneCityCampaign(),
-                    "Razor Missions init flags mismatch");
-            require(!RazorMissionsCampaign::missionName(init.getFilename()).empty(),
-                    "Missing Razor Missions briefing name: " + init.getFilename());
             init.randomSeed = 100 + mission;
             for(int h = 0; h < NUM_HOUSES; ++h) {
                 if(!isHouseAvailable(static_cast<HOUSETYPE>(h))) continue;
-                if(h == chosen) {
-                    GameInitSettings::HouseInfo info(static_cast<HOUSETYPE>(h), 1);
-                    info.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
-                    init.addHouseInfo(info);
-                } else {
-                    GameInitSettings::HouseInfo info(static_cast<HOUSETYPE>(h), 2);
-                    info.addPlayerInfo({getHouseNameByNumber(static_cast<HOUSETYPE>(h)), "qBotHard"});
-                    init.addHouseInfo(info);
-                }
+                GameInitSettings::HouseInfo info(static_cast<HOUSETYPE>(h), h == chosen ? 1 : 2);
+                if(h == chosen) info.addPlayerInfo({settings.general.playerName, HUMANPLAYERCLASS});
+                else info.addPlayerInfo({getHouseNameByNumber(static_cast<HOUSETYPE>(h)), "qBotHard"});
+                init.addHouseInfo(info);
             }
             auto game = std::make_unique<Game>();
             currentGame = game.get();
@@ -366,69 +358,93 @@ int runDuneCityCampaignProbe() {
             game->initGame(init);
             game->bReplay = false;
             game->initializeGameLoop();
-
-            const auto& exp = razorExpected[mission - 1];
-            require(currentGameMap && currentGameMap->getSizeX() == 64 && currentGameMap->getSizeY() == 64,
-                    "Razor mission " + std::to_string(mission) + " wrong dimensions");
-            require(game->techLevel == exp.tech,
-                    "Razor mission " + std::to_string(mission) + " wrong techLevel");
-            const House* playerHouse = game->getHouse(chosen);
-            require(playerHouse && playerHouse->getTeamID() == 1 && pLocalHouse == playerHouse,
-                    "Razor mission " + std::to_string(mission) + " player house missing");
-            int active = 0;
-            std::map<int, int> enemyAlliances;
-            for(int h = 0; h < NUM_HOUSES; ++h) {
-                const House* house = game->getHouse(h);
-                if(!house || house->isNatives()) continue;
-                ++active;
-                if(h != chosen) ++enemyAlliances[house->getTeamID()];
-            }
-            int largestAlliance = 0;
-            for(const auto& [team, sz] : enemyAlliances) largestAlliance = std::max(largestAlliance, sz);
-            require(active == exp.players && largestAlliance == exp.alliance,
-                    "Razor mission " + std::to_string(mission) + " houses/alliance mismatch");
-
-            if(mission == 1) {
-                // Step mission 1 far enough for the air-dropped MCV to deploy and the enemy QuantBot
-                // to build beyond its Construction Yard (catches Campaign fixed-base mode stalling MCV starts).
-                for(int step = 0; step < 4500 && !game->hasFinished(); ++step) {
-                    game->updateGameState();
-                }
-                const House* enemyHouse = nullptr;
-                for(int h = 0; h < NUM_HOUSES; ++h) {
-                    const House* house = game->getHouse(h);
-                    if(house && !house->isNatives() && house->getTeamID() != playerHouse->getTeamID()) {
-                        enemyHouse = house;
-                        break;
-                    }
-                }
-                require(enemyHouse && enemyHouse->getNumStructures() >= 2,
-                        "Razor mission 1 enemy AI failed to build structures after MCV deployment (got "
-                        + std::to_string(enemyHouse ? enemyHouse->getNumStructures() : 0) + ")");
-
-                require(game->canSkipMission(), "Razor mission 1 should allow skip");
-                game->confirmSkipMission();
-                for(int step = 0; step < 32 && !game->hasFinished(); ++step) {
-                    game->cmdManager.executeCommands(game->getGameCycleCount());
-                    game->gameCycleCount++;
-                }
-                require(game->wasMissionSkipped() && game->whatNext() == GAME_NEXTMISSION
-                        && game->getNextGameInitSettings().getFilename() == RazorMissionsCampaign::filename(2),
-                        "Razor mission 1 skip did not advance to RAZOR_M02.INI");
-            }
-            if(mission == RazorMissionsCampaign::kMissionCount) {
-                game->setGameWon();
-                const std::string payload = game->buildMatchAnalyticsPayload(true);
-                require(contains(payload, "\"kind\":\"razor\"") && contains(payload, "\"total_missions\":10"),
-                        "Razor mission 10 win analytics mismatch: " + payload);
-                require(game->whatNext() == GAME_DEBRIEFING_WIN && game->whatNext() == GAME_RETURN_TO_MENU,
-                        "Razor mission 10 win did not finish campaign");
-            }
+            return game;
+        };
+        const auto finish = [](std::unique_ptr<Game>& game) {
             game.reset();
             currentGame = nullptr;
             pLocalHouse = nullptr;
             pLocalPlayer = nullptr;
             resetHouseVisualHouseMapping();
+        };
+        const auto run = [](Game& game, int cycles) {
+            for(int step = 0; step < cycles && !game.hasFinished(); ++step) game.updateGameState();
+        };
+
+        for(const HOUSETYPE chosen : RazorMissionsCampaign::kPlayableHouses) {
+            for(int mission = 1; mission <= RazorMissionsCampaign::kMissionCount; ++mission) {
+                const std::string name = RazorMissionsCampaign::filename(chosen, mission);
+                const INIFile map(pFileManager->openCampaignFile(name).get());
+                auto game = start(chosen, mission);
+                const House* player = game->getHouse(chosen);
+                require(player && player->getTeamID() == 1 && pLocalHouse == player && game->techLevel == mission,
+                        name + " has no player house or the wrong tech level");
+                require(currentGameMap->getSizeX() == map.getIntValue("MAP", "SizeX", 0)
+                        && RazorMissionRules::active(*game) && !RazorMissionRules::describe(*game).empty(),
+                        name + " lost its map size or its win rules");
+                for(int h = 0; h < NUM_HOUSES; ++h) {
+                    const House* house = game->getHouse(h);
+                    if(!house || house->isNatives()) continue;
+                    const auto section = getHouseNameByNumber(static_cast<HOUSETYPE>(h));
+                    require(map.hasSection(section), name + " started a house the hack does not have: " + section);
+                    require(house->getTeamID() == (map.getStringValue(section, "Brain", "") == "Team1" ? 1 : 2),
+                            name + " has the wrong alliance for " + section);
+                }
+                const int units = static_cast<int>(unitList.size());
+                const int structures = static_cast<int>(structureList.size());
+                int expectedStructures = 0, expectedUnits = 0;
+                for(const auto& key : map.getSection("STRUCTURES")) {
+                    if(key.getKeyName().rfind("ID", 0) == 0
+                       || key.getStringValue().find("Wall") != std::string::npos) ++expectedStructures;
+                }
+                for(const auto& key : map.getSection("UNITS")) {
+                    const std::string value = key.getStringValue();
+                    expectedUnits += contains(value, ",Infantry,") || contains(value, ",Troopers,") ? 3 : 1;
+                }
+                SDL_Log("RAZOR_MISSION: file=%s units=%d/%d structures=%d/%d", name.c_str(),
+                        units, expectedUnits, structures, expectedStructures);
+                require(structures == expectedStructures && units >= expectedUnits - expectedUnits / 20,
+                        name + " did not place the hack's units and buildings");
+
+                if(chosen == HOUSE_ATREIDES && mission == 1) {
+                    for(const Stats& unit : stats) {
+                        const auto& data = game->objectData.data[unit.item][HOUSE_ATREIDES];
+                        require(resolveItemName(unit.item) == unit.name && data.hitpoints == unit.hitPoints
+                                && data.price == unit.price && data.weapondamage == unit.damage,
+                                std::string("Razor unit differs from the hack: ") + unit.name);
+                    }
+                    require(game->canSkipMission(), "Razor mission 1 should allow skip");
+                    // "Hold the region for 5 minutes": 63 of the hack's 5-second ticks win the mission.
+                    game->gameCycleCount = game->getMissionObjectives().deadlineCycle - 32;
+                    run(*game, 64);
+                    require(game->getMissionObjectives().deadlineCycle == MILLI2CYCLES(315 * 1000) && game->won,
+                            "Holding out for the hack's time limit did not win Atreides 1");
+                    require(game->whatNext() == GAME_DEBRIEFING_WIN && game->whatNext() == GAME_NEXTMISSION
+                            && game->getNextGameInitSettings().getFilename() == "RAZOR_A02.INI",
+                            "Razor Atreides 1 did not lead to RAZOR_A02.INI");
+                }
+                if(chosen == HOUSE_FREMEN && mission == 1) {
+                    run(*game, 32);
+                    require(!game->hasFinished(), "Fremen 1 ended without its 800 credits");
+                    game->getHouse(chosen)->returnCredits(800, 800);     // no storage yet for earned credits
+                    run(*game, 32);
+                    require(game->won, "The hack's 800 credit quota did not win Fremen 1");
+                }
+                if(chosen == HOUSE_FREMEN && mission == 3) {
+                    // The Atreides ally starts with an MCV and no buildings, and builds its own base.
+                    run(*game, 4500);
+                    require(game->getHouse(HOUSE_ATREIDES)->getNumStructures() >= 3, "The Atreides ally built no base");
+                }
+                if(chosen == HOUSE_SARDAUKAR && mission == RazorMissionsCampaign::kMissionCount) {
+                    game->setGameWon();
+                    const std::string payload = game->buildMatchAnalyticsPayload(true);
+                    require(contains(payload, "\"kind\":\"razor\"") && contains(payload, "\"total_missions\":9"),
+                            "Razor mission 9 win analytics mismatch: " + payload);
+                    require(game->whatNext() == GAME_DEBRIEFING_WIN && game->whatNext() == GAME_RETURN_TO_MENU,
+                            "Razor mission 9 win did not finish campaign");
+                }
+                finish(game);
+            }
         }
     }
 

@@ -1711,7 +1711,9 @@ bool QuantBotConfig::readFrom(const INIFile& iniFile) {
         iniFile.getIntValue("Force Concentration", "GarrisonHoldRadius", force.garrisonHoldRadius), 1, 256);
     force.garrisonGrowRelease = iniFile.getBoolValue("Force Concentration", "GarrisonGrowRelease", force.garrisonGrowRelease);
     force.zoneCaptureChain = iniFile.getBoolValue("Force Concentration", "ZoneCaptureChain", force.zoneCaptureChain);
-    force.squadOrders = iniFile.getBoolValue("Force Concentration", "SquadOrders", force.squadOrders);
+    // The Razor mod sells infantry only by the squad.
+    force.squadOrders = iniFile.getBoolValue("Force Concentration", "SquadOrders", force.squadOrders)
+        || ModManager::instance().isRazorContentActive();
     force.infantryLanes = iniFile.getBoolValue("Force Concentration", "InfantryLanes", force.infantryLanes);
     force.infantryInMix = iniFile.getBoolValue("Force Concentration", "InfantryInMix", force.infantryInMix);
     force.infantryCap = iniFile.getBoolValue("Force Concentration", "InfantryCap", force.infantryCap);

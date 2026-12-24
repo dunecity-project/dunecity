@@ -184,7 +184,7 @@ GameInterface::GameInterface() : Window(0,0,0,0) {
         if(pGFXManager && pGFXManager->isDune2RGraphicsActive()) {
             return GRAPHICS_STYLE_DUNE2R;
         }
-        return validatedGraphicsStyle(settings.video.graphicsStyle);
+        return GFXManager::activeGraphicsStyle();
     };
     graphicsStyleButton.setText(_(graphicsStyleName(activeGraphicsStyle())));
     graphicsStyleButton.setTooltipText(_("Cycle graphics style: Classic, Mega Drive, Dune 2R"));
@@ -601,7 +601,7 @@ void GameInterface::draw(Point position) {
     updateJoinRequestButton();
     const int activeStyle = (pGFXManager && pGFXManager->isDune2RGraphicsActive())
         ? GRAPHICS_STYLE_DUNE2R
-        : validatedGraphicsStyle(settings.video.graphicsStyle);
+        : GFXManager::activeGraphicsStyle();
     const std::string visualLabel = _(graphicsStyleName(activeStyle));
     if(graphicsStyleButton.getText() != visualLabel) {
         graphicsStyleButton.setText(visualLabel);

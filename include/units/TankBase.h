@@ -46,6 +46,9 @@ public:
     void refreshGraphics() override;
 
 protected:
+    /// Draws hull and turret as the Razor mod's sheets hold them: both centred on the unit.
+    void blitRazorTank();
+
     void engageTarget() override;
     void targeting() override;
 

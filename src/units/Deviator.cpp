@@ -47,7 +47,8 @@ void Deviator::init()
     registerUnit();
 
     usesFullSprite = false;
-    graphicID = ObjPic_Tank_Base;
+    // The Razor mod draws it as one picture without a separate chassis.
+    graphicID = ModManager::instance().isRazorContentActive() ? ObjPic_DeviatorGunTornie : ObjPic_Tank_Base;
     const bool tornieActive = ModManager::instance().isInitialized()
         && ModManager::instance().isTornieFamilyContentActive();
     gunGraphicID = tornieActive ? ObjPic_DeviatorGunTornie : ObjPic_Launcher_Gun;
@@ -74,6 +75,10 @@ void Deviator::refreshGraphics() {
 
 void Deviator::blitToScreen()
 {
+    if(ModManager::instance().isRazorContentActive()) {
+        UnitBase::blitToScreen();
+        return;
+    }
     int x1 = screenborder->world2screenX(realX);
     int y1 = screenborder->world2screenY(realY);
 

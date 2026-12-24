@@ -68,9 +68,9 @@ void RocketTurret::updateStructureSpecificStuff() {
     revalidateMissionTarget();
     if( ( DuneCity::rocketTurretPowered(currentGame->getGameInitSettings().getGameOptions().rocketTurretsNeedPower, getOwner()->getProducedPower(), getOwner()->getPowerRequirement()) )
         || ( ((isCampaignGameType(currentGame->gameType)) || ((currentGame->gameType == GameType::Skirmish || currentGame->gameType == GameType::SkirmishCoop))) && getOwner()->isAI() && getOwner()->isPowerRequired()
-             // The DuneCity and Razor Missions campaigns play Custom map rules: every turret needs power.
+             // The DuneCity campaign plays Custom map rules: every turret needs power.
              && !currentGame->getGameInitSettings().isDuneCityCampaign()
-             && !currentGame->getGameInitSettings().isRazorMissionsCampaign()) ) {
+             && !currentGame->getGameInitSettings().isLegacyRazorCampaign()) ) {
         // City Plane Defence: a turret without a target takes an enemy city airplane the cycle
         // it comes into reach, instead of at its next search up to a second later; the plane
         // flies ten tiles in that second. Nothing is looked at while no city airplane exists.
@@ -161,6 +161,8 @@ int RocketTurret::closeCannonReloadTime() const {
     // 240-cycle reload. Scale the configured Gun-Turret value by 128/240 so a mod
     // that retunes the gun turret still moves this cannon with it.
     const int gunTurretReload = currentGame->objectData.data[Structure_GunTurret][getTechnologyHouseID()].weaponreloadtime;
+    // Razor Missions gives both turrets the same cannon.
+    if(ModManager::instance().isRazorContentActive()) return gunTurretReload;
     return std::max(1, gunTurretReload * closeCannonReloadNumerator / closeCannonReloadDenominator);
 }
 
@@ -175,7 +177,8 @@ void RocketTurret::attack() {
         // gets the rocket, which flies to where it will be.
         const bool rocketOnly = pObject->getItemID() == Unit_AmbientAirplane
             && currentGame->getGameInitSettings().getGameOptions().cityPlaneDefence;
-        const bool closeRange = !rocketOnly && distanceFrom(centerPoint, targetCenterPoint) < 3 * TILESIZE;
+        const bool closeRange = !rocketOnly && distanceFrom(centerPoint, targetCenterPoint)
+            < (ModManager::instance().isRazorContentActive() ? 4 : 3) * TILESIZE;
         const int baseDamage = currentGame->objectData.data[
             closeRange ? Structure_GunTurret : itemID][technology].weapondamage;
         const int damage = ModManager::instance().isTornieFamilyContentActive()

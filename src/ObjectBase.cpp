@@ -98,6 +98,7 @@
 #include <units/Trooper.h>
 #include <units/AmbientAirplane.h>
 #include <units/AmbientHelicopter.h>
+#include <units/RazorVehicle.h>
 #include <units/RocketTrike.h>
 #include <units/FlameQuad.h>
 #include <units/GasInfantry.h>
@@ -1142,12 +1143,12 @@ int ObjectBase::getInfSpawnProp() const {
 }
 
 ObjectBase* ObjectBase::createObject(int itemID, House* Owner, bool byScenario, int productionHouseID) {
-    if(isTornieExclusiveItem(itemID)
-       && !ModManager::instance().isTornieFamilyContentActive()) {
-        SDL_Log("ObjectBase::createObject(): rejected Tornie-only ItemID %d outside Tornie", itemID);
+    if(!ModManager::instance().supportsItem(itemID)) {
+        SDL_Log("ObjectBase::createObject(): rejected ItemID %d: the active mod does not have it", itemID);
         return nullptr;
     }
 
+    const bool razor = ModManager::instance().isRazorContentActive();
     ObjectBase* newObject = nullptr;
     switch(itemID) {
         case Structure_Barracks:            newObject = new Barracks(Owner); break;
@@ -1220,15 +1221,15 @@ ObjectBase* ObjectBase::createObject(int itemID, House* Owner, bool byScenario, 
         case Unit_Trooper:                  newObject = new Trooper(Owner); break;
         case Unit_AmbientAirplane:          newObject = new AmbientAirplane(Owner); break;
         case Unit_AmbientHelicopter:        newObject = new AmbientHelicopter(Owner); break;
-        case Unit_RocketTrike:              newObject = new RocketTrike(Owner); break;
+        case Unit_RocketTrike:              if(razor) newObject = new RazorVehicle(Owner, Unit_RocketTrike); else newObject = new RocketTrike(Owner); break;
         case Unit_FlameQuad:                newObject = new FlameQuad(Owner); break;
-        case Unit_GasInfantry:              newObject = new GasInfantry(Owner); break;
+        case Unit_GasInfantry:              if(razor) newObject = new Soldier(Owner, Unit_GasInfantry); else newObject = new GasInfantry(Owner); break;
         case Unit_FlameTrooper:             newObject = new Trooper(Owner, Unit_FlameTrooper); break;
-        case Unit_SonicTrike:               newObject = new SonicTrike(Owner); break;
-        case Unit_FlameTank:                newObject = new FlameTank(Owner); break;
-        case Unit_EliteLauncher:            newObject = new EliteLauncher(Owner); break;
-        case Unit_EliteSiegeTank:           newObject = new EliteSiegeTank(Owner); break;
-        case Unit_ChemicalSiegeTank:        newObject = new ChemicalSiegeTank(Owner); break;
+        case Unit_SonicTrike:               if(razor) newObject = new RazorVehicle(Owner, Unit_SonicTrike); else newObject = new SonicTrike(Owner); break;
+        case Unit_FlameTank:                if(razor) newObject = new RazorTank(Owner, Unit_FlameTank); else newObject = new FlameTank(Owner); break;
+        case Unit_EliteLauncher:            if(razor) newObject = new RazorVehicle(Owner, Unit_EliteLauncher); else newObject = new EliteLauncher(Owner); break;
+        case Unit_EliteSiegeTank:           if(razor) newObject = new RazorTank(Owner, Unit_EliteSiegeTank); else newObject = new EliteSiegeTank(Owner); break;
+        case Unit_ChemicalSiegeTank:        if(razor) newObject = new RazorTank(Owner, Unit_ChemicalSiegeTank); else newObject = new ChemicalSiegeTank(Owner); break;
         case Unit_Special: {
             const bool modInitialized = ModManager::instance().isInitialized();
             const bool tornieActive = modInitialized && ModManager::instance().isTornieFamilyContentActive();
@@ -1259,6 +1260,7 @@ ObjectBase* ObjectBase::createObject(int itemID, House* Owner, bool byScenario, 
                     ? enabledPool.front()
                     : enabledPool[currentGame->randomGen.rand(
                           static_cast<Sint32>(0), static_cast<Sint32>(enabledPool.size() - 1))];
+                if(razor) return createObject(selected, Owner, byScenario, productionHouseID);
                 switch(selected) {
                     case Unit_Devastator:      newObject = new Devastator(Owner); break;
                     case Unit_Deviator:        newObject = new Deviator(Owner); break;
@@ -1296,11 +1298,11 @@ ObjectBase* ObjectBase::createObject(int itemID, House* Owner, bool byScenario, 
 }
 
 ObjectBase* ObjectBase::loadObject(InputStream& stream, int itemID, Uint32 objectID) {
-    if(isTornieExclusiveItem(itemID)
-       && !ModManager::instance().isTornieFamilyContentActive()) {
-        SDL_Log("ObjectBase::loadObject(): rejected Tornie-only ItemID %d outside Tornie", itemID);
+    if(!ModManager::instance().supportsItem(itemID)) {
+        SDL_Log("ObjectBase::loadObject(): rejected ItemID %d: the active mod does not have it", itemID);
         return nullptr;
     }
+    const bool razor = ModManager::instance().isRazorContentActive();
     ObjectBase* newObject = nullptr;
     switch(itemID) {
         case Structure_Barracks:            newObject = new Barracks(stream); break;
@@ -1371,15 +1373,15 @@ ObjectBase* ObjectBase::loadObject(InputStream& stream, int itemID, Uint32 objec
         case Unit_Trooper:                  newObject = new Trooper(stream); break;
         case Unit_AmbientAirplane:          newObject = new AmbientAirplane(stream); break;
         case Unit_AmbientHelicopter:        newObject = new AmbientHelicopter(stream); break;
-        case Unit_RocketTrike:              newObject = new RocketTrike(stream); break;
+        case Unit_RocketTrike:              if(razor) newObject = new RazorVehicle(stream, Unit_RocketTrike); else newObject = new RocketTrike(stream); break;
         case Unit_FlameQuad:                newObject = new FlameQuad(stream); break;
-        case Unit_GasInfantry:              newObject = new GasInfantry(stream); break;
+        case Unit_GasInfantry:              if(razor) newObject = new Soldier(stream, Unit_GasInfantry); else newObject = new GasInfantry(stream); break;
         case Unit_FlameTrooper:             newObject = new Trooper(stream, Unit_FlameTrooper); break;
-        case Unit_SonicTrike:               newObject = new SonicTrike(stream); break;
-        case Unit_FlameTank:                newObject = new FlameTank(stream); break;
-        case Unit_EliteLauncher:            newObject = new EliteLauncher(stream); break;
-        case Unit_EliteSiegeTank:           newObject = new EliteSiegeTank(stream); break;
-        case Unit_ChemicalSiegeTank:        newObject = new ChemicalSiegeTank(stream); break;
+        case Unit_SonicTrike:               if(razor) newObject = new RazorVehicle(stream, Unit_SonicTrike); else newObject = new SonicTrike(stream); break;
+        case Unit_FlameTank:                if(razor) newObject = new RazorTank(stream, Unit_FlameTank); else newObject = new FlameTank(stream); break;
+        case Unit_EliteLauncher:            if(razor) newObject = new RazorVehicle(stream, Unit_EliteLauncher); else newObject = new EliteLauncher(stream); break;
+        case Unit_EliteSiegeTank:           if(razor) newObject = new RazorTank(stream, Unit_EliteSiegeTank); else newObject = new EliteSiegeTank(stream); break;
+        case Unit_ChemicalSiegeTank:        if(razor) newObject = new RazorTank(stream, Unit_ChemicalSiegeTank); else newObject = new ChemicalSiegeTank(stream); break;
 
         default:                            newObject = nullptr;
                                             SDL_Log("ObjectBase::loadObject(): %d is no valid ItemID!",itemID);

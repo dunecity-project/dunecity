@@ -406,7 +406,7 @@ void INIMapEditorLoader::loadChoam()
             logWarning(key.getLineNumber(), "Invalid unit string: '" + UnitStr + "'");
             continue;
         }
-        if((unitID >= Unit_Troopers5 && !familyContent)
+        if(!ModManager::instance().supportsItem(unitID)
            || (familyContent && !customUnitsEnabled && isTornieExclusiveItem(unitID)))
             logError("This map's CHOAM uses Tornie units. Switch to the full Tornie mod in Editors > Map Editor before editing it.");
 
@@ -485,8 +485,7 @@ void INIMapEditorLoader::loadUnits()
                 logWarning(key.getLineNumber(), "Invalid unit string: '" + UnitStr + "'!");
                 continue;
             }
-            if(itemID >= Unit_Troopers5 && itemID <= Unit_TameSandworm
-               && !ModManager::instance().isTornieFamilyContentActive()) {
+            if(!ModManager::instance().supportsItem(itemID)) {
                 logError("This map uses Tornie units. Switch to Tornie in Editors > Map Editor before editing it.");
             }
 
@@ -620,8 +619,7 @@ void INIMapEditorLoader::loadStructures()
                 logWarning(key.getLineNumber(), "Invalid building string: '" + BuildingStr + "'!");
                 continue;
             }
-            if(itemID >= Unit_Troopers5 && itemID <= Unit_TameSandworm
-               && !ModManager::instance().isTornieFamilyContentActive()) {
+            if(!ModManager::instance().supportsItem(itemID)) {
                 logError("This map uses Tornie structures. Switch to Tornie in Editors > Map Editor before editing it.");
             }
 
@@ -672,8 +670,7 @@ void INIMapEditorLoader::loadReinforcements()
             logWarning(key.getLineNumber(), "Invalid unit string: '" + strUnitName + "'!");
             continue;
         }
-        if(unitID >= Unit_Troopers5 && unitID <= Unit_TameSandworm
-           && !ModManager::instance().isTornieFamilyContentActive()) {
+        if(!ModManager::instance().supportsItem(unitID)) {
             logError("This map's reinforcements use Tornie units. Switch to Tornie in Editors > Map Editor before editing it.");
         }
 

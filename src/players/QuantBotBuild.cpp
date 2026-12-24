@@ -1297,7 +1297,9 @@ void QuantBot::planBuildInventory(BuildPass& pass) {
                     && (campaignAvailableToBuild(pBuilder,Unit_Ornithopter)
                         || (ModManager::instance().isTornieFamilyContentActive()
                             && campaignAvailableToBuild(pBuilder,Unit_EliteOrnithopter)))) ++pass.ornithopterCapableFactoryCount;
-                if (pBuilder->getItemID() == Structure_HeavyFactory && pBuilder->getHealth() > 0
+                // The Razor mod builds its harvesters in the Moto-Factory.
+                if ((pBuilder->getItemID() == Structure_HeavyFactory || pBuilder->getItemID() == Structure_LightFactory)
+                    && pBuilder->getHealth() > 0
                     && campaignAvailableToBuild(pBuilder,Unit_Harvester)) pass.harvesterFactories.push_back(pBuilder);
                 if (pBuilder->getItemID() == Structure_HeavyFactory && pBuilder->getHealth() > 0
                     && campaignAvailableToBuild(pBuilder,Unit_MCV)) pass.mcvBuildAvailable = true;
@@ -1440,7 +1442,7 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
     pass.militaryBudgetOverridden = overridesMilitaryValueCap();
     int largestMilitaryUnitValue = 0;
     if (pass.militaryBudgetOverridden)
-        for (Uint32 item = Unit_FirstID; item <= (ModManager::instance().isTornieFamilyContentActive() ? ItemID_LastID : Unit_LastID); ++item)
+        for (Uint32 item = Unit_FirstID; item <= (ModManager::instance().usesExtendedUnits() ? ItemID_LastID : Unit_LastID); ++item)
             if (QuantBotBuildPolicy::militaryItem(item) && data[item][houseID].enabled)
                 largestMilitaryUnitValue = std::max(largestMilitaryUnitValue, data[item][houseID].price);
     pass.militaryBudget = planningMilitaryBudget(pass.militaryValue, pass.money, largestMilitaryUnitValue);
@@ -1526,7 +1528,7 @@ void QuantBot::planBuildBudget(BuildPass& pass) {
     // INVALID is an absent/disabled market entry; zero is merely sold out and
     // will restock. Check the catalogue, not whether a factory already exists.
     pass.starportMarketAvailable = [&] {
-        for (int item=Unit_FirstID;item<=(ModManager::instance().isTornieFamilyContentActive() ? ItemID_LastID : Unit_LastID);++item)
+        for (int item=Unit_FirstID;item<=(ModManager::instance().usesExtendedUnits() ? ItemID_LastID : Unit_LastID);++item)
             if (isUnit(item) && data[item][houseID].enabled && getHouse()->getChoam().getNumAvailable(item)>=0) return true;
         return false;
     }();
@@ -4713,7 +4715,7 @@ void QuantBot::planOpeningProduction(BuildPass& pass) {
         for (int prerequisite=Structure_FirstID;prerequisite<=Structure_LastID;++prerequisite)
             if (data[item][houseID].prerequisiteStructuresSet[prerequisite]) factorySteps.push_back(prerequisite);
     }
-    for (int item=Unit_FirstID;item<=(ModManager::instance().isTornieFamilyContentActive() ? ItemID_LastID : Unit_LastID);++item) {
+    for (int item=Unit_FirstID;item<=(ModManager::instance().usesExtendedUnits() ? ItemID_LastID : Unit_LastID);++item) {
         const auto& info=data[item][houseID];
         if (!isUnit(item) || !info.enabled || info.builder!=Structure_HeavyFactory || info.techLevel>getHouse()->getTechLevel()
             || info.upgradeLevel>0 || info.buildtime<=0 || item==Unit_MCV) continue;

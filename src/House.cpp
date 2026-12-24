@@ -588,7 +588,7 @@ bool House::isGroundUnitLimitReached() const {
     if(limit == 0) return false;
     int ground = numUnits - numItem[Unit_Soldier] - numItem[Unit_Trooper]
         - numItem[Unit_Carryall] - numItem[Unit_ChemicalCarryall] - numItem[Unit_Ornithopter] - numItem[Unit_Sandworm];
-    if(ModManager::instance().isTornieFamilyContentActive()) ground -= numItem[Unit_EliteOrnithopter] + numItem[Unit_TameSandworm];
+    if(ModManager::instance().usesExtendedUnits()) ground -= numItem[Unit_EliteOrnithopter] + numItem[Unit_TameSandworm];
     return ground + (numItem[Unit_Soldier] + 2) / 3 + (numItem[Unit_Trooper] + 2) / 3 >= limit;
 }
 
@@ -597,7 +597,7 @@ bool House::isInfantryUnitLimitReached() const {
     if(limit == 0) return false;
     int ground = numUnits - numItem[Unit_Soldier] - numItem[Unit_Trooper]
         - numItem[Unit_Carryall] - numItem[Unit_ChemicalCarryall] - numItem[Unit_Ornithopter] - numItem[Unit_Sandworm];
-    if(ModManager::instance().isTornieFamilyContentActive()) ground -= numItem[Unit_EliteOrnithopter] + numItem[Unit_TameSandworm];
+    if(ModManager::instance().usesExtendedUnits()) ground -= numItem[Unit_EliteOrnithopter] + numItem[Unit_TameSandworm];
     return ground + numItem[Unit_Soldier] / 3 + numItem[Unit_Trooper] / 3 >= limit;
 }
 
@@ -605,7 +605,7 @@ bool House::isAirUnitLimitReached() const {
     const int limit = getMaxUnits();
     if(limit == 0) return false;
     const int aircraft = numItem[Unit_Carryall] + numItem[Unit_ChemicalCarryall] + numItem[Unit_Ornithopter]
-        + (ModManager::instance().isTornieFamilyContentActive() ? numItem[Unit_EliteOrnithopter] : 0);
+        + (ModManager::instance().usesExtendedUnits() ? numItem[Unit_EliteOrnithopter] : 0);
     return aircraft >= 11 * std::max(limit, 25) / 25;
 }
 
@@ -1032,8 +1032,7 @@ void House::updateBuildLists() {
 bool House::meetsStarportPopulation() const {
     if(!currentGame->getGameInitSettings().getGameOptions().starportPopulation
        || (isCampaignGameType(currentGame->gameType)
-           && !currentGame->getGameInitSettings().isDuneCityCampaign()
-           && !currentGame->getGameInitSettings().isRazorMissionsCampaign())
+           && !currentGame->getGameInitSettings().isDuneCityCampaign())
        || !currentGame->isCitySimEnabled()) return true;
     // Mission AI permissions follow each controller's hashed policy; a human-only
     // Single mission and every custom game retain their population requirement.
@@ -2000,7 +1999,7 @@ UnitBase* House::placeUnit(int itemID, int xPos, int yPos, bool byScenario) {
         Tile* pTile = currentGameMap->getTile(xPos,yPos);
 
         if(itemID == Unit_Saboteur || itemID == Unit_Soldier || itemID == Unit_Trooper
-           || (ModManager::instance().isTornieFamilyContentActive()
+           || (ModManager::instance().usesExtendedUnits()
                && (itemID == Unit_GasInfantry || itemID == Unit_FlameTrooper))) {
             if((pTile->hasANonInfantryGroundObject() == true) || (pTile->infantryNotFull() == false)) {
                 // infantry units can not placed on non-infantry units or structures (or the tile is already full of infantry units)

@@ -84,6 +84,14 @@ bool isAlternateTornieBuilder(Uint32 builderID, Uint32 itemID) {
     return builderID == Structure_Worfinery && isWorfineryDirectProduct(itemID);
 }
 
+/// Razor Missions lists three items in two factories; ObjectData.ini names the first one.
+bool isRazorSecondBuilder(Uint32 builderID, Uint32 itemID) {
+    if(!ModManager::instance().isRazorContentActive()) return false;
+    return (itemID == Unit_MCV && builderID == Structure_LightFactory)
+        || (itemID == Unit_Infantry && builderID == Structure_WOR)
+        || (itemID == Unit_Troopers && builderID == Structure_Barracks);
+}
+
 void logTechCenterBuildGate(const BuilderBase* builder,
                             const House* owner,
                             const ObjectData::ObjectDataStruct& objData,
@@ -581,13 +589,13 @@ int BuilderBase::getMaxUpgradeLevel() const {
 
     for(int i = ItemID_FirstID; i <= ItemID_LastID; i++) {
         if (!currentGame->isCitySimEnabled() && DuneCity::isCityOnlyStructure(i)) continue;
-        if(!tornieFamily && i >= Unit_Troopers5 && i <= Unit_TameSandworm) continue;
+        if(!ModManager::instance().supportsItem(i)) continue;
         const int dataHouseID = tornieFamily ? technology
             : (i == Unit_ChemicalCarryall ? owner->getHouseID() : originalHouseID);
         const ObjectData::ObjectDataStruct& objData = currentGame->objectData.data[i][dataHouseID];
 
         if(objData.enabled && (objData.builder == (int) itemID
-            || isCityHarkonnenProductBuilder(itemID, i, originalHouseID))
+            || isCityHarkonnenProductBuilder(itemID, i, originalHouseID) || isRazorSecondBuilder(itemID, i))
             && (objData.techLevel <= owner->getTechLevel())) {
             upgradeLevel = std::max(upgradeLevel, (int) objData.upgradeLevel);
         }
@@ -637,7 +645,7 @@ void BuilderBase::updateBuildList()
     for(int i = 0; itemOrder[i] != ItemID_Invalid; i++) {
 
         int itemID2Add = itemOrder[i];
-        if(!tornieFamily && itemID2Add >= Unit_Troopers5 && itemID2Add <= Unit_TameSandworm) {
+        if(!ModManager::instance().supportsItem(itemID2Add)) {
             removeItem(buildList, iter, itemID2Add);
             continue;
         }
@@ -729,6 +737,7 @@ void BuilderBase::updateBuildList()
         const bool producedHere = objData.builder == static_cast<int>(itemID)
                                || isCityHarkonnenProductBuilder(itemID, itemID2Add, originalHouseID)
                                || isAlternateTornieBuilder(itemID, itemID2Add)
+                               || isRazorSecondBuilder(itemID, itemID2Add)
                                || (tornieFamily && itemID == Structure_Worfinery && objData.builder == Structure_WOR
                                    && (itemID2Add == Unit_GasInfantry || itemID2Add == Unit_FlameTrooper))
                                || specialChemicalCarryall;

@@ -24,9 +24,10 @@ class Soldier final : public InfantryBase
 {
 
 public:
-    explicit Soldier(House* newOwner);
-    explicit Soldier(InputStream& stream);
-    void init();
+    /// The Razor mod's Fedaykin is a Soldier with the Gas Infantry's object ID and pictures.
+    explicit Soldier(House* newOwner, int unitType = Unit_Soldier);
+    explicit Soldier(InputStream& stream, int unitType = Unit_Soldier);
+    void init(int unitType);
     virtual ~Soldier();
 
     bool canAttack(const ObjectBase* object) const override;

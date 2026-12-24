@@ -18,6 +18,7 @@
 #include <structures/LightFactory.h>
 
 #include <globals.h>
+#include <sand.h>
 
 #include <FileClasses/GFXManager.h>
 #include <House.h>
@@ -37,8 +38,7 @@ void LightFactory::init() {
     itemID = Structure_LightFactory;
     owner->incrementStructures(itemID);
 
-    structureSize.x = 2;
-    structureSize.y = 2;
+    structureSize = ::getStructureSize(itemID);
 
     graphicID = ObjPic_LightFactory;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());

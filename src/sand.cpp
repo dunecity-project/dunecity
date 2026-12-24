@@ -61,6 +61,10 @@ SDL_Texture* resolveItemPicture(int itemID, HOUSETYPE house) {
            && isHouseFaction(house, HOUSE_KLESHMERSH))
             return pGFXManager->getSmallDetailPic(Picture_FlameTrooper, house);
     }
+    if(ModManager::instance().isRazorContentActive()) {
+        if(itemID == Unit_Trooper || itemID == Unit_Troopers) return pGFXManager->getSmallDetailPic(Picture_Trooper);
+        if(itemID == Unit_EliteOrnithopter) return pGFXManager->getSmallDetailPic(Picture_Orka);
+    }
     int newPicID;
 
     switch(itemID) {
@@ -251,9 +255,10 @@ Coord getStructureSize(int itemID) {
         case Structure_ConstructionYard:    return Coord(2,2); break;
         case Structure_GunTurret:           return Coord(1,1); break;
         case Structure_HeavyFactory:        return Coord(3,2); break;
-        case Structure_HighTechFactory:     return Coord(3,2); break;
+        // The Razor Missions ROM swaps these two: its Moto-Factory is 3x2 and its Hi-Tech 2x2.
+        case Structure_HighTechFactory:     return ModManager::instance().isRazorContentActive() ? Coord(2,2) : Coord(3,2); break;
         case Structure_IX:                  return Coord(2,2); break;
-        case Structure_LightFactory:        return Coord(2,2); break;
+        case Structure_LightFactory:        return ModManager::instance().isRazorContentActive() ? Coord(3,2) : Coord(2,2); break;
         case Structure_Palace:              return Coord(3,3); break;
         case Structure_Radar:               return Coord(2,2); break;
         case Structure_Refinery:            return Coord(3,2); break;
@@ -502,12 +507,44 @@ std::string getItemNameByID(Uint32 itemID) {
 }
 
 
+/// The names Razor Missions gives units and buildings, or nullptr where it keeps Dune II's.
+static const char* razorItemName(int itemID) {
+    switch(itemID) {
+        case Structure_LightFactory:    return "Moto-Factory";
+        case Structure_HeavyFactory:    return "War Factory";
+        case Structure_IX:              return "Tech Center";
+        case Unit_Infantry:             return "Raider Squad";
+        case Unit_Soldier:              return "Raider";
+        case Unit_Troopers:             return "Rocket Squad";
+        case Unit_Trooper:              return "Rocket Trooper";
+        case Unit_GasInfantry:          return "Fedaykin";
+        case Unit_Trike:                return "Mongoose";
+        case Unit_Quad:                 return "Badger";
+        case Unit_RocketTrike:          return "Pitbull";
+        case Unit_Tank:                 return "Predator";
+        case Unit_FlameTank:            return "Rhino";
+        case Unit_SiegeTank:            return "Mammoth";
+        case Unit_EliteSiegeTank:       return "Wolverine";
+        case Unit_ChemicalSiegeTank:    return "Eradicator";
+        case Unit_Launcher:             return "Specter";
+        case Unit_EliteLauncher:        return "Hurricane";
+        case Unit_SonicTrike:           return "Stingray";
+        case Unit_SonicTank:            return "Shatterer";
+        case Unit_EliteOrnithopter:     return "Orka";
+        case Unit_TameSandworm:         return "Shai-Hulud";
+        default:                        return nullptr;
+    }
+}
+
 /**
     This function resolves the name corresponding to one item id.
     \param itemID   the id of the item to resolve (e.g. Unit_Quad)
     \return the string corresponding.
 */
 std::string resolveItemName(int itemID) {
+    if(ModManager::instance().isRazorContentActive()) {
+        if(const char* name = razorItemName(itemID)) return name;
+    }
     switch(itemID) {
         case Structure_Barracks:            return _("@DUNE.ENG|253#Barracks");            break;
         case Structure_ConstructionYard:    return _("@DUNE.ENG|249#Construction Yard");   break;
@@ -694,7 +731,7 @@ std::string getAttackModeNameByMode(ATTACKMODE attackMode) {
 
 
 Uint32 getColorByTerrainType(int terrainType) {
-    const bool megaDrive = validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE;
+    const bool megaDrive = GFXManager::activeGraphicsStyle() == GRAPHICS_STYLE_MEGADRIVE;
     Uint32 color = COLOR_BLACK;
     switch (terrainType) {
         case Terrain_Dunes:         color = megaDrive ? COLOR_RGB(182, 145,  72) : COLOR_DESERTSAND;  break;
@@ -773,6 +810,8 @@ DropLocation getDropLocationByName(const std::string& name) {
         return Drop_Enemybase;
     } else if(lowerName == "homebase") {
         return Drop_Homebase;
+    } else if(int cell = -1; lowerName.rfind("cell:", 0) == 0 && parseString(lowerName.substr(5), cell) && cell >= 0) {
+        return static_cast<DropLocation>(Drop_FirstCell + cell);
     } else {
         return Drop_Invalid;
     }
@@ -780,6 +819,7 @@ DropLocation getDropLocationByName(const std::string& name) {
 
 
 std::string getDropLocationNameByID(DropLocation dropLocation) {
+    if(dropLocation >= Drop_FirstCell) return "Cell:" + std::to_string(dropLocation - Drop_FirstCell);
     switch(dropLocation) {
         case Drop_North:     return "North";     break;
         case Drop_East:      return "East";      break;
@@ -796,6 +836,7 @@ std::string getDropLocationNameByID(DropLocation dropLocation) {
 }
 
 std::string resolveDropLocationName(DropLocation dropLocation) {
+    if(dropLocation >= Drop_FirstCell) return _("fixed tile");
     switch(dropLocation) {
         case Drop_North:     return _("top edge");     break;
         case Drop_East:      return _("right edge");   break;
@@ -975,7 +1016,7 @@ void startSinglePlayerGame(const GameInitSettings& init)
                             won.missionCount = RazorMissionsCampaign::kMissionCount;
                             won.missionName = RazorMissionsCampaign::missionName(currentGameInitInfo.getFilename());
                             if(mission < RazorMissionsCampaign::kMissionCount)
-                                won.nextName = RazorMissionsCampaign::missionName(RazorMissionsCampaign::filename(mission + 1));
+                                won.nextName = RazorMissionsCampaign::missionName(RazorMissionsCampaign::filename(currentGameInitInfo.getHouseID(), mission + 1));
                             MapChoice(houseID, won).showMenu();
                         }
 

@@ -80,6 +80,23 @@ void TankBase::refreshGraphics() {
     }
 }
 
+void TankBase::blitRazorTank() {
+    const int x = screenborder->world2screenX(realX);
+    const int y = screenborder->world2screenY(realY);
+    SDL_Texture* hull = graphic[currentZoomlevel];
+    SDL_Texture* turret = turretGraphic[currentZoomlevel];
+    const SDL_Rect hullSource = calcSpriteSourceRect(hull, drawnAngle, numImagesX);
+    const SDL_Rect hullDest = calcSpriteDrawingRect(hull, x, y, numImagesX, 1, HAlign::Center, VAlign::Center);
+    SDL_RenderCopy(renderer, hull, &hullSource, &hullDest);
+    const SDL_Rect turretSource = calcSpriteSourceRect(turret, drawnTurretAngle, NUM_ANGLES);
+    const SDL_Rect turretDest = calcSpriteDrawingRect(turret, x, y, NUM_ANGLES, 1, HAlign::Center, VAlign::Center);
+    SDL_RenderCopy(renderer, turret, &turretSource, &turretDest);
+
+    if(isBadlyDamaged()) {
+        drawSmoke(x, y);
+    }
+}
+
 void TankBase::navigate() {
     if(moving && !justStoppedMoving) {
         if(location == destination) {

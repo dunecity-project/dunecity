@@ -321,7 +321,7 @@ void Player::doBuildRandom(const BuilderBase* pBuilder) const {
 }
 
 int Player::chooseLowPriorityCustomUnit(const BuilderBase* pBuilder, int chanceDenominator) const {
-    if(!ModManager::instance().isTornieFamilyContentActive()
+    if(!ModManager::instance().usesExtendedUnits()
        || pBuilder == nullptr || pBuilder->getOwner() != getHouse() || !pBuilder->isActive()) {
         return ItemID_Invalid;
     }

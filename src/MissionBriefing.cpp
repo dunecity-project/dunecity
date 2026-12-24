@@ -5,6 +5,7 @@
 
 #include <FileClasses/INIFile.h>
 #include <dunecity/CityEffects.h>
+#include <misc/RazorMissionRules.h>
 #include <misc/format.h>
 
 #include <algorithm>
@@ -79,6 +80,7 @@ Uint32 MissionObjectivePolicy::firstAttackCycles(const INIFile& inifile) {
 }
 
 std::vector<std::string> MissionObjectivePolicy::briefingLines(const Briefing& briefing) {
+    if(!briefing.authored.empty()) return briefing.authored;
     // Each way to win is one line: the first is the goal, the others are alternatives.
     std::vector<std::string> wins;
     std::vector<std::string> goals;
@@ -119,6 +121,7 @@ std::vector<std::string> MissionObjectivePolicy::briefingLines(const Briefing& b
 
 Briefing MissionObjectivePolicy::briefingFromINI(const INIFile& inifile, const std::string& difficulty) {
     Briefing briefing;
+    briefing.authored = RazorMissionRules::briefing(inifile);
     briefing.targets = targetsFromINI(inifile);
     const int winFlags = inifile.getIntValue("BASIC", "WinFlags", 3);
     const int loseFlags = inifile.getIntValue("BASIC", "LoseFlags", 1);

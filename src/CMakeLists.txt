@@ -407,6 +407,7 @@ target_sources(dunecity
         units/Trooper.cpp
         units/AmbientAirplane.cpp
         units/AmbientHelicopter.cpp
+        units/RazorVehicle.cpp
         units/RocketTrike.cpp
         units/FlameQuad.cpp
         units/GasInfantry.cpp
@@ -479,6 +480,7 @@ target_sources(dunecity
         misc/FrameYield.cpp
         misc/IFileStream.cpp
         misc/ReworkedCampaign.cpp
+        misc/RazorMissionRules.cpp
         misc/RazorMissionsCampaign.cpp
         misc/md5.cpp
         misc/OFileStream.cpp
@@ -848,7 +850,7 @@ if(NOT EMSCRIPTEN)
     file(GLOB_RECURSE BUNDLED_TERRAIN CONFIGURE_DEPENDS "${MODS_DIR}/Dune2R/graphics_hd/terrain/*")
     file(GLOB_RECURSE COMMUNITY_MOD_FILES CONFIGURE_DEPENDS
         "${MODS_DIR}/community-*/*" "${MODS_DIR}/new/*")
-    file(GLOB CIVWARS_MOD_FILES CONFIGURE_DEPENDS "${MODS_DIR}/CivWars/*")
+    file(GLOB CIVWARS_MOD_FILES CONFIGURE_DEPENDS "${MODS_DIR}/CivWars/*" "${MODS_DIR}/Razor/*")
     set_property(TARGET dunecity APPEND PROPERTY LINK_DEPENDS
         "${CMAKE_SOURCE_DIR}/config/Achievements.ini"
         "${CMAKE_SOURCE_DIR}/config/ObjectData.ini.default"

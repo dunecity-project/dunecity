@@ -1535,6 +1535,14 @@ void QuantBot::buildLightFactory(BuildPass& pass, BuilderTurn& turn) {
     auto& data = currentGame->objectData.data;
     constexpr auto& mixItems = kMixItems;
     constexpr size_t kSlots = UnitMixPolicy::kSlots;
+    // Only the Razor mod's Moto-Factory offers harvesters.
+    if (pass.itemCount[Unit_Harvester] < pass.spiceHarvesterTarget && getAIRefineryBays() > 0
+        && !turn.pBuilder->isUpgrading() && turn.pBuilder->getProductionQueueSize() == 0
+        && !getHouse()->isGroundUnitLimitReached() && campaignAvailableToBuild(turn.pBuilder, Unit_Harvester)) {
+        if (pass.money >= purchasePrice(turn.pBuilder, Unit_Harvester)
+            && produceItemWithLogging(pass, turn, Unit_Harvester, __LINE__, "light_factory_harvester")) ++pass.itemCount[Unit_Harvester];
+        return;
+    }
     // A finite opening raid, not a permanent light-unit composition.
     if (duelOpeningPlan() == 2 && pass.lightVehicleCount < 4
         && !turn.pBuilder->isUpgrading() && turn.pBuilder->getProductionQueueSize() == 0) {
@@ -1678,7 +1686,7 @@ void QuantBot::buildWOR(BuildPass& pass, BuilderTurn& turn) {
         // A wanted single is replaced unconditionally by its available squad. Demand uses the
         // original single; cash and accounting charge the full actual squad, preserving working cash.
         for (Uint32 candidate : {Unit_Trooper, Unit_Troopers, Unit_Troopers5, Unit_GasInfantry, Unit_FlameTrooper}) {
-            if (candidate >= Unit_Troopers5 && !ModManager::instance().isTornieFamilyContentActive()) continue;
+            if (!ModManager::instance().supportsItem(candidate)) continue;
             if (!campaignAvailableToBuild(turn.pBuilder,candidate) || squadOrderRefusal(pass, turn.pBuilder, candidate)) continue;
             const int value = data[candidate][houseID].price;
             if (pass.vanillaBoomArmy && purchasePrice(turn.pBuilder, candidate) > pass.money) continue;
@@ -1754,7 +1762,7 @@ void QuantBot::buildBarracks(BuildPass& pass, BuilderTurn& turn) {
             || pass.infantryValue * 100 < std::max(pass.militaryValue, 1) * pass.infantryPercent)) {
         Uint32 itemID = NONE_ID;
         for (Uint32 candidate : {Unit_Soldier, Unit_Infantry, Unit_Infantry5, Unit_GasInfantry, Unit_FlameTrooper}) {
-            if (candidate >= Unit_Troopers5 && !ModManager::instance().isTornieFamilyContentActive()) continue;
+            if (!ModManager::instance().supportsItem(candidate)) continue;
             if (squadOrderRefusal(pass, turn.pBuilder, candidate)) continue;
             // A city keeps its working reserve and buys inside the measured share, as the WOR does.
             if (cityShare && (purchasePrice(turn.pBuilder, candidate) > pass.money - pass.cityWorkingReserve
@@ -1793,7 +1801,7 @@ void QuantBot::buildHighTechFactory(BuildPass& pass, BuilderTurn& turn) {
     int houseID = getHouse()->getHouseID();
     auto& data = currentGame->objectData.data;
     constexpr size_t kOrnithopterSlot = UnitMixPolicy::kOrnithopterSlot;
-    const Uint32 ornithopter = ModManager::instance().isTornieFamilyContentActive()
+    const Uint32 ornithopter = ModManager::instance().supportsItem(Unit_EliteOrnithopter)
         && campaignAvailableToBuild(turn.pBuilder, Unit_EliteOrnithopter) ? Unit_EliteOrnithopter : Unit_Ornithopter;
     const int technology = ModManager::instance().isTornieFamilyContentActive()
         ? turn.pBuilder->getTechnologyHouseID() : houseID;

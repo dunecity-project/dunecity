@@ -1,0 +1,176 @@
+/*
+ *  This file is part of Dune Legacy.
+ *
+ *  Dune Legacy is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  Dune Legacy is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with Dune Legacy.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include <units/RazorVehicle.h>
+
+#include <globals.h>
+
+#include <FileClasses/GFXManager.h>
+#include <House.h>
+#include <Game.h>
+#include <Map.h>
+#include <Explosion.h>
+#include <ScreenBorder.h>
+#include <SoundPlayer.h>
+
+RazorTank::RazorTank(House* newOwner, int unitType) : TankBase(newOwner) {
+    RazorTank::init(unitType);
+
+    setHealth(getMaxHealth());
+}
+
+RazorTank::RazorTank(InputStream& stream, int unitType) : TankBase(stream) {
+    RazorTank::init(unitType);
+}
+
+void RazorTank::init(int unitType) {
+    itemID = unitType;
+    registerUnit();
+
+    bulletType = Bullet_ShellLarge;
+
+    switch(unitType) {
+        case Unit_EliteSiegeTank:       // Wolverine
+            numWeapons = 2;
+            graphicID = ObjPic_WolverineBase;
+            gunGraphicID = ObjPic_EliteSiegeTankGunTornie;
+            break;
+        case Unit_ChemicalSiegeTank:    // Eradicator
+            numWeapons = 1;
+            graphicID = ObjPic_EradicatorBase;
+            gunGraphicID = ObjPic_ChemicalSiegeTankGunTornie;
+            break;
+        default:                        // Rhino
+            numWeapons = 1;
+            graphicID = ObjPic_RhinoBase;
+            gunGraphicID = ObjPic_FlameTankGunTornie;
+            break;
+    }
+    graphic = pGFXManager->getObjPic(graphicID, getOwner()->getHouseID());
+    turretGraphic = pGFXManager->getObjPic(gunGraphicID, getOwner()->getHouseID());
+
+    numImagesX = NUM_ANGLES;
+    numImagesY = 1;
+}
+
+RazorTank::~RazorTank() = default;
+
+void RazorTank::blitToScreen() {
+    blitRazorTank();
+}
+
+bool RazorTank::canAttack(const ObjectBase* object) const {
+    // The hack's Wolverine is an anti-aircraft tank as well.
+    if(itemID == Unit_EliteSiegeTank && object != nullptr && object->isAFlyingUnit()) {
+        return object->getOwner()->getTeamID() != owner->getTeamID() && object->isVisible(getOwner()->getTeamID());
+    }
+    return TankBase::canAttack(object);
+}
+
+void RazorTank::destroy() {
+    if(currentGameMap->tileExists(location) && isVisible()) {
+        Coord realPos(lround(realX), lround(realY));
+        Uint32 explosionID = currentGame->randomGen.getRandOf({Explosion_Medium1, Explosion_Medium2});
+        currentGame->getExplosionList().push_back(new Explosion(explosionID, realPos, owner->getHouseID()));
+
+        if(isVisible(getOwner()->getTeamID())) {
+            screenborder->shakeScreen(18);
+            soundPlayer->playSoundAt(Sound_ExplosionLarge, location);
+        }
+    }
+
+    TankBase::destroy();
+}
+
+void RazorTank::playAttackSound() {
+    soundPlayer->playSoundAt(Sound_ExplosionSmall, location);
+}
+
+RazorVehicle::RazorVehicle(House* newOwner, int unitType) : TrackedUnit(newOwner) {
+    RazorVehicle::init(unitType);
+
+    setHealth(getMaxHealth());
+}
+
+RazorVehicle::RazorVehicle(InputStream& stream, int unitType) : TrackedUnit(stream) {
+    RazorVehicle::init(unitType);
+}
+
+void RazorVehicle::init(int unitType) {
+    itemID = unitType;
+    registerUnit();
+
+    numWeapons = 2;
+
+    switch(unitType) {
+        case Unit_EliteLauncher:        // Hurricane
+            bulletType = Bullet_Rocket;
+            graphicID = ObjPic_EliteLauncherGunTornie;
+            break;
+        case Unit_SonicTrike:           // Stingray
+            bulletType = Bullet_TurretRocket;
+            graphicID = ObjPic_SonicTrike;
+            break;
+        default:                        // Pitbull, on wheels
+            tracked = false;
+            bulletType = Bullet_SmallRocket;
+            graphicID = ObjPic_RocketTrike;
+            break;
+    }
+    graphic = pGFXManager->getObjPic(graphicID, getOwner()->getHouseID());
+
+    numImagesX = NUM_ANGLES;
+    numImagesY = 1;
+}
+
+RazorVehicle::~RazorVehicle() = default;
+
+void RazorVehicle::checkPos() {
+    if(itemID == Unit_RocketTrike) GroundUnit::checkPos();     // wheels crush nobody
+    else TrackedUnit::checkPos();
+}
+
+bool RazorVehicle::canPass(int xPos, int yPos) const {
+    return itemID == Unit_RocketTrike ? GroundUnit::canPass(xPos, yPos) : TrackedUnit::canPass(xPos, yPos);
+}
+
+void RazorVehicle::destroy() {
+    if(currentGameMap->tileExists(location) && isVisible()) {
+        Coord realPos(lround(realX), lround(realY));
+        const Uint32 explosionID = itemID == Unit_RocketTrike ? static_cast<Uint32>(Explosion_SmallUnit)
+            : currentGame->randomGen.getRandOf({Explosion_Medium1, Explosion_Medium2, Explosion_Flames});
+        currentGame->getExplosionList().push_back(new Explosion(explosionID, realPos, owner->getHouseID()));
+
+        if(isVisible(getOwner()->getTeamID()))
+            soundPlayer->playSoundAt(itemID == Unit_RocketTrike ? Sound_ExplosionSmall : Sound_ExplosionMedium, location);
+    }
+
+    TrackedUnit::destroy();
+}
+
+bool RazorVehicle::canAttack(const ObjectBase* object) const {
+    // The hack lets the Pitbull and the Stingray fire at aircraft, the Hurricane only at the ground.
+    if(object != nullptr && object->isAFlyingUnit()) {
+        return itemID != Unit_EliteLauncher && object->getOwner()->getTeamID() != owner->getTeamID()
+            && object->isVisible(getOwner()->getTeamID());
+    }
+    return TrackedUnit::canAttack(object);
+}
+
+void RazorVehicle::playAttackSound() {
+    soundPlayer->playSoundAt(itemID == Unit_RocketTrike ? Sound_RocketSmall : Sound_Rocket, location);
+}

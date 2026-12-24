@@ -100,6 +100,7 @@ std::mutex Game::performanceLogMutex;
 #include <Menu/MapChoice.h>
 #include <misc/ReworkedCampaign.h>
 #include <misc/DuneCityCampaign.h>
+#include <misc/RazorMissionRules.h>
 #include <misc/RazorMissionsCampaign.h>
 
 #include <House.h>
@@ -1053,7 +1054,7 @@ void Game::initGame(const GameInitSettings& newGameInitSettings) {
                 SDL_Log("Briefing...");
                 BriefingMenu briefing(gameInitSettings.getHouseID(), gameInitSettings.getMission(),BRIEFING,gameInitSettings.getFilename());
                 // DuneCity and Razor Missions campaigns: the Mentat ends on the mission's goals.
-                if(gameInitSettings.isDuneCityCampaign() || gameInitSettings.isRazorMissionsCampaign()) briefing.setObjectives(missionObjectives.briefing());
+                if(gameInitSettings.isDuneCityCampaign() || gameInitSettings.isRazorMissionsCampaign()) briefing.setObjectives(missionObjectives.briefing()); // a Razor map brings its own
                 briefing.showMenu();
             }
         } break;
@@ -4842,6 +4843,7 @@ void Game::updateGameState() {
 
     // Authored mission goals read the city state the phase above just produced.
     missionObjectives.update(*this);
+    RazorMissionRules::update(*this);
 
     if((indicatorFrame != NONE_ID) && (--indicatorTimer <= 0)) {
         indicatorTimer = indicatorTime;
@@ -5325,6 +5327,10 @@ void Game::toggleDune2RVisuals() {
 }
 
 void Game::cycleGraphicsStyle() {
+    if(ModManager::instance().isRazorContentActive()) {
+        addToNewsTicker(_("Razor Missions always uses its Mega Drive graphics"));
+        return;
+    }
     const int currentStyle = (pGFXManager && pGFXManager->isDune2RGraphicsActive())
         ? GRAPHICS_STYLE_DUNE2R
         : validatedGraphicsStyle(settings.video.graphicsStyle);
@@ -5617,7 +5623,8 @@ int Game::whatNext()
         case GameType::Campaign: {
             const auto* campaign = gameInitSettings.cityCampaign();
             const int totalMissions = campaign ? campaign->count
-                : gameInitSettings.isRazorMissionsCampaign() ? RazorMissionsCampaign::kMissionCount : 22;
+                : gameInitSettings.isRazorMissionsCampaign() ? RazorMissionsCampaign::kMissionCount
+                : gameInitSettings.isLegacyRazorCampaign() ? 0 : 22;
             const bool last = gameInitSettings.getMission() >= totalMissions;
             if(bQuitGame == true) {
                 return GAME_RETURN_TO_MENU;
@@ -5637,8 +5644,8 @@ int Game::whatNext()
                 }
                 return GAME_DEBRIEFING_WIN;
             } else {
-                // we need to play this mission again
-                whatNextParam = GAME_NEXTMISSION;
+                // we need to play this mission again (an old Razor map no longer exists)
+                whatNextParam = gameInitSettings.isLegacyRazorCampaign() ? GAME_RETURN_TO_MENU : GAME_NEXTMISSION;
 
                 return GAME_DEBRIEFING_LOST;
             }
@@ -6481,7 +6488,7 @@ void Game::selectAllOrnithopters()
 
     for(UnitBase* pUnit : unitList) {
         if(canControlHouse(pUnit->getOwner()) &&
-           (pUnit->getItemID() == Unit_Ornithopter || (ModManager::instance().isTornieFamilyContentActive() && pUnit->getItemID() == Unit_EliteOrnithopter)) &&
+           (pUnit->getItemID() == Unit_Ornithopter || (ModManager::instance().usesExtendedUnits() && pUnit->getItemID() == Unit_EliteOrnithopter)) &&
            pUnit->isRespondable()) {
             ornithopterIDs.insert(pUnit->getObjectID());
             summedPosition += pUnit->getLocation();
@@ -9636,6 +9643,7 @@ void Game::loadObserverRuntime(const std::string& bytes) {
 void Game::drawObjectivesPanel() {
     if(finished) return;
     auto lines = missionObjectives.describe(*this);
+    if(lines.empty()) lines = RazorMissionRules::describe(*this);
     if(lines.empty()) return;
     lines.insert(lines.begin(), {std::string(_("Objectives")), true});
     if(lines != objectivePanelLines || objectivePanelTextures.size() != lines.size()) {

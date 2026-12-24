@@ -26,6 +26,7 @@
 #include <Explosion.h>
 #include <ScreenBorder.h>
 #include <SoundPlayer.h>
+#include <mod/ModManager.h>
 
 
 SonicTank::SonicTank(House* newOwner) : TrackedUnit(newOwner) {
@@ -45,7 +46,8 @@ void SonicTank::init() {
     numWeapons = 1;
     bulletType = Bullet_Sonic;
 
-    graphicID = ObjPic_Tank_Base;
+    // The Razor mod draws it as one picture without a separate chassis.
+    graphicID = ModManager::instance().isRazorContentActive() ? ObjPic_Sonictank_Gun : ObjPic_Tank_Base;
     gunGraphicID = ObjPic_Sonictank_Gun;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
     turretGraphic = pGFXManager->getObjPic(gunGraphicID,getOwner()->getHouseID());
@@ -64,6 +66,10 @@ void SonicTank::refreshGraphics() {
 }
 
 void SonicTank::blitToScreen() {
+    if(ModManager::instance().isRazorContentActive()) {
+        UnitBase::blitToScreen();
+        return;
+    }
     int x1 = screenborder->world2screenX(realX);
     int y1 = screenborder->world2screenY(realY);
 

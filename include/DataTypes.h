@@ -701,7 +701,7 @@ typedef enum {
     NUM_ANGLES
 } ANGLETYPE;
 
-typedef enum  {
+typedef enum : int {
     Drop_Invalid = -1,
     Drop_North,         ///< unit will appear at a random position at the top of the map
     Drop_East,          ///< unit will appear at a random position on the right side of the map
@@ -710,7 +710,8 @@ typedef enum  {
     Drop_Air,           ///< unit will be dropped at a random position
     Drop_Visible,       ///< unit will be dropped at a random position in the middle of the map
     Drop_Enemybase,     ///< unit will be dropped near the enemy base
-    Drop_Homebase       ///< unit will be dropped near the base of the owner of the new unit
+    Drop_Homebase,      ///< unit will be dropped near the base of the owner of the new unit
+    Drop_FirstCell = 100    ///< Drop_FirstCell + n: a carryall drop on tile n of the map ("Cell:n", Razor Missions)
 } DropLocation;
 
 typedef enum {

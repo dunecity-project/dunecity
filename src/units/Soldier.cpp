@@ -23,24 +23,24 @@
 #include <House.h>
 #include <SoundPlayer.h>
 
-Soldier::Soldier(House* newOwner) : InfantryBase(newOwner) {
-    Soldier::init();
+Soldier::Soldier(House* newOwner, int unitType) : InfantryBase(newOwner) {
+    Soldier::init(unitType);
 
     setHealth(getMaxHealth());
 }
 
-Soldier::Soldier(InputStream& stream) : InfantryBase(stream) {
-    Soldier::init();
+Soldier::Soldier(InputStream& stream, int unitType) : InfantryBase(stream) {
+    Soldier::init(unitType);
 }
 
-void Soldier::init() {
-    itemID = Unit_Soldier;
+void Soldier::init(int unitType) {
+    itemID = unitType;
     registerUnit();
 
     numWeapons = 1;
     bulletType = Bullet_ShellSmall;
 
-    graphicID = ObjPic_Soldier;
+    graphicID = itemID == Unit_GasInfantry ? ObjPic_GasInfantry : ObjPic_Soldier;
     graphic = pGFXManager->getObjPic(graphicID,getOwner()->getHouseID());
 
     numImagesX = 4;
