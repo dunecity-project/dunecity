@@ -1786,9 +1786,6 @@ int main(int argc, char *argv[]) {
                 pTextManager->loadData();
 
                 palette = LoadPalette_RW(pFileManager->openFile("IBM.PAL").get());
-                if(validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE) {
-                    MegaDriveGraphics::applyToPalette(palette);
-                }
                 loadCustomPalette();
                 applyCustomPaletteRuntimeHouseRamps();
 

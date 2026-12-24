@@ -827,6 +827,7 @@ private:
     sdl2::surface_ptr   generateTripledObjPic(unsigned int id, int h) const;
     void                loadCompactObjPicOverrides();
     void                loadDuneCitySkinOverrides();
+    void                loadMegaDriveSpriteOverrides();
     bool                loadHDObjPicOverride(unsigned int id);
     void                loadEnhancedUnitManifests();
     void                loadEnhancedWorldManifests();

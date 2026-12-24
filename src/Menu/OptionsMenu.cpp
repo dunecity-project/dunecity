@@ -362,7 +362,7 @@ OptionsMenu::OptionsMenu() : MenuBase()
     graphicsStyleDropDownBox.addEntry(_("Classic"), GRAPHICS_STYLE_CLASSIC);
     graphicsStyleDropDownBox.addEntry(_("Mega Drive"), GRAPHICS_STYLE_MEGADRIVE);
     graphicsStyleDropDownBox.setSelectedItem(validatedGraphicsStyle(settings.video.graphicsStyle));
-    graphicsStyleDropDownBox.setTooltipText(_("Classic: original PC Dune II palette. Mega Drive: 16-bit Sega console palette with golden desert, cool slate rock and vivid house colors."));
+    graphicsStyleDropDownBox.setTooltipText(_("Classic: original PC Dune II graphics. Mega Drive: 1993 Sega Mega Drive terrain, buildings, units and effects."));
     graphicsStyleDropDownBox.setOnSelectionChange([this](bool interactive) {
         updateGraphicsStylePreview();
         onChangeOption(interactive);

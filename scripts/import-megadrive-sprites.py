@@ -1,0 +1,641 @@
+#!/usr/bin/env python3
+"""Extract real 1993 Sega Mega Drive ('Dune: The Battle for Arrakis') terrain,
+building, unit, and FX sprite sheets from a 1 MiB Mega Drive ROM into
+imported_sprites/megadrive/ as 8-bit indexed PNGs ready for GFXManager.
+
+Palette layout in all exported indexed PNGs:
+  0..63   Exact 4x16 Sega Mega Drive battlefield CRAM colors (index 0 = transparent on sprites)
+  64..66  House-recolor 3-shade ramp (highlight, mid, shadow), remapped per house at load time.
+
+Usage:
+  python3 scripts/import-megadrive-sprites.py "/path/to/Dune - The Battle for Arrakis (USA).md"
+"""
+
+import argparse
+import struct
+import sys
+from pathlib import Path
+from PIL import Image
+
+
+def lcw_decompress(src: bytes, pos: int) -> bytes:
+    out = bytearray()
+    p = pos
+    while True:
+        c = src[p]
+        p += 1
+        if (c & 0x80) == 0:
+            n = ((c >> 4) & 7) + 3
+            rel = ((c & 0x0F) << 8) | src[p]
+            p += 1
+            s = len(out) - rel
+            for i in range(n):
+                out.append(out[s + i])
+        elif (c & 0x40) == 0:
+            n = c & 0x3F
+            if n == 0:
+                break
+            out += src[p:p + n]
+            p += n
+        elif c == 0xFE:
+            n = src[p] | (src[p + 1] << 8)
+            v = src[p + 2]
+            p += 3
+            out += bytes([v]) * n
+        elif c == 0xFF:
+            n = src[p] | (src[p + 1] << 8)
+            s = src[p + 2] | (src[p + 3] << 8)
+            p += 4
+            for i in range(n):
+                out.append(out[s + i])
+        else:
+            n = (c & 0x3F) + 3
+            s = src[p] | (src[p + 1] << 8)
+            p += 2
+            for i in range(n):
+                out.append(out[s + i])
+    return bytes(out)
+
+
+def md_rgb(word: int) -> tuple[int, int, int]:
+    return (
+        ((word >> 1) & 7) * 255 // 7,
+        ((word >> 5) & 7) * 255 // 7,
+        ((word >> 9) & 7) * 255 // 7,
+    )
+
+
+def detect_rom_layout(rom: bytes) -> dict:
+    """Locate the battlefield tables cleanly for both USA and Europe 1 MiB ROMs."""
+    if len(rom) != 1 << 20:
+        raise SystemExit(f"Expected 1 MiB Mega Drive ROM, got {len(rom)} bytes")
+
+    # 1. Locate 8-record 922-tile terrain list
+    terrain_list = None
+    for off in range(0x80000, len(rom) - 60, 2):
+        p = off
+        total = 0
+        recs = 0
+        ok = True
+        while recs <= 12:
+            raw = struct.unpack_from(">H", rom, p)[0]
+            if raw == 0:
+                break
+            tiles = raw & 0x7FFF
+            src = struct.unpack_from(">I", rom, p + 2)[0]
+            if tiles < 1 or tiles > 128 or (src & 0xFF000000) != 0 or src < 0x1000 or src >= len(rom):
+                ok = False
+                break
+            total += tiles
+            recs += 1
+            p += 6
+        if ok and recs == 8 and total == 922:
+            terrain_list = off
+            break
+    if terrain_list is None:
+        raise SystemExit("Could not locate 922-tile battlefield terrain list in ROM")
+
+    # 2. Locate stage-4 pointer to terrain_list; stage+8 is battlefield 128-byte CRAM palette
+    stage_ptr = rom.find(struct.pack(">I", terrain_list))
+    if stage_ptr < 0:
+        raise SystemExit("Could not locate stage-4 palette pointer in ROM")
+    pal_off = struct.unpack_from(">I", rom, stage_ptr + 8)[0]
+
+    # 3. Locate 36-entry common tile list
+    common_off = None
+    for off in range(0x9000, 0xC000, 2):
+        ok = True
+        for k in range(36):
+            ctl, src = struct.unpack_from(">II", rom, off + k * 8)
+            dest = (ctl >> 16) & 0xFFFF
+            ln = (ctl & 0xFFFF) * 2
+            saddr = src & 0xFFFFFF
+            if dest % 32 != 0 or ln == 0 or ln % 32 != 0 or ln > 0x8000 or saddr >= len(rom) or saddr < 0x1000:
+                ok = False
+                break
+        if ok and struct.unpack_from(">I", rom, off + 36 * 8)[0] == 0:
+            common_off = off
+            break
+    if common_off is None:
+        raise SystemExit("Could not locate 36-entry common tile list in ROM")
+
+    # 4. Locate 27-group ICON.MAP pointer (self-pointing ptr == addr + 4 near 0x4AA24)
+    icon_map = None
+    for cand in range(0x4AA00, 0x4AA80, 2):
+        if struct.unpack_from(">I", rom, cand)[0] == cand + 4:
+            icon_map = cand + 4
+            break
+    if icon_map is None:
+        raise SystemExit("Could not locate Mega Drive ICON.MAP in ROM")
+    # Metatiles start immediately after ICON.MAP (EU: 0x4AA28 -> 0x4ADE8 = +0x3C0)
+    metatiles = icon_map + 0x3C0
+
+    # 5. Locate 357-sprite table near 0x60E84
+    embedded = {109, 110, 116, 117, 118, 126, 127, 128}
+    sprite_table = None
+    for base in range(0x60D80, 0x61200, 2):
+        ok = True
+        valid = 0
+        for sid in range(357):
+            src, desc = struct.unpack_from(">II", rom, base + sid * 8)
+            if src == 0:
+                continue
+            saddr = src & 0xFFFFFF
+            daddr = desc & 0xFFFFFF
+            if saddr >= len(rom) or daddr >= len(rom) or daddr < 0x1000:
+                ok = False
+                break
+            if not (64 <= sid <= 106) and sid not in embedded:
+                n = struct.unpack_from(">H", rom, daddr)[0] + 1
+                if n > 16:
+                    ok = False
+                    break
+            valid += 1
+        if ok and valid > 250:
+            sprite_table = base
+            break
+    if sprite_table is None:
+        raise SystemExit("Could not locate 357-sprite table in ROM")
+
+    # 6. Locate 4x64x26 tank frame tables near 0x2EC72
+    tank_frames = None
+    for off in range(0x2E800, 0x2F400, 2):
+        if all(struct.unpack_from(">H", rom, off + b * 64 * 26 + k * 26)[0] == 1
+               for b in range(4) for k in range(64)):
+            tank_frames = off
+            break
+    if tank_frames is None:
+        raise SystemExit("Could not locate tank frame table in ROM")
+
+    return {
+        "terrain_list": terrain_list,
+        "palette": pal_off,
+        "common": common_off,
+        "icon_map": icon_map,
+        "metatiles": metatiles,
+        "sprite_table": sprite_table,
+        "tank_frames": tank_frames,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("rom", type=Path, help="Path to 1 MiB Dune - The Battle for Arrakis Mega Drive ROM")
+    parser.add_argument("--out", type=Path, default=Path("imported_sprites/megadrive"),
+                        help="Output directory (default: imported_sprites/megadrive)")
+    args = parser.parse_args()
+
+    rom = args.rom.read_bytes()
+    lay = detect_rom_layout(rom)
+    print("Detected ROM layout:", {k: hex(v) for k, v in lay.items()})
+
+    out_dir: Path = args.out
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    # Decode 2048-tile VRAM (terrain + 36 common chunks)
+    vram = [b"\x00" * 32] * 2048
+    p = lay["terrain_list"]
+    tid = 0
+    while True:
+        raw = struct.unpack_from(">H", rom, p)[0]
+        p += 2
+        if raw == 0:
+            break
+        src = struct.unpack_from(">I", rom, p)[0]
+        p += 4
+        tiles = raw & 0x7FFF
+        decl = tiles * 32
+        saddr = src & 0xFFFFFF
+        dec = lcw_decompress(rom, saddr)[:decl] if (raw & 0x8000) else rom[saddr:saddr + decl]
+        for t in range(tiles):
+            vram[tid + t] = dec[t * 32:(t + 1) * 32]
+        tid += tiles
+
+    for i in range(36):
+        ctl, src = struct.unpack_from(">II", rom, lay["common"] + i * 8)
+        dest = (ctl >> 16) & 0xFFFF
+        ln = (ctl & 0xFFFF) * 2
+        saddr = src & 0xFFFFFF
+        data = rom[saddr:saddr + ln] if (src >> 31 != 0) else lcw_decompress(rom, saddr)[:ln]
+        start_tile = dest // 32
+        for t in range(ln // 32):
+            if start_tile + t < 2048:
+                vram[start_tile + t] = data[t * 32:(t + 1) * 32]
+
+    # Build 256-entry master palette:
+    #   0..63  : exact 4x16 Mega Drive battlefield CRAM colors
+    #   64..66 : house-recolor 3-shade slots (default Harkonnen MD red)
+    pal_rgb: list[tuple[int, int, int]] = []
+    for line in range(4):
+        for w in struct.unpack_from(">16H", rom, lay["palette"] + line * 32):
+            pal_rgb.append(md_rgb(w))
+    pal_rgb.extend([(255, 182, 0), (182, 0, 0), (36, 0, 0)])  # 64, 65, 66
+    while len(pal_rgb) < 256:
+        pal_rgb.append((0, 0, 0))
+    flat_palette = [c for rgb in pal_rgb for c in rgb]
+
+    def new_indexed(w: int, h: int) -> Image.Image:
+        img = Image.new("P", (w, h), 0)
+        img.putpalette(flat_palette)
+        return img
+
+    def save_indexed(img: Image.Image, name: str) -> None:
+        img.save(out_dir / name, optimize=True)
+
+    # Load 27 ICON.MAP groups
+    imap = lay["icon_map"]
+    meta_base = lay["metatiles"]
+    offs = [struct.unpack_from(">H", rom, imap + i * 2)[0] for i in range(27)] + [(meta_base - imap) // 2]
+    groups = [
+        [struct.unpack_from(">H", rom, imap + j * 2)[0] for j in range(offs[g], offs[g + 1])]
+        for g in range(27)
+    ]
+
+    def blit_metatile(img: Image.Image, meta_id: int, dx: int, dy: int, transparent0: bool = False) -> None:
+        ws = struct.unpack_from(">16H", rom, meta_base + meta_id * 32)
+        for idx16, w in enumerate(ws):
+            tx, ty = (idx16 % 4) * 8, (idx16 // 4) * 8
+            t_id = w & 0x7FF
+            fx = bool(w & 0x800)
+            fy = bool(w & 0x1000)
+            pal_line = (w >> 13) & 3
+            tile = vram[t_id]
+            for y in range(8):
+                sy = 7 - y if fy else y
+                for x in range(8):
+                    sx = 7 - x if fx else x
+                    b = tile[sy * 4 + (sx >> 1)]
+                    ci = (b >> 4) if (sx % 2 == 0) else (b & 15)
+                    if transparent0 and ci == 0:
+                        continue
+                    # For opaque tiles, avoid writing index 0 (transparent key) by mapping black to pal0[12]=black
+                    out_ci = (pal_line * 16 + ci) if ci != 0 else (0 if transparent0 else 12)
+                    img.putpixel((dx + tx + x, dy + ty + y), out_ci)
+
+    # Build a crisp 10x10 glowing Mega Drive house-marker orb (using indices 64, 65, 66 + black border 12)
+    def stamp_house_badge(img: Image.Image, bx: int, by: int) -> None:
+        # 9x9 circular glowing beacon matching Mega Drive building markers
+        # 0=skip, 12=black rim, 66=dark house shadow, 65=mid house, 64=bright house highlight, 9=white specular
+        badge = [
+            "  .....  ",
+            " .ddddd. ",
+            ".dmmhhmd.",
+            ".dmwhhmd.",
+            ".dmmhhmd.",
+            ".dmmmmmd.",
+            ".ddmmmdd.",
+            " .ddddd. ",
+            "  .....  ",
+        ]
+        cmap = {".": 12, "d": 66, "m": 65, "h": 64, "w": 9}
+        for ry, row in enumerate(badge):
+            for rx, ch in enumerate(row):
+                if ch in cmap:
+                    px, py = bx + rx, by + ry
+                    if 0 <= px < img.width and 0 <= py < img.height:
+                        img.putpixel((px, py), cmap[ch])
+
+    # 1. Terrain (11x8 of 32x32 = tiles 124..209)
+    terrain = new_indexed(11 * 32, 8 * 32)
+    for i, mid in enumerate(range(124, 210)):
+        blit_metatile(terrain, mid, (i % 11) * 32, (i // 11) * 32, transparent0=False)
+    save_indexed(terrain, "terrain.png")
+
+    # 2. Walls (25x3 of 32x32 = tiles 33..107)
+    walls = new_indexed(25 * 32, 3 * 32)
+    for i, mid in enumerate(groups[6][:75]):
+        blit_metatile(walls, mid, (i % 25) * 32, (i // 25) * 32, transparent0=False)
+    save_indexed(walls, "wall.png")
+
+    # 3. Craters, tracks, dead infantry, dead air (transparent0=True)
+    for fname, tids in [
+        ("rock_damage.png", groups[2][:6]),
+        ("sand_damage.png", groups[3][:3]),
+        ("tracks.png", groups[5][:8]),
+        ("dead_infantry.png", groups[1][:6]),
+        ("dead_air.png", groups[4][:6]),
+    ]:
+        strip = new_indexed(len(tids) * 32, 32)
+        for i, mid in enumerate(tids):
+            blit_metatile(strip, mid, i * 32, 0, transparent0=True)
+        save_indexed(strip, fname)
+
+    # 4. All 16 Buildings & Turrets
+    # MD building sets have 3 frames: build1, build2, idle (each tw*th metatiles).
+    # DuneCity buildings have N frames (4, 6, 8, or 10): 0=build1, 1=build2, 2..N-1=idle/working.
+    building_specs = [
+        ("palace.png",            11, 3, 3,  4),
+        ("light_factory.png",     12, 2, 2,  6),
+        ("heavy_factory.png",     13, 3, 2,  8),
+        ("hightech_factory.png",  14, 3, 2,  8),
+        ("ix.png",                15, 2, 2,  4),
+        ("wor.png",               16, 2, 2,  4),
+        ("construction_yard.png", 17, 2, 2,  4),
+        ("barracks.png",          18, 2, 2,  4),
+        ("windtrap.png",          19, 2, 2,  4),
+        ("starport.png",          20, 3, 3, 10),
+        ("refinery.png",          21, 3, 2, 10),
+        ("repair_yard.png",       22, 3, 2, 10),
+        ("silo.png",              25, 2, 2,  4),
+        ("radar.png",             26, 2, 2,  4),
+    ]
+    for fname, set_id, tw, th, dc_frames in building_specs:
+        tids = groups[set_id]
+        per_frame = tw * th
+        md_frames = len(tids) // per_frame
+        sheet = new_indexed(dc_frames * tw * 32, th * 32)
+        for f in range(dc_frames):
+            # MD frame 0 = construction site, frame 1 = destroyed rubble, frame 2 = completed building.
+            src_f = 0 if f < 2 else (md_frames - 1)
+            chunk = tids[src_f * per_frame:(src_f + 1) * per_frame]
+            fx0 = f * tw * 32
+            for idx_cell, mid in enumerate(chunk):
+                cx = (idx_cell % tw) * 32
+                cy = (idx_cell // tw) * 32
+                blit_metatile(sheet, mid, fx0 + cx, cy, transparent0=False)
+            if f >= 2:
+                stamp_house_badge(sheet, fx0 + 3, 3)
+        save_indexed(sheet, fname)
+
+    # Turrets (1x1, 10 frames: 0=build1, 1=build2, 2..9 = 8 angles)
+    # Check angle order: DuneCity turrets use 2=E, 3=NE, 4=N, 5=NW, 6=W, 7=SW, 8=S, 9=SE
+    # MD turret metatiles 276..283 are N, NE, E, SE, S, SW, W, NW (clock-wise from N)
+    # Wait: let us map dc_angle (0=E,1=NE,2=N,3=NW,4=W,5=SW,6=S,7=SE) -> md_idx = (2 - dc_angle) % 8!
+    for fname, set_id in [("gun_turret.png", 23), ("rocket_turret.png", 24)]:
+        tids = groups[set_id]
+        sheet = new_indexed(10 * 32, 32)
+        blit_metatile(sheet, tids[0], 0, 0, transparent0=False)
+        blit_metatile(sheet, tids[0], 32, 0, transparent0=False)
+        for dc_ang in range(8):
+            md_idx = (2 - dc_ang) % 8
+            blit_metatile(sheet, tids[2 + md_idx], (2 + dc_ang) * 32, 0, transparent0=False)
+            stamp_house_badge(sheet, (2 + dc_ang) * 32 + 2, 2)
+        save_indexed(sheet, fname)
+
+    # 5. Sprite piece renderer (357 sprites + 4x64 tank frames)
+    sprite_base = lay["sprite_table"]
+    embedded = {109, 110, 116, 117, 118, 126, 127, 128}
+
+    def render_sprite_pieces(
+        img: Image.Image,
+        pieces: list[tuple[int, int, int, int, int, int]],
+        dyn_tiles: dict[int, bytes],
+        cx: int,
+        cy: int,
+        cell_rect: tuple[int, int, int, int],
+        flip_x_outer: bool = False,
+        flip_y_outer: bool = False,
+        house_colored: bool = True,
+        default_pal_line: int = 0,
+    ) -> None:
+        x0, y0, x1, y1 = cell_rect
+        # Draw pieces in reverse order? In Mega Drive VDP, piece 0 has highest priority (drawn ON TOP of piece 1)!
+        for cw, ch, py, size_w, tile_w, px in reversed(pieces):
+            cols_p = ((size_w >> 10) & 3) + 1
+            rows_p = ((size_w >> 8) & 3) + 1
+            fx_p = bool(tile_w & 0x800) ^ flip_x_outer
+            fy_p = bool(tile_w & 0x1000) ^ flip_y_outer
+            base_tid = tile_w & 0x7FF
+            pw, ph = cols_p * 8, rows_p * 8
+            pal_line = (tile_w >> 13) & 3
+            if pal_line == 0:
+                pal_line = default_pal_line
+            # Mirror piece offset around sprite origin when flipped
+            ox = (-px - pw) if flip_x_outer else px
+            oy = (-py - ph) if flip_y_outer else py
+            for y in range(ph):
+                for x in range(pw):
+                    sx = (pw - 1 - x) if fx_p else x
+                    sy = (ph - 1 - y) if fy_p else y
+                    tid_cur = base_tid + (sx // 8) * rows_p + (sy // 8)
+                    tbytes = dyn_tiles.get(tid_cur, vram[tid_cur])
+                    b = tbytes[(sy % 8) * 4 + ((sx % 8) >> 1)]
+                    ci = (b >> 4) if ((sx % 8) % 2 == 0) else (b & 15)
+                    if ci == 0:
+                        continue
+                    dx, dy = cx + ox + x, cy + oy + y
+                    if x0 <= dx < x1 and y0 <= dy < y1:
+                        if house_colored and ci >= 13:
+                            out_ci = 64 + (ci - 13)
+                        else:
+                            out_ci = pal_line * 16 + ci
+                        img.putpixel((dx, dy), out_ci)
+
+    def load_slot(sid: int) -> tuple[list[tuple[int, int, int, int, int, int]], dict[int, bytes]]:
+        src, desc = struct.unpack_from(">II", rom, sprite_base + sid * 8)
+        if src == 0:
+            return [], {}
+        saddr = src & 0xFFFFFF
+        daddr = desc & 0xFFFFFF
+        n = 1 if sid in embedded else (struct.unpack_from(">H", rom, daddr)[0] + 1)
+        dyn_tiles: dict[int, bytes] = {}
+        if (src >> 31) != 0:
+            sz = rom[daddr + 8]
+            cnt = ((sz >> 2) + 1) * ((sz & 3) + 1) if sz < 16 else 0
+            first = struct.unpack_from(">H", rom, daddr + 10)[0] & 0x7FF
+            for t in range(cnt):
+                dyn_tiles[first + t] = rom[saddr + t * 32:saddr + (t + 1) * 32]
+        pieces = []
+        for pi in range(n):
+            pieces.append(struct.unpack_from(">hhhHHh", rom, daddr + 2 + pi * 12))
+        return pieces, dyn_tiles
+
+    # Octant direction table: md_octant (0=N..7=NW) -> (variant_offset, flip_x, flip_y)
+    # From directions.bin: 0:(0,0), 1:(1,0), 2:(2,0), 3:(1,fy), 4:(0,fy), 5:(1,fx|fy), 6:(2,fx), 7:(1,fx)
+    octant_map = [
+        (0, False, False),  # 0: N
+        (1, False, False),  # 1: NE
+        (2, False, False),  # 2: E
+        (1, False, True),   # 3: SE
+        (0, False, True),   # 4: S
+        (1, True,  True),   # 5: SW
+        (2, True,  False),  # 6: W
+        (1, True,  False),  # 7: NW
+    ]
+
+    # Sector 16-dir table (for Trike, Quad, Rockets): md_sector 0=N .. 15=NNW -> (variant 0..4, fx, fy)
+    sector_map = [
+        (0, False, False),  # 0: N
+        (1, False, False),  # 1: NNE
+        (2, False, False),  # 2: NE
+        (3, False, False),  # 3: ENE
+        (4, False, False),  # 4: E
+        (3, False, True),   # 5: ESE
+        (2, False, True),   # 6: SE
+        (1, False, True),   # 7: SSE
+        (0, False, True),   # 8: S
+        (1, True,  True),   # 9: SSW
+        (2, True,  True),   # 10: SW
+        (3, True,  True),   # 11: WSW
+        (4, True,  False),  # 12: W
+        (3, True,  False),  # 13: WNW
+        (2, True,  False),  # 14: NW
+        (1, True,  False),  # 15: NNW
+    ]
+
+    def export_8dir_unit(fname: str, base_sid: int, cell: int, use_sector: bool = False,
+                         house_colored: bool = True, default_pal: int = 0) -> None:
+        sheet = new_indexed(8 * cell, cell)
+        for dc_ang in range(8):
+            if use_sector:
+                md_sec = ((4 - dc_ang * 2) % 16)
+                voff, fx, fy = sector_map[md_sec]
+            else:
+                md_oct = (2 - dc_ang) % 8
+                voff, fx, fy = octant_map[md_oct]
+            pieces, dyn = load_slot(base_sid + voff)
+            cx, cy = dc_ang * cell + cell // 2, cell // 2
+            render_sprite_pieces(sheet, pieces, dyn, cx, cy,
+                                 (dc_ang * cell, 0, (dc_ang + 1) * cell, cell),
+                                 fx, fy, house_colored, default_pal)
+        save_indexed(sheet, fname)
+
+    # Ground vehicles (native MD 32x32 or 48x48 cells at zoom=1!)
+    # Check Tank & SiegeTank chassis + turret separately from tank_frames table!
+    # In tank_frames: block 0 (0..63) = Tank normal (primary*8 + secondary), block 1 (64..127) = SiegeTank normal!
+    # Piece 1 = chassis, Piece 0 = turret!
+    def export_tank_parts(base_fname: str, gun_fname: str, block_idx: int, cell: int = 32) -> None:
+        base_img = new_indexed(8 * cell, cell)
+        gun_img = new_indexed(8 * cell, cell)
+        tbase = lay["tank_frames"] + block_idx * 64 * 26
+        for dc_ang in range(8):
+            md_oct = (2 - dc_ang) % 8
+            # Entry (primary=md_oct, secondary=md_oct) gives exact chassis and turret for that octant!
+            off = tbase + (md_oct * 8 + md_oct) * 26
+            turret_piece = struct.unpack_from(">hhhHHh", rom, off + 2)
+            chassis_piece = struct.unpack_from(">hhhHHh", rom, off + 14)
+            cx, cy = dc_ang * cell + cell // 2, cell // 2
+            rect = (dc_ang * cell, 0, (dc_ang + 1) * cell, cell)
+            render_sprite_pieces(base_img, [chassis_piece], {}, cx, cy, rect, False, False, True, 0)
+            render_sprite_pieces(gun_img, [turret_piece], {}, cx, cy, rect, False, False, True, 0)
+        save_indexed(base_img, base_fname)
+        save_indexed(gun_img, gun_fname)
+
+    export_tank_parts("tank_base.png", "tank_gun.png", 0, 32)
+    export_tank_parts("siegetank_base.png", "siegetank_gun.png", 1, 32)
+
+    # Devastator (complete vehicle in base, transparent empty gun!)
+    export_8dir_unit("devastator_base.png", 131, 40)
+    save_indexed(new_indexed(8 * 40, 40), "devastator_gun.png")
+
+    # Sonic Tank & Launcher (complete vehicle drawn in gun layer so it cleanly covers Tank_Base!)
+    export_8dir_unit("sonictank_gun.png", 141, 36)
+    export_8dir_unit("launcher_gun.png", 146, 36)
+
+    # Quad, Trike, Harvester, MCV
+    export_8dir_unit("quad.png", 238, 32, use_sector=True)
+    export_8dir_unit("trike.png", 243, 32, use_sector=True)
+    export_8dir_unit("harvester.png", 248, 44, use_sector=False)
+    export_8dir_unit("mcv.png", 253, 44, use_sector=False)
+
+    # Carryall (8x2 of 48x48: row 0 empty = 283, row 1 carrying = 286)
+    carry = new_indexed(8 * 48, 2 * 48)
+    for row_i, base_sid in enumerate([283, 286]):
+        for dc_ang in range(8):
+            md_oct = (2 - dc_ang) % 8
+            voff, fx, fy = octant_map[md_oct]
+            pieces, dyn = load_slot(base_sid + voff)
+            cx, cy = dc_ang * 48 + 24, row_i * 48 + 24
+            render_sprite_pieces(carry, pieces, dyn, cx, cy,
+                                 (dc_ang * 48, row_i * 48, (dc_ang + 1) * 48, (row_i + 1) * 48),
+                                 fx, fy, True, 0)
+    save_indexed(carry, "carryall.png")
+
+    # Frigate (8x1 of 48x48: base 298)
+    export_8dir_unit("frigate.png", 298, 48, use_sector=False)
+
+    # Ornithopter (8x3 of 32x32: base 289..297; 3 directions x 3 wing frames)
+    orni = new_indexed(8 * 32, 3 * 32)
+    for frame in range(3):
+        for dc_ang in range(8):
+            md_oct = (2 - dc_ang) % 8
+            voff, fx, fy = octant_map[md_oct]
+            # MD ornithopter slots: 289..291 (dir 0..2 frame 0), 292..294 (frame 1), 295..297 (frame 2)
+            sid = 289 + voff * 3 + frame
+            pieces, dyn = load_slot(sid)
+            cx, cy = dc_ang * 32 + 16, frame * 32 + 16
+            render_sprite_pieces(orni, pieces, dyn, cx, cy,
+                                 (dc_ang * 32, frame * 32, (dc_ang + 1) * 32, (frame + 1) * 32),
+                                 fx, fy, True, 0)
+    save_indexed(orni, "ornithopter.png")
+
+    # Infantry & Troopers (4 cols = [E, N, W, S], 3 rows = walk frames 0..2; multi = 4 cols x 3 rows!)
+    # MD single infantry (Soldier 311, Trooper 320, Saboteur 301): 3 dirs (N=0, E=1, S=2; W=E+fx) x 3 frames
+    def export_infantry(fname: str, base_sid: int, cell: int, num_rows: int = 3) -> None:
+        sheet = new_indexed(4 * cell, num_rows * cell)
+        # DuneCity cols: 0=E, 1=N, 2=W, 3=S
+        dir_map = [
+            (1, False),  # E
+            (0, False),  # N
+            (1, True),   # W (E flipped horizontally)
+            (2, False),  # S
+        ]
+        for col, (vdir, fx) in enumerate(dir_map):
+            for row in range(num_rows):
+                f = min(row, 2)
+                sid = base_sid + vdir * 3 + f
+                pieces, dyn = load_slot(sid)
+                cx, cy = col * cell + cell // 2, row * cell + cell // 2
+                render_sprite_pieces(sheet, pieces, dyn, cx, cy,
+                                     (col * cell, row * cell, (col + 1) * cell, (row + 1) * cell),
+                                     fx, False, True, 0)
+        save_indexed(sheet, fname)
+
+    export_infantry("soldier.png",  311, 20, 3)
+    export_infantry("trooper.png",  320, 20, 3)
+    export_infantry("saboteur.png", 301, 20, 3)
+    export_infantry("infantry.png", 329, 28, 3)
+    export_infantry("troopers.png", 341, 28, 3)
+
+    # Sandworm (1x9 of 48x48: slots 222=dust, 221=emerging, 218=opening, 219=wide, 220=full jaws)
+    worm_sids = [222, 221, 218, 219, 220, 219, 218, 221, 222]
+    worm = new_indexed(48, 9 * 48)
+    for row, sid in enumerate(worm_sids):
+        pieces, dyn = load_slot(sid)
+        render_sprite_pieces(worm, pieces, dyn, 24, row * 48 + 24,
+                             (0, row * 48, 48, (row + 1) * 48), False, False, False, 0)
+    save_indexed(worm, "sandworm.png")
+
+    # Explosions, smoke, gas hit (pal line 2 has the fire/green/blue explosion colors!)
+    def export_fx_strip(fname: str, sids: list[int], cell: int, pal_line: int = 2) -> None:
+        sheet = new_indexed(len(sids) * cell, cell)
+        for i, sid in enumerate(sids):
+            pieces, dyn = load_slot(sid)
+            render_sprite_pieces(sheet, pieces, dyn, i * cell + cell // 2, cell // 2,
+                                 (i * cell, 0, (i + 1) * cell, cell), False, False, False, pal_line)
+        save_indexed(sheet, fname)
+
+    export_fx_strip("smoke.png",               [180, 181, 182],           32, 2)
+    export_fx_strip("explosion_small.png",     [183, 184, 185, 186, 187], 32, 2)
+    export_fx_strip("explosion_medium1.png",   [203, 204, 205, 206, 207], 40, 2)
+    export_fx_strip("explosion_medium2.png",   [184, 185, 186, 187, 188], 40, 2)
+    export_fx_strip("explosion_large1.png",    [189, 190, 191, 192, 193], 72, 2)
+    export_fx_strip("explosion_large2.png",    [190, 191, 192, 193, 194], 72, 2)
+    export_fx_strip("explosion_spicebloom.png",[223, 224, 225],           48, 2)
+    export_fx_strip("hit_gas.png",             [208, 209, 210, 211, 212], 32, 2)
+
+    # Rockets (16x1 of 20x20)
+    for fname, base_sid in [
+        ("bullet_small_rocket.png",  273),
+        ("bullet_medium_rocket.png", 263),
+        ("bullet_large_rocket.png",  278),
+    ]:
+        cell = 20
+        sheet = new_indexed(16 * cell, cell)
+        for dc_sec in range(16):
+            # DuneCity ROCKET_ROW: 0=E, 4=N, 8=W, 12=S -> md_sec = (4 - dc_sec) % 16
+            md_sec = (4 - dc_sec) % 16
+            voff, fx, fy = sector_map[md_sec]
+            pieces, dyn = load_slot(base_sid + voff)
+            render_sprite_pieces(sheet, pieces, dyn, dc_sec * cell + cell // 2, cell // 2,
+                                 (dc_sec * cell, 0, (dc_sec + 1) * cell, cell),
+                                 fx, fy, False, 2)
+        save_indexed(sheet, fname)
+
+    pngs = sorted(out_dir.glob("*.png"))
+    total_kb = sum(p.stat().st_size for p in pngs) / 1024.0
+    print(f"Exported {len(pngs)} Mega Drive PNG sheets ({total_kb:.1f} KiB total) to {out_dir}")
+
+
+if __name__ == "__main__":
+    main()

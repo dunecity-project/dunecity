@@ -835,9 +835,6 @@ GFXManager::GFXManager() {
     try {
         if(pFileManager->exists("IBM.PAL")) {
             ibmPalette = LoadPalette_RW(pFileManager->openFile("IBM.PAL").get());
-            if(validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE) {
-                MegaDriveGraphics::applyToPalette(ibmPalette);
-            }
             ibmPaletteLoaded = true;
         }
         SDL_Log("GFXManager: ibmPalette loaded (%d colors, source=%s)",
@@ -1922,6 +1919,8 @@ GFXManager::GFXManager() {
     objPic[ObjPic_OrnithopterShadow][HOUSE_HARKONNEN][0] = createShadowSurface(objPic[ObjPic_Ornithopter][HOUSE_HARKONNEN][0].get());
     objPic[ObjPic_OrnithopterShadow][HOUSE_HARKONNEN][1] = createShadowSurface(objPic[ObjPic_Ornithopter][HOUSE_HARKONNEN][1].get());
     objPic[ObjPic_OrnithopterShadow][HOUSE_HARKONNEN][2] = createShadowSurface(objPic[ObjPic_Ornithopter][HOUSE_HARKONNEN][2].get());
+
+    loadMegaDriveSpriteOverrides();
 
     // load small detail pics
     smallDetailPicTex[Picture_Barracks] = extractSmallDetailPic("BARRAC.WSA");
@@ -6389,6 +6388,7 @@ void GFXManager::reloadModDependentUiGraphics() {
     reloadRuntimeModPortraits();
     loadCustomHouseHerald();
     loadMentatGraphics();
+    loadMegaDriveSpriteOverrides();
 }
 
 Animation* GFXManager::getMentatEyesAnimation(int house) {
@@ -7245,6 +7245,274 @@ sdl2::surface_ptr GFXManager::generateMapChoiceArrowFrames(SDL_Surface* arrowPic
     }
 
     return returnPic;
+}
+
+void GFXManager::loadMegaDriveSpriteOverrides() {
+    if(validatedGraphicsStyle(settings.video.graphicsStyle) != GRAPHICS_STYLE_MEGADRIVE) {
+        return;
+    }
+
+    char* sdlBasePath = SDL_GetBasePath();
+    std::string binDir = sdlBasePath ? sdlBasePath : "./";
+    if(sdlBasePath) SDL_free(sdlBasePath);
+
+    std::vector<std::string> searchDirs = {
+        getDuneLegacyDataDir() + "imported_sprites/megadrive/",
+        binDir + "imported_sprites/megadrive/",
+        binDir + "../../imported_sprites/megadrive/",
+        binDir + "../../../../../imported_sprites/megadrive/",
+    };
+    const char* srcDirEnv = SDL_getenv("DUNE_CITY_SOURCE_DIR");
+    if(srcDirEnv && srcDirEnv[0]) {
+        std::string srcDir = srcDirEnv;
+        if(srcDir.back() != '/' && srcDir.back() != '\\') srcDir += '/';
+        searchDirs.push_back(srcDir + "imported_sprites/megadrive/");
+    }
+
+    std::string mdDir;
+    for(const auto& dir : searchDirs) {
+        if(std::filesystem::is_regular_file(dir + "terrain.png")) {
+            mdDir = dir;
+            break;
+        }
+    }
+    if(mdDir.empty()) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                    "GFXManager: Mega Drive graphics selected, but imported_sprites/megadrive/terrain.png was not found");
+        return;
+    }
+
+    auto rampForSlot = [](int slot) -> std::array<SDL_Color, 3> {
+        if(slot >= HOUSE_HARKONNEN && slot <= HOUSE_MERCENARY) {
+            return MegaDriveGraphics::houseRamp(slot);
+        }
+        return {{ getHouseColorSDL(slot, 0), getHouseColorSDL(slot, 2), getHouseColorSDL(slot, 5) }};
+    };
+
+    auto indexedToRGBA = [](SDL_Surface* indexed, bool transparent0,
+                            const std::array<SDL_Color, 3>* houseRamp,
+                            const SDL_Color* spiceThinTint = nullptr,
+                            const SDL_Color* spiceThickTint = nullptr) -> sdl2::surface_ptr {
+        if(!indexed || indexed->format->BytesPerPixel != 1 || !indexed->format->palette) {
+            return nullptr;
+        }
+        sdl2::surface_ptr rgba{ SDL_CreateRGBSurface(0, indexed->w, indexed->h,
+                                                     SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
+        if(!rgba) return nullptr;
+        SDL_SetSurfaceBlendMode(rgba.get(), SDL_BLENDMODE_NONE);
+
+        sdl2::surface_lock srcLock{ indexed };
+        sdl2::surface_lock dstLock{ rgba.get() };
+        const SDL_Palette* pal = indexed->format->palette;
+        const SDL_PixelFormat* fmt = rgba->format;
+
+        for(int y = 0; y < indexed->h; ++y) {
+            const Uint8* srcRow = static_cast<const Uint8*>(indexed->pixels) + y * indexed->pitch;
+            Uint32* dstRow = reinterpret_cast<Uint32*>(
+                static_cast<Uint8*>(rgba->pixels) + y * rgba->pitch);
+            for(int x = 0; x < indexed->w; ++x) {
+                const Uint8 ci = srcRow[x];
+                if(transparent0 && ci == 0) {
+                    dstRow[x] = SDL_MapRGBA(fmt, 0, 0, 0, 0);
+                    continue;
+                }
+                SDL_Color c = (ci < pal->ncolors) ? pal->colors[ci] : SDL_Color{0, 0, 0, 255};
+                if(houseRamp && ci >= 64 && ci <= 66) {
+                    c = (*houseRamp)[ci - 64];
+                } else if(spiceThinTint && ci == 6) {
+                    c = *spiceThinTint;
+                } else if(spiceThickTint && ci == 7) {
+                    c = *spiceThickTint;
+                }
+                dstRow[x] = SDL_MapRGBA(fmt, c.r, c.g, c.b, 255);
+            }
+        }
+        return rgba;
+    };
+
+    auto buildZooms = [](sdl2::surface_ptr nativeZoom1) -> std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL> {
+        std::array<sdl2::surface_ptr, NUM_ZOOMLEVEL> out;
+        if(!nativeZoom1) return out;
+        const int w1 = nativeZoom1->w;
+        const int h1 = nativeZoom1->h;
+        out[0] = resizeSurfaceNearest(nativeZoom1.get(), std::max(1, w1 / 2), std::max(1, h1 / 2));
+        out[2] = resizeSurfaceNearest(nativeZoom1.get(), std::max(1, (w1 * 3) / 2), std::max(1, (h1 * 3) / 2));
+        out[1] = std::move(nativeZoom1);
+        for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+            if(out[z]) SDL_SetSurfaceBlendMode(out[z].get(), SDL_BLENDMODE_BLEND);
+        }
+        return out;
+    };
+
+    auto makeRGBAShadow = [](SDL_Surface* src) -> sdl2::surface_ptr {
+        if(!src) return nullptr;
+        sdl2::surface_ptr shadow{ SDL_CreateRGBSurface(0, src->w, src->h,
+                                                       SCREEN_BPP, RMASK, GMASK, BMASK, AMASK) };
+        if(!shadow) return nullptr;
+        SDL_SetSurfaceBlendMode(shadow.get(), SDL_BLENDMODE_BLEND);
+        sdl2::surface_lock srcLock{ src };
+        sdl2::surface_lock dstLock{ shadow.get() };
+        const Uint32 clearPx = SDL_MapRGBA(shadow->format, 0, 0, 0, 0);
+        const Uint32 shadowPx = SDL_MapRGBA(shadow->format, 0, 0, 0, 128);
+        for(int y = 0; y < src->h; ++y) {
+            const Uint32* sRow = reinterpret_cast<const Uint32*>(
+                static_cast<const Uint8*>(src->pixels) + y * src->pitch);
+            Uint32* dRow = reinterpret_cast<Uint32*>(
+                static_cast<Uint8*>(shadow->pixels) + y * shadow->pitch);
+            for(int x = 0; x < src->w; ++x) {
+                Uint8 r, g, b, a;
+                SDL_GetRGBA(sRow[x], src->format, &r, &g, &b, &a);
+                dRow[x] = (a > 0) ? shadowPx : clearPx;
+            }
+        }
+        return shadow;
+    };
+
+    struct MegaDriveSheetSpec {
+        unsigned int id;
+        const char* file;
+        bool transparent0;
+        bool houseColored;
+    };
+
+    static const MegaDriveSheetSpec specs[] = {
+        // Terrain & map decals
+        { ObjPic_Terrain,              "terrain.png",              false, false },
+        { ObjPic_Wall,                 "wall.png",                 false, false },
+        { ObjPic_RockDamage,           "rock_damage.png",          true,  false },
+        { ObjPic_SandDamage,           "sand_damage.png",          true,  false },
+        { ObjPic_Terrain_Tracks,       "tracks.png",               true,  false },
+        { ObjPic_DeadInfantry,         "dead_infantry.png",        true,  false },
+        { ObjPic_DeadAirUnit,          "dead_air.png",             true,  false },
+        // Buildings & turrets (all 16 classic structures)
+        { ObjPic_Palace,               "palace.png",               false, true  },
+        { ObjPic_LightFactory,         "light_factory.png",        false, true  },
+        { ObjPic_HeavyFactory,         "heavy_factory.png",        false, true  },
+        { ObjPic_HighTechFactory,      "hightech_factory.png",     false, true  },
+        { ObjPic_IX,                   "ix.png",                   false, true  },
+        { ObjPic_WOR,                  "wor.png",                  false, true  },
+        { ObjPic_ConstructionYard,     "construction_yard.png",    false, true  },
+        { ObjPic_Barracks,             "barracks.png",             false, true  },
+        { ObjPic_Windtrap,             "windtrap.png",             false, true  },
+        { ObjPic_Starport,             "starport.png",             false, true  },
+        { ObjPic_Refinery,             "refinery.png",             false, true  },
+        { ObjPic_RepairYard,           "repair_yard.png",          false, true  },
+        { ObjPic_GunTurret,            "gun_turret.png",           false, true  },
+        { ObjPic_RocketTurret,         "rocket_turret.png",        false, true  },
+        { ObjPic_Silo,                 "silo.png",                 false, true  },
+        { ObjPic_Radar,                "radar.png",                false, true  },
+        // Ground vehicles & infantry
+        { ObjPic_Tank_Base,            "tank_base.png",            true,  true  },
+        { ObjPic_Tank_Gun,             "tank_gun.png",             true,  true  },
+        { ObjPic_Siegetank_Base,       "siegetank_base.png",       true,  true  },
+        { ObjPic_Siegetank_Gun,        "siegetank_gun.png",        true,  true  },
+        { ObjPic_Devastator_Base,      "devastator_base.png",      true,  true  },
+        { ObjPic_Devastator_Gun,       "devastator_gun.png",       true,  true  },
+        { ObjPic_Sonictank_Gun,        "sonictank_gun.png",        true,  true  },
+        { ObjPic_Launcher_Gun,         "launcher_gun.png",         true,  true  },
+        { ObjPic_Quad,                 "quad.png",                 true,  true  },
+        { ObjPic_Trike,                "trike.png",                true,  true  },
+        { ObjPic_Harvester,            "harvester.png",            true,  true  },
+        { ObjPic_MCV,                  "mcv.png",                  true,  true  },
+        { ObjPic_Carryall,             "carryall.png",             true,  true  },
+        { ObjPic_Frigate,              "frigate.png",              true,  true  },
+        { ObjPic_Ornithopter,          "ornithopter.png",          true,  true  },
+        { ObjPic_Soldier,              "soldier.png",              true,  true  },
+        { ObjPic_Trooper,              "trooper.png",              true,  true  },
+        { ObjPic_Saboteur,             "saboteur.png",             true,  true  },
+        { ObjPic_Infantry,             "infantry.png",             true,  true  },
+        { ObjPic_Troopers,             "troopers.png",             true,  true  },
+        // Sandworm, explosions, smoke & rockets
+        { ObjPic_Sandworm,             "sandworm.png",             true,  false },
+        { ObjPic_Smoke,                "smoke.png",                true,  false },
+        { ObjPic_ExplosionSmall,       "explosion_small.png",      true,  false },
+        { ObjPic_ExplosionMedium1,     "explosion_medium1.png",    true,  false },
+        { ObjPic_ExplosionMedium2,     "explosion_medium2.png",    true,  false },
+        { ObjPic_ExplosionLarge1,      "explosion_large1.png",     true,  false },
+        { ObjPic_ExplosionLarge2,      "explosion_large2.png",     true,  false },
+        { ObjPic_ExplosionSpiceBloom,  "explosion_spicebloom.png", true,  false },
+        { ObjPic_Hit_Gas,              "hit_gas.png",              true,  false },
+        { ObjPic_Bullet_SmallRocket,   "bullet_small_rocket.png",  true,  false },
+        { ObjPic_Bullet_MediumRocket,  "bullet_medium_rocket.png", true,  false },
+        { ObjPic_Bullet_LargeRocket,   "bullet_large_rocket.png",  true,  false },
+    };
+
+    int loadedCount = 0;
+    sdl2::surface_ptr terrainIndexed;
+    for(const auto& spec : specs) {
+        auto rw = sdl2::RWops_ptr{ SDL_RWFromFile((mdDir + spec.file).c_str(), "rb") };
+        if(!rw) continue;
+        auto indexed = LoadPNG_RW(rw.get());
+        if(!indexed) continue;
+
+        if(spec.houseColored) {
+            for(int slot = 0; slot < NUM_HOUSE_COLOR_SLOTS; ++slot) {
+                const auto ramp = rampForSlot(slot);
+                auto zooms = buildZooms(indexedToRGBA(indexed.get(), spec.transparent0, &ramp));
+                for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+                    objPic[spec.id][slot][z] = std::move(zooms[z]);
+                    objPicTex[spec.id][slot][z].reset();
+                }
+            }
+        } else {
+            auto zooms = buildZooms(indexedToRGBA(indexed.get(), spec.transparent0, nullptr));
+            for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+                objPic[spec.id][HOUSE_HARKONNEN][z] = std::move(zooms[z]);
+                objPicTex[spec.id][HOUSE_HARKONNEN][z].reset();
+            }
+            // Clone non-terrain shared RGBA sheets into every house slot so getZoomedObjPic()
+            // never runs remapTruecolorHouseColorRange() on red explosions or wall tiles.
+            for(int slot = 1; slot < NUM_HOUSE_COLOR_SLOTS; ++slot) {
+                for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+                    objPic[spec.id][slot][z] = (spec.id != ObjPic_Terrain && objPic[spec.id][HOUSE_HARKONNEN][z])
+                        ? copySurface(objPic[spec.id][HOUSE_HARKONNEN][z].get())
+                        : nullptr;
+                    objPicTex[spec.id][slot][z].reset();
+                }
+            }
+        }
+
+        if(spec.id == ObjPic_Terrain) {
+            terrainIndexed = std::move(indexed);
+        }
+        ++loadedCount;
+    }
+
+    // Regenerate Tornie colored-spice terrain variants from Mega Drive terrain.
+    if(terrainIndexed) {
+        struct SpiceVariant { unsigned int id; SDL_Color thin; SDL_Color thick; bool onlyTornie; };
+        const bool tornie = ModManager::instance().isInitialized()
+            && ModManager::instance().isTornieFamilyContentActive();
+        const SpiceVariant variants[] = {
+            { ObjPic_Terrain_GreenSpice,     { 36, 182,  72, 255}, {  0, 109,  36, 255}, false },
+            { ObjPic_Terrain_RedSpice,       {218,  36,  36, 255}, {145,   0,   0, 255}, false },
+            { ObjPic_Terrain_PaleLilacSpice, {145, 109, 218, 255}, { 72,  36, 145, 255}, true  },
+            { ObjPic_Terrain_WhiteSpice,     {182, 218, 255, 255}, {109, 145, 182, 255}, true  },
+        };
+        for(const auto& v : variants) {
+            if(v.onlyTornie && !tornie) continue;
+            auto zooms = buildZooms(indexedToRGBA(terrainIndexed.get(), false, nullptr, &v.thin, &v.thick));
+            for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+                objPic[v.id][HOUSE_HARKONNEN][z] = std::move(zooms[z]);
+                objPicTex[v.id][HOUSE_HARKONNEN][z].reset();
+            }
+        }
+    }
+
+    // Regenerate truecolor shadows for Mega Drive aircraft.
+    for(const auto [srcId, shadowId] : std::array<std::pair<unsigned int, unsigned int>, 3>{{
+            { ObjPic_Carryall,    ObjPic_CarryallShadow    },
+            { ObjPic_Frigate,     ObjPic_FrigateShadow     },
+            { ObjPic_Ornithopter, ObjPic_OrnithopterShadow }}}) {
+        for(int z = 0; z < NUM_ZOOMLEVEL; ++z) {
+            if(objPic[srcId][HOUSE_HARKONNEN][z]) {
+                objPic[shadowId][HOUSE_HARKONNEN][z] = makeRGBAShadow(objPic[srcId][HOUSE_HARKONNEN][z].get());
+                objPicTex[shadowId][HOUSE_HARKONNEN][z].reset();
+            }
+        }
+    }
+
+    SDL_Log("GFXManager: Loaded %d Sega Mega Drive sprite sheets from %s", loadedCount, mdDir.c_str());
 }
 
 void GFXManager::loadDuneCitySkinOverrides() {

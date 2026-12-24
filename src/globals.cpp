@@ -29,7 +29,6 @@
 #include <FileClasses/FontManager.h>
 #include <FileClasses/TextManager.h>
 #include <FileClasses/Palfile.h>
-#include <misc/MegaDriveGraphics.h>
 #include <Network/NetworkManager.h>
 
 // Explicit definitions of global variables (instead of relying on EXTERN macro)
@@ -358,9 +357,6 @@ void loadCustomPalette() {
             color.b = static_cast<Uint8>((static_cast<unsigned int>(color.b) * 9U) / 10U);
         }
     }
-        if(customPaletteLoaded && validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE) {
-            MegaDriveGraphics::applyQuantizeOnly(customPalette);
-        }
     } catch(const std::exception& e) {
         SDL_Log("Warning: Could not load Custom_IBM.PAL: %s", e.what());
         customPalette = Palette();
@@ -479,11 +475,9 @@ void applyCustomPaletteRuntimeHouseRamps() {
         if(palette.getNumColors() < 256) {
             return;
         }
-        const bool megaDrive = validatedGraphicsStyle(settings.video.graphicsStyle) == GRAPHICS_STYLE_MEGADRIVE;
         for(int k = 0; k < 8; ++k) {
             SDL_Color& color = palette[PALCOLOR_REBELS + k];
-            SDL_Color base{ rebelsGreyRamp[k], rebelsGreyRamp[k], rebelsGreyRamp[k], 255 };
-            color = megaDrive ? MegaDriveGraphics::quantizeColor(base) : base;
+            color = { rebelsGreyRamp[k], rebelsGreyRamp[k], rebelsGreyRamp[k], 255 };
             rebelsColorRamp[k] = color;
         }
         return;
