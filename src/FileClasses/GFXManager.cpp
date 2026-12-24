@@ -335,16 +335,18 @@ static std::unique_ptr<Animation> loadPngStripAnimation(const std::string& filen
 
 /// The Razor mod swaps the footprints of the Light Factory (3x2) and the Hi-Tech Factory (2x2), so their Classic
 /// sheets are recomposed from the original art: a second yard beside the light plant, and a Hi-Tech Factory
-/// whose landing pad is cut away.
-static void swapRazorFactorySizes(sdl2::surface_ptr& light, SDL_Surface* heavy, sdl2::surface_ptr& highTech) {
-    constexpr int T = D2_TILESIZE, buildFrames = 2, lightFrames = 6, highTechFrames = 8;
+/// whose landing pad is cut away. Every zoom level is recomposed from its own sheets, because the detail that the
+/// HD scaler lays over the zoomed sheets is drawn for the original footprints.
+static void swapRazorFactorySizes(sdl2::surface_ptr& light, SDL_Surface* heavy, sdl2::surface_ptr& highTech, int scale) {
+    const int T = D2_TILESIZE * scale;
+    constexpr int buildFrames = 2, lightFrames = 6, highTechFrames = 8;
     const auto sheet = [&](int width) {
         sdl2::surface_ptr result{ SDL_CreateRGBSurface(0, width, 2 * T, 8, 0, 0, 0, 0) };
         SDL_SetPaletteColors(result->format->palette, light->format->palette->colors, 0, light->format->palette->ncolors);
         return result;
     };
-    const auto copy = [](SDL_Surface* from, int x, int width, SDL_Surface* to, int toX) {
-        SDL_Rect source{ x, 0, width, 2 * D2_TILESIZE }, target{ toX, 0, width, 2 * D2_TILESIZE };
+    const auto copy = [T](SDL_Surface* from, int x, int width, SDL_Surface* to, int toX) {
+        SDL_Rect source{ x, 0, width, 2 * T }, target{ toX, 0, width, 2 * T };
         SDL_BlitSurface(from, &source, to, &target);
     };
     auto wide = sheet(lightFrames * 3 * T), small = sheet(highTechFrames * 2 * T);
@@ -361,13 +363,17 @@ static void swapRazorFactorySizes(sdl2::surface_ptr& light, SDL_Surface* heavy, 
             copy(light.get(), f * 2 * T, 2 * T, small.get(), f * 2 * T);
             continue;
         }
-        constexpr int left = 4, edge = 2 * T - 1;       // the 32 columns that hold the laboratory and the dome
+        const int left = 4 * scale, edge = 2 * T - scale;       // the 32 columns that hold the laboratory and the dome
         copy(highTech.get(), f * 3 * T + left, 2 * T, small.get(), f * 2 * T);
         for(int y = 0; y < 2 * T; ++y) {
-            const int padStart = y < 11 ? 25 : y == 11 ? 29 : y == 12 ? 31 : y == 13 ? 32 : 34;
-            const Uint32 ground = y == 0 ? getPixel(highTech.get(), f * 3 * T + 23, 0) : getPixel(highTech.get(), f * 3 * T + 44, 22);
-            for(int x = padStart - left; y < 22 && x < edge; ++x) putPixel(small.get(), f * 2 * T + x, y, ground);
-            putPixel(small.get(), f * 2 * T + edge, y, getPixel(highTech.get(), f * 3 * T + 3 * T - 1, std::max(y, 22)));
+            const int row = y / scale;
+            const int padStart = (row < 11 ? 25 : row == 11 ? 29 : row == 12 ? 31 : row == 13 ? 32 : 34) * scale;
+            const Uint32 ground = row == 0 ? getPixel(highTech.get(), f * 3 * T + 23 * scale, y)
+                                           : getPixel(highTech.get(), f * 3 * T + 44 * scale, 22 * scale);
+            for(int x = padStart - left; row < 22 && x < edge; ++x) putPixel(small.get(), f * 2 * T + x, y, ground);
+            for(int x = 0; x < scale; ++x) {
+                putPixel(small.get(), f * 2 * T + edge + x, y, getPixel(highTech.get(), f * 3 * T + 3 * T - scale + x, std::max(y, 22 * scale + y % scale)));
+            }
         }
     }
     light = std::move(wide);
@@ -489,8 +495,14 @@ GFXManager::GFXManager() {
     objPic[ObjPic_HeavyFactory][HOUSE_HARKONNEN][0] = icon->getPictureArray(13);
     objPic[ObjPic_HighTechFactory][HOUSE_HARKONNEN][0] = icon->getPictureArray(14);
     if(ModManager::instance().isInitialized() && ModManager::instance().isRazorContentActive()) {
-        swapRazorFactorySizes(objPic[ObjPic_LightFactory][HOUSE_HARKONNEN][0], objPic[ObjPic_HeavyFactory][HOUSE_HARKONNEN][0].get(),
-                              objPic[ObjPic_HighTechFactory][HOUSE_HARKONNEN][0]);
+        auto& light = objPic[ObjPic_LightFactory][HOUSE_HARKONNEN];
+        auto& heavy = objPic[ObjPic_HeavyFactory][HOUSE_HARKONNEN];
+        auto& highTech = objPic[ObjPic_HighTechFactory][HOUSE_HARKONNEN];
+        for(const auto id : { ObjPic_LightFactory, ObjPic_HeavyFactory, ObjPic_HighTechFactory }) {
+            objPic[id][HOUSE_HARKONNEN][1] = generateDoubledObjPic(id, HOUSE_HARKONNEN);
+            objPic[id][HOUSE_HARKONNEN][2] = generateTripledObjPic(id, HOUSE_HARKONNEN);
+        }
+        for(int zoom = 0; zoom < NUM_ZOOMLEVEL; ++zoom) swapRazorFactorySizes(light[zoom], heavy[zoom].get(), highTech[zoom], zoom + 1);
     }
     objPic[ObjPic_IX][HOUSE_HARKONNEN][0] = icon->getPictureArray(15);
     objPic[ObjPic_Palace][HOUSE_HARKONNEN][0] = icon->getPictureArray(11);
